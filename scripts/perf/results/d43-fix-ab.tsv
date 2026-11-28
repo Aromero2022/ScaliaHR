@@ -1,2 +1,3 @@
 label	pass	arm	tag	p95_ms	p90_ms	med_ms	requests_per_s	failed_pct	checks_pct	isolation_pct	k6_exit	web_cpu_pct	web_mem_median_mib	machine
 d43-fix-ab	p1-A	A	b5d5458	10375.45	9777.29	7606.83	29.54	0.000	100.000	100.000	99	118	3543	Intel(R) Xeon(R) Processor @ 2.10GHz|2100MHz|4vCPU|16473316kB
+d43-fix-ab	p2-B	B	c24fcac	9944.15	9615.29	6854.09	30.25	0.000	100.000	100.000	99	116	2100	Intel(R) Xeon(R) Processor @ 2.10GHz|2100MHz|4vCPU|16473316kB
