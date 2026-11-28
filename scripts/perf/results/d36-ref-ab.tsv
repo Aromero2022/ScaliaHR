@@ -1,2 +1,3 @@
 label	pass	arm	tag	p95_ms	p90_ms	med_ms	requests_per_s	failed_pct	checks_pct	isolation_pct	k6_exit	web_cpu_pct	web_mem_median_mib	machine
 d36-ref-ab	p1-A	A	ae25e87	165.27	127.16	59.91	34.85	0.000	100.000	100.000	0	79	1105	Intel(R) Xeon(R) Processor @ 2.10GHz|2100MHz|4vCPU|16473316kB
+d36-ref-ab	p2-B	B	ab806d5	1555.72	1341.85	479.72	34.40	0.000	100.000	100.000	99	110	2036	Intel(R) Xeon(R) Processor @ 2.10GHz|2100MHz|4vCPU|16473316kB
