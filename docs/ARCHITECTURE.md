@@ -2749,21 +2749,27 @@ machine):**
             first and `loading.tsx` after it, since `loading.tsx`'s share is
             indicative (31 to 36 %, one run); the order is the user's
             decision.
-          - **The user's decisions (2026-11-28, after the fix's full run;
-            they answer the proposal in the bullet above):**
-            - (a) In this pull request the card's field label at 360 px is
-              corrected: it takes the type and size of 9c-pr5's labels and
-              no longer inherits the column's class (the value may keep it).
-              With that and a green CI, this pull request is approved.
-              Merging it does not close this investigation or Phase 9c.
+          - **The user's later decisions (2026-11-28, after the fix's full
+            run, on #92 and on what is measured next):**
+            - (a) In #92 the card's field label at 360 px is corrected: it
+              uses the font and size of the card labels in 9c-pr5's captures
+              (`docs/capturas/9c-pr5`, the user's reference) and no longer
+              inherits the column's class (the value may keep it). With that
+              and a green CI, #92 is approved. Merging it does not close this
+              investigation or Phase 9c.
             - (b) Before `(protected)/loading.tsx` is removed, a full run
-              measures whether this machine reaches Phase 9c's criterion:
-              ae25e87 (the close of 9b) against main with this pull request,
-              in a pull request of its own.
+              measures whether this machine reaches Phase 9c's criterion
+              (the four passes with a steady p95 under 500 ms), in a pull
+              request of its own: A is ae25e87 (the close of 9b), B is main
+              after #92 is merged. A is ae25e87, not D42 (e8459db) as the
+              review suggested in the bullet above; D42 is measured per
+              route in that pull request, with ae25e87 and main.
             - The correction of (a) is one class in `table.tsx`: `font-sans`
-              on the card's label. The label of the employee number no
-              longer takes the column's `font-mono`; its value does. Its
-              size, `text-xs`, was already 9c-pr5's.
+              on the card's label. 9c-pr5's labels (the `<dt>` of 94e2020's
+              `Table`) had no font class and took the body's `font-sans`.
+              The label of the employee number no longer takes the column's
+              `font-mono`; its value does. The label's size did not change:
+              `text-xs`, as in 9c-pr5.
       - "The last ten commits" are counted when the pull request's
         verification table is filled, that is, when the CI of its head
         finishes.
