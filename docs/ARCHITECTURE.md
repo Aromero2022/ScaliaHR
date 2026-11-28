@@ -2628,6 +2628,33 @@ machine):**
               that the change of `display` does not take the semantics away.
             - This investigation stays open until the fix's full run passes
               (the four passes of the fix with a steady p95 under 500 ms).
+          - **The fix's per-route CPU (2026-11-28, `route-cpu.sh` at 15
+            requests/s, three rounds in varied order, `d43-fix-r1` to
+            `d43-fix-r3`): /employees (3) is not at D42's level.** The
+            target was D42 ±5 %. The fix is 16 % above D42 and 13 % below
+            main, as geometric means of the per-round ratios.
+
+            | µs per request | D42 e8459db | main b5d5458 | fix c24fcac |
+            |---|---|---|---|
+            | /employees (3), mean of 3 | 40,159 | 53,940 | 47,048 |
+            | /employees (3), range | 37,357–42,665 | 49,790–59,956 | 39,717–53,257 |
+            | over D42, rounds 1, 2, 3 | | +40.5, +33.3, +28.7 % | +12.9, +6.3, +31.6 % |
+            | mix, mean of 3 | 36,895 | 42,897 | 40,385 |
+
+            - Rounds 1 and 2 put the fix 20 % below main on /employees (3);
+              round 3 put it 2.3 % above. In round 3 the fix also measured
+              29 % above main on /dashboard, which it does not change
+              (`Table` is used only on /employees). With three rounds that
+              spread is not separated from the fix.
+            - Same machine model string as the earlier series of the day
+              (`d43-routes`: Intel Xeon @ 2.10GHz, 4 vCPU, 16 GB), but
+              slower after the container's restart: D42 at 40,159 against
+              35,529 then (+13 %; +15 % on the mix). Only this series is
+              compared with itself.
+            - Not measured in this pull request (item 2 above): the fix
+              together with `loading.tsx` removed, the size of the HTML and
+              of the RSC payload, and the CI's short run per tree; the CI
+              runs it once on the head of the pull request.
       - "The last ten commits" are counted when the pull request's
         verification table is filled, that is, when the CI of its head
         finishes.
