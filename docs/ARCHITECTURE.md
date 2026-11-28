@@ -2567,7 +2567,10 @@ machine):**
           - **Cause (2026-11-28): its main part is identified and confirmed
             on the full run, not all of it.** The double row render of
             `Table` on /employees is the largest part of D43's per-page
-            cost, and the full run responds to it.
+            cost, and the full run responds to it. (Updated below, in «The
+            fix's full run»: the full run confirmed the candidate against
+            its parent 94e2020; the fix on main did not separate from main
+            there.)
             - Per route at 15 requests/s, one run per variant: 63–73 % of
               D43's increase on /employees and 59–62 % of the mix's.
               `(protected)/loading.tsx` is a second part, indicative (31–36
@@ -2631,8 +2634,8 @@ machine):**
           - **The fix's per-route CPU (2026-11-28, `route-cpu.sh` at 15
             requests/s, three rounds in varied order, `d43-fix-r1` to
             `d43-fix-r3`): /employees (3) is not at D42's level.** The
-            target was D42 ±5 %. The fix is 16 % above D42 and 13 % below
-            main, as geometric means of the per-round ratios.
+            target was D42 ±5 %. The fix is 16.5 % above D42 and 13.1 %
+            below main, as geometric means of the per-round ratios.
 
             | µs per request | D42 e8459db | main b5d5458 | fix c24fcac |
             |---|---|---|---|
@@ -2646,15 +2649,28 @@ machine):**
               29 % above main on /dashboard, which it does not change
               (`Table` is used only on /employees). With three rounds that
               spread is not separated from the fix.
+            - On the five routes the fix does not change (/dashboard,
+              /org-chart, /performance, /skills-hub, /profile), the fix
+              against main ranged from −19.0 to +29.1 % per round, and
+              against D42 from −11.4 to +19.6 %. The per-route noise of this
+              series is of the same order as the differences on /employees
+              (3), much larger than the 7.6 % between the two control runs
+              of the earlier series; the figures above are read with that
+              spread.
             - Same machine model string as the earlier series of the day
-              (`d43-routes`: Intel Xeon @ 2.10GHz, 4 vCPU, 16 GB), but
-              slower after the container's restart: D42 at 40,159 against
-              35,529 then (+13 %; +15 % on the mix). Only this series is
-              compared with itself.
-            - Not measured in this pull request (item 2 above): the fix
-              together with `loading.tsx` removed, the size of the HTML and
-              of the RSC payload, and the CI's short run per tree; the CI
-              runs it once on the head of the pull request.
+              (`d43-routes`: Intel Xeon @ 2.10GHz, 4 vCPU, 16 GB), but D42
+              measured slower here: 40,159 against 35,529 then (+13 %; +15 %
+              on the mix). The container restarted at about 16:32 UTC
+              between the two series; the cause of the difference is not
+              measured. Only this series is compared with itself.
+            - Not measured in this pull request (item 2 above; the user's
+              instruction for it named D42, main and the fix per route, and
+              eight passes of the full run): 94e2020 and the morning's
+              candidate in this series, the fix together with `loading.tsx`
+              removed, the size of the HTML and of the RSC payload, 16
+              passes (6 degrees of freedom; here 8, with 2), the CPU of the
+              host besides the web container's, and the CI's short run per
+              tree; the CI runs it once on the head of the pull request.
           - **The fix's full run (2026-11-28, `full-ab.sh`, ABBA then BAAB,
             RUNBOOK §9 values: 1,150 users, 20–40 s between pages; A is
             main b5d5458, B the fix c24fcac; `d43-fix-ab`): it does not
@@ -2679,6 +2695,16 @@ machine):**
               t(2) = 4.303: −2.816 to +2.402. It includes 0: on this machine
               the full run does not separate the fix from main. B is lower
               in three of the four pairs.
+            - In this regime the p95 is a queueing figure: with the web
+              process saturated and k6's users waiting for each answer, it
+              follows the point of saturation and the order of the passes
+              more than the CPU per request. The two B-first pairs have
+              opposite signs (−1.559 and +0.866), and pass 4 (A, 26.15 s) is
+              far from the other A passes. The interval is uninformative; it
+              is not evidence that the two trees are equal.
+            - Throughput, indicative: 30.37 requests/s on average for B
+              against 29.24 for A (+3.9 %), in line with the mix's CPU per
+              request, 5.9 % lower for the fix per route.
             - All eight passes saturate the web process (115 to 125 % web
               CPU). In this morning's run of the candidate, the passes under
               500 ms ran at 88 to 100 %. Isolation was 100 % and no request
@@ -2686,16 +2712,31 @@ machine):**
             - Web memory is lower for the fix in three passes (1,940 to
               2,100 MiB against main's 3,335 to 3,543 MiB); the fourth, pass
               8, is at 3,387 MiB.
+              The web container is recreated at each change of tree, before
+              its warm-up, and not between two passes of the same tree (pass
+              3 after 2, pass 7 after 6). Pass 8 followed a change of tree and
+              its warm-up, so its level is not carried over from A; it is not
+              explained.
             - Same machine model string as this morning's run of the
               candidate (`d43-table-once-ab`: its B passes at 218 ms to
-              1.32 s, its A passes at 1.6 to 8.7 s), after the container's
-              restart; per route it is 13 to 15 % slower (the bullet above).
+              1.32 s, its A passes at 1.6 to 8.7 s); in this series D42
+              measured 13 to 15 % slower per route than in the earlier one
+              (the bullet above).
               Inferred, not measured: the requests per second of each pass
               times the mix's CPU per request of its tree (the bullet above)
               gives 104 to 136 % of one core, near the web CPU measured; at
               about 31 requests/s, D42's mix (36,895 µs) would also need
-              about 116 %. So on this machine D42 may not pass the full run
+              about 114 %. So on this machine D42 may not pass the full run
               either; it was not run here.
+              - The morning's candidate is another tree: 94e2020 with each
+                row rendered once, not this markup on main; comparing the two
+                mixes that difference with the machine's.
+              - Observed, not a cause: the web process levels off at about
+                120 % in the slow passes of both runs, and the morning's B
+                passes served about 34.8 requests/s at 88 to 100 %. The
+                estimate assumes that the per-route mix at 15 requests/s
+                matches k6's mix and leaves out garbage collection and
+                queueing; it is consistent with the CPU measured, not tested.
           - **Next part, proposed for the user's decision** (item 3 of the
             proposed pull request above): `(protected)/loading.tsx`,
             measured the same way (per route and the full run), in this
@@ -2703,6 +2744,10 @@ machine):**
             would show whether the limit of 500 ms can be reached there at
             all. No more changes go into this pull request until the user
             decides.
+            The review of this pull request suggests running D42's full run
+            first and `loading.tsx` after it, since `loading.tsx`'s share is
+            indicative (31 to 36 %, one run); the order is the user's
+            decision.
       - "The last ten commits" are counted when the pull request's
         verification table is filled, that is, when the CI of its head
         finishes.
