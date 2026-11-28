@@ -2655,6 +2655,54 @@ machine):**
               together with `loading.tsx` removed, the size of the HTML and
               of the RSC payload, and the CI's short run per tree; the CI
               runs it once on the head of the pull request.
+          - **The fix's full run (2026-11-28, `full-ab.sh`, ABBA then BAAB,
+            RUNBOOK §9 values: 1,150 users, 20–40 s between pages; A is
+            main b5d5458, B the fix c24fcac; `d43-fix-ab`): it does not
+            pass.** The four passes of the fix are at 5.50 to 17.7 s, all
+            above 500 ms, so this investigation stays open (the user's
+            decision above) and Phase 9c does not close.
+
+            | Pass | Tree | p95 steady | Median | Requests/s | Failed | Checks | k6 exit | Web CPU | Web memory |
+            |---|---|---|---|---|---|---|---|---|---|
+            | 1 | A | 10.38 s | 7.61 s | 29.54 | 0 % | 100 % | 99 | 118 % | 3,543 MiB |
+            | 2 | B | 9.94 s | 6.85 s | 30.25 | 0 % | 100 % | 99 | 116 % | 2,100 MiB |
+            | 3 | B | 5.50 s | 4.12 s | 31.48 | 0 % | 100 % | 99 | 125 % | 1,940 MiB |
+            | 4 | A | 26.15 s | 17.21 s | 24.21 | 0 % | 100 % | 99 | 117 % | 3,335 MiB |
+            | 5 | B | 17.68 s | 10.54 s | 27.34 | 0 % | 100 % | 99 | 115 % | 1,984 MiB |
+            | 6 | A | 7.44 s | 4.41 s | 31.59 | 0 % | 100 % | 99 | 118 % | 3,497 MiB |
+            | 7 | A | 6.12 s | 5.00 s | 31.63 | 0 % | 100 % | 99 | 118 % | 3,517 MiB |
+            | 8 | B | 5.58 s | 3.59 s | 32.41 | 0 % | 100 % | 99 | 117 % | 3,387 MiB |
+
+            - ln(B/A) per pair: −0.042 and −1.559 (ABBA), +0.866 and
+              −0.092 (BAAB). Mean −0.207; pooled SD within the two orders
+              1.213 with 2 degrees of freedom, SE 0.606; 95 % interval with
+              t(2) = 4.303: −2.816 to +2.402. It includes 0: on this machine
+              the full run does not separate the fix from main. B is lower
+              in three of the four pairs.
+            - All eight passes saturate the web process (115 to 125 % web
+              CPU). In this morning's run of the candidate, the passes under
+              500 ms ran at 88 to 100 %. Isolation was 100 % and no request
+              failed in all eight.
+            - Web memory is lower for the fix in three passes (1,940 to
+              2,100 MiB against main's 3,335 to 3,543 MiB); the fourth, pass
+              8, is at 3,387 MiB.
+            - Same machine model string as this morning's run of the
+              candidate (`d43-table-once-ab`: its B passes at 218 ms to
+              1.32 s, its A passes at 1.6 to 8.7 s), after the container's
+              restart; per route it is 13 to 15 % slower (the bullet above).
+              Inferred, not measured: the requests per second of each pass
+              times the mix's CPU per request of its tree (the bullet above)
+              gives 104 to 136 % of one core, near the web CPU measured; at
+              about 31 requests/s, D42's mix (36,895 µs) would also need
+              about 116 %. So on this machine D42 may not pass the full run
+              either; it was not run here.
+          - **Next part, proposed for the user's decision** (item 3 of the
+            proposed pull request above): `(protected)/loading.tsx`,
+            measured the same way (per route and the full run), in this
+            pull request or the next. A full run of D42 on the same machine
+            would show whether the limit of 500 ms can be reached there at
+            all. No more changes go into this pull request until the user
+            decides.
       - "The last ten commits" are counted when the pull request's
         verification table is filled, that is, when the CI of its head
         finishes.
