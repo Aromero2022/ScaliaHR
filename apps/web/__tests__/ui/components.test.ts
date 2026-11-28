@@ -250,6 +250,16 @@ describe("Table (D43)", () => {
     expect(action.querySelector("a")!.getAttribute("href")).toBe("/e/1");
   });
 
+  // /employees renders no link when the profile cannot be viewed: the action cell must stay without children for max-md:empty:hidden to apply.
+  it("leaves an action cell with no content without children, so the card shows no empty gap", async () => {
+    const noLink = [columns[0], { ...columns[1], cell: () => null }];
+    await render(createElement(Table<{ id: string; name: string }>, { caption: "Empleados", columns: noLink, rows: [{ id: "1", name: "Ana" }], rowKey: (r) => r.id, empty: "Nadie" }));
+    const [employee, action] = [...container.querySelectorAll("[role='row'] > [role='cell']")];
+    expect(employee.textContent).toBe("EmpleadoAna");
+    expect(action.childNodes).toHaveLength(0);
+    expect(action.className).toContain("max-md:empty:hidden");
+  });
+
   it("shows the empty text without a table", async () => {
     await render(createElement(Table<{ id: string; name: string }>, { caption: "Empleados", columns, rows: [], rowKey: (r) => r.id, empty: "No hay empleados registrados." }));
     expect(container.querySelector("table")).toBeNull();
