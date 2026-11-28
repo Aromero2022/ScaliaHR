@@ -2567,7 +2567,9 @@ machine):**
           - **Cause (2026-11-28): its main part is identified and confirmed
             on the full run, not all of it.** The double row render of
             `Table` on /employees is the largest part of D43's per-page
-            cost, and the full run responds to it.
+            cost, and the full run responds to it. (Updated below, in «The
+            fix's full run»: the full run confirmed the candidate against
+            its parent 94e2020; the fix did not separate from main there.)
             - Per route at 15 requests/s, one run per variant: 63–73 % of
               D43's increase on /employees and 59–62 % of the mix's.
               `(protected)/loading.tsx` is a second part, indicative (31–36
@@ -2621,6 +2623,153 @@ machine):**
             3. If a pass of the full run is still above 500 ms, the next
                part is `(protected)/loading.tsx`, measured the same way, in
                that pull request or the next.
+          - **The user's decisions (2026-11-28):**
+            - The fix takes the first way: one markup that is a table row
+              from `md` up and a card below it, by CSS, with explicit table
+              roles (`table`, `rowgroup`, `row`, `columnheader`, `cell`) so
+              that the change of `display` does not take the semantics away.
+            - This investigation stays open until the fix's full run passes
+              (the four passes of the fix with a steady p95 under 500 ms).
+          - **The fix's per-route CPU (2026-11-28, `route-cpu.sh` at 15
+            requests/s, three rounds in varied order, `d43-fix-r1` to
+            `d43-fix-r3`): /employees (3) is not at D42's level.** The
+            target was D42 ±5 %. The fix is 16.5 % above D42 and 13.1 %
+            below main, as geometric means of the per-round ratios.
+
+            | µs per request | D42 e8459db | main b5d5458 | fix c24fcac |
+            |---|---|---|---|
+            | /employees (3), mean of 3 | 40,159 | 53,940 | 47,048 |
+            | /employees (3), range | 37,357–42,665 | 49,790–59,956 | 39,717–53,257 |
+            | over D42, rounds 1, 2, 3 | | +40.5, +33.3, +28.7 % | +12.9, +6.3, +31.6 % |
+            | mix, mean of 3 | 36,895 | 42,897 | 40,385 |
+
+            - Rounds 1 and 2 put the fix 20 % below main on /employees (3);
+              round 3 put it 2.3 % above. In round 3 the fix also measured
+              29 % above main on /dashboard, which it does not change
+              (`Table` is used only on /employees). With three rounds that
+              spread is not separated from the fix.
+            - On the five routes the fix does not change (/dashboard,
+              /org-chart, /performance, /skills-hub, /profile), the fix
+              against main ranged from −19.0 to +29.1 % per round, and
+              against D42 from −11.4 to +19.6 %. The per-route noise of this
+              series is of the same order as the differences on /employees
+              (3), much larger than the 7.6 % between the two control runs
+              of the earlier series; the figures above are read with that
+              spread.
+            - Same machine model string as the earlier series of the day
+              (`d43-routes`: Intel Xeon @ 2.10GHz, 4 vCPU, 16 GB), but D42
+              measured slower here: 40,159 against 35,529 then (+13 %; +15 %
+              on the mix). The container this work runs in restarted
+              between the two series (about 16:32 UTC, from the session's
+              log; the TSVs carry no timestamps); the cause of the
+              difference is not measured. Only this series is compared with itself.
+            - Not measured in this pull request (item 2 above; the user's
+              instruction for it named D42, main and the fix per route, and
+              eight passes of the full run): 94e2020 and the morning's
+              candidate in this series, the fix together with `loading.tsx`
+              removed, the size of the HTML and of the RSC payload, 16
+              passes (6 degrees of freedom; here 8, with 2), the CPU of the
+              host besides the web container's, and the CI's short run per
+              tree; the CI runs it once on the head of the pull request.
+          - **The fix's full run (2026-11-28, `full-ab.sh`, ABBA then BAAB,
+            RUNBOOK §9 values: 1,150 users, 20–40 s between pages; A is
+            main b5d5458, B the fix c24fcac; `d43-fix-ab`): it does not
+            pass.** The four passes of the fix are at 5.50 to 17.7 s, all
+            above 500 ms, so this investigation stays open (the user's
+            decision above) and Phase 9c does not close.
+
+            | Pass | Tree | p95 steady | Median | Requests/s | Failed | Checks | k6 exit | Web CPU | Web memory |
+            |---|---|---|---|---|---|---|---|---|---|
+            | 1 | A | 10.38 s | 7.61 s | 29.54 | 0 % | 100 % | 99 | 118 % | 3,543 MiB |
+            | 2 | B | 9.94 s | 6.85 s | 30.25 | 0 % | 100 % | 99 | 116 % | 2,100 MiB |
+            | 3 | B | 5.50 s | 4.12 s | 31.48 | 0 % | 100 % | 99 | 125 % | 1,940 MiB |
+            | 4 | A | 26.15 s | 17.21 s | 24.21 | 0 % | 100 % | 99 | 117 % | 3,335 MiB |
+            | 5 | B | 17.68 s | 10.54 s | 27.34 | 0 % | 100 % | 99 | 115 % | 1,984 MiB |
+            | 6 | A | 7.44 s | 4.41 s | 31.59 | 0 % | 100 % | 99 | 118 % | 3,497 MiB |
+            | 7 | A | 6.12 s | 5.00 s | 31.63 | 0 % | 100 % | 99 | 118 % | 3,517 MiB |
+            | 8 | B | 5.58 s | 3.59 s | 32.41 | 0 % | 100 % | 99 | 117 % | 3,387 MiB |
+
+            - ln(B/A) per pair: −0.042 and −1.559 (ABBA), +0.866 and
+              −0.092 (BAAB). Mean −0.207; pooled SD within the two orders
+              1.213 with 2 degrees of freedom, SE 0.606; 95 % interval with
+              t(2) = 4.303: −2.816 to +2.402. It includes 0: on this machine
+              the full run does not separate the fix from main. B is lower
+              in three of the four pairs.
+            - In this regime the p95 is a queueing figure: with the web
+              process saturated and k6's users waiting for each answer, it
+              follows the point of saturation and the order of the passes
+              more than the CPU per request. The two B-first pairs have
+              opposite signs (−1.559 and +0.866), and pass 4 (A, 26.15 s) is
+              far from the other A passes. The interval is uninformative; it
+              is not evidence that the two trees are equal.
+            - Throughput, indicative: 30.37 requests/s on average for B
+              against 29.24 for A (+3.9 %); consistent, as an inference, with
+              the mix's CPU per request, 5.9 % lower for the fix per route.
+            - All eight passes saturate the web process (115 to 125 % web
+              CPU). In this morning's run of the candidate, the passes under
+              500 ms ran at 88 to 100 %. Isolation was 100 % and no request
+              failed in all eight.
+            - Web memory is lower for the fix in three passes (1,940 to
+              2,100 MiB against main's 3,335 to 3,543 MiB); the fourth, pass
+              8, is at 3,387 MiB.
+              The web container is recreated at each change of tree, before
+              its warm-up, and not between two passes of the same tree (pass
+              3 after 2, pass 7 after 6). Pass 8 followed a change of tree and
+              its warm-up, so its level is not carried over from A; it is not
+              explained.
+            - Same machine model string as this morning's run of the
+              candidate (`d43-table-once-ab`: its B passes at 218 ms to
+              1.32 s, its A passes at 1.6 to 8.7 s); in this series D42
+              measured 13 to 15 % slower per route than in the earlier one
+              (the bullet above).
+              Inferred, not measured: the requests per second of each pass
+              times the mix's CPU per request of its tree (the bullet above)
+              gives 104 to 136 % of one core, near the web CPU measured; at
+              about 31 requests/s, D42's mix (36,895 µs) would also need
+              about 114 %. So on this machine D42 may not pass the full run
+              either; it was not run here.
+              - The morning's candidate is another tree: 94e2020 with each
+                row rendered once, not this markup on main; comparing the two
+                mixes that difference with the machine's.
+              - Observed, not a cause: the web process levels off at about
+                120 % in the slow passes of both runs, and the morning's
+                three B passes under 500 ms served about 34.8 requests/s at
+                88 to 100 % (its fourth B pass, at 1.32 s, ran at 119 %). The
+                estimate assumes that the per-route mix at 15 requests/s
+                matches k6's mix and leaves out garbage collection and
+                queueing; it is consistent with the CPU measured, not tested.
+          - **Next part, proposed for the user's decision** (item 3 of the
+            proposed pull request above): `(protected)/loading.tsx`,
+            measured the same way (per route and the full run), in this
+            pull request or the next. A full run of D42 on the same machine
+            would show whether the limit of 500 ms can be reached there at
+            all. No more changes go into this pull request until the user
+            decides.
+            The review of this pull request suggests running D42's full run
+            first and `loading.tsx` after it, since `loading.tsx`'s share is
+            indicative (31 to 36 %, one run); the order is the user's
+            decision.
+          - **The user's later decisions (2026-11-28, after the fix's full
+            run, on #92 and on what is measured next):**
+            - (a) In #92 the card's field label at 360 px is corrected: it
+              uses the font and size of the card labels in 9c-pr5's captures
+              (`docs/capturas/9c-pr5`, the user's reference) and no longer
+              inherits the column's class (the value may keep it). With that
+              and a green CI, #92 is approved. Merging it does not close this
+              investigation or Phase 9c.
+            - (b) Before `(protected)/loading.tsx` is removed, a full run
+              measures whether this machine reaches Phase 9c's criterion
+              (the four passes with a steady p95 under 500 ms), in a pull
+              request of its own: A is ae25e87 (the close of 9b), B is main
+              after #92 is merged. A is ae25e87, not D42 (e8459db) as the
+              review suggested in the bullet above; D42 is measured per
+              route in that pull request, with ae25e87 and main.
+            - The correction of (a) is one class in `table.tsx`: `font-sans`
+              on the card's label. 9c-pr5's labels (the `<dt>` of 94e2020's
+              `Table`) had no font class and took the body's `font-sans`.
+              The label of the employee number no longer takes the column's
+              `font-mono`; its value does. The label's size did not change:
+              `text-xs`, as in 9c-pr5.
       - "The last ten commits" are counted when the pull request's
         verification table is filled, that is, when the CI of its head
         finishes.

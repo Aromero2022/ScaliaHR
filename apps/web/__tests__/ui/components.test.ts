@@ -209,21 +209,55 @@ describe("Table (D43)", () => {
     { key: "link", header: "Acciones", action: true, cell: (r: { id: string; name: string }) => createElement("a", { href: `/e/${r.id}` }, "Ver perfil") },
   ];
 
-  it("is a table with a caption and column headers from 768 px, and cards under it", async () => {
-    await render(createElement(Table<{ id: string; name: string }>, { caption: "Empleados", columns, rows: [{ id: "1", name: "Ana" }, { id: "2", name: "Luis" }], rowKey: (r) => r.id, empty: "Nadie" }));
-    const table = container.querySelector("table")!;
-    expect(table.parentElement!.className.split(" ")).toEqual(expect.arrayContaining(["hidden", "md:block"]));
-    expect(table.querySelector("caption")!.textContent).toBe("Empleados");
-    expect([...table.querySelectorAll("th")].map((th) => th.getAttribute("scope"))).toEqual(["col", "col"]);
-    expect(table.querySelector("th:last-child .sr-only")!.textContent).toBe("Acciones");
+  // Classes and roles only: jsdom applies no CSS, so the layout at each width is checked in the e2e (table.spec.ts).
+  it("renders each row once, in one markup with the table and card classes and explicit table roles", async () => {
+    const withClass = [...columns.slice(0, 1), { key: "number", header: "Número", className: "px-6 py-4 text-right", cell: (r: { id: string; name: string }) => `E-${r.id}` }, ...columns.slice(1)];
+    await render(createElement(Table<{ id: string; name: string }>, { caption: "Empleados", columns: withClass, rows: [{ id: "1", name: "Ana" }, { id: "2", name: "Luis" }], rowKey: (r) => r.id, empty: "Nadie" }));
+    // One markup for both layouts (D36, 2026-11-28): no native table or list markup, and each row's text once.
+    expect(container.querySelector("table, ul, li, dl")).toBeNull();
+    expect(container.textContent!.split("Ana")).toHaveLength(2);
+    expect(container.querySelectorAll("a")).toHaveLength(2);
 
-    const cards = container.querySelector("ul")!;
-    expect(cards.className).toContain("md:hidden");
-    expect(cards.getAttribute("aria-label")).toBe("Empleados");
-    const first = cards.querySelector("li")!;
-    expect([...first.querySelectorAll("dt")].map((d) => d.textContent)).toEqual(["Empleado"]);
-    expect(first.querySelector("dd")!.className).toContain("break-words");
-    expect(first.querySelector("a")!.getAttribute("href")).toBe("/e/1");
+    const table = container.querySelector("[role='table']")!;
+    expect(table.getAttribute("aria-label")).toBe("Empleados");
+    expect(table.className.split(" ")).toEqual(expect.arrayContaining(["md:table"]));
+
+    const [head, body] = [...table.querySelectorAll(":scope > [role='rowgroup']")];
+    // The header row keeps sr-only under md and the table layout from md (its visibility is checked in the e2e).
+    expect(head.className.split(" ")).toEqual(expect.arrayContaining(["sr-only", "md:not-sr-only", "md:table-header-group"]));
+    expect(head.querySelector("[role='row']")!.className).toContain("md:table-row");
+    const headers = [...head.querySelectorAll("[role='row'] > [role='columnheader']")];
+    expect(headers.map((h) => h.textContent)).toEqual(["Empleado", "Número", "Acciones"]);
+    expect(headers.every((h) => h.className.includes("md:table-cell"))).toBe(true);
+    expect(headers[2].querySelector(".sr-only")!.textContent).toBe("Acciones");
+
+    expect(body.className).toContain("md:table-row-group");
+    const rows = [...body.querySelectorAll(":scope > [role='row']")];
+    expect(rows).toHaveLength(2);
+    expect(rows.every((r) => r.className.includes("md:table-row"))).toBe(true);
+    const [employee, number, action] = [...rows[0].querySelectorAll(":scope > [role='cell']")];
+    expect(employee.className.split(" ")).toEqual(expect.arrayContaining(["block", "md:table-cell", "max-md:break-words"]));
+    // Each card shows its label under md (hidden from md, where the header row names the cell).
+    const label = employee.querySelector("span")!;
+    expect(label.textContent).toBe("Empleado");
+    expect(label.className).toContain("md:hidden");
+    expect(label.getAttribute("aria-hidden")).toBeNull();
+    expect(employee.textContent).toBe("EmpleadoAna");
+    // A column's className is for the table layout; the card resets its padding and alignment.
+    expect(number.className.split(" ")).toEqual(expect.arrayContaining(["px-6", "py-4", "text-right", "max-md:p-0", "max-md:text-left"]));
+    expect(action.querySelector("span:not(.sr-only)")).toBeNull();
+    expect(action.className).toContain("max-md:empty:hidden");
+    expect(action.querySelector("a")!.getAttribute("href")).toBe("/e/1");
+  });
+
+  // /employees renders no link when the profile cannot be viewed: the action cell must stay without children for max-md:empty:hidden to apply.
+  it("leaves an action cell with no content without children, so the card shows no empty gap", async () => {
+    const noLink = [columns[0], { ...columns[1], cell: () => null }];
+    await render(createElement(Table<{ id: string; name: string }>, { caption: "Empleados", columns: noLink, rows: [{ id: "1", name: "Ana" }], rowKey: (r) => r.id, empty: "Nadie" }));
+    const [employee, action] = [...container.querySelectorAll("[role='row'] > [role='cell']")];
+    expect(employee.textContent).toBe("EmpleadoAna");
+    expect(action.childNodes).toHaveLength(0);
+    expect(action.className).toContain("max-md:empty:hidden");
   });
 
   it("shows the empty text without a table", async () => {
