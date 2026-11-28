@@ -1,1 +1,7 @@
 label	tag	rev	route	rate	requests	seconds	cpu_us	us_per_request	us_per_request_idle_corrected	idle_us_per_s	p50_ms	p95_ms	status_200_pct	dropped	mem_current_mib	mem_peak_mib	machine
+d43-fix-r3	b5d5458	b5d5458	/dashboard	15	901	63.8	30931129	34330	34033	4182	33.9	49.2	100.00	0	204	214	Intel(R) Xeon(R) Processor @ 2.10GHz|2100MHz|4vCPU|16473316kB
+d43-fix-r3	b5d5458	b5d5458	/employees	15	901	63.9	47061743	52233	51936	4182	57.3	103.6	100.00	0	289	298	Intel(R) Xeon(R) Processor @ 2.10GHz|2100MHz|4vCPU|16473316kB
+d43-fix-r3	b5d5458	b5d5458	/employees?page=2	15	901	64.1	49538830	54982	54685	4182	61.9	108.2	100.00	0	299	308	Intel(R) Xeon(R) Processor @ 2.10GHz|2100MHz|4vCPU|16473316kB
+d43-fix-r3	b5d5458	b5d5458	/employees?q=Empleado%201	15	900	64.2	46146058	51273	50975	4182	62.7	205.9	100.00	0	365	372	Intel(R) Xeon(R) Processor @ 2.10GHz|2100MHz|4vCPU|16473316kB
+d43-fix-r3	b5d5458	b5d5458	/org-chart	15	901	64.2	29758268	33028	32730	4182	32.8	50.7	100.00	0	362	370	Intel(R) Xeon(R) Processor @ 2.10GHz|2100MHz|4vCPU|16473316kB
+d43-fix-r3	b5d5458	b5d5458	/performance	15	900	64.6	32457433	36064	35764	4182	38.3	57.8	100.00	0	363	371	Intel(R) Xeon(R) Processor @ 2.10GHz|2100MHz|4vCPU|16473316kB
