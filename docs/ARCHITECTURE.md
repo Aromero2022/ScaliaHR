@@ -2749,6 +2749,21 @@ machine):**
             first and `loading.tsx` after it, since `loading.tsx`'s share is
             indicative (31 to 36 %, one run); the order is the user's
             decision.
+          - **The user's decisions (2026-11-28, after the fix's full run;
+            they answer the proposal in the bullet above):**
+            - (a) In this pull request the card's field label at 360 px is
+              corrected: it takes the type and size of 9c-pr5's labels and
+              no longer inherits the column's class (the value may keep it).
+              With that and a green CI, this pull request is approved.
+              Merging it does not close this investigation or Phase 9c.
+            - (b) Before `(protected)/loading.tsx` is removed, a full run
+              measures whether this machine reaches Phase 9c's criterion:
+              ae25e87 (the close of 9b) against main with this pull request,
+              in a pull request of its own.
+            - The correction of (a) is one class in `table.tsx`: `font-sans`
+              on the card's label. The label of the employee number no
+              longer takes the column's `font-mono`; its value does. Its
+              size, `text-xs`, was already 9c-pr5's.
       - "The last ten commits" are counted when the pull request's
         verification table is filled, that is, when the CI of its head
         finishes.

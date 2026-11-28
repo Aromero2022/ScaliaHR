@@ -65,7 +65,7 @@ export function Table<Row>({
                   className={`block md:table-cell md:align-middle ${c.className ?? "px-6 py-4 text-fg-muted"} max-md:min-w-0 max-md:break-words max-md:p-0 max-md:text-left max-md:empty:hidden`}
                 >
                   {!c.action && (
-                    <span className="mb-1 block text-xs font-medium uppercase tracking-wider text-fg-subtle md:hidden">{c.header}</span>
+                    <span className="mb-1 block font-sans text-xs font-medium uppercase tracking-wider text-fg-subtle md:hidden">{c.header}</span>
                   )}
                   {c.cell(row)}
                 </div>
