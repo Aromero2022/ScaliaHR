@@ -50,7 +50,7 @@ async function labels(row: Locator, visible: boolean) {
 }
 
 async function tabFromSearch(page: Page, first: Locator) {
-  await page.getByRole("searchbox").focus();
+  await page.getByRole("main").getByRole("searchbox").focus();
   await page.keyboard.press("Tab");
   await expect(first, "Tab from the search box reaches the first profile link").toBeFocused();
   expect(await first.evaluate((el) => el.matches(":focus-visible") && getComputedStyle(el).outlineStyle !== "none")).toBe(true);
