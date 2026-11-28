@@ -2569,8 +2569,7 @@ machine):**
             `Table` on /employees is the largest part of D43's per-page
             cost, and the full run responds to it. (Updated below, in «The
             fix's full run»: the full run confirmed the candidate against
-            its parent 94e2020; the fix on main did not separate from main
-            there.)
+            its parent 94e2020; the fix did not separate from main there.)
             - Per route at 15 requests/s, one run per variant: 63–73 % of
               D43's increase on /employees and 59–62 % of the mix's.
               `(protected)/loading.tsx` is a second part, indicative (31–36
@@ -2660,9 +2659,10 @@ machine):**
             - Same machine model string as the earlier series of the day
               (`d43-routes`: Intel Xeon @ 2.10GHz, 4 vCPU, 16 GB), but D42
               measured slower here: 40,159 against 35,529 then (+13 %; +15 %
-              on the mix). The container restarted at about 16:32 UTC
-              between the two series; the cause of the difference is not
-              measured. Only this series is compared with itself.
+              on the mix). The container this work runs in restarted
+              between the two series (about 16:32 UTC, from the session's
+              log; the TSVs carry no timestamps); the cause of the
+              difference is not measured. Only this series is compared with itself.
             - Not measured in this pull request (item 2 above; the user's
               instruction for it named D42, main and the fix per route, and
               eight passes of the full run): 94e2020 and the morning's
@@ -2703,8 +2703,8 @@ machine):**
               far from the other A passes. The interval is uninformative; it
               is not evidence that the two trees are equal.
             - Throughput, indicative: 30.37 requests/s on average for B
-              against 29.24 for A (+3.9 %), in line with the mix's CPU per
-              request, 5.9 % lower for the fix per route.
+              against 29.24 for A (+3.9 %); consistent, as an inference, with
+              the mix's CPU per request, 5.9 % lower for the fix per route.
             - All eight passes saturate the web process (115 to 125 % web
               CPU). In this morning's run of the candidate, the passes under
               500 ms ran at 88 to 100 %. Isolation was 100 % and no request
@@ -2732,8 +2732,9 @@ machine):**
                 row rendered once, not this markup on main; comparing the two
                 mixes that difference with the machine's.
               - Observed, not a cause: the web process levels off at about
-                120 % in the slow passes of both runs, and the morning's B
-                passes served about 34.8 requests/s at 88 to 100 %. The
+                120 % in the slow passes of both runs, and the morning's
+                three B passes under 500 ms served about 34.8 requests/s at
+                88 to 100 % (its fourth B pass, at 1.32 s, ran at 119 %). The
                 estimate assumes that the per-route mix at 15 requests/s
                 matches k6's mix and leaves out garbage collection and
                 queueing; it is consistent with the CPU measured, not tested.
