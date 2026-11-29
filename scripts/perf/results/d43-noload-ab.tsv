@@ -1,3 +1,4 @@
 label	pass	arm	tag	p95_ms	p90_ms	med_ms	requests_per_s	failed_pct	checks_pct	isolation_pct	k6_exit	web_cpu_pct	web_mem_median_mib	machine
 d43-noload-ab	p1-A	A	ae25e87	95.36	74.23	37.47	34.87	0.000	100.000	100.000	0	63	410	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473316kB
 d43-noload-ab	p2-B	B	0e45c40	252.86	194.15	74.96	34.92	0.000	100.000	100.000	0	86	874	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473316kB
+d43-noload-ab	p3-B	B	0e45c40	180.58	143.11	61.69	34.91	0.000	100.000	100.000	0	80	1015	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473316kB
