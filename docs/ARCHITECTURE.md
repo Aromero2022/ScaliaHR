@@ -2877,10 +2877,16 @@ machine):**
               in `components/ui/skeleton.tsx`): the list of /employees, the
               dashboard, a profile (/profile and an employee's page) and a
               generic one for the other pages.
-            - While a navigation waits, `main` is `aria-busy`; when the
+            - While a navigation waits, the content is `aria-busy`; when the
               skeleton shows, "Cargando…" is announced once, in a live
-              region that is always in the page; the shimmer stops with
-              `prefers-reduced-motion`.
+              region that is always in `main`, outside the busy content; if
+              the focus was inside the content it hides, it moves to `main`;
+              the shimmer stops with `prefers-reduced-motion`.
+            - The wait also ends on back or forward, on a click on a link to
+              the page already open, and after `SKELETON_GIVE_UP_MS` (10 s,
+              in the same module) without a new URL: a redirect back to the
+              page already open (the pages that `redirect("/dashboard")`
+              without their module) would otherwise leave the skeleton up.
             - A full load (F5) starts no navigation on the client, so it
               shows no skeleton.
             - Which pages keep a loading state: every protected page, on
@@ -3709,6 +3715,12 @@ becomes visible 417 ms after it was inserted (443 ms after the click), the
 page replaces it when the answer arrives (2,094 ms), and with
 `prefers-reduced-motion` it appears the same with no shimmer. Evidence:
 `skeleton/*-linea-de-tiempo.json` and screenshots before and after 400 ms.
+(Annotation, 2026-11-29: the pull request "D43: (protected)/loading.tsx
+(9c)" removes the loading boundary and rewrites `skeleton.spec.ts`, with the
+user's approval, for the client's skeleton: with the same 2 s hold it now
+checks that nothing shows before `SKELETON_DELAY_MS`, that the skeleton then
+appears in the shape of /employees with "Cargando…" announced, and that it goes
+when the page arrives, and that a fast navigation shows nothing. See D36.)
 
 **What the suite found, fixed in this PR:**
 - Grids whose column count followed only the window width, so at 200 % text

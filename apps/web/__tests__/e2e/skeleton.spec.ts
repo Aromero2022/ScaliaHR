@@ -5,9 +5,9 @@
 // when the page arrives; a fast one shows nothing. Here the test, and only the
 // test, holds the server's answer to the navigation to /employees for 2 s
 // (Playwright delays that RSC response; the app is not changed). A sampler
-// records, every frame for 3.2 s from the click, the skeleton (its shape,
-// opacity and shimmer), the live region's text, main's aria-busy and the
-// visible heading. Evidence: skeleton/<label>-linea-de-tiempo.json and two
+// records, every frame for 5 s from the click, the skeleton (its shape,
+// opacity and shimmer), the live region's text, the content's aria-busy and
+// the visible heading. Evidence: skeleton/<label>-linea-de-tiempo.json and two
 // screenshots per run (about 150 and 850 ms after the click; the file names
 // keep D44's -antes-400ms and -despues-400ms), and the skeleton at 360, 768
 // and 1280 px in light and dark (captures/esqueleto/).
@@ -69,10 +69,10 @@ async function sampledClick(page: Page, link: Locator, label: string) {
             opacity: region ? Number(getComputedStyle(region).opacity) : null,
             shimmer: block ? getComputedStyle(block).animationName : null,
             live: main?.querySelector("[aria-live='polite']")?.textContent?.trim() ?? "",
-            busy: main?.getAttribute("aria-busy") === "true",
+            busy: main?.querySelector("[data-navigation-content]")?.getAttribute("aria-busy") === "true",
             heading: heading?.textContent?.trim() ?? null,
           });
-          if (performance.now() - start < 3200) requestAnimationFrame(tick);
+          if (performance.now() - start < 5000) requestAnimationFrame(tick);
           else w.__sampled = true;
         };
         requestAnimationFrame(tick);
@@ -118,7 +118,9 @@ test.describe("esqueleto de cliente en la navegación", () => {
       const t = await sampledClick(page, linkTo(page, "/employees"), reducedMotion === "reduce" ? "movimiento-reducido" : "movimiento");
 
       // Nothing before the threshold: the page the user is on stays (a server loading.tsx drew it at once).
-      for (const s of t.samples.filter((s) => s.t < SKELETON_DELAY_MS)) {
+      const early = t.samples.filter((s) => s.t < SKELETON_DELAY_MS);
+      expect(early.length, "frames sampled before the threshold").toBeGreaterThan(5);
+      for (const s of early) {
         expect(s.skeleton, `no skeleton at ${s.t} ms`).toBe(false);
         expect(s.heading).toBe(t.headingBefore);
       }
@@ -131,7 +133,7 @@ test.describe("esqueleto de cliente en la navegación", () => {
         expect(s.shape, "the shape of /employees").toBe("list");
         expect(s.opacity, "visible as soon as it is drawn").toBe(1);
         expect(s.live, "announced in the live region").toBe("Cargando…");
-        expect(s.busy, "main is aria-busy").toBe(true);
+        expect(s.busy, "the content is aria-busy").toBe(true);
         expect(s.heading, "the previous page is hidden").toBeNull();
         expect(s.shimmer).toBe(reducedMotion === "reduce" ? "none" : "skeleton-shimmer");
       }

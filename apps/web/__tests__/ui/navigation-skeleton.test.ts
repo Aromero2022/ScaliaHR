@@ -13,7 +13,7 @@ vi.mock("next/navigation", () => ({
 
 import { NavigationMain, navigationTarget, skeletonShape, startNavigation } from "@/components/navigation/navigation-skeleton";
 import { SkeletonPage, type SkeletonShape } from "@/components/ui/skeleton";
-import { SKELETON_DELAY_MS } from "@/lib/navigation/skeleton-delay";
+import { SKELETON_DELAY_MS, SKELETON_GIVE_UP_MS } from "@/lib/navigation/skeleton-delay";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -70,19 +70,24 @@ describe("navigationTarget (D36)", () => {
     return navigationTarget(event, at);
   };
 
-  it("is the path of an in-app link, also when the click lands on a child", () => {
+  it("is the path of another page of the app, also when the click lands on a child", () => {
     expect(click({ href: "/employees" })).toBe("/employees");
     expect(click({ href: "/dashboard?x=2" })).toBe("/dashboard");
+    expect(click({ href: "/employees#top" })).toBe("/employees");
   });
 
-  it("is null for clicks that do not navigate in the app", () => {
-    expect(click({ href: "/dashboard?x=1" }), "the same page").toBeNull();
+  it("is null for a link to the page already open", () => {
+    expect(click({ href: "/dashboard?x=1" })).toBeNull();
     expect(click({ href: "/dashboard?x=1#goals" }), "a fragment of the same page").toBeNull();
-    expect(click({ href: "https://example.com/employees" }), "another site").toBeNull();
-    expect(click({ href: "/employees", target: "_blank" }), "a new tab").toBeNull();
-    expect(click({ href: "/employees" }, { ctrlKey: true }), "ctrl+click").toBeNull();
-    expect(click({ href: "/employees" }, { metaKey: true }), "cmd+click").toBeNull();
-    expect(click({ href: "/employees" }, { button: 1 }), "middle button").toBeNull();
+  });
+
+  it("is undefined for clicks that do not navigate in the app", () => {
+    expect(click({ href: "https://example.com/employees" }), "another site").toBeUndefined();
+    expect(click({ href: "/employees", target: "_blank" }), "a new tab").toBeUndefined();
+    expect(click({ href: "/employees", download: "lista.csv" }), "a download").toBeUndefined();
+    expect(click({ href: "/employees" }, { ctrlKey: true }), "ctrl+click").toBeUndefined();
+    expect(click({ href: "/employees" }, { metaKey: true }), "cmd+click").toBeUndefined();
+    expect(click({ href: "/employees" }, { button: 1 }), "middle button").toBeUndefined();
   });
 });
 
@@ -99,18 +104,25 @@ describe("NavigationMain (D36)", () => {
   const main = () => container.querySelector("main")!;
   const live = () => main().querySelector("[aria-live='polite']")!;
   const skeleton = () => main().querySelector("[data-shape]");
-  const content = () => main().querySelector("h1")!.parentElement!;
-  const go = (name: string) => act(() => [...main().querySelectorAll("a")].find((a) => a.textContent === name)!.click());
+  const content = () => main().querySelector("[data-navigation-content]") as HTMLElement;
+  const link = (name: string) => [...main().querySelectorAll("a")].find((a) => a.textContent === name)!;
+  const go = (name: string) => act(() => link(name).click());
+  const idle = () => {
+    expect(skeleton()).toBeNull();
+    expect(content().hasAttribute("aria-busy")).toBe(false);
+    expect(content().hidden).toBe(false);
+    expect(live().textContent).toBe("");
+  };
 
   it("draws the destination's skeleton after SKELETON_DELAY_MS, announces it, and removes it when the page arrives", async () => {
     vi.useFakeTimers();
     await render(page());
     expect(main().id).toBe("contenido");
-    expect(main().hasAttribute("aria-busy")).toBe(false);
-    expect(live().textContent).toBe("");
+    idle();
+    expect(content().contains(live()), "the live region is outside the busy content").toBe(false);
 
     go("Empleados");
-    expect(main().getAttribute("aria-busy")).toBe("true");
+    expect(content().getAttribute("aria-busy")).toBe("true");
     act(() => vi.advanceTimersByTime(SKELETON_DELAY_MS - 1));
     expect(skeleton(), "not before the delay").toBeNull();
     expect(content().hidden).toBe(false);
@@ -123,10 +135,7 @@ describe("NavigationMain (D36)", () => {
 
     nav.pathname = "/employees";
     await render(page());
-    expect(skeleton()).toBeNull();
-    expect(main().hasAttribute("aria-busy")).toBe(false);
-    expect(live().textContent).toBe("");
-    expect(content().hidden).toBe(false);
+    idle();
   });
 
   it("never shows when the page arrives before the delay", async () => {
@@ -137,9 +146,7 @@ describe("NavigationMain (D36)", () => {
     nav.pathname = "/employees";
     await render(page());
     act(() => vi.advanceTimersByTime(SKELETON_DELAY_MS * 4));
-    expect(skeleton()).toBeNull();
-    expect(live().textContent).toBe("");
-    expect(main().hasAttribute("aria-busy")).toBe(false);
+    idle();
   });
 
   it("ends the wait when only the query changes (another page of the list)", async () => {
@@ -152,28 +159,68 @@ describe("NavigationMain (D36)", () => {
     expect(skeleton()!.getAttribute("data-shape")).toBe("list");
     nav.search = "page=2";
     await render(mainWith(createElement("h1", null, "Empleados"), createElement("a", { href: "/employees?page=3" }, "Siguiente")));
-    expect(skeleton()).toBeNull();
+    idle();
+  });
+
+  it("gives up after SKELETON_GIVE_UP_MS when the URL never changes (a redirect back to this page)", async () => {
+    vi.useFakeTimers();
+    await render(page());
+    go("Empleados");
+    act(() => vi.advanceTimersByTime(SKELETON_DELAY_MS));
+    expect(skeleton()).not.toBeNull();
+    act(() => vi.advanceTimersByTime(SKELETON_GIVE_UP_MS - SKELETON_DELAY_MS - 1));
+    expect(skeleton(), "still waiting").not.toBeNull();
+    act(() => vi.advanceTimersByTime(1));
+    idle();
+  });
+
+  it("ends the wait on a click on a link to the page already open, and on back or forward", async () => {
+    vi.useFakeTimers();
+    await render(page());
+    go("Empleados");
+    act(() => vi.advanceTimersByTime(SKELETON_DELAY_MS - 1));
+    go("Inicio");
+    act(() => vi.advanceTimersByTime(SKELETON_DELAY_MS * 4));
+    idle();
+
+    go("Empleados");
+    act(() => vi.advanceTimersByTime(SKELETON_DELAY_MS));
+    expect(skeleton()).not.toBeNull();
+    act(() => window.dispatchEvent(new PopStateEvent("popstate")));
+    idle();
+  });
+
+  it("moves the focus to main when it was inside the content it hides", async () => {
+    vi.useFakeTimers();
+    await render(page());
+    link("Empleados").focus();
+    go("Empleados");
+    expect(document.activeElement).toBe(link("Empleados"));
+    act(() => vi.advanceTimersByTime(SKELETON_DELAY_MS));
+    expect(content().hidden).toBe(true);
+    expect(document.activeElement, "not dropped on the body").toBe(main());
   });
 
   it("waits for navigations without a link too (the command palette's startNavigation)", async () => {
     vi.useFakeTimers();
     await render(page());
     act(() => startNavigation("/profile"));
-    expect(main().getAttribute("aria-busy")).toBe("true");
+    expect(content().getAttribute("aria-busy")).toBe("true");
     act(() => vi.advanceTimersByTime(SKELETON_DELAY_MS));
     expect(skeleton()!.getAttribute("data-shape")).toBe("profile");
-    act(() => startNavigation("/dashboard"));
     nav.pathname = "/profile";
     await render(page());
-    expect(skeleton()).toBeNull();
+    idle();
   });
 
-  it("starts no wait for a link to the page already open", async () => {
+  it("ignores links to the page already open, other sites, bad hrefs and foreign events", async () => {
     vi.useFakeTimers();
     await render(page());
     go("Inicio");
+    act(() => startNavigation("https://example.com/employees"));
+    act(() => startNavigation("http://[bad"));
+    act(() => window.dispatchEvent(new CustomEvent("scalia:navigation-start", { detail: 42 })));
     act(() => vi.advanceTimersByTime(SKELETON_DELAY_MS * 4));
-    expect(skeleton()).toBeNull();
-    expect(main().hasAttribute("aria-busy")).toBe(false);
+    idle();
   });
 });

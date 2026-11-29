@@ -164,8 +164,8 @@
     }
   }
 
-  /* D36: the client's navigation skeleton waits SKELETON_DELAY_MS in its own
-     script, so it shows as soon as it is drawn. */
+  /* D36: NavigationMain waits SKELETON_DELAY_MS with a timer before it draws
+     the skeleton, so here it shows as soon as it is drawn. */
   .skeleton-now .skeleton-region {
     opacity: 1;
     animation: none;

@@ -5,10 +5,11 @@ import { messages } from "@/lib/i18n/es-MX";
 // CSS alone (.skeleton-region starts at opacity 0 and an animation-delay shows
 // it), so no script runs and the nonce CSP of D29 is untouched. The shimmer
 // stops with prefers-reduced-motion (globals.css).
-// D36 (the user's decision of 2026-11-29): the client's navigation skeleton
-// (components/navigation/navigation-skeleton.tsx) times itself with
-// SKELETON_DELAY_MS and shows it at once (.skeleton-now in globals.css), in the
-// shape of the page it is waiting for.
+// D36 (the user's decision of 2026-11-29): the app now draws it only through
+// the client's NavigationMain (components/navigation/navigation-skeleton.tsx),
+// which waits SKELETON_DELAY_MS with a timer and shows it at once inside
+// .skeleton-now (globals.css), in the shape of the page it is waiting for; the
+// 400 ms CSS delay applies only to a SkeletonPage drawn outside .skeleton-now.
 
 export type SkeletonShape = "generic" | "list" | "dashboard" | "profile";
 
