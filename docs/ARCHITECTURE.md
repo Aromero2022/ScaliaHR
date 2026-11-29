@@ -2770,6 +2770,96 @@ machine):**
               The label of the employee number no longer takes the column's
               `font-mono`; its value does. The label's size did not change:
               `text-xs`, as in 9c-pr5.
+          - **Reference full run on this machine (2026-11-28 and 29,
+            decision (b) above; `d36-ref-routes`, `d36-ref-ab`): ae25e87
+            passes and main does not.** The four passes of ae25e87 (the
+            close of 9b) are at 147 to 292 ms, all under 500 ms; the four of
+            main after #92 was merged (ab806d5) are at 1.56 to 6.70 s, all
+            above. The user's instruction for this run (2026-11-28) set the
+            reading of each outcome: if ae25e87 did not get its four passes
+            under 500 ms, this machine does not reach the criterion and
+            where the closing run is done is the user's decision; if
+            ae25e87 passes and main does not, the next part is
+            `(protected)/loading.tsx`, for the user's decision; if both
+            pass, the criterion is met on this machine, for the user's
+            closing decision. This run is the second case: the next part is
+            `(protected)/loading.tsx`, for the user's decision. This
+            investigation stays open and Phase 9c is not marked complete.
+            - Machine: Intel Xeon @ 2.10GHz, 4 vCPU, 16 GB, with the stack
+              and k6 inside, the same model string as in #91 and #92. Every
+              tree was built on one local base image: node:22-alpine from
+              the public ECR mirror, with this container's network CAs,
+              passed as `NODE_IMAGE` (the Dockerfiles do not change).
+            - Per-route CPU first (`route-cpu.sh` at 15 requests/s, one
+              round, in the order ae25e87, e8459db, main):
+
+              | µs per request | ae25e87 | e8459db (D42) | main ab806d5 |
+              |---|---|---|---|
+              | /employees (3) | 33,079 | 35,388 | 39,314 |
+              | mix | 29,212 | 31,233 | 34,522 |
+
+              - The machine measured at the level of #91's series
+                (`d43-routes`: ae25e87 at 34,012 and 30,003, D42 at 35,529
+                and 31,999), within 3 % on both, and not at the slower level
+                of #92's series (D42 at 40,159 and 36,895, means of three
+                rounds). It is one round, so its per-route noise is not
+                measured here; #92's series had −19.0 to +29.1 % per round
+                on the routes its fix does not change.
+              - main is 18.8 % above ae25e87 on /employees (3) and 18.2 %
+                on the mix; 11.1 % and 10.5 % above D42. Indicative: one
+                round in a fixed order, and #92's three rounds put D42's
+                /employees (3) anywhere from 37,357 to 42,665 (about 14 %).
+            - Full run, ABBA then BAAB (`full-ab.sh`, RUNBOOK §9 values:
+              1,150 users, 20–40 s between pages; A is ae25e87, B is main
+              ab806d5). The eight passes ran back to back, with a warm-up at
+              each change of tree, from 23:15 to 00:54 UTC.
+
+              | Pass | Tree | p95 steady | Median | Requests/s | Failed | Checks | k6 exit | Web CPU | Web memory |
+              |---|---|---|---|---|---|---|---|---|---|
+              | 1 | A | 165 ms | 60 ms | 34.85 | 0 % | 100 % | 0 | 79 % | 1,105 MiB |
+              | 2 | B | 1.56 s | 480 ms | 34.40 | 0 % | 100 % | 99 | 110 % | 2,036 MiB |
+              | 3 | B | 3.56 s | 1.75 s | 33.72 | 0 % | 100 % | 99 | 126 % | 1,697 MiB |
+              | 4 | A | 147 ms | 55 ms | 34.93 | 0 % | 100 % | 0 | 78 % | 1,394 MiB |
+              | 5 | B | 4.45 s | 1.69 s | 33.57 | 0 % | 100 % | 99 | 117 % | 2,184 MiB |
+              | 6 | A | 162 ms | 63 ms | 34.93 | 0 % | 100 % | 0 | 82 % | 627 MiB |
+              | 7 | A | 292 ms | 81 ms | 34.88 | 0 % | 100 % | 0 | 90 % | 830 MiB |
+              | 8 | B | 6.70 s | 3.17 s | 32.35 | 0 % | 100 % | 99 | 117 % | 3,375 MiB |
+
+              - ln(B/A) per pair: +2.242 and +3.184 (ABBA), +3.311 and
+                +3.135 (BAAB). Mean +2.968 (ratio 19.45); pooled SD within
+                the two orders of a pair (A first: pairs 1 and 4; B first:
+                pairs 2 and 3) 0.451 with 2 degrees of freedom, SE 0.225;
+                95 % interval with t(2) = 4.303: +1.998 to +3.938. It
+                excludes 0, and the four pairs go the same way: in this
+                series the full run separates main from ae25e87. With
+                main's p95 rising over the run (below), the pairs are not
+                independent and the interval is descriptive; the result
+                does not rest on it, since every pass of each tree is on
+                its side of 500 ms.
+              - ae25e87's passes stay under 100 % web CPU (78 to 90 %; k6
+                exit 0); its pass 7, at 292 ms, ran at 90 %, near
+                saturation for one Node process. main's passes saturate the
+                web process (110 to 126 %; k6 exit 99, the p95 threshold).
+                Isolation was 100 % and no request failed in all eight.
+              - main's p95 rose across the run (1.56, 3.56, 4.45, 6.70 s, a
+                4.3-fold spread), while ae25e87's stayed between 147 and
+                292 ms; ae25e87's highest is also its latest pass, so part
+                of the rise may be drift over the run. The cause is not
+                measured. In saturation the p95 is a queueing figure (the fix's full
+                run above), so the ratio of 19.45 is read as "saturated
+                against not saturated", not as main's cost per request. That
+                cost is the per-route figure above: 18.2 % over ae25e87 on
+                the mix.
+              - main's requests per second also go down with the order of
+                its passes (34.40 to 32.35), and its web memory is higher
+                than ae25e87's (1,697 to 3,375 MiB against 627 to 1,394
+                MiB), the highest in its last pass. Whether main's p95 keeps
+                growing with more passes, and why, is not measured here.
+              - So the limit of 500 ms can be reached on this machine with
+                9b's tree, and main is above it.
+              - Not measured here: D42 (e8459db) in the full run (only per
+                route), main without `loading.tsx`, more than one round per
+                route, and the CPU of the host besides the web container's.
       - "The last ten commits" are counted when the pull request's
         verification table is filled, that is, when the CI of its head
         finishes.

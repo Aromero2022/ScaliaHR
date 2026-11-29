@@ -1,0 +1,9 @@
+label	pass	arm	tag	p95_ms	p90_ms	med_ms	requests_per_s	failed_pct	checks_pct	isolation_pct	k6_exit	web_cpu_pct	web_mem_median_mib	machine
+d36-ref-ab	p1-A	A	ae25e87	165.27	127.16	59.91	34.85	0.000	100.000	100.000	0	79	1105	Intel(R) Xeon(R) Processor @ 2.10GHz|2100MHz|4vCPU|16473316kB
+d36-ref-ab	p2-B	B	ab806d5	1555.72	1341.85	479.72	34.40	0.000	100.000	100.000	99	110	2036	Intel(R) Xeon(R) Processor @ 2.10GHz|2100MHz|4vCPU|16473316kB
+d36-ref-ab	p3-B	B	ab806d5	3560.13	2763.87	1745.63	33.72	0.000	100.000	100.000	99	126	1697	Intel(R) Xeon(R) Processor @ 2.10GHz|2100MHz|4vCPU|16473316kB
+d36-ref-ab	p4-A	A	ae25e87	147.46	116.73	54.79	34.93	0.000	100.000	100.000	0	78	1394	Intel(R) Xeon(R) Processor @ 2.10GHz|2100MHz|4vCPU|16473316kB
+d36-ref-ab	p5-B	B	ab806d5	4445.03	3851.23	1692.16	33.57	0.000	100.000	100.000	99	117	2184	Intel(R) Xeon(R) Processor @ 2.10GHz|2100MHz|4vCPU|16473316kB
+d36-ref-ab	p6-A	A	ae25e87	162.22	130.67	63.34	34.93	0.000	100.000	100.000	0	82	627	Intel(R) Xeon(R) Processor @ 2.10GHz|2100MHz|4vCPU|16473316kB
+d36-ref-ab	p7-A	A	ae25e87	291.60	216.14	81.15	34.88	0.000	100.000	100.000	0	90	830	Intel(R) Xeon(R) Processor @ 2.10GHz|2100MHz|4vCPU|16473316kB
+d36-ref-ab	p8-B	B	ab806d5	6704.55	6473.07	3167.26	32.35	0.000	100.000	100.000	99	117	3375	Intel(R) Xeon(R) Processor @ 2.10GHz|2100MHz|4vCPU|16473316kB
