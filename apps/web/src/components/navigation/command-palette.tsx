@@ -1,7 +1,6 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { startNavigation } from "@/components/navigation/navigation-skeleton";
 import { useEffect, useId, useState } from "react";
 import { clsx } from "clsx";
 import { Dialog } from "@/components/ui/dialog";
@@ -102,7 +101,6 @@ function PaletteBody({ items, people, onGo }: { items: ShellNavItem[]; people: b
 
   function go(option: Option) {
     onGo();
-    startNavigation(option.href);
     router.push(option.href);
   }
 

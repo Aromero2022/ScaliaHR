@@ -2860,41 +2860,6 @@ machine):**
               - Not measured here: D42 (e8459db) in the full run (only per
                 route), main without `loading.tsx`, more than one round per
                 route, and the CPU of the host besides the web container's.
-          - **The user's decision of 2026-11-29 on the page skeleton (pull
-            request "D43: (protected)/loading.tsx (9c)", after #93):** the
-            skeletons stay; what changes is where they are drawn and when
-            they show.
-            - D44's skeleton is kept, now on the client:
-              `(protected)/loading.tsx` stays removed from the server, and
-              `NavigationMain` (`components/navigation/navigation-skeleton.tsx`,
-              the protected layout's `main`) draws it during an in-app
-              navigation, in place of the content, only once the
-              navigation has taken longer than `SKELETON_DELAY_MS`
-              (`lib/navigation/skeleton-delay.ts`, the one constant for the
-              threshold, 300 ms to start with). It goes when the page
-              arrives.
-            - It takes the shape of the page it waits for (`SkeletonPage`
-              in `components/ui/skeleton.tsx`): the list of /employees, the
-              dashboard, a profile (/profile and an employee's page) and a
-              generic one for the other pages.
-            - While a navigation waits, the content is `aria-busy`; when the
-              skeleton shows, "Cargando…" is announced once, in a live
-              region that is always in `main`, outside the busy content; if
-              the focus was inside the content it hides, it moves to `main`;
-              the shimmer stops with `prefers-reduced-motion`.
-            - The wait also ends on back or forward, on a click on a link to
-              the page already open, and after `SKELETON_GIVE_UP_MS` (10 s,
-              in the same module) without a new URL: a redirect back to the
-              page already open (the pages that `redirect("/dashboard")`
-              without their module) would otherwise leave the skeleton up.
-            - A full load (F5) starts no navigation on the client, so it
-              shows no skeleton.
-            - Which pages keep a loading state: every protected page, on
-              the way in through an in-app link or the command palette
-              (which calls `startNavigation` before `router.push`). No page
-              has one of its own. Without one: the search box's query on
-              /employees (the skeleton would hide the field being typed
-              in), back and forward, and the MFA pages' redirects.
       - "The last ten commits" are counted when the pull request's
         verification table is filled, that is, when the CI of its head
         finishes.
@@ -3473,10 +3438,6 @@ time picker of the 9c list waits for its first consumer (Phases 10 and 21).
   opacity 0 and an `animation-delay` shows it), with no script, so it works
   under the nonce CSP of D29; with `prefers-reduced-motion` it has no shimmer.
   `(protected)/loading.tsx` uses it for every protected page.
-  (Annotation, 2026-11-29: the pull request "D43: (protected)/loading.tsx
-  (9c)" removes `(protected)/loading.tsx`; the client's `NavigationMain`
-  draws `SkeletonPage` instead, in the shape of the destination, after
-  `SKELETON_DELAY_MS`. See D36.)
 
 **Adoption:**
 - Login, dashboard, profile, the employee list (`Table`) and detail (`Badge`)
@@ -3715,12 +3676,6 @@ becomes visible 417 ms after it was inserted (443 ms after the click), the
 page replaces it when the answer arrives (2,094 ms), and with
 `prefers-reduced-motion` it appears the same with no shimmer. Evidence:
 `skeleton/*-linea-de-tiempo.json` and screenshots before and after 400 ms.
-(Annotation, 2026-11-29: the pull request "D43: (protected)/loading.tsx
-(9c)" removes the loading boundary and rewrites `skeleton.spec.ts`, with the
-user's approval, for the client's skeleton: with the same 2 s hold it now
-checks that nothing shows before `SKELETON_DELAY_MS`, that the skeleton then
-appears in the shape of /employees with "Cargando…" announced, and that it goes
-when the page arrives, and that a fast navigation shows nothing. See D36.)
 
 **What the suite found, fixed in this PR:**
 - Grids whose column count followed only the window width, so at 200 % text
