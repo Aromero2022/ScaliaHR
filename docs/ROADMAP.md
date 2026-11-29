@@ -324,6 +324,7 @@ La "configuración de empresa (logo, tema...)" se resuelve con un Theme Manager 
 - Pantalla para que un admin con permiso y AAL2 vea las cuentas con login bloqueado por rate limit y las desbloquee, con writeAuditLog().
 - Correo al usuario cuando su cuenta acumula intentos fallidos (vía lib/email), sin revelar si el correo existe a quien intenta entrar.
 - Bloqueo progresivo en lugar de fijo (por ejemplo, 1, 5 y 15 minutos), configurable por tenant.
+- "Olvidé mi contraseña" por autoservicio (revisión de login seguro, 29-11-2026: hoy no existe ningún flujo de recuperación). `resetPasswordForEmail` con PKCE y `/auth/confirm` con `verifyOtp` (enlace de un solo uso, `otp_expiry` de 1 h como máximo), con el rate limiter de D28. La respuesta es siempre "si el correo tiene cuenta, te enviamos un enlace". Después de `updateUser` se cierran las demás sesiones (`signOut({ scope: 'others' })`) y se escribe `writeAuditLog()`. Complementa el reseteo por RH de esta fase; el correo real llega con Resend en la Fase 23.
 
 ---
 
@@ -339,6 +340,7 @@ Catálogo de planes y módulos, alta de clientes por autoservicio con periodo de
 - Conversión de demo a cliente con licencia: activa el export por tenant y los compromisos de RPO/RTO del contrato.
 - Facturación y cobro por adaptador (local/prueba): la activación y suspensión por pago se prueban con la implementación de prueba; el proveedor real se contrata en la Fase 23.
 - El e2e del alta por autoservicio (registro → crear tenant → MFA obligatorio) llega con esta fase. El `onboarding.spec.ts` que lo intentaba recorría rutas que la app no tiene (`/signup`, `/app/onboarding`) y se borró en el PR 5 de la 9c (D44); el alta obligatoria de MFA ya la cubre `mfa-enroll.spec.ts`.
+- Revisión de login seguro (29-11-2026): `createTenant` (`lib/admin/create-tenant.ts`) es una Server Action que usa `adminPrisma` (se salta RLS) y hoy solo exige sesión y rate limit. Con `enable_signup = true` y `enable_confirmations = false` en `supabase/config.toml`, cualquiera podría crear una cuenta y un tenant. Al construir el alta por autoservicio: exigir el correo confirmado (`enable_confirmations = true`, también en el proyecto alojado) y el flujo de alta de esta fase (prueba, CAPTCHA de la Fase 23), o el permiso de la consola de la plataforma para el alta asistida. Con prueba de que una cuenta sin confirmar recibe un rechazo.
 - Al prender o apagar un módulo, llamar revalidateTag(moduleFlagsTag(tenantId)); al suspender un tenant, llamar tenantAccessCache().invalidate(tenantId). Sin esto, un módulo apagado sigue visible hasta 60 s y un tenant suspendido entra hasta 5 s (D35).
 - Desde D57: la licencia de otras apps Scalia por tenant vive en la consola de la plataforma (D12), y la otra app la consulta firmada, sin precios. Precios y planes de esas apps quedan fuera de D57.
 
@@ -426,6 +428,7 @@ Depende de: Workflows (10), Admin Center (11), worker y lib/email (9a), API (13)
 - Baja en EC con motivo y fecha efectiva.
 - Tareas de devolución de equipo y revocación de accesos (sesiones, LMS, integraciones).
 - Desde D34 un JWT revocado sigue pasando el middleware hasta que expira (jwt_expiry 900 s). La baja debe cortar el acceso de inmediato: marca de revocación por usuario leída en el middleware (cacheable como D35) o jwt_expiry menor, con prueba de que un usuario dado de baja recibe 401/redirect en el siguiente request.
+  - Revisión de login seguro (29-11-2026): lo mismo pasa al cerrar sesión. `signOut()` revoca el refresh token, pero `getClaims()` valida el JWT de forma local, así que un access token copiado sigue sirviendo hasta 900 s después de salir. La misma marca debe cubrir el cierre de sesión: comprobar que el `session_id` del token siga en `auth.sessions` (cacheable como D35), y hacer el cierre en una Server Action. Con prueba de que una cookie copiada antes de salir recibe redirect en el siguiente request.
 - Desde D57: el empleado que sale pierde el acceso a las otras apps Scalia (Nexo) al momento, en cuanto llega el aviso de baja de la Fase 13, que cierra su sesión allá y revoca su refresh token. Un token que HR ya emitió vive hasta 900 s (jwt_expiry, D34) mientras no exista la marca de revocación de la viñeta anterior, así que la otra app revisa el estado de la persona antes de una acción sensible.
 - Entrevista de salida y transferencia de conocimiento.
 - Datos de finiquito hacia nómina vía API; integración con nómina por adaptador (local/prueba).
@@ -552,6 +555,7 @@ Depende de: worker y lib/email (9a), Admin Center con "Ver dato sensible" y el r
 - Worker como servicio separado en Railway, con la misma imagen probada en docker-compose (Fase 9a).
 - Réplicas horizontales configuradas en Railway.
 - Límites nativos de Supabase Auth (Fase 9b, D28) activados también en staging y producción, con un 429 comprobado en staging. Como el login y el MFA corren en el servidor, las llamadas a Auth deben mandar la IP del usuario en `Sb-Forwarded-For` (llave secreta y `security_sb_forwarded_for_enabled`); si no, todos los usuarios comparten el límite de la IP del servidor.
+- Revisión de login seguro (29-11-2026): los valores de sesión de `supabase/config.toml` (`jwt_expiry = 900`, `timebox = "24h"`, `inactivity_timeout = "1h"`) solo valen en local. Configurarlos en staging y producción (los límites de sesión requieren plan Pro) y comprobar en staging que una sesión inactiva más de 1 h pide entrar de nuevo.
 - Un proxy delante de la app (Cloudflare o Railway) que escriba `X-Forwarded-For`, del que `lib/rate-limit` toma la IP del cliente (D28).
 - Advisors de seguridad y rendimiento de Supabase en cero en staging y producción, incluida la protección de contraseñas filtradas (D11), que requiere plan Pro.
 - Privilegios por defecto de `supabase_admin` en el proyecto alojado (D46): todavía dan DELETE a anon y authenticated en lo que crea ese rol, y una migración (que corre como `postgres`) no los cambia. Revisarlos y quitarlos si el proyecto lo permite, y confirmar que el test del catálogo (`no-hard-delete.test.ts`) sigue en cero contra staging.
