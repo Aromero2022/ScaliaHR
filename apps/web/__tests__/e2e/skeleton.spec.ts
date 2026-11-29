@@ -3,10 +3,12 @@
 // state: a slow navigation now keeps the page the user is on until the next
 // one arrives, and no skeleton is drawn. Here the test, and only the test,
 // holds the server's answer to one navigation for 2 s (Playwright delays that
-// RSC response; the app is not changed). A sampler records, every frame from
-// the click, whether a skeleton is in the page and which heading main shows.
-// Evidence: skeleton/linea-de-tiempo.json and two screenshots, before and
-// after 400 ms.
+// RSC response; the app is not changed). A sampler records, every frame for
+// 3.2 s from the click, whether a skeleton is in the page and which heading
+// main shows. Evidence, per run (with and without reduced motion):
+// skeleton/<label>-linea-de-tiempo.json and two screenshots, at about 150 and
+// 850 ms after the click (the file names keep D44's -antes-400ms and
+// -despues-400ms, from when the skeleton showed after 400 ms).
 import { writeFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
@@ -20,7 +22,7 @@ async function slowNavigation(page: Page, label: string) {
   const dir = path.join(artifactsDir(), "skeleton");
   mkdirSync(dir, { recursive: true });
   await openProtected(page, "/dashboard");
-  const before = await page.locator("main h1").first().textContent();
+  const before = (await page.locator("main h1").first().textContent())?.trim() ?? null;
   // Hold the navigation's RSC answer for /employees; the router's prefetches go through untouched.
   await page.route(
     (url) => url.pathname === "/employees",
@@ -32,8 +34,9 @@ async function slowNavigation(page: Page, label: string) {
   );
   const link = page.locator("nav[data-collapsed]").getByRole("link", { name: "Empleados" });
   await link.evaluate((a) => {
-    const w = window as unknown as { __samples: Sample[] };
+    const w = window as unknown as { __samples: Sample[]; __sampled: boolean };
     w.__samples = [];
+    w.__sampled = false;
     a.addEventListener(
       "click",
       () => {
@@ -42,9 +45,10 @@ async function slowNavigation(page: Page, label: string) {
           w.__samples.push({
             t: Math.round(performance.now() - start),
             skeleton: !!document.querySelector(".skeleton-region, .skeleton-block"),
-            heading: document.querySelector("main h1")?.textContent ?? null,
+            heading: document.querySelector("main h1")?.textContent?.trim() ?? null,
           });
           if (performance.now() - start < 3200) requestAnimationFrame(tick);
+          else w.__sampled = true;
         };
         requestAnimationFrame(tick);
       },
@@ -57,8 +61,9 @@ async function slowNavigation(page: Page, label: string) {
   await page.waitForTimeout(700);
   await page.screenshot({ path: path.join(dir, `${label}-despues-400ms.png`) });
   await expect(page).toHaveURL(/\/employees$/);
-  await expect(page.locator("main h1")).toBeVisible();
-  await page.waitForTimeout(1500);
+  // The employees page itself, not an error page with the same heading.
+  await expect(page.getByRole("table", { name: "Empleados" })).toBeVisible();
+  await page.waitForFunction(() => (window as unknown as { __sampled: boolean }).__sampled);
   const samples = await page.evaluate(() => (window as unknown as { __samples: Sample[] }).__samples);
   const replaced = samples.find((s) => s.heading !== before);
   const timeline = {
@@ -90,7 +95,7 @@ test.describe("navegación lenta sin estado de carga global", () => {
       for (const s of held) expect(s.heading).toBe(t.headingBefore);
       expect(t.replacedAtMs, "the new page replaces it").not.toBeNull();
       expect(t.replacedAtMs!).toBeGreaterThanOrEqual(HOLD_MS - 100);
-      expect(t.headingAfter).toBeTruthy();
+      expect(t.headingAfter).toBe("Empleados");
       await expect(page.locator(".skeleton-region, .skeleton-block")).toHaveCount(0);
       expect(problems()).toEqual([]);
     });
