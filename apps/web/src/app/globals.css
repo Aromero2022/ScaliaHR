@@ -163,6 +163,13 @@
       animation: none;
     }
   }
+
+  /* D36: the client's navigation skeleton waits SKELETON_DELAY_MS in its own
+     script, so it shows as soon as it is drawn. */
+  .skeleton-now .skeleton-region {
+    opacity: 1;
+    animation: none;
+  }
 }
 
 @keyframes skeleton-reveal {

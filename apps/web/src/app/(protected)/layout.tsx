@@ -7,6 +7,7 @@ import { NAV_ITEMS, filterNavByFlags } from "@/lib/navigation/nav-config";
 import { SIDEBAR_COOKIE, isSidebarCollapsed } from "@/lib/navigation/shell";
 import { DockNav, RailNav, SidebarNav, SignOutButton, type ShellNavItem } from "@/components/navigation/app-navigation";
 import { CommandPalette } from "@/components/navigation/command-palette";
+import { NavigationMain } from "@/components/navigation/navigation-skeleton";
 import { CurrentUserUnavailable, getCurrentUser, type CurrentUser } from "@/lib/auth/current-user";
 import { MotionProvider } from "@/components/ui/motion";
 import { ToastProvider } from "@/components/ui/toast";
@@ -86,13 +87,10 @@ export default async function ProtectedLayout({
       <div className="flex">
         <SidebarNav items={items} initialCollapsed={collapsed} />
         <RailNav items={items} />
-        <main
-          id="contenido"
-          tabIndex={-1}
-          className="min-w-0 flex-1 px-4 pt-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] focus:outline-none md:px-6 md:pb-8 xl:px-8"
-        >
+        {/* D36: the client draws the page skeleton of a slow in-app navigation. */}
+        <NavigationMain className="min-w-0 flex-1 px-4 pt-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] focus:outline-none md:px-6 md:pb-8 xl:px-8">
           {children}
-        </main>
+        </NavigationMain>
       </div>
       <DockNav items={items} />
     </div>

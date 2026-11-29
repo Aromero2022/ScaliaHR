@@ -2860,6 +2860,35 @@ machine):**
               - Not measured here: D42 (e8459db) in the full run (only per
                 route), main without `loading.tsx`, more than one round per
                 route, and the CPU of the host besides the web container's.
+          - **The user's decision of 2026-11-29 on the page skeleton (pull
+            request "D43: (protected)/loading.tsx (9c)", after #93):** the
+            skeletons stay; what changes is where they are drawn and when
+            they show.
+            - D44's skeleton is kept, now on the client:
+              `(protected)/loading.tsx` stays removed from the server, and
+              `NavigationMain` (`components/navigation/navigation-skeleton.tsx`,
+              the protected layout's `main`) draws it during an in-app
+              navigation, in place of the content, only once the
+              navigation has taken longer than `SKELETON_DELAY_MS`
+              (`lib/navigation/skeleton-delay.ts`, the one constant for the
+              threshold, 300 ms to start with). It goes when the page
+              arrives.
+            - It takes the shape of the page it waits for (`SkeletonPage`
+              in `components/ui/skeleton.tsx`): the list of /employees, the
+              dashboard, a profile (/profile and an employee's page) and a
+              generic one for the other pages.
+            - While a navigation waits, `main` is `aria-busy`; when the
+              skeleton shows, "Cargando…" is announced once, in a live
+              region that is always in the page; the shimmer stops with
+              `prefers-reduced-motion`.
+            - A full load (F5) starts no navigation on the client, so it
+              shows no skeleton.
+            - Which pages keep a loading state: every protected page, on
+              the way in through an in-app link or the command palette
+              (which calls `startNavigation` before `router.push`). No page
+              has one of its own. Without one: the search box's query on
+              /employees (the skeleton would hide the field being typed
+              in), back and forward, and the MFA pages' redirects.
       - "The last ten commits" are counted when the pull request's
         verification table is filled, that is, when the CI of its head
         finishes.
@@ -3438,6 +3467,10 @@ time picker of the 9c list waits for its first consumer (Phases 10 and 21).
   opacity 0 and an `animation-delay` shows it), with no script, so it works
   under the nonce CSP of D29; with `prefers-reduced-motion` it has no shimmer.
   `(protected)/loading.tsx` uses it for every protected page.
+  (Annotation, 2026-11-29: the pull request "D43: (protected)/loading.tsx
+  (9c)" removes `(protected)/loading.tsx`; the client's `NavigationMain`
+  draws `SkeletonPage` instead, in the shape of the destination, after
+  `SKELETON_DELAY_MS`. See D36.)
 
 **Adoption:**
 - Login, dashboard, profile, the employee list (`Table`) and detail (`Badge`)
