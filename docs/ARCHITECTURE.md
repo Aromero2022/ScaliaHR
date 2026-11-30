@@ -2879,9 +2879,17 @@ machine):**
               (ae25e87's mix at 24,315 µs here against 29,212 there, 20 %
               more), so these series are compared only with one another.
             - What changed against that reference run: the machine, not the
-              code. Main here is e2c9d29, #93's merge, which adds only #93's
-              docs and result files to ab806d5, the main that failed there
-              (1.56 to 6.70 s). The same main passes here.
+              code. Main here is e2c9d29, #93's merge; `git diff --stat
+              ab806d5 e2c9d29` shows three files, `docs/ARCHITECTURE.md`,
+              `scripts/perf/results/d36-ref-ab.tsv` and `d36-ref-routes.tsv`,
+              and no file of the app, so it is the same app as ab806d5, the
+              main that failed there (1.56 to 6.70 s). The same app passes
+              here. Why a machine about 20 % faster takes main's p95 from
+              seconds to 236–374 ms is not established: there main saturated
+              the web process (110 to 126 % web CPU), here it ran at 83 to
+              89 %, and a queue that builds past saturation can account for
+              a gap that size; that is consistent with the CPU figures, not
+              measured as the cause.
             - The earlier runs on a 2.30 GHz machine (2026-11-27, the
               ROADMAP's 9c table) were #88's tree, before #92: it did not
               pass then. Different trees on similar machines, not an A/B.
@@ -2902,7 +2910,8 @@ machine):**
               - Removing `loading.tsx` saves no measured CPU: without it the
                 mix is 3.5 % above main (+7.2, +4.3 and −0.9 % per round). The
                 plain mean of the eight routes, without the page mix's
-                weights, reads the same: 23,638, 26,154 and 27,014 µs.
+                weights, reads the same: 23,638, 26,154 and 27,014 µs for
+                ae25e87, main and no loading, means of the three rounds.
               - Per route, the tree without `loading.tsx` against main
                 ranged from −8.2 to +12.3 % per round: the spread is of the
                 size of these differences.
@@ -2962,10 +2971,10 @@ machine):**
                 four passes are at 236 to 374 ms, all under 500 ms; the
                 highest is 126 ms below the limit (a margin of 25 %). They
                 ran at 83 to 89 % web CPU with k6 exit 0, below the 110 to
-                126 % of the saturated runs; pass 5 (374 ms, 89 %) is near
+                126 % of the saturated runs. Pass 5 (374 ms, 89 %) is near
                 saturation for one Node process, like ae25e87's pass 7 at
-                90 % in the reference run;
-                ae25e87's ran at 83 to 94 ms and 62 to 66 %. The margin rests
+                90 % in the reference run. ae25e87's passes ran at 83 to 94
+                ms and 62 to 66 %. The margin rests
                 on four passes, and its highest is a B-first pass.
                 Isolation was 100 % and no request failed in all eight.
               - Main's web memory: 883 to 1,674 MiB, against ae25e87's 385
