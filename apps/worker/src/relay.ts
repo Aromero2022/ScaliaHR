@@ -1,4 +1,5 @@
 import type { PgBoss } from "pg-boss";
+import { z } from "zod";
 import { errorFields, log } from "./log.js";
 import { QUEUES } from "./queues.js";
 
@@ -22,13 +23,15 @@ export interface Relay {
   stop(): Promise<void>;
 }
 
+const ClaimedRows = z.array(z.object({ id: z.guid(), expired: z.boolean() }));
+
 export function startOutboxRelay(boss: PgBoss, { intervalMs = 5_000, batchSize = 50 }: RelayOptions = {}): Relay {
   let running: Promise<number> | null = null;
   let stopped = false;
 
   const pass = async (): Promise<number> => {
     const { rows } = await boss.getDb().executeSql("SELECT id, expired FROM public.notification_outbox_claim($1)", [batchSize]);
-    const claimed = rows as { id: string; expired: boolean }[];
+    const claimed = ClaimedRows.parse(rows);
     const expired = claimed.filter((row) => row.expired).length;
     if (expired > 0) log("warn", "outbox.expired", { count: expired });
 

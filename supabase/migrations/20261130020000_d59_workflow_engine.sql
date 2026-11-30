@@ -483,7 +483,12 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'workflow.no_published_version';
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM public.users u WHERE u.tenant_id = v_session.tenant_id AND u.id = p_subject_user_id) THEN
+  -- A deleted or anonymized person is never the subject of a new request.
+  IF NOT EXISTS (
+    SELECT 1 FROM public.users u
+    WHERE u.tenant_id = v_session.tenant_id AND u.id = p_subject_user_id
+      AND u.deleted_at IS NULL AND NOT u.is_anonymized)
+  THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'workflow.invalid_subject';
   END IF;
   v_first := public.workflow_next_position(v_session.tenant_id, v_definition.id, 0);
@@ -1025,7 +1030,9 @@ BEGIN
 
   -- D59: the workflow log is immutable for the app, but the person's comments,
   -- the comments on requests about the person and any comment that names
-  -- them are suppressed (this function's owner is outside RLS).
+  -- them are suppressed (this function's owner is outside RLS). A comment
+  -- names them when a value appears as a whole word, so anonymizing "Eva"
+  -- does not wipe every comment that says "nueva".
   UPDATE public.workflow_actions wa SET comment = '[suprimido]'
   WHERE wa.tenant_id = v_tenant_id AND wa.comment IS NOT NULL AND wa.comment <> '[suprimido]'
     AND (
@@ -1034,7 +1041,10 @@ BEGIN
         SELECT r.id FROM public.workflow_requests r
         WHERE r.tenant_id = v_tenant_id AND r.subject_user_id = p_user_id)
       OR (v_needles IS NOT NULL AND EXISTS (
-        SELECT 1 FROM unnest(v_needles) n WHERE position(lower(n) IN lower(wa.comment)) > 0))
+        SELECT 1 FROM unnest(v_needles) n
+        WHERE wa.comment ~* ('(^|[^[:alnum:]_])'
+                             || regexp_replace(n, '([^[:alnum:][:space:]])', '\\\1', 'g')
+                             || '($|[^[:alnum:]_])')))
     );
 
   -- D59: the person no longer acts on any step. A request left with no live

@@ -317,6 +317,10 @@ irreversible suppression step** of an ARCO cancellation, not its first step.
   line), all other ids and audit rows.
 - Since D57 the email is the token in lower case, `anon-xxxxxxxx@removed.local`,
   because `public.users.email` is stored as `lower(btrim(email))`.
+- Since D59 the workflow log's comments are suppressed too: the person's own,
+  those on requests about the person, and any comment where one of the
+  person's values appears as a whole word. The person's live step
+  assignments are released.
 
 **Pendiente — Fase 20 (DRTM):** bloqueo previo a la supresión según la LFPDPPP 2025 y
 plazos de conservación de LFT art. 804, LSS art. 15 y CFF. Validar plazos con
@@ -6995,8 +6999,10 @@ decided, including some items from "Not now":
     the single source of the job record is Phase 14's.
   - An RBP role names the members of the groups granted it whose grant's
     population includes the subject, tested with
-    `rbp_target_in_population()`, the check `can()` uses (D47), so the
-    population is never built per member.
+    `rbp_target_in_population()`, the check `can()` uses (D47). That check
+    still builds each member's population (the functions are not inlined),
+    so a role granted over everyone to a large group costs members × people
+    inside the request's lock; see the open items.
   - A dynamic group names its `group_members`, and a person names that user.
   - Only people who are active, not deleted or anonymized, and have an
     account are assigned.
@@ -7097,7 +7103,8 @@ decided, including some items from "Not now":
   `pgboss` beyond what PUBLIC reads, and that it is a member of no role.
 - **ARCO (D10):** `anonymize_user` replaces with `[suprimido]` the person's
   workflow comments, the comments on requests about the person and any
-  comment that names them. The function's owner is outside RLS, so the
+  comment that names them, as a whole word: anonymizing "Eva" leaves a
+  comment that says "nueva". The function's owner is outside RLS, so the
   log's RESTRICTIVE policies do not stop it. It also releases the person's
   live assignments, so no step waits on someone who can no longer act.
 - **Still open, with where each one enters:**
@@ -7108,8 +7115,12 @@ decided, including some items from "Not now":
     `approve`. Until then no object applies a change on approval.
   - The inbox's reads and the D47 decision for assignees: PR 3.
   - Preferences, unsubscribing and a suppressed state for the outbox: PR 4.
-  - Retention of the outbox's closed rows: with PR 4, or before the first
-    customer.
+  - Retention of the outbox's closed rows: PR 4.
+  - Resolving an RBP role without building each member's population: before
+    the first customer, measured with a large group.
+  - A request about a person who is later anonymized or deleted stays open:
+    the first change flow's apply hook refuses it. New requests already
+    refuse such a subject (`workflow.invalid_subject`).
   - Skipping a step whose only approver is the initiator: a later decision.
   - Reassigning a step whose approvers can no longer act (anonymized,
     terminated or deleted after it was assigned): PR 3, with the inbox and

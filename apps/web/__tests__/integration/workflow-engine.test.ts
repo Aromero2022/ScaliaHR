@@ -650,11 +650,15 @@ describe("workflow engine: the log's integrity (D59)", () => {
 });
 
 describe("workflow engine: ARCO (D10, D59)", () => {
-  it("anonymize_user suppresses the person's workflow comments and the comments on requests about them", async () => {
+  it("anonymize_user suppresses the person's workflow comments, those about them and those that name them as a word", async () => {
     const subject = await world.addMember(a.id, "employee");
+    await db.query("UPDATE public.users SET first_name = 'Eva' WHERE id = $1", [subject.userId]);
     const id = await start(a, subject, "person", subject.userId, `Soy ${subject.email}`);
     await act(a, approver, "workflow_comment", id, "Comentario del aprobador");
     const other = await start(a, a.employee, "group", a.employee.userId, "Sin datos de la persona");
+    // On a request about someone else: a comment that names the person, and one that only contains "eva".
+    await act(a, a.employee, "workflow_comment", other, "Lo revisó Eva, de acuerdo");
+    await act(a, a.employee, "workflow_comment", other, "Una nueva evaluación esta semana");
     const { rows: [arco] } = await db.query<{ id: string }>(
       `INSERT INTO public.arco_requests (tenant_id, requester_id, subject_id, request_type, description, due_date)
        VALUES ($1, $2, $2, 'cancelacion', 'Integration fixture', DATE '2026-12-31') RETURNING id`,
@@ -664,8 +668,10 @@ describe("workflow engine: ARCO (D10, D59)", () => {
     expect(error).toBeNull();
     expect((await db.query("SELECT comment FROM public.workflow_actions WHERE request_id = $1 ORDER BY created_at", [id])).rows)
       .toEqual([{ comment: "[suprimido]" }, { comment: "[suprimido]" }]);
-    expect((await db.query("SELECT comment FROM public.workflow_actions WHERE request_id = $1", [other])).rows)
-      .toEqual([{ comment: "Sin datos de la persona" }]);
+    expect((await db.query("SELECT comment FROM public.workflow_actions WHERE request_id = $1 ORDER BY created_at, id", [other])).rows)
+      .toEqual([{ comment: "Sin datos de la persona" }, { comment: "[suprimido]" }, { comment: "Una nueva evaluación esta semana" }]);
+    // An anonymized person is never the subject of a new request.
+    await engineRejects(start(a, a.employee, "person", subject.userId), "workflow.invalid_subject");
     await act(a, a.employee, "workflow_cancel", other, null);
   });
 

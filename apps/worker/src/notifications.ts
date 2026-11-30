@@ -116,9 +116,10 @@ const TEXTS: Record<Locale, Record<NotificationEvent, { title: string; body: str
 };
 
 const ACTION_LABEL: Record<Locale, string> = { es: "Abrir ScaliaHR", en: "Open ScaliaHR" };
-const SENT_ON: Record<Locale, (when: string) => string> = {
-  es: (when) => `Solicitud enviada el ${when}.`,
-  en: (when) => `Request sent on ${when}.`,
+// The moment of the event that produced the notice (the outbox row), not of the submission.
+const NOTICE_ON: Record<Locale, (when: string) => string> = {
+  es: (when) => `Fecha del aviso: ${when}.`,
+  en: (when) => `Notice date: ${when}.`,
 };
 
 /** The tenant's time zone (D42) if it is a valid IANA zone, otherwise the seed's default (America/Mexico_City). */
@@ -249,7 +250,7 @@ export async function deliverNotification(outboxId: string, deps: NotificationDe
         template: "notification",
         data: {
           title: text.title,
-          body: `${text.body}\n\n${SENT_ON[locale](formatMoment(new Date(row.created_at), row.time_zone ?? DEFAULT_TIME_ZONE, locale))}`,
+          body: `${text.body}\n\n${NOTICE_ON[locale](formatMoment(new Date(row.created_at), row.time_zone ?? DEFAULT_TIME_ZONE, locale))}`,
           actionUrl: url,
           actionLabel: ACTION_LABEL[locale],
         },

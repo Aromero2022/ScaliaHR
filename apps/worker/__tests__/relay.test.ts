@@ -38,14 +38,14 @@ describe("outbox relay pass (D59)", () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     const { boss, sent } = fakeBoss(
       [
-        { id: "a", expired: false },
-        { id: "b", expired: false },
-        { id: "c", expired: false },
-        { id: "x", expired: true },
+        { id: "00000000-0000-4000-8000-00000000000a", expired: false },
+        { id: "00000000-0000-4000-8000-00000000000b", expired: false },
+        { id: "00000000-0000-4000-8000-00000000000c", expired: false },
+        { id: "00000000-0000-4000-8000-0000000000ff", expired: true },
       ],
       async (id) => {
-        if (id === "a") throw new Error("connection reset");
-        return id === "b" ? null : id;
+        if (id === "00000000-0000-4000-8000-00000000000a") throw new Error("connection reset");
+        return id === "00000000-0000-4000-8000-00000000000b" ? null : id;
       },
     );
     const relay = startOutboxRelay(boss, { intervalMs: 3_600_000 });
@@ -53,10 +53,10 @@ describe("outbox relay pass (D59)", () => {
     await relay.stop();
 
     // The expired row is not handed to the queue.
-    expect(sent).toEqual(["a", "b", "c"]);
+    expect(sent).toEqual(["00000000-0000-4000-8000-00000000000a", "00000000-0000-4000-8000-00000000000b", "00000000-0000-4000-8000-00000000000c"]);
     expect(events(err)).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ event: "outbox.send_failed", outboxId: "a" }),
+        expect.objectContaining({ event: "outbox.send_failed", outboxId: "00000000-0000-4000-8000-00000000000a" }),
         expect.objectContaining({ event: "outbox.expired", count: 1, level: "warn" }),
       ]),
     );
@@ -71,8 +71,8 @@ describe("outbox relay pass (D59)", () => {
     });
     const { boss, sent } = fakeBoss(
       [
-        { id: "a", expired: false },
-        { id: "b", expired: false },
+        { id: "00000000-0000-4000-8000-00000000000a", expired: false },
+        { id: "00000000-0000-4000-8000-00000000000b", expired: false },
       ],
       async (id) => {
         await gate;
@@ -82,7 +82,7 @@ describe("outbox relay pass (D59)", () => {
     const relay = startOutboxRelay(boss, { intervalMs: 3_600_000 });
     const pass = relay.tick();
     // The pass is sending its first row when the worker stops.
-    await vi.waitFor(() => expect(sent).toEqual(["a"]));
+    await vi.waitFor(() => expect(sent).toEqual(["00000000-0000-4000-8000-00000000000a"]));
     let stopped = false;
     const stopping = relay.stop().then(() => {
       stopped = true;
@@ -93,7 +93,7 @@ describe("outbox relay pass (D59)", () => {
     await stopping;
     // The row in flight finishes; the rest wait for their lease.
     expect(await pass).toBe(1);
-    expect(sent).toEqual(["a"]);
+    expect(sent).toEqual(["00000000-0000-4000-8000-00000000000a"]);
     expect(await relay.tick()).toBe(0);
   });
 });
