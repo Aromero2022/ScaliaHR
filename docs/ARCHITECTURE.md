@@ -4557,6 +4557,11 @@ opens a `Dialog` (D43) with a combobox over two groups.
     the URL; an invalid id or an email show no one).
 - Actions ("Tomar Acción para…") come with the workflow engine (Phase 10) or
   the Admin Center (Phase 11).
+- **Since D59's PR 5:** ⌘K runs the workflow actions over «Mis pendientes»
+  (approve, send back, reject and comment, each confirmed) and has a third
+  group with its own title (D59, «Also: workflow actions in ⌘K»). "Tomar
+  Acción para…" on a person and the direct profile with a permission check
+  per result are still open.
 
 **Icon-only navigation at 200 %:** the collapsed sidebar and the rail now
 scroll their list in its own box, so every module and "Cerrar sesión" stay
@@ -7381,6 +7386,90 @@ decided:
     preferences: they are not notices.
   - Whether the critical notices are exempt from the LFPDPPP objection is
     for legal counsel to confirm (compliance table).
+
+**Also: workflow actions in ⌘K (Phase 10, PR 5, 2026-11-30; no migration).**
+What PR 5 decided:
+
+- **The read:** ⌘K reads «Mis pendientes» once per opening with
+  `listMyPending()`, a Server Action that only reads, in the inbox's own
+  `inbox/actions.ts`:
+  - It spends one token of the api bucket with `limitRead()` (D28), as
+    "Tomar Acción"'s lists do (D45). Then it reads the session's employee
+    row with `currentUserOrError()` and calls the inbox's `loadInbox()`.
+    That goes through the session's client, so RLS of PR 3 decides what
+    each person reads. No grant, policy, function or table is added.
+  - It takes no input. The palette matches the search in the browser
+    (accents and case ignored), so what the person types is never sent.
+    With an empty search it lists the 5 most recently changed.
+  - It hands the palette only `id, title, subjectName, status, role,
+    actions`: no dates (no time-zone read, D42), no log.
+  - A failed read is `safeError()`'s message with the request id, shown in
+    the group and said aloud, never "nothing pending" (D45).
+  - Not chosen: rows from the protected layout (`loadInbox` on every
+    navigation, stale after a soft one, a failed read inside the layout),
+    and a route like `/api/colleagues` (a new HTTP surface for a read that
+    has nothing to abort per keystroke).
+- **What may be done:** each inbox row now carries `actions`,
+  `allowedActions()` over the person's live assignments, the same input the
+  request's page uses. The rows cost no extra query, and an integration test
+  checks that the row and the page agree for every role.
+  - The palette runs four of them: approve, send back, reject and comment.
+  - Delegating (it needs a person), resubmitting and cancelling stay on the
+    request's page. The palette says so and links to it.
+  - The engine checks everything again. A step that stopped being the
+    person's between the read and the confirmation (a delegation in another
+    tab, a decision by someone else) is refused with its message and the
+    request id.
+- **One Dialog, three views** (list, request, confirmation), not a dialog
+  inside a dialog:
+  - The combobox exists only in the list. Each other view is a `section`
+    named by its heading, with at most one primary button: approving, or
+    confirming.
+  - Esc steps back one view and is ignored while an action runs. In the
+    search box, Esc first empties a non-empty search (the search field's
+    own behaviour) and then closes the palette.
+  - Focus:
+    - in the request's view, on its heading;
+    - in the confirmation, on the comment;
+    - going back, on the control that opened the view, or the heading if
+      a new read took it away.
+  - The action runs in `CommandPalette`, which stays mounted. It waits for
+    `revalidatePath`'s refresh, then closes the palette and shows the
+    toast (role="status", polite, D43). The native dialog gives the focus
+    back to what had it; if the new state removed it, the focus goes to
+    `main#contenido`.
+  - An error stays in the confirmation as `role="alert"`, with no toast,
+    and the list is read again. An empty comment on «Comentar» is not sent.
+  - No animation between views (D51); buttons are 44 px and wrap; tested at
+    360, 768 and 1280 px in both themes with reduced motion.
+- **Amending D49:** ⌘K has three groups, «Ir a», «Mis pendientes» and
+  «Personas». Its title and its field are "Buscar secciones, pendientes y
+  personas" (WCAG 2.4.6). Esc steps back inside it.
+- **Tests:**
+  - unit tests of the matching and the commands (jsdom) and of
+    `listMyPending`;
+  - integration against the local database: the row's and the page's
+    actions agree; tenant B's users get nothing while A has open requests;
+    no session is a failure with the request id;
+  - e2e `command-palette-inbox.spec.ts`: search and approve with the
+    keyboard; the engine's "not your step" after a delegation in another
+    tab; the initiator only comments; screenshots in
+    `docs/capturas/f10-pr5/`.
+  - The setup starts two more requests, E and F, so D stays pending for
+    the screenshots.
+- **Accepted:**
+  - Closing the palette with its × while an action runs: a success still
+    ends in its toast, an error is not shown (as on the request's page).
+  - Past `INBOX_LIMIT` the palette searches the most recent requests.
+  - Server Actions run one at a time per page, so a read still running
+    delays the first action.
+  - Up to five queries per opening, on top of the helper's cost that D59
+    already leaves for k6.
+- **Still open:** "Tomar Acción para…" on a person and opening the
+  person's profile straight from ⌘K, with a permission check per result in
+  `/api/colleagues` (D49). PR 5 brought only the workflow actions over
+  «Mis pendientes», as asked; the phase of the other two is still to be
+  decided.
 
 ---
 

@@ -163,6 +163,18 @@ describe("the inbox's reads per role and state (D59, PR 3)", () => {
     expect(await loadRequest(outsider.userId, randomUUID())).toEqual({ data: null, failure: null });
   });
 
+  it("offers in the inbox's rows (⌘K, PR 5) the same actions as on the request's page", async () => {
+    for (const user of [a.employee, approverOne, approverTwo, contributor, ccPerson, outsider]) {
+      as(user);
+      const inbox = await loadInbox(user.userId);
+      expect(inbox.failure, user.email).toBeNull();
+      for (const row of inbox.data?.rows ?? []) {
+        const detail = await loadRequest(user.userId, row.id);
+        expect(row.actions, `${user.email} on ${row.id === pendingId ? "pending" : "sent back"}`).toEqual(detail.data?.actions);
+      }
+    }
+  });
+
   it("drops a closed request from every inbox and offers nothing on it, while its people still read it", async () => {
     await asApp(a, approverOne, "SELECT public.workflow_reject($1, 'No procede')", [pendingId]);
     for (const user of [a.employee, approverOne, contributor, ccPerson]) {

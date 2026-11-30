@@ -42,7 +42,7 @@ export async function actOnRequest(
  * palette matches the search in the browser. A failed read is an error with
  * the request id, never an empty list.
  */
-export async function listMyPending(): Promise<WorkflowResult<{ items: PendingItem[]; truncated: boolean }>> {
+export async function listMyPending(): Promise<WorkflowResult<{ items: PendingItem[] }>> {
   const limited = await limitRead();
   if (limited) return { success: false, error: limited };
   const { user, error } = await currentUserOrError();
@@ -55,9 +55,8 @@ export async function listMyPending(): Promise<WorkflowResult<{ items: PendingIt
   return {
     success: true,
     data: {
-      // Only what the palette shows: no dates (D42), no log.
+      // Only what the palette shows: no dates (D42), no log. Past INBOX_LIMIT the palette searches the most recent ones.
       items: inbox.data.rows.map(({ id, title, subjectName, status, role, actions }) => ({ id, title, subjectName, status, role, actions })),
-      truncated: inbox.data.truncated,
     },
   };
 }
