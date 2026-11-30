@@ -412,10 +412,12 @@ export const messages = {
     invalidSubject: "La persona no pertenece a esta empresa.",
     alreadyStarted: "Este cambio ya tiene una solicitud.",
     alreadyOpen: "Esta persona ya tiene una solicitud abierta de este tipo.",
-    noAssignee: "No hay a quién asignar el siguiente paso de este workflow. Revisa su configuración en Administración.",
+    noAssignee:
+      "La solicitud no puede avanzar: no hay a quién asignar el siguiente paso de este workflow. Revisa su configuración en Administración.",
     notFound: "La solicitud no existe o no está disponible.",
     invalidState: "La solicitud ya no admite esta acción.",
     notYourStep: "Esta solicitud no espera una acción tuya.",
+    notInitiator: "Solo quien inició la solicitud puede hacer esto.",
     invalidDelegate: "No se puede delegar a esa persona.",
     commentRequired: "Escribe un comentario.",
     invalidInput: "Revisa los datos de la solicitud.",

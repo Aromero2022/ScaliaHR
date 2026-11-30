@@ -11,7 +11,8 @@
 --      longer holds UPDATE on that column.
 --   2. workflow_request_assignees: who each step was assigned to (approvers,
 --      contributors and CC), resolved when the request reaches the step.
---      Closed to every role of the app until the inbox (PR 3).
+--      Closed to every role of the app; the inbox (PR 3) decides what
+--      assignees may read.
 --   3. workflow_actions.assignee_id: the assignment an action was taken
 --      under (NULL for the initiator's actions).
 --   4. One open request per subject and object type.
@@ -21,7 +22,9 @@
 --      delegate, resubmit and cancel. Each writes its log row and its outbox
 --      rows in the same transaction.
 --   7. Worker functions (worker_app only): claim, delivery context and mark.
---   8. anonymize_user (D10) suppresses the workflow comments of the person.
+--   8. anonymize_user (D10) suppresses the comments the person wrote, the
+--      comments on requests about the person and any comment that names
+--      them, and releases the person's live assignments.
 --
 -- D22: additive, except that UPDATE (updated_at) is revoked on the three
 -- configuration tables; no running code writes them (they have no screen).
@@ -73,6 +76,7 @@ CREATE TABLE public.workflow_request_assignees (
   updated_at             timestamptz NOT NULL DEFAULT now(),
   released_at            timestamptz,
   CONSTRAINT workflow_request_assignees_tenant_id_id_key UNIQUE (tenant_id, id),
+  CONSTRAINT workflow_request_assignees_request_id_id_key UNIQUE (tenant_id, request_id, id),
   CONSTRAINT workflow_request_assignees_request_fkey FOREIGN KEY (tenant_id, request_id)
     REFERENCES public.workflow_requests (tenant_id, id),
   CONSTRAINT workflow_request_assignees_user_fkey FOREIGN KEY (tenant_id, user_id)
@@ -81,7 +85,8 @@ CREATE TABLE public.workflow_request_assignees (
     REFERENCES public.users (tenant_id, id),
   CONSTRAINT workflow_request_assignees_delegation CHECK (
     delegated_from_user_id IS NULL OR (kind = 'approver' AND delegated_from_user_id <> user_id)
-  )
+  ),
+  CONSTRAINT workflow_request_assignees_released CHECK (released_at IS NULL OR released_at >= created_at)
 );
 
 CREATE UNIQUE INDEX workflow_request_assignees_live_key
@@ -104,10 +109,21 @@ CREATE POLICY workflow_request_assignees_no_direct_access ON public.workflow_req
   USING (false) WITH CHECK (false);
 
 -- ─── 3. The capacity of each action ────────────────────────────────────────
+-- The assignment must belong to the same request. An approver's actions
+-- always carry it; the initiator's submit and cancel never do; a comment
+-- carries it unless the initiator wrote it.
 ALTER TABLE public.workflow_actions ADD COLUMN assignee_id uuid;
 ALTER TABLE public.workflow_actions ADD CONSTRAINT workflow_actions_assignee_fkey
-  FOREIGN KEY (tenant_id, assignee_id) REFERENCES public.workflow_request_assignees (tenant_id, id);
-CREATE INDEX idx_workflow_actions_assignee ON public.workflow_actions (tenant_id, assignee_id);
+  FOREIGN KEY (tenant_id, request_id, assignee_id)
+  REFERENCES public.workflow_request_assignees (tenant_id, request_id, id);
+ALTER TABLE public.workflow_actions ADD CONSTRAINT workflow_actions_assignee_capacity CHECK (
+  CASE
+    WHEN action IN ('approve', 'reject', 'send_back', 'delegate') THEN assignee_id IS NOT NULL
+    WHEN action IN ('submit', 'cancel') THEN assignee_id IS NULL
+    ELSE true
+  END
+);
+CREATE INDEX idx_workflow_actions_assignee ON public.workflow_actions (tenant_id, request_id, assignee_id);
 
 -- ─── 4. One open request per subject and object type ───────────────────────
 -- Two pending changes of one kind for one person would overwrite each other.
@@ -122,8 +138,10 @@ ALTER TABLE public.notification_outbox ADD CONSTRAINT notification_outbox_event_
     'workflow.rejected', 'workflow.sent_back', 'workflow.cancelled', 'workflow.commented'
   )
 );
--- When the relay last handed the row to pg-boss; a row is handed again only
--- after its lease (1 hour, longer than the queue's retries) runs out.
+-- When the relay last handed the row to pg-boss. A row is handed again only
+-- after its lease (15 minutes) runs out, so a pass that failed half way is
+-- retried soon. The lease does not prevent a second job: the job id is the
+-- row id, and pg-boss ignores a send whose id it already has.
 ALTER TABLE public.notification_outbox ADD COLUMN relayed_at timestamptz;
 CREATE INDEX idx_notification_outbox_pending ON public.notification_outbox (created_at)
   WHERE status = 'pending';
@@ -156,7 +174,8 @@ DECLARE
   v_actor  uuid;
 BEGIN
   -- A pooled connection keeps an empty setting after a transaction that set
-  -- claims; requesting_tenant_id() cannot read that, so it is no session.
+  -- claims; requesting_tenant_id() would raise on that empty value, so it is
+  -- no session.
   IF nullif(current_setting('request.jwt.claims', true), '') IS NULL THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'workflow.no_session';
   END IF;
@@ -233,8 +252,7 @@ AS $$
     FROM public.role_grants rg
     JOIN public.group_members gm ON gm.tenant_id = rg.tenant_id AND gm.group_id = rg.granted_group_id
     WHERE p_type = 'rbp_role' AND rg.tenant_id = p_tenant_id AND rg.role_id = p_role_id
-      AND p_subject_id IN (
-        SELECT public.rbp_population_user_ids(p_tenant_id, gm.user_id, rg.target_population::text))
+      AND public.rbp_target_in_population(p_tenant_id, gm.user_id, p_subject_id, rg.target_population::text)
     UNION ALL
     SELECT gm.user_id FROM public.group_members gm
     WHERE p_type = 'dynamic_group' AND gm.tenant_id = p_tenant_id AND gm.group_id = p_group_id
@@ -271,9 +289,12 @@ AS $$
 $$;
 
 -- Takes the request to a step: resolves and stores its approvers,
--- contributors and CC and notifies the first two. The approvers never
--- include the subject or the initiator; with none left the call fails and
--- its whole transaction rolls back, so no request waits on nobody.
+-- contributors and CC, and notifies the approvers (workflow.assigned) and the
+-- contributors (workflow.contributor); CC are notified when the step is
+-- approved. The approvers never include the subject or the initiator; with
+-- none left the call fails and its whole transaction rolls back, so no
+-- request waits on nobody (an approval that would reach such a step fails
+-- the same way, and the request stays where it was).
 CREATE FUNCTION public.workflow_enter_step(p_tenant_id uuid, p_request_id uuid, p_position integer)
 RETURNS void
 LANGUAGE plpgsql
@@ -289,9 +310,15 @@ DECLARE
 BEGIN
   SELECT * INTO v_request FROM public.workflow_requests r
   WHERE r.tenant_id = p_tenant_id AND r.id = p_request_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'workflow.not_found';
+  END IF;
   SELECT * INTO v_step FROM public.workflow_steps s
   WHERE s.tenant_id = p_tenant_id AND s.definition_id = v_request.definition_id
     AND s.position = p_position AND s.deleted_at IS NULL;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'workflow.no_steps';
+  END IF;
 
   INSERT INTO public.workflow_request_assignees (tenant_id, request_id, step_position, kind, assignee_type, user_id)
   SELECT p_tenant_id, p_request_id, p_position, 'approver', v_step.assignee_type, a.id
@@ -327,7 +354,7 @@ BEGIN
 END;
 $$;
 
--- The first live step of a definition, or NULL.
+-- The first live step after position p_after, or NULL.
 CREATE FUNCTION public.workflow_next_position(p_tenant_id uuid, p_definition_id uuid, p_after integer)
 RETURNS integer
 LANGUAGE sql
@@ -340,7 +367,8 @@ AS $$
     AND s.deleted_at IS NULL AND s.position > p_after;
 $$;
 
--- The caller's live approver assignment on the request's current step, or NULL.
+-- The caller's live assignment of the given kinds on the request's current
+-- step, approver first, or NULL.
 CREATE FUNCTION public.workflow_my_assignment(
   p_tenant_id uuid, p_request public.workflow_requests, p_actor_id uuid, p_kinds public.workflow_assignment_kind[]
 )
@@ -354,7 +382,7 @@ AS $$
   WHERE a.tenant_id = p_tenant_id AND a.request_id = p_request.id
     AND a.step_position = p_request.current_step_position
     AND a.user_id = p_actor_id AND a.released_at IS NULL AND a.kind = ANY (p_kinds)
-  ORDER BY a.kind
+  ORDER BY (a.kind <> 'approver'), a.kind
   LIMIT 1;
 $$;
 
@@ -432,7 +460,9 @@ REVOKE ALL ON FUNCTION public.workflow_notify_approvers(uuid, public.workflow_re
 -- The engine's entry points (prisma_app only).
 
 -- Starts a request on the published version of a workflow, for one change
--- (p_object_id) about one person, and takes it to its first step.
+-- (p_object_id) about one person, and takes it to its first step. The
+-- calling flow authorizes the actor over the subject and the object (can(),
+-- D47) and checks that the object exists; the engine does not know it.
 CREATE FUNCTION public.workflow_start(p_code text, p_object_id uuid, p_subject_user_id uuid, p_comment text DEFAULT NULL)
 RETURNS uuid
 LANGUAGE plpgsql
@@ -471,8 +501,10 @@ BEGIN
     GET STACKED DIAGNOSTICS v_constraint = CONSTRAINT_NAME;
     IF v_constraint = 'workflow_requests_one_per_object_key' THEN
       RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'workflow.already_started';
+    ELSIF v_constraint = 'workflow_requests_one_open_key' THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'workflow.already_open';
     END IF;
-    RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'workflow.already_open';
+    RAISE;
   END;
 
   PERFORM public.workflow_log(v_session.tenant_id, v_request, 'submit', v_session.actor_id, NULL, p_comment);
@@ -588,7 +620,8 @@ END;
 $$;
 
 -- A comment from the initiator or from an approver or contributor of the
--- current step, while the request is open; the initiator is notified when
+-- current step, while the request is open (on a request sent back, only the
+-- initiator: its assignments were released); the initiator is notified when
 -- someone else writes.
 CREATE FUNCTION public.workflow_comment(p_request_id uuid, p_comment text)
 RETURNS public.workflow_request_status
@@ -688,12 +721,15 @@ BEGIN
   SELECT * INTO v_session FROM public.workflow_session();
   v_request := public.workflow_lock_request(v_session.tenant_id, p_request_id);
   IF v_request.initiator_user_id <> v_session.actor_id THEN
-    RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'workflow.not_your_step';
+    RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'workflow.not_initiator';
   END IF;
   IF v_request.status <> 'sent_back' THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'workflow.invalid_state';
   END IF;
   v_first := public.workflow_next_position(v_session.tenant_id, v_request.definition_id, 0);
+  IF v_first IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'workflow.no_steps';
+  END IF;
   UPDATE public.workflow_requests r SET current_step_position = v_first
   WHERE r.tenant_id = v_session.tenant_id AND r.id = v_request.id
   RETURNING * INTO v_request;
@@ -718,7 +754,7 @@ BEGIN
   SELECT * INTO v_session FROM public.workflow_session();
   v_request := public.workflow_lock_request(v_session.tenant_id, p_request_id);
   IF v_request.initiator_user_id <> v_session.actor_id THEN
-    RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'workflow.not_your_step';
+    RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'workflow.not_initiator';
   END IF;
   IF v_request.status NOT IN ('pending', 'sent_back') THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'workflow.invalid_state';
@@ -751,41 +787,59 @@ GRANT EXECUTE ON FUNCTION public.workflow_cancel(uuid, text) TO prisma_app;
 
 -- ─── 7. Worker functions (worker_app only) ─────────────────────────────────
 -- Claims up to p_limit pending rows for the relay, oldest first. A row the
--- relay handed over in the last hour is skipped (its job is still in the
--- queue or retrying); a pending row older than a day is closed as failed
--- with outbox.expired, so a lost job is never sent days later.
+-- relay handed over in the last 15 minutes is skipped (its job is in the
+-- queue or retrying; handing it again is harmless, see relayed_at). A pending
+-- row older than a day is closed as failed with outbox.expired, so a lost job
+-- is never sent days later; those rows come back with expired = true, for
+-- the relay to count.
 CREATE FUNCTION public.notification_outbox_claim(p_limit integer)
-RETURNS SETOF uuid
+RETURNS TABLE (id uuid, expired boolean)
 LANGUAGE plpgsql
 VOLATILE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
+DECLARE
+  v_limit integer := least(greatest(coalesce(p_limit, 1), 1), 500);
 BEGIN
-  UPDATE public.notification_outbox o SET status = 'failed', processed_at = now(), error_code = 'outbox.expired'
-  WHERE o.status = 'pending' AND o.created_at < now() - interval '1 day';
+  RETURN QUERY
+  WITH stale AS (
+    SELECT o.id FROM public.notification_outbox o
+    WHERE o.status = 'pending' AND o.created_at < now() - interval '1 day'
+    ORDER BY o.created_at
+    LIMIT v_limit
+    FOR UPDATE SKIP LOCKED
+  ), closed AS (
+    UPDATE public.notification_outbox o
+    SET status = 'failed', processed_at = now(), error_code = 'outbox.expired'
+    FROM stale WHERE o.id = stale.id
+    RETURNING o.id
+  )
+  SELECT closed.id, true FROM closed;
 
   RETURN QUERY
   WITH claimed AS (
     SELECT o.id FROM public.notification_outbox o
-    WHERE o.status = 'pending' AND (o.relayed_at IS NULL OR o.relayed_at < now() - interval '1 hour')
+    WHERE o.status = 'pending' AND o.created_at >= now() - interval '1 day'
+      AND (o.relayed_at IS NULL OR o.relayed_at < now() - interval '15 minutes')
     ORDER BY o.created_at
-    LIMIT least(greatest(coalesce(p_limit, 1), 1), 500)
+    LIMIT v_limit
     FOR UPDATE SKIP LOCKED
   ), relayed AS (
     UPDATE public.notification_outbox o SET relayed_at = now()
     FROM claimed WHERE o.id = claimed.id
     RETURNING o.id
   )
-  SELECT relayed.id FROM relayed;
+  SELECT relayed.id, false FROM relayed;
 END;
 $$;
 
 -- What the worker needs to deliver one row, with an explicit outcome:
 -- 'deliver', 'skip' (no longer pending: never send twice), or a permanent
 -- failure ('tenant.suspended', 'recipient.inactive'). The recipient's
--- address is returned only to deliver an email. Phase 12 adds D58's
--- authorized list of TEST and DEV here.
+-- address is returned only for a pending email row to an active recipient
+-- of an active tenant. Phase 12 will add D58's authorized list of TEST and
+-- DEV here.
 CREATE FUNCTION public.notification_delivery(p_outbox_id uuid)
 RETURNS TABLE (
   outcome text, tenant_id uuid, tenant_slug text, channel public.notification_channel, event_type text,
@@ -848,7 +902,8 @@ GRANT EXECUTE ON FUNCTION public.notification_delivery(uuid) TO worker_app;
 GRANT EXECUTE ON FUNCTION public.notification_outbox_mark(uuid, public.notification_outbox_status, text) TO worker_app;
 
 -- ─── 8. ARCO (D10) ──────────────────────────────────────────────────────────
--- anonymize_user as of D57, plus the suppression of workflow comments.
+-- anonymize_user as of D57, plus the suppression of workflow comments and the
+-- release of the person's live assignments.
 CREATE OR REPLACE FUNCTION public.anonymize_user(p_user_id uuid, p_arco_request_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -981,6 +1036,12 @@ BEGIN
       OR (v_needles IS NOT NULL AND EXISTS (
         SELECT 1 FROM unnest(v_needles) n WHERE position(lower(n) IN lower(wa.comment)) > 0))
     );
+
+  -- D59: the person no longer acts on any step. A request left with no live
+  -- approver waits for its initiator to cancel it, or for the reassignment
+  -- the inbox brings (PR 3).
+  UPDATE public.workflow_request_assignees a SET released_at = v_now
+  WHERE a.tenant_id = v_tenant_id AND a.user_id = p_user_id AND a.released_at IS NULL;
 
   PERFORM public.write_audit_log(
     v_tenant_id,

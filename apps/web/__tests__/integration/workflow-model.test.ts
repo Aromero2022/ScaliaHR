@@ -45,6 +45,7 @@ interface Fixtures {
   publishedStepId: string;
   publishedParticipantId: string;
   requestId: string;
+  assigneeId: string;
   actionId: string;
   managerRequestId: string;
   managerActionId: string;
@@ -123,6 +124,12 @@ async function createFixtures(t: TestTenant): Promise<Fixtures> {
   };
   const [requestId, actionId] = await request(t.employee.userId);
   const [managerRequestId, managerActionId] = await request(t.manager.userId);
+  // An approver's actions name the assignment they were taken under (PR 2).
+  const assigneeId = await one(
+    `INSERT INTO public.workflow_request_assignees (tenant_id, request_id, step_position, kind, assignee_type, user_id)
+     VALUES ($1, $2, 1, 'approver', 'direct_manager', $3) RETURNING id`,
+    [t.id, requestId, t.manager.userId],
+  );
   const outboxId = await one(
     `INSERT INTO public.notification_outbox (tenant_id, recipient_user_id, channel, event_type, workflow_request_id)
      VALUES ($1, $2, 'email', 'workflow.assigned', $3) RETURNING id`,
@@ -130,7 +137,7 @@ async function createFixtures(t: TestTenant): Promise<Fixtures> {
   );
   return {
     code, draftId, draftStepId, draftParticipantId, publishedId, publishedStepId, publishedParticipantId,
-    requestId, actionId, managerRequestId, managerActionId, outboxId,
+    requestId, actionId, managerRequestId, managerActionId, outboxId, assigneeId,
   };
 }
 
@@ -372,7 +379,7 @@ describe("workflow model: tenant isolation (D59)", () => {
     const step = "INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type, role_id, group_id, user_id) VALUES ($1, $2, 3, $3, $4, $5, $6)";
     const participant = "INSERT INTO public.workflow_step_participants (tenant_id, step_id, participant_role, assignee_type, role_id, group_id, user_id) VALUES ($1, $2, 'cc', $3, $4, $5, $6)";
     const request = "INSERT INTO public.workflow_requests (tenant_id, definition_id, object_type, object_id, initiator_user_id, subject_user_id) VALUES ($1, $2, 'ec_personal_information', $3, $4, $5)";
-    const action = "INSERT INTO public.workflow_actions (tenant_id, request_id, step_position, action, actor_user_id, delegate_to_user_id) VALUES ($1, $2, 1, $3, $4, $5)";
+    const action = "INSERT INTO public.workflow_actions (tenant_id, request_id, step_position, action, actor_user_id, delegate_to_user_id, assignee_id) VALUES ($1, $2, 1, $3, $4, $5, $6)";
     const outbox = "INSERT INTO public.notification_outbox (tenant_id, recipient_user_id, channel, event_type, workflow_request_id) VALUES ($1, $2, 'email', 'workflow.assigned', $3)";
     const cases: [string, unknown[], string][] = [
       [step, [a.id, fb.draftId, "direct_manager", null, null, null], "workflow_steps_definition_fkey"],
@@ -387,9 +394,12 @@ describe("workflow model: tenant isolation (D59)", () => {
       [request, [a.id, fb.publishedId, randomUUID(), a.employee.userId, a.admin.userId], "workflow_requests_definition_fkey"],
       [request, [a.id, fa.publishedId, randomUUID(), b.employee.userId, a.admin.userId], "workflow_requests_initiator_fkey"],
       [request, [a.id, fa.publishedId, randomUUID(), a.employee.userId, b.employee.userId], "workflow_requests_subject_fkey"],
-      [action, [a.id, fb.requestId, "approve", a.manager.userId, null], "workflow_actions_request_fkey"],
-      [action, [a.id, fa.requestId, "approve", b.manager.userId, null], "workflow_actions_actor_fkey"],
-      [action, [a.id, fa.requestId, "delegate", a.manager.userId, b.manager.userId], "workflow_actions_delegate_fkey"],
+      [action, [a.id, fb.requestId, "submit", a.manager.userId, null, null], "workflow_actions_request_fkey"],
+      [action, [a.id, fa.requestId, "submit", b.manager.userId, null, null], "workflow_actions_actor_fkey"],
+      [action, [a.id, fa.requestId, "delegate", a.manager.userId, b.manager.userId, fa.assigneeId], "workflow_actions_delegate_fkey"],
+      // An assignment of another request, or of another tenant (PR 2).
+      [action, [a.id, fa.managerRequestId, "approve", a.manager.userId, null, fa.assigneeId], "workflow_actions_assignee_fkey"],
+      [action, [a.id, fa.requestId, "approve", a.manager.userId, null, fb.assigneeId], "workflow_actions_assignee_fkey"],
       [outbox, [a.id, b.manager.userId, null], "notification_outbox_recipient_fkey"],
       [outbox, [a.id, a.manager.userId, fb.requestId], "notification_outbox_request_fkey"],
     ];
@@ -811,8 +821,8 @@ describe("workflow model: constraints (D59)", () => {
   });
 
   it("requires the delegate of a delegation and the text of a comment", async () => {
-    const action = `INSERT INTO public.workflow_actions (tenant_id, request_id, step_position, action, actor_user_id, delegate_to_user_id, comment)
-                    VALUES ($1, $2, 1, $3, $4, $5, $6)`;
+    const action = `INSERT INTO public.workflow_actions (tenant_id, request_id, step_position, action, actor_user_id, delegate_to_user_id, comment, assignee_id)
+                    VALUES ($1, $2, 1, $3, $4, $5, $6, $7)`;
     const bad: [unknown[], string][] = [
       [["delegate", null, null], "workflow_actions_delegate"],
       [["approve", a.admin.userId, null], "workflow_actions_delegate"],
@@ -820,7 +830,7 @@ describe("workflow model: constraints (D59)", () => {
       [["comment", null, null], "workflow_actions_comment"],
     ];
     for (const [[type, delegate, comment], constraint] of bad) {
-      await rejects(db.query(action, [a.id, fa.requestId, type, a.manager.userId, delegate, comment]), { code: "23514", constraint }, `${type} ${constraint}`);
+      await rejects(db.query(action, [a.id, fa.requestId, type, a.manager.userId, delegate, comment, fa.assigneeId]), { code: "23514", constraint }, `${type} ${constraint}`);
     }
   });
 

@@ -8,14 +8,21 @@ import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
  * D59 (Phase 10, PR 2): the workflow engine against the local database.
  * The functions run as prisma_app with the session's claims, as
  * lib/workflows/engine.ts calls them: a full flow per approver type, every
- * action, tenant isolation, an actor who is not on the step, no request
- * without an approver, the log's and the outbox's rows written in the same
- * transaction, the privileges of every function, and the web layer (zod, the
- * rate limiter, the controlled errors with the request id).
+ * action, tenant isolation, an actor who is not on the step (a contributor,
+ * a CC, an earlier step's approver, someone else), the initiator never an
+ * approver, no request without an approver, the log's and the outbox's rows
+ * written in the same transaction, the log's integrity, the privileges of
+ * every function, ARCO, and the web layer (zod, the rate limiter, the
+ * controlled errors with the request id).
  */
 
 const env = integrationEnv();
 process.env.DATABASE_URL = env.prismaAppDbUrl;
+// The worker's connection string comes from the environment: only ever a local database.
+const workerDbUrl = process.env.WORKER_TEST_DB_URL ?? "";
+if (!["127.0.0.1", "localhost"].includes(new URL(workerDbUrl).hostname)) {
+  throw new Error("WORKER_TEST_DB_URL must point at the local database (supabase start)");
+}
 
 const mockGetClaims = vi.fn();
 vi.mock("@/lib/supabase/claims", () => ({
@@ -192,6 +199,8 @@ beforeAll(async () => {
   await definition(a, "person", [{ type: "person", user: approver.userId }]);
   await definition(a, "inactive-person", [{ type: "person", user: inactive.userId }]);
   await definition(a, "no-steps", []);
+  // The second step names someone who cannot act: an approval can never reach it.
+  await definition(a, "dead-end", [{ type: "person", user: approver.userId }, { type: "person", user: inactive.userId }]);
   // The same code in tenant B: another workflow.
   await definition(b, "person", [{ type: "person", user: b.manager.userId }]);
 });
@@ -376,7 +385,7 @@ describe("workflow engine: actions and who may take them (D59)", () => {
 
   it("cancel: only the initiator, only while open; the approvers are told", async () => {
     const id = await start(a, a.employee, "group", a.employee.userId);
-    await engineRejects(act(a, groupOne, "workflow_cancel", id, null), "workflow.not_your_step");
+    await engineRejects(act(a, groupOne, "workflow_cancel", id, null), "workflow.not_initiator");
     expect(await act(a, a.employee, "workflow_cancel", id, "Ya no aplica")).toBe("cancelled");
     expect((await request(id)).completed_at).not.toBeNull();
     expect((await outbox(id)).filter((o) => o.event_type === "workflow.cancelled").map((o) => o.recipient_user_id).sort())
@@ -392,7 +401,8 @@ describe("workflow engine: actions and who may take them (D59)", () => {
     for (const [user, fn] of [[outsider, "workflow_approve"], [a.employee, "workflow_approve"], [a.manager, "workflow_reject"], [groupOne, "workflow_send_back"]] as const) {
       await engineRejects(act(a, user, fn, id, null), "workflow.not_your_step");
     }
-    await engineRejects(act(a, approver, "workflow_resubmit", id, null), "workflow.not_your_step");
+    await engineRejects(act(a, approver, "workflow_resubmit", id, null), "workflow.not_initiator");
+    await engineRejects(act(a, outsider, "workflow_delegate", id, delegate.userId, null), "workflow.not_your_step");
     expect((await log(id)).length).toBe(actions);
     expect((await outbox(id)).length).toBe(notices);
     expect(await request(id)).toMatchObject({ status: "pending" });
@@ -401,16 +411,29 @@ describe("workflow engine: actions and who may take them (D59)", () => {
 
   it("two approvers of one step at the same time: one acts, the other is refused", async () => {
     const id = await start(a, a.employee, "group", a.employee.userId);
+    const { rows: [{ pid }] } = await app2.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
     await app.query("BEGIN");
-    await app.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: groupOne.authId, tenant_id: a.id, role: "authenticated" })]);
-    await app.query("SELECT public.workflow_approve($1, NULL)", [id]);
-    // The second approver's call, on another connection, waits on the request's row lock.
-    const second = as(a, groupTwo, "SELECT public.workflow_approve($1, NULL)", [id], app2).then(
-      () => "approved",
-      (error: { message: string }) => error.message,
-    );
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    await app.query("COMMIT");
+    let committed = false;
+    let second: Promise<string> | undefined;
+    try {
+      await app.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: groupOne.authId, tenant_id: a.id, role: "authenticated" })]);
+      await app.query("SELECT public.workflow_approve($1, NULL)", [id]);
+      // The second approver's call, on another connection, waits on the request's row lock.
+      second = as(a, groupTwo, "SELECT public.workflow_approve($1, NULL)", [id], app2).then(
+        () => "approved",
+        (error: { message: string }) => error.message,
+      );
+      for (let waited = 0; ; waited += 25) {
+        const { rows } = await db.query("SELECT wait_event_type FROM pg_stat_activity WHERE pid = $1", [pid]);
+        if (rows[0]?.wait_event_type === "Lock") break;
+        if (waited > 5_000) throw new Error("the second approval never waited on the lock");
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      await app.query("COMMIT");
+      committed = true;
+    } finally {
+      if (!committed) await app.query("ROLLBACK");
+    }
     // Once the first commits, the second finds the request closed.
     expect(await second).toBe("workflow.invalid_state");
     expect((await log(id)).map((x) => x.action)).toEqual(["submit", "approve"]);
@@ -438,14 +461,108 @@ describe("workflow engine: actions and who may take them (D59)", () => {
     await act(a, a.employee, "workflow_cancel", other, null);
     await act(a, a.employee, "workflow_cancel", first.id, null);
   });
+
+  it("a contributor or a CC never decides; an approver whose step ended no longer acts", async () => {
+    const id = await start(a, a.employee, "managers", a.employee.userId);
+    for (const user of [contributor, ccPerson]) {
+      for (const fn of ["workflow_approve", "workflow_reject", "workflow_send_back"]) {
+        await engineRejects(act(a, user, fn, id, null), "workflow.not_your_step");
+      }
+      await engineRejects(act(a, user, "workflow_delegate", id, delegate.userId, null), "workflow.not_your_step");
+    }
+    expect(await act(a, a.manager, "workflow_approve", id, null)).toBe("pending");
+    for (const fn of ["workflow_approve", "workflow_reject", "workflow_send_back"]) {
+      await engineRejects(act(a, a.manager, fn, id, null), "workflow.not_your_step");
+    }
+    // The first step's contributor is not on the second step.
+    await engineRejects(act(a, contributor, "workflow_comment", id, "Tarde"), "workflow.not_your_step");
+    expect((await log(id)).map((x) => x.action)).toEqual(["submit", "approve"]);
+    await act(a, a.employee, "workflow_cancel", id, null);
+  });
+
+  it("the initiator is never an approver, even when the step names them", async () => {
+    const before = await db.query("SELECT count(*)::int AS n FROM public.workflow_requests WHERE tenant_id = $1", [a.id]);
+    // The manager starts a change about the employee: the first step would be the manager.
+    await engineRejects(start(a, a.manager, "managers", a.employee.userId), "workflow.no_assignee");
+    // The approver of "person" starts a change about someone else.
+    await engineRejects(start(a, approver, "person", a.employee.userId), "workflow.no_assignee");
+    const after = await db.query("SELECT count(*)::int AS n FROM public.workflow_requests WHERE tenant_id = $1", [a.id]);
+    expect(after.rows[0].n).toBe(before.rows[0].n);
+    // In a group, the initiator is left out and the other member takes the step.
+    const id = await start(a, groupOne, "group", a.employee.userId);
+    expect((await liveAssignees(id)).map((x) => x.user_id)).toEqual([groupTwo.userId]);
+    await act(a, groupOne, "workflow_cancel", id, null);
+  });
+
+  it("delegation and resubmission: only the step's approver, never to another approver of it, only the initiator", async () => {
+    const id = await start(a, a.employee, "group", a.employee.userId);
+    await engineRejects(act(a, outsider, "workflow_delegate", id, delegate.userId, null), "workflow.not_your_step");
+    await engineRejects(act(a, groupOne, "workflow_delegate", id, groupTwo.userId, null), "workflow.invalid_delegate");
+    expect(await act(a, groupOne, "workflow_send_back", id, null)).toBe("sent_back");
+    await engineRejects(act(a, groupOne, "workflow_resubmit", id, null), "workflow.not_initiator");
+    await engineRejects(act(a, groupOne, "workflow_delegate", id, delegate.userId, null), "workflow.invalid_state");
+    // Sent back, the step's assignments are released: only the initiator may comment.
+    await engineRejects(act(a, groupOne, "workflow_comment", id, "Hola"), "workflow.not_your_step");
+    expect(await act(a, a.employee, "workflow_comment", id, "Lo corrijo")).toBe("sent_back");
+    expect((await log(id)).map((x) => x.action)).toEqual(["submit", "send_back", "comment"]);
+    await act(a, a.employee, "workflow_cancel", id, null);
+  });
+
+  it("a request sent back from a later step starts again at the first one, with its people resolved again", async () => {
+    const id = await start(a, a.employee, "managers", a.employee.userId);
+    await act(a, a.manager, "workflow_approve", id, null);
+    expect(await act(a, director, "workflow_send_back", id, "Falta un dato")).toBe("sent_back");
+    expect(await request(id)).toMatchObject({ status: "sent_back", current_step_position: 20 });
+    expect(await act(a, a.employee, "workflow_resubmit", id, null)).toBe("pending");
+    expect(await request(id)).toMatchObject({ status: "pending", current_step_position: 10 });
+    expect((await liveAssignees(id)).map((x) => `${x.kind}:${x.user_id}`).sort()).toEqual(
+      [`approver:${a.manager.userId}`, `contributor:${contributor.userId}`, `cc:${ccPerson.userId}`].sort(),
+    );
+    await engineRejects(act(a, director, "workflow_approve", id, null), "workflow.not_your_step");
+    expect((await log(id)).map((x) => `${x.action}:${x.step_position}`)).toEqual(["submit:10", "approve:10", "send_back:20", "submit:10"]);
+    await act(a, a.employee, "workflow_cancel", id, null);
+  });
+
+  it("an approval that would reach a step with nobody to act fails, and the request stays at its step", async () => {
+    const id = await start(a, a.employee, "dead-end", a.employee.userId);
+    const actions = (await log(id)).length;
+    const notices = (await outbox(id)).length;
+    await engineRejects(act(a, approver, "workflow_approve", id, null), "workflow.no_assignee");
+    expect(await request(id)).toMatchObject({ status: "pending", current_step_position: 10 });
+    expect((await liveAssignees(id)).map((x) => x.user_id)).toEqual([approver.userId]);
+    expect((await log(id)).length).toBe(actions);
+    expect((await outbox(id)).length).toBe(notices);
+    // The approver can still decide otherwise.
+    expect(await act(a, approver, "workflow_reject", id, "No puede avanzar")).toBe("rejected");
+  });
 });
 
 describe("workflow engine: tenant isolation and the session (D59)", () => {
+  it("resolves approvers only among the tenant's own people", async () => {
+    const resolve = (tenant: string, type: string, role: string | null, group: string | null, user: string | null, subject: string) =>
+      db.query("SELECT * FROM public.workflow_resolve_assignees($1, $2, $3, $4, $5, $6) AS id", [tenant, type, role, group, user, subject]);
+    expect((await resolve(a.id, "direct_manager", null, null, null, a.employee.userId)).rows).toEqual([{ id: a.manager.userId }]);
+    for (const [type, role, group, user] of [
+      ["direct_manager", null, null, null],
+      ["second_manager", null, null, null],
+      ["rbp_role", hrRoleId, null, null],
+      ["dynamic_group", null, groupId, null],
+      ["person", null, null, approver.userId],
+    ] as const) {
+      // A's person as the subject in B.
+      expect((await resolve(b.id, type, role, group, user, a.employee.userId)).rows, type).toEqual([]);
+      // A's role, group or person named in B.
+      if (role ?? group ?? user) expect((await resolve(b.id, type, role, group, user, b.employee.userId)).rows, type).toEqual([]);
+    }
+  });
+
   it("another tenant's request does not exist for the caller, and its people are not subjects", async () => {
     const id = await start(a, a.employee, "person", a.employee.userId);
     await engineRejects(act(b, b.manager, "workflow_approve", id, null), "workflow.not_found");
     await engineRejects(act(b, b.employee, "workflow_cancel", id, null), "workflow.not_found");
     await engineRejects(start(b, b.employee, "person", a.employee.userId), "workflow.invalid_subject");
+    // A code published only in A does not exist in B.
+    await engineRejects(start(b, b.employee, "group", b.employee.userId), "workflow.no_published_version");
     // The same code in B is B's own workflow, with B's approver.
     const inB = await start(b, b.employee, "person", b.employee.userId);
     expect((await liveAssignees(inB)).map((x) => x.user_id)).toEqual([b.manager.userId]);
@@ -479,7 +596,7 @@ describe("workflow engine: tenant isolation and the session (D59)", () => {
   it("the roles of the app reach the engine only through prisma_app", async () => {
     const { error } = await a.employee.client.rpc("workflow_start", { p_code: "person", p_object_id: randomUUID(), p_subject_user_id: a.employee.userId });
     expect(error?.code).toBe("42501");
-    const worker = new pg.Client({ connectionString: process.env.WORKER_TEST_DB_URL });
+    const worker = new pg.Client({ connectionString: workerDbUrl });
     await worker.connect();
     try {
       await expect(worker.query("SELECT public.workflow_approve($1, NULL)", [randomUUID()])).rejects.toMatchObject({ code: "42501" });
@@ -501,8 +618,34 @@ describe("workflow engine: tenant isolation and the session (D59)", () => {
     await app.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: a.employee.authId, tenant_id: a.id, role: "authenticated" })]);
     await expect(app.query("UPDATE public.workflow_actions SET comment = 'otra' WHERE request_id = $1", [id])).rejects.toMatchObject({ code: "42501" });
     await app.query("ROLLBACK");
+    await app.query("BEGIN");
+    await app.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: a.employee.authId, tenant_id: a.id, role: "authenticated" })]);
+    await expect(app.query("DELETE FROM public.workflow_actions WHERE request_id = $1", [id])).rejects.toMatchObject({ code: "42501" });
+    await app.query("ROLLBACK");
     expect((await db.query("SELECT comment FROM public.workflow_actions WHERE request_id = $1", [id])).rows).toEqual([{ comment: "Primera versión" }]);
     await act(a, a.employee, "workflow_cancel", id, null);
+  });
+});
+
+describe("workflow engine: the log's integrity (D59)", () => {
+  it("ties each approver's action to an assignment of the same request, and the initiator's to none", async () => {
+    const id = await start(a, a.employee, "person", a.employee.userId);
+    const other = await start(a, a.employee, "group", a.employee.userId);
+    const { rows: [mine] } = await db.query<{ id: string }>("SELECT id FROM public.workflow_request_assignees WHERE request_id = $1", [id]);
+    const { rows: [theirs] } = await db.query<{ id: string }>("SELECT id FROM public.workflow_request_assignees WHERE request_id = $1 LIMIT 1", [other]);
+    const insert = (action: string, actor: string, assignee: string | null) =>
+      db.query(
+        "INSERT INTO public.workflow_actions (tenant_id, request_id, step_position, action, actor_user_id, assignee_id) VALUES ($1, $2, 10, $3, $4, $5)",
+        [a.id, id, action, actor, assignee],
+      );
+    // Even the database's owner cannot write a decision without its assignment...
+    await expect(insert("approve", approver.userId, null)).rejects.toMatchObject({ code: "23514" });
+    // ...or with another request's...
+    await expect(insert("approve", groupOne.userId, theirs.id)).rejects.toMatchObject({ code: "23503" });
+    // ...or give the initiator's submit an assignment.
+    await expect(insert("submit", a.employee.userId, mine.id)).rejects.toMatchObject({ code: "23514" });
+    await act(a, a.employee, "workflow_cancel", id, null);
+    await act(a, a.employee, "workflow_cancel", other, null);
   });
 });
 
@@ -524,6 +667,22 @@ describe("workflow engine: ARCO (D10, D59)", () => {
     expect((await db.query("SELECT comment FROM public.workflow_actions WHERE request_id = $1", [other])).rows)
       .toEqual([{ comment: "Sin datos de la persona" }]);
     await act(a, a.employee, "workflow_cancel", other, null);
+  });
+
+  it("anonymize_user releases the person's live assignments; the initiator can still cancel", async () => {
+    const leaving = await world.addMember(a.id, "employee");
+    await definition(a, "leaving", [{ type: "person", user: leaving.userId }]);
+    const id = await start(a, a.employee, "leaving", a.employee.userId);
+    expect((await liveAssignees(id)).map((x) => x.user_id)).toEqual([leaving.userId]);
+    const { rows: [arco] } = await db.query<{ id: string }>(
+      `INSERT INTO public.arco_requests (tenant_id, requester_id, subject_id, request_type, description, due_date)
+       VALUES ($1, $2, $2, 'cancelacion', 'Integration fixture', DATE '2026-12-31') RETURNING id`,
+      [a.id, leaving.userId],
+    );
+    const { error } = await a.admin.client.rpc("anonymize_user", { p_user_id: leaving.userId, p_arco_request_id: arco.id });
+    expect(error).toBeNull();
+    expect(await liveAssignees(id)).toEqual([]);
+    expect(await act(a, a.employee, "workflow_cancel", id, null)).toBe("cancelled");
   });
 });
 
@@ -577,6 +736,8 @@ describe("workflow engine: the web layer (D28, D31, D59)", () => {
       const refused = await startWorkflow({ code: "person", objectId: randomUUID(), subjectUserId: outsider.userId });
       expect(refused.success).toBe(false);
       expect(refused.success ? "" : refused.error).toMatch(/^Demasiados intentos/);
+      const refusedAction = await actOnWorkflow("approve", { requestId: randomUUID() });
+      expect(refusedAction.success ? "" : refusedAction.error).toMatch(/^Demasiados intentos/);
       const after = await db.query("SELECT count(*)::int AS n FROM public.workflow_requests WHERE tenant_id = $1", [a.id]);
       expect(after.rows[0].n).toBe(requests.rows[0].n);
     } finally {

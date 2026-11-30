@@ -1,7 +1,8 @@
 import { EmailJobSchema, renderEmail, type EmailTransport } from "@scaliahr/email";
 import { z } from "zod";
+import type { SqlRunner } from "./backup.js";
 import type { BrandingLookup } from "./email.js";
-import { log } from "./log.js";
+import { errorFields, log } from "./log.js";
 
 /**
  * D59: delivery of one notification_outbox row. The relay hands each pending
@@ -15,7 +16,7 @@ import { log } from "./log.js";
  * again. A row that is no longer pending is never sent again.
  */
 
-export const NotificationJob = z.object({ outboxId: z.guid() }).strict();
+export const NotificationDeliverJob = z.object({ outboxId: z.guid() }).strict();
 
 /** The event types the engine writes (notification_outbox_event_type_known). */
 export const NOTIFICATION_EVENTS = [
@@ -30,7 +31,10 @@ export const NOTIFICATION_EVENTS = [
 ] as const;
 export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
 
-/** Safe codes stored in notification_outbox.error_code; never a raw message (D27). */
+/**
+ * The worker's safe codes for notification_outbox.error_code, never a raw
+ * message (D27). The claim writes one more, outbox.expired.
+ */
 export type DeliveryFailure =
   | "tenant.suspended"
   | "recipient.inactive"
@@ -41,15 +45,15 @@ export type DeliveryFailure =
   | "push.error"
   | "db.error";
 
+/** A failure with its safe code; the original error, if any, is its cause. */
 export class DeliveryError extends Error {
-  constructor(readonly code: DeliveryFailure) {
-    super(code);
+  constructor(
+    readonly code: DeliveryFailure,
+    options?: { cause?: unknown },
+  ) {
+    super(code, options);
     this.name = "DeliveryError";
   }
-}
-
-export interface SqlRunner {
-  executeSql(text: string, values?: unknown[]): Promise<{ rows: unknown[] }>;
 }
 
 /** What a push carries: ids, the event and a link; no personal data. */
@@ -117,7 +121,7 @@ const SENT_ON: Record<Locale, (when: string) => string> = {
   en: (when) => `Request sent on ${when}.`,
 };
 
-/** The tenant's time zone (D42) if it is a valid IANA zone, otherwise the platform's default. */
+/** The tenant's time zone (D42) if it is a valid IANA zone, otherwise the seed's default (America/Mexico_City). */
 export const DEFAULT_TIME_ZONE = "America/Mexico_City";
 export function tenantTimeZone(value: string | null | undefined): string {
   if (!value) return DEFAULT_TIME_ZONE;
@@ -138,25 +142,37 @@ export function formatMoment(at: Date, timeZone: string, locale: Locale): string
   }).format(at);
 }
 
-/** The tenant's own subdomain of the app (D21), the only place a link may point (D20). */
+const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/**
+ * The tenant's own subdomain of the app (D21), the only place a link may
+ * point (D20). A slug that is not one DNS label is refused, so it can never
+ * move the link to another host.
+ */
 export function tenantUrl(appBaseUrl: string, slug: string): string {
+  if (!SLUG.test(slug)) throw new Error("tenant slug is not a DNS label");
   const url = new URL(appBaseUrl);
-  url.hostname = `${slug}.${url.hostname}`;
+  const base = url.hostname;
+  url.hostname = `${slug}.${base}`;
+  if (url.hostname !== `${slug}.${base}`) throw new Error("tenant link left the app's domain");
   url.pathname = "/";
+  url.search = "";
+  url.hash = "";
   return url.toString();
 }
 
-interface DeliveryRow {
-  outcome: "deliver" | "skip" | "tenant.suspended" | "recipient.inactive";
-  tenant_id: string;
-  tenant_slug: string;
-  channel: "email" | "push";
-  event_type: string;
-  recipient_user_id: string;
-  recipient_email: string | null;
-  time_zone: string | null;
-  created_at: Date;
-}
+const DeliveryRowSchema = z.object({
+  outcome: z.enum(["deliver", "skip", "tenant.suspended", "recipient.inactive"]),
+  tenant_id: z.guid(),
+  tenant_slug: z.string(),
+  channel: z.enum(["email", "push"]),
+  event_type: z.string(),
+  recipient_user_id: z.guid(),
+  recipient_email: z.string().nullable(),
+  time_zone: z.string().nullable(),
+  created_at: z.coerce.date(),
+});
+type DeliveryRow = z.infer<typeof DeliveryRowSchema>;
 
 function isEvent(value: string): value is NotificationEvent {
   return (NOTIFICATION_EVENTS as readonly string[]).includes(value);
@@ -170,19 +186,23 @@ export async function markOutbox(db: SqlRunner, outboxId: string, status: "sent"
 export type DeliveryOutcome = "sent" | "skipped" | "missing" | `failed:${DeliveryFailure}`;
 
 /**
- * Delivers one outbox row. A permanent failure (suspended tenant, inactive
- * recipient) closes the row as failed at once; any other error is thrown as a
- * DeliveryError so the queue retries it.
+ * Delivers one outbox row. Permanent failures (tenant.suspended,
+ * recipient.inactive, recipient.missing, event.unknown) close the row as
+ * failed at once; any other error is thrown as a DeliveryError so the queue
+ * retries it.
  */
 export async function deliverNotification(outboxId: string, deps: NotificationDeps): Promise<DeliveryOutcome> {
-  let row: DeliveryRow | undefined;
+  let found: unknown;
   try {
     const { rows } = await deps.db.executeSql("SELECT * FROM public.notification_delivery($1)", [outboxId]);
-    row = rows[0] as DeliveryRow | undefined;
-  } catch {
-    throw new DeliveryError("db.error");
+    found = rows[0];
+  } catch (error) {
+    throw new DeliveryError("db.error", { cause: error });
   }
-  if (!row) return "missing";
+  if (found === undefined) return "missing";
+  const parsedRow = DeliveryRowSchema.safeParse(found);
+  if (!parsedRow.success) throw new DeliveryError("db.error", { cause: parsedRow.error });
+  const row: DeliveryRow = parsedRow.data;
   if (row.outcome === "skip") return "skipped";
   if (row.outcome !== "deliver") {
     await markOutbox(deps.db, outboxId, "failed", row.outcome);
@@ -193,8 +213,8 @@ export async function deliverNotification(outboxId: string, deps: NotificationDe
     return "failed:event.unknown";
   }
 
-  const branding = await deps.branding(row.tenant_id).catch(() => {
-    throw new DeliveryError("db.error");
+  const branding = await deps.branding(row.tenant_id).catch((error: unknown) => {
+    throw new DeliveryError("db.error", { cause: error });
   });
   if (!branding) {
     await markOutbox(deps.db, outboxId, "failed", "tenant.suspended");
@@ -202,13 +222,18 @@ export async function deliverNotification(outboxId: string, deps: NotificationDe
   }
   const locale: Locale = branding.locale === "en" ? "en" : "es";
   const text = TEXTS[locale][row.event_type];
-  const url = tenantUrl(deps.appBaseUrl, row.tenant_slug);
+  let url: string;
+  try {
+    url = tenantUrl(deps.appBaseUrl, row.tenant_slug);
+  } catch (error) {
+    throw new DeliveryError("render.error", { cause: error });
+  }
 
   if (row.channel === "push") {
     try {
       await deps.push.send({ tenantId: row.tenant_id, recipientUserId: row.recipient_user_id, eventType: row.event_type, title: text.title, url });
-    } catch {
-      throw new DeliveryError("push.error");
+    } catch (error) {
+      throw new DeliveryError("push.error", { cause: error });
     }
   } else {
     if (!row.recipient_email) {
@@ -230,17 +255,25 @@ export async function deliverNotification(outboxId: string, deps: NotificationDe
         },
       });
       email = await renderEmail(job, branding, { appBaseUrl: deps.appBaseUrl });
-    } catch {
-      throw new DeliveryError("render.error");
+    } catch (error) {
+      throw new DeliveryError("render.error", { cause: error });
     }
     try {
       await deps.transport.send({ from: deps.from, to: row.recipient_email, ...email });
     } catch {
+      // No cause: an SMTP reply can quote the address.
       throw new DeliveryError("smtp.error");
     }
   }
 
-  await markOutbox(deps.db, outboxId, "sent", null);
+  let marked: boolean;
+  try {
+    marked = await markOutbox(deps.db, outboxId, "sent", null);
+  } catch (error) {
+    throw new DeliveryError("db.error", { cause: error });
+  }
+  // Sent, but the row was no longer pending (it expired or was closed meanwhile).
+  if (!marked) log("warn", "outbox.mark_skipped", { outboxId, status: "sent" });
   return "sent";
 }
 
@@ -253,11 +286,13 @@ export interface NotificationJobLike {
 
 /**
  * One notification.deliver job. On its last attempt a failure closes the row
- * as failed with its code; before that the error goes back to pg-boss, which
- * retries with backoff. Only ids, the outcome and the code are logged.
+ * as failed with its code (if that mark fails too, the row stays pending
+ * until the claim expires it); before that the error goes back to pg-boss,
+ * which retries with backoff. Only ids, the outcome, the code and the masked
+ * cause (D53) are logged.
  */
 export async function handleNotificationJob(job: NotificationJobLike, deps: NotificationDeps, queue: string): Promise<DeliveryOutcome> {
-  const parsed = NotificationJob.safeParse(job.data);
+  const parsed = NotificationDeliverJob.safeParse(job.data);
   if (!parsed.success) {
     log("error", "job.failed", { queue, jobId: job.id, code: "job.invalid" });
     throw new Error("job.invalid");
@@ -265,13 +300,27 @@ export async function handleNotificationJob(job: NotificationJobLike, deps: Noti
   const { outboxId } = parsed.data;
   try {
     const outcome = await deliverNotification(outboxId, deps);
-    log("info", "job.completed", { queue, jobId: job.id, outboxId, outcome });
+    log(outcome === "missing" ? "warn" : "info", "job.completed", { queue, jobId: job.id, outboxId, outcome });
     return outcome;
   } catch (error) {
     const code: DeliveryFailure = error instanceof DeliveryError ? error.code : "db.error";
+    const cause = error instanceof DeliveryError ? error.cause : error;
     const lastAttempt = job.retryCount >= job.retryLimit;
-    if (lastAttempt) await markOutbox(deps.db, outboxId, "failed", code).catch(() => false);
-    log("error", "job.failed", { queue, jobId: job.id, outboxId, code, retryCount: job.retryCount, lastAttempt });
+    if (lastAttempt) {
+      await markOutbox(deps.db, outboxId, "failed", code).catch((markError: unknown) => {
+        log("error", "outbox.mark_failed", { queue, jobId: job.id, outboxId, code, error: errorFields(markError) });
+        return false;
+      });
+    }
+    log("error", "job.failed", {
+      queue,
+      jobId: job.id,
+      outboxId,
+      code,
+      retryCount: job.retryCount,
+      lastAttempt,
+      ...(cause !== undefined && { error: errorFields(cause) }),
+    });
     // The code only: a raw error (an SMTP reply quotes the address) would reach the job's output.
     throw new Error(code);
   }

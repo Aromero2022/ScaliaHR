@@ -7,6 +7,7 @@ import { brandingFromDb } from "../../src/email.js";
 import {
   formatMoment,
   handleNotificationJob,
+  NOTIFICATION_EVENTS,
   type NotificationDeps,
   type PushMessage,
 } from "../../src/notifications.js";
@@ -20,7 +21,8 @@ import { startWorker } from "../../src/worker.js";
  * however often it is relayed or handled), retries until the last attempt and
  * then a safe code, permanent failures closed at once, push through an
  * adapter, the tenant's time zone in the email, no personal data in the logs,
- * and worker_app reaching nothing but its three functions.
+ * the claim's lease and SKIP LOCKED, and worker_app reaching nothing but its
+ * own functions and pg-boss.
  */
 
 function localUrl(name: string): string {
@@ -144,36 +146,48 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  relay?.stop();
-  await worker?.stop({ graceful: true, timeout: 5_000 });
-  await deps?.transport.close();
-  vi.restoreAllMocks();
-  if (mailpitIds.length > 0) {
-    await fetch(`${mailpitUrl}/api/v1/messages`, {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ IDs: mailpitIds }),
-    });
+  try {
+    await relay?.stop();
+    await worker?.stop({ graceful: true, timeout: 5_000 });
+    await deps?.transport.close();
+    vi.restoreAllMocks();
+    if (mailpitIds.length > 0) {
+      await fetch(`${mailpitUrl}/api/v1/messages`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ IDs: mailpitIds }),
+      });
+    }
+  } finally {
+    try {
+      await admin.query("DELETE FROM public.notification_outbox WHERE tenant_id = ANY($1)", [[tenantId, suspendedId]]);
+      await admin.query("DELETE FROM public.users WHERE tenant_id = ANY($1)", [[tenantId, suspendedId]]);
+      await admin.query("DELETE FROM public.system_configurations WHERE tenant_id = $1", [tenantId]);
+      await admin.query("DELETE FROM public.tenants WHERE id = ANY($1)", [[tenantId, suspendedId]]);
+    } finally {
+      await Promise.all([admin.end(), workerDb.end()]);
+    }
   }
-  await admin.query("DELETE FROM public.notification_outbox WHERE tenant_id = ANY($1)", [[tenantId, suspendedId]]);
-  await admin.query("DELETE FROM public.users WHERE tenant_id = ANY($1)", [[tenantId, suspendedId]]);
-  await admin.query("DELETE FROM public.system_configurations WHERE tenant_id = $1", [tenantId]);
-  await admin.query("DELETE FROM public.tenants WHERE id = ANY($1)", [[tenantId, suspendedId]]);
-  await Promise.all([admin.end(), workerDb.end()]);
 });
+
+async function relayedAt(id: string): Promise<Date | null> {
+  const { rows } = await admin.query<{ relayed_at: Date | null }>("SELECT relayed_at FROM public.notification_outbox WHERE id = $1", [id]);
+  return rows[0].relayed_at;
+}
 
 describe("outbox relay and notification.deliver (D59)", () => {
   it("relays a pending row once and delivers one email, in the tenant's zone and on its subdomain", async () => {
     const id = await addRow();
     // Earlier runs and other suites may have pending rows: only this one is followed.
     expect(await relay.tick()).toBeGreaterThanOrEqual(1);
-    expect((await row(id)).relayed).toBe(true);
-    // Within the lease the row is not claimed again, and a second send with the same id is no new job.
-    const again = await admin.query("SELECT count(*)::int AS n FROM public.notification_outbox WHERE id = $1 AND relayed_at > now() - interval '1 hour'", [id]);
-    expect(again.rows[0].n).toBe(1);
+    const first = await relayedAt(id);
+    expect(first).not.toBeNull();
+    // A second send with the same id is no new job.
     expect(await worker.send(QUEUES.notification, { outboxId: id }, { id })).toBeNull();
     expect(await finalState(id)).toBe("completed");
+    // Within the lease (and once sent) the row is not claimed again.
     await relay.tick();
+    expect(await relayedAt(id)).toEqual(first);
 
     expect(await row(id)).toEqual({ status: "sent", error_code: null, processed: true, relayed: true });
     const found = await messagesTo(recipient.email);
@@ -187,12 +201,13 @@ describe("outbox relay and notification.deliver (D59)", () => {
   });
 
   it("never sends a row twice: a later job for it is skipped", async () => {
+    const before = (await messagesTo(recipient.email)).length;
     const id = await addRow();
     expect(await handleNotificationJob({ id, data: { outboxId: id }, retryCount: 0, retryLimit: 5 }, deps, QUEUES.notification)).toBe("sent");
     expect(await handleNotificationJob({ id, data: { outboxId: id }, retryCount: 0, retryLimit: 5 }, deps, QUEUES.notification)).toBe("skipped");
     const found = await messagesTo(recipient.email);
     mailpitIds.push(...found.map((m) => m.ID));
-    expect(found).toHaveLength(2);
+    expect(found).toHaveLength(before + 1);
   });
 
   it("retries a failure until the last attempt, then closes the row with a safe code", async () => {
@@ -233,6 +248,40 @@ describe("outbox relay and notification.deliver (D59)", () => {
     });
   });
 
+  it("leases a claimed row for 15 minutes; concurrent claims never share a row", async () => {
+    const one = await addRow();
+    const two = await addRow();
+    const other = new pg.Client({ connectionString: workerUrl });
+    await other.connect();
+    try {
+      // A claim in an open transaction holds its rows; a concurrent claim skips them.
+      await workerDb.query("BEGIN");
+      let held: string[];
+      try {
+        held = (await workerDb.query<{ id: string }>("SELECT id FROM public.notification_outbox_claim(500) WHERE NOT expired")).rows.map((r) => r.id);
+        expect(held).toEqual(expect.arrayContaining([one, two]));
+        const meanwhile = (await other.query<{ id: string }>("SELECT id FROM public.notification_outbox_claim(500) WHERE NOT expired")).rows.map((r) => r.id);
+        expect(meanwhile.filter((id) => held.includes(id))).toEqual([]);
+      } finally {
+        // Rolled back, the claim is undone.
+        await workerDb.query("ROLLBACK");
+      }
+      const claimed = (await other.query<{ id: string }>("SELECT id FROM public.notification_outbox_claim(500) WHERE NOT expired")).rows.map((r) => r.id);
+      expect(claimed).toEqual(expect.arrayContaining([one, two]));
+      // Leased: not claimed again...
+      const again = (await other.query<{ id: string }>("SELECT id FROM public.notification_outbox_claim(500) WHERE NOT expired")).rows.map((r) => r.id);
+      expect(again).not.toContain(one);
+      // ...until the lease runs out.
+      await admin.query("UPDATE public.notification_outbox SET relayed_at = now() - interval '16 minutes' WHERE id = $1", [one]);
+      const later = (await other.query<{ id: string }>("SELECT id FROM public.notification_outbox_claim(500) WHERE NOT expired")).rows.map((r) => r.id);
+      expect(later).toContain(one);
+      expect(later).not.toContain(two);
+    } finally {
+      await other.end();
+      await admin.query("UPDATE public.notification_outbox SET status = 'failed', processed_at = now(), error_code = 'db.error' WHERE id = ANY($1)", [[one, two]]);
+    }
+  });
+
   it("closes a pending row older than a day as expired instead of sending it", async () => {
     const id = await addRow({ createdAt: new Date(Date.now() - 2 * 24 * 3600 * 1000).toISOString() });
     await relay.tick();
@@ -250,10 +299,53 @@ describe("outbox relay and notification.deliver (D59)", () => {
   it("writes no address or name to the logs", () => {
     expect(logs.length).toBeGreaterThan(0);
     for (const line of logs) {
-      for (const secret of [recipient.email, inactive.email, "Rita", "Receptora"]) {
+      // The SMTP reply quotes the address: it is never logged, not even masked.
+      for (const secret of [recipient.email, inactive.email, "Rita", "Receptora", "mailbox unavailable"]) {
         expect(line, line).not.toContain(secret);
       }
     }
+  });
+
+  it("knows every event type the database accepts", async () => {
+    const { rows } = await admin.query<{ def: string }>(
+      "SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'notification_outbox_event_type_known'",
+    );
+    const accepted = [...rows[0].def.matchAll(/'(workflow\.[a-z_]+)'/g)].map((m) => m[1]).sort();
+    expect(accepted).toEqual([...NOTIFICATION_EVENTS].sort());
+  });
+
+  it("gives worker_app no table outside pg-boss and no function of public but its own", async () => {
+    const granted = await admin.query<{ schema: string }>(
+      `SELECT DISTINCT n.nspname AS schema FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE c.relkind IN ('r', 'v', 'm', 'p', 'f') AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+         AND has_table_privilege('worker_app', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+         AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) x WHERE x.grantee = 0)`,
+    );
+    expect(granted.rows).toEqual([{ schema: "pgboss" }]);
+    const functions = await admin.query<{ name: string }>(
+      `SELECT p.proname AS name FROM pg_proc p
+       WHERE p.pronamespace = 'public'::regnamespace AND has_function_privilege('worker_app', p.oid, 'EXECUTE')
+         AND NOT EXISTS (
+           SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
+           WHERE x.grantee = 0 AND x.privilege_type = 'EXECUTE')
+       ORDER BY 1`,
+    );
+    // D23's backup functions, D20's branding and D59's three.
+    expect(functions.rows.map((r) => r.name)).toEqual([
+      "backup_schema_version",
+      "email_branding",
+      "notification_delivery",
+      "notification_outbox_claim",
+      "notification_outbox_mark",
+      "tenant_backup_tables",
+      "tenant_export_rows",
+    ]);
+    const role = await admin.query(
+      `SELECT r.rolsuper, r.rolbypassrls, r.rolinherit,
+              (SELECT count(*)::int FROM pg_auth_members m WHERE m.member = r.oid) AS memberships
+       FROM pg_roles r WHERE r.rolname = 'worker_app'`,
+    );
+    expect(role.rows).toEqual([{ rolsuper: false, rolbypassrls: false, rolinherit: false, memberships: 0 }]);
   });
 
   it("gives worker_app its three functions and nothing else", async () => {

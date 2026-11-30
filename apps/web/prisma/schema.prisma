@@ -1540,7 +1540,7 @@ model workflow_actions {
   created_at                                                  DateTime                    @default(now()) @db.Timestamptz(6)
   assignee_id                                                 String?                     @db.Uuid
   users_workflow_actions_tenant_id_actor_user_idTousers       User                        @relation("workflow_actions_tenant_id_actor_user_idTousers", fields: [tenant_id, actor_user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_actions_actor_fkey")
-  workflow_request_assignees                                  workflow_request_assignees? @relation(fields: [tenant_id, assignee_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_actions_assignee_fkey")
+  workflow_request_assignees                                  workflow_request_assignees? @relation(fields: [tenant_id, request_id, assignee_id], references: [tenant_id, request_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_actions_assignee_fkey")
   users_workflow_actions_tenant_id_delegate_to_user_idTousers User?                       @relation("workflow_actions_tenant_id_delegate_to_user_idTousers", fields: [tenant_id, delegate_to_user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_actions_delegate_fkey")
   workflow_requests                                           workflow_requests           @relation(fields: [tenant_id, request_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_actions_request_fkey")
   tenants                                                     Tenant                      @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
@@ -1548,7 +1548,7 @@ model workflow_actions {
   @@index([tenant_id, actor_user_id], map: "idx_workflow_actions_actor")
   @@index([tenant_id, delegate_to_user_id], map: "idx_workflow_actions_delegate")
   @@index([tenant_id, request_id, created_at], map: "idx_workflow_actions_request")
-  @@index([tenant_id, assignee_id], map: "idx_workflow_actions_assignee")
+  @@index([tenant_id, request_id, assignee_id], map: "idx_workflow_actions_assignee")
   @@schema("public")
 }
 
@@ -1687,6 +1687,7 @@ model workflow_request_assignees {
   users_workflow_request_assignees_tenant_id_user_idTousers                User                     @relation("workflow_request_assignees_tenant_id_user_idTousers", fields: [tenant_id, user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_request_assignees_user_fkey")
 
   @@unique([tenant_id, id])
+  @@unique([tenant_id, request_id, id], map: "workflow_request_assignees_request_id_id_key")
   @@index([tenant_id, delegated_from_user_id], map: "idx_workflow_request_assignees_delegated_from")
   @@index([tenant_id, request_id, step_position], map: "idx_workflow_request_assignees_request")
   @@index([tenant_id, user_id], map: "idx_workflow_request_assignees_user")

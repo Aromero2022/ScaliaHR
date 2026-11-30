@@ -16,6 +16,7 @@ export const WORKFLOW_ERROR_MESSAGES = {
   "workflow.not_found": messages.workflowErrors.notFound,
   "workflow.invalid_state": messages.workflowErrors.invalidState,
   "workflow.not_your_step": messages.workflowErrors.notYourStep,
+  "workflow.not_initiator": messages.workflowErrors.notInitiator,
   "workflow.invalid_delegate": messages.workflowErrors.invalidDelegate,
   "workflow.comment_required": messages.workflowErrors.commentRequired,
 } as const;

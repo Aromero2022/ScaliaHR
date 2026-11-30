@@ -4,7 +4,7 @@
 // token (D28), validates its input with zod (D31), and runs the function in a
 // Prisma transaction that carries the session's claims, so the function reads
 // the tenant and the actor itself. The UI that calls it arrives with the inbox
-// (PR 3); the change flows that start workflows call startWorkflow().
+// (PR 3); the change flows that start workflows will call startWorkflow().
 import "server-only";
 import { z } from "zod";
 import { prisma, Prisma } from "@/lib/db/tenant-client";
@@ -18,7 +18,8 @@ export type WorkflowResult<T> = { success: true; data: T } | { success: false; e
 
 export const WORKFLOW_ACTIONS = ["approve", "reject", "send_back", "comment", "delegate", "resubmit", "cancel"] as const;
 export type WorkflowAction = (typeof WORKFLOW_ACTIONS)[number];
-export type WorkflowRequestStatus = "pending" | "sent_back" | "approved" | "rejected" | "cancelled";
+const requestStatus = z.enum(["pending", "sent_back", "approved", "rejected", "cancelled"]);
+export type WorkflowRequestStatus = z.infer<typeof requestStatus>;
 
 // D46: ids with z.guid(); the comment's bound is the column's CHECK.
 const id = z.guid();
@@ -67,7 +68,12 @@ async function engineError(event: string, error: unknown): Promise<string> {
   return safeError(event, error, code ? WORKFLOW_ERROR_MESSAGES[code] : undefined);
 }
 
-/** Starts a request on the published version of a workflow, for one change about one person. */
+/**
+ * Starts a request on the published version of a workflow, for one change
+ * about one person. The engine checks the tenant, the definition and the
+ * subject; the caller must first authorize the actor over the subject and the
+ * object with can() (D47) and check that the object exists.
+ */
 export async function startWorkflow(input: unknown): Promise<WorkflowResult<{ requestId: string }>> {
   const limited = await limitWrite();
   if (limited) return { success: false, error: limited };
@@ -80,10 +86,10 @@ export async function startWorkflow(input: unknown): Promise<WorkflowResult<{ re
   const note = parsed.data.comment ?? null;
   try {
     const rows = await asSession(scope, (tx) =>
-      tx.$queryRaw<{ id: string }[]>`
+      tx.$queryRaw<{ id: unknown }[]>`
         SELECT public.workflow_start(${code}, ${objectId}::uuid, ${subjectUserId}::uuid, ${note}::text)::text AS id`,
     );
-    return { success: true, data: { requestId: rows[0].id } };
+    return { success: true, data: { requestId: id.parse(rows[0]?.id) } };
   } catch (error) {
     return { success: false, error: await engineError("workflows.start", error) };
   }
@@ -94,19 +100,19 @@ function runAction(tx: Prisma.TransactionClient, action: WorkflowAction, input: 
   const note = input.comment ?? null;
   switch (action) {
     case "approve":
-      return tx.$queryRaw<{ status: WorkflowRequestStatus }[]>`SELECT public.workflow_approve(${requestId}::uuid, ${note}::text)::text AS status`;
+      return tx.$queryRaw<{ status: unknown }[]>`SELECT public.workflow_approve(${requestId}::uuid, ${note}::text)::text AS status`;
     case "reject":
-      return tx.$queryRaw<{ status: WorkflowRequestStatus }[]>`SELECT public.workflow_reject(${requestId}::uuid, ${note}::text)::text AS status`;
+      return tx.$queryRaw<{ status: unknown }[]>`SELECT public.workflow_reject(${requestId}::uuid, ${note}::text)::text AS status`;
     case "send_back":
-      return tx.$queryRaw<{ status: WorkflowRequestStatus }[]>`SELECT public.workflow_send_back(${requestId}::uuid, ${note}::text)::text AS status`;
+      return tx.$queryRaw<{ status: unknown }[]>`SELECT public.workflow_send_back(${requestId}::uuid, ${note}::text)::text AS status`;
     case "comment":
-      return tx.$queryRaw<{ status: WorkflowRequestStatus }[]>`SELECT public.workflow_comment(${requestId}::uuid, ${note}::text)::text AS status`;
+      return tx.$queryRaw<{ status: unknown }[]>`SELECT public.workflow_comment(${requestId}::uuid, ${note}::text)::text AS status`;
     case "delegate":
-      return tx.$queryRaw<{ status: WorkflowRequestStatus }[]>`SELECT public.workflow_delegate(${requestId}::uuid, ${input.toUserId}::uuid, ${note}::text)::text AS status`;
+      return tx.$queryRaw<{ status: unknown }[]>`SELECT public.workflow_delegate(${requestId}::uuid, ${input.toUserId}::uuid, ${note}::text)::text AS status`;
     case "resubmit":
-      return tx.$queryRaw<{ status: WorkflowRequestStatus }[]>`SELECT public.workflow_resubmit(${requestId}::uuid, ${note}::text)::text AS status`;
+      return tx.$queryRaw<{ status: unknown }[]>`SELECT public.workflow_resubmit(${requestId}::uuid, ${note}::text)::text AS status`;
     case "cancel":
-      return tx.$queryRaw<{ status: WorkflowRequestStatus }[]>`SELECT public.workflow_cancel(${requestId}::uuid, ${note}::text)::text AS status`;
+      return tx.$queryRaw<{ status: unknown }[]>`SELECT public.workflow_cancel(${requestId}::uuid, ${note}::text)::text AS status`;
   }
 }
 
@@ -126,7 +132,7 @@ export async function actOnWorkflow(
 
   try {
     const rows = await asSession(scope, (tx) => runAction(tx, which.data, parsed.data));
-    return { success: true, data: { status: rows[0].status } };
+    return { success: true, data: { status: requestStatus.parse(rows[0]?.status) } };
   } catch (error) {
     return { success: false, error: await engineError(`workflows.${which.data}`, error) };
   }

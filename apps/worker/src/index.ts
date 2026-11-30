@@ -13,7 +13,7 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
   if (stopping) return;
   stopping = true;
   log("info", "worker.stopping", { signal });
-  relay.stop();
+  await relay.stop();
   await boss.stop({ graceful: true, timeout: 30_000 });
   process.exit(0);
 }

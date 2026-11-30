@@ -5,9 +5,10 @@ import { QUEUES } from "./queues.js";
 /**
  * D59: the outbox relay. pg-boss scheduling stays off (D17), so a timer in
  * the worker claims pending notification_outbox rows (FOR UPDATE SKIP LOCKED,
- * with a lease) and hands each to notification.deliver with the row's id as
- * the job's id: pg-boss inserts jobs with ON CONFLICT DO NOTHING, so a row
- * handed twice is still one job. Ticks never overlap.
+ * with a 15-minute lease) and hands each to notification.deliver with the
+ * row's id as the job's id: pg-boss inserts jobs with ON CONFLICT DO NOTHING,
+ * so a row handed twice is still one job (send returns null). A failed send
+ * does not stop the batch. Ticks never overlap.
  */
 export interface RelayOptions {
   intervalMs?: number;
@@ -15,9 +16,10 @@ export interface RelayOptions {
 }
 
 export interface Relay {
-  /** Runs one claim-and-send pass now; resolves with the number of rows handed over. */
+  /** Runs one claim-and-send pass now; resolves with the number of new jobs. */
   tick(): Promise<number>;
-  stop(): void;
+  /** Stops the timer and waits for a pass in progress. */
+  stop(): Promise<void>;
 }
 
 export function startOutboxRelay(boss: PgBoss, { intervalMs = 5_000, batchSize = 50 }: RelayOptions = {}): Relay {
@@ -25,13 +27,29 @@ export function startOutboxRelay(boss: PgBoss, { intervalMs = 5_000, batchSize =
   let stopped = false;
 
   const pass = async (): Promise<number> => {
-    const { rows } = await boss.getDb().executeSql("SELECT id FROM public.notification_outbox_claim($1) AS id", [batchSize]);
-    const ids = (rows as { id: string }[]).map((row) => row.id);
-    for (const id of ids) {
-      await boss.send(QUEUES.notification, { outboxId: id }, { id });
+    const { rows } = await boss.getDb().executeSql("SELECT id, expired FROM public.notification_outbox_claim($1)", [batchSize]);
+    const claimed = rows as { id: string; expired: boolean }[];
+    const expired = claimed.filter((row) => row.expired).length;
+    if (expired > 0) log("warn", "outbox.expired", { count: expired });
+
+    let sent = 0;
+    let existing = 0;
+    let failed = 0;
+    for (const { id } of claimed.filter((row) => !row.expired)) {
+      // A row left unsent here keeps its lease and is claimed again after it.
+      if (stopped) break;
+      try {
+        const jobId = await boss.send(QUEUES.notification, { outboxId: id }, { id });
+        if (jobId === null) existing += 1;
+        else sent += 1;
+      } catch (error) {
+        failed += 1;
+        log("error", "outbox.send_failed", { outboxId: id, error: errorFields(error) });
+      }
     }
-    if (ids.length > 0) log("info", "outbox.relayed", { count: ids.length });
-    return ids.length;
+    // existing: the row's job is still in the queue (retrying, or done but not marked).
+    if (sent + existing + failed > 0) log("info", "outbox.relayed", { count: sent, existing, failed });
+    return sent;
   };
 
   const tick = (): Promise<number> => {
@@ -53,9 +71,10 @@ export function startOutboxRelay(boss: PgBoss, { intervalMs = 5_000, batchSize =
   boss.on("stopped", () => clearInterval(timer));
   return {
     tick,
-    stop() {
+    async stop() {
       stopped = true;
       clearInterval(timer);
+      if (running) await running;
     },
   };
 }
