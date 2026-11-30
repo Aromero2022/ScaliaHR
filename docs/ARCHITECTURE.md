@@ -6941,6 +6941,147 @@ screen, no worker consumer.
 **Roadmap:** Phase 10, section "PRs de la fase (D59)", and the compliance table
 rows for workflows.
 
+**Also: the engine and the outbox relay (Phase 10, PR 2, 2026-11-30;
+`supabase/migrations/20261130020000_d59_workflow_engine.sql`).** What PR 2
+decided, including some items from "Not now":
+
+- **Calling convention:** the engine is SECURITY DEFINER functions with an
+  empty `search_path`. EXECUTE goes only to `prisma_app`, never to anon,
+  authenticated or PUBLIC, so no Data API RPC reaches them past the rate
+  limiter (D28) and zod (D31).
+  - `apps/web/src/lib/workflows/engine.ts` (server-only) is their only
+    caller. It spends a write token, validates with zod, and runs the
+    function in a Prisma transaction that first sets
+    `request.jwt.claims` from the verified session (`getClaims()`: `sub` and
+    `tenant_id` only). The function reads the tenant with
+    `requesting_tenant_id()` and the actor with `current_app_user_id()`.
+    The setting is local to the transaction and empty on the pooled
+    connection afterwards, which is tested. This is new: until now Prisma's
+    functions took the tenant and the user as arguments (D47).
+  - `workflow_session()` refuses with `workflow.no_session` when there are
+    no claims, the actor is not an active person of the tenant, or the
+    tenant is suspended (D21; a token lives 900 s).
+  - Every read inside the functions filters `tenant_id` explicitly, because
+    their owner is not under RLS.
+  - The Server Actions arrive with the inbox's screens (PR 3). Starting is a
+    server function that the change flows call once they have authorized
+    the change.
+- **Errors:** SQLSTATE `P0001` with a stable code as the message
+  (`workflow.no_assignee`, `not_your_step`, `invalid_state`, `not_found`,
+  and others). `lib/workflows/errors.ts` maps each code to a Spanish text,
+  which the caller shows with `safeError()` and the request id (D27). Any
+  other error gets the generic text.
+- **Assignees:** `workflow_request_assignees` stores who each step was
+  assigned to (approver, contributor or CC), resolved when the request
+  reaches the step. "It is your step" is then a lookup, a delegation hands
+  over one approver's share, and a later change of manager or group does
+  not change who must act. `released_at` closes the rows when the step
+  ends. The table is closed to every role of the app (REVOKE ALL and a
+  RESTRICTIVE `false` policy) until the inbox (PR 3).
+- **Resolution:**
+  - The two managers come from the job record with `end_date IS NULL`,
+    D47's source for `direct_reports`, so the engine and the RBP
+    populations agree. A future-dated open record would count as current;
+    the single source of the job record is Phase 14's.
+  - An RBP role names the members of the groups granted it whose grant's
+    population (`rbp_population_user_ids`) includes the subject.
+  - A dynamic group names its `group_members`, and a person names that user.
+  - Only people who are active, not deleted or anonymized, and have an
+    account are assigned.
+  - The subject is never an approver, a contributor or a CC. The initiator
+    is never an approver or a delegate.
+  - With no approver left, the call raises `workflow.no_assignee` and its
+    whole transaction rolls back, so no request waits on nobody.
+    SuccessFactors skips a step whose approver is the initiator; here it
+    raises instead, and skipping is a later decision.
+- **Actions:**
+  - Any one approver decides the step. Approve takes the request to the next
+    live step, or to `approved` after the last one. The step's CC are
+    notified when it is approved.
+  - Reject closes the request.
+  - Send back returns it to the initiator and releases every assignee.
+    Resubmit, by the initiator, starts again at the first live step with the
+    assignees resolved again (the SuccessFactors default).
+  - Cancel is the initiator's while the request is open.
+  - Comment is open to the initiator and to the step's approvers and
+    contributors; CC only receive notifications.
+  - Delegate goes to an active person of the tenant who is not the actor,
+    the subject or the initiator, and not already an approver of the step.
+  - Every action locks the request row (`FOR UPDATE`), so two approvers
+    cannot both decide one step.
+  - Each action writes its `workflow_actions` row (with `assignee_id`, the
+    assignment it was taken under) and its outbox rows in its own
+    transaction.
+- **One open request per subject and object type** (`pending` or
+  `sent_back`), so two pending changes of one kind never overwrite each
+  other.
+- **updated_at:** the first trigger in the migrations, `set_updated_at()`
+  (BEFORE UPDATE, SECURITY INVOKER, `search_path` empty, executable by no
+  role of the app), on the configuration tables, the requests and the
+  assignees. UPDATE of `updated_at` is revoked from authenticated and
+  `prisma_app`.
+- **Outbox and relay:**
+  - `event_type` is a closed list of eight values, which PR 4's
+    preferences key on.
+  - The worker relays the outbox with a timer every 5 s, since pg-boss
+    scheduling stays off (D17). `notification_outbox_claim()` claims pending
+    rows (`FOR UPDATE SKIP LOCKED`) and sets `relayed_at`, a lease of one
+    hour.
+  - Each row goes to the `notification.deliver` queue with the row's id as
+    the job's id. pg-boss inserts jobs with `ON CONFLICT DO NOTHING`, so a
+    row relayed twice is one job. The queue retries 5 times with backoff
+    from 30 s, then uses the dead letter queue, as `email.send` does.
+  - A row still pending after a day is closed as failed with
+    `outbox.expired`, so a lost job is never sent days later. A pending row
+    that a per-tenant restore (D23) brings back is sent only while it is
+    less than a day old.
+  - `notification_delivery()` gives the worker what one row needs, with an
+    explicit outcome: deliver, skip (no longer pending), or a permanent
+    failure (`tenant.suspended`, `recipient.inactive`). It returns the
+    recipient's address only to deliver an email, and also the tenant's
+    slug, its zone (`platform.timezone`) and the moment of the row. Phase 12
+    adds D58's authorized list of TEST and DEV here.
+  - `notification_outbox_mark()` closes only pending rows, as `sent` or as
+    `failed`, with a code exactly when failed.
+  - Delivery is at least once. If the process dies after the SMTP server
+    accepts the message and before the mark, the retry sends it again. A
+    row that is no longer pending is never sent.
+  - Amending the D59 text above: email does not go through the `email.send`
+    queue. The worker renders the `notification` template and sends it over
+    the SMTP adapter itself, so no address is written to a job's payload,
+    and the outbox's state is the real outcome of the SMTP call, which PR 4
+    needs.
+  - Push goes through a `PushAdapter`, with a local adapter that logs ids
+    and a test adapter. The real provider is Phase 23's.
+  - Until PR 3 decides how the assignees' reads fit D47, a message carries
+    the event, the moment in the tenant's zone (D42), and a link to the
+    tenant's subdomain, never data of the change. PR 3 points the link at
+    the inbox.
+  - The worker logs ids, outcomes and codes only. It throws the code, never
+    the transport's error, because an SMTP reply quotes the address.
+- **worker_app** has EXECUTE on `notification_outbox_claim`,
+  `notification_delivery` and `notification_outbox_mark`, and nothing else:
+  no table of `public`, and not `tenant_time_zone()`, whose zone
+  `notification_delivery` reads itself.
+- **ARCO (D10):** `anonymize_user` replaces with `[suprimido]` the person's
+  workflow comments, the comments on requests about the person and any
+  comment that names them. The function's owner is outside RLS, so the
+  log's RESTRICTIVE policies do not stop it.
+- **Still open, with where each one enters:**
+  - Where the proposed change lives until approval, the function that
+    applies it (authorized by the request's state, not by `app_role`), the
+    closed list of object types and the rule that picks a definition: with
+    the first change flow that uses the engine. The hook is the final
+    `approve`. Until then no object applies a change on approval.
+  - The inbox's reads and the D47 decision for assignees: PR 3.
+  - Preferences, unsubscribing and a suppressed state for the outbox: PR 4.
+  - Retention of the outbox's closed rows: with PR 4, or before the first
+    customer.
+  - Skipping a step whose only approver is the initiator: a later decision.
+  - Reassigning a step whose approver leaves (Admin Center): Phase 11.
+  - Reordering steps through a free position, and the publish function:
+    PR 6.
+
 ---
 
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
