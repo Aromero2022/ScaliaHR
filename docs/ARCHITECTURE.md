@@ -2204,6 +2204,8 @@ machine):**
         state of 1.23 s and 2.0 s, against 217 ms at the close of 9b (D36,
         **Results** table, row "After, workload model") and the ceiling of
         500 ms.
+        (Closed on 2026-11-30, by the user's decision of 2026-11-29: see
+        **Closing of the investigation**, at the end of this bullet.)
         - Same workload as the D36 model: 1,150 users, 20–40 s between
           pages, about 34.5 requests/s, 0 % failed, 100 % of checks, and no
           page with another tenant's employees.
@@ -2573,7 +2575,9 @@ machine):**
             - Per route at 15 requests/s, one run per variant: 63–73 % of
               D43's increase on /employees and 59–62 % of the mix's.
               `(protected)/loading.tsx` is a second part, indicative (31–36
-              %), measured per route only. Reverting the rest of the page
+              %), measured per route only. (Not confirmed over three rounds
+              on 2026-11-29: **Closing of the investigation**, below.)
+              Reverting the rest of the page
               rewrite takes about 0.4 ms more off the mix, within a single
               run's spread.
             - Not seen in one run: `ToastProvider` (removing it did not lower
@@ -2860,6 +2864,206 @@ machine):**
               - Not measured here: D42 (e8459db) in the full run (only per
                 route), main without `loading.tsx`, more than one round per
                 route, and the CPU of the host besides the web container's.
+          - **Main with its skeletons on this machine (2026-11-29 and 30,
+            #94; `d43-noload-r1` to `r3`, `d43-noload-ab`, `d36-main-ab`):
+            main passes its four passes, so Phase 9c's criterion is met on
+            this machine, for the user's closing decision.** Phase 9c is not
+            marked complete. (Updated below: by the user's decision dated
+            2026-11-29, Phase 9c closed with this run; written on 2026-11-30,
+            **Closing of the investigation**.)
+            - The user's decision (2026-11-29, after the first two series
+              below): the skeletons stay as in main; `(protected)/loading.tsx`
+              is not removed and no client skeleton is made. #94 changes no
+              code; its earlier versions (removing `loading.tsx`, then a
+              skeleton drawn on the client) were withdrawn. (Reemplazado el
+              2026-11-29: el esqueleto de cliente se descartó; los esqueletos
+              se quedan como en main.)
+            - Machine: Intel Xeon @ 2.30GHz, 4 vCPU, 16 GB, with the stack
+              and k6 inside, on every line of the three series below. It is
+              not the 2.10GHz machine of the reference run above (#93,
+              `d36-ref-routes` and `d36-ref-ab`), and it is faster
+              (ae25e87's mix at 24,315 µs here against 29,212 there, 20 %
+              more), so these series are compared only with one another.
+            - What changed against that reference run: the machine, not the
+              code. Main here is e2c9d29, #93's merge; `git diff --stat
+              ab806d5 e2c9d29` shows three files, `docs/ARCHITECTURE.md`,
+              `scripts/perf/results/d36-ref-ab.tsv` and `d36-ref-routes.tsv`,
+              and no file of the app, so it is the same app as ab806d5, the
+              main that failed there (1.56 to 6.70 s). The same app passes
+              here. Why a machine about 20 % faster takes main's p95 from
+              seconds to 236–374 ms is not established: there main saturated
+              the web process (110 to 126 % web CPU), here it ran at 83 to
+              89 %, and a queue that builds past saturation can account for
+              a gap that size; that is consistent with the CPU figures, not
+              measured as the cause.
+            - The earlier runs on a 2.30 GHz machine (2026-11-27, the
+              ROADMAP's 9c table) were #88's tree, before #92: it did not
+              pass then. Different trees on similar machines, not an A/B.
+            - Per-route CPU (`route-cpu.sh` at 15 requests/s, three rounds
+              in the orders ae25e87–main–no loading, no loading–ae25e87–main
+              and main–no loading–ae25e87; "no loading" is main without
+              `(protected)/loading.tsx`, 0e45c40). µs per request with the
+              idle rate taken out; the mix is weighted by the load test's
+              page mix (`summarize-routes.mjs`):
+
+              | µs per request | ae25e87 | main e2c9d29 | no loading 0e45c40 |
+              |---|---|---|---|
+              | /employees (3), mean of 3 | 27,620 | 30,465 | 32,331 |
+              | mix, mean of 3 | 24,315 | 26,995 | 27,939 |
+              | mix, range | 23,774–25,149 | 26,400–27,403 | 26,933–28,585 |
+              | mix over ae25e87, geometric mean (rounds 1, 2, 3) | | +11.0 % (+11.0, +14.1, +8.1) | +14.9 % (+19.0, +19.0, +7.1) |
+
+              - Removing `loading.tsx` saves no measured CPU: without it the
+                mix is 3.5 % above main (+7.2, +4.3 and −0.9 % per round). The
+                plain mean of the eight routes, without the page mix's
+                weights, reads the same: 23,638, 26,154 and 27,014 µs for
+                ae25e87, main and no loading, means of the three rounds.
+              - Per route, the tree without `loading.tsx` against main
+                ranged from −8.2 to +12.3 % per round: the spread is of the
+                size of these differences.
+            - An incomplete round of the 9c steps against ae25e87
+              (`d43-noload-steps`: ae25e87, D40, D41 and D42 complete, 94e2020
+              with four of eight routes) is kept as measured; it is not used
+              here.
+            - Full run without `loading.tsx` (`d43-noload-ab`, ABBA then
+              BAAB, RUNBOOK §9 values: 1,150 users, 20–40 s between pages; A
+              ae25e87, B 0e45c40; the eight passes back to back, with a
+              warm-up at each change of tree, 19:19 to 20:58 UTC from the
+              session's log). Web memory is the median of the samples over
+              k6's hold:
+
+              | Pass | Tree | p95 steady | Median | Requests/s | Failed | Checks | k6 exit | Web CPU | Web memory |
+              |---|---|---|---|---|---|---|---|---|---|
+              | 1 | A | 95 ms | 37 ms | 34.87 | 0 % | 100 % | 0 | 63 % | 410 MiB |
+              | 2 | B | 253 ms | 75 ms | 34.92 | 0 % | 100 % | 0 | 86 % | 874 MiB |
+              | 3 | B | 181 ms | 62 ms | 34.91 | 0 % | 100 % | 0 | 80 % | 1,015 MiB |
+              | 4 | A | 106 ms | 41 ms | 34.82 | 0 % | 100 % | 0 | 68 % | 396 MiB |
+              | 5 | B | 177 ms | 60 ms | 34.82 | 0 % | 100 % | 0 | 79 % | 1,711 MiB |
+              | 6 | A | 88 ms | 37 ms | 34.88 | 0 % | 100 % | 0 | 63 % | 450 MiB |
+              | 7 | A | 103 ms | 39 ms | 35.05 | 0 % | 100 % | 0 | 65 % | 486 MiB |
+              | 8 | B | 176 ms | 59 ms | 34.84 | 0 % | 100 % | 0 | 78 % | 922 MiB |
+
+              - ln(B/A) per pair: +0.975 and +0.535 (ABBA), +0.698 and
+                +0.536 (BAAB). Mean +0.686 (ratio 1.99); pooled SD within
+                the two orders of a pair (A first: pairs 1 and 4; B first:
+                pairs 2 and 3) 0.234 with 2 degrees of freedom, SE 0.117;
+                95 % interval with t(2) = 4.303: +0.182 to +1.190.
+            - Full run of main (`d36-main-ab`, the same values; A ae25e87, B
+              main e2c9d29, with `loading.tsx` and the skeletons; the eight
+              passes back to back, with a warm-up at each change of tree,
+              23:09 to 00:47 UTC):
+
+              | Pass | Tree | p95 steady | Median | Requests/s | Failed | Checks | k6 exit | Web CPU | Web memory |
+              |---|---|---|---|---|---|---|---|---|---|
+              | 1 | A | 90 ms | 38 ms | 34.99 | 0 % | 100 % | 0 | 63 % | 385 MiB |
+              | 2 | B | 236 ms | 70 ms | 34.87 | 0 % | 100 % | 0 | 84 % | 883 MiB |
+              | 3 | B | 288 ms | 79 ms | 34.92 | 0 % | 100 % | 0 | 87 % | 1,452 MiB |
+              | 4 | A | 93 ms | 39 ms | 34.89 | 0 % | 100 % | 0 | 65 % | 433 MiB |
+              | 5 | B | 374 ms | 81 ms | 34.86 | 0 % | 100 % | 0 | 89 % | 1,674 MiB |
+              | 6 | A | 94 ms | 39 ms | 34.89 | 0 % | 100 % | 0 | 66 % | 421 MiB |
+              | 7 | A | 83 ms | 36 ms | 34.92 | 0 % | 100 % | 0 | 62 % | 437 MiB |
+              | 8 | B | 239 ms | 67 ms | 34.91 | 0 % | 100 % | 0 | 83 % | 1,514 MiB |
+
+              - ln(B/A) per pair: +0.965 and +1.127 (ABBA), +1.385 and
+                +1.056 (BAAB). Mean +1.133 (ratio 3.11); pooled SD within
+                the two orders of a pair 0.136 with 2 degrees of freedom,
+                SE 0.068; 95 % interval with t(2) = 4.303: +0.840 to +1.427.
+                Main is slower than ae25e87 in all four pairs, about three
+                times its p95. Both B-first pairs (+1.127, +1.385) are above
+                both A-first pairs (+0.965, +1.056): an order effect that the
+                pooled SD leaves out. The interval is on the ratio, not on
+                main's p95.
+              - **Phase 9c's criterion: met by main on this machine.** Main's
+                four passes are at 236 to 374 ms, all under 500 ms; the
+                highest is 126 ms below the limit (a margin of 25 %). They
+                ran at 83 to 89 % web CPU with k6 exit 0, below the 110 to
+                126 % of the saturated runs. Pass 5 (374 ms, 89 %) is near
+                saturation for one Node process, like ae25e87's pass 7 at
+                90 % in the reference run. ae25e87's passes ran at 83 to 94
+                ms and 62 to 66 %. The margin rests
+                on four passes, and its highest is a B-first pass.
+                Isolation was 100 % and no request failed in all eight.
+              - Main's web memory: 883 to 1,674 MiB, against ae25e87's 385
+                to 437 MiB. It rose between main's two passes in one
+                container (883 then 1,452 MiB, passes 2 and 3): one pair, not
+                a trend. The container is recreated at each change of tree,
+                before its warm-up, and main's other two passes, each after a
+                warm-up, were at 1,674 and 1,514 MiB. ae25e87's rose little
+                between its two passes in one container (421 then 437 MiB,
+                passes 6 and 7).
+            - Web memory of the trees after D43: 874 to 1,711 MiB without
+              `loading.tsx` and 883 to 1,674 MiB for main on this machine,
+              and 1,697 to 3,375 MiB (1.7 to 3.3 GiB) for main in #93's
+              reference run (on the 2.10GHz machine, saturated); ae25e87's stays at 385 to 486 MiB
+              in both series here and rises at most 8 % between two passes
+              in one container (450 then 486 MiB without `loading.tsx`).
+              The trees after D43 rose more in their one same-container pair
+              each (874 then 1,015 MiB without `loading.tsx`, 883 then 1,452
+              for main), and their readings are not monotone (1,711 then 922
+              MiB without `loading.tsx`). The memory is the cgroup's usage,
+              page cache included, so it does not separate the heap from the
+              cache, and it can neither show nor rule out a leak; the heap
+              and garbage collection under the full load were not measured.
+            - Between the two series, main's passes (236 to 374 ms) are above
+              those without `loading.tsx` (176 to 253 ms), with ae25e87 at
+              the same level in both (83 to 106 ms). They are two series run
+              one after the other, not an A/B of those two trees: an
+              indication only.
+        - **Closing of the investigation (2026-11-30, by the user's
+          decision of 2026-11-29): closed.** With `d36-main-ab` (main with
+          its skeletons, its four passes under 500 ms on the 2.30GHz
+          machine, above), the user closed Phase 9c. The user dated the
+          decision 2026-11-29, in the user's own calendar; the run's passes
+          went from 23:09 UTC on 2026-11-29 to 00:47 UTC on 2026-11-30 (the
+          session's log), and the closing is written here on 2026-11-30
+          (UTC). Under the rule above, an investigation closes
+          when its cause is written in D36; the user named these causes:
+          - The double row render of `Table` on /employees, the largest
+            part of D43's per-page cost (**Cause (2026-11-28)**, above).
+            Fixed in #92: c24fcac is the fix commit measured in
+            `d43-fix-ab`, and ab806d5 is #92's merge, which adds the user's
+            correction (a), made after that run (**The user's later
+            decisions**, above): `font-sans` on the card's label, one class
+            in `table.tsx`, and its test (`git diff c24fcac ab806d5`).
+          - `(protected)/loading.tsx`, ruled out as a cause of the CPU
+            (`d43-noload-r1` to `r3` and `d43-noload-ab`, above): over three
+            rounds the per-route mix without it is 3.5 % above main (+7.2,
+            +4.3 and −0.9 % per round), not below. The indicative 31 to 36
+            % of a single run (**Cause (2026-11-28)**) is not confirmed, and
+            removing it saves no measured CPU. It stays, with the skeletons,
+            by the user's decision of 2026-11-29.
+          - The dependence on the machine (#92 against #93 and #94): the
+            outcome depends on the machine; the mechanism is not
+            established. On the 2.10GHz machine neither tree with the fix
+            passed: c24fcac at 5.50 to 17.7 s (#92, `d43-fix-ab`) and
+            ab806d5 at 1.56 to 6.70 s (#93, `d36-ref-ab`), both with the web
+            process saturated (110 to 126 % web CPU). The two differ in the
+            app by that one class and its test, yet the two runs, on the
+            same model string, are 2.4 times apart (geometric means of the
+            four passes: 8.57 s and 3.58 s). On that model string D42 also
+            measured 13 % slower on /employees and 15 % on the mix in a
+            later series of the same day, with a container restart between
+            the two and the cause not measured (**The fix's per-route
+            CPU**, above). On the 2.30GHz machine, e2c9d29 passes at 236 to
+            374 ms and 83 to 89 % web CPU (#94, `d36-main-ab`); it is the
+            same app as ab806d5 (`git diff --stat ab806d5 e2c9d29` lists only
+            `docs/ARCHITECTURE.md` and two TSVs, **Main with its skeletons
+            on this machine**, above). ae25e87 moved with the machine too:
+            147 to 292 ms on the 2.10GHz machine, 83 to 106 ms on the
+            2.30GHz one (`d36-main-ab` and `d43-noload-ab`). Why a faster
+            machine moves main from seconds to under 500 ms is still not
+            measured: crossing the web process's saturation is consistent
+            with the CPU figures, not shown as the cause. So the closing run
+            records its machine and has ae25e87 in the same run
+            (`docs/RUNBOOK.md`, section 9).
+          - Pending, not part of the closing: main's web memory, 883 to
+            1,674 MiB against ae25e87's 385 to 437 MiB (`d36-main-ab`). It
+            rose between main's two passes in one container (883 then
+            1,452 MiB), it is not monotone over the series, and the cgroup
+            figure includes the page cache, so it neither shows nor rules
+            out a leak. It is to be investigated with a heap profile under
+            the full load before Phase 23 (ROADMAP, Fase 9c, its pending
+            items).
       - "The last ten commits" are counted when the pull request's
         verification table is filled, that is, when the CI of its head
         finishes.

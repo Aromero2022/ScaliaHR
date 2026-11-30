@@ -1,0 +1,25 @@
+label	tag	rev	route	rate	requests	seconds	cpu_us	us_per_request	us_per_request_idle_corrected	idle_us_per_s	p50_ms	p95_ms	status_200_pct	dropped	mem_current_mib	mem_peak_mib	machine
+d43-noload-r1	ae25e87	ae25e87	/dashboard	15	901	62.8	21681140	24063	23866	2833	21.2	33.8	100.00	0	161	170	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473316kB
+d43-noload-r1	ae25e87	ae25e87	/employees	15	900	62.8	25359394	28177	27979	2833	25.0	39.6	100.00	0	166	175	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473316kB
+d43-noload-r1	ae25e87	ae25e87	/employees?page=2	15	901	62.8	23395137	25966	25768	2833	24.0	34.8	100.00	0	172	181	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473316kB
+d43-noload-r1	ae25e87	ae25e87	/employees?q=Empleado%201	15	901	62.8	24028153	26668	26471	2833	29.7	40.7	100.00	0	173	181	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473316kB
+d43-noload-r1	ae25e87	ae25e87	/org-chart	15	901	62.8	16934772	18796	18598	2833	18.3	27.2	100.00	0	174	182	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473316kB
+d43-noload-r1	ae25e87	ae25e87	/performance	15	901	62.9	17715124	19662	19464	2833	18.1	29.8	100.00	0	182	191	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473316kB
+d43-noload-r1	ae25e87	ae25e87	/skills-hub	15	901	62.7	17220595	19113	18915	2833	18.8	28.4	100.00	0	183	191	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473316kB
+d43-noload-r1	ae25e87	ae25e87	/profile	15	900	62.8	20107546	22342	22144	2833	21.4	34.4	100.00	0	184	193	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473316kB
+d43-noload-r1	e2c9d29	e2c9d29	/dashboard	15	901	62.7	23866942	26489	26285	2939	24.4	34.2	100.00	0	140	150	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473316kB
+d43-noload-r1	e2c9d29	e2c9d29	/employees	15	901	62.7	28137603	31229	31025	2939	32.2	43.6	100.00	0	186	195	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473316kB
+d43-noload-r1	e2c9d29	e2c9d29	/employees?page=2	15	901	62.7	27722301	30768	30564	2939	31.6	43.4	100.00	0	197	206	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473316kB
+d43-noload-r1	e2c9d29	e2c9d29	/employees?q=Empleado%201	15	901	62.8	27054294	30027	29822	2939	34.5	46.0	100.00	0	199	207	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473316kB
+d43-noload-r1	e2c9d29	e2c9d29	/org-chart	15	901	62.8	17730826	19679	19474	2939	16.6	28.5	100.00	0	198	206	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473316kB
+d43-noload-r1	e2c9d29	e2c9d29	/performance	15	901	62.8	18819608	20887	20683	2939	19.0	30.1	100.00	0	199	207	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473316kB
+d43-noload-r1	e2c9d29	e2c9d29	/skills-hub	15	901	62.7	19659383	21820	21615	2939	19.9	29.1	100.00	0	199	208	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473316kB
+d43-noload-r1	e2c9d29	e2c9d29	/profile	15	901	62.9	22710828	25206	25001	2939	27.0	37.6	100.00	0	200	209	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473316kB
+d43-noload-r1	0e45c40	0e45c40	/dashboard	15	900	62.7	25604655	28450	28259	2735	29.3	39.9	100.00	0	159	168	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473316kB
+d43-noload-r1	0e45c40	0e45c40	/employees	15	901	62.8	30352843	33688	33497	2735	34.1	45.9	100.00	0	186	196	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473316kB
+d43-noload-r1	0e45c40	0e45c40	/employees?page=2	15	901	63.0	30314576	33645	33454	2735	35.7	49.2	100.00	0	207	215	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473316kB
+d43-noload-r1	0e45c40	0e45c40	/employees?q=Empleado%201	15	900	62.6	28282294	31425	31234	2735	37.1	50.6	100.00	0	211	220	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473316kB
+d43-noload-r1	0e45c40	0e45c40	/org-chart	15	901	62.9	19016401	21106	20915	2735	21.0	30.0	100.00	0	211	220	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473316kB
+d43-noload-r1	0e45c40	0e45c40	/performance	15	901	62.8	20497604	22750	22559	2735	21.3	32.0	100.00	0	212	222	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473316kB
+d43-noload-r1	0e45c40	0e45c40	/skills-hub	15	900	62.8	20409185	22677	22486	2735	20.9	29.9	100.00	0	213	221	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473316kB
+d43-noload-r1	0e45c40	0e45c40	/profile	15	900	62.8	24015035	26683	26492	2735	28.7	39.6	100.00	0	213	222	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473316kB

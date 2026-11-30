@@ -211,6 +211,17 @@ Con la razón de D56 las cifras son otras: una regresión de +20 % se bloquea el
 
 Por eso la corrida completa de esta sección (1,150 usuarios) se hace en local al cerrar cada fase.
 
+### Corrida completa al cerrar una fase: máquina y árbol de referencia
+
+Desde el cierre de la 9c (2026-11-30, D36), la corrida completa de cierre es una A/B contra un árbol de referencia, en una máquina como la de referencia:
+
+- Máquina de referencia: la de la corrida de cierre de la 9c (`scripts/perf/results/d36-main-ab.tsv`): Intel(R) Xeon(R) Processor @ 2.30GHz (2,300 MHz), 4 vCPU y 15.7 GiB de memoria (16,473,316 kB), con la pila y k6 en la misma máquina. Cada línea del TSV la anota en su columna `machine`.
+- Árbol de referencia: ae25e87, el cierre de la 9b. Va como A y el árbol de la fase como B: `bash scripts/perf/full-ab.sh <etiqueta> ae25e87 <árbol de la fase> ABBABAAB` y después `node scripts/perf/analyze-ab.mjs scripts/perf/results/<etiqueta>.tsv` (`scripts/perf/README.md`).
+- ae25e87 tiene que dejar sus 4 pasadas de la misma corrida bajo 500 ms (p95 en estado estable). La corrida intercala A y B (ABBABAAB), así que esa condición se revisa al terminar, antes de leer el resultado del árbol de la fase. Si ae25e87 no pasa, la máquina no sirve y la corrida no cuenta, pase o no el árbol de la fase.
+- Las dos reglas de esta lista, ae25e87 bajo 500 ms y una máquina como la de referencia en todas las líneas, se revisan a mano. `full-ab.sh` y `analyze-ab.mjs` rechazan una pasada con fallos, con checks o aislamiento bajo 100 % o con una salida de k6 distinta de 0 y 99, pero una pasada sobre 500 ms (salida 99) se escribe y cuenta como medida, y ningún script compara el p95 de ae25e87 con 500 ms ni la columna `machine` entre líneas.
+- El árbol de la fase pasa con los criterios de arriba en sus 4 pasadas: p95 en estado estable bajo 500 ms, menos de 1 % de fallos, más de 99 % de checks y ninguna página con empleados de otro tenant.
+- Imagen base: si Docker Hub responde 429 al bajar `node:22-alpine`, se usa el espejo público de ECR, `public.ecr.aws/docker/library/node:22-alpine`, pasado como `NODE_IMAGE` (por ejemplo, `NODE_IMAGE=public.ecr.aws/docker/library/node:22-alpine bash scripts/perf/full-ab.sh …`). Los Dockerfiles y el compose ya leen `NODE_IMAGE`, así que no cambian. En una red con un proxy TLS propio, la imagen base necesita además los CA de esa red, y los builds pueden necesitar `BUILD_PROXY` (`scripts/perf/README.md`). Los árboles de #93 se construyeron sobre una base local del espejo de ECR con los CA de su red (D36, «Reference full run on this machine»), y los de #94 sobre una base hecha igual (descripción de #94, «Entorno local»).
+
 ### Diagnóstico del primer intento (D54)
 
 En CI, el job `docker` imprime líneas `D36-diag:` en el log y en el resumen del job, y sube el artifact `d36-diag-attempt-<n>` (14 días). Sirven para explicar por qué el intento 1 de k6 tiende a salir más alto que la repetición; no cambian la comparación de D36. Los pasos de diagnóstico, el del artifact incluido, nunca hacen fallar el job: si uno no puede dar su línea, deja una anotación `::error::`. La única excepción es el aislamiento entre tenants de la segunda pasada, que se revisa en su propio paso: falla si su resumen cuenta alguna página con empleados de otro tenant, sea cual sea el código de salida de k6, y si la segunda pasada no dejó ese conteo, solo advierte. La primera pasada no cubre del todo el aislamiento: su umbral de checks tolera hasta 1 % de checks fallidos.
