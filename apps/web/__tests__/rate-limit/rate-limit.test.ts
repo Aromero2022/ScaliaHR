@@ -62,7 +62,7 @@ describe("consumeRateLimit (D28)", () => {
     expect(rateLimitKey("login_ip", ["acme", "ana@acme.dev"])).not.toBe(key);
   });
 
-  it.each(["login_ip", "login", "mfa_verify", "tenant_create"] as const)("%s fails closed when the limiter is down", async (action) => {
+  it.each(["login_ip", "login", "mfa_verify", "tenant_create", "unsubscribe"] as const)("%s fails closed when the limiter is down", async (action) => {
     queryRaw.mockRejectedValue(new Error("connection refused"));
     await expect(consumeRateLimit(action, ["x"])).resolves.toEqual({ allowed: false, retryAfter: 30, reason: "unavailable" });
   });

@@ -41,6 +41,17 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      {
+        // D59 (PR 4): the unsubscribe link's token is in the URL. It is never
+        // sent as a Referer, never cached and never indexed. After the
+        // catch-all, so its Referrer-Policy wins.
+        source: "/unsubscribe/:path*",
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "Cache-Control", value: "no-store" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      },
     ];
   },
 };

@@ -10,7 +10,9 @@ import { isServerActionFile, moduleExports, sourceFiles } from "./source-exports
  * not recognize fails the test.
  */
 
-const LIMITER = /\b(?:limitWrite|limitRead|limitApi|consumeRateLimit)\(/;
+// limitUnsubscribe: the per-IP bucket of the unsubscribe link, which has no session (D59, PR 4).
+const LIMITER = /\b(?:limitWrite|limitRead|limitApi|limitUnsubscribe|consumeRateLimit)\(/;
+const ROUTE_LIMITER = /\b(?:limitApi|limitUnsubscribe)\(/;
 
 // Healthchecks: limiting them would cost the same database round trip as the check itself.
 const UNLIMITED_ROUTES = new Set(["app/api/health/route.ts"]);
@@ -70,7 +72,7 @@ describe("rate limiting coverage (D28)", () => {
 
   for (const { rel, source } of routeFiles) {
     it(`every handler in ${rel} spends a token`, () => {
-      expect(unlimited(source, /\blimitApi\(/, (name) => HTTP_METHOD.test(name))).toEqual([]);
+      expect(unlimited(source, ROUTE_LIMITER, (name) => HTTP_METHOD.test(name))).toEqual([]);
     });
   }
 });

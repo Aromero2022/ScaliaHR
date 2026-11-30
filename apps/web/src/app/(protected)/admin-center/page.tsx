@@ -134,11 +134,18 @@ export default async function AdminCenterPage() {
             {t.subheading}
           </p>
         </div>
-        {rolesPerm.allowed && (
-          <ButtonLink href="/admin-center/manage-roles" variant="secondary">
-            {t.manageRoles}
-          </ButtonLink>
-        )}
+        <div className="flex flex-wrap gap-3">
+          {configPerm.allowed && (
+            <ButtonLink href="/admin-center/notifications" variant="secondary">
+              {messages.notifications.adminLink}
+            </ButtonLink>
+          )}
+          {rolesPerm.allowed && (
+            <ButtonLink href="/admin-center/manage-roles" variant="secondary">
+              {t.manageRoles}
+            </ButtonLink>
+          )}
+        </div>
       </div>
 
       {/* Stats Grid */}

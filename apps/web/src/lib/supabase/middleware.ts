@@ -6,7 +6,8 @@ import { REQUEST_ID_HEADER, TENANT_ID_HEADER } from "@/lib/log/request-context";
 import { tenantAccessCache, tenantAccessKey } from "@/lib/tenant/access-cache";
 import { supabaseServerTarget } from "./server-url";
 
-const PUBLIC_PATHS = ["/login", "/auth", "/signup"];
+// D59 (PR 4): /unsubscribe is an email's link, opened without a session; its token authorizes it.
+const PUBLIC_PATHS = ["/login", "/auth", "/signup", "/unsubscribe"];
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });
