@@ -1,0 +1,133 @@
+// D59: the web side of the workflow engine. The engine itself is the database
+// functions of 20261130020000_d59_workflow_engine.sql, which only prisma_app
+// may execute; this module is their only caller. Every call spends a write
+// token (D28), validates its input with zod (D31), and runs the function in a
+// Prisma transaction that carries the session's claims, so the function reads
+// the tenant and the actor itself. The UI that calls it arrives with the inbox
+// (PR 3); the change flows that start workflows call startWorkflow().
+import "server-only";
+import { z } from "zod";
+import { prisma, Prisma } from "@/lib/db/tenant-client";
+import { safeError } from "@/lib/errors/safe-error";
+import { messages } from "@/lib/i18n/es-MX";
+import { limitWrite } from "@/lib/rate-limit";
+import { getClaims } from "@/lib/supabase/claims";
+import { WORKFLOW_ERROR_MESSAGES, workflowErrorCode } from "./errors";
+
+export type WorkflowResult<T> = { success: true; data: T } | { success: false; error: string };
+
+export const WORKFLOW_ACTIONS = ["approve", "reject", "send_back", "comment", "delegate", "resubmit", "cancel"] as const;
+export type WorkflowAction = (typeof WORKFLOW_ACTIONS)[number];
+export type WorkflowRequestStatus = "pending" | "sent_back" | "approved" | "rejected" | "cancelled";
+
+// D46: ids with z.guid(); the comment's bound is the column's CHECK.
+const id = z.guid();
+const comment = z.string().trim().min(1).max(4000);
+
+export const startWorkflowSchema = z
+  .object({
+    code: z.string().regex(/^[a-z][a-z0-9_-]{1,62}$/),
+    objectId: id,
+    subjectUserId: id,
+    comment: comment.optional(),
+  })
+  .strict();
+
+const actionSchemas = {
+  approve: z.object({ requestId: id, comment: comment.optional() }).strict(),
+  reject: z.object({ requestId: id, comment: comment.optional() }).strict(),
+  send_back: z.object({ requestId: id, comment: comment.optional() }).strict(),
+  comment: z.object({ requestId: id, comment }).strict(),
+  delegate: z.object({ requestId: id, toUserId: id, comment: comment.optional() }).strict(),
+  resubmit: z.object({ requestId: id, comment: comment.optional() }).strict(),
+  cancel: z.object({ requestId: id, comment: comment.optional() }).strict(),
+} satisfies Record<WorkflowAction, z.ZodType>;
+
+const actionName = z.enum(WORKFLOW_ACTIONS);
+
+type SessionScope = { userId: string; tenantId: string };
+
+/** Runs fn in one transaction whose claims are the session's: the engine's functions read them. */
+async function asSession<T>(scope: SessionScope, fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  const claims = JSON.stringify({ sub: scope.userId, tenant_id: scope.tenantId, role: "authenticated" });
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('request.jwt.claims', ${claims}, true)`;
+    return fn(tx);
+  });
+}
+
+async function sessionScope(): Promise<SessionScope | null> {
+  const claims = await getClaims();
+  return claims?.tenantId ? { userId: claims.userId, tenantId: claims.tenantId } : null;
+}
+
+/** The engine's own message for its codes, the generic one for anything else; both with the request id. */
+async function engineError(event: string, error: unknown): Promise<string> {
+  const code = workflowErrorCode(error);
+  return safeError(event, error, code ? WORKFLOW_ERROR_MESSAGES[code] : undefined);
+}
+
+/** Starts a request on the published version of a workflow, for one change about one person. */
+export async function startWorkflow(input: unknown): Promise<WorkflowResult<{ requestId: string }>> {
+  const limited = await limitWrite();
+  if (limited) return { success: false, error: limited };
+  const parsed = startWorkflowSchema.safeParse(input);
+  if (!parsed.success) return { success: false, error: messages.workflowErrors.invalidInput };
+  const scope = await sessionScope();
+  if (!scope) return { success: false, error: messages.workflowErrors.noSession };
+
+  const { code, objectId, subjectUserId } = parsed.data;
+  const note = parsed.data.comment ?? null;
+  try {
+    const rows = await asSession(scope, (tx) =>
+      tx.$queryRaw<{ id: string }[]>`
+        SELECT public.workflow_start(${code}, ${objectId}::uuid, ${subjectUserId}::uuid, ${note}::text)::text AS id`,
+    );
+    return { success: true, data: { requestId: rows[0].id } };
+  } catch (error) {
+    return { success: false, error: await engineError("workflows.start", error) };
+  }
+}
+
+function runAction(tx: Prisma.TransactionClient, action: WorkflowAction, input: Record<string, string | undefined>) {
+  const requestId = input.requestId;
+  const note = input.comment ?? null;
+  switch (action) {
+    case "approve":
+      return tx.$queryRaw<{ status: WorkflowRequestStatus }[]>`SELECT public.workflow_approve(${requestId}::uuid, ${note}::text)::text AS status`;
+    case "reject":
+      return tx.$queryRaw<{ status: WorkflowRequestStatus }[]>`SELECT public.workflow_reject(${requestId}::uuid, ${note}::text)::text AS status`;
+    case "send_back":
+      return tx.$queryRaw<{ status: WorkflowRequestStatus }[]>`SELECT public.workflow_send_back(${requestId}::uuid, ${note}::text)::text AS status`;
+    case "comment":
+      return tx.$queryRaw<{ status: WorkflowRequestStatus }[]>`SELECT public.workflow_comment(${requestId}::uuid, ${note}::text)::text AS status`;
+    case "delegate":
+      return tx.$queryRaw<{ status: WorkflowRequestStatus }[]>`SELECT public.workflow_delegate(${requestId}::uuid, ${input.toUserId}::uuid, ${note}::text)::text AS status`;
+    case "resubmit":
+      return tx.$queryRaw<{ status: WorkflowRequestStatus }[]>`SELECT public.workflow_resubmit(${requestId}::uuid, ${note}::text)::text AS status`;
+    case "cancel":
+      return tx.$queryRaw<{ status: WorkflowRequestStatus }[]>`SELECT public.workflow_cancel(${requestId}::uuid, ${note}::text)::text AS status`;
+  }
+}
+
+/** One action on a request: approve, reject, send back, comment, delegate, or the initiator's resubmit and cancel. */
+export async function actOnWorkflow(
+  action: WorkflowAction,
+  input: unknown,
+): Promise<WorkflowResult<{ status: WorkflowRequestStatus }>> {
+  const limited = await limitWrite();
+  if (limited) return { success: false, error: limited };
+  const which = actionName.safeParse(action);
+  if (!which.success) return { success: false, error: messages.workflowErrors.invalidInput };
+  const parsed = actionSchemas[which.data].safeParse(input);
+  if (!parsed.success) return { success: false, error: messages.workflowErrors.invalidInput };
+  const scope = await sessionScope();
+  if (!scope) return { success: false, error: messages.workflowErrors.noSession };
+
+  try {
+    const rows = await asSession(scope, (tx) => runAction(tx, which.data, parsed.data));
+    return { success: true, data: { status: rows[0].status } };
+  } catch (error) {
+    return { success: false, error: await engineError(`workflows.${which.data}`, error) };
+  }
+}

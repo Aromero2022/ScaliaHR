@@ -404,6 +404,22 @@ export const messages = {
     manager: "Jefe directo:",
     managerAssessment: "Evaluación del jefe directo:",
   },
+  // D59: what the workflow engine answers when it refuses a call (lib/workflows/errors.ts).
+  workflowErrors: {
+    noSession: "Tu sesión no permite esta acción. Vuelve a iniciar sesión.",
+    noPublishedVersion: "Este workflow no tiene una versión publicada.",
+    noSteps: "La versión publicada de este workflow no tiene pasos.",
+    invalidSubject: "La persona no pertenece a esta empresa.",
+    alreadyStarted: "Este cambio ya tiene una solicitud.",
+    alreadyOpen: "Esta persona ya tiene una solicitud abierta de este tipo.",
+    noAssignee: "No hay a quién asignar el siguiente paso de este workflow. Revisa su configuración en Admin Center.",
+    notFound: "La solicitud no existe o no está disponible.",
+    invalidState: "La solicitud ya no admite esta acción.",
+    notYourStep: "Esta solicitud no espera una acción tuya.",
+    invalidDelegate: "No se puede delegar a esa persona.",
+    commentRequired: "Escribe un comentario.",
+    invalidInput: "Revisa los datos de la solicitud.",
+  },
 } as const;
 
 /** Labels of every enum created in supabase/migrations, keyed by the enum's name. */

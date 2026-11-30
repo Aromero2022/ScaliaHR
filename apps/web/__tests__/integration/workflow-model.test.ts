@@ -27,6 +27,7 @@ const TABLES = [
   "notification_outbox",
   "workflow_actions",
   "workflow_definitions",
+  "workflow_request_assignees",
   "workflow_requests",
   "workflow_step_participants",
   "workflow_steps",
@@ -106,11 +107,12 @@ async function createFixtures(t: TestTenant): Promise<Fixtures> {
      VALUES ($1, $2, 'contributor', 'second_manager') RETURNING id`,
     [t.id, publishedStepId],
   );
+  // One open request per subject and object type (PR 2): each initiator's request is about themselves.
   const request = async (initiator: string): Promise<[string, string]> => {
     const requestId = await one(
       `INSERT INTO public.workflow_requests (tenant_id, definition_id, object_type, object_id, initiator_user_id, subject_user_id)
-       VALUES ($1, $2, 'ec_personal_information', $3, $4, $5) RETURNING id`,
-      [t.id, publishedId, randomUUID(), initiator, t.employee.userId],
+       VALUES ($1, $2, 'ec_personal_information', $3, $4, $4) RETURNING id`,
+      [t.id, publishedId, randomUUID(), initiator],
     );
     const actionId = await one(
       `INSERT INTO public.workflow_actions (tenant_id, request_id, step_position, action, actor_user_id)
@@ -123,7 +125,7 @@ async function createFixtures(t: TestTenant): Promise<Fixtures> {
   const [managerRequestId, managerActionId] = await request(t.manager.userId);
   const outboxId = await one(
     `INSERT INTO public.notification_outbox (tenant_id, recipient_user_id, channel, event_type, workflow_request_id)
-     VALUES ($1, $2, 'email', 'workflow.pending', $3) RETURNING id`,
+     VALUES ($1, $2, 'email', 'workflow.assigned', $3) RETURNING id`,
     [t.id, t.manager.userId, requestId],
   );
   return {
@@ -252,15 +254,15 @@ describe("workflow model: catalog (D59)", () => {
     const columns: Record<string, Record<string, string[]>> = {
       workflow_definitions: {
         INSERT: ["code", "description", "name", "object_type", "tenant_id", "version"],
-        UPDATE: ["code", "deleted_at", "description", "name", "object_type", "updated_at", "version"],
+        UPDATE: ["code", "deleted_at", "description", "name", "object_type", "version"],
       },
       workflow_step_participants: {
         INSERT: ["assignee_type", "group_id", "participant_role", "role_id", "step_id", "tenant_id", "user_id"],
-        UPDATE: ["assignee_type", "deleted_at", "group_id", "participant_role", "role_id", "updated_at", "user_id"],
+        UPDATE: ["assignee_type", "deleted_at", "group_id", "participant_role", "role_id", "user_id"],
       },
       workflow_steps: {
         INSERT: ["assignee_type", "definition_id", "group_id", "position", "role_id", "tenant_id", "user_id"],
-        UPDATE: ["assignee_type", "deleted_at", "group_id", "position", "role_id", "updated_at", "user_id"],
+        UPDATE: ["assignee_type", "deleted_at", "group_id", "position", "role_id", "user_id"],
       },
     };
     const key = (r: { grantee: string; table_name: string; privilege_type: string; columns: string[] }) =>
@@ -287,6 +289,7 @@ describe("workflow model: catalog (D59)", () => {
       "workflow_actions.workflow_actions_no_update RESTRICTIVE UPDATE {public}",
       "workflow_actions.workflow_actions_no_delete RESTRICTIVE DELETE {public}",
       "notification_outbox.notification_outbox_no_direct_access RESTRICTIVE ALL {anon,authenticated}",
+      "workflow_request_assignees.workflow_request_assignees_no_direct_access RESTRICTIVE ALL {anon,authenticated}",
     ];
     expect(rows.map((r) => r.policy).sort()).toEqual(expected.sort());
   });
@@ -370,7 +373,7 @@ describe("workflow model: tenant isolation (D59)", () => {
     const participant = "INSERT INTO public.workflow_step_participants (tenant_id, step_id, participant_role, assignee_type, role_id, group_id, user_id) VALUES ($1, $2, 'cc', $3, $4, $5, $6)";
     const request = "INSERT INTO public.workflow_requests (tenant_id, definition_id, object_type, object_id, initiator_user_id, subject_user_id) VALUES ($1, $2, 'ec_personal_information', $3, $4, $5)";
     const action = "INSERT INTO public.workflow_actions (tenant_id, request_id, step_position, action, actor_user_id, delegate_to_user_id) VALUES ($1, $2, 1, $3, $4, $5)";
-    const outbox = "INSERT INTO public.notification_outbox (tenant_id, recipient_user_id, channel, event_type, workflow_request_id) VALUES ($1, $2, 'email', 'workflow.pending', $3)";
+    const outbox = "INSERT INTO public.notification_outbox (tenant_id, recipient_user_id, channel, event_type, workflow_request_id) VALUES ($1, $2, 'email', 'workflow.assigned', $3)";
     const cases: [string, unknown[], string][] = [
       [step, [a.id, fb.draftId, "direct_manager", null, null, null], "workflow_steps_definition_fkey"],
       [step, [a.id, fa.draftId, "rbp_role", b.adminRoleId, null, null], "workflow_steps_role_fkey"],
@@ -380,8 +383,9 @@ describe("workflow model: tenant isolation (D59)", () => {
       [participant, [a.id, fa.draftStepId, "rbp_role", b.adminRoleId, null, null], "workflow_step_participants_role_fkey"],
       [participant, [a.id, fa.draftStepId, "dynamic_group", null, b.adminGroupId, null], "workflow_step_participants_group_fkey"],
       [participant, [a.id, fa.draftStepId, "person", null, null, b.employee.userId], "workflow_step_participants_user_fkey"],
-      [request, [a.id, fb.publishedId, randomUUID(), a.employee.userId, a.employee.userId], "workflow_requests_definition_fkey"],
-      [request, [a.id, fa.publishedId, randomUUID(), b.employee.userId, a.employee.userId], "workflow_requests_initiator_fkey"],
+      // The subject is the admin, who has no open request (one open per subject and type, PR 2).
+      [request, [a.id, fb.publishedId, randomUUID(), a.employee.userId, a.admin.userId], "workflow_requests_definition_fkey"],
+      [request, [a.id, fa.publishedId, randomUUID(), b.employee.userId, a.admin.userId], "workflow_requests_initiator_fkey"],
       [request, [a.id, fa.publishedId, randomUUID(), a.employee.userId, b.employee.userId], "workflow_requests_subject_fkey"],
       [action, [a.id, fb.requestId, "approve", a.manager.userId, null], "workflow_actions_request_fkey"],
       [action, [a.id, fa.requestId, "approve", b.manager.userId, null], "workflow_actions_actor_fkey"],
@@ -461,7 +465,7 @@ describe("workflow model: privileges by role (D59)", () => {
 
     const now = new Date().toISOString();
     const changes = [
-      await admin.from("workflow_definitions").update({ name: "Alta de personal", updated_at: now }).eq("id", id).select("id"),
+      await admin.from("workflow_definitions").update({ name: "Alta de personal" }).eq("id", id).select("id"),
       await admin.from("workflow_steps").update({ position: 2 }).eq("id", stepId).select("id"),
       await admin.from("workflow_step_participants").update({ participant_role: "cc" }).eq("id", participantId).select("id"),
       await admin.from("workflow_step_participants").update({ deleted_at: now }).eq("id", participantId).select("id"),
@@ -483,6 +487,20 @@ describe("workflow model: privileges by role (D59)", () => {
     }
     expect(await snapshot("SELECT name, deleted_at IS NOT NULL AS deleted FROM public.workflow_definitions WHERE id = $1", [id]))
       .toEqual([{ name: "Alta de personal", deleted: true }]);
+  });
+
+  it("the database sets updated_at, and the app cannot (PR 2)", async () => {
+    const before = await snapshot("SELECT updated_at FROM public.workflow_definitions WHERE id = $1", [fa.draftId]);
+    const renamed = await a.admin.client.from("workflow_definitions").update({ name: NAME }).eq("id", fa.draftId).select("updated_at").single();
+    expect(renamed.error).toBeNull();
+    expect(new Date(String(renamed.data?.updated_at)).getTime()).toBeGreaterThan(new Date(String((before[0] as { updated_at: Date }).updated_at)).getTime());
+    for (const table of CONFIG_TABLES) {
+      const { error } = await a.admin.client.from(table).update({ updated_at: "2020-01-01T00:00:00Z" }).eq("tenant_id", a.id);
+      expect(error?.code, table).toBe("42501");
+    }
+    await asAppUser(a, a.admin.authId, async (q) => {
+      await rejects(q("UPDATE public.workflow_steps SET updated_at = now() WHERE id = $1", [fa.draftStepId]), { code: "42501" }, "prisma_app");
+    });
   });
 
   it("the Data API sets neither states nor timestamps the database owns", async () => {
@@ -560,7 +578,7 @@ describe("workflow model: privileges by role (D59)", () => {
     expect(before).toEqual([{ position: 1, deleted_at: null, role: "contributor", p_deleted: null }]);
   });
 
-  it("nobody writes requests, actions or the outbox through the Data API before the engine", async () => {
+  it("nobody writes requests, actions or the outbox through the Data API (the engine writes them, PR 2)", async () => {
     const request = await a.employee.client.from("workflow_requests").insert({
       tenant_id: a.id, definition_id: fa.publishedId, object_type: "ec_personal_information", object_id: randomUUID(),
       initiator_user_id: a.employee.userId, subject_user_id: a.employee.userId,
@@ -575,7 +593,7 @@ describe("workflow model: privileges by role (D59)", () => {
     for (const client of [a.admin.client, a.employee.client]) {
       const read = await client.from("notification_outbox").select("id");
       expect(read.error?.code).toBe("42501");
-      const write = await client.from("notification_outbox").insert({ tenant_id: a.id, recipient_user_id: a.admin.userId, channel: "email", event_type: "x.y" });
+      const write = await client.from("notification_outbox").insert({ tenant_id: a.id, recipient_user_id: a.admin.userId, channel: "email", event_type: "workflow.assigned" });
       expect(write.error?.code).toBe("42501");
     }
     expect(await rowCount("workflow_actions", a.id)).toBe(2);
@@ -595,7 +613,7 @@ describe("workflow model: privileges by role (D59)", () => {
     });
   });
 
-  it("worker_app reaches none of the tables (PR 2 gives it its functions)", async () => {
+  it("worker_app reaches none of the tables (only its functions, PR 2)", async () => {
     for (const table of TABLES) {
       await rejects(worker.query(`SELECT 1 FROM public."${table}" LIMIT 1`), { code: "42501" }, table);
     }
@@ -611,7 +629,7 @@ describe("workflow model: privileges by role (D59)", () => {
       const updated = await q("UPDATE public.notification_outbox SET status = 'failed', processed_at = now(), error_code = 'x.y' WHERE id = $1", [fa.outboxId]);
       expect(updated.rowCount).toBe(0);
       await rejects(
-        q("INSERT INTO public.notification_outbox (tenant_id, recipient_user_id, channel, event_type) VALUES ($1, $2, 'push', 'x.y')", [a.id, a.admin.userId]),
+        q("INSERT INTO public.notification_outbox (tenant_id, recipient_user_id, channel, event_type) VALUES ($1, $2, 'push', 'workflow.assigned')", [a.id, a.admin.userId]),
         { code: "42501" },
         "insert",
       );
@@ -678,7 +696,7 @@ describe("workflow model: no DELETE and an action log without UPDATE (D46, D59)"
       );
       await q(
         "INSERT INTO public.workflow_requests (tenant_id, definition_id, object_type, object_id, initiator_user_id, subject_user_id) VALUES ($1, $2, 'ec_personal_information', $3, $4, $5)",
-        [a.id, fa.publishedId, randomUUID(), person, a.employee.userId],
+        [a.id, fa.publishedId, randomUUID(), person, a.admin.userId],
       );
       await rejects(q("DELETE FROM public.users WHERE id = $1", [person]), { code: "23503", constraint: "workflow_requests_initiator_fkey" }, "person");
       // A draft without requests goes with its steps and participants (ON DELETE CASCADE).
@@ -782,6 +800,16 @@ describe("workflow model: constraints (D59)", () => {
     });
   });
 
+  it("keeps one open request per person and object type, and allows another once it closes (PR 2)", async () => {
+    const insert = `INSERT INTO public.workflow_requests (tenant_id, definition_id, object_type, object_id, initiator_user_id, subject_user_id, status, completed_at)
+                    VALUES ($1, $2, 'ec_personal_information', $3, $4, $4, $5, $6)`;
+    await rejects(db.query(insert, [a.id, fa.publishedId, randomUUID(), a.employee.userId, "sent_back", null]), { code: "23505", constraint: "workflow_requests_one_open_key" }, "second open");
+    await inRolledBackTx(db, async (q) => {
+      await q("UPDATE public.workflow_requests SET status = 'approved', completed_at = now() WHERE id = $1", [fa.requestId]);
+      await q(insert, [a.id, fa.publishedId, randomUUID(), a.employee.userId, "pending", null]);
+    });
+  });
+
   it("requires the delegate of a delegation and the text of a comment", async () => {
     const action = `INSERT INTO public.workflow_actions (tenant_id, request_id, step_position, action, actor_user_id, delegate_to_user_id, comment)
                     VALUES ($1, $2, 1, $3, $4, $5, $6)`;
@@ -798,7 +826,7 @@ describe("workflow model: constraints (D59)", () => {
 
   it("keeps the outbox state consistent and its error a safe code", async () => {
     const outbox = `INSERT INTO public.notification_outbox (tenant_id, recipient_user_id, channel, event_type, status, processed_at, error_code)
-                    VALUES ($1, $2, 'email', 'workflow.pending', $3, $4, $5)`;
+                    VALUES ($1, $2, 'email', 'workflow.assigned', $3, $4, $5)`;
     const bad: [unknown[], string][] = [
       [["sent", null, null], "notification_outbox_processed"],
       [["pending", "2026-11-01", null], "notification_outbox_processed"],

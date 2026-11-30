@@ -152,9 +152,16 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  v_tenant uuid := public.requesting_tenant_id();
-  v_actor  uuid := public.current_app_user_id();
+  v_tenant uuid;
+  v_actor  uuid;
 BEGIN
+  -- A pooled connection keeps an empty setting after a transaction that set
+  -- claims; requesting_tenant_id() cannot read that, so it is no session.
+  IF nullif(current_setting('request.jwt.claims', true), '') IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'workflow.no_session';
+  END IF;
+  v_tenant := public.requesting_tenant_id();
+  v_actor := public.current_app_user_id();
   IF v_tenant IS NULL OR v_actor IS NULL THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'workflow.no_session';
   END IF;
