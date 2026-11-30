@@ -55,9 +55,10 @@ export const E2E_DEMO = {
  * D59 (PR 3): the workflow the inbox e2e acts on. No change flow starts a
  * workflow yet (the first one brings its screen), so the setup starts the
  * requests the way that flow will: workflow_start() with the initiator's
- * claims. One step, Laura Díaz (e06). The employee account starts four, about
- * four people: A is approved, B sent back, resubmitted, delegated and
- * rejected, C cancelled, and D stays pending for the screenshots.
+ * claims. One step, Laura Díaz (e06). The employee account starts four
+ * requests, each about a different person: A is approved, B sent back,
+ * resubmitted, delegated and rejected, C cancelled, and D stays pending for
+ * the screenshots.
  */
 export const E2E_INBOX = {
   code: "e2e-revision",
@@ -88,16 +89,22 @@ async function cleanupInbox(db) {
     await db.query("DELETE FROM public.workflow_steps WHERE tenant_id = $1 AND definition_id = ANY($2::uuid[])", [DEMO_TENANT, ids]);
     await db.query("DELETE FROM public.workflow_definitions WHERE tenant_id = $1 AND id = ANY($2::uuid[])", [DEMO_TENANT, ids]);
     await db.query("COMMIT");
-    const { rows: left } = await db.query(
-      "SELECT count(*)::int AS n FROM public.workflow_definitions WHERE tenant_id = $1 AND code = $2",
-      [DEMO_TENANT, E2E_INBOX.code],
-    );
-    if (left[0].n > 0) throw new Error("the inbox cleanup left its workflow behind");
-    return { inboxWorkflows: ids.length };
   } catch (error) {
     await db.query("ROLLBACK").catch(() => {});
     throw error;
   }
+  // Nothing of the e2e workflow is left: its definition, and no request, assignment or notice of its object type.
+  const { rows: left } = await db.query(
+    `SELECT (SELECT count(*) FROM public.workflow_definitions WHERE tenant_id = $1 AND code = $2)::int AS definitions,
+            (SELECT count(*) FROM public.workflow_requests WHERE tenant_id = $1 AND object_type = $3)::int AS requests,
+            (SELECT count(*) FROM public.workflow_request_assignees a JOIN public.workflow_requests r ON r.id = a.request_id
+              WHERE a.tenant_id = $1 AND r.object_type = $3)::int AS assignees,
+            (SELECT count(*) FROM public.notification_outbox o JOIN public.workflow_requests r ON r.id = o.workflow_request_id
+              WHERE o.tenant_id = $1 AND r.object_type = $3)::int AS notices`,
+    [DEMO_TENANT, E2E_INBOX.code, E2E_INBOX.objectType],
+  );
+  if (Object.values(left[0]).some((n) => n > 0)) throw new Error(`the inbox cleanup left rows behind: ${JSON.stringify(left[0])}`);
+  return { inboxWorkflows: ids.length };
 }
 
 /** Publishes the e2e workflow and starts its four requests as the employee account (its auth uid). */
@@ -308,6 +315,7 @@ async function setup([dbUrl, supabaseUrl, serviceKey, anonKey]) {
     );
     const demo = { jobChangeEmployeeId: E2E_DEMO.jobChangeEmployeeId, reason: E2E_DEMO.reason, skillName: E2E_DEMO.skill.name };
     const { rows: [initiator] } = await db.query("SELECT auth_uid FROM public.users WHERE id = $1", [E2E_ACCOUNTS.empleada.userId]);
+    if (!initiator?.auth_uid) throw new Error("the employee account is not linked: the inbox requests need it as their initiator");
     const inbox = await seedInbox(db, initiator.auth_uid);
     console.log(`e2e inbox ready: ${Object.keys(inbox).length} requests`);
     const file = path.join(dir, ACCOUNTS_FILE);
@@ -414,7 +422,7 @@ async function main() {
     try {
       const done = await cleanup(db);
       console.log(
-        `e2e cleanup: deleted ${done.accounts} accounts and ${done.factors} MFA factors; undid ${done.jobChanges} job changes and ${done.assessments} assessments on demo data`,
+        `e2e cleanup: deleted ${done.accounts} accounts and ${done.factors} MFA factors; undid ${done.jobChanges} job changes and ${done.assessments} assessments on demo data; removed ${done.inboxWorkflows} inbox workflow(s)`,
       );
     } finally {
       await db.end();

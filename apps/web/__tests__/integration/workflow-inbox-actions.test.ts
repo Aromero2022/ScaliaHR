@@ -151,6 +151,32 @@ describe("the inbox's Server Action (D59, PR 3)", () => {
     expect(await actOnRequest("resubmit", { requestId: open })).toEqual(refused(errors().notInitiator));
   });
 
+  it("refuses the initiator's own approval, a delegation to someone not allowed, and a contributor's decisions", async () => {
+    signIn(a, a.employee);
+    expect(await actOnRequest("approve", { requestId: open })).toEqual(refused(errors().notYourStep));
+    signIn(a, contributor);
+    expect(await actOnRequest("send_back", { requestId: open })).toEqual(refused(errors().notYourStep));
+    expect(await actOnRequest("delegate", { requestId: open, toUserId: delegate.userId })).toEqual(refused(errors().notYourStep));
+    signIn(a, approverOne);
+    for (const target of [approverOne.userId, a.employee.userId, outsider.userId, b.employee.userId]) {
+      // Self, the initiator, the subject (outsider is the subject of `open`) and another tenant's person.
+      expect(await actOnRequest("delegate", { requestId: open, toUserId: target }), target).toEqual(refused(errors().invalidDelegate));
+    }
+  });
+
+  it("refuses every action on a closed request, and a second approval of a step that moved on", async () => {
+    const closed = await start(a, a.employee, delegate.userId);
+    signIn(a, approverOne);
+    expect(await actOnRequest("approve", { requestId: closed })).toEqual({ success: true, data: { status: "pending" } });
+    expect(await actOnRequest("approve", { requestId: closed })).toEqual(refused(errors().notYourStep));
+    signIn(a, a.employee);
+    expect(await actOnRequest("cancel", { requestId: closed })).toEqual({ success: true, data: { status: "cancelled" } });
+    expect(await actOnRequest("comment", { requestId: closed, comment: "Tarde" })).toEqual(refused(errors().invalidState));
+    expect(await actOnRequest("resubmit", { requestId: closed })).toEqual(refused(errors().invalidState));
+    signIn(a, approverTwo);
+    expect(await actOnRequest("approve", { requestId: closed })).toEqual(refused(errors().invalidState));
+  });
+
   it("refuses an unknown action or an invalid input before the database", async () => {
     signIn(a, approverOne);
     const before = await logCount(open);

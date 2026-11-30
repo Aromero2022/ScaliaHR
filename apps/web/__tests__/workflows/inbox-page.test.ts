@@ -17,7 +17,7 @@ vi.mock("@/lib/supabase/claims", () => ({ requireAuth: vi.fn(async () => claims)
 vi.mock("@/lib/auth/current-user", () => ({ getCurrentUser: vi.fn(async () => ({ id: "user-1", tenant_id: "tenant-1", position_id: null })) }));
 vi.mock("@/lib/tenant/get-tenant-time-zone", () => ({ getTenantTimeZone: vi.fn(async () => ({ timeZone: "America/Mexico_City" })) }));
 vi.mock("@/lib/log/request-context", () => ({ requestContext: async () => ({ requestId: "req-inbox-test" }) }));
-vi.mock("@/lib/workflows/inbox", () => ({ loadInbox: (...a: unknown[]) => inbox.list(...a), loadRequest: (...a: unknown[]) => inbox.one(...a) }));
+vi.mock("@/lib/workflows/inbox", () => ({ INBOX_LIMIT: 200, loadInbox: (...a: unknown[]) => inbox.list(...a), loadRequest: (...a: unknown[]) => inbox.one(...a) }));
 vi.mock("@/app/(protected)/inbox/[requestId]/request-actions", () => ({
   default: ({ actions }: { actions: string[] }) => `actions:${actions.join(",")}`,
 }));
@@ -42,8 +42,8 @@ const ID = "4f6b6a3e-2c1d-4b5a-9e8f-1a2b3c4d5e6f";
 const html = async (page: Promise<ReactElement>) => renderToStaticMarkup(await page);
 const detail = (overrides: Record<string, unknown> = {}) => ({
   id: ID, title: "Cambio de domicilio", subjectName: "Gabriela Ruiz", initiatorName: "Gabriela Ruiz", status: "pending",
-  stepPosition: 10, createdAt: "2026-11-30T15:00:00Z", updatedAt: "2026-11-30T15:00:00Z", ccOnly: false,
-  log: [{ id: "a1", action: "submit", actorName: "Gabriela Ruiz", delegateName: null, comment: "Adjunto el comprobante", stepPosition: 10, createdAt: "2026-11-30T15:00:00Z" }],
+  createdAt: "2026-11-30T15:00:00Z", ccOnly: false,
+  log: [{ id: "a1", action: "submit", actorName: "Gabriela Ruiz", delegateName: null, comment: "Adjunto el comprobante", createdAt: "2026-11-30T15:00:00Z" }],
   actions: ["approve", "send_back", "reject", "delegate", "comment"],
   ...overrides,
 });
@@ -63,10 +63,10 @@ describe("«Mis pendientes» (D59, D45)", () => {
   });
 
   it("says so when nothing is pending, and links each request to its page", async () => {
-    inbox.list.mockResolvedValue({ data: [], failure: null });
+    inbox.list.mockResolvedValue({ data: { rows: [], truncated: false }, failure: null });
     expect(await html(InboxPage())).toContain(t.none);
     inbox.list.mockResolvedValue({
-      data: [{ id: ID, title: "Cambio de domicilio", subjectName: "Gabriela Ruiz", status: "pending", role: "approver", updatedAt: "2026-11-30T15:00:00Z" }],
+      data: { rows: [{ id: ID, title: "Cambio de domicilio", subjectName: "Gabriela Ruiz", status: "pending", role: "approver", updatedAt: "2026-11-30T15:00:00Z" }], truncated: false },
       failure: null,
     });
     const page = await html(InboxPage());
@@ -74,6 +74,12 @@ describe("«Mis pendientes» (D59, D45)", () => {
     expect(page).toContain(t.roles.approver);
     expect(page).toContain("30 nov 2026");
     expect(page).not.toContain(t.none);
+    expect(page).not.toContain(t.truncated(200));
+  });
+
+  it("says when it shows only the most recent requests", async () => {
+    inbox.list.mockResolvedValue({ data: { rows: [], truncated: true }, failure: null });
+    expect(await html(InboxPage())).toContain(t.truncated(200));
   });
 
   it("answers 404 for an id that is not a guid and for a request RLS does not show", async () => {

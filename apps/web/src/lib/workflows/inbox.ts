@@ -1,17 +1,24 @@
 // D59 (PR 3): the reads of the inbox «Mis pendientes». Every query goes
 // through the session's Supabase client, so RLS decides what each person reads
 // (20261130030000_d59_workflow_inbox_reads.sql): the requests they started or
-// were assigned to, the log except for CC, and their assignments. Nothing here
-// writes; the actions go through the engine (engine.ts).
+// were assigned to, the log except for CC, and their assignments. Rows are
+// validated with zod; a row, a name or a workflow that should be there and is
+// not is a failed read (D45), never an empty value. Nothing here writes; the
+// actions go through the engine (engine.ts).
 import "server-only";
+import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import type { WorkflowAction, WorkflowRequestStatus } from "./engine";
 
 export type InboxRole = "approver" | "contributor" | "cc" | "initiator";
+export type InboxActionName = WorkflowAction;
 
 /** A failed read, with the event safeError() logs it under (D45). */
 export type ReadFailure = { event: string; error: unknown };
-type Read<T> = { data: T; failure: null } | { data: null; failure: ReadFailure };
+export type Read<T> = { data: T; failure: null } | { data: null; failure: ReadFailure };
+
+/** The most a list reads; past it the page says it shows the most recent ones. */
+export const INBOX_LIMIT = 200;
 
 export interface InboxRow {
   id: string;
@@ -22,13 +29,18 @@ export interface InboxRow {
   updatedAt: string;
 }
 
+export interface Inbox {
+  rows: InboxRow[];
+  /** More open requests than INBOX_LIMIT: the list shows the most recent ones. */
+  truncated: boolean;
+}
+
 export interface RequestLogEntry {
   id: string;
-  action: string;
+  action: z.infer<typeof ActionType>;
   actorName: string;
   delegateName: string | null;
   comment: string | null;
-  stepPosition: number;
   createdAt: string;
 }
 
@@ -38,54 +50,87 @@ export interface RequestDetail {
   subjectName: string;
   initiatorName: string;
   status: WorkflowRequestStatus;
-  stepPosition: number;
   createdAt: string;
-  updatedAt: string;
-  /** Only CC on this request: the log is not theirs to read (RLS returns none). */
+  /** Only CC on this request: RLS gives them no log, and the page says why. */
   ccOnly: boolean;
   log: RequestLogEntry[];
-  /** What the session's user may do on it now, the primary one first. */
+  /** What the session's user may do on it now, the primary one first; the engine checks it again. */
   actions: InboxActionName[];
 }
 
-export type InboxActionName = WorkflowAction;
+const Status = z.enum(["pending", "sent_back", "approved", "rejected", "cancelled"]);
+const Kind = z.enum(["approver", "contributor", "cc"]);
+const ActionType = z.enum(["submit", "approve", "reject", "send_back", "comment", "delegate", "cancel"]);
 
-type RequestRow = {
-  id: string;
-  definition_id: string;
-  status: WorkflowRequestStatus;
-  current_step_position: number;
-  initiator_user_id: string;
-  subject_user_id: string;
-  created_at: string;
-  updated_at: string;
-};
-type AssignmentRow = { request_id: string; kind: "approver" | "contributor" | "cc"; step_position: number };
+const RequestRow = z.object({
+  id: z.guid(),
+  definition_id: z.guid(),
+  status: Status,
+  current_step_position: z.number().int(),
+  initiator_user_id: z.guid(),
+  subject_user_id: z.guid(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+type RequestRow = z.infer<typeof RequestRow>;
+const AssignmentRow = z.object({
+  request_id: z.guid(),
+  kind: Kind,
+  step_position: z.number().int(),
+  released_at: z.string().nullable(),
+});
+type AssignmentRow = z.infer<typeof AssignmentRow>;
+const LogRow = z.object({
+  id: z.guid(),
+  action: ActionType,
+  actor_user_id: z.guid(),
+  delegate_to_user_id: z.guid().nullable(),
+  comment: z.string().nullable(),
+  created_at: z.string(),
+});
+const NameRow = z.object({ id: z.guid(), first_name: z.string(), last_name: z.string() });
+const TitleRow = z.object({ id: z.guid(), name: z.string() });
 
 const REQUEST_COLUMNS = "id, definition_id, status, current_step_position, initiator_user_id, subject_user_id, created_at, updated_at";
-const OPEN: WorkflowRequestStatus[] = ["pending", "sent_back"];
+const OPEN: readonly WorkflowRequestStatus[] = ["pending", "sent_back"];
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
-/** "First Last" of each person, read as RLS allows (D47: names are readable in the tenant). */
-async function names(supabase: Supabase, ids: string[]): Promise<Read<Map<string, string>>> {
-  const unique = [...new Set(ids)];
-  if (unique.length === 0) return { data: new Map(), failure: null };
-  const { data, error } = await supabase.from("users").select("id, first_name, last_name").in("id", unique);
-  if (error) return { data: null, failure: { event: "inbox.names", error } };
-  return { data: new Map(data.map((u) => [u.id as string, `${u.first_name} ${u.last_name}`])), failure: null };
+function parse<T>(schema: z.ZodType<T>, rows: unknown, event: string): Read<T[]> {
+  const parsed = z.array(schema).safeParse(rows);
+  return parsed.success ? { data: parsed.data, failure: null } : { data: null, failure: { event, error: parsed.error } };
 }
 
-async function titles(supabase: Supabase, definitionIds: string[]): Promise<Read<Map<string, string>>> {
+/** Looks every id up; one that is missing is a failed read, not a blank (D45). */
+function lookUp(map: Map<string, string>, ids: string[], event: string): Read<(id: string) => string> {
+  const missing = ids.filter((id) => !map.has(id));
+  if (missing.length > 0) return { data: null, failure: { event, error: new Error(`${missing.length} id(s) not readable`) } };
+  return { data: (id: string) => map.get(id) as string, failure: null };
+}
+
+/** "First Last" of each person, read as RLS allows (D47: names are readable in the tenant). */
+async function names(supabase: Supabase, ids: string[]): Promise<Read<(id: string) => string>> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return { data: () => "", failure: null };
+  const { data, error } = await supabase.from("users").select("id, first_name, last_name").in("id", unique);
+  if (error) return { data: null, failure: { event: "inbox.names", error } };
+  const rows = parse(NameRow, data, "inbox.names_shape");
+  if (rows.failure) return rows;
+  return lookUp(new Map(rows.data.map((u) => [u.id, `${u.first_name} ${u.last_name}`])), unique, "inbox.names_missing");
+}
+
+async function titles(supabase: Supabase, definitionIds: string[]): Promise<Read<(id: string) => string>> {
   const unique = [...new Set(definitionIds)];
-  if (unique.length === 0) return { data: new Map(), failure: null };
+  if (unique.length === 0) return { data: () => "", failure: null };
   const { data, error } = await supabase.from("workflow_definitions").select("id, name").in("id", unique);
   if (error) return { data: null, failure: { event: "inbox.definitions", error } };
-  return { data: new Map(data.map((d) => [d.id as string, d.name as string])), failure: null };
+  const rows = parse(TitleRow, data, "inbox.definitions_shape");
+  if (rows.failure) return rows;
+  return lookUp(new Map(rows.data.map((d) => [d.id, d.name])), unique, "inbox.definitions_missing");
 }
 
 /** The role that puts a request in the person's inbox, or null when it waits on nothing of theirs. */
-function roleOn(request: RequestRow, userId: string, live: AssignmentRow[]): InboxRole | null {
+export function roleOn(request: RequestRow, userId: string, live: AssignmentRow[]): InboxRole | null {
   const onStep = live.filter((a) => a.request_id === request.id && a.step_position === request.current_step_position);
   if (request.status === "pending" && onStep.some((a) => a.kind === "approver")) return "approver";
   if (request.status === "pending" && onStep.some((a) => a.kind === "contributor")) return "contributor";
@@ -94,119 +139,145 @@ function roleOn(request: RequestRow, userId: string, live: AssignmentRow[]): Inb
   return null;
 }
 
-/** The open requests that wait on the person, or that they started, newest change first. */
-export async function loadInbox(userId: string): Promise<Read<InboxRow[]>> {
+/**
+ * What the person may do now, mirroring the engine (PR 2): an approver of the
+ * current step approves, sends back, rejects and delegates a pending request;
+ * the initiator resubmits one sent back and cancels an open one; the
+ * initiator and the step's approvers and contributors comment while it is
+ * open. Each condition stands alone, so an initiator who is also the
+ * approver keeps cancel.
+ */
+export function allowedActions(request: RequestRow, userId: string, live: AssignmentRow[]): InboxActionName[] {
+  const onStep = live.filter((a) => a.request_id === request.id && a.step_position === request.current_step_position);
+  const pending = request.status === "pending";
+  const open = OPEN.includes(request.status);
+  const initiator = request.initiator_user_id === userId;
+  const approver = pending && onStep.some((a) => a.kind === "approver");
+  const contributor = pending && onStep.some((a) => a.kind === "contributor");
+  const actions: InboxActionName[] = [];
+  if (approver) actions.push("approve", "send_back", "reject", "delegate");
+  if (initiator && request.status === "sent_back") actions.push("resubmit");
+  if (open && (initiator || approver || contributor)) actions.push("comment");
+  if (initiator && open) actions.push("cancel");
+  return actions;
+}
+
+/**
+ * The open requests that wait on the person, or that they started, most
+ * recent change first. Filtered in the database (theirs as initiator, or the
+ * ones with a live assignment of theirs), and at most INBOX_LIMIT of each.
+ */
+export async function loadInbox(userId: string): Promise<Read<Inbox>> {
   const supabase = await createClient();
-  const { data: live, error: liveError } = await supabase
+  const { data: liveData, error: liveError } = await supabase
     .from("workflow_request_assignees")
-    .select("request_id, kind, step_position")
+    .select("request_id, kind, step_position, released_at")
     .eq("user_id", userId)
-    .is("released_at", null);
+    .is("released_at", null)
+    .limit(INBOX_LIMIT + 1);
   if (liveError) return { data: null, failure: { event: "inbox.assignments", error: liveError } };
+  const live = parse(AssignmentRow, liveData, "inbox.assignments_shape");
+  if (live.failure) return live;
 
-  const { data: requests, error: requestsError } = await supabase
-    .from("workflow_requests")
-    .select(REQUEST_COLUMNS)
-    .in("status", OPEN)
-    .order("updated_at", { ascending: false });
-  if (requestsError) return { data: null, failure: { event: "inbox.requests", error: requestsError } };
+  const [startedResult, assignedResult] = await Promise.all([
+    supabase.from("workflow_requests").select(REQUEST_COLUMNS).eq("initiator_user_id", userId).in("status", [...OPEN])
+      .order("updated_at", { ascending: false }).limit(INBOX_LIMIT + 1),
+    supabase.from("workflow_requests").select(REQUEST_COLUMNS).in("id", [...new Set(live.data.map((a) => a.request_id))]).in("status", [...OPEN])
+      .order("updated_at", { ascending: false }).limit(INBOX_LIMIT + 1),
+  ]);
+  if (startedResult.error) return { data: null, failure: { event: "inbox.started", error: startedResult.error } };
+  if (assignedResult.error) return { data: null, failure: { event: "inbox.assigned", error: assignedResult.error } };
+  const started = parse(RequestRow, startedResult.data, "inbox.started_shape");
+  if (started.failure) return started;
+  const assigned = parse(RequestRow, assignedResult.data, "inbox.assigned_shape");
+  if (assigned.failure) return assigned;
 
-  const mine = (requests as RequestRow[])
-    .map((request) => ({ request, role: roleOn(request, userId, live as AssignmentRow[]) }))
-    .filter((row): row is { request: RequestRow; role: InboxRole } => row.role !== null);
+  const truncated = [live.data, started.data, assigned.data].some((rows) => rows.length > INBOX_LIMIT);
+  const byId = new Map([...started.data, ...assigned.data].map((r) => [r.id, r]));
+  const mine = [...byId.values()]
+    .sort((x, y) => y.updated_at.localeCompare(x.updated_at))
+    .map((request) => ({ request, role: roleOn(request, userId, live.data) }))
+    .filter((row): row is { request: RequestRow; role: InboxRole } => row.role !== null)
+    .slice(0, INBOX_LIMIT);
 
-  const people = await names(supabase, mine.map(({ request }) => request.subject_user_id));
-  if (people.failure) return people;
-  const workflows = await titles(supabase, mine.map(({ request }) => request.definition_id));
-  if (workflows.failure) return workflows;
+  const nameOf = await names(supabase, mine.map(({ request }) => request.subject_user_id));
+  if (nameOf.failure) return nameOf;
+  const titleOf = await titles(supabase, mine.map(({ request }) => request.definition_id));
+  if (titleOf.failure) return titleOf;
 
   return {
-    data: mine.map(({ request, role }) => ({
-      id: request.id,
-      title: workflows.data.get(request.definition_id) ?? "",
-      subjectName: people.data.get(request.subject_user_id) ?? "",
-      status: request.status,
-      role,
-      updatedAt: request.updated_at,
-    })),
+    data: {
+      rows: mine.map(({ request, role }) => ({
+        id: request.id,
+        title: titleOf.data(request.definition_id),
+        subjectName: nameOf.data(request.subject_user_id),
+        status: request.status,
+        role,
+        updatedAt: request.updated_at,
+      })),
+      truncated,
+    },
     failure: null,
   };
 }
 
-/** What the person may do now; the engine checks it again (PR 2). */
-function allowedActions(request: RequestRow, userId: string, live: AssignmentRow[]): InboxActionName[] {
-  const onStep = live.filter((a) => a.step_position === request.current_step_position);
-  const pending = request.status === "pending";
-  const open = OPEN.includes(request.status);
-  const isInitiator = request.initiator_user_id === userId;
-  if (pending && onStep.some((a) => a.kind === "approver")) {
-    return ["approve", "send_back", "reject", "delegate", "comment"];
-  }
-  const actions: InboxActionName[] = [];
-  if (isInitiator && request.status === "sent_back") actions.push("resubmit");
-  if (open && (isInitiator || (pending && onStep.some((a) => a.kind === "contributor")))) actions.push("comment");
-  if (isInitiator && open) actions.push("cancel");
-  return actions;
-}
-
-/** One request the person may read, or null when RLS shows them none (missing or not theirs). */
+/** One request the person may read; data null when RLS shows them none (missing or not theirs, the same 404). */
 export async function loadRequest(userId: string, requestId: string): Promise<Read<RequestDetail | null>> {
   const supabase = await createClient();
-  const { data: request, error } = await supabase.from("workflow_requests").select(REQUEST_COLUMNS).eq("id", requestId).maybeSingle();
+  const { data: requestData, error } = await supabase.from("workflow_requests").select(REQUEST_COLUMNS).eq("id", requestId).maybeSingle();
   if (error) return { data: null, failure: { event: "inbox.request", error } };
-  if (!request) return { data: null, failure: null };
-  const row = request as RequestRow;
+  if (!requestData) return { data: null, failure: null };
+  const parsed = RequestRow.safeParse(requestData);
+  if (!parsed.success) return { data: null, failure: { event: "inbox.request_shape", error: parsed.error } };
+  const request = parsed.data;
 
-  const { data: mine, error: mineError } = await supabase
+  const { data: mineData, error: mineError } = await supabase
     .from("workflow_request_assignees")
     .select("request_id, kind, step_position, released_at")
     .eq("request_id", requestId)
     .eq("user_id", userId);
   if (mineError) return { data: null, failure: { event: "inbox.my_assignments", error: mineError } };
-  const assignments = mine as (AssignmentRow & { released_at: string | null })[];
-  const ccOnly = row.initiator_user_id !== userId && assignments.length > 0 && assignments.every((a) => a.kind === "cc");
+  const mine = parse(AssignmentRow, mineData, "inbox.my_assignments_shape");
+  if (mine.failure) return mine;
+  const ccOnly = request.initiator_user_id !== userId && mine.data.length > 0 && mine.data.every((a) => a.kind === "cc");
 
-  const { data: log, error: logError } = await supabase
+  const { data: logData, error: logError } = await supabase
     .from("workflow_actions")
-    .select("id, action, actor_user_id, delegate_to_user_id, comment, step_position, created_at")
+    .select("id, action, actor_user_id, delegate_to_user_id, comment, created_at")
     .eq("request_id", requestId)
     .order("created_at", { ascending: true });
   if (logError) return { data: null, failure: { event: "inbox.log", error: logError } };
+  const log = parse(LogRow, logData, "inbox.log_shape");
+  if (log.failure) return log;
 
-  type LogRow = { id: string; action: string; actor_user_id: string; delegate_to_user_id: string | null; comment: string | null; step_position: number; created_at: string };
-  const entries = log as LogRow[];
-  const people = await names(supabase, [
-    row.subject_user_id,
-    row.initiator_user_id,
-    ...entries.map((e) => e.actor_user_id),
-    ...entries.flatMap((e) => (e.delegate_to_user_id ? [e.delegate_to_user_id] : [])),
+  const nameOf = await names(supabase, [
+    request.subject_user_id,
+    request.initiator_user_id,
+    ...log.data.map((e) => e.actor_user_id),
+    ...log.data.flatMap((e) => (e.delegate_to_user_id ? [e.delegate_to_user_id] : [])),
   ]);
-  if (people.failure) return people;
-  const workflows = await titles(supabase, [row.definition_id]);
-  if (workflows.failure) return workflows;
-  const nameOf = (id: string) => people.data.get(id) ?? "";
+  if (nameOf.failure) return nameOf;
+  const titleOf = await titles(supabase, [request.definition_id]);
+  if (titleOf.failure) return titleOf;
 
   return {
     data: {
-      id: row.id,
-      title: workflows.data.get(row.definition_id) ?? "",
-      subjectName: nameOf(row.subject_user_id),
-      initiatorName: nameOf(row.initiator_user_id),
-      status: row.status,
-      stepPosition: row.current_step_position,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
+      id: request.id,
+      title: titleOf.data(request.definition_id),
+      subjectName: nameOf.data(request.subject_user_id),
+      initiatorName: nameOf.data(request.initiator_user_id),
+      status: request.status,
+      createdAt: request.created_at,
       ccOnly,
-      log: entries.map((e) => ({
+      log: log.data.map((e) => ({
         id: e.id,
         action: e.action,
-        actorName: nameOf(e.actor_user_id),
-        delegateName: e.delegate_to_user_id ? nameOf(e.delegate_to_user_id) : null,
+        actorName: nameOf.data(e.actor_user_id),
+        delegateName: e.delegate_to_user_id ? nameOf.data(e.delegate_to_user_id) : null,
         comment: e.comment,
-        stepPosition: e.step_position,
         createdAt: e.created_at,
       })),
-      actions: allowedActions(row, userId, assignments.filter((a) => a.released_at === null)),
+      actions: allowedActions(request, userId, mine.data.filter((a) => a.released_at === null)),
     },
     failure: null,
   };

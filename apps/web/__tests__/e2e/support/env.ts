@@ -26,7 +26,7 @@ export function e2eAccounts(): Accounts {
 }
 
 /** The browser session of an account after its login test, kept with the secrets. */
-export function storageStatePath(key: "empleada" | "admin" | "aprobador" | "delegada"): string {
+export function storageStatePath(key: Exclude<AccountKey, "adminSinFactor">): string {
   return path.join(privateDir(), `state-${key}.json`);
 }
 

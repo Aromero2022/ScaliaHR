@@ -302,6 +302,9 @@ describe("workflow model: catalog (D59)", () => {
       "notification_outbox.notification_outbox_no_direct_access RESTRICTIVE ALL {anon,authenticated}",
       // The inbox (PR 3): the assignments are read like their request; a readable request's definition too.
       permissive("workflow_request_assignees", "SELECT"),
+      "workflow_request_assignees.workflow_request_assignees_no_insert RESTRICTIVE INSERT {public}",
+      "workflow_request_assignees.workflow_request_assignees_no_update RESTRICTIVE UPDATE {public}",
+      "workflow_request_assignees.workflow_request_assignees_no_delete RESTRICTIVE DELETE {public}",
     ];
     expect(rows.map((r) => r.policy).sort()).toEqual(expected.sort());
   });

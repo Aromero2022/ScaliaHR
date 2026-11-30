@@ -28,14 +28,15 @@ LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path = ''
+ROWS 50
 AS $$
   SELECT r.id FROM public.workflow_requests r
-  WHERE r.tenant_id = public.requesting_tenant_id()
-    AND r.initiator_user_id = public.current_app_user_id()
+  WHERE r.tenant_id = (SELECT public.requesting_tenant_id())
+    AND r.initiator_user_id = (SELECT public.current_app_user_id())
   UNION
   SELECT a.request_id FROM public.workflow_request_assignees a
-  WHERE a.tenant_id = public.requesting_tenant_id()
-    AND a.user_id = public.current_app_user_id()
+  WHERE a.tenant_id = (SELECT public.requesting_tenant_id())
+    AND a.user_id = (SELECT public.current_app_user_id())
     AND (p_include_cc OR a.kind <> 'cc');
 $$;
 REVOKE ALL ON FUNCTION public.workflow_my_request_ids(boolean) FROM PUBLIC, anon, service_role;
@@ -51,8 +52,20 @@ ALTER POLICY workflow_actions_select ON public.workflow_actions
     AND request_id IN (SELECT public.workflow_my_request_ids(false)));
 
 -- ─── 3. Assignments ────────────────────────────────────────────────────────
--- Opened for reading only: the engine stays their only writer.
+-- Opened for reading only: the engine stays their only writer. RESTRICTIVE
+-- policies for every role (PUBLIC) keep writes closed even if a later grant
+-- opened them, as on the log; only roles with BYPASSRLS (the owner of the
+-- engine's functions) write.
 DROP POLICY workflow_request_assignees_no_direct_access ON public.workflow_request_assignees;
+CREATE POLICY workflow_request_assignees_no_insert ON public.workflow_request_assignees
+  AS RESTRICTIVE FOR INSERT TO PUBLIC
+  WITH CHECK (false);
+CREATE POLICY workflow_request_assignees_no_update ON public.workflow_request_assignees
+  AS RESTRICTIVE FOR UPDATE TO PUBLIC
+  USING (false) WITH CHECK (false);
+CREATE POLICY workflow_request_assignees_no_delete ON public.workflow_request_assignees
+  AS RESTRICTIVE FOR DELETE TO PUBLIC
+  USING (false);
 CREATE POLICY workflow_request_assignees_select ON public.workflow_request_assignees
   FOR SELECT TO authenticated
   USING (tenant_id = (SELECT public.requesting_tenant_id())
@@ -61,14 +74,15 @@ CREATE POLICY workflow_request_assignees_select ON public.workflow_request_assig
 GRANT SELECT ON public.workflow_request_assignees TO authenticated, prisma_app;
 
 -- ─── 4. The definition a readable request runs on ──────────────────────────
--- Its name and code, for the inbox, besides admin.manage_config (edit),
--- which reads every definition. One policy, so the planner does not run two
--- permissive ones (D25). The configuration (steps, participants) stays with
+-- The row of a definition one of the caller's requests runs on (the inbox
+-- shows its name), besides admin.manage_config (edit), which reads every
+-- definition. The subquery reads the requests as the caller, so their own
+-- policy limits it. One policy, so the planner does not run two permissive
+-- ones (D25). The configuration (steps, participants) stays with
 -- admin.manage_config.
 ALTER POLICY workflow_definitions_select ON public.workflow_definitions
   USING (tenant_id = (SELECT public.requesting_tenant_id())
     AND ((SELECT public.rbp_has_permission('admin.manage_config', 'edit'))
       OR id IN (
         SELECT r.definition_id FROM public.workflow_requests r
-        WHERE r.tenant_id = (SELECT public.requesting_tenant_id())
-          AND r.id IN (SELECT public.workflow_my_request_ids(true)))));
+        WHERE r.tenant_id = (SELECT public.requesting_tenant_id()))));

@@ -24,8 +24,8 @@ async function signedIn(browser: Browser, person: Person): Promise<{ page: Page;
 /**
  * Opens an action's dialog with Enter on its button, writes the comment,
  * picks the delegate with the arrow keys, confirms with Enter, and waits for
- * the toast. Checks axe with the dialog open, and that the focus is back on
- * the page afterwards.
+ * the toast. Checks axe with the dialog open, and that the focus lands on the
+ * actions' heading afterwards (the opener may be gone from the new state).
  */
 async function act(page: Page, label: string, done: string, options: { comment?: string; delegateTo?: string; axe?: string } = {}) {
   const opener = page.getByRole("main").getByRole("button", { name: label, exact: true });
@@ -38,9 +38,11 @@ async function act(page: Page, label: string, done: string, options: { comment?:
   if (options.delegateTo) {
     const search = dialog.getByRole("combobox");
     await search.focus();
-    await page.keyboard.type(options.delegateTo);
-    await expect(dialog.getByRole("option").first()).toBeVisible();
+    await page.keyboard.type(options.delegateTo.split(" ")[0]);
+    // The settled results, with the person first: the arrow then picks exactly them.
+    await expect(dialog.getByRole("option").first()).toHaveText(new RegExp(options.delegateTo));
     await page.keyboard.press("ArrowDown");
+    await expect(search).toHaveAttribute("aria-activedescendant", /option-0$/);
     await page.keyboard.press("Enter");
     await expect(dialog.getByRole("button", { name: new RegExp(options.delegateTo) })).toBeFocused();
   }
@@ -50,19 +52,19 @@ async function act(page: Page, label: string, done: string, options: { comment?:
   }
   await dialog.getByRole("button", { name: label, exact: true }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByText(done)).toBeVisible();
+  await expect(page.locator("[data-toast]").filter({ hasText: done })).toBeVisible();
   await expect(dialog).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Acciones" })).toBeFocused();
 }
 
 async function openRequest(page: Page, id: string) {
   await openProtected(page, `/inbox/${id}`);
 }
 
-test.describe("Mis pendientes (D59)", () => {
-  test.describe.configure({ mode: "serial" });
-
+test.describe("Mis pendientes (D59): flujo", () => {
   test("flujo completo: iniciar, comentar y aprobar, devolver y reenviar, delegar y rechazar, cancelar", async ({ browser }) => {
     const { inbox } = e2eAccounts();
+    test.setTimeout(120_000);
     const empleada = await signedIn(browser, "empleada");
     const aprobador = await signedIn(browser, "aprobador");
     const delegada = await signedIn(browser, "delegada");
@@ -86,7 +88,7 @@ test.describe("Mis pendientes (D59)", () => {
 
       // B: sent back to the employee, who resubmits it.
       await openRequest(aprobador.page, inbox.b);
-      await act(aprobador.page, "Devolver", "Devolviste la solicitud a quien la inició.", { comment: "Falta un dato." });
+      await act(aprobador.page, "Devolver", "Devolviste la solicitud a quien la inició.", { comment: "Falta un dato.", axe: "inbox devolver (light)" });
       await openRequest(empleada.page, inbox.b);
       await expect(empleada.page.getByRole("main")).toContainText("Devuelta");
       await act(empleada.page, "Reenviar", "Reenviaste la solicitud.", { comment: "Ya va el dato.", axe: "inbox reenviar (light)" });
@@ -94,7 +96,7 @@ test.describe("Mis pendientes (D59)", () => {
 
       // B: delegated to Sofía Méndez, who rejects it.
       await openRequest(aprobador.page, inbox.b);
-      await act(aprobador.page, "Delegar", "Delegaste tu paso.", { delegateTo: "Sofía", axe: "inbox delegar (light)" });
+      await act(aprobador.page, "Delegar", "Delegaste tu paso.", { delegateTo: "Sofía Méndez", axe: "inbox delegar (light)" });
       await expect(aprobador.page.getByRole("main")).toContainText("Esta solicitud no espera una acción tuya.");
       await openProtected(delegada.page, "/inbox");
       await expect(delegada.page.getByRole("row").filter({ hasText: "Sobre Isabel Torres" })).toContainText("Te toca aprobar");
@@ -113,6 +115,7 @@ test.describe("Mis pendientes (D59)", () => {
       // Someone the request is not about and who is not on it does not find it: the not-found page,
       // streamed after the shared loading.tsx (so with status 200), and nothing of the request.
       await delegada.page.goto(`/inbox/${inbox.d}`);
+      expect(new URL(delegada.page.url()).pathname).toBe(`/inbox/${inbox.d}`);
       await expect(delegada.page.getByRole("heading", { name: "404" })).toBeVisible();
       await expect(delegada.page.getByText("Sobre Ricardo Flores")).toHaveCount(0);
 
@@ -123,7 +126,10 @@ test.describe("Mis pendientes (D59)", () => {
       await Promise.all([empleada.done(), aprobador.done(), delegada.done()]);
     }
   });
+});
 
+// Independent of the flow: D stays pending whatever happens to A, B and C.
+test.describe("Mis pendientes (D59): capturas", () => {
   test("bandeja y detalle del aprobador: axe y capturas a 360, 768 y 1280 px", async ({ browser }) => {
     const { inbox } = e2eAccounts();
     const aprobador = await signedIn(browser, "aprobador");
@@ -151,6 +157,16 @@ test.describe("Mis pendientes (D59)", () => {
       await expect(page.getByRole("dialog")).toBeVisible();
       await expectNoWcagViolations(page, "aprobador/solicitud dialogo (dark)");
       await captureFullPage(page, path.join(artifactsDir(), "captures", "aprobador", "solicitud-dialogo-1280-oscuro.png"));
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toBeHidden();
+      // The same dialog at 360 px in light, where it is most likely to overflow.
+      await page.setViewportSize({ width: 360, height: HEIGHTS[360] });
+      await setTheme(page, "light");
+      await page.getByRole("main").getByRole("button", { name: "Aprobar", exact: true }).focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await expectNoWcagViolations(page, "aprobador/solicitud dialogo 360px (light)");
+      await captureFullPage(page, path.join(artifactsDir(), "captures", "aprobador", "solicitud-dialogo-360-claro.png"));
       await page.keyboard.press("Escape");
       await expect(page.getByRole("dialog")).toBeHidden();
       await expect(page.getByRole("main").getByRole("button", { name: "Aprobar", exact: true })).toBeFocused();

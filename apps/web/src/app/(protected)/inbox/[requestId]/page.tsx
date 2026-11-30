@@ -62,10 +62,6 @@ export default async function InboxRequestPage({ params }: { params: Promise<{ r
             <dd className="mt-1 text-fg">{request.initiatorName}</dd>
           </div>
           <div>
-            <dt className="text-fg-subtle">{d.step}</dt>
-            <dd className="mt-1 text-fg">{request.stepPosition}</dd>
-          </div>
-          <div>
             <dt className="text-fg-subtle">{d.started}</dt>
             <dd className="mt-1 text-fg">{formatInstant(request.createdAt, timeZone)}</dd>
           </div>
@@ -73,7 +69,8 @@ export default async function InboxRequestPage({ params }: { params: Promise<{ r
       </div>
 
       <section aria-labelledby="request-actions" className="rounded-xl border border-line bg-surface p-6">
-        <h2 id="request-actions" className="text-lg font-semibold text-fg">{d.actionsHeading}</h2>
+        {/* tabIndex -1: after an action the dialog's opener may be gone; the focus lands here (request-actions.tsx). */}
+        <h2 id="request-actions" tabIndex={-1} className="text-lg font-semibold text-fg focus:outline-none">{d.actionsHeading}</h2>
         {request.actions.length > 0 ? (
           <RequestActions requestId={request.id} actions={request.actions} />
         ) : (
@@ -88,17 +85,25 @@ export default async function InboxRequestPage({ params }: { params: Promise<{ r
         ) : request.log.length === 0 ? (
           <p className="mt-2 text-sm text-fg-muted">{d.logEmpty}</p>
         ) : (
-          <ol className="mt-4 space-y-4">
+          // role="list": Safari drops the list semantics of a list without markers.
+          <ol role="list" className="mt-4 space-y-4">
             {request.log.map((entry) => (
               <li key={entry.id} className="border-l-2 border-line pl-4">
                 <p className="text-sm text-fg">
-                  <span className="font-medium">{entry.actorName || d.someone}</span>
+                  <span className="font-medium">{entry.actorName}</span>
                   {" · "}
                   {enumLabel("workflow_action_type", entry.action)}
                   {entry.delegateName ? ` · ${d.delegatedTo(entry.delegateName)}` : null}
                 </p>
-                <p className="text-xs text-fg-subtle">{formatInstant(entry.createdAt, timeZone)}</p>
-                {entry.comment ? <p className="mt-1 whitespace-pre-line break-words text-sm text-fg-muted">{entry.comment}</p> : null}
+                <p className="text-xs text-fg-subtle">
+                  <time dateTime={entry.createdAt}>{formatInstant(entry.createdAt, timeZone)}</time>
+                </p>
+                {entry.comment ? (
+                  <p className="mt-1 whitespace-pre-line break-words text-sm text-fg-muted">
+                    <span className="sr-only">{d.commentLabel} </span>
+                    {entry.comment}
+                  </p>
+                ) : null}
               </li>
             ))}
           </ol>

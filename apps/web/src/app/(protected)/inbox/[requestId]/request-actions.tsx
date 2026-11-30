@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { messages } from "@/lib/i18n/es-MX";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -38,7 +38,8 @@ export default function RequestActions({ requestId, actions }: { requestId: stri
           </Button>
         ))}
       </div>
-      <ActionDialog requestId={requestId} action={current} onClose={() => setCurrent(null)} />
+      {/* A new dialog per action: no error or pending state carries over from the last one. */}
+      <ActionDialog key={current ?? "none"} requestId={requestId} action={current} onClose={() => setCurrent(null)} />
     </>
   );
 }
@@ -47,10 +48,12 @@ function ActionDialog({ requestId, action, onClose }: { requestId: string; actio
   const toast = useToast();
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const commentRef = useRef<HTMLTextAreaElement>(null);
   const d = t.dialogs;
 
+  // Esc closes the native dialog even while the action runs; a later result
+  // then lands on a dialog that is gone (its key changed) and shows as a toast.
   function close() {
-    setError(null);
     onClose();
   }
 
@@ -60,26 +63,43 @@ function ActionDialog({ requestId, action, onClose }: { requestId: string; actio
     const form = new FormData(e.currentTarget);
     const comment = String(form.get("comment") ?? "").trim();
     const toUserId = String(form.get("to_user_id") ?? "");
+    if (action === "delegate" && !toUserId) {
+      setError(d.delegate_required);
+      return;
+    }
+    if (action === "comment" && !comment) {
+      setError(messages.workflowErrors.commentRequired);
+      commentRef.current?.focus();
+      return;
+    }
     const input = {
       requestId,
       ...(comment ? { comment } : {}),
       ...(action === "delegate" ? { toUserId } : {}),
     };
     startTransition(async () => {
-      const result = await actOnRequest(action, input);
+      let result: Awaited<ReturnType<typeof actOnRequest>>;
+      try {
+        result = await actOnRequest(action, input);
+      } catch {
+        setError(d.failed);
+        return;
+      }
       if (!result.success) {
         setError(result.error);
         return;
       }
-      close();
+      onClose();
       toast.success(t.done[action]);
+      // The opener may be gone from the refreshed page (no action left): the focus goes to its section.
+      requestAnimationFrame(() => document.getElementById("request-actions")?.focus());
     });
   }
 
   return (
     <Dialog open={action !== null} onClose={close} title={action ? d[action] : ""}>
       {action && (
-        <form onSubmit={handleSubmit} className="space-y-5">
+        <form onSubmit={handleSubmit} className="space-y-5" noValidate>
           {action === "delegate" && (
             <div>
               <p className="mb-2 block text-sm font-medium text-fg-muted">
@@ -90,11 +110,13 @@ function ActionDialog({ requestId, action, onClose }: { requestId: string; actio
             </div>
           )}
           <TextareaField
+            ref={commentRef}
             label={action === "comment" ? d.comment_label : d.comment_optional}
             name="comment"
             rows={3}
             maxLength={4000}
             required={action === "comment"}
+            autoFocus={action !== "delegate"}
           />
           {error && (
             <p role="alert" className="text-sm text-danger-fg">
@@ -105,7 +127,7 @@ function ActionDialog({ requestId, action, onClose }: { requestId: string; actio
             <Button type="submit" className="flex-1" loading={pending}>
               {t.actions[action]}
             </Button>
-            <Button variant="secondary" onClick={close}>
+            <Button variant="secondary" onClick={close} disabled={pending}>
               {d.keep}
             </Button>
           </div>

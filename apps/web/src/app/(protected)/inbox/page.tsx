@@ -6,7 +6,7 @@ import { getTenantTimeZone } from "@/lib/tenant/get-tenant-time-zone";
 import { formatInstant } from "@/lib/format/dates";
 import { safeError } from "@/lib/errors/safe-error";
 import { messages } from "@/lib/i18n/es-MX";
-import { loadInbox } from "@/lib/workflows/inbox";
+import { INBOX_LIMIT, loadInbox } from "@/lib/workflows/inbox";
 import { Table } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { PageLoadError } from "@/components/ui/load-error";
@@ -30,13 +30,14 @@ export default async function InboxPage() {
 
   // D42: moments in the tenant's zone, formatted here (the server).
   const { timeZone } = await getTenantTimeZone(claims.tenantId);
-  const rows = inbox.data.map((row) => ({ ...row, updatedLabel: formatInstant(row.updatedAt, timeZone) }));
+  const rows = inbox.data.rows.map((row) => ({ ...row, updatedLabel: formatInstant(row.updatedAt, timeZone) }));
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-fg">{t.heading}</h1>
         <p className="mt-1 text-sm text-fg-muted">{t.subheading}</p>
+        {inbox.data.truncated && <p className="mt-2 text-sm text-fg-muted">{t.truncated(INBOX_LIMIT)}</p>}
       </div>
 
       <div className="overflow-hidden rounded-xl border border-line bg-surface">

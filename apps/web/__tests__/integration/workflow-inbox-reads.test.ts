@@ -241,6 +241,17 @@ describe("workflow inbox reads (D59, PR 3)", () => {
     }
   });
 
+  it("keeps every past assignee's read once the request is closed, and still none for the others", async () => {
+    await act(a, approverTwo, "workflow_reject", r1, "No procede");
+    for (const user of [approverOne, delegate, approverTwo, contributor]) {
+      const reads = await viaApi(user);
+      expect(reads.requests, user.email).toContain(r1);
+      expect(reads.actions, user.email).toEqual(expect.arrayContaining(await actionsOf(r1)));
+    }
+    expect((await viaApi(ccPerson)).actions).toEqual([]);
+    expect((await viaApi(outsider)).requests).toEqual([]);
+  });
+
   it("keeps the assignments and the log closed to writes", async () => {
     const { error } = await a.employee.client.from("workflow_request_assignees").update({ released_at: new Date().toISOString() }).eq("request_id", r1);
     expect(error?.code).toBe("42501");

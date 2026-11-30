@@ -7165,10 +7165,12 @@ decided, including some items from "Not now":
   - Skipping a step whose only approver is the initiator: a later decision.
   - Reassigning a step whose approvers can no longer act (anonymized,
     terminated or deleted after it was assigned): PR 3, with the inbox and
-    an administrator's path. Until then the initiator cancels it.
+    an administrator's path. Until then the initiator cancels it. PR 3
+    moved it to PR 6 or Phase 11 (see "Also: the inbox «Mis pendientes»").
   - Limiting delegates to people who may read the subject's data (D47):
     PR 3, when assignees first read requests. Today a delegate receives an
-    id-only notice.
+    id-only notice. PR 3 moved it to the first change flow (see "Also: the
+    inbox «Mis pendientes»").
   - One notice per person and step for someone who is both approver and
     contributor: PR 4, with the preferences.
   - Reassigning a step whose approver leaves (Admin Center): Phase 11.
@@ -7198,9 +7200,12 @@ PR 3 decided, including the reads that "Not now" left to it:
   session's user started or was assigned to, reading the claims only.
   - The policies of `workflow_requests`, `workflow_actions` and
     `workflow_request_assignees` call it through `IN (SELECT …)`, so they
-    never call each other.
+    never call each other; the definitions' policy reads the requests as
+    the caller, so the requests' policy limits it.
   - The assignments are opened for SELECT only; the engine stays their
-    only writer.
+    only writer, and RESTRICTIVE policies for every role keep INSERT,
+    UPDATE and DELETE closed even if a later grant opened them, as on the
+    log.
   - A readable request's definition is readable too, in the one SELECT
     policy of the definitions (two permissive policies would be an advisor
     finding, D25). Steps and participants stay with `admin.manage_config`.
@@ -7216,6 +7221,17 @@ PR 3 decided, including the reads that "Not now" left to it:
   them again). An id that is not a guid, a missing request and one that is
   not theirs are the same 404. A failed read is the page's error with the
   request id, never the empty inbox (D45).
+  - The reads filter in the database (the person's requests as initiator,
+    and the ones with a live assignment of theirs), at most 200 of each;
+    past that the page says it shows the most recent ones, so PostgREST's
+    row cap never drops a request silently.
+  - Rows are validated with zod, and a name or a workflow that should be
+    readable and is not is a failed read, never a blank.
+  - The actions offered mirror the engine, each condition on its own; an
+    integration test runs every action offered, per role and state,
+    through the engine and rolls it back.
+  - After an action the focus goes to the heading of the actions' section,
+    since its opener may be gone from the new state.
   - The menu entry «Mis pendientes» has no module flag and no permission
     key: everyone may have pending requests, and RLS is the guard. The
     pages and the action are in the `authz-coverage` allowlist for that
