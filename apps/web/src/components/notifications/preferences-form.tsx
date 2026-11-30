@@ -104,7 +104,7 @@ export function PreferencesForm(props: Props) {
           <p className="mt-1 text-sm text-fg-muted">{t.events[event].description}</p>
           <p className="mt-3 text-sm font-medium text-fg">
             {t.alwaysOn}
-            <span className="font-normal text-fg-muted">. {t.alwaysOnNote}</span>
+            <span className="font-normal text-fg-muted">. {props.target === "person" ? t.alwaysOnNote : t.alwaysOnNoteCompany}</span>
           </p>
         </div>
       ))}

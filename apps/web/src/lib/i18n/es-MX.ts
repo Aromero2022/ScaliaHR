@@ -513,6 +513,7 @@ export const messages = {
     },
     alwaysOn: "Siempre activo",
     alwaysOnNote: "Las solicitudes que te toca aprobar siempre te avisan, por correo y por push.",
+    alwaysOnNoteCompany: "Quien tiene una solicitud por aprobar siempre recibe el aviso, por correo y por push.",
     events: {
       "workflow.assigned": { name: "Solicitudes por aprobar", description: "Cuando una solicitud espera tu aprobación." },
       "workflow.contributor": { name: "Invitaciones a opinar", description: "Cuando te piden comentar una solicitud." },
@@ -539,7 +540,7 @@ export const messages = {
       title: "Dejar de recibir un aviso",
       heading: "Dejar de recibir este aviso por correo",
       body: (event: string) =>
-        `Ya no te enviaremos por correo los avisos de «${event}». Los avisos de solicitudes que debes aprobar te seguirán llegando.`,
+        `Si confirmas, ya no te enviaremos por correo los avisos de «${event}». Los avisos de solicitudes que debes aprobar te seguirán llegando.`,
       confirm: "Confirmar",
       doneHeading: "Listo",
       doneBody: (event: string) => `Ya no te enviaremos por correo los avisos de «${event}». Puedes volver a activarlos en tu perfil, en Avisos.`,
