@@ -164,6 +164,8 @@ describe("the inbox's reads per role and state (D59, PR 3)", () => {
   });
 
   it("offers in the inbox's rows (⌘K, PR 5) the same actions as on the request's page", async () => {
+    let compared = 0;
+    let withActions = 0;
     for (const user of [a.employee, approverOne, approverTwo, contributor, ccPerson, outsider]) {
       as(user);
       const inbox = await loadInbox(user.userId);
@@ -171,8 +173,13 @@ describe("the inbox's reads per role and state (D59, PR 3)", () => {
       for (const row of inbox.data?.rows ?? []) {
         const detail = await loadRequest(user.userId, row.id);
         expect(row.actions, `${user.email} on ${row.id === pendingId ? "pending" : "sent back"}`).toEqual(detail.data?.actions);
+        compared += 1;
+        if (row.actions.length > 0) withActions += 1;
       }
     }
+    // Not vacuous: the employee's two, the approver's, the contributor's and the CC's rows; all but the CC's offer something.
+    expect(compared).toBe(5);
+    expect(withActions).toBe(4);
   });
 
   it("drops a closed request from every inbox and offers nothing on it, while its people still read it", async () => {

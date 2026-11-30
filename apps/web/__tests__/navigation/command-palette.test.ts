@@ -7,10 +7,11 @@ import type { PendingItem } from "@/lib/navigation/palette-pending";
 
 /**
  * D59 (PR 5): ⌘K's commands over «Mis pendientes» in a DOM. The list is read
- * once per opening; a request opens its view; each action asks to confirm and
- * goes through actOnRequest once; an engine error stays in the alert, success
- * closes and then toasts; Esc steps back. The native <dialog> (focus trap,
- * Esc closing it, focus return) is checked in Chromium by the e2e
+ * once per opening and again after an engine error; a request opens its view;
+ * each action asks to confirm and goes through actOnRequest once, with the
+ * Dialog busy meanwhile; an engine error stays in the alert, success closes
+ * and then toasts; Esc steps back. The native <dialog> (focus trap, Esc
+ * closing it, focus return) is checked in Chromium by the e2e
  * (command-palette-inbox.spec.ts).
  */
 
@@ -65,7 +66,7 @@ beforeAll(() => {
 
 beforeEach(async () => {
   vi.clearAllMocks();
-  server.listMyPending.mockResolvedValue({ success: true, data: { items: [APPROVER, INITIATOR, CC] } });
+  server.listMyPending.mockResolvedValue({ success: true, data: { items: [APPROVER, INITIATOR, CC], truncated: false } });
   server.actOnRequest.mockResolvedValue({ success: true, data: { status: "approved" } });
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -155,7 +156,9 @@ describe("⌘K: «Mis pendientes» (D59, PR 5)", () => {
     expect(input()?.value).toBe("gabriela");
     const active = dialog().querySelector(`#${CSS.escape(input()!.getAttribute("aria-activedescendant") ?? "")}`);
     expect(active?.textContent).toContain("Gabriela Ruiz");
-    // In the search, Esc is the native dialog's: nothing prevents it.
+    // In the search, Esc first empties it; on an empty search it is the native dialog's.
+    expect((await press(input()!, "Escape")).defaultPrevented).toBe(true);
+    expect(input()?.value).toBe("");
     expect((await press(input()!, "Escape")).defaultPrevented).toBe(false);
   });
 
@@ -180,21 +183,38 @@ describe("⌘K: «Mis pendientes» (D59, PR 5)", () => {
   it("approving calls actOnRequest once with the comment; it waits for it, then closes and announces it", async () => {
     let answer: (value: unknown) => void = () => {};
     server.actOnRequest.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
-    await openRequest("gabriela");
-    await click(button("Aprobar"));
-    await type(textarea(), "  Todo en orden. ");
-    const submit = dialog().querySelector<HTMLButtonElement>("button[type=submit]")!;
-    await click(submit);
-    expect(submit.disabled).toBe(true);
-    await click(submit);
-    // While it runs, Esc does not leave the confirmation.
-    expect((await press(textarea(), "Escape")).defaultPrevented).toBe(true);
-    expect(heading()?.textContent).toBe(inbox.dialogs.approve);
-    expect(server.actOnRequest).toHaveBeenCalledTimes(1);
-    expect(server.actOnRequest).toHaveBeenCalledWith("approve", { requestId: APPROVER.id, comment: "Todo en orden." });
-    await act(async () => answer({ success: true, data: { status: "approved" } }));
-    expect(isOpen()).toBe(false);
-    expect(toastText()).toContain(inbox.done.approve);
+    const content = document.createElement("main");
+    content.id = "contenido";
+    content.tabIndex = -1;
+    document.body.appendChild(content);
+    try {
+      await openRequest("gabriela");
+      await click(button("Aprobar"));
+      await type(textarea(), "  Todo en orden. ");
+      const submit = dialog().querySelector<HTMLButtonElement>("button[type=submit]")!;
+      await click(submit);
+      expect(submit.disabled).toBe(true);
+      await click(submit);
+      // A second submit of the form while it runs (not through the button) sends nothing either.
+      await act(async () => dialog().querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+      // While it runs the Dialog is busy: its close button waits, Esc neither closes it nor leaves the confirmation.
+      expect(dialog().getAttribute("aria-busy")).toBe("true");
+      expect(button(messages.common.close)?.disabled).toBe(true);
+      const cancel = new Event("cancel", { cancelable: true });
+      dialog().dispatchEvent(cancel);
+      expect(cancel.defaultPrevented).toBe(true);
+      expect((await press(textarea(), "Escape")).defaultPrevented).toBe(true);
+      expect(heading()?.textContent).toBe(inbox.dialogs.approve);
+      expect(server.actOnRequest).toHaveBeenCalledTimes(1);
+      expect(server.actOnRequest).toHaveBeenCalledWith("approve", { requestId: APPROVER.id, comment: "Todo en orden." });
+      await act(async () => answer({ success: true, data: { status: "approved" } }));
+      expect(isOpen()).toBe(false);
+      expect(toastText()).toContain(inbox.done.approve);
+      // What had the focus is gone with the view: the focus goes to the content.
+      expect(document.activeElement).toBe(content);
+    } finally {
+      content.remove();
+    }
   });
 
   it("an engine error stays in the alert: no toast, the palette open, the list read again", async () => {
@@ -215,7 +235,7 @@ describe("⌘K: «Mis pendientes» (D59, PR 5)", () => {
     server.actOnRequest.mockResolvedValue({ success: false, error: "Esta solicitud no espera una acción tuya. Código: req-9" });
     await openRequest("gabriela");
     await click(button("Aprobar"));
-    server.listMyPending.mockResolvedValue({ success: true, data: { items: [INITIATOR] } });
+    server.listMyPending.mockResolvedValue({ success: true, data: { items: [INITIATOR], truncated: false } });
     await click(dialog().querySelector("button[type=submit]")!);
     await act(async () => {});
     await press(textarea(), "Escape");
@@ -268,13 +288,14 @@ describe("⌘K: «Mis pendientes» (D59, PR 5)", () => {
   });
 
   it("a failed or refused read says so in the group and aloud, never «nothing pending»", async () => {
-    server.listMyPending.mockResolvedValue({ success: false, error: "No se pudieron cargar tus solicitudes. Código: req-3" });
+    const refused = "Demasiadas solicitudes. Espera un momento y vuelve a intentarlo.";
+    server.listMyPending.mockResolvedValue({ success: false, error: refused });
     await openPalette();
     const group = [...dialog().querySelectorAll("[role=group]")][1];
-    expect(group.textContent).toContain("No se pudieron cargar tus solicitudes. Código: req-3");
+    expect(group.textContent).toContain(refused);
     expect(group.textContent).not.toContain(inbox.none);
     await act(async () => new Promise((resolve) => setTimeout(resolve, 650)));
-    expect(dialog().querySelector("[aria-live=polite]")?.textContent).toBe("No se pudieron cargar tus solicitudes. Código: req-3");
+    expect(dialog().querySelector("[aria-live=polite]")?.textContent).toBe(refused);
 
     await act(async () => dialog().close());
     server.listMyPending.mockRejectedValue(new Error("network"));
@@ -282,14 +303,20 @@ describe("⌘K: «Mis pendientes» (D59, PR 5)", () => {
     expect([...dialog().querySelectorAll("[role=group]")][1].textContent).toContain(inbox.loadError);
   });
 
-  it("with nothing pending it says so; a search that matches nothing says that", async () => {
-    server.listMyPending.mockResolvedValue({ success: true, data: { items: [] } });
+  it("with nothing pending it says so; a search that matches nothing says that, and that it was a partial list", async () => {
+    server.listMyPending.mockResolvedValue({ success: true, data: { items: [], truncated: false } });
     await openPalette();
     expect([...dialog().querySelectorAll("[role=group]")][1].textContent).toContain(inbox.none);
-    server.listMyPending.mockResolvedValue({ success: true, data: { items: [APPROVER] } });
+    server.listMyPending.mockResolvedValue({ success: true, data: { items: [APPROVER], truncated: false } });
     await act(async () => dialog().close());
     await openPalette();
     await type(input()!, "nadie");
     expect([...dialog().querySelectorAll("[role=group]")][1].textContent).toContain(t.pendingNoMatch);
+    expect(dialog().textContent).not.toContain(t.pendingTruncated);
+    server.listMyPending.mockResolvedValue({ success: true, data: { items: [APPROVER], truncated: true } });
+    await act(async () => dialog().close());
+    await openPalette();
+    await type(input()!, "nadie");
+    expect([...dialog().querySelectorAll("[role=group]")][1].textContent).toContain(t.pendingTruncated);
   });
 });

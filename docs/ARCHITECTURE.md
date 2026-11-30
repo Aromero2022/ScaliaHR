@@ -4558,8 +4558,8 @@ opens a `Dialog` (D43) with a combobox over two groups.
 - Actions ("Tomar Acción para…") come with the workflow engine (Phase 10) or
   the Admin Center (Phase 11).
 - **Since D59's PR 5:** ⌘K runs the workflow actions over «Mis pendientes»
-  (approve, send back, reject and comment, each confirmed) and has a third
-  group with its own title (D59, «Also: workflow actions in ⌘K»). "Tomar
+  (approve, send back, reject and comment, each confirmed) and has a group
+  for them between «Ir a» and «Personas», with its own title (D59, «Also: workflow actions in ⌘K»). "Tomar
   Acción para…" on a person and the direct profile with a permission check
   per result are still open.
 
@@ -7390,9 +7390,9 @@ decided:
 **Also: workflow actions in ⌘K (Phase 10, PR 5, 2026-11-30; no migration).**
 What PR 5 decided:
 
-- **The read:** ⌘K reads «Mis pendientes» once per opening with
-  `listMyPending()`, a Server Action that only reads, in the inbox's own
-  `inbox/actions.ts`:
+- **The read:** ⌘K reads «Mis pendientes» once per opening, and again after
+  an engine error, with `listMyPending()`, a Server Action that only reads,
+  in the inbox's own `inbox/actions.ts`:
   - It spends one token of the api bucket with `limitRead()` (D28), as
     "Tomar Acción"'s lists do (D45). Then it reads the session's employee
     row with `currentUserOrError()` and calls the inbox's `loadInbox()`.
@@ -7402,7 +7402,10 @@ What PR 5 decided:
     (accents and case ignored), so what the person types is never sent.
     With an empty search it lists the 5 most recently changed.
   - It hands the palette only `id, title, subjectName, status, role,
-    actions`: no dates (no time-zone read, D42), no log.
+    actions` (`toPendingItem`): no dates (no time-zone read, D42), no log.
+    Past `INBOX_LIMIT` it also says `truncated`, and a search then says it
+    looked among the most recent requests, never "no match" as if that
+    were all of them.
   - A failed read is `safeError()`'s message with the request id, shown in
     the group and said aloud, never "nothing pending" (D45).
   - Not chosen: rows from the protected layout (`loadInbox` on every
@@ -7411,8 +7414,9 @@ What PR 5 decided:
     has nothing to abort per keystroke).
 - **What may be done:** each inbox row now carries `actions`,
   `allowedActions()` over the person's live assignments, the same input the
-  request's page uses. The rows cost no extra query, and an integration test
-  checks that the row and the page agree for every role.
+  request's page uses. The rows cost no extra query, and
+  `workflow-inbox-loads.test.ts` checks that the row and the page agree for
+  every role.
   - The palette runs four of them: approve, send back, reject and comment.
   - Delegating (it needs a person), resubmitting and cancelling stay on the
     request's page. The palette says so and links to it.
@@ -7425,9 +7429,12 @@ What PR 5 decided:
   - The combobox exists only in the list. Each other view is a `section`
     named by its heading, with at most one primary button: approving, or
     confirming.
-  - Esc steps back one view and is ignored while an action runs. In the
-    search box, Esc first empties a non-empty search (the search field's
-    own behaviour) and then closes the palette.
+  - Esc steps back one view. In the search box, Esc first empties a
+    non-empty search (in every browser, not left to the field) and then
+    closes the palette.
+  - While an action runs the Dialog is `busy`, a new option of D43's
+    Dialog: its close button waits and Esc does nothing, so the action's
+    result, an error above all, always reaches its view.
   - Focus:
     - in the request's view, on its heading;
     - in the confirmation, on the comment;
@@ -7440,6 +7447,10 @@ What PR 5 decided:
     `main#contenido`.
   - An error stays in the confirmation as `role="alert"`, with no toast,
     and the list is read again. An empty comment on «Comentar» is not sent.
+  - The success toast is shown once the dialog has closed, so it is not
+    inserted while the page is still inert.
+  - The comment field sits in a group named by the view's heading, so a
+    screen reader entering it hears which action it confirms.
   - No animation between views (D51); buttons are 44 px and wrap; tested at
     360, 768 and 1280 px in both themes with reduced motion.
 - **Amending D49:** ⌘K has three groups, «Ir a», «Mis pendientes» and
@@ -7452,19 +7463,24 @@ What PR 5 decided:
     actions agree; tenant B's users get nothing while A has open requests;
     no session is a failure with the request id;
   - e2e `command-palette-inbox.spec.ts`: search and approve with the
-    keyboard; the engine's "not your step" after a delegation in another
-    tab; the initiator only comments; screenshots in
+    keyboard; the engine's «Esta solicitud no espera una acción tuya.»
+    (`workflow.not_your_step`) after a delegation in another tab; the
+    initiator only comments; screenshots in
     `docs/capturas/f10-pr5/`.
   - The setup starts two more requests, E and F, so D stays pending for
     the screenshots.
 - **Accepted:**
-  - Closing the palette with its × while an action runs: a success still
-    ends in its toast, an error is not shown (as on the request's page).
-  - Past `INBOX_LIMIT` the palette searches the most recent requests.
+  - Past `INBOX_LIMIT` the palette searches the most recent requests, and
+    says so.
   - Server Actions run one at a time per page, so a read still running
     delays the first action.
-  - Up to five queries per opening, on top of the helper's cost that D59
-    already leaves for k6.
+  - Up to six queries per opening (the session's user row and
+    `loadInbox`'s five) and one token of the api bucket, which
+    `/api/colleagues` also spends. The cost of `workflow_my_request_ids`
+    grows with each person's history; D59 leaves its measure for k6 before
+    the first customer, and a cache of the read with it.
+  - The request's page still lets its dialogs be closed while an action
+    runs (PR 3); giving them `busy` is for PR 7's pass.
 - **Still open:** "Tomar Acción para…" on a person and opening the
   person's profile straight from ⌘K, with a permission check per result in
   `/api/colleagues` (D49). PR 5 brought only the workflow actions over

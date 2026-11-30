@@ -4,21 +4,18 @@
 // the browser. Of the actions the engine offers, the palette runs four;
 // delegating, resubmitting and cancelling stay on the request's page, where
 // the person picks a delegate or reads the log first.
-import type { InboxActionName, InboxRole } from "@/lib/workflows/inbox";
-import type { WorkflowRequestStatus } from "@/lib/workflows/engine";
+import type { InboxActionName, InboxRow } from "@/lib/workflows/inbox";
+import type { WorkflowAction } from "@/lib/workflows/engine";
 
-/** One open request of the person's, as the palette receives it: no dates, no log. */
-export interface PendingItem {
-  id: string;
-  title: string;
-  subjectName: string;
-  status: WorkflowRequestStatus;
-  role: InboxRole;
-  /** What the person may do on it now, in the detail page's order (allowedActions). */
-  actions: InboxActionName[];
+/** One open request of the person's, as the palette receives it: an inbox row without its date, and no log. */
+export type PendingItem = Pick<InboxRow, "id" | "title" | "subjectName" | "status" | "role" | "actions">;
+
+/** The inbox row cut down to what the palette shows; nothing else crosses to the browser. */
+export function toPendingItem({ id, title, subjectName, status, role, actions }: InboxRow): PendingItem {
+  return { id, title, subjectName, status, role, actions };
 }
 
-export const PALETTE_ACTIONS = ["approve", "send_back", "reject", "comment"] as const;
+export const PALETTE_ACTIONS = ["approve", "send_back", "reject", "comment"] as const satisfies readonly WorkflowAction[];
 export type PaletteAction = (typeof PALETTE_ACTIONS)[number];
 
 /** With an empty search, the palette lists this many, the most recently changed first. */

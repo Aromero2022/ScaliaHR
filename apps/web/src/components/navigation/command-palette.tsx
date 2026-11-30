@@ -29,14 +29,17 @@ import type { ShellNavItem } from "./app-navigation";
 // in the reader's population (D47); the URL carries the person's id, never an
 // email (9c PR 6c).
 //
-// D59 (Phase 10, PR 5): a third group, «Mis pendientes», read once per opening
+// D59 (Phase 10, PR 5): a group «Mis pendientes» between «Ir a» and
+// «Personas», read once per opening and again after an engine error
 // (listMyPending: the inbox's reads, so RLS decides) and matched here. A
 // request opens its own view inside the same Dialog, with the actions the
 // palette runs (approve, send back, reject, comment); each one asks to
 // confirm and goes through actOnRequest, the inbox's Server Action, so the
 // engine decides again whether the step is the person's. Delegating,
 // resubmitting and cancelling stay on the request's page. Esc steps back one
-// view; in the list it closes the palette. "Tomar Acción para…" on a person
+// view; in the search it first empties a non-empty search, then closes the
+// palette. While an action runs the Dialog is busy: it cannot be closed, so
+// the action's error always reaches its view. "Tomar Acción para…" on a person
 // is still open (ROADMAP, Phase 10).
 
 const t = messages.commandPalette;
@@ -44,7 +47,10 @@ const inbox = messages.inbox;
 
 type Option = { id: string; label: string; detail?: string } & ({ href: string } | { request: PendingItem });
 
-type PendingRead = { status: "loading" } | { status: "done"; items: PendingItem[] } | { status: "error"; message: string };
+type PendingRead =
+  | { status: "loading" }
+  | { status: "done"; items: PendingItem[]; truncated: boolean }
+  | { status: "error"; message: string };
 
 type View = { kind: "list" } | { kind: "request"; item: PendingItem } | { kind: "confirm"; item: PendingItem; action: PaletteAction };
 
@@ -69,11 +75,11 @@ export function CommandPalette({ items, people }: { items: ShellNavItem[]; peopl
   const [open, setOpen] = useState(false);
   const [shortcut, setShortcut] = useState<string>(t.shortcut);
   const toast = useToast();
-  // The action runs here, not in the Dialog's body: closing the palette while
-  // it runs still ends in its toast.
+  // The action runs here, where the Dialog's `busy` is decided; its body reports an error.
   const [acting, startAction] = useTransition();
+  const inFlight = useRef(false);
   const [succeeded, setSucceeded] = useState<PaletteAction | null>(null);
-  const [checkFocus, setCheckFocus] = useState(false);
+  const [announce, setAnnounce] = useState<PaletteAction | null>(null);
 
   useEffect(() => {
     if (/Mac|iPhone|iPad/.test(navigator.platform)) setShortcut("⌘ K");
@@ -93,33 +99,35 @@ export function CommandPalette({ items, people }: { items: ShellNavItem[]; peopl
     if (!succeeded || acting) return;
     setSucceeded(null);
     setOpen(false);
-    setCheckFocus(true);
-    toast.success(inbox.done[succeeded]);
-  }, [succeeded, acting, toast]);
+    setAnnounce(succeeded);
+  }, [succeeded, acting]);
 
-  // The native dialog has given the focus back to what had it before ⌘K; if
-  // the page's new state removed that element, the focus goes to the content.
+  // Once the dialog has closed (the page is no longer inert), the toast says
+  // it. The native dialog has given the focus back to what had it before ⌘K;
+  // if the page's new state removed that element, the focus goes to the content.
   useEffect(() => {
-    if (!checkFocus || open) return;
-    setCheckFocus(false);
+    if (!announce || open) return;
+    setAnnounce(null);
+    toast.success(inbox.done[announce]);
     const focused = document.activeElement;
     if (!focused || focused === document.body || !focused.isConnected) document.getElementById("contenido")?.focus();
-  }, [checkFocus, open]);
+  }, [announce, open, toast]);
 
   const act: Act = (action, input, onError) => {
+    // One action at a time, whatever the button's state says.
+    if (inFlight.current) return;
+    inFlight.current = true;
     startAction(async () => {
-      let result: Awaited<ReturnType<typeof actOnRequest>>;
       try {
-        result = await actOnRequest(action, input);
+        const result = await actOnRequest(action, input);
+        if (result.success) setSucceeded(action);
+        else onError(result.error);
       } catch {
+        // The call itself failed (no answer from the server): the view says so and reads the list again.
         onError(inbox.dialogs.failed);
-        return;
+      } finally {
+        inFlight.current = false;
       }
-      if (!result.success) {
-        onError(result.error);
-        return;
-      }
-      setSucceeded(action);
     });
   };
 
@@ -139,7 +147,7 @@ export function CommandPalette({ items, people }: { items: ShellNavItem[]; peopl
           {shortcut}
         </kbd>
       </button>
-      <Dialog open={open} onClose={() => setOpen(false)} title={t.title}>
+      <Dialog open={open} onClose={() => setOpen(false)} title={t.title} busy={acting}>
         <PaletteBody items={items} people={people} onGo={() => setOpen(false)} act={act} acting={acting} />
       </Dialog>
     </>
@@ -183,7 +191,9 @@ function PaletteBody({
     listMyPending().then(
       (result) => {
         if (stale) return;
-        setPending(result.success ? { status: "done", items: result.data.items } : { status: "error", message: result.error });
+        setPending(
+          result.success ? { status: "done", items: result.data.items, truncated: result.data.truncated } : { status: "error", message: result.error },
+        );
       },
       () => {
         if (!stale) setPending({ status: "error", message: inbox.loadError });
@@ -247,10 +257,14 @@ function PaletteBody({
       : "",
   );
 
-  useEffect(() => setActive(0), [query, search, pending]);
+  // A new search starts at its first option; a new read of the list (after an engine error) keeps the one the person was on.
   useEffect(() => {
-    if (view.kind === "list" && current) document.getElementById(optionId(current))?.scrollIntoView({ block: "nearest" });
-  });
+    setActive(0);
+  }, [query, search]);
+  const currentId = view.kind === "list" && current ? optionId(current) : null;
+  useEffect(() => {
+    if (currentId) document.getElementById(currentId)?.scrollIntoView({ block: "nearest" });
+  }, [currentId]);
 
   // The focus moves with the view, once it has rendered.
   useLayoutEffect(() => {
@@ -296,6 +310,12 @@ function PaletteBody({
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    // Esc empties a non-empty search first, in every browser; on an empty one the native dialog closes.
+    if (e.key === "Escape" && query) {
+      e.preventDefault();
+      setQuery("");
+      return;
+    }
     if (options.length === 0) return;
     if (e.key === "ArrowDown") setActive((i) => (i + 1) % options.length);
     else if (e.key === "ArrowUp") setActive((i) => (i <= 0 ? options.length - 1 : i - 1));
@@ -404,6 +424,11 @@ function PaletteBody({
                   {pendingNote}
                 </li>
               )}
+              {pending.status === "done" && pending.truncated && query.trim() && (
+                <li role="presentation" className="px-3 text-sm text-fg-muted">
+                  {t.pendingTruncated}
+                </li>
+              )}
             </ul>
             {showPeople && (
               <ul role="group" aria-labelledby={`${listId}-people`} className="space-y-1">
@@ -441,14 +466,17 @@ function PaletteBody({
             {view.item.title} · {inbox.about(view.item.subjectName)}
           </p>
           <form onSubmit={confirm} className="mt-4 space-y-5" noValidate>
-            <TextareaField
-              ref={commentRef}
-              label={view.action === "comment" ? inbox.dialogs.comment_label : inbox.dialogs.comment_optional}
-              name="comment"
-              rows={3}
-              maxLength={4000}
-              required={view.action === "comment"}
-            />
+            {/* Named by the view's heading: entering the comment, a screen reader says which action it confirms. */}
+            <div role="group" aria-labelledby={headingId}>
+              <TextareaField
+                ref={commentRef}
+                label={view.action === "comment" ? inbox.dialogs.comment_label : inbox.dialogs.comment_optional}
+                name="comment"
+                rows={3}
+                maxLength={4000}
+                required={view.action === "comment"}
+              />
+            </div>
             {error && (
               <p role="alert" className="text-sm text-danger-fg">
                 {error}

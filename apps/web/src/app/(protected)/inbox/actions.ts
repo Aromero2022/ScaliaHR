@@ -6,7 +6,7 @@ import { currentUserOrError } from "@/lib/auth/current-user";
 import { safeError } from "@/lib/errors/safe-error";
 import { messages } from "@/lib/i18n/es-MX";
 import { limitRead, limitWrite } from "@/lib/rate-limit";
-import type { PendingItem } from "@/lib/navigation/palette-pending";
+import { toPendingItem, type PendingItem } from "@/lib/navigation/palette-pending";
 import { loadInbox } from "@/lib/workflows/inbox";
 import {
   actOnWorkflow,
@@ -42,7 +42,7 @@ export async function actOnRequest(
  * palette matches the search in the browser. A failed read is an error with
  * the request id, never an empty list.
  */
-export async function listMyPending(): Promise<WorkflowResult<{ items: PendingItem[] }>> {
+export async function listMyPending(): Promise<WorkflowResult<{ items: PendingItem[]; truncated: boolean }>> {
   const limited = await limitRead();
   if (limited) return { success: false, error: limited };
   const { user, error } = await currentUserOrError();
@@ -55,8 +55,10 @@ export async function listMyPending(): Promise<WorkflowResult<{ items: PendingIt
   return {
     success: true,
     data: {
-      // Only what the palette shows: no dates (D42), no log. Past INBOX_LIMIT the palette searches the most recent ones.
-      items: inbox.data.rows.map(({ id, title, subjectName, status, role, actions }) => ({ id, title, subjectName, status, role, actions })),
+      // Only what the palette shows: no dates (D42), no log.
+      items: inbox.data.rows.map(toPendingItem),
+      // Past INBOX_LIMIT the palette searches the most recent ones and says so, never "no match" as if it were all (D45).
+      truncated: inbox.data.truncated,
     },
   };
 }

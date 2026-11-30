@@ -8,9 +8,23 @@ import { messages } from "@/lib/i18n/es-MX";
 // of the page inert and gives the focus back to the element that opened it.
 // The title names it (aria-labelledby). Content renders only while open, so a
 // form starts empty each time. What is inside a Dialog is its own view for the
-// one-primary rule.
+// one-primary rule. D59 (PR 5): `busy` keeps it open while what it started
+// runs (the close button waits and Esc does nothing), so its result, an error
+// above all, is never shown to a view that is gone.
 
-export function Dialog({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
+export function Dialog({
+  open,
+  onClose,
+  title,
+  busy = false,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  busy?: boolean;
+  children: ReactNode;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
@@ -25,7 +39,15 @@ export function Dialog({ open, onClose, title, children }: { open: boolean; onCl
     <dialog
       ref={ref}
       aria-labelledby={titleId}
+      aria-busy={busy || undefined}
       onClose={onClose}
+      onCancel={(e) => {
+        if (busy) e.preventDefault();
+      }}
+      // Also on the key itself: with the focused button disabled while busy, a second Esc may not be cancelable.
+      onKeyDown={(e) => {
+        if (busy && e.key === "Escape") e.preventDefault();
+      }}
       className="m-auto max-h-[85dvh] w-[min(100%-2rem,32rem)] overflow-y-auto rounded-xl border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-overlay"
     >
       {open && (
@@ -37,7 +59,8 @@ export function Dialog({ open, onClose, title, children }: { open: boolean; onCl
             <button
               type="button"
               onClick={() => ref.current?.close()}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-fg-muted transition hover:bg-surface-hover hover:text-fg"
+              disabled={busy}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-fg-muted transition hover:bg-surface-hover hover:text-fg disabled:cursor-not-allowed disabled:opacity-50"
             >
               <svg aria-hidden="true" focusable="false" className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />

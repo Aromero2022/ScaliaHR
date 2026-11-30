@@ -55,11 +55,12 @@ export const E2E_DEMO = {
  * D59 (PR 3): the workflow the inbox e2e acts on. No change flow starts a
  * workflow yet (the first one brings its screen), so the setup starts the
  * requests the way that flow will: workflow_start() with the initiator's
- * claims. One step, Laura Díaz (e06). The employee account starts six
+ * claims. One step, Laura Díaz (e06). The employee account starts four
  * requests, each about a different person: A is approved, B sent back,
  * resubmitted, delegated and rejected, C cancelled, and D stays pending for
  * the screenshots. PR 5 (⌘K) adds E, approved from the palette, and F,
- * delegated in the inbox while the palette still offers it to Laura.
+ * delegated in the inbox while the palette still offers it to Laura: six in
+ * all, started again on every run.
  */
 export const E2E_INBOX = {
   code: "e2e-revision",

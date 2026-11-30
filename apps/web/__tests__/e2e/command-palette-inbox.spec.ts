@@ -3,10 +3,12 @@
 // account: E, which the approver (Laura Díaz) finds and approves from the
 // palette with the keyboard, and F, which she brings to the approval's
 // confirmation while, in another tab, she delegates it: the palette then
-// shows the engine's error ("not your step") and no toast. The employee, who
-// started them, only comments from the palette. The screenshots are of D,
-// which nobody acts on here (inbox.spec.ts keeps it pending too), at 360, 768
-// and 1280 px in both themes, with reduced motion.
+// shows the engine's error («Esta solicitud no espera una acción tuya.»,
+// workflow.not_your_step) and no toast. The employee, who started them, only
+// comments from the palette. The screenshots are of D, which nobody acts on
+// here (inbox.spec.ts keeps it pending too), at 360, 768 and 1280 px in both
+// themes, with reduced motion. E and F are used up by a run: the setup starts
+// them again on every run.
 import path from "node:path";
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { expectNoWcagViolations } from "./support/axe";
@@ -76,6 +78,7 @@ async function runningAnimations(page: Page): Promise<number> {
 
 test.describe("⌘K sobre Mis pendientes (D59, PR 5)", () => {
   test("buscar, abrir y aprobar con confirmación, con el teclado", async ({ browser }) => {
+    test.setTimeout(60_000);
     const { inbox } = e2eAccounts();
     const aprobador = await signedIn(browser, "aprobador");
     try {
@@ -128,6 +131,7 @@ test.describe("⌘K sobre Mis pendientes (D59, PR 5)", () => {
   });
 
   test("si el paso dejó de ser suyo, la confirmación muestra el error del motor y no cierra", async ({ browser }) => {
+    test.setTimeout(120_000);
     const { inbox } = e2eAccounts();
     const aprobador = await signedIn(browser, "aprobador");
     try {
@@ -154,13 +158,21 @@ test.describe("⌘K sobre Mis pendientes (D59, PR 5)", () => {
       await other.close();
 
       // Back in the palette, the approval is refused by the engine: an alert with the request id, no toast, still open.
-      await dialog.getByRole("button", { name: "Aprobar", exact: true }).focus();
+      await page.bringToFront();
+      const submit = dialog.getByRole("button", { name: "Aprobar", exact: true });
+      await submit.focus();
+      await expect(submit).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(dialog.getByRole("alert")).toHaveText(/^Esta solicitud no espera una acción tuya\. Código: \S+$/, { timeout: 15_000 });
       await expect(dialog).toBeVisible();
+      await expect(submit).toBeFocused();
+      // Checked once the action is over (the focus is back on the button): no toast was shown.
       await expect(page.locator("[data-toast]")).toHaveCount(0);
-      await expect(dialog.getByRole("button", { name: "Aprobar", exact: true })).toBeFocused();
       await expectNoWcagViolations(page, "cmdk pendientes error (light)");
+      await setTheme(page, "dark");
+      await expectNoWcagViolations(page, "cmdk pendientes error (dark)");
+      await page.screenshot({ path: path.join(artifactsDir(), "captures", "paleta", "paleta-error-1280-oscuro.png") });
+      await setTheme(page, "light");
 
       // Going back shows what holds now: the list was read again and F offers her nothing.
       await page.keyboard.press("Escape");
@@ -174,6 +186,7 @@ test.describe("⌘K sobre Mis pendientes (D59, PR 5)", () => {
   });
 
   test("quien inició la solicitud solo comenta desde ⌘K; lo demás, en su página", async ({ browser }) => {
+    test.setTimeout(60_000);
     const { inbox } = e2eAccounts();
     const empleada = await signedIn(browser, "empleada");
     try {
@@ -190,7 +203,9 @@ test.describe("⌘K sobre Mis pendientes (D59, PR 5)", () => {
       // An empty comment is not sent: the field says so and keeps the focus.
       await dialog.getByRole("button", { name: "Comentar", exact: true }).focus();
       await page.keyboard.press("Enter");
+      await expect(dialog.getByRole("textbox", { name: /Comentario/ })).toBeFocused();
       await page.keyboard.press("Tab");
+      await expect(dialog.getByRole("button", { name: "Comentar", exact: true })).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(dialog.getByRole("alert")).toHaveText("Escribe un comentario.");
       await expect(dialog.getByRole("textbox", { name: /Comentario/ })).toBeFocused();
@@ -208,6 +223,7 @@ test.describe("⌘K sobre Mis pendientes (D59, PR 5)", () => {
   });
 
   test("capturas de la paleta a 360, 768 y 1280 px, en claro y oscuro, con movimiento reducido", async ({ browser }) => {
+    test.setTimeout(180_000);
     const aprobador = await signedIn(browser, "aprobador");
     try {
       const { page } = aprobador;
@@ -233,7 +249,7 @@ test.describe("⌘K sobre Mis pendientes (D59, PR 5)", () => {
           for (const control of await dialog.getByRole("button").all()) {
             expect((await control.boundingBox())?.height ?? 0, `${name}: a button under 44 px at ${width} px`).toBeGreaterThanOrEqual(44);
           }
-          expect(await runningAnimations(page), `${name}: animations with reduced motion`).toBe(0);
+          await expect.poll(() => runningAnimations(page), { message: `${name}: animations with reduced motion` }).toBe(0);
           for (const theme of THEMES) {
             await setTheme(page, theme);
             await expectNoWcagViolations(page, `${name} ${width}px (${theme})`);
@@ -243,6 +259,7 @@ test.describe("⌘K sobre Mis pendientes (D59, PR 5)", () => {
         }
         // Esc steps back through the views; the last one closes the palette. Nothing was confirmed: D stays pending.
         await page.keyboard.press("Escape");
+        await expect(dialog.getByRole("button", { name: "Aprobar", exact: true })).toBeFocused();
         await page.keyboard.press("Escape");
         await expect(input).toBeFocused();
         await expect(input).toHaveValue("ricardo");

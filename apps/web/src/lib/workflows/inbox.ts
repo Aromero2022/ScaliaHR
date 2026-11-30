@@ -219,6 +219,7 @@ export async function loadInbox(userId: string): Promise<Read<Inbox>> {
         role,
         updatedAt: request.updated_at,
         // live.data holds only the person's live assignments, the set loadRequest passes too (PR 5: ⌘K).
+        // It is capped at INBOX_LIMIT + 1 like the other reads: past it a row can miss an action, and the engine decides.
         actions: allowedActions(request, userId, live.data),
       })),
       truncated,

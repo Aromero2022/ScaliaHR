@@ -30,6 +30,7 @@ export const messages = {
     pending: "Mis pendientes",
     pendingLoading: "Cargando tus solicitudes…",
     pendingNoMatch: "Ninguna solicitud coincide.",
+    pendingTruncated: "Se busca entre las solicitudes con el cambio más reciente; todas están en Mis pendientes.",
     pendingDetail: (name: string, role: string) => `Sobre ${name} · ${role}`,
     backToSearch: "Volver a la búsqueda",
     openRequest: "Abrir la solicitud",
