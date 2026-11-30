@@ -4561,7 +4561,8 @@ opens a `Dialog` (D43) with a combobox over two groups.
   (approve, send back, reject and comment, each confirmed) and has a group
   for them between «Ir a» and «Personas», with its own title (D59, «Also: workflow actions in ⌘K»). "Tomar
   Acción para…" on a person and the direct profile with a permission check
-  per result are still open.
+  per result are still open. Since 2026-11-30 (the user's decision) both
+  enter Phase 11 (Admin Center and RBP).
 
 **Icon-only navigation at 200 %:** the collapsed sidebar and the rail now
 scroll their list in its own box, so every module and "Cerrar sesión" stay
@@ -7485,7 +7486,9 @@ What PR 5 decided:
   person's profile straight from ⌘K, with a permission check per result in
   `/api/colleagues` (D49). PR 5 brought only the workflow actions over
   «Mis pendientes», as asked; the phase of the other two is still to be
-  decided.
+  decided. **Decided on 2026-11-30 (the user):** both enter Phase 11 (Admin
+  Center and RBP), when `/api/colleagues` checks the permission of each
+  result.
 
 ---
 
