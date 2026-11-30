@@ -6723,6 +6723,226 @@ and the transport only between environments of the same customer (the same
 
 ---
 
+## D59 — Workflows in the Style of SuccessFactors: Versioned Definitions, One Request per Change, an Immutable Log and a Notification Outbox
+
+**Decision:** the workflow engine of Phase 10 follows SuccessFactors
+workflows. A tenant defines its workflows as versioned configuration: ordered
+steps, each with one kind of approver and its contributors and CC. Each change
+that needs approval opens one request, linked to the changed object and to the
+definition version it started with. Every action on it goes to a log that is
+never updated or deleted. Notifications leave through an outbox that the
+worker relays. Phase 10, PR 1, adds the model only
+(`supabase/migrations/20261130010000_d59_workflow_model.sql`): no engine, no
+screen, no worker consumer.
+
+**Definitions (`workflow_definitions`):**
+- Versioned per tenant (Roadmap Principle 5): `code` is the workflow's stable
+  key and `version` its number, unique per tenant among the definitions that
+  are not deleted. `object_type` names the kind of object its requests change
+  (for example `ec_personal_information`).
+- States: `draft`, `published` and `retired`, with `published_at` and
+  `retired_at` set exactly in their states (and a retirement never before its
+  publication). At most one `published` version per code. Only a draft is editable, together with its steps and
+  their participants, so a published version never changes its route and the
+  requests that started on it keep the route they started with (the same rule
+  as Principle 6's launched templates). A new route is a new version.
+- Publishing and retiring are not done through the Data API: inserts are
+  drafts, and updates only touch drafts and keep them drafts. A SECURITY
+  DEFINER function arrives with the Admin Center screen and publishes a draft
+  with at least one step, retiring the previous published version of its code
+  in the same transaction, and refuses a version that is not above the
+  earlier versions of its code. The policies read a draft's state without
+  locking it, so draft edits and the publish are serialized from the writer's
+  side: the screen's functions lock the definition FOR UPDATE before they
+  edit or publish it.
+- A draft is soft-deleted with `deleted_at`, and a deleted draft is never
+  edited again. A published version is retired, never deleted.
+- Transportable (Principle 5, D58): `code` identifies a workflow across a
+  customer's environments, where each environment's rows have their own ids
+  and their own version numbers. The transport of Phase 12 decides how
+  versions are numbered in the target and how roles and groups map to the
+  target's, and a step that names a person needs the target's own account,
+  since the transport never moves accounts (D58).
+
+**Steps and participants (`workflow_steps`, `workflow_step_participants`):**
+- Steps run in the order of `position`, one approver type per step:
+  - `direct_manager`: the subject's manager, read from the subject's current
+    job record (`ec_job_information.manager_id` with `end_date IS NULL`,
+    D47's source for `direct_reports`).
+  - `second_manager`: that manager's own manager, from the same source.
+  - `rbp_role`: the people who hold that RBP role (`permission_roles`) over
+    the subject, that is, a grant of the role whose population includes the
+    subject.
+  - `dynamic_group`: the members of a `permission_groups` group. Today
+    membership is the explicit rows of `group_members`. A group defined by
+    criteria arrives with the RBP screens of Phase 11 and is used the same way.
+    These are RBP's groups, so changing a group under `admin.manage_roles`
+    also changes who approves.
+  - `person`: one user of the tenant.
+- The target columns match the type, checked in the database: none for the two
+  managers, and exactly the one that names the role, the group or the person
+  otherwise.
+- Each step has contributors and CC (`participant_role`), with the same
+  assignee types and the same check. A participant appears once per step and
+  role.
+- One live step per position. The unique index is not deferrable, so the
+  Admin Center screen reorders steps through a free position.
+- By default the engine (PR 2) resolves each assignee when the request
+  reaches the step; PR 2 may change it (see "Not now").
+
+**Requests (`workflow_requests`):**
+- One request per change: `(object_type, object_id)` is unique per tenant,
+  where `object_id` is the id of the change itself, not of the person or
+  record it changes; a later change is another object and another request.
+  The change cannot already be the effective-dated row it will create:
+  `insert_effective_record` applies a row at once, and the EXCLUDE constraint
+  of the effective-dated tables rules out a pending one. Where the proposal lives until
+  it is approved, and the function that applies it, are PR 2's. The request
+  is linked to its object and to the definition version it started with. A
+  composite key pins its `object_type` to the definition's.
+- `subject_user_id` is the person the change is about, from whom the managers
+  are resolved. `initiator_user_id` is who sent it.
+- States: `pending`, `sent_back`, `approved`, `rejected` and `cancelled`.
+  `completed_at` is set exactly when the request is closed.
+  `current_step_position` is the step the request is at, or the one it closed
+  at.
+
+**Actions and the log (`workflow_actions`):**
+- The approver of the step approves, rejects, sends back or delegates.
+  Anyone on the request comments, contributors included; CC are only
+  notified. The initiator submits (sends, or resends after a send back) and
+  cancels (withdraws).
+- One row per action, with the step, the actor and the time. A delegation
+  names its delegate, and a comment carries its text (both checked in the
+  database).
+- Immutable, like `audit_logs` (D25):
+  - No role of the app holds UPDATE or DELETE.
+  - RESTRICTIVE `USING (false)` UPDATE and DELETE policies for every role
+    (`PUBLIC`) keep them closed even if a grant ever opened them, with a test
+    that opens one. Only the roles with BYPASSRLS (the migration owner and
+    `service_role`) are outside RLS, as with `audit_logs`.
+  - People, requests and definitions are referenced with `ON DELETE NO
+    ACTION`: deleting a person, a request or a definition that a row cites
+    fails with 23503. The log leaves only with its tenant, through the
+    `ON DELETE CASCADE` of `tenant_id`.
+
+**Notifications (`notification_outbox`):**
+- The engine writes the outbox in the same transaction as the action that
+  causes it. The worker relays it (PR 2): email through the existing
+  `email.send` queue (D20) and push through an adapter with a local or test
+  implementation. The real provider is connected in Phase 23 (Principle 8).
+- A row holds ids, the channel (`email` or `push`) and the event type, and no
+  personal data: the worker builds the message when it sends it. A failure
+  stores a code: the CHECK only admits a lowercase identifier, and the worker
+  writes codes, never raw messages (D27).
+- Until PR 2 the outbox is closed to every role of the app. PR 2 gives
+  `worker_app` SECURITY DEFINER functions to read and mark it, as D20 did with
+  `email_branding()`; `worker_app` holds no privilege on `public` tables (D20).
+- Dates and times in notifications and screens use the tenant's time zone
+  (`platform.timezone`), with D42's rules: moments in the tenant's zone, and
+  calendar dates shown without conversion. The columns are `timestamptz`.
+
+**Configurable in Admin Center (Principle 4):**
+- Definitions, steps and participants are the tenant's configuration, read and
+  written with `admin.manage_config` (edit), the key of Admin Center's
+  configuration; `view` alone is not enough. Changing a route needs no code.
+- A key of its own is decided with the Admin Center screen if a customer
+  needs to separate the two.
+
+**Security:**
+- The six tables have `tenant_id` and ENABLE + FORCE RLS.
+- Every foreign key stays within the tenant, as `(tenant_id, x) → (tenant_id, id)`,
+  like the composite keys of `20261027070000_composite_tenant_fks.sql`.
+- anon and authenticated hold no DELETE (D46). `prisma_app` gets the same
+  privileges as authenticated and acts under the same policies, so it holds
+  no DELETE either.
+- There are indexes by tenant and state, and every foreign key is indexed.
+
+| Table | anon | authenticated and `prisma_app` |
+|---|---|---|
+| `workflow_definitions`, `workflow_steps`, `workflow_step_participants` | nothing | SELECT; INSERT and UPDATE only on the columns a draft may set (ids, states, `created_at` and `published_at` come from the database); with `admin.manage_config` (edit) |
+| `workflow_requests` | nothing | SELECT of one's own requests as initiator |
+| `workflow_actions` | nothing | SELECT of the log of a request one can read |
+| `notification_outbox` | nothing | nothing |
+
+- `worker_app` and `email_enqueuer` have nothing on the six tables.
+- Approvers, contributors and CC get their reads with the inbox (PR 3).
+- Writes to requests, actions and the outbox arrive with the engine (PR 2),
+  each with only the privileges it needs.
+
+**Tests:**
+- `apps/web/__tests__/integration/workflow-model.test.ts` runs against the
+  local database and covers:
+  - tenant isolation, from the Data API, through `prisma_app` and in every
+    foreign key;
+  - the exact privileges and policies of each role, and reads by initiator;
+  - drafts only, with a published route that does not change, also with the
+    state columns opened by a grant in the test;
+  - no DELETE, and no removal of what a request or its log cites;
+  - a log without UPDATE and an outbox closed to the app, both also with a
+    grant and a permissive policy opened in the test;
+  - the constraints.
+- The generic suites (`rls-isolation`, `no-hard-delete`, `db-privileges`,
+  `db-advisors`) find the six tables in the catalog. The per-tenant export of
+  D23 includes them, because they have `tenant_id`.
+- The enum labels are in `es-MX.ts` (D42).
+
+**Not now:**
+- PR 2: the engine and the worker's relay. What the model leaves to it:
+  - A request starts only on a published definition that is not deleted,
+    and its positions stay within its route; the database does not check
+    either.
+  - It reads routes and writes requests, actions and the outbox through
+    SECURITY DEFINER functions or the grants it opens, never by widening the
+    read policies. An empty read or a zero-row update where a row is required
+    is an error, not "no workflow".
+  - Retries, claiming a row and an idempotency key for the outbox are decided
+    with the relay, and so are their columns and the relay's index. The
+    worker also needs the recipient's address, the tenant's zone and locale,
+    its suspension (D21) and the authorized list of TEST and DEV (D58)
+    through a function of its own. A per-tenant restore (D23) brings back
+    the outbox rows that were pending at export time, and the outbox needs a
+    retention rule, as `email.send` has one (D20).
+  - Until PR 3 decides how the assignees' reads fit D47, PR 2's notifications
+    carry only the event and a link, with no data of the change.
+  - Where the proposed change lives until it is approved, and a SECURITY
+    DEFINER function that applies it, authorized by the request's state and
+    not by `app_role`.
+  - Whether the resolved assignees of each step are stored (for the inbox,
+    delegation and a change of manager mid-step), and what happens with an
+    empty result or with self-approval.
+  - Which workflow a change starts: today several published codes may share
+    an `object_type`, which is free text; a closed list of object types and
+    the rule that picks the definition are decided with the engine.
+  - What send back and resubmit do (to the initiator or to a previous step;
+    restart at step 1 or not), whether the log keeps the capacity in which
+    someone acted and on whose behalf, and whether two open requests may
+    change the same subject and object type at once.
+  - No data exists in these tables until PR 2 opens their writes, so PR 2 can
+    still change their columns and constraints.
+  - ARCO (D10): the log keeps people's ids and the comments' text, and it is
+    immutable; how `anonymize_user` treats them is decided before the engine
+    stores real comments.
+- PR 3: the "Mis pendientes" inbox. Before it opens a request to its
+  approvers, contributors and CC, it decides how that read fits D47: only
+  assignees who already read the object's data over the subject, or an
+  explicit exception with masking, and whether CC see the content or only the
+  state.
+- PR 4: notification preferences and unsubscribing (an outbox state for a
+  suppressed notification arrives with it).
+- PR 5: the actions in ⌘K.
+- The Admin Center screen for definitions, with the publish function; it
+  writes the audit log for every edit and every publish (today a draft edited
+  through the Data API leaves no audit entry).
+- Phase 12's refresh: requests, actions and the outbox are data, not
+  configuration; the log's comments are free text, and `object_id` has no
+  foreign key, so D58's allow-list and its id remap must cover them.
+
+**Roadmap:** Phase 10, section "PRs de la fase (D59)", and the compliance table
+rows for workflows.
+
+---
+
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 
 **Status:** Accepted (temporary). Registered 2026-11-02.
