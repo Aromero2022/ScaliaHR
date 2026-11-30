@@ -3013,15 +3013,18 @@ machine):**
           decision of 2026-11-29): closed.** With `d36-main-ab` (main with
           its skeletons, its four passes under 500 ms on the 2.30GHz
           machine, above), the user closed Phase 9c. The user dated the
-          decision 2026-11-29; the run's passes went from 23:09 UTC on
-          2026-11-29 to 00:47 UTC on 2026-11-30, and the closing is written
-          here on 2026-11-30. Under the rule above, an investigation closes
+          decision 2026-11-29, in the user's own calendar; the run's passes
+          went from 23:09 UTC on 2026-11-29 to 00:47 UTC on 2026-11-30 (the
+          session's log), and the closing is written here on 2026-11-30
+          (UTC). Under the rule above, an investigation closes
           when its cause is written in D36; the user named these causes:
           - The double row render of `Table` on /employees, the largest
             part of D43's per-page cost (**Cause (2026-11-28)**, above).
             Fixed in #92: c24fcac is the fix commit measured in
-            `d43-fix-ab`, and ab806d5 is #92's merge, which adds `font-sans`
-            on the card's label (one class in `table.tsx`) and its test.
+            `d43-fix-ab`, and ab806d5 is #92's merge, which adds the user's
+            correction (a), made after that run (**The user's later
+            decisions**, above): `font-sans` on the card's label, one class
+            in `table.tsx`, and its test (`git diff c24fcac ab806d5`).
           - `(protected)/loading.tsx`, ruled out as a cause of the CPU
             (`d43-noload-r1` to `r3` and `d43-noload-ab`, above): over three
             rounds the per-route mix without it is 3.5 % above main (+7.2,
