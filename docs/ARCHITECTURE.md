@@ -7093,8 +7093,8 @@ decided, including some items from "Not now":
   no table of `public`, and not `tenant_time_zone()`, whose zone
   `notification_delivery` reads itself. A catalog test pins every function
   of `public` it can run (these three, D20's `email_branding` and D23's
-  backup functions), that it reaches no table outside `pgboss` beyond what
-  PUBLIC reads, and that it is a member of no role.
+  backup functions), that it reaches no table, column or sequence outside
+  `pgboss` beyond what PUBLIC reads, and that it is a member of no role.
 - **ARCO (D10):** `anonymize_user` replaces with `[suprimido]` the person's
   workflow comments, the comments on requests about the person and any
   comment that names them. The function's owner is outside RLS, so the

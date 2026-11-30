@@ -48,6 +48,8 @@ const slug = `it-${tenantId.slice(0, 8)}`;
 const suspendedId = randomUUID();
 const recipient = { id: randomUUID(), email: `it-${randomUUID()}@example.test` };
 const inactive = { id: randomUUID(), email: `it-${randomUUID()}@example.test` };
+// The test push adapter fails for this recipient, as a provider that is down.
+const pushFails = { id: randomUUID(), email: `it-${randomUUID()}@example.test` };
 const pushed: PushMessage[] = [];
 const mailpitIds: string[] = [];
 const logs: string[] = [];
@@ -113,8 +115,8 @@ beforeAll(async () => {
   await admin.query(
     `INSERT INTO public.users (id, tenant_id, email, first_name, last_name, status) VALUES
        ($1, $3, $4, 'Rita', 'Receptora', 'ACTIVE'), ($2, $3, $5, 'Iván', 'Inactivo', 'INACTIVE'),
-       ($6, $7, $8, 'Sara', 'Suspendida', 'ACTIVE')`,
-    [recipient.id, inactive.id, tenantId, recipient.email, inactive.email, randomUUID(), suspendedId, `it-${randomUUID()}@example.test`],
+       ($6, $7, $8, 'Sara', 'Suspendida', 'ACTIVE'), ($9, $3, $10, 'Pía', 'Push', 'ACTIVE')`,
+    [recipient.id, inactive.id, tenantId, recipient.email, inactive.email, randomUUID(), suspendedId, `it-${randomUUID()}@example.test`, pushFails.id, pushFails.email],
   );
 
   const original = { log: console.log, error: console.error };
@@ -132,7 +134,12 @@ beforeAll(async () => {
     email: { smtp: { host: "127.0.0.1", port: smtpPort }, from: "no-reply@scaliahr.localhost", appBaseUrl: APP },
     backupDir: "/nonexistent",
   };
-  const push = { send: async (message: PushMessage) => void pushed.push(message) };
+  const push = {
+    send: async (message: PushMessage) => {
+      if (message.recipientUserId === pushFails.id) throw new Error("push provider unavailable");
+      pushed.push(message);
+    },
+  };
   worker = await startWorker(config, undefined, push);
   relay = startOutboxRelay(worker, { intervalMs: 3_600_000 });
   deps = {
@@ -222,6 +229,15 @@ describe("outbox relay and notification.deliver (D59)", () => {
     expect(await row(id)).toEqual({ status: "failed", error_code: "smtp.error", processed: true, relayed: false });
     // Closed: the queue's next attempt, if any, sends nothing.
     expect(await handleNotificationJob(job(5), deps, QUEUES.notification)).toBe("skipped");
+  });
+
+  it("retries through the real queue with pg-boss's attempt count, then closes the row", async () => {
+    const id = await addRow({ channel: "push", recipientId: pushFails.id });
+    // The job's own options shorten the queue's retries: two attempts, one second apart.
+    expect(await worker.send(QUEUES.notification, { outboxId: id }, { id, retryLimit: 1, retryDelay: 1, retryBackoff: false })).toBe(id);
+    expect(await finalState(id)).toBe("failed");
+    expect((await worker.getJobById(QUEUES.notification, id))?.retryCount).toBe(1);
+    expect(await row(id)).toEqual({ status: "failed", error_code: "push.error", processed: true, relayed: false });
   });
 
   it("closes permanent failures at once: an inactive recipient, a suspended tenant", async () => {
@@ -314,32 +330,43 @@ describe("outbox relay and notification.deliver (D59)", () => {
     expect(accepted).toEqual([...NOTIFICATION_EVENTS].sort());
   });
 
-  it("gives worker_app no table outside pg-boss and no function of public but its own", async () => {
-    const granted = await admin.query<{ schema: string }>(
-      `SELECT DISTINCT n.nspname AS schema FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-       WHERE c.relkind IN ('r', 'v', 'm', 'p', 'f') AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-         AND has_table_privilege('worker_app', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
-         AND NOT EXISTS (SELECT 1 FROM aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) x WHERE x.grantee = 0)`,
+  it("gives worker_app nothing outside pg-boss but what PUBLIC reads and its own functions", async () => {
+    const tables = await admin.query<{ name: string }>(
+      `SELECT n.nspname || '.' || c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE c.relkind IN ('r', 'v', 'm', 'p', 'f') AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'pgboss')
+         AND (has_table_privilege('worker_app', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+              OR has_any_column_privilege('worker_app', c.oid, 'SELECT, INSERT, UPDATE, REFERENCES'))
+       ORDER BY 1`,
     );
-    expect(granted.rows).toEqual([{ schema: "pgboss" }]);
+    // Table or column grants, its own or PUBLIC's: only Supabase's two statistics views.
+    expect(tables.rows.map((r) => r.name)).toEqual(["extensions.pg_stat_statements", "extensions.pg_stat_statements_info"]);
+    const sequences = await admin.query(
+      `SELECT c.oid::regclass::text AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE c.relkind = 'S' AND n.nspname <> 'pgboss'
+         AND CASE WHEN c.relkind = 'S' THEN has_sequence_privilege('worker_app', c.oid, 'USAGE, SELECT, UPDATE') ELSE false END`,
+    );
+    expect(sequences.rows).toEqual([]);
     const functions = await admin.query<{ name: string }>(
-      `SELECT p.proname AS name FROM pg_proc p
-       WHERE p.pronamespace = 'public'::regnamespace AND has_function_privilege('worker_app', p.oid, 'EXECUTE')
+      `SELECT n.nspname || '.' || p.proname AS name FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname NOT IN ('pg_catalog', 'information_schema', 'pgboss')
+         AND has_function_privilege('worker_app', p.oid, 'EXECUTE')
          AND NOT EXISTS (
            SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
            WHERE x.grantee = 0 AND x.privilege_type = 'EXECUTE')
        ORDER BY 1`,
     );
-    // D23's backup functions, D20's branding and D59's three.
+    // D23's backup functions, D20's branding and D59's three; nothing in any other schema.
     expect(functions.rows.map((r) => r.name)).toEqual([
-      "backup_schema_version",
-      "email_branding",
-      "notification_delivery",
-      "notification_outbox_claim",
-      "notification_outbox_mark",
-      "tenant_backup_tables",
-      "tenant_export_rows",
+      "public.backup_schema_version",
+      "public.email_branding",
+      "public.notification_delivery",
+      "public.notification_outbox_claim",
+      "public.notification_outbox_mark",
+      "public.tenant_backup_tables",
+      "public.tenant_export_rows",
     ]);
+    const creates = await admin.query("SELECT nspname FROM pg_namespace WHERE has_schema_privilege('worker_app', oid, 'CREATE')");
+    expect(creates.rows).toEqual([]);
     const role = await admin.query(
       `SELECT r.rolsuper, r.rolbypassrls, r.rolinherit,
               (SELECT count(*)::int FROM pg_auth_members m WHERE m.member = r.oid) AS memberships
