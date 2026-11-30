@@ -2874,13 +2874,23 @@ machine):**
               se quedan como en main.)
             - Machine: Intel Xeon @ 2.30GHz, 4 vCPU, 16 GB, with the stack
               and k6 inside, on every line of the three series below. It is
-              not the 2.10GHz machine of #93's reference run above, and it is
-              faster (ae25e87's mix at 24,315 here against 29,212 there), so
-              these series are compared only with one another.
+              not the 2.10GHz machine of the reference run above (#93,
+              `d36-ref-routes` and `d36-ref-ab`), and it is faster
+              (ae25e87's mix at 24,315 µs here against 29,212 there, 20 %
+              more), so these series are compared only with one another.
+            - What changed against that reference run: the machine, not the
+              code. Main here is e2c9d29, #93's merge, which adds only #93's
+              docs and result files to ab806d5, the main that failed there
+              (1.56 to 6.70 s). The same main passes here.
+            - The earlier runs on a 2.30 GHz machine (2026-11-27, the
+              ROADMAP's 9c table) were #88's tree, before #92: it did not
+              pass then. Different trees on similar machines, not an A/B.
             - Per-route CPU (`route-cpu.sh` at 15 requests/s, three rounds
               in the orders ae25e87–main–no loading, no loading–ae25e87–main
               and main–no loading–ae25e87; "no loading" is main without
-              `(protected)/loading.tsx`, 0e45c40):
+              `(protected)/loading.tsx`, 0e45c40). µs per request with the
+              idle rate taken out; the mix is weighted by the load test's
+              page mix (`summarize-routes.mjs`):
 
               | µs per request | ae25e87 | main e2c9d29 | no loading 0e45c40 |
               |---|---|---|---|
@@ -2889,17 +2899,23 @@ machine):**
               | mix, range | 23,774–25,149 | 26,400–27,403 | 26,933–28,585 |
               | mix over ae25e87, geometric mean (rounds 1, 2, 3) | | +11.0 % (+11.0, +14.1, +8.1) | +14.9 % (+19.0, +19.0, +7.1) |
 
-              - Removing `loading.tsx` does not save CPU: without it the mix
-                is 3.5 % above main (+7.2, +4.3 and −0.9 % per round). The
+              - Removing `loading.tsx` saves no measured CPU: without it the
+                mix is 3.5 % above main (+7.2, +4.3 and −0.9 % per round). The
                 plain mean of the eight routes, without the page mix's
                 weights, reads the same: 23,638, 26,154 and 27,014 µs.
               - Per route, the tree without `loading.tsx` against main
                 ranged from −8.2 to +12.3 % per round: the spread is of the
                 size of these differences.
+            - An incomplete round of the 9c steps against ae25e87
+              (`d43-noload-steps`: ae25e87, D40, D41 and D42 complete, 94e2020
+              with four of eight routes) is kept as measured; it is not used
+              here.
             - Full run without `loading.tsx` (`d43-noload-ab`, ABBA then
               BAAB, RUNBOOK §9 values: 1,150 users, 20–40 s between pages; A
               ae25e87, B 0e45c40; the eight passes back to back, with a
-              warm-up at each change of tree, 19:19 to 20:58 UTC):
+              warm-up at each change of tree, 19:19 to 20:58 UTC from the
+              session's log). Web memory is the median of the samples over
+              k6's hold:
 
               | Pass | Tree | p95 steady | Median | Requests/s | Failed | Checks | k6 exit | Web CPU | Web memory |
               |---|---|---|---|---|---|---|---|---|---|
@@ -2945,8 +2961,10 @@ machine):**
               - **Phase 9c's criterion: met by main on this machine.** Main's
                 four passes are at 236 to 374 ms, all under 500 ms; the
                 highest is 126 ms below the limit (a margin of 25 %). They
-                ran at 83 to 89 % web CPU with k6 exit 0, so none saturates
-                the web process, though pass 5 (374 ms, 89 %) is the nearest;
+                ran at 83 to 89 % web CPU with k6 exit 0, below the 110 to
+                126 % of the saturated runs; pass 5 (374 ms, 89 %) is near
+                saturation for one Node process, like ae25e87's pass 7 at
+                90 % in the reference run;
                 ae25e87's ran at 83 to 94 ms and 62 to 66 %. The margin rests
                 on four passes, and its highest is a B-first pass.
                 Isolation was 100 % and no request failed in all eight.
@@ -2960,8 +2978,8 @@ machine):**
                 passes 6 and 7).
             - Web memory of the trees after D43: 874 to 1,711 MiB without
               `loading.tsx` and 883 to 1,674 MiB for main on this machine,
-              and 1.7 to 3.4 GiB for main in #93's reference run (on the
-              2.10GHz machine, saturated); ae25e87's stays at 385 to 486 MiB
+              and 1,697 to 3,375 MiB (1.7 to 3.3 GiB) for main in #93's
+              reference run (on the 2.10GHz machine, saturated); ae25e87's stays at 385 to 486 MiB
               in both series here and rises at most 8 % between two passes
               in one container (450 then 486 MiB without `loading.tsx`).
               The trees after D43 rose more in their one same-container pair
@@ -2969,16 +2987,13 @@ machine):**
               for main), and their readings are not monotone (1,711 then 922
               MiB without `loading.tsx`). The memory is the cgroup's usage,
               page cache included, so it does not separate the heap from the
-              cache and does not show a leak; the heap and garbage
-              collection under the full load were not measured.
+              cache, and it can neither show nor rule out a leak; the heap
+              and garbage collection under the full load were not measured.
             - Between the two series, main's passes (236 to 374 ms) are above
               those without `loading.tsx` (176 to 253 ms), with ae25e87 at
               the same level in both (83 to 106 ms). They are two series run
               one after the other, not an A/B of those two trees: an
               indication only.
-            - On 2026-11-27 a container with the same model string (Intel
-              Xeon at 2.30 GHz) ran #88's tree, before #92, and it did not
-              pass (the ROADMAP's 9c table).
       - "The last ten commits" are counted when the pull request's
         verification table is filled, that is, when the CI of its head
         finishes.
