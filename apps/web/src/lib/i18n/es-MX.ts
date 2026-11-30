@@ -564,7 +564,7 @@ export const ENUM_LABELS = {
     cancel: "Cancelar",
   },
   notification_channel: { email: "Correo electrónico", push: "Notificación push" },
-  notification_outbox_status: { pending: "Pendiente", sent: "Enviada", failed: "Fallida" },
+  notification_outbox_status: { pending: "Pendiente", sent: "Enviada", failed: "Fallida", suppressed: "Omitida" },
 } as const;
 
 export type EnumName = keyof typeof ENUM_LABELS;

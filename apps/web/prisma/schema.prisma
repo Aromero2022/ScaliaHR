@@ -51,6 +51,7 @@ model Tenant {
   lms_user_map               lms_user_map[]
   locations                  locations[]
   notification_outbox        notification_outbox[]
+  notification_preferences   notification_preferences[]
   object_definitions         ObjectDefinition[]
   performance_goals          PerformanceGoal[]
   permission_groups          PermissionGroup[]
@@ -110,6 +111,7 @@ model User {
   group_members                                                                                 group_members[]
   lms_user_map                                                                                  lms_user_map?
   notification_outbox                                                                           notification_outbox[]
+  notification_preferences                                                                      notification_preferences[]
   performance_goals                                                                             PerformanceGoal[]
   succession_nominees                                                                           SuccessionNominee[]
   talent_pool_entries                                                                           TalentPoolEntry[]
@@ -1694,6 +1696,25 @@ model workflow_request_assignees {
   @@schema("public")
 }
 
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model notification_preferences {
+  id                  String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id           String               @db.Uuid
+  user_id             String?              @db.Uuid
+  event_type          String
+  channel             notification_channel
+  enabled             Boolean?
+  unsubscribe_version Int                  @default(0)
+  created_at          DateTime             @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime             @default(now()) @db.Timestamptz(6)
+  tenants             Tenant               @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users               User?                @relation(fields: [tenant_id, user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "notification_preferences_user_fkey")
+
+  @@unique([tenant_id, user_id, event_type, channel], map: "notification_preferences_key")
+  @@schema("public")
+}
+
 enum EmployeeStatus {
   ACTIVE
   INACTIVE
@@ -1891,6 +1912,7 @@ enum notification_outbox_status {
   pending
   sent
   failed
+  suppressed
 
   @@schema("public")
 }
