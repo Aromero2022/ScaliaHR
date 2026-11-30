@@ -27,6 +27,8 @@ export interface InboxRow {
   status: WorkflowRequestStatus;
   role: InboxRole;
   updatedAt: string;
+  /** What the person may do on it now (allowedActions, the same as the detail's); the engine checks it again. */
+  actions: InboxActionName[];
 }
 
 export interface Inbox {
@@ -216,6 +218,8 @@ export async function loadInbox(userId: string): Promise<Read<Inbox>> {
         status: request.status,
         role,
         updatedAt: request.updated_at,
+        // live.data holds only the person's live assignments, the set loadRequest passes too (PR 5: ⌘K).
+        actions: allowedActions(request, userId, live.data),
       })),
       truncated,
     },
