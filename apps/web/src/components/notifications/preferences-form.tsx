@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, useTransition } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   EDITABLE_NOTIFICATION_EVENTS,
   isCriticalNotification,
@@ -64,36 +64,40 @@ function startingChoices(props: Props): Record<NotificationEvent, ByChannel<Pers
 export function PreferencesForm(props: Props) {
   const [choices, setChoices] = useState(() => startingChoices(props));
   const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  // Saving lasts until the action answers, not until the page's refresh
+  // (revalidatePath) lands, which can take longer: the button comes back then.
+  const [saving, setSaving] = useState(false);
   const toast = useToast();
   const id = useId();
   const saveButton = useRef<HTMLButtonElement>(null);
-  const wasPending = useRef(false);
+  const wasSaving = useRef(false);
 
   // The button is disabled while saving, which takes the focus away from it: give it back when done.
   useEffect(() => {
-    if (wasPending.current && !pending) saveButton.current?.focus();
-    wasPending.current = pending;
-  }, [pending]);
+    if (wasSaving.current && !saving) saveButton.current?.focus();
+    wasSaving.current = saving;
+  }, [saving]);
 
-  function submit(event: React.FormEvent<HTMLFormElement>) {
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving) return;
     setError(null);
+    setSaving(true);
     const items = EDITABLE_NOTIFICATION_EVENTS.flatMap((eventType) =>
       NOTIFICATION_CHANNELS.map((channel) => ({ eventType, channel, choice: choices[eventType][channel] })),
     );
-    startTransition(async () => {
-      try {
-        const result =
-          props.target === "person"
-            ? await props.save(items)
-            : await props.save(items.map((item) => ({ ...item, choice: item.choice === "off" ? "off" : "on" })));
-        if (result.error) setError(result.error);
-        else toast.success(props.target === "person" ? t.saved : t.savedCompany);
-      } catch {
-        setError(t.saveError);
-      }
-    });
+    try {
+      const result =
+        props.target === "person"
+          ? await props.save(items)
+          : await props.save(items.map((item) => ({ ...item, choice: item.choice === "off" ? "off" : "on" })));
+      if (result.error) setError(result.error);
+      else toast.success(props.target === "person" ? t.saved : t.savedCompany);
+    } catch {
+      setError(t.saveError);
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -145,7 +149,7 @@ export function PreferencesForm(props: Props) {
           {error}
         </p>
       )}
-      <Button ref={saveButton} type="submit" loading={pending}>
+      <Button ref={saveButton} type="submit" loading={saving}>
         {t.save}
       </Button>
     </form>
