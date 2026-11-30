@@ -52,6 +52,15 @@ describe("rate limiting coverage (D28)", () => {
     expect(unlimited(source, /\blimitApi\(/, (name) => HTTP_METHOD.test(name))).toEqual(["GET"]);
   });
 
+  // D59: actOnWorkflow() leaves the token to its caller, so only a Server Action may call it.
+  it("calls actOnWorkflow only from Server Actions, which spend the token", () => {
+    const callers = all
+      .filter(({ rel, source }) => rel !== "lib/workflows/engine.ts" && /\bactOnWorkflow\(/.test(source))
+      .map(({ rel, source }) => ({ rel, serverAction: isServerActionFile(source) }));
+    expect(callers.length).toBeGreaterThan(0);
+    expect(callers.filter(({ serverAction }) => !serverAction)).toEqual([]);
+  });
+
   for (const { rel, source } of actionFiles) {
     it(`every Server Action in ${rel} spends a token, and no export is hidden from the check`, () => {
       expect(moduleExports(source).unrecognized).toEqual([]);

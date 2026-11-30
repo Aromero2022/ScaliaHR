@@ -64,6 +64,7 @@ describe("zod in every Server Action (D31)", () => {
       "app/(protected)/admin-center/actions.ts",
       "app/(protected)/admin/arco/actions.ts",
       "app/(protected)/employees/[id]/actions.ts",
+      "app/(protected)/inbox/actions.ts",
       "app/(protected)/mfa/actions.ts",
       "app/(protected)/performance/actions.ts",
       "app/(protected)/skills-hub/actions.ts",

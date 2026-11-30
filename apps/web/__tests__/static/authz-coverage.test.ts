@@ -9,6 +9,9 @@ import * as path from "path";
  * Allowlist rationale:
  *   mfa/*        – MFA enrollment/verification is pre-authorization
  *   profile      – own-profile self-service, visible to every authenticated user
+ *   inbox/*      – each person's own pending workflow requests (D59): RLS
+ *                  decides what they read and the engine whether a step is
+ *                  theirs; no RBP key applies, since everyone may have items
  *   layout.tsx   – calls can() for sidebar filtering, but is not a page/action
  */
 const ALLOWLIST = new Set([
@@ -16,6 +19,9 @@ const ALLOWLIST = new Set([
   "mfa/verify/page.tsx",
   "mfa/actions.ts",
   "profile/page.tsx",
+  "inbox/page.tsx",
+  "inbox/[requestId]/page.tsx",
+  "inbox/actions.ts",
 ]);
 
 const PROTECTED_ROOT = path.resolve(

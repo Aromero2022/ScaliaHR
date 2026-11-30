@@ -730,7 +730,7 @@ describe("workflow engine: the web layer (D28, D31, D59)", () => {
     expect(await actOnWorkflow("publish" as never, { requestId: randomUUID() })).toEqual(invalid);
   });
 
-  it("spends a write token first: a caller over the limit never reaches the engine", async () => {
+  it("startWorkflow spends a write token first: a caller over the limit never reaches the engine", async () => {
     signIn(a, outsider);
     await db.query(
       "INSERT INTO public.tenant_rate_limits (tenant_id, action, max_tokens, window_seconds) VALUES ($1, 'write', 1, 3600) ON CONFLICT (tenant_id, action) DO UPDATE SET max_tokens = 1, window_seconds = 3600",
@@ -742,8 +742,9 @@ describe("workflow engine: the web layer (D28, D31, D59)", () => {
       const refused = await startWorkflow({ code: "person", objectId: randomUUID(), subjectUserId: outsider.userId });
       expect(refused.success).toBe(false);
       expect(refused.success ? "" : refused.error).toMatch(/^Demasiados intentos/);
-      const refusedAction = await actOnWorkflow("approve", { requestId: randomUUID() });
-      expect(refusedAction.success ? "" : refusedAction.error).toMatch(/^Demasiados intentos/);
+      // actOnWorkflow leaves the token to its caller, the inbox's Server Action (PR 3): it still reaches the engine.
+      const reached = await actOnWorkflow("approve", { requestId: randomUUID() });
+      expect(reached).toEqual({ success: false, error: `${messages.workflowErrors.notFound} Código: req-d59-test` });
       const after = await db.query("SELECT count(*)::int AS n FROM public.workflow_requests WHERE tenant_id = $1", [a.id]);
       expect(after.rows[0].n).toBe(requests.rows[0].n);
     } finally {

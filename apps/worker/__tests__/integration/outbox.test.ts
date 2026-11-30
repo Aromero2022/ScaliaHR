@@ -204,7 +204,7 @@ describe("outbox relay and notification.deliver (D59)", () => {
     const message = (await (await fetch(`${mailpitUrl}/api/v1/message/${found[0].ID}`)).json()) as { Text: string; HTML: string };
     const { rows } = await admin.query<{ created_at: Date }>("SELECT created_at FROM public.notification_outbox WHERE id = $1", [id]);
     expect(message.Text).toContain(formatMoment(rows[0].created_at, "America/Tijuana", "es"));
-    expect(message.HTML).toContain(`http://${slug}.localhost:3000/`);
+    expect(message.HTML).toContain(`http://${slug}.localhost:3000/inbox`);
   });
 
   it("never sends a row twice: a later job for it is skipped", async () => {
@@ -260,7 +260,7 @@ describe("outbox relay and notification.deliver (D59)", () => {
       recipientUserId: recipient.id,
       eventType: "workflow.assigned",
       title: "Tienes una solicitud por aprobar",
-      url: `http://${slug}.localhost:3000/`,
+      url: `http://${slug}.localhost:3000/inbox`,
     });
   });
 

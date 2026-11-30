@@ -21,6 +21,7 @@ import {
   CollapseIcon,
   EmployeesIcon,
   HomeIcon,
+  InboxIcon,
   LmsIcon,
   LogoutIcon,
   MoreIcon,
@@ -35,6 +36,7 @@ export type ShellNavItem = { href: string; label: string; shortLabel: string };
 
 const ICONS: Record<string, (props: { active?: boolean }) => React.ReactElement> = {
   "/dashboard": HomeIcon,
+  "/inbox": InboxIcon,
   "/employees": EmployeesIcon,
   "/profile": UserIcon,
   "/org-chart": OrgIcon,

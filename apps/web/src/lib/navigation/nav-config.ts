@@ -19,6 +19,8 @@ const nav = messages.nav;
 /** D43: the names come from the es-MX module, without module codes. */
 export const NAV_ITEMS: NavItemConfig[] = [
   { href: "/dashboard", label: nav.dashboard.label, shortLabel: nav.dashboard.short },
+  // D59: everyone may have pending requests; RLS decides what each person reads.
+  { href: "/inbox", label: nav.inbox.label, shortLabel: nav.inbox.short },
   { href: "/employees", label: nav.employees.label, shortLabel: nav.employees.short, moduleFlag: "is_ec_active", permissionKey: "ec.view_org_chart" },
   { href: "/profile", label: nav.profile.label, shortLabel: nav.profile.short },
   { href: "/org-chart", label: nav.orgChart.label, shortLabel: nav.orgChart.short, moduleFlag: "is_ec_active", permissionKey: "ec.view_org_chart" },

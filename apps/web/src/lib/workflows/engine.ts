@@ -1,10 +1,12 @@
 // D59: the web side of the workflow engine. The engine itself is the database
 // functions of 20261130020000_d59_workflow_engine.sql, which only prisma_app
-// may execute; this module is their only caller. Every call spends a write
-// token (D28), validates its input with zod (D31), and runs the function in a
-// Prisma transaction that carries the session's claims, so the function reads
-// the tenant and the actor itself. The UI that calls it arrives with the inbox
-// (PR 3); the change flows that start workflows will call startWorkflow().
+// may execute; this module is their only caller. Every call validates its
+// input with zod (D31) and runs the function in a Prisma transaction that
+// carries the session's claims, so the function reads the tenant and the
+// actor itself. One write token per call (D28): startWorkflow() spends it;
+// actOnWorkflow() leaves it to its caller, the inbox's Server Action (PR 3),
+// and a static test keeps it callable from Server Actions only. The change
+// flows that start workflows will call startWorkflow().
 import "server-only";
 import { z } from "zod";
 import { prisma, Prisma } from "@/lib/db/tenant-client";
@@ -116,13 +118,15 @@ function runAction(tx: Prisma.TransactionClient, action: WorkflowAction, input: 
   }
 }
 
-/** One action on a request: approve, reject, send back, comment, delegate, or the initiator's resubmit and cancel. */
+/**
+ * One action on a request: approve, reject, send back, comment, delegate, or
+ * the initiator's resubmit and cancel. The caller has spent the write token
+ * (D28): only Server Actions call it.
+ */
 export async function actOnWorkflow(
   action: WorkflowAction,
   input: unknown,
 ): Promise<WorkflowResult<{ status: WorkflowRequestStatus }>> {
-  const limited = await limitWrite();
-  if (limited) return { success: false, error: limited };
   const which = actionName.safeParse(action);
   if (!which.success) return { success: false, error: messages.workflowErrors.invalidInput };
   const parsed = actionSchemas[which.data].safeParse(input);

@@ -146,9 +146,10 @@ export function formatMoment(at: Date, timeZone: string, locale: Locale): string
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 /**
- * The tenant's own subdomain of the app (D21), the only place a link may
- * point (D20). A slug that is not one DNS label is refused, so it can never
- * move the link to another host.
+ * The inbox «Mis pendientes» (D59, PR 3) on the tenant's own subdomain of
+ * the app (D21), the only place a link may point (D20). A slug that is not
+ * one DNS label is refused, so it can never move the link to another host.
+ * The link names no request: the inbox lists what is the person's.
  */
 export function tenantUrl(appBaseUrl: string, slug: string): string {
   if (!SLUG.test(slug)) throw new Error("tenant slug is not a DNS label");
@@ -156,7 +157,7 @@ export function tenantUrl(appBaseUrl: string, slug: string): string {
   const base = url.hostname;
   url.hostname = `${slug}.${base}`;
   if (url.hostname !== `${slug}.${base}`) throw new Error("tenant link left the app's domain");
-  url.pathname = "/";
+  url.pathname = "/inbox";
   url.search = "";
   url.hash = "";
   return url.toString();

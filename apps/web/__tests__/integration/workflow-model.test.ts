@@ -241,7 +241,11 @@ describe("workflow model: catalog (D59)", () => {
          AND grantee IN ('PUBLIC', 'anon', 'authenticated', 'prisma_app', 'worker_app', 'email_enqueuer')`,
       [TABLES],
     );
-    const readable = ["workflow_actions", "workflow_definitions", "workflow_requests", "workflow_step_participants", "workflow_steps"];
+    // The inbox (PR 3) opens the assignments for reading.
+    const readable = [
+      "workflow_actions", "workflow_definitions", "workflow_request_assignees", "workflow_requests",
+      "workflow_step_participants", "workflow_steps",
+    ];
     const expected = ["authenticated", "prisma_app"].flatMap((grantee) =>
       readable.map((table_name) => ({ grantee, table_name, privilege_type: "SELECT" })),
     );
@@ -296,7 +300,11 @@ describe("workflow model: catalog (D59)", () => {
       "workflow_actions.workflow_actions_no_update RESTRICTIVE UPDATE {public}",
       "workflow_actions.workflow_actions_no_delete RESTRICTIVE DELETE {public}",
       "notification_outbox.notification_outbox_no_direct_access RESTRICTIVE ALL {anon,authenticated}",
-      "workflow_request_assignees.workflow_request_assignees_no_direct_access RESTRICTIVE ALL {anon,authenticated}",
+      // The inbox (PR 3): the assignments are read like their request; a readable request's definition too.
+      permissive("workflow_request_assignees", "SELECT"),
+      "workflow_request_assignees.workflow_request_assignees_no_insert RESTRICTIVE INSERT {public}",
+      "workflow_request_assignees.workflow_request_assignees_no_update RESTRICTIVE UPDATE {public}",
+      "workflow_request_assignees.workflow_request_assignees_no_delete RESTRICTIVE DELETE {public}",
     ];
     expect(rows.map((r) => r.policy).sort()).toEqual(expected.sort());
   });
@@ -420,11 +428,15 @@ describe("workflow model: tenant isolation (D59)", () => {
 describe("workflow model: privileges by role (D59)", () => {
   it("each initiator reads only their own requests and their log, and nobody else in the tenant does", async () => {
     const reads = async (client: TestTenant["admin"]["client"]) => ({
-      requests: (await client.from("workflow_requests").select("id")).data?.map((r) => r.id),
-      actions: (await client.from("workflow_actions").select("id")).data?.map((r) => r.id),
+      requests: (await client.from("workflow_requests").select("id")).data?.map((r) => r.id).sort(),
+      actions: (await client.from("workflow_actions").select("id")).data?.map((r) => r.id).sort(),
     });
     expect(await reads(a.employee.client)).toEqual({ requests: [fa.requestId], actions: [fa.actionId] });
-    expect(await reads(a.manager.client)).toEqual({ requests: [fa.managerRequestId], actions: [fa.managerActionId] });
+    // The manager is also the approver of the employee's request: since the inbox (PR 3) they read it and its log.
+    expect(await reads(a.manager.client)).toEqual({
+      requests: [fa.managerRequestId, fa.requestId].sort(),
+      actions: [fa.managerActionId, fa.actionId].sort(),
+    });
     expect(await reads(a.admin.client)).toEqual({ requests: [], actions: [] });
     await asAppUser(a, a.admin.authId, async (q) => {
       expect((await q("SELECT id FROM public.workflow_requests")).rows).toEqual([]);
@@ -440,7 +452,8 @@ describe("workflow model: privileges by role (D59)", () => {
     for (const table of CONFIG_TABLES) {
       const { data, error } = await a.manager.client.from(table).select("id");
       expect(error, table).toBeNull();
-      expect(data, table).toEqual([]);
+      // Since the inbox (PR 3) a definition one of their requests runs on is readable; its route is not.
+      expect(data, table).toEqual(table === "workflow_definitions" ? [{ id: fa.publishedId }] : []);
     }
     const insert = await a.manager.client
       .from("workflow_definitions")
@@ -619,7 +632,9 @@ describe("workflow model: privileges by role (D59)", () => {
         "insert action",
       );
       await rejects(q("UPDATE public.workflow_requests SET status = 'approved', completed_at = now() WHERE id = $1", [fa.requestId]), { code: "42501" }, "close request");
-      expect((await q("SELECT id FROM public.workflow_definitions")).rows).toEqual([]);
+      // The definition of their own request, since the inbox (PR 3); never the drafts.
+      expect((await q("SELECT id FROM public.workflow_definitions")).rows).toEqual([{ id: fa.publishedId }]);
+      expect((await q("SELECT id FROM public.workflow_steps")).rows).toEqual([]);
     });
   });
 
