@@ -80,7 +80,15 @@ function ActionDialog({ requestId, action, onClose }: { requestId: string; actio
     <Dialog open={action !== null} onClose={close} title={action ? d[action] : ""}>
       {action && (
         <form onSubmit={handleSubmit} className="space-y-5">
-          {action === "delegate" && <PersonSearch name="to_user_id" label={d.delegate_to} />}
+          {action === "delegate" && (
+            <div>
+              <p className="mb-2 block text-sm font-medium text-fg-muted">
+                {d.delegate_to}
+                <span aria-hidden="true" className="text-danger-fg"> *</span>
+              </p>
+              <PersonSearch name="to_user_id" label={d.delegate_search} />
+            </div>
+          )}
           <TextareaField
             label={action === "comment" ? d.comment_label : d.comment_optional}
             name="comment"

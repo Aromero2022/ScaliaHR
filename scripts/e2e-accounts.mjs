@@ -31,6 +31,9 @@ export const E2E_ACCOUNTS = {
   admin: { email: `admin@${E2E_EMAIL_DOMAIN}`, userId: employee(4), appRole: "hr_admin", totp: true },
   // Valeria Gutiérrez (e23): hr_admin without a factor, sent to the forced enrollment.
   adminSinFactor: { email: `admin-sin-factor@${E2E_EMAIL_DOMAIN}`, userId: employee(23), appRole: "hr_admin", totp: false },
+  // D59 (PR 3): Laura Díaz (e06) approves the inbox's requests; Sofía Méndez (e08) receives a delegation.
+  aprobador: { email: `aprobador@${E2E_EMAIL_DOMAIN}`, userId: employee(6), appRole: "employee", totp: false },
+  delegada: { email: `delegada@${E2E_EMAIL_DOMAIN}`, userId: employee(8), appRole: "employee", totp: false },
 };
 
 /**
@@ -47,6 +50,84 @@ export const E2E_DEMO = {
   reason: `${E2E_MARK} Prueba de guardado con datos demo`,
   skill: { id: "5c000000-0000-0000-0000-00000000e2e0", code: "E2E_PRUEBA", name: "Prueba e2e de autoevaluación" },
 };
+
+/**
+ * D59 (PR 3): the workflow the inbox e2e acts on. No change flow starts a
+ * workflow yet (the first one brings its screen), so the setup starts the
+ * requests the way that flow will: workflow_start() with the initiator's
+ * claims. One step, Laura Díaz (e06). The employee account starts four, about
+ * four people: A is approved, B sent back, resubmitted, delegated and
+ * rejected, C cancelled, and D stays pending for the screenshots.
+ */
+export const E2E_INBOX = {
+  code: "e2e-revision",
+  name: `${E2E_MARK} Revisión de prueba`,
+  objectType: "e2e_revision",
+  approver: employee(6),
+  subjects: { a: employee(11), b: employee(15), c: employee(16), d: employee(14) },
+};
+
+/** Undoes the inbox e2e: its requests with their log, assignments and notices, then its workflow. Runs as postgres. */
+async function cleanupInbox(db) {
+  await db.query("BEGIN");
+  try {
+    const { rows: definitions } = await db.query(
+      "SELECT id FROM public.workflow_definitions WHERE tenant_id = $1 AND code = $2",
+      [DEMO_TENANT, E2E_INBOX.code],
+    );
+    const ids = definitions.map((d) => d.id);
+    const requests = "SELECT id FROM public.workflow_requests WHERE tenant_id = $1 AND definition_id = ANY($2::uuid[])";
+    await db.query(`DELETE FROM public.notification_outbox WHERE tenant_id = $1 AND workflow_request_id IN (${requests})`, [DEMO_TENANT, ids]);
+    await db.query(`DELETE FROM public.workflow_actions WHERE tenant_id = $1 AND request_id IN (${requests})`, [DEMO_TENANT, ids]);
+    await db.query(`DELETE FROM public.workflow_request_assignees WHERE tenant_id = $1 AND request_id IN (${requests})`, [DEMO_TENANT, ids]);
+    await db.query("DELETE FROM public.workflow_requests WHERE tenant_id = $1 AND definition_id = ANY($2::uuid[])", [DEMO_TENANT, ids]);
+    await db.query(
+      "DELETE FROM public.workflow_step_participants WHERE tenant_id = $1 AND step_id IN (SELECT id FROM public.workflow_steps WHERE definition_id = ANY($2::uuid[]))",
+      [DEMO_TENANT, ids],
+    );
+    await db.query("DELETE FROM public.workflow_steps WHERE tenant_id = $1 AND definition_id = ANY($2::uuid[])", [DEMO_TENANT, ids]);
+    await db.query("DELETE FROM public.workflow_definitions WHERE tenant_id = $1 AND id = ANY($2::uuid[])", [DEMO_TENANT, ids]);
+    await db.query("COMMIT");
+    const { rows: left } = await db.query(
+      "SELECT count(*)::int AS n FROM public.workflow_definitions WHERE tenant_id = $1 AND code = $2",
+      [DEMO_TENANT, E2E_INBOX.code],
+    );
+    if (left[0].n > 0) throw new Error("the inbox cleanup left its workflow behind");
+    return { inboxWorkflows: ids.length };
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
+  }
+}
+
+/** Publishes the e2e workflow and starts its four requests as the employee account (its auth uid). */
+async function seedInbox(db, initiatorAuthId) {
+  await db.query("BEGIN");
+  try {
+    const { rows: [definition] } = await db.query(
+      `INSERT INTO public.workflow_definitions (tenant_id, code, version, name, object_type, status, published_at)
+       VALUES ($1, $2, 1, $3, $4, 'published', now()) RETURNING id`,
+      [DEMO_TENANT, E2E_INBOX.code, E2E_INBOX.name, E2E_INBOX.objectType],
+    );
+    await db.query(
+      "INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type, user_id) VALUES ($1, $2, 10, 'person', $3)",
+      [DEMO_TENANT, definition.id, E2E_INBOX.approver],
+    );
+    await db.query("SELECT set_config('request.jwt.claims', $1, true)", [
+      JSON.stringify({ sub: initiatorAuthId, tenant_id: DEMO_TENANT, role: "authenticated" }),
+    ]);
+    const requests = {};
+    for (const [key, subject] of Object.entries(E2E_INBOX.subjects)) {
+      const { rows: [row] } = await db.query("SELECT public.workflow_start($1, gen_random_uuid(), $2, NULL)::text AS id", [E2E_INBOX.code, subject]);
+      requests[key] = row.id;
+    }
+    await db.query("COMMIT");
+    return requests;
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
+  }
+}
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const ACCOUNTS_FILE = "accounts.json";
@@ -116,7 +197,7 @@ async function cleanupDemoWrites(db) {
 }
 
 async function cleanup(db) {
-  const demo = await cleanupDemoWrites(db);
+  const demo = { ...(await cleanupDemoWrites(db)), ...(await cleanupInbox(db)) };
   const { rows } = await db.query("SELECT id FROM auth.users WHERE email LIKE $1", [`%@${E2E_EMAIL_DOMAIN}`]);
   const ids = rows.map((r) => r.id);
   if (ids.length === 0) return { accounts: 0, factors: 0, ...demo };
@@ -226,8 +307,11 @@ async function setup([dbUrl, supabaseUrl, serviceKey, anonKey]) {
       [E2E_DEMO.skill.id, DEMO_TENANT, E2E_DEMO.skill.code, E2E_DEMO.skill.name],
     );
     const demo = { jobChangeEmployeeId: E2E_DEMO.jobChangeEmployeeId, reason: E2E_DEMO.reason, skillName: E2E_DEMO.skill.name };
+    const { rows: [initiator] } = await db.query("SELECT auth_uid FROM public.users WHERE id = $1", [E2E_ACCOUNTS.empleada.userId]);
+    const inbox = await seedInbox(db, initiator.auth_uid);
+    console.log(`e2e inbox ready: ${Object.keys(inbox).length} requests`);
     const file = path.join(dir, ACCOUNTS_FILE);
-    writeFileSync(file, JSON.stringify({ password, accounts, demo }), { mode: 0o600 });
+    writeFileSync(file, JSON.stringify({ password, accounts, demo, inbox }), { mode: 0o600 });
     writeFileSync(path.join(dir, RUNTIME_SECRETS_FILE), "", { mode: 0o600 });
   } finally {
     await db.end();

@@ -7175,6 +7175,78 @@ decided, including some items from "Not now":
   - Reordering steps through a free position, and the publish function:
     PR 6.
 
+**Also: the inbox «Mis pendientes» (Phase 10, PR 3, 2026-11-30;
+`supabase/migrations/20261130030000_d59_workflow_inbox_reads.sql`).** What
+PR 3 decided, including the reads that "Not now" left to it:
+
+- **Who reads a request, its log and its assignments,** always within the
+  session's tenant and only through RLS:
+  - its initiator;
+  - everyone assigned to one of its steps as approver or contributor,
+    while the step is live and afterwards. A delegator keeps the read
+    through the released row, and a delegate has it from the delegation
+    on;
+  - its CC: the request row (state, step, dates) and their own assignment
+    rows, never the log, whose comments are free text. CC see the state
+    only;
+  - nobody else: not the subject unless they started it, not an assignee
+    of a step the request has not reached, not an administrator, not
+    another tenant, not anon.
+- **One helper, no recursion:** `workflow_my_request_ids(p_include_cc)`
+  (SECURITY DEFINER, STABLE, empty `search_path`, EXECUTE for
+  authenticated and `prisma_app` only) returns the ids of the requests the
+  session's user started or was assigned to, reading the claims only.
+  - The policies of `workflow_requests`, `workflow_actions` and
+    `workflow_request_assignees` call it through `IN (SELECT …)`, so they
+    never call each other.
+  - The assignments are opened for SELECT only; the engine stays their
+    only writer.
+  - A readable request's definition is readable too, in the one SELECT
+    policy of the definitions (two permissive policies would be an advisor
+    finding, D25). Steps and participants stay with `admin.manage_config`.
+- **No D47 exception for names:** the `users` row policy is tenant-wide and
+  the column grant of D47 includes the names, so the inbox reads them as
+  anyone in the tenant can. What D47 protects is the content of a change,
+  and PR 3 shows none: the proposal belongs to the first change flow. When
+  it comes, an assignee (now or before) reads the proposed fields through a
+  definer function, and nothing else about the subject; CC never.
+- **Pages:** `/inbox` lists the open requests that wait on the person or
+  that they started, with their role on each; `/inbox/[requestId]` shows
+  one, its log and the actions the person may take now (the engine checks
+  them again). An id that is not a guid, a missing request and one that is
+  not theirs are the same 404. A failed read is the page's error with the
+  request id, never the empty inbox (D45).
+  - The menu entry «Mis pendientes» has no module flag and no permission
+    key: everyone may have pending requests, and RLS is the guard. The
+    pages and the action are in the `authz-coverage` allowlist for that
+    reason, as `profile` is.
+- **One Server Action,** `actOnRequest(action, input)` in
+  `app/(protected)/inbox/actions.ts`: it spends the write token, validates
+  the action with zod and calls `actOnWorkflow()`, which validates the
+  input. Amending "Also: the engine and the outbox relay": `actOnWorkflow()`
+  no longer spends a token of its own, so each action spends exactly one
+  (D28); a static test lets only Server Actions call it. `startWorkflow()`
+  keeps its own.
+- **The email and the push link** to `/inbox` on the tenant's subdomain,
+  as "Also: the engine and the outbox relay" announced.
+- **The e2e starts its requests in its setup** (`scripts/e2e-accounts.mjs`):
+  a published workflow of one step and four requests started with
+  `workflow_start()` and the employee account's claims, as the first change
+  flow will start them. The browser covers every action from there. No
+  screen starts a request until that flow; a test route would fail D32's
+  production-build check.
+- **Still open, with where each one enters** (they leave PR 3, which
+  "Also: the engine and the outbox relay" named for them):
+  - Limiting delegates to people who may read the subject's change: with
+    the first change flow, the first place that knows the object's view
+    key (`can()` over the subject). Until then PR 2's rule holds.
+  - An administrator's reassignment of a step whose approvers can no longer
+    act: PR 6 or Phase 11. It needs an administrator's read, which the
+    inbox does not give. Until then the initiator cancels.
+  - The helper's cost grows with each person's history: measured with k6
+    before the first customer.
+  - Notices for a request that closed before they were sent: PR 4.
+
 ---
 
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP

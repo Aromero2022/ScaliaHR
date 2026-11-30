@@ -5,11 +5,13 @@ import { appendFileSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 
-export type AccountKey = "empleada" | "admin" | "adminSinFactor";
+export type AccountKey = "empleada" | "admin" | "adminSinFactor" | "aprobador" | "delegada";
 type Account = { email: string; userId: string; totp?: { secret: string } };
 /** D46: what the e2e saves on demo data (scripts/e2e-accounts.mjs undoes it after the run). */
 type DemoWrites = { jobChangeEmployeeId: string; reason: string; skillName: string };
-type Accounts = { password: string; accounts: Record<AccountKey, Account>; demo: DemoWrites };
+/** D59 (PR 3): the four requests the setup starts for the inbox e2e, by letter. */
+type InboxRequests = { a: string; b: string; c: string; d: string };
+type Accounts = { password: string; accounts: Record<AccountKey, Account>; demo: DemoWrites; inbox: InboxRequests };
 
 function privateDir(): string {
   const dir = process.env.E2E_PRIVATE_DIR;
@@ -24,7 +26,7 @@ export function e2eAccounts(): Accounts {
 }
 
 /** The browser session of an account after its login test, kept with the secrets. */
-export function storageStatePath(key: "empleada" | "admin"): string {
+export function storageStatePath(key: "empleada" | "admin" | "aprobador" | "delegada"): string {
   return path.join(privateDir(), `state-${key}.json`);
 }
 

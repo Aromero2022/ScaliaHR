@@ -481,6 +481,7 @@ export const messages = {
       comment_label: "Comentario",
       comment_optional: "Comentario (opcional)",
       delegate_to: "Delegar en",
+      delegate_search: "Buscar a la persona en quien delegas",
       keep: "Volver",
     },
     done: {

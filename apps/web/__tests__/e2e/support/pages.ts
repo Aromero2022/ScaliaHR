@@ -8,6 +8,7 @@ const GABRIELA = "e0000000-0000-0000-0000-000000000011";
 
 export const PROTECTED_PAGES: { path: string; name: string; roles: Role[] }[] = [
   { path: "/dashboard", name: "inicio", roles: ["empleada", "admin"] },
+  { path: "/inbox", name: "mis-pendientes", roles: ["empleada", "admin"] },
   { path: "/employees", name: "empleados", roles: ["empleada", "admin"] },
   { path: `/employees/${GABRIELA}`, name: "empleado-detalle", roles: ["empleada", "admin"] },
   { path: "/profile", name: "mi-perfil", roles: ["empleada", "admin"] },
