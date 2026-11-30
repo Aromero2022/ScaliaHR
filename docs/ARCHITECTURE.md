@@ -2575,7 +2575,9 @@ machine):**
             - Per route at 15 requests/s, one run per variant: 63–73 % of
               D43's increase on /employees and 59–62 % of the mix's.
               `(protected)/loading.tsx` is a second part, indicative (31–36
-              %), measured per route only. Reverting the rest of the page
+              %), measured per route only. (Not confirmed over three rounds
+              on 2026-11-29: **Closing of the investigation**, below.)
+              Reverting the rest of the page
               rewrite takes about 0.4 ms more off the mix, within a single
               run's spread.
             - Not seen in one run: `ToastProvider` (removing it did not lower
@@ -2866,8 +2868,9 @@ machine):**
             #94; `d43-noload-r1` to `r3`, `d43-noload-ab`, `d36-main-ab`):
             main passes its four passes, so Phase 9c's criterion is met on
             this machine, for the user's closing decision.** Phase 9c is not
-            marked complete. (Updated below: the user closed Phase 9c on
-            2026-11-29 with this run; **Closing of the investigation**.)
+            marked complete. (Updated below: by the user's decision dated
+            2026-11-29, Phase 9c closed with this run; written on 2026-11-30,
+            **Closing of the investigation**.)
             - The user's decision (2026-11-29, after the first two series
               below): the skeletons stay as in main; `(protected)/loading.tsx`
               is not removed and no client skeleton is made. #94 changes no
@@ -3009,40 +3012,55 @@ machine):**
         - **Closing of the investigation (2026-11-30, by the user's
           decision of 2026-11-29): closed.** With `d36-main-ab` (main with
           its skeletons, its four passes under 500 ms on the 2.30GHz
-          machine, above), the user closed Phase 9c. Under the rule above,
-          an investigation closes when its cause is written in D36; these
-          are its causes:
+          machine, above), the user closed Phase 9c. The user dated the
+          decision 2026-11-29; the run's passes went from 23:09 UTC on
+          2026-11-29 to 00:47 UTC on 2026-11-30, and the closing is written
+          here on 2026-11-30. Under the rule above, an investigation closes
+          when its cause is written in D36; the user named these causes:
           - The double row render of `Table` on /employees, the largest
             part of D43's per-page cost (**Cause (2026-11-28)**, above).
-            Fixed in #92 (ab806d5): `Table` renders each row once.
-          - `(protected)/loading.tsx`, ruled out as a cause (`d43-noload-r1`
-            to `r3` and `d43-noload-ab`, above): without it the per-route
-            mix is 3.5 % above main, not below, so removing it saves no
-            measured CPU. It stays, with the skeletons, by the user's
-            decision of 2026-11-29.
-          - The machine (#92 against #93 and #94). On the 2.10GHz machine
-            neither tree with the fix passed: the fix c24fcac at 5.50 to
-            17.7 s (#92, `d43-fix-ab`) and main after #92 (ab806d5) at
-            1.56 to 6.70 s (#93, `d36-ref-ab`), both with the web process
-            saturated (110 to 126 % web CPU). The fix and ab806d5 differ in
-            the app by one class in `table.tsx` and its test, yet the two
-            runs, on the same model string, are 2.4 times apart (geometric
-            means of the four passes: 8.57 s and 3.58 s). On that model
-            string D42 also measured 13 % slower on /employees and 15 % on
-            the mix in a later series of the same day, with a container
-            restart between the two and the cause not measured (**The
-            fix's per-route CPU**, above). On the 2.30GHz machine the same
-            app as ab806d5 passes,
-            at 236 to 374 ms and 83 to 89 % web CPU (#94, `d36-main-ab`).
-            ae25e87 moved with the machine too: 147 to 292 ms on the
-            2.10GHz machine, 83 to 106 ms on the 2.30GHz one (`d36-main-ab`
-            and `d43-noload-ab`). So the closing
-            run records its machine and checks ae25e87 first
+            Fixed in #92: c24fcac is the fix commit measured in
+            `d43-fix-ab`, and ab806d5 is #92's merge, which adds `font-sans`
+            on the card's label (one class in `table.tsx`) and its test.
+          - `(protected)/loading.tsx`, ruled out as a cause of the CPU
+            (`d43-noload-r1` to `r3` and `d43-noload-ab`, above): over three
+            rounds the per-route mix without it is 3.5 % above main (+7.2,
+            +4.3 and −0.9 % per round), not below. The indicative 31 to 36
+            % of a single run (**Cause (2026-11-28)**) is not confirmed, and
+            removing it saves no measured CPU. It stays, with the skeletons,
+            by the user's decision of 2026-11-29.
+          - The dependence on the machine (#92 against #93 and #94): the
+            outcome depends on the machine; the mechanism is not
+            established. On the 2.10GHz machine neither tree with the fix
+            passed: c24fcac at 5.50 to 17.7 s (#92, `d43-fix-ab`) and
+            ab806d5 at 1.56 to 6.70 s (#93, `d36-ref-ab`), both with the web
+            process saturated (110 to 126 % web CPU). The two differ in the
+            app by that one class and its test, yet the two runs, on the
+            same model string, are 2.4 times apart (geometric means of the
+            four passes: 8.57 s and 3.58 s). On that model string D42 also
+            measured 13 % slower on /employees and 15 % on the mix in a
+            later series of the same day, with a container restart between
+            the two and the cause not measured (**The fix's per-route
+            CPU**, above). On the 2.30GHz machine, e2c9d29 passes at 236 to
+            374 ms and 83 to 89 % web CPU (#94, `d36-main-ab`); it is the
+            same app as ab806d5 (`git diff --stat ab806d5 e2c9d29` lists only
+            `docs/ARCHITECTURE.md` and two TSVs, **Main with its skeletons
+            on this machine**, above). ae25e87 moved with the machine too:
+            147 to 292 ms on the 2.10GHz machine, 83 to 106 ms on the
+            2.30GHz one (`d36-main-ab` and `d43-noload-ab`). Why a faster
+            machine moves main from seconds to under 500 ms is still not
+            measured: crossing the web process's saturation is consistent
+            with the CPU figures, not shown as the cause. So the closing run
+            records its machine and has ae25e87 in the same run
             (`docs/RUNBOOK.md`, section 9).
-          - Pending, not part of the closing: main's web memory grows (883
-            to 1,674 MiB against ae25e87's 385 to 437 MiB, `d36-main-ab`).
-            It is to be investigated with a heap profile under the full
-            load before Phase 23 (ROADMAP, Fase 9c, its pending items).
+          - Pending, not part of the closing: main's web memory, 883 to
+            1,674 MiB against ae25e87's 385 to 437 MiB (`d36-main-ab`). It
+            rose between main's two passes in one container (883 then
+            1,452 MiB), it is not monotone over the series, and the cgroup
+            figure includes the page cache, so it neither shows nor rules
+            out a leak. It is to be investigated with a heap profile under
+            the full load before Phase 23 (ROADMAP, Fase 9c, its pending
+            items).
       - "The last ten commits" are counted when the pull request's
         verification table is filled, that is, when the CI of its head
         finishes.
