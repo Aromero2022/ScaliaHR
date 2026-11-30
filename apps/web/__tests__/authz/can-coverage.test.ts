@@ -12,6 +12,10 @@ const ALLOWLIST = new Set([
   "mfa/actions.ts",
   // Own profile: all authenticated users
   "profile/page.tsx",
+  // D59: each person's own pending requests; RLS decides what they read and the engine whether a step is theirs
+  "inbox/page.tsx",
+  "inbox/[requestId]/page.tsx",
+  "inbox/actions.ts",
 ]);
 
 function relPath(abs: string): string {
