@@ -2204,6 +2204,8 @@ machine):**
         state of 1.23 s and 2.0 s, against 217 ms at the close of 9b (D36,
         **Results** table, row "After, workload model") and the ceiling of
         500 ms.
+        (Closed on 2026-11-30, by the user's decision of 2026-11-29: see
+        **Closing of the investigation**, at the end of this bullet.)
         - Same workload as the D36 model: 1,150 users, 20–40 s between
           pages, about 34.5 requests/s, 0 % failed, 100 % of checks, and no
           page with another tenant's employees.
@@ -2864,7 +2866,8 @@ machine):**
             #94; `d43-noload-r1` to `r3`, `d43-noload-ab`, `d36-main-ab`):
             main passes its four passes, so Phase 9c's criterion is met on
             this machine, for the user's closing decision.** Phase 9c is not
-            marked complete.
+            marked complete. (Updated below: the user closed Phase 9c on
+            2026-11-29 with this run; **Closing of the investigation**.)
             - The user's decision (2026-11-29, after the first two series
               below): the skeletons stay as in main; `(protected)/loading.tsx`
               is not removed and no client skeleton is made. #94 changes no
@@ -3003,6 +3006,43 @@ machine):**
               the same level in both (83 to 106 ms). They are two series run
               one after the other, not an A/B of those two trees: an
               indication only.
+        - **Closing of the investigation (2026-11-30, by the user's
+          decision of 2026-11-29): closed.** With `d36-main-ab` (main with
+          its skeletons, its four passes under 500 ms on the 2.30GHz
+          machine, above), the user closed Phase 9c. Under the rule above,
+          an investigation closes when its cause is written in D36; these
+          are its causes:
+          - The double row render of `Table` on /employees, the largest
+            part of D43's per-page cost (**Cause (2026-11-28)**, above).
+            Fixed in #92 (ab806d5): `Table` renders each row once.
+          - `(protected)/loading.tsx`, ruled out as a cause (`d43-noload-r1`
+            to `r3` and `d43-noload-ab`, above): without it the per-route
+            mix is 3.5 % above main, not below, so removing it saves no
+            measured CPU. It stays, with the skeletons, by the user's
+            decision of 2026-11-29.
+          - The machine (#92 against #93 and #94). On the 2.10GHz machine
+            neither tree with the fix passed: the fix c24fcac at 5.50 to
+            17.7 s (#92, `d43-fix-ab`) and main after #92 (ab806d5) at
+            1.56 to 6.70 s (#93, `d36-ref-ab`), both with the web process
+            saturated (110 to 126 % web CPU). The fix and ab806d5 differ in
+            the app by one class in `table.tsx` and its test, yet the two
+            runs, on the same model string, are 2.4 times apart (geometric
+            means of the four passes: 8.57 s and 3.58 s). On that model
+            string D42 also measured 13 % slower on /employees and 15 % on
+            the mix in a later series of the same day, with a container
+            restart between the two and the cause not measured (**The
+            fix's per-route CPU**, above). On the 2.30GHz machine the same
+            app as ab806d5 passes,
+            at 236 to 374 ms and 83 to 89 % web CPU (#94, `d36-main-ab`).
+            ae25e87 moved with the machine too: 147 to 292 ms on the
+            2.10GHz machine, 83 to 106 ms on the 2.30GHz one (`d36-main-ab`
+            and `d43-noload-ab`). So the closing
+            run records its machine and checks ae25e87 first
+            (`docs/RUNBOOK.md`, section 9).
+          - Pending, not part of the closing: main's web memory grows (883
+            to 1,674 MiB against ae25e87's 385 to 437 MiB, `d36-main-ab`).
+            It is to be investigated with a heap profile under the full
+            load before Phase 23 (ROADMAP, Fase 9c, its pending items).
       - "The last ten commits" are counted when the pull request's
         verification table is filled, that is, when the CI of its head
         finishes.
