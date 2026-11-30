@@ -453,6 +453,7 @@ export const ENUM_LABELS = {
     person: "Persona",
   },
   workflow_participant_role: { contributor: "Contribuidor", cc: "Con copia (CC)" },
+  workflow_assignment_kind: { approver: "Aprobador", contributor: "Contribuidor", cc: "Con copia (CC)" },
   workflow_request_status: {
     pending: "Pendiente",
     sent_back: "Devuelta",
