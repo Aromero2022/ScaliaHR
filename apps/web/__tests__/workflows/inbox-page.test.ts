@@ -101,11 +101,11 @@ describe("«Mis pendientes» (D59, D45)", () => {
     expect(page).toContain("actions:approve,send_back,reject,delegate,comment");
   });
 
-  it("shows a CC the state and not the log, and someone with nothing to do no actions", async () => {
+  it("shows a CC the state and not the log, and gives the actions' section no action", async () => {
     inbox.one.mockResolvedValue({ data: detail({ ccOnly: true, log: [], actions: [] }), failure: null });
     const page = await html(RequestPage({ params: Promise.resolve({ requestId: ID }) }));
     expect(page).toContain(t.detail.ccNote);
-    expect(page).toContain(t.detail.noActions);
-    expect(page).not.toContain("actions:");
+    // The section stays (it says there is nothing to do, and takes the focus back after an action).
+    expect(page).toContain("actions:<");
   });
 });

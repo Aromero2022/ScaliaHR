@@ -163,6 +163,17 @@ describe("the inbox's reads per role and state (D59, PR 3)", () => {
     expect(await loadRequest(outsider.userId, randomUUID())).toEqual({ data: null, failure: null });
   });
 
+  it("drops a closed request from every inbox and offers nothing on it, while its people still read it", async () => {
+    await asApp(a, approverOne, "SELECT public.workflow_reject($1, 'No procede')", [pendingId]);
+    for (const user of [a.employee, approverOne, contributor, ccPerson]) {
+      as(user);
+      const inbox = await loadInbox(user.userId);
+      expect(inbox.data?.rows.map((r) => r.id), user.email).not.toContain(pendingId);
+      const detail = await loadRequest(user.userId, pendingId);
+      expect(detail.data, user.email).toMatchObject({ status: "rejected", actions: [] });
+    }
+  });
+
   it("reports a failed read as a failure, never as an empty inbox", async () => {
     session.client = world.anon;
     const read = await loadInbox(a.employee.userId);

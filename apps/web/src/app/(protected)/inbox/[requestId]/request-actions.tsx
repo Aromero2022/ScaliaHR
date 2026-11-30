@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { messages } from "@/lib/i18n/es-MX";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -26,36 +26,75 @@ const VARIANT: Record<InboxActionName, "primary" | "secondary" | "danger"> = {
   cancel: "danger",
 };
 
+/** The heading of the actions' section (page.tsx), where the focus goes after an action. */
+const SECTION_HEADING = "request-actions";
+
 export default function RequestActions({ requestId, actions }: { requestId: string; actions: InboxActionName[] }) {
   const [current, setCurrent] = useState<InboxActionName | null>(null);
+  const [focusSection, setFocusSection] = useState(false);
+
+  // After the dialog is gone (its key changed) the page is no longer inert,
+  // and its opener may be gone too: the focus goes to the section's heading.
+  useEffect(() => {
+    if (!focusSection || current !== null) return;
+    document.getElementById(SECTION_HEADING)?.focus();
+    setFocusSection(false);
+  }, [focusSection, current]);
 
   return (
     <>
-      <div className="mt-4 flex flex-wrap gap-3">
-        {actions.map((action) => (
-          <Button key={action} variant={VARIANT[action]} onClick={() => setCurrent(action)}>
-            {t.actions[action]}
-          </Button>
-        ))}
-      </div>
+      {actions.length > 0 ? (
+        <div className="mt-4 flex flex-wrap gap-3">
+          {actions.map((action) => (
+            <Button key={action} variant={VARIANT[action]} onClick={() => setCurrent(action)}>
+              {t.actions[action]}
+            </Button>
+          ))}
+        </div>
+      ) : (
+        <p className="mt-2 text-sm text-fg-muted">{t.detail.noActions}</p>
+      )}
       {/* A new dialog per action: no error or pending state carries over from the last one. */}
-      <ActionDialog key={current ?? "none"} requestId={requestId} action={current} onClose={() => setCurrent(null)} />
+      <ActionDialog
+        key={current ?? "none"}
+        requestId={requestId}
+        action={current}
+        onClose={() => setCurrent(null)}
+        onDone={() => {
+          setCurrent(null);
+          setFocusSection(true);
+        }}
+      />
     </>
   );
 }
 
-function ActionDialog({ requestId, action, onClose }: { requestId: string; action: InboxActionName | null; onClose: () => void }) {
+function ActionDialog({
+  requestId,
+  action,
+  onClose,
+  onDone,
+}: {
+  requestId: string;
+  action: InboxActionName | null;
+  onClose: () => void;
+  onDone: () => void;
+}) {
   const toast = useToast();
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const commentRef = useRef<HTMLTextAreaElement>(null);
+  const personRef = useRef<HTMLDivElement>(null);
   const d = t.dialogs;
 
-  // Esc closes the native dialog even while the action runs; a later result
-  // then lands on a dialog that is gone (its key changed) and shows as a toast.
-  function close() {
-    onClose();
-  }
+  const focusPerson = () => personRef.current?.querySelector<HTMLElement>("[role=combobox], button")?.focus();
+
+  // The Dialog's own effect has opened it (a child's effects run first): the
+  // focus starts on the field the action needs, not on the close button.
+  useEffect(() => {
+    if (action === "delegate") focusPerson();
+    else if (action) commentRef.current?.focus();
+  }, [action]);
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -65,6 +104,7 @@ function ActionDialog({ requestId, action, onClose }: { requestId: string; actio
     const toUserId = String(form.get("to_user_id") ?? "");
     if (action === "delegate" && !toUserId) {
       setError(d.delegate_required);
+      focusPerson();
       return;
     }
     if (action === "comment" && !comment) {
@@ -89,19 +129,19 @@ function ActionDialog({ requestId, action, onClose }: { requestId: string; actio
         setError(result.error);
         return;
       }
-      onClose();
+      onDone();
       toast.success(t.done[action]);
-      // The opener may be gone from the refreshed page (no action left): the focus goes to its section.
-      requestAnimationFrame(() => document.getElementById("request-actions")?.focus());
     });
   }
 
+  // Esc closes the native dialog even while the action runs; its result then
+  // still arrives as the toast (or, for an error, on the next try).
   return (
-    <Dialog open={action !== null} onClose={close} title={action ? d[action] : ""}>
+    <Dialog open={action !== null} onClose={onClose} title={action ? d[action] : ""}>
       {action && (
         <form onSubmit={handleSubmit} className="space-y-5" noValidate>
           {action === "delegate" && (
-            <div>
+            <div ref={personRef}>
               <p className="mb-2 block text-sm font-medium text-fg-muted">
                 {d.delegate_to}
                 <span aria-hidden="true" className="text-danger-fg"> *</span>
@@ -116,7 +156,6 @@ function ActionDialog({ requestId, action, onClose }: { requestId: string; actio
             rows={3}
             maxLength={4000}
             required={action === "comment"}
-            autoFocus={action !== "delegate"}
           />
           {error && (
             <p role="alert" className="text-sm text-danger-fg">
@@ -127,7 +166,7 @@ function ActionDialog({ requestId, action, onClose }: { requestId: string; actio
             <Button type="submit" className="flex-1" loading={pending}>
               {t.actions[action]}
             </Button>
-            <Button variant="secondary" onClick={close} disabled={pending}>
+            <Button variant="secondary" onClick={onClose} disabled={pending}>
               {d.keep}
             </Button>
           </div>

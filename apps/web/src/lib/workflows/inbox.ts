@@ -174,6 +174,7 @@ export async function loadInbox(userId: string): Promise<Read<Inbox>> {
     .select("request_id, kind, step_position, released_at")
     .eq("user_id", userId)
     .is("released_at", null)
+    .order("created_at", { ascending: false })
     .limit(INBOX_LIMIT + 1);
   if (liveError) return { data: null, failure: { event: "inbox.assignments", error: liveError } };
   const live = parse(AssignmentRow, liveData, "inbox.assignments_shape");
@@ -192,13 +193,14 @@ export async function loadInbox(userId: string): Promise<Read<Inbox>> {
   const assigned = parse(RequestRow, assignedResult.data, "inbox.assigned_shape");
   if (assigned.failure) return assigned;
 
-  const truncated = [live.data, started.data, assigned.data].some((rows) => rows.length > INBOX_LIMIT);
   const byId = new Map([...started.data, ...assigned.data].map((r) => [r.id, r]));
-  const mine = [...byId.values()]
+  const all = [...byId.values()]
     .sort((x, y) => y.updated_at.localeCompare(x.updated_at))
     .map((request) => ({ request, role: roleOn(request, userId, live.data) }))
-    .filter((row): row is { request: RequestRow; role: InboxRole } => row.role !== null)
-    .slice(0, INBOX_LIMIT);
+    .filter((row): row is { request: RequestRow; role: InboxRole } => row.role !== null);
+  // Any read past its cap, or the merged list past it, means older requests are left out: the page says so.
+  const truncated = [live.data, started.data, assigned.data, all].some((rows) => rows.length > INBOX_LIMIT);
+  const mine = all.slice(0, INBOX_LIMIT);
 
   const nameOf = await names(supabase, mine.map(({ request }) => request.subject_user_id));
   if (nameOf.failure) return nameOf;

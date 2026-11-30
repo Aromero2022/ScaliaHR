@@ -14,6 +14,9 @@ import RequestActions from "./request-actions";
 
 const t = messages.inbox;
 
+// WCAG 2.4.2: each page has its own title.
+export const metadata = { title: `${t.detailTitle} · ${t.heading} · ${messages.app.name}` };
+
 // D46: the id is a guid; anything else is a page that does not exist.
 const Params = z.object({ requestId: z.guid() });
 
@@ -71,11 +74,8 @@ export default async function InboxRequestPage({ params }: { params: Promise<{ r
       <section aria-labelledby="request-actions" className="rounded-xl border border-line bg-surface p-6">
         {/* tabIndex -1: after an action the dialog's opener may be gone; the focus lands here (request-actions.tsx). */}
         <h2 id="request-actions" tabIndex={-1} className="text-lg font-semibold text-fg focus:outline-none">{d.actionsHeading}</h2>
-        {request.actions.length > 0 ? (
-          <RequestActions requestId={request.id} actions={request.actions} />
-        ) : (
-          <p className="mt-2 text-sm text-fg-muted">{d.noActions}</p>
-        )}
+        {/* Always mounted, also with no action left: after an action it puts the focus back on this section. */}
+        <RequestActions requestId={request.id} actions={request.actions} />
       </section>
 
       <section aria-labelledby="request-log" className="rounded-xl border border-line bg-surface p-6">

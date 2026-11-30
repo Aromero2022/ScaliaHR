@@ -426,6 +426,7 @@ export const messages = {
   // D59 (PR 3): the inbox «Mis pendientes».
   inbox: {
     heading: "Mis pendientes",
+    detailTitle: "Solicitud",
     subheading: "Las solicitudes que esperan algo de ti y las que iniciaste y siguen abiertas.",
     caption: "Solicitudes pendientes",
     none: "No tienes solicitudes pendientes.",

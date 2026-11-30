@@ -13,6 +13,9 @@ import { PageLoadError } from "@/components/ui/load-error";
 
 const t = messages.inbox;
 
+// WCAG 2.4.2: each page has its own title.
+export const metadata = { title: `${t.heading} · ${messages.app.name}` };
+
 // D59 (PR 3): «Mis pendientes». Everyone may have pending requests, so no RBP
 // key guards the page: RLS decides which requests each person reads, and the
 // engine whether a step is theirs.
