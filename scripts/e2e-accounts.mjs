@@ -70,6 +70,7 @@ export const E2E_INBOX = {
 
 /** Undoes the inbox e2e: its requests with their log, assignments and notices, then its workflow. Runs as postgres. */
 async function cleanupInbox(db) {
+  let removed = 0;
   await db.query("BEGIN");
   try {
     const { rows: definitions } = await db.query(
@@ -77,6 +78,7 @@ async function cleanupInbox(db) {
       [DEMO_TENANT, E2E_INBOX.code],
     );
     const ids = definitions.map((d) => d.id);
+    removed = ids.length;
     const requests = "SELECT id FROM public.workflow_requests WHERE tenant_id = $1 AND definition_id = ANY($2::uuid[])";
     await db.query(`DELETE FROM public.notification_outbox WHERE tenant_id = $1 AND workflow_request_id IN (${requests})`, [DEMO_TENANT, ids]);
     await db.query(`DELETE FROM public.workflow_actions WHERE tenant_id = $1 AND request_id IN (${requests})`, [DEMO_TENANT, ids]);
@@ -104,7 +106,7 @@ async function cleanupInbox(db) {
     [DEMO_TENANT, E2E_INBOX.code, E2E_INBOX.objectType],
   );
   if (Object.values(left[0]).some((n) => n > 0)) throw new Error(`the inbox cleanup left rows behind: ${JSON.stringify(left[0])}`);
-  return { inboxWorkflows: ids.length };
+  return { inboxWorkflows: removed };
 }
 
 /** Publishes the e2e workflow and starts its four requests as the employee account (its auth uid). */

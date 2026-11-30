@@ -82,12 +82,21 @@ function ActionDialog({
 }) {
   const toast = useToast();
   const [error, setError] = useState<string | null>(null);
+  const [succeeded, setSucceeded] = useState(false);
   const [pending, startTransition] = useTransition();
   const commentRef = useRef<HTMLTextAreaElement>(null);
   const personRef = useRef<HTMLDivElement>(null);
   const d = t.dialogs;
 
   const focusPerson = () => personRef.current?.querySelector<HTMLElement>("[role=combobox], button")?.focus();
+
+  // Closed only once the transition is over, so the page has already taken
+  // the request's new state (revalidatePath) when this dialog goes away.
+  useEffect(() => {
+    if (!succeeded || pending || !action) return;
+    onDone();
+    toast.success(t.done[action]);
+  }, [succeeded, pending, action, onDone, toast]);
 
   // The Dialog's own effect has opened it (a child's effects run first): the
   // focus starts on the field the action needs, not on the close button.
@@ -129,8 +138,7 @@ function ActionDialog({
         setError(result.error);
         return;
       }
-      onDone();
-      toast.success(t.done[action]);
+      setSucceeded(true);
     });
   }
 
