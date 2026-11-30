@@ -110,13 +110,15 @@ test.describe("Mis pendientes (D59)", () => {
       await expect(aprobador.page.getByRole("row").filter({ hasText: "Sobre Miguel Vargas" })).toHaveCount(0);
       await expect(aprobador.page.getByRole("row").filter({ hasText: "Sobre Ricardo Flores" })).toContainText("Te toca aprobar");
 
-      // Someone the request is not about and who is not on it does not find it.
-      const response = await delegada.page.goto(`/inbox/${inbox.d}`);
-      expect(response?.status()).toBe(404);
+      // Someone the request is not about and who is not on it does not find it: the not-found page,
+      // streamed after the shared loading.tsx (so with status 200), and nothing of the request.
+      await delegada.page.goto(`/inbox/${inbox.d}`);
+      await expect(delegada.page.getByRole("heading", { name: "404" })).toBeVisible();
+      await expect(delegada.page.getByText("Sobre Ricardo Flores")).toHaveCount(0);
 
       expect(empleada.problems()).toEqual([]);
       expect(aprobador.problems()).toEqual([]);
-      expect(delegada.problems().filter((p) => !p.includes("404"))).toEqual([]);
+      expect(delegada.problems()).toEqual([]);
     } finally {
       await Promise.all([empleada.done(), aprobador.done(), delegada.done()]);
     }
