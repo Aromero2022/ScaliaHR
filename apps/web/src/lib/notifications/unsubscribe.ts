@@ -2,7 +2,7 @@
 // session. The link's token is checked here (signature, expiry and shape) with
 // the secret the worker signs it with; public.notification_unsubscribe then
 // checks it all again against the database and does the write. prisma_app is
-// the only role that may call it; no service_role, no admin client.
+// the only role that may call it; no privileged key, no admin client.
 import "server-only";
 import { headers } from "next/headers";
 import { z } from "zod";
