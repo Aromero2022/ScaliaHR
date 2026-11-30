@@ -6447,6 +6447,47 @@ Supabase starts.
   effect stays an open observation, with no new runs. The closing is also
   written in D36.
 
+**Also: the watch window closes (2026-11-30):**
+- **The ten pull requests.** The window of the first 10 pull requests with
+  r (`scope=applies`, attempt 1 in each) closed with #98, with no trigger:
+  0 red attempts 1 with no code cause.
+
+  | PR | r | ln r | Runner CPU | App changes |
+  |---|---|---|---|---|
+  | #84 | 1.0107 | +0.011 | AMD EPYC 9V74 | yes |
+  | #85 | 0.9792 | −0.021 | Intel Xeon 6975P-C | yes |
+  | #87 | 0.8506 | −0.162 | AMD EPYC 9V74 | yes |
+  | #88 | 1.0164 | +0.016 | Intel Xeon 6975P-C | yes |
+  | #91 | 1.0655 | +0.063 | AMD EPYC 7763 | yes |
+  | #92 | 0.8320 | −0.184 | Intel Xeon 6975P-C | yes |
+  | #93 | 1.0353 | +0.035 | AMD EPYC 7763 | no (TSV in `scripts/perf`) |
+  | #94 | 1.1545 | +0.144 | Intel Xeon Platinum 8573C | no (docs and 6 TSV) |
+  | #97 | 1.0518 | +0.051 | AMD EPYC 9V74 | yes |
+  | #98 | 1.0299 | +0.029 | Intel Xeon Platinum 8573C | yes |
+
+- **Summary:** mean ln r −0.002 (mean r 1.0026, geometric mean 0.998),
+  standard deviation 0.100, standard error 0.032.
+  - The mean cannot be told from 0 and sits 2.3 standard errors below the
+    accepted +0.072 of the four A/A runs (**Result of the PR warm-up and
+    decision**). Eight of the ten change the app, so this is not a pure
+    A/A and its mean does not measure the bias alone.
+  - The spread, 0.100, is above the 0.071 of **The limit**: it is the
+    "σ 0.10" case that decision already computed.
+  - #94 (1.1545) and its push c5369f2 (1.1500) changed no app file and ran
+    on two different CPUs (ln +0.144 and +0.140). They read as runner
+    noise in the high tail: 0.039 in ln below the limit, so a real change
+    of +4 % on such a run would turn it red.
+- **Decision** (the user, 2026-11-30):
+  - The watch window of the first 10 pull requests closes, with no
+    trigger; the `VACUUM (ANALYZE)` pull request of the **Watch rule** is
+    not opened.
+  - The limit of 1.20 and the cap's single re-run (**What the cap counts**)
+    stay.
+  - Every verification table keeps writing r and ln r.
+  - From now on, if 2 attempts 1 are red with no code cause within any 10
+    consecutive pull requests with r, a review of the gate opens. "With no
+    code cause" is read as in **How the watch rule is applied**.
+
 ---
 
 ## D57 — Identity Between Scalia Apps: `auth_uid` as the Key and the Email in One Form
