@@ -51,7 +51,10 @@ finish() {
 trap finish EXIT
 
 rm -rf "$ARTIFACTS"
-node scripts/e2e-accounts.mjs setup "$DB_URL" "$(value API_URL)" "$(value SERVICE_ROLE_KEY)" "$(value ANON_KEY)"
+# D59 (PR 4): the setup signs an unsubscribe link with the stack's own secret
+# (the one the web container checks it with), read from .env.docker.
+NOTIFICATION_LINK_SECRET="$(sed -n 's/^NOTIFICATION_LINK_SECRET=//p' .env.docker 2>/dev/null | tail -1)" \
+  node scripts/e2e-accounts.mjs setup "$DB_URL" "$(value API_URL)" "$(value SERVICE_ROLE_KEY)" "$(value ANON_KEY)"
 
 set +e
 (cd apps/web && E2E_BASE_URL=http://localhost:3000 E2E_ARTIFACTS_DIR="$ARTIFACTS" npx playwright test "$@")

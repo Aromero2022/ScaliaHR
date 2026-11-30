@@ -16,6 +16,7 @@ import { inflateRawSync } from "node:zlib";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import pg from "pg";
 import { generateSync } from "otplib";
+import { NotificationLinkSecret, signUnsubscribeToken, unsubscribeExpiry } from "@scaliahr/email/notification-links";
 import { assertLocalStack } from "../load/seed.mjs";
 import { assertLocalDbUrl } from "./set-local-role-passwords.mjs";
 
@@ -67,6 +68,62 @@ export const E2E_INBOX = {
   approver: employee(6),
   subjects: { a: employee(11), b: employee(15), c: employee(16), d: employee(14) },
 };
+
+/**
+ * D59 (PR 4): the notice the unsubscribe e2e follows. The setup writes it to
+ * the outbox as already sent (the worker never picks it up) and signs its
+ * link with NOTIFICATION_LINK_SECRET, as the worker does; scripts/e2e.sh
+ * reads the secret from .env.docker. The token is a secret of the run: the
+ * artifact scan looks for it.
+ */
+export const E2E_NOTICE = { event: "workflow.commented", recipient: "empleada" };
+
+/**
+ * Undoes the notices e2e: the outbox rows without a request (only this setup
+ * writes those; the engine always names its request), the company's defaults
+ * and the e2e accounts' own choices. Runs as postgres.
+ */
+async function cleanupNotifications(db) {
+  const people = Object.values(E2E_ACCOUNTS).map((a) => a.userId);
+  await db.query("BEGIN");
+  let removed;
+  try {
+    const notices = await db.query("DELETE FROM public.notification_outbox WHERE tenant_id = $1 AND workflow_request_id IS NULL", [DEMO_TENANT]);
+    const preferences = await db.query(
+      "DELETE FROM public.notification_preferences WHERE tenant_id = $1 AND (user_id IS NULL OR user_id = ANY($2::uuid[]))",
+      [DEMO_TENANT, people],
+    );
+    await db.query("COMMIT");
+    removed = { notices: notices.rowCount, preferences: preferences.rowCount };
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
+  }
+  const { rows: left } = await db.query(
+    `SELECT (SELECT count(*) FROM public.notification_outbox WHERE tenant_id = $1 AND workflow_request_id IS NULL)::int AS notices,
+            (SELECT count(*) FROM public.notification_preferences
+              WHERE tenant_id = $1 AND (user_id IS NULL OR user_id = ANY($2::uuid[])))::int AS preferences`,
+    [DEMO_TENANT, people],
+  );
+  if (left[0].notices + left[0].preferences > 0) throw new Error(`the notices cleanup left rows behind: ${JSON.stringify(left[0])}`);
+  return { noticeRows: removed.notices, preferenceRows: removed.preferences };
+}
+
+/** Writes the e2e's sent notice and signs its unsubscribe link. */
+async function seedNotice(db, env = process.env) {
+  const secret = NotificationLinkSecret.safeParse(env.NOTIFICATION_LINK_SECRET);
+  if (!secret.success) throw new Error("NOTIFICATION_LINK_SECRET is missing or invalid: scripts/e2e.sh reads it from .env.docker");
+  const { rows: [row] } = await db.query(
+    `INSERT INTO public.notification_outbox (tenant_id, recipient_user_id, channel, event_type, status, processed_at)
+     VALUES ($1, $2, 'email', $3, 'sent', now()) RETURNING id, created_at`,
+    [DEMO_TENANT, E2E_ACCOUNTS[E2E_NOTICE.recipient].userId, E2E_NOTICE.event],
+  );
+  const token = signUnsubscribeToken(
+    { outboxId: row.id, eventType: E2E_NOTICE.event, version: 0, expiresAt: unsubscribeExpiry(row.created_at) },
+    secret.data,
+  );
+  return { token };
+}
 
 /** Undoes the inbox e2e: its requests with their log, assignments and notices, then its workflow. Runs as postgres. */
 async function cleanupInbox(db) {
@@ -206,7 +263,7 @@ async function cleanupDemoWrites(db) {
 }
 
 async function cleanup(db) {
-  const demo = { ...(await cleanupDemoWrites(db)), ...(await cleanupInbox(db)) };
+  const demo = { ...(await cleanupDemoWrites(db)), ...(await cleanupInbox(db)), ...(await cleanupNotifications(db)) };
   const { rows } = await db.query("SELECT id FROM auth.users WHERE email LIKE $1", [`%@${E2E_EMAIL_DOMAIN}`]);
   const ids = rows.map((r) => r.id);
   if (ids.length === 0) return { accounts: 0, factors: 0, ...demo };
@@ -320,9 +377,12 @@ async function setup([dbUrl, supabaseUrl, serviceKey, anonKey]) {
     if (!initiator?.auth_uid) throw new Error("the employee account is not linked: the inbox requests need it as their initiator");
     const inbox = await seedInbox(db, initiator.auth_uid);
     console.log(`e2e inbox ready: ${Object.keys(inbox).length} requests`);
+    const unsubscribe = await seedNotice(db);
+    console.log("e2e notice ready: one sent email with its unsubscribe link");
     const file = path.join(dir, ACCOUNTS_FILE);
-    writeFileSync(file, JSON.stringify({ password, accounts, demo, inbox }), { mode: 0o600 });
-    writeFileSync(path.join(dir, RUNTIME_SECRETS_FILE), "", { mode: 0o600 });
+    writeFileSync(file, JSON.stringify({ password, accounts, demo, inbox, unsubscribe }), { mode: 0o600 });
+    // The link's token is a secret of the run from the start: the scan looks for it.
+    writeFileSync(path.join(dir, RUNTIME_SECRETS_FILE), `${unsubscribe.token}\n`, { mode: 0o600 });
   } finally {
     await db.end();
   }
@@ -424,7 +484,7 @@ async function main() {
     try {
       const done = await cleanup(db);
       console.log(
-        `e2e cleanup: deleted ${done.accounts} accounts and ${done.factors} MFA factors; undid ${done.jobChanges} job changes and ${done.assessments} assessments on demo data; removed ${done.inboxWorkflows} inbox workflow(s)`,
+        `e2e cleanup: deleted ${done.accounts} accounts and ${done.factors} MFA factors; undid ${done.jobChanges} job changes and ${done.assessments} assessments on demo data; removed ${done.inboxWorkflows} inbox workflow(s), ${done.noticeRows} e2e notice(s) and ${done.preferenceRows} notice preference(s)`,
       );
     } finally {
       await db.end();

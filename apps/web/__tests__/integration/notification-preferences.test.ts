@@ -187,7 +187,7 @@ describe("notification_preferences: who reads and writes what (D59, PR 4)", () =
       expect(error).toBeNull();
       return (data ?? []).map((r) => `${r.tenant_id === a.id ? "a" : "b"}:${r.user_id ?? "company"}:${r.event_type}:${r.channel}`).sort();
     };
-    expect(await seen(a.employee)).toEqual([`a:${a.employee.userId}:workflow.cc:push`, "a:company:workflow.cc:email"]);
+    expect(await seen(a.employee)).toEqual([`a:${a.employee.userId}:workflow.cc:push`, "a:company:workflow.cc:email"].sort());
     // An administrator does not read other people's choices either.
     expect(await seen(a.admin)).toEqual(["a:company:workflow.cc:email"]);
     expect(await seen(b.employee)).toEqual(["b:company:workflow.cc:email"]);

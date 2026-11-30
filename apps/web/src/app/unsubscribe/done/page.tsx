@@ -18,7 +18,10 @@ export default async function UnsubscribeDonePage({ searchParams }: { searchPara
   return (
     <UnsubscribeShell heading={t.doneHeading}>
       <p className="text-sm text-fg-muted">{t.doneBody(messages.notifications.events[event.data].name)}</p>
-      <ButtonLink href="/profile/notifications">{messages.notifications.profileLink}</ButtonLink>
+      {/* No prefetch: without a session the protected page answers with a redirect to the login. */}
+      <ButtonLink href="/profile/notifications" prefetch={false}>
+        {messages.notifications.profileLink}
+      </ButtonLink>
     </UnsubscribeShell>
   );
 }
