@@ -5,8 +5,8 @@ import { Button } from "@/components/ui/button";
 import { messages } from "@/lib/i18n/es-MX";
 import { confirmUnsubscribe } from "./actions";
 
-// A plain form: it works before (and without) JavaScript, and the action
-// redirects to the result, so the token leaves the address bar.
+// A plain form, usable before the page hydrates; the action redirects to the
+// result, so the token leaves the address bar.
 export default function UnsubscribeForm({ token }: { token: string }) {
   const [state, action, pending] = useActionState(confirmUnsubscribe, { error: null });
   return (

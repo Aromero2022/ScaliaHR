@@ -12,6 +12,13 @@ const nextConfig: NextConfig = {
   // D29: no source maps in the browser build; stack traces stay on the server.
   productionBrowserSourceMaps: false,
 
+  // tsconfig.json points some @scaliahr/email subpaths at their sources, which
+  // import their siblings as ".js" (NodeNext): resolve those to the ".ts" file.
+  webpack(config) {
+    config.resolve.extensionAlias = { ...config.resolve.extensionAlias, ".js": [".ts", ".tsx", ".js"] };
+    return config;
+  },
+
   async headers() {
     return [
       {

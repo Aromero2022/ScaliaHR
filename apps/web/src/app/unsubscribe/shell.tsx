@@ -22,7 +22,7 @@ export function InvalidLink() {
   return (
     <UnsubscribeShell heading={t.invalidHeading}>
       <p className="text-sm text-fg-muted">{t.invalidBody}</p>
-      {/* Secondary: the pages that use this also have their own primary (D43). */}
+      {/* Secondary: the views that render this have a primary of their own (D43). */}
       <ButtonLink href="/login" variant="secondary">
         {t.signIn}
       </ButtonLink>

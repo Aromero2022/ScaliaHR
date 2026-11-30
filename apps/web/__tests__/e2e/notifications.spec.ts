@@ -7,13 +7,14 @@
 // (scripts/e2e-accounts.mjs) writes that sent notice and signs its link with
 // the stack's secret; the token is a secret of the run, so it never goes into
 // a step title (the navigation is an evaluate) and the artifact scan looks
-// for it. The two pages' axe at 360, 768 and 1280 px in both themes, their
-// layout and their screenshots come from pages.spec.ts (PROTECTED_PAGES).
+// for it. The unsubscribe pages are checked here at 360, 768 and 1280 px in
+// both themes; the two preferences pages' axe, layout and screenshots at those
+// widths come from pages.spec.ts (PROTECTED_PAGES).
 import path from "node:path";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { expectNoWcagViolations } from "./support/axe";
 import { artifactsDir, e2eAccounts, storageStatePath } from "./support/env";
-import { HEIGHTS, THEMES, captureFullPage, openProtected, setTheme, watchPage } from "./support/pages";
+import { HEIGHTS, THEMES, WIDTHS, captureFullPage, openProtected, setTheme, watchPage } from "./support/pages";
 
 async function signedIn(browser: Browser, person: "empleada" | "admin"): Promise<{ page: Page; done: () => Promise<void>; problems: () => string[] }> {
   const context = await browser.newContext({ storageState: storageStatePath(person) });
@@ -32,16 +33,35 @@ async function chooseWithKeyboard(page: Page, notice: string, label: "Correo" | 
   const select = channel(page, notice, label);
   await select.focus();
   for (let i = 0; i < 4; i += 1) {
-    if ((await select.evaluate((s: HTMLSelectElement) => s.selectedOptions[0]?.textContent)) === option) return;
+    if ((await select.evaluate((s: HTMLSelectElement) => s.selectedOptions[0]?.textContent?.trim())) === option) return;
     await page.keyboard.press("ArrowDown");
   }
   await expect(select.locator("option:checked")).toHaveText(option);
 }
 
+/** From the last select, Tab reaches «Guardar cambios»; Enter saves, the toast is announced and the focus comes back to the button. */
 async function saveWithKeyboard(page: Page, toast: string) {
-  await page.getByRole("button", { name: "Guardar cambios" }).focus();
+  await channel(page, "Comentarios en tus solicitudes", "Push").focus();
+  await page.keyboard.press("Tab");
+  const save = page.getByRole("button", { name: "Guardar cambios" });
+  await expect(save).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.locator("[data-toast]").filter({ hasText: toast })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: toast })).toBeVisible({ timeout: 15_000 });
+  await expect(save).toBeFocused();
+}
+
+/** axe and a screenshot of the page as it is, at 360 and 1280 px, in both themes; back to 1280 px light. */
+async function checkWidthsAndThemes(page: Page, name: string) {
+  for (const width of [360, 1280] as const) {
+    await page.setViewportSize({ width, height: HEIGHTS[width] });
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await expectNoWcagViolations(page, `${name} ${width}px (${theme})`);
+      await captureFullPage(page, path.join(artifactsDir(), "captures", "avisos", `${name}-${width}-${theme === "light" ? "claro" : "oscuro"}.png`));
+    }
+  }
+  await page.setViewportSize({ width: 1280, height: HEIGHTS[1280] });
+  await setTheme(page, "light");
 }
 
 /** Opens a URL that carries a secret: an evaluate, so the URL is not a step title of the report. */
@@ -98,7 +118,7 @@ test.describe("Avisos (D59, PR 4)", () => {
       await openSecretUrl(page, link);
       await expect(page.getByRole("heading", { level: 1, name: "Dejar de recibir este aviso por correo" })).toBeVisible();
       await expect(page.getByRole("main")).toContainText("«Comentarios en tus solicitudes»");
-      for (const width of [360, 1280] as const) {
+      for (const width of WIDTHS) {
         await page.setViewportSize({ width, height: HEIGHTS[width] });
         for (const theme of THEMES) {
           await setTheme(page, theme);
@@ -113,8 +133,7 @@ test.describe("Avisos (D59, PR 4)", () => {
       // The token left the address bar.
       expect(new URL(page.url()).search).toBe("?e=workflow.commented");
       await expect(page.getByRole("heading", { level: 1, name: "Listo" })).toBeVisible();
-      await expectNoWcagViolations(page, "desuscripcion listo (light)");
-      await captureFullPage(page, path.join(artifactsDir(), "captures", "avisos", "desuscripcion-listo-1280-claro.png"));
+      await checkWidthsAndThemes(page, "desuscripcion-listo");
 
       // The same link again: still well signed, so the page asks, but the confirmation does nothing.
       await openSecretUrl(page, link);
@@ -122,7 +141,7 @@ test.describe("Avisos (D59, PR 4)", () => {
       await page.keyboard.press("Enter");
       await page.waitForURL((u) => u.pathname === "/unsubscribe/done");
       await expect(page.getByRole("heading", { level: 1, name: "Este enlace ya no es válido" })).toBeVisible();
-      await expectNoWcagViolations(page, "desuscripcion invalido (light)");
+      await checkWidthsAndThemes(page, "desuscripcion-invalido");
       expect(problems()).toEqual([]);
     } finally {
       await context.close();

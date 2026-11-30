@@ -12,6 +12,8 @@ import {
   type UnsubscribeLink,
 } from "@scaliahr/email/notification-links";
 import { prisma } from "@/lib/db/tenant-client";
+import { log } from "@/lib/log/logger";
+import { requestContext } from "@/lib/log/request-context";
 import { requestedTenant, TenantSlug } from "@/lib/tenant/host";
 
 /** A deployment without the secret cannot check any link: an error, never "invalid link". */
@@ -42,12 +44,23 @@ const Outcome = z.enum(["done", "invalid"]);
  * on a database error or a missing secret.
  */
 export async function unsubscribe(token: unknown): Promise<{ outcome: "done"; link: UnsubscribeLink } | { outcome: "invalid" }> {
+  // The answer is the same for every refusal; the log keeps which step refused it, never the token or the host.
+  const ctx = await requestContext();
   const link = readUnsubscribeLink(token);
-  if (!link) return { outcome: "invalid" };
+  if (!link) {
+    log("info", "unsubscribe.result", { outcome: "invalid", step: "token" }, ctx);
+    return { outcome: "invalid" };
+  }
   // The tenant comes from the host the link points to (D21), never from a cookie.
   const slug = TenantSlug.safeParse(requestedTenant((await headers()).get("host"), undefined));
-  if (!slug.success) return { outcome: "invalid" };
+  if (!slug.success) {
+    // Every link points to a tenant's subdomain: a host without one is a deployment problem.
+    log("warn", "unsubscribe.result", { outcome: "invalid", step: "host" }, ctx);
+    return { outcome: "invalid" };
+  }
   const rows = await prisma.$queryRaw<{ outcome: unknown }[]>`
     SELECT public.notification_unsubscribe(${slug.data}, ${link.outboxId}::uuid, ${link.eventType}, ${link.version}::int) AS outcome`;
-  return Outcome.parse(rows[0]?.outcome) === "done" ? { outcome: "done", link } : { outcome: "invalid" };
+  const outcome = Outcome.parse(rows[0]?.outcome);
+  log("info", "unsubscribe.result", { outcome, step: "database", outboxId: link.outboxId, eventType: link.eventType }, ctx);
+  return outcome === "done" ? { outcome: "done", link } : { outcome: "invalid" };
 }

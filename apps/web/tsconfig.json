@@ -27,6 +27,12 @@
       ],
       "@scaliahr/email/log-masks": [
         "../../packages/email/src/log-masks.ts"
+      ],
+      "@scaliahr/email/notification-events": [
+        "../../packages/email/src/notification-events.ts"
+      ],
+      "@scaliahr/email/notification-links": [
+        "../../packages/email/src/notification-links.ts"
       ]
     },
     "plugins": [

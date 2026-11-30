@@ -1,13 +1,16 @@
 "use client";
 
-import { useId, useState, useTransition } from "react";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 import {
+  EDITABLE_NOTIFICATION_EVENTS,
   isCriticalNotification,
   NOTIFICATION_CHANNELS,
   NOTIFICATION_EVENTS,
+  type EditableNotificationEvent,
   type NotificationChannel,
   type NotificationEvent,
 } from "@scaliahr/email/notification-events";
+import type { PersonChoice } from "@/lib/notifications/preferences";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
@@ -15,32 +18,36 @@ import { messages } from "@/lib/i18n/es-MX";
 
 // D59 (PR 4): one form for the person's notices (/profile/notifications) and
 // the company's defaults (/admin-center/notifications). Each notice is a
-// group named by its legend, with one select per channel; the critical one
-// has no control, it is always on. One primary button saves every choice.
+// group named by its legend, which holds the notice's heading, with one
+// select per channel; the critical one has no control, it is always on. One
+// primary button saves every choice and gets the focus back when it is done.
 
 const t = messages.notifications;
 
 type ByChannel<T> = Record<NotificationChannel, T>;
-type Choice = "company" | "on" | "off";
-type Item = { eventType: NotificationEvent; channel: NotificationChannel; choice: Choice };
+type Item<C> = { eventType: EditableNotificationEvent; channel: NotificationChannel; choice: C };
 
 type Props =
   | {
       target: "person";
       company: Record<NotificationEvent, ByChannel<boolean>>;
-      initial: Record<NotificationEvent, ByChannel<Choice>>;
-      save: (items: Item[]) => Promise<{ error?: string }>;
+      initial: Record<NotificationEvent, ByChannel<PersonChoice>>;
+      save: (items: Item<PersonChoice>[]) => Promise<{ error?: string }>;
     }
   | {
       target: "company";
       company: Record<NotificationEvent, ByChannel<boolean>>;
-      save: (items: Item[]) => Promise<{ error?: string }>;
+      save: (items: Item<"on" | "off">[]) => Promise<{ error?: string }>;
     };
 
-const EDITABLE = NOTIFICATION_EVENTS.filter((event) => !isCriticalNotification(event));
 const CRITICAL = NOTIFICATION_EVENTS.filter(isCriticalNotification);
 
-function startingChoices(props: Props): Record<NotificationEvent, ByChannel<Choice>> {
+/** A select's value as a choice; anything else (never in practice) keeps the company's. */
+function asChoice(value: string): PersonChoice {
+  return value === "on" || value === "off" ? value : "company";
+}
+
+function startingChoices(props: Props): Record<NotificationEvent, ByChannel<PersonChoice>> {
   return Object.fromEntries(
     NOTIFICATION_EVENTS.map((event) => [
       event,
@@ -51,7 +58,7 @@ function startingChoices(props: Props): Record<NotificationEvent, ByChannel<Choi
         ]),
       ),
     ]),
-  ) as Record<NotificationEvent, ByChannel<Choice>>;
+  ) as Record<NotificationEvent, ByChannel<PersonChoice>>;
 }
 
 export function PreferencesForm(props: Props) {
@@ -60,16 +67,27 @@ export function PreferencesForm(props: Props) {
   const [pending, startTransition] = useTransition();
   const toast = useToast();
   const id = useId();
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const wasPending = useRef(false);
+
+  // The button is disabled while saving, which takes the focus away from it: give it back when done.
+  useEffect(() => {
+    if (wasPending.current && !pending) saveButton.current?.focus();
+    wasPending.current = pending;
+  }, [pending]);
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
-    const items: Item[] = EDITABLE.flatMap((eventType) =>
+    const items = EDITABLE_NOTIFICATION_EVENTS.flatMap((eventType) =>
       NOTIFICATION_CHANNELS.map((channel) => ({ eventType, channel, choice: choices[eventType][channel] })),
     );
     startTransition(async () => {
       try {
-        const result = await props.save(items);
+        const result =
+          props.target === "person"
+            ? await props.save(items)
+            : await props.save(items.map((item) => ({ ...item, choice: item.choice === "off" ? "off" : "on" })));
         if (result.error) setError(result.error);
         else toast.success(props.target === "person" ? t.saved : t.savedCompany);
       } catch {
@@ -90,10 +108,12 @@ export function PreferencesForm(props: Props) {
           </p>
         </div>
       ))}
-      {EDITABLE.map((event) => (
+      {EDITABLE_NOTIFICATION_EVENTS.map((event) => (
         <div key={event} className="rounded-xl border border-line bg-surface p-4 sm:p-6">
           <fieldset aria-describedby={`${id}-${event}`}>
-            <legend className="text-base font-semibold text-fg">{t.events[event].name}</legend>
+            <legend>
+              <h2 className="text-base font-semibold text-fg">{t.events[event].name}</h2>
+            </legend>
             <p id={`${id}-${event}`} className="mt-1 text-sm text-fg-muted">
               {t.events[event].description}
             </p>
@@ -103,9 +123,10 @@ export function PreferencesForm(props: Props) {
                   key={channel}
                   label={t.channels[channel]}
                   value={choices[event][channel]}
-                  disabled={pending}
+                  // 9c: 44 px touch targets.
+                  className="min-h-11"
                   onChange={(e) => {
-                    const value = e.target.value as Choice;
+                    const value = asChoice(e.target.value);
                     setChoices((all) => ({ ...all, [event]: { ...all[event], [channel]: value } }));
                   }}
                 >
@@ -124,7 +145,7 @@ export function PreferencesForm(props: Props) {
           {error}
         </p>
       )}
-      <Button type="submit" loading={pending}>
+      <Button ref={saveButton} type="submit" loading={pending}>
         {t.save}
       </Button>
     </form>

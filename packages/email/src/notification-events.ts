@@ -24,11 +24,18 @@ export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
  * and its email carries no unsubscribe link.
  */
 export const CRITICAL_NOTIFICATION_EVENTS = ["workflow.assigned"] as const satisfies readonly NotificationEvent[];
+export type CriticalNotificationEvent = (typeof CRITICAL_NOTIFICATION_EVENTS)[number];
+/** The notices a person or the company may turn off. */
+export type EditableNotificationEvent = Exclude<NotificationEvent, CriticalNotificationEvent>;
 
 export function isNotificationEvent(value: string): value is NotificationEvent {
   return (NOTIFICATION_EVENTS as readonly string[]).includes(value);
 }
 
-export function isCriticalNotification(event: NotificationEvent): boolean {
+export function isCriticalNotification(event: NotificationEvent): event is CriticalNotificationEvent {
   return (CRITICAL_NOTIFICATION_EVENTS as readonly string[]).includes(event);
 }
+
+export const EDITABLE_NOTIFICATION_EVENTS: readonly EditableNotificationEvent[] = NOTIFICATION_EVENTS.filter(
+  (event): event is EditableNotificationEvent => !isCriticalNotification(event),
+);

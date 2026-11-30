@@ -371,7 +371,8 @@ $$;
 -- As in PR 2, and first deletes up to p_limit rows that closed more than 90
 -- days ago (sent, failed or suppressed): the outbox holds ids and states,
 -- not a history. 90 days is more than the 30 days an unsubscribe link lives,
--- and notification_unsubscribe needs the row.
+-- and notification_unsubscribe needs the row. The deletion runs in its own
+-- block: if it fails, it raises a warning and the claim still relays.
 CREATE OR REPLACE FUNCTION public.notification_outbox_claim(p_limit integer)
 RETURNS TABLE (id uuid, expired boolean)
 LANGUAGE plpgsql
@@ -382,14 +383,18 @@ AS $$
 DECLARE
   v_limit integer := least(greatest(coalesce(p_limit, 1), 1), 500);
 BEGIN
-  DELETE FROM public.notification_outbox o
-  WHERE o.id IN (
-    SELECT c.id FROM public.notification_outbox c
-    WHERE c.status <> 'pending' AND c.processed_at < now() - interval '90 days'
-    ORDER BY c.processed_at
-    LIMIT v_limit
-    FOR UPDATE SKIP LOCKED
-  );
+  BEGIN
+    DELETE FROM public.notification_outbox o
+    WHERE o.id IN (
+      SELECT c.id FROM public.notification_outbox c
+      WHERE c.status <> 'pending' AND c.processed_at < now() - interval '90 days'
+      ORDER BY c.processed_at
+      LIMIT v_limit
+      FOR UPDATE SKIP LOCKED
+    );
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'notification_outbox_claim: retention skipped (%)', SQLSTATE;
+  END;
 
   RETURN QUERY
   WITH stale AS (

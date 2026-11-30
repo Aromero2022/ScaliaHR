@@ -84,18 +84,18 @@ export async function saveNotificationDefaults(input: unknown): Promise<{ error?
   if (!parsed.success) return { error: t.invalidInput };
 
   const claims = await getClaims();
-  if (!claims?.tenantId) return { error: "No autenticado" };
+  if (!claims?.tenantId) return { error: messages.workflowErrors.noSession };
   if (claims.aal !== "aal2") return { error: t.needsMfa };
 
   const { user: bizUser, error: userError } = await currentUserOrError();
   if (userError) return { error: userError };
-  if (!bizUser) return { error: "No autenticado" };
+  if (!bizUser) return { error: messages.workflowErrors.noSession };
 
   const { allowed } = await can(bizUser.id, "admin.manage_config", "edit");
   if (!allowed) return { error: t.noPermission };
 
   try {
-    await savePreferences({ authUserId: claims.userId, tenantId: claims.tenantId }, "company", parsed.data);
+    await savePreferences({ authUserId: claims.userId, tenantId: claims.tenantId }, { target: "company", items: parsed.data });
   } catch (error) {
     return { error: await safeError("notifications.save_company", error, t.saveError) };
   }

@@ -8,9 +8,11 @@
 import "server-only";
 import { z } from "zod";
 import {
-  isCriticalNotification,
+  CRITICAL_NOTIFICATION_EVENTS,
+  EDITABLE_NOTIFICATION_EVENTS,
   NOTIFICATION_CHANNELS,
   NOTIFICATION_EVENTS,
+  type EditableNotificationEvent,
   type NotificationChannel,
   type NotificationEvent,
 } from "@scaliahr/email/notification-events";
@@ -18,11 +20,7 @@ import { prisma } from "@/lib/db/tenant-client";
 import { createClient } from "@/lib/supabase/server";
 
 /** The notices a person or the company may turn off: all but the critical one. */
-export const EDITABLE_EVENTS = NOTIFICATION_EVENTS.filter((event) => !isCriticalNotification(event)) as Exclude<
-  NotificationEvent,
-  "workflow.assigned"
->[];
-export type EditableEvent = (typeof EDITABLE_EVENTS)[number];
+export type EditableEvent = EditableNotificationEvent;
 
 /** A person's choice: what the company says, or their own. */
 export type PersonChoice = "company" | "on" | "off";
@@ -75,14 +73,14 @@ export async function loadPreferences(userId: string): Promise<{ data: Preferenc
   return { data, error: null };
 }
 
-const editableEvent = z.enum(EDITABLE_EVENTS as [EditableEvent, ...EditableEvent[]]);
+const editableEvent = z.enum(NOTIFICATION_EVENTS).exclude([...CRITICAL_NOTIFICATION_EVENTS]);
 const channel = z.enum(NOTIFICATION_CHANNELS);
 
 function choices<C extends z.ZodType<string>>(choice: C) {
   return z
     .array(z.object({ eventType: editableEvent, channel, choice }).strict())
     .min(1)
-    .max(EDITABLE_EVENTS.length * NOTIFICATION_CHANNELS.length)
+    .max(EDITABLE_NOTIFICATION_EVENTS.length * NOTIFICATION_CHANNELS.length)
     .refine((items) => new Set(items.map((i) => `${i.eventType}:${i.channel}`)).size === items.length, {
       message: "each notice and channel once",
     });
@@ -97,20 +95,20 @@ export type CompanyChoicesInput = z.infer<typeof CompanyChoices>;
 /** The session: the auth user (the JWT's sub) and their tenant. */
 type Session = { authUserId: string; tenantId: string };
 
+/** A person's choices, or the company's defaults (which have no "as the company" choice). */
+export type PreferencesChange = { target: "person"; items: PersonChoicesInput } | { target: "company"; items: CompanyChoicesInput };
+
 /**
- * Saves the person's choices (target "person") or the company's defaults
- * (target "company") in one statement under the session's claims: the
- * database takes the tenant and the person from them, never from the caller.
- * "company" as a person's choice stores NULL: back to what the company says.
- * Throws the database's error; the caller turns it into a safe message (D27).
+ * Saves the person's choices or the company's defaults in one statement under
+ * the session's claims: the database takes the tenant and the person from
+ * them, never from the caller. "company" as a person's choice stores NULL:
+ * back to what the company says. Throws the database's error; the caller
+ * turns it into a safe message (D27).
  */
-export async function savePreferences(
-  session: Session,
-  target: "person" | "company",
-  items: { eventType: EditableEvent; channel: NotificationChannel; choice: PersonChoice }[],
-): Promise<void> {
+export async function savePreferences(session: Session, change: PreferencesChange): Promise<void> {
   const claims = JSON.stringify({ sub: session.authUserId, tenant_id: session.tenantId, role: "authenticated" });
-  const forPerson = target === "person";
+  const forPerson = change.target === "person";
+  const items: { eventType: EditableEvent; channel: NotificationChannel; choice: PersonChoice }[] = change.items;
   const events = items.map((i) => i.eventType);
   const channels = items.map((i) => i.channel);
   const enabled = items.map((i) => (i.choice === "company" ? null : i.choice === "on"));

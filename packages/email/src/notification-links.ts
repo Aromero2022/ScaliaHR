@@ -6,8 +6,8 @@
 // A token is "v1.<payload>.<signature>", both base64url; the signature is an
 // HMAC-SHA256 of "v1.<payload>" with NOTIFICATION_LINK_SECRET. The payload
 // names the outbox row, its event, the person's unsubscribe version and the
-// expiry. Everything in it comes from the row, so a retry of the same row
-// signs the same bytes and resends the same email.
+// expiry. A retry of the same row signs the same bytes, unless the person's
+// version moved since the first attempt.
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { NOTIFICATION_EVENTS, type NotificationEvent } from "./notification-events.js";

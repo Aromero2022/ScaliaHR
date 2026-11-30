@@ -14,8 +14,9 @@ const Form = z.object({ t: UnsubscribeToken });
  * D59 (PR 4): the confirmation of an email's unsubscribe link, without a
  * session. One token of the per-IP bucket first (it fails closed), then the
  * token's shape (zod), its signature and expiry, and the database's own
- * checks. Done or not, it redirects to the result, which never says why a
- * link did not hold.
+ * checks. A link that held or did not redirects to the result, which never
+ * says why a link did not hold; a refused attempt (rate limit) or a failure
+ * returns its message, the failure with the request id.
  */
 export async function confirmUnsubscribe(_previous: { error: string | null }, formData: FormData): Promise<{ error: string | null }> {
   const limited = await limitUnsubscribe();

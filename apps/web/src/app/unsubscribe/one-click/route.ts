@@ -25,13 +25,35 @@ export async function GET(request: Request): Promise<Response> {
   return new Response(null, { status: 303, headers: { Location: location, ...NO_STORE } });
 }
 
+/**
+ * The body as text, reading at most MAX_BODY_BYTES: a chunked request has no
+ * Content-Length, so the cap is on what is read, not on what is announced.
+ * Null when it is longer.
+ */
+async function cappedBody(request: Request): Promise<string | null> {
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BODY_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 export async function POST(request: Request): Promise<Response> {
   const limited = await limitUnsubscribe();
   if (!limited.allowed) return tooManyRequests(limited);
-  if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY_BYTES) {
-    return new Response(null, { status: 413, headers: NO_STORE });
-  }
-  const body = OneClickBody.safeParse((await request.text()).trim());
+  const text = await cappedBody(request);
+  if (text === null) return new Response(null, { status: 413, headers: NO_STORE });
+  const body = OneClickBody.safeParse(text.trim());
   const token = Token.safeParse(new URL(request.url).searchParams.get("t"));
   if (!body.success || !token.success || !token.data) return new Response(null, { status: 400, headers: NO_STORE });
   try {

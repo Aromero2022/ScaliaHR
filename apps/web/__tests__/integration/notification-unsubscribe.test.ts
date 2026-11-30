@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import pg from "pg";
-import { signUnsubscribeToken, unsubscribeExpiry } from "@scaliahr/email/notification-links";
+import { signUnsubscribeToken, UNSUBSCRIBE_LINK_DAYS, unsubscribeExpiry } from "@scaliahr/email/notification-links";
 import type { NotificationEvent } from "@scaliahr/email/notification-events";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld, type TestTenant } from "./helpers/world";
@@ -188,6 +188,33 @@ describe("notification_unsubscribe (D59, PR 4)", () => {
   });
 });
 
+describe("notification_unsubscribe: the version, concurrency and the link's lifetime (D59, PR 4)", () => {
+  it("keeps the 30 days of the link in the token and in the database", async () => {
+    expect(UNSUBSCRIBE_LINK_DAYS).toBe(30);
+    const { rows } = await db.query<{ def: string }>("SELECT pg_get_functiondef('public.notification_unsubscribe(text, uuid, text, integer)'::regprocedure) AS def");
+    expect(rows[0].def).toContain(`interval '${UNSUBSCRIBE_LINK_DAYS} days'`);
+  });
+
+  it("turns off a choice the person already had, at version 0", async () => {
+    at(a);
+    await db.query(
+      `INSERT INTO public.notification_preferences (tenant_id, user_id, event_type, channel, enabled)
+       VALUES ($1, $2, 'workflow.rejected', 'email', true)`,
+      [a.id, a.employee.userId],
+    );
+    expect(await unsubscribe(token(await notice({ event: "workflow.rejected" }), "workflow.rejected"))).toMatchObject({ outcome: "done" });
+    expect(await preference(a.id, a.employee.userId, "workflow.rejected")).toEqual({ enabled: false, unsubscribe_version: 1 });
+  });
+
+  it("serves one of two clicks on the same link at once", async () => {
+    at(a);
+    const link = token(await notice({ event: "workflow.cancelled" }), "workflow.cancelled");
+    const outcomes = (await Promise.all([unsubscribe(link), unsubscribe(link)])).map((r) => r.outcome).sort();
+    expect(outcomes).toEqual(["done", "invalid"]);
+    expect(await preference(a.id, a.employee.userId, "workflow.cancelled")).toEqual({ enabled: false, unsubscribe_version: 1 });
+  });
+});
+
 describe("the unsubscribe page's Server Action and the one-click route (D59, PR 4)", () => {
   const form = (t: string) => {
     const data = new FormData();
@@ -242,5 +269,39 @@ describe("the unsubscribe page's Server Action and the one-click route (D59, PR 
     const limited = await post("List-Unsubscribe=One-Click");
     expect(limited.status).toBe(429);
     expect(limited.headers.get("retry-after")).toMatch(/^\d+$/);
+    // A GET spends from the same bucket.
+    expect((await route.GET(new Request(url))).status).toBe(429);
+  });
+
+  it("caps the body even without a Content-Length, and sends a GET without a token to the page", async () => {
+    at(a);
+    const url = `http://${a.slug}.localhost:3000/unsubscribe/one-click?t=${encodeURIComponent(token(await notice()))}`;
+    const chunked = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (let i = 0; i < 4; i += 1) controller.enqueue(new TextEncoder().encode("x".repeat(100)));
+        controller.close();
+      },
+    });
+    const tooLong = await route.POST(new Request(url, { method: "POST", body: chunked, duplex: "half" } as RequestInit));
+    expect(tooLong.status).toBe(413);
+    const noToken = await route.GET(new Request(`http://${a.slug}.localhost:3000/unsubscribe/one-click`));
+    expect(noToken.status).toBe(303);
+    expect(noToken.headers.get("location")).toBe("/unsubscribe");
+  });
+
+  it("answers a deployment without the secret with an error and its request id, never as an invalid link", async () => {
+    at(a);
+    const link = token(await notice({ event: "workflow.contributor" }), "workflow.contributor");
+    delete process.env.NOTIFICATION_LINK_SECRET;
+    try {
+      const refused = await confirmUnsubscribe({ error: null }, form(link));
+      expect(refused.error).toMatch(/Código: req-unsubscribe$/);
+      const url = `http://${a.slug}.localhost:3000/unsubscribe/one-click?t=${encodeURIComponent(link)}`;
+      const response = await route.POST(new Request(url, { method: "POST", body: "List-Unsubscribe=One-Click" }));
+      expect(response.status).toBe(500);
+    } finally {
+      process.env.NOTIFICATION_LINK_SECRET = SECRET;
+    }
+    expect(await preference(a.id, a.employee.userId, "workflow.contributor")).toBeUndefined();
   });
 });

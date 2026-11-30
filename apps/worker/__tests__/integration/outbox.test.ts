@@ -343,6 +343,27 @@ describe("outbox relay and notification.deliver (D59)", () => {
     expect(found.filter((m) => m.Subject === "Se canceló una solicitud")).toHaveLength(1);
   });
 
+  it("signs the person's current unsubscribe version, for that event by email only", async () => {
+    // As after two unsubscribes the person turned back on: version 2, back to the company's choice.
+    await admin.query(
+      `INSERT INTO public.notification_preferences (tenant_id, user_id, event_type, channel, enabled, unsubscribe_version)
+       VALUES ($1, $2, 'workflow.cc', 'email', NULL, 2)`,
+      [tenantId, recipient.id],
+    );
+    const id = await addRow({ event: "workflow.cc" });
+    expect(await deliver(id)).toBe("sent");
+    const [found] = (await messagesTo(recipient.email)).filter((m) => m.Subject === "Se aprobó un paso de una solicitud");
+    mailpitIds.push(found.ID);
+    const oneClick = new URL(/^<(.+)>$/.exec((await headersOf(found.ID))["List-Unsubscribe"][0])![1]);
+    expect(verifyUnsubscribeToken(oneClick.searchParams.get("t"), deps.linkSecret)).toMatchObject({ outboxId: id, eventType: "workflow.cc", version: 2 });
+  });
+
+  it("suppresses as request.closed before looking at preferences", async () => {
+    await setPreference(recipient.id, "workflow.contributor", "email", false);
+    const id = await addRow({ event: "workflow.contributor", requestId: randomUUID() });
+    expect(await deliver(id)).toBe("suppressed:request.closed");
+  });
+
   it("suppresses an assignment notice whose assignment is no longer live", async () => {
     // No assignment at all, or a released one (the step ended, the request closed or was sent back).
     expect(await deliver(await addRow({ event: "workflow.assigned", requestId: randomUUID() }))).toBe("suppressed:request.closed");

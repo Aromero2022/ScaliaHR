@@ -1,12 +1,12 @@
-// e2e accounts (D44), LOCAL stack only. Three accounts linked to employees of
+// e2e accounts (D44), LOCAL stack only. Five accounts linked to employees of
 // the demo tenant of supabase/seed.sql, created before the Playwright run and
 // deleted after it (with their sessions and MFA factors), so the run repeats
 // without `supabase db reset`.
 //   node scripts/e2e-accounts.mjs setup   <db-url> <supabase-url> <service-role-key> <anon-key>
 //   node scripts/e2e-accounts.mjs scan    <artifacts-dir> <extract-dir>
 //   node scripts/e2e-accounts.mjs cleanup <db-url>
-// The password (new and random on every run), the TOTP secret and the browser
-// sessions live only in E2E_PRIVATE_DIR: mode 700, outside the repository and
+// The password (new and random on every run), the TOTP secret, the signed
+// unsubscribe link (D59, PR 4) and the browser sessions live only in E2E_PRIVATE_DIR: mode 700, outside the repository and
 // outside the artifacts. Nothing here prints them. `scan` fails if any of them
 // shows up in the artifacts, including inside the HTML report's embedded zip.
 import { randomBytes } from "node:crypto";
@@ -16,7 +16,6 @@ import { inflateRawSync } from "node:zlib";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import pg from "pg";
 import { generateSync } from "otplib";
-import { NotificationLinkSecret, signUnsubscribeToken, unsubscribeExpiry } from "@scaliahr/email/notification-links";
 import { assertLocalStack } from "../load/seed.mjs";
 import { assertLocalDbUrl } from "./set-local-role-passwords.mjs";
 
@@ -76,19 +75,19 @@ export const E2E_INBOX = {
  * reads the secret from .env.docker. The token is a secret of the run: the
  * artifact scan looks for it.
  */
-export const E2E_NOTICE = { event: "workflow.commented", recipient: "empleada" };
+export const E2E_NOTICE = { id: "e2e05900-0000-4000-8000-000000000004", event: "workflow.commented", recipient: "empleada" };
 
 /**
- * Undoes the notices e2e: the outbox rows without a request (only this setup
- * writes those; the engine always names its request), the company's defaults
- * and the e2e accounts' own choices. Runs as postgres.
+ * Undoes the notices e2e: its outbox row (by its fixed id), the demo tenant's
+ * company defaults (the e2e owns them: the admin sets one) and the e2e
+ * accounts' own choices. Runs as postgres.
  */
 async function cleanupNotifications(db) {
   const people = Object.values(E2E_ACCOUNTS).map((a) => a.userId);
   await db.query("BEGIN");
   let removed;
   try {
-    const notices = await db.query("DELETE FROM public.notification_outbox WHERE tenant_id = $1 AND workflow_request_id IS NULL", [DEMO_TENANT]);
+    const notices = await db.query("DELETE FROM public.notification_outbox WHERE tenant_id = $1 AND id = $2", [DEMO_TENANT, E2E_NOTICE.id]);
     const preferences = await db.query(
       "DELETE FROM public.notification_preferences WHERE tenant_id = $1 AND (user_id IS NULL OR user_id = ANY($2::uuid[]))",
       [DEMO_TENANT, people],
@@ -100,10 +99,10 @@ async function cleanupNotifications(db) {
     throw error;
   }
   const { rows: left } = await db.query(
-    `SELECT (SELECT count(*) FROM public.notification_outbox WHERE tenant_id = $1 AND workflow_request_id IS NULL)::int AS notices,
+    `SELECT (SELECT count(*) FROM public.notification_outbox WHERE id = $3)::int AS notices,
             (SELECT count(*) FROM public.notification_preferences
               WHERE tenant_id = $1 AND (user_id IS NULL OR user_id = ANY($2::uuid[])))::int AS preferences`,
-    [DEMO_TENANT, people],
+    [DEMO_TENANT, people, E2E_NOTICE.id],
   );
   if (left[0].notices + left[0].preferences > 0) throw new Error(`the notices cleanup left rows behind: ${JSON.stringify(left[0])}`);
   return { noticeRows: removed.notices, preferenceRows: removed.preferences };
@@ -111,12 +110,14 @@ async function cleanupNotifications(db) {
 
 /** Writes the e2e's sent notice and signs its unsubscribe link. */
 async function seedNotice(db, env = process.env) {
+  // Imported here: the package's build (scripts/e2e.sh runs it) is needed by the setup only, never by cleanup or scan.
+  const { NotificationLinkSecret, signUnsubscribeToken, unsubscribeExpiry } = await import("@scaliahr/email/notification-links");
   const secret = NotificationLinkSecret.safeParse(env.NOTIFICATION_LINK_SECRET);
   if (!secret.success) throw new Error("NOTIFICATION_LINK_SECRET is missing or invalid: scripts/e2e.sh reads it from .env.docker");
   const { rows: [row] } = await db.query(
-    `INSERT INTO public.notification_outbox (tenant_id, recipient_user_id, channel, event_type, status, processed_at)
-     VALUES ($1, $2, 'email', $3, 'sent', now()) RETURNING id, created_at`,
-    [DEMO_TENANT, E2E_ACCOUNTS[E2E_NOTICE.recipient].userId, E2E_NOTICE.event],
+    `INSERT INTO public.notification_outbox (id, tenant_id, recipient_user_id, channel, event_type, status, processed_at)
+     VALUES ($1, $2, $3, 'email', $4, 'sent', now()) RETURNING id, created_at`,
+    [E2E_NOTICE.id, DEMO_TENANT, E2E_ACCOUNTS[E2E_NOTICE.recipient].userId, E2E_NOTICE.event],
   );
   const token = signUnsubscribeToken(
     { outboxId: row.id, eventType: E2E_NOTICE.event, version: 0, expiresAt: unsubscribeExpiry(row.created_at) },

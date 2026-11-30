@@ -10,7 +10,8 @@ import { tooManyRequestsText, waitText } from "@/lib/rate-limit-message";
 /**
  * D28 — every attempt spends a token of public.rate_limit_consume(), called
  * through prisma_app so it works before a session exists and no Data API
- * client can touch the buckets. Login, MFA and tenant creation fail closed:
+ * client can touch the buckets. Login, MFA, tenant creation and the
+ * unsubscribe link (D59, PR 4) fail closed:
  * if the limiter cannot answer, the attempt is refused. The rest fail open,
  * so a database hiccup does not stop ordinary work.
  */

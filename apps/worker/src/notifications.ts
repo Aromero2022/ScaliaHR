@@ -22,9 +22,10 @@ import { errorFields, log } from "./log.js";
  *
  * Delivery is at least once: if the process dies after the SMTP server
  * accepted the message and before the row is marked, the retry sends it
- * again, with the same Message-ID (the row's id) and the same bytes, so the
- * receiving side can drop the copy. A row that is no longer pending is never
- * sent again.
+ * again, with the same Message-ID (the row's id), so the receiving side can
+ * drop the copy; the bytes are the same too unless the person's unsubscribe
+ * version moved in between. A row that is no longer pending is never sent
+ * again.
  *
  * D59 (PR 4): a row the person turned off (preference.off), or an assignment
  * notice whose assignment is no longer live (request.closed), is closed as
@@ -101,8 +102,8 @@ export interface NotificationDeps {
 
 type Locale = "es" | "en";
 
-// Until the inbox (PR 3) decides what assignees may read (D47), a notification
-// carries the event and a link, never data of the change (D59).
+// A notification carries the event and a link, never data of the change: the
+// inbox (D59, PR 3) shows the request to whoever may read it (D47).
 const TEXTS: Record<Locale, Record<NotificationEvent, { title: string; body: string }>> = {
   es: {
     "workflow.assigned": { title: "Tienes una solicitud por aprobar", body: "Una solicitud de workflow espera tu aprobación." },
@@ -229,10 +230,11 @@ function unsubscribeLinks(deps: NotificationDeps, row: DeliveryRow & { event_typ
 }
 
 /**
- * Delivers one outbox row. Permanent failures (tenant.suspended,
- * recipient.inactive, recipient.missing, event.unknown) close the row as
- * failed at once; any other error is thrown as a DeliveryError so the queue
- * retries it.
+ * Delivers one outbox row. A row the person turned off, or an assignment
+ * notice whose assignment ended, closes as suppressed without being sent.
+ * Permanent failures (tenant.suspended, recipient.inactive, recipient.missing,
+ * event.unknown) close the row as failed at once; any other error is thrown
+ * as a DeliveryError so the queue retries it.
  */
 export async function deliverNotification(outboxId: string, deps: NotificationDeps): Promise<DeliveryOutcome> {
   let found: unknown;
@@ -257,7 +259,8 @@ export async function deliverNotification(outboxId: string, deps: NotificationDe
   }
   const event: NotificationEvent = row.event_type;
   if (row.suppress_code !== null) {
-    await markOutbox(deps.db, outboxId, "suppressed", row.suppress_code);
+    const marked = await markOutbox(deps.db, outboxId, "suppressed", row.suppress_code);
+    if (!marked) log("warn", "outbox.mark_skipped", { outboxId, status: "suppressed" });
     return `suppressed:${row.suppress_code}`;
   }
 

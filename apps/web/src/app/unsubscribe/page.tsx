@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import type { UnsubscribeLink } from "@scaliahr/email/notification-links";
+import { ButtonLink } from "@/components/ui/button";
 import { safeError } from "@/lib/errors/safe-error";
 import { messages } from "@/lib/i18n/es-MX";
 import { readUnsubscribeLink } from "@/lib/notifications/unsubscribe";
@@ -10,11 +12,12 @@ import UnsubscribeForm from "./unsubscribe-form";
 // checks the link and asks to confirm, and the confirmation does the write.
 const t = messages.notifications.unsubscribe;
 
-export const metadata: Metadata = { title: `${t.title} · ${messages.app.name}` };
+// The token is in the URL: never indexed (the X-Robots-Tag header says it too).
+export const metadata: Metadata = { title: `${t.title} · ${messages.app.name}`, robots: { index: false, follow: false } };
 
 export default async function UnsubscribePage({ searchParams }: { searchParams: Promise<{ t?: string | string[] }> }) {
   const { t: token } = await searchParams;
-  let link;
+  let link: UnsubscribeLink | null;
   try {
     link = readUnsubscribeLink(token);
   } catch (error) {
@@ -23,6 +26,9 @@ export default async function UnsubscribePage({ searchParams }: { searchParams: 
         <p role="alert" className="text-sm text-danger-fg">
           {await safeError("unsubscribe.read", error, t.failed)}
         </p>
+        <ButtonLink href="/login" variant="secondary">
+          {t.signIn}
+        </ButtonLink>
       </UnsubscribeShell>
     );
   }

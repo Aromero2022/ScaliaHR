@@ -30,7 +30,7 @@ export async function saveMyNotificationPreferences(input: unknown): Promise<{ e
   if (!user) return { error: messages.workflowErrors.noSession };
 
   try {
-    await savePreferences({ authUserId: claims.userId, tenantId: claims.tenantId }, "person", parsed.data);
+    await savePreferences({ authUserId: claims.userId, tenantId: claims.tenantId }, { target: "person", items: parsed.data });
   } catch (error) {
     return { error: await safeError("notifications.save_person", error, t.saveError) };
   }
