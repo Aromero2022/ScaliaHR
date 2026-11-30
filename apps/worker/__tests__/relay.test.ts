@@ -99,8 +99,8 @@ describe("outbox relay pass (D59)", () => {
 });
 
 describe("tenantUrl (D20, D21)", () => {
-  it("puts the link on the tenant's subdomain of the app", () => {
-    expect(tenantUrl("https://scaliahr.example/app?x=1#y", "acme-corp")).toBe("https://acme-corp.scaliahr.example/");
+  it("puts the link on the inbox of the tenant's subdomain of the app", () => {
+    expect(tenantUrl("https://scaliahr.example/app?x=1#y", "acme-corp")).toBe("https://acme-corp.scaliahr.example/inbox");
   });
 
   it("refuses a slug that is not one DNS label", () => {
