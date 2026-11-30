@@ -68,6 +68,7 @@ model Tenant {
   users                      User[]
   workflow_actions           workflow_actions[]
   workflow_definitions       workflow_definitions[]
+  workflow_request_assignees workflow_request_assignees[]
   workflow_requests          workflow_requests[]
   workflow_step_participants workflow_step_participants[]
   workflow_steps             workflow_steps[]
@@ -77,51 +78,53 @@ model Tenant {
 }
 
 model User {
-  id                                                                     String                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenant_id                                                              String                       @db.Uuid
-  auth_uid                                                               String?                      @unique @db.Uuid
-  email                                                                  String
-  first_name                                                             String
-  last_name                                                              String
-  employee_id                                                            String?
-  hire_date                                                              DateTime?                    @db.Timestamptz(6)
-  status                                                                 EmployeeStatus               @default(ACTIVE)
-  deleted_at                                                             DateTime?                    @db.Timestamptz(6)
-  is_anonymized                                                          Boolean                      @default(false)
-  performance_score                                                      Float?
-  potential_score                                                        Float?
-  department_id                                                          String?                      @db.Uuid
-  job_info_id                                                            String?                      @db.Uuid
-  created_at                                                             DateTime                     @default(now()) @db.Timestamptz(6)
-  updated_at                                                             DateTime                     @default(now()) @updatedAt @db.Timestamptz(6)
-  position_id                                                            String?                      @db.Uuid
-  arco_requests_arco_requests_tenant_id_requester_idTousers              arco_requests[]              @relation("arco_requests_tenant_id_requester_idTousers")
-  arco_requests_arco_requests_tenant_id_subject_idTousers                arco_requests[]              @relation("arco_requests_tenant_id_subject_idTousers")
-  audit_logs                                                             AuditLog[]
-  continuous_feedbacks_continuous_feedbacks_tenant_id_author_idTousers   ContinuousFeedback[]         @relation("continuous_feedbacks_tenant_id_author_idTousers")
-  continuous_feedbacks_continuous_feedbacks_tenant_id_subject_idTousers  ContinuousFeedback[]         @relation("continuous_feedbacks_tenant_id_subject_idTousers")
-  ec_compensation                                                        ec_compensation[]
-  ec_job_information_ec_job_information_tenant_id_manager_idTousers      ec_job_information[]         @relation("ec_job_information_tenant_id_manager_idTousers")
-  ec_job_information_ec_job_information_tenant_id_user_idTousers         ec_job_information[]         @relation("ec_job_information_tenant_id_user_idTousers")
-  ec_personal_information                                                ec_personal_information[]
-  employee_skills_employee_skills_tenant_id_manager_assessed_byTousers   EmployeeSkill[]              @relation("employee_skills_tenant_id_manager_assessed_byTousers")
-  employee_skills_employee_skills_tenant_id_user_idTousers               EmployeeSkill[]              @relation("employee_skills_tenant_id_user_idTousers")
-  group_members                                                          group_members[]
-  lms_user_map                                                           lms_user_map?
-  notification_outbox                                                    notification_outbox[]
-  performance_goals                                                      PerformanceGoal[]
-  succession_nominees                                                    SuccessionNominee[]
-  talent_pool_entries                                                    TalentPoolEntry[]
-  departments                                                            Department?                  @relation(fields: [tenant_id, department_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "users_department_id_fkey")
-  job_informations                                                       JobInformation?              @relation(fields: [tenant_id, job_info_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "users_job_info_id_fkey")
-  positions                                                              Position?                    @relation(fields: [tenant_id, position_id], references: [tenant_id, id], onDelete: SetNull, onUpdate: NoAction, map: "users_position_id_fkey")
-  tenant                                                                 Tenant                       @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  workflow_actions_workflow_actions_tenant_id_actor_user_idTousers       workflow_actions[]           @relation("workflow_actions_tenant_id_actor_user_idTousers")
-  workflow_actions_workflow_actions_tenant_id_delegate_to_user_idTousers workflow_actions[]           @relation("workflow_actions_tenant_id_delegate_to_user_idTousers")
-  workflow_requests_workflow_requests_tenant_id_initiator_user_idTousers workflow_requests[]          @relation("workflow_requests_tenant_id_initiator_user_idTousers")
-  workflow_requests_workflow_requests_tenant_id_subject_user_idTousers   workflow_requests[]          @relation("workflow_requests_tenant_id_subject_user_idTousers")
-  workflow_step_participants                                             workflow_step_participants[]
-  workflow_steps                                                         workflow_steps[]
+  id                                                                                            String                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id                                                                                     String                       @db.Uuid
+  auth_uid                                                                                      String?                      @unique @db.Uuid
+  email                                                                                         String
+  first_name                                                                                    String
+  last_name                                                                                     String
+  employee_id                                                                                   String?
+  hire_date                                                                                     DateTime?                    @db.Timestamptz(6)
+  status                                                                                        EmployeeStatus               @default(ACTIVE)
+  deleted_at                                                                                    DateTime?                    @db.Timestamptz(6)
+  is_anonymized                                                                                 Boolean                      @default(false)
+  performance_score                                                                             Float?
+  potential_score                                                                               Float?
+  department_id                                                                                 String?                      @db.Uuid
+  job_info_id                                                                                   String?                      @db.Uuid
+  created_at                                                                                    DateTime                     @default(now()) @db.Timestamptz(6)
+  updated_at                                                                                    DateTime                     @default(now()) @updatedAt @db.Timestamptz(6)
+  position_id                                                                                   String?                      @db.Uuid
+  arco_requests_arco_requests_tenant_id_requester_idTousers                                     arco_requests[]              @relation("arco_requests_tenant_id_requester_idTousers")
+  arco_requests_arco_requests_tenant_id_subject_idTousers                                       arco_requests[]              @relation("arco_requests_tenant_id_subject_idTousers")
+  audit_logs                                                                                    AuditLog[]
+  continuous_feedbacks_continuous_feedbacks_tenant_id_author_idTousers                          ContinuousFeedback[]         @relation("continuous_feedbacks_tenant_id_author_idTousers")
+  continuous_feedbacks_continuous_feedbacks_tenant_id_subject_idTousers                         ContinuousFeedback[]         @relation("continuous_feedbacks_tenant_id_subject_idTousers")
+  ec_compensation                                                                               ec_compensation[]
+  ec_job_information_ec_job_information_tenant_id_manager_idTousers                             ec_job_information[]         @relation("ec_job_information_tenant_id_manager_idTousers")
+  ec_job_information_ec_job_information_tenant_id_user_idTousers                                ec_job_information[]         @relation("ec_job_information_tenant_id_user_idTousers")
+  ec_personal_information                                                                       ec_personal_information[]
+  employee_skills_employee_skills_tenant_id_manager_assessed_byTousers                          EmployeeSkill[]              @relation("employee_skills_tenant_id_manager_assessed_byTousers")
+  employee_skills_employee_skills_tenant_id_user_idTousers                                      EmployeeSkill[]              @relation("employee_skills_tenant_id_user_idTousers")
+  group_members                                                                                 group_members[]
+  lms_user_map                                                                                  lms_user_map?
+  notification_outbox                                                                           notification_outbox[]
+  performance_goals                                                                             PerformanceGoal[]
+  succession_nominees                                                                           SuccessionNominee[]
+  talent_pool_entries                                                                           TalentPoolEntry[]
+  departments                                                                                   Department?                  @relation(fields: [tenant_id, department_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "users_department_id_fkey")
+  job_informations                                                                              JobInformation?              @relation(fields: [tenant_id, job_info_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "users_job_info_id_fkey")
+  positions                                                                                     Position?                    @relation(fields: [tenant_id, position_id], references: [tenant_id, id], onDelete: SetNull, onUpdate: NoAction, map: "users_position_id_fkey")
+  tenant                                                                                        Tenant                       @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  workflow_actions_workflow_actions_tenant_id_actor_user_idTousers                              workflow_actions[]           @relation("workflow_actions_tenant_id_actor_user_idTousers")
+  workflow_actions_workflow_actions_tenant_id_delegate_to_user_idTousers                        workflow_actions[]           @relation("workflow_actions_tenant_id_delegate_to_user_idTousers")
+  workflow_request_assignees_workflow_request_assignees_tenant_id_delegated_from_user_idTousers workflow_request_assignees[] @relation("workflow_request_assignees_tenant_id_delegated_from_user_idTousers")
+  workflow_request_assignees_workflow_request_assignees_tenant_id_user_idTousers                workflow_request_assignees[] @relation("workflow_request_assignees_tenant_id_user_idTousers")
+  workflow_requests_workflow_requests_tenant_id_initiator_user_idTousers                        workflow_requests[]          @relation("workflow_requests_tenant_id_initiator_user_idTousers")
+  workflow_requests_workflow_requests_tenant_id_subject_user_idTousers                          workflow_requests[]          @relation("workflow_requests_tenant_id_subject_user_idTousers")
+  workflow_step_participants                                                                    workflow_step_participants[]
+  workflow_steps                                                                                workflow_steps[]
 
   @@unique([tenant_id, email])
   @@unique([tenant_id, id], map: "users_tenant_id_uniq")
@@ -1512,6 +1515,7 @@ model notification_outbox {
   error_code          String?
   created_at          DateTime                   @default(now()) @db.Timestamptz(6)
   processed_at        DateTime?                  @db.Timestamptz(6)
+  relayed_at          DateTime?                  @db.Timestamptz(6)
   users               User                       @relation(fields: [tenant_id, recipient_user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "notification_outbox_recipient_fkey")
   workflow_requests   workflow_requests?         @relation(fields: [tenant_id, workflow_request_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "notification_outbox_request_fkey")
   tenants             Tenant                     @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
@@ -1525,23 +1529,26 @@ model notification_outbox {
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model workflow_actions {
-  id                                                          String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenant_id                                                   String               @db.Uuid
-  request_id                                                  String               @db.Uuid
+  id                                                          String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id                                                   String                      @db.Uuid
+  request_id                                                  String                      @db.Uuid
   step_position                                               Int
   action                                                      workflow_action_type
-  actor_user_id                                               String               @db.Uuid
-  delegate_to_user_id                                         String?              @db.Uuid
+  actor_user_id                                               String                      @db.Uuid
+  delegate_to_user_id                                         String?                     @db.Uuid
   comment                                                     String?
-  created_at                                                  DateTime             @default(now()) @db.Timestamptz(6)
-  users_workflow_actions_tenant_id_actor_user_idTousers       User                 @relation("workflow_actions_tenant_id_actor_user_idTousers", fields: [tenant_id, actor_user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_actions_actor_fkey")
-  users_workflow_actions_tenant_id_delegate_to_user_idTousers User?                @relation("workflow_actions_tenant_id_delegate_to_user_idTousers", fields: [tenant_id, delegate_to_user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_actions_delegate_fkey")
-  workflow_requests                                           workflow_requests    @relation(fields: [tenant_id, request_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_actions_request_fkey")
-  tenants                                                     Tenant               @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  created_at                                                  DateTime                    @default(now()) @db.Timestamptz(6)
+  assignee_id                                                 String?                     @db.Uuid
+  users_workflow_actions_tenant_id_actor_user_idTousers       User                        @relation("workflow_actions_tenant_id_actor_user_idTousers", fields: [tenant_id, actor_user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_actions_actor_fkey")
+  workflow_request_assignees                                  workflow_request_assignees? @relation(fields: [tenant_id, request_id, assignee_id], references: [tenant_id, request_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_actions_assignee_fkey")
+  users_workflow_actions_tenant_id_delegate_to_user_idTousers User?                       @relation("workflow_actions_tenant_id_delegate_to_user_idTousers", fields: [tenant_id, delegate_to_user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_actions_delegate_fkey")
+  workflow_requests                                           workflow_requests           @relation(fields: [tenant_id, request_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_actions_request_fkey")
+  tenants                                                     Tenant                      @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([tenant_id, actor_user_id], map: "idx_workflow_actions_actor")
   @@index([tenant_id, delegate_to_user_id], map: "idx_workflow_actions_delegate")
   @@index([tenant_id, request_id, created_at], map: "idx_workflow_actions_request")
+  @@index([tenant_id, request_id, assignee_id], map: "idx_workflow_actions_assignee")
   @@schema("public")
 }
 
@@ -1574,24 +1581,25 @@ model workflow_definitions {
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model workflow_requests {
-  id                                                         String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenant_id                                                  String                  @db.Uuid
-  definition_id                                              String                  @db.Uuid
+  id                                                         String                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id                                                  String                       @db.Uuid
+  definition_id                                              String                       @db.Uuid
   object_type                                                String
-  object_id                                                  String                  @db.Uuid
-  initiator_user_id                                          String                  @db.Uuid
-  subject_user_id                                            String                  @db.Uuid
-  status                                                     workflow_request_status @default(pending)
-  current_step_position                                      Int                     @default(1)
-  created_at                                                 DateTime                @default(now()) @db.Timestamptz(6)
-  updated_at                                                 DateTime                @default(now()) @db.Timestamptz(6)
-  completed_at                                               DateTime?               @db.Timestamptz(6)
+  object_id                                                  String                       @db.Uuid
+  initiator_user_id                                          String                       @db.Uuid
+  subject_user_id                                            String                       @db.Uuid
+  status                                                     workflow_request_status      @default(pending)
+  current_step_position                                      Int                          @default(1)
+  created_at                                                 DateTime                     @default(now()) @db.Timestamptz(6)
+  updated_at                                                 DateTime                     @default(now()) @db.Timestamptz(6)
+  completed_at                                               DateTime?                    @db.Timestamptz(6)
   notification_outbox                                        notification_outbox[]
   workflow_actions                                           workflow_actions[]
-  workflow_definitions                                       workflow_definitions    @relation(fields: [tenant_id, definition_id, object_type], references: [tenant_id, id, object_type], onDelete: NoAction, onUpdate: NoAction, map: "workflow_requests_definition_fkey")
-  users_workflow_requests_tenant_id_initiator_user_idTousers User                    @relation("workflow_requests_tenant_id_initiator_user_idTousers", fields: [tenant_id, initiator_user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_requests_initiator_fkey")
-  users_workflow_requests_tenant_id_subject_user_idTousers   User                    @relation("workflow_requests_tenant_id_subject_user_idTousers", fields: [tenant_id, subject_user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_requests_subject_fkey")
-  tenants                                                    Tenant                  @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  workflow_request_assignees                                 workflow_request_assignees[]
+  workflow_definitions                                       workflow_definitions         @relation(fields: [tenant_id, definition_id, object_type], references: [tenant_id, id, object_type], onDelete: NoAction, onUpdate: NoAction, map: "workflow_requests_definition_fkey")
+  users_workflow_requests_tenant_id_initiator_user_idTousers User                         @relation("workflow_requests_tenant_id_initiator_user_idTousers", fields: [tenant_id, initiator_user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_requests_initiator_fkey")
+  users_workflow_requests_tenant_id_subject_user_idTousers   User                         @relation("workflow_requests_tenant_id_subject_user_idTousers", fields: [tenant_id, subject_user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_requests_subject_fkey")
+  tenants                                                    Tenant                       @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@unique([tenant_id, object_type, object_id], map: "workflow_requests_one_per_object_key")
   @@unique([tenant_id, id])
@@ -1655,6 +1663,34 @@ model workflow_steps {
   @@index([tenant_id, group_id], map: "idx_workflow_steps_group")
   @@index([tenant_id, role_id], map: "idx_workflow_steps_role")
   @@index([tenant_id, user_id], map: "idx_workflow_steps_user")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model workflow_request_assignees {
+  id                                                                       String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id                                                                String                   @db.Uuid
+  request_id                                                               String                   @db.Uuid
+  step_position                                                            Int
+  kind                                                                     workflow_assignment_kind
+  assignee_type                                                            workflow_assignee_type
+  user_id                                                                  String                   @db.Uuid
+  delegated_from_user_id                                                   String?                  @db.Uuid
+  created_at                                                               DateTime                 @default(now()) @db.Timestamptz(6)
+  updated_at                                                               DateTime                 @default(now()) @db.Timestamptz(6)
+  released_at                                                              DateTime?                @db.Timestamptz(6)
+  workflow_actions                                                         workflow_actions[]
+  users_workflow_request_assignees_tenant_id_delegated_from_user_idTousers User?                    @relation("workflow_request_assignees_tenant_id_delegated_from_user_idTousers", fields: [tenant_id, delegated_from_user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_request_assignees_delegated_from_fkey")
+  workflow_requests                                                        workflow_requests        @relation(fields: [tenant_id, request_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_request_assignees_request_fkey")
+  tenants                                                                  Tenant                   @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users_workflow_request_assignees_tenant_id_user_idTousers                User                     @relation("workflow_request_assignees_tenant_id_user_idTousers", fields: [tenant_id, user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_request_assignees_user_fkey")
+
+  @@unique([tenant_id, id])
+  @@unique([tenant_id, request_id, id], map: "workflow_request_assignees_request_id_id_key")
+  @@index([tenant_id, delegated_from_user_id], map: "idx_workflow_request_assignees_delegated_from")
+  @@index([tenant_id, request_id, step_position], map: "idx_workflow_request_assignees_request")
+  @@index([tenant_id, user_id], map: "idx_workflow_request_assignees_user")
   @@schema("public")
 }
 
@@ -1902,6 +1938,14 @@ enum workflow_request_status {
   approved
   rejected
   cancelled
+
+  @@schema("public")
+}
+
+enum workflow_assignment_kind {
+  approver
+  contributor
+  cc
 
   @@schema("public")
 }

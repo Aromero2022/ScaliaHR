@@ -317,6 +317,10 @@ irreversible suppression step** of an ARCO cancellation, not its first step.
   line), all other ids and audit rows.
 - Since D57 the email is the token in lower case, `anon-xxxxxxxx@removed.local`,
   because `public.users.email` is stored as `lower(btrim(email))`.
+- Since D59 the workflow log's comments are suppressed too: the person's own,
+  those on requests about the person, and any comment where one of the
+  person's values appears as a whole word. The person's live step
+  assignments are released.
 
 **Pendiente — Fase 20 (DRTM):** bloqueo previo a la supresión según la LFPDPPP 2025 y
 plazos de conservación de LFT art. 804, LSS art. 15 y CFF. Validar plazos con
@@ -6443,6 +6447,47 @@ Supabase starts.
   effect stays an open observation, with no new runs. The closing is also
   written in D36.
 
+**Also: the watch window closes (2026-11-30):**
+- **The ten pull requests.** The window of the first 10 pull requests with
+  r (`scope=applies`, attempt 1 in each) closed with #98, with no trigger:
+  0 red attempts 1 with no code cause.
+
+  | PR | r | ln r | Runner CPU | App changes |
+  |---|---|---|---|---|
+  | #84 | 1.0107 | +0.011 | AMD EPYC 9V74 | yes |
+  | #85 | 0.9792 | −0.021 | Intel Xeon 6975P-C | yes |
+  | #87 | 0.8506 | −0.162 | AMD EPYC 9V74 | yes |
+  | #88 | 1.0164 | +0.016 | Intel Xeon 6975P-C | yes |
+  | #91 | 1.0655 | +0.063 | AMD EPYC 7763 | yes |
+  | #92 | 0.8320 | −0.184 | Intel Xeon 6975P-C | yes |
+  | #93 | 1.0353 | +0.035 | AMD EPYC 7763 | no (TSV in `scripts/perf`) |
+  | #94 | 1.1545 | +0.144 | Intel Xeon Platinum 8573C | no (docs and 6 TSV) |
+  | #97 | 1.0518 | +0.051 | AMD EPYC 9V74 | yes |
+  | #98 | 1.0299 | +0.029 | Intel Xeon Platinum 8573C | yes |
+
+- **Summary:** mean ln r −0.002 (mean r 1.0026, geometric mean 0.998),
+  standard deviation 0.100, standard error 0.032.
+  - The mean cannot be told from 0 and sits 2.3 standard errors below the
+    accepted +0.072 of the four A/A runs (**Result of the PR warm-up and
+    decision**). Eight of the ten change the app, so this is not a pure
+    A/A and its mean does not measure the bias alone.
+  - The spread, 0.100, is above the 0.071 of **The limit**: it is the
+    "σ 0.10" case that decision already computed.
+  - #94 (1.1545) and its push c5369f2 (1.1500) changed no app file and ran
+    on two different CPUs (ln +0.144 and +0.140). They read as runner
+    noise in the high tail: 0.039 in ln below the limit, so a real change
+    of +4 % on such a run would turn it red.
+- **Decision** (the user, 2026-11-30):
+  - The watch window of the first 10 pull requests closes, with no
+    trigger; the `VACUUM (ANALYZE)` pull request of the **Watch rule** is
+    not opened.
+  - The limit of 1.20 and the cap's single re-run (**What the cap counts**)
+    stay.
+  - Every verification table keeps writing r and ln r.
+  - From now on, if 2 attempts 1 are red with no code cause within any 10
+    consecutive pull requests with r, a review of the gate opens. "With no
+    code cause" is read as in **How the watch rule is applied**.
+
 ---
 
 ## D57 — Identity Between Scalia Apps: `auth_uid` as the Key and the Email in One Form
@@ -6788,7 +6833,8 @@ screen, no worker consumer.
 - One live step per position. The unique index is not deferrable, so the
   Admin Center screen reorders steps through a free position.
 - By default the engine (PR 2) resolves each assignee when the request
-  reaches the step; PR 2 may change it (see "Not now").
+  reaches the step; PR 2 may change it (see "Not now"). PR 2 keeps it and
+  stores the result (see "Also: the engine and the outbox relay").
 
 **Requests (`workflow_requests`):**
 - One request per change: `(object_type, object_id)` is unique per tenant,
@@ -6889,6 +6935,8 @@ screen, no worker consumer.
 
 **Not now:**
 - PR 2: the engine and the worker's relay. What the model leaves to it:
+  PR 2 decided these (see "Also: the engine and the outbox relay" below,
+  whose last list keeps what is still open).
   - A request starts only on a published definition that is not deleted,
     and its positions stay within its route; the database does not check
     either.
@@ -6922,7 +6970,7 @@ screen, no worker consumer.
     still change their columns and constraints.
   - ARCO (D10): the log keeps people's ids and the comments' text, and it is
     immutable; how `anonymize_user` treats them is decided before the engine
-    stores real comments.
+    stores real comments. Decided in PR 2: it suppresses them (see "Also").
 - PR 3: the "Mis pendientes" inbox. Before it opens a request to its
   approvers, contributors and CC, it decides how that read fits D47: only
   assignees who already read the object's data over the subject, or an
@@ -6940,6 +6988,192 @@ screen, no worker consumer.
 
 **Roadmap:** Phase 10, section "PRs de la fase (D59)", and the compliance table
 rows for workflows.
+
+**Also: the engine and the outbox relay (Phase 10, PR 2, 2026-11-30;
+`supabase/migrations/20261130020000_d59_workflow_engine.sql`).** What PR 2
+decided, including some items from "Not now":
+
+- **Calling convention:** the engine is SECURITY DEFINER functions with an
+  empty `search_path`. EXECUTE goes only to `prisma_app`, never to anon,
+  authenticated or PUBLIC, so no Data API RPC reaches them past the rate
+  limiter (D28) and zod (D31).
+  - `apps/web/src/lib/workflows/engine.ts` (server-only) is their only
+    caller. It spends a write token, validates with zod, and runs the
+    function in a Prisma transaction that first sets
+    `request.jwt.claims` from the verified session (`getClaims()`: `sub` and
+    `tenant_id` only). The function reads the tenant with
+    `requesting_tenant_id()` and the actor with `current_app_user_id()`.
+    The setting is local to the transaction and empty on the pooled
+    connection afterwards, which is tested. This is new: until now Prisma's
+    functions took the tenant and the user as arguments (D47).
+  - `workflow_session()` refuses with `workflow.no_session` when there are
+    no claims, the actor is not an active person of the tenant, or the
+    tenant is suspended (D21; a token lives 900 s).
+  - Every read inside the functions filters `tenant_id` explicitly, because
+    their owner is not under RLS.
+  - The Server Actions arrive with the inbox's screens (PR 3). Starting is a
+    server function that the change flows will call once they have
+    authorized the actor over the subject and the object with `can()` (D47)
+    and checked that the object exists: the engine knows neither, and a
+    start for a made-up object would hold its one request.
+- **Errors:** SQLSTATE `P0001` with a stable code as the message
+  (`workflow.no_assignee`, `not_your_step`, `not_initiator`,
+  `invalid_state`, `not_found`, and others). `lib/workflows/errors.ts` maps
+  each code to a Spanish text, which the caller shows with `safeError()` and
+  the request id (D27). Any other error gets the generic text. A static test
+  checks that the map holds exactly the codes the migrations raise.
+- **Assignees:** `workflow_request_assignees` stores who each step was
+  assigned to (approver, contributor or CC), resolved when the request
+  reaches the step. "It is your step" is then a lookup, a delegation hands
+  over one approver's share, and a later change of manager or group does
+  not change who must act. `released_at` closes the rows when the step
+  ends. The table is closed to every role of the app (REVOKE ALL and a
+  RESTRICTIVE `false` policy) until the inbox (PR 3).
+  - The log's `assignee_id` points to an assignment of the same request
+    (the foreign key includes `request_id`). A CHECK makes every approve,
+    reject, send back and delegate carry it and every submit and cancel go
+    without it; a comment carries it unless the initiator wrote it.
+- **Resolution:**
+  - The two managers come from the job record with `end_date IS NULL`,
+    D47's source for `direct_reports`, so the engine and the RBP
+    populations agree. A future-dated open record would count as current;
+    the single source of the job record is Phase 14's.
+  - An RBP role names the members of the groups granted it whose grant's
+    population includes the subject, tested with
+    `rbp_target_in_population()`, the check `can()` uses (D47). That check
+    still builds each member's population (the functions are not inlined),
+    so a role granted over everyone to a large group costs members × people
+    inside the request's lock; see the open items.
+  - A dynamic group names its `group_members`, and a person names that user.
+  - Only people who are active, not deleted or anonymized, and have an
+    account are assigned.
+  - The subject is never an approver, a contributor or a CC. The initiator
+    is never an approver or a delegate.
+  - With no approver left, the call raises `workflow.no_assignee` and its
+    whole transaction rolls back, so no request waits on nobody.
+    SuccessFactors skips a step whose approver is the initiator; here it
+    raises instead, and skipping is a later decision.
+  - An approval or a resubmission that would reach such a step fails the
+    same way: the request stays at its step, and its approver can still
+    reject it or send it back. The message says the request cannot move
+    forward and points to the workflow's configuration.
+- **Actions:**
+  - Any one approver decides the step. Approve takes the request to the next
+    live step, or to `approved` after the last one. The step's CC are
+    notified when it is approved.
+  - Reject closes the request.
+  - Send back returns it to the initiator and releases every assignee.
+    Resubmit, by the initiator, starts again at the first live step with the
+    assignees resolved again (the SuccessFactors default).
+  - Cancel is the initiator's while the request is open. Resubmit or cancel
+    by anyone else raises `workflow.not_initiator`.
+  - Comment is open to the initiator and to the step's approvers and
+    contributors; CC only receive notifications.
+  - Delegate goes to an active person of the tenant who is not the actor,
+    the subject or the initiator, and not already an approver of the step.
+  - Every action locks the request row (`FOR UPDATE`), so two approvers
+    cannot both decide one step.
+  - Each action writes its `workflow_actions` row (with `assignee_id`, the
+    assignment it was taken under) and its outbox rows in its own
+    transaction.
+- **One open request per subject and object type** (`pending` or
+  `sent_back`), so two pending changes of one kind never overwrite each
+  other.
+- **updated_at:** the first trigger in the migrations, `set_updated_at()`
+  (BEFORE UPDATE, SECURITY INVOKER, `search_path` empty, executable by no
+  role of the app), on the configuration tables, the requests and the
+  assignees. UPDATE of `updated_at` is revoked from authenticated and
+  `prisma_app`.
+- **Outbox and relay:**
+  - `event_type` is a closed list of eight values, which PR 4's
+    preferences are to key on. A test compares it with the worker's list.
+  - The worker relays the outbox with a timer every 5 s, since pg-boss
+    scheduling stays off (D17). `notification_outbox_claim()` claims pending
+    rows (`FOR UPDATE SKIP LOCKED`) and sets `relayed_at`, a lease of 15
+    minutes. The lease only spaces out the claims: a pass that failed half
+    way is retried after it, and a row whose job still exists is handed
+    again harmlessly.
+  - The relay keeps going after a failed send and logs how many rows became
+    new jobs, how many already had one, how many failed, and how many the
+    claim expired. Stopping the worker waits for a pass in progress.
+  - Each row goes to the `notification.deliver` queue with the row's id as
+    the job's id. pg-boss inserts jobs with `ON CONFLICT DO NOTHING`, so a
+    row relayed twice is one job. The queue retries 5 times with backoff
+    from 30 s, then uses the dead letter queue, as `email.send` does.
+  - A row still pending after a day is closed as failed with
+    `outbox.expired` by the claim itself (also `SKIP LOCKED`), so a lost job
+    is never sent days later. A pending row
+    that a per-tenant restore (D23) brings back is sent only while it is
+    less than a day old.
+  - `notification_delivery()` gives the worker what one row needs, with an
+    explicit outcome: deliver, skip (no longer pending), or a permanent
+    failure (`tenant.suspended`, `recipient.inactive`). It returns the
+    recipient's address only for a pending email row to an active recipient
+    of an active tenant, and also the tenant's slug, its zone
+    (`platform.timezone`) and the moment of the row. The worker validates
+    the row with zod and refuses a slug that is not one DNS label, so a link
+    never leaves the app's domain. Phase 12 will add D58's authorized list
+    of TEST and DEV here.
+  - `notification_outbox_mark()` closes only pending rows, as `sent` or as
+    `failed`, with a code exactly when failed.
+  - Delivery is at least once. If the process dies after the SMTP server
+    accepts the message and before the mark, the retry sends it again. A
+    row that is no longer pending is never sent.
+  - Amending the D59 text above: email does not go through the `email.send`
+    queue. The worker renders the `notification` template and sends it over
+    the SMTP adapter itself, so no address is written to a job's payload,
+    and the outbox's state is the real outcome of the SMTP call, which PR 4
+    needs.
+  - Push goes through a `PushAdapter`, with a local adapter that logs ids
+    and a test adapter. The real provider is Phase 23's.
+  - Until PR 3 decides how the assignees' reads fit D47, a message carries
+    the event, the moment in the tenant's zone (D42), and a link to the
+    tenant's subdomain, never data of the change. PR 3 is to point the
+    link at the inbox.
+  - The worker logs ids, outcomes and codes only, and the cause of a
+    database, render or push error masked (D53). It throws the code, never
+    the transport's error, and never logs an SMTP error's cause, because an
+    SMTP reply quotes the address. A failed final mark is logged
+    (`outbox.mark_failed`); the row then waits for the claim to expire it.
+- **worker_app** has EXECUTE on `notification_outbox_claim`,
+  `notification_delivery` and `notification_outbox_mark`, and nothing else:
+  no table of `public`, and not `tenant_time_zone()`, whose zone
+  `notification_delivery` reads itself. A catalog test pins every function
+  of `public` it can run (these three, D20's `email_branding` and D23's
+  backup functions), that it reaches no table, column or sequence outside
+  `pgboss` beyond what PUBLIC reads, and that it is a member of no role.
+- **ARCO (D10):** `anonymize_user` replaces with `[suprimido]` the person's
+  workflow comments, the comments on requests about the person and any
+  comment that names them, as a whole word: anonymizing "Eva" leaves a
+  comment that says "nueva". The function's owner is outside RLS, so the
+  log's RESTRICTIVE policies do not stop it. It also releases the person's
+  live assignments, so no step waits on someone who can no longer act.
+- **Still open, with where each one enters:**
+  - Where the proposed change lives until approval, the function that
+    applies it (authorized by the request's state, not by `app_role`), the
+    closed list of object types and the rule that picks a definition: with
+    the first change flow that uses the engine. The hook is the final
+    `approve`. Until then no object applies a change on approval.
+  - The inbox's reads and the D47 decision for assignees: PR 3.
+  - Preferences, unsubscribing and a suppressed state for the outbox: PR 4.
+  - Retention of the outbox's closed rows: PR 4.
+  - Resolving an RBP role without building each member's population: before
+    the first customer, measured with a large group.
+  - A request about a person who is later anonymized or deleted stays open:
+    the first change flow's apply hook refuses it. New requests already
+    refuse such a subject (`workflow.invalid_subject`).
+  - Skipping a step whose only approver is the initiator: a later decision.
+  - Reassigning a step whose approvers can no longer act (anonymized,
+    terminated or deleted after it was assigned): PR 3, with the inbox and
+    an administrator's path. Until then the initiator cancels it.
+  - Limiting delegates to people who may read the subject's data (D47):
+    PR 3, when assignees first read requests. Today a delegate receives an
+    id-only notice.
+  - One notice per person and step for someone who is both approver and
+    contributor: PR 4, with the preferences.
+  - Reassigning a step whose approver leaves (Admin Center): Phase 11.
+  - Reordering steps through a free position, and the publish function:
+    PR 6.
 
 ---
 
