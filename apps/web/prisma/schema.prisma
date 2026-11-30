@@ -11,104 +11,117 @@ datasource db {
 }
 
 model Tenant {
-  id                      String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name                    String
-  slug                    String                    @unique
-  domain                  String?                   @unique
-  created_at              DateTime                  @default(now()) @db.Timestamptz(6)
-  updated_at              DateTime                  @default(now()) @updatedAt @db.Timestamptz(6)
-  is_ec_active            Boolean                   @default(false)
-  is_pmgm_active          Boolean                   @default(false)
-  is_sdm_active           Boolean                   @default(false)
-  is_rcm_active           Boolean                   @default(false)
-  is_lms_active           Boolean                   @default(false)
-  is_onb_active           Boolean                   @default(false)
-  is_comp_active          Boolean                   @default(false)
-  is_wfa_active           Boolean                   @default(false)
-  is_wfp_active           Boolean                   @default(false)
-  is_tme_active           Boolean                   @default(false)
-  is_tih_active           Boolean                   @default(false)
-  is_pos_mgmt_active      Boolean                   @default(false)
-  suspended_at            DateTime?                 @db.Timestamptz(6)
-  arco_requests           arco_requests[]
-  audit_logs              AuditLog[]
-  business_rules          BusinessRule[]
-  business_units          business_units[]
-  continuous_feedbacks    ContinuousFeedback[]
-  departments             Department[]
-  ec_compensation         ec_compensation[]
-  ec_job_information      ec_job_information[]
-  ec_personal_information ec_personal_information[]
-  employee_skills         EmployeeSkill[]
-  group_members           group_members[]
-  job_classifications     JobClassification[]
-  job_families            JobFamily[]
-  job_informations        JobInformation[]
-  job_role_skills         JobRoleSkill[]
-  job_roles               JobRole[]
-  legal_entities          legal_entities[]
-  lms_tenant_map          lms_tenant_map?
-  lms_user_map            lms_user_map[]
-  locations               locations[]
-  object_definitions      ObjectDefinition[]
-  performance_goals       PerformanceGoal[]
-  permission_groups       PermissionGroup[]
-  permission_roles        PermissionRole[]
-  positions               Position[]
-  role_grants             role_grants[]
-  role_permissions        RolePermission[]
-  skill_ontology          SkillOntology[]
-  succession_plans        SuccessionPlan[]
-  system_configurations   SystemConfiguration[]
-  talent_pools            TalentPool[]
-  tenant_rate_limits      tenant_rate_limits[]
-  user_settings           user_settings[]
-  user_tenant_memberships user_tenant_memberships[]
-  users                   User[]
+  id                         String                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                       String
+  slug                       String                       @unique
+  domain                     String?                      @unique
+  created_at                 DateTime                     @default(now()) @db.Timestamptz(6)
+  updated_at                 DateTime                     @default(now()) @updatedAt @db.Timestamptz(6)
+  is_ec_active               Boolean                      @default(false)
+  is_pmgm_active             Boolean                      @default(false)
+  is_sdm_active              Boolean                      @default(false)
+  is_rcm_active              Boolean                      @default(false)
+  is_lms_active              Boolean                      @default(false)
+  is_onb_active              Boolean                      @default(false)
+  is_comp_active             Boolean                      @default(false)
+  is_wfa_active              Boolean                      @default(false)
+  is_wfp_active              Boolean                      @default(false)
+  is_tme_active              Boolean                      @default(false)
+  is_tih_active              Boolean                      @default(false)
+  is_pos_mgmt_active         Boolean                      @default(false)
+  suspended_at               DateTime?                    @db.Timestamptz(6)
+  arco_requests              arco_requests[]
+  audit_logs                 AuditLog[]
+  business_rules             BusinessRule[]
+  business_units             business_units[]
+  continuous_feedbacks       ContinuousFeedback[]
+  departments                Department[]
+  ec_compensation            ec_compensation[]
+  ec_job_information         ec_job_information[]
+  ec_personal_information    ec_personal_information[]
+  employee_skills            EmployeeSkill[]
+  group_members              group_members[]
+  job_classifications        JobClassification[]
+  job_families               JobFamily[]
+  job_informations           JobInformation[]
+  job_role_skills            JobRoleSkill[]
+  job_roles                  JobRole[]
+  legal_entities             legal_entities[]
+  lms_tenant_map             lms_tenant_map?
+  lms_user_map               lms_user_map[]
+  locations                  locations[]
+  notification_outbox        notification_outbox[]
+  object_definitions         ObjectDefinition[]
+  performance_goals          PerformanceGoal[]
+  permission_groups          PermissionGroup[]
+  permission_roles           PermissionRole[]
+  positions                  Position[]
+  role_grants                role_grants[]
+  role_permissions           RolePermission[]
+  skill_ontology             SkillOntology[]
+  succession_plans           SuccessionPlan[]
+  system_configurations      SystemConfiguration[]
+  talent_pools               TalentPool[]
+  tenant_rate_limits         tenant_rate_limits[]
+  user_settings              user_settings[]
+  user_tenant_memberships    user_tenant_memberships[]
+  users                      User[]
+  workflow_actions           workflow_actions[]
+  workflow_definitions       workflow_definitions[]
+  workflow_requests          workflow_requests[]
+  workflow_step_participants workflow_step_participants[]
+  workflow_steps             workflow_steps[]
 
   @@map("tenants")
   @@schema("public")
 }
 
 model User {
-  id                                                                    String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenant_id                                                             String                    @db.Uuid
-  auth_uid                                                              String?                   @unique @db.Uuid
-  email                                                                 String
-  first_name                                                            String
-  last_name                                                             String
-  employee_id                                                           String?
-  hire_date                                                             DateTime?                 @db.Timestamptz(6)
-  status                                                                EmployeeStatus            @default(ACTIVE)
-  deleted_at                                                            DateTime?                 @db.Timestamptz(6)
-  is_anonymized                                                         Boolean                   @default(false)
-  performance_score                                                     Float?
-  potential_score                                                       Float?
-  department_id                                                         String?                   @db.Uuid
-  job_info_id                                                           String?                   @db.Uuid
-  created_at                                                            DateTime                  @default(now()) @db.Timestamptz(6)
-  updated_at                                                            DateTime                  @default(now()) @updatedAt @db.Timestamptz(6)
-  position_id                                                           String?                   @db.Uuid
-  arco_requests_arco_requests_tenant_id_requester_idTousers             arco_requests[]           @relation("arco_requests_tenant_id_requester_idTousers")
-  arco_requests_arco_requests_tenant_id_subject_idTousers               arco_requests[]           @relation("arco_requests_tenant_id_subject_idTousers")
-  audit_logs                                                            AuditLog[]
-  continuous_feedbacks_continuous_feedbacks_tenant_id_author_idTousers  ContinuousFeedback[]      @relation("continuous_feedbacks_tenant_id_author_idTousers")
-  continuous_feedbacks_continuous_feedbacks_tenant_id_subject_idTousers ContinuousFeedback[]      @relation("continuous_feedbacks_tenant_id_subject_idTousers")
-  ec_compensation                                                       ec_compensation[]
-  ec_job_information_ec_job_information_tenant_id_manager_idTousers     ec_job_information[]      @relation("ec_job_information_tenant_id_manager_idTousers")
-  ec_job_information_ec_job_information_tenant_id_user_idTousers        ec_job_information[]      @relation("ec_job_information_tenant_id_user_idTousers")
-  ec_personal_information                                               ec_personal_information[]
-  employee_skills_employee_skills_tenant_id_manager_assessed_byTousers  EmployeeSkill[]           @relation("employee_skills_tenant_id_manager_assessed_byTousers")
-  employee_skills_employee_skills_tenant_id_user_idTousers              EmployeeSkill[]           @relation("employee_skills_tenant_id_user_idTousers")
-  group_members                                                         group_members[]
-  lms_user_map                                                          lms_user_map?
-  performance_goals                                                     PerformanceGoal[]
-  succession_nominees                                                   SuccessionNominee[]
-  talent_pool_entries                                                   TalentPoolEntry[]
-  departments                                                           Department?               @relation(fields: [tenant_id, department_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "users_department_id_fkey")
-  job_informations                                                      JobInformation?           @relation(fields: [tenant_id, job_info_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "users_job_info_id_fkey")
-  positions                                                             Position?                 @relation(fields: [tenant_id, position_id], references: [tenant_id, id], onDelete: SetNull, onUpdate: NoAction, map: "users_position_id_fkey")
-  tenant                                                                Tenant                    @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  id                                                                     String                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id                                                              String                       @db.Uuid
+  auth_uid                                                               String?                      @unique @db.Uuid
+  email                                                                  String
+  first_name                                                             String
+  last_name                                                              String
+  employee_id                                                            String?
+  hire_date                                                              DateTime?                    @db.Timestamptz(6)
+  status                                                                 EmployeeStatus               @default(ACTIVE)
+  deleted_at                                                             DateTime?                    @db.Timestamptz(6)
+  is_anonymized                                                          Boolean                      @default(false)
+  performance_score                                                      Float?
+  potential_score                                                        Float?
+  department_id                                                          String?                      @db.Uuid
+  job_info_id                                                            String?                      @db.Uuid
+  created_at                                                             DateTime                     @default(now()) @db.Timestamptz(6)
+  updated_at                                                             DateTime                     @default(now()) @updatedAt @db.Timestamptz(6)
+  position_id                                                            String?                      @db.Uuid
+  arco_requests_arco_requests_tenant_id_requester_idTousers              arco_requests[]              @relation("arco_requests_tenant_id_requester_idTousers")
+  arco_requests_arco_requests_tenant_id_subject_idTousers                arco_requests[]              @relation("arco_requests_tenant_id_subject_idTousers")
+  audit_logs                                                             AuditLog[]
+  continuous_feedbacks_continuous_feedbacks_tenant_id_author_idTousers   ContinuousFeedback[]         @relation("continuous_feedbacks_tenant_id_author_idTousers")
+  continuous_feedbacks_continuous_feedbacks_tenant_id_subject_idTousers  ContinuousFeedback[]         @relation("continuous_feedbacks_tenant_id_subject_idTousers")
+  ec_compensation                                                        ec_compensation[]
+  ec_job_information_ec_job_information_tenant_id_manager_idTousers      ec_job_information[]         @relation("ec_job_information_tenant_id_manager_idTousers")
+  ec_job_information_ec_job_information_tenant_id_user_idTousers         ec_job_information[]         @relation("ec_job_information_tenant_id_user_idTousers")
+  ec_personal_information                                                ec_personal_information[]
+  employee_skills_employee_skills_tenant_id_manager_assessed_byTousers   EmployeeSkill[]              @relation("employee_skills_tenant_id_manager_assessed_byTousers")
+  employee_skills_employee_skills_tenant_id_user_idTousers               EmployeeSkill[]              @relation("employee_skills_tenant_id_user_idTousers")
+  group_members                                                          group_members[]
+  lms_user_map                                                           lms_user_map?
+  notification_outbox                                                    notification_outbox[]
+  performance_goals                                                      PerformanceGoal[]
+  succession_nominees                                                    SuccessionNominee[]
+  talent_pool_entries                                                    TalentPoolEntry[]
+  departments                                                            Department?                  @relation(fields: [tenant_id, department_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "users_department_id_fkey")
+  job_informations                                                       JobInformation?              @relation(fields: [tenant_id, job_info_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "users_job_info_id_fkey")
+  positions                                                              Position?                    @relation(fields: [tenant_id, position_id], references: [tenant_id, id], onDelete: SetNull, onUpdate: NoAction, map: "users_position_id_fkey")
+  tenant                                                                 Tenant                       @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  workflow_actions_workflow_actions_tenant_id_actor_user_idTousers       workflow_actions[]           @relation("workflow_actions_tenant_id_actor_user_idTousers")
+  workflow_actions_workflow_actions_tenant_id_delegate_to_user_idTousers workflow_actions[]           @relation("workflow_actions_tenant_id_delegate_to_user_idTousers")
+  workflow_requests_workflow_requests_tenant_id_initiator_user_idTousers workflow_requests[]          @relation("workflow_requests_tenant_id_initiator_user_idTousers")
+  workflow_requests_workflow_requests_tenant_id_subject_user_idTousers   workflow_requests[]          @relation("workflow_requests_tenant_id_subject_user_idTousers")
+  workflow_step_participants                                             workflow_step_participants[]
+  workflow_steps                                                         workflow_steps[]
 
   @@unique([tenant_id, email])
   @@unique([tenant_id, id], map: "users_tenant_id_uniq")
@@ -504,15 +517,17 @@ model EmployeeSkill {
 }
 
 model PermissionGroup {
-  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenant_id     String          @db.Uuid
-  name          String
-  description   String?
-  created_at    DateTime        @default(now()) @db.Timestamptz(6)
-  updated_at    DateTime        @default(now()) @updatedAt @db.Timestamptz(6)
-  group_members group_members[]
-  tenant        Tenant          @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  role_grants   role_grants[]
+  id                         String                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id                  String                       @db.Uuid
+  name                       String
+  description                String?
+  created_at                 DateTime                     @default(now()) @db.Timestamptz(6)
+  updated_at                 DateTime                     @default(now()) @updatedAt @db.Timestamptz(6)
+  group_members              group_members[]
+  tenant                     Tenant                       @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  role_grants                role_grants[]
+  workflow_step_participants workflow_step_participants[]
+  workflow_steps             workflow_steps[]
 
   @@unique([tenant_id, name])
   @@unique([tenant_id, id])
@@ -522,16 +537,18 @@ model PermissionGroup {
 }
 
 model PermissionRole {
-  id               String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenant_id        String           @db.Uuid
-  name             String
-  description      String?
-  is_admin_role    Boolean          @default(false)
-  created_at       DateTime         @default(now()) @db.Timestamptz(6)
-  updated_at       DateTime         @default(now()) @updatedAt @db.Timestamptz(6)
-  tenant           Tenant           @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  role_grants      role_grants[]
-  role_permissions RolePermission[]
+  id                         String                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id                  String                       @db.Uuid
+  name                       String
+  description                String?
+  is_admin_role              Boolean                      @default(false)
+  created_at                 DateTime                     @default(now()) @db.Timestamptz(6)
+  updated_at                 DateTime                     @default(now()) @updatedAt @db.Timestamptz(6)
+  tenant                     Tenant                       @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  role_grants                role_grants[]
+  role_permissions           RolePermission[]
+  workflow_step_participants workflow_step_participants[]
+  workflow_steps             workflow_steps[]
 
   @@unique([tenant_id, name])
   @@unique([tenant_id, id])
@@ -1482,6 +1499,165 @@ model tenant_rate_limits {
   @@schema("public")
 }
 
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model notification_outbox {
+  id                  String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id           String                     @db.Uuid
+  recipient_user_id   String                     @db.Uuid
+  channel             notification_channel
+  event_type          String
+  workflow_request_id String?                    @db.Uuid
+  status              notification_outbox_status @default(pending)
+  error_code          String?
+  created_at          DateTime                   @default(now()) @db.Timestamptz(6)
+  processed_at        DateTime?                  @db.Timestamptz(6)
+  users               User                       @relation(fields: [tenant_id, recipient_user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "notification_outbox_recipient_fkey")
+  workflow_requests   workflow_requests?         @relation(fields: [tenant_id, workflow_request_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "notification_outbox_request_fkey")
+  tenants             Tenant                     @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([tenant_id, recipient_user_id], map: "idx_notification_outbox_recipient")
+  @@index([tenant_id, workflow_request_id], map: "idx_notification_outbox_request")
+  @@index([tenant_id, status], map: "idx_notification_outbox_tenant_status")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model workflow_actions {
+  id                                                          String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id                                                   String               @db.Uuid
+  request_id                                                  String               @db.Uuid
+  step_position                                               Int
+  action                                                      workflow_action_type
+  actor_user_id                                               String               @db.Uuid
+  delegate_to_user_id                                         String?              @db.Uuid
+  comment                                                     String?
+  created_at                                                  DateTime             @default(now()) @db.Timestamptz(6)
+  users_workflow_actions_tenant_id_actor_user_idTousers       User                 @relation("workflow_actions_tenant_id_actor_user_idTousers", fields: [tenant_id, actor_user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_actions_actor_fkey")
+  users_workflow_actions_tenant_id_delegate_to_user_idTousers User?                @relation("workflow_actions_tenant_id_delegate_to_user_idTousers", fields: [tenant_id, delegate_to_user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_actions_delegate_fkey")
+  workflow_requests                                           workflow_requests    @relation(fields: [tenant_id, request_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_actions_request_fkey")
+  tenants                                                     Tenant               @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([tenant_id, actor_user_id], map: "idx_workflow_actions_actor")
+  @@index([tenant_id, delegate_to_user_id], map: "idx_workflow_actions_delegate")
+  @@index([tenant_id, request_id, created_at], map: "idx_workflow_actions_request")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model workflow_definitions {
+  id                String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id         String                     @db.Uuid
+  code              String
+  version           Int                        @default(1)
+  name              String
+  description       String?
+  object_type       String
+  status            workflow_definition_status @default(draft)
+  published_at      DateTime?                  @db.Timestamptz(6)
+  retired_at        DateTime?                  @db.Timestamptz(6)
+  created_at        DateTime                   @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime                   @default(now()) @db.Timestamptz(6)
+  deleted_at        DateTime?                  @db.Timestamptz(6)
+  tenants           Tenant                     @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  workflow_requests workflow_requests[]
+  workflow_steps    workflow_steps[]
+
+  @@unique([tenant_id, id])
+  @@unique([tenant_id, id, object_type])
+  @@index([tenant_id, status], map: "idx_workflow_definitions_tenant_status")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model workflow_requests {
+  id                                                         String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id                                                  String                  @db.Uuid
+  definition_id                                              String                  @db.Uuid
+  object_type                                                String
+  object_id                                                  String                  @db.Uuid
+  initiator_user_id                                          String                  @db.Uuid
+  subject_user_id                                            String                  @db.Uuid
+  status                                                     workflow_request_status @default(pending)
+  current_step_position                                      Int                     @default(1)
+  created_at                                                 DateTime                @default(now()) @db.Timestamptz(6)
+  updated_at                                                 DateTime                @default(now()) @db.Timestamptz(6)
+  completed_at                                               DateTime?               @db.Timestamptz(6)
+  notification_outbox                                        notification_outbox[]
+  workflow_actions                                           workflow_actions[]
+  workflow_definitions                                       workflow_definitions    @relation(fields: [tenant_id, definition_id, object_type], references: [tenant_id, id, object_type], onDelete: NoAction, onUpdate: NoAction, map: "workflow_requests_definition_fkey")
+  users_workflow_requests_tenant_id_initiator_user_idTousers User                    @relation("workflow_requests_tenant_id_initiator_user_idTousers", fields: [tenant_id, initiator_user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_requests_initiator_fkey")
+  users_workflow_requests_tenant_id_subject_user_idTousers   User                    @relation("workflow_requests_tenant_id_subject_user_idTousers", fields: [tenant_id, subject_user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_requests_subject_fkey")
+  tenants                                                    Tenant                  @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([tenant_id, object_type, object_id], map: "workflow_requests_one_per_object_key")
+  @@unique([tenant_id, id])
+  @@index([tenant_id, definition_id, object_type], map: "idx_workflow_requests_definition")
+  @@index([tenant_id, initiator_user_id], map: "idx_workflow_requests_initiator")
+  @@index([tenant_id, subject_user_id], map: "idx_workflow_requests_subject")
+  @@index([tenant_id, status], map: "idx_workflow_requests_tenant_status")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model workflow_step_participants {
+  id                String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id         String                    @db.Uuid
+  step_id           String                    @db.Uuid
+  participant_role  workflow_participant_role
+  assignee_type     workflow_assignee_type
+  role_id           String?                   @db.Uuid
+  group_id          String?                   @db.Uuid
+  user_id           String?                   @db.Uuid
+  created_at        DateTime                  @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime                  @default(now()) @db.Timestamptz(6)
+  deleted_at        DateTime?                 @db.Timestamptz(6)
+  permission_groups PermissionGroup?          @relation(fields: [tenant_id, group_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_step_participants_group_fkey")
+  permission_roles  PermissionRole?           @relation(fields: [tenant_id, role_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_step_participants_role_fkey")
+  workflow_steps    workflow_steps            @relation(fields: [tenant_id, step_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "workflow_step_participants_step_fkey")
+  tenants           Tenant                    @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users             User?                     @relation(fields: [tenant_id, user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_step_participants_user_fkey")
+
+  @@index([tenant_id, group_id], map: "idx_workflow_step_participants_group")
+  @@index([tenant_id, role_id], map: "idx_workflow_step_participants_role")
+  @@index([tenant_id, step_id], map: "idx_workflow_step_participants_step")
+  @@index([tenant_id, user_id], map: "idx_workflow_step_participants_user")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model workflow_steps {
+  id                         String                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id                  String                       @db.Uuid
+  definition_id              String                       @db.Uuid
+  position                   Int
+  assignee_type              workflow_assignee_type
+  role_id                    String?                      @db.Uuid
+  group_id                   String?                      @db.Uuid
+  user_id                    String?                      @db.Uuid
+  created_at                 DateTime                     @default(now()) @db.Timestamptz(6)
+  updated_at                 DateTime                     @default(now()) @db.Timestamptz(6)
+  deleted_at                 DateTime?                    @db.Timestamptz(6)
+  workflow_step_participants workflow_step_participants[]
+  workflow_definitions       workflow_definitions         @relation(fields: [tenant_id, definition_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "workflow_steps_definition_fkey")
+  permission_groups          PermissionGroup?             @relation(fields: [tenant_id, group_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_steps_group_fkey")
+  permission_roles           PermissionRole?              @relation(fields: [tenant_id, role_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_steps_role_fkey")
+  tenants                    Tenant                       @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                      User?                        @relation(fields: [tenant_id, user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "workflow_steps_user_fkey")
+
+  @@unique([tenant_id, id])
+  @@index([tenant_id, definition_id], map: "idx_workflow_steps_definition")
+  @@index([tenant_id, group_id], map: "idx_workflow_steps_group")
+  @@index([tenant_id, role_id], map: "idx_workflow_steps_role")
+  @@index([tenant_id, user_id], map: "idx_workflow_steps_user")
+  @@schema("public")
+}
+
 enum EmployeeStatus {
   ACTIVE
   INACTIVE
@@ -1664,6 +1840,68 @@ enum target_population_type {
   same_department
   direct_reports
   self
+
+  @@schema("public")
+}
+
+enum notification_channel {
+  email
+  push
+
+  @@schema("public")
+}
+
+enum notification_outbox_status {
+  pending
+  sent
+  failed
+
+  @@schema("public")
+}
+
+enum workflow_action_type {
+  submit
+  approve
+  reject
+  send_back
+  comment
+  delegate
+  cancel
+
+  @@schema("public")
+}
+
+enum workflow_assignee_type {
+  direct_manager
+  second_manager
+  rbp_role
+  dynamic_group
+  person
+
+  @@schema("public")
+}
+
+enum workflow_definition_status {
+  draft
+  active
+  retired
+
+  @@schema("public")
+}
+
+enum workflow_participant_role {
+  contributor
+  cc
+
+  @@schema("public")
+}
+
+enum workflow_request_status {
+  pending
+  sent_back
+  approved
+  rejected
+  cancelled
 
   @@schema("public")
 }

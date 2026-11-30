@@ -443,6 +443,34 @@ export const ENUM_LABELS = {
   arco_request_status: { pending: "Pendiente", in_progress: "En proceso", completed: "Completada", rejected: "Rechazada" },
   target_population_type: { all: "Todos", same_department: "Mismo departamento", direct_reports: "Reportes directos", self: "Solo lo propio" },
   rbp_action: { view: "Ver", edit: "Editar" },
+  // D59: workflows. A definition's states agree with "versión"; a request's and a notification's, with their nouns.
+  workflow_definition_status: { draft: "Borrador", active: "Publicada", retired: "Retirada" },
+  workflow_assignee_type: {
+    direct_manager: "Jefe directo",
+    second_manager: "Jefe del jefe directo",
+    rbp_role: "Rol de RBP",
+    dynamic_group: "Grupo dinámico",
+    person: "Persona",
+  },
+  workflow_participant_role: { contributor: "Contribuidor", cc: "Con copia (CC)" },
+  workflow_request_status: {
+    pending: "Pendiente",
+    sent_back: "Devuelta",
+    approved: "Aprobada",
+    rejected: "Rechazada",
+    cancelled: "Cancelada",
+  },
+  workflow_action_type: {
+    submit: "Enviar",
+    approve: "Aprobar",
+    reject: "Rechazar",
+    send_back: "Devolver",
+    comment: "Comentar",
+    delegate: "Delegar",
+    cancel: "Cancelar",
+  },
+  notification_channel: { email: "Correo electrónico", push: "Notificación push" },
+  notification_outbox_status: { pending: "Pendiente", sent: "Enviada", failed: "Fallida" },
 } as const;
 
 export type EnumName = keyof typeof ENUM_LABELS;
