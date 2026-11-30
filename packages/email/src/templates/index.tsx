@@ -73,6 +73,7 @@ export function Notification({ job, locale, branding }: Props<"notification">) {
       preview={data.title}
       heading={data.title}
       action={data.actionUrl ? { url: data.actionUrl, label: data.actionLabel ?? m.notification.cta } : undefined}
+      footerLinks={{ unsubscribeUrl: data.unsubscribeUrl, preferencesUrl: data.preferencesUrl }}
     >
       {paragraphs.map((p, i) => (
         <Text key={i} style={paragraph}>

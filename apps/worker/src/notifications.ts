@@ -1,4 +1,13 @@
-import { EmailJobSchema, renderEmail, type EmailTransport } from "@scaliahr/email";
+import {
+  EmailJobSchema,
+  isCriticalNotification,
+  NOTIFICATION_EVENTS,
+  renderEmail,
+  signUnsubscribeToken,
+  unsubscribeExpiry,
+  type EmailTransport,
+  type NotificationEvent,
+} from "@scaliahr/email";
 import { z } from "zod";
 import type { SqlRunner } from "./backup.js";
 import type { BrandingLookup } from "./email.js";
@@ -13,23 +22,24 @@ import { errorFields, log } from "./log.js";
  *
  * Delivery is at least once: if the process dies after the SMTP server
  * accepted the message and before the row is marked, the retry sends it
- * again. A row that is no longer pending is never sent again.
+ * again, with the same Message-ID (the row's id), so the receiving side can
+ * drop the copy; the bytes are the same too unless the person's unsubscribe
+ * version moved in between. A row that is no longer pending is never sent
+ * again.
+ *
+ * D59 (PR 4): a row the person turned off (preference.off), or an assignment
+ * notice whose assignment is no longer live (request.closed), is closed as
+ * suppressed and not sent. The critical notice, workflow.assigned, is never
+ * turned off.
  */
 
 export const NotificationDeliverJob = z.object({ outboxId: z.guid() }).strict();
 
-/** The event types the engine writes (notification_outbox_event_type_known). */
-export const NOTIFICATION_EVENTS = [
-  "workflow.assigned",
-  "workflow.contributor",
-  "workflow.cc",
-  "workflow.approved",
-  "workflow.rejected",
-  "workflow.sent_back",
-  "workflow.cancelled",
-  "workflow.commented",
-] as const;
-export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
+/** The event types the engine writes (notification_outbox_event_type_known), from @scaliahr/email. */
+export { NOTIFICATION_EVENTS, type NotificationEvent };
+
+/** Why a row was not sent on purpose (status suppressed). */
+export type SuppressCode = "preference.off" | "request.closed";
 
 /**
  * The worker's safe codes for notification_outbox.error_code, never a raw
@@ -86,12 +96,14 @@ export interface NotificationDeps {
   push: PushAdapter;
   from: string;
   appBaseUrl: string;
+  /** NOTIFICATION_LINK_SECRET: signs the unsubscribe links. */
+  linkSecret: string;
 }
 
 type Locale = "es" | "en";
 
-// Until the inbox (PR 3) decides what assignees may read (D47), a notification
-// carries the event and a link, never data of the change (D59).
+// A notification carries the event and a link, never data of the change: the
+// inbox (D59, PR 3) shows the request to whoever may read it (D47).
 const TEXTS: Record<Locale, Record<NotificationEvent, { title: string; body: string }>> = {
   es: {
     "workflow.assigned": { title: "Tienes una solicitud por aprobar", body: "Una solicitud de workflow espera tu aprobación." },
@@ -145,19 +157,23 @@ export function formatMoment(at: Date, timeZone: string, locale: Locale): string
 
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
+/** The pages a notice links to (D59): the inbox, the person's preferences and unsubscribing. */
+export type TenantPath = "/inbox" | "/profile/notifications" | "/unsubscribe" | "/unsubscribe/one-click";
+
 /**
- * The inbox «Mis pendientes» (D59, PR 3) on the tenant's own subdomain of
- * the app (D21), the only place a link may point (D20). A slug that is not
- * one DNS label is refused, so it can never move the link to another host.
- * The link names no request: the inbox lists what is the person's.
+ * A page on the tenant's own subdomain of the app (D21), the only place a
+ * link may point (D20): by default the inbox «Mis pendientes» (D59, PR 3). A
+ * slug that is not one DNS label is refused, so it can never move the link
+ * to another host. The link names no request: the inbox lists what is the
+ * person's.
  */
-export function tenantUrl(appBaseUrl: string, slug: string): string {
+export function tenantUrl(appBaseUrl: string, slug: string, path: TenantPath = "/inbox"): string {
   if (!SLUG.test(slug)) throw new Error("tenant slug is not a DNS label");
   const url = new URL(appBaseUrl);
   const base = url.hostname;
   url.hostname = `${slug}.${base}`;
   if (url.hostname !== `${slug}.${base}`) throw new Error("tenant link left the app's domain");
-  url.pathname = "/inbox";
+  url.pathname = path;
   url.search = "";
   url.hash = "";
   return url.toString();
@@ -173,6 +189,8 @@ const DeliveryRowSchema = z.object({
   recipient_email: z.string().nullable(),
   time_zone: z.string().nullable(),
   created_at: z.coerce.date(),
+  suppress_code: z.enum(["preference.off", "request.closed"]).nullable(),
+  unsubscribe_version: z.number().int().min(0),
 });
 type DeliveryRow = z.infer<typeof DeliveryRowSchema>;
 
@@ -180,18 +198,43 @@ function isEvent(value: string): value is NotificationEvent {
   return (NOTIFICATION_EVENTS as readonly string[]).includes(value);
 }
 
-export async function markOutbox(db: SqlRunner, outboxId: string, status: "sent" | "failed", code: DeliveryFailure | null): Promise<boolean> {
+export async function markOutbox(
+  db: SqlRunner,
+  outboxId: string,
+  status: "sent" | "failed" | "suppressed",
+  code: DeliveryFailure | SuppressCode | null,
+): Promise<boolean> {
   const { rows } = await db.executeSql("SELECT public.notification_outbox_mark($1, $2, $3) AS marked", [outboxId, status, code]);
   return (rows[0] as { marked: boolean } | undefined)?.marked === true;
 }
 
-export type DeliveryOutcome = "sent" | "skipped" | "missing" | `failed:${DeliveryFailure}`;
+export type DeliveryOutcome = "sent" | "skipped" | "missing" | `failed:${DeliveryFailure}` | `suppressed:${SuppressCode}`;
+
+/** The Message-ID of a row's email: its id, at the sender's domain (stable across retries). */
+export function messageIdFor(outboxId: string, from: string): string {
+  const domain = from.slice(from.lastIndexOf("@") + 1);
+  return `<${outboxId}@${domain}>`;
+}
+
+/** The person's links in a non-critical notice: unsubscribing (page and one-click, RFC 8058). */
+function unsubscribeLinks(deps: NotificationDeps, row: DeliveryRow & { event_type: NotificationEvent }, outboxId: string) {
+  const token = signUnsubscribeToken(
+    { outboxId, eventType: row.event_type, version: row.unsubscribe_version, expiresAt: unsubscribeExpiry(row.created_at) },
+    deps.linkSecret,
+  );
+  const page = new URL(tenantUrl(deps.appBaseUrl, row.tenant_slug, "/unsubscribe"));
+  page.searchParams.set("t", token);
+  const oneClick = new URL(tenantUrl(deps.appBaseUrl, row.tenant_slug, "/unsubscribe/one-click"));
+  oneClick.searchParams.set("t", token);
+  return { page: page.toString(), oneClick: oneClick.toString() };
+}
 
 /**
- * Delivers one outbox row. Permanent failures (tenant.suspended,
- * recipient.inactive, recipient.missing, event.unknown) close the row as
- * failed at once; any other error is thrown as a DeliveryError so the queue
- * retries it.
+ * Delivers one outbox row. A row the person turned off, or an assignment
+ * notice whose assignment ended, closes as suppressed without being sent.
+ * Permanent failures (tenant.suspended, recipient.inactive, recipient.missing,
+ * event.unknown) close the row as failed at once; any other error is thrown
+ * as a DeliveryError so the queue retries it.
  */
 export async function deliverNotification(outboxId: string, deps: NotificationDeps): Promise<DeliveryOutcome> {
   let found: unknown;
@@ -214,6 +257,12 @@ export async function deliverNotification(outboxId: string, deps: NotificationDe
     await markOutbox(deps.db, outboxId, "failed", "event.unknown");
     return "failed:event.unknown";
   }
+  const event: NotificationEvent = row.event_type;
+  if (row.suppress_code !== null) {
+    const marked = await markOutbox(deps.db, outboxId, "suppressed", row.suppress_code);
+    if (!marked) log("warn", "outbox.mark_skipped", { outboxId, status: "suppressed" });
+    return `suppressed:${row.suppress_code}`;
+  }
 
   const branding = await deps.branding(row.tenant_id).catch((error: unknown) => {
     throw new DeliveryError("db.error", { cause: error });
@@ -223,17 +272,19 @@ export async function deliverNotification(outboxId: string, deps: NotificationDe
     return "failed:tenant.suspended";
   }
   const locale: Locale = branding.locale === "en" ? "en" : "es";
-  const text = TEXTS[locale][row.event_type];
+  const text = TEXTS[locale][event];
   let url: string;
+  let preferencesUrl: string;
   try {
     url = tenantUrl(deps.appBaseUrl, row.tenant_slug);
+    preferencesUrl = tenantUrl(deps.appBaseUrl, row.tenant_slug, "/profile/notifications");
   } catch (error) {
     throw new DeliveryError("render.error", { cause: error });
   }
 
   if (row.channel === "push") {
     try {
-      await deps.push.send({ tenantId: row.tenant_id, recipientUserId: row.recipient_user_id, eventType: row.event_type, title: text.title, url });
+      await deps.push.send({ tenantId: row.tenant_id, recipientUserId: row.recipient_user_id, eventType: event, title: text.title, url });
     } catch (error) {
       throw new DeliveryError("push.error", { cause: error });
     }
@@ -243,7 +294,10 @@ export async function deliverNotification(outboxId: string, deps: NotificationDe
       return "failed:recipient.missing";
     }
     let email: Awaited<ReturnType<typeof renderEmail>>;
+    let unsubscribe: { page: string; oneClick: string } | null;
     try {
+      // The critical notice carries no unsubscribe link: it can never be turned off.
+      unsubscribe = isCriticalNotification(event) ? null : unsubscribeLinks(deps, { ...row, event_type: event }, outboxId);
       const job = EmailJobSchema.parse({
         tenantId: row.tenant_id,
         to: row.recipient_email,
@@ -254,6 +308,8 @@ export async function deliverNotification(outboxId: string, deps: NotificationDe
           body: `${text.body}\n\n${NOTICE_ON[locale](formatMoment(new Date(row.created_at), row.time_zone ?? DEFAULT_TIME_ZONE, locale))}`,
           actionUrl: url,
           actionLabel: ACTION_LABEL[locale],
+          preferencesUrl,
+          ...(unsubscribe && { unsubscribeUrl: unsubscribe.page }),
         },
       });
       email = await renderEmail(job, branding, { appBaseUrl: deps.appBaseUrl });
@@ -261,7 +317,18 @@ export async function deliverNotification(outboxId: string, deps: NotificationDe
       throw new DeliveryError("render.error", { cause: error });
     }
     try {
-      await deps.transport.send({ from: deps.from, to: row.recipient_email, ...email });
+      await deps.transport.send({
+        from: deps.from,
+        to: row.recipient_email,
+        ...email,
+        messageId: messageIdFor(outboxId, deps.from),
+        ...(unsubscribe && {
+          headers: {
+            "List-Unsubscribe": `<${unsubscribe.oneClick}>`,
+            "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+          },
+        }),
+      });
     } catch {
       // No cause: an SMTP reply can quote the address.
       throw new DeliveryError("smtp.error");

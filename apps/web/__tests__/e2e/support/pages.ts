@@ -12,12 +12,14 @@ export const PROTECTED_PAGES: { path: string; name: string; roles: Role[] }[] = 
   { path: "/employees", name: "empleados", roles: ["empleada", "admin"] },
   { path: `/employees/${GABRIELA}`, name: "empleado-detalle", roles: ["empleada", "admin"] },
   { path: "/profile", name: "mi-perfil", roles: ["empleada", "admin"] },
+  { path: "/profile/notifications", name: "avisos", roles: ["empleada", "admin"] },
   { path: "/org-chart", name: "organigrama", roles: ["empleada", "admin"] },
   { path: "/performance", name: "desempeno", roles: ["empleada", "admin"] },
   { path: "/skills-hub", name: "habilidades", roles: ["empleada", "admin"] },
   { path: "/admin/arco", name: "arco", roles: ["admin"] },
   { path: "/admin-center", name: "administracion", roles: ["admin"] },
   { path: "/admin-center/manage-roles", name: "roles", roles: ["admin"] },
+  { path: "/admin-center/notifications", name: "avisos-empresa", roles: ["admin"] },
 ];
 
 export const WIDTHS = [360, 768, 1280] as const;

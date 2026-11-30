@@ -96,7 +96,7 @@ beforeAll(async () => {
   );
   worker = await startWorker({
     databaseUrl: workerUrl,
-    email: { smtp: { host: "127.0.0.1", port: smtpPort }, from: "no-reply@scaliahr.localhost", appBaseUrl: APP },
+    email: { smtp: { host: "127.0.0.1", port: smtpPort }, from: "no-reply@scaliahr.localhost", appBaseUrl: APP, linkSecret: "test-link-secret-0000000000000000000000000000000" },
     backupDir: "/nonexistent",
   });
 });

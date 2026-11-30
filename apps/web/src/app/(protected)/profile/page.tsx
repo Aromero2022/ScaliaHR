@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { LoadError, PageLoadError } from "@/components/ui/load-error";
 import { safeError } from "@/lib/errors/safe-error";
 import { queryErrorMessage } from "@/lib/errors/query-error";
+import { ButtonLink } from "@/components/ui/button";
 
 const t = messages.profile;
 const fields = messages.fields;
@@ -84,11 +85,17 @@ export default async function ProfilePage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-8">
-      <div>
-        <h1 className="text-2xl font-bold text-fg">{t.heading}</h1>
-        <p className="mt-1 text-sm text-fg-muted">
-          {t.subheading}
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-fg">{t.heading}</h1>
+          <p className="mt-1 text-sm text-fg-muted">
+            {t.subheading}
+          </p>
+        </div>
+        {/* D59 (PR 4): the person's notices. */}
+        <ButtonLink href="/profile/notifications" variant="secondary">
+          {messages.notifications.profileLink}
+        </ButtonLink>
       </div>
 
       {/* Avatar + headline */}

@@ -9,6 +9,8 @@ import { limitWrite } from "@/lib/rate-limit";
 import { getClaims } from "@/lib/supabase/claims";
 import { createClient } from "@/lib/supabase/server";
 import { currentUserOrError } from "@/lib/auth/current-user";
+import { messages } from "@/lib/i18n/es-MX";
+import { CompanyChoices, savePreferences } from "@/lib/notifications/preferences";
 
 // Same bounds as the CHECK constraints of public.tenant_rate_limits (D28).
 const TenantRateLimit = z.object({
@@ -64,5 +66,47 @@ export async function updateTenantRateLimit(input: unknown): Promise<{ error?: s
   });
 
   revalidatePath("/admin-center");
+  return {};
+}
+
+/**
+ * D59 (PR 4): the company's default for each notice and channel, what a
+ * person gets until they choose. Like the other settings: AAL2 and
+ * admin.manage_config (edit); the database's policy asks for the same
+ * permission, and refuses turning off the critical notice.
+ */
+export async function saveNotificationDefaults(input: unknown): Promise<{ error?: string }> {
+  const t = messages.notifications;
+  const limited = await limitWrite();
+  if (limited) return { error: limited };
+
+  const parsed = CompanyChoices.safeParse(input);
+  if (!parsed.success) return { error: t.invalidInput };
+
+  const claims = await getClaims();
+  if (!claims?.tenantId) return { error: messages.workflowErrors.noSession };
+  if (claims.aal !== "aal2") return { error: t.needsMfa };
+
+  const { user: bizUser, error: userError } = await currentUserOrError();
+  if (userError) return { error: userError };
+  if (!bizUser) return { error: messages.workflowErrors.noSession };
+
+  const { allowed } = await can(bizUser.id, "admin.manage_config", "edit");
+  if (!allowed) return { error: t.noPermission };
+
+  try {
+    await savePreferences({ authUserId: claims.userId, tenantId: claims.tenantId }, { target: "company", items: parsed.data });
+  } catch (error) {
+    return { error: await safeError("notifications.save_company", error, t.saveError) };
+  }
+
+  await writeAuditLog({
+    tenantId: claims.tenantId,
+    actorId: bizUser.id,
+    action: "NOTIFICATION_DEFAULTS_UPDATED",
+    entity: "notification_preferences",
+    diff: { defaults: parsed.data },
+  });
+  revalidatePath("/admin-center/notifications");
   return {};
 }

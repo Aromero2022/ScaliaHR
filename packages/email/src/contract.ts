@@ -46,6 +46,9 @@ export const NotificationJob = z.object({
       body: z.string().trim().min(1).max(5000),
       actionUrl: HttpUrl.optional(),
       actionLabel: z.string().trim().min(1).max(60).optional(),
+      // D59 (PR 4): the footer's links of a notice from the outbox; never for the critical one.
+      unsubscribeUrl: HttpUrl.optional(),
+      preferencesUrl: HttpUrl.optional(),
     })
     .refine((d) => !d.actionLabel || d.actionUrl, {
       message: "actionLabel needs actionUrl",

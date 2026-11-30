@@ -12,6 +12,8 @@ import * as path from "path";
  *   inbox/*      – each person's own pending workflow requests (D59): RLS
  *                  decides what they read and the engine whether a step is
  *                  theirs; no RBP key applies, since everyone may have items
+ *   profile/notifications/* – each person's own notices (D59, PR 4): RLS lets
+ *                  them read and write only their own rows, like the profile
  *   layout.tsx   – calls can() for sidebar filtering, but is not a page/action
  */
 const ALLOWLIST = new Set([
@@ -22,6 +24,8 @@ const ALLOWLIST = new Set([
   "inbox/page.tsx",
   "inbox/[requestId]/page.tsx",
   "inbox/actions.ts",
+  "profile/notifications/page.tsx",
+  "profile/notifications/actions.ts",
 ]);
 
 const PROTECTED_ROOT = path.resolve(

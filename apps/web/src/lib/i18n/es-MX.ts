@@ -497,6 +497,59 @@ export const messages = {
       cancel: "Cancelaste la solicitud.",
     },
   },
+  // D59 (Phase 10, PR 4): the person's notices, the company's defaults and unsubscribing from an email.
+  notifications: {
+    heading: "Avisos",
+    subheading: "Elige qué avisos de solicitudes te llegan por correo y por notificación push.",
+    companyHeading: "Avisos de la empresa",
+    companySubheading:
+      "Lo que recibe cada persona hasta que cambia lo suyo en Mi perfil. El aviso de solicitudes por aprobar no se puede apagar.",
+    pushNote: "Las notificaciones push llegarán cuando la app móvil las active; tu elección ya queda guardada.",
+    channels: { email: "Correo", push: "Push" },
+    options: {
+      company: (on: boolean) => `Como la empresa (${on ? "Activado" : "Desactivado"})`,
+      on: "Activado",
+      off: "Desactivado",
+    },
+    alwaysOn: "Siempre activo",
+    alwaysOnNote: "Las solicitudes que te toca aprobar siempre te avisan, por correo y por push.",
+    alwaysOnNoteCompany: "Quien tiene una solicitud por aprobar siempre recibe el aviso, por correo y por push.",
+    events: {
+      "workflow.assigned": { name: "Solicitudes por aprobar", description: "Cuando una solicitud espera tu aprobación." },
+      "workflow.contributor": { name: "Invitaciones a opinar", description: "Cuando te piden comentar una solicitud." },
+      "workflow.cc": { name: "Copias de pasos aprobados", description: "Cuando se aprueba un paso de una solicitud en la que estás con copia." },
+      "workflow.approved": { name: "Solicitudes aprobadas", description: "Cuando se aprueba una solicitud que iniciaste." },
+      "workflow.rejected": { name: "Solicitudes rechazadas", description: "Cuando se rechaza una solicitud que iniciaste." },
+      "workflow.sent_back": { name: "Solicitudes devueltas", description: "Cuando te devuelven una solicitud para que la revises." },
+      "workflow.cancelled": { name: "Solicitudes canceladas", description: "Cuando se cancela una solicitud que esperaba tu aprobación." },
+      "workflow.commented": { name: "Comentarios en tus solicitudes", description: "Cuando alguien comenta una solicitud que iniciaste." },
+    },
+    save: "Guardar cambios",
+    saved: "Guardamos tus avisos.",
+    savedCompany: "Guardamos los avisos de la empresa.",
+    saveError: "No se pudieron guardar los avisos.",
+    invalidInput: "Revisa los avisos e intenta de nuevo.",
+    loadError: "No se pudieron cargar los avisos.",
+    noPermission: "Sin permiso para cambiar los avisos de la empresa",
+    needsMfa: "Verifica tu identidad con MFA para cambiar los avisos de la empresa",
+    profileLink: "Elegir qué avisos recibir",
+    adminLink: "Avisos de la empresa",
+    back: "Volver a Mi perfil",
+    adminBack: "Volver a Administración",
+    unsubscribe: {
+      title: "Dejar de recibir un aviso",
+      heading: "Dejar de recibir este aviso por correo",
+      body: (event: string) =>
+        `Si confirmas, ya no te enviaremos por correo los avisos de «${event}». Los avisos de solicitudes que debes aprobar te seguirán llegando.`,
+      confirm: "Confirmar",
+      doneHeading: "Listo",
+      doneBody: (event: string) => `Ya no te enviaremos por correo los avisos de «${event}». Puedes volver a activarlos en tu perfil, en Avisos.`,
+      invalidHeading: "Este enlace ya no es válido",
+      invalidBody: "Puede que ya lo hayas usado o que haya vencido. Puedes elegir qué avisos recibir desde tu perfil.",
+      signIn: "Iniciar sesión",
+      failed: "No se pudo completar la solicitud.",
+    },
+  },
 } as const;
 
 /** Labels of every enum created in supabase/migrations, keyed by the enum's name. */
@@ -564,7 +617,7 @@ export const ENUM_LABELS = {
     cancel: "Cancelar",
   },
   notification_channel: { email: "Correo electrónico", push: "Notificación push" },
-  notification_outbox_status: { pending: "Pendiente", sent: "Enviada", failed: "Fallida" },
+  notification_outbox_status: { pending: "Pendiente", sent: "Enviada", failed: "Fallida", suppressed: "Omitida" },
 } as const;
 
 export type EnumName = keyof typeof ENUM_LABELS;

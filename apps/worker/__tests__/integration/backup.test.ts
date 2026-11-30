@@ -162,7 +162,7 @@ beforeAll(async () => {
   await createFixture(b);
   boss = await startWorker({
     databaseUrl: workerUrl,
-    email: { smtp: { host: "127.0.0.1", port: 1 }, from: "no-reply@scaliahr.localhost", appBaseUrl: "http://localhost:3000" },
+    email: { smtp: { host: "127.0.0.1", port: 1 }, from: "no-reply@scaliahr.localhost", appBaseUrl: "http://localhost:3000", linkSecret: "test-link-secret-0000000000000000000000000000000" },
     backupDir: scratch,
   });
   sender = createBoss(workerUrl, { supervise: false });

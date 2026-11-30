@@ -5,7 +5,8 @@
 #      password, in a private folder outside the repository;
 #   2. runs apps/web's Playwright suite; reports, the axe report and the
 #      screenshots go to apps/web/e2e-artifacts;
-#   3. looks for the password and the TOTP secrets in the artifacts (the HTML
+#   3. looks for the password, the TOTP secrets and the signed unsubscribe link
+#      of the run (D59, PR 4) in the artifacts (the HTML
 #      report's embedded zip included) and runs gitleaks over them;
 #   4. always deletes the accounts, their sessions and factors, and the private
 #      folder. If the scan did not pass, it deletes the artifacts too, so a
@@ -51,7 +52,12 @@ finish() {
 trap finish EXIT
 
 rm -rf "$ARTIFACTS"
-node scripts/e2e-accounts.mjs setup "$DB_URL" "$(value API_URL)" "$(value SERVICE_ROLE_KEY)" "$(value ANON_KEY)"
+# D59 (PR 4): the setup signs an unsubscribe link with @scaliahr/email (built
+# here: CI does not build the packages on the host) and the stack's own secret
+# (the one the web container checks it with), read from .env.docker.
+npm run build --workspace @scaliahr/email >/dev/null
+NOTIFICATION_LINK_SECRET="$(sed -n 's/^NOTIFICATION_LINK_SECRET=//p' .env.docker 2>/dev/null | tail -1)" \
+  node scripts/e2e-accounts.mjs setup "$DB_URL" "$(value API_URL)" "$(value SERVICE_ROLE_KEY)" "$(value ANON_KEY)"
 
 set +e
 (cd apps/web && E2E_BASE_URL=http://localhost:3000 E2E_ARTIFACTS_DIR="$ARTIFACTS" npx playwright test "$@")

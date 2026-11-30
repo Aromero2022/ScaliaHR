@@ -10,7 +10,8 @@ import { tooManyRequestsText, waitText } from "@/lib/rate-limit-message";
 /**
  * D28 — every attempt spends a token of public.rate_limit_consume(), called
  * through prisma_app so it works before a session exists and no Data API
- * client can touch the buckets. Login, MFA and tenant creation fail closed:
+ * client can touch the buckets. Login, MFA, tenant creation and the
+ * unsubscribe link (D59, PR 4) fail closed:
  * if the limiter cannot answer, the attempt is refused. The rest fail open,
  * so a database hiccup does not stop ordinary work.
  */
@@ -23,6 +24,8 @@ export const RATE_LIMITS = {
   login: { maxTokens: 5, windowSeconds: 60, failClosed: true },
   mfa_verify: { maxTokens: 5, windowSeconds: 60, failClosed: true },
   tenant_create: { maxTokens: 3, windowSeconds: 3600, failClosed: true },
+  // D59 (PR 4): an email's unsubscribe link, without a session: per client IP.
+  unsubscribe: { maxTokens: 10, windowSeconds: 60, failClosed: true },
   // Per signed-in user; each tenant can change these from Admin Center.
   write: { maxTokens: 30, windowSeconds: 60, failClosed: false },
   api: { maxTokens: 30, windowSeconds: 60, failClosed: false },
@@ -114,6 +117,15 @@ export async function limitWrite(): Promise<string | null> {
 export async function limitRead(): Promise<string | null> {
   const result = await consumeForCaller("api");
   return result.allowed ? null : rateLimitMessage(result);
+}
+
+/**
+ * D59 (PR 4): first line of the unsubscribe page's action and of its
+ * one-click route, which have no session: one token from the client IP, and
+ * refused if the limiter cannot answer.
+ */
+export async function limitUnsubscribe(): Promise<RateLimitResult> {
+  return consumeRateLimit("unsubscribe", ["ip", await clientIp()]);
 }
 
 /** First line of every HTTP route: the 429 to return, or null to go on. */

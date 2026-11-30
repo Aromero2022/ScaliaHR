@@ -18,6 +18,14 @@
     "./log-masks": {
       "types": "./dist/log-masks.d.ts",
       "default": "./dist/log-masks.js"
+    },
+    "./notification-events": {
+      "types": "./dist/notification-events.d.ts",
+      "default": "./dist/notification-events.js"
+    },
+    "./notification-links": {
+      "types": "./dist/notification-links.d.ts",
+      "default": "./dist/notification-links.js"
     }
   },
   "scripts": {

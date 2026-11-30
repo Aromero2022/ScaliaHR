@@ -12,6 +12,8 @@ const MESSAGES = {
       footer: "Enviado por ScaliaHR en nombre de {tenant}.",
       ignore: "Si no esperabas este correo, puedes ignorarlo.",
       linkFallback: "Si el botón no funciona, copia y pega este enlace en tu navegador:",
+      unsubscribe: "Dejar de recibir este aviso por correo",
+      preferences: "Elegir qué avisos recibir",
     },
     invitation: {
       subject: "{tenant} te invitó a ScaliaHR",
@@ -40,6 +42,8 @@ const MESSAGES = {
       footer: "Sent by ScaliaHR on behalf of {tenant}.",
       ignore: "If you were not expecting this email, you can ignore it.",
       linkFallback: "If the button does not work, copy and paste this link into your browser:",
+      unsubscribe: "Stop getting this notice by email",
+      preferences: "Choose which notices you get",
     },
     invitation: {
       subject: "{tenant} invited you to ScaliaHR",

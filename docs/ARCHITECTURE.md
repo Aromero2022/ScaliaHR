@@ -1059,7 +1059,8 @@ pg-boss is pinned to the same exact version as the worker, and
   does not exist or is suspended (D21).
 
 **Worker:** `SMTP_HOST`, `SMTP_PORT`, `EMAIL_FROM` and `APP_BASE_URL` are
-required and validated with zod at start. Each job is parsed with the
+required and validated with zod at start. Since D59's PR 4,
+`NOTIFICATION_LINK_SECRET` is required too (it signs the unsubscribe links). Each job is parsed with the
 contract, branded, rendered and sent; a missing or suspended tenant completes
 the job as `dropped` without sending. Logs carry the job id and outcome, never
 addresses or links. An SMTP rejection that quotes the recipient is logged with
@@ -7115,10 +7116,12 @@ decided, including some items from "Not now":
     never leaves the app's domain. Phase 12 will add D58's authorized list
     of TEST and DEV here.
   - `notification_outbox_mark()` closes only pending rows, as `sent` or as
-    `failed`, with a code exactly when failed.
+    `failed`, with a code exactly when failed. PR 4 adds `suppressed`, also
+    with its code (see "Also: notification preferences and unsubscribing").
   - Delivery is at least once. If the process dies after the SMTP server
     accepts the message and before the mark, the retry sends it again. A
-    row that is no longer pending is never sent.
+    row that is no longer pending is never sent. Since PR 4 the retry sends
+    the same Message-ID (the row's id) and the same bytes.
   - Amending the D59 text above: email does not go through the `email.send`
     queue. The worker renders the `notification` template and sends it over
     the SMTP adapter itself, so no address is written to a job's payload,
@@ -7156,7 +7159,9 @@ decided, including some items from "Not now":
     `approve`. Until then no object applies a change on approval.
   - The inbox's reads and the D47 decision for assignees: PR 3.
   - Preferences, unsubscribing and a suppressed state for the outbox: PR 4.
-  - Retention of the outbox's closed rows: PR 4.
+    Done in PR 4 (see "Also: notification preferences and unsubscribing").
+  - Retention of the outbox's closed rows: PR 4. Done in PR 4: the claim
+    deletes them 90 days after they closed.
   - Resolving an RBP role without building each member's population: before
     the first customer, measured with a large group.
   - A request about a person who is later anonymized or deleted stays open:
@@ -7172,7 +7177,8 @@ decided, including some items from "Not now":
     id-only notice. PR 3 moved it to the first change flow (see "Also: the
     inbox «Mis pendientes»").
   - One notice per person and step for someone who is both approver and
-    contributor: PR 4, with the preferences.
+    contributor: PR 4, with the preferences. Done in PR 4: only the
+    approver's notice.
   - Reassigning a step whose approver leaves (Admin Center): Phase 11.
   - Reordering steps through a free position, and the publish function:
     PR 6.
@@ -7261,7 +7267,120 @@ PR 3 decided, including the reads that "Not now" left to it:
     inbox does not give. Until then the initiator cancels.
   - The helper's cost grows with each person's history: measured with k6
     before the first customer.
-  - Notices for a request that closed before they were sent: PR 4.
+  - Notices for a request that closed before they were sent: PR 4. Done in
+    PR 4: such a notice closes as `suppressed` with `request.closed`.
+
+**Also: notification preferences and unsubscribing (Phase 10, PR 4,
+2026-11-30; `supabase/migrations/20261130040000_d59_outbox_suppressed.sql`
+and `20261130050000_d59_notification_preferences.sql`).** What PR 4
+decided:
+
+- **One table, `notification_preferences`:** a person's row per event and
+  channel (email, push), and the company's default as a row with `user_id`
+  NULL. What applies is the person's choice, else the company's, else on.
+  `enabled` NULL means "as the company says". Rows are never deleted, so
+  going back to the company's default sets NULL.
+  - `tenant_id`, ENABLE + FORCE RLS and one policy per command (D25): a
+    person reads their own rows and the company's (an administrator does
+    not read other people's choices) and writes only their own; the
+    company's rows need `admin.manage_config` (edit), the Admin Center's
+    permission. A RESTRICTIVE policy refuses DELETE to every role.
+  - The foreign key `(tenant_id, user_id)` keeps the person in the tenant;
+    `(tenant_id, user_id, event_type, channel)` is unique with NULLS NOT
+    DISTINCT.
+  - Grants by column: authenticated and `prisma_app` read every column but
+    `unsubscribe_version`, insert `tenant_id, user_id, event_type, channel,
+    enabled` and update `enabled` only. anon, `worker_app` and
+    `email_enqueuer` get nothing. `users` is untouched (D47).
+  - The critical notice, `workflow.assigned` (what the person has to
+    approve, a delegation included), cannot be turned off: a CHECK refuses
+    `enabled = false` for it on either channel, for the person, the company
+    and the table's owner alike, and its email carries no unsubscribe link.
+    The other seven can be turned off.
+  - The events are the outbox's eight, in `@scaliahr/email/notification-events`
+    for the worker and the web; tests compare that list with both CHECKs.
+- **The worker honours them at delivery,** not at claim, so a retry sees the
+  latest choice. `notification_delivery()` gains `suppress_code` and
+  `unsubscribe_version` as its last columns, so a worker of the previous
+  version still reads the ones it knows (D22). A row closes as `suppressed`,
+  a new value of the outbox's status added in its own migration, with:
+  - `request.closed` when the assignment an `assigned` or `contributor`
+    notice announces is no longer live: the step ended, the request closed
+    or it was sent back;
+  - `preference.off` when what applies to the person is off, never for the
+    critical notice.
+  - `error_code` now holds the code of a failed or a suppressed row.
+- **Both channels:** the engine writes each notice for email and for push,
+  so the push choice has an effect. With the local adapter "on" means the
+  adapter receives it; devices come with Phase 23's provider. A person who
+  is both approver and contributor of a step gets one notice, as approver.
+- **Message-ID:** each email's Message-ID is `<outbox row id@domain of
+  EMAIL_FROM>`. A resend by retry has the same Message-ID and, since
+  everything in the email comes from the row, the same bytes, so the
+  receiving side can drop the copy.
+- **Unsubscribing without a session:** every non-critical email carries a
+  link to `/unsubscribe?t=…` on the tenant's subdomain, plus
+  `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`
+  (RFC 8058) to `/unsubscribe/one-click`.
+  - The token is `v1.<payload>.<signature>`: an HMAC-SHA256 with
+    `NOTIFICATION_LINK_SECRET` (at least 32 random bytes, server side only;
+    the worker signs and the web checks, compared in constant time) over the
+    outbox row's id, its event, the person's unsubscribe version and an
+    expiry 30 days after the row was written. It carries no personal data.
+    The worker refuses to start without the secret; the web validates it on
+    use, and a missing one is an error with the request id, never "invalid
+    link".
+  - Single use per person and event: the link carries the version, and
+    using it moves the version on, so every outstanding link of that person
+    and event stops working. A replay could only turn the email off again.
+  - `public.notification_unsubscribe()` is the only write without a
+    session: SECURITY DEFINER, empty `search_path`, EXECUTE for `prisma_app`
+    only. It takes the tenant and the person from the real outbox row and
+    checks everything again: an email row of that event, not the critical
+    one, less than 30 days old, of the host's tenant (D21), an active tenant
+    and person, and the current version. Every refusal is the same
+    `invalid`. It audits `NOTIFICATION_UNSUBSCRIBED` as the person: since
+    `write_audit_log()` needs a session (D25), the entry is written in the
+    function, a second exception after ARCO's (D10).
+  - Opening the link changes nothing, because mail scanners open links: the
+    page checks the token and asks to confirm. The Server Action spends a
+    token of a per-IP bucket (`unsubscribe`, 10 a minute, fail closed,
+    D28), validates the form with zod, checks the token, calls the function
+    and redirects to the result, so the token leaves the address bar. The
+    one-click route takes RFC 8058's exact body, answers 200 whether the
+    link held or not, 429 when limited, and the safe error with the request
+    id when something fails (D27).
+  - `/unsubscribe` is public in the middleware, and its pages carry
+    `Referrer-Policy: no-referrer`, `Cache-Control: no-store` and
+    `X-Robots-Tag: noindex`. Amending D38: the one-click POST comes without
+    an Origin, so the same-origin check does not apply to it; the signed
+    token authorizes it and it reads no cookie.
+- **Pages:** `/profile/notifications` («Avisos», linked from «Mi perfil» and
+  from every notice's footer) and `/admin-center/notifications` («Avisos de
+  la empresa», `admin.manage_config` edit and AAL2) share one form: a group
+  per notice with a select per channel, the critical notice shown as always
+  on, one primary button. Saving runs through `prisma_app` with the
+  session's claims, so RLS applies and the database takes the tenant and
+  the person from the claims, and it is audited
+  (`NOTIFICATION_PREFERENCES_UPDATED`, `NOTIFICATION_DEFAULTS_UPDATED`). The
+  person's page and action are in the `authz-coverage` allowlist, as
+  `profile` is.
+- **Retention:** the claim deletes rows that closed more than 90 days ago,
+  longer than a link lives (the function needs the row).
+- **Accepted:** a per-tenant restore (D23) can bring back an older version,
+  which can only turn an email off; during a rollout an old worker sends
+  without looking at preferences (D22); the token sits in a URL, which our
+  logs drop (D27) but the access log of Phase 23's proxy would keep.
+- **Still open, with where each one enters:**
+  - Rotating `NOTIFICATION_LINK_SECRET` with two keys, DKIM over the
+    List-Unsubscribe headers, and checking that Resend keeps a custom
+    Message-ID: Phase 23.
+  - The in-app channel, one link to stop every non-critical email, and an
+    administrator's view of someone's choices: with their first need.
+  - Invitations and password resets (`email.send`) stay outside the
+    preferences: they are not notices.
+  - Whether the critical notices are exempt from the LFPDPPP objection is
+    for legal counsel to confirm (compliance table).
 
 ---
 

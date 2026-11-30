@@ -69,6 +69,29 @@ describe("templates", () => {
     expect(r.text).toContain("Ver en ScaliaHR");
   });
 
+  it("adds the footer's unsubscribe and preferences links only when the notice carries them (D59, PR 4)", async () => {
+    const plain = await renderEmail(notification, null, APP);
+    expect(plain.text).not.toContain("Dejar de recibir este aviso por correo");
+    expect(plain.text).not.toContain("Elegir qué avisos recibir");
+    const links = {
+      unsubscribeUrl: "http://acme.localhost:3000/unsubscribe?t=v1.abc.def",
+      preferencesUrl: "http://acme.localhost:3000/profile/notifications",
+    };
+    const both = await renderEmail({ ...notification, data: { ...notification.data, ...links } }, null, APP);
+    expect(both.html).toContain('href="http://acme.localhost:3000/unsubscribe?t=v1.abc.def"');
+    expect(both.html).toContain('href="http://acme.localhost:3000/profile/notifications"');
+    expect(both.text).toContain("Dejar de recibir este aviso por correo");
+    const onlyPreferences = await renderEmail(
+      { ...notification, data: { ...notification.data, preferencesUrl: links.preferencesUrl } },
+      { tenantName: "Acme Corp", locale: "en" },
+      APP,
+    );
+    expect(onlyPreferences.text).toContain("Choose which notices you get");
+    expect(onlyPreferences.text).not.toContain("Stop getting this notice by email");
+    // The other templates never get them.
+    expect((await renderEmail(reset, null, APP)).text).not.toContain("Elegir qué avisos recibir");
+  });
+
   it("falls back to the tenant's platform locale, then Spanish", async () => {
     const en = await renderEmail(reset, { tenantName: "Acme Corp", locale: "en" }, APP);
     expect(en.subject).toBe("Reset your Acme Corp password");
@@ -136,6 +159,11 @@ describe("links", () => {
 
   it("refuses to render a job whose link leaves the app", async () => {
     const evil = { ...reset, data: { ...reset.data, resetUrl: "https://evil.example/reset" } };
+    await expect(renderEmail(evil, null, APP)).rejects.toThrow(/outside the app origin/);
+  });
+
+  it.each(["unsubscribeUrl", "preferencesUrl"] as const)("refuses a notice whose %s leaves the app", async (key) => {
+    const evil = { ...notification, data: { ...notification.data, [key]: "https://evil.example/unsubscribe" } };
     await expect(renderEmail(evil, null, APP)).rejects.toThrow(/outside the app origin/);
   });
 });

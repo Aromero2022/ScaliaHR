@@ -16,6 +16,9 @@ const ALLOWLIST = new Set([
   "inbox/page.tsx",
   "inbox/[requestId]/page.tsx",
   "inbox/actions.ts",
+  // D59 (PR 4): each person's own notices; RLS lets them read and write only their own rows
+  "profile/notifications/page.tsx",
+  "profile/notifications/actions.ts",
 ]);
 
 function relPath(abs: string): string {

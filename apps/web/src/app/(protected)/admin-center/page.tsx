@@ -134,11 +134,18 @@ export default async function AdminCenterPage() {
             {t.subheading}
           </p>
         </div>
-        {rolesPerm.allowed && (
-          <ButtonLink href="/admin-center/manage-roles" variant="secondary">
-            {t.manageRoles}
-          </ButtonLink>
-        )}
+        <div className="flex flex-wrap gap-3">
+          {configPerm.allowed && (
+            <ButtonLink href="/admin-center/notifications" variant="secondary">
+              {messages.notifications.adminLink}
+            </ButtonLink>
+          )}
+          {rolesPerm.allowed && (
+            <ButtonLink href="/admin-center/manage-roles" variant="secondary">
+              {t.manageRoles}
+            </ButtonLink>
+          )}
+        </div>
       </div>
 
       {/* Stats Grid */}
@@ -236,7 +243,8 @@ export default async function AdminCenterPage() {
                           : ""}
                       </p>
                       {a.diff && Object.keys(a.diff).length > 0 && (
-                        <pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap break-all rounded-sm bg-surface px-2 py-1 text-xs text-fg-subtle">
+                        // tabIndex: a long change (the notices' defaults, D59 PR 4) scrolls, and a scrolling region must be reachable by keyboard.
+                        <pre tabIndex={0} className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap break-all rounded-sm bg-surface px-2 py-1 text-xs text-fg-subtle">
                           {JSON.stringify(a.diff, null, 2)}
                         </pre>
                       )}

@@ -372,7 +372,7 @@ jobs:
               echo "::error::$image runs as root"
               exit 1
             fi
-            if docker image inspect -f '{{json .Config.Env}}' "$image" | grep -E -i 'DATABASE_URL|SERVICE_ROLE|JWT_SECRET|PASSWORD|ANON_KEY'; then
+            if docker image inspect -f '{{json .Config.Env}}' "$image" | grep -E -i 'DATABASE_URL|SERVICE_ROLE|JWT_SECRET|PASSWORD|ANON_KEY|NOTIFICATION_LINK_SECRET'; then
               echo "::error::$image bakes a secret into its environment"
               exit 1
             fi

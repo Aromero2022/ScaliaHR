@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import type { PgBoss } from "pg-boss";
-import { createSmtpTransport, type EmailTransport } from "@scaliahr/email";
+import { createSmtpTransport, verifyUnsubscribeToken, type EmailTransport } from "@scaliahr/email";
 import { brandingFromDb } from "../../src/email.js";
 import {
   formatMoment,
@@ -23,6 +23,12 @@ import { startWorker } from "../../src/worker.js";
  * adapter, the tenant's time zone in the email, no personal data in the logs,
  * the claim's lease and SKIP LOCKED, and worker_app reaching nothing but its
  * own functions and pg-boss.
+ *
+ * PR 4: preferences (the person's, else the company's, else on) suppress a
+ * row and never the critical workflow.assigned; an assignment notice whose
+ * assignment is no longer live is suppressed too; the email's Message-ID is
+ * the row's id on every attempt; non-critical emails carry a signed
+ * unsubscribe link and the RFC 8058 headers; closed rows go after 90 days.
  */
 
 function localUrl(name: string): string {
@@ -63,13 +69,74 @@ async function messagesTo(address: string): Promise<{ ID: string; Subject: strin
   return ((await res.json()) as { messages: { ID: string; Subject: string }[] }).messages;
 }
 
-async function addRow(options: { channel?: "email" | "push"; recipientId?: string; tenant?: string; createdAt?: string } = {}): Promise<string> {
-  const { rows } = await admin.query<{ id: string }>(
-    `INSERT INTO public.notification_outbox (tenant_id, recipient_user_id, channel, event_type, created_at)
-     VALUES ($1, $2, $3, 'workflow.assigned', coalesce($4::timestamptz, now())) RETURNING id`,
-    [options.tenant ?? tenantId, options.recipientId ?? recipient.id, options.channel ?? "email", options.createdAt ?? null],
+// workflow.approved by default: a non-critical notice that needs no live assignment.
+// With a requestId (see addAssignment) the request's foreign key is bypassed.
+async function addRow(
+  options: { channel?: "email" | "push"; recipientId?: string; tenant?: string; createdAt?: string; event?: string; requestId?: string } = {},
+): Promise<string> {
+  await admin.query("BEGIN");
+  try {
+    if (options.requestId) await admin.query("SET LOCAL session_replication_role = replica");
+    const { rows } = await admin.query<{ id: string }>(
+      `INSERT INTO public.notification_outbox (tenant_id, recipient_user_id, channel, event_type, workflow_request_id, created_at)
+       VALUES ($1, $2, $3, $4, $5, coalesce($6::timestamptz, now())) RETURNING id`,
+      [
+        options.tenant ?? tenantId,
+        options.recipientId ?? recipient.id,
+        options.channel ?? "email",
+        options.event ?? "workflow.approved",
+        options.requestId ?? null,
+        options.createdAt ?? null,
+      ],
+    );
+    await admin.query("COMMIT");
+    return rows[0].id;
+  } catch (error) {
+    await admin.query("ROLLBACK");
+    throw error;
+  }
+}
+
+/**
+ * A live (or released) assignment of the recipient on a request, so an
+ * assignment notice is deliverable. The request's own rows are not needed by
+ * notification_delivery, so the foreign keys are bypassed here only.
+ */
+async function addAssignment(kind: "approver" | "contributor", released = false): Promise<string> {
+  const requestId = randomUUID();
+  await admin.query("BEGIN");
+  try {
+    await admin.query("SET LOCAL session_replication_role = replica");
+    await admin.query(
+      `INSERT INTO public.workflow_request_assignees (tenant_id, request_id, step_position, kind, assignee_type, user_id, released_at)
+       VALUES ($1, $2, 1, $3, 'person', $4, CASE WHEN $5 THEN now() END)`,
+      [tenantId, requestId, kind, recipient.id, released],
+    );
+    await admin.query("COMMIT");
+  } catch (error) {
+    await admin.query("ROLLBACK");
+    throw error;
+  }
+  return requestId;
+}
+
+async function setPreference(userId: string | null, event: string, channel: "email" | "push", enabled: boolean | null): Promise<void> {
+  await admin.query(
+    `INSERT INTO public.notification_preferences (tenant_id, user_id, event_type, channel, enabled)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (tenant_id, user_id, event_type, channel) DO UPDATE SET enabled = EXCLUDED.enabled`,
+    [tenantId, userId, event, channel, enabled],
   );
-  return rows[0].id;
+}
+
+const deliver = (id: string) => handleNotificationJob({ id, data: { outboxId: id }, retryCount: 0, retryLimit: 5 }, deps, QUEUES.notification);
+
+type MailpitMessage = { ID: string; MessageID: string; Subject: string; Text: string; HTML: string };
+async function message(id: string): Promise<MailpitMessage> {
+  return (await (await fetch(`${mailpitUrl}/api/v1/message/${id}`)).json()) as MailpitMessage;
+}
+async function headersOf(id: string): Promise<Record<string, string[]>> {
+  return (await (await fetch(`${mailpitUrl}/api/v1/message/${id}/headers`)).json()) as Record<string, string[]>;
 }
 
 async function row(id: string): Promise<{ status: string; error_code: string | null; processed: boolean; relayed: boolean }> {
@@ -131,7 +198,7 @@ beforeAll(async () => {
 
   const config = {
     databaseUrl: workerUrl,
-    email: { smtp: { host: "127.0.0.1", port: smtpPort }, from: "no-reply@scaliahr.localhost", appBaseUrl: APP },
+    email: { smtp: { host: "127.0.0.1", port: smtpPort }, from: "no-reply@scaliahr.localhost", appBaseUrl: APP, linkSecret: "test-link-secret-0000000000000000000000000000000" },
     backupDir: "/nonexistent",
   };
   const push = {
@@ -149,6 +216,7 @@ beforeAll(async () => {
     push,
     from: config.email.from,
     appBaseUrl: APP,
+    linkSecret: config.email.linkSecret,
   };
 });
 
@@ -168,6 +236,8 @@ afterAll(async () => {
   } finally {
     try {
       await admin.query("DELETE FROM public.notification_outbox WHERE tenant_id = ANY($1)", [[tenantId, suspendedId]]);
+      await admin.query("DELETE FROM public.notification_preferences WHERE tenant_id = ANY($1)", [[tenantId, suspendedId]]);
+      await admin.query("DELETE FROM public.workflow_request_assignees WHERE tenant_id = ANY($1)", [[tenantId, suspendedId]]);
       await admin.query("DELETE FROM public.users WHERE tenant_id = ANY($1)", [[tenantId, suspendedId]]);
       await admin.query("DELETE FROM public.system_configurations WHERE tenant_id = $1", [tenantId]);
       await admin.query("DELETE FROM public.tenants WHERE id = ANY($1)", [[tenantId, suspendedId]]);
@@ -200,11 +270,141 @@ describe("outbox relay and notification.deliver (D59)", () => {
     const found = await messagesTo(recipient.email);
     mailpitIds.push(...found.map((m) => m.ID));
     expect(found).toHaveLength(1);
-    expect(found[0].Subject).toBe("Tienes una solicitud por aprobar");
-    const message = (await (await fetch(`${mailpitUrl}/api/v1/message/${found[0].ID}`)).json()) as { Text: string; HTML: string };
+    expect(found[0].Subject).toBe("Tu solicitud fue aprobada");
+    const sent = await message(found[0].ID);
     const { rows } = await admin.query<{ created_at: Date }>("SELECT created_at FROM public.notification_outbox WHERE id = $1", [id]);
-    expect(message.Text).toContain(formatMoment(rows[0].created_at, "America/Tijuana", "es"));
-    expect(message.HTML).toContain(`http://${slug}.localhost:3000/inbox`);
+    expect(sent.Text).toContain(formatMoment(rows[0].created_at, "America/Tijuana", "es"));
+    expect(sent.HTML).toContain(`http://${slug}.localhost:3000/inbox`);
+    // PR 4: the row's id is the Message-ID; the footer links to unsubscribing and the preferences.
+    expect(sent.MessageID).toBe(`${id}@scaliahr.localhost`);
+    expect(sent.HTML).toContain(`http://${slug}.localhost:3000/profile/notifications`);
+    expect(sent.Text).toContain("Dejar de recibir este aviso por correo");
+  });
+
+  it("signs a single unsubscribe link per notice, with the RFC 8058 headers, and none on the critical notice", async () => {
+    const id = await addRow({ event: "workflow.commented" });
+    expect(await deliver(id)).toBe("sent");
+    const [found] = (await messagesTo(recipient.email)).filter((m) => m.Subject === "Hay un comentario en tu solicitud");
+    mailpitIds.push(found.ID);
+    const headers = await headersOf(found.ID);
+    expect(headers["List-Unsubscribe-Post"]).toEqual(["List-Unsubscribe=One-Click"]);
+    const oneClick = new URL(/^<(.+)>$/.exec(headers["List-Unsubscribe"][0])![1]);
+    expect(`${oneClick.origin}${oneClick.pathname}`).toBe(`http://${slug}.localhost:3000/unsubscribe/one-click`);
+    const token = oneClick.searchParams.get("t");
+    const { rows } = await admin.query<{ created_at: Date }>("SELECT created_at FROM public.notification_outbox WHERE id = $1", [id]);
+    expect(verifyUnsubscribeToken(token, deps.linkSecret)).toEqual({
+      outboxId: id,
+      eventType: "workflow.commented",
+      version: 0,
+      expiresAt: Math.floor(rows[0].created_at.getTime() / 1000) + 30 * 24 * 3600,
+    });
+    // The page link in the body carries the same token; another key does not verify it.
+    const sent = await message(found.ID);
+    expect(sent.HTML.replaceAll("&amp;", "&")).toContain(`http://${slug}.localhost:3000/unsubscribe?t=${token}`);
+    expect(verifyUnsubscribeToken(token, "another-secret-000000000000000000000000000000")).toBeNull();
+
+    const requestId = await addAssignment("approver");
+    const critical = await addRow({ event: "workflow.assigned", requestId });
+    expect(await deliver(critical)).toBe("sent");
+    const [assigned] = (await messagesTo(recipient.email)).filter((m) => m.Subject === "Tienes una solicitud por aprobar");
+    mailpitIds.push(assigned.ID);
+    const criticalHeaders = await headersOf(assigned.ID);
+    expect(criticalHeaders["List-Unsubscribe"]).toBeUndefined();
+    expect(criticalHeaders["List-Unsubscribe-Post"]).toBeUndefined();
+    const criticalMessage = await message(assigned.ID);
+    expect(criticalMessage.HTML).not.toContain("/unsubscribe");
+    expect(criticalMessage.MessageID).toBe(`${critical}@scaliahr.localhost`);
+  });
+
+  it("suppresses what the person or else the company turned off, on each channel, and never the critical notice", async () => {
+    const before = pushed.length;
+    // The company turns workflow.cancelled off by email; the person has no choice of their own.
+    await setPreference(null, "workflow.cancelled", "email", false);
+    const byCompany = await addRow({ event: "workflow.cancelled" });
+    expect(await deliver(byCompany)).toBe("suppressed:preference.off");
+    expect(await row(byCompany)).toEqual({ status: "suppressed", error_code: "preference.off", processed: true, relayed: false });
+    // The person's choice wins over the company's.
+    await setPreference(recipient.id, "workflow.cancelled", "email", true);
+    expect(await deliver(await addRow({ event: "workflow.cancelled" }))).toBe("sent");
+    // Back to the company's (NULL): off again.
+    await setPreference(recipient.id, "workflow.cancelled", "email", null);
+    expect(await deliver(await addRow({ event: "workflow.cancelled" }))).toBe("suppressed:preference.off");
+    // Each channel on its own: push off does not stop the email, and the adapter is not called.
+    await setPreference(recipient.id, "workflow.rejected", "push", false);
+    expect(await deliver(await addRow({ event: "workflow.rejected", channel: "push" }))).toBe("suppressed:preference.off");
+    expect(pushed.length).toBe(before);
+    expect(await deliver(await addRow({ event: "workflow.rejected" }))).toBe("sent");
+    // The critical notice cannot be turned off, by the person or the company, on any channel.
+    for (const [who, channel] of [[recipient.id, "email"], [null, "email"], [recipient.id, "push"], [null, "push"]] as const) {
+      await expect(setPreference(who, "workflow.assigned", channel, false)).rejects.toMatchObject({ code: "23514" });
+    }
+    const found = await messagesTo(recipient.email);
+    mailpitIds.push(...found.map((m) => m.ID));
+    expect(found.filter((m) => m.Subject === "Se canceló una solicitud")).toHaveLength(1);
+  });
+
+  it("signs the person's current unsubscribe version, for that event by email only", async () => {
+    // As after two unsubscribes the person turned back on: version 2, back to the company's choice.
+    await admin.query(
+      `INSERT INTO public.notification_preferences (tenant_id, user_id, event_type, channel, enabled, unsubscribe_version)
+       VALUES ($1, $2, 'workflow.cc', 'email', NULL, 2)`,
+      [tenantId, recipient.id],
+    );
+    const id = await addRow({ event: "workflow.cc" });
+    expect(await deliver(id)).toBe("sent");
+    const [found] = (await messagesTo(recipient.email)).filter((m) => m.Subject === "Se aprobó un paso de una solicitud");
+    mailpitIds.push(found.ID);
+    const oneClick = new URL(/^<(.+)>$/.exec((await headersOf(found.ID))["List-Unsubscribe"][0])![1]);
+    expect(verifyUnsubscribeToken(oneClick.searchParams.get("t"), deps.linkSecret)).toMatchObject({ outboxId: id, eventType: "workflow.cc", version: 2 });
+  });
+
+  it("suppresses as request.closed before looking at preferences", async () => {
+    await setPreference(recipient.id, "workflow.contributor", "email", false);
+    const id = await addRow({ event: "workflow.contributor", requestId: randomUUID() });
+    expect(await deliver(id)).toBe("suppressed:request.closed");
+  });
+
+  it("suppresses an assignment notice whose assignment is no longer live", async () => {
+    // No assignment at all, or a released one (the step ended, the request closed or was sent back).
+    expect(await deliver(await addRow({ event: "workflow.assigned", requestId: randomUUID() }))).toBe("suppressed:request.closed");
+    const released = await addAssignment("approver", true);
+    expect(await deliver(await addRow({ event: "workflow.assigned", requestId: released }))).toBe("suppressed:request.closed");
+    // An approver's assignment does not keep a contributor's notice alive, nor the other way round.
+    const asApprover = await addAssignment("approver");
+    const contributorNotice = await addRow({ event: "workflow.contributor", requestId: asApprover });
+    expect(await deliver(contributorNotice)).toBe("suppressed:request.closed");
+    expect(await row(contributorNotice)).toMatchObject({ status: "suppressed", error_code: "request.closed" });
+    const asContributor = await addAssignment("contributor");
+    expect(await deliver(await addRow({ event: "workflow.contributor", requestId: asContributor, channel: "push" }))).toBe("sent");
+  });
+
+  it("sends a retried row with the same Message-ID and the same bytes", async () => {
+    const id = await addRow({ event: "workflow.sent_back" });
+    expect(await deliver(id)).toBe("sent");
+    // As if the process died after the SMTP server accepted it and before the mark.
+    await admin.query("UPDATE public.notification_outbox SET status = 'pending', processed_at = NULL WHERE id = $1", [id]);
+    expect(await deliver(id)).toBe("sent");
+    const copies = (await messagesTo(recipient.email)).filter((m) => m.Subject === "Tu solicitud fue devuelta");
+    mailpitIds.push(...copies.map((m) => m.ID));
+    expect(copies).toHaveLength(2);
+    const [one, two] = await Promise.all(copies.map((m) => message(m.ID)));
+    expect(one.MessageID).toBe(`${id}@scaliahr.localhost`);
+    expect(two.MessageID).toBe(one.MessageID);
+    expect(two.HTML).toBe(one.HTML);
+    expect(two.Text).toBe(one.Text);
+  });
+
+  it("deletes rows that closed more than 90 days ago, and only those", async () => {
+    const old = await addRow();
+    const recent = await addRow();
+    await admin.query(
+      `UPDATE public.notification_outbox SET status = 'sent', processed_at = now() - CASE WHEN id = $1 THEN interval '91 days' ELSE interval '89 days' END
+       WHERE id = ANY($2)`,
+      [old, [old, recent]],
+    );
+    await relay.tick();
+    const { rows } = await admin.query<{ id: string }>("SELECT id FROM public.notification_outbox WHERE id = ANY($1)", [[old, recent]]);
+    expect(rows.map((r) => r.id)).toEqual([recent]);
   });
 
   it("never sends a row twice: a later job for it is skipped", async () => {
@@ -258,8 +458,8 @@ describe("outbox relay and notification.deliver (D59)", () => {
     expect(pushed.at(-1)).toEqual({
       tenantId,
       recipientUserId: recipient.id,
-      eventType: "workflow.assigned",
-      title: "Tienes una solicitud por aprobar",
+      eventType: "workflow.approved",
+      title: "Tu solicitud fue aprobada",
       url: `http://${slug}.localhost:3000/inbox`,
     });
   });
@@ -304,9 +504,11 @@ describe("outbox relay and notification.deliver (D59)", () => {
     expect(await row(id)).toEqual({ status: "failed", error_code: "outbox.expired", processed: true, relayed: false });
   });
 
-  it("marks only pending rows, and only as sent or failed", async () => {
+  it("marks only pending rows, and only as sent, failed or suppressed with a code", async () => {
     const id = await addRow();
     await expect(workerDb.query("SELECT public.notification_outbox_mark($1, 'pending', NULL)", [id])).rejects.toMatchObject({ code: "22023" });
+    // Suppressed and failed carry a code; sent never does.
+    await expect(workerDb.query("SELECT public.notification_outbox_mark($1, 'suppressed', NULL)", [id])).rejects.toMatchObject({ code: "23514" });
     expect((await workerDb.query("SELECT public.notification_outbox_mark($1, 'failed', 'smtp.error') AS m", [id])).rows).toEqual([{ m: true }]);
     expect((await workerDb.query("SELECT public.notification_outbox_mark($1, 'sent', NULL) AS m", [id])).rows).toEqual([{ m: false }]);
     expect(await row(id)).toMatchObject({ status: "failed", error_code: "smtp.error" });
@@ -316,7 +518,7 @@ describe("outbox relay and notification.deliver (D59)", () => {
     expect(logs.length).toBeGreaterThan(0);
     for (const line of logs) {
       // The SMTP reply quotes the address: it is never logged, not even masked.
-      for (const secret of [recipient.email, inactive.email, "Rita", "Receptora", "mailbox unavailable"]) {
+      for (const secret of [recipient.email, inactive.email, "Rita", "Receptora", "mailbox unavailable", "unsubscribe", "v1."]) {
         expect(line, line).not.toContain(secret);
       }
     }
@@ -381,6 +583,8 @@ describe("outbox relay and notification.deliver (D59)", () => {
       "SELECT 1 FROM public.users LIMIT 1",
       "SELECT 1 FROM public.workflow_requests LIMIT 1",
       "SELECT 1 FROM public.workflow_request_assignees LIMIT 1",
+      "SELECT 1 FROM public.notification_preferences LIMIT 1",
+      "SELECT public.notification_unsubscribe('x', gen_random_uuid(), 'workflow.approved', 0)",
       "SELECT public.tenant_time_zone(gen_random_uuid())",
       "SELECT public.workflow_approve(gen_random_uuid(), NULL)",
       "UPDATE public.notification_outbox SET status = 'sent'",

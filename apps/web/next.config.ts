@@ -12,6 +12,13 @@ const nextConfig: NextConfig = {
   // D29: no source maps in the browser build; stack traces stay on the server.
   productionBrowserSourceMaps: false,
 
+  // tsconfig.json points some @scaliahr/email subpaths at their sources, which
+  // import their siblings as ".js" (NodeNext): resolve those to the ".ts" file.
+  webpack(config) {
+    config.resolve.extensionAlias = { ...config.resolve.extensionAlias, ".js": [".ts", ".tsx", ".js"] };
+    return config;
+  },
+
   async headers() {
     return [
       {
@@ -39,6 +46,17 @@ const nextConfig: NextConfig = {
             value:
               "camera=(), microphone=(), geolocation=(), payment=(), usb=(), bluetooth=()",
           },
+        ],
+      },
+      {
+        // D59 (PR 4): the unsubscribe link's token is in the URL. It is never
+        // sent as a Referer, never cached and never indexed. After the
+        // catch-all, so its Referrer-Policy wins.
+        source: "/unsubscribe/:path*",
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "Cache-Control", value: "no-store" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
         ],
       },
     ];

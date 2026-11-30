@@ -127,10 +127,11 @@ async function log(id: string): Promise<{ action: string; actor_user_id: string;
   return rows;
 }
 
+// The email rows: since PR 4 every notice is also written for push, which "notices (D59, PR 4)" checks.
 async function outbox(id: string): Promise<{ recipient_user_id: string; event_type: string; channel: string; status: string }[]> {
   const { rows } = await db.query(
     `SELECT recipient_user_id, event_type, channel::text, status::text FROM public.notification_outbox
-     WHERE workflow_request_id = $1 ORDER BY created_at, event_type, recipient_user_id`,
+     WHERE workflow_request_id = $1 AND channel = 'email' ORDER BY created_at, event_type, recipient_user_id`,
     [id],
   );
   return rows;
@@ -203,6 +204,13 @@ beforeAll(async () => {
   await definition(a, "dead-end", [{ type: "person", user: approver.userId }, { type: "person", user: inactive.userId }]);
   // The same code in tenant B: another workflow.
   await definition(b, "person", [{ type: "person", user: b.manager.userId }]);
+  // PR 4: the step's approver is also named its contributor.
+  const both = await definition(a, "approver-and-contributor", [{ type: "person", user: groupOne.userId }]);
+  await db.query(
+    `INSERT INTO public.workflow_step_participants (tenant_id, step_id, participant_role, assignee_type, user_id)
+     SELECT $1, s.id, 'contributor', 'person', $2 FROM public.workflow_steps s WHERE s.definition_id = $3`,
+    [a.id, groupOne.userId, both],
+  );
 });
 
 // A test that fails half-way must not leave an open request that blocks the next ones.
@@ -750,5 +758,26 @@ describe("workflow engine: the web layer (D28, D31, D59)", () => {
     } finally {
       await db.query("DELETE FROM public.tenant_rate_limits WHERE tenant_id = $1", [a.id]);
     }
+  });
+});
+
+describe("notices (D59, PR 4)", () => {
+  it("writes every notice once per channel, email and push", async () => {
+    const id = await start(a, a.employee, "managers", a.employee.userId, "Dos canales");
+    await act(a, a.manager, "workflow_approve", id, null);
+    const { rows } = await db.query<{ recipient_user_id: string; event_type: string; channels: string[] }>(
+      `SELECT recipient_user_id, event_type, array_agg(channel::text ORDER BY channel::text) AS channels
+       FROM public.notification_outbox WHERE workflow_request_id = $1 GROUP BY 1, 2`,
+      [id],
+    );
+    // assigned (manager), contributor, cc and assigned (director): four notices, each on both channels.
+    expect(rows).toHaveLength(4);
+    for (const row of rows) expect(row.channels, `${row.event_type}:${row.recipient_user_id}`).toEqual(["email", "push"]);
+  });
+
+  it("tells a person who is both approver and contributor of a step once, as approver", async () => {
+    const id = await start(a, a.employee, "approver-and-contributor", a.employee.userId);
+    expect((await liveAssignees(id)).map((x) => `${x.kind}:${x.user_id}`)).toEqual([`approver:${groupOne.userId}`, `contributor:${groupOne.userId}`]);
+    expect(await outbox(id)).toEqual([{ recipient_user_id: groupOne.userId, event_type: "workflow.assigned", channel: "email", status: "pending" }]);
   });
 });
