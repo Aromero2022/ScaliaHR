@@ -20,14 +20,14 @@
 --   6. notification_outbox: closed to every role of the app until PR 2.
 --
 -- Every table has tenant_id, ENABLE + FORCE RLS, foreign keys within the same
--- tenant ((tenant_id, x) -> (tenant_id, id)) and no DELETE for anon or
--- authenticated (D46). Configuration is read and written with
+-- tenant ((tenant_id, x) -> (tenant_id, id)) and no DELETE for anon,
+-- authenticated or prisma_app (D46). Configuration is read and written with
 -- admin.manage_config (edit), the key of Admin Center's configuration (D59).
 -- D22: additive only (new types and tables), safe for the running image and
 -- the rollback image.
 
 -- ─── 1. Enums ───────────────────────────────────────────────────────────────
-CREATE TYPE public.workflow_definition_status AS ENUM ('draft', 'active', 'retired');
+CREATE TYPE public.workflow_definition_status AS ENUM ('draft', 'published', 'retired');
 -- Who approves a step, or who is a contributor or CC of it. The first value
 -- needs no target column.
 CREATE TYPE public.workflow_assignee_type AS ENUM (
@@ -38,7 +38,8 @@ CREATE TYPE public.workflow_request_status AS ENUM (
   'pending', 'sent_back', 'approved', 'rejected', 'cancelled'
 );
 -- submit and cancel are the initiator's (send or resend after a send back,
--- and withdraw); the other five are the approvers' and contributors'.
+-- and withdraw); approve, reject, send_back and delegate are the approver's;
+-- comment is anyone's on the request, contributors included.
 CREATE TYPE public.workflow_action_type AS ENUM (
   'submit', 'approve', 'reject', 'send_back', 'comment', 'delegate', 'cancel'
 );
@@ -68,13 +69,14 @@ CREATE TABLE public.workflow_definitions (
   CONSTRAINT workflow_definitions_tenant_id_id_object_type_key UNIQUE (tenant_id, id, object_type),
   CONSTRAINT workflow_definitions_published CHECK ((status = 'draft') = (published_at IS NULL)),
   CONSTRAINT workflow_definitions_retired CHECK ((status = 'retired') = (retired_at IS NOT NULL)),
+  CONSTRAINT workflow_definitions_retired_after_published CHECK (retired_at IS NULL OR retired_at >= published_at),
   CONSTRAINT workflow_definitions_deleted_draft CHECK (deleted_at IS NULL OR status = 'draft')
 );
 
 CREATE UNIQUE INDEX workflow_definitions_code_version_key
   ON public.workflow_definitions (tenant_id, code, version) WHERE deleted_at IS NULL;
-CREATE UNIQUE INDEX workflow_definitions_one_active_key
-  ON public.workflow_definitions (tenant_id, code) WHERE status = 'active';
+CREATE UNIQUE INDEX workflow_definitions_one_published_key
+  ON public.workflow_definitions (tenant_id, code) WHERE status = 'published';
 CREATE INDEX idx_workflow_definitions_tenant_status
   ON public.workflow_definitions (tenant_id, status);
 
@@ -154,19 +156,28 @@ CREATE TABLE public.workflow_step_participants (
   )
 );
 
+-- A participant appears once per step and role (NULLS NOT DISTINCT: the
+-- unused target columns are NULL).
+CREATE UNIQUE INDEX workflow_step_participants_once_key
+  ON public.workflow_step_participants (tenant_id, step_id, participant_role, assignee_type, role_id, group_id, user_id)
+  NULLS NOT DISTINCT WHERE deleted_at IS NULL;
 CREATE INDEX idx_workflow_step_participants_step ON public.workflow_step_participants (tenant_id, step_id);
 CREATE INDEX idx_workflow_step_participants_role ON public.workflow_step_participants (tenant_id, role_id);
 CREATE INDEX idx_workflow_step_participants_group ON public.workflow_step_participants (tenant_id, group_id);
 CREATE INDEX idx_workflow_step_participants_user ON public.workflow_step_participants (tenant_id, user_id);
 
 -- ─── 4. Requests ────────────────────────────────────────────────────────────
--- One request per changed object (object_type, object_id), pinned to the
--- definition version it started with; the composite key also pins its
--- object_type to the definition's. subject_user_id is the person the change
+-- One request per change: object_id is the id of the change itself, not of
+-- the person or record it changes, so a later change is another object and
+-- another request. Where the proposed change lives until it is approved, and
+-- how it is applied, is the engine's (PR 2).
+-- A request is pinned to the definition version it started with; the
+-- composite key also pins its object_type to the definition's. subject_user_id is the person the change
 -- is about: the managers of a step are resolved from that person.
 -- current_step_position is the step the request is at, or the one it closed at.
--- References to people and to the definition have no ON DELETE action: a
--- request and its log are never removed with them.
+-- References to people, requests and definitions are ON DELETE NO ACTION:
+-- deleting one that a row cites fails (23503). A request and its log leave
+-- only with their tenant, through the CASCADE of tenant_id.
 CREATE TABLE public.workflow_requests (
   id                    uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id             uuid        NOT NULL REFERENCES public.tenants (id) ON DELETE CASCADE,
@@ -232,7 +243,8 @@ CREATE INDEX idx_workflow_actions_delegate ON public.workflow_actions (tenant_id
 -- Written in the same transaction as the action that causes it and relayed
 -- by the worker (PR 2) to the email.send queue (D20) or the push adapter.
 -- It holds ids and the event type, no personal data: the worker builds the
--- message when it sends it. error_code is a safe code, never a raw message.
+-- message when it sends it. error_code admits only a lowercase identifier;
+-- the worker writes codes, never raw messages (D27).
 CREATE TABLE public.notification_outbox (
   id                  uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id           uuid        NOT NULL REFERENCES public.tenants (id) ON DELETE CASCADE,
@@ -363,8 +375,10 @@ CREATE POLICY workflow_requests_select ON public.workflow_requests
   USING (tenant_id = (SELECT public.requesting_tenant_id())
     AND initiator_user_id = (SELECT public.current_app_user_id()));
 
--- The log is read with its request. The RESTRICTIVE policy keeps UPDATE
--- closed even if a later grant opened it.
+-- The log is read with its request. The RESTRICTIVE policies, for every role
+-- (PUBLIC), keep UPDATE and DELETE closed even if a later grant opened them;
+-- only roles with BYPASSRLS (the migration owner, service_role) are outside
+-- RLS, as with audit_logs.
 CREATE POLICY workflow_actions_select ON public.workflow_actions
   FOR SELECT TO authenticated
   USING (tenant_id = (SELECT public.requesting_tenant_id())
@@ -372,10 +386,15 @@ CREATE POLICY workflow_actions_select ON public.workflow_actions
       SELECT 1 FROM public.workflow_requests r
       WHERE r.tenant_id = workflow_actions.tenant_id AND r.id = workflow_actions.request_id));
 CREATE POLICY workflow_actions_no_update ON public.workflow_actions
-  AS RESTRICTIVE FOR UPDATE TO anon, authenticated
+  AS RESTRICTIVE FOR UPDATE TO PUBLIC
   USING (false) WITH CHECK (false);
+CREATE POLICY workflow_actions_no_delete ON public.workflow_actions
+  AS RESTRICTIVE FOR DELETE TO PUBLIC
+  USING (false);
 
--- The outbox is the worker's (PR 2): no direct access for any role of the app.
+-- The outbox is the worker's (PR 2). No role of the app reaches it: anon and
+-- authenticated (and prisma_app, a member of authenticated) have no grant and
+-- this RESTRICTIVE policy; worker_app has no grant.
 CREATE POLICY notification_outbox_no_direct_access ON public.notification_outbox
   AS RESTRICTIVE FOR ALL TO anon, authenticated
   USING (false) WITH CHECK (false);
@@ -383,15 +402,22 @@ CREATE POLICY notification_outbox_no_direct_access ON public.notification_outbox
 -- ─── 8. Privileges ──────────────────────────────────────────────────────────
 -- Explicit, over the defaults: anon gets nothing; authenticated and
 -- prisma_app (a member of authenticated, under the same policies) get what
--- the policies above allow. UPDATE is limited to the columns a draft may
--- change. DELETE stays revoked (D46); TRUNCATE, TRIGGER, REFERENCES and
--- MAINTAIN too (D25).
+-- the policies above allow. INSERT and UPDATE are limited to the columns a
+-- draft may set: ids, states and timestamps other than updated_at and
+-- deleted_at come from the database. DELETE stays revoked (D46); TRUNCATE,
+-- TRIGGER, REFERENCES and MAINTAIN too (D25).
 REVOKE ALL ON public.workflow_definitions, public.workflow_steps, public.workflow_step_participants,
   public.workflow_requests, public.workflow_actions, public.notification_outbox
   FROM anon, authenticated, prisma_app;
 
-GRANT SELECT, INSERT ON public.workflow_definitions, public.workflow_steps, public.workflow_step_participants
+GRANT SELECT ON public.workflow_definitions, public.workflow_steps, public.workflow_step_participants
   TO authenticated, prisma_app;
+GRANT INSERT (tenant_id, code, version, name, description, object_type)
+  ON public.workflow_definitions TO authenticated, prisma_app;
+GRANT INSERT (tenant_id, definition_id, position, assignee_type, role_id, group_id, user_id)
+  ON public.workflow_steps TO authenticated, prisma_app;
+GRANT INSERT (tenant_id, step_id, participant_role, assignee_type, role_id, group_id, user_id)
+  ON public.workflow_step_participants TO authenticated, prisma_app;
 GRANT UPDATE (code, version, name, description, object_type, updated_at, deleted_at)
   ON public.workflow_definitions TO authenticated, prisma_app;
 GRANT UPDATE (position, assignee_type, role_id, group_id, user_id, updated_at, deleted_at)

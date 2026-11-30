@@ -1883,7 +1883,7 @@ enum workflow_assignee_type {
 
 enum workflow_definition_status {
   draft
-  active
+  published
   retired
 
   @@schema("public")

@@ -443,8 +443,8 @@ export const ENUM_LABELS = {
   arco_request_status: { pending: "Pendiente", in_progress: "En proceso", completed: "Completada", rejected: "Rechazada" },
   target_population_type: { all: "Todos", same_department: "Mismo departamento", direct_reports: "Reportes directos", self: "Solo lo propio" },
   rbp_action: { view: "Ver", edit: "Editar" },
-  // D59: workflows. A definition's states agree with "versión"; a request's and a notification's, with their nouns.
-  workflow_definition_status: { draft: "Borrador", active: "Publicada", retired: "Retirada" },
+  // D59: workflows. "Publicada" and "Retirada" agree with "versión" ("Borrador" is a noun); a request's and a notification's states, with their nouns.
+  workflow_definition_status: { draft: "Borrador", published: "Publicada", retired: "Retirada" },
   workflow_assignee_type: {
     direct_manager: "Jefe directo",
     second_manager: "Jefe del jefe directo",
