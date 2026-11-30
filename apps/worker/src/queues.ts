@@ -7,4 +7,6 @@ export const QUEUES = {
   deadLetter: "system.dead_letter",
   email: EMAIL_QUEUE,
   tenantExport: "backup.tenant_export",
+  // D59: one job per notification_outbox row, its id as the job's id.
+  notification: "notification.deliver",
 } as const;

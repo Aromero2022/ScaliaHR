@@ -4,9 +4,10 @@ import type { WorkerConfig } from "./config.js";
 import { exportTenant, TenantExportJob } from "./backup.js";
 import { brandingFromDb, deliverEmail } from "./email.js";
 import { errorFields, log } from "./log.js";
+import { handleNotificationJob, localPushAdapter, type PushAdapter } from "./notifications.js";
 import { QUEUES } from "./queues.js";
 
-export async function registerHandlers(boss: PgBoss, config: WorkerConfig): Promise<void> {
+export async function registerHandlers(boss: PgBoss, config: WorkerConfig, push: PushAdapter = localPushAdapter): Promise<void> {
   await boss.work(QUEUES.ping, async (jobs) => {
     for (const job of jobs) {
       log("info", "job.completed", { queue: QUEUES.ping, jobId: job.id });
@@ -32,6 +33,14 @@ export async function registerHandlers(boss: PgBoss, config: WorkerConfig): Prom
         log("error", "job.failed", { queue: QUEUES.email, jobId: job.id, tenantId, error: errorFields(error) });
         throw error;
       }
+    }
+  });
+
+  // D59: the outbox's notifications; the metadata carries the attempt, so the last one closes the row.
+  const notificationDeps = { ...deps, db: boss.getDb(), push };
+  await boss.work(QUEUES.notification, { includeMetadata: true }, async (jobs) => {
+    for (const job of jobs) {
+      await handleNotificationJob(job, notificationDeps, QUEUES.notification);
     }
   });
 
