@@ -40,8 +40,16 @@ export async function renderEmail(job: EmailJob, tenant: TenantBranding | null, 
       break;
     }
     case "notification": {
-      const actionUrl = job.data.actionUrl ? assertAppUrl(job.data.actionUrl, options.appBaseUrl) : undefined;
-      const safe = { ...job, data: { ...job.data, actionUrl } };
+      const app = (url: string | undefined) => (url ? assertAppUrl(url, options.appBaseUrl) : undefined);
+      const safe = {
+        ...job,
+        data: {
+          ...job.data,
+          actionUrl: app(job.data.actionUrl),
+          unsubscribeUrl: app(job.data.unsubscribeUrl),
+          preferencesUrl: app(job.data.preferencesUrl),
+        },
+      };
       element = <Notification job={safe} locale={locale} branding={branding} />;
       subject = job.data.title;
       break;

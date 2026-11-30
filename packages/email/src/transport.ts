@@ -7,6 +7,8 @@ export interface OutgoingEmail {
   html: string;
   text: string;
   headers?: Record<string, string>;
+  /** The Message-ID, angle brackets included; without it the transport makes one up. */
+  messageId?: string;
 }
 
 /**

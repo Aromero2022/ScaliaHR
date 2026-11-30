@@ -1,3 +1,4 @@
+import { NotificationLinkSecret } from "@scaliahr/email/notification-links";
 import { z } from "zod";
 
 const EnvSchema = z.object({
@@ -10,6 +11,8 @@ const EnvSchema = z.object({
   EMAIL_FROM: z.email(),
   // Origin of the web app: links in emails must stay on it or its tenant subdomains.
   APP_BASE_URL: z.url({ protocol: /^https?$/ }),
+  // D59 (PR 4): signs the unsubscribe links of non-critical notices; the web checks them with the same key.
+  NOTIFICATION_LINK_SECRET: NotificationLinkSecret,
   // Where per-tenant exports are written (D23): a volume locally, storage in Phase 23.
   BACKUP_DIR: z.string().startsWith("/", "must be an absolute path"),
 });
@@ -20,6 +23,7 @@ export interface WorkerConfig {
     smtp: { host: string; port: number };
     from: string;
     appBaseUrl: string;
+    linkSecret: string;
   };
   backupDir: string;
 }
@@ -40,6 +44,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
       smtp: { host: data.SMTP_HOST, port: data.SMTP_PORT },
       from: data.EMAIL_FROM,
       appBaseUrl: data.APP_BASE_URL,
+      linkSecret: data.NOTIFICATION_LINK_SECRET,
     },
     backupDir: data.BACKUP_DIR,
   };

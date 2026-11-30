@@ -43,7 +43,6 @@ CREATE TABLE public.notification_preferences (
     'workflow.rejected', 'workflow.sent_back', 'workflow.cancelled', 'workflow.commented'
   )),
   CONSTRAINT notification_preferences_critical_on CHECK (event_type <> 'workflow.assigned' OR enabled IS NOT FALSE),
-  CONSTRAINT notification_preferences_default_explicit CHECK (user_id IS NOT NULL OR enabled IS NOT NULL),
   CONSTRAINT notification_preferences_version_scope CHECK (
     unsubscribe_version = 0 OR (user_id IS NOT NULL AND channel = 'email')
   )

@@ -37,7 +37,7 @@ export async function registerHandlers(boss: PgBoss, config: WorkerConfig, push:
   });
 
   // D59: the outbox's notifications; the metadata carries the attempt, so the last one closes the row.
-  const notificationDeps = { ...deps, db: boss.getDb(), push };
+  const notificationDeps = { ...deps, db: boss.getDb(), push, linkSecret: config.email.linkSecret };
   await boss.work(QUEUES.notification, { includeMetadata: true }, async (jobs) => {
     for (const job of jobs) {
       await handleNotificationJob(job, notificationDeps, QUEUES.notification);

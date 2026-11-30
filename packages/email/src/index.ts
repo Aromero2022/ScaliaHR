@@ -3,3 +3,5 @@ export { DEFAULT_BRANDING, contrastRatio, resolveBranding, type ResolvedBranding
 export { renderEmail, type RenderedEmail, type RenderOptions } from "./render.js";
 export { createSmtpTransport, type EmailTransport, type OutgoingEmail, type SmtpOptions } from "./transport.js";
 export { assertAppUrl } from "./urls.js";
+export * from "./notification-events.js";
+export * from "./notification-links.js";

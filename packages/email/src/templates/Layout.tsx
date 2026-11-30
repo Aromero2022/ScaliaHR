@@ -13,6 +13,8 @@ export function Layout(props: {
   heading: string;
   children: ReactNode;
   action?: { url: string; label: string };
+  /** D59 (PR 4): a notice's links to unsubscribe from it and to the person's preferences. */
+  footerLinks?: { unsubscribeUrl?: string; preferencesUrl?: string };
 }) {
   const { m, t } = messagesFor(props.locale);
   const { branding } = props;
@@ -65,6 +67,21 @@ export function Layout(props: {
           <Text style={{ color: "#6B7280", fontSize: 13, margin: 0 }}>
             {t(m.common.footer, { tenant: branding.tenantName })} {m.common.ignore}
           </Text>
+          {props.footerLinks?.unsubscribeUrl || props.footerLinks?.preferencesUrl ? (
+            <Text style={{ color: "#6B7280", fontSize: 13, margin: "8px 0 0" }}>
+              {props.footerLinks.unsubscribeUrl ? (
+                <Link href={props.footerLinks.unsubscribeUrl} style={{ color: "#374151" }}>
+                  {m.common.unsubscribe}
+                </Link>
+              ) : null}
+              {props.footerLinks.unsubscribeUrl && props.footerLinks.preferencesUrl ? " · " : null}
+              {props.footerLinks.preferencesUrl ? (
+                <Link href={props.footerLinks.preferencesUrl} style={{ color: "#374151" }}>
+                  {m.common.preferences}
+                </Link>
+              ) : null}
+            </Text>
+          ) : null}
         </Container>
       </Body>
     </Html>

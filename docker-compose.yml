@@ -32,6 +32,8 @@ services:
       EMAIL_ENQUEUE_DATABASE_URL: postgresql://email_enqueuer:${EMAIL_ENQUEUER_PASSWORD:?set it in .env.docker}@db:5432/postgres
       # Tenant subdomains are <slug>.localhost (D21).
       APP_BASE_URL: http://localhost:${WEB_PORT:-3000}
+      # D59 (PR 4): checks the unsubscribe links the worker signs with the same value.
+      NOTIFICATION_LINK_SECRET: ${NOTIFICATION_LINK_SECRET:?set it in .env.docker}
       # D41: demo credentials shown on /login; empty (off) unless .env.docker sets
       # it, and ignored by a production server whose APP_BASE_URL is not local.
       SCALIA_DEMO_LOGIN_HINT: ${SCALIA_DEMO_LOGIN_HINT:-}
@@ -57,6 +59,8 @@ services:
       SMTP_PORT: "1025"
       EMAIL_FROM: no-reply@scaliahr.localhost
       APP_BASE_URL: http://localhost:${WEB_PORT:-3000}
+      # D59 (PR 4): signs the unsubscribe links of non-critical notices.
+      NOTIFICATION_LINK_SECRET: ${NOTIFICATION_LINK_SECRET:?set it in .env.docker}
       # Per-tenant exports (D23); copy them out with docker cp (docs/RUNBOOK.md).
       BACKUP_DIR: /backups
     volumes:
