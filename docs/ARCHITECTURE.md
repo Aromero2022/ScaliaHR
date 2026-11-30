@@ -2869,7 +2869,9 @@ machine):**
               below): the skeletons stay as in main; `(protected)/loading.tsx`
               is not removed and no client skeleton is made. #94 changes no
               code; its earlier versions (removing `loading.tsx`, then a
-              skeleton drawn on the client) were withdrawn.
+              skeleton drawn on the client) were withdrawn. (Reemplazado el
+              2026-11-29: el esqueleto de cliente se descartó; los esqueletos
+              se quedan como en main.)
             - Machine: Intel Xeon @ 2.30GHz, 4 vCPU, 16 GB, with the stack
               and k6 inside, on every line of the three series below. It is
               not the 2.10GHz machine of #93's reference run above, and it is
@@ -2891,9 +2893,9 @@ machine):**
                 is 3.5 % above main (+7.2, +4.3 and −0.9 % per round). The
                 plain mean of the eight routes, without the page mix's
                 weights, reads the same: 23,638, 26,154 and 27,014 µs.
-              - Per route, one tree against another moved −8.2 to +12.3 %
-                from one round to the next: the spread is of the size of
-                these differences.
+              - Per route, the tree without `loading.tsx` against main
+                ranged from −8.2 to +12.3 % per round: the spread is of the
+                size of these differences.
             - Full run without `loading.tsx` (`d43-noload-ab`, ABBA then
               BAAB, RUNBOOK §9 values: 1,150 users, 20–40 s between pages; A
               ae25e87, B 0e45c40; the eight passes back to back, with a
@@ -2936,27 +2938,39 @@ machine):**
                 the two orders of a pair 0.136 with 2 degrees of freedom,
                 SE 0.068; 95 % interval with t(2) = 4.303: +0.840 to +1.427.
                 Main is slower than ae25e87 in all four pairs, about three
-                times its p95.
+                times its p95. Both B-first pairs (+1.127, +1.385) are above
+                both A-first pairs (+0.965, +1.056): an order effect that the
+                pooled SD leaves out. The interval is on the ratio, not on
+                main's p95.
               - **Phase 9c's criterion: met by main on this machine.** Main's
                 four passes are at 236 to 374 ms, all under 500 ms; the
                 highest is 126 ms below the limit (a margin of 25 %). They
                 ran at 83 to 89 % web CPU with k6 exit 0, so none saturates
-                the web process; ae25e87's ran at 83 to 94 ms and 62 to 66 %.
+                the web process, though pass 5 (374 ms, 89 %) is the nearest;
+                ae25e87's ran at 83 to 94 ms and 62 to 66 %. The margin rests
+                on four passes, and its highest is a B-first pass.
                 Isolation was 100 % and no request failed in all eight.
               - Main's web memory: 883 to 1,674 MiB, against ae25e87's 385
                 to 437 MiB. It rose between main's two passes in one
-                container (883 then 1,452 MiB, passes 2 and 3). The container
-                is recreated at each change of tree, before its warm-up, and
-                main's other two passes, each after a warm-up, were at 1,674
-                and 1,514 MiB; ae25e87's did not rise between its passes.
+                container (883 then 1,452 MiB, passes 2 and 3): one pair, not
+                a trend. The container is recreated at each change of tree,
+                before its warm-up, and main's other two passes, each after a
+                warm-up, were at 1,674 and 1,514 MiB. ae25e87's rose little
+                between its two passes in one container (421 then 437 MiB,
+                passes 6 and 7).
             - Web memory of the trees after D43: 874 to 1,711 MiB without
               `loading.tsx` and 883 to 1,674 MiB for main on this machine,
               and 1.7 to 3.4 GiB for main in #93's reference run (on the
               2.10GHz machine, saturated); ae25e87's stays at 385 to 486 MiB
-              in both series here and does not rise between its passes. The
-              memory is the cgroup's usage, page cache included, and the
-              heap and garbage collection under the full load were not
-              measured.
+              in both series here and rises at most 8 % between two passes
+              in one container (450 then 486 MiB without `loading.tsx`).
+              The trees after D43 rose more in their one same-container pair
+              each (874 then 1,015 MiB without `loading.tsx`, 883 then 1,452
+              for main), and their readings are not monotone (1,711 then 922
+              MiB without `loading.tsx`). The memory is the cgroup's usage,
+              page cache included, so it does not separate the heap from the
+              cache and does not show a leak; the heap and garbage
+              collection under the full load were not measured.
             - Between the two series, main's passes (236 to 374 ms) are above
               those without `loading.tsx` (176 to 253 ms), with ae25e87 at
               the same level in both (83 to 106 ms). They are two series run
