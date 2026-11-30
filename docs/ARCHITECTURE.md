@@ -6750,13 +6750,17 @@ screen, no worker consumer.
   drafts, and updates only touch drafts and keep them drafts. A SECURITY
   DEFINER function arrives with the Admin Center screen and publishes a draft
   with at least one step, retiring the previous published version of its code
-  in the same transaction. It locks the draft while it checks it, and refuses
-  a version that is not above the earlier versions of its code.
+  in the same transaction, and refuses a version that is not above the
+  earlier versions of its code. The policies read a draft's state without
+  locking it, so draft edits and the publish are serialized from the writer's
+  side: the screen's functions lock the definition FOR UPDATE before they
+  edit or publish it.
 - A draft is soft-deleted with `deleted_at`, and a deleted draft is never
   edited again. A published version is retired, never deleted.
-- Transportable (Principle 5, D58): `code` and `version` identify a workflow
-  across a customer's environments, where each environment's rows have their
-  own ids. The transport of Phase 12 decides how roles and groups map to the
+- Transportable (Principle 5, D58): `code` identifies a workflow across a
+  customer's environments, where each environment's rows have their own ids
+  and their own version numbers. The transport of Phase 12 decides how
+  versions are numbered in the target and how roles and groups map to the
   target's, and a step that names a person needs the target's own account,
   since the transport never moves accounts (D58).
 
@@ -6783,7 +6787,8 @@ screen, no worker consumer.
   role.
 - One live step per position. The unique index is not deferrable, so the
   Admin Center screen reorders steps through a free position.
-- The engine (PR 2) resolves each assignee when the request reaches the step.
+- By default the engine (PR 2) resolves each assignee when the request
+  reaches the step; PR 2 may change it (see "Not now").
 
 **Requests (`workflow_requests`):**
 - One request per change: `(object_type, object_id)` is unique per tenant,
@@ -6895,7 +6900,11 @@ screen, no worker consumer.
     with the relay, and so are their columns and the relay's index. The
     worker also needs the recipient's address, the tenant's zone and locale,
     its suspension (D21) and the authorized list of TEST and DEV (D58)
-    through a function of its own.
+    through a function of its own. A per-tenant restore (D23) brings back
+    the outbox rows that were pending at export time, and the outbox needs a
+    retention rule, as `email.send` has one (D20).
+  - Until PR 3 decides how the assignees' reads fit D47, PR 2's notifications
+    carry only the event and a link, with no data of the change.
   - Where the proposed change lives until it is approved, and a SECURITY
     DEFINER function that applies it, authorized by the request's state and
     not by `app_role`.
@@ -6922,7 +6931,12 @@ screen, no worker consumer.
 - PR 4: notification preferences and unsubscribing (an outbox state for a
   suppressed notification arrives with it).
 - PR 5: the actions in ⌘K.
-- The Admin Center screen for definitions, with the publish function.
+- The Admin Center screen for definitions, with the publish function; it
+  writes the audit log for every edit and every publish (today a draft edited
+  through the Data API leaves no audit entry).
+- Phase 12's refresh: requests, actions and the outbox are data, not
+  configuration; the log's comments are free text, and `object_id` has no
+  foreign key, so D58's allow-list and its id remap must cover them.
 
 **Roadmap:** Phase 10, section "PRs de la fase (D59)", and the compliance table
 rows for workflows.

@@ -670,12 +670,33 @@ describe("workflow model: no DELETE and an action log without UPDATE (D46, D59)"
     await inRolledBackTx(db, async (q) => {
       await rejects(q("DELETE FROM public.workflow_definitions WHERE id = $1", [fa.publishedId]), { code: "23503", constraint: "workflow_requests_definition_fkey" }, "definition");
       await rejects(q("DELETE FROM public.workflow_requests WHERE id = $1", [fa.managerRequestId]), { code: "23503", constraint: "workflow_actions_request_fkey" }, "request");
-      await rejects(q("DELETE FROM public.users WHERE id = $1", [a.manager.userId]), { code: "23503" }, "person");
+      // A person cited only by a workflow request.
+      const person = randomUUID();
+      await q(
+        "INSERT INTO public.users (id, tenant_id, email, first_name, last_name, status) VALUES ($1, $2, $3, 'Solo', 'Workflow', 'ACTIVE')",
+        [person, a.id, `wf-${person}@example.test`],
+      );
+      await q(
+        "INSERT INTO public.workflow_requests (tenant_id, definition_id, object_type, object_id, initiator_user_id, subject_user_id) VALUES ($1, $2, 'ec_personal_information', $3, $4, $5)",
+        [a.id, fa.publishedId, randomUUID(), person, a.employee.userId],
+      );
+      await rejects(q("DELETE FROM public.users WHERE id = $1", [person]), { code: "23503", constraint: "workflow_requests_initiator_fkey" }, "person");
       // A draft without requests goes with its steps and participants (ON DELETE CASCADE).
       await q("DELETE FROM public.workflow_definitions WHERE id = $1", [fa.draftId]);
       const left = await q("SELECT count(*)::int AS n FROM public.workflow_steps WHERE id = $1 UNION ALL SELECT count(*)::int FROM public.workflow_step_participants WHERE id = $2", [fa.draftStepId, fa.draftParticipantId]);
       expect(left.rows).toEqual([{ n: 0 }, { n: 0 }]);
     });
+  });
+
+  it("the log leaves only with its tenant, with every foreign key checked", async () => {
+    await inRolledBackTx(db, async (q) => {
+      await q("DELETE FROM public.tenants WHERE id = $1", [b.id]);
+      for (const table of TABLES) {
+        const { rows } = await q(`SELECT count(*)::int AS n FROM public."${table}" WHERE tenant_id = $1`, [b.id]);
+        expect(rows, table).toEqual([{ n: 0 }]);
+      }
+    });
+    expect(await rowCount("workflow_actions", b.id)).toBe(2);
   });
 });
 
