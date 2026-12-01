@@ -8,7 +8,7 @@ import { messages } from "@/lib/i18n/es-MX";
 import { formatInstant } from "@/lib/format/dates";
 import { limitRead, limitWrite } from "@/lib/rate-limit";
 import { toPendingItem, type PendingItem } from "@/lib/navigation/palette-pending";
-import { getSessionTimeZone } from "@/lib/tenant/get-tenant-time-zone";
+import { getTenantTimeZone } from "@/lib/tenant/get-tenant-time-zone";
 import { loadInbox, loadTakeAction } from "@/lib/workflows/inbox";
 import { TAKE_ACTION_ACTIONS, type TakeAction } from "@/lib/workflows/take-action";
 import {
@@ -86,7 +86,7 @@ export async function listMyTakeAction(): Promise<WorkflowResult<TakeAction>> {
     if (read.failure) {
       return { success: false, error: await safeError(read.failure.event, read.failure.error, messages.takeAction.loadError) };
     }
-    const timeZone = await getSessionTimeZone();
+    const { timeZone } = await getTenantTimeZone(user.tenant_id);
     return {
       success: true,
       data: {
