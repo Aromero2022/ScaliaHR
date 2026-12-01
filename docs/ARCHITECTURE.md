@@ -7616,6 +7616,46 @@ promotion or any workflow. It is not on the person's profile, and it is not
 - **Still open:** the card's configuration by role (which modules and
   actions it shows to whom) enters Phase 11, with RBP. Send back, delegate
   and comment stay on the request's page.
+- **Decided on 2026-12-01 (the user): the Home Page in Phase 11.** The Home
+  Page is a crucial piece of the product, as SuccessFactors' Manage Home
+  Page in Admin Center, and enters Phase 11 as its own section
+  («Home Page (Manage Home Page)» in `docs/ROADMAP.md`):
+  - A catalog of system cards: «Tomar acción», «Avisos» and the ones the
+    modules bring.
+  - Custom tiles with rich text, with these rules from day one:
+    - Text: bold, italics, lists, headings and links, sanitized when
+      saved and when shown; anything else is removed, so no hidden code
+      gets in.
+    - Images: only those uploaded to the Theme Manager's library, with
+      their type and size checked; no images from other sites and no
+      disguised files.
+    - Links: https only.
+    - Accessibility: alternative text required on every image, and the
+      contrast check (WCAG 2.2 AA, as the rest of the platform).
+    - No free HTML, scripts or iframes in that phase.
+  - Visibility by RBP group or dynamic group, sections and order; optional
+    tiles each user may hide; which cards each role sees, «Tomar acción»
+    included (the configuration by role above goes there).
+  - Versioned: each change of the Home Page is a version; what changed can
+    be seen and the previous one restored, and each change goes to the
+    audit log.
+  - Transportable: the configuration moves from one of the customer's
+    environments to another (TEST to PRD) with Phase 12's configuration
+    transport (Principle 5, D58).
+- **Decided on 2026-12-01 (the user): custom-HTML tiles after launch.**
+  Tiles with custom HTML (HTML, scripts and iframes) are the first item of
+  «Mejoras posteriores al lanzamiento» in `docs/ROADMAP.md`, after Phase
+  23, with these protections:
+  - An isolated box: a sandboxed iframe served from a separate domain; the
+    code runs apart and cannot read ScaliaHR's session or data; its own
+    CSP.
+  - A per-tenant list of allowed sites: only iframes from the domains the
+    customer authorizes.
+  - A separate RBP permission, off by default.
+  - A risk notice to the administrator before publishing.
+  - A version and a log entry for each change, with a way back to the
+    previous version.
+  - The same accessibility review as the rest of the platform.
 
 ---
 
