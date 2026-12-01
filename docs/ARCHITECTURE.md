@@ -7682,6 +7682,23 @@ promotion or any workflow. It is not on the person's profile, and it is not
     too: from `/inbox?foo=1`, the menu's «Mis pendientes» hung 5 of 5. Why
     the patch does not end the suspension is left for PR 7's look at the
     router (D59, PR 6), with this case.
+  - Also found on 2026-12-01, by the full e2e (the inbox's reject and
+    ⌘K's approve on the Home, each once in seven full runs): `actOnRequest`
+    (the inbox and ⌘K, PR 3 and PR 5), which revalidates `/inbox`,
+    sometimes never ends its transition, the defect PR 6 found in Admin
+    Center's editor. The engine wrote the action and its response arrived
+    whole (HTTP 200 in 28 to 68 ms, with the revalidation header), yet the
+    dialog stayed busy and no toast came.
+    - A loop that comments thirty times on one request's page (loading the
+      page again every second time, kept out of the repository) hung 17 of
+      30 times on `main` (`864731b`) and 11 of 30 on this branch. On both,
+      the first hang came between the 8th and the 11th comment, and after
+      the 12th most hung: it grows with the page, which grows with the
+      request's history.
+    - This PR does not touch that page, its layout or `actOnRequest`, and
+      the card's own action (`actFromHome`) revalidates nothing. Left for
+      PR 7's look at the router, with this loop as its reproduction; the
+      e2e keeps its tests as they are.
 - **Decided on 2026-12-01 (the user): the Home Page in Phase 11.** The Home
   Page is a crucial piece of the product, as SuccessFactors' Manage Home
   Page in Admin Center, and enters Phase 11 as its own section
