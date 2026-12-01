@@ -7683,7 +7683,7 @@ promotion or any workflow. It is not on the person's profile, and it is not
     the patch does not end the suspension is left for PR 7's look at the
     router (D59, PR 6), with this case.
   - Also found on 2026-12-01, by the full e2e (the inbox's reject and
-    ⌘K's approve on the Home, each once in seven full runs): `actOnRequest`
+    ⌘K's approve on the Home, each once in the eight full runs with the grouping): `actOnRequest`
     (the inbox and ⌘K, PR 3 and PR 5), which revalidates `/inbox`,
     sometimes never ends its transition, the defect PR 6 found in Admin
     Center's editor. The engine wrote the action and its response arrived
