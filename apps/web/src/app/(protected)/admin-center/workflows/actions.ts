@@ -54,10 +54,13 @@ async function authorize(): Promise<{ scope: SessionScope; error?: never } | { s
   return { scope: { userId: claims.userId, tenantId: claims.tenantId } };
 }
 
-/** The list and the version's page show the change. */
-function refresh(definitionId?: string): void {
-  revalidatePath(LIST);
-  if (definitionId) revalidatePath(`${LIST}/${definitionId}`);
+/**
+ * The list and every version's page show the change: the whole segment, as
+ * the inbox does. Revalidating one version's own path left the action's
+ * response open on a page loaded in full (the e2e found it).
+ */
+function refresh(): void {
+  revalidatePath(LIST, "layout");
 }
 
 export async function createWorkflow(input: unknown): Promise<ConfigResult<{ definitionId: string }>> {
@@ -68,7 +71,7 @@ export async function createWorkflow(input: unknown): Promise<ConfigResult<{ def
   const auth = await authorize();
   if (auth.error !== undefined) return { success: false, error: auth.error };
   const result = await createDefinition(auth.scope, parsed.data);
-  if (result.success) refresh(result.data.definitionId);
+  if (result.success) refresh();
   return result;
 }
 
@@ -80,7 +83,7 @@ export async function updateWorkflowDetails(input: unknown): Promise<ConfigResul
   const auth = await authorize();
   if (auth.error !== undefined) return { success: false, error: auth.error };
   const result = await updateDefinitionDetails(auth.scope, parsed.data);
-  if (result.success) refresh(parsed.data.definitionId);
+  if (result.success) refresh();
   return result;
 }
 
@@ -92,7 +95,7 @@ export async function deleteWorkflowDraft(input: unknown): Promise<ConfigResult<
   const auth = await authorize();
   if (auth.error !== undefined) return { success: false, error: auth.error };
   const result = await deleteDefinitionDraft(auth.scope, parsed.data);
-  if (result.success) refresh(parsed.data.definitionId);
+  if (result.success) refresh();
   return result;
 }
 
@@ -104,7 +107,7 @@ export async function createWorkflowVersion(input: unknown): Promise<ConfigResul
   const auth = await authorize();
   if (auth.error !== undefined) return { success: false, error: auth.error };
   const result = await createDraft(auth.scope, parsed.data);
-  if (result.success) refresh(result.data.definitionId);
+  if (result.success) refresh();
   return result;
 }
 
@@ -116,7 +119,7 @@ export async function saveWorkflowStep(input: unknown): Promise<ConfigResult<{ s
   const auth = await authorize();
   if (auth.error !== undefined) return { success: false, error: auth.error };
   const result = await saveRouteStep(auth.scope, parsed.data);
-  if (result.success) refresh(parsed.data.definitionId);
+  if (result.success) refresh();
   return result;
 }
 
@@ -128,7 +131,7 @@ export async function moveWorkflowStep(input: unknown): Promise<ConfigResult<{ p
   const auth = await authorize();
   if (auth.error !== undefined) return { success: false, error: auth.error };
   const result = await moveRouteStep(auth.scope, parsed.data);
-  if (result.success) refresh(parsed.data.definitionId);
+  if (result.success) refresh();
   return result;
 }
 
@@ -140,7 +143,7 @@ export async function removeWorkflowStep(input: unknown): Promise<ConfigResult<o
   const auth = await authorize();
   if (auth.error !== undefined) return { success: false, error: auth.error };
   const result = await removeRouteStep(auth.scope, parsed.data);
-  if (result.success) refresh(parsed.data.definitionId);
+  if (result.success) refresh();
   return result;
 }
 
@@ -152,7 +155,7 @@ export async function addWorkflowParticipant(input: unknown): Promise<ConfigResu
   const auth = await authorize();
   if (auth.error !== undefined) return { success: false, error: auth.error };
   const result = await addParticipantToStep(auth.scope, parsed.data);
-  if (result.success) refresh(parsed.data.definitionId);
+  if (result.success) refresh();
   return result;
 }
 
@@ -164,7 +167,7 @@ export async function removeWorkflowParticipant(input: unknown): Promise<ConfigR
   const auth = await authorize();
   if (auth.error !== undefined) return { success: false, error: auth.error };
   const result = await removeStepParticipant(auth.scope, parsed.data);
-  if (result.success) refresh(parsed.data.definitionId);
+  if (result.success) refresh();
   return result;
 }
 
@@ -177,6 +180,6 @@ export async function publishWorkflow(input: unknown): Promise<ConfigResult<{ ve
   if (auth.error !== undefined) return { success: false, error: auth.error };
   const result = await publishDraft(auth.scope, parsed.data);
   // The retired version's page changes too; the list shows both.
-  if (result.success) revalidatePath(LIST, "layout");
+  if (result.success) refresh();
   return result;
 }

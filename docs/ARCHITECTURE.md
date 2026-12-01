@@ -6807,6 +6807,10 @@ screen, no worker consumer.
   locking it, so draft edits and the publish are serialized from the writer's
   side: the screen's functions lock the definition FOR UPDATE before they
   edit or publish it.
+  Amended in PR 6 (see "Also: workflow configuration in Admin Center"): guard triggers lock the definition FOR SHARE on
+  every write to its route, an edit's first statement "touches" the draft
+  (an UPDATE, so FOR NO KEY UPDATE), and the publish locks every version of
+  the code FOR UPDATE; the touch and the publish still conflict.
 - A draft is soft-deleted with `deleted_at`, and a deleted draft is never
   edited again. A published version is retired, never deleted.
 - Transportable (Principle 5, D58): `code` identifies a workflow across a
@@ -6918,6 +6922,11 @@ screen, no worker consumer.
 | `workflow_actions` | nothing | SELECT of the log of a request one can read |
 | `notification_outbox` | nothing | nothing |
 
+- Since PR 6 (see "Also: workflow configuration in Admin Center"): authenticated keeps only SELECT on
+  `workflow_definitions`, `workflow_steps` and `workflow_step_participants`;
+  INSERT and UPDATE stay with `prisma_app` alone, under the same policies,
+  and `code`, `version` and `object_type` are no longer updatable.
+
 - `worker_app` and `email_enqueuer` have nothing on the six tables.
 - Approvers, contributors and CC get their reads with the inbox (PR 3).
 - Writes to requests, actions and the outbox arrive with the engine (PR 2),
@@ -6989,6 +6998,8 @@ screen, no worker consumer.
 - The Admin Center screen for definitions, with the publish function; it
   writes the audit log for every edit and every publish (today a draft edited
   through the Data API leaves no audit entry).
+  Done in PR 6 (see "Also: workflow configuration in Admin Center"): every edit and every publish writes its audit entry
+  in its own transaction, and the Data API no longer edits drafts.
 - Phase 12's refresh: requests, actions and the outbox are data, not
   configuration; the log's comments are free text, and `object_id` has no
   foreign key, so D58's allow-list and its id remap must cover them.
@@ -7188,6 +7199,8 @@ decided, including some items from "Not now":
   - Reassigning a step whose approver leaves (Admin Center): Phase 11.
   - Reordering steps through a free position, and the publish function:
     PR 6.
+    Done in PR 6 (see "Also: workflow configuration in Admin Center"): Subir/Bajar swap a step with its neighbor in one
+    transaction, and `workflow_publish()` validates, publishes and retires.
 
 **Also: the inbox «Mis pendientes» (Phase 10, PR 3, 2026-11-30;
 `supabase/migrations/20261130030000_d59_workflow_inbox_reads.sql`).** What
@@ -7271,6 +7284,8 @@ PR 3 decided, including the reads that "Not now" left to it:
   - An administrator's reassignment of a step whose approvers can no longer
     act: PR 6 or Phase 11. It needs an administrator's read, which the
     inbox does not give. Until then the initiator cancels.
+    PR 6 configures routes and reads no requests, so it stays for Phase 11
+    (see "Also: workflow configuration in Admin Center").
   - The helper's cost grows with each person's history: measured with k6
     before the first customer.
   - Notices for a request that closed before they were sent: PR 4. Done in
@@ -7489,6 +7504,141 @@ What PR 5 decided:
   decided. **Decided on 2026-11-30 (the user):** both enter Phase 11 (Admin
   Center and RBP), when `/api/colleagues` checks the permission of each
   result.
+
+**Also: workflow configuration in Admin Center (Phase 10, PR 6, 2026-12-01;
+`supabase/migrations/20261201010000_d59_workflow_config.sql`).** What PR 6
+decided:
+
+- **Who writes the configuration:** only the Server Actions of
+  `/admin-center/workflows`, as `prisma_app` with the session's claims.
+  - authenticated loses INSERT and UPDATE on the three configuration tables
+    and keeps SELECT, so a draft is never written without zod, the write
+    limiter (D28) and its audit entry. The draft-only policies of PR 1 still
+    decide for `prisma_app`.
+  - `code`, `version` and `object_type` are fixed once a definition exists:
+    `prisma_app` loses UPDATE on them.
+  - Each action: `limitWrite()` → zod (`.strict()`, the CHECKs' bounds) →
+    a session of the tenant with AAL2 → `currentUserOrError()` →
+    `can(admin.manage_config, edit)` → `lib/workflows/config.ts` →
+    `revalidatePath`. The database checks the permission again (policies
+    and functions). A static test keeps the lib's writes callable only from
+    that Server Action file.
+- **One live draft per code** (`workflow_definitions_one_draft_key`). A
+  change to a published workflow is a new draft version:
+  `workflow_new_version(code)` copies the published version's live steps
+  and participants into version max + 1 (deleted drafts count, so a number
+  names one row for good) and refuses a second draft (`workflow.draft_exists`).
+- **Publishing:** `workflow_publish(id, expected_updated_at)`, SECURITY
+  DEFINER with an empty `search_path`, the session's tenant and
+  `admin.manage_config` (edit), EXECUTE for `prisma_app` only. Under a lock
+  on every version of the code (in version order, as `workflow_new_version`)
+  it checks, in this order: a live draft of the tenant (`not_draft`, the
+  same answer for another tenant's id), the `updated_at` the administrator
+  reviewed (`draft_changed`), a version above every published or retired
+  one (`stale_version`), at least one live step (`empty_definition`), and
+  every person named on the route able to act, every approver role held
+  by someone and every approver group with a member able to act
+  (`invalid_assignee`). Then it retires the published version and publishes
+  the draft in the same transaction, and writes `WORKFLOW_PUBLISHED`.
+  The two managers depend on the subject and are still checked when a
+  request starts (`workflow.no_assignee`).
+- **Immutability (Principles 5 and 6):** two guard triggers, SECURITY
+  DEFINER with no EXECUTE for any app role, hold for every role, the
+  table's owner and SECURITY DEFINER functions included:
+  - a step or a participant is written only while its definition is a live
+    draft of the same tenant (`workflow.not_draft`); the definition is
+    locked FOR SHARE, so a write and a publish wait for each other;
+  - a definition that is not a draft changes only from published to
+    retired, and nothing else of it changes.
+  Requests keep the version they started with (`definition_id`), so
+  publishing a new version does not touch an open request; the tests run a
+  send back, a resubmit and two approvals on the retired version.
+- **Every edit is one transaction:** it first "touches" the draft the
+  administrator reviewed (`UPDATE … SET name = name WHERE id AND
+  updated_at = seen`), which locks it FOR NO KEY UPDATE and moves
+  `updated_at`; zero rows is `draft_changed` or `not_draft`. Then the change
+  and its audit entry (`WORKFLOW_CREATED`, `WORKFLOW_DRAFT_UPDATED` with
+  the kind of change, `WORKFLOW_DRAFT_DELETED`) through `write_audit_log()`
+  with the client's address and user agent. `workflow_new_version` writes
+  `WORKFLOW_DRAFT_CREATED` itself. Amends "serialized from the writer's
+  side" above: the touch and the guards' FOR SHARE replace the screen's FOR
+  UPDATE before an edit.
+- **Errors:** seven new engine codes (`not_allowed`, `not_draft`,
+  `draft_changed`, `draft_exists`, `empty_definition`, `invalid_assignee`,
+  `stale_version`) with their text in es-MX. Prisma's P2010 carries the
+  unique violation's detail, not the index name, so a 23505 is told apart
+  by the columns of its key; a repeated participant is checked first, under
+  the draft's lock. A role, group or person of another tenant meets the
+  composite foreign keys (23503, "ya no está disponible"). Every failure
+  goes through `safeError()` with the request id (D27).
+- **Decisions of the loop:**
+  - The object type is an identifier the administrator types, validated
+    with the table's regex and fixed after creation. D59 leaves the closed
+    list of object types and the rule that picks a definition to the first
+    change flow; PR 6 does not invent one. **For the user's decision.**
+  - The code is typed by the administrator, fixed after creation and never
+    reused in the tenant, deleted drafts included.
+  - The role and group pickers read `permission_roles` and
+    `permission_groups` (id, name) under their existing policies: no new
+    grant or policy.
+  - The editor marks a person who could not act today («Inactiva», «Sin
+    cuenta») from columns the session already reads (D47); grants and
+    memberships of roles and groups are not counted (they need
+    `admin.manage_roles`), and the publish checks them.
+- **Screens (9c rules, D43):** `/admin-center/workflows` lists one row per
+  code with its versions; `/admin-center/workflows/[definitionId]` shows one
+  version: its details, its route as an ordered list (`<ol>`) with each
+  step's approver, contributors and CC, and the code's versions. Without
+  `admin.manage_config` (edit), or for a missing, deleted or another
+  tenant's id, both answer 404.
+  - A draft has «Publicar» as its one primary, with «Editar datos»,
+    «Eliminar borrador», «Agregar paso» and, per step, Subir, Bajar,
+    «Cambiar aprobador», «Agregar participante» and «Quitar paso». A
+    published version has «Crear versión nueva»; a retired one links to the
+    published one. Every visible label is part of its accessible name
+    (WCAG 2.5.3).
+  - Each form is a Dialog (`busy` while it runs). Its result is a toast
+    once the page shows the change; an error stays in the dialog as
+    `role="alert"`, and the errors of Subir, Bajar and «Quitar» next to the
+    route.
+  - Subir and Bajar announce the step's new place in a polite live region
+    and keep the focus on the moved step (on its other button at an end).
+  - PersonSearch gets an optional `initial` person, compatible with its
+    other uses, to edit a step that names one.
+  - Dates in the tenant's time zone (D42); a failed read is the page's
+    error with its request id (D45).
+- **Tests:**
+  - integration `workflow-config.test.ts` against the local database: the
+    catalog (DEFINER, empty `search_path`, EXECUTE, no writes for
+    authenticated); only the tenant's configuration admin edits and
+    publishes (the manager with view only, the employee, AAL1 and no
+    session are refused, and so are `prisma_app` with their claims and the
+    Data API); another tenant reads nothing and changes nothing whatever ids
+    it sends; a route cannot name another tenant's role, group or person; a
+    published version does not change for the app, `prisma_app` or the
+    owner; publishing v2 retires v1 at the same instant while the open
+    request finishes on v1 and a new one runs on v2; an empty route, an
+    inactive person, a person without an account, a role nobody holds, an
+    empty group or an inactive CC are not published; a stale draft is not
+    published over a newer version; a publish waits for an edit in progress
+    and then refuses the changed draft; two publishes of one draft publish
+    once;
+  - `workflow-model.test.ts` updated for the REVOKE and the guards (the
+    owner's FK checks run with the guard disabled in a rolled-back
+    transaction), and every fixture writes a route as a draft and then
+    publishes it (`helpers/workflows.ts`);
+  - unit `config-schemas.test.ts` (zod bounds = CHECKs);
+  - e2e `admin-workflows.spec.ts`: create, two steps and a CC, move with
+    the keyboard, publish, a new version, publish it and see v1 retired;
+    the employee gets the not-found page; axe on every screen and dialog;
+    reduced motion; screenshots in `docs/capturas/f10-pr6/`.
+- **Accepted:**
+  - Positions keep gaps after a step is removed; only their order counts.
+  - `workflow_new_version` and `workflow_publish` write their audit entries
+    without the client's address, which the database does not know.
+- **Still open:** an administrator's reassignment of a step whose
+  approvers can no longer act, and the closed list of object types with
+  the rule that picks a definition (the first change flow), as before.
 
 ---
 

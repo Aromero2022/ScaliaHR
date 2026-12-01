@@ -128,6 +128,35 @@ async function seedNotice(db, env = process.env) {
   return { token };
 }
 
+/** D59 (PR 6): the workflow the Admin Center e2e creates, edits and publishes from the screens; it starts no request. */
+export const E2E_CONFIG = { code: "e2e-config" };
+
+/** Undoes the Admin Center e2e: every version of its workflow with its route. Runs as postgres (a DELETE: no guard stops it). */
+async function cleanupWorkflowConfig(db) {
+  await db.query("BEGIN");
+  let removed = 0;
+  try {
+    const { rows } = await db.query("SELECT id FROM public.workflow_definitions WHERE tenant_id = $1 AND code = $2", [DEMO_TENANT, E2E_CONFIG.code]);
+    const ids = rows.map((r) => r.id);
+    removed = ids.length;
+    const requests = await db.query("SELECT count(*)::int AS n FROM public.workflow_requests WHERE tenant_id = $1 AND definition_id = ANY($2::uuid[])", [DEMO_TENANT, ids]);
+    if (requests.rows[0].n > 0) throw new Error("the Admin Center e2e workflow has requests: it never starts one");
+    await db.query(
+      "DELETE FROM public.workflow_step_participants WHERE tenant_id = $1 AND step_id IN (SELECT id FROM public.workflow_steps WHERE definition_id = ANY($2::uuid[]))",
+      [DEMO_TENANT, ids],
+    );
+    await db.query("DELETE FROM public.workflow_steps WHERE tenant_id = $1 AND definition_id = ANY($2::uuid[])", [DEMO_TENANT, ids]);
+    await db.query("DELETE FROM public.workflow_definitions WHERE tenant_id = $1 AND id = ANY($2::uuid[])", [DEMO_TENANT, ids]);
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
+  }
+  const { rows: left } = await db.query("SELECT count(*)::int AS n FROM public.workflow_definitions WHERE tenant_id = $1 AND code = $2", [DEMO_TENANT, E2E_CONFIG.code]);
+  if (left[0].n > 0) throw new Error(`the Admin Center workflow cleanup left ${left[0].n} definition(s) behind`);
+  return { configWorkflows: removed };
+}
+
 /** Undoes the inbox e2e: its requests with their log, assignments and notices, then its workflow. Runs as postgres. */
 async function cleanupInbox(db) {
   let removed = 0;
@@ -268,7 +297,12 @@ async function cleanupDemoWrites(db) {
 }
 
 async function cleanup(db) {
-  const demo = { ...(await cleanupDemoWrites(db)), ...(await cleanupInbox(db)), ...(await cleanupNotifications(db)) };
+  const demo = {
+    ...(await cleanupDemoWrites(db)),
+    ...(await cleanupInbox(db)),
+    ...(await cleanupWorkflowConfig(db)),
+    ...(await cleanupNotifications(db)),
+  };
   const { rows } = await db.query("SELECT id FROM auth.users WHERE email LIKE $1", [`%@${E2E_EMAIL_DOMAIN}`]);
   const ids = rows.map((r) => r.id);
   if (ids.length === 0) return { accounts: 0, factors: 0, ...demo };
@@ -489,7 +523,7 @@ async function main() {
     try {
       const done = await cleanup(db);
       console.log(
-        `e2e cleanup: deleted ${done.accounts} accounts and ${done.factors} MFA factors; undid ${done.jobChanges} job changes and ${done.assessments} assessments on demo data; removed ${done.inboxWorkflows} inbox workflow(s), ${done.noticeRows} e2e notice(s) and ${done.preferenceRows} notice preference(s)`,
+        `e2e cleanup: deleted ${done.accounts} accounts and ${done.factors} MFA factors; undid ${done.jobChanges} job changes and ${done.assessments} assessments on demo data; removed ${done.inboxWorkflows} inbox workflow(s), ${done.configWorkflows} Admin Center workflow version(s), ${done.noticeRows} e2e notice(s) and ${done.preferenceRows} notice preference(s)`,
       );
     } finally {
       await db.end();
