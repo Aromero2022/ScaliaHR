@@ -1,12 +1,12 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { currentUserOrError } from "@/lib/auth/current-user";
 import { can } from "@/lib/authz/can";
 import { safeError } from "@/lib/errors/safe-error";
 import { messages } from "@/lib/i18n/es-MX";
-import { limitWrite } from "@/lib/rate-limit";
+import { limitRead, limitWrite } from "@/lib/rate-limit";
 import { getClaims } from "@/lib/supabase/claims";
+import { getTenantTimeZone } from "@/lib/tenant/get-tenant-time-zone";
 import type { SessionScope } from "@/lib/workflows/engine";
 import {
   AddParticipant,
@@ -18,11 +18,13 @@ import {
   RemoveStep,
   SaveStep,
   UpdateDetails,
+  ViewRef,
   addParticipant as addParticipantToStep,
   createDraftVersion as createDraft,
   createWorkflow as createDefinition,
   deleteDraft as deleteDefinitionDraft,
   inputError,
+  loadWorkflowView,
   moveStep as moveRouteStep,
   publishDraft,
   removeParticipant as removeStepParticipant,
@@ -30,6 +32,7 @@ import {
   saveStep as saveRouteStep,
   updateDetails as updateDefinitionDetails,
   type ConfigResult,
+  type WorkflowView,
 } from "@/lib/workflows/config";
 
 // D59 (Phase 10, PR 6): the workflow configuration's Server Actions. Like the
@@ -37,9 +40,17 @@ import {
 // session of the tenant with AAL2, and admin.manage_config (edit). The
 // database asks for the same permission again (policies and functions) and
 // keeps a published version fixed. Errors carry the request id (D27).
+//
+// No action revalidates a path. An edit returns the version as it is saved
+// (`view`), and the editor shows that: rendering this route again in the
+// action's response (revalidatePath) or after it (router.refresh) left, now and
+// then, the segment under Admin Center's layout without data in Next's router,
+// which then waited for it forever and the editor's dialog never closed (the
+// e2e found it; see D59, «Also: workflow configuration in Admin Center»). The
+// pages are dynamic, so the list and the other versions are read fresh when
+// someone opens them.
 
 const t = messages.workflowConfig;
-const LIST = "/admin-center/workflows";
 
 /** The session's scope when it may configure workflows, or the text that says why not. */
 async function authorize(): Promise<{ scope: SessionScope; error?: never } | { scope?: never; error: string }> {
@@ -60,13 +71,21 @@ async function authorize(): Promise<{ scope: SessionScope; error?: never } | { s
   return { scope: { userId: claims.userId, tenantId: claims.tenantId } };
 }
 
-/**
- * The list and every version's page show the change: the whole segment, as
- * the inbox does. Revalidating one version's own path left the action's
- * response open on a page loaded in full (the e2e found it).
- */
-function refresh(): void {
-  revalidatePath(LIST, "layout");
+/** The version as saved, in the tenant's time zone; null if it could not be read (already logged with the request id). */
+async function savedView(scope: SessionScope, definitionId: string): Promise<WorkflowView | null> {
+  const { timeZone } = await getTenantTimeZone(scope.tenantId);
+  const read = await loadWorkflowView(definitionId, timeZone);
+  return read.data;
+}
+
+/** A saved edit, with the version as it now is. */
+async function withView<T extends object>(
+  scope: SessionScope,
+  definitionId: string,
+  result: ConfigResult<T>,
+): Promise<ConfigResult<T & { view: WorkflowView | null }>> {
+  if (!result.success) return result;
+  return { success: true, data: { ...result.data, view: await savedView(scope, definitionId) } };
 }
 
 export async function createWorkflow(input: unknown): Promise<ConfigResult<{ definitionId: string }>> {
@@ -76,21 +95,18 @@ export async function createWorkflow(input: unknown): Promise<ConfigResult<{ def
   if (!parsed.success) return { success: false, error: inputError(parsed.error) };
   const auth = await authorize();
   if (auth.error !== undefined) return { success: false, error: auth.error };
-  const result = await createDefinition(auth.scope, parsed.data);
-  if (result.success) refresh();
-  return result;
+  // The dialog opens the new draft's page, which is read fresh.
+  return createDefinition(auth.scope, parsed.data);
 }
 
-export async function updateWorkflowDetails(input: unknown): Promise<ConfigResult<object>> {
+export async function updateWorkflowDetails(input: unknown): Promise<ConfigResult<{ view: WorkflowView | null }>> {
   const limited = await limitWrite();
   if (limited) return { success: false, error: limited };
   const parsed = UpdateDetails.safeParse(input);
   if (!parsed.success) return { success: false, error: inputError(parsed.error) };
   const auth = await authorize();
   if (auth.error !== undefined) return { success: false, error: auth.error };
-  const result = await updateDefinitionDetails(auth.scope, parsed.data);
-  if (result.success) refresh();
-  return result;
+  return withView(auth.scope, parsed.data.definitionId, await updateDefinitionDetails(auth.scope, parsed.data));
 }
 
 export async function deleteWorkflowDraft(input: unknown): Promise<ConfigResult<object>> {
@@ -100,10 +116,8 @@ export async function deleteWorkflowDraft(input: unknown): Promise<ConfigResult<
   if (!parsed.success) return { success: false, error: t.invalidInput };
   const auth = await authorize();
   if (auth.error !== undefined) return { success: false, error: auth.error };
-  const result = await deleteDefinitionDraft(auth.scope, parsed.data);
-  // No revalidation here: it would render the deleted draft's own page again, as a 404, inside this action's
-  // response, before the editor could take the person to the list. The list is read fresh when they get there.
-  return result;
+  // The editor takes the person to the list, which is read fresh.
+  return deleteDefinitionDraft(auth.scope, parsed.data);
 }
 
 export async function createWorkflowVersion(input: unknown): Promise<ConfigResult<{ definitionId: string; version: number }>> {
@@ -113,80 +127,84 @@ export async function createWorkflowVersion(input: unknown): Promise<ConfigResul
   if (!parsed.success) return { success: false, error: t.invalidInput };
   const auth = await authorize();
   if (auth.error !== undefined) return { success: false, error: auth.error };
-  const result = await createDraft(auth.scope, parsed.data);
-  if (result.success) refresh();
-  return result;
+  // The editor opens the new draft's page, which is read fresh.
+  return createDraft(auth.scope, parsed.data);
 }
 
-export async function saveWorkflowStep(input: unknown): Promise<ConfigResult<{ stepId: string }>> {
+export async function saveWorkflowStep(input: unknown): Promise<ConfigResult<{ stepId: string; view: WorkflowView | null }>> {
   const limited = await limitWrite();
   if (limited) return { success: false, error: limited };
   const parsed = SaveStep.safeParse(input);
   if (!parsed.success) return { success: false, error: t.invalidInput };
   const auth = await authorize();
   if (auth.error !== undefined) return { success: false, error: auth.error };
-  const result = await saveRouteStep(auth.scope, parsed.data);
-  if (result.success) refresh();
-  return result;
+  return withView(auth.scope, parsed.data.definitionId, await saveRouteStep(auth.scope, parsed.data));
 }
 
-export async function moveWorkflowStep(input: unknown): Promise<ConfigResult<{ place: number }>> {
+export async function moveWorkflowStep(input: unknown): Promise<ConfigResult<{ place: number; view: WorkflowView | null }>> {
   const limited = await limitWrite();
   if (limited) return { success: false, error: limited };
   const parsed = MoveStep.safeParse(input);
   if (!parsed.success) return { success: false, error: t.invalidInput };
   const auth = await authorize();
   if (auth.error !== undefined) return { success: false, error: auth.error };
-  const result = await moveRouteStep(auth.scope, parsed.data);
-  if (result.success) refresh();
-  return result;
+  return withView(auth.scope, parsed.data.definitionId, await moveRouteStep(auth.scope, parsed.data));
 }
 
-export async function removeWorkflowStep(input: unknown): Promise<ConfigResult<object>> {
+export async function removeWorkflowStep(input: unknown): Promise<ConfigResult<{ view: WorkflowView | null }>> {
   const limited = await limitWrite();
   if (limited) return { success: false, error: limited };
   const parsed = RemoveStep.safeParse(input);
   if (!parsed.success) return { success: false, error: t.invalidInput };
   const auth = await authorize();
   if (auth.error !== undefined) return { success: false, error: auth.error };
-  const result = await removeRouteStep(auth.scope, parsed.data);
-  if (result.success) refresh();
-  return result;
+  return withView(auth.scope, parsed.data.definitionId, await removeRouteStep(auth.scope, parsed.data));
 }
 
-export async function addWorkflowParticipant(input: unknown): Promise<ConfigResult<{ participantId: string }>> {
+export async function addWorkflowParticipant(input: unknown): Promise<ConfigResult<{ participantId: string; view: WorkflowView | null }>> {
   const limited = await limitWrite();
   if (limited) return { success: false, error: limited };
   const parsed = AddParticipant.safeParse(input);
   if (!parsed.success) return { success: false, error: t.invalidInput };
   const auth = await authorize();
   if (auth.error !== undefined) return { success: false, error: auth.error };
-  const result = await addParticipantToStep(auth.scope, parsed.data);
-  if (result.success) refresh();
-  return result;
+  return withView(auth.scope, parsed.data.definitionId, await addParticipantToStep(auth.scope, parsed.data));
 }
 
-export async function removeWorkflowParticipant(input: unknown): Promise<ConfigResult<object>> {
+export async function removeWorkflowParticipant(input: unknown): Promise<ConfigResult<{ view: WorkflowView | null }>> {
   const limited = await limitWrite();
   if (limited) return { success: false, error: limited };
   const parsed = RemoveParticipant.safeParse(input);
   if (!parsed.success) return { success: false, error: t.invalidInput };
   const auth = await authorize();
   if (auth.error !== undefined) return { success: false, error: auth.error };
-  const result = await removeStepParticipant(auth.scope, parsed.data);
-  if (result.success) refresh();
-  return result;
+  return withView(auth.scope, parsed.data.definitionId, await removeStepParticipant(auth.scope, parsed.data));
 }
 
-export async function publishWorkflow(input: unknown): Promise<ConfigResult<{ version: number }>> {
+export async function publishWorkflow(input: unknown): Promise<ConfigResult<{ version: number; view: WorkflowView | null }>> {
   const limited = await limitWrite();
   if (limited) return { success: false, error: limited };
   const parsed = DraftRef.safeParse(input);
   if (!parsed.success) return { success: false, error: t.invalidInput };
   const auth = await authorize();
   if (auth.error !== undefined) return { success: false, error: auth.error };
-  const result = await publishDraft(auth.scope, parsed.data);
-  // The retired version's page changes too; the list shows both.
-  if (result.success) refresh();
-  return result;
+  return withView(auth.scope, parsed.data.definitionId, await publishDraft(auth.scope, parsed.data));
+}
+
+/**
+ * Reads one version again, for an editor whose draft changed underneath it (another tab or another administrator).
+ * A read: one token of the api bucket (D28), like "Tomar Acción"'s lists (D45).
+ */
+export async function reloadWorkflowView(input: unknown): Promise<ConfigResult<{ view: WorkflowView }>> {
+  const limited = await limitRead();
+  if (limited) return { success: false, error: limited };
+  const parsed = ViewRef.safeParse(input);
+  if (!parsed.success) return { success: false, error: t.invalidInput };
+  const auth = await authorize();
+  if (auth.error !== undefined) return { success: false, error: auth.error };
+  const { timeZone } = await getTenantTimeZone(auth.scope.tenantId);
+  const read = await loadWorkflowView(parsed.data.definitionId, timeZone);
+  if (read.error !== null) return { success: false, error: read.error };
+  if (read.data === null) return { success: false, error: messages.workflowErrors.notDraft };
+  return { success: true, data: { view: read.data } };
 }

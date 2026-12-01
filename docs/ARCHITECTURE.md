@@ -7519,13 +7519,15 @@ decided:
     `prisma_app` loses UPDATE on them.
   - Each action: `limitWrite()` → zod (`.strict()`, the CHECKs' bounds) →
     a session of the tenant with AAL2 → `currentUserOrError()` →
-    `can(admin.manage_config, edit)` → `lib/workflows/config.ts` →
-    `revalidatePath` of the `/admin-center/workflows` segment (deleting a
-    draft revalidates nothing: the editor takes the person to the list,
-    which is read fresh, instead of rendering the deleted draft's page again
-    as a 404 inside the action's response). The database checks the
-    permission again (policies and functions). A static test keeps the
-    lib's writes imported by name only into that Server Action file.
+    `can(admin.manage_config, edit)` → `lib/workflows/config.ts`, and an
+    edit returns the version as saved (`view`, with its dates already in
+    the tenant's time zone). No action revalidates a path: the editor shows
+    the returned version, creating a workflow or a version and deleting a
+    draft go to another page, which is read fresh, and a «draft changed»
+    error reads the version again with `reloadWorkflowView` (one token of
+    the api bucket). The database checks the permission again (policies
+    and functions). A static test keeps the lib's writes imported by name
+    only into that Server Action file.
 - **One live draft per code** (`workflow_definitions_one_draft_key`). A
   change to a published workflow is a new draft version:
   `workflow_new_version(code)` copies the published version's live steps
@@ -7602,7 +7604,7 @@ decided:
     published one. Every visible label is part of its accessible name
     (WCAG 2.5.3).
   - Each form is a Dialog (`busy` while it runs). Its result is a toast
-    once the page shows the change; an error stays in the dialog as
+    once the action has answered with the saved version; an error stays in the dialog as
     `role="alert"`, and the errors of Subir, Bajar and «Quitar» next to the
     route.
   - Subir and Bajar announce the step's new place, of how many, and whose
@@ -7643,10 +7645,21 @@ decided:
     asks for AAL2 first) and sees nothing of the workflow; axe on every
     screen and dialog; reduced motion on the draft's page loaded in full;
     screenshots in `docs/capturas/f10-pr6/`.
-  - The e2e found that revalidating one version's own path left the
-    action's response open when the page had been loaded in full; the
-    actions revalidate the `/admin-center/workflows` segment, as the inbox
-    revalidates `/inbox`.
+  - What the e2e found, in the CI's Docker job: rendering a version's page
+    again after an edit (`revalidatePath` in the action, or
+    `router.refresh()` after it) sometimes never finished. The action had
+    saved and its response had arrived whole, but Next's router left the
+    segment under Admin Center's layout without data, fetched it again,
+    and then waited for it forever (`use(unresolvedThenable)` in its
+    layout router; React's root kept the transition suspended), so the
+    dialog stayed busy and no toast came. Locally, with the page loaded in
+    full, it happened in about half of the tries; the inbox and
+    «Avisos de la empresa» did not show it. So the editor no longer
+    depends on rendering the route: each edit returns the saved version
+    and the editor shows it. From the click on «Guardar paso» to the toast,
+    locally: p50 163 ms, p95 177 ms (10 tries, the draft's page loaded in
+    full). Whether this is a defect of Next's router, and in which
+    version it is fixed, is left for PR 7's pass.
 - **Accepted:**
   - Positions keep gaps after a step is removed; only their order counts.
   - `workflow_new_version` and `workflow_publish` write their audit entries

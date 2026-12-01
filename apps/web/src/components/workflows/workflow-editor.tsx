@@ -1,59 +1,46 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import {
   addWorkflowParticipant,
   createWorkflowVersion,
   deleteWorkflowDraft,
   moveWorkflowStep,
   publishWorkflow,
+  reloadWorkflowView,
   removeWorkflowParticipant,
   removeWorkflowStep,
   saveWorkflowStep,
   updateWorkflowDetails,
 } from "@/app/(protected)/admin-center/workflows/actions";
-import { BADGE_TONES } from "@/components/ui/badge";
+import { BADGE_TONES, Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { InputField, SelectField, TextareaField } from "@/components/ui/field";
+import { Table, type Column } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
 import { ENUM_LABELS, enumLabel, messages } from "@/lib/i18n/es-MX";
-import type { ConfigResult, DefinitionStatus, ParticipantRow, StepRow, Target } from "@/lib/workflows/config";
+import type { ConfigResult, ParticipantRow, StepRow, Target, WorkflowView } from "@/lib/workflows/config";
 import { AssigneeFields, readAssignee, type AssigneeInitial } from "./assignee-fields";
 
 // D59 (PR 6): one version of a workflow. A draft is edited here: its details,
 // its steps (who approves, in which order) and each step's contributors and
 // CC; then it is published. A published or retired version is read only: a
 // change starts a new draft version. Each change is a Server Action with the
-// draft's updated_at as the administrator saw it; the page shows the result
-// (revalidatePath) and a toast says it. Dialogs follow D43; the steps are an
-// ordered list (<ol>), moved with Subir/Bajar, whose new place a polite live
-// region reads while the focus stays on the moved step. Errors of the actions
-// outside a dialog stay next to the route (role="alert"), never in a toast.
+// draft's updated_at as the administrator saw it; it returns the version as
+// saved, which this view shows (no route render: see the Server Actions), and
+// a toast says it. Dialogs follow D43; the steps are an ordered list (<ol>),
+// moved with Subir/Bajar, whose new place a polite live region reads while the
+// focus stays on the moved step. Errors of the actions outside a dialog stay
+// next to the route (role="alert"), never in a toast.
 
 const t = messages.workflowConfig;
 const LIST = "/admin-center/workflows";
 const ROUTE_HEADING = "workflow-route-heading";
 
-export interface EditorData {
-  definition: {
-    id: string;
-    code: string;
-    version: number;
-    name: string;
-    description: string | null;
-    status: DefinitionStatus;
-    updatedAt: string;
-  };
-  /** The code's live draft, when this version is not it. */
-  draft: { id: string; version: number } | null;
-  /** The code's published version, when this version is not it. */
-  published: { id: string; version: number } | null;
-  steps: StepRow[];
-  roles: { id: string; name: string }[];
-  groups: { id: string; name: string }[];
-}
+type EditorData = WorkflowView;
 
 type DialogState =
   | { kind: "details" }
@@ -125,9 +112,10 @@ function focusFirst(ids: string[]): void {
   }
 }
 
-export function WorkflowEditor({ data, details }: { data: EditorData; details: ReactNode }) {
+export function WorkflowEditor({ initial }: { initial: WorkflowView }) {
   const router = useRouter();
   const toast = useToast();
+  const [data, setData] = useState(initial);
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const [session, setSession] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -137,6 +125,21 @@ export function WorkflowEditor({ data, details }: { data: EditorData; details: R
   const { definition } = data;
   const isDraft = definition.status === "draft";
   const token = { definitionId: definition.id, updatedAt: definition.updatedAt };
+
+  /** The version as the database now has it: from an edit's result, or read again when the draft changed underneath. */
+  function show(view: WorkflowView | null) {
+    if (view) setData(view);
+    else setError(t.viewStale);
+  }
+
+  async function reload() {
+    try {
+      const result = await reloadWorkflowView({ definitionId: definition.id });
+      if (result.success) setData(result.data.view);
+    } catch {
+      // The alert of the refused edit stays; the next try reads again.
+    }
+  }
 
   // Once the change is on the page (the transition is over), the focus goes where the change left it. Not while a
   // dialog is open: the page is inert behind it, and its closing would then put the focus back on its opener.
@@ -167,7 +170,7 @@ export function WorkflowEditor({ data, details }: { data: EditorData; details: R
       if (!result.success) {
         setError(result.error);
         focusAfter.current = [...from, ROUTE_HEADING];
-        if (isStale(result.error)) router.refresh();
+        if (isStale(result.error)) await reload();
         return;
       }
       after(result.data);
@@ -179,7 +182,8 @@ export function WorkflowEditor({ data, details }: { data: EditorData; details: R
     run(
       [`${direction}-${step.id}`, `${direction === "up" ? "down" : "up"}-${step.id}`],
       () => moveWorkflowStep({ ...token, stepId: step.id, direction }),
-      ({ place }) => {
+      ({ place, view }) => {
+        show(view);
         setMoved(t.steps.moved(place, data.steps.length, targetText(step.target)));
         focusAfter.current = [`${direction}-${step.id}`, `${direction === "up" ? "down" : "up"}-${step.id}`];
       },
@@ -190,7 +194,8 @@ export function WorkflowEditor({ data, details }: { data: EditorData; details: R
     run(
       [`remove-${participant.id}`, `participant-${stepId}`],
       () => removeWorkflowParticipant({ ...token, participantId: participant.id }),
-      () => {
+      ({ view }) => {
+        show(view);
         toast.success(t.saved);
         focusAfter.current = [`participant-${stepId}`, ROUTE_HEADING];
       },
@@ -208,8 +213,38 @@ export function WorkflowEditor({ data, details }: { data: EditorData; details: R
     );
   }
 
+  const f = t.fields;
+  const versionColumns: Column<WorkflowView["versions"][number]>[] = [
+    {
+      key: "version",
+      header: t.versions.columns.version,
+      className: "px-6 py-4 font-medium text-fg",
+      cell: (v) =>
+        v.id === definition.id ? (
+          <span>
+            {t.versionLabel(v.version)} <span className="text-fg-muted">({t.versions.current})</span>
+          </span>
+        ) : (
+          <Link href={`${LIST}/${v.id}`} className="inline-flex min-h-11 items-center text-accent-fg underline-offset-4 hover:underline">
+            {t.versionLabel(v.version)}
+          </Link>
+        ),
+    },
+    { key: "status", header: t.versions.columns.status, cell: (v) => <Badge enumName="workflow_definition_status" value={v.status} /> },
+    { key: "published", header: t.versions.columns.publishedAt, cell: (v) => v.publishedAtText },
+    { key: "retired", header: t.versions.columns.retiredAt, cell: (v) => v.retiredAtText },
+  ];
+
   return (
     <>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold text-fg wrap-anywhere">{definition.name}</h1>
+          <p className="mt-1 text-sm text-fg-muted">{t.versionLabel(definition.version)}</p>
+        </div>
+        <Badge enumName="workflow_definition_status" value={definition.status} />
+      </div>
+
       <div className="flex flex-wrap gap-3">
         {isDraft ? (
           <>
@@ -238,7 +273,44 @@ export function WorkflowEditor({ data, details }: { data: EditorData; details: R
 
       <p className="rounded-lg border border-line bg-surface-raised px-4 py-3 text-sm text-fg-muted">{t.notices[definition.status]}</p>
 
-      {details}
+      <dl className="grid grid-cols-1 gap-4 rounded-xl border border-line bg-surface p-6 text-sm sm:grid-cols-2">
+        <div>
+          <dt className="text-fg-subtle">{f.code}</dt>
+          <dd className="mt-1 font-mono text-fg wrap-anywhere">{definition.code}</dd>
+        </div>
+        <div>
+          <dt className="text-fg-subtle">{f.objectType}</dt>
+          <dd className="mt-1 font-mono text-fg wrap-anywhere">{definition.objectType}</dd>
+        </div>
+        <div className="sm:col-span-2">
+          <dt className="text-fg-subtle">{f.description}</dt>
+          <dd className="mt-1 whitespace-pre-line text-fg wrap-anywhere">
+            {definition.description ?? <span className="text-fg-muted">{f.noDescription}</span>}
+          </dd>
+        </div>
+        {definition.publishedAt && (
+          <div>
+            <dt className="text-fg-subtle">{f.publishedAt}</dt>
+            <dd className="mt-1 text-fg">
+              <time dateTime={definition.publishedAt}>{definition.publishedAtText}</time>
+            </dd>
+          </div>
+        )}
+        {definition.retiredAt && (
+          <div>
+            <dt className="text-fg-subtle">{f.retiredAt}</dt>
+            <dd className="mt-1 text-fg">
+              <time dateTime={definition.retiredAt}>{definition.retiredAtText}</time>
+            </dd>
+          </div>
+        )}
+        <div>
+          <dt className="text-fg-subtle">{f.updatedAt}</dt>
+          <dd className="mt-1 text-fg">
+            <time dateTime={definition.updatedAt}>{definition.updatedAtText}</time>
+          </dd>
+        </div>
+      </dl>
 
       <section aria-labelledby={ROUTE_HEADING} className="space-y-4">
         <h2 id={ROUTE_HEADING} tabIndex={-1} className="text-lg font-semibold text-fg outline-none">
@@ -280,13 +352,24 @@ export function WorkflowEditor({ data, details }: { data: EditorData; details: R
         )}
       </section>
 
+      <section aria-labelledby="workflow-versions-heading" className="space-y-3">
+        <h2 id="workflow-versions-heading" className="text-lg font-semibold text-fg">
+          {t.versions.heading}
+        </h2>
+        <div className="rounded-xl border border-line bg-surface">
+          <Table caption={t.versions.caption} columns={versionColumns} rows={data.versions} rowKey={(v) => v.id} empty={t.versions.empty} />
+        </div>
+      </section>
+
       <EditorDialog
         key={session}
         state={dialog}
         data={data}
         onClose={() => setDialog(null)}
-        onDone={(focus) => {
+        onStale={reload}
+        onDone={(focus, view) => {
           setDialog(null);
+          if (view !== undefined) show(view);
           if (focus) focusAfter.current = focus;
         }}
       />
@@ -394,21 +477,25 @@ function StepItem({
 }
 
 /** Every dialog of the editor; a new one (key) each time one opens. */
+type Outcome = { message: string; focus?: string[]; to?: string; view?: WorkflowView | null };
+
 function EditorDialog({
   state,
   data,
   onClose,
+  onStale,
   onDone,
 }: {
   state: DialogState | null;
   data: EditorData;
   onClose: () => void;
-  onDone: (focus?: string[]) => void;
+  onStale: () => Promise<void>;
+  onDone: (focus?: string[], view?: WorkflowView | null) => void;
 }) {
   const router = useRouter();
   const toast = useToast();
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ message: string; focus?: string[]; to?: string } | null>(null);
+  const [done, setDone] = useState<Outcome | null>(null);
   const [pending, startTransition] = useTransition();
   const formRef = useRef<HTMLFormElement>(null);
   const { definition } = data;
@@ -425,18 +512,17 @@ function EditorDialog({
     formRef.current?.querySelector<HTMLElement>(first)?.focus();
   }, [state]);
 
-  // Closed only once the transition is over: the page already shows the change when the dialog goes.
-  // Once: the parent's callbacks change on every render.
+  // Closed once the action is over, with the version as saved. Once: the parent's callbacks change on every render.
   const reported = useRef(false);
   useEffect(() => {
     if (!done || pending || reported.current) return;
     reported.current = true;
     toast.success(done.message);
     if (done.to) router.push(done.to);
-    onDone(done.focus);
+    onDone(done.focus, done.view);
   }, [done, pending, toast, router, onDone]);
 
-  function submit<T>(action: () => Promise<ConfigResult<T>>, success: (data: T) => { message: string; focus?: string[]; to?: string }) {
+  function submit<T>(action: () => Promise<ConfigResult<T>>, success: (data: T) => Outcome) {
     setError(null);
     startTransition(async () => {
       let result: ConfigResult<T>;
@@ -448,8 +534,8 @@ function EditorDialog({
       }
       if (!result.success) {
         setError(result.error);
-        // The page is read again behind the dialog, so the next try carries the draft on screen.
-        if (isStale(result.error)) router.refresh();
+        // The version is read again behind the dialog, so the next try carries the draft on screen.
+        if (isStale(result.error)) await onStale();
         return;
       }
       setDone(success(result.data));
@@ -464,14 +550,14 @@ function EditorDialog({
       case "details":
         return submit(
           () => updateWorkflowDetails({ ...token, name: String(form.get("name") ?? ""), description: String(form.get("description") ?? "") }),
-          () => ({ message: t.saved }),
+          ({ view }) => ({ message: t.saved, view }),
         );
       case "step": {
         const target = readAssignee(form);
         if (!target) return setError(t.stepDialog.required);
         return submit(
           () => saveWorkflowStep({ ...token, ...(state.step ? { stepId: state.step.id } : {}), target }),
-          ({ stepId }) => ({ message: t.saved, focus: [`edit-${stepId}`, ROUTE_HEADING] }),
+          ({ stepId, view }) => ({ message: t.saved, focus: [`edit-${stepId}`, ROUTE_HEADING], view }),
         );
       }
       case "participant": {
@@ -480,19 +566,19 @@ function EditorDialog({
         const participantRole = String(form.get("participant_role") ?? "");
         return submit(
           () => addWorkflowParticipant({ ...token, stepId: state.step.id, participantRole, target }),
-          () => ({ message: t.saved }),
+          ({ view }) => ({ message: t.saved, view }),
         );
       }
       case "removeStep":
         return submit(
           () => removeWorkflowStep({ ...token, stepId: state.step.id }),
-          () => ({ message: t.saved, focus: [ROUTE_HEADING] }),
+          ({ view }) => ({ message: t.saved, focus: [ROUTE_HEADING], view }),
         );
       case "publish":
         return submit(
           () => publishWorkflow(token),
           // «Publicar» is gone once the version is published: the focus goes to the route's heading.
-          ({ version }) => ({ message: t.publishDialog.done(version), focus: [ROUTE_HEADING] }),
+          ({ version, view }) => ({ message: t.publishDialog.done(version), focus: [ROUTE_HEADING], view }),
         );
       case "delete":
         return submit(

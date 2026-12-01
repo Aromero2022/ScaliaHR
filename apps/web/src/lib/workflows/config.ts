@@ -18,6 +18,7 @@ import { headers } from "next/headers";
 import { z } from "zod";
 import { Prisma } from "@/lib/db/tenant-client";
 import { safeError } from "@/lib/errors/safe-error";
+import { formatInstant } from "@/lib/format/dates";
 import { messages } from "@/lib/i18n/es-MX";
 import { createClient } from "@/lib/supabase/server";
 import { asSession, type SessionScope } from "./engine";
@@ -73,6 +74,7 @@ export const AddParticipant = z
   .object({ ...draft, stepId: id, participantRole: z.enum(PARTICIPANT_ROLES), target: AssigneeTarget })
   .strict();
 export const RemoveParticipant = z.object({ ...draft, participantId: id }).strict();
+export const ViewRef = z.object({ definitionId: id }).strict();
 
 /** The first message of a failed parse: the field's own text, or the generic one. */
 export function inputError(error: z.ZodError): string {
@@ -684,4 +686,56 @@ export async function loadWorkflow(definitionId: string): Promise<Load<WorkflowD
   } catch (error) {
     return fail("workflow_config.detail_route_shape", error);
   }
+}
+
+/**
+ * Everything one version's page shows, with its dates already written in the
+ * tenant's time zone (D42). The page renders it, and every editing Server
+ * Action returns it once its change is saved, so the editor shows the saved
+ * state without rendering the route again (see the Server Actions).
+ */
+export interface WorkflowView {
+  definition: DefinitionRow & { publishedAtText: string; retiredAtText: string; updatedAtText: string };
+  versions: { id: string; version: number; status: DefinitionStatus; publishedAtText: string; retiredAtText: string }[];
+  /** The code's live draft, when this version is not it. */
+  draft: { id: string; version: number } | null;
+  /** The code's published version, when this version is not it. */
+  published: { id: string; version: number } | null;
+  steps: StepRow[];
+  roles: { id: string; name: string }[];
+  groups: { id: string; name: string }[];
+}
+
+export async function loadWorkflowView(definitionId: string, timeZone: string): Promise<Load<WorkflowView | null>> {
+  const read = await loadWorkflow(definitionId);
+  if (read.error !== null || read.data === null) return read.error !== null ? read : { data: null, error: null };
+  const { definition, versions, steps, roles, groups } = read.data;
+  const at = (value: string | null) => formatInstant(value, timeZone);
+  const other = (status: DefinitionStatus) => {
+    const found = versions.find((v) => v.status === status && v.id !== definition.id);
+    return found ? { id: found.id, version: found.version } : null;
+  };
+  return {
+    data: {
+      definition: {
+        ...definition,
+        publishedAtText: at(definition.publishedAt),
+        retiredAtText: at(definition.retiredAt),
+        updatedAtText: at(definition.updatedAt),
+      },
+      versions: versions.map((v) => ({
+        id: v.id,
+        version: v.version,
+        status: v.status,
+        publishedAtText: at(v.publishedAt),
+        retiredAtText: at(v.retiredAt),
+      })),
+      draft: other("draft"),
+      published: other("published"),
+      steps,
+      roles,
+      groups,
+    },
+    error: null,
+  };
 }

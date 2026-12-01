@@ -26,7 +26,8 @@ vi.mock("@/lib/supabase/claims", () => ({ getClaims: (...args: unknown[]) => moc
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => session.client }));
 vi.mock("@/lib/log/request-context", () => ({ requestContext: async () => ({ requestId: "req-workflow-config" }) }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ "user-agent": "vitest-config", "x-forwarded-for": "203.0.113.20" }) }));
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+// The tenant's time zone is read through unstable_cache (D42): outside a request, straight from the database.
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), unstable_cache: (fn: (...a: unknown[]) => unknown) => fn }));
 vi.mock("react", async () => {
   const actual = await vi.importActual<typeof import("react")>("react");
   return { ...actual, cache: (fn: (...a: unknown[]) => unknown) => fn };
@@ -339,10 +340,17 @@ describe("workflow configuration: the route, publishing and the open requests", 
     await addPersonStep(v1, approverOne);
     await addPersonStep(v1, a.manager);
     let [first, second] = await steps(v1);
-    expect(await actions.moveWorkflowStep({ definitionId: v1, updatedAt: await seen(v1), stepId: second, direction: "up" })).toEqual({ success: true, data: { place: 1 } });
+    const saved = await actions.saveWorkflowStep({ definitionId: v1, updatedAt: await seen(v1), stepId: second, target: { assigneeType: "person", userId: a.manager.userId } });
+    // An edit returns the version as saved, with the draft's new updated_at for the next edit.
+    expect(saved.success && saved.data.view?.steps.map((s) => s.target)).toEqual([
+      expect.objectContaining({ assigneeType: "person", userId: approverOne.userId }),
+      expect.objectContaining({ assigneeType: "person", userId: a.manager.userId }),
+    ]);
+    expect(saved.success && saved.data.view?.definition.updatedAt).toBe(await seen(v1));
+    expect(await actions.moveWorkflowStep({ definitionId: v1, updatedAt: await seen(v1), stepId: second, direction: "up" })).toMatchObject({ success: true, data: { place: 1 } });
     expect((await route(v1)).map((s) => s.user_id)).toEqual([a.manager.userId, approverOne.userId]);
     expect(await actions.moveWorkflowStep({ definitionId: v1, updatedAt: await seen(v1), stepId: second, direction: "up" })).toEqual(refused(t.noNeighbor));
-    expect(await actions.moveWorkflowStep({ definitionId: v1, updatedAt: await seen(v1), stepId: second, direction: "down" })).toEqual({ success: true, data: { place: 2 } });
+    expect(await actions.moveWorkflowStep({ definitionId: v1, updatedAt: await seen(v1), stepId: second, direction: "down" })).toMatchObject({ success: true, data: { place: 2 } });
     [first, second] = await steps(v1);
     expect((await route(v1)).map((s) => s.user_id)).toEqual([approverOne.userId, a.manager.userId]);
 
@@ -354,14 +362,14 @@ describe("workflow configuration: the route, publishing and the open requests", 
       (await actions.addWorkflowParticipant({ ...cc, updatedAt: await seen(v1), participantRole: "contributor", target: { assigneeType: "second_manager" } })).success,
     ).toBe(true);
     const contributor = (await db.query<{ id: string }>("SELECT id FROM public.workflow_step_participants WHERE step_id = $1 AND participant_role = 'contributor'", [first])).rows[0].id;
-    expect(await actions.removeWorkflowParticipant({ definitionId: v1, updatedAt: await seen(v1), participantId: contributor })).toEqual({ success: true, data: {} });
-    expect(await actions.updateWorkflowDetails({ definitionId: v1, updatedAt: await seen(v1), name: "Alta de personal", description: "Contrataciones" })).toEqual({ success: true, data: {} });
+    expect(await actions.removeWorkflowParticipant({ definitionId: v1, updatedAt: await seen(v1), participantId: contributor })).toMatchObject({ success: true });
+    expect(await actions.updateWorkflowDetails({ definitionId: v1, updatedAt: await seen(v1), name: "Alta de personal", description: "Contrataciones" })).toMatchObject({ success: true });
 
     // A third step, then removed with its participant.
     await addPersonStep(v1, approverTwo);
     const third = (await steps(v1))[2];
     await actions.addWorkflowParticipant({ definitionId: v1, updatedAt: await seen(v1), stepId: third, participantRole: "cc", target: { assigneeType: "direct_manager" } });
-    expect(await actions.removeWorkflowStep({ definitionId: v1, updatedAt: await seen(v1), stepId: third })).toEqual({ success: true, data: {} });
+    expect(await actions.removeWorkflowStep({ definitionId: v1, updatedAt: await seen(v1), stepId: third })).toMatchObject({ success: true });
     expect((await db.query("SELECT count(*)::int AS n FROM public.workflow_step_participants WHERE step_id = $1 AND deleted_at IS NULL", [third])).rows).toEqual([{ n: 0 }]);
 
     expect(await route(v1)).toEqual([
@@ -370,7 +378,7 @@ describe("workflow configuration: the route, publishing and the open requests", 
     ]);
     const changes = (await auditRows(v1)).filter((r) => r.action === "WORKFLOW_DRAFT_UPDATED").map((r) => r.diff.change);
     expect(changes).toEqual([
-      "step_added", "step_added", "step_moved", "step_moved", "participant_added", "participant_added",
+      "step_added", "step_added", "step_changed", "step_moved", "step_moved", "participant_added", "participant_added",
       "participant_removed", "details", "step_added", "participant_added", "step_removed",
     ]);
   });
@@ -388,7 +396,10 @@ describe("workflow configuration: the route, publishing and the open requests", 
 
   it("publishes the first version, with its audit entry", async () => {
     signIn(a, a.admin);
-    expect(await actions.publishWorkflow({ definitionId: v1, updatedAt: await seen(v1) })).toEqual({ success: true, data: { version: 1 } });
+    const published = await actions.publishWorkflow({ definitionId: v1, updatedAt: await seen(v1) });
+    expect(published).toMatchObject({ success: true, data: { version: 1 } });
+    // The editor shows the version as saved: the action returns it (no route render, see the Server Actions).
+    expect(published.success && published.data.view?.definition).toMatchObject({ id: v1, status: "published", updatedAt: await seen(v1) });
     expect((await definitionState(v1)).status).toBe("published");
     expect((await auditRows(v1)).at(-1)).toMatchObject({
       action: "WORKFLOW_PUBLISHED",
@@ -439,7 +450,9 @@ describe("workflow configuration: the route, publishing and the open requests", 
       (await actions.saveWorkflowStep({ definitionId: v2, updatedAt: await seen(v2), stepId: first, target: { assigneeType: "person", userId: approverTwo.userId } })).success,
     ).toBe(true);
     const v1Route = await route(v1);
-    expect(await actions.publishWorkflow({ definitionId: v2, updatedAt: await seen(v2) })).toEqual({ success: true, data: { version: 2 } });
+    const publishedV2 = await actions.publishWorkflow({ definitionId: v2, updatedAt: await seen(v2) });
+    expect(publishedV2).toMatchObject({ success: true, data: { version: 2 } });
+    expect(publishedV2.success && publishedV2.data.view?.versions.map((v) => [v.version, v.status])).toEqual([[2, "published"], [1, "retired"]]);
     expect(await definitionState(v1)).toMatchObject({ status: "retired", retired: true });
     expect(await definitionState(v2)).toMatchObject({ status: "published", retired: false });
     expect((await auditRows(v2)).at(-1)).toMatchObject({ action: "WORKFLOW_PUBLISHED", diff: { version: 2, retired_version: 1, steps: 2 } });
@@ -579,7 +592,8 @@ describe("workflow configuration: an edit and a publish never interleave", () =>
     await addPersonStep(id, approverOne);
     const token = await seen(id);
     const results = await Promise.all([actions.publishWorkflow({ definitionId: id, updatedAt: token }), actions.publishWorkflow({ definitionId: id, updatedAt: token })]);
-    expect(results).toEqual(expect.arrayContaining([{ success: true, data: { version: 1 } }, refused(e.notDraft)]));
+    expect(results.filter((r) => r.success).map((r) => r.success && r.data.version)).toEqual([1]);
+    expect(results.filter((r) => !r.success)).toEqual([refused(e.notDraft)]);
     expect((await db.query("SELECT count(*)::int AS n FROM public.audit_logs WHERE entity_id = $1 AND action = 'WORKFLOW_PUBLISHED'", [id])).rows).toEqual([{ n: 1 }]);
   });
 });
@@ -587,7 +601,7 @@ describe("workflow configuration: an edit and a publish never interleave", () =>
 describe("workflow configuration: every action guards the same way (D28, D31, D47)", () => {
   type Action = (input: unknown) => Promise<{ success: boolean; error?: string }>;
 
-  /** The ten Server Actions, each with an input that names a real draft of A. */
+  /** The eleven Server Actions (ten writes and a read), each with an input that names a real draft of A. */
   async function everyAction(tenant: TestTenant, code: string): Promise<{ id: string; calls: [string, Action, unknown][] }> {
     signIn(tenant, tenant.admin);
     const id = await create(code);
@@ -610,6 +624,7 @@ describe("workflow configuration: every action guards the same way (D28, D31, D4
         ["addWorkflowParticipant", actions.addWorkflowParticipant, { ...draft, stepId, participantRole: "contributor", target: { assigneeType: "second_manager" } }],
         ["removeWorkflowParticipant", actions.removeWorkflowParticipant, { ...draft, participantId: participant.id }],
         ["publishWorkflow", actions.publishWorkflow, draft],
+        ["reloadWorkflowView", actions.reloadWorkflowView, { definitionId: id }],
       ],
     };
   }
@@ -619,7 +634,7 @@ describe("workflow configuration: every action guards the same way (D28, D31, D4
     return { definition: await definitionState(id), route: await route(id), seen: await seen(id), audit: (await auditRows(id)).length, definitions: count.n };
   }
 
-  it("each of the ten refuses bad input, AAL1, no session and anyone without admin.manage_config (edit), and writes nothing", async () => {
+  it("each of the eleven refuses bad input, AAL1, no session and anyone without admin.manage_config (edit), and writes nothing", async () => {
     const { id, calls } = await everyAction(a, "guardias");
     const exported = Object.entries(actions).filter(([, value]) => typeof value === "function").map(([name]) => name);
     expect(calls.map(([name]) => name).sort()).toEqual(exported.sort());
@@ -640,7 +655,7 @@ describe("workflow configuration: every action guards the same way (D28, D31, D4
     expect(await state(a, id)).toEqual(before);
   });
 
-  it("once the write limit is spent, each of the ten is refused before it reads or writes anything", async () => {
+  it("once the write limit is spent, each of the ten writes is refused before it reads or writes anything", async () => {
     const c = await world.createTenant();
     await db.query(
       "INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action) VALUES ($1, $2, 'admin.manage_config', 'edit') ON CONFLICT DO NOTHING",
@@ -654,7 +669,8 @@ describe("workflow configuration: every action guards the same way (D28, D31, D4
     );
     signIn(c, c.admin);
     const before = await state(c, id);
-    for (const [name, run, input] of calls) {
+    // reloadWorkflowView only reads: it spends a token of the api bucket, not of this one.
+    for (const [name, run, input] of calls.filter(([name]) => name !== "reloadWorkflowView")) {
       const result = await run(input);
       expect(result.success, name).toBe(false);
       expect(result.error, name).toMatch(/^Demasiados intentos\. Intenta de nuevo en /);
@@ -688,6 +704,6 @@ describe("workflow configuration: every action guards the same way (D28, D31, D4
     }
     // A second step approved by a group with a member who can act.
     await actions.saveWorkflowStep({ definitionId: id, updatedAt: await seen(id), target: { assigneeType: "dynamic_group", groupId: a.managerGroupId } });
-    expect(await actions.publishWorkflow({ definitionId: id, updatedAt: await seen(id) })).toEqual({ success: true, data: { version: 1 } });
+    expect(await actions.publishWorkflow({ definitionId: id, updatedAt: await seen(id) })).toMatchObject({ success: true, data: { version: 1 } });
   });
 });
