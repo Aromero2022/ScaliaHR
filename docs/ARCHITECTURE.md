@@ -7630,8 +7630,14 @@ decided:
   - unit `config-schemas.test.ts` (zod bounds = CHECKs);
   - e2e `admin-workflows.spec.ts`: create, two steps and a CC, move with
     the keyboard, publish, a new version, publish it and see v1 retired;
-    the employee gets the not-found page; axe on every screen and dialog;
-    reduced motion; screenshots in `docs/capturas/f10-pr6/`.
+    the employee is sent to enroll a second factor (Admin Center's layout
+    asks for AAL2 first) and sees nothing of the workflow; axe on every
+    screen and dialog; reduced motion on the draft's page loaded in full;
+    screenshots in `docs/capturas/f10-pr6/`.
+  - The e2e found that revalidating one version's own path left the
+    action's response open when the page had been loaded in full; the
+    actions revalidate the `/admin-center/workflows` segment, as the inbox
+    revalidates `/inbox`.
 - **Accepted:**
   - Positions keep gaps after a step is removed; only their order counts.
   - `workflow_new_version` and `workflow_publish` write their audit entries
