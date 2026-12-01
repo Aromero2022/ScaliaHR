@@ -506,6 +506,22 @@ export const messages = {
       cancel: "Cancelaste la solicitud.",
     },
   },
+  // D59 (Phase 10, PR 6b): the Home's «Tomar acción» card. Its actions and dialogs reuse inbox.actions, inbox.dialogs and inbox.done.
+  takeAction: {
+    title: "Tomar acción",
+    count: (n: number) => (n === 1 ? "1 solicitud por aprobar" : `${n} solicitudes por aprobar`),
+    countAtLeast: (n: number) => `Más de ${n} solicitudes por aprobar`,
+    empty: "No tienes solicitudes por aprobar.",
+    moreInInbox: "Tus demás solicitudes por aprobar están en Mis pendientes.",
+    requestedBy: (name: string) => `Solicitó ${name}`,
+    step: (n: number) => `Paso ${n}`,
+    received: (when: string) => `Recibida el ${when}`,
+    details: "Ver detalle",
+    all: "Ver todas",
+    allLabel: "Ver todas tus solicitudes en Mis pendientes",
+    loading: "Cargando tus solicitudes por aprobar…",
+    loadError: "No se pudieron cargar tus solicitudes por aprobar.",
+  },
   // D59 (Phase 10, PR 4): the person's notices, the company's defaults and unsubscribing from an email.
   notifications: {
     heading: "Avisos",

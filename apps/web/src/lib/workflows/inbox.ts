@@ -228,6 +228,102 @@ export async function loadInbox(userId: string): Promise<Read<Inbox>> {
   };
 }
 
+/** How many of the person's approvals the Home's card reads in full: the ones it shows and the ones that take their places. */
+export const TAKE_ACTION_READ = 20;
+
+/** One request that waits on the person's approval, before its date is put in the tenant's zone. */
+export interface TakeActionRow {
+  id: string;
+  title: string;
+  subjectName: string;
+  initiatorName: string;
+  step: number;
+  receivedAt: string;
+}
+
+const ApproverRow = z.object({ request_id: z.guid(), step_position: z.number().int(), created_at: z.string() });
+const StepRow = z.object({ request_id: z.guid(), step_position: z.number().int() });
+
+/**
+ * D59 (PR 6b): what waits on the person's approval, for the Home's «Tomar
+ * acción» card: the requests whose current step has a live approver
+ * assignment of theirs, the same test as roleOn() and allowedActions() (and
+ * the engine's). The oldest assignment first, so past INBOX_LIMIT the newest
+ * are left out, never the ones waiting longest. Any workflow and object type:
+ * nothing here names one. The same session client and RLS as the inbox; one
+ * read when nothing waits.
+ */
+export async function loadTakeAction(userId: string): Promise<Read<{ rows: TakeActionRow[]; total: number; truncated: boolean }>> {
+  const supabase = await createClient();
+  const { data: liveData, error: liveError } = await supabase
+    .from("workflow_request_assignees")
+    .select("request_id, step_position, created_at")
+    .eq("user_id", userId)
+    .eq("kind", "approver")
+    .is("released_at", null)
+    .order("created_at", { ascending: true })
+    .order("request_id", { ascending: true })
+    .limit(INBOX_LIMIT + 1);
+  if (liveError) return { data: null, failure: { event: "take_action.assignments", error: liveError } };
+  const live = parse(ApproverRow, liveData, "take_action.assignments_shape");
+  if (live.failure) return live;
+  if (live.data.length === 0) return { data: { rows: [], total: 0, truncated: false }, failure: null };
+
+  const { data: requestData, error: requestError } = await supabase
+    .from("workflow_requests")
+    .select(REQUEST_COLUMNS)
+    .in("id", [...new Set(live.data.map((a) => a.request_id))])
+    .eq("status", "pending");
+  if (requestError) return { data: null, failure: { event: "take_action.requests", error: requestError } };
+  const requests = parse(RequestRow, requestData, "take_action.requests_shape");
+  if (requests.failure) return requests;
+
+  // Only on the request's current step: an assignment of a step already past waits on nothing. One row per request.
+  const byId = new Map(requests.data.map((r) => [r.id, r]));
+  const seen = new Set<string>();
+  const waiting = live.data.flatMap((a) => {
+    const request = byId.get(a.request_id);
+    if (!request || request.current_step_position !== a.step_position || seen.has(request.id)) return [];
+    seen.add(request.id);
+    return [{ request, receivedAt: a.created_at }];
+  });
+  const shown = waiting.slice(0, TAKE_ACTION_READ);
+  const truncated = live.data.length > INBOX_LIMIT;
+  if (shown.length === 0) return { data: { rows: [], total: 0, truncated }, failure: null };
+
+  // The step's number among the ones the request has reached: positions keep gaps (10, 20), so the stored one would read wrong.
+  const { data: stepData, error: stepError } = await supabase
+    .from("workflow_request_assignees")
+    .select("request_id, step_position")
+    .in("request_id", shown.map(({ request }) => request.id));
+  if (stepError) return { data: null, failure: { event: "take_action.steps", error: stepError } };
+  const steps = parse(StepRow, stepData, "take_action.steps_shape");
+  if (steps.failure) return steps;
+  const reached = new Map<string, Set<number>>();
+  for (const s of steps.data) reached.set(s.request_id, (reached.get(s.request_id) ?? new Set()).add(s.step_position));
+
+  const nameOf = await names(supabase, shown.flatMap(({ request }) => [request.subject_user_id, request.initiator_user_id]));
+  if (nameOf.failure) return nameOf;
+  const titleOf = await titles(supabase, shown.map(({ request }) => request.definition_id));
+  if (titleOf.failure) return titleOf;
+
+  return {
+    data: {
+      rows: shown.map(({ request, receivedAt }) => ({
+        id: request.id,
+        title: titleOf.data(request.definition_id),
+        subjectName: nameOf.data(request.subject_user_id),
+        initiatorName: nameOf.data(request.initiator_user_id),
+        step: [...(reached.get(request.id) ?? [])].filter((p) => p <= request.current_step_position).length,
+        receivedAt,
+      })),
+      total: waiting.length,
+      truncated,
+    },
+    failure: null,
+  };
+}
+
 /** One request the person may read; data null when RLS shows them none (missing or not theirs, the same 404). */
 export async function loadRequest(userId: string, requestId: string): Promise<Read<RequestDetail | null>> {
   const supabase = await createClient();
