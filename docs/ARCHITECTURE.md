@@ -4563,6 +4563,10 @@ opens a `Dialog` (D43) with a combobox over two groups.
   Acción para…" on a person and the direct profile with a permission check
   per result are still open. Since 2026-11-30 (the user's decision) both
   enter Phase 11 (Admin Center and RBP).
+- **Updated on 2026-12-01 (D59, PR 6b):** the quick approve and reject on
+  what waits on a person live on the Home Page, in the «Tomar acción» card,
+  as in SuccessFactors; ⌘K keeps its actions over «Mis pendientes» as a
+  second way in, and the card's configuration by role enters Phase 11.
 
 **Icon-only navigation at 200 %:** the collapsed sidebar and the rail now
 scroll their list in its own box, so every module and "Cerrar sesión" stay
@@ -7504,6 +7508,253 @@ What PR 5 decided:
   decided. **Decided on 2026-11-30 (the user):** both enter Phase 11 (Admin
   Center and RBP), when `/api/colleagues` checks the permission of each
   result.
+  **Updated on 2026-12-01 (the user, PR 6b):** the quick action on what
+  waits on a person lives on the Home Page, in the «Tomar acción» card
+  (below), as SuccessFactors' «Take Action»; ⌘K keeps its actions over
+  «Mis pendientes» as a second way in. The card's configuration by role
+  enters Phase 11.
+
+**Also: the «Tomar acción» card on the Home Page (Phase 10, PR 6b,
+2026-12-01; no migration).** (It builds on «Also: workflow configuration in
+Admin Center» below: PR 6 reached `main` first.) The product decision (the user, 2026-12-01):
+as in SuccessFactors, what waits on a person from any module shows on their
+Home Page as a «Take Action» card, and they approve or reject it there,
+without entering the module: a manager sees their team's time off, a
+promotion or any workflow. It is not on the person's profile, and it is not
+⌘K's main job. What PR 6b decided:
+
+- **The read:** `listMyTakeAction()`, a read-only Server Action beside
+  `listMyPending()` in `inbox/actions.ts`, with its path: one token of the
+  api bucket (`limitRead`, D28), the session's employee row, then
+  `loadTakeAction()` (`lib/workflows/inbox.ts`) through the session's
+  client, so the inbox's RLS of PR 3 decides (`workflow_my_request_ids`),
+  rows validated with zod, and a failed or thrown read as `safeError()`'s
+  message with the request id (D45), the card's error and never the
+  page's.
+  - What waits on the person: the pending requests whose current step has
+    a live approver assignment of theirs, the test of `roleOn()` and
+    `allowedActions()` and of the engine (one sent back waits on its
+    initiator, not on the approver). A contributor, a CC, the initiator
+    and a later step's approver see nothing there.
+  - The oldest assignment first, in the database query, so past
+    `INBOX_LIMIT` the newest are left out, never the ones waiting longest
+    (`loadInbox` keeps the most recently changed). One query when the
+    person has no live approver assignment; otherwise the requests, the
+    steps reached, the names and the workflows' names. A step that cannot
+    be counted is a failed read, never «Paso 0».
+  - The Home starts the read before its own reads and hands the card the
+    promise, so the two run side by side: k6 waits for the whole streamed
+    body, and the card's queries do not add up after the page's (D56).
+  - The read names no object type: a future module with workflows shows up
+    with no extra code (the card takes each type's label and module from
+    the registry in es-MX, and a type without an entry takes its
+    workflow's name; see «grouped by request type» below). Each request
+    shows its workflow's name (the kind
+    of request), the person it is about, who started it, its step counted
+    among the steps it has reached (positions keep gaps: 10, 20) and when
+    it reached the person, in the tenant's zone (D42), as text.
+  - Up to `TAKE_ACTION_READ` of each type go to the browser (20 before
+    the grouping, 10 of each type since), so the five an open group shows
+    are refilled after an action without a new read; the counts cover them
+    all.
+  - Not chosen: extending `loadInbox` (it keeps the most recent and also
+    reads what the person started) and a read without the limiter (D28
+    asks it of Server Actions, and the user asked for `listMyPending`'s
+    path).
+- **The action:** `actFromHome(action, input)`, `actOnRequest`'s path (one
+  write token, zod, and `actOnWorkflow`, which validates the input, decides
+  whether the step is the person's and answers with its message and the
+  request id) for approve and reject only, with its own `z.enum`.
+  - It revalidates no path. In Next 15, any `revalidatePath` inside a
+    Server Action marks the work store as revalidated, whatever the path,
+    and the action's response then carries the current page's RSC tree
+    (`next/dist/server/web/spec-extension/revalidate.js` and
+    `app-render/action-handler.js`, the lockfile's 15.5.28 of Next 15.5): the Home would render
+    again inside the action. That render after an edit is what left, on
+    Admin Center, a segment without data and the editor waiting for it
+    forever (PR 6, #103). The exact cause is left for PR 7. So the card takes the request out of its own
+    list instead.
+  - A sibling and not a third argument of `actOnRequest`: a flag from the
+    browser would decide a server effect, and the inbox and ⌘K (PR 3 and
+    PR 5) keep their refresh as it is. `rate-limit-coverage.test.ts` asks
+    each exported Server Action to call its limiter in its own body, so
+    the four lines are repeated, not shared.
+- **The card** (`components/workflows/take-action-*.tsx`), first on the Home
+  after its heading, in `Suspense` with a skeleton of its own frame: the
+  rest of the Home does not wait for it, and it does not move when the card
+  arrives. (Grouped by request type since 2026-12-01: what follows holds
+  within each open group; see «grouped by request type» below.)
+  - The title «Tomar acción», the total, and the groups; an open group
+    shows up to five requests, the one
+    waiting longest first. «Ver detalle» opens the request in the inbox
+    and «Ver todas», `/inbox` (a group's own, `/inbox?type=<type>`). An
+    empty state, and an error with the
+    request id.
+  - Approve and reject open a Dialog (D43) with an optional comment, the
+    engine's rule (trimmed, not sent when empty, up to 4000). They are
+    secondary buttons: the only primary is the dialog's (D43).
+  - On success, in this order: the request leaves the card's list (the
+    sixth of its group takes its place), the dialog closes, the focus goes to the next
+    request's heading (or the previous one's, or the group's button when
+    the rest of the group was not read in full; when the group is left
+    empty, the next group's button, or the card's heading when
+    none is left), and only then the toast (role="status", polite) says
+    what was done. An error stays in the dialog as `role="alert"` with its
+    request id, the focus goes back to its button, and the request stays.
+  - The card keeps the requests acted on, not a copy of the list, so a new
+    read from the server that already left them out (⌘K, which still
+    revalidates, or another tab) agrees with it and counts nothing twice.
+- **Tests:**
+  - integration against the local database
+    (`workflow-take-action.test.ts`): the current step's approver gets the
+    requests of two workflows of two object types, the oldest first; the
+    contributor, the CC, the initiator, a later step's approver and tenant
+    B get nothing, not even through B's session asking for an A
+    approver's; only approve and reject pass; the CC, the contributor and
+    whoever the step does not wait on are refused by the engine and
+    nothing is written; a success revalidates nothing; a spent read or
+    write bucket answers with the limiter's message;
+  - unit: the actions (the enum, the limiter first, the errors with the
+    request id) and the list in jsdom (focus, toast after, error in the
+    dialog, the count);
+  - e2e `home-take-action.spec.ts`: a manager account (Pedro Sánchez) with
+    seven requests of two workflows; the employee who started them sees no
+    action; he approves with the keyboard and rejects with the mouse and a
+    comment; the engine's error on one the employee cancelled in another
+    tab; axe, reduced motion, 44 px, reflow at 640 px and text at 200 %;
+    screenshots in `docs/capturas/f10-pr6b/`. Grouped: two groups (a registered
+    type and one without an entry), opened with the keyboard, a group
+    emptied (the focus goes to the next group) and «Ver todas» of a group
+    to the inbox filtered by its type; the screenshots, closed
+    (`cerrada-*`), open (`abierta-*`) and with the dialog
+    (`confirmar-*`).
+- **Measured:** from the click on the dialog's «Aprobar» to the toast,
+  locally, with the Home loaded in full: p50 38 ms, p95 54 ms (10 runs; the
+  action's response carries no page, so nothing renders again but the
+  card).
+  - Grouped by type (2026-12-01): p50 32 ms, p95 38 ms (10 runs).
+  - How: a Playwright spec kept out of the repository (it seeds ten more
+    requests for the manager), on the built app (`next start`): in the
+    page, from the click on the dialog's «Aprobar» to the toast's text in
+    the status region (a MutationObserver), ten approvals in a row, each
+    after loading the Home again.
+  - The Home with and without the card, locally (CI's short k6 parameters
+    with 120 s of steady state, four passes in the order with, without,
+    without, with, the same tree but for the card): the p95 of
+    `/dashboard` was 71.8 and 77.1 ms with it, 81.2 and 70.7 ms without
+    it. The two passes without the card differ by more than the
+    difference between the two arms, so on this machine the card's cost
+    does not stand out of the noise. The card's skeleton arrives in the
+    shell before the KPIs, and its content streams in at the end: the
+    rest of the Home does not wait for it. With nothing waiting on the
+    person, the read is one query (`take-action-read.test.ts`) plus the
+    limiter's token.
+- **Accepted:**
+  - Each Home render spends a token of the api bucket, which ⌘K and
+    `/api/colleagues` also spend; a spent bucket shows the limiter's
+    message in the card, not the whole Home.
+  - Past `INBOX_LIMIT` assignments the total counts the oldest
+    `INBOX_LIMIT` and the card says «N o más solicitudes por aprobar»
+    (N, the floor it counted; each group, «Cambios de puesto · N o
+    más»).
+  - The card is not the «Tomar Acción» menu of a person's profile (D45,
+    D49): that one starts a change for someone; this one decides what
+    waits on you.
+  - A request the engine refuses (another tab already acted) stays in the
+    card until the next read, with the engine's message in the dialog.
+- **Still open:** the card's configuration by role (which modules and
+  actions it shows to whom) enters Phase 11, with RBP. Send back, delegate
+  and comment stay on the request's page.
+- **Decided on 2026-12-01 (the user): grouped by request type,** as
+  SuccessFactors' «Take Action» groups by kind of request:
+  - A registry in es-MX (`workflowRequestTypes`) maps an object type to its
+    module and label: today the three Employee Central objects
+    (`ec_job_information`, «Cambios de puesto»; `ec_personal_information`;
+    `ec_compensation`). A type without an entry takes the name of the
+    workflow of its oldest request, so a future module shows up with no
+    code.
+  - `loadTakeAction` counts every type and reads in full the oldest
+    `TAKE_ACTION_READ` (10) of each; `listMyTakeAction` hands the card the
+    groups (`groupTakeAction`), in the order of each type's oldest request,
+    each with its label, module and count («Cambios de puesto · 3»).
+  - Each group opens and closes with a button with `aria-expanded` and
+    `aria-controls`, closed at first. Open, it shows its five waiting
+    longest and a «Ver todas» to `/inbox?type=<type>`; the inbox validates
+    the filter with zod (`InboxListParams`), and a value that is not a
+    valid type matches nothing, never the whole list.
+  - After approving or rejecting, the group's count goes down; a group left
+    empty is gone and the focus goes to the next group, or to the card's
+    heading when none follows. The toast comes after, as before, and the
+    action still revalidates nothing.
+  - «Quitar filtro» on `/inbox?type=` is a full load (`<a href="/inbox">`),
+    not the client router. Found on 2026-12-01 while testing it: from
+    `/inbox?…` back to `/inbox`, with rows on the page, Next 15.5's router
+    leaves the page segment without data, fetches it again (the layout
+    router's lazy fetch), applies the server's patch (`ACTION_SERVER_PATCH`)
+    and still never commits: the URL and the page stay as they were. Locally,
+    through the client router it hung 10 of 10 times, and as a full load 0
+    of 10; with an empty inbox it did not hang (0 of 5), and the same move on
+    `/employees`, `/dashboard` and `/profile` never hung. It is on `main`
+    too: from `/inbox?foo=1`, the menu's «Mis pendientes» hung 5 of 5. Why
+    the patch does not end the suspension is left for PR 7's look at the
+    router (D59, PR 6), with this case.
+  - Also found on 2026-12-01, by the full e2e (the inbox's reject (on the request's page, `/inbox/[requestId]`, not on the Home) and
+    ⌘K's approve (the palette opened over the Home) on the Home, each once in the eight full runs with the grouping): `actOnRequest`
+    (the inbox and ⌘K, PR 3 and PR 5), which revalidates `/inbox`,
+    sometimes never ends its transition, the defect PR 6 found in Admin
+    Center's editor. The engine wrote the action and its response arrived
+    whole (HTTP 200 in 28 to 68 ms, with the revalidation header), yet the
+    dialog stayed busy and no toast came.
+    - A loop that comments thirty times on one request's page (loading the
+      page again every second time, kept out of the repository) hung 17 of
+      30 times on `main` (`864731b`) and 11 of 30 on this branch. On both,
+      the first hang came between the 8th and the 11th comment, and after
+      the 12th most hung: it grows with the page, which grows with the
+      request's history.
+    - This PR does not touch that page, its layout or `actOnRequest`, and
+      the card's own action (`actFromHome`) revalidates nothing. Left for
+      PR 7's look at the router, with this loop as its reproduction; the
+      e2e keeps its tests as they are.
+- **Decided on 2026-12-01 (the user): the Home Page in Phase 11.** The Home
+  Page is a crucial piece of the product, as SuccessFactors' Manage Home
+  Page in Admin Center, and enters Phase 11 as its own section
+  («Home Page (Manage Home Page)» in `docs/ROADMAP.md`):
+  - A catalog of system cards: «Tomar acción», «Avisos» and the ones the
+    modules bring.
+  - Custom tiles with rich text, with these rules from day one:
+    - Text: bold, italics, lists, headings and links, sanitized when
+      saved and when shown; anything else is removed, so no hidden code
+      gets in.
+    - Images: only those uploaded to the Theme Manager's library, with
+      their type and size checked; no images from other sites and no
+      disguised files.
+    - Links: https only.
+    - Accessibility: alternative text required on every image, and the
+      contrast check (WCAG 2.2 AA, as the rest of the platform).
+    - No free HTML, scripts or iframes in that phase.
+  - Visibility by RBP group or dynamic group, sections and order; optional
+    tiles each user may hide; which cards each role sees, «Tomar acción»
+    included (the configuration by role above goes there).
+  - Versioned: each change of the Home Page is a version; what changed can
+    be seen and the previous one restored, and each change goes to the
+    audit log.
+  - Transportable: the configuration moves from one of the customer's
+    environments to another (TEST to PRD) with Phase 12's configuration
+    transport (Principle 5, D58).
+- **Decided on 2026-12-01 (the user): custom-HTML tiles after launch.**
+  Tiles with custom HTML (HTML, scripts and iframes) are the first item of
+  «Mejoras posteriores al lanzamiento» in `docs/ROADMAP.md`, after Phase
+  23, with these protections:
+  - An isolated box: a sandboxed iframe served from a separate domain; the
+    code runs apart and cannot read ScaliaHR's session or data; its own
+    CSP.
+  - A per-tenant list of allowed sites: only iframes from the domains the
+    customer authorizes.
+  - A separate RBP permission, off by default.
+  - A risk notice to the administrator before publishing.
+  - A version and a log entry for each change, with a way back to the
+    previous version.
+  - The same accessibility review as the rest of the platform.
 
 **Also: workflow configuration in Admin Center (Phase 10, PR 6, 2026-12-01;
 `supabase/migrations/20261201010000_d59_workflow_config.sql`).** What PR 6
@@ -7654,7 +7905,10 @@ decided:
     layout router; React's root kept the transition suspended), so the
     dialog stayed busy and no toast came. Locally, with the page loaded in
     full, it happened in about half of the tries; the inbox and
-    «Avisos de la empresa» did not show it. So the editor no longer
+    «Avisos de la empresa» did not show it. (That was in PR 6's runs.) (Measured later, in PR 6b: the
+    inbox's and ⌘K's `actOnRequest` does hang the same way, more as a
+    request's history grows; see «Also found on 2026-12-01» in the
+    «Tomar acción» card's section above.) So the editor no longer
     depends on rendering the route: each edit returns the saved version
     and the editor shows it. From the click on «Guardar paso» to the toast,
     locally: p50 163 ms, p95 177 ms (10 tries, the draft's page loaded in

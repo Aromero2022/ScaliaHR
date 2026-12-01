@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { requireAuth } from "@/lib/supabase/claims";
 import { can } from "@/lib/authz/can";
@@ -9,12 +10,17 @@ import { Badge } from "@/components/ui/badge";
 import { LoadError, PageLoadError } from "@/components/ui/load-error";
 import { safeError } from "@/lib/errors/safe-error";
 import { firstError, queryErrorMessage } from "@/lib/errors/query-error";
+import { TakeActionCard } from "@/components/workflows/take-action-card";
+import { listMyTakeAction } from "@/app/(protected)/inbox/actions";
+import { TakeActionSkeleton } from "@/components/workflows/take-action-frame";
 
 const t = messages.dashboard;
 const fields = messages.fields;
 
 export default async function DashboardPage() {
   const claims = await requireAuth();
+  // D59 (PR 6b): the «Tomar acción» card's read starts now and runs beside the Home's own reads; the card awaits it in Suspense. It never rejects.
+  const takeAction = listMyTakeAction();
   const supabase = await createClient();
 
   const bizUser = await getCurrentUser();
@@ -89,6 +95,12 @@ export default async function DashboardPage() {
           {dept?.name ?? messages.common.noDepartment}
         </p>
       </div>
+
+      {/* D59 (PR 6b): «Tomar acción», what waits on the person's approval, first on the Home (SuccessFactors' «Take Action»).
+          Its read streams in Suspense: the rest of the Home does not wait for it. */}
+      <Suspense fallback={<TakeActionSkeleton />}>
+        <TakeActionCard read={takeAction} />
+      </Suspense>
 
       {/* KPI Cards */}
       {kpiError && <LoadError message={kpiError} />}

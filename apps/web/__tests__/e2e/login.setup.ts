@@ -54,8 +54,8 @@ test("login de admin con MFA: verifica el código TOTP y entra a Administración
   await page.context().storageState({ path: storageStatePath("admin") });
 });
 
-// D59 (PR 3): the approver and the delegate of the inbox e2e, employees without MFA.
-for (const key of ["aprobador", "delegada"] as const) {
+// D59 (PR 3): the approver and the delegate of the inbox e2e, employees without MFA; PR 6b: the manager of the Home's «Tomar acción».
+for (const key of ["aprobador", "delegada", "jefe"] as const) {
   test(`login de ${key}: llega al inicio sin MFA`, async ({ page }) => {
     const problems = watchPage(page);
     await page.goto("/login");

@@ -1,4 +1,4 @@
-// e2e accounts (D44), LOCAL stack only. Five accounts linked to employees of
+// e2e accounts (D44), LOCAL stack only. Six accounts linked to employees of
 // the demo tenant of supabase/seed.sql, created before the Playwright run and
 // deleted after it (with their sessions and MFA factors), so the run repeats
 // without `supabase db reset`.
@@ -34,6 +34,8 @@ export const E2E_ACCOUNTS = {
   // D59 (PR 3): Laura Díaz (e06) approves the inbox's requests; Sofía Méndez (e08) receives a delegation.
   aprobador: { email: `aprobador@${E2E_EMAIL_DOMAIN}`, userId: employee(6), appRole: "employee", totp: false },
   delegada: { email: `delegada@${E2E_EMAIL_DOMAIN}`, userId: employee(8), appRole: "employee", totp: false },
+  // D59 (PR 6b): Pedro Sánchez (e05), Frontend Lead and the employee's manager, approves from the Home's «Tomar acción».
+  jefe: { email: `jefe@${E2E_EMAIL_DOMAIN}`, userId: employee(5), appRole: "employee", totp: false },
 };
 
 /**
@@ -69,6 +71,38 @@ export const E2E_INBOX = {
   approver: employee(6),
   subjects: { a: employee(11), b: employee(15), c: employee(16), d: employee(14), e: employee(17), f: employee(19) },
 };
+
+/**
+ * D59 (PR 6b): what waits on the manager's approval on the Home, grouped by
+ * request type. Two workflows, one step each, Pedro Sánchez (e05): one of
+ * `ec_job_information`, a type the registry names («Cambios de puesto»), and
+ * one of a type it does not know, which the card names by its workflow. The
+ * employee account starts seven requests (four and three), each in its own
+ * transaction and each reaching him an hour after the one before, so the
+ * order of the groups and of their requests (the one waiting longest first)
+ * is fixed. Their subjects are nobody the inbox and ⌘K e2e look for.
+ */
+export const E2E_HOME = {
+  approver: employee(5),
+  workflows: [
+    { code: "e2e-home-puesto", name: `${E2E_MARK} Cambio de puesto`, objectType: "ec_job_information" },
+    { code: "e2e-home-ausencia", name: `${E2E_MARK} Solicitud de ausencia`, objectType: "e2e_time_off" },
+  ],
+  // [workflow index, subject], the oldest first.
+  requests: [
+    [0, employee(1)],
+    [1, employee(2)],
+    [0, employee(3)],
+    [1, employee(9)],
+    [0, employee(10)],
+    [1, employee(12)],
+    [0, employee(18)],
+  ],
+};
+
+/** Every workflow the e2e creates, for the cleanup. */
+const E2E_WORKFLOW_CODES = [E2E_INBOX.code, ...E2E_HOME.workflows.map((w) => w.code)];
+const E2E_OBJECT_TYPES = [E2E_INBOX.objectType, ...E2E_HOME.workflows.map((w) => w.objectType)];
 
 /**
  * D59 (PR 4): the notice the unsubscribe e2e follows. The setup writes it to
@@ -157,14 +191,14 @@ async function cleanupWorkflowConfig(db) {
   return { configWorkflows: removed };
 }
 
-/** Undoes the inbox e2e: its requests with their log, assignments and notices, then its workflow. Runs as postgres. */
+/** Undoes the inbox and Home e2e: their requests with their log, assignments and notices, then their workflows. Runs as postgres. */
 async function cleanupInbox(db) {
   let removed = 0;
   await db.query("BEGIN");
   try {
     const { rows: definitions } = await db.query(
-      "SELECT id FROM public.workflow_definitions WHERE tenant_id = $1 AND code = $2",
-      [DEMO_TENANT, E2E_INBOX.code],
+      "SELECT id FROM public.workflow_definitions WHERE tenant_id = $1 AND code = ANY($2::text[])",
+      [DEMO_TENANT, E2E_WORKFLOW_CODES],
     );
     const ids = definitions.map((d) => d.id);
     removed = ids.length;
@@ -184,15 +218,15 @@ async function cleanupInbox(db) {
     await db.query("ROLLBACK").catch(() => {});
     throw error;
   }
-  // Nothing of the e2e workflow is left: its definition, and no request, assignment or notice of its object type.
+  // Nothing of the e2e workflows is left: their definitions, and no request, assignment or notice of their object types.
   const { rows: left } = await db.query(
-    `SELECT (SELECT count(*) FROM public.workflow_definitions WHERE tenant_id = $1 AND code = $2)::int AS definitions,
-            (SELECT count(*) FROM public.workflow_requests WHERE tenant_id = $1 AND object_type = $3)::int AS requests,
+    `SELECT (SELECT count(*) FROM public.workflow_definitions WHERE tenant_id = $1 AND code = ANY($2::text[]))::int AS definitions,
+            (SELECT count(*) FROM public.workflow_requests WHERE tenant_id = $1 AND object_type = ANY($3::text[]))::int AS requests,
             (SELECT count(*) FROM public.workflow_request_assignees a JOIN public.workflow_requests r ON r.id = a.request_id
-              WHERE a.tenant_id = $1 AND r.object_type = $3)::int AS assignees,
+              WHERE a.tenant_id = $1 AND r.object_type = ANY($3::text[]))::int AS assignees,
             (SELECT count(*) FROM public.notification_outbox o JOIN public.workflow_requests r ON r.id = o.workflow_request_id
-              WHERE o.tenant_id = $1 AND r.object_type = $3)::int AS notices`,
-    [DEMO_TENANT, E2E_INBOX.code, E2E_INBOX.objectType],
+              WHERE o.tenant_id = $1 AND r.object_type = ANY($3::text[]))::int AS notices`,
+    [DEMO_TENANT, E2E_WORKFLOW_CODES, E2E_OBJECT_TYPES],
   );
   if (Object.values(left[0]).some((n) => n > 0)) throw new Error(`the inbox cleanup left rows behind: ${JSON.stringify(left[0])}`);
   return { inboxWorkflows: removed };
@@ -227,6 +261,58 @@ async function seedInbox(db, initiatorAuthId) {
     await db.query("ROLLBACK").catch(() => {});
     throw error;
   }
+}
+
+/**
+ * Publishes the Home's two workflows and starts its seven requests as the
+ * employee account, one transaction each; each reaches the manager an hour
+ * after the one before. Returns their ids, the oldest first.
+ */
+async function seedHome(db, initiatorAuthId) {
+  await db.query("BEGIN");
+  try {
+    for (const workflow of E2E_HOME.workflows) {
+      // As the inbox's: the route is written while the definition is a draft, then published (D59, PR 6: the guards keep a published one fixed).
+      const { rows: [definition] } = await db.query(
+        `INSERT INTO public.workflow_definitions (tenant_id, code, version, name, object_type)
+         VALUES ($1, $2, 1, $3, $4) RETURNING id`,
+        [DEMO_TENANT, workflow.code, workflow.name, workflow.objectType],
+      );
+      await db.query(
+        "INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type, user_id) VALUES ($1, $2, 10, 'person', $3)",
+        [DEMO_TENANT, definition.id, E2E_HOME.approver],
+      );
+      await db.query("UPDATE public.workflow_definitions SET status = 'published', published_at = now() WHERE id = $1", [definition.id]);
+    }
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
+  }
+  const ids = [];
+  for (const [index, [workflow, subject]] of E2E_HOME.requests.entries()) {
+    await db.query("BEGIN");
+    try {
+      await db.query("SELECT set_config('request.jwt.claims', $1, true)", [
+        JSON.stringify({ sub: initiatorAuthId, tenant_id: DEMO_TENANT, role: "authenticated" }),
+      ]);
+      const { rows: [row] } = await db.query("SELECT public.workflow_start($1, gen_random_uuid(), $2, NULL)::text AS id", [
+        E2E_HOME.workflows[workflow].code,
+        subject,
+      ]);
+      // Hours apart, the first the oldest: the card's order does not hang on the clock's resolution.
+      await db.query("UPDATE public.workflow_request_assignees SET created_at = now() - make_interval(hours => $2) WHERE request_id = $1", [
+        row.id,
+        E2E_HOME.requests.length - index,
+      ]);
+      await db.query("COMMIT");
+      ids.push(row.id);
+    } catch (error) {
+      await db.query("ROLLBACK").catch(() => {});
+      throw error;
+    }
+  }
+  return ids;
 }
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -416,10 +502,12 @@ async function setup([dbUrl, supabaseUrl, serviceKey, anonKey]) {
     if (!initiator?.auth_uid) throw new Error("the employee account is not linked: the inbox requests need it as their initiator");
     const inbox = await seedInbox(db, initiator.auth_uid);
     console.log(`e2e inbox ready: ${Object.keys(inbox).length} requests`);
+    const home = await seedHome(db, initiator.auth_uid);
+    console.log(`e2e Home ready: ${home.length} requests for the manager`);
     const unsubscribe = await seedNotice(db);
     console.log("e2e notice ready: one sent email with its unsubscribe link");
     const file = path.join(dir, ACCOUNTS_FILE);
-    writeFileSync(file, JSON.stringify({ password, accounts, demo, inbox, unsubscribe }), { mode: 0o600 });
+    writeFileSync(file, JSON.stringify({ password, accounts, demo, inbox, home, unsubscribe }), { mode: 0o600 });
     // The link's token is a secret of the run from the start: the scan looks for it.
     writeFileSync(path.join(dir, RUNTIME_SECRETS_FILE), `${unsubscribe.token}\n`, { mode: 0o600 });
   } finally {
