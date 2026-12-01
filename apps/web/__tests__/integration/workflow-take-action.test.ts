@@ -36,7 +36,7 @@ vi.mock("react", async () => {
 });
 
 const { listMyTakeAction, actFromHome } = await import("@/app/(protected)/inbox/actions");
-const { loadTakeAction } = await import("@/lib/workflows/inbox");
+const { INBOX_LIMIT, TAKE_ACTION_READ, loadTakeAction } = await import("@/lib/workflows/inbox");
 const { messages } = await import("@/lib/i18n/es-MX");
 const { WORKFLOW_ERROR_MESSAGES } = await import("@/lib/workflows/errors");
 const { formatInstant } = await import("@/lib/format/dates");
@@ -202,6 +202,33 @@ describe("the Home's «Tomar acción» read (D59, PR 6b)", () => {
     expect(await card(a, a.admin)).toEqual(empty);
     expect((await card(b, b.manager)).items.map((i) => i.id)).toEqual([inB]);
     expect(await card(b, b.employee)).toEqual(empty);
+  });
+
+  it("past INBOX_LIMIT live assignments it counts the oldest INBOX_LIMIT, says the total is a floor and sends the oldest TAKE_ACTION_READ", async () => {
+    // Its own tenant: INBOX_LIMIT + 1 requests, each of its own workflow and object type, waiting on one approver.
+    const c = await world.createTenant();
+    const busy = await world.addMember(c.id, "employee");
+    await db.query(
+      `WITH defs AS (
+         INSERT INTO public.workflow_definitions (tenant_id, code, version, name, object_type, status, published_at)
+         SELECT $1, 'cap-' || g, 1, 'Tope ' || lpad(g::text, 3, '0'), 'obj_cap_' || g, 'published', now() FROM generate_series(1, $4::int) g
+         RETURNING id, object_type, code
+       ), reqs AS (
+         INSERT INTO public.workflow_requests (tenant_id, definition_id, object_type, object_id, initiator_user_id, subject_user_id, current_step_position)
+         SELECT $1, id, object_type, gen_random_uuid(), $2, $2, 10 FROM defs
+         RETURNING id, definition_id
+       )
+       INSERT INTO public.workflow_request_assignees (tenant_id, request_id, step_position, kind, assignee_type, user_id, created_at)
+       SELECT $1, reqs.id, 10, 'approver', 'person', $3, now() - make_interval(mins => $4::int - substr(defs.code, 5)::int)
+       FROM reqs JOIN defs ON defs.id = reqs.definition_id`,
+      [c.id, c.employee.userId, busy.userId, INBOX_LIMIT + 1],
+    );
+    const read = await card(c, busy);
+    expect(read.total).toBe(INBOX_LIMIT);
+    expect(read.truncated).toBe(true);
+    expect(read.items).toHaveLength(TAKE_ACTION_READ);
+    expect(read.items.map((i) => i.title)).toEqual(Array.from({ length: TAKE_ACTION_READ }, (_, n) => `Tope ${String(n + 1).padStart(3, "0")}`));
+    expect(new Set(read.items.map((i) => i.step))).toEqual(new Set([1]));
   });
 
   it("through B's session, RLS hides A's requests even when the read asks for an A approver's", async () => {

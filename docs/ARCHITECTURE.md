@@ -7515,15 +7515,20 @@ promotion or any workflow. It is not on the person's profile, and it is not
   rows validated with zod, and a failed or thrown read as `safeError()`'s
   message with the request id (D45), the card's error and never the
   page's.
-  - What waits on the person: the requests whose current step has a live
-    approver assignment of theirs, the test of `roleOn()` and
-    `allowedActions()` and of the engine. A contributor, a CC, the
-    initiator and a later step's approver see nothing there.
+  - What waits on the person: the pending requests whose current step has
+    a live approver assignment of theirs, the test of `roleOn()` and
+    `allowedActions()` and of the engine (one sent back waits on its
+    initiator, not on the approver). A contributor, a CC, the initiator
+    and a later step's approver see nothing there.
   - The oldest assignment first, in the database query, so past
     `INBOX_LIMIT` the newest are left out, never the ones waiting longest
-    (`loadInbox` keeps the most recently changed). One query when nothing
-    waits; with something, the requests, the steps reached, the names and
-    the workflows' names.
+    (`loadInbox` keeps the most recently changed). One query when the
+    person has no live approver assignment; otherwise the requests, the
+    steps reached, the names and the workflows' names. A step that cannot
+    be counted is a failed read, never «Paso 0».
+  - The Home starts the read before its own reads and hands the card the
+    promise, so the two run side by side: k6 waits for the whole streamed
+    body, and the card's queries do not add up after the page's (D56).
   - Nothing names an object type: a future module with workflows shows up
     with no extra code. Each request shows its workflow's name (the kind
     of request), the person it is about, who started it, its step counted
@@ -7551,9 +7556,9 @@ promotion or any workflow. It is not on the person's profile, and it is not
     list instead.
   - A sibling and not a third argument of `actOnRequest`: a flag from the
     browser would decide a server effect, and the inbox and ⌘K (PR 3 and
-    PR 5) keep their refresh as it is. The static tests ask each exported
-    Server Action to spend its token and validate in its own body, so the
-    four lines are repeated, not shared.
+    PR 5) keep their refresh as it is. `rate-limit-coverage.test.ts` asks
+    each exported Server Action to call its limiter in its own body, so
+    the four lines are repeated, not shared.
 - **The card** (`components/workflows/take-action-*.tsx`), first on the Home
   after its heading, in `Suspense` with a skeleton of its own frame: the
   rest of the Home does not wait for it, and it does not move when the card
@@ -7597,8 +7602,11 @@ promotion or any workflow. It is not on the person's profile, and it is not
   - Each Home render spends a token of the api bucket, which ⌘K and
     `/api/colleagues` also spend; a spent bucket shows the limiter's
     message in the card, not the whole Home.
-  - Past `INBOX_LIMIT` assignments the total is a floor and the card says
-    «Más de …».
+  - Past `INBOX_LIMIT` assignments the total counts the oldest
+    `INBOX_LIMIT` and the card says «Más de 200 solicitudes por aprobar».
+  - The card is not the «Tomar Acción» menu of a person's profile (D45,
+    D49): that one starts a change for someone; this one decides what
+    waits on you.
   - A request the engine refuses (another tab already acted) stays in the
     card until the next read, with the engine's message in the dialog.
 - **Still open:** the card's configuration by role (which modules and

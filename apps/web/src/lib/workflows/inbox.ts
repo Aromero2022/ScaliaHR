@@ -9,6 +9,7 @@ import "server-only";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import type { WorkflowAction, WorkflowRequestStatus } from "./engine";
+import type { TakeActionItem } from "./take-action";
 
 export type InboxRole = "approver" | "contributor" | "cc" | "initiator";
 export type InboxActionName = WorkflowAction;
@@ -231,15 +232,8 @@ export async function loadInbox(userId: string): Promise<Read<Inbox>> {
 /** How many of the person's approvals the Home's card reads in full: the ones it shows and the ones that take their places. */
 export const TAKE_ACTION_READ = 20;
 
-/** One request that waits on the person's approval, before its date is put in the tenant's zone. */
-export interface TakeActionRow {
-  id: string;
-  title: string;
-  subjectName: string;
-  initiatorName: string;
-  step: number;
-  receivedAt: string;
-}
+/** One request that waits on the person's approval, as the card shows it but with `receivedAt` still the instant (ISO), before the tenant's zone. */
+export type TakeActionRow = TakeActionItem;
 
 const ApproverRow = z.object({ request_id: z.guid(), step_position: z.number().int(), created_at: z.string() });
 const StepRow = z.object({ request_id: z.guid(), step_position: z.number().int() });
@@ -248,10 +242,11 @@ const StepRow = z.object({ request_id: z.guid(), step_position: z.number().int()
  * D59 (PR 6b): what waits on the person's approval, for the Home's «Tomar
  * acción» card: the requests whose current step has a live approver
  * assignment of theirs, the same test as roleOn() and allowedActions() (and
- * the engine's). The oldest assignment first, so past INBOX_LIMIT the newest
- * are left out, never the ones waiting longest. Any workflow and object type:
- * nothing here names one. The same session client and RLS as the inbox; one
- * read when nothing waits.
+ * the engine's), on a pending request. The oldest assignment first, so past
+ * INBOX_LIMIT the newest are left out, never the ones waiting longest. Any
+ * workflow and object type: nothing here names one. The same session client
+ * and RLS as the inbox; one read when the person has no live approver
+ * assignment.
  */
 export async function loadTakeAction(userId: string): Promise<Read<{ rows: TakeActionRow[]; total: number; truncated: boolean }>> {
   const supabase = await createClient();
@@ -279,9 +274,10 @@ export async function loadTakeAction(userId: string): Promise<Read<{ rows: TakeA
   if (requests.failure) return requests;
 
   // Only on the request's current step: an assignment of a step already past waits on nothing. One row per request.
+  // The row past INBOX_LIMIT only says there are more: it is not counted.
   const byId = new Map(requests.data.map((r) => [r.id, r]));
   const seen = new Set<string>();
-  const waiting = live.data.flatMap((a) => {
+  const waiting = live.data.slice(0, INBOX_LIMIT).flatMap((a) => {
     const request = byId.get(a.request_id);
     if (!request || request.current_step_position !== a.step_position || seen.has(request.id)) return [];
     seen.add(request.id);
@@ -301,6 +297,11 @@ export async function loadTakeAction(userId: string): Promise<Read<{ rows: TakeA
   if (steps.failure) return steps;
   const reached = new Map<string, Set<number>>();
   for (const s of steps.data) reached.set(s.request_id, (reached.get(s.request_id) ?? new Set()).add(s.step_position));
+  const stepOf = (request: RequestRow) => [...(reached.get(request.id) ?? [])].filter((p) => p <= request.current_step_position).length;
+  // The person's own assignment is on the current step: a request without it is a failed read (D45), never «Paso 0».
+  if (shown.some(({ request }) => stepOf(request) < 1)) {
+    return { data: null, failure: { event: "take_action.steps_missing", error: new Error("a request's current step is not readable") } };
+  }
 
   const nameOf = await names(supabase, shown.flatMap(({ request }) => [request.subject_user_id, request.initiator_user_id]));
   if (nameOf.failure) return nameOf;
@@ -314,7 +315,7 @@ export async function loadTakeAction(userId: string): Promise<Read<{ rows: TakeA
         title: titleOf.data(request.definition_id),
         subjectName: nameOf.data(request.subject_user_id),
         initiatorName: nameOf.data(request.initiator_user_id),
-        step: [...(reached.get(request.id) ?? [])].filter((p) => p <= request.current_step_position).length,
+        step: stepOf(request),
         receivedAt,
       })),
       total: waiting.length,

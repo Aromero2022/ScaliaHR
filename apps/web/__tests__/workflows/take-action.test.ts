@@ -76,6 +76,19 @@ describe("listMyTakeAction (D59, PR 6b)", () => {
     });
   });
 
+  it("with nothing waiting it hands over an empty list without reading the tenant's time zone", async () => {
+    calls.loadTakeAction.mockResolvedValue({ data: { rows: [], total: 0, truncated: false }, failure: null });
+    expect(await listMyTakeAction()).toEqual({ success: true, data: { items: [], total: 0, truncated: false } });
+    expect(calls.timeZone).not.toHaveBeenCalled();
+  });
+
+  it("a limiter that throws is the card's error too: the Home's early start never rejects", async () => {
+    const error = new Error("limiter down");
+    calls.limitRead.mockRejectedValue(error);
+    expect(await listMyTakeAction()).toEqual({ success: false, error: `${messages.takeAction.loadError} Código: req-1` });
+    expect(calls.safeError).toHaveBeenCalledWith("take_action.read", error, messages.takeAction.loadError);
+  });
+
   it("without an employee row it says there is no session; a failed row read keeps its own message", async () => {
     calls.currentUser.mockResolvedValue({ user: null, error: null });
     expect(await listMyTakeAction()).toEqual({ success: false, error: messages.workflowErrors.noSession });

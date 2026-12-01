@@ -30,8 +30,8 @@ export interface TakeActionItem {
 export interface TakeAction {
   /** The oldest first; the card shows TAKE_ACTION_VISIBLE and the rest take their places. */
   items: TakeActionItem[];
-  /** All that wait on the person's approval, also those not in items. */
+  /** All that wait on the person's approval, also those not in items (the read sends the TAKE_ACTION_READ oldest). */
   total: number;
-  /** More than the read's cap: the total is a floor. */
+  /** The person has more than INBOX_LIMIT live approver assignments: the total counts the oldest INBOX_LIMIT and is a floor. */
   truncated: boolean;
 }

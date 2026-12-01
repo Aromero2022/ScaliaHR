@@ -104,6 +104,12 @@ describe("«Tomar acción» (D59, PR 6b)", () => {
     expect(container.querySelector('a[href="/inbox"]')).toBeNull();
   });
 
+  it("past the read's cap with nothing left to show, it points to Mis pendientes instead of saying nothing waits", async () => {
+    await show([], 0, true);
+    expect(container.textContent).toContain("Tus demás solicitudes por aprobar están en Mis pendientes.");
+    expect(container.querySelector('a[href="/inbox"]')).not.toBeNull();
+  });
+
   it("approves without a comment: the request leaves, the sixth takes its place, the focus goes to the next one, then the toast", async () => {
     actFromHome.mockResolvedValue({ success: true, data: { status: "approved" } });
     await show(seven);

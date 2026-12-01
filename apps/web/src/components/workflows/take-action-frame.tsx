@@ -3,9 +3,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { messages } from "@/lib/i18n/es-MX";
 
 // D59 (PR 6b): the frame of the Home's «Tomar acción» card, the same while it
-// loads, when its read fails and with its list, so the Home does not move when
-// the card arrives. No hooks: the server renders the skeleton and the error,
-// the client its list.
+// loads, when its read fails and with its list: its heading is in place from
+// the first byte, and only the body below it changes when the card arrives.
+// No hooks: the server renders the skeleton and the error, the client its
+// list.
 
 const t = messages.takeAction;
 

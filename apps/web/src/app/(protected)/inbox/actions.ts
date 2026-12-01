@@ -76,9 +76,10 @@ export async function listMyPending(): Promise<WorkflowResult<{ items: PendingIt
  * dates go out as text in the tenant's zone (D42).
  */
 export async function listMyTakeAction(): Promise<WorkflowResult<TakeAction>> {
-  const limited = await limitRead();
-  if (limited) return { success: false, error: limited };
+  // It never rejects: the Home starts it before its own reads and awaits it in the card.
   try {
+    const limited = await limitRead();
+    if (limited) return { success: false, error: limited };
     const { user, error } = await currentUserOrError();
     if (error) return { success: false, error };
     if (!user) return { success: false, error: messages.workflowErrors.noSession };
@@ -86,6 +87,7 @@ export async function listMyTakeAction(): Promise<WorkflowResult<TakeAction>> {
     if (read.failure) {
       return { success: false, error: await safeError(read.failure.event, read.failure.error, messages.takeAction.loadError) };
     }
+    if (read.data.rows.length === 0) return { success: true, data: { items: [], total: read.data.total, truncated: read.data.truncated } };
     const { timeZone } = await getTenantTimeZone(user.tenant_id);
     return {
       success: true,
@@ -96,7 +98,7 @@ export async function listMyTakeAction(): Promise<WorkflowResult<TakeAction>> {
       },
     };
   } catch (error) {
-    // The card is one part of the Home: a throw here would take the whole page down.
+    // The card is one part of the Home: a throw here would take the whole page down (or reject the Home's early start).
     return { success: false, error: await safeError("take_action.read", error, messages.takeAction.loadError) };
   }
 }

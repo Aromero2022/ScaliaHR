@@ -34,7 +34,7 @@ function headingId(requestId: string): string {
 
 export function TakeActionList({ items, total, truncated }: TakeAction) {
   const toast = useToast();
-  // The requests acted on here. The server's list stays as it came, so a later read without them (another tab, ⌘K) agrees with this one.
+  // The ids acted on here, not a copy of the list: when the server sends a new list that already leaves them out (⌘K or another tab), nothing is counted twice.
   const [done, setDone] = useState<ReadonlySet<string>>(() => new Set());
   const [open, setOpen] = useState<{ item: TakeActionItem; action: TakeActionName } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -140,9 +140,9 @@ export function TakeActionList({ items, total, truncated }: TakeAction) {
           ))}
         </ol>
       ) : (
-        <p className="text-sm text-fg-subtle">{count > 0 ? t.moreInInbox : t.empty}</p>
+        <p className="text-sm text-fg-subtle">{count > 0 || truncated ? t.moreInInbox : t.empty}</p>
       )}
-      {count > 0 && (
+      {(count > 0 || truncated) && (
         <div className="mt-4">
           <ButtonLink variant="ghost" href="/inbox" aria-label={t.allLabel}>
             {t.all}
