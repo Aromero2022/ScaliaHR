@@ -14,7 +14,8 @@ import { tooManyRequestsText } from "@/lib/rate-limit-message";
 // number of people found is read by a polite live region once the typing
 // settles, not on every key. A 429 or a failure shows a safe message, never
 // "no results"; so does a refused request (400, 403, 415, 9c PR 6c), whatever
-// text the route answered.
+// text the route answered. D59 (PR 6): `initial` starts it on a person already
+// chosen (editing a workflow step), shown like one picked from the list.
 
 const t = messages.peopleSearch;
 
@@ -93,14 +94,16 @@ export default function PersonSearch({
   label,
   includeSelf = false,
   showEmail = false,
+  initial = null,
 }: {
   name: string;
   label: string;
   includeSelf?: boolean;
   showEmail?: boolean;
+  initial?: PersonOption | null;
 }) {
   const [query, setQuery] = useState("");
-  const [person, setPerson] = useState<PersonOption | null>(null);
+  const [person, setPerson] = useState<PersonOption | null>(initial);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const search = usePeopleSearch(person ? "" : query, includeSelf);

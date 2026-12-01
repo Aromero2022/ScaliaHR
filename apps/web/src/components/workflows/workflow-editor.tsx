@@ -1,0 +1,574 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import {
+  addWorkflowParticipant,
+  createWorkflowVersion,
+  deleteWorkflowDraft,
+  moveWorkflowStep,
+  publishWorkflow,
+  removeWorkflowParticipant,
+  removeWorkflowStep,
+  saveWorkflowStep,
+  updateWorkflowDetails,
+} from "@/app/(protected)/admin-center/workflows/actions";
+import { BADGE_TONES } from "@/components/ui/badge";
+import { Button, ButtonLink } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
+import { InputField, SelectField, TextareaField } from "@/components/ui/field";
+import { useToast } from "@/components/ui/toast";
+import { ENUM_LABELS, enumLabel, messages } from "@/lib/i18n/es-MX";
+import type { ConfigResult, DefinitionStatus, ParticipantRow, StepRow, Target } from "@/lib/workflows/config";
+import { AssigneeFields, readAssignee, type AssigneeInitial } from "./assignee-fields";
+
+// D59 (PR 6): one version of a workflow. A draft is edited here: its details,
+// its steps (who approves, in which order) and each step's contributors and
+// CC; then it is published. A published or retired version is read only: a
+// change starts a new draft version. Each change is a Server Action with the
+// draft's updated_at as the administrator saw it; the page shows the result
+// (revalidatePath) and a toast says it. Dialogs follow D43; the steps are an
+// ordered list (<ol>), moved with Subir/Bajar, whose new place a polite live
+// region reads while the focus stays on the moved step. Errors of the actions
+// outside a dialog stay next to the route (role="alert"), never in a toast.
+
+const t = messages.workflowConfig;
+const LIST = "/admin-center/workflows";
+const ROUTE_HEADING = "workflow-route-heading";
+
+export interface EditorData {
+  definition: {
+    id: string;
+    code: string;
+    version: number;
+    name: string;
+    description: string | null;
+    status: DefinitionStatus;
+    updatedAt: string;
+  };
+  /** The code's live draft, when this version is not it. */
+  draft: { id: string; version: number } | null;
+  /** The code's published version, when this version is not it. */
+  published: { id: string; version: number } | null;
+  steps: StepRow[];
+  roles: { id: string; name: string }[];
+  groups: { id: string; name: string }[];
+}
+
+type DialogState =
+  | { kind: "details" }
+  | { kind: "step"; step?: StepRow; place?: number }
+  | { kind: "participant"; step: StepRow; place: number }
+  | { kind: "removeStep"; step: StepRow; place: number }
+  | { kind: "publish" }
+  | { kind: "delete" };
+
+function personName(target: Extract<Target, { assigneeType: "person" }>): string {
+  return target.person ? `${target.person.firstName} ${target.person.lastName}` : t.target.unavailable;
+}
+
+/** Who a target names, in words: the manager, the role, the group or the person. */
+export function targetText(target: Target): string {
+  switch (target.assigneeType) {
+    case "rbp_role":
+      return target.name ? t.target.role(target.name) : t.target.unavailable;
+    case "dynamic_group":
+      return target.name ? t.target.group(target.name) : t.target.unavailable;
+    case "person":
+      return personName(target);
+    default:
+      return enumLabel("workflow_assignee_type", target.assigneeType);
+  }
+}
+
+/** A person who could not act today is marked (workflow_publish refuses them). */
+function TargetFlag({ target }: { target: Target }) {
+  if (target.assigneeType !== "person" || !target.person || target.person.canAct) return null;
+  return (
+    <span className={`ml-2 inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${BADGE_TONES.warning.className}`}>
+      {target.person.hasAccount ? t.target.inactive : t.target.noAccount}
+    </span>
+  );
+}
+
+function assigneeInitial(target: Target): AssigneeInitial {
+  switch (target.assigneeType) {
+    case "rbp_role":
+      return { assigneeType: "rbp_role", roleId: target.roleId };
+    case "dynamic_group":
+      return { assigneeType: "dynamic_group", groupId: target.groupId };
+    case "person":
+      return {
+        assigneeType: "person",
+        person: target.person
+          ? { id: target.userId, first_name: target.person.firstName, last_name: target.person.lastName, email: target.person.email ?? undefined }
+          : null,
+      };
+    default:
+      return { assigneeType: target.assigneeType };
+  }
+}
+
+/** Focuses the first of these elements that exists and is enabled. */
+function focusFirst(ids: string[]): void {
+  for (const id of ids) {
+    const el = document.getElementById(id);
+    if (el && !(el instanceof HTMLButtonElement && el.disabled)) {
+      el.focus();
+      return;
+    }
+  }
+}
+
+export function WorkflowEditor({ data, details }: { data: EditorData; details: ReactNode }) {
+  const router = useRouter();
+  const toast = useToast();
+  const [dialog, setDialog] = useState<DialogState | null>(null);
+  const [session, setSession] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [moved, setMoved] = useState("");
+  const [pending, startTransition] = useTransition();
+  const focusAfter = useRef<string[] | null>(null);
+  const { definition } = data;
+  const isDraft = definition.status === "draft";
+  const token = { definitionId: definition.id, updatedAt: definition.updatedAt };
+
+  // Once the change is on the page (the transition is over), the focus goes where the change left it.
+  useEffect(() => {
+    if (pending || !focusAfter.current) return;
+    focusFirst(focusAfter.current);
+    focusAfter.current = null;
+  });
+
+  function open(state: DialogState) {
+    setError(null);
+    setSession((n) => n + 1);
+    setDialog(state);
+  }
+
+  function run<T>(action: () => Promise<ConfigResult<T>>, after: (data: T) => void) {
+    setError(null);
+    startTransition(async () => {
+      let result: ConfigResult<T>;
+      try {
+        result = await action();
+      } catch {
+        setError(t.failed);
+        return;
+      }
+      if (!result.success) {
+        setError(result.error);
+        return;
+      }
+      after(result.data);
+    });
+  }
+
+  function move(step: StepRow, direction: "up" | "down") {
+    setMoved("");
+    run(
+      () => moveWorkflowStep({ ...token, stepId: step.id, direction }),
+      ({ place }) => {
+        setMoved(t.steps.moved(place));
+        focusAfter.current = [`${direction}-${step.id}`, `${direction === "up" ? "down" : "up"}-${step.id}`];
+      },
+    );
+  }
+
+  function removeParticipant(participant: ParticipantRow, stepId: string) {
+    run(
+      () => removeWorkflowParticipant({ ...token, participantId: participant.id }),
+      () => {
+        toast.success(t.saved);
+        focusAfter.current = [`participant-${stepId}`, ROUTE_HEADING];
+      },
+    );
+  }
+
+  function newVersion() {
+    run(
+      () => createWorkflowVersion({ code: definition.code }),
+      (created) => {
+        toast.success(t.newVersionDone(created.version));
+        router.push(`${LIST}/${created.definitionId}`);
+      },
+    );
+  }
+
+  return (
+    <>
+      <div className="flex flex-wrap gap-3">
+        {isDraft ? (
+          <>
+            <Button onClick={() => open({ kind: "publish" })} disabled={pending}>
+              {t.actions.publish}
+            </Button>
+            <Button variant="secondary" onClick={() => open({ kind: "details" })} disabled={pending}>
+              {t.actions.editDetails}
+            </Button>
+            <Button variant="danger" onClick={() => open({ kind: "delete" })} disabled={pending}>
+              {t.actions.deleteDraft}
+            </Button>
+          </>
+        ) : data.draft ? (
+          <ButtonLink href={`${LIST}/${data.draft.id}`}>{t.actions.openDraft(data.draft.version)}</ButtonLink>
+        ) : definition.status === "published" ? (
+          <Button onClick={newVersion} loading={pending}>
+            {t.actions.newVersion}
+          </Button>
+        ) : data.published ? (
+          <ButtonLink href={`${LIST}/${data.published.id}`} variant="secondary">
+            {t.actions.openPublished(data.published.version)}
+          </ButtonLink>
+        ) : null}
+      </div>
+
+      <p className="rounded-lg border border-line bg-surface-raised px-4 py-3 text-sm text-fg-muted">{t.notices[definition.status]}</p>
+
+      {details}
+
+      <section aria-labelledby={ROUTE_HEADING} className="space-y-4">
+        <h2 id={ROUTE_HEADING} tabIndex={-1} className="text-lg font-semibold text-fg outline-none">
+          {t.steps.heading}
+        </h2>
+        {error && !dialog && (
+          <p role="alert" className="rounded-lg border border-danger-line bg-danger-subtle px-4 py-3 text-sm text-danger-fg">
+            {error}
+          </p>
+        )}
+        <p aria-live="polite" className="sr-only">
+          {moved}
+        </p>
+        {data.steps.length === 0 ? (
+          <p className="text-sm text-fg-muted">{isDraft ? t.steps.empty : t.steps.nobody}</p>
+        ) : (
+          <ol className="space-y-4">
+            {data.steps.map((step, index) => (
+              <StepItem
+                key={step.id}
+                step={step}
+                place={index + 1}
+                last={index === data.steps.length - 1}
+                editable={isDraft}
+                pending={pending}
+                onMove={(direction) => move(step, direction)}
+                onEdit={() => open({ kind: "step", step, place: index + 1 })}
+                onRemove={() => open({ kind: "removeStep", step, place: index + 1 })}
+                onAddParticipant={() => open({ kind: "participant", step, place: index + 1 })}
+                onRemoveParticipant={(participant) => removeParticipant(participant, step.id)}
+              />
+            ))}
+          </ol>
+        )}
+        {isDraft && (
+          <Button variant="secondary" onClick={() => open({ kind: "step" })} disabled={pending}>
+            {t.steps.add}
+          </Button>
+        )}
+      </section>
+
+      <EditorDialog
+        key={session}
+        state={dialog}
+        data={data}
+        onClose={() => setDialog(null)}
+        onDone={(focus) => {
+          setDialog(null);
+          if (focus) focusAfter.current = focus;
+        }}
+      />
+    </>
+  );
+}
+
+function StepItem({
+  step,
+  place,
+  last,
+  editable,
+  pending,
+  onMove,
+  onEdit,
+  onRemove,
+  onAddParticipant,
+  onRemoveParticipant,
+}: {
+  step: StepRow;
+  place: number;
+  last: boolean;
+  editable: boolean;
+  pending: boolean;
+  onMove: (direction: "up" | "down") => void;
+  onEdit: () => void;
+  onRemove: () => void;
+  onAddParticipant: () => void;
+  onRemoveParticipant: (participant: ParticipantRow) => void;
+}) {
+  const s = t.steps;
+  const groups = [
+    { role: "contributor" as const, label: s.contributors },
+    { role: "cc" as const, label: s.cc },
+  ];
+  return (
+    <li className="rounded-xl border border-line bg-surface p-4 sm:p-5">
+      <h3 className="text-base font-semibold text-fg">{s.label(place)}</h3>
+      <dl className="mt-3 space-y-3 text-sm">
+        <div>
+          <dt className="font-medium text-fg-muted">{s.approver}</dt>
+          <dd className="mt-1 text-fg">
+            {targetText(step.target)}
+            <TargetFlag target={step.target} />
+          </dd>
+        </div>
+        {groups.map(({ role, label }) => {
+          const people = step.participants.filter((p) => p.participantRole === role);
+          return (
+            <div key={role}>
+              <dt className="font-medium text-fg-muted">{label}</dt>
+              <dd className="mt-1 text-fg">
+                {people.length === 0 ? (
+                  <span className="text-fg-muted">{s.nobody}</span>
+                ) : (
+                  <ul className="space-y-1">
+                    {people.map((participant) => (
+                      <li key={participant.id} className="flex min-h-11 flex-wrap items-center gap-x-2">
+                        <span className="min-w-0 wrap-anywhere">
+                          {targetText(participant.target)}
+                          <TargetFlag target={participant.target} />
+                        </span>
+                        {editable && (
+                          <Button
+                            variant="ghost"
+                            className="px-3"
+                            aria-label={s.removeParticipantLabel(targetText(participant.target))}
+                            onClick={() => onRemoveParticipant(participant)}
+                            disabled={pending}
+                          >
+                            {s.removeParticipant}
+                          </Button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </dd>
+            </div>
+          );
+        })}
+      </dl>
+      {editable && (
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Button id={`up-${step.id}`} variant="secondary" aria-label={s.moveUpLabel(place)} onClick={() => onMove("up")} disabled={pending || place === 1}>
+            {s.moveUp}
+          </Button>
+          <Button id={`down-${step.id}`} variant="secondary" aria-label={s.moveDownLabel(place)} onClick={() => onMove("down")} disabled={pending || last}>
+            {s.moveDown}
+          </Button>
+          <Button id={`edit-${step.id}`} variant="secondary" aria-label={s.editLabel(place)} onClick={onEdit} disabled={pending}>
+            {s.edit}
+          </Button>
+          <Button id={`participant-${step.id}`} variant="secondary" aria-label={s.addParticipantLabel(place)} onClick={onAddParticipant} disabled={pending}>
+            {s.addParticipant}
+          </Button>
+          <Button variant="ghost" aria-label={s.removeLabel(place)} onClick={onRemove} disabled={pending}>
+            {s.remove}
+          </Button>
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** Every dialog of the editor; a new one (key) each time one opens. */
+function EditorDialog({
+  state,
+  data,
+  onClose,
+  onDone,
+}: {
+  state: DialogState | null;
+  data: EditorData;
+  onClose: () => void;
+  onDone: (focus?: string[]) => void;
+}) {
+  const router = useRouter();
+  const toast = useToast();
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<{ message: string; focus?: string[]; to?: string } | null>(null);
+  const [pending, startTransition] = useTransition();
+  const formRef = useRef<HTMLFormElement>(null);
+  const { definition } = data;
+  const token = { definitionId: definition.id, updatedAt: definition.updatedAt };
+
+  // The first field takes the focus, not the close button (the Dialog has opened it: a child's effects run first).
+  useEffect(() => {
+    if (!state) return;
+    formRef.current?.querySelector<HTMLElement>("input:not([type=hidden]), select, textarea, [role=combobox], button[type=submit]")?.focus();
+  }, [state]);
+
+  // Closed only once the transition is over: the page already shows the change when the dialog goes.
+  // Once: the parent's callbacks change on every render.
+  const reported = useRef(false);
+  useEffect(() => {
+    if (!done || pending || reported.current) return;
+    reported.current = true;
+    toast.success(done.message);
+    if (done.to) router.push(done.to);
+    onDone(done.focus);
+  }, [done, pending, toast, router, onDone]);
+
+  function submit(action: () => Promise<ConfigResult<unknown>>, success: (result: unknown) => { message: string; focus?: string[]; to?: string }) {
+    setError(null);
+    startTransition(async () => {
+      let result: ConfigResult<unknown>;
+      try {
+        result = await action();
+      } catch {
+        setError(t.failed);
+        return;
+      }
+      if (!result.success) {
+        setError(result.error);
+        return;
+      }
+      setDone(success(result.data));
+    });
+  }
+
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!state) return;
+    const form = new FormData(e.currentTarget);
+    switch (state.kind) {
+      case "details":
+        return submit(
+          () => updateWorkflowDetails({ ...token, name: String(form.get("name") ?? ""), description: String(form.get("description") ?? "") }),
+          () => ({ message: t.saved }),
+        );
+      case "step": {
+        const target = readAssignee(form);
+        if (!target) return setError(t.stepDialog.required);
+        return submit(
+          () => saveWorkflowStep({ ...token, ...(state.step ? { stepId: state.step.id } : {}), target }),
+          (result) => ({
+            message: t.saved,
+            focus: [`edit-${state.step?.id ?? (result as { stepId: string }).stepId}`, ROUTE_HEADING],
+          }),
+        );
+      }
+      case "participant": {
+        const target = readAssignee(form);
+        if (!target) return setError(t.participantDialog.required);
+        const participantRole = String(form.get("participant_role") ?? "");
+        return submit(
+          () => addWorkflowParticipant({ ...token, stepId: state.step.id, participantRole, target }),
+          () => ({ message: t.saved }),
+        );
+      }
+      case "removeStep":
+        return submit(
+          () => removeWorkflowStep({ ...token, stepId: state.step.id }),
+          () => ({ message: t.saved, focus: [ROUTE_HEADING] }),
+        );
+      case "publish":
+        return submit(
+          () => publishWorkflow(token),
+          (result) => ({ message: t.publishDialog.done((result as { version: number }).version) }),
+        );
+      case "delete":
+        return submit(
+          () => deleteWorkflowDraft(token),
+          () => ({ message: t.deleteDialog.done, to: LIST }),
+        );
+    }
+  }
+
+  const title = !state
+    ? ""
+    : {
+        details: t.detailsDialog.title,
+        step: state.kind === "step" && state.step && state.place ? t.stepDialog.editTitle(state.place) : t.stepDialog.addTitle,
+        participant: state.kind === "participant" ? t.participantDialog.title(state.place) : "",
+        removeStep: state.kind === "removeStep" ? t.removeStepDialog.title(state.place) : "",
+        publish: t.publishDialog.title(definition.version),
+        delete: t.deleteDialog.title,
+      }[state.kind];
+
+  return (
+    <Dialog open={state !== null} onClose={onClose} title={title} busy={pending || done !== null}>
+      {state && (
+        <form ref={formRef} onSubmit={handleSubmit} className="space-y-5" noValidate>
+          {state.kind === "details" && (
+            <>
+              <InputField label={t.create.name} name="name" required maxLength={200} defaultValue={definition.name} autoComplete="off" />
+              <TextareaField label={t.create.description} name="description" rows={3} maxLength={2000} defaultValue={definition.description ?? ""} />
+            </>
+          )}
+          {state.kind === "step" && (
+            <AssigneeFields
+              typeLabel={t.stepDialog.assigneeType}
+              personLabel={t.stepDialog.personSearch}
+              roles={data.roles}
+              groups={data.groups}
+              initial={state.step ? assigneeInitial(state.step.target) : undefined}
+            />
+          )}
+          {state.kind === "participant" && (
+            <>
+              <SelectField label={t.participantDialog.participantRole} name="participant_role" defaultValue="contributor" required className="min-h-11">
+                {(["contributor", "cc"] as const).map((role) => (
+                  <option key={role} value={role}>
+                    {ENUM_LABELS.workflow_participant_role[role]}
+                  </option>
+                ))}
+              </SelectField>
+              <AssigneeFields
+                typeLabel={t.participantDialog.assigneeType}
+                personLabel={t.participantDialog.personSearch}
+                roles={data.roles}
+                groups={data.groups}
+              />
+            </>
+          )}
+          {state.kind === "removeStep" && <p className="text-sm text-fg-muted">{t.removeStepDialog.body}</p>}
+          {state.kind === "delete" && <p className="text-sm text-fg-muted">{t.deleteDialog.body}</p>}
+          {state.kind === "publish" && (
+            <p className="text-sm text-fg-muted">
+              {data.published
+                ? t.publishDialog.replaces(definition.version, data.published.version)
+                : t.publishDialog.first(definition.version)}
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="text-sm text-danger-fg">
+              {error}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-3 pt-1">
+            <Button
+              type="submit"
+              className="flex-1"
+              variant={state.kind === "delete" || state.kind === "removeStep" ? "danger" : "primary"}
+              loading={pending}
+              disabled={done !== null}
+            >
+              {
+                {
+                  details: t.detailsDialog.submit,
+                  step: t.stepDialog.submit,
+                  participant: t.participantDialog.submit,
+                  removeStep: t.removeStepDialog.confirm,
+                  publish: t.publishDialog.confirm,
+                  delete: t.deleteDialog.confirm,
+                }[state.kind]
+              }
+            </Button>
+            <Button variant="secondary" onClick={onClose} disabled={pending || done !== null}>
+              {state.kind === "delete" || state.kind === "removeStep" ? t.keep : t.cancel}
+            </Button>
+          </div>
+        </form>
+      )}
+    </Dialog>
+  );
+}

@@ -23,6 +23,7 @@ export const BADGE_TONES: Record<BadgeTone, { fg: ColorToken; bg: ColorToken; cl
 export const ENUM_TONES: Partial<Record<EnumName, Record<string, BadgeTone>>> = {
   EmployeeStatus: { ACTIVE: "success", INACTIVE: "neutral", ON_LEAVE: "warning", TERMINATED: "danger" },
   workflow_request_status: { pending: "warning", sent_back: "info", approved: "success", rejected: "danger", cancelled: "neutral" },
+  workflow_definition_status: { draft: "warning", published: "success", retired: "neutral" },
   GoalStatus: { NOT_STARTED: "neutral", ON_TRACK: "success", AT_RISK: "warning", COMPLETED: "accent", CANCELLED: "danger" },
   FeedbackCategory: { GENERAL: "neutral", RECOGNITION: "success", COACHING: "warning", DEVELOPMENT: "accent" },
   FeedbackVisibility: { PRIVATE: "neutral", MANAGER_ONLY: "neutral", PUBLIC: "neutral" },

@@ -63,6 +63,25 @@ describe("rate limiting coverage (D28)", () => {
     expect(callers.filter(({ serverAction }) => !serverAction)).toEqual([]);
   });
 
+  // D59 (PR 6): the workflow configuration's writes leave the token to their caller too.
+  it("imports the workflow configuration's writes only into Server Actions, which spend the token", () => {
+    const WRITES = new Set([
+      "createWorkflow", "updateDetails", "deleteDraft", "createDraftVersion", "saveStep",
+      "moveStep", "removeStep", "addParticipant", "removeParticipant", "publishDraft",
+    ]);
+    const importers = all
+      .map(({ rel, source }) => {
+        const names = [...source.matchAll(/import\s+(?!type\b)\{([^}]*)\}\s+from\s+["']@\/lib\/workflows\/config["']/g)]
+          .flatMap((m) => m[1].split(","))
+          .map((part) => part.trim().replace(/^type\s+/, "").split(/\s+as\s+/)[0])
+          .filter((name) => WRITES.has(name));
+        return { rel, names, serverAction: isServerActionFile(source) };
+      })
+      .filter(({ names }) => names.length > 0);
+    expect(importers.map(({ rel }) => rel)).toEqual(["app/(protected)/admin-center/workflows/actions.ts"]);
+    expect(importers.filter(({ serverAction }) => !serverAction)).toEqual([]);
+  });
+
   for (const { rel, source } of actionFiles) {
     it(`every Server Action in ${rel} spends a token, and no export is hidden from the check`, () => {
       expect(moduleExports(source).unrecognized).toEqual([]);
