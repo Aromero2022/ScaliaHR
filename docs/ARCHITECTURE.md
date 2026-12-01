@@ -7698,7 +7698,7 @@ promotion or any workflow. It is not on the person's profile, and it is not
     too: from `/inbox?foo=1`, the menu's «Mis pendientes» hung 5 of 5. Why
     the patch does not end the suspension is left for PR 7's look at the
     router (D59, PR 6), with this case.
-  - Also found on 2026-12-01, by the full e2e (the inbox's reject and
+  - Also found on 2026-12-01, by the full e2e (the inbox's reject (on the request's page, `/inbox/[requestId]`, not on the Home) and
     ⌘K's approve (the palette opened over the Home) on the Home, each once in the eight full runs with the grouping): `actOnRequest`
     (the inbox and ⌘K, PR 3 and PR 5), which revalidates `/inbox`,
     sometimes never ends its transition, the defect PR 6 found in Admin
@@ -7905,7 +7905,7 @@ decided:
     layout router; React's root kept the transition suspended), so the
     dialog stayed busy and no toast came. Locally, with the page loaded in
     full, it happened in about half of the tries; the inbox and
-    «Avisos de la empresa» did not show it. (Measured later, in PR 6b: the
+    «Avisos de la empresa» did not show it. (That was in PR 6's runs.) (Measured later, in PR 6b: the
     inbox's and ⌘K's `actOnRequest` does hang the same way, more as a
     request's history grows; see «Also found on 2026-12-01» in the
     «Tomar acción» card's section above.) So the editor no longer
