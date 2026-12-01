@@ -140,7 +140,7 @@ export default async function WorkflowVersionPage({ params }: { params: Promise<
           {t.versions.heading}
         </h2>
         <div className="rounded-xl border border-line bg-surface">
-          <Table caption={t.versions.caption} columns={versionColumns} rows={versions} rowKey={(v) => v.id} empty={t.versions.heading} />
+          <Table caption={t.versions.caption} columns={versionColumns} rows={versions} rowKey={(v) => v.id} empty={t.versions.empty} />
         </div>
       </section>
     </div>

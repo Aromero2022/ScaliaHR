@@ -4,8 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/db/tenant-client", () => ({ prisma: {}, Prisma: { PrismaClientKnownRequestError: class {} } }));
 
-const { AddParticipant, AssigneeTarget, CreateWorkflow, DraftRef, MoveStep, SaveStep, UpdateDetails, inputError } = await import("@/lib/workflows/config");
-const { messages } = await import("@/lib/i18n/es-MX");
+const { ASSIGNEE_TYPES, AddParticipant, AssigneeTarget, CreateWorkflow, DraftRef, MoveStep, PARTICIPANT_ROLES, SaveStep, UpdateDetails, inputError } =
+  await import("@/lib/workflows/config");
+const { ENUM_LABELS, messages } = await import("@/lib/i18n/es-MX");
+const { ASSIGNEE_TYPE_OPTIONS } = await import("@/components/workflows/assignee-fields");
 
 /**
  * D59 (PR 6): the configuration's zod schemas take what the tables' CHECK
@@ -72,6 +74,19 @@ describe("workflow configuration schemas (D59, PR 6)", () => {
     expect(MoveStep.safeParse({ definitionId: ID, updatedAt: SEEN, stepId: ID, direction: "left" }).success).toBe(false);
     expect(AddParticipant.safeParse({ definitionId: ID, updatedAt: SEEN, stepId: ID, participantRole: "approver", target: { assigneeType: "direct_manager" } }).success).toBe(false);
     expect(DraftRef.safeParse({ definitionId: "1", updatedAt: SEEN }).success).toBe(false);
+  });
+
+  it("the client's assignee types, the server's and their labels are the same list (the enum of the database)", () => {
+    expect([...ASSIGNEE_TYPE_OPTIONS]).toEqual([...ASSIGNEE_TYPES]);
+    expect(Object.keys(ENUM_LABELS.workflow_assignee_type)).toEqual([...ASSIGNEE_TYPES]);
+    expect(Object.keys(ENUM_LABELS.workflow_participant_role)).toEqual([...PARTICIPANT_ROLES]);
+  });
+
+  it("a move goes up or down, and a participant is a contributor or a CC", () => {
+    for (const direction of ["up", "down"]) expect(MoveStep.safeParse({ definitionId: ID, updatedAt: SEEN, stepId: ID, direction }).success).toBe(true);
+    for (const participantRole of ["contributor", "cc"]) {
+      expect(AddParticipant.safeParse({ definitionId: ID, updatedAt: SEEN, stepId: ID, participantRole, target: { assigneeType: "direct_manager" } }).success).toBe(true);
+    }
   });
 
   it("a message that is not a field's own becomes the generic one", () => {

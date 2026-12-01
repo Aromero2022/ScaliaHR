@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { currentUserOrError } from "@/lib/auth/current-user";
 import { can } from "@/lib/authz/can";
+import { safeError } from "@/lib/errors/safe-error";
 import { messages } from "@/lib/i18n/es-MX";
 import { limitWrite } from "@/lib/rate-limit";
 import { getClaims } from "@/lib/supabase/claims";
@@ -49,7 +50,12 @@ async function authorize(): Promise<{ scope: SessionScope; error?: never } | { s
   const { user, error } = await currentUserOrError();
   if (error) return { error };
   if (!user) return { error: messages.workflowErrors.noSession };
-  const { allowed } = await can(user.id, "admin.manage_config", "edit");
+  let allowed: boolean;
+  try {
+    ({ allowed } = await can(user.id, "admin.manage_config", "edit"));
+  } catch (error) {
+    return { error: await safeError("workflow_config.authorize", error, t.saveError) };
+  }
   if (!allowed) return { error: t.noPermission };
   return { scope: { userId: claims.userId, tenantId: claims.tenantId } };
 }
@@ -95,7 +101,8 @@ export async function deleteWorkflowDraft(input: unknown): Promise<ConfigResult<
   const auth = await authorize();
   if (auth.error !== undefined) return { success: false, error: auth.error };
   const result = await deleteDefinitionDraft(auth.scope, parsed.data);
-  if (result.success) refresh();
+  // No revalidation here: it would render the deleted draft's own page again, as a 404, inside this action's
+  // response, before the editor could take the person to the list. The list is read fresh when they get there.
   return result;
 }
 

@@ -3,18 +3,18 @@
 -- What this migration decides:
 --   1. Drafts are written only by the app's Server Actions (prisma_app, with
 --      the session's claims, under the draft-only policies of
---      20261130010000): the Data API (authenticated) keeps SELECT and loses
+--      20261130010000_d59_workflow_model.sql): the Data API (authenticated) keeps SELECT and loses
 --      INSERT and UPDATE on the three configuration tables, so no draft is
 --      written without zod, the write limiter and its audit entry. A code,
 --      its version and its object type are fixed once created.
 --   2. One live draft per code.
 --   3. A published or retired version is immutable for every role, the
 --      table's owner and SECURITY DEFINER functions included: two guard
---      triggers refuse any write to a route whose definition is not a live
---      draft, and any change to a definition that is not a draft other than
---      retiring a published one. This replaces D59's "serialized from the
---      writer's side": the step guard locks its definition FOR SHARE, which
---      waits for a publish in progress.
+--      functions (three triggers) refuse any write to a route whose
+--      definition is not a live draft, and any change to a definition that
+--      is not a draft other than retiring a published one. This amends D59's
+--      "serialized from the writer's side": the route guard locks its
+--      definition FOR SHARE, which waits for a publish in progress.
 --   4. workflow_new_version(code) copies the published version into a new
 --      draft; workflow_publish(id, expected updated_at) validates a draft,
 --      retires the published version and publishes the draft in one
@@ -174,8 +174,9 @@ $$;
 -- What makes a draft complete for the engine, checked under the lock: at
 -- least one live step; a version above every published or retired one of
 -- its code; every person named on a live step (approver or participant) able
--- to act; every approver role with a grant and every approver group with a
--- member able to act. The two managers depend on the subject and are checked
+-- to act; every approver role granted to a group with a member able to act,
+-- and every approver group with a member able to act (the population of a
+-- role's grant depends on the subject and is checked when a request starts). The two managers depend on the subject and are checked
 -- when a request starts (workflow.no_assignee). expected_updated_at is the
 -- draft the administrator reviewed: any change since then refuses.
 CREATE FUNCTION public.workflow_publish(p_definition_id uuid, p_expected_updated_at timestamptz)
@@ -243,11 +244,15 @@ BEGIN
          AND p.deleted_at IS NULL AND p.assignee_type = 'person'
          AND NOT public.workflow_user_can_act(p.tenant_id, p.user_id)
        UNION ALL
-       -- An approver role that nobody holds.
+       -- An approver role whose grants reach nobody able to act (workflow_resolve_assignees' path).
        SELECT 1 FROM public.workflow_steps s
        WHERE s.tenant_id = v_session.tenant_id AND s.definition_id = v_draft.id AND s.deleted_at IS NULL
          AND s.assignee_type = 'rbp_role'
-         AND NOT EXISTS (SELECT 1 FROM public.role_grants rg WHERE rg.tenant_id = s.tenant_id AND rg.role_id = s.role_id)
+         AND NOT EXISTS (
+           SELECT 1 FROM public.role_grants rg
+           JOIN public.group_members gm ON gm.tenant_id = rg.tenant_id AND gm.group_id = rg.granted_group_id
+           WHERE rg.tenant_id = s.tenant_id AND rg.role_id = s.role_id
+             AND public.workflow_user_can_act(gm.tenant_id, gm.user_id))
        UNION ALL
        -- An approver group with nobody able to act.
        SELECT 1 FROM public.workflow_steps s

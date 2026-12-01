@@ -109,6 +109,11 @@ function assigneeInitial(target: Target): AssigneeInitial {
   }
 }
 
+/** The draft changed or is no longer one: what the page shows is stale, and so is its updated_at. */
+function isStale(error: string): boolean {
+  return error.startsWith(messages.workflowErrors.draftChanged) || error.startsWith(messages.workflowErrors.notDraft);
+}
+
 /** Focuses the first of these elements that exists and is enabled. */
 function focusFirst(ids: string[]): void {
   for (const id of ids) {
@@ -146,7 +151,8 @@ export function WorkflowEditor({ data, details }: { data: EditorData; details: R
     setDialog(state);
   }
 
-  function run<T>(action: () => Promise<ConfigResult<T>>, after: (data: T) => void) {
+  /** An action outside a dialog. On an error the focus goes back to what started it (`from`), next to the alert. */
+  function run<T>(from: string[], action: () => Promise<ConfigResult<T>>, after: (data: T) => void) {
     setError(null);
     startTransition(async () => {
       let result: ConfigResult<T>;
@@ -154,10 +160,13 @@ export function WorkflowEditor({ data, details }: { data: EditorData; details: R
         result = await action();
       } catch {
         setError(t.failed);
+        focusAfter.current = [...from, ROUTE_HEADING];
         return;
       }
       if (!result.success) {
         setError(result.error);
+        focusAfter.current = [...from, ROUTE_HEADING];
+        if (isStale(result.error)) router.refresh();
         return;
       }
       after(result.data);
@@ -167,9 +176,10 @@ export function WorkflowEditor({ data, details }: { data: EditorData; details: R
   function move(step: StepRow, direction: "up" | "down") {
     setMoved("");
     run(
+      [`${direction}-${step.id}`, `${direction === "up" ? "down" : "up"}-${step.id}`],
       () => moveWorkflowStep({ ...token, stepId: step.id, direction }),
       ({ place }) => {
-        setMoved(t.steps.moved(place));
+        setMoved(t.steps.moved(place, data.steps.length, targetText(step.target)));
         focusAfter.current = [`${direction}-${step.id}`, `${direction === "up" ? "down" : "up"}-${step.id}`];
       },
     );
@@ -177,6 +187,7 @@ export function WorkflowEditor({ data, details }: { data: EditorData; details: R
 
   function removeParticipant(participant: ParticipantRow, stepId: string) {
     run(
+      [`remove-${participant.id}`, `participant-${stepId}`],
       () => removeWorkflowParticipant({ ...token, participantId: participant.id }),
       () => {
         toast.success(t.saved);
@@ -187,6 +198,7 @@ export function WorkflowEditor({ data, details }: { data: EditorData; details: R
 
   function newVersion() {
     run(
+      ["new-version"],
       () => createWorkflowVersion({ code: definition.code }),
       (created) => {
         toast.success(t.newVersionDone(created.version));
@@ -213,7 +225,7 @@ export function WorkflowEditor({ data, details }: { data: EditorData; details: R
         ) : data.draft ? (
           <ButtonLink href={`${LIST}/${data.draft.id}`}>{t.actions.openDraft(data.draft.version)}</ButtonLink>
         ) : definition.status === "published" ? (
-          <Button onClick={newVersion} loading={pending}>
+          <Button id="new-version" onClick={newVersion} loading={pending}>
             {t.actions.newVersion}
           </Button>
         ) : data.published ? (
@@ -338,6 +350,7 @@ function StepItem({
                         </span>
                         {editable && (
                           <Button
+                            id={`remove-${participant.id}`}
                             variant="ghost"
                             className="px-3"
                             aria-label={s.removeParticipantLabel(targetText(participant.target))}
@@ -401,9 +414,14 @@ function EditorDialog({
   const token = { definitionId: definition.id, updatedAt: definition.updatedAt };
 
   // The first field takes the focus, not the close button (the Dialog has opened it: a child's effects run first).
+  // A confirmation of something that cannot be undone starts on «Conservar», so an extra Enter changes nothing.
   useEffect(() => {
     if (!state) return;
-    formRef.current?.querySelector<HTMLElement>("input:not([type=hidden]), select, textarea, [role=combobox], button[type=submit]")?.focus();
+    const first =
+      state.kind === "delete" || state.kind === "removeStep"
+        ? "[data-keep]"
+        : "input:not([type=hidden]), select, textarea, [role=combobox], button[type=submit]";
+    formRef.current?.querySelector<HTMLElement>(first)?.focus();
   }, [state]);
 
   // Closed only once the transition is over: the page already shows the change when the dialog goes.
@@ -417,10 +435,10 @@ function EditorDialog({
     onDone(done.focus);
   }, [done, pending, toast, router, onDone]);
 
-  function submit(action: () => Promise<ConfigResult<unknown>>, success: (result: unknown) => { message: string; focus?: string[]; to?: string }) {
+  function submit<T>(action: () => Promise<ConfigResult<T>>, success: (data: T) => { message: string; focus?: string[]; to?: string }) {
     setError(null);
     startTransition(async () => {
-      let result: ConfigResult<unknown>;
+      let result: ConfigResult<T>;
       try {
         result = await action();
       } catch {
@@ -429,6 +447,8 @@ function EditorDialog({
       }
       if (!result.success) {
         setError(result.error);
+        // The page is read again behind the dialog, so the next try carries the draft on screen.
+        if (isStale(result.error)) router.refresh();
         return;
       }
       setDone(success(result.data));
@@ -450,10 +470,7 @@ function EditorDialog({
         if (!target) return setError(t.stepDialog.required);
         return submit(
           () => saveWorkflowStep({ ...token, ...(state.step ? { stepId: state.step.id } : {}), target }),
-          (result) => ({
-            message: t.saved,
-            focus: [`edit-${state.step?.id ?? (result as { stepId: string }).stepId}`, ROUTE_HEADING],
-          }),
+          ({ stepId }) => ({ message: t.saved, focus: [`edit-${stepId}`, ROUTE_HEADING] }),
         );
       }
       case "participant": {
@@ -473,7 +490,8 @@ function EditorDialog({
       case "publish":
         return submit(
           () => publishWorkflow(token),
-          (result) => ({ message: t.publishDialog.done((result as { version: number }).version) }),
+          // «Publicar» is gone once the version is published: the focus goes to the route's heading.
+          ({ version }) => ({ message: t.publishDialog.done(version), focus: [ROUTE_HEADING] }),
         );
       case "delete":
         return submit(
@@ -563,7 +581,7 @@ function EditorDialog({
                 }[state.kind]
               }
             </Button>
-            <Button variant="secondary" onClick={onClose} disabled={pending || done !== null}>
+            <Button data-keep variant="secondary" onClick={onClose} disabled={pending || done !== null}>
               {state.kind === "delete" || state.kind === "removeStep" ? t.keep : t.cancel}
             </Button>
           </div>

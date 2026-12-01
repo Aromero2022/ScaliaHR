@@ -50,6 +50,8 @@ function CreateDialog({
   const router = useRouter();
   const toast = useToast();
   const [error, setError] = useState<string | null>(null);
+  // Created: the dialog waits for the new draft's page, with nothing left to press.
+  const [created, setCreated] = useState(false);
   const [pending, startTransition] = useTransition();
   const nameRef = useRef<HTMLInputElement>(null);
   const c = t.create;
@@ -60,6 +62,7 @@ function CreateDialog({
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    setError(null);
     const form = new FormData(e.currentTarget);
     const input = {
       name: String(form.get("name") ?? ""),
@@ -79,13 +82,14 @@ function CreateDialog({
         setError(result.error);
         return;
       }
+      setCreated(true);
       toast.success(c.done);
       router.push(`/admin-center/workflows/${result.data.definitionId}`);
     });
   }
 
   return (
-    <Dialog open={open} onClose={onClose} title={c.title} busy={pending}>
+    <Dialog open={open} onClose={onClose} title={c.title} busy={pending || created}>
       <form onSubmit={handleSubmit} className="space-y-5" noValidate>
         <InputField ref={nameRef} label={c.name} name="name" required maxLength={200} autoComplete="off" />
         <InputField
@@ -117,10 +121,10 @@ function CreateDialog({
           </p>
         )}
         <div className="flex flex-wrap gap-3 pt-1">
-          <Button type="submit" className="flex-1" loading={pending}>
+          <Button type="submit" className="flex-1" loading={pending || created}>
             {c.submit}
           </Button>
-          <Button variant="secondary" onClick={onClose} disabled={pending}>
+          <Button variant="secondary" onClick={onClose} disabled={pending || created}>
             {t.cancel}
           </Button>
         </div>

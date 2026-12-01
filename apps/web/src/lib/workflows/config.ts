@@ -1,8 +1,9 @@
 // D59 (Phase 10, PR 6): configuring a workflow in Admin Center. Reads go
 // through the session's Supabase client, under the configuration's RLS
 // (admin.manage_config, edit). Writes go through prisma_app with the
-// session's claims (asSession), under the draft-only policies and the guards
-// of 20261201010000: since PR 6 the Data API reads the configuration and
+// session's claims (asSession), under the draft-only policies of
+// 20261130010000_d59_workflow_model.sql and the guards of
+// 20261201010000_d59_workflow_config.sql: since PR 6 the Data API reads the configuration and
 // writes none of it. Every write is one transaction: it first "touches" the
 // draft the administrator reviewed (only if its updated_at is the one they
 // saw, which locks the row and moves updated_at), then makes the change and
@@ -10,7 +11,7 @@
 // version of the code) and a write therefore never interleave, and a publish
 // of a draft that changed since it was reviewed is refused. The write
 // functions leave the write token (D28) to their caller: only Server Actions
-// call them (rate-limit-coverage.test.ts).
+// import them by name (rate-limit-coverage.test.ts).
 import "server-only";
 import { isIP } from "node:net";
 import { headers } from "next/headers";
@@ -106,7 +107,8 @@ function sqlFailure(error: unknown): { state: string; key: string | null } | nul
 const UNIQUE_KEY_MESSAGES: Record<string, string> = {
   // workflow_definitions_code_version_key: two administrators creating the same code at once.
   "tenant_id, code, version": t.codeTaken,
-  // workflow_definitions_one_draft_key: a draft of the code already exists.
+  // workflow_definitions_one_draft_key: a draft of the code already exists. workflow_definitions_one_published_key
+  // has the same columns, but no edit can meet it: workflow_publish retires first, under the code's lock.
   "tenant_id, code": messages.workflowErrors.draftExists,
   // workflow_step_participants_once_key.
   "tenant_id, step_id, participant_role, assignee_type, role_id, group_id, user_id": t.participantExists,
@@ -217,7 +219,7 @@ export function updateDetails(scope: SessionScope, input: z.infer<typeof UpdateD
   });
 }
 
-/** Soft delete (D59): a draft is deleted for good; its version number is never reused. */
+/** Soft delete (D59, `deleted_at`): a deleted draft is never edited or restored again, and its version number is never reused. */
 export function deleteDraft(scope: SessionScope, input: z.infer<typeof DraftRef>) {
   return write("workflow_config.delete_draft", scope, async (tx) => {
     const { code: workflow, version } = await touchDraft(tx, scope, input.definitionId, input.updatedAt);
@@ -556,19 +558,10 @@ export async function loadWorkflow(definitionId: string): Promise<Load<WorkflowD
     error: await safeError(event, error, t.detailLoadError),
   });
 
-  const head = await supabase.from("workflow_definitions").select(DEFINITION_COLUMNS).eq("id", definitionId).is("deleted_at", null).maybeSingle();
-  if (head.error) return fail("workflow_config.detail", head.error);
-  if (!head.data) return { data: null, error: null };
-  const definition = DefinitionDb.safeParse(head.data);
-  if (!definition.success) return fail("workflow_config.detail_shape", definition.error);
-
-  const [versionsRes, stepsRes, rolesRes, groupsRes] = await Promise.all([
-    supabase
-      .from("workflow_definitions")
-      .select(DEFINITION_COLUMNS)
-      .eq("code", definition.data.code)
-      .is("deleted_at", null)
-      .order("version", { ascending: false }),
+  // Three rounds: the version with what depends only on its id; then its code's versions and the steps'
+  // participants; then the people they name.
+  const [head, stepsRes, rolesRes, groupsRes] = await Promise.all([
+    supabase.from("workflow_definitions").select(DEFINITION_COLUMNS).eq("id", definitionId).is("deleted_at", null).maybeSingle(),
     supabase
       .from("workflow_steps")
       .select("id, position, assignee_type, role_id, group_id, user_id")
@@ -578,30 +571,42 @@ export async function loadWorkflow(definitionId: string): Promise<Load<WorkflowD
     supabase.from("permission_roles").select("id, name").order("name"),
     supabase.from("permission_groups").select("id, name").order("name"),
   ]);
-  const firstError = versionsRes.error ?? stepsRes.error ?? rolesRes.error ?? groupsRes.error;
+  if (head.error) return fail("workflow_config.detail", head.error);
+  if (!head.data) return { data: null, error: null };
+  const definition = DefinitionDb.safeParse(head.data);
+  if (!definition.success) return fail("workflow_config.detail_shape", definition.error);
+  const firstError = stepsRes.error ?? rolesRes.error ?? groupsRes.error;
   if (firstError) return fail("workflow_config.detail_related", firstError);
-  const versions = z.array(DefinitionDb).safeParse(versionsRes.data);
   const steps = z.array(StepDb).safeParse(stepsRes.data);
   const roles = z.array(NamedDb).safeParse(rolesRes.data);
   const groups = z.array(NamedDb).safeParse(groupsRes.data);
-  if (!versions.success || !steps.success || !roles.success || !groups.success) {
+  if (!steps.success || !roles.success || !groups.success) {
     return fail("workflow_config.detail_related_shape", new Error("unexpected row shape"));
   }
 
   const stepIds = steps.data.map((s) => s.id);
-  let participantRows: unknown = [];
-  if (stepIds.length > 0) {
-    const { data: rows, error } = await supabase
+  const [versionsRes, participantsRes] = await Promise.all([
+    supabase
+      .from("workflow_definitions")
+      .select(DEFINITION_COLUMNS)
+      .eq("code", definition.data.code)
+      .is("deleted_at", null)
+      .order("version", { ascending: false }),
+    supabase
       .from("workflow_step_participants")
       .select("id, step_id, participant_role, assignee_type, role_id, group_id, user_id")
-      .in("step_id", stepIds)
+      // No step, no participant: an id that matches nothing keeps the query's shape.
+      .in("step_id", stepIds.length > 0 ? stepIds : ["00000000-0000-0000-0000-000000000000"])
       .is("deleted_at", null)
-      .order("created_at");
-    if (error) return fail("workflow_config.detail_participants", error);
-    participantRows = rows;
+      .order("created_at"),
+  ]);
+  if (versionsRes.error) return fail("workflow_config.detail_versions", versionsRes.error);
+  if (participantsRes.error) return fail("workflow_config.detail_participants", participantsRes.error);
+  const versions = z.array(DefinitionDb).safeParse(versionsRes.data);
+  const participants = z.array(ParticipantDb).safeParse(participantsRes.data);
+  if (!versions.success || !participants.success) {
+    return fail("workflow_config.detail_versions_shape", new Error("unexpected row shape"));
   }
-  const participants = z.array(ParticipantDb).safeParse(participantRows);
-  if (!participants.success) return fail("workflow_config.detail_participants_shape", participants.error);
 
   const userIds = [...new Set([...steps.data, ...participants.data].map((r) => r.user_id).filter((u): u is string => u !== null))];
   let personRows: unknown = [];
@@ -619,17 +624,27 @@ export async function loadWorkflow(definitionId: string): Promise<Load<WorkflowD
   const roleNames = new Map(roles.data.map((r) => [r.id, r.name]));
   const groupNames = new Map(groups.data.map((g) => [g.id, g.name]));
   const personById = new Map(people.data.map((p) => [p.id, p]));
+  // The CHECK workflow_*_assignee_target keeps each row's target; a row without it is a failed read, not "".
+  const required = (value: string | null): string => {
+    if (value === null) throw new TypeError("a route row without the target its type names");
+    return value;
+  };
   const target = (row: z.infer<typeof ParticipantDb> | z.infer<typeof StepDb>): Target => {
     switch (row.assignee_type) {
-      case "rbp_role":
-        return { assigneeType: "rbp_role", roleId: row.role_id ?? "", name: roleNames.get(row.role_id ?? "") ?? null };
-      case "dynamic_group":
-        return { assigneeType: "dynamic_group", groupId: row.group_id ?? "", name: groupNames.get(row.group_id ?? "") ?? null };
+      case "rbp_role": {
+        const roleId = required(row.role_id);
+        return { assigneeType: "rbp_role", roleId, name: roleNames.get(roleId) ?? null };
+      }
+      case "dynamic_group": {
+        const groupId = required(row.group_id);
+        return { assigneeType: "dynamic_group", groupId, name: groupNames.get(groupId) ?? null };
+      }
       case "person": {
-        const p = personById.get(row.user_id ?? "");
+        const userId = required(row.user_id);
+        const p = personById.get(userId);
         return {
           assigneeType: "person",
-          userId: row.user_id ?? "",
+          userId,
           person: p
             ? {
                 firstName: p.first_name,
@@ -642,26 +657,31 @@ export async function loadWorkflow(definitionId: string): Promise<Load<WorkflowD
             : null,
         };
       }
-      default:
+      case "direct_manager":
+      case "second_manager":
         return { assigneeType: row.assignee_type };
     }
   };
 
-  return {
-    data: {
-      definition: toDefinition(definition.data),
-      versions: versions.data.map(toDefinition),
-      steps: steps.data.map((s) => ({
-        id: s.id,
-        position: s.position,
-        target: target(s),
-        participants: participants.data
-          .filter((p) => p.step_id === s.id)
-          .map((p) => ({ id: p.id, participantRole: p.participant_role, target: target(p) })),
-      })),
-      roles: roles.data,
-      groups: groups.data,
-    },
-    error: null,
-  };
+  try {
+    return {
+      data: {
+        definition: toDefinition(definition.data),
+        versions: versions.data.map(toDefinition),
+        steps: steps.data.map((s) => ({
+          id: s.id,
+          position: s.position,
+          target: target(s),
+          participants: participants.data
+            .filter((p) => p.step_id === s.id)
+            .map((p) => ({ id: p.id, participantRole: p.participant_role, target: target(p) })),
+        })),
+        roles: roles.data,
+        groups: groups.data,
+      },
+      error: null,
+    };
+  } catch (error) {
+    return fail("workflow_config.detail_route_shape", error);
+  }
 }

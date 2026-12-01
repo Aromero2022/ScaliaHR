@@ -243,7 +243,7 @@ describe("workflow configuration: only the tenant's configuration admin edits an
     expect(await asApp(a, a.manager, "UPDATE public.workflow_definitions SET name = 'Cambiado' WHERE id = $1 RETURNING id", [id])).toEqual([]);
     const rpc = await a.admin.client.rpc("workflow_publish", { p_definition_id: id, p_expected_updated_at: input.updatedAt });
     expect(rpc.data).toBeNull();
-    expect(rpc.error).not.toBeNull();
+    expect(rpc.error?.code).toBe("42501");
     const insert = await a.admin.client.from("workflow_definitions").insert({ tenant_id: a.id, code: "directa", name: "Directa", object_type: "ec_job_information" });
     expect(insert.error?.code).toBe("42501");
     expect(await definitionState(id)).toEqual(before);
@@ -304,6 +304,8 @@ describe("workflow configuration: another tenant neither sees nor touches", () =
     expect(await actions.deleteWorkflowDraft(draft)).toEqual(notDraft);
     expect(await actions.publishWorkflow(draft)).toEqual(notDraft);
     expect(await actions.createWorkflowVersion({ code: "intocable" })).toEqual(refused(e.noPublishedVersion));
+    // A code A has published ("alta", above) is no more B's: B has no published version of it.
+    expect(await actions.createWorkflowVersion({ code: "alta" })).toEqual(refused(e.noPublishedVersion));
     expect({ definition: await definitionState(id), route: await route(id) }).toEqual(before);
     expect(await seen(id)).toBe(token);
   });
@@ -498,6 +500,14 @@ describe("workflow configuration: an invalid definition is not published", () =>
     expect(await publish()).toEqual(invalid);
     await setApprover({ assigneeType: "rbp_role", roleId: nobodysRole });
     expect(await publish()).toEqual(invalid);
+    // Granted, but only to a group with nobody able to act: the engine would find no approver either.
+    await db.query(
+      "INSERT INTO public.role_grants (tenant_id, role_id, granted_group_id, target_population) VALUES ($1, $2, $3, 'all')",
+      [a.id, nobodysRole, emptyGroup],
+    );
+    expect(await publish()).toEqual(invalid);
+    await db.query("INSERT INTO public.group_members (tenant_id, group_id, user_id) VALUES ($1, $2, $3)", [a.id, emptyGroup, inactive.userId]);
+    expect(await publish()).toEqual(invalid);
     await setApprover({ assigneeType: "dynamic_group", groupId: emptyGroup });
     expect(await publish()).toEqual(invalid);
     // A valid approver, but a CC who cannot act.
@@ -538,7 +548,13 @@ describe("workflow configuration: an edit and a publish never interleave", () =>
       const publishing = actions.publishWorkflow({ definitionId: id, updatedAt: token }).finally(() => {
         settled = true;
       });
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      // The publish waits on the edit's row lock: seen in pg_locks, not guessed with a sleep.
+      const waiting = async () =>
+        (await db.query<{ n: number }>(
+          "SELECT count(*)::int AS n FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid WHERE NOT l.granted AND a.query LIKE '%workflow_publish%'",
+        )).rows[0].n;
+      for (let i = 0; i < 50 && (await waiting()) === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(await waiting()).toBeGreaterThan(0);
       expect(settled).toBe(false);
       await editor.query("COMMIT");
       expect(await publishing).toEqual(refused(e.draftChanged));
@@ -565,5 +581,114 @@ describe("workflow configuration: an edit and a publish never interleave", () =>
     const results = await Promise.all([actions.publishWorkflow({ definitionId: id, updatedAt: token }), actions.publishWorkflow({ definitionId: id, updatedAt: token })]);
     expect(results).toEqual(expect.arrayContaining([{ success: true, data: { version: 1 } }, refused(e.notDraft)]));
     expect((await db.query("SELECT count(*)::int AS n FROM public.audit_logs WHERE entity_id = $1 AND action = 'WORKFLOW_PUBLISHED'", [id])).rows).toEqual([{ n: 1 }]);
+  });
+});
+
+describe("workflow configuration: every action guards the same way (D28, D31, D47)", () => {
+  type Action = (input: unknown) => Promise<{ success: boolean; error?: string }>;
+
+  /** The ten Server Actions, each with an input that names a real draft of A. */
+  async function everyAction(tenant: TestTenant, code: string): Promise<{ id: string; calls: [string, Action, unknown][] }> {
+    signIn(tenant, tenant.admin);
+    const id = await create(code);
+    const { rows: [person] } = await db.query<{ id: string }>("SELECT id FROM public.users WHERE tenant_id = $1 AND id = $2", [tenant.id, tenant.manager.userId]);
+    await actions.saveWorkflowStep({ definitionId: id, updatedAt: await seen(id), target: { assigneeType: "person", userId: person.id } });
+    const [stepId] = await steps(id);
+    await actions.addWorkflowParticipant({ definitionId: id, updatedAt: await seen(id), stepId, participantRole: "cc", target: { assigneeType: "direct_manager" } });
+    const { rows: [participant] } = await db.query<{ id: string }>("SELECT id FROM public.workflow_step_participants WHERE step_id = $1", [stepId]);
+    const draft = { definitionId: id, updatedAt: await seen(id) };
+    return {
+      id,
+      calls: [
+        ["createWorkflow", actions.createWorkflow, { code: `${code}-otro`, name: "Otro", objectType: "ec_job_information" }],
+        ["updateWorkflowDetails", actions.updateWorkflowDetails, { ...draft, name: "Cambiado", description: "" }],
+        ["deleteWorkflowDraft", actions.deleteWorkflowDraft, draft],
+        ["createWorkflowVersion", actions.createWorkflowVersion, { code }],
+        ["saveWorkflowStep", actions.saveWorkflowStep, { ...draft, target: { assigneeType: "direct_manager" } }],
+        ["moveWorkflowStep", actions.moveWorkflowStep, { ...draft, stepId, direction: "down" }],
+        ["removeWorkflowStep", actions.removeWorkflowStep, { ...draft, stepId }],
+        ["addWorkflowParticipant", actions.addWorkflowParticipant, { ...draft, stepId, participantRole: "contributor", target: { assigneeType: "second_manager" } }],
+        ["removeWorkflowParticipant", actions.removeWorkflowParticipant, { ...draft, participantId: participant.id }],
+        ["publishWorkflow", actions.publishWorkflow, draft],
+      ],
+    };
+  }
+
+  async function state(tenant: TestTenant, id: string) {
+    const { rows: [count] } = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM public.workflow_definitions WHERE tenant_id = $1", [tenant.id]);
+    return { definition: await definitionState(id), route: await route(id), seen: await seen(id), audit: (await auditRows(id)).length, definitions: count.n };
+  }
+
+  it("each of the ten refuses bad input, AAL1, no session and anyone without admin.manage_config (edit), and writes nothing", async () => {
+    const { id, calls } = await everyAction(a, "guardias");
+    const exported = Object.entries(actions).filter(([, value]) => typeof value === "function").map(([name]) => name);
+    expect(calls.map(([name]) => name).sort()).toEqual(exported.sort());
+    const before = await state(a, id);
+    for (const [name, run, input] of calls) {
+      signIn(a, a.admin);
+      expect(await run({}), `${name}: empty input`).toEqual({ success: false, error: t.invalidInput });
+      expect(await run({ ...(input as object), extra: true }), `${name}: an unknown key`).toEqual({ success: false, error: t.invalidInput });
+      signIn(a, a.admin, "aal1");
+      expect(await run(input), `${name}: AAL1`).toEqual({ success: false, error: t.needsMfa });
+      mockGetClaims.mockResolvedValue(null);
+      expect(await run(input), `${name}: no session`).toEqual({ success: false, error: e.noSession });
+      signIn(a, a.manager);
+      expect(await run(input), `${name}: view only`).toEqual({ success: false, error: t.noPermission });
+      signIn(a, a.employee);
+      expect(await run(input), `${name}: employee`).toEqual({ success: false, error: t.noPermission });
+    }
+    expect(await state(a, id)).toEqual(before);
+  });
+
+  it("once the write limit is spent, each of the ten is refused before it reads or writes anything", async () => {
+    const c = await world.createTenant();
+    await db.query(
+      "INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action) VALUES ($1, $2, 'admin.manage_config', 'edit') ON CONFLICT DO NOTHING",
+      [c.id, c.adminRoleId],
+    );
+    const { id, calls } = await everyAction(c, "limitada");
+    // The setup spent three writes; the tenant's limit now leaves none for an hour.
+    await db.query(
+      "INSERT INTO public.tenant_rate_limits (tenant_id, action, max_tokens, window_seconds) VALUES ($1, 'write', 1, 3600) ON CONFLICT (tenant_id, action) DO UPDATE SET max_tokens = 1, window_seconds = 3600",
+      [c.id],
+    );
+    signIn(c, c.admin);
+    await actions.updateWorkflowDetails({ definitionId: id, updatedAt: await seen(id), name: "limitada", description: "" });
+    const before = await state(c, id);
+    for (const [name, run, input] of calls) {
+      const result = await run(input);
+      expect(result.success, name).toBe(false);
+      expect(result.error, name).toMatch(/^Demasiados intentos\. Intenta de nuevo en /);
+    }
+    expect(await state(c, id)).toEqual(before);
+  });
+
+  it("a step changes its approver type and keeps exactly one target and its participants; a role and a group that can act publish", async () => {
+    signIn(a, a.admin);
+    const id = await create("por-tipos");
+    await addPersonStep(id, approverOne);
+    const [stepId] = await steps(id);
+    for (const target of [
+      { participantRole: "contributor", target: { assigneeType: "rbp_role", roleId: a.adminRoleId } },
+      { participantRole: "cc", target: { assigneeType: "dynamic_group", groupId: a.managerGroupId } },
+    ]) {
+      expect((await actions.addWorkflowParticipant({ definitionId: id, updatedAt: await seen(id), stepId, ...target })).success).toBe(true);
+    }
+    const cases: [Record<string, string>, Record<string, string | null>][] = [
+      [{ assigneeType: "rbp_role", roleId: a.adminRoleId }, { type: "rbp_role", role_id: a.adminRoleId, group_id: null, user_id: null }],
+      [{ assigneeType: "dynamic_group", groupId: a.managerGroupId }, { type: "dynamic_group", role_id: null, group_id: a.managerGroupId, user_id: null }],
+      [{ assigneeType: "second_manager" }, { type: "second_manager", role_id: null, group_id: null, user_id: null }],
+      [{ assigneeType: "person", userId: approverTwo.userId }, { type: "person", role_id: null, group_id: null, user_id: approverTwo.userId }],
+      [{ assigneeType: "rbp_role", roleId: a.adminRoleId }, { type: "rbp_role", role_id: a.adminRoleId, group_id: null, user_id: null }],
+    ];
+    for (const [target, columns] of cases) {
+      expect((await actions.saveWorkflowStep({ definitionId: id, updatedAt: await seen(id), stepId, target })).success, target.assigneeType).toBe(true);
+      const [step] = await route(id);
+      expect(step, target.assigneeType).toMatchObject(columns);
+      expect(step.participants).toHaveLength(2);
+    }
+    // A second step approved by a group with a member who can act.
+    await actions.saveWorkflowStep({ definitionId: id, updatedAt: await seen(id), target: { assigneeType: "dynamic_group", groupId: a.managerGroupId } });
+    expect(await actions.publishWorkflow({ definitionId: id, updatedAt: await seen(id) })).toEqual({ success: true, data: { version: 1 } });
   });
 });

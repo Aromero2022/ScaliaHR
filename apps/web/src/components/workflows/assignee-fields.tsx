@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import PersonSearch, { type PersonOption } from "@/components/person-search";
 import { SelectField } from "@/components/ui/field";
 import { ENUM_LABELS, messages } from "@/lib/i18n/es-MX";
+import type { AssigneeTargetInput, AssigneeType } from "@/lib/workflows/config";
 
 // D59 (PR 6): who approves a step, or who takes part in it. The type decides
 // the one target it needs (none for the two managers; a role, a group or a
@@ -12,7 +13,8 @@ import { ENUM_LABELS, messages } from "@/lib/i18n/es-MX";
 // validates them with zod.
 
 const t = messages.workflowConfig;
-export const ASSIGNEE_TYPE_OPTIONS = ["direct_manager", "second_manager", "rbp_role", "dynamic_group", "person"] as const;
+// The server's ASSIGNEE_TYPES, which this client module cannot import (server-only); config-schemas.test.ts keeps them equal.
+export const ASSIGNEE_TYPE_OPTIONS = ["direct_manager", "second_manager", "rbp_role", "dynamic_group", "person"] as const satisfies readonly AssigneeType[];
 export type AssigneeTypeOption = (typeof ASSIGNEE_TYPE_OPTIONS)[number];
 
 export interface AssigneeInitial {
@@ -36,6 +38,7 @@ export function AssigneeFields({
   initial?: AssigneeInitial;
 }) {
   const [type, setType] = useState<AssigneeTypeOption>(initial?.assigneeType ?? "direct_manager");
+  const personLabelId = useId();
   const d = t.stepDialog;
 
   return (
@@ -81,8 +84,8 @@ export function AssigneeFields({
           <p className="text-sm text-fg-muted">{d.noGroups}</p>
         ))}
       {type === "person" && (
-        <div data-person-field>
-          <p className="mb-2 block text-sm font-medium text-fg-muted">
+        <div data-person-field role="group" aria-labelledby={personLabelId}>
+          <p id={personLabelId} className="mb-2 block text-sm font-medium text-fg-muted">
             {d.person}
             <span aria-hidden="true" className="text-danger-fg"> *</span>
           </p>
@@ -94,12 +97,7 @@ export function AssigneeFields({
 }
 
 /** The target the form names, in the shape the Server Action's zod schema takes, or null when one is missing. */
-export function readAssignee(form: FormData):
-  | { assigneeType: "direct_manager" | "second_manager" }
-  | { assigneeType: "rbp_role"; roleId: string }
-  | { assigneeType: "dynamic_group"; groupId: string }
-  | { assigneeType: "person"; userId: string }
-  | null {
+export function readAssignee(form: FormData): AssigneeTargetInput | null {
   const type = String(form.get("assignee_type") ?? "");
   const value = (key: string) => String(form.get(key) ?? "").trim();
   switch (type) {

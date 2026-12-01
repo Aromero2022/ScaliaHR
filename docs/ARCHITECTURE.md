@@ -7520,9 +7520,12 @@ decided:
   - Each action: `limitWrite()` → zod (`.strict()`, the CHECKs' bounds) →
     a session of the tenant with AAL2 → `currentUserOrError()` →
     `can(admin.manage_config, edit)` → `lib/workflows/config.ts` →
-    `revalidatePath`. The database checks the permission again (policies
-    and functions). A static test keeps the lib's writes callable only from
-    that Server Action file.
+    `revalidatePath` of the `/admin-center/workflows` segment (deleting a
+    draft revalidates nothing: the editor takes the person to the list,
+    which is read fresh, instead of rendering the deleted draft's page again
+    as a 404 inside the action's response). The database checks the
+    permission again (policies and functions). A static test keeps the
+    lib's writes imported by name only into that Server Action file.
 - **One live draft per code** (`workflow_definitions_one_draft_key`). A
   change to a published workflow is a new draft version:
   `workflow_new_version(code)` copies the published version's live steps
@@ -7536,15 +7539,16 @@ decided:
   same answer for another tenant's id), the `updated_at` the administrator
   reviewed (`draft_changed`), a version above every published or retired
   one (`stale_version`), at least one live step (`empty_definition`), and
-  every person named on the route able to act, every approver role held
-  by someone and every approver group with a member able to act
-  (`invalid_assignee`). Then it retires the published version and publishes
+  every person named on the route able to act, every approver role granted
+  to a group with a member able to act (the path `workflow_resolve_assignees`
+  takes, before the grant's population, which depends on the subject) and
+  every approver group with a member able to act (`invalid_assignee`). Then it retires the published version and publishes
   the draft in the same transaction, and writes `WORKFLOW_PUBLISHED`.
   The two managers depend on the subject and are still checked when a
   request starts (`workflow.no_assignee`).
-- **Immutability (Principles 5 and 6):** two guard triggers, SECURITY
-  DEFINER with no EXECUTE for any app role, hold for every role, the
-  table's owner and SECURITY DEFINER functions included:
+- **Immutability (Principles 5 and 6):** two guard functions (three
+  triggers), SECURITY DEFINER with no EXECUTE for any app role, hold for
+  every role, the table's owner and SECURITY DEFINER functions included:
   - a step or a participant is written only while its definition is a live
     draft of the same tenant (`workflow.not_draft`); the definition is
     locked FOR SHARE, so a write and a publish wait for each other;
@@ -7601,8 +7605,13 @@ decided:
     once the page shows the change; an error stays in the dialog as
     `role="alert"`, and the errors of Subir, Bajar and «Quitar» next to the
     route.
-  - Subir and Bajar announce the step's new place in a polite live region
-    and keep the focus on the moved step (on its other button at an end).
+  - Subir and Bajar announce the step's new place, of how many, and whose
+    step it is in a polite live region, and keep the focus on the moved
+    step (on its other button at an end). After an error outside a dialog
+    the focus goes back to what started it; after a publish, to the
+    route's heading. A confirmation that cannot be undone (delete the draft,
+    remove a step) starts on «Conservar». A «draft changed» or «not a draft»
+    error reads the page again, so the next try carries the draft on screen.
   - PersonSearch gets an optional `initial` person, compatible with its
     other uses, to edit a step that names one.
   - Dates in the tenant's time zone (D42); a failed read is the page's

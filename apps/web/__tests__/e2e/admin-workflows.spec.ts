@@ -3,9 +3,12 @@
 // removes every version of it before and after the run), gives it two steps
 // and a CC, moves a step with the keyboard, publishes it, changes it through
 // a new draft version and publishes that one, which retires the first. The
-// employee gets the not-found page for both screens. axe runs on each screen
-// and each dialog; the screenshots go to captures/workflows at 360, 768 and
-// 1280 px, light and dark (the list's also come from pages.spec.ts).
+// employee, without a second factor, is sent to enroll one and sees nothing
+// of the workflow. axe runs on each screen and each dialog; the screenshots go
+// to captures/workflows at 360, 768 and 1280 px, light and dark (the list's
+// also come from pages.spec.ts). The tests are serial and build on each
+// other (version 3 is the draft the captures make), so they run as a whole:
+// --grep of one alone or --repeat-each does not apply.
 import path from "node:path";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { expectNoWcagViolations } from "./support/axe";
@@ -99,7 +102,7 @@ test.describe.serial("Workflows en Administración (D59, PR 6)", () => {
       // Laura's step moves up with the keyboard: the new place is read out and the focus stays on the step.
       await page.getByRole("button", { name: "Subir el paso 2" }).focus();
       await page.keyboard.press("Enter");
-      await expect(page.getByText("El paso quedó en la posición 1.")).toBeAttached({ timeout: 15_000 });
+      await expect(page.getByText("El paso quedó en la posición 1 de 2: Laura Díaz.")).toBeAttached({ timeout: 15_000 });
       await expect(steps(page).first()).toContainText("Laura Díaz");
       // First now, it cannot go up: the focus is on its «Bajar».
       await expect(page.getByRole("button", { name: "Bajar el paso 1" })).toBeFocused();
@@ -111,14 +114,16 @@ test.describe.serial("Workflows en Administración (D59, PR 6)", () => {
       await expect(dialog).toContainText("queda publicada");
       await dialog.getByRole("button", { name: "Publicar", exact: true }).click();
       await toast(page, "Publicamos la versión 1.");
+      // «Publicar» is gone: the focus is on the route's heading, not lost on the page.
+      await expect(page.getByRole("heading", { level: 2, name: "Ruta de aprobación" })).toBeFocused();
       await expect(page.getByRole("main")).toContainText("Esta versión está publicada y no se modifica.");
       await expect(page.getByRole("button", { name: "Subir el paso 2" })).toHaveCount(0);
 
       // A change is a new draft version, with the same route.
       const v1 = new URL(page.url()).pathname;
       await page.getByRole("button", { name: "Crear versión nueva" }).click();
-      await toast(page, "Creamos el borrador de la versión 2.");
       await page.waitForURL((u) => VERSION_URL.test(u.pathname) && u.pathname !== v1, { timeout: 15_000 });
+      await toast(page, "Creamos el borrador de la versión 2.");
       await expect(page.getByRole("main")).toContainText("Versión 2");
       await expect(steps(page)).toHaveCount(2);
 
@@ -176,7 +181,7 @@ test.describe.serial("Workflows en Administración (D59, PR 6)", () => {
   });
 
   test("capturas: lista, borrador y diálogos a 360, 768 y 1280 px, claro y oscuro", async ({ browser }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(300_000);
     const admin = await signedIn(browser, "admin");
     const { page } = admin;
     try {
@@ -184,9 +189,11 @@ test.describe.serial("Workflows en Administración (D59, PR 6)", () => {
       await openProtected(page, LIST);
       await page.getByRole("row").filter({ hasText: CODE }).getByRole("link").click();
       await page.waitForURL(VERSION_URL, { timeout: 15_000 });
+      const published = new URL(page.url()).pathname;
       await page.getByRole("button", { name: "Crear versión nueva" }).click();
+      await page.waitForURL((u) => VERSION_URL.test(u.pathname) && u.pathname !== published, { timeout: 15_000 });
       await toast(page, "Creamos el borrador de la versión 3.");
-      await expect(page.getByRole("main")).toContainText("Versión 3", { timeout: 15_000 });
+      await expect(page.getByRole("main")).toContainText("Versión 3");
       const draft = new URL(page.url()).pathname;
 
       for (const [target, name] of [[LIST, "lista"], [draft, "borrador"]] as const) {
@@ -251,13 +258,41 @@ test.describe.serial("Workflows en Administración (D59, PR 6)", () => {
       await toast(page, "Guardamos el cambio.");
       await page.getByRole("button", { name: "Subir el paso 2" }).focus();
       await page.keyboard.press("Enter");
-      await expect(page.getByText("El paso quedó en la posición 1.")).toBeAttached({ timeout: 15_000 });
+      await expect(page.getByText("El paso quedó en la posición 1 de 2: Jefe directo.")).toBeAttached({ timeout: 15_000 });
+      await expect(steps(page).first()).toContainText("Jefe directo");
+      await expect(steps(page).nth(1)).toContainText("Laura Díaz");
       await expect(page.getByRole("button", { name: "Bajar el paso 1" })).toBeFocused();
       const running = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").length);
       expect(running).toBe(0);
       expect(problems()).toEqual([]);
     } finally {
       await context.close();
+    }
+  });
+
+  test("eliminar el borrador: la confirmación empieza en «Conservar» y lleva a la lista sin la versión", async ({ browser }) => {
+    const admin = await signedIn(browser, "admin");
+    const { page } = admin;
+    try {
+      await openProtected(page, LIST);
+      const href = await page.getByRole("row").filter({ hasText: CODE }).getByRole("link").getAttribute("href");
+      // The draft's page loaded in full, as after a reload.
+      await openProtected(page, String(href));
+      await expect(page.getByRole("main")).toContainText("Versión 3");
+      const dialog = await openDialog(page, "Eliminar borrador", "Eliminar borrador", "workflows eliminar (light)");
+      await expect(dialog.getByRole("button", { name: "Conservar" })).toBeFocused();
+      await dialog.getByRole("button", { name: "Eliminar borrador" }).click();
+      await page.waitForURL((u) => u.pathname === LIST, { timeout: 15_000 });
+      await toast(page, "Eliminamos el borrador.");
+      const row = page.getByRole("row").filter({ hasText: CODE });
+      await expect(row).toContainText("Versión 2: Publicada");
+      await expect(row).not.toContainText("Versión 3");
+      // The deleted draft's own address is now a page that does not exist.
+      await page.goto(String(href));
+      await expect(page.getByRole("heading", { name: "404" })).toBeVisible();
+      expect(admin.problems()).toEqual([]);
+    } finally {
+      await admin.done();
     }
   });
 });
