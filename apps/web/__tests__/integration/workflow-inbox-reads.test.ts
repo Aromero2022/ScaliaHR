@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
+import { publishedDefinition } from "./helpers/workflows";
 
 /**
  * D59 (Phase 10, PR 3): who reads a workflow request, its log and its
@@ -121,35 +122,23 @@ beforeAll(async () => {
   outsider = await world.addMember(a.id, "employee");
 
   // Two steps of named people; the first has a contributor and a CC.
-  const { rows: [definition] } = await db.query<{ id: string }>(
-    `INSERT INTO public.workflow_definitions (tenant_id, code, version, name, object_type, status, published_at)
-     VALUES ($1, 'inbox-two', 1, 'Bandeja', 'obj-inbox-two', 'published', now()) RETURNING id`,
-    [a.id],
-  );
-  definitionId = definition.id;
-  const { rows: [first] } = await db.query<{ id: string }>(
-    `INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type, user_id)
-     VALUES ($1, $2, 10, 'person', $3) RETURNING id`,
-    [a.id, definitionId, approverOne.userId],
-  );
-  await db.query(
-    `INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type, user_id) VALUES ($1, $2, 20, 'person', $3)`,
-    [a.id, definitionId, approverTwo.userId],
-  );
-  await db.query(
-    `INSERT INTO public.workflow_step_participants (tenant_id, step_id, participant_role, assignee_type, user_id)
-     VALUES ($1, $2, 'contributor', 'person', $3), ($1, $2, 'cc', 'person', $4)`,
-    [a.id, first.id, contributor.userId, ccPerson.userId],
-  );
-  const { rows: [defB] } = await db.query<{ id: string }>(
-    `INSERT INTO public.workflow_definitions (tenant_id, code, version, name, object_type, status, published_at)
-     VALUES ($1, 'inbox-two', 1, 'Bandeja B', 'obj-inbox-two', 'published', now()) RETURNING id`,
-    [b.id],
-  );
-  await db.query(
-    `INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type, user_id) VALUES ($1, $2, 10, 'person', $3)`,
-    [b.id, defB.id, b.manager.userId],
-  );
+  definitionId = await publishedDefinition(db, {
+    tenantId: a.id,
+    code: "inbox-two",
+    name: "Bandeja",
+    steps: [
+      {
+        type: "person",
+        user: approverOne.userId,
+        participants: [
+          { role: "contributor", type: "person", user: contributor.userId },
+          { role: "cc", type: "person", user: ccPerson.userId },
+        ],
+      },
+      { type: "person", user: approverTwo.userId },
+    ],
+  });
+  await publishedDefinition(db, { tenantId: b.id, code: "inbox-two", name: "Bandeja B", steps: [{ type: "person", user: b.manager.userId }] });
 
   // R1: the first approver delegates, the delegate approves; it waits on the second step.
   r1 = await start(a, a.employee, "inbox-two", a.employee.userId);

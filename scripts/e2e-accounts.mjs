@@ -173,15 +173,17 @@ async function cleanupInbox(db) {
 async function seedInbox(db, initiatorAuthId) {
   await db.query("BEGIN");
   try {
+    // A route is written while its definition is a draft, then published (D59, PR 6: the guards keep a published one fixed).
     const { rows: [definition] } = await db.query(
-      `INSERT INTO public.workflow_definitions (tenant_id, code, version, name, object_type, status, published_at)
-       VALUES ($1, $2, 1, $3, $4, 'published', now()) RETURNING id`,
+      `INSERT INTO public.workflow_definitions (tenant_id, code, version, name, object_type)
+       VALUES ($1, $2, 1, $3, $4) RETURNING id`,
       [DEMO_TENANT, E2E_INBOX.code, E2E_INBOX.name, E2E_INBOX.objectType],
     );
     await db.query(
       "INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type, user_id) VALUES ($1, $2, 10, 'person', $3)",
       [DEMO_TENANT, definition.id, E2E_INBOX.approver],
     );
+    await db.query("UPDATE public.workflow_definitions SET status = 'published', published_at = now() WHERE id = $1", [definition.id]);
     await db.query("SELECT set_config('request.jwt.claims', $1, true)", [
       JSON.stringify({ sub: initiatorAuthId, tenant_id: DEMO_TENANT, role: "authenticated" }),
     ]);
