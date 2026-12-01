@@ -138,9 +138,10 @@ export function WorkflowEditor({ data, details }: { data: EditorData; details: R
   const isDraft = definition.status === "draft";
   const token = { definitionId: definition.id, updatedAt: definition.updatedAt };
 
-  // Once the change is on the page (the transition is over), the focus goes where the change left it.
+  // Once the change is on the page (the transition is over), the focus goes where the change left it. Not while a
+  // dialog is open: the page is inert behind it, and its closing would then put the focus back on its opener.
   useEffect(() => {
-    if (pending || !focusAfter.current) return;
+    if (pending || dialog !== null || !focusAfter.current) return;
     focusFirst(focusAfter.current);
     focusAfter.current = null;
   });

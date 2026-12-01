@@ -653,7 +653,8 @@ describe("workflow configuration: every action guards the same way (D28, D31, D4
       [c.id],
     );
     signIn(c, c.admin);
-    await actions.updateWorkflowDetails({ definitionId: id, updatedAt: await seen(id), name: "limitada", description: "" });
+    // The bucket's one token: spent here, so the ten below find it empty.
+    expect((await actions.updateWorkflowDetails({ definitionId: id, updatedAt: await seen(id), name: "limitada", description: "" })).success).toBe(true);
     const before = await state(c, id);
     for (const [name, run, input] of calls) {
       const result = await run(input);
