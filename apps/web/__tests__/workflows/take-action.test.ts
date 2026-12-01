@@ -44,6 +44,7 @@ const row = {
   initiatorName: "Pedro Sánchez",
   step: 2,
   receivedAt: "2026-11-30T15:00:00Z",
+  objectType: "ec_job_information",
 };
 const requestId = row.id;
 
@@ -52,7 +53,7 @@ beforeEach(() => {
   calls.limitRead.mockResolvedValue(null);
   calls.limitWrite.mockResolvedValue(null);
   calls.currentUser.mockResolvedValue({ user: { id: "user-1", tenant_id: "tenant-1", position_id: null }, error: null });
-  calls.loadTakeAction.mockResolvedValue({ data: { rows: [row], total: 7, truncated: false }, failure: null });
+  calls.loadTakeAction.mockResolvedValue({ data: { rows: [row], counts: new Map([["ec_job_information", 7]]), total: 7, truncated: false }, failure: null });
   calls.timeZone.mockResolvedValue({ timeZone: "America/Mexico_City" });
   calls.safeError.mockImplementation(async (_event: string, _error: unknown, message: string) => `${message} Código: req-1`);
   calls.actOnWorkflow.mockResolvedValue({ success: true, data: { status: "approved" } });
@@ -66,19 +67,32 @@ describe("listMyTakeAction (D59, PR 6b)", () => {
     expect(calls.loadTakeAction).not.toHaveBeenCalled();
   });
 
-  it("reads the session's own approvals and puts each date in the tenant's zone, as text", async () => {
+  it("reads the session's own approvals, groups them by type and puts each date in the tenant's zone, as text", async () => {
     const result = await listMyTakeAction();
     expect(calls.loadTakeAction).toHaveBeenCalledWith("user-1");
     expect(calls.timeZone).toHaveBeenCalledWith("tenant-1");
+    const { objectType: _type, ...item } = row;
     expect(result).toEqual({
       success: true,
-      data: { items: [{ ...row, receivedAt: formatInstant(row.receivedAt, "America/Mexico_City") }], total: 7, truncated: false },
+      data: {
+        groups: [
+          {
+            type: "ec_job_information",
+            label: "Cambios de puesto",
+            module: "Empleados",
+            count: 7,
+            items: [{ ...item, receivedAt: formatInstant(row.receivedAt, "America/Mexico_City") }],
+          },
+        ],
+        total: 7,
+        truncated: false,
+      },
     });
   });
 
   it("with nothing waiting it hands over an empty list without reading the tenant's time zone", async () => {
-    calls.loadTakeAction.mockResolvedValue({ data: { rows: [], total: 0, truncated: false }, failure: null });
-    expect(await listMyTakeAction()).toEqual({ success: true, data: { items: [], total: 0, truncated: false } });
+    calls.loadTakeAction.mockResolvedValue({ data: { rows: [], counts: new Map(), total: 0, truncated: false }, failure: null });
+    expect(await listMyTakeAction()).toEqual({ success: true, data: { groups: [], total: 0, truncated: false } });
     expect(calls.timeZone).not.toHaveBeenCalled();
   });
 

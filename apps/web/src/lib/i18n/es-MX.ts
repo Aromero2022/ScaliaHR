@@ -455,6 +455,11 @@ export const messages = {
       initiator: "La iniciaste",
     },
     about: (name: string) => `Sobre ${name}`,
+    // PR 6b: the list filtered by one request type, from the Home's «Tomar acción».
+    filteredByType: (label: string) => `Filtrado por tipo: ${label}`,
+    clearTypeFilter: "Quitar filtro",
+    typeInvalid: "Ese tipo de solicitud no es válido.",
+    noneOfType: "No tienes solicitudes pendientes de ese tipo.",
     open: "Abrir",
     ofRequest: (title: string, name: string) => `: ${title}, sobre ${name}`,
     back: "Volver a Mis pendientes",
@@ -519,9 +524,20 @@ export const messages = {
     details: "Ver detalle",
     all: "Ver todas",
     allLabel: "Ver todas tus solicitudes en Mis pendientes",
+    // The card's groups, one per request type (the user's decision of 2026-12-01).
+    group: (label: string, n: number) => `${label} · ${n}`,
+    groupAllLabel: (label: string) => `Ver todas las solicitudes de ${label} en Mis pendientes`,
+    groupMore: "Las demás de este tipo están en Mis pendientes.",
     loading: "Cargando tus solicitudes por aprobar…",
     loadError: "No se pudieron cargar tus solicitudes por aprobar.",
   },
+  // D59 (Phase 10, PR 6b): the request types the platform knows, by object type: the module and the label of the Home's
+  // «Tomar acción» groups and of the inbox's filter. A type without an entry shows its workflow's name instead.
+  workflowRequestTypes: {
+    ec_job_information: { module: "Empleados", label: "Cambios de puesto" },
+    ec_personal_information: { module: "Empleados", label: "Cambios de datos personales" },
+    ec_compensation: { module: "Empleados", label: "Cambios de compensación" },
+  } as Readonly<Record<string, { module: string; label: string }>>,
   // D59 (Phase 10, PR 4): the person's notices, the company's defaults and unsubscribing from an email.
   notifications: {
     heading: "Avisos",

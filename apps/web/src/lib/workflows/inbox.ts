@@ -9,7 +9,7 @@ import "server-only";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import type { WorkflowAction, WorkflowRequestStatus } from "./engine";
-import type { TakeActionItem } from "./take-action";
+import type { TypedTakeActionItem } from "./take-action";
 
 export type InboxRole = "approver" | "contributor" | "cc" | "initiator";
 export type InboxActionName = WorkflowAction;
@@ -27,6 +27,8 @@ export interface InboxRow {
   subjectName: string;
   status: WorkflowRequestStatus;
   role: InboxRole;
+  /** The request's object type (PR 6b: the inbox's filter by type). */
+  objectType: string;
   updatedAt: string;
   /** What the person may do on it now (allowedActions, the same as the detail's); the engine checks it again. */
   actions: InboxActionName[];
@@ -68,6 +70,7 @@ const ActionType = z.enum(["submit", "approve", "reject", "send_back", "comment"
 const RequestRow = z.object({
   id: z.guid(),
   definition_id: z.guid(),
+  object_type: z.string(),
   status: Status,
   current_step_position: z.number().int(),
   initiator_user_id: z.guid(),
@@ -94,7 +97,7 @@ const LogRow = z.object({
 const NameRow = z.object({ id: z.guid(), first_name: z.string(), last_name: z.string() });
 const TitleRow = z.object({ id: z.guid(), name: z.string() });
 
-const REQUEST_COLUMNS = "id, definition_id, status, current_step_position, initiator_user_id, subject_user_id, created_at, updated_at";
+const REQUEST_COLUMNS = "id, definition_id, object_type, status, current_step_position, initiator_user_id, subject_user_id, created_at, updated_at";
 const OPEN: readonly WorkflowRequestStatus[] = ["pending", "sent_back"];
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
@@ -218,6 +221,7 @@ export async function loadInbox(userId: string): Promise<Read<Inbox>> {
         subjectName: nameOf.data(request.subject_user_id),
         status: request.status,
         role,
+        objectType: request.object_type,
         updatedAt: request.updated_at,
         // live.data holds only the person's live assignments, the set loadRequest passes too (PR 5: ⌘K).
         // It is capped at INBOX_LIMIT + 1 like the other reads: past it a row can miss an action, and the engine decides.
@@ -229,11 +233,11 @@ export async function loadInbox(userId: string): Promise<Read<Inbox>> {
   };
 }
 
-/** How many of the person's approvals the Home's card reads in full: the ones it shows and the ones that take their places. */
-export const TAKE_ACTION_READ = 20;
+/** How many of each type the Home's card reads in full: the ones an open group shows and the ones that take their places. */
+export const TAKE_ACTION_READ = 10;
 
-/** One request that waits on the person's approval, as the card shows it but with `receivedAt` still the instant (ISO), before the tenant's zone. */
-export type TakeActionRow = TakeActionItem;
+/** One request that waits on the person's approval, with its object type, and `receivedAt` still the instant (ISO), before the tenant's zone. */
+export type TakeActionRow = TypedTakeActionItem;
 
 const ApproverRow = z.object({ request_id: z.guid(), step_position: z.number().int(), created_at: z.string() });
 const StepRow = z.object({ request_id: z.guid(), step_position: z.number().int() });
@@ -244,11 +248,15 @@ const StepRow = z.object({ request_id: z.guid(), step_position: z.number().int()
  * assignment of theirs, the same test as roleOn() and allowedActions() (and
  * the engine's), on a pending request. The oldest assignment first, so past
  * INBOX_LIMIT the newest are left out, never the ones waiting longest. Any
- * workflow and object type: nothing here names one. The same session client
- * and RLS as the inbox; one read when the person has no live approver
- * assignment.
+ * workflow and object type: nothing here names one; each row carries its
+ * type, `counts` has every type's full count, and only the oldest
+ * TAKE_ACTION_READ of each type are read in full (the card groups them). The
+ * same session client and RLS as the inbox; one read when the person has no
+ * live approver assignment.
  */
-export async function loadTakeAction(userId: string): Promise<Read<{ rows: TakeActionRow[]; total: number; truncated: boolean }>> {
+export async function loadTakeAction(
+  userId: string,
+): Promise<Read<{ rows: TakeActionRow[]; counts: Map<string, number>; total: number; truncated: boolean }>> {
   const supabase = await createClient();
   const { data: liveData, error: liveError } = await supabase
     .from("workflow_request_assignees")
@@ -262,7 +270,7 @@ export async function loadTakeAction(userId: string): Promise<Read<{ rows: TakeA
   if (liveError) return { data: null, failure: { event: "take_action.assignments", error: liveError } };
   const live = parse(ApproverRow, liveData, "take_action.assignments_shape");
   if (live.failure) return live;
-  if (live.data.length === 0) return { data: { rows: [], total: 0, truncated: false }, failure: null };
+  if (live.data.length === 0) return { data: { rows: [], counts: new Map(), total: 0, truncated: false }, failure: null };
 
   const { data: requestData, error: requestError } = await supabase
     .from("workflow_requests")
@@ -283,9 +291,15 @@ export async function loadTakeAction(userId: string): Promise<Read<{ rows: TakeA
     seen.add(request.id);
     return [{ request, receivedAt: a.created_at }];
   });
-  const shown = waiting.slice(0, TAKE_ACTION_READ);
+  // Every type's count, and the oldest TAKE_ACTION_READ of each, in the same order (the oldest first).
+  const counts = new Map<string, number>();
+  const shown = waiting.filter(({ request }) => {
+    const before = counts.get(request.object_type) ?? 0;
+    counts.set(request.object_type, before + 1);
+    return before < TAKE_ACTION_READ;
+  });
   const truncated = live.data.length > INBOX_LIMIT;
-  if (shown.length === 0) return { data: { rows: [], total: 0, truncated }, failure: null };
+  if (shown.length === 0) return { data: { rows: [], counts, total: 0, truncated }, failure: null };
 
   // The step's number among the ones the request has reached: positions keep gaps (10, 20), so the stored one would read wrong.
   const { data: stepData, error: stepError } = await supabase
@@ -317,7 +331,9 @@ export async function loadTakeAction(userId: string): Promise<Read<{ rows: TakeA
         initiatorName: nameOf.data(request.initiator_user_id),
         step: stepOf(request),
         receivedAt,
+        objectType: request.object_type,
       })),
+      counts,
       total: waiting.length,
       truncated,
     },

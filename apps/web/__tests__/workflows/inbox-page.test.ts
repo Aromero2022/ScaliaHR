@@ -40,6 +40,8 @@ const t = messages.inbox;
 const ID = "4f6b6a3e-2c1d-4b5a-9e8f-1a2b3c4d5e6f";
 
 const html = async (page: Promise<ReactElement>) => renderToStaticMarkup(await page);
+/** The inbox's props without a query string. */
+const noFilter = { searchParams: Promise.resolve({}) };
 const detail = (overrides: Record<string, unknown> = {}) => ({
   id: ID, title: "Cambio de domicilio", subjectName: "Gabriela Ruiz", initiatorName: "Gabriela Ruiz", status: "pending",
   createdAt: "2026-11-30T15:00:00Z", ccOnly: false,
@@ -56,7 +58,7 @@ beforeEach(() => {
 describe("«Mis pendientes» (D59, D45)", () => {
   it("shows a failed read as the page's error with the request id, never as the empty inbox", async () => {
     inbox.list.mockResolvedValue({ data: null, failure: { event: "inbox.requests", error: new Error("boom") } });
-    const page = await html(InboxPage());
+    const page = await html(InboxPage(noFilter));
     expect(page).toContain(t.loadError);
     expect(page).toContain("req-inbox-test");
     expect(page).not.toContain(t.none);
@@ -64,12 +66,12 @@ describe("«Mis pendientes» (D59, D45)", () => {
 
   it("says so when nothing is pending, and links each request to its page", async () => {
     inbox.list.mockResolvedValue({ data: { rows: [], truncated: false }, failure: null });
-    expect(await html(InboxPage())).toContain(t.none);
+    expect(await html(InboxPage(noFilter))).toContain(t.none);
     inbox.list.mockResolvedValue({
       data: { rows: [{ id: ID, title: "Cambio de domicilio", subjectName: "Gabriela Ruiz", status: "pending", role: "approver", updatedAt: "2026-11-30T15:00:00Z" }], truncated: false },
       failure: null,
     });
-    const page = await html(InboxPage());
+    const page = await html(InboxPage(noFilter));
     expect(page).toContain(`href="/inbox/${ID}"`);
     expect(page).toContain(t.roles.approver);
     expect(page).toContain("30 nov 2026");
@@ -77,9 +79,36 @@ describe("«Mis pendientes» (D59, D45)", () => {
     expect(page).not.toContain(t.truncated(200));
   });
 
+  it("PR 6b: ?type= shows one request type, says so with a way back, and an invalid one matches nothing", async () => {
+    const row = (id: string, objectType: string, title: string) => ({
+      id, title, subjectName: "Gabriela Ruiz", status: "pending", role: "approver", objectType, updatedAt: "2026-11-30T15:00:00Z",
+    });
+    const OTHER = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
+    inbox.list.mockResolvedValue({
+      data: { rows: [row(ID, "ec_job_information", "Cambio de puesto"), row(OTHER, "e2e_time_off", "Solicitud de ausencia")], truncated: false },
+      failure: null,
+    });
+    const known = await html(InboxPage({ searchParams: Promise.resolve({ type: "ec_job_information" }) }));
+    expect(known).toContain(t.filteredByType("Cambios de puesto"));
+    expect(known).toContain(`href="/inbox/${ID}"`);
+    expect(known).not.toContain(`href="/inbox/${OTHER}"`);
+    expect(known).toContain(`href="/inbox"`);
+    // A type without a registry entry is named by its workflow.
+    const unknown = await html(InboxPage({ searchParams: Promise.resolve({ type: "e2e_time_off" }) }));
+    expect(unknown).toContain(t.filteredByType("Solicitud de ausencia"));
+    expect(unknown).toContain(`href="/inbox/${OTHER}"`);
+    expect(unknown).not.toContain(`href="/inbox/${ID}"`);
+    for (const bad of ["EC JOB", "<script>", "a".repeat(64), ["ec_job_information", "e2e_time_off"]]) {
+      const page = await html(InboxPage({ searchParams: Promise.resolve({ type: bad }) }));
+      expect(page).toContain(t.typeInvalid);
+      expect(page).toContain(t.noneOfType);
+      expect(page).not.toContain(`href="/inbox/${ID}"`);
+    }
+  });
+
   it("says when it shows only the most recent requests", async () => {
     inbox.list.mockResolvedValue({ data: { rows: [], truncated: true }, failure: null });
-    expect(await html(InboxPage())).toContain(t.truncated(200));
+    expect(await html(InboxPage(noFilter))).toContain(t.truncated(200));
   });
 
   it("answers 404 for an id that is not a guid and for a request RLS does not show", async () => {

@@ -16,47 +16,63 @@ import {
 } from "@/lib/workflows/take-action";
 import { TAKE_ACTION_TITLE_ID, TakeActionFrame } from "./take-action-frame";
 
-// D59 (PR 6b): the card's list and its actions. Approve and reject open a
+// D59 (PR 6b): the card's groups, their lists and their actions. One group per
+// request type (the user's decision of 2026-12-01, as SuccessFactors' «Take
+// Action»): a button with aria-expanded and aria-controls opens and closes it
+// (all start closed), and an open group shows its five waiting longest and a
+// «Ver todas» to the inbox filtered by its type. Approve and reject open a
 // Dialog (D43) with an optional comment, the engine's rule; the action
 // (actFromHome) revalidates nothing, so the card takes the request out of its
-// own list. Then, in this order: the dialog closes, the focus goes to the
-// next request (or the previous one, or the card's heading when none is
-// left), and the toast (role="status") says what was done. An error of the
-// engine stays in the dialog, with its request id, and the request stays.
-// Approve and reject are secondary here: the only primary is the dialog's.
+// own list and the group's count goes down. Then, in this order: the dialog
+// closes, the focus goes to the next request of the group (or the previous
+// one); when the group is left empty it is gone and the focus goes to the
+// next group, or the card's heading when no group follows; and only then the
+// toast (role="status") says what was done. An error of the engine stays in
+// the dialog, with its request id, and the request stays. Approve and reject
+// are secondary here: the only primary is the dialog's.
 
 const t = messages.takeAction;
 const inbox = messages.inbox;
 
-function headingId(requestId: string): string {
-  return `tomar-accion-${requestId}`;
+/** A request type as an id fragment: object types are free text. */
+function idOf(type: string): string {
+  return type.replace(/[^A-Za-z0-9_-]/g, "_");
 }
+const toggleId = (type: string) => `tomar-accion-grupo-${idOf(type)}`;
+const panelId = (type: string) => `tomar-accion-lista-${idOf(type)}`;
+const headingId = (requestId: string) => `tomar-accion-${requestId}`;
 
-export function TakeActionList({ items, total, truncated }: TakeAction) {
+export function TakeActionList({ groups, total, truncated }: TakeAction) {
   const toast = useToast();
-  // The ids acted on here, not a copy of the list: when the server sends a new list that already leaves them out (⌘K or another tab), nothing is counted twice.
+  // The ids acted on here, not a copy of the lists: when the server sends new ones that already leave them out (⌘K or another tab), nothing is counted twice.
   const [done, setDone] = useState<ReadonlySet<string>>(() => new Set());
-  const [open, setOpen] = useState<{ item: TakeActionItem; action: TakeActionName } | null>(null);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const [open, setOpen] = useState<{ item: TakeActionItem; type: string; action: TakeActionName } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [acting, startTransition] = useTransition();
   const inFlight = useRef(false);
   const wasActing = useRef(false);
   const commentRef = useRef<HTMLTextAreaElement>(null);
   const submitRef = useRef<HTMLButtonElement>(null);
-  // What follows a success, once the list has changed and the dialog has closed.
+  // What follows a success, once the lists have changed and the dialog has closed: the id of the element to focus.
   const settled = useRef<{ focus: string | null; message: string } | null>(null);
 
-  const left = items.filter((item) => !done.has(item.id));
-  const shown = left.slice(0, TAKE_ACTION_VISIBLE);
-  // Only the ones still in the server's list: a new read has already counted the others out.
-  const count = Math.max(total - (items.length - left.length), 0);
+  // Each group without what was acted on here; a group left with nothing waiting is gone.
+  const shownGroups = groups
+    .map((group) => {
+      const left = group.items.filter((item) => !done.has(item.id));
+      return { ...group, left, count: Math.max(group.count - (group.items.length - left.length), 0) };
+    })
+    .filter((group) => group.count > 0);
+  const actedHere = groups.reduce((n, group) => n + group.items.filter((item) => done.has(item.id)).length, 0);
+  const count = Math.max(total - actedHere, 0);
 
   // The Dialog's own effect closes it first (a child's effects run first), so the focus set here stays.
   useEffect(() => {
     const next = settled.current;
     if (!next || open !== null) return;
     settled.current = null;
-    const target = (next.focus && document.getElementById(headingId(next.focus))) || document.getElementById(TAKE_ACTION_TITLE_ID);
+    const target = (next.focus && document.getElementById(next.focus)) || document.getElementById(TAKE_ACTION_TITLE_ID);
     target?.focus();
     toast.success(next.message);
   }, [open, done, toast]);
@@ -72,19 +88,41 @@ export function TakeActionList({ items, total, truncated }: TakeAction) {
     wasActing.current = acting;
   }, [acting, error]);
 
-  function start(item: TakeActionItem, action: TakeActionName) {
+  function toggle(type: string) {
+    setExpanded((before) => {
+      const next = new Set(before);
+      if (!next.delete(type)) next.add(type);
+      return next;
+    });
+  }
+
+  function start(item: TakeActionItem, type: string, action: TakeActionName) {
     setError(null);
-    setOpen({ item, action });
+    setOpen({ item, type, action });
   }
 
   function close() {
     if (!acting) setOpen(null);
   }
 
+  /** Where the focus goes once the request leaves: the next request of its group, or the previous one; if the group is left empty, the next group; else (null) the card's heading. */
+  function focusAfter(requestId: string, type: string): string | null {
+    const at = shownGroups.findIndex((group) => group.type === type);
+    const group = shownGroups[at];
+    if (!group) return null;
+    if (group.count > 1) {
+      const index = group.left.findIndex((item) => item.id === requestId);
+      const neighbour = group.left[index + 1] ?? group.left[index - 1];
+      return neighbour ? headingId(neighbour.id) : toggleId(type);
+    }
+    const following = shownGroups[at + 1];
+    return following ? toggleId(following.type) : null;
+  }
+
   function confirm(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!open || inFlight.current) return;
-    const { item, action } = open;
+    const { item, type, action } = open;
     // The engine's rule: an optional comment, trimmed; an empty one is not sent.
     const comment = String(new FormData(e.currentTarget).get("comment") ?? "").trim();
     inFlight.current = true;
@@ -96,9 +134,7 @@ export function TakeActionList({ items, total, truncated }: TakeAction) {
           setError(result.error);
           return;
         }
-        const at = left.findIndex((i) => i.id === item.id);
-        const next = left[at + 1] ?? left[at - 1] ?? null;
-        settled.current = { focus: next?.id ?? null, message: inbox.done[action] };
+        settled.current = { focus: focusAfter(item.id, type), message: inbox.done[action] };
         setDone((before) => new Set(before).add(item.id));
         setOpen(null);
       } catch {
@@ -113,32 +149,76 @@ export function TakeActionList({ items, total, truncated }: TakeAction) {
     <TakeActionFrame
       summary={count > 0 ? <p className="text-sm text-fg-muted">{truncated ? t.countAtLeast(count) : t.count(count)}</p> : null}
     >
-      {shown.length > 0 ? (
-        <ol className="space-y-3">
-          {shown.map((item) => (
-            <li key={item.id} className="rounded-lg border border-line p-4">
-              <h3 id={headingId(item.id)} tabIndex={-1} className="font-medium text-fg wrap-anywhere">
-                {item.title}
-              </h3>
-              <p className="mt-0.5 text-sm text-fg-muted wrap-anywhere">{inbox.about(item.subjectName)}</p>
-              <p className="mt-1 text-xs text-fg-subtle wrap-anywhere">
-                {t.requestedBy(item.initiatorName)} · {t.step(item.step)} · {t.received(item.receivedAt)}
-              </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                {TAKE_ACTION_ACTIONS.map((action) => (
-                  <Button key={action} variant="secondary" onClick={() => start(item, action)}>
-                    {inbox.actions[action]}
-                    <span className="sr-only">{inbox.ofRequest(item.title, item.subjectName)}</span>
-                  </Button>
-                ))}
-                <ButtonLink variant="ghost" href={`/inbox/${item.id}`}>
-                  {t.details}
-                  <span className="sr-only">{inbox.ofRequest(item.title, item.subjectName)}</span>
-                </ButtonLink>
-              </div>
-            </li>
-          ))}
-        </ol>
+      {shownGroups.length > 0 ? (
+        <ul className="divide-y divide-line rounded-lg border border-line">
+          {shownGroups.map((group) => {
+            const isOpen = expanded.has(group.type);
+            return (
+              <li key={group.type} className="px-4 py-2">
+                <h3 className="text-base">
+                  <button
+                    id={toggleId(group.type)}
+                    type="button"
+                    aria-expanded={isOpen}
+                    aria-controls={panelId(group.type)}
+                    onClick={() => toggle(group.type)}
+                    className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg text-left font-medium text-fg"
+                  >
+                    <span className="wrap-anywhere">{t.group(group.label, group.count)}</span>
+                    <svg
+                      aria-hidden="true"
+                      focusable="false"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={2}
+                      className={`h-5 w-5 shrink-0 text-fg-muted motion-safe:transition-transform ${isOpen ? "rotate-180" : ""}`}
+                    >
+                      <path strokeLinecap="round" strokeLinejoin="round" d="m6 9 6 6 6-6" />
+                    </svg>
+                  </button>
+                </h3>
+                {group.module && <p className="text-xs text-fg-subtle">{group.module}</p>}
+                <div id={panelId(group.type)} hidden={!isOpen} className="pb-2 pt-3">
+                  {group.left.length > 0 ? (
+                    <ol className="space-y-3">
+                      {group.left.slice(0, TAKE_ACTION_VISIBLE).map((item) => (
+                        <li key={item.id} className="rounded-lg border border-line p-4">
+                          <h4 id={headingId(item.id)} tabIndex={-1} className="font-medium text-fg wrap-anywhere">
+                            {item.title}
+                          </h4>
+                          <p className="mt-0.5 text-sm text-fg-muted wrap-anywhere">{inbox.about(item.subjectName)}</p>
+                          <p className="mt-1 text-xs text-fg-subtle wrap-anywhere">
+                            {t.requestedBy(item.initiatorName)} · {t.step(item.step)} · {t.received(item.receivedAt)}
+                          </p>
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            {TAKE_ACTION_ACTIONS.map((action) => (
+                              <Button key={action} variant="secondary" onClick={() => start(item, group.type, action)}>
+                                {inbox.actions[action]}
+                                <span className="sr-only">{inbox.ofRequest(item.title, item.subjectName)}</span>
+                              </Button>
+                            ))}
+                            <ButtonLink variant="ghost" href={`/inbox/${item.id}`}>
+                              {t.details}
+                              <span className="sr-only">{inbox.ofRequest(item.title, item.subjectName)}</span>
+                            </ButtonLink>
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                  ) : (
+                    <p className="text-sm text-fg-subtle">{t.groupMore}</p>
+                  )}
+                  <div className="mt-3">
+                    <ButtonLink variant="ghost" href={`/inbox?type=${encodeURIComponent(group.type)}`} aria-label={t.groupAllLabel(group.label)}>
+                      {t.all}
+                    </ButtonLink>
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
       ) : (
         <p className="text-sm text-fg-subtle">{count > 0 || truncated ? t.moreInInbox : t.empty}</p>
       )}

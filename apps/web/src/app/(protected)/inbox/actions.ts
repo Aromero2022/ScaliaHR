@@ -10,7 +10,7 @@ import { limitRead, limitWrite } from "@/lib/rate-limit";
 import { toPendingItem, type PendingItem } from "@/lib/navigation/palette-pending";
 import { getTenantTimeZone } from "@/lib/tenant/get-tenant-time-zone";
 import { loadInbox, loadTakeAction } from "@/lib/workflows/inbox";
-import { TAKE_ACTION_ACTIONS, type TakeAction } from "@/lib/workflows/take-action";
+import { TAKE_ACTION_ACTIONS, groupTakeAction, type TakeAction } from "@/lib/workflows/take-action";
 import {
   actOnWorkflow,
   WORKFLOW_ACTIONS,
@@ -87,16 +87,11 @@ export async function listMyTakeAction(): Promise<WorkflowResult<TakeAction>> {
     if (read.failure) {
       return { success: false, error: await safeError(read.failure.event, read.failure.error, messages.takeAction.loadError) };
     }
-    if (read.data.rows.length === 0) return { success: true, data: { items: [], total: read.data.total, truncated: read.data.truncated } };
+    if (read.data.rows.length === 0) return { success: true, data: { groups: [], total: read.data.total, truncated: read.data.truncated } };
     const { timeZone } = await getTenantTimeZone(user.tenant_id);
-    return {
-      success: true,
-      data: {
-        items: read.data.rows.map((row) => ({ ...row, receivedAt: formatInstant(row.receivedAt, timeZone) })),
-        total: read.data.total,
-        truncated: read.data.truncated,
-      },
-    };
+    const rows = read.data.rows.map((row) => ({ ...row, receivedAt: formatInstant(row.receivedAt, timeZone) }));
+    // Grouped by request type (the user's decision of 2026-12-01): the registry's label, or the workflow's name.
+    return { success: true, data: { groups: groupTakeAction(rows, read.data.counts), total: read.data.total, truncated: read.data.truncated } };
   } catch (error) {
     // The card is one part of the Home: a throw here would take the whole page down (or reject the Home's early start).
     return { success: false, error: await safeError("take_action.read", error, messages.takeAction.loadError) };

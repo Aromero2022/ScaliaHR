@@ -55,7 +55,7 @@ let approver: TestUser;
 let secondApprover: TestUser;
 let contributor: TestUser;
 let ccPerson: TestUser;
-/** Started in this order, one per transaction: two of «Cambio de prueba» (two steps) and one of «Alta de prueba», another object type. */
+/** Started in this order, one per transaction: two of «Cambio de prueba» (two steps, an object type without a registry entry) and one of «Cambio de puesto de prueba» (`ec_job_information`, which has one). */
 let first: string;
 let other: string;
 let third: string;
@@ -90,6 +90,9 @@ async function card(t: TestTenant, user: TestUser) {
   if (!result.success) throw new Error(`${user.email}: ${result.error}`);
   return result.data;
 }
+
+/** The card's requests in the order shown, group after group. */
+const ids = (read: { groups: { items: { id: string }[] }[] }) => read.groups.flatMap((g) => g.items.map((i) => i.id));
 
 async function logCount(requestId: string): Promise<number> {
   const { rows } = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM public.workflow_actions WHERE request_id = $1", [requestId]);
@@ -127,7 +130,7 @@ beforeAll(async () => {
   );
   const { rows: [hire] } = await db.query<{ id: string }>(
     `INSERT INTO public.workflow_definitions (tenant_id, code, version, name, object_type, status, published_at)
-     VALUES ($1, 'take-hire', 1, 'Alta de prueba', 'obj_alta', 'published', now()) RETURNING id`,
+     VALUES ($1, 'take-hire', 1, 'Cambio de puesto de prueba', 'ec_job_information', 'published', now()) RETURNING id`,
     [a.id],
   );
   await db.query(`INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type, user_id) VALUES ($1, $2, 10, 'person', $3)`, [
@@ -186,21 +189,31 @@ describe("the Home's «Tomar acción» read (D59, PR 6b)", () => {
       step: 1,
       receivedAt: received.get(id),
     });
+    // One group per object type, in the order of each type's oldest request; a type without a registry entry shows its workflow's name.
     expect(await card(a, approver)).toEqual({
-      items: [item(first, "Cambio de prueba"), item(other, "Alta de prueba"), item(third, "Cambio de prueba", await nameOf(a.manager))],
+      groups: [
+        {
+          type: "obj_cambio",
+          label: "Cambio de prueba",
+          module: null,
+          count: 2,
+          items: [item(first, "Cambio de prueba"), item(third, "Cambio de prueba", await nameOf(a.manager))],
+        },
+        { type: "ec_job_information", label: "Cambios de puesto", module: "Empleados", count: 1, items: [item(other, "Cambio de puesto de prueba")] },
+      ],
       total: 3,
       truncated: false,
     });
   });
 
   it("gives nothing to whoever the step does not wait on: contributor, CC, initiator, a later step's approver, B's people", async () => {
-    const empty = { items: [], total: 0, truncated: false };
+    const empty = { groups: [], total: 0, truncated: false };
     expect(await card(a, contributor)).toEqual(empty);
     expect(await card(a, ccPerson)).toEqual(empty);
     expect(await card(a, a.employee)).toEqual(empty);
     expect(await card(a, secondApprover)).toEqual(empty);
     expect(await card(a, a.admin)).toEqual(empty);
-    expect((await card(b, b.manager)).items.map((i) => i.id)).toEqual([inB]);
+    expect(ids(await card(b, b.manager))).toEqual([inB]);
     expect(await card(b, b.employee)).toEqual(empty);
   });
 
@@ -226,14 +239,42 @@ describe("the Home's «Tomar acción» read (D59, PR 6b)", () => {
     const read = await card(c, busy);
     expect(read.total).toBe(INBOX_LIMIT);
     expect(read.truncated).toBe(true);
-    expect(read.items).toHaveLength(TAKE_ACTION_READ);
-    expect(read.items.map((i) => i.title)).toEqual(Array.from({ length: TAKE_ACTION_READ }, (_, n) => `Tope ${String(n + 1).padStart(3, "0")}`));
-    expect(new Set(read.items.map((i) => i.step))).toEqual(new Set([1]));
+    // One group per type, the oldest first; the one past INBOX_LIMIT is left out.
+    expect(read.groups.map((g) => g.label)).toEqual(Array.from({ length: INBOX_LIMIT }, (_, n) => `Tope ${String(n + 1).padStart(3, "0")}`));
+    expect(new Set(read.groups.map((g) => g.count))).toEqual(new Set([1]));
+    expect(new Set(read.groups.flatMap((g) => g.items.map((i) => i.step)))).toEqual(new Set([1]));
+  });
+
+  it("reads in full the oldest TAKE_ACTION_READ of a type and counts them all", async () => {
+    // Its own tenant: TAKE_ACTION_READ + 2 requests of one type, each about another person (one open request per person and type).
+    const d = await world.createTenant();
+    const busy = await world.addMember(d.id, "employee");
+    const subjects = await Promise.all(Array.from({ length: TAKE_ACTION_READ + 2 }, () => world.addMember(d.id, "employee")));
+    const { rows: [definition] } = await db.query<{ id: string }>(
+      `INSERT INTO public.workflow_definitions (tenant_id, code, version, name, object_type, status, published_at)
+       VALUES ($1, 'many', 1, 'Muchas', 'obj_many', 'published', now()) RETURNING id`,
+      [d.id],
+    );
+    await db.query(
+      `WITH reqs AS (
+         INSERT INTO public.workflow_requests (tenant_id, definition_id, object_type, object_id, initiator_user_id, subject_user_id, current_step_position)
+         SELECT $1, $2, 'obj_many', gen_random_uuid(), $3, s, 10 FROM unnest($4::uuid[]) s
+         RETURNING id
+       )
+       INSERT INTO public.workflow_request_assignees (tenant_id, request_id, step_position, kind, assignee_type, user_id)
+       SELECT $1, id, 10, 'approver', 'person', $5 FROM reqs`,
+      [d.id, definition.id, d.employee.userId, subjects.map((u) => u.userId), busy.userId],
+    );
+    const read = await card(d, busy);
+    expect(read.total).toBe(TAKE_ACTION_READ + 2);
+    expect(read.groups).toHaveLength(1);
+    expect(read.groups[0]).toMatchObject({ type: "obj_many", label: "Muchas", module: null, count: TAKE_ACTION_READ + 2 });
+    expect(read.groups[0].items).toHaveLength(TAKE_ACTION_READ);
   });
 
   it("through B's session, RLS hides A's requests even when the read asks for an A approver's", async () => {
     signIn(b, b.manager);
-    expect(await loadTakeAction(approver.userId)).toEqual({ data: { rows: [], total: 0, truncated: false }, failure: null });
+    expect(await loadTakeAction(approver.userId)).toEqual({ data: { rows: [], counts: new Map(), total: 0, truncated: false }, failure: null });
   });
 
   it("without a session it reads nothing and says so", async () => {
@@ -303,9 +344,9 @@ describe("the Home's «Tomar acción» actions (D59, PR 6b)", () => {
     expect(revalidatePath).not.toHaveBeenCalled();
     const { rows } = await db.query("SELECT action, comment FROM public.workflow_actions WHERE request_id = $1 AND action = 'approve'", [first]);
     expect(rows).toEqual([{ action: "approve", comment: "Todo en orden" }]);
-    expect((await card(a, approver)).items.map((i) => i.id)).toEqual([other, third]);
+    expect(ids(await card(a, approver))).toEqual([other, third]);
     const next = await card(a, secondApprover);
-    expect(next.items.map((i) => [i.id, i.step])).toEqual([[first, 2]]);
+    expect(next.groups.flatMap((g) => g.items.map((i) => [i.id, i.step]))).toEqual([[first, 2]]);
     expect(next.total).toBe(1);
   });
 
@@ -314,7 +355,7 @@ describe("the Home's «Tomar acción» actions (D59, PR 6b)", () => {
     signIn(a, approver);
     expect(await actFromHome("reject", { requestId: other })).toEqual({ success: true, data: { status: "rejected" } });
     expect(revalidatePath).not.toHaveBeenCalled();
-    expect((await card(a, approver)).items.map((i) => i.id)).toEqual([third]);
+    expect(ids(await card(a, approver))).toEqual([third]);
     // Acting again on it: the engine answers with its own message and the request id.
     signIn(a, approver);
     expect(await actFromHome("approve", { requestId: other })).toEqual(refused(WORKFLOW_ERROR_MESSAGES["workflow.invalid_state"]));

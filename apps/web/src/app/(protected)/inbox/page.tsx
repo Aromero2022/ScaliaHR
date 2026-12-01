@@ -7,6 +7,8 @@ import { formatInstant } from "@/lib/format/dates";
 import { safeError } from "@/lib/errors/safe-error";
 import { messages } from "@/lib/i18n/es-MX";
 import { INBOX_LIMIT, loadInbox } from "@/lib/workflows/inbox";
+import { knownRequestType } from "@/lib/workflows/take-action";
+import { InboxListParams } from "@/lib/validations/inbox";
 import { Table } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { PageLoadError } from "@/components/ui/load-error";
@@ -18,8 +20,14 @@ export const metadata = { title: `${t.heading} · ${messages.app.name}` };
 
 // D59 (PR 3): «Mis pendientes». Everyone may have pending requests, so no RBP
 // key guards the page: RLS decides which requests each person reads, and the
-// engine whether a step is theirs.
-export default async function InboxPage() {
+// engine whether a step is theirs. PR 6b: `?type=` (validated with zod) shows
+// one request type, from a group of the Home's «Tomar acción».
+export default async function InboxPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { type } = InboxListParams.parse(await searchParams);
   const claims = await requireAuth();
   if (!claims.tenantId) redirect("/dashboard");
   const user = await getCurrentUser();
@@ -33,7 +41,10 @@ export default async function InboxPage() {
 
   // D42: moments in the tenant's zone, formatted here (the server).
   const { timeZone } = await getTenantTimeZone(claims.tenantId);
-  const rows = inbox.data.rows.map((row) => ({ ...row, updatedLabel: formatInstant(row.updatedAt, timeZone) }));
+  const all = inbox.data.rows.map((row) => ({ ...row, updatedLabel: formatInstant(row.updatedAt, timeZone) }));
+  // A filter that is not a valid type (null) matches nothing, never the whole list.
+  const rows = type === undefined ? all : all.filter((row) => row.objectType === type);
+  const typeLabel = type ? (knownRequestType(type)?.label ?? rows[0]?.title ?? type) : null;
 
   return (
     <div className="space-y-6">
@@ -43,12 +54,21 @@ export default async function InboxPage() {
         {inbox.data.truncated && <p className="mt-2 text-sm text-fg-muted">{t.truncated(INBOX_LIMIT)}</p>}
       </div>
 
+      {type !== undefined && (
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-fg-muted">
+          <span className="wrap-anywhere">{typeLabel ? t.filteredByType(typeLabel) : t.typeInvalid}</span>
+          <Link href="/inbox" className="inline-flex min-h-11 items-center font-medium text-accent-fg underline-offset-4 hover:underline">
+            {t.clearTypeFilter}
+          </Link>
+        </p>
+      )}
+
       <div className="overflow-hidden rounded-xl border border-line bg-surface">
         <Table
           caption={t.caption}
           rows={rows}
           rowKey={(row) => row.id}
-          empty={t.none}
+          empty={type !== undefined ? t.noneOfType : t.none}
           columns={[
             {
               key: "request",

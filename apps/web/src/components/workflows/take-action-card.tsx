@@ -19,5 +19,5 @@ export async function TakeActionCard({ read }: { read: ReturnType<typeof listMyT
       </TakeActionFrame>
     );
   }
-  return <TakeActionList items={result.data.items} total={result.data.total} truncated={result.data.truncated} />;
+  return <TakeActionList groups={result.data.groups} total={result.data.total} truncated={result.data.truncated} />;
 }

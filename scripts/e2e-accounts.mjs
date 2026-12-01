@@ -73,18 +73,19 @@ export const E2E_INBOX = {
 };
 
 /**
- * D59 (PR 6b): what waits on the manager's approval on the Home. Two
- * workflows of two object types (the card names neither), one step each,
- * Pedro Sánchez (e05). The employee account starts seven requests, each in
- * its own transaction and each reaching him an hour after the one before, so
- * the card's order (the one waiting longest first) is fixed: it shows five of
- * the seven, one is approved and one rejected. Their subjects are nobody the
- * inbox and ⌘K e2e look for.
+ * D59 (PR 6b): what waits on the manager's approval on the Home, grouped by
+ * request type. Two workflows, one step each, Pedro Sánchez (e05): one of
+ * `ec_job_information`, a type the registry names («Cambios de puesto»), and
+ * one of a type it does not know, which the card names by its workflow. The
+ * employee account starts seven requests (four and three), each in its own
+ * transaction and each reaching him an hour after the one before, so the
+ * order of the groups and of their requests (the one waiting longest first)
+ * is fixed. Their subjects are nobody the inbox and ⌘K e2e look for.
  */
 export const E2E_HOME = {
   approver: employee(5),
   workflows: [
-    { code: "e2e-home-puesto", name: `${E2E_MARK} Cambio de puesto`, objectType: "e2e_job_change" },
+    { code: "e2e-home-puesto", name: `${E2E_MARK} Cambio de puesto`, objectType: "ec_job_information" },
     { code: "e2e-home-ausencia", name: `${E2E_MARK} Solicitud de ausencia`, objectType: "e2e_time_off" },
   ],
   // [workflow index, subject], the oldest first.
