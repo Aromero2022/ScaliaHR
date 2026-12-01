@@ -291,6 +291,7 @@ Cada PR abre solo los privilegios que necesita sobre las tablas del PR 1.
 - **PR 7 — Pruebas de la fase:** aquí entran los dos pendientes de la 9c:
   - El e2e completo de `Table`: el borde de 767 y 769 px, cuentas que no son admin, `?page=2`, `?q=` y el estado vacío.
   - La lista de verificación para la pasada manual con NVDA, VoiceOver y TalkBack de /employees y de «Mis pendientes». La pasada la hace el usuario y su resultado se anota en ese PR.
+  - Observación del PR 6 (2026-12-01): `link-owner.test.ts` (#88) escribe en el tenant demo y su limpieza (`TestWorld.cleanup`) solo borra los tenants que creó y las cuentas de Auth, así que en la base local quedan usuarios «Owner» con correos largos (`it-<uuid>@example.test`). Con ellos, /employees a 768 px en la vista de la empleada gana un desplazamiento horizontal que no recibe el foco (axe `scrollable-region-focusable`, serio; WCAG 2.1.1). En CI no aparece porque la integración y el e2e corren en bases distintas; en local se quita con `supabase db reset`. Entra aquí: que la prueba limpie sus filas del tenant demo y que el e2e de `Table` cubra un correo largo a 768 px.
 
 ---
 
