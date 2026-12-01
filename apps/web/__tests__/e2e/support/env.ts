@@ -5,7 +5,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 
-export type AccountKey = "empleada" | "admin" | "adminSinFactor" | "aprobador" | "delegada";
+export type AccountKey = "empleada" | "admin" | "adminSinFactor" | "aprobador" | "delegada" | "jefe";
 type Account = { email: string; userId: string; totp?: { secret: string } };
 /** D46: what the e2e saves on demo data (scripts/e2e-accounts.mjs undoes it after the run). */
 type DemoWrites = { jobChangeEmployeeId: string; reason: string; skillName: string };
@@ -13,7 +13,16 @@ type DemoWrites = { jobChangeEmployeeId: string; reason: string; skillName: stri
 type InboxRequests = { a: string; b: string; c: string; d: string; e: string; f: string };
 /** D59 (PR 4): the signed unsubscribe link of the employee's sent notice (a secret of the run). */
 type Unsubscribe = { token: string };
-type Accounts = { password: string; accounts: Record<AccountKey, Account>; demo: DemoWrites; inbox: InboxRequests; unsubscribe: Unsubscribe };
+/** D59 (PR 6b): the requests that wait on the manager's approval on the Home, the oldest first. */
+type HomeRequests = string[];
+type Accounts = {
+  password: string;
+  accounts: Record<AccountKey, Account>;
+  demo: DemoWrites;
+  inbox: InboxRequests;
+  home: HomeRequests;
+  unsubscribe: Unsubscribe;
+};
 
 function privateDir(): string {
   const dir = process.env.E2E_PRIVATE_DIR;
