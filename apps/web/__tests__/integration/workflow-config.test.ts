@@ -647,14 +647,12 @@ describe("workflow configuration: every action guards the same way (D28, D31, D4
       [c.id, c.adminRoleId],
     );
     const { id, calls } = await everyAction(c, "limitada");
-    // The setup spent three writes; the tenant's limit now leaves none for an hour.
+    // The setup spent three writes in this window; a limit of one for an hour leaves none.
     await db.query(
       "INSERT INTO public.tenant_rate_limits (tenant_id, action, max_tokens, window_seconds) VALUES ($1, 'write', 1, 3600) ON CONFLICT (tenant_id, action) DO UPDATE SET max_tokens = 1, window_seconds = 3600",
       [c.id],
     );
     signIn(c, c.admin);
-    // The bucket's one token: spent here, so the ten below find it empty.
-    expect((await actions.updateWorkflowDetails({ definitionId: id, updatedAt: await seen(id), name: "limitada", description: "" })).success).toBe(true);
     const before = await state(c, id);
     for (const [name, run, input] of calls) {
       const result = await run(input);
