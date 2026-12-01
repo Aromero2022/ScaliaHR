@@ -71,11 +71,22 @@ async function authorize(): Promise<{ scope: SessionScope; error?: never } | { s
   return { scope: { userId: claims.userId, tenantId: claims.tenantId } };
 }
 
-/** The version as saved, in the tenant's time zone; null if it could not be read (already logged with the request id). */
+/**
+ * The version as saved, in the tenant's time zone, or null when it cannot be read: the edit is saved by then, so this
+ * never throws, and every miss is logged with the request id (the editor then says the change is saved and to reload).
+ */
 async function savedView(scope: SessionScope, definitionId: string): Promise<WorkflowView | null> {
-  const { timeZone } = await getTenantTimeZone(scope.tenantId);
-  const read = await loadWorkflowView(definitionId, timeZone);
-  return read.data;
+  try {
+    const { timeZone } = await getTenantTimeZone(scope.tenantId);
+    const read = await loadWorkflowView(definitionId, timeZone);
+    if (read.error === null && read.data === null) {
+      await safeError("workflow_config.saved_view_missing", new Error("the saved version is not readable"), t.viewStale);
+    }
+    return read.data;
+  } catch (error) {
+    await safeError("workflow_config.saved_view", error, t.viewStale);
+    return null;
+  }
 }
 
 /** A saved edit, with the version as it now is. */
@@ -202,9 +213,14 @@ export async function reloadWorkflowView(input: unknown): Promise<ConfigResult<{
   if (!parsed.success) return { success: false, error: t.invalidInput };
   const auth = await authorize();
   if (auth.error !== undefined) return { success: false, error: auth.error };
-  const { timeZone } = await getTenantTimeZone(auth.scope.tenantId);
-  const read = await loadWorkflowView(parsed.data.definitionId, timeZone);
-  if (read.error !== null) return { success: false, error: read.error };
-  if (read.data === null) return { success: false, error: messages.workflowErrors.notDraft };
-  return { success: true, data: { view: read.data } };
+  try {
+    const { timeZone } = await getTenantTimeZone(auth.scope.tenantId);
+    const read = await loadWorkflowView(parsed.data.definitionId, timeZone);
+    if (read.error !== null) return { success: false, error: read.error };
+    // Missing, deleted or another tenant's: one answer (D21).
+    if (read.data === null) return { success: false, error: messages.workflowErrors.notDraft };
+    return { success: true, data: { view: read.data } };
+  } catch (error) {
+    return { success: false, error: await safeError("workflow_config.reload", error, t.detailLoadError) };
+  }
 }

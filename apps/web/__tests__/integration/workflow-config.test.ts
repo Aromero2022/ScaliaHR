@@ -305,6 +305,9 @@ describe("workflow configuration: another tenant neither sees nor touches", () =
     expect(await actions.deleteWorkflowDraft(draft)).toEqual(notDraft);
     expect(await actions.publishWorkflow(draft)).toEqual(notDraft);
     expect(await actions.createWorkflowVersion({ code: "intocable" })).toEqual(refused(e.noPublishedVersion));
+    // Reading it again is no way in either: the same answer as for a version that does not exist (D21).
+    expect(await actions.reloadWorkflowView({ definitionId: id })).toEqual({ success: false, error: e.notDraft });
+    expect(await actions.reloadWorkflowView({ definitionId: randomUUID() })).toEqual({ success: false, error: e.notDraft });
     // A code A has published ("alta", above) is no more B's: B has no published version of it.
     expect(await actions.createWorkflowVersion({ code: "alta" })).toEqual(refused(e.noPublishedVersion));
     expect({ definition: await definitionState(id), route: await route(id) }).toEqual(before);
@@ -383,7 +386,7 @@ describe("workflow configuration: the route, publishing and the open requests", 
     ]);
   });
 
-  it("an edit with a version the administrator no longer sees is refused", async () => {
+  it("an edit with a version the administrator no longer sees is refused, and the version can be read again", async () => {
     signIn(a, a.admin);
     const old = await seen(v1);
     await actions.updateWorkflowDetails({ definitionId: v1, updatedAt: old, name: "Alta de personal", description: "Contrataciones" });
@@ -392,6 +395,9 @@ describe("workflow configuration: the route, publishing and the open requests", 
     expect(await actions.saveWorkflowStep({ definitionId: v1, updatedAt: old, target: { assigneeType: "direct_manager" } })).toEqual(refused(e.draftChanged));
     expect(await actions.publishWorkflow({ definitionId: v1, updatedAt: old })).toEqual(refused(e.draftChanged));
     expect({ definition: await definitionState(v1), route: await route(v1) }).toEqual(before);
+    // What the editor does next: it reads the draft again and carries its current updated_at.
+    const reread = await actions.reloadWorkflowView({ definitionId: v1 });
+    expect(reread.success && reread.data.view.definition.updatedAt).toBe(await seen(v1));
   });
 
   it("publishes the first version, with its audit entry", async () => {

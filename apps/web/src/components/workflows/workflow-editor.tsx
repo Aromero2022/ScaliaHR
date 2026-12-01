@@ -126,18 +126,25 @@ export function WorkflowEditor({ initial }: { initial: WorkflowView }) {
   const isDraft = definition.status === "draft";
   const token = { definitionId: definition.id, updatedAt: definition.updatedAt };
 
-  /** The version as the database now has it: from an edit's result, or read again when the draft changed underneath. */
-  function show(view: WorkflowView | null) {
-    if (view) setData(view);
-    else setError(t.viewStale);
+  /** The version as the database now has it, from an edit's result; false (and the alert says so) when it could not be read. */
+  function show(view: WorkflowView | null): view is WorkflowView {
+    if (view) {
+      setData(view);
+      return true;
+    }
+    setError(t.viewStale);
+    return false;
   }
 
-  async function reload() {
+  /** Reads the version again after «the draft changed»; null when done, else the text that says why it could not. */
+  async function reload(): Promise<string | null> {
     try {
       const result = await reloadWorkflowView({ definitionId: definition.id });
-      if (result.success) setData(result.data.view);
+      if (!result.success) return result.error;
+      setData(result.data.view);
+      return null;
     } catch {
-      // The alert of the refused edit stays; the next try reads again.
+      return t.reloadFailed;
     }
   }
 
@@ -170,7 +177,10 @@ export function WorkflowEditor({ initial }: { initial: WorkflowView }) {
       if (!result.success) {
         setError(result.error);
         focusAfter.current = [...from, ROUTE_HEADING];
-        if (isStale(result.error)) await reload();
+        if (isStale(result.error)) {
+          const failed = await reload();
+          if (failed) setError(failed);
+        }
         return;
       }
       after(result.data);
@@ -183,8 +193,9 @@ export function WorkflowEditor({ initial }: { initial: WorkflowView }) {
       [`${direction}-${step.id}`, `${direction === "up" ? "down" : "up"}-${step.id}`],
       () => moveWorkflowStep({ ...token, stepId: step.id, direction }),
       ({ place, view }) => {
-        show(view);
-        setMoved(t.steps.moved(place, data.steps.length, targetText(step.target)));
+        // Announced only once the new order is on the screen.
+        if (!show(view)) return;
+        setMoved(t.steps.moved(place, view.steps.length, targetText(step.target)));
         focusAfter.current = [`${direction}-${step.id}`, `${direction === "up" ? "down" : "up"}-${step.id}`];
       },
     );
@@ -195,7 +206,7 @@ export function WorkflowEditor({ initial }: { initial: WorkflowView }) {
       [`remove-${participant.id}`, `participant-${stepId}`],
       () => removeWorkflowParticipant({ ...token, participantId: participant.id }),
       ({ view }) => {
-        show(view);
+        if (!show(view)) return;
         toast.success(t.saved);
         focusAfter.current = [`participant-${stepId}`, ROUTE_HEADING];
       },
@@ -489,7 +500,7 @@ function EditorDialog({
   state: DialogState | null;
   data: EditorData;
   onClose: () => void;
-  onStale: () => Promise<void>;
+  onStale: () => Promise<string | null>;
   onDone: (focus?: string[], view?: WorkflowView | null) => void;
 }) {
   const router = useRouter();
@@ -535,7 +546,10 @@ function EditorDialog({
       if (!result.success) {
         setError(result.error);
         // The version is read again behind the dialog, so the next try carries the draft on screen.
-        if (isStale(result.error)) await onStale();
+        if (isStale(result.error)) {
+          const failed = await onStale();
+          if (failed) setError(failed);
+        }
         return;
       }
       setDone(success(result.data));

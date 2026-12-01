@@ -701,6 +701,7 @@ export const messages = {
     saved: "Guardamos el cambio.",
     failed: "No se pudo completar la acción. Intenta de nuevo.",
     viewStale: "Guardamos el cambio, pero no se pudo mostrar la versión actualizada. Recarga la página.",
+    reloadFailed: "No se pudo leer de nuevo el borrador. Recarga la página.",
     loadError: "No se pudieron cargar los workflows.",
     detailLoadError: "No se pudo cargar el workflow.",
     saveError: "No se pudo guardar el cambio.",
