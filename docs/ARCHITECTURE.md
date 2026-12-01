@@ -4563,6 +4563,10 @@ opens a `Dialog` (D43) with a combobox over two groups.
   Acción para…" on a person and the direct profile with a permission check
   per result are still open. Since 2026-11-30 (the user's decision) both
   enter Phase 11 (Admin Center and RBP).
+- **Updated on 2026-12-01 (D59, PR 6b):** the quick approve and reject on
+  what waits on a person live on the Home Page, in the «Tomar acción» card,
+  as in SuccessFactors; ⌘K keeps its actions over «Mis pendientes» as a
+  second way in, and the card's configuration by role enters Phase 11.
 
 **Icon-only navigation at 200 %:** the collapsed sidebar and the rail now
 scroll their list in its own box, so every module and "Cerrar sesión" stay
@@ -7489,6 +7493,117 @@ What PR 5 decided:
   decided. **Decided on 2026-11-30 (the user):** both enter Phase 11 (Admin
   Center and RBP), when `/api/colleagues` checks the permission of each
   result.
+  **Updated on 2026-12-01 (the user, PR 6b):** the quick action on what
+  waits on a person lives on the Home Page, in the «Tomar acción» card
+  (below), as SuccessFactors' «Take Action»; ⌘K keeps its actions over
+  «Mis pendientes» as a second way in. The card's configuration by role
+  enters Phase 11.
+
+**Also: the «Tomar acción» card on the Home Page (Phase 10, PR 6b,
+2026-12-01; no migration).** The product decision (the user, 2026-12-01):
+as in SuccessFactors, what waits on a person from any module shows on their
+Home Page as a «Take Action» card, and they approve or reject it there,
+without entering the module: a manager sees their team's time off, a
+promotion or any workflow. It is not on the person's profile, and it is not
+⌘K's main job. What PR 6b decided:
+
+- **The read:** `listMyTakeAction()`, a read-only Server Action beside
+  `listMyPending()` in `inbox/actions.ts`, with its path: one token of the
+  api bucket (`limitRead`, D28), the session's employee row, then
+  `loadTakeAction()` (`lib/workflows/inbox.ts`) through the session's
+  client, so the inbox's RLS of PR 3 decides (`workflow_my_request_ids`),
+  rows validated with zod, and a failed or thrown read as `safeError()`'s
+  message with the request id (D45), the card's error and never the
+  page's.
+  - What waits on the person: the requests whose current step has a live
+    approver assignment of theirs, the test of `roleOn()` and
+    `allowedActions()` and of the engine. A contributor, a CC, the
+    initiator and a later step's approver see nothing there.
+  - The oldest assignment first, in the database query, so past
+    `INBOX_LIMIT` the newest are left out, never the ones waiting longest
+    (`loadInbox` keeps the most recently changed). One query when nothing
+    waits; with something, the requests, the steps reached, the names and
+    the workflows' names.
+  - Nothing names an object type: a future module with workflows shows up
+    with no extra code. Each request shows its workflow's name (the kind
+    of request), the person it is about, who started it, its step counted
+    among the steps it has reached (positions keep gaps: 10, 20) and when
+    it reached the person, in the tenant's zone (D42), as text.
+  - Up to `TAKE_ACTION_READ` (20) go to the browser, so the five shown are
+    refilled after an action without a new read; the total counts them
+    all.
+  - Not chosen: extending `loadInbox` (it keeps the most recent and also
+    reads what the person started) and a read without the limiter (D28
+    asks it of Server Actions, and the user asked for `listMyPending`'s
+    path).
+- **The action:** `actFromHome(action, input)`, `actOnRequest`'s path (one
+  write token, zod, and `actOnWorkflow`, which validates the input, decides
+  whether the step is the person's and answers with its message and the
+  request id) for approve and reject only, with its own `z.enum`.
+  - It revalidates no path. In Next 15, any `revalidatePath` inside a
+    Server Action marks the work store as revalidated, whatever the path,
+    and the action's response then carries the current page's RSC tree
+    (`next/dist/server/web/spec-extension/revalidate.js` and
+    `app-render/action-handler.js`, Next 15.5): the Home would render
+    again inside the action. That render after an edit is what left, on
+    Admin Center, a segment without data and the editor waiting for it
+    forever (PR 6, #103). So the card takes the request out of its own
+    list instead.
+  - A sibling and not a third argument of `actOnRequest`: a flag from the
+    browser would decide a server effect, and the inbox and ⌘K (PR 3 and
+    PR 5) keep their refresh as it is. The static tests ask each exported
+    Server Action to spend its token and validate in its own body, so the
+    four lines are repeated, not shared.
+- **The card** (`components/workflows/take-action-*.tsx`), first on the Home
+  after its heading, in `Suspense` with a skeleton of its own frame: the
+  rest of the Home does not wait for it, and it does not move when the card
+  arrives.
+  - The title «Tomar acción», the total, and five requests, the one
+    waiting longest first. «Ver detalle» opens the request in the inbox
+    and «Ver todas», `/inbox`. An empty state, and an error with the
+    request id.
+  - Approve and reject open a Dialog (D43) with an optional comment, the
+    engine's rule (trimmed, not sent when empty, up to 4000). They are
+    secondary buttons: the only primary is the dialog's (D43).
+  - On success, in this order: the request leaves the card's list (the
+    sixth takes its place), the dialog closes, the focus goes to the next
+    request's heading (or the previous one's, or the card's heading when
+    none is left), and only then the toast (role="status", polite) says
+    what was done. An error stays in the dialog as `role="alert"` with its
+    request id, the focus goes back to its button, and the request stays.
+  - The card keeps the requests acted on, not a copy of the list, so a new
+    read from the server that already left them out (⌘K, which still
+    revalidates, or another tab) agrees with it and counts nothing twice.
+- **Tests:**
+  - integration against the local database
+    (`workflow-take-action.test.ts`): the current step's approver gets the
+    requests of two workflows of two object types, the oldest first; the
+    contributor, the CC, the initiator, a later step's approver and tenant
+    B get nothing, not even through B's session asking for an A
+    approver's; only approve and reject pass; the CC, the contributor and
+    whoever the step does not wait on are refused by the engine and
+    nothing is written; a success revalidates nothing; a spent read or
+    write bucket answers with the limiter's message;
+  - unit: the actions (the enum, the limiter first, the errors with the
+    request id) and the list in jsdom (focus, toast after, error in the
+    dialog, the count);
+  - e2e `home-take-action.spec.ts`: a manager account (Pedro Sánchez) with
+    seven requests of two workflows; the employee who started them sees no
+    action; he approves with the keyboard and rejects with the mouse and a
+    comment; the engine's error on one the employee cancelled in another
+    tab; axe, reduced motion, 44 px, reflow at 640 px and text at 200 %;
+    screenshots in `docs/capturas/f10-pr6b/`.
+- **Accepted:**
+  - Each Home render spends a token of the api bucket, which ⌘K and
+    `/api/colleagues` also spend; a spent bucket shows the limiter's
+    message in the card, not the whole Home.
+  - Past `INBOX_LIMIT` assignments the total is a floor and the card says
+    «Más de …».
+  - A request the engine refuses (another tab already acted) stays in the
+    card until the next read, with the engine's message in the dialog.
+- **Still open:** the card's configuration by role (which modules and
+  actions it shows to whom) enters Phase 11, with RBP. Send back, delegate
+  and comment stay on the request's page.
 
 ---
 
