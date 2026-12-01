@@ -292,6 +292,7 @@ Cada PR abre solo los privilegios que necesita sobre las tablas del PR 1.
 - **PR 7 — Pruebas de la fase:** aquí entran los dos pendientes de la 9c:
   - El e2e completo de `Table`: el borde de 767 y 769 px, cuentas que no son admin, `?page=2`, `?q=` y el estado vacío.
   - La lista de verificación para la pasada manual con NVDA, VoiceOver y TalkBack de /employees y de «Mis pendientes». La pasada la hace el usuario y su resultado se anota en ese PR.
+  - Observación del PR 6b (2026-12-01): en `main`, desde `/inbox?foo=1` el enlace «Mis pendientes» del menú no navega (5 de 5 en local) cuando la bandeja tiene filas; con la bandeja vacía, y en `/employees`, `/dashboard` y `/profile`, sí navega. El router de Next 15.5 deja sin datos el segmento de la página, lo vuelve a pedir, aplica el parche del servidor y aun así no termina la navegación (D59). El PR 6b evita el caso en «Quitar filtro» con una carga completa. Entra aquí: la causa, el enlace del menú y, con la revisión del router del PR 6, si las acciones que revalidan (la bandeja y ⌘K) caen en lo mismo.
 
 ---
 

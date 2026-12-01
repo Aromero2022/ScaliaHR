@@ -7663,6 +7663,18 @@ promotion or any workflow. It is not on the person's profile, and it is not
     empty is gone and the focus goes to the next group, or to the card's
     heading when none follows. The toast comes after, as before, and the
     action still revalidates nothing.
+  - «Quitar filtro» on `/inbox?type=` is a full load (`<a href="/inbox">`),
+    not the client router. Found on 2026-12-01 while testing it: from
+    `/inbox?…` back to `/inbox`, with rows on the page, Next 15.5's router
+    leaves the page segment without data, fetches it again (the layout
+    router's lazy fetch), applies the server's patch (`ACTION_SERVER_PATCH`)
+    and still never commits: the URL and the page stay as they were. Locally,
+    through the client router it hung 10 of 10 times, and as a full load 0
+    of 10; with an empty inbox it did not hang (0 of 5), and the same move on
+    `/employees`, `/dashboard` and `/profile` never hung. It is on `main`
+    too: from `/inbox?foo=1`, the menu's «Mis pendientes» hung 5 of 5. Why
+    the patch does not end the suspension is left for PR 7's look at the
+    router (D59, PR 6), with this case.
 - **Decided on 2026-12-01 (the user): the Home Page in Phase 11.** The Home
   Page is a crucial piece of the product, as SuccessFactors' Manage Home
   Page in Admin Center, and enters Phase 11 as its own section
