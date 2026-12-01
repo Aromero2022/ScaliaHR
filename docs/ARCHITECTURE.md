@@ -7597,11 +7597,28 @@ promotion or any workflow. It is not on the person's profile, and it is not
     action; he approves with the keyboard and rejects with the mouse and a
     comment; the engine's error on one the employee cancelled in another
     tab; axe, reduced motion, 44 px, reflow at 640 px and text at 200 %;
-    screenshots in `docs/capturas/f10-pr6b/`.
+    screenshots in `docs/capturas/f10-pr6b/`. Grouped: two groups (a registered
+    type and one without an entry), opened with the keyboard, a group
+    emptied (the focus goes to the next group) and «Ver todas» of a group
+    to the inbox filtered by its type; the screenshots, closed
+    (`cerrada-*`), open (`abierta-*`) and with the dialog
+    (`confirmar-*`).
 - **Measured:** from the click on the dialog's «Aprobar» to the toast,
   locally, with the Home loaded in full: p50 38 ms, p95 54 ms (10 runs; the
   action's response carries no page, so nothing renders again but the
   card).
+  - Grouped by type (2026-12-01): p50 32 ms, p95 38 ms (10 runs).
+  - The Home with and without the card, locally (CI's short k6 parameters
+    with 120 s of steady state, four passes in the order with, without,
+    without, with, the same tree but for the card): the p95 of
+    `/dashboard` was 71.8 and 77.1 ms with it, 81.2 and 70.7 ms without
+    it. The two passes without the card differ by more than the
+    difference between the two arms, so on this machine the card's cost
+    does not stand out of the noise. The card's skeleton arrives in the
+    shell before the KPIs, and its content streams in at the end: the
+    rest of the Home does not wait for it. With nothing waiting on the
+    person, the read is one query (`take-action-read.test.ts`) plus the
+    limiter's token.
 - **Accepted:**
   - Each Home render spends a token of the api bucket, which ⌘K and
     `/api/colleagues` also spend; a spent bucket shows the limiter's
@@ -7616,6 +7633,27 @@ promotion or any workflow. It is not on the person's profile, and it is not
 - **Still open:** the card's configuration by role (which modules and
   actions it shows to whom) enters Phase 11, with RBP. Send back, delegate
   and comment stay on the request's page.
+- **Decided on 2026-12-01 (the user): grouped by request type,** as
+  SuccessFactors' «Take Action» groups by kind of request:
+  - A registry in es-MX (`workflowRequestTypes`) maps an object type to its
+    module and label: today the three Employee Central objects
+    (`ec_job_information`, «Cambios de puesto»; `ec_personal_information`;
+    `ec_compensation`). A type without an entry takes the name of the
+    workflow of its oldest request, so a future module shows up with no
+    code.
+  - `loadTakeAction` counts every type and reads in full the oldest
+    `TAKE_ACTION_READ` (10) of each; `listMyTakeAction` hands the card the
+    groups (`groupTakeAction`), in the order of each type's oldest request,
+    each with its label, module and count («Cambios de puesto · 3»).
+  - Each group opens and closes with a button with `aria-expanded` and
+    `aria-controls`, closed at first. Open, it shows its five waiting
+    longest and a «Ver todas» to `/inbox?type=<type>`; the inbox validates
+    the filter with zod (`InboxListParams`), and a value that is not a
+    valid type matches nothing, never the whole list.
+  - After approving or rejecting, the group's count goes down; a group left
+    empty is gone and the focus goes to the next group, or to the card's
+    heading when none follows. The toast comes after, as before, and the
+    action still revalidates nothing.
 - **Decided on 2026-12-01 (the user): the Home Page in Phase 11.** The Home
   Page is a crucial piece of the product, as SuccessFactors' Manage Home
   Page in Admin Center, and enters Phase 11 as its own section
