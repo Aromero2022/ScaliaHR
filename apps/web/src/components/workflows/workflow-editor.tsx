@@ -363,15 +363,7 @@ export function WorkflowEditor({ initial }: { initial: WorkflowView }) {
         )}
       </section>
 
-      <section aria-labelledby="workflow-versions-heading" className="space-y-3">
-        <h2 id="workflow-versions-heading" className="text-lg font-semibold text-fg">
-          {t.versions.heading}
-        </h2>
-        <div className="rounded-xl border border-line bg-surface">
-          <Table caption={t.versions.caption} columns={versionColumns} rows={data.versions} rowKey={(v) => v.id} empty={t.versions.empty} />
-        </div>
-      </section>
-
+      {/* Before the last section: a closed <dialog> takes no room, and the page's last section keeps no margin. */}
       <EditorDialog
         key={session}
         state={dialog}
@@ -384,6 +376,15 @@ export function WorkflowEditor({ initial }: { initial: WorkflowView }) {
           if (focus) focusAfter.current = focus;
         }}
       />
+
+      <section aria-labelledby="workflow-versions-heading" className="space-y-3">
+        <h2 id="workflow-versions-heading" className="text-lg font-semibold text-fg">
+          {t.versions.heading}
+        </h2>
+        <div className="rounded-xl border border-line bg-surface">
+          <Table caption={t.versions.caption} columns={versionColumns} rows={data.versions} rowKey={(v) => v.id} empty={t.versions.empty} />
+        </div>
+      </section>
     </>
   );
 }
