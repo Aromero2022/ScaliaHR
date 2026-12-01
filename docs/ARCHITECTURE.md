@@ -7515,7 +7515,8 @@ What PR 5 decided:
   enters Phase 11.
 
 **Also: the «Tomar acción» card on the Home Page (Phase 10, PR 6b,
-2026-12-01; no migration).** The product decision (the user, 2026-12-01):
+2026-12-01; no migration).** (It builds on «Also: workflow configuration in
+Admin Center» below: PR 6 reached `main` first.) The product decision (the user, 2026-12-01):
 as in SuccessFactors, what waits on a person from any module shows on their
 Home Page as a «Take Action» card, and they approve or reject it there,
 without entering the module: a manager sees their team's time off, a
@@ -7568,10 +7569,10 @@ promotion or any workflow. It is not on the person's profile, and it is not
     Server Action marks the work store as revalidated, whatever the path,
     and the action's response then carries the current page's RSC tree
     (`next/dist/server/web/spec-extension/revalidate.js` and
-    `app-render/action-handler.js`, Next 15.5): the Home would render
+    `app-render/action-handler.js`, the lockfile's 15.5.28 of Next 15.5): the Home would render
     again inside the action. That render after an edit is what left, on
     Admin Center, a segment without data and the editor waiting for it
-    forever (PR 6, #103). So the card takes the request out of its own
+    forever (PR 6, #103). The exact cause is left for PR 7. So the card takes the request out of its own
     list instead.
   - A sibling and not a third argument of `actOnRequest`: a flag from the
     browser would decide a server effect, and the inbox and ⌘K (PR 3 and
@@ -7698,7 +7699,7 @@ promotion or any workflow. It is not on the person's profile, and it is not
     the patch does not end the suspension is left for PR 7's look at the
     router (D59, PR 6), with this case.
   - Also found on 2026-12-01, by the full e2e (the inbox's reject and
-    ⌘K's approve on the Home, each once in the eight full runs with the grouping): `actOnRequest`
+    ⌘K's approve (the palette opened over the Home) on the Home, each once in the eight full runs with the grouping): `actOnRequest`
     (the inbox and ⌘K, PR 3 and PR 5), which revalidates `/inbox`,
     sometimes never ends its transition, the defect PR 6 found in Admin
     Center's editor. The engine wrote the action and its response arrived
@@ -7904,7 +7905,10 @@ decided:
     layout router; React's root kept the transition suspended), so the
     dialog stayed busy and no toast came. Locally, with the page loaded in
     full, it happened in about half of the tries; the inbox and
-    «Avisos de la empresa» did not show it. So the editor no longer
+    «Avisos de la empresa» did not show it. (Measured later, in PR 6b: the
+    inbox's and ⌘K's `actOnRequest` does hang the same way, more as a
+    request's history grows; see «Also found on 2026-12-01» in the
+    «Tomar acción» card's section above.) So the editor no longer
     depends on rendering the route: each edit returns the saved version
     and the editor shows it. From the click on «Guardar paso» to the toast,
     locally: p50 163 ms, p95 177 ms (10 tries, the draft's page loaded in
