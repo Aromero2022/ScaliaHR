@@ -205,6 +205,12 @@ describe("«Tomar acción» grouped by request type (D59, PR 6b)", () => {
     expect(dialog().querySelector("[role='alert']")!.textContent).toBe("No se pudo completar la acción. Intenta de nuevo.");
   });
 
+  it("past the read's cap each group's count is a floor, and says so", async () => {
+    await show([jobs(3)], 3, true);
+    expect(toggles()[0].textContent).toBe("Cambios de puesto · 3 o más");
+    expect(summary()).toBe("Más de 3 solicitudes por aprobar");
+  });
+
   it("says when nothing waits, and points to Mis pendientes past the read's cap", async () => {
     await show([], 0);
     expect(container.textContent).toContain("No tienes solicitudes por aprobar.");

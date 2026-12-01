@@ -40,7 +40,7 @@ export interface TakeActionGroup {
   label: string;
   /** The registry's module («Empleados»); null for a type without an entry. */
   module: string | null;
-  /** All of this type that wait on the person, also those not in items. */
+  /** All of this type that wait on the person, also those not in items (a floor when TakeAction.truncated). */
   count: number;
   /** The oldest first; an open group shows TAKE_ACTION_VISIBLE and the rest take their places. */
   items: TakeActionItem[];
@@ -63,15 +63,17 @@ export interface RequestType {
 
 /** The registry's entry for an object type, or undefined: a type without one is still shown, under its workflow's name. */
 export function knownRequestType(objectType: string): RequestType | undefined {
-  const types = messages.workflowRequestTypes;
+  // Only the registry's own keys: «constructor» or «toString» are not request types.
+  const types: Readonly<Record<string, RequestType>> = messages.workflowRequestTypes;
   return Object.prototype.hasOwnProperty.call(types, objectType) ? types[objectType] : undefined;
 }
 
 /**
  * Groups the requests by object type, keeping their order (the oldest
  * first), so the groups come in the order of each type's oldest request.
- * `counts` has every type's full count (the read sends only the oldest of
- * each); a group never counts fewer than the items it holds.
+ * `counts` has every type's count among the oldest INBOX_LIMIT assignments
+ * (floors when TakeAction.truncated; the read sends only the oldest of each
+ * type in full); a group never counts fewer than the items it holds.
  */
 export function groupTakeAction(rows: readonly TypedTakeActionItem[], counts: ReadonlyMap<string, number>): TakeActionGroup[] {
   const groups = new Map<string, TakeActionGroup>();

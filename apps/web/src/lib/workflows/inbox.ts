@@ -256,7 +256,7 @@ const StepRow = z.object({ request_id: z.guid(), step_position: z.number().int()
  */
 export async function loadTakeAction(
   userId: string,
-): Promise<Read<{ rows: TakeActionRow[]; counts: Map<string, number>; total: number; truncated: boolean }>> {
+): Promise<Read<{ rows: TakeActionRow[]; counts: ReadonlyMap<string, number>; total: number; truncated: boolean }>> {
   const supabase = await createClient();
   const { data: liveData, error: liveError } = await supabase
     .from("workflow_request_assignees")

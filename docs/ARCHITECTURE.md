@@ -7529,13 +7529,16 @@ promotion or any workflow. It is not on the person's profile, and it is not
   - The Home starts the read before its own reads and hands the card the
     promise, so the two run side by side: k6 waits for the whole streamed
     body, and the card's queries do not add up after the page's (D56).
-  - Nothing names an object type: a future module with workflows shows up
-    with no extra code. Each request shows its workflow's name (the kind
+  - The read names no object type: a future module with workflows shows up
+    with no extra code (the card takes each type's label and module from
+    the registry in es-MX, and a type without an entry takes its
+    workflow's name; see «grouped by request type» below). Each request shows its workflow's name (the kind
     of request), the person it is about, who started it, its step counted
     among the steps it has reached (positions keep gaps: 10, 20) and when
     it reached the person, in the tenant's zone (D42), as text.
-  - Up to `TAKE_ACTION_READ` (20) go to the browser, so the five shown are
-    refilled after an action without a new read; the total counts them
+  - Up to `TAKE_ACTION_READ` of each type go to the browser (20 before
+    the grouping, 10 of each type since), so the five an open group shows
+    are refilled after an action without a new read; the counts cover them
     all.
   - Not chosen: extending `loadInbox` (it keeps the most recent and also
     reads what the person started) and a read without the limiter (D28
@@ -7562,7 +7565,8 @@ promotion or any workflow. It is not on the person's profile, and it is not
 - **The card** (`components/workflows/take-action-*.tsx`), first on the Home
   after its heading, in `Suspense` with a skeleton of its own frame: the
   rest of the Home does not wait for it, and it does not move when the card
-  arrives.
+  arrives. (Grouped by request type since 2026-12-01: what follows holds
+    within each open group; see «grouped by request type» below.)
   - The title «Tomar acción», the total, and five requests, the one
     waiting longest first. «Ver detalle» opens the request in the inbox
     and «Ver todas», `/inbox`. An empty state, and an error with the
@@ -7608,6 +7612,11 @@ promotion or any workflow. It is not on the person's profile, and it is not
   action's response carries no page, so nothing renders again but the
   card).
   - Grouped by type (2026-12-01): p50 32 ms, p95 38 ms (10 runs).
+  - How: a Playwright spec kept out of the repository (it seeds ten more
+    requests for the manager), on the built app (`next start`): in the
+    page, from the click on the dialog's «Aprobar» to the toast's text in
+    the status region (a MutationObserver), ten approvals in a row, each
+    after loading the Home again.
   - The Home with and without the card, locally (CI's short k6 parameters
     with 120 s of steady state, four passes in the order with, without,
     without, with, the same tree but for the card): the p95 of

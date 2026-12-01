@@ -65,10 +65,11 @@ export default async function InboxPage({
 
       <div className="overflow-hidden rounded-xl border border-line bg-surface">
         <Table
-          caption={t.caption}
+          caption={type === undefined ? t.caption : `${t.caption} · ${typeLabel ? t.filteredByType(typeLabel) : t.typeInvalid}`}
           rows={rows}
           rowKey={(row) => row.id}
-          empty={type !== undefined ? t.noneOfType : t.none}
+          // Past INBOX_LIMIT the list holds the most recent only: an empty filtered list then says so, never that none exist.
+          empty={type === undefined ? t.none : inbox.data.truncated && typeLabel ? t.noneOfTypeRecent : t.noneOfType}
           columns={[
             {
               key: "request",

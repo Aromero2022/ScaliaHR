@@ -90,6 +90,8 @@ describe("«Mis pendientes» (D59, D45)", () => {
     });
     const known = await html(InboxPage({ searchParams: Promise.resolve({ type: "ec_job_information" }) }));
     expect(known).toContain(t.filteredByType("Cambios de puesto"));
+    // The table's name says the filter too, for whoever moves by tables.
+    expect(known).toContain(`aria-label="${t.caption} · ${t.filteredByType("Cambios de puesto")}"`);
     expect(known).toContain(`href="/inbox/${ID}"`);
     expect(known).not.toContain(`href="/inbox/${OTHER}"`);
     expect(known).toContain(`href="/inbox"`);
@@ -104,6 +106,14 @@ describe("«Mis pendientes» (D59, D45)", () => {
       expect(page).toContain(t.noneOfType);
       expect(page).not.toContain(`href="/inbox/${ID}"`);
     }
+  });
+
+  it("PR 6b: past INBOX_LIMIT, an empty filtered list says none are among the most recent, never that none exist", async () => {
+    inbox.list.mockResolvedValue({ data: { rows: [], truncated: true }, failure: null });
+    const page = await html(InboxPage({ searchParams: Promise.resolve({ type: "ec_job_information" }) }));
+    expect(page).toContain(t.noneOfTypeRecent);
+    expect(page).not.toContain(t.noneOfType);
+    expect(page).toContain(t.truncated(200));
   });
 
   it("says when it shows only the most recent requests", async () => {

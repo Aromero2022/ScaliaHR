@@ -25,7 +25,8 @@ import { TAKE_ACTION_TITLE_ID, TakeActionFrame } from "./take-action-frame";
 // (actFromHome) revalidates nothing, so the card takes the request out of its
 // own list and the group's count goes down. Then, in this order: the dialog
 // closes, the focus goes to the next request of the group (or the previous
-// one); when the group is left empty it is gone and the focus goes to the
+// one, or the group's button when the rest of it was not read in full);
+// when the group is left empty it is gone and the focus goes to the
 // next group, or the card's heading when no group follows; and only then the
 // toast (role="status") says what was done. An error of the engine stays in
 // the dialog, with its request id, and the request stays. Approve and reject
@@ -34,7 +35,7 @@ import { TAKE_ACTION_TITLE_ID, TakeActionFrame } from "./take-action-frame";
 const t = messages.takeAction;
 const inbox = messages.inbox;
 
-/** A request type as an id fragment: object types are free text. */
+/** A request type as an id fragment. The database's CHECK keeps object types to [a-z0-9_-], so this changes nothing today; it keeps an id valid whatever comes. */
 function idOf(type: string): string {
   return type.replace(/[^A-Za-z0-9_-]/g, "_");
 }
@@ -164,7 +165,9 @@ export function TakeActionList({ groups, total, truncated }: TakeAction) {
                     onClick={() => toggle(group.type)}
                     className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg text-left font-medium text-fg"
                   >
-                    <span className="wrap-anywhere">{t.group(group.label, group.count)}</span>
+                    <span className="wrap-anywhere">
+                      {truncated ? t.groupAtLeast(group.label, group.count) : t.group(group.label, group.count)}
+                    </span>
                     <svg
                       aria-hidden="true"
                       focusable="false"

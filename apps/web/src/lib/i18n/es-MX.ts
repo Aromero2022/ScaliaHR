@@ -460,6 +460,7 @@ export const messages = {
     clearTypeFilter: "Quitar filtro",
     typeInvalid: "Ese tipo de solicitud no es válido.",
     noneOfType: "No tienes solicitudes pendientes de ese tipo.",
+    noneOfTypeRecent: "No hay solicitudes de ese tipo entre las más recientes.",
     open: "Abrir",
     ofRequest: (title: string, name: string) => `: ${title}, sobre ${name}`,
     back: "Volver a Mis pendientes",
@@ -526,6 +527,7 @@ export const messages = {
     allLabel: "Ver todas tus solicitudes en Mis pendientes",
     // The card's groups, one per request type (the user's decision of 2026-12-01).
     group: (label: string, n: number) => `${label} · ${n}`,
+    groupAtLeast: (label: string, n: number) => `${label} · ${n} o más`,
     groupAllLabel: (label: string) => `Ver todas las solicitudes de ${label} en Mis pendientes`,
     groupMore: "Las demás de este tipo están en Mis pendientes.",
     loading: "Cargando tus solicitudes por aprobar…",
@@ -537,7 +539,7 @@ export const messages = {
     ec_job_information: { module: "Empleados", label: "Cambios de puesto" },
     ec_personal_information: { module: "Empleados", label: "Cambios de datos personales" },
     ec_compensation: { module: "Empleados", label: "Cambios de compensación" },
-  } as Readonly<Record<string, { module: string; label: string }>>,
+  } satisfies Readonly<Record<string, { module: string; label: string }>>,
   // D59 (Phase 10, PR 4): the person's notices, the company's defaults and unsubscribing from an email.
   notifications: {
     heading: "Avisos",

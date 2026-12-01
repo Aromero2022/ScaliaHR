@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-/** An object type as the inbox's filter takes it: lower case letters, digits, `_` and `-`, up to 63, starting with a letter. */
-const ObjectType = z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/);
+/** An object type as the inbox's filter takes it: the CHECK of workflow_definitions.object_type (D59, PR 1), 2 to 63 characters. */
+const ObjectType = z.string().regex(/^[a-z][a-z0-9_-]{1,62}$/);
 
 /**
  * D59 (PR 6b): the query string of «Mis pendientes». `type` is the request

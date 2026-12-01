@@ -55,7 +55,7 @@ describe("groupTakeAction", () => {
     expect(groups[0]).toMatchObject({ type: "nuevo_modulo", label: "Alta de beneficio", module: null, count: 2 });
   });
 
-  it("never counts fewer than it holds, and nothing is no group", () => {
+  it("a group never counts fewer than the items it holds, and an empty input makes no group", () => {
     expect(groupTakeAction([item("a", "t", "T"), item("b", "t", "T")], new Map()).map((g) => g.count)).toEqual([2]);
     expect(groupTakeAction([], new Map())).toEqual([]);
   });
@@ -64,11 +64,12 @@ describe("groupTakeAction", () => {
 describe("InboxListParams (the inbox's ?type=)", () => {
   it("no parameter: no filter; a valid object type: that one", () => {
     expect(InboxListParams.parse({})).toEqual({ type: undefined });
-    for (const type of ["ec_job_information", "e2e-home-ausencia", "a", `a${"b".repeat(62)}`]) expect(InboxListParams.parse({ type })).toEqual({ type });
+    for (const type of ["ec_job_information", "e2e-home-ausencia", "ab", `a${"b".repeat(62)}`]) expect(InboxListParams.parse({ type })).toEqual({ type });
   });
 
   it("anything else, a repeated parameter included, is null: it matches nothing, never the whole list", () => {
-    for (const type of ["", "EC_JOB", "1abc", "_x", "a b", "a/b", "<script>", `a${"b".repeat(63)}`, ["a", "b"], 5]) {
+    // The database's CHECK: a letter, then 1 to 62 of [a-z0-9_-].
+    for (const type of ["", "a", "EC_JOB", "1abc", "_x", "a b", "a/b", "<script>", `a${"b".repeat(63)}`, ["ab", "cd"], 5]) {
       expect(InboxListParams.parse({ type })).toEqual({ type: null });
     }
   });
