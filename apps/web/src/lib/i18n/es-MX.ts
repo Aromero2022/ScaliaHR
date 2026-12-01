@@ -516,7 +516,7 @@ export const messages = {
   takeAction: {
     title: "Tomar acción",
     count: (n: number) => (n === 1 ? "1 solicitud por aprobar" : `${n} solicitudes por aprobar`),
-    countAtLeast: (n: number) => `Más de ${n} solicitudes por aprobar`,
+    countAtLeast: (n: number) => `${n} o más solicitudes por aprobar`,
     empty: "No tienes solicitudes por aprobar.",
     moreInInbox: "Tus demás solicitudes por aprobar están en Mis pendientes.",
     requestedBy: (name: string) => `Solicitó ${name}`,

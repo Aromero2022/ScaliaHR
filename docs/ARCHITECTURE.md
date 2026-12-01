@@ -7532,7 +7532,8 @@ promotion or any workflow. It is not on the person's profile, and it is not
   - The read names no object type: a future module with workflows shows up
     with no extra code (the card takes each type's label and module from
     the registry in es-MX, and a type without an entry takes its
-    workflow's name; see «grouped by request type» below). Each request shows its workflow's name (the kind
+    workflow's name; see «grouped by request type» below). Each request
+    shows its workflow's name (the kind
     of request), the person it is about, who started it, its step counted
     among the steps it has reached (positions keep gaps: 10, 20) and when
     it reached the person, in the tenant's zone (D42), as text.
@@ -7566,17 +7567,21 @@ promotion or any workflow. It is not on the person's profile, and it is not
   after its heading, in `Suspense` with a skeleton of its own frame: the
   rest of the Home does not wait for it, and it does not move when the card
   arrives. (Grouped by request type since 2026-12-01: what follows holds
-    within each open group; see «grouped by request type» below.)
-  - The title «Tomar acción», the total, and five requests, the one
+  within each open group; see «grouped by request type» below.)
+  - The title «Tomar acción», the total, and the groups; an open group
+    shows up to five requests, the one
     waiting longest first. «Ver detalle» opens the request in the inbox
-    and «Ver todas», `/inbox`. An empty state, and an error with the
+    and «Ver todas», `/inbox` (a group's own, `/inbox?type=<type>`). An
+    empty state, and an error with the
     request id.
   - Approve and reject open a Dialog (D43) with an optional comment, the
     engine's rule (trimmed, not sent when empty, up to 4000). They are
     secondary buttons: the only primary is the dialog's (D43).
   - On success, in this order: the request leaves the card's list (the
-    sixth takes its place), the dialog closes, the focus goes to the next
-    request's heading (or the previous one's, or the card's heading when
+    sixth of its group takes its place), the dialog closes, the focus goes to the next
+    request's heading (or the previous one's, or the group's button when
+    the rest of the group was not read in full; when the group is left
+    empty, the next group's button, or the card's heading when
     none is left), and only then the toast (role="status", polite) says
     what was done. An error stays in the dialog as `role="alert"` with its
     request id, the focus goes back to its button, and the request stays.
@@ -7633,7 +7638,9 @@ promotion or any workflow. It is not on the person's profile, and it is not
     `/api/colleagues` also spend; a spent bucket shows the limiter's
     message in the card, not the whole Home.
   - Past `INBOX_LIMIT` assignments the total counts the oldest
-    `INBOX_LIMIT` and the card says «Más de 200 solicitudes por aprobar».
+    `INBOX_LIMIT` and the card says «N o más solicitudes por aprobar»
+    (N, the floor it counted; each group, «Cambios de puesto · N o
+    más»).
   - The card is not the «Tomar Acción» menu of a person's profile (D45,
     D49): that one starts a change for someone; this one decides what
     waits on you.

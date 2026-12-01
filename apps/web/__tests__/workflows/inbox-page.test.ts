@@ -114,6 +114,11 @@ describe("«Mis pendientes» (D59, D45)", () => {
     expect(page).toContain(t.noneOfTypeRecent);
     expect(page).not.toContain(t.noneOfType);
     expect(page).toContain(t.truncated(200));
+    // An invalid filter matches nothing whatever the cut: it says so, not «among the most recent».
+    const invalid = await html(InboxPage({ searchParams: Promise.resolve({ type: "<script>" }) }));
+    expect(invalid).toContain(t.typeInvalid);
+    expect(invalid).toContain(t.noneOfType);
+    expect(invalid).not.toContain(t.noneOfTypeRecent);
   });
 
   it("says when it shows only the most recent requests", async () => {

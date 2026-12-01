@@ -35,7 +35,7 @@ import { TAKE_ACTION_TITLE_ID, TakeActionFrame } from "./take-action-frame";
 const t = messages.takeAction;
 const inbox = messages.inbox;
 
-/** A request type as an id fragment. The database's CHECK keeps object types to [a-z0-9_-], so this changes nothing today; it keeps an id valid whatever comes. */
+/** A request type as an id fragment. The database's CHECK keeps object types to a lowercase letter and then 1 to 62 of [a-z0-9_-], so this changes nothing today; it keeps an id valid whatever comes. */
 function idOf(type: string): string {
   return type.replace(/[^A-Za-z0-9_-]/g, "_");
 }

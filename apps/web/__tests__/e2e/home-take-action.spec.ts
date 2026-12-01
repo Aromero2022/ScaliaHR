@@ -336,8 +336,14 @@ test.describe.serial("Tomar acción en el Home, por tipo de solicitud (D59, PR 6
       await expect(main.getByRole("row").filter({ hasText: about(5) })).toContainText("Te toca aprobar");
       await expect(main.getByRole("row").filter({ hasText: CHANGE })).toHaveCount(0);
       await expectNoWcagViolations(page, "mis-pendientes filtrado (light)");
+      // «Quitar filtro» is a full load (D59: the client router hangs on this move): a mark left in the window is gone after it.
+      await page.evaluate(() => Object.assign(window, { sinRecarga: true }));
       await main.getByRole("link", { name: "Quitar filtro" }).click();
       await page.waitForURL((url) => url.pathname === "/inbox" && !url.searchParams.has("type"));
+      await expect(page.getByRole("table", { name: "Solicitudes pendientes", exact: true })).toBeVisible();
+      await expect(main.getByRole("row").filter({ hasText: about(5) })).toContainText("Te toca aprobar");
+      await expect(main).not.toContainText("Filtrado por tipo");
+      expect(await page.evaluate(() => "sinRecarga" in window)).toBe(false);
 
       await page.goto(`/inbox?type=${encodeURIComponent("<script>")}`);
       await expect(page.locator("main h1")).toBeVisible();

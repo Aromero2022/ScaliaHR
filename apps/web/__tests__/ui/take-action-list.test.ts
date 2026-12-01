@@ -208,7 +208,7 @@ describe("«Tomar acción» grouped by request type (D59, PR 6b)", () => {
   it("past the read's cap each group's count is a floor, and says so", async () => {
     await show([jobs(3)], 3, true);
     expect(toggles()[0].textContent).toBe("Cambios de puesto · 3 o más");
-    expect(summary()).toBe("Más de 3 solicitudes por aprobar");
+    expect(summary()).toBe("3 o más solicitudes por aprobar");
   });
 
   it("says when nothing waits, and points to Mis pendientes past the read's cap", async () => {

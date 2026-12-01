@@ -60,7 +60,7 @@ export default async function InboxPage({
           {/* A full load, not the client router: from /inbox?… back to /inbox, with rows on the page, Next 15.5's router applies
               the server's patch and still never commits (reproduced on main from the menu; D59, PR 6b, observation for PR 7). */}
           {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- a full load on purpose: see above. */}
-          <a href="/inbox" className="inline-flex min-h-11 items-center font-medium text-accent-fg underline-offset-4 hover:underline">
+          <a href="/inbox" className="inline-flex min-h-11 items-center font-medium text-accent-fg underline underline-offset-4">
             {t.clearTypeFilter}
           </a>
         </p>
