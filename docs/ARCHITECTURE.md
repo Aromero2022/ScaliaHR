@@ -7598,6 +7598,10 @@ promotion or any workflow. It is not on the person's profile, and it is not
     comment; the engine's error on one the employee cancelled in another
     tab; axe, reduced motion, 44 px, reflow at 640 px and text at 200 %;
     screenshots in `docs/capturas/f10-pr6b/`.
+- **Measured:** from the click on the dialog's «Aprobar» to the toast,
+  locally, with the Home loaded in full: p50 38 ms, p95 54 ms (10 runs; the
+  action's response carries no page, so nothing renders again but the
+  card).
 - **Accepted:**
   - Each Home render spends a token of the api bucket, which ⌘K and
     `/api/colleagues` also spend; a spent bucket shows the limiter's
