@@ -89,20 +89,29 @@ class ConfigRefusal extends Error {
   }
 }
 
-/** SQLSTATE and constraint of an error Prisma threw for a raw query (P2010), or null. */
-function sqlFailure(error: unknown): { state: string; constraint: string | null } | null {
+/**
+ * SQLSTATE of an error Prisma threw for a raw query (P2010), and for a unique
+ * violation the columns of the key it hit: Prisma passes the error's detail
+ * ("Key (tenant_id, code, version)=(…) already exists."), not the index name.
+ */
+function sqlFailure(error: unknown): { state: string; key: string | null } | null {
   if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2010") return null;
   const meta = error.meta as { code?: unknown; message?: unknown } | undefined;
   if (typeof meta?.code !== "string") return null;
   const message = typeof meta.message === "string" ? meta.message : "";
-  return { state: meta.code, constraint: /constraint "([a-z0-9_]+)"/.exec(message)?.[1] ?? null };
+  return { state: meta.code, key: /Key \(([a-z_, ]+)\)=/.exec(message)?.[1] ?? null };
 }
 
-const CONSTRAINT_MESSAGES: Record<string, string> = {
-  workflow_definitions_code_version_key: t.codeTaken,
-  workflow_definitions_one_draft_key: messages.workflowErrors.draftExists,
-  workflow_step_participants_once_key: t.participantExists,
-  workflow_steps_position_key: messages.workflowErrors.draftChanged,
+// The unique indexes an edit can meet, by their columns (20261130010000 and 20261201010000).
+const UNIQUE_KEY_MESSAGES: Record<string, string> = {
+  // workflow_definitions_code_version_key: two administrators creating the same code at once.
+  "tenant_id, code, version": t.codeTaken,
+  // workflow_definitions_one_draft_key: a draft of the code already exists.
+  "tenant_id, code": messages.workflowErrors.draftExists,
+  // workflow_step_participants_once_key.
+  "tenant_id, step_id, participant_role, assignee_type, role_id, group_id, user_id": t.participantExists,
+  // workflow_steps_position_key: the route changed underneath.
+  "tenant_id, definition_id, position": messages.workflowErrors.draftChanged,
 };
 
 /** What the user reads for a failed write; every failure is logged with the request id (D27). */
@@ -111,8 +120,8 @@ async function configError(event: string, error: unknown): Promise<string> {
   const engineCode = workflowErrorCode(error);
   if (engineCode) return safeError(event, error, WORKFLOW_ERROR_MESSAGES[engineCode]);
   const failure = sqlFailure(error);
-  if (failure?.state === "23505" && failure.constraint && CONSTRAINT_MESSAGES[failure.constraint]) {
-    return safeError(event, error, CONSTRAINT_MESSAGES[failure.constraint]);
+  if (failure?.state === "23505" && failure.key && Object.hasOwn(UNIQUE_KEY_MESSAGES, failure.key)) {
+    return safeError(event, error, UNIQUE_KEY_MESSAGES[failure.key]);
   }
   // A role, a group or a person not of this tenant (the composite foreign keys).
   if (failure?.state === "23503") return safeError(event, error, t.targetUnavailable);
@@ -334,6 +343,15 @@ export function addParticipant(scope: SessionScope, input: z.infer<typeof AddPar
     const { code: workflow, version } = await touchDraft(tx, scope, input.definitionId, input.updatedAt);
     const { roleId, groupId, userId } = targetColumns(input.target);
     const type = input.target.assigneeType;
+    // Checked under the draft's lock, so no other edit of this draft runs in between (the index refuses it anyway).
+    const twice = await tx.$queryRaw<{ found: number }[]>`
+      SELECT 1 AS found FROM public.workflow_step_participants
+      WHERE tenant_id = ${scope.tenantId}::uuid AND step_id = ${input.stepId}::uuid AND deleted_at IS NULL
+        AND participant_role = ${input.participantRole}::public.workflow_participant_role
+        AND assignee_type = ${type}::public.workflow_assignee_type
+        AND role_id IS NOT DISTINCT FROM ${roleId}::uuid AND group_id IS NOT DISTINCT FROM ${groupId}::uuid
+        AND user_id IS NOT DISTINCT FROM ${userId}::uuid`;
+    if (twice.length > 0) throw new ConfigRefusal(t.participantExists);
     const rows = await tx.$queryRaw<{ id: string }[]>`
       INSERT INTO public.workflow_step_participants (tenant_id, step_id, participant_role, assignee_type, role_id, group_id, user_id)
       SELECT s.tenant_id, s.id, ${input.participantRole}::public.workflow_participant_role, ${type}::public.workflow_assignee_type,
