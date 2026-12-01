@@ -9,8 +9,8 @@ export type AccountKey = "empleada" | "admin" | "adminSinFactor" | "aprobador" |
 type Account = { email: string; userId: string; totp?: { secret: string } };
 /** D46: what the e2e saves on demo data (scripts/e2e-accounts.mjs undoes it after the run). */
 type DemoWrites = { jobChangeEmployeeId: string; reason: string; skillName: string };
-/** D59 (PR 3): the four requests the setup starts for the inbox e2e, by letter. */
-type InboxRequests = { a: string; b: string; c: string; d: string };
+/** D59 (PR 3): the requests the setup starts for the inbox e2e, by letter; E and F are ⌘K's (PR 5). */
+type InboxRequests = { a: string; b: string; c: string; d: string; e: string; f: string };
 /** D59 (PR 4): the signed unsubscribe link of the employee's sent notice (a secret of the run). */
 type Unsubscribe = { token: string };
 type Accounts = { password: string; accounts: Record<AccountKey, Account>; demo: DemoWrites; inbox: InboxRequests; unsubscribe: Unsubscribe };

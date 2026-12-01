@@ -58,14 +58,16 @@ export const E2E_DEMO = {
  * claims. One step, Laura Díaz (e06). The employee account starts four
  * requests, each about a different person: A is approved, B sent back,
  * resubmitted, delegated and rejected, C cancelled, and D stays pending for
- * the screenshots.
+ * the screenshots. PR 5 (⌘K) adds E, approved from the palette, and F,
+ * delegated in the inbox while the palette still offers it to Laura: six in
+ * all, started again on every run.
  */
 export const E2E_INBOX = {
   code: "e2e-revision",
   name: `${E2E_MARK} Revisión de prueba`,
   objectType: "e2e_revision",
   approver: employee(6),
-  subjects: { a: employee(11), b: employee(15), c: employee(16), d: employee(14) },
+  subjects: { a: employee(11), b: employee(15), c: employee(16), d: employee(14), e: employee(17), f: employee(19) },
 };
 
 /**
@@ -167,7 +169,7 @@ async function cleanupInbox(db) {
   return { inboxWorkflows: removed };
 }
 
-/** Publishes the e2e workflow and starts its four requests as the employee account (its auth uid). */
+/** Publishes the e2e workflow and starts its six requests as the employee account (its auth uid). */
 async function seedInbox(db, initiatorAuthId) {
   await db.query("BEGIN");
   try {
