@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import pg from "pg";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
+import { publishedDefinition, type FixtureStep } from "./helpers/workflows";
 
 /**
  * D59 (Phase 10, PR 2): the workflow engine against the local database.
@@ -138,20 +139,8 @@ async function outbox(id: string): Promise<{ recipient_user_id: string; event_ty
 }
 
 /** A published definition; each code changes its own object type, so the one-open rule applies per code. */
-async function definition(t: TestTenant, code: string, steps: { type: string; role?: string; group?: string; user?: string }[]): Promise<string> {
-  const { rows } = await db.query<{ id: string }>(
-    `INSERT INTO public.workflow_definitions (tenant_id, code, version, name, object_type, status, published_at)
-     VALUES ($1, $2, 1, $2, 'obj-' || $2, 'published', now()) RETURNING id`,
-    [t.id, code],
-  );
-  for (const [i, step] of steps.entries()) {
-    await db.query(
-      `INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type, role_id, group_id, user_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [t.id, rows[0].id, (i + 1) * 10, step.type, step.role ?? null, step.group ?? null, step.user ?? null],
-    );
-  }
-  return rows[0].id;
+async function definition(t: TestTenant, code: string, steps: FixtureStep[]): Promise<string> {
+  return publishedDefinition(db, { tenantId: t.id, code, steps });
 }
 
 beforeAll(async () => {
@@ -184,16 +173,16 @@ beforeAll(async () => {
     [a.id, hrGroupId, hr.userId, groupId, groupOne.userId, groupTwo.userId],
   );
 
-  const managers = await definition(a, "managers", [{ type: "direct_manager" }, { type: "second_manager" }]);
-  const { rows: [firstStep] } = await db.query<{ id: string }>(
-    "SELECT id FROM public.workflow_steps WHERE definition_id = $1 AND position = 10",
-    [managers],
-  );
-  await db.query(
-    `INSERT INTO public.workflow_step_participants (tenant_id, step_id, participant_role, assignee_type, user_id)
-     VALUES ($1, $2, 'contributor', 'person', $3), ($1, $2, 'cc', 'person', $4)`,
-    [a.id, firstStep.id, contributor.userId, ccPerson.userId],
-  );
+  await definition(a, "managers", [
+    {
+      type: "direct_manager",
+      participants: [
+        { role: "contributor", type: "person", user: contributor.userId },
+        { role: "cc", type: "person", user: ccPerson.userId },
+      ],
+    },
+    { type: "second_manager" },
+  ]);
   await definition(a, "hr-role", [{ type: "rbp_role", role: hrRoleId }]);
   await definition(a, "manager-role", [{ type: "rbp_role", role: a.managerRoleId }]);
   await definition(a, "group", [{ type: "dynamic_group", group: groupId }]);
@@ -205,12 +194,9 @@ beforeAll(async () => {
   // The same code in tenant B: another workflow.
   await definition(b, "person", [{ type: "person", user: b.manager.userId }]);
   // PR 4: the step's approver is also named its contributor.
-  const both = await definition(a, "approver-and-contributor", [{ type: "person", user: groupOne.userId }]);
-  await db.query(
-    `INSERT INTO public.workflow_step_participants (tenant_id, step_id, participant_role, assignee_type, user_id)
-     SELECT $1, s.id, 'contributor', 'person', $2 FROM public.workflow_steps s WHERE s.definition_id = $3`,
-    [a.id, groupOne.userId, both],
-  );
+  await definition(a, "approver-and-contributor", [
+    { type: "person", user: groupOne.userId, participants: [{ role: "contributor", type: "person", user: groupOne.userId }] },
+  ]);
 });
 
 // A test that fails half-way must not leave an open request that blocks the next ones.

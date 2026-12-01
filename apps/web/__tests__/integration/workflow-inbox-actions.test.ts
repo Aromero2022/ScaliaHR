@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import pg from "pg";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
+import { publishedDefinition } from "./helpers/workflows";
 
 /**
  * D59 (Phase 10, PR 3): the inbox's Server Action against the local database.
@@ -86,24 +87,22 @@ beforeAll(async () => {
   ccPerson = await world.addMember(a.id, "employee");
   delegate = await world.addMember(a.id, "employee");
   outsider = await world.addMember(a.id, "employee");
-  const { rows: [definition] } = await db.query<{ id: string }>(
-    `INSERT INTO public.workflow_definitions (tenant_id, code, version, name, object_type, status, published_at)
-     VALUES ($1, 'inbox-actions', 1, 'Acciones', 'obj-inbox-actions', 'published', now()) RETURNING id`,
-    [a.id],
-  );
-  const { rows: [first] } = await db.query<{ id: string }>(
-    `INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type, user_id) VALUES ($1, $2, 10, 'person', $3) RETURNING id`,
-    [a.id, definition.id, approverOne.userId],
-  );
-  await db.query(
-    `INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type, user_id) VALUES ($1, $2, 20, 'person', $3)`,
-    [a.id, definition.id, approverTwo.userId],
-  );
-  await db.query(
-    `INSERT INTO public.workflow_step_participants (tenant_id, step_id, participant_role, assignee_type, user_id)
-     VALUES ($1, $2, 'contributor', 'person', $3), ($1, $2, 'cc', 'person', $4)`,
-    [a.id, first.id, contributor.userId, ccPerson.userId],
-  );
+  await publishedDefinition(db, {
+    tenantId: a.id,
+    code: "inbox-actions",
+    name: "Acciones",
+    steps: [
+      {
+        type: "person",
+        user: approverOne.userId,
+        participants: [
+          { role: "contributor", type: "person", user: contributor.userId },
+          { role: "cc", type: "person", user: ccPerson.userId },
+        ],
+      },
+      { type: "person", user: approverTwo.userId },
+    ],
+  });
   // One request the first approver delegated, one waiting on them.
   delegated = await start(a, a.employee, a.employee.userId);
   await asApp(a, approverOne, "SELECT public.workflow_delegate($1, $2, NULL)", [delegated, delegate.userId]);

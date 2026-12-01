@@ -78,6 +78,24 @@ async function createFixtures(t: TestTenant): Promise<Fixtures> {
   const one = async (sql: string, params: unknown[]): Promise<string> =>
     (await db.query<{ id: string }>(sql, params)).rows[0].id;
 
+  // Version 1 is written as a draft and then published (PR 6: a route changes
+  // only while its definition is a draft); version 2 is the code's one live draft.
+  const publishedId = await one(
+    `INSERT INTO public.workflow_definitions (tenant_id, code, version, name, object_type)
+     VALUES ($1, $2, 1, $3, 'ec_personal_information') RETURNING id`,
+    [t.id, code, NAME],
+  );
+  const publishedStepId = await one(
+    `INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type, role_id)
+     VALUES ($1, $2, 1, 'rbp_role', $3) RETURNING id`,
+    [t.id, publishedId, t.adminRoleId],
+  );
+  const publishedParticipantId = await one(
+    `INSERT INTO public.workflow_step_participants (tenant_id, step_id, participant_role, assignee_type)
+     VALUES ($1, $2, 'contributor', 'second_manager') RETURNING id`,
+    [t.id, publishedStepId],
+  );
+  await db.query("UPDATE public.workflow_definitions SET status = 'published', published_at = now() WHERE id = $1", [publishedId]);
   const draftId = await one(
     `INSERT INTO public.workflow_definitions (tenant_id, code, version, name, object_type)
      VALUES ($1, $2, 2, $3, 'ec_personal_information') RETURNING id`,
@@ -92,21 +110,6 @@ async function createFixtures(t: TestTenant): Promise<Fixtures> {
     `INSERT INTO public.workflow_step_participants (tenant_id, step_id, participant_role, assignee_type, user_id)
      VALUES ($1, $2, 'cc', 'person', $3) RETURNING id`,
     [t.id, draftStepId, t.employee.userId],
-  );
-  const publishedId = await one(
-    `INSERT INTO public.workflow_definitions (tenant_id, code, version, name, object_type, status, published_at)
-     VALUES ($1, $2, 1, $3, 'ec_personal_information', 'published', now()) RETURNING id`,
-    [t.id, code, NAME],
-  );
-  const publishedStepId = await one(
-    `INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type, role_id)
-     VALUES ($1, $2, 1, 'rbp_role', $3) RETURNING id`,
-    [t.id, publishedId, t.adminRoleId],
-  );
-  const publishedParticipantId = await one(
-    `INSERT INTO public.workflow_step_participants (tenant_id, step_id, participant_role, assignee_type)
-     VALUES ($1, $2, 'contributor', 'second_manager') RETURNING id`,
-    [t.id, publishedStepId],
   );
   // One open request per subject and object type (PR 2): each initiator's request is about themselves.
   const request = async (initiator: string): Promise<[string, string]> => {
@@ -202,7 +205,7 @@ async function probe<T>(setup: string[], t: TestTenant, authId: string, fn: (q: 
   });
 }
 
-async function rejects(run: Promise<unknown>, expected: { code: string; constraint?: string }, context: string): Promise<void> {
+async function rejects(run: Promise<unknown>, expected: { code: string; constraint?: string; message?: string }, context: string): Promise<void> {
   await expect(run, context).rejects.toMatchObject(expected);
 }
 
@@ -253,7 +256,7 @@ describe("workflow model: catalog (D59)", () => {
     expect(rows.map(key).sort()).toEqual(expected.map(key).sort());
   });
 
-  it("limits INSERT and UPDATE to the columns a draft may set", async () => {
+  it("limits INSERT and UPDATE to the columns a draft may set, for the app's role only (PR 6)", async () => {
     const { rows } = await db.query<{ grantee: string; table_name: string; privilege_type: string; columns: string[] }>(
       `SELECT grantee::text, table_name::text, privilege_type::text, array_agg(column_name::text ORDER BY column_name) AS columns
        FROM information_schema.column_privileges
@@ -263,9 +266,10 @@ describe("workflow model: catalog (D59)", () => {
       [TABLES],
     );
     const columns: Record<string, Record<string, string[]>> = {
+      // A code, its version and its object type are fixed once created (PR 6).
       workflow_definitions: {
         INSERT: ["code", "description", "name", "object_type", "tenant_id", "version"],
-        UPDATE: ["code", "deleted_at", "description", "name", "object_type", "version"],
+        UPDATE: ["deleted_at", "description", "name"],
       },
       workflow_step_participants: {
         INSERT: ["assignee_type", "group_id", "participant_role", "role_id", "step_id", "tenant_id", "user_id"],
@@ -278,10 +282,9 @@ describe("workflow model: catalog (D59)", () => {
     };
     const key = (r: { grantee: string; table_name: string; privilege_type: string; columns: string[] }) =>
       `${r.grantee}|${r.table_name}|${r.privilege_type}|${r.columns.join(",")}`;
-    const expected = ["authenticated", "prisma_app"].flatMap((grantee) =>
-      Object.entries(columns).flatMap(([table_name, byPrivilege]) =>
-        Object.entries(byPrivilege).map(([privilege_type, cols]) => ({ grantee, table_name, privilege_type, columns: cols })),
-      ),
+    // The Data API reads the configuration and writes none of it (PR 6): drafts are written by the Server Actions.
+    const expected = Object.entries(columns).flatMap(([table_name, byPrivilege]) =>
+      Object.entries(byPrivilege).map(([privilege_type, cols]) => ({ grantee: "prisma_app", table_name, privilege_type, columns: cols })),
     );
     expect(rows.map(key).sort()).toEqual(expected.map(key).sort());
   });
@@ -332,10 +335,19 @@ describe("workflow model: tenant isolation (D59)", () => {
       await a.admin.client.from("workflow_steps").update({ position: 9 }).eq("id", fb.draftStepId).select("id"),
       await a.admin.client.from("workflow_step_participants").update({ participant_role: "contributor" }).eq("id", fb.draftParticipantId).select("id"),
     ];
+    // The Data API writes no configuration (PR 6); the app's role, acting for A's admin, finds nothing of B to change.
     for (const { data, error } of attempts) {
-      expect(error).toBeNull();
-      expect(data).toEqual([]);
+      expect(error?.code).toBe("42501");
+      expect(data).toBeNull();
     }
+    await asAppUser(a, a.admin.authId, async (q) => {
+      const writes = [
+        await q("UPDATE public.workflow_definitions SET name = 'Tomado por A' WHERE id = $1", [fb.draftId]),
+        await q("UPDATE public.workflow_steps SET position = 9 WHERE id = $1", [fb.draftStepId]),
+        await q("UPDATE public.workflow_step_participants SET participant_role = 'contributor' WHERE id = $1", [fb.draftParticipantId]),
+      ];
+      for (const { rowCount } of writes) expect(rowCount).toBe(0);
+    });
     expect(before).toEqual([{ name: NAME, position: 1, assignee_type: "person" }]);
     expect(
       await snapshot(
@@ -411,8 +423,24 @@ describe("workflow model: tenant isolation (D59)", () => {
       [outbox, [a.id, b.manager.userId, null], "notification_outbox_recipient_fkey"],
       [outbox, [a.id, a.manager.userId, fb.requestId], "notification_outbox_request_fkey"],
     ];
+    // A step or a participant pointing at another tenant's route meets the draft guard first (PR 6);
+    // with the guard off, the foreign key still refuses it.
+    const guards: Record<string, string> = {
+      workflow_steps_definition_fkey: "ALTER TABLE public.workflow_steps DISABLE TRIGGER workflow_steps_route_guard",
+      workflow_step_participants_step_fkey:
+        "ALTER TABLE public.workflow_step_participants DISABLE TRIGGER workflow_step_participants_route_guard",
+    };
     for (const [sql, params, constraint] of cases) {
-      await rejects(db.query(sql, params), { code: "23503", constraint }, constraint);
+      const guard = guards[constraint];
+      if (!guard) {
+        await rejects(db.query(sql, params), { code: "23503", constraint }, constraint);
+        continue;
+      }
+      await rejects(db.query(sql, params), { code: "P0001", message: "workflow.not_draft" }, `${constraint} (guard)`);
+      await inRolledBackTx(db, async (q) => {
+        await q(guard);
+        await rejects(q(sql, params), { code: "23503", constraint }, constraint);
+      });
     }
   });
 
@@ -461,62 +489,59 @@ describe("workflow model: privileges by role (D59)", () => {
     expect(insert.error?.code).toBe("42501");
   });
 
-  it("a configuration admin creates and edits drafts, and soft-deletes them for good", async () => {
-    const admin = a.admin.client;
-    const created = await admin
+  it("a configuration admin creates and edits drafts through the app, and soft-deletes them for good", async () => {
+    // Since PR 6 the Data API writes no draft: only the Server Actions do, as prisma_app with the session's claims.
+    const direct = await a.admin.client
       .from("workflow_definitions")
-      .insert({ tenant_id: a.id, code: "alta", name: "Alta", object_type: "ec_job_information" })
-      .select("id, status")
-      .single();
-    expect(created.error).toBeNull();
-    expect(created.data?.status).toBe("draft");
-    const id = String(created.data?.id);
-    const step = await admin
-      .from("workflow_steps")
-      .insert({ tenant_id: a.id, definition_id: id, position: 1, assignee_type: "second_manager" })
-      .select("id")
-      .single();
-    expect(step.error).toBeNull();
-    const stepId = String(step.data?.id);
-    const participant = await admin
-      .from("workflow_step_participants")
-      .insert({ tenant_id: a.id, step_id: stepId, participant_role: "contributor", assignee_type: "dynamic_group", group_id: a.managerGroupId })
-      .select("id")
-      .single();
-    expect(participant.error).toBeNull();
-    const participantId = String(participant.data?.id);
+      .insert({ tenant_id: a.id, code: "alta", name: "Alta", object_type: "ec_job_information" });
+    expect(direct.error?.code).toBe("42501");
+    await asAppUser(a, a.admin.authId, async (q) => {
+      const created = await q(
+        "INSERT INTO public.workflow_definitions (tenant_id, code, name, object_type) VALUES ($1, 'alta', 'Alta', 'ec_job_information') RETURNING id, status::text",
+        [a.id],
+      );
+      expect(created.rows[0].status).toBe("draft");
+      const id = String(created.rows[0].id);
+      const step = await q(
+        "INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type) VALUES ($1, $2, 1, 'second_manager') RETURNING id",
+        [a.id, id],
+      );
+      const stepId = String(step.rows[0].id);
+      const participant = await q(
+        `INSERT INTO public.workflow_step_participants (tenant_id, step_id, participant_role, assignee_type, group_id)
+         VALUES ($1, $2, 'contributor', 'dynamic_group', $3) RETURNING id`,
+        [a.id, stepId, a.managerGroupId],
+      );
+      const participantId = String(participant.rows[0].id);
 
-    const now = new Date().toISOString();
-    const changes = [
-      await admin.from("workflow_definitions").update({ name: "Alta de personal" }).eq("id", id).select("id"),
-      await admin.from("workflow_steps").update({ position: 2 }).eq("id", stepId).select("id"),
-      await admin.from("workflow_step_participants").update({ participant_role: "cc" }).eq("id", participantId).select("id"),
-      await admin.from("workflow_step_participants").update({ deleted_at: now }).eq("id", participantId).select("id"),
-      await admin.from("workflow_steps").update({ deleted_at: now }).eq("id", stepId).select("id"),
-      await admin.from("workflow_definitions").update({ deleted_at: now }).eq("id", id).select("id"),
-    ];
-    for (const { data, error } of changes) {
-      expect(error).toBeNull();
-      expect(data).toHaveLength(1);
-    }
-    const revivals = [
-      await admin.from("workflow_definitions").update({ deleted_at: null, name: "Revivida" }).eq("id", id).select("id"),
-      await admin.from("workflow_steps").update({ deleted_at: null }).eq("id", stepId).select("id"),
-      await admin.from("workflow_step_participants").update({ deleted_at: null }).eq("id", participantId).select("id"),
-    ];
-    for (const { data, error } of revivals) {
-      expect(error).toBeNull();
-      expect(data).toEqual([]);
-    }
-    expect(await snapshot("SELECT name, deleted_at IS NOT NULL AS deleted FROM public.workflow_definitions WHERE id = $1", [id]))
-      .toEqual([{ name: "Alta de personal", deleted: true }]);
+      const changes = [
+        await q("UPDATE public.workflow_definitions SET name = 'Alta de personal' WHERE id = $1", [id]),
+        await q("UPDATE public.workflow_steps SET position = 2 WHERE id = $1", [stepId]),
+        await q("UPDATE public.workflow_step_participants SET participant_role = 'cc' WHERE id = $1", [participantId]),
+        await q("UPDATE public.workflow_step_participants SET deleted_at = now() WHERE id = $1", [participantId]),
+        await q("UPDATE public.workflow_steps SET deleted_at = now() WHERE id = $1", [stepId]),
+      ];
+      for (const { rowCount } of changes) expect(rowCount).toBe(1);
+      const deleted = await q("UPDATE public.workflow_definitions SET deleted_at = now() WHERE id = $1 RETURNING name", [id]);
+      expect(deleted.rows).toEqual([{ name: "Alta de personal" }]);
+      const revivals = [
+        await q("UPDATE public.workflow_definitions SET deleted_at = NULL, name = 'Revivida' WHERE id = $1", [id]),
+        await q("UPDATE public.workflow_steps SET deleted_at = NULL WHERE id = $1", [stepId]),
+        await q("UPDATE public.workflow_step_participants SET deleted_at = NULL WHERE id = $1", [participantId]),
+      ];
+      for (const { rowCount } of revivals) expect(rowCount).toBe(0);
+      expect((await q("SELECT name, deleted_at IS NOT NULL AS deleted FROM public.workflow_definitions WHERE id = $1", [id])).rows)
+        .toEqual([{ name: "Alta de personal", deleted: true }]);
+    });
   });
 
   it("the database sets updated_at, and the app cannot (PR 2)", async () => {
-    const before = await snapshot("SELECT updated_at FROM public.workflow_definitions WHERE id = $1", [fa.draftId]);
-    const renamed = await a.admin.client.from("workflow_definitions").update({ name: NAME }).eq("id", fa.draftId).select("updated_at").single();
-    expect(renamed.error).toBeNull();
-    expect(new Date(String(renamed.data?.updated_at)).getTime()).toBeGreaterThan(new Date(String((before[0] as { updated_at: Date }).updated_at)).getTime());
+    // Compared in the database, to the microsecond: a JavaScript Date keeps only milliseconds.
+    const [{ updated_at: before }] = (await snapshot("SELECT updated_at::text FROM public.workflow_definitions WHERE id = $1", [fa.draftId])) as { updated_at: string }[];
+    await asAppUser(a, a.admin.authId, async (q) => {
+      const renamed = await q("UPDATE public.workflow_definitions SET name = $2 WHERE id = $1 RETURNING updated_at > $3::timestamptz AS later", [fa.draftId, NAME, before]);
+      expect(renamed.rows).toEqual([{ later: true }]);
+    });
     for (const table of CONFIG_TABLES) {
       const { error } = await a.admin.client.from(table).update({ updated_at: "2020-01-01T00:00:00Z" }).eq("tenant_id", a.id);
       expect(error?.code, table).toBe("42501");
@@ -545,11 +570,14 @@ describe("workflow model: privileges by role (D59)", () => {
   });
 
   it("the policies keep drafts drafts even if a grant on the state columns ever opened them", async () => {
+    // The draft's own columns are opened too (PR 6 revoked them from authenticated), so what refuses below is the policies.
     const setup = [
-      "GRANT UPDATE (status, published_at, retired_at) ON public.workflow_definitions TO authenticated",
-      "GRANT INSERT (status, published_at, deleted_at) ON public.workflow_definitions TO authenticated",
+      "GRANT UPDATE (name, description, deleted_at, status, published_at, retired_at) ON public.workflow_definitions TO authenticated",
+      "GRANT INSERT (tenant_id, code, version, name, description, object_type, status, published_at, deleted_at) ON public.workflow_definitions TO authenticated",
     ];
     await probe(setup, a, a.admin.authId, async (q) => {
+      const draft = await q("INSERT INTO public.workflow_definitions (tenant_id, code, name, object_type) VALUES ($1, 'zz', 'Z', 'ec_job_information') RETURNING status::text", [a.id]);
+      expect(draft.rows).toEqual([{ status: "draft" }]);
       await rejects(
         q("UPDATE public.workflow_definitions SET status = 'published', published_at = now() WHERE id = $1", [fa.draftId]),
         { code: "42501" },
@@ -576,6 +604,7 @@ describe("workflow model: privileges by role (D59)", () => {
     const route = "SELECT s.position, s.deleted_at, p.participant_role::text AS role, p.deleted_at AS p_deleted FROM public.workflow_steps s JOIN public.workflow_step_participants p ON p.step_id = s.id WHERE s.definition_id = $1";
     const before = await snapshot(route, [fa.publishedId]);
     const now = new Date().toISOString();
+    // The Data API writes no configuration (PR 6).
     const edits = [
       await a.admin.client.from("workflow_definitions").update({ name: "Cambiada" }).eq("id", fa.publishedId).select("id"),
       await a.admin.client.from("workflow_definitions").update({ deleted_at: now }).eq("id", fa.publishedId).select("id"),
@@ -583,19 +612,54 @@ describe("workflow model: privileges by role (D59)", () => {
       await a.admin.client.from("workflow_steps").update({ deleted_at: now }).eq("id", fa.publishedStepId).select("id"),
       await a.admin.client.from("workflow_step_participants").update({ participant_role: "cc" }).eq("id", fa.publishedParticipantId).select("id"),
       await a.admin.client.from("workflow_step_participants").update({ deleted_at: now }).eq("id", fa.publishedParticipantId).select("id"),
+      await a.admin.client.from("workflow_steps").insert({ tenant_id: a.id, definition_id: fa.publishedId, position: 2, assignee_type: "direct_manager" }),
+      await a.admin.client.from("workflow_step_participants").insert({ tenant_id: a.id, step_id: fa.publishedStepId, participant_role: "cc", assignee_type: "direct_manager" }),
     ];
-    for (const { data, error } of edits) {
-      expect(error).toBeNull();
-      expect(data).toEqual([]);
-    }
-    const addStep = await a.admin.client
-      .from("workflow_steps")
-      .insert({ tenant_id: a.id, definition_id: fa.publishedId, position: 2, assignee_type: "direct_manager" });
-    expect(addStep.error?.code).toBe("42501");
-    const addParticipant = await a.admin.client
-      .from("workflow_step_participants")
-      .insert({ tenant_id: a.id, step_id: fa.publishedStepId, participant_role: "cc", assignee_type: "direct_manager" });
-    expect(addParticipant.error?.code).toBe("42501");
+    for (const { error } of edits) expect(error?.code).toBe("42501");
+    // The app's role, for the configuration admin: the draft-only policies hide the published rows, and the guard refuses new ones.
+    await asAppUser(a, a.admin.authId, async (q) => {
+      const updates = [
+        await q("UPDATE public.workflow_definitions SET name = 'Cambiada' WHERE id = $1", [fa.publishedId]),
+        await q("UPDATE public.workflow_definitions SET deleted_at = now() WHERE id = $1", [fa.publishedId]),
+        await q("UPDATE public.workflow_steps SET position = 5 WHERE id = $1", [fa.publishedStepId]),
+        await q("UPDATE public.workflow_step_participants SET deleted_at = now() WHERE id = $1", [fa.publishedParticipantId]),
+      ];
+      for (const { rowCount } of updates) expect(rowCount).toBe(0);
+      await rejects(
+        q("INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type) VALUES ($1, $2, 2, 'direct_manager')", [a.id, fa.publishedId]),
+        { code: "P0001", message: "workflow.not_draft" },
+        "prisma_app adds a step",
+      );
+      await rejects(
+        q("INSERT INTO public.workflow_step_participants (tenant_id, step_id, participant_role, assignee_type) VALUES ($1, $2, 'cc', 'direct_manager')", [a.id, fa.publishedStepId]),
+        { code: "P0001", message: "workflow.not_draft" },
+        "prisma_app adds a participant",
+      );
+    });
+    // Not even the table's owner, past every policy: the guard triggers (PR 6). Retiring is the one change, and nothing comes back from it.
+    await inRolledBackTx(db, async (q) => {
+      const ownerEdits: [string, unknown[]][] = [
+        ["UPDATE public.workflow_definitions SET name = 'Cambiada' WHERE id = $1", [fa.publishedId]],
+        ["UPDATE public.workflow_definitions SET deleted_at = now() WHERE id = $1", [fa.publishedId]],
+        ["UPDATE public.workflow_definitions SET status = 'draft', published_at = NULL WHERE id = $1", [fa.publishedId]],
+        ["UPDATE public.workflow_definitions SET status = 'retired', retired_at = now(), name = 'Cambiada' WHERE id = $1", [fa.publishedId]],
+        ["UPDATE public.workflow_steps SET position = 5 WHERE id = $1", [fa.publishedStepId]],
+        ["UPDATE public.workflow_steps SET deleted_at = now() WHERE id = $1", [fa.publishedStepId]],
+        ["UPDATE public.workflow_step_participants SET participant_role = 'cc' WHERE id = $1", [fa.publishedParticipantId]],
+        ["INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type) VALUES ($1, $2, 2, 'direct_manager')", [a.id, fa.publishedId]],
+        ["INSERT INTO public.workflow_step_participants (tenant_id, step_id, participant_role, assignee_type) VALUES ($1, $2, 'cc', 'direct_manager')", [a.id, fa.publishedStepId]],
+      ];
+      for (const [sql, params] of ownerEdits) await rejects(q(sql, params), { code: "P0001", message: "workflow.not_draft" }, sql);
+      const retired = await q("UPDATE public.workflow_definitions SET status = 'retired', retired_at = now() WHERE id = $1", [fa.publishedId]);
+      expect(retired.rowCount).toBe(1);
+      for (const sql of [
+        "UPDATE public.workflow_definitions SET status = 'published', retired_at = NULL WHERE id = $1",
+        "UPDATE public.workflow_definitions SET name = 'Cambiada' WHERE id = $1",
+        "UPDATE public.workflow_steps SET position = 5 WHERE definition_id = $1",
+      ]) {
+        await rejects(q(sql, [fa.publishedId]), { code: "P0001", message: "workflow.not_draft" }, `retired: ${sql}`);
+      }
+    });
     expect(await snapshot("SELECT name, deleted_at FROM public.workflow_definitions WHERE id = $1", [fa.publishedId])).toEqual([{ name: NAME, deleted_at: null }]);
     expect(await snapshot(route, [fa.publishedId])).toEqual(before);
     expect(before).toEqual([{ position: 1, deleted_at: null, role: "contributor", p_deleted: null }]);
@@ -747,9 +811,11 @@ describe("workflow model: constraints (D59)", () => {
   const definition = `INSERT INTO public.workflow_definitions (tenant_id, code, version, name, object_type, status, published_at, retired_at, deleted_at)
                       VALUES ($1, $2, $3, 'Otra', 'ec_personal_information', $4, $5, $6, $7)`;
 
-  it("keeps one published version per code and one live definition per code and version, per tenant", async () => {
+  it("keeps one published version and one live draft per code, and one live definition per code and version, per tenant", async () => {
     await rejects(db.query(definition, [a.id, fa.code, 3, "published", "2026-11-01", null, null]), { code: "23505", constraint: "workflow_definitions_one_published_key" }, "second published");
     await rejects(db.query(definition, [a.id, fa.code, 2, "draft", null, null, null]), { code: "23505", constraint: "workflow_definitions_code_version_key" }, "same version");
+    // One live draft per code (PR 6): a second draft of another version is refused too.
+    await rejects(db.query(definition, [a.id, fa.code, 3, "draft", null, null, null]), { code: "23505", constraint: "workflow_definitions_one_draft_key" }, "second draft");
     await inRolledBackTx(db, async (q) => {
       // The same code and version in another tenant is another workflow (D58 transport).
       await q(definition, [b.id, fa.code, 2, "draft", null, null, null]);

@@ -4,6 +4,7 @@ import pg from "pg";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
+import { publishedDefinition } from "./helpers/workflows";
 
 /**
  * D59 (Phase 10, PR 6b): the Home's «Tomar acción» card against the local
@@ -109,35 +110,30 @@ beforeAll(async () => {
   contributor = await world.addMember(a.id, "employee");
   ccPerson = await world.addMember(a.id, "employee");
 
-  const { rows: [change] } = await db.query<{ id: string }>(
-    `INSERT INTO public.workflow_definitions (tenant_id, code, version, name, object_type, status, published_at)
-     VALUES ($1, 'take-change', 1, 'Cambio de prueba', 'obj_cambio', 'published', now()) RETURNING id`,
-    [a.id],
-  );
-  const { rows: [firstStep] } = await db.query<{ id: string }>(
-    `INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type, user_id) VALUES ($1, $2, 10, 'person', $3) RETURNING id`,
-    [a.id, change.id, approver.userId],
-  );
-  await db.query(`INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type, user_id) VALUES ($1, $2, 20, 'person', $3)`, [
-    a.id,
-    change.id,
-    secondApprover.userId,
-  ]);
-  await db.query(
-    `INSERT INTO public.workflow_step_participants (tenant_id, step_id, participant_role, assignee_type, user_id)
-     VALUES ($1, $2, 'contributor', 'person', $3), ($1, $2, 'cc', 'person', $4)`,
-    [a.id, firstStep.id, contributor.userId, ccPerson.userId],
-  );
-  const { rows: [hire] } = await db.query<{ id: string }>(
-    `INSERT INTO public.workflow_definitions (tenant_id, code, version, name, object_type, status, published_at)
-     VALUES ($1, 'take-hire', 1, 'Cambio de puesto de prueba', 'ec_job_information', 'published', now()) RETURNING id`,
-    [a.id],
-  );
-  await db.query(`INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type, user_id) VALUES ($1, $2, 10, 'person', $3)`, [
-    a.id,
-    hire.id,
-    approver.userId,
-  ]);
+  await publishedDefinition(db, {
+    tenantId: a.id,
+    code: "take-change",
+    name: "Cambio de prueba",
+    objectType: "obj_cambio",
+    steps: [
+      {
+        type: "person",
+        user: approver.userId,
+        participants: [
+          { role: "contributor", type: "person", user: contributor.userId },
+          { role: "cc", type: "person", user: ccPerson.userId },
+        ],
+      },
+      { type: "person", user: secondApprover.userId },
+    ],
+  });
+  await publishedDefinition(db, {
+    tenantId: a.id,
+    code: "take-hire",
+    name: "Cambio de puesto de prueba",
+    objectType: "ec_job_information",
+    steps: [{ type: "person", user: approver.userId }],
+  });
   first = await start(a, "take-change");
   other = await start(a, "take-hire");
   third = await start(a, "take-change", a.manager);
@@ -149,16 +145,7 @@ beforeAll(async () => {
   );
 
   // Tenant B has its own request, approved by its manager.
-  const { rows: [inBDefinition] } = await db.query<{ id: string }>(
-    `INSERT INTO public.workflow_definitions (tenant_id, code, version, name, object_type, status, published_at)
-     VALUES ($1, 'take-change', 1, 'Cambio de B', 'obj_cambio', 'published', now()) RETURNING id`,
-    [b.id],
-  );
-  await db.query(`INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type, user_id) VALUES ($1, $2, 10, 'person', $3)`, [
-    b.id,
-    inBDefinition.id,
-    b.manager.userId,
-  ]);
+  await publishedDefinition(db, { tenantId: b.id, code: "take-change", name: "Cambio de B", objectType: "obj_cambio", steps: [{ type: "person", user: b.manager.userId }] });
   inB = await start(b, "take-change");
 });
 
