@@ -19,6 +19,14 @@ export const WORKFLOW_ERROR_MESSAGES = {
   "workflow.not_initiator": messages.workflowErrors.notInitiator,
   "workflow.invalid_delegate": messages.workflowErrors.invalidDelegate,
   "workflow.comment_required": messages.workflowErrors.commentRequired,
+  // PR 6: workflow_new_version() and workflow_publish(), and the guards that keep a published route fixed.
+  "workflow.not_allowed": messages.workflowErrors.notAllowed,
+  "workflow.not_draft": messages.workflowErrors.notDraft,
+  "workflow.draft_changed": messages.workflowErrors.draftChanged,
+  "workflow.draft_exists": messages.workflowErrors.draftExists,
+  "workflow.empty_definition": messages.workflowErrors.emptyDefinition,
+  "workflow.invalid_assignee": messages.workflowErrors.invalidAssignee,
+  "workflow.stale_version": messages.workflowErrors.staleVersion,
 } as const;
 
 export type WorkflowErrorCode = keyof typeof WORKFLOW_ERROR_MESSAGES;

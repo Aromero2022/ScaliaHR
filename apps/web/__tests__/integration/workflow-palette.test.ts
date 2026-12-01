@@ -4,6 +4,7 @@ import pg from "pg";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
+import { publishedDefinition } from "./helpers/workflows";
 
 /**
  * D59 (Phase 10, PR 5): ⌘K's read of «Mis pendientes» (listMyPending) against
@@ -81,32 +82,16 @@ beforeAll(async () => {
   b = await world.createTenant();
   approver = await world.addMember(a.id, "employee");
   ccPerson = await world.addMember(a.id, "employee");
-  const { rows: [definition] } = await db.query<{ id: string }>(
-    `INSERT INTO public.workflow_definitions (tenant_id, code, version, name, object_type, status, published_at)
-     VALUES ($1, 'palette', 1, 'Cambio de prueba', 'obj-palette', 'published', now()) RETURNING id`,
-    [a.id],
-  );
-  const { rows: [step] } = await db.query<{ id: string }>(
-    `INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type, user_id) VALUES ($1, $2, 10, 'person', $3) RETURNING id`,
-    [a.id, definition.id, approver.userId],
-  );
-  await db.query(
-    `INSERT INTO public.workflow_step_participants (tenant_id, step_id, participant_role, assignee_type, user_id) VALUES ($1, $2, 'cc', 'person', $3)`,
-    [a.id, step.id, ccPerson.userId],
-  );
+  await publishedDefinition(db, {
+    tenantId: a.id,
+    code: "palette",
+    name: "Cambio de prueba",
+    steps: [{ type: "person", user: approver.userId, participants: [{ role: "cc", type: "person", user: ccPerson.userId }] }],
+  });
   requestId = (await asApp(a, a.employee, "SELECT public.workflow_start('palette', $1, $2, NULL)::text AS id", [randomUUID(), a.employee.userId]))[0].id as string;
 
   // Tenant B has its own open request, approved by its manager.
-  const { rows: [definitionB] } = await db.query<{ id: string }>(
-    `INSERT INTO public.workflow_definitions (tenant_id, code, version, name, object_type, status, published_at)
-     VALUES ($1, 'palette', 1, 'Cambio de B', 'obj-palette', 'published', now()) RETURNING id`,
-    [b.id],
-  );
-  await db.query(`INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type, user_id) VALUES ($1, $2, 10, 'person', $3)`, [
-    b.id,
-    definitionB.id,
-    b.manager.userId,
-  ]);
+  await publishedDefinition(db, { tenantId: b.id, code: "palette", name: "Cambio de B", steps: [{ type: "person", user: b.manager.userId }] });
   requestInB = (await asApp(b, b.employee, "SELECT public.workflow_start('palette', $1, $2, NULL)::text AS id", [randomUUID(), b.employee.userId]))[0].id as string;
 });
 

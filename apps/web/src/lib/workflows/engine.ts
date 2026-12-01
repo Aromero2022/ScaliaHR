@@ -48,10 +48,14 @@ const actionSchemas = {
 
 const actionName = z.enum(WORKFLOW_ACTIONS);
 
-type SessionScope = { userId: string; tenantId: string };
+export type SessionScope = { userId: string; tenantId: string };
 
-/** Runs fn in one transaction whose claims are the session's: the engine's functions read them. */
-async function asSession<T>(scope: SessionScope, fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+/**
+ * Runs fn in one transaction whose claims are the session's: the engine's
+ * functions read them, and so do the policies of the configuration's drafts
+ * (config.ts, PR 6).
+ */
+export async function asSession<T>(scope: SessionScope, fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
   const claims = JSON.stringify({ sub: scope.userId, tenant_id: scope.tenantId, role: "authenticated" });
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT set_config('request.jwt.claims', ${claims}, true)`;

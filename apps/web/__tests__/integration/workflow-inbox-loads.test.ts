@@ -4,6 +4,7 @@ import pg from "pg";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
+import { publishedDefinition } from "./helpers/workflows";
 
 /**
  * D59 (Phase 10, PR 3): what the inbox's reads build from the real database,
@@ -75,21 +76,22 @@ beforeAll(async () => {
   ccPerson = await world.addMember(a.id, "employee");
   outsider = await world.addMember(a.id, "employee");
   const subject = await world.addMember(a.id, "employee");
-  const { rows: [definition] } = await db.query<{ id: string }>(
-    `INSERT INTO public.workflow_definitions (tenant_id, code, version, name, object_type, status, published_at)
-     VALUES ($1, 'inbox-loads', 1, 'Cambio de prueba', 'obj-inbox-loads', 'published', now()) RETURNING id`,
-    [a.id],
-  );
-  const { rows: [first] } = await db.query<{ id: string }>(
-    `INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type, user_id) VALUES ($1, $2, 10, 'person', $3) RETURNING id`,
-    [a.id, definition.id, approverOne.userId],
-  );
-  await db.query(`INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type, user_id) VALUES ($1, $2, 20, 'person', $3)`, [a.id, definition.id, approverTwo.userId]);
-  await db.query(
-    `INSERT INTO public.workflow_step_participants (tenant_id, step_id, participant_role, assignee_type, user_id)
-     VALUES ($1, $2, 'contributor', 'person', $3), ($1, $2, 'cc', 'person', $4)`,
-    [a.id, first.id, contributor.userId, ccPerson.userId],
-  );
+  await publishedDefinition(db, {
+    tenantId: a.id,
+    code: "inbox-loads",
+    name: "Cambio de prueba",
+    steps: [
+      {
+        type: "person",
+        user: approverOne.userId,
+        participants: [
+          { role: "contributor", type: "person", user: contributor.userId },
+          { role: "cc", type: "person", user: ccPerson.userId },
+        ],
+      },
+      { type: "person", user: approverTwo.userId },
+    ],
+  });
   const start = async (subjectId: string) =>
     (await asApp(a, a.employee, "SELECT public.workflow_start('inbox-loads', $1, $2, NULL)::text AS id", [randomUUID(), subjectId]))[0].id as string;
   pendingId = await start(a.employee.userId);

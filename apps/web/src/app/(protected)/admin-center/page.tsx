@@ -136,6 +136,11 @@ export default async function AdminCenterPage() {
         </div>
         <div className="flex flex-wrap gap-3">
           {configPerm.allowed && (
+            <ButtonLink href="/admin-center/workflows" variant="secondary">
+              {messages.workflowConfig.adminLink}
+            </ButtonLink>
+          )}
+          {configPerm.allowed && (
             <ButtonLink href="/admin-center/notifications" variant="secondary">
               {messages.notifications.adminLink}
             </ButtonLink>

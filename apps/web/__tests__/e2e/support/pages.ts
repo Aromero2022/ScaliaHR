@@ -20,6 +20,7 @@ export const PROTECTED_PAGES: { path: string; name: string; roles: Role[] }[] = 
   { path: "/admin-center", name: "administracion", roles: ["admin"] },
   { path: "/admin-center/manage-roles", name: "roles", roles: ["admin"] },
   { path: "/admin-center/notifications", name: "avisos-empresa", roles: ["admin"] },
+  { path: "/admin-center/workflows", name: "workflows", roles: ["admin"] },
 ];
 
 export const WIDTHS = [360, 768, 1280] as const;
