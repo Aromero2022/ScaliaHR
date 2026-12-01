@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { messages } from "@/lib/i18n/es-MX";
 import { InboxListParams } from "@/lib/validations/inbox";
 import { groupTakeAction, knownRequestType, type TypedTakeActionItem } from "@/lib/workflows/take-action";
 
@@ -25,6 +26,10 @@ describe("knownRequestType", () => {
     expect(knownRequestType("ec_job_information")).toEqual({ module: "Empleados", label: "Cambios de puesto" });
     expect(knownRequestType("ec_personal_information")).toEqual({ module: "Empleados", label: "Cambios de datos personales" });
     expect(knownRequestType("ec_compensation")).toEqual({ module: "Empleados", label: "Cambios de compensación" });
+  });
+
+  it("every key of the registry is a valid object type (the database's CHECK, as the inbox's filter checks it)", () => {
+    for (const type of Object.keys(messages.workflowRequestTypes)) expect(InboxListParams.parse({ type }).type).toBe(type);
   });
 
   it("knows nothing of any other type, an object's own properties included", () => {
