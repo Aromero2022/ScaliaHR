@@ -27,7 +27,7 @@ async function signedIn(browser: Browser, person: "empleada" | "admin"): Promise
   return { page, problems, done: () => context.close() };
 }
 
-/** The toast after an action; it arrives after the page refreshes (revalidatePath), which can take a while on a fresh server. */
+/** The toast after an action; it arrives once the page took the action's answer in (no action renders the page again), which can take a while on a fresh server. */
 async function toast(page: Page, text: string) {
   await expect(page.getByRole("status").filter({ hasText: text })).toBeVisible({ timeout: 15_000 });
 }

@@ -16,7 +16,48 @@ await db.connect();
 
 const world = new TestWorld(env, db);
 
+/** The auth users this file linked as owners of the demo tenant. */
+const owners: string[] = [];
+async function newOwner(): Promise<{ authId: string; email: string }> {
+  const owner = await world.createAuthUser();
+  owners.push(owner.authId);
+  return owner;
+}
+
+/**
+ * D59 (Phase 10, PR 7): what linkOwnerSql wrote in the demo tenant goes too.
+ * TestWorld.cleanup removes only the tenants it created and the Auth users,
+ * so «Owner» rows with long it-<uuid>@example.test addresses stayed in the
+ * local demo tenant and widened /employees for the e2e. Runs as postgres.
+ */
+async function cleanupDemoOwners(): Promise<void> {
+  await db.query("BEGIN");
+  try {
+    const { rows } = await db.query<{ id: string }>("SELECT id FROM public.users WHERE tenant_id = $1 AND auth_uid = ANY($2::uuid[])", [
+      DEMO_TENANT,
+      owners,
+    ]);
+    const ids = rows.map((r) => r.id);
+    for (const table of ["group_members", "ec_personal_information", "ec_job_information"]) {
+      await db.query(`DELETE FROM public."${table}" WHERE tenant_id = $1 AND user_id = ANY($2::uuid[])`, [DEMO_TENANT, ids]);
+    }
+    await db.query("DELETE FROM public.user_settings WHERE user_id = ANY($1::uuid[])", [owners]);
+    await db.query("DELETE FROM public.user_tenant_memberships WHERE tenant_id = $1 AND user_id = ANY($2::uuid[])", [DEMO_TENANT, owners]);
+    await db.query("DELETE FROM public.users WHERE tenant_id = $1 AND id = ANY($2::uuid[])", [DEMO_TENANT, ids]);
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
+  }
+  const { rows: left } = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM public.users WHERE tenant_id = $1 AND auth_uid = ANY($2::uuid[])", [
+    DEMO_TENANT,
+    owners,
+  ]);
+  if (left[0].n > 0) throw new Error(`the demo tenant kept ${left[0].n} owner row(s) of this file`);
+}
+
 afterAll(async () => {
+  await cleanupDemoOwners();
   await world.cleanup();
   await db.end();
 });
@@ -163,7 +204,7 @@ async function countOwnerRecords(ownerId: string) {
 
 describe("link-owner integration", () => {
   it("creates all records on first run and changes nothing on second run", async () => {
-    const { authId, email } = await world.createAuthUser();
+    const { authId, email } = await newOwner();
 
     await linkOwnerSql(authId, email);
     const first = await countOwnerRecords(authId);
@@ -182,7 +223,7 @@ describe("link-owner integration", () => {
   });
 
   it("places the owner in the admin group (Owner role) AND the employee group (Employee role)", async () => {
-    const { authId, email } = await world.createAuthUser();
+    const { authId, email } = await newOwner();
     await linkOwnerSql(authId, email);
 
     const { rows: ownerGroups } = await db.query(
@@ -200,7 +241,7 @@ describe("link-owner integration", () => {
   });
 
   it("grants admin_center.access view permission (can check)", async () => {
-    const { authId, email } = await world.createAuthUser();
+    const { authId, email } = await newOwner();
     await linkOwnerSql(authId, email);
 
     const { rows: userId } = await db.query(
@@ -222,7 +263,7 @@ describe("link-owner integration", () => {
   });
 
   it("creates ec_job_information with 'Director General' and a department", async () => {
-    const { authId, email } = await world.createAuthUser();
+    const { authId, email } = await newOwner();
     await linkOwnerSql(authId, email);
 
     const { rows } = await db.query(
@@ -238,7 +279,7 @@ describe("link-owner integration", () => {
   });
 
   it("sets app_role to owner and is_active to true", async () => {
-    const { authId, email } = await world.createAuthUser();
+    const { authId, email } = await newOwner();
     await linkOwnerSql(authId, email);
 
     const { rows } = await db.query(
@@ -249,7 +290,7 @@ describe("link-owner integration", () => {
   });
 
   it("generates a deterministic employee_id from the auth user id", async () => {
-    const { authId, email } = await world.createAuthUser();
+    const { authId, email } = await newOwner();
     await linkOwnerSql(authId, email);
 
     const { rows } = await db.query(

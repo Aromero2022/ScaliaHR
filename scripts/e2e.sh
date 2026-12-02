@@ -60,7 +60,10 @@ NOTIFICATION_LINK_SECRET="$(sed -n 's/^NOTIFICATION_LINK_SECRET=//p' .env.docker
   node scripts/e2e-accounts.mjs setup "$DB_URL" "$(value API_URL)" "$(value SERVICE_ROLE_KEY)" "$(value ANON_KEY)"
 
 set +e
-(cd apps/web && E2E_BASE_URL=http://localhost:3000 E2E_ARTIFACTS_DIR="$ARTIFACTS" npx playwright test "$@")
+# D59 (PR 7): the phase's end-to-end test also reads the local database and
+# Mailpit (apps/web/__tests__/e2e/support/local-stack.ts refuses any other host).
+(cd apps/web && E2E_BASE_URL=http://localhost:3000 E2E_ARTIFACTS_DIR="$ARTIFACTS" \
+  E2E_DB_URL="$DB_URL" E2E_MAILPIT_URL="$(value MAILPIT_URL)" npx playwright test "$@")
 e2e_status=$?
 set -e
 

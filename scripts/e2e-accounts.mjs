@@ -100,9 +100,16 @@ export const E2E_HOME = {
   ],
 };
 
+/**
+ * D59 (PR 7): the workflow the phase's end-to-end test (workflows-fase.spec.ts)
+ * configures in Admin Center and starts requests of; the setup only removes
+ * it, with its requests and notices, before and after the run.
+ */
+export const E2E_FASE = { code: "e2e-fase", objectType: "e2e_fase" };
+
 /** Every workflow the e2e creates, for the cleanup. */
-const E2E_WORKFLOW_CODES = [E2E_INBOX.code, ...E2E_HOME.workflows.map((w) => w.code)];
-const E2E_OBJECT_TYPES = [E2E_INBOX.objectType, ...E2E_HOME.workflows.map((w) => w.objectType)];
+const E2E_WORKFLOW_CODES = [E2E_INBOX.code, ...E2E_HOME.workflows.map((w) => w.code), E2E_FASE.code];
+const E2E_OBJECT_TYPES = [E2E_INBOX.objectType, ...E2E_HOME.workflows.map((w) => w.objectType), E2E_FASE.objectType];
 
 /**
  * D59 (PR 4): the notice the unsubscribe e2e follows. The setup writes it to
@@ -382,9 +389,22 @@ async function cleanupDemoWrites(db) {
   }
 }
 
+/**
+ * D59 (PR 7): the person with a long address that table.spec.ts adds for one
+ * test and removes after it; here in case a run died in that test.
+ */
+export const E2E_LONG_EMAIL_PERSON = "e2e07680-0000-4000-8000-000000000768";
+
+async function cleanupLongEmailPerson(db) {
+  await db.query("DELETE FROM public.group_members WHERE tenant_id = $1 AND user_id = $2", [DEMO_TENANT, E2E_LONG_EMAIL_PERSON]);
+  const { rowCount } = await db.query("DELETE FROM public.users WHERE tenant_id = $1 AND id = $2", [DEMO_TENANT, E2E_LONG_EMAIL_PERSON]);
+  return { longEmailPerson: rowCount };
+}
+
 async function cleanup(db) {
   const demo = {
     ...(await cleanupDemoWrites(db)),
+    ...(await cleanupLongEmailPerson(db)),
     ...(await cleanupInbox(db)),
     ...(await cleanupWorkflowConfig(db)),
     ...(await cleanupNotifications(db)),

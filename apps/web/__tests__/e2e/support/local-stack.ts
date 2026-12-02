@@ -1,0 +1,106 @@
+// D59 (Phase 10, PR 7): what the phase's end-to-end test reads besides the
+// browser, on the LOCAL stack only. The database, as postgres: to start a
+// request the way the change flows will (workflow_start() with the
+// initiator's claims, as scripts/e2e-accounts.mjs does; no screen starts one
+// yet) and to read the outbox rows the worker closed. Mailpit, the local email
+// adapter (D20): the email of each sent row, found by its Message-ID (the
+// row's id). scripts/e2e.sh passes both URLs from `supabase status`; anything
+// but a loopback host is refused. Nothing read here goes into a step title.
+import pg from "pg";
+
+const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+function localUrl(name: "E2E_DB_URL" | "E2E_MAILPIT_URL"): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is not set: run the suite with npm run e2e (scripts/e2e.sh)`);
+  if (!LOOPBACK.has(new URL(value).hostname)) throw new Error(`${name} must point to the local stack`);
+  return value;
+}
+
+export async function withDb<T>(fn: (db: pg.Client) => Promise<T>): Promise<T> {
+  const db = new pg.Client({ connectionString: localUrl("E2E_DB_URL") });
+  await db.connect();
+  try {
+    return await fn(db);
+  } finally {
+    await db.end();
+  }
+}
+
+const DEMO_TENANT = "a0000000-0000-0000-0000-000000000001";
+
+/** Starts a request of the published workflow `code` as the employee `initiatorId` (their session's claims), about `subjectId`. */
+export async function startRequestAs(initiatorId: string, code: string, subjectId: string): Promise<string> {
+  return withDb(async (db) => {
+    await db.query("BEGIN");
+    try {
+      const { rows: [user] } = await db.query<{ auth_uid: string | null }>(
+        "SELECT auth_uid FROM public.users WHERE tenant_id = $1 AND id = $2",
+        [DEMO_TENANT, initiatorId],
+      );
+      if (!user?.auth_uid) throw new Error("the initiator has no account");
+      await db.query("SELECT set_config('request.jwt.claims', $1, true)", [
+        JSON.stringify({ sub: user.auth_uid, tenant_id: DEMO_TENANT, role: "authenticated" }),
+      ]);
+      const { rows: [row] } = await db.query<{ id: string }>("SELECT public.workflow_start($1, gen_random_uuid(), $2, NULL)::text AS id", [code, subjectId]);
+      await db.query("COMMIT");
+      return row.id;
+    } catch (error) {
+      await db.query("ROLLBACK").catch(() => {});
+      throw error;
+    }
+  });
+}
+
+export type OutboxRow = { id: string; channel: "email" | "push"; status: "pending" | "sent" | "failed" | "suppressed"; errorCode: string | null };
+
+/** The outbox rows of one notice (a request, an event and a recipient): one per channel, the newest first. */
+export async function outboxRows(requestId: string, event: string, recipientId: string): Promise<OutboxRow[]> {
+  return withDb(async (db) => {
+    const { rows } = await db.query<{ id: string; channel: OutboxRow["channel"]; status: OutboxRow["status"]; error_code: string | null }>(
+      `SELECT id, channel, status, error_code FROM public.notification_outbox
+       WHERE tenant_id = $1 AND workflow_request_id = $2 AND event_type = $3 AND recipient_user_id = $4
+       ORDER BY created_at DESC, channel`,
+      [DEMO_TENANT, requestId, event, recipientId],
+    );
+    return rows.map((r) => ({ id: r.id, channel: r.channel, status: r.status, errorCode: r.error_code }));
+  });
+}
+
+/**
+ * The newest notice's two rows, once the worker closed both (its relay runs
+ * every 5 s): «email:sent push:suppressed(preference.off)», say. `count`
+ * says how many notices of that kind the request has had.
+ */
+export async function closedNotice(requestId: string, event: string, recipientId: string): Promise<{ count: number; email: OutboxRow; push: OutboxRow }> {
+  const rows = await outboxRows(requestId, event, recipientId);
+  const email = rows.find((r) => r.channel === "email");
+  const push = rows.find((r) => r.channel === "push");
+  if (!email || !push || email.status === "pending" || push.status === "pending") throw new Error("not closed yet");
+  return { count: rows.length / 2, email, push };
+}
+
+/** How a closed row reads in an assertion: its status, and the code of a suppressed or failed one. */
+export const outcome = (row: OutboxRow): string => (row.errorCode ? `${row.status}(${row.errorCode})` : row.status);
+
+export type Email = { to: string[]; subject: string; text: string; listUnsubscribe: string | null };
+
+/** The email Mailpit received for an outbox row (its Message-ID carries the row's id), or null if none. */
+export async function emailOf(outboxId: string): Promise<Email | null> {
+  const base = localUrl("E2E_MAILPIT_URL");
+  const search = await fetch(`${base}/api/v1/search?query=${encodeURIComponent(`message-id:"${outboxId}"`)}`);
+  if (!search.ok) throw new Error(`Mailpit search answered ${search.status}`);
+  const found = (await search.json()) as { messages: { ID: string; MessageID: string }[] };
+  const summary = found.messages.find((m) => m.MessageID.startsWith(outboxId));
+  if (!summary) return null;
+  const [message, headers] = await Promise.all([
+    fetch(`${base}/api/v1/message/${summary.ID}`).then((r) => r.json() as Promise<{ To: { Address: string }[]; Subject: string; Text: string }>),
+    fetch(`${base}/api/v1/message/${summary.ID}/headers`).then((r) => r.json() as Promise<Record<string, string[]>>),
+  ]);
+  return {
+    to: message.To.map((t) => t.Address),
+    subject: message.Subject,
+    text: message.Text,
+    listUnsubscribe: headers["List-Unsubscribe"]?.[0] ?? null,
+  };
+}
