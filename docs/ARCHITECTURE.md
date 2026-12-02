@@ -3108,7 +3108,8 @@ machine):**
           - **Memory.** `main`'s web memory was 1,525 to 3,224 MiB, against
             9c's 883 to 1,674 MiB; three of its four passes are above that
             range. ae25e87's was 423 to 538 MiB.
-          - **Warm-ups (unmeasured).**
+          - **Warm-ups (unmeasured; from the run's log, since warm-ups are not
+            written to the TSV).**
             - `main`: 4,876, 1,168 and 573 ms.
             - ae25e87: 187, 189 and 139 ms.
           - **What is not measured.** The cause is not measured. `main` at 9c's
