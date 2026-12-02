@@ -34,3 +34,12 @@ export function takeReloadNotice(): string | null {
     return null;
   }
 }
+
+/**
+ * A full navigation to `href`, not Next's router: for a link to the page that
+ * is already open with another query (D59, PR 7: Next 15.5's router sometimes
+ * never commits it).
+ */
+export function fullNavigate(href: string): void {
+  window.location.assign(href);
+}

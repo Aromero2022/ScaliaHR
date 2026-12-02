@@ -20,6 +20,7 @@ import {
 } from "@/lib/navigation/palette-pending";
 import { actOnRequest, listMyPending } from "@/app/(protected)/inbox/actions";
 import { announceRequestActed } from "@/components/workflows/request-acted";
+import { fullNavigate } from "@/lib/navigation/full-reload";
 import type { ShellNavItem } from "./app-navigation";
 
 // 9c PR 6b: ⌘K (Ctrl+K) and the header's "Buscar" open a Dialog (D43) with an
@@ -305,7 +306,10 @@ function PaletteBody({
       return;
     }
     onGo();
-    router.push(option.href);
+    // D59 (PR 7): to the page that is already open with another query (a person over /employees), a full load: Next
+    // 15.5's router sometimes never commits that navigation (3 of 10 from /employees before this change).
+    if (new URL(option.href, window.location.href).pathname === window.location.pathname) fullNavigate(option.href);
+    else router.push(option.href);
   }
 
   function backToList(item: PendingItem) {
