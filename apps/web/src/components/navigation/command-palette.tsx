@@ -19,6 +19,8 @@ import {
   type PendingItem,
 } from "@/lib/navigation/palette-pending";
 import { actOnRequest, listMyPending } from "@/app/(protected)/inbox/actions";
+import { announceRequestActed } from "@/components/workflows/request-acted";
+import { fullNavigate } from "@/lib/navigation/full-reload";
 import type { ShellNavItem } from "./app-navigation";
 
 // 9c PR 6b: ⌘K (Ctrl+K) and the header's "Buscar" open a Dialog (D43) with an
@@ -93,8 +95,9 @@ export function CommandPalette({ items, people }: { items: ShellNavItem[]; peopl
     return () => document.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  // Closed once the transition is over, so the page under it already shows the
-  // request's new state (revalidatePath), as the request page's dialogs do.
+  // Closed once the action is over. It renders no page again (D59, PR 7): the
+  // page under the palette has already taken the request's new state from the
+  // action's answer (announceRequestActed), in the same render as this.
   useEffect(() => {
     if (!succeeded || acting) return;
     setSucceeded(null);
@@ -120,8 +123,11 @@ export function CommandPalette({ items, people }: { items: ShellNavItem[]; peopl
     startAction(async () => {
       try {
         const result = await actOnRequest(action, input);
-        if (result.success) setSucceeded(action);
-        else onError(result.error);
+        if (result.success) {
+          // The page under the palette may show this request (its page, the inbox's list, the Home's card).
+          announceRequestActed({ requestId: input.requestId, action, status: result.data.status, readBack: result.data.readBack });
+          setSucceeded(action);
+        } else onError(result.error);
       } catch {
         // The call itself failed (no answer from the server): the view says so and reads the list again.
         onError(inbox.dialogs.failed);
@@ -300,7 +306,10 @@ function PaletteBody({
       return;
     }
     onGo();
-    router.push(option.href);
+    // D59 (PR 7): to the page that is already open with another query (a person over /employees), a full load: Next
+    // 15.5's router sometimes never commits that navigation (3 of 10 from /employees before this change).
+    if (new URL(option.href, window.location.href).pathname === window.location.pathname) fullNavigate(option.href);
+    else router.push(option.href);
   }
 
   function backToList(item: PendingItem) {

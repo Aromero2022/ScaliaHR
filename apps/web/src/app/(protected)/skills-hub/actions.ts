@@ -3,7 +3,6 @@
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getClaims } from "@/lib/supabase/claims";
-import { revalidatePath } from "next/cache";
 import { can } from "@/lib/authz/can";
 import { writeAuditLog } from "@/lib/audit/log";
 import { safeError } from "@/lib/errors/safe-error";
@@ -11,6 +10,13 @@ import { limitWrite } from "@/lib/rate-limit";
 import { currentUserOrError } from "@/lib/auth/current-user";
 
 type ActionResult = { success: true } | { error: string };
+
+// D59 (PR 7): no action here revalidates a path. A revalidation makes Next
+// render the current page again in the action's response, and its router now
+// and then left a segment of it without data and waited forever, so the
+// transition that called the action never ended (the e2e's hang in the inbox).
+// The dashboard takes a saved level into its own state; the page is dynamic, so
+// the next visit reads fresh.
 
 // D46: guid, not uuid. The seed's ids (e0000000-…, 5c000000-…, aa100000-…) are
 // not RFC 4122, and z.uuid() refused them, so nothing could be saved on demo data.
@@ -83,7 +89,6 @@ export async function updateSelfAssessment(
 
   if (error) return { error: await safeError("skills.updateSelfAssessment", error) };
 
-  revalidatePath("/skills-hub");
   return { success: true };
 }
 
@@ -113,7 +118,6 @@ export async function setManagerAssessment(
 
   if (error) return { error: await safeError("skills.setManagerAssessment", error) };
 
-  revalidatePath("/skills-hub");
   return { success: true };
 }
 
@@ -155,7 +159,6 @@ export async function createSkill(input: unknown): Promise<ActionResult> {
     diff: { code: parsed.data.code, name: parsed.data.name, category: parsed.data.category },
   });
 
-  revalidatePath("/skills-hub");
   return { success: true };
 }
 
@@ -222,7 +225,6 @@ export async function updateSkill(input: unknown): Promise<ActionResult> {
     });
   }
 
-  revalidatePath("/skills-hub");
   return { success: true };
 }
 
@@ -279,6 +281,5 @@ export async function updateJobRoleSkill(
     diff: { old_level: oldLevel, new_level: requiredProficiencyLevel },
   });
 
-  revalidatePath("/skills-hub");
   return { success: true };
 }

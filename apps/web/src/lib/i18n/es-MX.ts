@@ -220,6 +220,8 @@ export const messages = {
     current: "Vigente",
   },
   performance: {
+    // D59 (PR 7): the goal or feedback is saved, but could not be read back to show it.
+    viewStale: "Guardamos el cambio, pero no se pudo mostrar actualizado. Recarga la página.",
     heading: "Desempeño y Objetivos",
     subheading: "PMGM — Gestiona tus objetivos SMART y da/recibe feedback continuo",
     stats: { goals: "Objetivos", avgProgress: "Progreso Promedio", onTrack: "En Curso", atRisk: "En Riesgo" },
@@ -304,6 +306,8 @@ export const messages = {
   },
   arco: {
     created: "Solicitud ARCO creada",
+    // D59 (PR 7): the action is saved, but its request could not be read back to show it.
+    viewStale: "Guardamos el cambio, pero no se pudo mostrar la solicitud actualizada. Recarga la página.",
     processed: "Solicitud procesada correctamente",
     rejected: "Solicitud rechazada",
     processedNote: "Procesada",
@@ -483,6 +487,8 @@ export const messages = {
       ccNote: "Estás con copia: ves el estado de la solicitud, no su historial.",
       commentLabel: "Comentario:",
       noActions: "Esta solicitud no espera una acción tuya.",
+      // PR 7: the action is saved, but its new state could not be read back to show it.
+      viewStale: "Guardamos la acción, pero no se pudo mostrar la solicitud actualizada. Recarga la página.",
       actionsHeading: "Acciones",
       delegatedTo: (name: string) => `Delegó en ${name}`,
     },

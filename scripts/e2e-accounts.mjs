@@ -100,9 +100,16 @@ export const E2E_HOME = {
   ],
 };
 
+/**
+ * D59 (PR 7): the workflow the phase's end-to-end test (workflows-fase.spec.ts)
+ * configures in Admin Center and starts requests of; the setup only removes
+ * it, with its requests and notices, before and after the run.
+ */
+export const E2E_FASE = { code: "e2e-fase", objectType: "e2e_fase" };
+
 /** Every workflow the e2e creates, for the cleanup. */
-const E2E_WORKFLOW_CODES = [E2E_INBOX.code, ...E2E_HOME.workflows.map((w) => w.code)];
-const E2E_OBJECT_TYPES = [E2E_INBOX.objectType, ...E2E_HOME.workflows.map((w) => w.objectType)];
+const E2E_WORKFLOW_CODES = [E2E_INBOX.code, ...E2E_HOME.workflows.map((w) => w.code), E2E_FASE.code];
+const E2E_OBJECT_TYPES = [E2E_INBOX.objectType, ...E2E_HOME.workflows.map((w) => w.objectType), E2E_FASE.objectType];
 
 /**
  * D59 (PR 4): the notice the unsubscribe e2e follows. The setup writes it to
@@ -232,6 +239,12 @@ async function cleanupInbox(db) {
   return { inboxWorkflows: removed };
 }
 
+/** Publishes a definition the setup wrote as a draft; a guard or a missing row that publishes nothing fails the setup (D59, PR 7). */
+async function publish(db, definitionId) {
+  const { rowCount } = await db.query("UPDATE public.workflow_definitions SET status = 'published', published_at = now() WHERE id = $1", [definitionId]);
+  if (rowCount !== 1) throw new Error(`publishing an e2e workflow changed ${rowCount} rows`);
+}
+
 /** Publishes the e2e workflow and starts its six requests as the employee account (its auth uid). */
 async function seedInbox(db, initiatorAuthId) {
   await db.query("BEGIN");
@@ -246,7 +259,7 @@ async function seedInbox(db, initiatorAuthId) {
       "INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type, user_id) VALUES ($1, $2, 10, 'person', $3)",
       [DEMO_TENANT, definition.id, E2E_INBOX.approver],
     );
-    await db.query("UPDATE public.workflow_definitions SET status = 'published', published_at = now() WHERE id = $1", [definition.id]);
+    await publish(db, definition.id);
     await db.query("SELECT set_config('request.jwt.claims', $1, true)", [
       JSON.stringify({ sub: initiatorAuthId, tenant_id: DEMO_TENANT, role: "authenticated" }),
     ]);
@@ -282,7 +295,7 @@ async function seedHome(db, initiatorAuthId) {
         "INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type, user_id) VALUES ($1, $2, 10, 'person', $3)",
         [DEMO_TENANT, definition.id, E2E_HOME.approver],
       );
-      await db.query("UPDATE public.workflow_definitions SET status = 'published', published_at = now() WHERE id = $1", [definition.id]);
+      await publish(db, definition.id);
     }
     await db.query("COMMIT");
   } catch (error) {
@@ -311,6 +324,14 @@ async function seedHome(db, initiatorAuthId) {
       await db.query("ROLLBACK").catch(() => {});
       throw error;
     }
+  }
+  // D59 (PR 7): each request waits on the manager, one assignment each; the setup says so, not only the e2e.
+  const { rows: [waiting] } = await db.query(
+    "SELECT count(*)::int AS n FROM public.workflow_request_assignees WHERE request_id = ANY($1::uuid[]) AND user_id = $2 AND released_at IS NULL",
+    [ids, E2E_HOME.approver],
+  );
+  if (ids.length !== E2E_HOME.requests.length || waiting.n !== E2E_HOME.requests.length) {
+    throw new Error(`the Home's setup left ${ids.length} requests and ${waiting.n} assignments of ${E2E_HOME.requests.length}`);
   }
   return ids;
 }
@@ -382,9 +403,32 @@ async function cleanupDemoWrites(db) {
   }
 }
 
+/**
+ * D59 (PR 7): the person with a long address that table.spec.ts adds for one
+ * test and removes after it; here in case a run died in that test.
+ */
+export const E2E_LONG_EMAIL_PERSON = "e2e07680-0000-4000-8000-000000000768";
+
+async function cleanupLongEmailPerson(db) {
+  await db.query("BEGIN");
+  let removed;
+  try {
+    await db.query("DELETE FROM public.group_members WHERE tenant_id = $1 AND user_id = $2", [DEMO_TENANT, E2E_LONG_EMAIL_PERSON]);
+    removed = (await db.query("DELETE FROM public.users WHERE tenant_id = $1 AND id = $2", [DEMO_TENANT, E2E_LONG_EMAIL_PERSON])).rowCount;
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
+  }
+  const { rows: left } = await db.query("SELECT count(*)::int AS n FROM public.users WHERE id = $1", [E2E_LONG_EMAIL_PERSON]);
+  if (left[0].n > 0) throw new Error("the long-address person was left behind");
+  return { longEmailPerson: removed };
+}
+
 async function cleanup(db) {
   const demo = {
     ...(await cleanupDemoWrites(db)),
+    ...(await cleanupLongEmailPerson(db)),
     ...(await cleanupInbox(db)),
     ...(await cleanupWorkflowConfig(db)),
     ...(await cleanupNotifications(db)),

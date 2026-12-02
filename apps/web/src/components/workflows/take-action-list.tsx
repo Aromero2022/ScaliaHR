@@ -15,6 +15,7 @@ import {
   type TakeActionName,
 } from "@/lib/workflows/take-action";
 import { TAKE_ACTION_TITLE_ID, TakeActionFrame } from "./take-action-frame";
+import { useRequestActed } from "./request-acted";
 
 // D59 (PR 6b): the card's groups, their lists and their actions. One group per
 // request type (the user's decision of 2026-12-01, as SuccessFactors' «Take
@@ -47,6 +48,14 @@ export function TakeActionList({ groups, total, truncated }: TakeAction) {
   const toast = useToast();
   // The ids acted on here, not a copy of the lists: when the server sends new ones that already leave them out (⌘K or another tab), nothing is counted twice.
   const [done, setDone] = useState<ReadonlySet<string>>(() => new Set());
+  // D59 (PR 7): kept to the lists. A new payload that no longer has an id forgets it, so a request that waits on the
+  // person again later (sent back and resubmitted) shows again.
+  const [listed, setListed] = useState(groups);
+  if (groups !== listed) {
+    setListed(groups);
+    const ids = new Set(groups.flatMap((group) => group.items.map((item) => item.id)));
+    setDone((before) => ([...before].every((id) => ids.has(id)) ? before : new Set([...before].filter((id) => ids.has(id)))));
+  }
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [open, setOpen] = useState<{ item: TakeActionItem; type: string; action: TakeActionName } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -67,6 +76,16 @@ export function TakeActionList({ groups, total, truncated }: TakeAction) {
     .filter((group) => group.count > 0);
   const actedHere = groups.reduce((n, group) => n + group.items.filter((item) => done.has(item.id)).length, 0);
   const count = Math.max(total - actedHere, 0);
+
+  // ⌘K acted on one of this card's requests (D59, PR 7: no action renders the Home again): it leaves the card
+  // when it no longer waits on the person's approval, with no toast or focus of its own (the palette's say it).
+  // One past the requests read in full is not here: its group's count goes down with the next read.
+  // Not read back, it stays while the engine's status is still pending: whether it waits on them is not guessed.
+  useRequestActed(({ requestId, status, readBack }) => {
+    const stillWaits = readBack.view === "shown" ? readBack.request.role === "approver" : readBack.view === "failed" && status === "pending";
+    if (stillWaits || !groups.some((group) => group.items.some((item) => item.id === requestId))) return;
+    setDone((before) => new Set(before).add(requestId));
+  });
 
   // The Dialog's own effect closes it first (a child's effects run first), so the focus set here stays.
   useEffect(() => {

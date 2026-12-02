@@ -19,6 +19,8 @@ const server = { listMyPending: vi.fn(), actOnRequest: vi.fn() };
 const push = vi.fn();
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+const fullNavigate = vi.fn();
+vi.mock("@/lib/navigation/full-reload", () => ({ fullNavigate: (href: string) => fullNavigate(href) }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => createElement("a", { href, ...rest }, children),
 }));
@@ -26,6 +28,13 @@ vi.mock("@/app/(protected)/inbox/actions", () => ({
   listMyPending: (...a: unknown[]) => server.listMyPending(...a),
   actOnRequest: (...a: unknown[]) => server.actOnRequest(...a),
 }));
+
+// PR 7: what the palette tells the page under it, before its own toast (request-acted.ts).
+const announced = vi.fn();
+vi.mock("@/components/workflows/request-acted", async () => {
+  const actual = await vi.importActual<typeof import("@/components/workflows/request-acted")>("@/components/workflows/request-acted");
+  return { ...actual, announceRequestActed: (...a: Parameters<typeof actual.announceRequestActed>) => announced(...a) };
+});
 
 const { CommandPalette } = await import("@/components/navigation/command-palette");
 const { ToastProvider } = await import("@/components/ui/toast");
@@ -67,7 +76,7 @@ beforeAll(() => {
 beforeEach(async () => {
   vi.clearAllMocks();
   server.listMyPending.mockResolvedValue({ success: true, data: { items: [APPROVER, INITIATOR, CC], truncated: false } });
-  server.actOnRequest.mockResolvedValue({ success: true, data: { status: "approved" } });
+  server.actOnRequest.mockResolvedValue({ success: true, data: { status: "approved", readBack: { view: "hidden" } } });
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -207,7 +216,18 @@ describe("⌘K: «Mis pendientes» (D59, PR 5)", () => {
       expect(heading()?.textContent).toBe(inbox.dialogs.approve);
       expect(server.actOnRequest).toHaveBeenCalledTimes(1);
       expect(server.actOnRequest).toHaveBeenCalledWith("approve", { requestId: APPROVER.id, comment: "Todo en orden." });
-      await act(async () => answer({ success: true, data: { status: "approved" } }));
+      let toastWhenAnnounced: string | null = "unset";
+      announced.mockImplementation(() => (toastWhenAnnounced = toastText()));
+      await act(async () => answer({ success: true, data: { status: "approved", readBack: { view: "failed", viewError: "No se pudo actualizar. Código: req-5" } } }));
+      // PR 7: the page under the palette is told first (it renders nothing again), and the toast comes after.
+      // The read back goes to the page as it came, the failed one with its message.
+      expect(announced).toHaveBeenCalledWith({
+        requestId: APPROVER.id,
+        action: "approve",
+        status: "approved",
+        readBack: { view: "failed", viewError: "No se pudo actualizar. Código: req-5" },
+      });
+      expect(toastWhenAnnounced).toBe("");
       expect(isOpen()).toBe(false);
       expect(toastText()).toContain(inbox.done.approve);
       // What had the focus is gone with the view: the focus goes to the content.
@@ -226,6 +246,8 @@ describe("⌘K: «Mis pendientes» (D59, PR 5)", () => {
     expect(dialog().querySelector("[role=alert]")?.textContent).toBe("Esta solicitud no espera una acción tuya. Código: req-9");
     expect(isOpen()).toBe(true);
     expect(toastText()).toBe("");
+    // Nothing was saved: the page under the palette is told nothing.
+    expect(announced).not.toHaveBeenCalled();
     expect(server.listMyPending).toHaveBeenCalledTimes(2);
     expect(document.activeElement).toBe(dialog().querySelector("button[type=submit]"));
     expect(server.actOnRequest).toHaveBeenCalledWith("send_back", { requestId: APPROVER.id });
@@ -318,5 +340,28 @@ describe("⌘K: «Mis pendientes» (D59, PR 5)", () => {
     await openPalette();
     await type(input()!, "nadie");
     expect([...dialog().querySelectorAll("[role=group]")][1].textContent).toContain(t.pendingTruncated);
+  });
+});
+
+describe("⌘K's destinations (D59, PR 7)", () => {
+  async function choose(label: string) {
+    await openPalette();
+    await type(input()!, label);
+    await act(async () => input()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  }
+
+  it("another page goes through the router", async () => {
+    window.history.replaceState(null, "", "/profile");
+    await choose("Inicio");
+    expect(push).toHaveBeenCalledWith("/dashboard");
+    expect(fullNavigate).not.toHaveBeenCalled();
+  });
+
+  it("the page already open, with another query or not, loads in full", async () => {
+    window.history.replaceState(null, "", "/dashboard?x=1");
+    await choose("Inicio");
+    expect(fullNavigate).toHaveBeenCalledWith("/dashboard");
+    expect(push).not.toHaveBeenCalled();
+    window.history.replaceState(null, "", "/");
   });
 });

@@ -208,11 +208,22 @@ describe("the Home's «Tomar acción» read (D59, PR 6b)", () => {
     // Its own tenant: INBOX_LIMIT + 1 requests, each of its own workflow and object type, waiting on one approver.
     const c = await world.createTenant();
     const busy = await world.addMember(c.id, "employee");
+    // D59 (PR 7): each route written while its definition is a draft, then published, as the app does (no published
+    // definition without a step).
     await db.query(
       `WITH defs AS (
-         INSERT INTO public.workflow_definitions (tenant_id, code, version, name, object_type, status, published_at)
-         SELECT $1, 'cap-' || g, 1, 'Tope ' || lpad(g::text, 3, '0'), 'obj_cap_' || g, 'published', now() FROM generate_series(1, $4::int) g
-         RETURNING id, object_type, code
+         INSERT INTO public.workflow_definitions (tenant_id, code, version, name, object_type)
+         SELECT $1, 'cap-' || g, 1, 'Tope ' || lpad(g::text, 3, '0'), 'obj_cap_' || g FROM generate_series(1, $3::int) g
+         RETURNING id
+       )
+       INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type, user_id)
+       SELECT $1, id, 10, 'person', $2 FROM defs`,
+      [c.id, busy.userId, INBOX_LIMIT + 1],
+    );
+    await db.query("UPDATE public.workflow_definitions SET status = 'published', published_at = now() WHERE tenant_id = $1 AND code LIKE 'cap-%'", [c.id]);
+    await db.query(
+      `WITH defs AS (
+         SELECT id, object_type, code FROM public.workflow_definitions WHERE tenant_id = $1 AND code LIKE 'cap-%' AND $4::int > 0
        ), reqs AS (
          INSERT INTO public.workflow_requests (tenant_id, definition_id, object_type, object_id, initiator_user_id, subject_user_id, current_step_position)
          SELECT $1, id, object_type, gen_random_uuid(), $2, $2, 10 FROM defs
@@ -237,11 +248,8 @@ describe("the Home's «Tomar acción» read (D59, PR 6b)", () => {
     const d = await world.createTenant();
     const busy = await world.addMember(d.id, "employee");
     const subjects = await Promise.all(Array.from({ length: TAKE_ACTION_READ + 2 }, () => world.addMember(d.id, "employee")));
-    const { rows: [definition] } = await db.query<{ id: string }>(
-      `INSERT INTO public.workflow_definitions (tenant_id, code, version, name, object_type, status, published_at)
-       VALUES ($1, 'many', 1, 'Muchas', 'obj_many', 'published', now()) RETURNING id`,
-      [d.id],
-    );
+    // D59 (PR 7): the route written while the definition is a draft, then published (publishedDefinition).
+    const definition = { id: await publishedDefinition(db, { tenantId: d.id, code: "many", name: "Muchas", objectType: "obj_many", steps: [{ type: "person", user: busy.userId }] }) };
     await db.query(
       `WITH reqs AS (
          INSERT INTO public.workflow_requests (tenant_id, definition_id, object_type, object_id, initiator_user_id, subject_user_id, current_step_position)
@@ -362,5 +370,30 @@ describe("the Home's «Tomar acción» actions (D59, PR 6b)", () => {
     } finally {
       await db.query("DELETE FROM public.tenant_rate_limits WHERE tenant_id = $1 AND action = 'write'", [a.id]);
     }
+  });
+
+  it("PR 7: a pending request whose version workflow_publish retired still waits on its approver, on the card, and is acted on", async () => {
+    // Started on version 1; then the administrator publishes a version 2, which retires version 1 (PR 6).
+    const pending = await start(a, "take-hire", a.manager);
+    await db.query(
+      `INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action)
+       SELECT $1, id, 'admin.manage_config', 'edit' FROM public.permission_roles WHERE tenant_id = $1 AND name = 'Tenant Admin'
+       ON CONFLICT DO NOTHING`,
+      [a.id],
+    );
+    const [{ id: next }] = await asApp(a, a.admin, "SELECT public.workflow_new_version('take-hire')::text AS id", []);
+    // As text: a JavaScript Date would drop the microseconds, and the engine would see the draft as changed.
+    const { rows: [draft] } = await db.query<{ updated_at: string }>("SELECT updated_at::text FROM public.workflow_definitions WHERE id = $1", [next]);
+    await asApp(a, a.admin, "SELECT public.workflow_publish($1, $2::timestamptz)", [next, draft.updated_at]);
+    const { rows: versions } = await db.query("SELECT version, status FROM public.workflow_definitions WHERE tenant_id = $1 AND code = 'take-hire' ORDER BY version", [a.id]);
+    expect(versions).toEqual([
+      { version: 1, status: "retired" },
+      { version: 2, status: "published" },
+    ]);
+
+    expect(ids(await card(a, approver))).toContain(pending);
+    signIn(a, approver);
+    expect(await actFromHome("approve", { requestId: pending })).toEqual({ success: true, data: { status: "approved" } });
+    expect(ids(await card(a, approver))).not.toContain(pending);
   });
 });

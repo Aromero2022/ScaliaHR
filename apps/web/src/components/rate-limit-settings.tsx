@@ -30,6 +30,14 @@ function RateLimitRow({ setting }: { setting: RateLimitSetting }) {
   const [windowSeconds, setWindowSeconds] = useState(String(setting.windowSeconds));
   const [status, setStatus] = useState<{ error?: string; saved?: boolean }>({});
   const [saving, setSaving] = useState(false);
+  // PR 7: the action renders the page again no more (D59), so a saved limit is the tenant's own from here on;
+  // a new payload from the server says again what it is.
+  const [isDefault, setIsDefault] = useState(setting.isDefault);
+  const [serverDefault, setServerDefault] = useState(setting.isDefault);
+  if (setting.isDefault !== serverDefault) {
+    setServerDefault(setting.isDefault);
+    setIsDefault(setting.isDefault);
+  }
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -38,6 +46,7 @@ function RateLimitRow({ setting }: { setting: RateLimitSetting }) {
       error: "No se pudo guardar el límite.",
     }));
     setStatus(result.error ? { error: result.error } : { saved: true });
+    if (!result.error) setIsDefault(false);
     setSaving(false);
   }
 
@@ -49,7 +58,7 @@ function RateLimitRow({ setting }: { setting: RateLimitSetting }) {
       <div className="flex flex-wrap items-center gap-2 text-sm text-fg-muted">
         <span className="mr-auto font-medium">
           {setting.label}
-          {setting.isDefault && <span className="ml-2 text-xs text-fg-subtle">(predeterminado)</span>}
+          {isDefault && <span className="ml-2 text-xs text-fg-subtle">(predeterminado)</span>}
         </span>
         <label className="flex items-center gap-1">
           <input

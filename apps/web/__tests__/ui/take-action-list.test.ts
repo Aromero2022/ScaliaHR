@@ -26,6 +26,26 @@ vi.mock("next/link", () => ({
 import { TakeActionList } from "@/components/workflows/take-action-list";
 import { TAKE_ACTION_TITLE_ID } from "@/components/workflows/take-action-frame";
 import { ToastProvider } from "@/components/ui/toast";
+import { announceRequestActed } from "@/components/workflows/request-acted";
+import type { InboxRole, RequestReadBack } from "@/lib/workflows/inbox";
+
+/** ⌘K's read back of a request, shown, with the person's role on it now. */
+const readBack = (id: string, role: InboxRole | null): RequestReadBack => ({
+  view: "shown",
+  request: {
+    id,
+    title: "Cambio de puesto",
+    subjectName: "Persona",
+    initiatorName: "Pedro Sánchez",
+    status: role === "approver" ? "pending" : "approved",
+    role,
+    startedLabel: "1 nov 2026, 9:00 a.m.",
+    updatedLabel: "30 nov 2026, 4:30 p.m.",
+    ccOnly: false,
+    log: [],
+    actions: [],
+  },
+});
 import type { TakeActionGroup, TakeActionItem } from "@/lib/workflows/take-action";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -219,6 +239,49 @@ describe("«Tomar acción» grouped by request type (D59, PR 6b)", () => {
     await show([], 0, true);
     expect(container.textContent).toContain("Tus demás solicitudes por aprobar están en Mis pendientes.");
     expect(container.querySelector('a[href="/inbox"]')).not.toBeNull();
+  });
+
+  it("PR 7: ⌘K approving one of its requests takes it out and the count goes down, with no toast of its own; a comment leaves it", async () => {
+    await show([jobs(3)]);
+    await openGroup(/^Cambios de puesto/);
+    await act(async () => announceRequestActed({ requestId: item(2).id, action: "comment", status: "pending", readBack: readBack(item(2).id, "approver") }));
+    expect(toggles()[0].textContent).toBe("Cambios de puesto · 3");
+    await act(async () => announceRequestActed({ requestId: item(2).id, action: "approve", status: "approved", readBack: readBack(item(2).id, null) }));
+    expect(toggles()[0].textContent).toBe("Cambios de puesto · 2");
+    expect(container.textContent).not.toContain("Sobre Persona 2");
+    expect(toastText()).toBe("");
+    // One it does not hold changes nothing.
+    await act(async () =>
+      announceRequestActed({ requestId: "5f6b6a3e-2c1d-4b5a-9e8f-1a2b3c4d5e6f", action: "approve", status: "approved", readBack: { view: "hidden" } }),
+    );
+    expect(toggles()[0].textContent).toBe("Cambios de puesto · 2");
+  });
+
+  it("PR 7: not read back, it stays while the engine's status is pending and leaves once it is not; hidden by RLS, it leaves", async () => {
+    await show([jobs(3)]);
+    await openGroup(/^Cambios de puesto/);
+    const failed = { view: "failed", viewError: "No se pudo actualizar. Código: req-4" } as const;
+    await act(async () => announceRequestActed({ requestId: item(1).id, action: "approve", status: "pending", readBack: failed }));
+    expect(toggles()[0].textContent).toBe("Cambios de puesto · 3");
+    await act(async () => announceRequestActed({ requestId: item(1).id, action: "reject", status: "rejected", readBack: failed }));
+    expect(toggles()[0].textContent).toBe("Cambios de puesto · 2");
+    await act(async () => announceRequestActed({ requestId: item(3).id, action: "delegate", status: "pending", readBack: { view: "hidden" } }));
+    expect(toggles()[0].textContent).toBe("Cambios de puesto · 1");
+  });
+
+  it("PR 7: what was acted on is kept to the lists: a request that waits again in a later read shows again", async () => {
+    actFromHome.mockResolvedValue({ success: true, data: { status: "sent_back" } });
+    await show([jobs(3)]);
+    await openGroup(/^Cambios de puesto/);
+    await open("Aprobar", 1);
+    await submit();
+    expect(toggles()[0].textContent).toBe("Cambios de puesto · 2");
+    // The next read leaves it out (it was sent back) ...
+    await show([{ ...jobs(3), count: 2, items: [item(2), item(3)] }]);
+    expect(toggles()[0].textContent).toBe("Cambios de puesto · 2");
+    // ... and a later one has it again, resubmitted: it waits on the person once more.
+    await show([jobs(3)]);
+    expect(toggles()[0].textContent).toBe("Cambios de puesto · 3");
   });
 
   it("a new read from the server that already left the request out is not counted twice", async () => {

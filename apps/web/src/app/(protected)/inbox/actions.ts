@@ -1,6 +1,5 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { currentUserOrError } from "@/lib/auth/current-user";
 import { safeError } from "@/lib/errors/safe-error";
@@ -9,7 +8,7 @@ import { formatInstant } from "@/lib/format/dates";
 import { limitRead, limitWrite } from "@/lib/rate-limit";
 import { toPendingItem, type PendingItem } from "@/lib/navigation/palette-pending";
 import { getTenantTimeZone } from "@/lib/tenant/get-tenant-time-zone";
-import { loadInbox, loadTakeAction } from "@/lib/workflows/inbox";
+import { loadInbox, loadRequest, loadTakeAction, requestView, type RequestReadBack } from "@/lib/workflows/inbox";
 import { TAKE_ACTION_ACTIONS, groupTakeAction, type TakeAction } from "@/lib/workflows/take-action";
 import {
   actOnWorkflow,
@@ -24,20 +23,62 @@ import {
 // guarded by RLS and the engine, not by an RBP key: everyone may have pending
 // items. listMyPending is ⌘K's read (PR 5); listMyTakeAction and actFromHome
 // are the Home's «Tomar acción» card (PR 6b).
+//
+// No action revalidates a path (D59, PR 7). Any revalidation in a Server
+// Action makes Next render the current page again in the action's response,
+// and Next 15.5's router now and then left a segment of it without data and
+// waited for it forever: the dialog stayed busy and no toast came, though the
+// engine had saved (17 of 30 comments on one request's page hung on main). An
+// action answers with what changed instead, and each screen shows that: the
+// request's page, the inbox's list, ⌘K and the Home's card. The pages are
+// dynamic, so a page opened later reads fresh.
 const actionName = z.enum(WORKFLOW_ACTIONS);
 const homeActionName = z.enum(TAKE_ACTION_ACTIONS);
+/** The request an action was on, read again once the engine saved; the engine has validated the whole input by then. */
+const ActedOn = z.object({ requestId: z.guid() });
 
-export async function actOnRequest(
-  action: unknown,
-  input: unknown,
-): Promise<WorkflowResult<{ status: WorkflowRequestStatus }>> {
+/** What an action from the inbox or ⌘K answers: the engine's status, and the request as it is now, to show it. */
+export interface ActedRequest {
+  status: WorkflowRequestStatus;
+  /** Read again with the session's client (RLS), in the tenant's zone. */
+  readBack: RequestReadBack;
+}
+
+export async function actOnRequest(action: unknown, input: unknown): Promise<WorkflowResult<ActedRequest>> {
   const limited = await limitWrite();
   if (limited) return { success: false, error: limited };
   const which = actionName.safeParse(action);
   if (!which.success) return { success: false, error: messages.workflowErrors.invalidInput };
   const result = await actOnWorkflow(which.data, input);
-  if (result.success) revalidatePath("/inbox", "layout");
-  return result;
+  if (!result.success) return result;
+  return { success: true, data: { status: result.data.status, readBack: await actedView(input) } };
+}
+
+/**
+ * The request as it is after the action, for the screens to show (PR 7). The
+ * engine has saved by then, so this never turns the action into an error: a
+ * read that fails says so with its request id (safeError logs it), and the
+ * screens show the engine's status and that the page needs a reload. It reads
+ * with the session's client, under the inbox's RLS (a CC still gets no log),
+ * and spends no second token, as the action already spent its own.
+ */
+async function actedView(input: unknown): Promise<RequestReadBack> {
+  const stale = messages.inbox.detail.viewStale;
+  try {
+    const acted = ActedOn.safeParse(input);
+    if (!acted.success) return { view: "failed", viewError: await safeError("inbox.acted_view_input", acted.error, stale) };
+    const { user, error } = await currentUserOrError();
+    if (error) return { view: "failed", viewError: error };
+    if (!user) return { view: "failed", viewError: messages.workflowErrors.noSession };
+    const read = await loadRequest(user.id, acted.data.requestId);
+    if (read.failure) return { view: "failed", viewError: await safeError(read.failure.event, read.failure.error, stale) };
+    // RLS no longer shows it: nothing of it is the person's to see any more, and the screens leave it out.
+    if (!read.data) return { view: "hidden" };
+    const { timeZone } = await getTenantTimeZone(user.tenant_id);
+    return { view: "shown", request: requestView(read.data, timeZone) };
+  } catch (error) {
+    return { view: "failed", viewError: await safeError("inbox.acted_view", error, stale) };
+  }
 }
 
 /**

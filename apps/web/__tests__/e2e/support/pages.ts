@@ -64,13 +64,27 @@ export function watchPage(page: Page): () => string[] {
   return () => [...problems];
 }
 
-/** Opens a protected page and checks that it rendered for this account: no redirect, an h1 in main. */
+/** Opens a protected page and checks that it rendered for this account: no redirect (its query kept), an h1 in main. */
 export async function openProtected(page: Page, path: string): Promise<void> {
   const response = await page.goto(path);
   expect(response?.status(), `${path} status`).toBe(200);
-  expect(new URL(page.url()).pathname, `${path} was redirected`).toBe(path);
+  const reached = new URL(page.url());
+  expect(reached.pathname + reached.search, `${path} was redirected`).toBe(path);
   await expect(page.locator("main h1").first()).toBeVisible();
   await page.waitForLoadState("networkidle");
+}
+
+/**
+ * Text at 200 % (WCAG 1.4.4): the root's font size doubled, and a wait by
+ * condition (the body's text measures 32 px) instead of animation frames. The
+ * layout itself is read by layoutProblems, which forces it (D59, PR 7: the
+ * e2e-runner's observation on PR 6b).
+ */
+export async function textAt200(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "200%";
+  });
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).fontSize), { message: "body text doubles" }).toBe("32px");
 }
 
 export type LayoutReport = {

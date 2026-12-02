@@ -257,6 +257,7 @@ export class TestWorld {
   }
 
   async cleanup(): Promise<void> {
+    await this.cleanupForeignRows();
     if (this.tenantIds.length > 0) {
       const { rows } = await this.db.query<{ table_name: string }>(`
         SELECT c.relname::text AS table_name
@@ -282,6 +283,40 @@ export class TestWorld {
     }
     for (const authId of this.authIds) {
       await this.svc.auth.admin.deleteUser(authId);
+    }
+  }
+
+  /**
+   * D59 (Phase 10, PR 7): the rows this world's Auth users got in tenants it
+   * did not create (link-owner, can-rbp-chain and can-real-function link
+   * «Test Owner» employees into the demo tenant). Deleting the Auth users
+   * left those employees behind on a local database, with long it-…
+   * addresses that widened /employees and moved its pages for the e2e.
+   */
+  private async cleanupForeignRows(): Promise<void> {
+    if (this.authIds.length === 0) return;
+    const { rows } = await this.db.query<{ id: string; tenant_id: string }>(
+      "SELECT id, tenant_id FROM public.users WHERE auth_uid = ANY($1::uuid[]) AND NOT (tenant_id = ANY($2::uuid[]))",
+      [this.authIds, this.tenantIds],
+    );
+    await this.db.query("BEGIN");
+    try {
+      if (rows.length > 0) {
+        const ids = rows.map((r) => r.id);
+        for (const table of ["group_members", "ec_personal_information", "ec_job_information"]) {
+          await this.db.query(`DELETE FROM public."${table}" WHERE user_id = ANY($1::uuid[])`, [ids]);
+        }
+        await this.db.query("DELETE FROM public.users WHERE id = ANY($1::uuid[])", [ids]);
+      }
+      // Memberships and settings hang from the Auth user, in any tenant.
+      await this.db.query("DELETE FROM public.user_tenant_memberships WHERE user_id = ANY($1::uuid[]) AND NOT (tenant_id = ANY($2::uuid[]))", [
+        this.authIds,
+        this.tenantIds,
+      ]);
+      await this.db.query("COMMIT");
+    } catch (error) {
+      await this.db.query("ROLLBACK").catch(() => {});
+      throw error;
     }
   }
 }

@@ -52,7 +52,11 @@ export default async function EmployeesPage({
     )
     .eq("status", "ACTIVE")
     .is("deleted_at", null)
+    // D59 (PR 7): a total order. By last name alone, two people with the same one at the page's edge came in either
+    // order on each read, so one showed on both pages and the other on none (table.spec.ts, ?page=2).
     .order("last_name", { ascending: true })
+    .order("first_name", { ascending: true })
+    .order("id", { ascending: true })
     .range(from, to);
 
   // 9c PR 6c: ⌘K opens the list on one person by id, inside the caller's tenant (RLS too);
@@ -155,9 +159,11 @@ export default async function EmployeesPage({
       {person !== undefined && (
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-fg-muted">
           <span>{t.filteredByPerson}</span>
-          <Link href="/employees" className="inline-flex min-h-11 items-center font-medium text-accent-fg underline-offset-4 hover:underline">
+          {/* D59 (PR 7): a full load, as the pagination below: the same route with another query. */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- a full load on purpose: see above. */}
+          <a href="/employees" className="inline-flex min-h-11 items-center font-medium text-accent-fg underline-offset-4 hover:underline">
             {t.clearPersonFilter}
-          </Link>
+          </a>
         </p>
       )}
 
@@ -181,7 +187,9 @@ export default async function EmployeesPage({
                     <p className="font-medium text-fg">
                       {emp.firstName} {emp.lastName}
                     </p>
-                    <p className="break-words text-xs text-fg-subtle">{emp.email}</p>
+                    {/* D59 (PR 7): anywhere, not break-word: a table cell sizes to the longest unbroken word, so an
+                        address without breaks made the table wider than its box at 768 px (table.spec.ts). */}
+                    <p className="text-xs text-fg-subtle wrap-anywhere">{emp.email}</p>
                   </div>
                 </div>
               ),
@@ -265,12 +273,14 @@ function PaginationLink({
   if (page > 1) params.set("page", String(page));
   const href = `/employees${params.toString() ? `?${params.toString()}` : ""}`;
 
+  // D59 (PR 7): a full load, not the client router. Next 15.5's router, going to this same route with another query,
+  // sometimes never commits (on main: «Siguiente →» 5 of 10; PR 6b's «Quitar filtro» in the inbox the same way).
   return (
-    <Link
+    <a
       href={href}
       className="inline-flex min-h-11 items-center rounded-lg border border-line px-3 text-xs text-fg-muted transition hover:border-accent hover:text-fg"
     >
       {label}
-    </Link>
+    </a>
   );
 }

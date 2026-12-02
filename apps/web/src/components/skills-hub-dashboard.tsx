@@ -72,13 +72,37 @@ type TabKey = "radar" | "catalog" | "team";
 
 export default function SkillsHubDashboard({
   ontology,
-  mySkills,
+  mySkills: initialMySkills,
   roleSkills,
   teamMembers = [],
   isManager = false,
   errors = {},
 }: Props) {
   const [activeTab, setActiveTab] = useState<TabKey>("radar");
+  // D59 (PR 7): a saved self-assessment goes into this state (the action renders the page again no more), so the
+  // radar, the catalog and the stats show it at once. A new payload from the server starts afresh.
+  const [mySkills, setMySkills] = useState(initialMySkills);
+  const [base, setBase] = useState(initialMySkills);
+  if (initialMySkills !== base) {
+    setBase(initialMySkills);
+    setMySkills(initialMySkills);
+  }
+  const selfAssessed = (skillId: string, level: number) =>
+    setMySkills((before) => {
+      if (before.some((s) => s.skill_id === skillId)) {
+        return before.map((s) => (s.skill_id === skillId ? { ...s, self_assessed_level: level } : s));
+      }
+      // Each level is chosen on a skill of the role or of the catalog; one that is in neither is not made up with empty names.
+      const fromRole = roleSkills.find((rs) => rs.skill_id === skillId);
+      const fromOntology = ontology.find((o) => o.id === skillId);
+      const known = fromRole
+        ? { skill_name: fromRole.skill_name, skill_code: fromRole.skill_code, skill_category: fromRole.skill_category }
+        : fromOntology
+          ? { skill_name: fromOntology.name, skill_code: fromOntology.code, skill_category: fromOntology.category }
+          : null;
+      if (!known) return before;
+      return [...before, { skill_id: skillId, self_assessed_level: level, manager_assessed_level: null, ...known }];
+    });
 
   const assessedCount = mySkills.length;
   const gapCount = roleSkills.filter(
@@ -135,13 +159,13 @@ export default function SkillsHubDashboard({
       </div>
 
       {activeTab === "radar" ? (
-        errors.radar ? <LoadError message={errors.radar} /> : <SkillRadar mySkills={mySkills} roleSkills={roleSkills} />
+        errors.radar ? <LoadError message={errors.radar} /> : <SkillRadar mySkills={mySkills} roleSkills={roleSkills} onSaved={selfAssessed} />
       ) : activeTab === "team" ? (
         errors.team ? <LoadError message={errors.team} /> : <TeamView members={teamMembers} />
       ) : errors.catalog ? (
         <LoadError message={errors.catalog} />
       ) : (
-        <SkillCatalog ontology={ontology} mySkills={mySkills} />
+        <SkillCatalog ontology={ontology} mySkills={mySkills} onSaved={selfAssessed} />
       )}
     </div>
   );
@@ -176,7 +200,15 @@ function StatTile({
 
 /* ─── Skill Radar / Comparison ───────────────────────────────────── */
 
-function SkillRadar({ mySkills, roleSkills }: { mySkills: MySkill[]; roleSkills: RoleSkill[] }) {
+function SkillRadar({
+  mySkills,
+  roleSkills,
+  onSaved,
+}: {
+  mySkills: MySkill[];
+  roleSkills: RoleSkill[];
+  onSaved: (skillId: string, level: number) => void;
+}) {
   const [editingSkill, setEditingSkill] = useState<string | null>(null);
 
   const merged = roleSkills.map((rs) => {
@@ -265,6 +297,7 @@ function SkillRadar({ mySkills, roleSkills }: { mySkills: MySkill[]; roleSkills:
                   <LevelSelector
                     skillId={item.skill_id}
                     currentLevel={item.self_level}
+                    onSaved={(level) => onSaved(item.skill_id, level)}
                     onDone={() => setEditingSkill(null)}
                   />
                 )}
@@ -334,10 +367,13 @@ function SkillRadar({ mySkills, roleSkills }: { mySkills: MySkill[]; roleSkills:
 function LevelSelector({
   skillId,
   currentLevel,
+  onSaved,
   onDone,
 }: {
   skillId: string;
   currentLevel: number;
+  /** The level saved: the dashboard shows it at once (D59, PR 7). */
+  onSaved: (level: number) => void;
   onDone: () => void;
 }) {
   const [pending, startTransition] = useTransition();
@@ -350,6 +386,7 @@ function LevelSelector({
       if ("error" in result) {
         setError(result.error);
       } else {
+        onSaved(level);
         onDone();
       }
     });
@@ -389,9 +426,11 @@ function LevelSelector({
 function SkillCatalog({
   ontology,
   mySkills,
+  onSaved,
 }: {
   ontology: OntologySkill[];
   mySkills: MySkill[];
+  onSaved: (skillId: string, level: number) => void;
 }) {
   const [filter, setFilter] = useState<string>("ALL");
   const [search, setSearch] = useState("");
@@ -469,7 +508,7 @@ function SkillCatalog({
             {skills.map((skill) => {
               const mine = mySkills.find((ms) => ms.skill_id === skill.id);
               return (
-                <SkillCard key={skill.id} skill={skill} myLevel={mine?.self_assessed_level} />
+                <SkillCard key={skill.id} skill={skill} myLevel={mine?.self_assessed_level} onSaved={(level) => onSaved(skill.id, level)} />
               );
             })}
           </div>
@@ -490,9 +529,11 @@ function SkillCatalog({
 function SkillCard({
   skill,
   myLevel,
+  onSaved,
 }: {
   skill: OntologySkill;
   myLevel?: number;
+  onSaved: (level: number) => void;
 }) {
   const [showAssess, setShowAssess] = useState(false);
   const catConf = CATEGORY_CONFIG[skill.category];
@@ -545,6 +586,7 @@ function SkillCard({
         <LevelSelector
           skillId={skill.id}
           currentLevel={myLevel ?? 0}
+          onSaved={onSaved}
           onDone={() => setShowAssess(false)}
         />
       )}
@@ -653,6 +695,14 @@ function TeamSkillRow({
   skill: TeamMemberSkill;
 }) {
   const [showAssess, setShowAssess] = useState(false);
+  // D59 (PR 7): the manager's saved level shows at once; the action renders the page again no more. A new payload
+  // from the server says again what it is.
+  const [managerLevel, setManagerLevel] = useState(skill.manager_assessed_level);
+  const [serverLevel, setServerLevel] = useState(skill.manager_assessed_level);
+  if (skill.manager_assessed_level !== serverLevel) {
+    setServerLevel(skill.manager_assessed_level);
+    setManagerLevel(skill.manager_assessed_level);
+  }
   const catConf = CATEGORY_CONFIG[skill.skill_category];
 
   return (
@@ -695,7 +745,7 @@ function TeamSkillRow({
         </div>
         <div className="flex items-center gap-2">
           <span className="text-xs text-fg-subtle">{t.manager}</span>
-          {skill.manager_assessed_level !== null ? (
+          {managerLevel !== null ? (
             <>
               <div className="flex items-center gap-0.5">
                 {Array.from({ length: 5 }).map((_, i) => (
@@ -703,7 +753,7 @@ function TeamSkillRow({
                     key={i}
                     className={clsx(
                       "h-2 w-2 rounded-full",
-                      i < (skill.manager_assessed_level ?? 0)
+                      i < (managerLevel ?? 0)
                         ? "bg-success"
                         : "bg-surface-strong"
                     )}
@@ -711,7 +761,7 @@ function TeamSkillRow({
                 ))}
               </div>
               <span className="text-xs text-success-fg">
-                {skill.manager_assessed_level}/5
+                {managerLevel}/5
               </span>
             </>
           ) : (
@@ -723,7 +773,8 @@ function TeamSkillRow({
         <ManagerLevelSelector
           userId={userId}
           skillId={skill.skill_id}
-          currentLevel={skill.manager_assessed_level ?? 0}
+          currentLevel={managerLevel ?? 0}
+          onSaved={setManagerLevel}
           onDone={() => setShowAssess(false)}
         />
       )}
@@ -737,11 +788,13 @@ function ManagerLevelSelector({
   userId,
   skillId,
   currentLevel,
+  onSaved,
   onDone,
 }: {
   userId: string;
   skillId: string;
   currentLevel: number;
+  onSaved: (level: number) => void;
   onDone: () => void;
 }) {
   const [pending, startTransition] = useTransition();
@@ -754,6 +807,7 @@ function ManagerLevelSelector({
       if ("error" in result) {
         setError(result.error);
       } else {
+        onSaved(level);
         onDone();
       }
     });

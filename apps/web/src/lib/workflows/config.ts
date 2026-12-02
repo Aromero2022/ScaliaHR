@@ -195,10 +195,20 @@ export function createWorkflow(scope: SessionScope, input: z.infer<typeof Create
     const used = await tx.$queryRaw<{ found: number }[]>`
       SELECT 1 AS found FROM public.workflow_definitions WHERE tenant_id = ${scope.tenantId}::uuid AND code = ${input.code} LIMIT 1`;
     if (used.length > 0) throw new ConfigRefusal(t.codeTaken);
-    const [row] = await tx.$queryRaw<{ id: string }[]>`
-      INSERT INTO public.workflow_definitions (tenant_id, code, name, description, object_type)
-      VALUES (${scope.tenantId}::uuid, ${input.code}, ${input.name}, ${input.description ?? null}, ${input.objectType})
-      RETURNING id::text AS id`;
+    let row: { id: string };
+    try {
+      [row] = await tx.$queryRaw<{ id: string }[]>`
+        INSERT INTO public.workflow_definitions (tenant_id, code, name, description, object_type)
+        VALUES (${scope.tenantId}::uuid, ${input.code}, ${input.name}, ${input.description ?? null}, ${input.objectType})
+        RETURNING id::text AS id`;
+    } catch (error) {
+      // Two administrators creating the same code at once: the second INSERT meets a unique index on the code (its
+      // version 1, or its one draft). Prisma does not always pass the key's columns (CI once got «Unique constraint
+      // failed: » with none, and configError fell back to the generic text; D59, PR 7), so any unique violation of
+      // this new code is the code taken.
+      if (sqlFailure(error)?.state === "23505") throw new ConfigRefusal(t.codeTaken);
+      throw error;
+    }
     await audit(tx, "WORKFLOW_CREATED", row.id, { code: input.code, version: 1, name: input.name, object_type: input.objectType });
     return { definitionId: row.id };
   });

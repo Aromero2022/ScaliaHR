@@ -7922,6 +7922,227 @@ decided:
   approvers can no longer act, and the closed list of object types with
   the rule that picks a definition (the first change flow), as before.
 
+**Also: no action renders a mounted page again (Phase 10, PR 7, 2026-12-02;
+no migration).** The defect PR 6 found in Admin Center's editor and PR 6b
+measured in the inbox and ⌘K, its cause and its correction, with the phase's
+end-to-end tests.
+
+- **The defect:** after `actOnRequest` (a request's page and ⌘K), the dialog
+  stayed busy and no toast came, although the engine had saved the action
+  and its response had arrived whole. A loop of thirty comments on one
+  request's page hung 17 of 30 times on `main` (`864731b`, PR 6b), and 17 of
+  30 again on `main` after PR 6b (`723c679`), more as the request's history
+  grew.
+- **The cause:** a `revalidatePath` (or `revalidateTag`) anywhere in a Server
+  Action marks the work store as revalidated, whatever the path, and the
+  action's response then carries the current page's RSC tree; a
+  `router.refresh()` after the action asks for that tree again. Applying it,
+  Next 15.5's router (15.5.28, the lockfile's) now and then left the page's
+  segment with no data, fetched it lazily, applied the server's patch, and
+  still suspended forever on a promise that never resolves
+  (`use(unresolvedThenable)` in its layout router), so React kept the
+  action's transition pending. It needs the page to stay mounted: a full
+  load never showed it. It is the router's behavior, not this code's; no
+  other version of Next was tried here (a framework upgrade goes in its own
+  pull request, as Dependabot's do).
+- **The correction (the rule of #103, now for every action):** no Server
+  Action revalidates the route of a page that stays mounted, and no screen
+  calls `router.refresh()` after an action. The action answers with what
+  changed and the screen takes it into its own state; the toast
+  (`aria-live`) comes after the screen changed.
+  - `actOnRequest` no longer revalidates `/inbox`. It answers
+    `{ status, readBack }`: the engine's status and the request read again
+    through RLS with the session of whoever acted, as a discriminated union
+    (`RequestReadBack`): `shown` (the request as it is now: status, role,
+    labels in the tenant's zone, log and allowed actions), `hidden` (RLS no
+    longer shows it to them) or `failed` (it could not be read: safeError's
+    message with its request id, event `inbox.acted_view`). A failed read
+    never turns a saved action into an error.
+  - The request's page (`RequestActions`) keeps the request in its state.
+    In this order the status, the actions and the log change, the dialog
+    closes, the focus goes to the «Acciones» heading, and then the toast. A
+    failed read shows the engine's status, no actions and an alert with the
+    request id; a later good read or a new payload clears it. A result that
+    arrives after Esc does not close another dialog opened meanwhile.
+  - ⌘K tells the page under it what changed (`request-acted.ts`, a list of
+    listeners in the client, with the whole read back): the request's page
+    applies it (and closes its own dialog if that action is no longer
+    allowed); «Mis pendientes» (`InboxTable`, now a client component) drops
+    a request RLS hides, keeps one not read back with the engine's status
+    (its role is not guessed) and updates one shown; the Home's «Tomar
+    acción» takes out one the person no longer approves.
+  - The same pattern wherever an action revalidated a page that stays (the
+    inventory below), and `no-mounted-revalidation.test.ts` (static, with a
+    negative control) fails on any `revalidatePath`, `revalidateTag` or
+    `router.refresh` outside five listed files, each with its reason.
+- **The inventory** of `main` (`723c679`), each call with its decision:
+  - `inbox/actions.ts`, `actOnRequest`: removed (above).
+  - `profile/notifications/actions.ts`, `saveMyNotificationPreferences`
+    («Avisos»): removed; the form already showed what it saved.
+  - `admin-center/actions.ts`, `saveNotificationDefaults` (the company's
+    notices) and `updateTenantRateLimit` (limits): removed; the limits form
+    keeps whether each row is the default in its own state.
+  - `skills-hub/actions.ts`: removed from all five. `updateSelfAssessment`
+    (the self-assessment save-demo-data uses) and `setManagerAssessment`:
+    the dashboard keeps the person's levels and the manager's level in its
+    state. `createSkill`, `updateSkill` and `updateJobRoleSkill`: no screen
+    calls them yet; the page is dynamic, so the next visit reads fresh.
+  - `admin/arco/actions.ts`, create and the two ends of processing:
+    removed; each returns the row read again (`savedRow`, the page's own
+    shape in `lib/arco/rows.ts`) and the panel adds or replaces it, the open
+    dialog showing it as it is now; a failed read says so once the dialog
+    closes (behind a modal dialog the page is inert).
+  - `performance/actions.ts`, `createGoal` and `sendFeedback`: removed; the
+    same, with `lib/performance/rows.ts`.
+  - `employees/[id]/actions.ts`, the job, compensation and personal
+    changes: removed. Once saved, the profile loads in full at once
+    (`fullReload`, as mfa/enroll's full navigation in D44, without the
+    client router); the message goes through sessionStorage, and once the
+    page has loaded `ReloadNotice` (in the protected layout) puts the focus
+    on the page's content and shows it as the toast, instead of a message
+    torn down mid-sentence by the reload.
+  - Kept, with the reason the static test names: `switchTenant` and
+    `createTenant` (the whole layout changes; no screen calls them yet, and
+    the first one loads the next page in full), and the `router.refresh()`
+    of the login, the MFA verification and signing out, each right after
+    `router.push` to another page.
+- **Also found: navigations to the same route with another query.** The
+  new `Table` e2e (`?page=2`) found the same router hanging on a client
+  navigation: from `/employees`, «Siguiente →» did not commit 5 of 10 times,
+  on `main` too. So a link to the page already open with another query is a
+  full load (PR 6b's «Quitar filtro» in the inbox did the same): the
+  pagination of `/employees` and its «Quitar filtro», the feedback's pages
+  in performance and ARCO's pages; and ⌘K going to the page already open (a
+  person over `/employees`, 3 of 10 before) loads it in full
+  (`fullNavigate`). After: 0 of 10 each. The menu's «Mis pendientes» from
+  `/inbox?foo=1` (PR 6b's case: 9 of 10 on `main`) did not hang on this
+  branch (0 of 10); that link did not change, and which change of this PR
+  ended it was not isolated. The `/employees` search box (`router.push`) did
+  not hang either (0 of 10). (In a later run it hung once in 10: a full load
+  on every keystroke would lose what is being typed, so it stays on the
+  router; an observation for the pull request that upgrades Next.)
+- **`Table` at 768 px:** an address with no break made the employees' table
+  332 px wider than its box (a cell sizes to its longest unbroken word); it
+  now breaks anywhere (`wrap-anywhere`). From 768 px the table scrolls in
+  its own box (D43; with the seed alone it already overflows 125 px at 768
+  and 93 at 800). When that box overflows and holds nothing focusable (an
+  employee's search that found only people whose profile they cannot open),
+  it is a region named after the table that takes the focus, so the
+  keyboard can scroll it (WCAG 2.1.1, axe's scrollable-region-focusable;
+  `ScrollRegion`); with a link inside, or nothing overflowing, it is no tab
+  stop. And `/employees` orders by last name, first name and id: by last
+  name alone, two people with the same one at the page's edge came in either
+  order on each read, so one showed on both pages and the other on none
+  (the e2e's `?page=2`).
+- **Measured** (locally, on the built app with `next start`, loops kept out
+  of the repository):
+  - Hangs, before, on `main` (`723c679`), 30 each: a comment on a request's
+    page 17, a comment from ⌘K over that page 0, an approval from ⌘K over
+    the Home 0. After, on this branch, three runs of the same three loops,
+    30 each: 0 of 30 in each of the three runs of the three loops, on `9524845` and again on the final build (`f2af47b`).
+  - From the action to the toast, in the page (the form's submit event to
+    the toast's text, 10 runs each, each from a fresh load): the inbox (an approval from ⌘K over `/inbox`, the row leaving the list) p50 63 ms, p95 73 ms; the request's page (a comment) 54 and 57 ms; ⌘K over the Home (an approval) 55 and 60 ms; «Avisos» (saving the choices) 40 and 46 ms.
+- **Tests:**
+  - unit: the request's page in a DOM (order, focus, toast; the three read
+    backs; Esc and a late result; ⌘K's change), «Mis pendientes», the
+    Home's card, ⌘K (the announcement before its toast, the read back as it
+    came, the router to another page and a full load to the same one),
+    `actOnRequest`, the profile's dialog (`action-modal.test.ts`), the
+    notice after a reload, the limits, the Skills Hub, ARCO's panel,
+    performance's dashboard, `ScrollRegion`, and a failed or empty read
+    back of ARCO and performance (`saved-row-readback.test.ts`);
+  - integration against the local database: the inbox's action read back
+    through the session of whoever acted (`workflow-inbox-actions.test.ts`),
+    the inbox row and the request's page agreeing on role and moment
+    (`workflow-inbox-loads.test.ts`), «Avisos» saved without revalidating,
+    and ARCO's and performance's rows read back through the session with
+    the test tenant's own RBP (`saved-rows.test.ts`). `link-owner.test.ts`
+    now removes what it writes in the demo tenant (the «Owner» rows with
+    long addresses that widened /employees locally), and so does
+    `TestWorld.cleanup` for every test, with whatever its Auth users got in
+    a tenant it did not create (`can-rbp-chain` and `can-real-function` left
+    them too). From PR 6b's review: a pending request whose version
+    `workflow_publish` retired stays on its approver's card and is acted
+    on; the cap's tests publish their routes with steps;
+  - e2e: the rest of `Table` (`table.spec.ts`: 767 and 769 px, the second
+    page, `?q=`, the empty state, an employee who is not an admin, and a
+    long address at 768 px), and the phase end to end
+    (`workflows-fase.spec.ts`), on the local stack with its worker: the
+    administrator configures and publishes a workflow with the keyboard;
+    the employee starts a request (`workflow_start()` with their claims: no
+    screen starts one yet); the manager gets the critical notice by email
+    and push and approves from «Tomar acción»; the worker delivers through
+    Mailpit (each email found by its Message-ID, the outbox row's id) and
+    the local push adapter; their choice (approvals: no email, push on) closes
+    the email as `suppressed(preference.off)` and sends the push; a second
+    request is sent back, they unsubscribe from that email's link without a
+    session, the next sent-back email is suppressed and their page shows the
+    choice; resubmitted, the manager rejects it from the Home and that email
+    reaches them. Keyboard throughout, reduced motion, axe on each screen,
+    reflow at 640 px and text at 200 %. `scripts/e2e.sh` passes the local
+    database's and Mailpit's URLs; the test refuses any host but loopback.
+- **Still open:** the manual pass with NVDA, VoiceOver and TalkBack of
+  /employees, «Mis pendientes» and «Tomar acción» (the user's; the
+  checklist is in #105); and the phase's closing, which needs the full k6
+  run on the reference machine against `ae25e87` (D36, RUNBOOK §9) and the
+  user's decision. Moved: filtering `/inbox?type=` in the query (today in
+  memory, among the 200 most recent; PR 6b said PR 7) goes to Phase 11.
+
+**Decided on 2026-12-01 (the user): Phase 10's closing criterion.** The
+phase closes when all eight points of «Criterio de cierre» in
+`docs/ROADMAP.md` (Phase 10) hold, each verified in the closing pull request
+as met, with its evidence (a PR, a run or a commit), or pending:
+
+1. Every PR of the phase merged (#97, #98, #99, #100, #101, #103, #104 and
+   #105), and the push to `main` with its five jobs green and D56 within the
+   limit.
+2. The full k6 run approved (D36, RUNBOOK §9) on the reference machine
+   (Intel Xeon @ 2.30 GHz, 4 vCPU, 15.7 GiB): steady p95 under 500 ms, under
+   1 % failures, over 99 % checks and 0 pages with another tenant's data; the
+   A/B against `ae25e87` with ln per pair and an interval with t of 2 degrees
+   of freedom, and the web process's memory compared with 9c's.
+3. The end-to-end flow green (`workflows-fase.spec.ts`).
+4. The engine's security: tenant isolation tested against the local
+   database, functions only for `prisma_app`, the rate limiter, zod and
+   safeError on every action (D59's rows of the compliance table).
+5. No hung dialog: 0 hangs in three runs of the loop of 30 on the final
+   build, and the static test that keeps mounted pages from being
+   revalidated.
+6. 9c's pending items done: `Table`'s full e2e, and the manual pass with
+   screen readers done by the user and noted with its result (at least NVDA
+   with Chrome on Windows; a mobile reader, TalkBack or VoiceOver on an
+   iPhone, if the user has the device). A blocking finding is fixed in a PR
+   before the closing; a minor one is noted with its phase.
+7. Complete docs: D59 with every decision, each PR's status in the ROADMAP,
+   the compliance table up to date and 0 words deleted.
+8. The user's explicit, dated decision to close the phase.
+
+**Decided on 2026-12-01 (the user): a command for the manual pass with
+screen readers.** The closing PR adds `npm run demo:pasada` and
+`npm run demo:pasada:limpiar` (`scripts/demo-pasada.mjs`), the one exception
+to «docs only». No app code changes.
+- **Scope.** Local stack only, with the guard of `load/seed.mjs`.
+- **Accounts.** Four accounts `@pasada.scaliahr.test` linked to people of the
+  demo tenant. Their random passwords, and the admin's TOTP secret, are
+  printed once and never written to a file.
+- **Requests.** Pending requests made by this decision's engine:
+  `workflow_publish()` as the admin, then `workflow_start()` and the actions.
+  Laura and Pedro each get two types, three or more of one and one of the
+  other, and one request has a comment and a send-back in its log.
+- **Lifecycle.** It is idempotent: a second run cleans and creates again. It
+  never removes itself on success; on a failure or Ctrl+C it removes what it
+  made. `limpiar` removes only what it made.
+
+Opening the local app from a phone over wifi needs configuration and code
+changes:
+- the web port is published on 127.0.0.1 only (D4);
+- the Supabase URL is baked into the build;
+- tenants resolve by `<slug>.localhost`;
+- the company-code cookie is Secure.
+
+None was made; they are left for the user's decision in the closing PR.
+Android works without changes through `adb reverse`. See RUNBOOK §12.
+
 ---
 
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP

@@ -6,36 +6,36 @@ import PersonSearch from "@/components/person-search";
 import { messages } from "@/lib/i18n/es-MX";
 import { Badge } from "@/components/ui/badge";
 import { StatCard } from "@/components/ui/stat-card";
+import type { ArcoRow } from "@/lib/arco/rows";
 
 // D42: dates and "overdue" arrive from the server, computed in the tenant's time zone; this client component never formats dates.
 // D43: stat cards and badges from components/ui; the texts come from the es-MX module.
+// D59 (PR 7): an action renders the page again no more; it answers with its request's row, and the panel keeps the
+// rows in its own state: a new request goes first, a processed one takes its row's place.
 
 const t = messages.arco;
 
-type ArcoRow = {
-  id: string;
-  requestType: string;
-  status: string;
-  description: string;
-  resolutionNotes: string | null;
-  exportHash: string | null;
-  dueLabel: string;
-  completedLabel: string | null;
-  createdLabel: string;
-  isOverdue: boolean;
-  requesterName: string;
-  subjectName: string;
-  subjectEmail: string;
-  subjectId: string;
-};
+export type { ArcoRow };
 
-export default function ArcoPanel({ requests }: { requests: ArcoRow[] }) {
+export default function ArcoPanel({ requests: initial }: { requests: ArcoRow[] }) {
+  const [requests, setRequests] = useState(initial);
+  // The write is saved but its row could not be read back: the panel says so, with the request id.
+  const [stale, setStale] = useState<string | null>(null);
+  const [base, setBase] = useState(initial);
+  if (initial !== base) {
+    setBase(initial);
+    setRequests(initial);
+    setStale(null);
+  }
   const [showCreate, setShowCreate] = useState(false);
   const [selectedRequest, setSelectedRequest] = useState<ArcoRow | null>(null);
   const [isPending, startTransition] = useTransition();
   const [feedback, setFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const detailRef = useRef<HTMLDialogElement>(null);
+  // The dialog closes 1.2 s after its message; a panel that is gone by then closes nothing.
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(closeTimer.current), []);
 
   useEffect(() => {
     if (showCreate) dialogRef.current?.showModal();
@@ -56,10 +56,14 @@ export default function ArcoPanel({ requests }: { requests: ArcoRow[] }) {
         description: form.get("description") as string,
       });
       if (result.success) {
+        const { row, viewError } = result.data;
+        if (row) setRequests((before) => [row, ...before.filter((r) => r.id !== row.id)]);
         setFeedback({ ok: true, msg: t.created });
-        setTimeout(() => {
+        closeTimer.current = setTimeout(() => {
           setShowCreate(false);
           setFeedback(null);
+          // Said once the dialog is gone: behind a modal dialog the page is inert and an alert there is not read.
+          setStale(viewError);
         }, 1200);
       } else {
         setFeedback({ ok: false, msg: result.error });
@@ -78,13 +82,20 @@ export default function ArcoPanel({ requests }: { requests: ArcoRow[] }) {
           action === "reject" ? t.rejectedNote : t.processedNote,
       });
       if (result.success) {
+        const { row, viewError } = result.data;
+        if (row) {
+          setRequests((before) => before.map((r) => (r.id === row.id ? row : r)));
+          // The open dialog shows the request as it is now: processed, without its buttons.
+          setSelectedRequest(row);
+        }
         setFeedback({
           ok: true,
           msg: action === "approve" ? t.processed : t.rejected,
         });
-        setTimeout(() => {
+        closeTimer.current = setTimeout(() => {
           setSelectedRequest(null);
           setFeedback(null);
+          setStale(viewError);
         }, 1200);
       } else {
         setFeedback({ ok: false, msg: result.error });
@@ -126,6 +137,12 @@ export default function ArcoPanel({ requests }: { requests: ArcoRow[] }) {
         <StatCard label={t.stats.completed} value={resolved.filter((r) => r.status === "completed").length} tone="success" />
         <StatCard label={t.stats.rejected} value={resolved.filter((r) => r.status === "rejected").length} tone="danger" />
       </div>
+
+      {stale && (
+        <p role="alert" className="text-sm text-danger-fg">
+          {stale}
+        </p>
+      )}
 
       {/* Actions bar */}
       <div className="flex justify-end">
@@ -241,7 +258,7 @@ export default function ArcoPanel({ requests }: { requests: ArcoRow[] }) {
 
             <button
               type="submit"
-              disabled={isPending}
+              disabled={isPending || !!feedback?.ok}
               className="min-h-11 w-full rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-on-accent transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isPending ? t.form.submitting : t.form.submit}
@@ -325,7 +342,7 @@ export default function ArcoPanel({ requests }: { requests: ArcoRow[] }) {
                 {selectedRequest.requestType === "acceso" && (
                   <button
                     onClick={handleExport}
-                    disabled={isPending}
+                    disabled={isPending || !!feedback?.ok}
                     className="w-full rounded-lg border border-info-line bg-info-subtle px-4 py-2 text-sm font-medium text-info-fg transition hover:bg-surface-hover disabled:opacity-50"
                   >
                     {isPending ? t.detail.exporting : t.detail.export}
@@ -334,14 +351,14 @@ export default function ArcoPanel({ requests }: { requests: ArcoRow[] }) {
                 <div className="grid grid-cols-2 gap-3">
                   <button
                     onClick={() => handleProcess("approve")}
-                    disabled={isPending}
+                    disabled={isPending || !!feedback?.ok}
                     className="rounded-lg bg-success px-4 py-2 text-sm font-medium text-on-success transition hover:bg-success-hover disabled:opacity-50"
                   >
                     {isPending ? t.detail.processing : t.detail.approve}
                   </button>
                   <button
                     onClick={() => handleProcess("reject")}
-                    disabled={isPending}
+                    disabled={isPending || !!feedback?.ok}
                     className="rounded-lg bg-danger px-4 py-2 text-sm font-medium text-on-danger transition hover:bg-danger-hover disabled:opacity-50"
                   >
                     {isPending ? t.detail.processing : t.detail.reject}
@@ -424,6 +441,7 @@ function DetailRow({
 function FeedbackBanner({ ok, msg }: { ok: boolean; msg: string }) {
   return (
     <div
+      role={ok ? "status" : "alert"}
       className={`mb-4 rounded-lg px-4 py-2 text-sm ${
         ok
           ? "border border-success-line bg-success-subtle text-success-fg"

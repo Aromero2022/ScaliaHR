@@ -8,12 +8,26 @@ import { messages } from "@/lib/i18n/es-MX";
  * back is RLS's call, tested against the database (workflow-palette.test.ts).
  */
 
-const calls = { limitRead: vi.fn(), limitWrite: vi.fn(), currentUser: vi.fn(), loadInbox: vi.fn(), safeError: vi.fn(), actOnWorkflow: vi.fn() };
+const calls = {
+  limitRead: vi.fn(),
+  limitWrite: vi.fn(),
+  currentUser: vi.fn(),
+  loadInbox: vi.fn(),
+  loadRequest: vi.fn(),
+  safeError: vi.fn(),
+  actOnWorkflow: vi.fn(),
+  revalidatePath: vi.fn(),
+};
 
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: (...a: unknown[]) => calls.revalidatePath(...a), revalidateTag: (...a: unknown[]) => calls.revalidatePath(...a) }));
+vi.mock("@/lib/tenant/get-tenant-time-zone", () => ({ getTenantTimeZone: async () => ({ timeZone: "America/Mexico_City" }) }));
 vi.mock("@/lib/rate-limit", () => ({ limitRead: () => calls.limitRead(), limitWrite: () => calls.limitWrite() }));
 vi.mock("@/lib/auth/current-user", () => ({ currentUserOrError: () => calls.currentUser() }));
-vi.mock("@/lib/workflows/inbox", () => ({ loadInbox: (...a: unknown[]) => calls.loadInbox(...a) }));
+vi.mock("@/lib/workflows/inbox", async () => ({
+  loadInbox: (...a: unknown[]) => calls.loadInbox(...a),
+  loadRequest: (...a: unknown[]) => calls.loadRequest(...a),
+  requestView: (await vi.importActual<typeof import("@/lib/workflows/inbox")>("@/lib/workflows/inbox")).requestView,
+}));
 vi.mock("@/lib/errors/safe-error", () => ({ safeError: (...a: unknown[]) => calls.safeError(...a) }));
 vi.mock("@/lib/workflows/engine", () => ({
   WORKFLOW_ACTIONS: ["approve", "reject", "send_back", "comment", "delegate", "resubmit", "cancel"],
@@ -87,5 +101,79 @@ describe("actOnRequest, the palette's write (D59, PR 3 and 5)", () => {
   it("refuses an action the engine does not know, before the engine", async () => {
     expect(await actOnRequest("approve_all", { requestId: row.id })).toEqual({ success: false, error: messages.workflowErrors.invalidInput });
     expect(calls.actOnWorkflow).not.toHaveBeenCalled();
+  });
+});
+
+describe("actOnRequest answers with the request as it is now, and revalidates no path (D59, PR 7)", () => {
+  const detail = {
+    id: row.id,
+    title: "Cambio de domicilio",
+    subjectName: "Gabriela Ruiz",
+    initiatorName: "Pedro Sánchez",
+    status: "approved",
+    role: null,
+    createdAt: "2026-11-30T15:00:00Z",
+    updatedAt: "2026-11-30T16:30:00Z",
+    ccOnly: false,
+    log: [{ id: "a1", action: "approve", actorName: "Laura Díaz", delegateName: null, comment: null, createdAt: "2026-11-30T16:30:00Z" }],
+    actions: [],
+  };
+
+  it("reads the request again with the session's user once the engine saved, in the tenant's zone, and renders nothing again", async () => {
+    calls.actOnWorkflow.mockResolvedValue({ success: true, data: { status: "approved" } });
+    calls.loadRequest.mockResolvedValue({ data: detail, failure: null });
+    const result = await actOnRequest("approve", { requestId: row.id, comment: "Listo" });
+    expect(calls.actOnWorkflow).toHaveBeenCalledWith("approve", { requestId: row.id, comment: "Listo" });
+    expect(calls.loadRequest).toHaveBeenCalledWith("user-1", row.id);
+    expect(result).toEqual({
+      success: true,
+      data: {
+        status: "approved",
+        readBack: {
+          view: "shown",
+          request: expect.objectContaining({ id: row.id, status: "approved", role: null, actions: [], updatedLabel: expect.stringMatching(/30 nov 2026/) }),
+        },
+      },
+    });
+    if (!result.success || result.data.readBack.view !== "shown") throw new Error("unreachable");
+    expect(result.data.readBack.request.log[0]).toMatchObject({ createdAt: "2026-11-30T16:30:00Z", createdLabel: expect.stringMatching(/30 nov 2026/) });
+    expect(calls.revalidatePath).not.toHaveBeenCalled();
+    // Its one write token, and no second one for the read.
+    expect(calls.limitWrite).toHaveBeenCalledTimes(1);
+    expect(calls.limitRead).not.toHaveBeenCalled();
+  });
+
+  it("an engine error goes back as is, with nothing read again", async () => {
+    calls.actOnWorkflow.mockResolvedValue({ success: false, error: "Esta solicitud no espera una acción tuya. Código: req-9" });
+    expect(await actOnRequest("approve", { requestId: row.id })).toEqual({ success: false, error: "Esta solicitud no espera una acción tuya. Código: req-9" });
+    expect(calls.loadRequest).not.toHaveBeenCalled();
+    expect(calls.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("a read back that fails never makes the saved action an error: it says so with the request id", async () => {
+    calls.actOnWorkflow.mockResolvedValue({ success: true, data: { status: "pending" } });
+    const failure = new Error("boom");
+    calls.loadRequest.mockResolvedValue({ data: null, failure: { event: "inbox.log", error: failure } });
+    expect(await actOnRequest("comment", { requestId: row.id, comment: "Hola" })).toEqual({
+      success: true,
+      data: { status: "pending", readBack: { view: "failed", viewError: `${messages.inbox.detail.viewStale} Código: req-1` } },
+    });
+    expect(calls.safeError).toHaveBeenCalledWith("inbox.log", failure, messages.inbox.detail.viewStale);
+
+    calls.loadRequest.mockRejectedValue(failure);
+    expect(await actOnRequest("comment", { requestId: row.id, comment: "Hola" })).toMatchObject({
+      success: true,
+      data: { readBack: { view: "failed", viewError: expect.stringContaining("req-1") } },
+    });
+    expect(calls.safeError).toHaveBeenCalledWith("inbox.acted_view", failure, messages.inbox.detail.viewStale);
+  });
+
+  it("a request RLS no longer shows comes back as hidden, without an error", async () => {
+    calls.actOnWorkflow.mockResolvedValue({ success: true, data: { status: "pending" } });
+    calls.loadRequest.mockResolvedValue({ data: null, failure: null });
+    expect(await actOnRequest("delegate", { requestId: row.id, toUserId: "5f6b6a3e-2c1d-4b5a-9e8f-1a2b3c4d5e6f" })).toEqual({
+      success: true,
+      data: { status: "pending", readBack: { view: "hidden" } },
+    });
   });
 });

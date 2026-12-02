@@ -52,7 +52,8 @@ async function act(page: Page, label: string, done: string, options: { comment?:
   }
   await dialog.getByRole("button", { name: label, exact: true }).focus();
   await page.keyboard.press("Enter");
-  // The toast comes once the transition is over, after revalidatePath's refresh, which in CI's containers can take more than 5 s.
+  // The toast comes once the page took the action's answer in (D59, PR 7: no action renders the page again); the first
+  // action on a fresh server can still take more than 5 s in CI's containers.
   await expect(page.locator("[data-toast]").filter({ hasText: done })).toBeVisible({ timeout: 15_000 });
   await expect(dialog).toBeHidden();
   await expect(page.getByRole("heading", { name: "Acciones" })).toBeFocused();

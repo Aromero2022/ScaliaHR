@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireAuth } from "@/lib/supabase/claims";
 import { getCurrentUser } from "@/lib/auth/current-user";
@@ -9,9 +8,8 @@ import { messages } from "@/lib/i18n/es-MX";
 import { INBOX_LIMIT, loadInbox } from "@/lib/workflows/inbox";
 import { knownRequestType } from "@/lib/workflows/take-action";
 import { InboxListParams } from "@/lib/validations/inbox";
-import { Table } from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
 import { PageLoadError } from "@/components/ui/load-error";
+import { InboxTable } from "./inbox-table";
 
 const t = messages.inbox;
 
@@ -41,7 +39,15 @@ export default async function InboxPage({
 
   // D42: moments in the tenant's zone, formatted here (the server).
   const { timeZone } = await getTenantTimeZone(claims.tenantId);
-  const all = inbox.data.rows.map((row) => ({ ...row, updatedLabel: formatInstant(row.updatedAt, timeZone) }));
+  const all = inbox.data.rows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    subjectName: row.subjectName,
+    status: row.status,
+    role: row.role,
+    objectType: row.objectType,
+    updatedLabel: formatInstant(row.updatedAt, timeZone),
+  }));
   // A filter that is not a valid type (null) matches nothing, never the whole list.
   const rows = type === undefined ? all : all.filter((row) => row.objectType === type);
   // The filter has three states: none (undefined), not a valid type (null) and a type; each branch below names its own.
@@ -69,41 +75,12 @@ export default async function InboxPage({
       )}
 
       <div className="overflow-hidden rounded-xl border border-line bg-surface">
-        <Table
+        {/* D59 (PR 7): a client table, so an action from ⌘K on this page shows in its rows (inbox-table.tsx). */}
+        <InboxTable
           caption={filterNote === null ? t.caption : `${t.caption} · ${filterNote}`}
-          rows={rows}
-          rowKey={(row) => row.id}
+          rows={rows.map(({ objectType: _type, ...row }) => row)}
           // Past INBOX_LIMIT the list holds the most recent only: an empty filtered list then says so, never that none exist.
           empty={type === undefined ? t.none : type !== null && inbox.data.truncated ? t.noneOfTypeRecent : t.noneOfType}
-          columns={[
-            {
-              key: "request",
-              header: t.columns.request,
-              className: "px-6 py-4",
-              cell: (row) => (
-                <div className="min-w-0">
-                  <p className="font-medium text-fg">{row.title}</p>
-                  <p className="break-words text-xs text-fg-subtle">{t.about(row.subjectName)}</p>
-                </div>
-              ),
-            },
-            { key: "role", header: t.columns.role, className: "px-6 py-4 text-fg-muted", cell: (row) => t.roles[row.role] },
-            { key: "status", header: t.columns.status, className: "px-6 py-4", cell: (row) => <Badge enumName="workflow_request_status" value={row.status} /> },
-            { key: "updated", header: t.columns.updated, className: "px-6 py-4 text-fg-muted", cell: (row) => row.updatedLabel },
-            {
-              key: "open",
-              header: t.columns.actions,
-              action: true,
-              className: "px-6 py-4 text-right",
-              cell: (row) => (
-                <Link href={`/inbox/${row.id}`} className="inline-flex min-h-11 items-center text-sm font-medium text-accent-fg transition hover:text-fg">
-                  {t.open}
-                  <span className="sr-only">{t.ofRequest(row.title, row.subjectName)}</span>
-                  <span aria-hidden="true">&nbsp;→</span>
-                </Link>
-              ),
-            },
-          ]}
         />
       </div>
     </div>
