@@ -255,10 +255,139 @@ Qué hace:
 3. Busca la contraseña y los secretos TOTP en los artefactos (también dentro del reporte HTML) y corre gitleaks sobre ellos; si algo aparece, borra los artefactos.
 4. Siempre borra las cuentas, sus sesiones y sus factores, y deshace lo guardado con datos demo (el cambio de puesto y la habilidad de prueba), así que se puede repetir sin `supabase db reset`. Las entradas de la bitácora de esas acciones se quedan, como las de los logins.
 
-Resultados en `apps/web/e2e-artifacts` (fuera de git): `report/index.html`, `axe/axe-summary.md`, las capturas en `captures/` y la evidencia del skeleton en `skeleton/`. Para una sola parte, los argumentos van a Playwright: `npm run e2e -- zoom.spec.ts`.
+Resultados en `apps/web/e2e-artifacts` (fuera de git): `report/index.html`, `axe/axe-summary.md`, las capturas en `captures/` y la evidencia del skeleton en `skeleton/`. Para una sola parte, los argumentos van a Playwright: `npm run e2e -- zoom.spec.ts`. Si hiciste una pasada manual con lectores de pantalla, corre antes `npm run demo:pasada:limpiar` (sección 12).
 
 ## 11. Diferencias que llegan en la Fase 23
 
 - Respaldos diarios del plan Pro y PITR para producción (D15); los exports por tenant van a almacenamiento privado y cifrado en lugar de un volumen local, y se programan a diario para tenants con licencia.
 - Rollback en Railway a la imagen anterior, y procedimiento de restauración sobre staging antes de producción.
 - La restauración por tenant y la completa sobre bases hospedadas necesitan su propio procedimiento: hoy los scripts solo aceptan la base local.
+
+## 12. Pasada manual con lectores de pantalla
+
+Es para la pasada que hace una persona con NVDA, TalkBack o VoiceOver. La lista de verificación está en el PR 7 de la Fase 10 (#105).
+
+`npm run demo:pasada` deja la app lista en el tenant demo (Acme Corp): cuatro cuentas y solicitudes pendientes. Solo acepta la pila local. Con cualquier otra base se detiene sin tocar nada, con la misma guarda que `load/seed.mjs` y `scripts/e2e-accounts.mjs`.
+
+### 12.1 Qué crea
+
+Crea cuatro cuentas `@pasada.scaliahr.test`, cada una ligada a una persona del tenant demo:
+
+| Cuenta | Persona | Para qué |
+|---|---|---|
+| `empleada@pasada.scaliahr.test` | Gabriela Morales | `/employees` sin permisos de admin; inicia las solicitudes |
+| `admin@pasada.scaliahr.test` | Ana Torres (hr_admin) | `/employees` como admin; pide el código TOTP |
+| `aprobadora@pasada.scaliahr.test` | Laura Díaz | «Mis pendientes», el detalle de una solicitud, ⌘K y «Tomar acción» |
+| `jefe@pasada.scaliahr.test` | Pedro Sánchez, jefe de Gabriela | Lo mismo, con sus propias solicitudes |
+
+Cada cuenta tiene una contraseña aleatoria nueva. Las contraseñas se imprimen **una sola vez** en la terminal; no se escriben en archivos ni en logs. Cópialas a tu gestor de contraseñas o deja la terminal abierta. La admin necesita un segundo factor (hr_admin pide AAL2): el script imprime su secreto TOTP y un enlace `otpauth://`. Agrégalo a tu app de autenticación con el secreto («ingresar clave de configuración»).
+
+Las solicitudes se crean con el motor real, con las funciones de D59 y no con INSERT directos:
+- Dos workflows publicados por `workflow_publish()`, con la sesión de la admin:
+  - «Cambio de puesto (pasada)», de tipo `ec_job_information` («Cambios de puesto»);
+  - «Solicitud de ausencia (pasada)», de un tipo sin nombre en el registro, que la tarjeta nombra por su workflow.
+- Solicitudes iniciadas por Gabriela con `workflow_start()`:
+  - Laura tiene 3 de un tipo y 1 del otro, así que «Tomar acción» muestra más de un grupo;
+  - Pedro tiene lo mismo;
+  - una más espera a Laura con historial: Laura comentó y la devolvió, y Gabriela la reenvió. Su bitácora tiene comentario, devolución y reenvío.
+
+No se borra sola. Si la corres otra vez, primero limpia lo suyo y luego lo crea de nuevo, con contraseñas nuevas.
+
+### 12.2 Desde cero en Windows
+
+Los scripts de la pila son de bash y la pila corre en Docker. Por eso, en Windows los comandos van dentro de WSL 2 (Ubuntu). El navegador y NVDA corren en Windows y abren la app en `localhost`: Docker Desktop publica ahí los puertos.
+
+1. **WSL 2 con Ubuntu.** En PowerShell como administrador, corre `wsl --install -d Ubuntu`. Reinicia, abre «Ubuntu» desde el menú Inicio y crea tu usuario de Linux.
+2. **Docker Desktop** (docker.com, «Docker Desktop for Windows»).
+   - En Settings → General, deja marcada «Use the WSL 2 based engine».
+   - En Settings → Resources → WSL integration, activa Ubuntu.
+   - Déjalo abierto mientras trabajes.
+   - En Ubuntu, `docker version` y `docker compose version` deben responder.
+3. **Node 22.12 o mayor, dentro de Ubuntu** (no el de Windows). Con nvm:
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
+   # cierra y vuelve a abrir Ubuntu
+   nvm install 22
+   node --version   # v22.12.0 o mayor
+   ```
+4. **El código**, en el disco de Ubuntu (en `/mnt/c` es mucho más lento). Si el repositorio es privado, git te pide tu usuario de GitHub y un token como contraseña.
+   ```bash
+   sudo apt-get update && sudo apt-get install -y git
+   git clone https://github.com/Aromero2022/ScaliaHR.git ~/ScaliaHR
+   cd ~/ScaliaHR
+   npm ci
+   ```
+5. **La pila:** `npm run local:up`. La primera vez descarga las imágenes de Supabase y construye la app, y tarda varios minutos. Al terminar imprime las direcciones (sección 1).
+6. **Las cuentas y las solicitudes:** `npm run demo:pasada`. Guarda lo que imprime.
+7. **En Chrome de Windows**, abre http://localhost:3000. Es la dirección que usa el e2e, y la cuenta entra a su tenant. También sirve la dirección del tenant por subdominio, http://acme-corp.localhost:3000. Correos y avisos de las acciones: Mailpit, en http://127.0.0.1:54324.
+
+No hay costo ni servicios remotos: todo corre en tu equipo.
+
+### 12.3 NVDA
+
+- **Descarga:** nvaccess.org → Download. Es gratis; el donativo es opcional.
+- **Con permisos de administrador:** ejecuta el descargado y elige «Instalar NVDA en este equipo».
+- **Sin permisos de administrador:**
+  1. Ejecuta el descargado y elige «Crear copia portable».
+  2. Como carpeta, elige una tuya (por ejemplo, `Documentos\NVDA`).
+  3. Abre `nvda.exe` desde esa carpeta.
+  
+  La copia portable no lee las pantallas seguras de Windows (el aviso de permisos ni el inicio de sesión), pero sí el navegador, que es lo que se prueba aquí. Al ejecutar el descargado también puedes elegir «Continuar ejecutando» para usarlo sin instalar nada.
+- **Idioma y voz:** NVDA+N → Preferencias → Opciones → Voz.
+- **Para anotar lo que dijo:** Herramientas → Visor de voz muestra en texto todo lo que lee.
+
+Teclas básicas. La tecla NVDA es Insert, o Bloq Mayús con la distribución de portátil:
+
+| Tecla | Qué hace |
+|---|---|
+| Ctrl | Calla la voz |
+| NVDA+Q | Sale de NVDA |
+| NVDA+Espacio | Cambia entre modo exploración y modo foco |
+| Tab / Mayús+Tab | Siguiente / anterior elemento enfocable |
+| H / Mayús+H | Siguiente / anterior encabezado (1 a 6: por nivel) |
+| D / Mayús+D | Siguiente / anterior región (banner, navegación, principal) |
+| K, B, E, F, T | Siguiente enlace, botón, campo de edición, campo de formulario, tabla |
+| Ctrl+Alt+flechas | Moverse por las celdas de una tabla |
+| NVDA+F7 | Lista de enlaces, encabezados y regiones |
+| NVDA+T | Lee el título de la ventana |
+| NVDA+Tab | Lee el elemento con el foco |
+
+### 12.4 Desde un teléfono
+
+Hoy la app local solo se abre en `localhost`. Desde otra máquina de la wifi no carga, por cuatro motivos:
+- el contenedor web publica el puerto 3000 solo en `127.0.0.1` (D4);
+- el navegador llama a Supabase en `http://localhost:54321`, una dirección fija en el build;
+- el tenant se resuelve por `<slug>.localhost`, y una IP no lo resuelve;
+- la cookie del código de empresa es `Secure`, y por http en una IP el navegador la descarta.
+
+Abrirla en la wifi cambia configuración y código. Esa decisión está pendiente en #105, con sus riesgos.
+
+**Android con TalkBack, sin cambiar nada:** `adb reverse` hace que el `localhost` del teléfono sea el de la computadora. Sirve por cable USB y también por la misma wifi, con «Depuración inalámbrica» (Android 11 o mayor).
+1. En el teléfono, en Ajustes → Acerca del teléfono, toca siete veces «Número de compilación».
+2. En Opciones de desarrollador, activa «Depuración por USB» o «Depuración inalámbrica».
+3. En Windows (no en Ubuntu), descarga las «SDK Platform-Tools» de developer.android.com y abre una terminal en esa carpeta.
+4. Conecta el teléfono:
+   - por USB: conéctalo, `adb devices` y acepta el aviso en el teléfono;
+   - por wifi: en «Depuración inalámbrica» → «Vincular dispositivo con código», corre `adb pair <ip>:<puerto>` con el código, y luego `adb connect <ip>:<puerto>`, con la IP y el puerto que muestra esa pantalla.
+5. Corre:
+   ```
+   adb reverse tcp:3000 tcp:3000
+   adb reverse tcp:54321 tcp:54321
+   ```
+6. En Chrome del teléfono, abre http://localhost:3000. TalkBack: Ajustes → Accesibilidad → TalkBack.
+
+**iPhone con VoiceOver:** iOS no tiene un equivalente de `adb reverse`. Hasta que decidas lo de la wifi, la pasada móvil se hace con TalkBack. VoiceOver de macOS con Safari sí funciona en `localhost` si tienes una Mac con la pila.
+
+### 12.5 Al terminar
+
+```bash
+npm run demo:pasada:limpiar
+```
+
+Borra solo lo que creó `demo:pasada`: las cuatro cuentas con sus sesiones y factores, los dos workflows y sus solicitudes, con su bitácora, sus asignaciones y sus avisos. Lo demás que hayas cambiado durante la pasada se queda, por ejemplo una preferencia en «Avisos» o un dato de un perfil, igual que las entradas de la bitácora de los logins.
+
+Antes de `npm run e2e`, limpia la pasada. El e2e usa a las mismas personas del tenant demo, y su preparación se detiene si ya tienen otra cuenta. Por lo mismo, `demo:pasada` se detiene si hay cuentas del e2e de una corrida en curso o que no terminó.
+
+La prueba de integración de `demo:pasada` (`demo-pasada.test.ts`) crea y limpia lo mismo. No corras la integración a la mitad de una pasada: al terminar, borra lo que hayas creado. Vuelve a correr `npm run demo:pasada` después.
+
+Para apagar la pila: `npm run local:down`.
