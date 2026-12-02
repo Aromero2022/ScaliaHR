@@ -251,7 +251,7 @@ const LONG = {
 test.describe("empleados: un correo largo a 768 px (D59, PR 7)", () => {
   test.use({ storageState: async ({}, provide) => provide(storageStatePath("empleada")) });
 
-  test("la fila entra en la tabla sin desplazamiento horizontal, y axe no encuentra regiones que no reciben el foco", async ({ page }) => {
+  test("el correo se parte dentro de su celda; la caja de la tabla, si desborda, recibe el foco y se desplaza con el teclado; axe limpio", async ({ page }) => {
     const problems = watchPage(page);
     await withDb((db) =>
       db.query(
@@ -271,15 +271,26 @@ test.describe("empleados: un correo largo a 768 px (D59, PR 7)", () => {
       await expect(table).toContainText(LONG.email);
       expect(await display(table)).toBe("table");
       expect(await horizontalScroll(page)).toBeLessThanOrEqual(0);
-      // The table's own scroller does not scroll either: nothing hides past its edge.
-      const scroller = await table.evaluate((el) => {
-        const box = el.parentElement!;
-        return box.scrollWidth - box.clientWidth;
-      });
-      expect(scroller, "the table is wider than its box").toBeLessThanOrEqual(0);
-      const report = await layoutProblems(page);
-      expect(report.spilled, "text wider than its box").toEqual([]);
+      // The address breaks inside its cell: it is no wider than the first column.
+      const fits = await table.evaluate((el, email) => {
+        const line = [...el.querySelectorAll("p")].find((p) => p.textContent === email)!;
+        return line.scrollWidth <= (line.closest("[role='cell']") as HTMLElement).clientWidth;
+      }, LONG.email);
+      expect(fits, "the address is wider than its cell").toBe(true);
+      // At 768 px the six columns do not fit beside the menu and the table scrolls in its own box (D43, measured with the
+      // seed alone too): that box is a region the keyboard reaches and scrolls, though no cell here holds a link.
+      expect(await table.evaluate((el) => el.parentElement!.scrollWidth - el.parentElement!.clientWidth)).toBeGreaterThan(0);
+      await expect(table.getByRole("link")).toHaveCount(0);
+      const box = page.getByRole("region", { name: "Empleados" });
+      await expect(box).toHaveAttribute("tabindex", "0");
+      await box.focus();
+      await page.keyboard.press("ArrowRight");
+      await expect.poll(() => box.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
       await expectNoWcagViolations(page, "empleados correo largo 768 (light)");
+      // Where everything fits, the box is no region and no tab stop.
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await expect(box).toHaveCount(0);
+      expect(await table.evaluate((el) => el.parentElement!.getAttribute("tabindex"))).toBeNull();
       expect(problems()).toEqual([]);
     } finally {
       await withDb((db) => removeLong(db));

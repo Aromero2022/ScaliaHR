@@ -56,6 +56,15 @@ export async function startRequestAs(initiatorId: string, code: string, subjectI
   });
 }
 
+/** Where the worker sends a person's notices: their address in public.users (not their sign-in account's). */
+export async function userEmail(userId: string): Promise<string> {
+  return withDb(async (db) => {
+    const { rows } = await db.query<{ email: string }>("SELECT email FROM public.users WHERE tenant_id = $1 AND id = $2", [DEMO_TENANT, userId]);
+    if (!rows[0]) throw new Error("no such person");
+    return rows[0].email;
+  });
+}
+
 export type OutboxRow = { id: string; channel: "email" | "push"; status: "pending" | "sent" | "failed" | "suppressed"; errorCode: string | null };
 
 /** The outbox rows of one notice (a request, an event and a recipient): one per channel, the newest first. */

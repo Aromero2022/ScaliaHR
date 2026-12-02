@@ -2,7 +2,6 @@ import { createClient } from "@/lib/supabase/server";
 import { requireAuth } from "@/lib/supabase/claims";
 import { redirect } from "next/navigation";
 import { can } from "@/lib/authz/can";
-import Link from "next/link";
 import { z } from "zod";
 import ArcoPanel from "./arco-panel";
 import { calendarDateIn } from "@/lib/format/dates";
@@ -70,13 +69,15 @@ export default async function ArcoPage({
         </p>
       </div>
       <ArcoPanel requests={rows} />
+      {/* D59 (PR 7): the pages are full loads, not the client router: going to this same route with another query,
+          Next 15.5's router sometimes never commits (on main, /employees' «Siguiente →» 5 of 10). */}
       {pages > 1 && (
         <div className="flex items-center justify-between text-sm text-fg-muted">
-          {page > 1 ? <Link href={`/admin/arco?page=${page - 1}`} className="hover:text-fg">← Anteriores</Link> : <span />}
+          {page > 1 ? <a href={`/admin/arco?page=${page - 1}`} className="hover:text-fg">← Anteriores</a> : <span />}
           <span>
             {page} / {pages}
           </span>
-          {page < pages ? <Link href={`/admin/arco?page=${page + 1}`} className="hover:text-fg">Siguientes →</Link> : <span />}
+          {page < pages ? <a href={`/admin/arco?page=${page + 1}`} className="hover:text-fg">Siguientes →</a> : <span />}
         </div>
       )}
     </div>

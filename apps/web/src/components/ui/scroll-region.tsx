@@ -1,0 +1,38 @@
+"use client";
+
+import { useEffect, useRef, useState, type ReactNode } from "react";
+
+/**
+ * D59 (PR 7): the box a table scrolls in from 768 px (Table, D43). When its
+ * content is wider than it and nothing in it takes the focus (no cell holds a
+ * link or a button: an employee's search that found only people whose profile
+ * she cannot open), it is a region named after the table that takes the
+ * focus, so the keyboard can scroll it (WCAG 2.1.1; axe's
+ * scrollable-region-focusable). With a link inside, tabbing to it already
+ * scrolls the box, and the tab order stays as it was; when nothing overflows
+ * it is no tab stop either. A ResizeObserver follows the box and the table,
+ * so a change of width or of rows says again which it is.
+ */
+const FOCUSABLE = "a[href], button, input, select, textarea, [tabindex]:not([tabindex='-1'])";
+export function ScrollRegion({ label, children }: { label: string; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [needsFocus, setNeedsFocus] = useState(false);
+
+  useEffect(() => {
+    const element = box.current;
+    if (!element) return;
+    const check = () => setNeedsFocus(element.scrollWidth > element.clientWidth && element.firstElementChild?.querySelector(FOCUSABLE) == null);
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(element);
+    if (element.firstElementChild) observer.observe(element.firstElementChild);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    // relative: visually hidden text (absolute) is contained here instead of widening the page; the scroller exists from 768 px.
+    <div ref={box} className="relative md:overflow-x-auto" {...(needsFocus ? { role: "region", "aria-label": label, tabIndex: 0 } : {})}>
+      {children}
+    </div>
+  );
+}

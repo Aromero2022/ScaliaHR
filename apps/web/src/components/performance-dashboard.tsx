@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import type { FeedbackRow, GoalRow } from "@/lib/performance/rows";
-import Link from "next/link";
 import PersonSearch from "@/components/person-search";
 import { createGoal, sendFeedback } from "@/app/(protected)/performance/actions";
 import { ENUM_LABELS, messages } from "@/lib/i18n/es-MX";
@@ -150,12 +149,14 @@ export default function PerformanceDashboard({
               ))}
             </div>
           )}
+          {/* D59 (PR 7): the pages are full loads, not the client router: going to this same route with another query,
+              Next 15.5's router sometimes never commits (on main, /employees' «Siguiente →» 5 of 10). */}
           {!feedbackError && feedbackPages > 1 && (
             <div className="flex items-center justify-between text-sm text-fg-muted">
               {feedbackPage > 1 ? (
-                <Link href={`/performance?fb=${feedbackPage - 1}`} className="inline-flex min-h-11 items-center hover:text-fg">
+                <a href={`/performance?fb=${feedbackPage - 1}`} className="inline-flex min-h-11 items-center hover:text-fg">
                   {t.previous}
-                </Link>
+                </a>
               ) : (
                 <span />
               )}
@@ -163,9 +164,9 @@ export default function PerformanceDashboard({
                 {feedbackPage} / {feedbackPages}
               </span>
               {feedbackPage < feedbackPages ? (
-                <Link href={`/performance?fb=${feedbackPage + 1}`} className="inline-flex min-h-11 items-center hover:text-fg">
+                <a href={`/performance?fb=${feedbackPage + 1}`} className="inline-flex min-h-11 items-center hover:text-fg">
                   {t.next}
-                </Link>
+                </a>
               ) : (
                 <span />
               )}

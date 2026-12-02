@@ -64,11 +64,12 @@ export function watchPage(page: Page): () => string[] {
   return () => [...problems];
 }
 
-/** Opens a protected page and checks that it rendered for this account: no redirect, an h1 in main. */
+/** Opens a protected page and checks that it rendered for this account: no redirect (its query kept), an h1 in main. */
 export async function openProtected(page: Page, path: string): Promise<void> {
   const response = await page.goto(path);
   expect(response?.status(), `${path} status`).toBe(200);
-  expect(new URL(page.url()).pathname, `${path} was redirected`).toBe(path);
+  const reached = new URL(page.url());
+  expect(reached.pathname + reached.search, `${path} was redirected`).toBe(path);
   await expect(page.locator("main h1").first()).toBeVisible();
   await page.waitForLoadState("networkidle");
 }

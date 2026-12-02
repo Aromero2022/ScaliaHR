@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { ScrollRegion } from "./scroll-region";
 
 // D43: each row is rendered once, in one markup for both layouts (D36, the
 // user's decision of 2026-11-28). From 768 px it lays out as a table
@@ -43,8 +44,8 @@ export function Table<Row>({
   }
 
   return (
-    // relative: visually hidden text (absolute) is contained here instead of widening the page; the scroller exists from 768 px.
-    <div className="relative md:overflow-x-auto">
+    // D59 (PR 7): the scroller, focusable while it scrolls (scroll-region.tsx).
+    <ScrollRegion label={caption}>
       <div role="table" aria-label={caption} className="w-full text-left text-sm md:table md:border-collapse">
         <div role="rowgroup" className="sr-only md:not-sr-only md:table-header-group">
           <div role="row" className="text-xs font-medium uppercase tracking-wider text-fg-subtle md:table-row md:border-b md:border-line">
@@ -74,6 +75,6 @@ export function Table<Row>({
           ))}
         </div>
       </div>
-    </div>
+    </ScrollRegion>
   );
 }

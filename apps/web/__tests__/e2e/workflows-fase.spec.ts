@@ -21,8 +21,8 @@
 // and the accounts' choices, before and after the run.
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { expectNoWcagViolations } from "./support/axe";
-import { e2eAccounts, registerSecret, storageStatePath } from "./support/env";
-import { closedNotice, emailOf, outcome, startRequestAs } from "./support/local-stack";
+import { registerSecret, storageStatePath } from "./support/env";
+import { closedNotice, emailOf, outcome, startRequestAs, userEmail } from "./support/local-stack";
 import { layoutProblems, openProtected, watchPage, type LayoutReport } from "./support/pages";
 
 const CODE = "e2e-fase";
@@ -243,14 +243,13 @@ test.describe.serial("Fase 10 de punta a punta, en local con el worker (D59, PR 
 
   test("ella inicia una solicitud; el jefe recibe el aviso crítico por correo y push, y la aprueba desde «Tomar acción»", async ({ browser }) => {
     test.setTimeout(150_000);
-    const { accounts } = e2eAccounts();
     first = await startRequestAs(EMPLEADA, CODE, EMPLEADA);
 
     // The critical notice reaches the manager on both channels; it has no unsubscribe link.
     const assigned = await delivered(first, "workflow.assigned", JEFE, 1);
     expect([outcome(assigned.email), outcome(assigned.push)]).toEqual(["sent", "sent"]);
     const email = await emailOf(assigned.email.id);
-    expect(email?.to).toEqual([accounts.jefe.email]);
+    expect(email?.to).toEqual([await userEmail(JEFE)]);
     expect(email?.listUnsubscribe).toBeNull();
     expect(email?.text).not.toContain("/unsubscribe?t=");
 
@@ -276,7 +275,6 @@ test.describe.serial("Fase 10 de punta a punta, en local con el worker (D59, PR 
 
   test("devolución, desuscripción desde el correo, reenvío y rechazo desde «Tomar acción»", async ({ browser }) => {
     test.setTimeout(240_000);
-    const { accounts } = e2eAccounts();
     second = await startRequestAs(EMPLEADA, CODE, EMPLEADA);
     expect(second).not.toBe(first);
     await delivered(second, "workflow.assigned", JEFE, 1);
@@ -297,7 +295,7 @@ test.describe.serial("Fase 10 de punta a punta, en local con el worker (D59, PR 
       const token = link ? new URL(link).searchParams.get("t") : null;
       if (token) registerSecret(token);
       expect(Boolean(token), "the email's unsubscribe link").toBe(true);
-      expect(email?.to).toEqual([accounts.empleada.email]);
+      expect(email?.to).toEqual([await userEmail(EMPLEADA)]);
       expect(email?.listUnsubscribe?.startsWith("<http://acme-corp.localhost:3000/unsubscribe/one-click?t="), "List-Unsubscribe, one click").toBe(true);
 
       // Without a session: the page asks, the keyboard confirms, and the token leaves the address bar.
@@ -338,7 +336,7 @@ test.describe.serial("Fase 10 de punta a punta, en local con el worker (D59, PR 
       await actFromHome(jefe.page, "Rechazar", "No aplica este periodo.");
       const rejected = await delivered(second, "workflow.rejected", EMPLEADA, 1);
       expect([outcome(rejected.email), outcome(rejected.push)]).toEqual(["sent", "sent"]);
-      expect((await emailOf(rejected.email.id))?.to).toEqual([accounts.empleada.email]);
+      expect((await emailOf(rejected.email.id))?.to).toEqual([await userEmail(EMPLEADA)]);
 
       // Her request's page: rejected, with the whole history, and nothing left to do.
       await openProtected(empleada.page, `/inbox/${second}`);
