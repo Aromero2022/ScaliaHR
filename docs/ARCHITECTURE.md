@@ -3069,6 +3069,56 @@ machine):**
             out a leak. It is to be investigated with a heap profile under
             the full load before Phase 23 (ROADMAP, Fase 9c, its pending
             items).
+        - **Phase 10 closing run (2026-12-02, `d36-fase10-ab`): it counts,
+          and `main` does not pass.**
+          - **Setup.** A ae25e87, B `main` 4763e0b (#105's merge), sequence
+            ABBABAAB, the full-run values of RUNBOOK section 9 unchanged.
+            The eight measured passes ran from 12:57 to 14:22 UTC, with a
+            warm-up at each change of tree.
+          - **Machine.** Intel(R) Xeon(R) Processor @ 2.30GHz, 2,300 MHz,
+            4 vCPU, 16,473,200 kB: 116 kB less than the 9c reference line,
+            both 15.7 GiB.
+          - **Images.** Built on the public ECR mirror of `node:22-alpine`,
+            with this network's proxy CA added in a local base image, and
+            `BUILD_PROXY` (RUNBOOK section 9, «Imagen base»).
+
+          | Pass | Tree | p95 steady | Median | Requests/s | Failed | Checks | k6 exit | Web CPU | Web memory |
+          |---|---|---|---|---|---|---|---|---|---|
+          | 1 | A | 140 ms | 51 ms | 34.87 | 0 % | 100 % | 0 | 75 % | 456 MiB |
+          | 2 | B | 1,360 ms | 243 ms | 34.53 | 0 % | 100 % | 99 | 108 % | 3,224 MiB |
+          | 3 | B | 3,773 ms | 1,292 ms | 33.86 | 0 % | 100 % | 99 | 114 % | 2,011 MiB |
+          | 4 | A | 151 ms | 50 ms | 35.00 | 0 % | 100 % | 0 | 73 % | 538 MiB |
+          | 5 | B | 348 ms | 86 ms | 34.85 | 0 % | 100 % | 0 | 92 % | 1,525 MiB |
+          | 6 | A | 112 ms | 44 ms | 34.90 | 0 % | 100 % | 0 | 69 % | 423 MiB |
+          | 7 | A | 114 ms | 43 ms | 34.87 | 0 % | 100 % | 0 | 67 % | 450 MiB |
+          | 8 | B | 2,105 ms | 303 ms | 34.37 | 0 % | 100 % | 99 | 108 % | 2,108 MiB |
+
+          - **Validity.** ae25e87 kept its four passes under 500 ms (112 to
+            151 ms), so the machine serves and the run counts. That is above
+            its 83 to 94 ms of `d36-main-ab` on the same model string; the
+            cause is not measured.
+          - **Result.** `main` fails the 500 ms criterion in three of its four
+            passes, with the web process saturated (92 to 114 % web CPU). No
+            pass had failed pages or checks, and no page showed another
+            tenant's employees.
+          - **Statistics.** ln(B/A) per pair: +2.277 and +3.218 (ABBA),
+            +1.139 and +2.914 (BAAB). Mean +2.387 (ratio 10.88); pooled SD
+            within the two orders of a pair 1.087 with 2 degrees of freedom,
+            SE 0.544. The 95 % interval with t(2) = 4.303 is +0.048 to +4.726.
+          - **Memory.** `main`'s web memory was 1,525 to 3,224 MiB, against
+            9c's 883 to 1,674 MiB; three of its four passes are above that
+            range. ae25e87's was 423 to 538 MiB.
+          - **Warm-ups (unmeasured).**
+            - `main`: 4,876, 1,168 and 573 ms.
+            - ae25e87: 187, 189 and 139 ms.
+          - **What is not measured.** The cause is not measured. `main` at 9c's
+            closing (e2c9d29) passed at 236 to 374 ms with 83 to 89 % web CPU.
+            This run is consistent with Phase 10 adding per-request work
+            that takes the web process over its saturation, but that is not
+            shown. Under this decision's rules the Phase 10 closing run is
+            not approved, and an investigation is open until its cause is
+            written here or the user accepts the new level with a decision
+            noted here.
       - "The last ten commits" are counted when the pull request's
         verification table is filled, that is, when the CI of its head
         finishes.
