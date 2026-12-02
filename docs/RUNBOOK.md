@@ -295,7 +295,7 @@ Las solicitudes se crean con el motor real, con las funciones de D59 y no con IN
 
 Al terminar, el script comprueba esos números y esa bitácora. Si algo no cuadra, borra lo que alcanzó a crear y se detiene sin imprimir contraseñas.
 
-No se borra sola. Si la corres otra vez, primero limpia lo suyo y luego lo crea de nuevo, con contraseñas nuevas.
+No se borra sola. Si la corres otra vez, primero limpia lo suyo y luego lo crea de nuevo, con contraseñas nuevas. Si falla o la interrumpes con Ctrl+C, borra lo que alcanzó a crear. Si la interrumpes dos veces, sale de inmediato: corre después `npm run demo:pasada:limpiar`.
 
 ### 12.2 Desde cero en Windows
 
@@ -362,7 +362,7 @@ Hoy la app local solo se abre en `localhost`. Desde otra máquina de la wifi no 
 - el contenedor web publica el puerto 3000 solo en `127.0.0.1` (D4);
 - el navegador llama a Supabase en `http://localhost:54321`, una dirección fija en el build;
 - el tenant se resuelve por `<slug>.localhost`, y una IP no lo resuelve;
-- la cookie del código de empresa es `Secure`, y por http en una IP el navegador la descarta.
+- la cookie del código de empresa es `Secure` en el build de producción que corre el contenedor, y por http en una IP el navegador la descarta.
 
 Abrirla en la wifi cambia configuración y código. Esa decisión está pendiente en #105, con sus riesgos.
 
@@ -388,9 +388,9 @@ Abrirla en la wifi cambia configuración y código. Esa decisión está pendient
 npm run demo:pasada:limpiar
 ```
 
-Borra solo lo que creó `demo:pasada`: las cuatro cuentas con sus sesiones y factores, los dos workflows y sus solicitudes, con su bitácora, sus asignaciones y sus avisos. Lo demás que hayas cambiado durante la pasada se queda, por ejemplo una preferencia en «Avisos» o un dato de un perfil, igual que las entradas de la bitácora de los logins.
+Borra solo lo que creó `demo:pasada`: las cuatro cuentas con sus sesiones y factores, y los cuatro workflows `pasada-*` con sus solicitudes, su bitácora, sus asignaciones y sus avisos. Lo demás que hayas cambiado durante la pasada se queda, por ejemplo una preferencia en «Avisos» o un dato de un perfil. También se quedan las entradas de la bitácora de auditoría: los logins y la configuración de los workflows.
 
-Antes de `npm run e2e`, limpia la pasada. El e2e usa a las mismas personas del tenant demo, y su preparación se detiene si ya tienen otra cuenta. Por lo mismo, `demo:pasada` se detiene si hay cuentas del e2e de una corrida en curso o que no terminó.
+Antes de `npm run e2e`, limpia la pasada. El e2e usa a las mismas personas del tenant demo, y su preparación se detiene si ya tienen otra cuenta. Por lo mismo, `demo:pasada` se detiene sin borrar nada si hay cuentas del e2e de una corrida en curso o que no terminó, o si esas personas tienen otra cuenta.
 
 La prueba de integración de `demo:pasada` (`demo-pasada.test.ts`) crea y limpia lo mismo. No corras la integración a la mitad de una pasada: al terminar, borra lo que hayas creado. Vuelve a correr `npm run demo:pasada` después.
 

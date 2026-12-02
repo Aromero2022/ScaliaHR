@@ -2,20 +2,24 @@
 // LOCAL stack only.
 //   npm run demo:pasada            node scripts/demo-pasada.mjs crear
 //   npm run demo:pasada:limpiar    node scripts/demo-pasada.mjs limpiar
-// With no more arguments it reads the stack from `supabase status`; the
-// integration test passes <db-url> <supabase-url> <service-role-key> <anon-key>.
+// With no more arguments it reads the stack from `supabase status` and the
+// prisma_app password from .env.docker; the integration test passes
+//   crear <db-url> <prisma-app-db-url> <supabase-url> <service-role-key> <anon-key>
+//   limpiar <db-url>
 //
-// `crear` first removes what an earlier run left, then creates four accounts
+// `crear` refuses while another account holds its people (an e2e run), then
+// removes what an earlier pasada left and creates four accounts
 // @pasada.scaliahr.test linked to people of the demo tenant, and pending
 // requests through the D59 engine (workflow_publish, workflow_start and the
 // actions), never with INSERTs into requests. The passwords and the admin's
 // TOTP secret are printed once, to the terminal; nothing is written to a file.
-// It never removes itself. `limpiar` removes only what `crear` made.
+// On success the pasada stays until `limpiar`; on a failure or Ctrl+C, `crear`
+// removes what it made. `limpiar` removes only what `crear` made.
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { generateSync } from "otplib";
 import { assertLocalStack } from "../load/seed.mjs";
@@ -51,14 +55,22 @@ export function parseStatusEnv(text) {
   return { dbUrl: values.DB_URL, supabaseUrl: values.API_URL, serviceKey: values.SERVICE_ROLE_KEY, anonKey: values.ANON_KEY };
 }
 
+/** `supabase status`, with the CLI on the PATH or the version scripts/e2e.sh pins. On Windows, run it inside WSL 2 (RUNBOOK §12.2). */
 function supabaseStatus() {
   const args = ["status", "--output", "env"];
+  const options = { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"], timeout: 120_000 };
+  const failed = (error) =>
+    new Error(`supabase status failed (${error?.code ?? error?.status ?? "unknown"}): is the local stack up (npm run local:up)?`, { cause: error });
   try {
-    return execFileSync("supabase", args, { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] });
+    return execFileSync("supabase", args, options);
   } catch (error) {
-    if (error?.code !== "ENOENT") throw new Error("supabase status failed: is the local stack up (npm run local:up)?");
+    if (error?.code !== "ENOENT") throw failed(error);
   }
-  return execFileSync("npx", ["--yes", `supabase@${SUPABASE_CLI_VERSION}`, ...args], { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] });
+  try {
+    return execFileSync("npx", ["--yes", `supabase@${SUPABASE_CLI_VERSION}`, ...args], options);
+  } catch (error) {
+    throw failed(error);
+  }
 }
 
 async function auth(supabaseUrl, apiKey, route, { method = "POST", token, body } = {}) {
@@ -67,11 +79,16 @@ async function auth(supabaseUrl, apiKey, route, { method = "POST", token, body }
     headers: { apikey: apiKey, Authorization: `Bearer ${token ?? apiKey}`, "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
     redirect: "error",
+    signal: AbortSignal.timeout(15_000),
   });
   const text = await res.text();
   // Only the status: the body of some of these calls holds tokens or the TOTP secret.
   if (!res.ok) throw new Error(`auth ${method} ${route.split("?")[0]} failed: ${res.status}`);
-  return text ? JSON.parse(text) : {};
+  try {
+    return text ? JSON.parse(text) : {};
+  } catch {
+    throw new Error(`auth ${method} ${route.split("?")[0]} answered something that is not JSON`);
+  }
 }
 
 /** Enrolls and verifies a TOTP factor; returns its secret and its otpauth:// link. */
@@ -136,8 +153,15 @@ export const PASADA_PENDING = {
   jefe: { ec_job_information: 3, pasada_ausencia: 1 },
 };
 
+/** Set by Ctrl+C during `crear`: the next step stops, and `crear` removes what it made. */
+let interrupted = false;
+function checkpoint() {
+  if (interrupted) throw new Error("interrupted (Ctrl+C)");
+}
+
 /** One transaction as a person, on the prisma_app connection, with the claims the app's Server Actions set (engine.ts asSession). */
 async function asPerson(app, authUid, fn) {
+  checkpoint();
   await app.query("BEGIN");
   try {
     await app.query("SELECT set_config('request.jwt.claims', $1, true)", [
@@ -324,7 +348,6 @@ export async function pasadaLeftovers(db, accountIds = []) {
             (SELECT count(*) FROM public.users WHERE auth_uid = ANY($4::uuid[]))::int AS linked,
             (SELECT count(*) FROM definitions)::int AS workflows,
             (SELECT count(*) FROM public.workflow_requests r JOIN definitions d ON d.id = r.definition_id)::int AS requests,
-            (SELECT count(*) FROM public.workflow_requests WHERE tenant_id = $1 AND object_type = 'pasada_ausencia')::int AS ausencias,
             (SELECT count(*) FROM public.notification_outbox o JOIN public.workflow_requests r ON r.id = o.workflow_request_id
                JOIN definitions d ON d.id = r.definition_id)::int AS notices`,
     [DEMO_TENANT, PASADA_CODES, `%@${PASADA_EMAIL_DOMAIN}`, accountIds],
@@ -359,7 +382,7 @@ function localStack() {
   } catch {
     throw new Error("there is no .env.docker: run npm run local:up first");
   }
-  const password = /^PRISMA_APP_PASSWORD=(.*)$/m.exec(envFile)?.[1]?.trim();
+  const password = /^PRISMA_APP_PASSWORD=(.*)$/m.exec(envFile)?.[1]?.trim().replace(/^(["'])(.*)\1$/, "$2");
   if (!password) throw new Error("PRISMA_APP_PASSWORD is not in .env.docker: run npm run local:up first");
   const app = new URL(assertLocalDbUrl(dbUrl));
   app.username = "prisma_app";
@@ -367,7 +390,13 @@ function localStack() {
   return { dbUrl, appDbUrl: app.toString(), supabaseUrl, serviceKey, anonKey };
 }
 
-/** Refuses to start while another account holds the pasada's people (an e2e run, going on or interrupted). */
+/**
+ * Refuses, before touching anything, while something else holds what the
+ * pasada needs: e2e accounts (a run going on, or one that did not finish),
+ * an account other than the pasada's own linked to one of its people, or an
+ * open request of another workflow about one of its subjects (the engine
+ * allows one open request per person and object type).
+ */
 async function assertPeopleFree(db) {
   const { rows: [e2e] } = await db.query("SELECT count(*)::int AS n FROM auth.users WHERE email LIKE $1", [`%@${E2E_EMAIL_DOMAIN}`]);
   if (e2e.n > 0) {
@@ -377,16 +406,31 @@ async function assertPeopleFree(db) {
   }
   const ids = Object.values(PASADA_ACCOUNTS).map((a) => a.userId);
   const { rows } = await db.query(
-    "SELECT id::text AS id, auth_uid FROM public.users WHERE tenant_id = $1 AND id = ANY($2::uuid[]) AND deleted_at IS NULL",
-    [DEMO_TENANT, ids],
+    `SELECT p.id::text AS id, (p.auth_uid IS NOT NULL AND coalesce(u.email, '') NOT LIKE $3) AS taken
+     FROM public.users p LEFT JOIN auth.users u ON u.id = p.auth_uid
+     WHERE p.tenant_id = $1 AND p.id = ANY($2::uuid[]) AND p.deleted_at IS NULL`,
+    [DEMO_TENANT, ids, `%@${PASADA_EMAIL_DOMAIN}`],
   );
   if (rows.length !== ids.length) throw new Error("people of the demo tenant are missing: run supabase db reset (seed.sql) first");
-  const taken = rows.filter((r) => r.auth_uid !== null);
+  const taken = rows.filter((r) => r.taken);
   if (taken.length > 0) throw new Error(`people of the demo tenant already have another account: ${taken.map((r) => r.id).join(", ")}`);
+  const types = Object.fromEntries(PASADA_WORKFLOWS.map((w) => [w.code, w.objectType]));
+  const pairs = [[PASADA_HISTORY.code, PASADA_HISTORY.subject], ...PASADA_REQUESTS].map(([code, subject]) => `${subject}|${types[code]}`);
+  const { rows: open } = await db.query(
+    `SELECT r.subject_user_id::text AS subject, r.object_type FROM public.workflow_requests r
+     JOIN public.workflow_definitions d ON d.id = r.definition_id
+     WHERE r.tenant_id = $1 AND r.status IN ('pending', 'sent_back') AND NOT (d.code = ANY($2::text[]))
+       AND r.subject_user_id::text || '|' || r.object_type = ANY($3::text[])`,
+    [DEMO_TENANT, PASADA_CODES, pairs],
+  );
+  if (open.length > 0) {
+    throw new Error(`another workflow has open requests about the pasada's subjects: ${open.map((o) => `${o.subject} (${o.object_type})`).join(", ")}`);
+  }
 }
 
 /** Creates one account with its own random password and links it to its person; returns its auth id and password. */
 async function createAccount(db, stack, spec) {
+  checkpoint();
   const password = randomBytes(18).toString("base64url");
   const user = await auth(stack.supabaseUrl, stack.serviceKey, "/admin/users", { body: { email: spec.email, password, email_confirm: true } });
   await db.query("BEGIN");
@@ -446,17 +490,17 @@ function printAccess(accounts) {
 }
 
 async function crear(stack) {
-  const db = new pg.Client({ connectionString: assertLocalStack(stack.dbUrl, stack.supabaseUrl) });
-  const app = new pg.Client({ connectionString: assertAppDbUrl(stack.appDbUrl) });
+  const db = new pg.Client({ connectionString: assertLocalStack(stack.dbUrl, stack.supabaseUrl), connectionTimeoutMillis: 10_000 });
+  const app = new pg.Client({ connectionString: assertAppDbUrl(stack.appDbUrl), connectionTimeoutMillis: 10_000 });
   await db.connect();
   try {
     try {
       await app.connect();
-    } catch {
-      throw new Error("could not connect as prisma_app: npm run local:up sets its local password");
+    } catch (error) {
+      throw new Error(`could not connect as prisma_app (${error?.message}): npm run local:up sets its local password`, { cause: error });
     }
+    await assertPeopleFree(db); // before any cleanup: a refusal never removes a pasada in use
     await cleanup(db); // what an earlier run left: the pasada is created again from scratch
-    await assertPeopleFree(db);
     try {
       const accounts = {};
       for (const [key, spec] of Object.entries(PASADA_ACCOUNTS)) accounts[key] = await createAccount(db, stack, spec);
@@ -470,18 +514,19 @@ async function crear(stack) {
       printAccess(accounts);
     } catch (error) {
       // Nothing half-made stays: without the printed passwords the accounts are of no use.
-      await cleanup(db).catch(() => {
-        console.error("::error::the cleanup after the failure failed too: run npm run demo:pasada:limpiar");
+      await cleanup(db).catch((cleanupError) => {
+        console.error(`::error::the cleanup after the failure failed too (${cleanupError?.message}): run npm run demo:pasada:limpiar`);
       });
       throw error;
     }
   } finally {
-    await Promise.all([db.end(), app.end().catch(() => {})]);
+    // Both connections close; a failure to close never hides the error above.
+    await Promise.allSettled([db.end(), app.end()]);
   }
 }
 
 async function limpiar(dbUrl) {
-  const db = new pg.Client({ connectionString: assertLocalDbUrl(dbUrl) });
+  const db = new pg.Client({ connectionString: assertLocalDbUrl(dbUrl), connectionTimeoutMillis: 10_000 });
   await db.connect();
   try {
     const done = await cleanup(db);
@@ -498,6 +543,13 @@ async function main() {
       throw new Error("usage: demo-pasada.mjs crear [<db-url> <prisma-app-db-url> <supabase-url> <service-role-key> <anon-key>]");
     }
     const [dbUrl, appDbUrl, supabaseUrl, serviceKey, anonKey] = args;
+    for (const signal of ["SIGINT", "SIGTERM"]) {
+      process.on(signal, () => {
+        if (interrupted) process.exit(130);
+        interrupted = true;
+        console.error("Interrumpido: se borra lo que se alcanzó a crear. Otra vez para salir ya (luego corre npm run demo:pasada:limpiar).");
+      });
+    }
     return crear(args.length ? { dbUrl, appDbUrl, supabaseUrl, serviceKey, anonKey } : localStack());
   }
   if (command === "limpiar") {
@@ -507,9 +559,18 @@ async function main() {
   throw new Error("usage: demo-pasada.mjs crear|limpiar …");
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+/** Run as a command (also through a symlinked checkout), not when a test imports it. */
+function isEntryPoint() {
+  try {
+    return Boolean(process.argv[1]) && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1]);
+  } catch {
+    return false;
+  }
+}
+
+if (isEntryPoint()) {
   main().catch((error) => {
-    console.error(`::error::${error.message}`);
+    console.error(`::error::${error instanceof Error ? error.message : String(error)}`);
     process.exit(1);
   });
 }
