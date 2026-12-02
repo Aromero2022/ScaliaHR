@@ -53,15 +53,16 @@ export default function PerformanceDashboard({
   const [goals, setGoals] = useState(initialGoals);
   const [feedbacks, setFeedbacks] = useState(initialFeedbacks);
   const [feedbackTotal, setFeedbackTotal] = useState(initialFeedbackTotal);
+  // The write is saved, but it could not be read back: the dashboard says so, with the request id.
+  const [stale, setStale] = useState<string | null>(null);
   const [base, setBase] = useState({ initialGoals, initialFeedbacks, initialFeedbackTotal });
   if (base.initialGoals !== initialGoals || base.initialFeedbacks !== initialFeedbacks || base.initialFeedbackTotal !== initialFeedbackTotal) {
     setBase({ initialGoals, initialFeedbacks, initialFeedbackTotal });
     setGoals(initialGoals);
     setFeedbacks(initialFeedbacks);
     setFeedbackTotal(initialFeedbackTotal);
+    setStale(null);
   }
-  // The write is saved, but it could not be read back: the dashboard says so, with the request id.
-  const [stale, setStale] = useState<string | null>(null);
   const [goalOpen, setGoalOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"goals" | "feedback">(feedbackPage > 1 ? "feedback" : "goals");
@@ -312,7 +313,7 @@ function GoalDialog({
     const result = await createGoal(new FormData(e.currentTarget));
     setPending(false);
     if ("error" in result) {
-      setError(result.error ?? null);
+      setError(result.error);
       return;
     }
     onSaved(result.goal, result.viewError);
@@ -374,7 +375,7 @@ function FeedbackDialog({
     const result = await sendFeedback(new FormData(e.currentTarget));
     setPending(false);
     if ("error" in result) {
-      setError(result.error ?? null);
+      setError(result.error);
       return;
     }
     onSaved(result.feedback, result.viewError);

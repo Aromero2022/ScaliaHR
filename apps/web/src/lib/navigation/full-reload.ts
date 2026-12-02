@@ -2,8 +2,8 @@
 // person's profile the page reads many sections again (with effective dates);
 // rendering it again in the action's response (revalidatePath) or after it
 // (router.refresh) went through the router that now and then left a segment
-// without data and waited forever. A full load reads everything fresh, as
-// mfa/enroll does after enrolling (D44). Its own module, so tests replace it.
+// without data and waited forever. A full load reads everything fresh: a full
+// navigation, as mfa/enroll does after enrolling (D44). Its own module, so tests replace it.
 //
 // What the person did is said after the load, not before it: a message shown
 // for a moment and then torn down by the reload may not be read out, and the

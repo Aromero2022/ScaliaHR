@@ -396,9 +396,19 @@ async function cleanupDemoWrites(db) {
 export const E2E_LONG_EMAIL_PERSON = "e2e07680-0000-4000-8000-000000000768";
 
 async function cleanupLongEmailPerson(db) {
-  await db.query("DELETE FROM public.group_members WHERE tenant_id = $1 AND user_id = $2", [DEMO_TENANT, E2E_LONG_EMAIL_PERSON]);
-  const { rowCount } = await db.query("DELETE FROM public.users WHERE tenant_id = $1 AND id = $2", [DEMO_TENANT, E2E_LONG_EMAIL_PERSON]);
-  return { longEmailPerson: rowCount };
+  await db.query("BEGIN");
+  let removed;
+  try {
+    await db.query("DELETE FROM public.group_members WHERE tenant_id = $1 AND user_id = $2", [DEMO_TENANT, E2E_LONG_EMAIL_PERSON]);
+    removed = (await db.query("DELETE FROM public.users WHERE tenant_id = $1 AND id = $2", [DEMO_TENANT, E2E_LONG_EMAIL_PERSON])).rowCount;
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
+  }
+  const { rows: left } = await db.query("SELECT count(*)::int AS n FROM public.users WHERE id = $1", [E2E_LONG_EMAIL_PERSON]);
+  if (left[0].n > 0) throw new Error("the long-address person was left behind");
+  return { longEmailPerson: removed };
 }
 
 async function cleanup(db) {

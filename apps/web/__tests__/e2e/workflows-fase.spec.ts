@@ -75,7 +75,7 @@ function expectWhole(report: LayoutReport, where: string, before?: LayoutReport)
   expect(report.spilled.filter((c) => !before?.spilled.includes(c)), `${where}: text wider than its box`).toEqual([]);
 }
 
-/** Reflow at 640 px (a 1280 px window at 200 % zoom) and text at 200 % at 1280 px, on the page as `open` leaves it. */
+/** Reflow at 640 px (the CSS width of a 1280 px window at 200 % zoom) and text at 200 % (the root's font size, as zoom.spec.ts) at 1280 px, on the page as `open` leaves it. */
 async function checkZoom(page: Page, where: string, open: () => Promise<void>) {
   await page.setViewportSize({ width: 640, height: 800 });
   await open();
@@ -99,7 +99,11 @@ async function delivered(requestId: string, event: string, recipient: string, co
   await expect
     .poll(
       async () => {
-        notice = await closedNotice(requestId, event, recipient).catch(() => null);
+        notice = await closedNotice(requestId, event, recipient).catch((error: unknown) => {
+          // Only "not closed yet" means wait; any other error (the database, the query) fails the test as it is.
+          if (error instanceof Error && error.message === "not closed yet") return null;
+          throw error;
+        });
         return notice?.count ?? 0;
       },
       { ...DELIVERY, message: `${event}: the worker closes the notice's email and push rows` },

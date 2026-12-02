@@ -18,6 +18,13 @@ import { FEEDBACK_COLUMNS, GOAL_COLUMNS, feedbackRow, goalRow, type FeedbackRow,
 // state; a read back that fails never makes the saved write an error.
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
+/** A refused or failed action: the message to show (safeError's with its request id where it failed). */
+type ActionError = { error: string };
+/** A saved goal: the row read back, or, when that read failed, why (the goal itself is saved). */
+export type GoalSaved = { success: true; goal: GoalRow | null; viewError: string | null };
+/** A sent feedback, the same. */
+export type FeedbackSaved = { success: true; feedback: FeedbackRow | null; viewError: string | null };
+
 async function savedGoal(supabase: Supabase, id: string): Promise<{ goal: GoalRow | null; viewError: string | null }> {
   const stale = messages.performance.viewStale;
   try {
@@ -46,7 +53,7 @@ async function savedFeedback(
   }
 }
 
-export async function createGoal(formData: FormData) {
+export async function createGoal(formData: FormData): Promise<ActionError | GoalSaved> {
   const limited = await limitWrite();
   if (limited) return { error: limited };
 
@@ -87,7 +94,7 @@ export async function createGoal(formData: FormData) {
   return { success: true, ...(await savedGoal(supabase, inserted.id as string)) };
 }
 
-export async function sendFeedback(formData: FormData) {
+export async function sendFeedback(formData: FormData): Promise<ActionError | FeedbackSaved> {
   const limited = await limitWrite();
   if (limited) return { error: limited };
 

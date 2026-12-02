@@ -57,9 +57,15 @@ async function cleanupDemoOwners(): Promise<void> {
 }
 
 afterAll(async () => {
-  await cleanupDemoOwners();
-  await world.cleanup();
-  await db.end();
+  try {
+    await cleanupDemoOwners();
+  } finally {
+    try {
+      await world.cleanup();
+    } finally {
+      await db.end();
+    }
+  }
 });
 
 function deterministicEmployeeId(authId: string): string {

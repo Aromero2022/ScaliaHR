@@ -21,6 +21,8 @@ function localUrl(name: "E2E_DB_URL" | "E2E_MAILPIT_URL"): string {
 
 export async function withDb<T>(fn: (db: pg.Client) => Promise<T>): Promise<T> {
   const db = new pg.Client({ connectionString: localUrl("E2E_DB_URL") });
+  // An idle connection's error fails the call in progress, not the whole run.
+  db.on("error", () => {});
   await db.connect();
   try {
     return await fn(db);
@@ -97,12 +99,17 @@ export async function emailOf(outboxId: string): Promise<Email | null> {
   const found = (await search.json()) as { messages: { ID: string; MessageID: string }[] };
   const summary = found.messages.find((m) => m.MessageID.startsWith(outboxId));
   if (!summary) return null;
+  const json = async <T>(path: string): Promise<T> => {
+    const response = await fetch(`${base}${path}`, { redirect: "error" });
+    if (!response.ok) throw new Error(`Mailpit ${path.split("/").slice(0, 4).join("/")} answered ${response.status}`);
+    return (await response.json()) as T;
+  };
   const [message, headers] = await Promise.all([
-    fetch(`${base}/api/v1/message/${summary.ID}`, { redirect: "error" }).then((r) => r.json() as Promise<{ To: { Address: string }[]; Subject: string; Text: string }>),
-    fetch(`${base}/api/v1/message/${summary.ID}/headers`, { redirect: "error" }).then((r) => r.json() as Promise<Record<string, string[]>>),
+    json<{ To: { Address: string }[] | null; Subject: string; Text: string }>(`/api/v1/message/${summary.ID}`),
+    json<Record<string, string[]>>(`/api/v1/message/${summary.ID}/headers`),
   ]);
   return {
-    to: message.To.map((t) => t.Address),
+    to: (message.To ?? []).map((t) => t.Address),
     subject: message.Subject,
     text: message.Text,
     listUnsubscribe: headers["List-Unsubscribe"]?.[0] ?? null,
