@@ -263,7 +263,8 @@ describe("the preferences' Server Actions and read (D59, PR 4)", () => {
       [a.id],
     );
     expect(audit).toEqual([{ action: "NOTIFICATION_PREFERENCES_UPDATED", user_id: other.userId }]);
-    expect(revalidatePath).toHaveBeenCalledWith("/profile/notifications");
+    // PR 7: no revalidation (D59): the form shows what was chosen, and the page reads fresh next time.
+    expect(revalidatePath).not.toHaveBeenCalled();
 
     for (const bad of [
       [{ eventType: "workflow.assigned", channel: "email", choice: "off" }],
@@ -290,6 +291,7 @@ describe("the preferences' Server Actions and read (D59, PR 4)", () => {
       error: messages.notifications.invalidInput,
     });
     expect(await saveNotificationDefaults(defaults)).toEqual({});
+    expect(revalidatePath).not.toHaveBeenCalled();
     expect((await rows(a.id)).filter((r) => r.user_id === null && r.event_type === "workflow.commented")).toEqual([
       { user_id: null, event_type: "workflow.commented", channel: "email", enabled: false },
     ]);

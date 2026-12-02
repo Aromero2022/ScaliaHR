@@ -1,6 +1,5 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { can } from "@/lib/authz/can";
 import { writeAuditLog } from "@/lib/audit/log";
@@ -65,7 +64,7 @@ export async function updateTenantRateLimit(input: unknown): Promise<{ error?: s
     diff: { action, max_tokens: maxTokens, window_seconds: windowSeconds },
   });
 
-  revalidatePath("/admin-center");
+  // PR 7: no revalidation; the form shows what was saved (rate-limit-settings.tsx), the page reads fresh next time.
   return {};
 }
 
@@ -107,6 +106,6 @@ export async function saveNotificationDefaults(input: unknown): Promise<{ error?
     entity: "notification_preferences",
     diff: { defaults: parsed.data },
   });
-  revalidatePath("/admin-center/notifications");
+  // PR 7: no revalidation; the form already shows what was chosen, as the person's own (saveMyNotificationPreferences).
   return {};
 }

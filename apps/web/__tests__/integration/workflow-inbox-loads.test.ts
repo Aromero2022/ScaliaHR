@@ -175,6 +175,9 @@ describe("the inbox's reads per role and state (D59, PR 3)", () => {
       for (const row of inbox.data?.rows ?? []) {
         const detail = await loadRequest(user.userId, row.id);
         expect(row.actions, `${user.email} on ${row.id === pendingId ? "pending" : "sent back"}`).toEqual(detail.data?.actions);
+        // PR 7: an action answers with the detail, and the list takes its role and moment from it.
+        expect(detail.data?.role, user.email).toBe(row.role);
+        expect(detail.data?.updatedAt, user.email).toBe(row.updatedAt);
         compared += 1;
         if (row.actions.length > 0) withActions += 1;
       }

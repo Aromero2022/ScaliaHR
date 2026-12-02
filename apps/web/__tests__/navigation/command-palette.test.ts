@@ -27,6 +27,13 @@ vi.mock("@/app/(protected)/inbox/actions", () => ({
   actOnRequest: (...a: unknown[]) => server.actOnRequest(...a),
 }));
 
+// PR 7: what the palette tells the page under it, before its own toast (request-acted.ts).
+const announced = vi.fn();
+vi.mock("@/components/workflows/request-acted", async () => {
+  const actual = await vi.importActual<typeof import("@/components/workflows/request-acted")>("@/components/workflows/request-acted");
+  return { ...actual, announceRequestActed: (...a: Parameters<typeof actual.announceRequestActed>) => announced(...a) };
+});
+
 const { CommandPalette } = await import("@/components/navigation/command-palette");
 const { ToastProvider } = await import("@/components/ui/toast");
 
@@ -67,7 +74,7 @@ beforeAll(() => {
 beforeEach(async () => {
   vi.clearAllMocks();
   server.listMyPending.mockResolvedValue({ success: true, data: { items: [APPROVER, INITIATOR, CC], truncated: false } });
-  server.actOnRequest.mockResolvedValue({ success: true, data: { status: "approved" } });
+  server.actOnRequest.mockResolvedValue({ success: true, data: { status: "approved", request: null, viewError: null } });
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -207,7 +214,12 @@ describe("⌘K: «Mis pendientes» (D59, PR 5)", () => {
       expect(heading()?.textContent).toBe(inbox.dialogs.approve);
       expect(server.actOnRequest).toHaveBeenCalledTimes(1);
       expect(server.actOnRequest).toHaveBeenCalledWith("approve", { requestId: APPROVER.id, comment: "Todo en orden." });
-      await act(async () => answer({ success: true, data: { status: "approved" } }));
+      let toastWhenAnnounced: string | null = "unset";
+      announced.mockImplementation(() => (toastWhenAnnounced = toastText()));
+      await act(async () => answer({ success: true, data: { status: "approved", request: null, viewError: null } }));
+      // PR 7: the page under the palette is told first (it renders nothing again), and the toast comes after.
+      expect(announced).toHaveBeenCalledWith({ requestId: APPROVER.id, action: "approve", status: "approved", request: null });
+      expect(toastWhenAnnounced).toBe("");
       expect(isOpen()).toBe(false);
       expect(toastText()).toContain(inbox.done.approve);
       // What had the focus is gone with the view: the focus goes to the content.
@@ -226,6 +238,8 @@ describe("⌘K: «Mis pendientes» (D59, PR 5)", () => {
     expect(dialog().querySelector("[role=alert]")?.textContent).toBe("Esta solicitud no espera una acción tuya. Código: req-9");
     expect(isOpen()).toBe(true);
     expect(toastText()).toBe("");
+    // Nothing was saved: the page under the palette is told nothing.
+    expect(announced).not.toHaveBeenCalled();
     expect(server.listMyPending).toHaveBeenCalledTimes(2);
     expect(document.activeElement).toBe(dialog().querySelector("button[type=submit]"));
     expect(server.actOnRequest).toHaveBeenCalledWith("send_back", { requestId: APPROVER.id });

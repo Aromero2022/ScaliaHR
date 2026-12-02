@@ -26,6 +26,7 @@ vi.mock("next/link", () => ({
 import { TakeActionList } from "@/components/workflows/take-action-list";
 import { TAKE_ACTION_TITLE_ID } from "@/components/workflows/take-action-frame";
 import { ToastProvider } from "@/components/ui/toast";
+import { announceRequestActed } from "@/components/workflows/request-acted";
 import type { TakeActionGroup, TakeActionItem } from "@/lib/workflows/take-action";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -219,6 +220,20 @@ describe("«Tomar acción» grouped by request type (D59, PR 6b)", () => {
     await show([], 0, true);
     expect(container.textContent).toContain("Tus demás solicitudes por aprobar están en Mis pendientes.");
     expect(container.querySelector('a[href="/inbox"]')).not.toBeNull();
+  });
+
+  it("PR 7: ⌘K approving one of its requests takes it out and the count goes down, with no toast of its own; a comment leaves it", async () => {
+    await show([jobs(3)]);
+    await openGroup(/^Cambios de puesto/);
+    await act(async () => announceRequestActed({ requestId: item(2).id, action: "comment", status: "pending", request: null }));
+    expect(toggles()[0].textContent).toBe("Cambios de puesto · 3");
+    await act(async () => announceRequestActed({ requestId: item(2).id, action: "approve", status: "approved", request: null }));
+    expect(toggles()[0].textContent).toBe("Cambios de puesto · 2");
+    expect(container.textContent).not.toContain("Sobre Persona 2");
+    expect(toastText()).toBe("");
+    // One it does not hold changes nothing.
+    await act(async () => announceRequestActed({ requestId: "5f6b6a3e-2c1d-4b5a-9e8f-1a2b3c4d5e6f", action: "approve", status: "approved", request: null }));
+    expect(toggles()[0].textContent).toBe("Cambios de puesto · 2");
   });
 
   it("a new read from the server that already left the request out is not counted twice", async () => {

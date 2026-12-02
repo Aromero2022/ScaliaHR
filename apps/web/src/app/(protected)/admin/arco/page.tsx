@@ -5,7 +5,8 @@ import { can } from "@/lib/authz/can";
 import Link from "next/link";
 import { z } from "zod";
 import ArcoPanel from "./arco-panel";
-import { calendarDateIn, formatDateOnly, formatInstant } from "@/lib/format/dates";
+import { calendarDateIn } from "@/lib/format/dates";
+import { ARCO_COLUMNS, arcoRow } from "@/lib/arco/rows";
 import { getTenantTimeZone } from "@/lib/tenant/get-tenant-time-zone";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { PageLoadError } from "@/components/ui/load-error";
@@ -44,10 +45,7 @@ export default async function ArcoPage({
   const supabase = await createClient();
   const { data: requests, count, error } = await supabase
     .from("arco_requests")
-    .select(
-      "*, requester:users!arco_requests_requester_id_fkey(first_name, last_name), subject:users!arco_requests_subject_id_fkey(first_name, last_name, email)",
-      { count: "exact" }
-    )
+    .select(ARCO_COLUMNS, { count: "exact" })
     .order("created_at", { ascending: false })
     .range((page - 1) * ARCO_PAGE_SIZE, page * ARCO_PAGE_SIZE - 1);
   // D45: the request list is the page; if it cannot be read, nothing else is shown.
@@ -60,30 +58,7 @@ export default async function ArcoPage({
   // A request is overdue once its due date has passed in that zone.
   const { timeZone } = await getTenantTimeZone(claims.tenantId);
   const today = calendarDateIn(timeZone);
-  const rows = (requests ?? []).map((r) => {
-    const req = r.requester as { first_name: string; last_name: string } | null;
-    const sub = r.subject as {
-      first_name: string;
-      last_name: string;
-      email: string;
-    } | null;
-    return {
-      id: r.id as string,
-      requestType: r.request_type as string,
-      status: r.status as string,
-      description: r.description as string,
-      resolutionNotes: r.resolution_notes as string | null,
-      exportHash: r.export_hash as string | null,
-      dueLabel: formatDateOnly(r.due_date as string),
-      completedLabel: r.completed_at ? formatInstant(r.completed_at as string, timeZone, { withTime: false }) : null,
-      createdLabel: formatInstant(r.created_at as string, timeZone, { withTime: false }),
-      isOverdue: (r.status === "pending" || r.status === "in_progress") && (r.due_date as string) < today,
-      requesterName: req ? `${req.first_name} ${req.last_name}` : "—",
-      subjectName: sub ? `${sub.first_name} ${sub.last_name}` : "—",
-      subjectEmail: sub?.email ?? "—",
-      subjectId: r.subject_id as string,
-    };
-  });
+  const rows = (requests ?? []).map((r) => arcoRow(r, timeZone, today));
 
   return (
     <div className="space-y-6">

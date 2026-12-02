@@ -1,7 +1,6 @@
 "use server";
 
 import { z } from "zod";
-import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getClaims } from "@/lib/supabase/claims";
 import { writeAuditLog } from "@/lib/audit/log";
@@ -10,6 +9,9 @@ import { createHash } from "crypto";
 import { safeError } from "@/lib/errors/safe-error";
 import { limitWrite } from "@/lib/rate-limit";
 import { currentUserOrError } from "@/lib/auth/current-user";
+import { getTenantTimeZone } from "@/lib/tenant/get-tenant-time-zone";
+import { messages } from "@/lib/i18n/es-MX";
+import { ARCO_COLUMNS, arcoRow, type ArcoRow } from "@/lib/arco/rows";
 
 // D46: guid, not uuid. The seed's ids (e0000000-…, 5c000000-…, aa100000-…) are
 // not RFC 4122, and z.uuid() refused them, so nothing could be saved on demo data.
@@ -18,6 +20,29 @@ const idSchema = z.guid();
 type ActionResult<T = unknown> =
   | { success: true; data: T }
   | { success: false; error: string };
+
+/**
+ * D59 (PR 7): no action here revalidates a path. A revalidation makes Next
+ * render the panel's page again in the action's response, and its router now
+ * and then left a segment without data and waited forever: the panel's
+ * transition never ended and every button stayed disabled. Each action reads
+ * its request back and answers with its row, and the panel shows that.
+ */
+type Saved = { row: ArcoRow | null; viewError: string | null };
+
+/** The request as the panel shows it, read back after the write; a failed read never makes the saved write an error. */
+async function savedRow(ctx: { supabase: Awaited<ReturnType<typeof createClient>>; tenantId: string }, id: string): Promise<Saved> {
+  const stale = messages.arco.viewStale;
+  try {
+    const { data, error } = await ctx.supabase.from("arco_requests").select(ARCO_COLUMNS).eq("id", id).maybeSingle();
+    if (error) return { row: null, viewError: await safeError("arco.saved_row", error, stale) };
+    if (!data) return { row: null, viewError: await safeError("arco.saved_row_missing", new Error("not readable after the write"), stale) };
+    const { timeZone } = await getTenantTimeZone(ctx.tenantId);
+    return { row: arcoRow(data, timeZone), viewError: null };
+  } catch (error) {
+    return { row: null, viewError: await safeError("arco.saved_row", error, stale) };
+  }
+}
 
 /** The actor of the action, or the message to return (D45: a failed read is not "No autenticado"). */
 async function getActorContext() {
@@ -41,7 +66,7 @@ const createArcoSchema = z.object({
 
 export async function createArcoRequest(
   input: z.input<typeof createArcoSchema>
-): Promise<ActionResult<{ id: string }>> {
+): Promise<ActionResult<{ id: string } & Saved>> {
   const limited = await limitWrite();
   if (limited) return { success: false, error: limited };
 
@@ -85,8 +110,7 @@ export async function createArcoRequest(
     diff: parsed.data,
   });
 
-  revalidatePath("/admin/arco");
-  return { success: true, data: { id: data.id } };
+  return { success: true, data: { id: data.id, ...(await savedRow(ctx, data.id)) } };
 }
 
 // ─── Process ARCO Request ─────────────────────────────────────
@@ -99,7 +123,7 @@ const processArcoSchema = z.object({
 
 export async function processArcoRequest(
   input: z.input<typeof processArcoSchema>
-): Promise<ActionResult<{ id: string; exportHash?: string }>> {
+): Promise<ActionResult<{ id: string; exportHash?: string } & Saved>> {
   const limited = await limitWrite();
   if (limited) return { success: false, error: limited };
 
@@ -149,8 +173,7 @@ export async function processArcoRequest(
       diff: { resolutionNotes: parsed.data.resolutionNotes },
     });
 
-    revalidatePath("/admin/arco");
-    return { success: true, data: { id: request.id } };
+    return { success: true, data: { id: request.id, ...(await savedRow(ctx, request.id)) } };
   }
 
   // ── Approve: handle by type ──
@@ -217,8 +240,7 @@ export async function processArcoRequest(
     diff: { requestType: request.request_type, exportHash },
   });
 
-  revalidatePath("/admin/arco");
-  return { success: true, data: { id: request.id, exportHash } };
+  return { success: true, data: { id: request.id, exportHash, ...(await savedRow(ctx, request.id)) } };
 }
 
 // ─── Export user data (download JSON) ─────────────────────────

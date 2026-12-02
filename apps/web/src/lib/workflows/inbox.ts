@@ -8,6 +8,7 @@
 import "server-only";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { formatInstant } from "@/lib/format/dates";
 import type { WorkflowAction, WorkflowRequestStatus } from "./engine";
 import type { TypedTakeActionItem } from "./take-action";
 
@@ -55,12 +56,52 @@ export interface RequestDetail {
   subjectName: string;
   initiatorName: string;
   status: WorkflowRequestStatus;
+  /** The role that puts it in the person's inbox now (the list's «Tu papel»), or null when nothing of it waits on them. */
+  role: InboxRole | null;
   createdAt: string;
+  updatedAt: string;
   /** Only CC on this request: RLS gives them no log, and the page says why. */
   ccOnly: boolean;
   log: RequestLogEntry[];
   /** What the session's user may do on it now, the primary one first; the engine checks it again. */
   actions: InboxActionName[];
+}
+
+/**
+ * PR 7: a request as the browser shows it, its moments already as text in the
+ * tenant's zone (D42), with the ISO instant kept for <time dateTime>. The
+ * request's page renders it, and an action (actOnRequest) answers with it, read
+ * again after the engine saved: nothing renders the page again in the
+ * action's response (D59, PR 7).
+ */
+export interface RequestView {
+  id: string;
+  title: string;
+  subjectName: string;
+  initiatorName: string;
+  status: WorkflowRequestStatus;
+  role: InboxRole | null;
+  startedLabel: string;
+  updatedLabel: string;
+  ccOnly: boolean;
+  log: (RequestLogEntry & { createdLabel: string })[];
+  actions: InboxActionName[];
+}
+
+export function requestView(detail: RequestDetail, timeZone: string): RequestView {
+  return {
+    id: detail.id,
+    title: detail.title,
+    subjectName: detail.subjectName,
+    initiatorName: detail.initiatorName,
+    status: detail.status,
+    role: detail.role,
+    startedLabel: formatInstant(detail.createdAt, timeZone),
+    updatedLabel: formatInstant(detail.updatedAt, timeZone),
+    ccOnly: detail.ccOnly,
+    log: detail.log.map((entry) => ({ ...entry, createdLabel: formatInstant(entry.createdAt, timeZone) })),
+    actions: detail.actions,
+  };
 }
 
 const Status = z.enum(["pending", "sent_back", "approved", "rejected", "cancelled"]);
@@ -360,6 +401,7 @@ export async function loadRequest(userId: string, requestId: string): Promise<Re
   const mine = parse(AssignmentRow, mineData, "inbox.my_assignments_shape");
   if (mine.failure) return mine;
   const ccOnly = request.initiator_user_id !== userId && mine.data.length > 0 && mine.data.every((a) => a.kind === "cc");
+  const live = mine.data.filter((a) => a.released_at === null);
 
   const { data: logData, error: logError } = await supabase
     .from("workflow_actions")
@@ -387,7 +429,9 @@ export async function loadRequest(userId: string, requestId: string): Promise<Re
       subjectName: nameOf.data(request.subject_user_id),
       initiatorName: nameOf.data(request.initiator_user_id),
       status: request.status,
+      role: roleOn(request, userId, live),
       createdAt: request.created_at,
+      updatedAt: request.updated_at,
       ccOnly,
       log: log.data.map((e) => ({
         id: e.id,
@@ -397,7 +441,7 @@ export async function loadRequest(userId: string, requestId: string): Promise<Re
         comment: e.comment,
         createdAt: e.created_at,
       })),
-      actions: allowedActions(request, userId, mine.data.filter((a) => a.released_at === null)),
+      actions: allowedActions(request, userId, live),
     },
     failure: null,
   };

@@ -15,6 +15,7 @@ import {
   type TakeActionName,
 } from "@/lib/workflows/take-action";
 import { TAKE_ACTION_TITLE_ID, TakeActionFrame } from "./take-action-frame";
+import { useRequestActed } from "./request-acted";
 
 // D59 (PR 6b): the card's groups, their lists and their actions. One group per
 // request type (the user's decision of 2026-12-01, as SuccessFactors' «Take
@@ -67,6 +68,15 @@ export function TakeActionList({ groups, total, truncated }: TakeAction) {
     .filter((group) => group.count > 0);
   const actedHere = groups.reduce((n, group) => n + group.items.filter((item) => done.has(item.id)).length, 0);
   const count = Math.max(total - actedHere, 0);
+
+  // ⌘K acted on one of this card's requests (D59, PR 7: no action renders the Home again): it leaves the card
+  // when it no longer waits on the person's approval, with no toast or focus of its own (the palette's say it).
+  // One past the requests read in full is not here: its group's count goes down with the next read.
+  useRequestActed(({ requestId, action, request }) => {
+    const stillWaits = request ? request.role === "approver" : action === "comment";
+    if (stillWaits || !groups.some((group) => group.items.some((item) => item.id === requestId))) return;
+    setDone((before) => new Set(before).add(requestId));
+  });
 
   // The Dialog's own effect closes it first (a child's effects run first), so the focus set here stays.
   useEffect(() => {

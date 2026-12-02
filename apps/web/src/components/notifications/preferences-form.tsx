@@ -64,8 +64,8 @@ function startingChoices(props: Props): Record<NotificationEvent, ByChannel<Pers
 export function PreferencesForm(props: Props) {
   const [choices, setChoices] = useState(() => startingChoices(props));
   const [error, setError] = useState<string | null>(null);
-  // Saving lasts until the action answers, not until the page's refresh
-  // (revalidatePath) lands, which can take longer: the button comes back then.
+  // Saving lasts until the action answers. The action renders the page
+  // again no more (D59, PR 7): what the form shows is what was saved.
   const [saving, setSaving] = useState(false);
   const toast = useToast();
   const id = useId();

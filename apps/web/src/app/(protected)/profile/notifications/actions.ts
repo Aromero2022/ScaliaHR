@@ -1,6 +1,5 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { writeAuditLog } from "@/lib/audit/log";
 import { currentUserOrError } from "@/lib/auth/current-user";
 import { safeError } from "@/lib/errors/safe-error";
@@ -16,6 +15,11 @@ const t = messages.notifications;
  * under RLS with their session's claims; the critical notice is not among the
  * choices (zod) and the database refuses it too. No can(): it is the person's
  * own setting, like their profile.
+ *
+ * PR 7: it revalidates no path. The form already shows what was chosen (its
+ * own state), and the page is dynamic, so the next visit reads fresh; a
+ * revalidation would make Next render the page again in the action's
+ * response, the render its router now and then never finished (D59).
  */
 export async function saveMyNotificationPreferences(input: unknown): Promise<{ error?: string }> {
   const limited = await limitWrite();
@@ -42,6 +46,5 @@ export async function saveMyNotificationPreferences(input: unknown): Promise<{ e
     entity: "notification_preferences",
     diff: { choices: parsed.data },
   });
-  revalidatePath("/profile/notifications");
   return {};
 }

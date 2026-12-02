@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import pg from "pg";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
 import { publishedDefinition } from "./helpers/workflows";
@@ -12,7 +13,8 @@ import { publishedDefinition } from "./helpers/workflows";
  * approver of a later step, a delegator after delegating, someone else, and
  * another tenant's user. Resubmit and cancel are the initiator's. A bad action
  * or input is refused before the database, and the action spends exactly one
- * write token (D28).
+ * write token (D28). PR 7: it revalidates no path; it answers with the request
+ * as it is now, read again through the person's own session (RLS).
  */
 
 const env = integrationEnv();
@@ -20,9 +22,15 @@ process.env.DATABASE_URL = env.prismaAppDbUrl;
 
 const mockGetClaims = vi.fn();
 const revalidatePath = vi.fn();
+const session: { client: SupabaseClient | null } = { client: null };
 vi.mock("@/lib/supabase/claims", () => ({ getClaims: (...args: unknown[]) => mockGetClaims(...args) }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => session.client }));
 vi.mock("@/lib/log/request-context", () => ({ requestContext: async () => ({ requestId: "req-inbox-actions" }) }));
-vi.mock("next/cache", () => ({ revalidatePath: (...args: unknown[]) => revalidatePath(...args) }));
+vi.mock("next/cache", () => ({
+  revalidatePath: (...args: unknown[]) => revalidatePath(...args),
+  revalidateTag: (...args: unknown[]) => revalidatePath(...args),
+  unstable_cache: (fn: unknown) => fn,
+}));
 vi.mock("react", async () => {
   const actual = await vi.importActual<typeof import("react")>("react");
   return { ...actual, cache: (fn: (...a: unknown[]) => unknown) => fn };
@@ -54,7 +62,10 @@ const refused = (text: string) => ({ success: false, error: `${text} Código: re
 
 function signIn(t: TestTenant, user: TestUser) {
   mockGetClaims.mockResolvedValue({ userId: user.authId, email: "", tenantId: t.id, appRole: null, aal: "aal1" as const });
+  session.client = user.client;
 }
+/** A success with the engine's status; the request read back is checked on its own where it matters. */
+const saved = (status: string) => ({ success: true, data: expect.objectContaining({ status, viewError: null }) });
 
 async function asApp(t: TestTenant, user: TestUser, sql: string, params: unknown[] = []): Promise<Record<string, unknown>[]> {
   await app.query("BEGIN");
@@ -166,10 +177,10 @@ describe("the inbox's Server Action (D59, PR 3)", () => {
   it("refuses every action on a closed request, and a second approval of a step that moved on", async () => {
     const closed = await start(a, a.employee, delegate.userId);
     signIn(a, approverOne);
-    expect(await actOnRequest("approve", { requestId: closed })).toEqual({ success: true, data: { status: "pending" } });
+    expect(await actOnRequest("approve", { requestId: closed })).toEqual(saved("pending"));
     expect(await actOnRequest("approve", { requestId: closed })).toEqual(refused(errors().notYourStep));
     signIn(a, a.employee);
-    expect(await actOnRequest("cancel", { requestId: closed })).toEqual({ success: true, data: { status: "cancelled" } });
+    expect(await actOnRequest("cancel", { requestId: closed })).toEqual(saved("cancelled"));
     expect(await actOnRequest("comment", { requestId: closed, comment: "Tarde" })).toEqual(refused(errors().invalidState));
     expect(await actOnRequest("resubmit", { requestId: closed })).toEqual(refused(errors().invalidState));
     signIn(a, approverTwo);
@@ -188,13 +199,32 @@ describe("the inbox's Server Action (D59, PR 3)", () => {
     expect(await logCount(open)).toBe(before);
   });
 
-  it("acts for whoever the step waits on, and refreshes the inbox", async () => {
+  it("acts for whoever the step waits on, and answers with the request as it is now, read through their session; it revalidates nothing", async () => {
     signIn(a, delegate);
-    expect(await actOnRequest("comment", { requestId: delegated, comment: "Lo reviso hoy" })).toEqual({ success: true, data: { status: "pending" } });
-    expect(await actOnRequest("approve", { requestId: delegated })).toEqual({ success: true, data: { status: "pending" } });
-    expect(revalidatePath).toHaveBeenCalledWith("/inbox", "layout");
+    const commented = await actOnRequest("comment", { requestId: delegated, comment: "Lo reviso hoy" });
+    expect(commented).toEqual(saved("pending"));
+    if (!commented.success) throw new Error("unreachable");
+    // The delegate is the current step's approver: the comment is in the log, and the approver's actions are still theirs.
+    expect(commented.data.request).toMatchObject({ id: delegated, status: "pending", role: "approver", actions: ["approve", "send_back", "reject", "delegate", "comment"] });
+    expect(commented.data.request?.log.at(-1)).toMatchObject({ action: "comment", comment: "Lo reviso hoy", createdLabel: expect.any(String) });
+
+    const approved = await actOnRequest("approve", { requestId: delegated });
+    expect(approved).toEqual(saved("pending"));
+    if (!approved.success) throw new Error("unreachable");
+    // The request moved on to the second step: nothing of it waits on the delegate any more.
+    expect(approved.data.request).toMatchObject({ id: delegated, status: "pending", role: null, actions: [] });
+    expect(approved.data.request?.log.at(-1)).toMatchObject({ action: "approve" });
+    expect(revalidatePath).not.toHaveBeenCalled();
     const { rows } = await db.query("SELECT current_step_position FROM public.workflow_requests WHERE id = $1", [delegated]);
     expect(rows).toEqual([{ current_step_position: 20 }]);
+  });
+
+  it("the initiator's view read back: their role, and the log with their comment", async () => {
+    signIn(a, a.employee);
+    const commented = await actOnRequest("comment", { requestId: open, comment: "Agrego un dato" });
+    if (!commented.success) throw new Error("unreachable");
+    expect(commented.data.request).toMatchObject({ role: "initiator", ccOnly: false });
+    expect(commented.data.request?.log.some((e) => e.comment === "Agrego un dato")).toBe(true);
   });
 
   it("spends one write token per call: with a bucket of one, the second call never reaches the engine", async () => {
