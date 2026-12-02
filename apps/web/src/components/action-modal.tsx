@@ -62,7 +62,7 @@ export default function ActionModal({
   const title = action ? (employeeName ? `${ACTION_TITLES[action]} — ${employeeName}` : ACTION_TITLES[action]) : "";
   return (
     <Dialog open={action !== null} onClose={onClose} title={title}>
-      {action && <ActionForm action={action} onDone={onClose} {...form} />}
+      {action && <ActionForm action={action} {...form} />}
     </Dialog>
   );
 }
@@ -70,7 +70,6 @@ export default function ActionModal({
 /** Rendered only while the dialog is open, so each opening starts without feedback. */
 function ActionForm({
   action,
-  onDone,
   employeeId,
   today,
   positions,
@@ -80,7 +79,7 @@ function ActionForm({
   locations,
   currentPersonal,
   loadError = null,
-}: Omit<ActionModalProps, "employeeName"> & { action: ActionKind; onDone: () => void }) {
+}: Omit<ActionModalProps, "employeeName"> & { action: ActionKind }) {
   const [isPending, startTransition] = useTransition();
   const [feedback, setFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
 
@@ -101,11 +100,9 @@ function ActionForm({
       });
       if (result.success) {
         setFeedback({ ok: true, msg: "Cambio de puesto registrado" });
-        setTimeout(() => {
-          onDone();
-          // D59 (PR 7): the action renders the profile again no more; a full load shows the change.
-          fullReload();
-        }, 1200);
+        // D59 (PR 7): the action renders the profile again no more; a full load shows the change, and the
+        // message is said once it has loaded (fullReload), not torn down by the reload.
+        fullReload("Cambio de puesto registrado");
       } else {
         setFeedback({ ok: false, msg: result.error });
       }
@@ -127,11 +124,9 @@ function ActionForm({
       });
       if (result.success) {
         setFeedback({ ok: true, msg: "Cambio de compensación registrado" });
-        setTimeout(() => {
-          onDone();
-          // D59 (PR 7): the action renders the profile again no more; a full load shows the change.
-          fullReload();
-        }, 1200);
+        // D59 (PR 7): the action renders the profile again no more; a full load shows the change, and the
+        // message is said once it has loaded (fullReload), not torn down by the reload.
+        fullReload("Cambio de compensación registrado");
       } else {
         setFeedback({ ok: false, msg: result.error });
       }
@@ -146,17 +141,13 @@ function ActionForm({
         </div>
       )}
 
-      {feedback && (
-        <div
-          className={`mb-4 rounded-lg px-4 py-2 text-sm ${
-            feedback.ok
-              ? "border border-success-line bg-success-subtle text-success-fg"
-              : "border border-danger-line bg-danger-subtle text-danger-fg"
-          }`}
-        >
-          {feedback.msg}
-        </div>
-      )}
+      {/* Live regions stay in the page and only their text changes, so screen readers announce it (4.1.3). */}
+      <div role="alert" className={feedback && !feedback.ok ? "mb-4 rounded-lg border border-danger-line bg-danger-subtle px-4 py-2 text-sm text-danger-fg" : undefined}>
+        {feedback && !feedback.ok ? feedback.msg : null}
+      </div>
+      <div role="status" className={feedback?.ok ? "mb-4 rounded-lg border border-success-line bg-success-subtle px-4 py-2 text-sm text-success-fg" : undefined}>
+        {feedback?.ok ? feedback.msg : null}
+      </div>
 
       {action === "job" && (
         <form action={handleJobSubmit} className="space-y-4">
@@ -168,7 +159,7 @@ function ActionForm({
           <SelectField name="managerId" label="Manager" options={managers} />
           <SelectField name="locationId" label="Ubicación" options={locations} />
           <InputField name="eventReason" label="Motivo" required />
-          <SubmitButton pending={isPending} blocked={!!loadError} label="Registrar Cambio" />
+          <SubmitButton pending={isPending} blocked={!!loadError || !!feedback?.ok} label="Registrar Cambio" />
         </form>
       )}
 
@@ -200,13 +191,13 @@ function ActionForm({
           </div>
           <InputField name="bonusTargetPct" label="Bono Objetivo (%)" type="number" />
           <InputField name="eventReason" label="Motivo" required />
-          <SubmitButton pending={isPending} blocked={!!loadError} label="Registrar Cambio" />
+          <SubmitButton pending={isPending} blocked={!!loadError || !!feedback?.ok} label="Registrar Cambio" />
         </form>
       )}
 
       {action === "personal" && (
         // 9c PR 6d: a long form, in steps (D51).
-        <PersonalInfoSteps employeeId={employeeId} today={today} current={currentPersonal} blocked={!!loadError} onDone={onDone} />
+        <PersonalInfoSteps employeeId={employeeId} today={today} current={currentPersonal} blocked={!!loadError} />
       )}
     </>
   );

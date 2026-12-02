@@ -67,7 +67,9 @@ afterEach(() => {
 describe("«Mis pendientes» takes ⌘K's actions into its rows (D59, PR 7)", () => {
   it("a request approved from ⌘K leaves the list; the others stay", async () => {
     await show([row(1), row(2)]);
-    await act(async () => announceRequestActed({ requestId: id(1), action: "approve", status: "approved", request: view(1, { status: "approved", role: null }) }));
+    await act(async () =>
+      announceRequestActed({ requestId: id(1), action: "approve", status: "approved", readBack: { view: "shown", request: view(1, { status: "approved", role: null }) } }),
+    );
     expect(rowTexts()).toHaveLength(1);
     expect(rowTexts()[0]).toContain("Persona 2");
   });
@@ -75,24 +77,40 @@ describe("«Mis pendientes» takes ⌘K's actions into its rows (D59, PR 7)", ()
   it("one that still waits on the person shows its new status, role and moment", async () => {
     await show([row(1, { role: "initiator", status: "pending" })]);
     await act(async () =>
-      announceRequestActed({ requestId: id(1), action: "comment", status: "pending", request: view(1, { role: "initiator", updatedLabel: "30 nov 2026, 4:30 p.m." }) }),
+      announceRequestActed({
+        requestId: id(1),
+        action: "comment",
+        status: "pending",
+        readBack: { view: "shown", request: view(1, { role: "initiator", updatedLabel: "30 nov 2026, 4:30 p.m." }) },
+      }),
     );
     expect(rowTexts()[0]).toContain(t.roles.initiator);
     expect(rowTexts()[0]).toContain("30 nov 2026, 4:30 p.m.");
   });
 
-  it("with no request read back, the engine's status decides: still open stays, closed leaves", async () => {
+  it("not read back, the engine's status decides: still open stays as it was, closed leaves", async () => {
     await show([row(1), row(2)]);
-    await act(async () => announceRequestActed({ requestId: id(1), action: "comment", status: "pending", request: null }));
+    const failed = { view: "failed", viewError: "No se pudo actualizar. Código: req-3" } as const;
+    await act(async () => announceRequestActed({ requestId: id(1), action: "send_back", status: "sent_back", readBack: failed }));
     expect(rowTexts()).toHaveLength(2);
-    await act(async () => announceRequestActed({ requestId: id(2), action: "reject", status: "rejected", request: null }));
+    // Its role is not guessed: it keeps the one it had, with the engine's status.
+    expect(rowTexts()[0]).toContain(t.roles.approver);
+    expect(rowTexts()[0]).toContain("Devuelta");
+    await act(async () => announceRequestActed({ requestId: id(2), action: "reject", status: "rejected", readBack: failed }));
     expect(rowTexts()).toHaveLength(1);
+  });
+
+  it("one RLS no longer shows to the person leaves the list, even while it is still open", async () => {
+    await show([row(1), row(2)]);
+    await act(async () => announceRequestActed({ requestId: id(1), action: "delegate", status: "pending", readBack: { view: "hidden" } }));
+    expect(rowTexts()).toHaveLength(1);
+    expect(rowTexts()[0]).toContain("Persona 2");
   });
 
   it("the last one gone shows the empty state; a new payload starts afresh", async () => {
     const first = [row(1)];
     await show(first);
-    await act(async () => announceRequestActed({ requestId: id(1), action: "approve", status: "approved", request: null }));
+    await act(async () => announceRequestActed({ requestId: id(1), action: "approve", status: "approved", readBack: { view: "hidden" } }));
     expect(container.textContent).toContain(t.none);
     await show([row(1), row(3)]);
     expect(rowTexts()).toHaveLength(2);

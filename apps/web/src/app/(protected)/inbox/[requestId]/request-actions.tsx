@@ -38,9 +38,14 @@ const VARIANT: Record<InboxActionName, "primary" | "secondary" | "danger"> = {
 /** The heading of the actions' section, where the focus goes after an action. */
 const SECTION_HEADING = "request-actions";
 
-/** The view after an action: the request read back, or, when it could not be, the engine's status and no actions left. */
-function applied(view: RequestView, acted: Pick<ActedRequest, "status" | "request">): RequestView {
-  return acted.request ?? { ...view, status: acted.status, actions: [] };
+/**
+ * The view after an action: the request read back; hidden by RLS or not read,
+ * the engine's status and no actions left (what the person may do now is not
+ * known). Not read, the page also says so, with the request id.
+ */
+function applied(view: RequestView, { status, readBack }: ActedRequest): { view: RequestView; stale: string | null } {
+  if (readBack.view === "shown") return { view: readBack.request, stale: null };
+  return { view: { ...view, status, actions: [] }, stale: readBack.view === "failed" ? readBack.viewError : null };
 }
 
 export default function RequestActions({ initial }: { initial: RequestView }) {
@@ -49,11 +54,12 @@ export default function RequestActions({ initial }: { initial: RequestView }) {
   const [view, setView] = useState(initial);
   // A new payload from the server (the same URL opened again) replaces what this page kept.
   const [base, setBase] = useState(initial);
+  const [stale, setStale] = useState<string | null>(null);
   if (initial !== base) {
     setBase(initial);
     setView(initial);
+    setStale(null);
   }
-  const [stale, setStale] = useState<string | null>(null);
   const [current, setCurrent] = useState<InboxActionName | null>(null);
   // The action that just succeeded: once the dialog is gone, the focus moves and then the toast.
   const settled = useRef<InboxActionName | null>(null);
@@ -68,14 +74,20 @@ export default function RequestActions({ initial }: { initial: RequestView }) {
 
   function succeeded(action: InboxActionName, acted: ActedRequest) {
     settled.current = action;
-    setView((before) => applied(before, acted));
-    setStale(acted.viewError);
-    setCurrent(null);
+    const next = applied(view, acted);
+    setView(next.view);
+    setStale(next.stale);
+    // Its own dialog closes; another one, opened after Esc while this ran, stays (the toast waits for it).
+    setCurrent((open) => (open === action ? null : open));
   }
 
   useRequestActed((acted) => {
     if (acted.requestId !== view.id) return;
-    setView((before) => applied(before, acted));
+    const next = applied(view, acted);
+    setView(next.view);
+    setStale(next.stale);
+    // A dialog of this page for an action ⌘K's left no longer allowed closes, with no toast of its own.
+    setCurrent((open) => (open && !next.view.actions.includes(open) ? null : open));
   });
 
   return (

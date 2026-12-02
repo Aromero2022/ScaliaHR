@@ -124,7 +124,7 @@ export function CommandPalette({ items, people }: { items: ShellNavItem[]; peopl
         const result = await actOnRequest(action, input);
         if (result.success) {
           // The page under the palette may show this request (its page, the inbox's list, the Home's card).
-          announceRequestActed({ requestId: input.requestId, action, status: result.data.status, request: result.data.request });
+          announceRequestActed({ requestId: input.requestId, action, status: result.data.status, readBack: result.data.readBack });
           setSucceeded(action);
         } else onError(result.error);
       } catch {

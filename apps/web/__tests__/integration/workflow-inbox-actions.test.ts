@@ -5,6 +5,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
 import { publishedDefinition } from "./helpers/workflows";
+import type { ActedRequest } from "@/app/(protected)/inbox/actions";
+import type { RequestView } from "@/lib/workflows/inbox";
 
 /**
  * D59 (Phase 10, PR 3): the inbox's Server Action against the local database.
@@ -65,7 +67,12 @@ function signIn(t: TestTenant, user: TestUser) {
   session.client = user.client;
 }
 /** A success with the engine's status; the request read back is checked on its own where it matters. */
-const saved = (status: string) => ({ success: true, data: expect.objectContaining({ status, viewError: null }) });
+const saved = (status: string) => ({ success: true, data: expect.objectContaining({ status, readBack: expect.objectContaining({ view: "shown" }) }) });
+/** The request an action read back, failing the test when it was not shown. */
+function shown(data: ActedRequest): RequestView {
+  if (data.readBack.view !== "shown") throw new Error(`read back: ${data.readBack.view}`);
+  return data.readBack.request;
+}
 
 async function asApp(t: TestTenant, user: TestUser, sql: string, params: unknown[] = []): Promise<Record<string, unknown>[]> {
   await app.query("BEGIN");
@@ -205,15 +212,17 @@ describe("the inbox's Server Action (D59, PR 3)", () => {
     expect(commented).toEqual(saved("pending"));
     if (!commented.success) throw new Error("unreachable");
     // The delegate is the current step's approver: the comment is in the log, and the approver's actions are still theirs.
-    expect(commented.data.request).toMatchObject({ id: delegated, status: "pending", role: "approver", actions: ["approve", "send_back", "reject", "delegate", "comment"] });
-    expect(commented.data.request?.log.at(-1)).toMatchObject({ action: "comment", comment: "Lo reviso hoy", createdLabel: expect.any(String) });
+    const afterComment = shown(commented.data);
+    expect(afterComment).toMatchObject({ id: delegated, status: "pending", role: "approver", actions: ["approve", "send_back", "reject", "delegate", "comment"] });
+    expect(afterComment.log.at(-1)).toMatchObject({ action: "comment", comment: "Lo reviso hoy", createdLabel: expect.any(String) });
 
     const approved = await actOnRequest("approve", { requestId: delegated });
     expect(approved).toEqual(saved("pending"));
     if (!approved.success) throw new Error("unreachable");
     // The request moved on to the second step: nothing of it waits on the delegate any more.
-    expect(approved.data.request).toMatchObject({ id: delegated, status: "pending", role: null, actions: [] });
-    expect(approved.data.request?.log.at(-1)).toMatchObject({ action: "approve" });
+    const afterApprove = shown(approved.data);
+    expect(afterApprove).toMatchObject({ id: delegated, status: "pending", role: null, actions: [] });
+    expect(afterApprove.log.at(-1)).toMatchObject({ action: "approve" });
     expect(revalidatePath).not.toHaveBeenCalled();
     const { rows } = await db.query("SELECT current_step_position FROM public.workflow_requests WHERE id = $1", [delegated]);
     expect(rows).toEqual([{ current_step_position: 20 }]);
@@ -223,8 +232,9 @@ describe("the inbox's Server Action (D59, PR 3)", () => {
     signIn(a, a.employee);
     const commented = await actOnRequest("comment", { requestId: open, comment: "Agrego un dato" });
     if (!commented.success) throw new Error("unreachable");
-    expect(commented.data.request).toMatchObject({ role: "initiator", ccOnly: false });
-    expect(commented.data.request?.log.some((e) => e.comment === "Agrego un dato")).toBe(true);
+    const view = shown(commented.data);
+    expect(view).toMatchObject({ role: "initiator", ccOnly: false });
+    expect(view.log.some((e) => e.comment === "Agrego un dato")).toBe(true);
   });
 
   it("spends one write token per call: with a bucket of one, the second call never reaches the engine", async () => {

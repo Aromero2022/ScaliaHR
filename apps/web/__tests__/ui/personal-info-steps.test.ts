@@ -18,7 +18,7 @@ vi.mock("@/app/(protected)/employees/[id]/actions", () => ({
 }));
 // D59 (PR 7): after a saved change the profile loads in full (the action revalidates no path).
 const mockReload = vi.fn();
-vi.mock("@/lib/navigation/full-reload", () => ({ fullReload: () => mockReload() }));
+vi.mock("@/lib/navigation/full-reload", () => ({ fullReload: (notice?: string) => mockReload(notice) }));
 
 import { PersonalInfoSteps } from "@/components/personal-info-steps";
 import { messages } from "@/lib/i18n/es-MX";
@@ -28,11 +28,10 @@ const t = messages.personalInfoForm;
 
 let container: HTMLElement;
 let root: Root;
-const onDone = vi.fn();
 
 async function renderSteps(current: { firstName: string; lastName: string } | null = { firstName: "Ana", lastName: "López" }) {
   await act(async () =>
-    root.render(createElement(PersonalInfoSteps, { employeeId: "e1", today: "2026-11-27", current, blocked: false, onDone })),
+    root.render(createElement(PersonalInfoSteps, { employeeId: "e1", today: "2026-11-27", current, blocked: false })),
   );
 }
 const visibleStep = () => container.querySelector<HTMLElement>("[data-step]:not([hidden])")!;
@@ -109,7 +108,7 @@ describe("PersonalInfoSteps (9c PR 6d)", () => {
     expect(document.activeElement).toBe(visibleStep().querySelector("h3"));
     expect(container.querySelector('[role="alert"]')!.textContent).toBe(t.fixFields);
     expect(input("personalEmail").getAttribute("aria-invalid")).toBe("true");
-    expect(onDone).not.toHaveBeenCalled();
+    expect(mockReload).not.toHaveBeenCalled();
   });
 
   it("shows a failure that no field explains, or an action that throws, and stays open", async () => {
@@ -126,11 +125,10 @@ describe("PersonalInfoSteps (9c PR 6d)", () => {
     await submit();
     expect(failure()).toBe(t.saveFailed);
     expect(mockSave).toHaveBeenCalledTimes(2);
-    expect(onDone).not.toHaveBeenCalled();
+    expect(mockReload).not.toHaveBeenCalled();
   });
 
-  it("sends nothing more after a save, and a closed dialog's timer never calls onDone", async () => {
-    vi.useFakeTimers();
+  it("sends nothing more after a save", async () => {
     mockSave.mockResolvedValue({ success: true, data: { id: "rec-1" } });
     await renderSteps();
     await submit();
@@ -139,12 +137,7 @@ describe("PersonalInfoSteps (9c PR 6d)", () => {
     await submit();
     await submit();
     expect(mockSave).toHaveBeenCalledTimes(1);
-    act(() => root.unmount());
-    root = createRoot(container);
-    await act(async () => vi.advanceTimersByTime(1200));
-    expect(onDone).not.toHaveBeenCalled();
-    expect(mockReload).not.toHaveBeenCalled();
-    vi.useRealTimers();
+    expect(mockReload).toHaveBeenCalledTimes(1);
   });
 
   it("clears the error count when going back", async () => {
@@ -158,8 +151,7 @@ describe("PersonalInfoSteps (9c PR 6d)", () => {
     expect(container.querySelector('[role="alert"]')!.textContent).toBe("");
   });
 
-  it("shows the saved message and closes after a successful save", async () => {
-    vi.useFakeTimers();
+  it("a successful save shows the saved message and loads the profile in full at once, leaving it to be said after the load", async () => {
     mockSave.mockResolvedValue({ success: true, data: { id: "rec-1" } });
     await renderSteps();
     await submit();
@@ -167,10 +159,8 @@ describe("PersonalInfoSteps (9c PR 6d)", () => {
     input("eventReason").value = "Cambio de domicilio";
     await submit();
     expect(container.querySelector('[role="status"]')!.textContent).toBe(t.saved);
-    expect(mockReload).not.toHaveBeenCalled();
-    await act(async () => vi.advanceTimersByTime(1200));
-    expect(onDone).toHaveBeenCalledTimes(1);
+    // D59 (PR 7): no timer to outlive the dialog; the notice goes with the reload (fullReload, ReloadNotice).
     expect(mockReload).toHaveBeenCalledTimes(1);
-    vi.useRealTimers();
+    expect(mockReload).toHaveBeenCalledWith(t.saved);
   });
 });

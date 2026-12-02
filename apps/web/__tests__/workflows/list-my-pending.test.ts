@@ -129,12 +129,14 @@ describe("actOnRequest answers with the request as it is now, and revalidates no
       success: true,
       data: {
         status: "approved",
-        viewError: null,
-        request: expect.objectContaining({ id: row.id, status: "approved", role: null, actions: [], updatedLabel: expect.stringMatching(/30 nov 2026/) }),
+        readBack: {
+          view: "shown",
+          request: expect.objectContaining({ id: row.id, status: "approved", role: null, actions: [], updatedLabel: expect.stringMatching(/30 nov 2026/) }),
+        },
       },
     });
-    if (!result.success) throw new Error("unreachable");
-    expect(result.data.request?.log[0]).toMatchObject({ createdAt: "2026-11-30T16:30:00Z", createdLabel: expect.stringMatching(/30 nov 2026/) });
+    if (!result.success || result.data.readBack.view !== "shown") throw new Error("unreachable");
+    expect(result.data.readBack.request.log[0]).toMatchObject({ createdAt: "2026-11-30T16:30:00Z", createdLabel: expect.stringMatching(/30 nov 2026/) });
     expect(calls.revalidatePath).not.toHaveBeenCalled();
     // Its one write token, and no second one for the read.
     expect(calls.limitWrite).toHaveBeenCalledTimes(1);
@@ -154,21 +156,24 @@ describe("actOnRequest answers with the request as it is now, and revalidates no
     calls.loadRequest.mockResolvedValue({ data: null, failure: { event: "inbox.log", error: failure } });
     expect(await actOnRequest("comment", { requestId: row.id, comment: "Hola" })).toEqual({
       success: true,
-      data: { status: "pending", request: null, viewError: `${messages.inbox.detail.viewStale} Código: req-1` },
+      data: { status: "pending", readBack: { view: "failed", viewError: `${messages.inbox.detail.viewStale} Código: req-1` } },
     });
     expect(calls.safeError).toHaveBeenCalledWith("inbox.log", failure, messages.inbox.detail.viewStale);
 
     calls.loadRequest.mockRejectedValue(failure);
-    expect(await actOnRequest("comment", { requestId: row.id, comment: "Hola" })).toMatchObject({ success: true, data: { request: null, viewError: expect.stringContaining("req-1") } });
+    expect(await actOnRequest("comment", { requestId: row.id, comment: "Hola" })).toMatchObject({
+      success: true,
+      data: { readBack: { view: "failed", viewError: expect.stringContaining("req-1") } },
+    });
     expect(calls.safeError).toHaveBeenCalledWith("inbox.acted_view", failure, messages.inbox.detail.viewStale);
   });
 
-  it("a request RLS no longer shows comes back as none, without an error", async () => {
+  it("a request RLS no longer shows comes back as hidden, without an error", async () => {
     calls.actOnWorkflow.mockResolvedValue({ success: true, data: { status: "pending" } });
     calls.loadRequest.mockResolvedValue({ data: null, failure: null });
     expect(await actOnRequest("delegate", { requestId: row.id, toUserId: "5f6b6a3e-2c1d-4b5a-9e8f-1a2b3c4d5e6f" })).toEqual({
       success: true,
-      data: { status: "pending", request: null, viewError: null },
+      data: { status: "pending", readBack: { view: "hidden" } },
     });
   });
 });

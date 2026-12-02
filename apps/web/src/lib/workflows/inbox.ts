@@ -88,6 +88,18 @@ export interface RequestView {
   actions: InboxActionName[];
 }
 
+/**
+ * D59: a request read again after an action, as the person sees it now. Three
+ * cases, each with its own meaning for the screens: `shown` (the request as it
+ * is), `hidden` (RLS no longer shows it to them: nothing of it is theirs to see
+ * any more), and `failed` (it could not be read; `viewError` is safeError's
+ * message with its request id, and the action itself is saved).
+ */
+export type RequestReadBack =
+  | { view: "shown"; request: RequestView }
+  | { view: "hidden" }
+  | { view: "failed"; viewError: string };
+
 export function requestView(detail: RequestDetail, timeZone: string): RequestView {
   return {
     id: detail.id,

@@ -4,6 +4,33 @@
 // (router.refresh) went through the router that now and then left a segment
 // without data and waited forever. A full load reads everything fresh, as
 // mfa/enroll does after enrolling (D44). Its own module, so tests replace it.
-export function fullReload(): void {
+//
+// What the person did is said after the load, not before it: a message shown
+// for a moment and then torn down by the reload may not be read out, and the
+// load puts the focus at the top. So the notice goes through sessionStorage and
+// ReloadNotice (in the protected layout) shows it as the toast and puts the
+// focus on the page's content. Storage that is blocked loses only the notice.
+export const RELOAD_NOTICE_KEY = "scalia:reload-notice";
+
+/** Loads the page again in full; `notice` is said once it has loaded. */
+export function fullReload(notice?: string): void {
+  if (notice) {
+    try {
+      window.sessionStorage.setItem(RELOAD_NOTICE_KEY, notice);
+    } catch {
+      // Blocked storage: the page still loads with the change, without the toast.
+    }
+  }
   window.location.reload();
+}
+
+/** The notice a full reload left for this page, taken once (null if none, or if storage is blocked). */
+export function takeReloadNotice(): string | null {
+  try {
+    const notice = window.sessionStorage.getItem(RELOAD_NOTICE_KEY);
+    if (notice !== null) window.sessionStorage.removeItem(RELOAD_NOTICE_KEY);
+    return notice;
+  } catch {
+    return null;
+  }
 }

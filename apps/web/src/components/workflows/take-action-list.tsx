@@ -72,8 +72,9 @@ export function TakeActionList({ groups, total, truncated }: TakeAction) {
   // ⌘K acted on one of this card's requests (D59, PR 7: no action renders the Home again): it leaves the card
   // when it no longer waits on the person's approval, with no toast or focus of its own (the palette's say it).
   // One past the requests read in full is not here: its group's count goes down with the next read.
-  useRequestActed(({ requestId, action, request }) => {
-    const stillWaits = request ? request.role === "approver" : action === "comment";
+  // Not read back, it stays while the engine's status is still pending: whether it waits on them is not guessed.
+  useRequestActed(({ requestId, status, readBack }) => {
+    const stillWaits = readBack.view === "shown" ? readBack.request.role === "approver" : readBack.view === "failed" && status === "pending";
     if (stillWaits || !groups.some((group) => group.items.some((item) => item.id === requestId))) return;
     setDone((before) => new Set(before).add(requestId));
   });

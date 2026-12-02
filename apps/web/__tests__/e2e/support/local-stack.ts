@@ -13,7 +13,9 @@ const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 function localUrl(name: "E2E_DB_URL" | "E2E_MAILPIT_URL"): string {
   const value = process.env[name];
   if (!value) throw new Error(`${name} is not set: run the suite with npm run e2e (scripts/e2e.sh)`);
-  if (!LOOPBACK.has(new URL(value).hostname)) throw new Error(`${name} must point to the local stack`);
+  const url = new URL(value);
+  // No query either: libpq-style parameters (?host=…) could point the connection elsewhere.
+  if (!LOOPBACK.has(url.hostname) || url.search !== "") throw new Error(`${name} must point to the local stack`);
   return value;
 }
 
@@ -77,6 +79,8 @@ export async function closedNotice(requestId: string, event: string, recipientId
   const email = rows.find((r) => r.channel === "email");
   const push = rows.find((r) => r.channel === "push");
   if (!email || !push || email.status === "pending" || push.status === "pending") throw new Error("not closed yet");
+  // Each notice is one email row and one push row (workflow_notify): an odd count is a notice half written.
+  if (rows.length % 2 !== 0) throw new Error("a notice without its pair of rows");
   return { count: rows.length / 2, email, push };
 }
 
@@ -88,14 +92,14 @@ export type Email = { to: string[]; subject: string; text: string; listUnsubscri
 /** The email Mailpit received for an outbox row (its Message-ID carries the row's id), or null if none. */
 export async function emailOf(outboxId: string): Promise<Email | null> {
   const base = localUrl("E2E_MAILPIT_URL");
-  const search = await fetch(`${base}/api/v1/search?query=${encodeURIComponent(`message-id:"${outboxId}"`)}`);
+  const search = await fetch(`${base}/api/v1/search?query=${encodeURIComponent(`message-id:"${outboxId}"`)}`, { redirect: "error" });
   if (!search.ok) throw new Error(`Mailpit search answered ${search.status}`);
   const found = (await search.json()) as { messages: { ID: string; MessageID: string }[] };
   const summary = found.messages.find((m) => m.MessageID.startsWith(outboxId));
   if (!summary) return null;
   const [message, headers] = await Promise.all([
-    fetch(`${base}/api/v1/message/${summary.ID}`).then((r) => r.json() as Promise<{ To: { Address: string }[]; Subject: string; Text: string }>),
-    fetch(`${base}/api/v1/message/${summary.ID}/headers`).then((r) => r.json() as Promise<Record<string, string[]>>),
+    fetch(`${base}/api/v1/message/${summary.ID}`, { redirect: "error" }).then((r) => r.json() as Promise<{ To: { Address: string }[]; Subject: string; Text: string }>),
+    fetch(`${base}/api/v1/message/${summary.ID}/headers`, { redirect: "error" }).then((r) => r.json() as Promise<Record<string, string[]>>),
   ]);
   return {
     to: message.To.map((t) => t.Address),

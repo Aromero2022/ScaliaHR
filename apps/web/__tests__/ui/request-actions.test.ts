@@ -110,7 +110,7 @@ describe("a request's page takes the action's answer into its own state (D59, PR
   it("approving: the page changes, the dialog closes, the focus goes to «Acciones», and only then the toast", async () => {
     actOnRequest.mockImplementation(async () => {
       events.push("action");
-      return { success: true, data: { status: "approved", request: approved, viewError: null } };
+      return { success: true, data: { status: "approved", readBack: { view: "shown", request: approved } } };
     });
     await show(pending);
     // The focus and the toast are watched in the order they happen.
@@ -136,7 +136,7 @@ describe("a request's page takes the action's answer into its own state (D59, PR
 
   it("commenting keeps the actions and adds the comment to the log; the comment is trimmed", async () => {
     const commented: RequestView = { ...pending, log: [...pending.log, entry(3, "comment", "Revisé el comprobante.")] };
-    actOnRequest.mockResolvedValue({ success: true, data: { status: "pending", request: commented, viewError: null } });
+    actOnRequest.mockResolvedValue({ success: true, data: { status: "pending", readBack: { view: "shown", request: commented } } });
     await show(pending);
     await submit("Comentar", "  Revisé el comprobante.  ");
     expect(actOnRequest).toHaveBeenCalledWith("comment", { requestId: ID, comment: "Revisé el comprobante." });
@@ -146,7 +146,7 @@ describe("a request's page takes the action's answer into its own state (D59, PR
   });
 
   it("a read back that failed: the engine's status, no actions, and an alert with the request id; the toast still says it was done", async () => {
-    actOnRequest.mockResolvedValue({ success: true, data: { status: "approved", request: null, viewError: `${t.detail.viewStale} Código: req-7` } });
+    actOnRequest.mockResolvedValue({ success: true, data: { status: "approved", readBack: { view: "failed", viewError: `${t.detail.viewStale} Código: req-7` } } });
     await show(pending);
     await submit("Aprobar");
     expect(badge()).toContain("Aprobada");
@@ -167,9 +167,11 @@ describe("a request's page takes the action's answer into its own state (D59, PR
 
   it("⌘K acting on this request changes the page; on another, it does not", async () => {
     await show(pending);
-    await act(async () => announceRequestActed({ requestId: "5f6b6a3e-2c1d-4b5a-9e8f-1a2b3c4d5e6f", action: "approve", status: "approved", request: null }));
+    await act(async () =>
+      announceRequestActed({ requestId: "5f6b6a3e-2c1d-4b5a-9e8f-1a2b3c4d5e6f", action: "approve", status: "approved", readBack: { view: "hidden" } }),
+    );
     expect(badge()).toContain("Pendiente");
-    await act(async () => announceRequestActed({ requestId: ID, action: "approve", status: "approved", request: approved }));
+    await act(async () => announceRequestActed({ requestId: ID, action: "approve", status: "approved", readBack: { view: "shown", request: approved } }));
     expect(badge()).toContain("Aprobada");
     expect(container.textContent).toContain(t.detail.noActions);
   });
@@ -183,9 +185,52 @@ describe("a request's page takes the action's answer into its own state (D59, PR
 
   it("a new payload from the server replaces what the page kept", async () => {
     await show(pending);
-    await act(async () => announceRequestActed({ requestId: ID, action: "approve", status: "approved", request: approved }));
+    await act(async () => announceRequestActed({ requestId: ID, action: "approve", status: "approved", readBack: { view: "shown", request: approved } }));
     expect(badge()).toContain("Aprobada");
     await show({ ...pending, log: [...pending.log] });
     expect(badge()).toContain("Pendiente");
+  });
+
+  it("⌘K's read back that failed shows the alert here too; a later one that was read clears it; one hidden by RLS shows no alert", async () => {
+    await show(pending);
+    const alert = () => container.querySelector("section [role='alert']")?.textContent ?? null;
+    await act(async () =>
+      announceRequestActed({ requestId: ID, action: "comment", status: "pending", readBack: { view: "failed", viewError: `${t.detail.viewStale} Código: req-8` } }),
+    );
+    expect(alert()).toBe(`${t.detail.viewStale} Código: req-8`);
+    expect(container.textContent).toContain(t.detail.noActions);
+    await act(async () => announceRequestActed({ requestId: ID, action: "approve", status: "approved", readBack: { view: "shown", request: approved } }));
+    expect(alert()).toBeNull();
+    await act(async () => announceRequestActed({ requestId: ID, action: "delegate", status: "pending", readBack: { view: "hidden" } }));
+    expect(alert()).toBeNull();
+    expect(badge()).toContain("Pendiente");
+    expect(container.textContent).toContain(t.detail.noActions);
+  });
+
+  it("⌘K acting on this request closes a dialog of this page whose action is no longer allowed", async () => {
+    await show(pending);
+    await act(async () => button("Aprobar").click());
+    expect(dialog().hasAttribute("open")).toBe(true);
+    await act(async () => announceRequestActed({ requestId: ID, action: "approve", status: "approved", readBack: { view: "shown", request: approved } }));
+    expect(dialog().hasAttribute("open")).toBe(false);
+    expect(toastText()).toBe("");
+  });
+
+  it("a result that arrives after Esc does not close another dialog opened meanwhile; its toast waits for that one to close", async () => {
+    let finish: (value: unknown) => void = () => {};
+    actOnRequest.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    await show(pending);
+    await act(async () => button("Aprobar").click());
+    await act(async () => dialog().querySelector("form")!.requestSubmit());
+    // Esc while it runs, then «Comentar».
+    await act(async () => dialog().close());
+    await act(async () => button("Comentar").click());
+    expect(dialog().querySelector("h2")?.textContent).toBe(t.dialogs.comment);
+    await act(async () => finish({ success: true, data: { status: "pending", readBack: { view: "shown", request: pending } } }));
+    expect(dialog().hasAttribute("open")).toBe(true);
+    expect(dialog().querySelector("h2")?.textContent).toBe(t.dialogs.comment);
+    expect(toastText()).toBe("");
+    await act(async () => dialog().close());
+    expect(toastText()).toContain(t.done.approve);
   });
 });

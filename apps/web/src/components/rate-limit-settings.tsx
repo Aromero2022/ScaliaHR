@@ -30,8 +30,14 @@ function RateLimitRow({ setting }: { setting: RateLimitSetting }) {
   const [windowSeconds, setWindowSeconds] = useState(String(setting.windowSeconds));
   const [status, setStatus] = useState<{ error?: string; saved?: boolean }>({});
   const [saving, setSaving] = useState(false);
-  // PR 7: the action renders the page again no more (D59), so a saved limit is the tenant's own from here on.
+  // PR 7: the action renders the page again no more (D59), so a saved limit is the tenant's own from here on;
+  // a new payload from the server says again what it is.
   const [isDefault, setIsDefault] = useState(setting.isDefault);
+  const [serverDefault, setServerDefault] = useState(setting.isDefault);
+  if (setting.isDefault !== serverDefault) {
+    setServerDefault(setting.isDefault);
+    setIsDefault(setting.isDefault);
+  }
 
   async function save(e: React.FormEvent) {
     e.preventDefault();

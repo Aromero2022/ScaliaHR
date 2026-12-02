@@ -92,15 +92,16 @@ export default function SkillsHubDashboard({
       if (before.some((s) => s.skill_id === skillId)) {
         return before.map((s) => (s.skill_id === skillId ? { ...s, self_assessed_level: level } : s));
       }
+      // Each level is chosen on a skill of the role or of the catalog; one that is in neither is not made up with empty names.
       const fromRole = roleSkills.find((rs) => rs.skill_id === skillId);
       const fromOntology = ontology.find((o) => o.id === skillId);
-      const name = fromRole?.skill_name ?? fromOntology?.name ?? "";
-      const code = fromRole?.skill_code ?? fromOntology?.code ?? "";
-      const category = fromRole?.skill_category ?? fromOntology?.category ?? "";
-      return [
-        ...before,
-        { skill_id: skillId, self_assessed_level: level, manager_assessed_level: null, skill_name: name, skill_code: code, skill_category: category },
-      ];
+      const known = fromRole
+        ? { skill_name: fromRole.skill_name, skill_code: fromRole.skill_code, skill_category: fromRole.skill_category }
+        : fromOntology
+          ? { skill_name: fromOntology.name, skill_code: fromOntology.code, skill_category: fromOntology.category }
+          : null;
+      if (!known) return before;
+      return [...before, { skill_id: skillId, self_assessed_level: level, manager_assessed_level: null, ...known }];
     });
 
   const assessedCount = mySkills.length;
@@ -694,8 +695,14 @@ function TeamSkillRow({
   skill: TeamMemberSkill;
 }) {
   const [showAssess, setShowAssess] = useState(false);
-  // D59 (PR 7): the manager's saved level shows at once; the action renders the page again no more.
+  // D59 (PR 7): the manager's saved level shows at once; the action renders the page again no more. A new payload
+  // from the server says again what it is.
   const [managerLevel, setManagerLevel] = useState(skill.manager_assessed_level);
+  const [serverLevel, setServerLevel] = useState(skill.manager_assessed_level);
+  if (skill.manager_assessed_level !== serverLevel) {
+    setServerLevel(skill.manager_assessed_level);
+    setManagerLevel(skill.manager_assessed_level);
+  }
   const catConf = CATEGORY_CONFIG[skill.skill_category];
 
   return (

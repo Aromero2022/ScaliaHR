@@ -1,0 +1,117 @@
+// @vitest-environment jsdom
+import { createElement, act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * D59 (PR 7): the profile's job and compensation changes in their dialog. The
+ * action renders the profile again no more: a saved change loads the page in
+ * full at once (fullReload), with its message to be said after the load, and
+ * the form sends nothing more. An error stays in the dialog, in a live region
+ * that is always there (role="alert"), and nothing reloads.
+ */
+
+const createJobChange = vi.fn();
+const createCompensationChange = vi.fn();
+const fullReload = vi.fn();
+vi.mock("@/app/(protected)/employees/[id]/actions", () => ({
+  createJobChange: (...a: unknown[]) => createJobChange(...a),
+  createCompensationChange: (...a: unknown[]) => createCompensationChange(...a),
+}));
+vi.mock("@/lib/navigation/full-reload", () => ({ fullReload: (notice?: string) => fullReload(notice) }));
+vi.mock("@/components/personal-info-steps", () => ({ PersonalInfoSteps: () => null }));
+
+import ActionModal, { type ActionKind } from "@/components/action-modal";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let container: HTMLElement;
+let root: Root;
+
+async function show(action: ActionKind) {
+  await act(() =>
+    root.render(
+      createElement(ActionModal, {
+        action,
+        onClose: () => {},
+        employeeId: "e0000000-0000-0000-0000-000000000013",
+        today: "2026-12-02",
+        employeeName: "Patricia Castro",
+        positions: [],
+        departments: [],
+        jobClassifications: [],
+        managers: [],
+        locations: [],
+        currentPersonal: null,
+      }),
+    ),
+  );
+}
+const field = (name: string) => container.querySelector<HTMLInputElement>(`[name='${name}']`)!;
+const submitButton = () => container.querySelector<HTMLButtonElement>("button[type='submit']")!;
+const region = (role: "alert" | "status") => container.querySelector(`dialog [role='${role}']`)?.textContent ?? null;
+
+async function send() {
+  await act(async () => container.querySelector("form")!.requestSubmit());
+}
+
+beforeAll(() => {
+  const proto = HTMLDialogElement.prototype as HTMLDialogElement & { showModal: () => void; close: () => void };
+  proto.showModal = vi.fn(function (this: HTMLDialogElement) {
+    this.setAttribute("open", "");
+  });
+  proto.close = vi.fn(function (this: HTMLDialogElement) {
+    this.removeAttribute("open");
+  });
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+});
+
+describe("the profile's changes load the page in full once saved (D59, PR 7)", () => {
+  it("a saved job change: its message, the page loaded at once with it, and nothing more is sent", async () => {
+    createJobChange.mockResolvedValue({ success: true, data: { id: "rec-1" } });
+    await show("job");
+    // The live regions are there before anything is said.
+    expect(region("alert")).toBe("");
+    expect(region("status")).toBe("");
+    field("jobTitle").value = "Líder técnica";
+    field("eventReason").value = "Promoción";
+    await send();
+    expect(createJobChange).toHaveBeenCalledWith(expect.objectContaining({ userId: "e0000000-0000-0000-0000-000000000013", jobTitle: "Líder técnica" }));
+    expect(region("status")).toBe("Cambio de puesto registrado");
+    expect(fullReload).toHaveBeenCalledTimes(1);
+    expect(fullReload).toHaveBeenCalledWith("Cambio de puesto registrado");
+    expect(submitButton().disabled).toBe(true);
+  });
+
+  it("a saved compensation change, the same", async () => {
+    createCompensationChange.mockResolvedValue({ success: true, data: { id: "rec-2" } });
+    await show("compensation");
+    field("baseSalary").value = "50000";
+    field("eventReason").value = "Ajuste anual";
+    await send();
+    expect(fullReload).toHaveBeenCalledWith("Cambio de compensación registrado");
+    expect(submitButton().disabled).toBe(true);
+  });
+
+  it("an error stays in the dialog as an alert with its request id; nothing reloads and it can be sent again", async () => {
+    createCompensationChange.mockResolvedValue({ success: false, error: "No se pudo registrar el cambio. Código: req-2" });
+    await show("compensation");
+    field("baseSalary").value = "50000";
+    field("eventReason").value = "Ajuste anual";
+    await send();
+    expect(region("alert")).toBe("No se pudo registrar el cambio. Código: req-2");
+    expect(region("status")).toBe("");
+    expect(fullReload).not.toHaveBeenCalled();
+    expect(submitButton().disabled).toBe(false);
+  });
+});

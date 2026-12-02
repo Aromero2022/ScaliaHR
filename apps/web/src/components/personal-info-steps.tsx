@@ -48,7 +48,6 @@ interface PersonalInfoStepsProps {
   current: PersonalInfoValues | null;
   /** D45: the dialog's lists could not be loaded; nothing can be sent. */
   blocked: boolean;
-  onDone: () => void;
 }
 
 const t = messages.personalInfoForm;
@@ -64,7 +63,7 @@ function controlError(control: HTMLInputElement): string | null {
   return null;
 }
 
-export function PersonalInfoSteps({ employeeId, today, current, blocked, onDone }: PersonalInfoStepsProps) {
+export function PersonalInfoSteps({ employeeId, today, current, blocked }: PersonalInfoStepsProps) {
   const formRef = useRef<HTMLFormElement>(null);
   const titleRefs = useRef<(HTMLHeadingElement | null)[]>([]);
   const [step, setStep] = useState(0);
@@ -76,14 +75,10 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, onDone 
   const [failure, setFailure] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const motionOn = useMotionOn();
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
     if (focusRequest > 0) titleRefs.current[step]?.focus();
   }, [focusRequest, step]);
-
-  // A dialog closed before the saved message's 1.2 s does not close a later one.
-  useEffect(() => () => clearTimeout(closeTimer.current), []);
 
   function goTo(index: number) {
     setStep(index);
@@ -149,11 +144,9 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, onDone 
       }
       if (result.success) {
         setSaved(t.saved);
-        closeTimer.current = setTimeout(() => {
-          onDone();
-          // D59 (PR 7): the action renders the profile again no more; a full load shows the change.
-          fullReload();
-        }, 1200);
+        // D59 (PR 7): the action renders the profile again no more; a full load shows the change, and the
+        // message is said once it has loaded (fullReload), not torn down by the reload.
+        fullReload(t.saved);
         return;
       }
       if ("fieldErrors" in result) {

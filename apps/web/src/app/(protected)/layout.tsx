@@ -7,6 +7,7 @@ import { NAV_ITEMS, filterNavByFlags } from "@/lib/navigation/nav-config";
 import { SIDEBAR_COOKIE, isSidebarCollapsed } from "@/lib/navigation/shell";
 import { DockNav, RailNav, SidebarNav, SignOutButton, type ShellNavItem } from "@/components/navigation/app-navigation";
 import { CommandPalette } from "@/components/navigation/command-palette";
+import { ReloadNotice } from "@/components/navigation/reload-notice";
 import { CurrentUserUnavailable, getCurrentUser, type CurrentUser } from "@/lib/auth/current-user";
 import { MotionProvider } from "@/components/ui/motion";
 import { ToastProvider } from "@/components/ui/toast";
@@ -62,6 +63,8 @@ export default async function ProtectedLayout({
   return (
     <MotionProvider>
     <ToastProvider>
+    {/* D59 (PR 7): what a saved change that reloaded the page did, said once it has loaded. */}
+    <ReloadNotice />
     <div className="min-h-dvh bg-canvas">
       <a
         href="#contenido"

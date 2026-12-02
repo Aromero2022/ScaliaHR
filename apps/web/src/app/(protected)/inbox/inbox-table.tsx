@@ -38,15 +38,20 @@ export function InboxTable({ rows: initial, caption, empty }: { rows: InboxListR
     setRows(initial);
   }
 
-  useRequestActed(({ requestId, status, request }) => {
-    setRows((before) =>
-      before.flatMap((row) => {
+  useRequestActed(({ requestId, status, readBack }) => {
+    setRows((before) => {
+      if (!before.some((row) => row.id === requestId)) return before;
+      return before.flatMap((row) => {
         if (row.id !== requestId) return [row];
-        const role = request ? request.role : row.role;
-        if (!OPEN.includes(request?.status ?? status) || role === null) return [];
-        return [{ ...row, status: request?.status ?? status, role, updatedLabel: request?.updatedLabel ?? row.updatedLabel }];
-      }),
-    );
+        // RLS no longer shows it to the person: nothing of it is theirs any more.
+        if (readBack.view === "hidden") return [];
+        // Not read back: the engine's status decides whether it is still open; its role is not guessed.
+        if (readBack.view === "failed") return OPEN.includes(status) ? [{ ...row, status }] : [];
+        const { request } = readBack;
+        if (!OPEN.includes(request.status) || request.role === null) return [];
+        return [{ ...row, status: request.status, role: request.role, updatedLabel: request.updatedLabel }];
+      });
+    });
   });
 
   return (

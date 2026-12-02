@@ -74,7 +74,7 @@ beforeAll(() => {
 beforeEach(async () => {
   vi.clearAllMocks();
   server.listMyPending.mockResolvedValue({ success: true, data: { items: [APPROVER, INITIATOR, CC], truncated: false } });
-  server.actOnRequest.mockResolvedValue({ success: true, data: { status: "approved", request: null, viewError: null } });
+  server.actOnRequest.mockResolvedValue({ success: true, data: { status: "approved", readBack: { view: "hidden" } } });
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -216,9 +216,15 @@ describe("⌘K: «Mis pendientes» (D59, PR 5)", () => {
       expect(server.actOnRequest).toHaveBeenCalledWith("approve", { requestId: APPROVER.id, comment: "Todo en orden." });
       let toastWhenAnnounced: string | null = "unset";
       announced.mockImplementation(() => (toastWhenAnnounced = toastText()));
-      await act(async () => answer({ success: true, data: { status: "approved", request: null, viewError: null } }));
+      await act(async () => answer({ success: true, data: { status: "approved", readBack: { view: "failed", viewError: "No se pudo actualizar. Código: req-5" } } }));
       // PR 7: the page under the palette is told first (it renders nothing again), and the toast comes after.
-      expect(announced).toHaveBeenCalledWith({ requestId: APPROVER.id, action: "approve", status: "approved", request: null });
+      // The read back goes to the page as it came, the failed one with its message.
+      expect(announced).toHaveBeenCalledWith({
+        requestId: APPROVER.id,
+        action: "approve",
+        status: "approved",
+        readBack: { view: "failed", viewError: "No se pudo actualizar. Código: req-5" },
+      });
       expect(toastWhenAnnounced).toBe("");
       expect(isOpen()).toBe(false);
       expect(toastText()).toContain(inbox.done.approve);

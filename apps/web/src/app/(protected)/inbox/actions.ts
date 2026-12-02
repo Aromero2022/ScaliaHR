@@ -8,7 +8,7 @@ import { formatInstant } from "@/lib/format/dates";
 import { limitRead, limitWrite } from "@/lib/rate-limit";
 import { toPendingItem, type PendingItem } from "@/lib/navigation/palette-pending";
 import { getTenantTimeZone } from "@/lib/tenant/get-tenant-time-zone";
-import { loadInbox, loadRequest, loadTakeAction, requestView, type RequestView } from "@/lib/workflows/inbox";
+import { loadInbox, loadRequest, loadTakeAction, requestView, type RequestReadBack } from "@/lib/workflows/inbox";
 import { TAKE_ACTION_ACTIONS, groupTakeAction, type TakeAction } from "@/lib/workflows/take-action";
 import {
   actOnWorkflow,
@@ -40,10 +40,8 @@ const ActedOn = z.object({ requestId: z.guid() });
 /** What an action from the inbox or ⌘K answers: the engine's status, and the request as it is now, to show it. */
 export interface ActedRequest {
   status: WorkflowRequestStatus;
-  /** Read again with the session's client (RLS), in the tenant's zone; null when it could not be read, or RLS no longer shows it. */
-  request: RequestView | null;
-  /** Why it could not be read back, with the request id; the action itself is saved. */
-  viewError: string | null;
+  /** Read again with the session's client (RLS), in the tenant's zone. */
+  readBack: RequestReadBack;
 }
 
 export async function actOnRequest(action: unknown, input: unknown): Promise<WorkflowResult<ActedRequest>> {
@@ -53,7 +51,7 @@ export async function actOnRequest(action: unknown, input: unknown): Promise<Wor
   if (!which.success) return { success: false, error: messages.workflowErrors.invalidInput };
   const result = await actOnWorkflow(which.data, input);
   if (!result.success) return result;
-  return { success: true, data: { status: result.data.status, ...(await actedView(input)) } };
+  return { success: true, data: { status: result.data.status, readBack: await actedView(input) } };
 }
 
 /**
@@ -64,22 +62,22 @@ export async function actOnRequest(action: unknown, input: unknown): Promise<Wor
  * with the session's client, under the inbox's RLS (a CC still gets no log),
  * and spends no second token, as the action already spent its own.
  */
-async function actedView(input: unknown): Promise<{ request: RequestView | null; viewError: string | null }> {
+async function actedView(input: unknown): Promise<RequestReadBack> {
   const stale = messages.inbox.detail.viewStale;
   try {
     const acted = ActedOn.safeParse(input);
-    if (!acted.success) return { request: null, viewError: await safeError("inbox.acted_view_input", acted.error, stale) };
+    if (!acted.success) return { view: "failed", viewError: await safeError("inbox.acted_view_input", acted.error, stale) };
     const { user, error } = await currentUserOrError();
-    if (error) return { request: null, viewError: error };
-    if (!user) return { request: null, viewError: messages.workflowErrors.noSession };
+    if (error) return { view: "failed", viewError: error };
+    if (!user) return { view: "failed", viewError: messages.workflowErrors.noSession };
     const read = await loadRequest(user.id, acted.data.requestId);
-    if (read.failure) return { request: null, viewError: await safeError(read.failure.event, read.failure.error, stale) };
+    if (read.failure) return { view: "failed", viewError: await safeError(read.failure.event, read.failure.error, stale) };
     // RLS no longer shows it: nothing of it is the person's to see any more, and the screens leave it out.
-    if (!read.data) return { request: null, viewError: null };
+    if (!read.data) return { view: "hidden" };
     const { timeZone } = await getTenantTimeZone(user.tenant_id);
-    return { request: requestView(read.data, timeZone), viewError: null };
+    return { view: "shown", request: requestView(read.data, timeZone) };
   } catch (error) {
-    return { request: null, viewError: await safeError("inbox.acted_view", error, stale) };
+    return { view: "failed", viewError: await safeError("inbox.acted_view", error, stale) };
   }
 }
 

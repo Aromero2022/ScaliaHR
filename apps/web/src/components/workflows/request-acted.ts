@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import type { WorkflowRequestStatus } from "@/lib/workflows/engine";
-import type { InboxActionName, RequestView } from "@/lib/workflows/inbox";
+import type { InboxActionName, RequestReadBack } from "@/lib/workflows/inbox";
 
 // D59 (PR 7): an action on a request answers with the request as it is now
 // (actOnRequest), and no action renders the page again. When ⌘K acts, the
@@ -16,8 +16,8 @@ export interface RequestActed {
   action: InboxActionName;
   /** The engine's status after the action. */
   status: WorkflowRequestStatus;
-  /** The request as it is now, or null when it could not be read back or RLS no longer shows it. */
-  request: RequestView | null;
+  /** The request as it is now: shown, hidden by RLS, or not read (with its message and request id). */
+  readBack: RequestReadBack;
 }
 
 type Listener = (acted: RequestActed) => void;
