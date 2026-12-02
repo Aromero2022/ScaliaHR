@@ -158,20 +158,23 @@ test.describe("empleados: el resto de Table (D59, PR 7; pendiente de la 9c)", ()
     const problems = watchPage(page);
     await page.setViewportSize({ width: 1280, height: 900 });
     await openProtected(page, "/employees");
-    const first = showing(await page.getByText(/^Mostrando /).textContent());
+    // In main: a full load streams the page, and for a moment a hidden copy of it sits outside main.
+    const shown = () => page.getByRole("main").getByText(/^Mostrando /);
+    const first = showing(await shown().textContent());
     expect(first.total, "the demo seed has more than one page of active employees").toBeGreaterThan(20);
     const firstNames = await names(page);
     // «Siguiente» by keyboard.
     await page.getByRole("link", { name: "Siguiente →" }).focus();
     await page.keyboard.press("Enter");
     await page.waitForURL((u) => u.pathname === "/employees" && u.searchParams.get("page") === "2");
-    const second = showing(await page.getByText(/^Mostrando /).textContent());
+    await expect(shown()).toHaveText(/^Mostrando 21–/);
+    const second = showing(await shown().textContent());
     expect(second).toEqual({ from: 21, to: Math.min(40, first.total), total: first.total });
     const secondNames = await names(page);
     expect(secondNames).toHaveLength(second.to - second.from + 1);
     expect(secondNames.filter((n) => firstNames.includes(n))).toEqual([]);
     await expect(page.getByRole("link", { name: "← Anterior" })).toHaveAttribute("href", "/employees");
-    await expect(page.getByText(`2 / ${Math.ceil(first.total / 20)}`)).toBeVisible();
+    await expect(page.getByRole("main").getByText(`2 / ${Math.ceil(first.total / 20)}`)).toBeVisible();
     await rendered(page);
     expect(await horizontalScroll(page)).toBeLessThanOrEqual(0);
     await expectNoWcagViolations(page, "empleados página 2 (light)");
@@ -201,7 +204,7 @@ test.describe("empleados: el resto de Table (D59, PR 7; pendiente de la 9c)", ()
       await openProtected(page, "/employees?q=zzzznadie");
       await expect(page.getByRole("main")).toContainText('No se encontraron empleados para "zzzznadie".');
       await expect(page.getByRole("table", { name: "Empleados" })).toHaveCount(0);
-      await expect(page.getByText(/^Mostrando /)).toHaveCount(0);
+      await expect(page.getByRole("main").getByText(/^Mostrando /)).toHaveCount(0);
       expect(await horizontalScroll(page)).toBeLessThanOrEqual(0);
     }
     await expectNoWcagViolations(page, "empleados vacío (light)");
