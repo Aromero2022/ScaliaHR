@@ -240,7 +240,7 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked }: Perso
         ) : (
           <span />
         )}
-        <Button type="submit" loading={isPending} disabled={blocked}>
+        <Button type="submit" loading={isPending} disabled={blocked || saved !== null}>
           {step < LAST ? t.next : t.save}
         </Button>
       </div>

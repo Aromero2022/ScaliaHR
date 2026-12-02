@@ -141,13 +141,18 @@ function ActionForm({
         </div>
       )}
 
-      {/* Live regions stay in the page and only their text changes, so screen readers announce it (4.1.3). */}
-      <div role="alert" className={feedback && !feedback.ok ? "mb-4 rounded-lg border border-danger-line bg-danger-subtle px-4 py-2 text-sm text-danger-fg" : undefined}>
-        {feedback && !feedback.ok ? feedback.msg : null}
-      </div>
-      <div role="status" className={feedback?.ok ? "mb-4 rounded-lg border border-success-line bg-success-subtle px-4 py-2 text-sm text-success-fg" : undefined}>
-        {feedback?.ok ? feedback.msg : null}
-      </div>
+      {/* Live regions stay in the page and only their text changes, so screen readers announce it (4.1.3). The personal
+          information form has its own (PersonalInfoSteps). */}
+      {action !== "personal" && (
+        <>
+          <div role="alert" className={feedback && !feedback.ok ? "mb-4 rounded-lg border border-danger-line bg-danger-subtle px-4 py-2 text-sm text-danger-fg" : undefined}>
+            {feedback && !feedback.ok ? feedback.msg : null}
+          </div>
+          <div role="status" className={feedback?.ok ? "mb-4 rounded-lg border border-success-line bg-success-subtle px-4 py-2 text-sm text-success-fg" : undefined}>
+            {feedback?.ok ? feedback.msg : null}
+          </div>
+        </>
+      )}
 
       {action === "job" && (
         <form action={handleJobSubmit} className="space-y-4">

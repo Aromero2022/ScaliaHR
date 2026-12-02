@@ -32,8 +32,11 @@ test.describe("guardar con datos demo (admin)", () => {
     await dialog.getByLabel("Título del Puesto").fill(title);
     await dialog.getByLabel("Departamento").selectOption({ label: department });
     await dialog.getByLabel("Motivo").fill(demo.reason);
-    await dialog.getByRole("button", { name: "Registrar Cambio" }).click();
-    await expect(dialog.getByText("Cambio de puesto registrado")).toBeVisible();
+    // D59 (PR 7): once saved, the profile loads in full at once; after the load the focus is on the page's content and
+    // the toast says what was saved (fullReload, ReloadNotice).
+    await Promise.all([page.waitForEvent("load"), dialog.getByRole("button", { name: "Registrar Cambio" }).click()]);
+    await expect(page.getByRole("status").filter({ hasText: "Cambio de puesto registrado" })).toBeVisible();
+    await expect(page.locator("#contenido")).toBeFocused();
 
     await openProtected(page, detail);
     await expect(fieldValue(job, "Motivo")).toHaveText(demo.reason);
