@@ -1,7 +1,6 @@
 "use server";
 
 import { z } from "zod";
-import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { writeAuditLog } from "@/lib/audit/log";
 import { can } from "@/lib/authz/can";
@@ -118,6 +117,11 @@ const jobChangeSchema = z.object({
   eventReason: z.string().min(1, "Motivo requerido"),
 });
 
+// D59 (PR 7): no change revalidates the profile's path. Rendering the
+// profile again in the action's response went through Next's router, which now
+// and then left a segment without data and waited forever (the modal's
+// transition never ended); the modal says the change is saved and then loads
+// the page in full (components/action-modal.tsx).
 export async function createJobChange(
   input: z.input<typeof jobChangeSchema>
 ): Promise<ActionResult<{ id: string }>> {
@@ -164,7 +168,6 @@ export async function createJobChange(
     diff: { userId, startDate, jobTitle, ...optionalFields, eventReason },
   });
 
-  revalidatePath(`/employees/${userId}`);
   return { success: true, data: { id: data as string } };
 }
 
@@ -229,7 +232,6 @@ export async function createCompensationChange(
     diff: { userId, startDate, baseSalary, currency, payFrequency, bonusTargetPct, eventReason },
   });
 
-  revalidatePath(`/employees/${userId}`);
   return { success: true, data: { id: data as string } };
 }
 
@@ -345,6 +347,5 @@ export async function createPersonalInfoChange(
     diff: { userId, startDate, ...fields, eventReason },
   });
 
-  revalidatePath(`/employees/${userId}`);
   return { success: true, data: { id: data as string } };
 }

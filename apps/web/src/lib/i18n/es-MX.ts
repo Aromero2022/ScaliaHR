@@ -220,6 +220,8 @@ export const messages = {
     current: "Vigente",
   },
   performance: {
+    // D59 (PR 7): the goal or feedback is saved, but could not be read back to show it.
+    viewStale: "Guardamos el cambio, pero no se pudo mostrar actualizado. Recarga la página.",
     heading: "Desempeño y Objetivos",
     subheading: "PMGM — Gestiona tus objetivos SMART y da/recibe feedback continuo",
     stats: { goals: "Objetivos", avgProgress: "Progreso Promedio", onTrack: "En Curso", atRisk: "En Riesgo" },

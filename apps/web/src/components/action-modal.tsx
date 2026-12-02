@@ -1,5 +1,6 @@
 "use client";
 
+import { fullReload } from "@/lib/navigation/full-reload";
 import { useState, useTransition } from "react";
 import { Dialog } from "@/components/ui/dialog";
 import { PersonalInfoSteps } from "@/components/personal-info-steps";
@@ -100,7 +101,11 @@ function ActionForm({
       });
       if (result.success) {
         setFeedback({ ok: true, msg: "Cambio de puesto registrado" });
-        setTimeout(onDone, 1200);
+        setTimeout(() => {
+          onDone();
+          // D59 (PR 7): the action renders the profile again no more; a full load shows the change.
+          fullReload();
+        }, 1200);
       } else {
         setFeedback({ ok: false, msg: result.error });
       }
@@ -122,7 +127,11 @@ function ActionForm({
       });
       if (result.success) {
         setFeedback({ ok: true, msg: "Cambio de compensación registrado" });
-        setTimeout(onDone, 1200);
+        setTimeout(() => {
+          onDone();
+          // D59 (PR 7): the action renders the profile again no more; a full load shows the change.
+          fullReload();
+        }, 1200);
       } else {
         setFeedback({ ok: false, msg: result.error });
       }

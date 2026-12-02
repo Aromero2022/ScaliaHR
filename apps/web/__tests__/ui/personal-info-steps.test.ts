@@ -16,6 +16,9 @@ const mockSave = vi.fn();
 vi.mock("@/app/(protected)/employees/[id]/actions", () => ({
   createPersonalInfoChange: (...args: unknown[]) => mockSave(...args),
 }));
+// D59 (PR 7): after a saved change the profile loads in full (the action revalidates no path).
+const mockReload = vi.fn();
+vi.mock("@/lib/navigation/full-reload", () => ({ fullReload: () => mockReload() }));
 
 import { PersonalInfoSteps } from "@/components/personal-info-steps";
 import { messages } from "@/lib/i18n/es-MX";
@@ -140,6 +143,7 @@ describe("PersonalInfoSteps (9c PR 6d)", () => {
     root = createRoot(container);
     await act(async () => vi.advanceTimersByTime(1200));
     expect(onDone).not.toHaveBeenCalled();
+    expect(mockReload).not.toHaveBeenCalled();
     vi.useRealTimers();
   });
 
@@ -163,8 +167,10 @@ describe("PersonalInfoSteps (9c PR 6d)", () => {
     input("eventReason").value = "Cambio de domicilio";
     await submit();
     expect(container.querySelector('[role="status"]')!.textContent).toBe(t.saved);
+    expect(mockReload).not.toHaveBeenCalled();
     await act(async () => vi.advanceTimersByTime(1200));
     expect(onDone).toHaveBeenCalledTimes(1);
+    expect(mockReload).toHaveBeenCalledTimes(1);
     vi.useRealTimers();
   });
 });

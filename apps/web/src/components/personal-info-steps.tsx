@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { InputField } from "@/components/ui/field";
 import { useMotionOn } from "@/components/ui/motion";
 import { messages } from "@/lib/i18n/es-MX";
+import { fullReload } from "@/lib/navigation/full-reload";
 import {
   PERSONAL_INFO_STEPS,
   firstStepWithError,
@@ -148,7 +149,11 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, onDone 
       }
       if (result.success) {
         setSaved(t.saved);
-        closeTimer.current = setTimeout(onDone, 1200);
+        closeTimer.current = setTimeout(() => {
+          onDone();
+          // D59 (PR 7): the action renders the profile again no more; a full load shows the change.
+          fullReload();
+        }, 1200);
         return;
       }
       if ("fieldErrors" in result) {

@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+import { sourceFiles } from "./source-exports";
+
+/**
+ * D59 (PR 7): no Server Action renders the page it was called from again. A
+ * revalidatePath or revalidateTag inside an action makes Next 15 put the
+ * current page's tree in the action's response, and router.refresh() renders
+ * it again after; Next 15.5's router now and then left a segment of it without
+ * data and waited forever, so the caller's transition never ended (the
+ * inbox's and ⌘K's dialogs stayed busy, 17 of 30 times on main). An action
+ * answers with what changed and each screen shows that, or the page loads in
+ * full (fullReload).
+ *
+ * Listed exceptions, each with why it does not render a page that stays:
+ */
+const ALLOWED: Record<string, string> = {
+  // Change the tenant or the session's claims: the layout itself changes (menu, theme, flags). No screen calls them yet;
+  // when one does, it loads the next page in full.
+  "lib/tenant/actions.ts": "switchTenant: global layout change, no caller",
+  "lib/admin/create-tenant.ts": "createTenant: global layout change, no caller",
+  // After the session changes they go to another page (push) and refresh the router's cache of the old one.
+  "app/login/login-form.tsx": "signs in, then goes to /dashboard",
+  "app/(protected)/mfa/verify/page.tsx": "verifies the factor, then goes to the next page",
+  "components/navigation/app-navigation.tsx": "signs out, then goes to /login",
+};
+
+const CALL = /\b(revalidatePath|revalidateTag)\s*\(|\brouter\.refresh\s*\(/g;
+
+/** The revalidating calls of a source, its comments left out. */
+export function revalidations(source: string): string[] {
+  const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
+  return [...code.matchAll(CALL)].map((m) => m[0].replace(/\s*\($/, ""));
+}
+
+describe("no action renders the page it was called from again (D59, PR 7)", () => {
+  it("no revalidatePath, revalidateTag or router.refresh outside the listed files", () => {
+    const hits = sourceFiles()
+      .filter(({ rel }) => !(rel in ALLOWED))
+      .flatMap(({ rel, source }) => revalidations(source).map((call) => `${rel}: ${call}`));
+    expect(hits).toEqual([]);
+  });
+
+  it("each exception still does what it was granted for", () => {
+    const files = new Map(sourceFiles().map(({ rel, source }) => [rel, source]));
+    for (const rel of Object.keys(ALLOWED)) {
+      const source = files.get(rel);
+      expect(source, rel).toBeDefined();
+      expect(revalidations(source ?? "").length, rel).toBeGreaterThan(0);
+    }
+    expect(files.get("lib/tenant/actions.ts")).toMatch(/revalidatePath\("\/", "layout"\)/);
+    expect(files.get("lib/admin/create-tenant.ts")).toMatch(/revalidatePath\("\/", "layout"\)/);
+    for (const rel of ["app/login/login-form.tsx", "app/(protected)/mfa/verify/page.tsx", "components/navigation/app-navigation.tsx"]) {
+      expect(files.get(rel), rel).toMatch(/router\.push\(.*\);\s*router\.refresh\(\)/);
+    }
+  });
+
+  it("catches each call and leaves comments alone (negative control)", () => {
+    expect(revalidations(`revalidatePath("/inbox", "layout");`)).toEqual(["revalidatePath"]);
+    expect(revalidations(`revalidateTag(tag)`)).toEqual(["revalidateTag"]);
+    expect(revalidations(`  router.refresh();`)).toEqual(["router.refresh"]);
+    expect(revalidations(`// the page's refresh (revalidatePath) lands`)).toEqual([]);
+    expect(revalidations(`/* revalidatePath("/x") */ const a = 1;`)).toEqual([]);
+    expect(revalidations(`const url = "https://example.com";`)).toEqual([]);
+  });
+});

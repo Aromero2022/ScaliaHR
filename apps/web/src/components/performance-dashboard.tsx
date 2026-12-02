@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import type { FeedbackRow, GoalRow } from "@/lib/performance/rows";
 import Link from "next/link";
 import PersonSearch from "@/components/person-search";
 import { createGoal, sendFeedback } from "@/app/(protected)/performance/actions";
@@ -18,32 +19,8 @@ import { useToast } from "@/components/ui/toast";
 
 const t = messages.performance;
 
-interface GoalRow {
-  id: string;
-  title: string;
-  description: string | null;
-  metric: string | null;
-  target_value: number | null;
-  actual_value: number | null;
-  weight: number | null;
-  status: string;
-  dueLabel: string | null;
-  progress_percentage: number;
-  period_start: string;
-  period_end: string;
-}
-
-interface FeedbackRow {
-  id: string;
-  content: string;
-  visibility: string;
-  category: string;
-  createdLabel: string;
-  author: { first_name: string; last_name: string } | null;
-  subject: { first_name: string; last_name: string } | null;
-  is_author: boolean;
-}
-
+// D59 (PR 7): an action renders the page again no more; it answers with the goal or the feedback it saved, and the
+// dashboard adds it to its own state (the stats count it at once). A new payload from the server starts afresh.
 interface Props {
   goals: GoalRow[];
   feedbacks: FeedbackRow[];
@@ -65,14 +42,26 @@ const STATUS_CONFIG: Record<string, { color: string; bg: string }> = {
 };
 
 export default function PerformanceDashboard({
-  goals,
-  feedbacks,
-  feedbackTotal,
+  goals: initialGoals,
+  feedbacks: initialFeedbacks,
+  feedbackTotal: initialFeedbackTotal,
   feedbackPage,
   feedbackPageSize,
   goalsError = null,
   feedbackError = null,
 }: Props) {
+  const [goals, setGoals] = useState(initialGoals);
+  const [feedbacks, setFeedbacks] = useState(initialFeedbacks);
+  const [feedbackTotal, setFeedbackTotal] = useState(initialFeedbackTotal);
+  const [base, setBase] = useState({ initialGoals, initialFeedbacks, initialFeedbackTotal });
+  if (base.initialGoals !== initialGoals || base.initialFeedbacks !== initialFeedbacks || base.initialFeedbackTotal !== initialFeedbackTotal) {
+    setBase({ initialGoals, initialFeedbacks, initialFeedbackTotal });
+    setGoals(initialGoals);
+    setFeedbacks(initialFeedbacks);
+    setFeedbackTotal(initialFeedbackTotal);
+  }
+  // The write is saved, but it could not be read back: the dashboard says so, with the request id.
+  const [stale, setStale] = useState<string | null>(null);
   const [goalOpen, setGoalOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"goals" | "feedback">(feedbackPage > 1 ? "feedback" : "goals");
@@ -87,6 +76,11 @@ export default function PerformanceDashboard({
 
   return (
     <div className="space-y-6">
+      {stale && (
+        <p role="alert" className="text-sm text-danger-fg">
+          {stale}
+        </p>
+      )}
       {/* The stats come from the goals; without them there is nothing to count. */}
       {!goalsError && (
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-4">
@@ -179,8 +173,25 @@ export default function PerformanceDashboard({
         </div>
       )}
 
-      <GoalDialog open={goalOpen} onClose={() => setGoalOpen(false)} />
-      <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
+      <GoalDialog
+        open={goalOpen}
+        onClose={() => setGoalOpen(false)}
+        onSaved={(goal, viewError) => {
+          // The goals go by their period's end, the latest first (the page's order).
+          if (goal) setGoals((before) => [...before, goal].sort((x, y) => y.period_end.localeCompare(x.period_end)));
+          setStale(viewError);
+        }}
+      />
+      <FeedbackDialog
+        open={feedbackOpen}
+        onClose={() => setFeedbackOpen(false)}
+        onSaved={(feedback, viewError) => {
+          setFeedbackTotal((n) => n + 1);
+          // The newest goes first on the first page; another page shows it when someone opens the first one.
+          if (feedback && feedbackPage === 1) setFeedbacks((before) => [feedback, ...before].slice(0, feedbackPageSize));
+          setStale(viewError);
+        }}
+      />
     </div>
   );
 }
@@ -280,7 +291,15 @@ function EmptyState({ message }: { message: string }) {
   );
 }
 
-function GoalDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+function GoalDialog({
+  open,
+  onClose,
+  onSaved,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onSaved: (goal: GoalRow | null, viewError: string | null) => void;
+}) {
   const d = t.goalDialog;
   const toast = useToast();
   const [pending, setPending] = useState(false);
@@ -292,10 +311,11 @@ function GoalDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
     setError(null);
     const result = await createGoal(new FormData(e.currentTarget));
     setPending(false);
-    if (result.error) {
-      setError(result.error);
+    if ("error" in result) {
+      setError(result.error ?? null);
       return;
     }
+    onSaved(result.goal, result.viewError);
     onClose();
     toast.success(d.created);
   }
@@ -333,7 +353,15 @@ function GoalDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   );
 }
 
-function FeedbackDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+function FeedbackDialog({
+  open,
+  onClose,
+  onSaved,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onSaved: (feedback: FeedbackRow | null, viewError: string | null) => void;
+}) {
   const d = t.feedbackDialog;
   const toast = useToast();
   const [pending, setPending] = useState(false);
@@ -345,10 +373,11 @@ function FeedbackDialog({ open, onClose }: { open: boolean; onClose: () => void 
     setError(null);
     const result = await sendFeedback(new FormData(e.currentTarget));
     setPending(false);
-    if (result.error) {
-      setError(result.error);
+    if ("error" in result) {
+      setError(result.error ?? null);
       return;
     }
+    onSaved(result.feedback, result.viewError);
     onClose();
     toast.success(d.sent);
   }
