@@ -391,7 +391,7 @@ describe("demo:pasada (Phase 10, PR 7; RUNBOOK §12)", () => {
       await db.query("DELETE FROM public.workflow_steps WHERE definition_id = $1", [sibling]);
       await db.query("DELETE FROM public.workflow_definitions WHERE id = $1", [sibling]);
     }
-  }, 180_000);
+  });
 });
 
 /** The repository's working tree, to show the script wrote nothing into it. */
