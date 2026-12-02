@@ -269,6 +269,21 @@ describe("«Tomar acción» grouped by request type (D59, PR 6b)", () => {
     expect(toggles()[0].textContent).toBe("Cambios de puesto · 1");
   });
 
+  it("PR 7: what was acted on is kept to the lists: a request that waits again in a later read shows again", async () => {
+    actFromHome.mockResolvedValue({ success: true, data: { status: "sent_back" } });
+    await show([jobs(3)]);
+    await openGroup(/^Cambios de puesto/);
+    await open("Aprobar", 1);
+    await submit();
+    expect(toggles()[0].textContent).toBe("Cambios de puesto · 2");
+    // The next read leaves it out (it was sent back) ...
+    await show([{ ...jobs(3), count: 2, items: [item(2), item(3)] }]);
+    expect(toggles()[0].textContent).toBe("Cambios de puesto · 2");
+    // ... and a later one has it again, resubmitted: it waits on the person once more.
+    await show([jobs(3)]);
+    expect(toggles()[0].textContent).toBe("Cambios de puesto · 3");
+  });
+
   it("a new read from the server that already left the request out is not counted twice", async () => {
     actFromHome.mockResolvedValue({ success: true, data: { status: "approved" } });
     await show([jobs(3)]);

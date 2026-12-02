@@ -48,6 +48,14 @@ export function TakeActionList({ groups, total, truncated }: TakeAction) {
   const toast = useToast();
   // The ids acted on here, not a copy of the lists: when the server sends new ones that already leave them out (⌘K or another tab), nothing is counted twice.
   const [done, setDone] = useState<ReadonlySet<string>>(() => new Set());
+  // D59 (PR 7): kept to the lists. A new payload that no longer has an id forgets it, so a request that waits on the
+  // person again later (sent back and resubmitted) shows again.
+  const [listed, setListed] = useState(groups);
+  if (groups !== listed) {
+    setListed(groups);
+    const ids = new Set(groups.flatMap((group) => group.items.map((item) => item.id)));
+    setDone((before) => ([...before].every((id) => ids.has(id)) ? before : new Set([...before].filter((id) => ids.has(id)))));
+  }
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [open, setOpen] = useState<{ item: TakeActionItem; type: string; action: TakeActionName } | null>(null);
   const [error, setError] = useState<string | null>(null);

@@ -6,7 +6,7 @@
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { artifactsDir, storageStatePath } from "./support/env";
-import { PROTECTED_PAGES, captureFullPage, layoutProblems, openProtected, type LayoutReport, type Role } from "./support/pages";
+import { PROTECTED_PAGES, captureFullPage, layoutProblems, openProtected, textAt200, type LayoutReport, type Role } from "./support/pages";
 
 function expectWhole(report: LayoutReport, where: string, before?: LayoutReport) {
   expect(report.horizontalScroll, `${where}: horizontal scroll`).toBe(0);
@@ -28,11 +28,7 @@ async function checkZoom(page: Page, name: string, open: () => Promise<void>) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await open();
   const before = await layoutProblems(page);
-  await page.evaluate(() => {
-    document.documentElement.style.fontSize = "200%";
-  });
-  expect(await page.evaluate(() => getComputedStyle(document.body).fontSize), "body text doubles").toBe("32px");
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await textAt200(page);
   expectWhole(await layoutProblems(page), `${name} at 1280 px with text at 200 %`, before);
   await shot(`${name}-1280-texto-200`);
 }

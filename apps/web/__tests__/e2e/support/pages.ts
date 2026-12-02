@@ -74,6 +74,19 @@ export async function openProtected(page: Page, path: string): Promise<void> {
   await page.waitForLoadState("networkidle");
 }
 
+/**
+ * Text at 200 % (WCAG 1.4.4): the root's font size doubled, and a wait by
+ * condition (the body's text measures 32 px) instead of animation frames. The
+ * layout itself is read by layoutProblems, which forces it (D59, PR 7: the
+ * e2e-runner's observation on PR 6b).
+ */
+export async function textAt200(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "200%";
+  });
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).fontSize), { message: "body text doubles" }).toBe("32px");
+}
+
 export type LayoutReport = {
   horizontalScroll: number;
   clipped: string[];

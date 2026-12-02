@@ -20,7 +20,7 @@ import path from "node:path";
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { expectNoWcagViolations } from "./support/axe";
 import { artifactsDir, e2eAccounts, storageStatePath } from "./support/env";
-import { HEIGHTS, THEMES, WIDTHS, captureFullPage, layoutProblems, openProtected, setTheme, watchPage, type LayoutReport } from "./support/pages";
+import { HEIGHTS, THEMES, WIDTHS, captureFullPage, layoutProblems, openProtected, setTheme, textAt200, watchPage, type LayoutReport } from "./support/pages";
 
 const CHANGE = "[e2e] Cambio de puesto";
 const TIME_OFF = "[e2e] Solicitud de ausencia";
@@ -188,11 +188,7 @@ test.describe.serial("Tomar acción en el Home, por tipo de solicitud (D59, PR 6
       await openGroup(page, JOBS);
       await openGroup(page, TIME_OFF);
       const before = await layoutProblems(page);
-      await page.evaluate(() => {
-        document.documentElement.style.fontSize = "200%";
-      });
-      expect(await page.evaluate(() => getComputedStyle(document.body).fontSize), "body text doubles").toBe("32px");
-      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await textAt200(page);
       expectWhole(await layoutProblems(page), "Tomar acción at 1280 px with text at 200 %", before);
       await captureFullPage(page, path.join(artifactsDir(), "captures", "zoom", "jefe-inicio-1280-texto-200.png"));
       expect(jefe.problems()).toEqual([]);

@@ -23,7 +23,7 @@ import { expect, test, type Browser, type Locator, type Page } from "@playwright
 import { expectNoWcagViolations } from "./support/axe";
 import { registerSecret, storageStatePath } from "./support/env";
 import { closedNotice, emailOf, outcome, startRequestAs, userEmail } from "./support/local-stack";
-import { layoutProblems, openProtected, watchPage, type LayoutReport } from "./support/pages";
+import { layoutProblems, openProtected, textAt200, watchPage, type LayoutReport } from "./support/pages";
 
 const CODE = "e2e-fase";
 const NAME = "Ajuste de horario (e2e)";
@@ -83,10 +83,7 @@ async function checkZoom(page: Page, where: string, open: () => Promise<void>) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await open();
   const before = await layoutProblems(page);
-  await page.evaluate(() => {
-    document.documentElement.style.fontSize = "200%";
-  });
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await textAt200(page);
   expectWhole(await layoutProblems(page), `${where} at 1280 px with text at 200 %`, before);
   await page.evaluate(() => {
     document.documentElement.style.fontSize = "";

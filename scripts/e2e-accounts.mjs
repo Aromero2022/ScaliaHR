@@ -239,6 +239,12 @@ async function cleanupInbox(db) {
   return { inboxWorkflows: removed };
 }
 
+/** Publishes a definition the setup wrote as a draft; a guard or a missing row that publishes nothing fails the setup (D59, PR 7). */
+async function publish(db, definitionId) {
+  const { rowCount } = await db.query("UPDATE public.workflow_definitions SET status = 'published', published_at = now() WHERE id = $1", [definitionId]);
+  if (rowCount !== 1) throw new Error(`publishing an e2e workflow changed ${rowCount} rows`);
+}
+
 /** Publishes the e2e workflow and starts its six requests as the employee account (its auth uid). */
 async function seedInbox(db, initiatorAuthId) {
   await db.query("BEGIN");
@@ -253,7 +259,7 @@ async function seedInbox(db, initiatorAuthId) {
       "INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type, user_id) VALUES ($1, $2, 10, 'person', $3)",
       [DEMO_TENANT, definition.id, E2E_INBOX.approver],
     );
-    await db.query("UPDATE public.workflow_definitions SET status = 'published', published_at = now() WHERE id = $1", [definition.id]);
+    await publish(db, definition.id);
     await db.query("SELECT set_config('request.jwt.claims', $1, true)", [
       JSON.stringify({ sub: initiatorAuthId, tenant_id: DEMO_TENANT, role: "authenticated" }),
     ]);
@@ -289,7 +295,7 @@ async function seedHome(db, initiatorAuthId) {
         "INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type, user_id) VALUES ($1, $2, 10, 'person', $3)",
         [DEMO_TENANT, definition.id, E2E_HOME.approver],
       );
-      await db.query("UPDATE public.workflow_definitions SET status = 'published', published_at = now() WHERE id = $1", [definition.id]);
+      await publish(db, definition.id);
     }
     await db.query("COMMIT");
   } catch (error) {
@@ -318,6 +324,14 @@ async function seedHome(db, initiatorAuthId) {
       await db.query("ROLLBACK").catch(() => {});
       throw error;
     }
+  }
+  // D59 (PR 7): each request waits on the manager, one assignment each; the setup says so, not only the e2e.
+  const { rows: [waiting] } = await db.query(
+    "SELECT count(*)::int AS n FROM public.workflow_request_assignees WHERE request_id = ANY($1::uuid[]) AND user_id = $2 AND released_at IS NULL",
+    [ids, E2E_HOME.approver],
+  );
+  if (ids.length !== E2E_HOME.requests.length || waiting.n !== E2E_HOME.requests.length) {
+    throw new Error(`the Home's setup left ${ids.length} requests and ${waiting.n} assignments of ${E2E_HOME.requests.length}`);
   }
   return ids;
 }

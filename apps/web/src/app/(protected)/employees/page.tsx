@@ -52,7 +52,11 @@ export default async function EmployeesPage({
     )
     .eq("status", "ACTIVE")
     .is("deleted_at", null)
+    // D59 (PR 7): a total order. By last name alone, two people with the same one at the page's edge came in either
+    // order on each read, so one showed on both pages and the other on none (table.spec.ts, ?page=2).
     .order("last_name", { ascending: true })
+    .order("first_name", { ascending: true })
+    .order("id", { ascending: true })
     .range(from, to);
 
   // 9c PR 6c: ⌘K opens the list on one person by id, inside the caller's tenant (RLS too);
