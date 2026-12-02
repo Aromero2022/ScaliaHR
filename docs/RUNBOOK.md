@@ -221,6 +221,20 @@ Desde el cierre de la 9c (2026-11-30, D36), la corrida completa de cierre es una
 - Las dos reglas de esta lista, ae25e87 bajo 500 ms y una máquina como la de referencia en todas las líneas, se revisan a mano. `full-ab.sh` y `analyze-ab.mjs` rechazan una pasada con fallos, con checks o aislamiento bajo 100 % o con una salida de k6 distinta de 0 y 99, pero una pasada sobre 500 ms (salida 99) se escribe y cuenta como medida, y ningún script compara el p95 de ae25e87 con 500 ms ni la columna `machine` entre líneas.
 - El árbol de la fase pasa con los criterios de arriba en sus 4 pasadas: p95 en estado estable bajo 500 ms, menos de 1 % de fallos, más de 99 % de checks y ninguna página con empleados de otro tenant.
 - Imagen base: si Docker Hub responde 429 al bajar `node:22-alpine`, se usa el espejo público de ECR, `public.ecr.aws/docker/library/node:22-alpine`, pasado como `NODE_IMAGE` (por ejemplo, `NODE_IMAGE=public.ecr.aws/docker/library/node:22-alpine bash scripts/perf/full-ab.sh …`). Los Dockerfiles y el compose ya leen `NODE_IMAGE`, así que no cambian. En una red con un proxy TLS propio, la imagen base necesita además los CA de esa red, y los builds pueden necesitar `BUILD_PROXY` (`scripts/perf/README.md`). Los árboles de #93 se construyeron sobre una base local del espejo de ECR con los CA de su red (D36, «Reference full run on this machine»), y los de #94 sobre una base hecha igual (descripción de #94, «Entorno local»).
+- Actualización de estado (2026-12-02, cierre de la Fase 10): **la corrida cuenta y `main` no pasa.**
+  - **Corrida:** `d36-fase10-ab` (`scripts/perf/results/d36-fase10-ab.tsv`), con A ae25e87, B `main` 4763e0b y la secuencia ABBABAAB. Las 8 pasadas medidas fueron de 12:57 a 14:22 UTC.
+  - **Máquina:** Intel(R) Xeon(R) Processor @ 2.30GHz, 2,300 MHz, 4 vCPU y 16,473,200 kB. Son 116 kB menos que la línea de referencia, y las dos son 15.7 GiB.
+  - **Por qué cuenta:** ae25e87 dejó sus 4 pasadas bajo 500 ms (111.52 a 151.05 ms).
+  - **`main`:** p95 en estado estable de 1,359.66, 3,772.80, 348.36 y 2,105.37 ms. Tres de las cuatro pasadas quedaron sobre 500 ms, con el proceso web saturado (92 a 114 % de CPU).
+  - **Lo que sí se cumple:** en las 8 pasadas, 0 % de fallas, 100 % de checks y ninguna página con empleados de otro tenant.
+  - **Estadística:**
+    - ln(B/A) por par: +2.277 y +3.218 (ABBA), +1.139 y +2.914 (BAAB);
+    - media +2.387 (razón 10.88);
+    - desviación estándar agrupada por orden 1.087, con 2 gl;
+    - intervalo del 95 % con t(2) = 4.303: de +0.048 a +4.726.
+  - **Memoria del web por pasada:** `main` 3,224, 2,011, 1,525 y 2,108 MiB, contra 883 a 1,674 MiB de la 9c. ae25e87 423 a 538 MiB.
+  - **Imágenes:** se construyeron sobre el espejo de ECR de `node:22-alpine`, con la CA del proxy de esta red agregada en una base local, y `BUILD_PROXY`.
+  - **Causa:** no está medida, y la investigación queda abierta (D36, «Phase 10 closing run»).
 
 ### Diagnóstico del primer intento (D54)
 
