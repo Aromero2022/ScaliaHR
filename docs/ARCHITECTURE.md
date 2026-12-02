@@ -8117,6 +8117,32 @@ as met, with its evidence (a PR, a run or a commit), or pending:
    the compliance table up to date and 0 words deleted.
 8. The user's explicit, dated decision to close the phase.
 
+**Decided on 2026-12-01 (the user): a command for the manual pass with
+screen readers.** The closing PR adds `npm run demo:pasada` and
+`npm run demo:pasada:limpiar` (`scripts/demo-pasada.mjs`), the one exception
+to «docs only». No app code changes.
+- **Scope.** Local stack only, with the guard of `load/seed.mjs`.
+- **Accounts.** Four accounts `@pasada.scaliahr.test` linked to people of the
+  demo tenant. Their random passwords, and the admin's TOTP secret, are
+  printed once and never written to a file.
+- **Requests.** Pending requests made by this decision's engine:
+  `workflow_publish()` as the admin, then `workflow_start()` and the actions.
+  Laura and Pedro each get two types, three or more of one and one of the
+  other, and one request has a comment and a send-back in its log.
+- **Lifecycle.** It is idempotent: a second run cleans and creates again. It
+  never removes itself on success; on a failure or Ctrl+C it removes what it
+  made. `limpiar` removes only what it made.
+
+Opening the local app from a phone over wifi needs configuration and code
+changes:
+- the web port is published on 127.0.0.1 only (D4);
+- the Supabase URL is baked into the build;
+- tenants resolve by `<slug>.localhost`;
+- the company-code cookie is Secure.
+
+None was made; they are left for the user's decision in the closing PR.
+Android works without changes through `adb reverse`. See RUNBOOK §12.
+
 ---
 
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
