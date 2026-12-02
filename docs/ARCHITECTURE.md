@@ -8088,6 +8088,35 @@ end-to-end tests.
   user's decision. Moved: filtering `/inbox?type=` in the query (today in
   memory, among the 200 most recent; PR 6b said PR 7) goes to Phase 11.
 
+**Decided on 2026-12-01 (the user): Phase 10's closing criterion.** The
+phase closes when all eight points of «Criterio de cierre» in
+`docs/ROADMAP.md` (Phase 10) hold, each verified in the closing pull request
+as met, with its evidence (a PR, a run or a commit), or pending:
+
+1. Every PR of the phase merged (#97, #98, #99, #100, #101, #103, #104 and
+   #105), and the push to `main` with its five jobs green and D56 within the
+   limit.
+2. The full k6 run approved (D36, RUNBOOK §9) on the reference machine
+   (Intel Xeon @ 2.30 GHz, 4 vCPU, 15.7 GiB): steady p95 under 500 ms, under
+   1 % failures, over 99 % checks and 0 pages with another tenant's data; the
+   A/B against `ae25e87` with ln per pair and an interval with t of 2 degrees
+   of freedom, and the web process's memory compared with 9c's.
+3. The end-to-end flow green (`workflows-fase.spec.ts`).
+4. The engine's security: tenant isolation tested against the local
+   database, functions only for `prisma_app`, the rate limiter, zod and
+   safeError on every action (D59's rows of the compliance table).
+5. No hung dialog: 0 hangs in three runs of the loop of 30 on the final
+   build, and the static test that keeps mounted pages from being
+   revalidated.
+6. 9c's pending items done: `Table`'s full e2e, and the manual pass with
+   screen readers done by the user and noted with its result (at least NVDA
+   with Chrome on Windows; a mobile reader, TalkBack or VoiceOver on an
+   iPhone, if the user has the device). A blocking finding is fixed in a PR
+   before the closing; a minor one is noted with its phase.
+7. Complete docs: D59 with every decision, each PR's status in the ROADMAP,
+   the compliance table up to date and 0 words deleted.
+8. The user's explicit, dated decision to close the phase.
+
 ---
 
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP

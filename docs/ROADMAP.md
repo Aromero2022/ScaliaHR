@@ -280,6 +280,17 @@ Motor de workflows configurable, notificaciones push/email/in-app, eventos de ci
 
 ### PRs de la fase (D59)
 
+**Criterio de cierre:** (decisión del usuario del 2026-12-01)
+
+1. Todos los PR de la fase mergeados (#97, #98, #99, #100, #101, #103, #104 y #105) y el push a main con los 5 jobs en verde y D56 dentro del límite.
+2. Corrida completa de k6 aprobada (D36, RUNBOOK §9) en la máquina de referencia (Intel Xeon @ 2.30 GHz, 4 vCPU, 15.7 GiB): p95 estable menor a 500 ms, menos de 1 % de fallas, más de 99 % de checks y 0 páginas con datos de otro tenant; A/B contra ae25e87 con ln por par e intervalo con t de 2 gl, y la memoria del proceso web comparada con la 9c.
+3. Flujo de punta a punta en verde (workflows-fase.spec.ts): configurar y publicar, iniciar, aprobar desde «Tomar acción», correo y push locales, preferencias y desuscripción, rechazo y devolución.
+4. Seguridad del motor: aislamiento por tenant probado contra la base local, funciones solo para prisma_app, rate limiter, zod y safeError en cada acción (filas de D59 de la Tabla de cumplimiento).
+5. Sin el defecto del diálogo colgado: 0 colgadas en 3 corridas del bucle de 30 sobre el build final y la prueba estática que impide revalidar páginas montadas.
+6. Pendientes de la 9c resueltos: e2e completo de Table y la pasada manual con lectores de pantalla hecha por el usuario y anotada con su resultado. Alcance mínimo: NVDA con Chrome en Windows; un lector móvil (TalkBack o VoiceOver en iPhone) si el usuario tiene el dispositivo. Un hallazgo que bloquee se corrige en un PR antes del cierre; uno menor se anota con su fase.
+7. Docs completos: D59 con todas las decisiones, estado de cada PR en el ROADMAP, Tabla de cumplimiento actualizada y 0 palabras borradas.
+8. Decisión explícita y fechada del usuario para cerrar la fase.
+
 Cada PR abre solo los privilegios que necesita sobre las tablas del PR 1.
 
 - **PR 1 — Modelo y migración (D59):** definiciones versionadas por tenant, pasos en orden con su tipo de aprobador (jefe directo, jefe del jefe directo, rol de RBP, grupo dinámico o persona), contribuidores y CC por paso, una solicitud por cambio ligada a su objeto y a su versión, bitácora inmutable de las acciones y outbox de notificaciones. Seis tablas con `tenant_id`, ENABLE + FORCE RLS, llaves foráneas dentro del tenant y sin DELETE para authenticated. Solo el modelo: sin motor ni pantallas. Estado (2026-12-02): mergeado en `main` (#97, `5a382a6`).
