@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
  * D59 (PR 7): the box a table scrolls in from 768 px (Table, D43). When its
  * content is wider than it and nothing in it takes the focus (no cell holds a
  * link or a button: an employee's search that found only people whose profile
- * she cannot open), it is a region named after the table that takes the
+ * they cannot open), it is a region named after the table that takes the
  * focus, so the keyboard can scroll it (WCAG 2.1.1; axe's
  * scrollable-region-focusable). With a link inside, tabbing to it already
  * scrolls the box, and the tab order stays as it was; when nothing overflows

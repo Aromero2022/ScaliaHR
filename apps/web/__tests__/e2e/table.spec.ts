@@ -242,9 +242,9 @@ test.describe("empleados: una cuenta que no es admin (D47; pendiente de la 9c)",
 
 // D59 (Phase 10, PR 7; observation of PR 6): a long address at 768 px. The
 // test adds one active person of the demo tenant (in «All Employees», so the
-// employee sees her) whose address has no break, opens /employees on her at
-// the narrowest table width, and removes her; the setup removes her too if a
-// run died here. Rows of the integration tests once did the same on local
+// employee account sees that person) whose address has no break, opens
+// /employees on that person at the narrowest table width, and removes the
+// row; the setup removes it too if a run died here. Rows of the integration tests once did the same on local
 // databases (link-owner.test.ts now cleans its own).
 const LONG = {
   id: "e2e07680-0000-4000-8000-000000000768",
@@ -301,7 +301,7 @@ test.describe("empleados: un correo largo a 768 px (D59, PR 7)", () => {
   });
 });
 
-/** Removes the long-address person and her group membership (also from scripts/e2e-accounts.mjs, by the same id). */
+/** Removes the long-address person and their group membership (also from scripts/e2e-accounts.mjs, by the same id). */
 async function removeLong(db: import("pg").Client) {
   await db.query("DELETE FROM public.group_members WHERE tenant_id = $1 AND user_id = $2", [DEMO_TENANT, LONG.id]);
   await db.query("DELETE FROM public.users WHERE tenant_id = $1 AND id = $2", [DEMO_TENANT, LONG.id]);

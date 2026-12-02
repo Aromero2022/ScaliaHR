@@ -1,24 +1,25 @@
 // D59 (Phase 10, PR 7): the phase end to end, on the local stack with its
 // worker. The administrator configures a workflow in Admin Center (one step:
 // the direct manager) and publishes it. The employee (Gabriela Morales)
-// starts a request about herself: no screen starts one yet (the first change
-// flow brings it), so it starts the way that flow will, workflow_start() with
-// her session's claims (support/local-stack.ts, as the setup does). Her
-// manager (Pedro Sánchez) gets the critical notice by email and push, and
-// approves from the Home's «Tomar acción». The worker's relay hands each
-// outbox row to the local adapters: email through Mailpit (each email found
-// by its Message-ID, the row's id) and push through the local adapter (the
-// row closes as sent). Her choice is kept: with «Solicitudes aprobadas» off by
-// email and on by push, the approval's email closes as suppressed and its
-// push is sent. A second request is sent back: her email carries its
-// unsubscribe link, which she opens without a session and confirms; the next
-// sent-back email is suppressed and her preferences page shows the choice.
+// starts a request about themself: no screen starts one yet (the first
+// change flow brings it), so it starts the way that flow will,
+// workflow_start() with the employee's session claims
+// (support/local-stack.ts, as the setup does). The employee's manager (Pedro
+// Sánchez) gets the critical notice by email and push, and approves from the
+// Home's «Tomar acción». The worker's relay hands each outbox row to the
+// local adapters: email through Mailpit (each email found by its Message-ID,
+// the row's id) and push through the local adapter (the row closes as sent).
+// The employee's choice is kept: with «Solicitudes aprobadas» off by email
+// and on by push, the approval's email closes as suppressed and its push is
+// sent. A second request is sent back: that email carries its unsubscribe
+// link, which the employee opens without a session and confirms; the next
+// sent-back email is suppressed and the preferences page shows the choice.
 // Resubmitted again, the manager rejects it from the Home, and that email
-// does reach her. Every step with the keyboard, reduced motion on, axe on each
-// screen, and reflow at 640 px plus text at 200 % at 1280 px on the screens
-// people act on. The tests run in order and build on each other; the setup
-// (scripts/e2e-accounts.mjs) removes the workflow, its requests and notices,
-// and the accounts' choices, before and after the run.
+// does reach the employee. Every step with the keyboard, reduced motion on,
+// axe on each screen, and reflow at 640 px plus text at 200 % at 1280 px on
+// the screens people act on. The tests run in order and build on each other;
+// the setup (scripts/e2e-accounts.mjs) removes the workflow, its requests and
+// notices, and the accounts' choices, before and after the run.
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { expectNoWcagViolations } from "./support/axe";
 import { registerSecret, storageStatePath } from "./support/env";
@@ -238,7 +239,7 @@ test.describe.serial("Fase 10 de punta a punta, en local con el worker (D59, PR 
     }
   });
 
-  test("ella inicia una solicitud; el jefe recibe el aviso crítico por correo y push, y la aprueba desde «Tomar acción»", async ({ browser }) => {
+  test("la empleada inicia una solicitud; el jefe recibe el aviso crítico por correo y push, y la aprueba desde «Tomar acción»", async ({ browser }) => {
     test.setTimeout(150_000);
     first = await startRequestAs(EMPLEADA, CODE, EMPLEADA);
 
@@ -325,7 +326,7 @@ test.describe.serial("Fase 10 de punta a punta, en local con el worker (D59, PR 
       expect([outcome(sentBackAgain.email), outcome(sentBackAgain.push)]).toEqual(["suppressed(preference.off)", "sent"]);
       expect(await emailOf(sentBackAgain.email.id)).toBeNull();
 
-      // Resubmitted, the manager rejects it from the Home; that email reaches her.
+      // Resubmitted, the manager rejects it from the Home; that email reaches the employee.
       await actOnPage(empleada.page, second, "Reenviar", "Ya está firmada.", "Reenviaste la solicitud.");
       await checkZoom(empleada.page, "Solicitud reenviada", () => openProtected(empleada.page, `/inbox/${second}`));
       await delivered(second, "workflow.assigned", JEFE, 3);
