@@ -8039,7 +8039,7 @@ end-to-end tests.
   - Hangs, before, on `main` (`723c679`), 30 each: a comment on a request's
     page 17, a comment from ⌘K over that page 0, an approval from ⌘K over
     the Home 0. After, on this branch, three runs of the same three loops,
-    30 each: 0 of 30 in each of the three runs of the three loops, on `9524845` and again on the final build (FINALHANGS_EN).
+    30 each: 0 of 30 in each of the three runs of the three loops, on `9524845` and again on the final build (`f2af47b`).
   - From the action to the toast, in the page (the form's submit event to
     the toast's text, 10 runs each, each from a fresh load): the inbox (an approval from ⌘K over `/inbox`, the row leaving the list) p50 63 ms, p95 73 ms; the request's page (a comment) 54 and 57 ms; ⌘K over the Home (an approval) 55 and 60 ms; «Avisos» (saving the choices) 40 and 46 ms.
 - **Tests:**
