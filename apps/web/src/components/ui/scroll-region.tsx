@@ -23,6 +23,8 @@ export function ScrollRegion({ label, children }: { label: string; children: Rea
     if (!element) return;
     const check = () => setNeedsFocus(element.scrollWidth > element.clientWidth && element.firstElementChild?.querySelector(FOCUSABLE) == null);
     check();
+    // Without ResizeObserver (an old browser, or jsdom) the first check stands.
+    if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(check);
     observer.observe(element);
     if (element.firstElementChild) observer.observe(element.firstElementChild);
