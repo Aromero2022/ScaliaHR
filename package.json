@@ -23,6 +23,8 @@
     "local:rollback": "bash scripts/local-up.sh --rollback",
     "load:test": "bash scripts/load-test.sh",
     "e2e": "bash scripts/e2e.sh",
+    "demo:pasada": "node scripts/demo-pasada.mjs crear",
+    "demo:pasada:limpiar": "node scripts/demo-pasada.mjs limpiar",
     "backup:full": "bash scripts/backup-full.sh",
     "restore:full": "bash scripts/restore-full.sh",
     "restore:tenant": "node scripts/restore-tenant.mjs"

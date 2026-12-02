@@ -283,13 +283,17 @@ Crea cuatro cuentas `@pasada.scaliahr.test`, cada una ligada a una persona del t
 Cada cuenta tiene una contraseña aleatoria nueva. Las contraseñas se imprimen **una sola vez** en la terminal; no se escriben en archivos ni en logs. Cópialas a tu gestor de contraseñas o deja la terminal abierta. La admin necesita un segundo factor (hr_admin pide AAL2): el script imprime su secreto TOTP y un enlace `otpauth://`. Agrégalo a tu app de autenticación con el secreto («ingresar clave de configuración»).
 
 Las solicitudes se crean con el motor real, con las funciones de D59 y no con INSERT directos:
-- Dos workflows publicados por `workflow_publish()`, con la sesión de la admin:
-  - «Cambio de puesto (pasada)», de tipo `ec_job_information` («Cambios de puesto»);
-  - «Solicitud de ausencia (pasada)», de un tipo sin nombre en el registro, que la tarjeta nombra por su workflow.
-- Solicitudes iniciadas por Gabriela con `workflow_start()`:
-  - Laura tiene 3 de un tipo y 1 del otro, así que «Tomar acción» muestra más de un grupo;
-  - Pedro tiene lo mismo;
-  - una más espera a Laura con historial: Laura comentó y la devolvió, y Gabriela la reenvió. Su bitácora tiene comentario, devolución y reenvío.
+- **Cuatro workflows.** Cada uno se crea, recibe su paso y se publica con la sesión de la admin, con las mismas escrituras que Admin Center y con `workflow_publish()` al final:
+  - «Cambio de puesto», de tipo `ec_job_information`, que la tarjeta llama «Cambios de puesto»;
+  - «Solicitud de ausencia», de un tipo que el registro no nombra, así que la tarjeta lo llama por su workflow.
+  
+  Hay uno de cada tipo para Laura y otro para Pedro: un paso de persona tiene un solo aprobador.
+- **Solicitudes**, iniciadas por Gabriela con `workflow_start()`, cada una sobre otra persona:
+  - Laura tiene 4 de «Cambios de puesto» y 1 de «Solicitud de ausencia», así que «Tomar acción» muestra dos grupos;
+  - Pedro tiene 3 y 1;
+  - una de las de Laura tiene historial: Laura comentó (`workflow_comment()`) y la devolvió (`workflow_send_back()`), y Gabriela la reenvió (`workflow_resubmit()`). Su bitácora dice envío, comentario, devolución y reenvío.
+
+Al terminar, el script comprueba esos números y esa bitácora. Si algo no cuadra, borra lo que alcanzó a crear y se detiene sin imprimir contraseñas.
 
 No se borra sola. Si la corres otra vez, primero limpia lo suyo y luego lo crea de nuevo, con contraseñas nuevas.
 
