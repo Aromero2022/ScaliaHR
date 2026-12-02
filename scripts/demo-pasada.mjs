@@ -490,8 +490,8 @@ function printAccess(accounts) {
 }
 
 async function crear(stack) {
-  const db = new pg.Client({ connectionString: assertLocalStack(stack.dbUrl, stack.supabaseUrl), connectionTimeoutMillis: 10_000 });
-  const app = new pg.Client({ connectionString: assertAppDbUrl(stack.appDbUrl), connectionTimeoutMillis: 10_000 });
+  const db = new pg.Client({ connectionString: assertLocalStack(stack.dbUrl, stack.supabaseUrl), connectionTimeoutMillis: 10_000, query_timeout: 30_000 });
+  const app = new pg.Client({ connectionString: assertAppDbUrl(stack.appDbUrl), connectionTimeoutMillis: 10_000, query_timeout: 30_000 });
   await db.connect();
   try {
     try {
@@ -511,11 +511,13 @@ async function crear(stack) {
       if (flatPending(pending) !== flatPending(PASADA_PENDING)) throw new Error(`the requests left ${flatPending(pending)}, not ${flatPending(PASADA_PENDING)}`);
       const log = await historyLog(db, history);
       if (log.join() !== PASADA_HISTORY_LOG.join()) throw new Error(`the history request's log is ${log.join(", ")}`);
+      checkpoint(); // a Ctrl+C up to here still removes everything
       printAccess(accounts);
     } catch (error) {
       // Nothing half-made stays: without the printed passwords the accounts are of no use.
       await cleanup(db).catch((cleanupError) => {
-        console.error(`::error::the cleanup after the failure failed too (${cleanupError?.message}): run npm run demo:pasada:limpiar`);
+        const why = cleanupError instanceof Error ? cleanupError.message : String(cleanupError);
+        console.error(`::error::the cleanup after the failure failed too (${why}): run npm run demo:pasada:limpiar`);
       });
       throw error;
     }
@@ -526,7 +528,7 @@ async function crear(stack) {
 }
 
 async function limpiar(dbUrl) {
-  const db = new pg.Client({ connectionString: assertLocalDbUrl(dbUrl), connectionTimeoutMillis: 10_000 });
+  const db = new pg.Client({ connectionString: assertLocalDbUrl(dbUrl), connectionTimeoutMillis: 10_000, query_timeout: 30_000 });
   await db.connect();
   try {
     const done = await cleanup(db);

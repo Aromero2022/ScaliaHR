@@ -45,20 +45,21 @@ const PEDRO = person(5);
 const GABRIELA = person(11);
 
 const db = new pg.Client({ connectionString: env.dbUrl });
+const app = new pg.Client({ connectionString: env.prismaAppDbUrl });
 const world = new TestWorld(env, db);
 
 beforeAll(async () => {
-  await db.connect();
+  await Promise.all([db.connect(), app.connect()]);
 });
 
 afterAll(async () => {
   try {
-    // Whatever a failed assertion left behind; a failed cleanup fails the file.
+    // Whatever a failed assertion left behind; a failed cleanup fails the file, after the world's own cleanup.
     const cleaned = await script(["limpiar", env.dbUrl]);
-    if (cleaned.code !== 0) throw new Error(`demo:pasada:limpiar failed: ${cleaned.stderr}`);
     await world.cleanup();
+    if (cleaned.code !== 0) throw new Error(`demo:pasada:limpiar failed: ${cleaned.stderr}`);
   } finally {
-    await db.end();
+    await Promise.allSettled([db.end(), app.end()]);
   }
 });
 
@@ -70,10 +71,19 @@ afterAll(async () => {
 function script(args: string[], cwd?: string): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
     execFile("node", [SCRIPT, ...args], { cwd, timeout: 120_000 }, (error, stdout, stderr) => {
+      // A spawn failure or a timeout has no exit code: say which, without the command line.
       const code = error ? (typeof error.code === "number" ? error.code : -1) : 0;
-      resolve({ code, stdout: String(stdout), stderr: String(stderr) });
+      const why = error && code === -1 ? `\n(not run to the end: ${error.killed ? `killed by ${error.signal}` : String(error.code)})` : "";
+      resolve({ code, stdout: String(stdout), stderr: String(stderr) + why });
     });
   });
+}
+
+/** Runs `limpiar` and requires it to succeed. */
+async function limpiar(): Promise<{ stdout: string }> {
+  const result = await script(["limpiar", env.dbUrl]);
+  if (result.code !== 0) throw new Error(`demo:pasada:limpiar exited ${result.code}: ${result.stderr}`);
+  return result;
 }
 
 const crearArgs = () => ["crear", env.dbUrl, env.prismaAppDbUrl, env.supabaseUrl, env.serviceKey, env.anonKey];
@@ -181,7 +191,7 @@ describe("demo:pasada (Phase 10, PR 7; RUNBOOK §12)", () => {
   });
 
   it("refuses, creating nothing, while e2e accounts or another account hold its people", async () => {
-    await script(["limpiar", env.dbUrl]);
+    await limpiar();
     const e2e = await otherAuthUser(`pasada-${randomUUID().slice(0, 8)}@e2e.scaliahr.test`);
     try {
       const result = await script(crearArgs());
@@ -210,8 +220,20 @@ describe("demo:pasada (Phase 10, PR 7; RUNBOOK §12)", () => {
     const b = await world.createTenant();
     const foreign = await publishedDefinition(db, { tenantId: b.id, code: "pasada-puesto-laura", objectType: "ec_job_information", steps: [{ type: "person", user: b.manager.userId }] });
     const sibling = await publishedDefinition(db, { tenantId: TENANT, code: "pasada-otro", objectType: "pasada_otro", steps: [{ type: "person", user: LAURA }] });
+    // A request of the other tenant's same-code workflow, through the engine: its log, assignment and notice must survive too.
+    await app.query("BEGIN");
+    let foreignRequest: string;
     try {
-      await script(["limpiar", env.dbUrl]);
+      await app.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: b.employee.authId, tenant_id: b.id, role: "authenticated" })]);
+      const { rows: [started] } = await app.query<{ id: string }>("SELECT public.workflow_start('pasada-puesto-laura', gen_random_uuid(), $1, NULL)::text AS id", [b.admin.userId]);
+      foreignRequest = started.id;
+      await app.query("COMMIT");
+    } catch (error) {
+      await app.query("ROLLBACK");
+      throw error;
+    }
+    try {
+      await limpiar();
       const before = await everythingElse();
       const repoBefore = await gitStatus();
 
@@ -333,6 +355,7 @@ describe("demo:pasada (Phase 10, PR 7; RUNBOOK §12)", () => {
       try {
         const refused = await script(crearArgs());
         expect(refused.code).toBe(1);
+        expect(refused.stderr).toContain("there are e2e accounts");
         expect(await accountIds()).toHaveLength(4);
       } finally {
         await db.query("DELETE FROM auth.users WHERE id = $1", [e2e]);
@@ -347,8 +370,7 @@ describe("demo:pasada (Phase 10, PR 7; RUNBOOK §12)", () => {
       expect(requests).toHaveLength(9);
       const { rows: [notices] } = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM public.notification_outbox WHERE workflow_request_id = ANY($1::uuid[])", [requests]);
       expect(notices.n).toBeGreaterThan(0);
-      const cleaned = await script(["limpiar", env.dbUrl]);
-      expect(cleaned.code).toBe(0);
+      const cleaned = await limpiar();
       expect(cleaned.stdout).toContain("4 cuentas");
       const { rows: [left] } = await db.query(
         `SELECT (SELECT count(*) FROM auth.users WHERE email LIKE '%@pasada.scaliahr.test' OR id = ANY($2::uuid[]))::int AS accounts,
@@ -382,10 +404,20 @@ describe("demo:pasada (Phase 10, PR 7; RUNBOOK §12)", () => {
       expect(await everythingElse()).toEqual(before);
       const { rows: survivors } = await db.query<{ id: string }>("SELECT id::text AS id FROM public.workflow_definitions WHERE id = ANY($1::uuid[])", [[foreign, sibling]]);
       expect(survivors.map((r) => r.id).sort()).toEqual([foreign, sibling].sort());
+      const { rows: [kept] } = await db.query(
+        `SELECT (SELECT count(*) FROM public.workflow_requests WHERE id = $1)::int AS request,
+                (SELECT count(*) FROM public.workflow_actions WHERE request_id = $1)::int AS log,
+                (SELECT count(*) FROM public.workflow_request_assignees WHERE request_id = $1)::int AS assignments,
+                (SELECT count(*) FROM public.notification_outbox WHERE workflow_request_id = $1)::int AS notices`,
+        [foreignRequest],
+      );
+      expect(kept.request).toBe(1);
+      expect(kept.log).toBeGreaterThan(0);
+      expect(kept.assignments).toBeGreaterThan(0);
+      expect(kept.notices).toBeGreaterThan(0);
 
       // Cleaning an already clean stack is fine.
-      const again = await script(["limpiar", env.dbUrl]);
-      expect(again.code).toBe(0);
+      const again = await limpiar();
       expect(again.stdout).toContain("0 cuentas");
     } finally {
       await db.query("DELETE FROM public.workflow_steps WHERE definition_id = $1", [sibling]);
