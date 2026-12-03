@@ -27,3 +27,6 @@ record only. Snapshots of 1 GiB are not kept in git; the analyses are:
 - `immediate-error-experiment.mjs`: the isolated Node experiment (one Error
   created inside a setImmediate callback keeps the whole batch of Immediates
   alive until its `.stack` is read).
+- `immediate-error-variants.mjs` and `.txt`: the same, over arrow and plain
+  callbacks, the Error at depth 1 and 3, single and batches of 200: every
+  variant retains until `.stack` is read, none after.

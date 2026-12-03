@@ -21,3 +21,31 @@ export const onRequestError: Instrumentation.onRequestError = async (error, requ
     { method: request.method, path: request.path.split("?")[0], routeType: context.routeType, routePath: context.routePath },
   );
 };
+
+// D60 (Fase 10, #107): under the full load run the web process grew from
+// ~130 MiB to 1.2–3.2 GiB and saturated. The heap (scripts/perf/results/
+// d36-fase10-heap) shows the chain: when a Flight render ends, Next calls
+// `cacheController.abort(Error("This render completed successfully…"))` inside
+// a setImmediate callback; while its stack is unformatted the Error keeps its
+// captured frames, the receiver of one of them is that Immediate, Node leaves
+// an executed Immediate linked to the rest of its batch, and each Immediate's
+// AsyncLocalStorage store is another request's Next store, with its response,
+// streams and buffers. Reading `.stack` formats the trace and drops the
+// frames, so the abort reason retains nothing but its text. The reason stays
+// the same object, and `abort()` without a reason keeps Node's AbortError.
+export function materializeAbortReasonStacks(): () => void {
+  const original = AbortController.prototype.abort;
+  AbortController.prototype.abort = function abort(this: AbortController, ...args: [reason?: unknown]) {
+    if (args[0] instanceof Error) void args[0].stack;
+    return original.apply(this, args);
+  };
+  return () => {
+    AbortController.prototype.abort = original;
+  };
+}
+
+export function register() {
+  // The Node runtime only: the edge runtime has no Immediate.
+  if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  materializeAbortReasonStacks();
+}

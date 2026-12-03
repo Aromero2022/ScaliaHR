@@ -1,0 +1,7 @@
+arrow, depth1, single        stack unread: 1/1 alive   after .stack: 0/1 alive
+function, depth1, single     stack unread: 1/1 alive   after .stack: 0/1 alive
+arrow, depth3, single        stack unread: 1/1 alive   after .stack: 0/1 alive
+function, depth3, single     stack unread: 1/1 alive   after .stack: 0/1 alive
+arrow, depth1, batch200      stack unread: 200/200 alive   after .stack: 0/200 alive
+function, depth1, batch200   stack unread: 200/200 alive   after .stack: 0/200 alive
+function, depth3, batch200   stack unread: 200/200 alive   after .stack: 0/200 alive
