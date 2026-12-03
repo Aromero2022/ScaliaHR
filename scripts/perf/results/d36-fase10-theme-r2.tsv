@@ -1,0 +1,6 @@
+label	tag	rev	route	rate	requests	seconds	cpu_us	us_per_request	us_per_request_idle_corrected	idle_us_per_s	p50_ms	p95_ms	status_200_pct	dropped	mem_current_mib	mem_peak_mib	machine
+d36-fase10-theme-r2	d86a93d	d86a93d	/dashboard	15	900	62.8	24546065	27273	27051	3191	24.5	35.9	100.00	0	150	159	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
+d36-fase10-theme-r2	d86a93d	d86a93d	/employees	15	900	62.8	25587315	28430	28208	3191	29.5	41.8	100.00	0	239	247	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
+d36-fase10-theme-r2	d86a93d	d86a93d	/employees?page=2	15	900	62.8	26445589	29384	29161	3191	29.4	41.9	100.00	0	239	248	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
+d36-fase10-theme-r2	d86a93d	d86a93d	/employees?q=Empleado%201	15	901	63.0	26323635	29216	28993	3191	34.4	47.8	100.00	0	296	300	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
+d36-fase10-theme-r2	d86a93d	d86a93d	/org-chart	15	901	62.9	18287890	20297	20075	3191	18.4	28.6	100.00	0	296	304	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
