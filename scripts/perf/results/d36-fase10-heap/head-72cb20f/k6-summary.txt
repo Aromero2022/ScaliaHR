@@ -1,0 +1,100 @@
+Stopped services: [supabase_realtime_ScaliaHR supabase_storage_ScaliaHR supabase_imgproxy_ScaliaHR supabase_studio_ScaliaHR supabase_edge_runtime_ScaliaHR supabase_analytics_ScaliaHR supabase_vector_ScaliaHR supabase_pooler_ScaliaHR]
+WARN: INBUCKET_URL is deprecated and will be removed in v3, use MAILPIT_URL instead.
+seeded load-big: 1000 employees
+seeded load-a: 50 employees
+seeded load-b: 50 employees
+seeded load-c: 50 employees
+
+         /\      Grafana   /‾‾/  
+    /\  /  \     |\  __   /  /   
+   /  \/    \    | |/ /  /   ‾‾\ 
+  /          \   |   (  |  (‾)  |
+ / __________ \  |_|\_\  \_____/ 
+
+
+     execution: local
+        script: /load/pages.js
+        output: -
+
+     scenarios: (100.00%) 4 scenarios, 1150 max VUs, 6m30s max duration (incl. graceful stop):
+              * one_tenant: Up to 1000 looping VUs for 6m20s over 3 stages (gracefulRampDown: 10s, gracefulStop: 30s)
+              * other_tenants_load-a: Up to 50 looping VUs for 6m20s over 3 stages (gracefulRampDown: 10s, gracefulStop: 30s)
+              * other_tenants_load-b: Up to 50 looping VUs for 6m20s over 3 stages (gracefulRampDown: 10s, gracefulStop: 30s)
+              * other_tenants_load-c: Up to 50 looping VUs for 6m20s over 3 stages (gracefulRampDown: 10s, gracefulStop: 30s)
+
+
+  █ THRESHOLDS 
+
+    checks
+    ✓ 'rate>0.99' rate=100.00%
+
+      {check:no other tenant's employees}
+      ✓ 'rate==1' rate=100.00%
+
+    http_req_duration{kind:page,phase:ramp}
+    ✓ 'max>=0' max=46.68s
+
+    http_req_duration{kind:page,phase:steady}
+    ✗ 'p(95)<500' p(95)=26.45s
+
+    http_req_failed{kind:page}
+    ✓ 'rate<0.01' rate=0.00%
+
+    http_reqs{kind:auth,phase:ramp}
+    ✓ 'count>=0' count=1146
+
+    http_reqs{kind:auth,phase:steady}
+    ✓ 'count>=0' count=4
+
+    sign_in_retries{phase:ramp}
+    ✓ 'count>=0' count=0
+
+    sign_in_retries{phase:steady}
+    ✓ 'count>=0' count=0
+
+
+  █ TOTAL RESULTS 
+
+    checks_total.......: 17224   44.163977/s
+    checks_succeeded...: 100.00% 17224 out of 17224
+    checks_failed......: 0.00%   0 out of 17224
+
+    ✓ signed in
+    ✓ page 200
+    ✓ no other tenant's employees
+
+    CUSTOM
+    sign_in_retries................: 0      0/s
+      { phase:ramp }...............: 0      0/s
+      { phase:steady }.............: 0      0/s
+
+    HTTP
+    http_req_duration..............: avg=14.84s med=18.67s p(90)=24.37s p(95)=25.85s p(99)=28.28s max=46.68s
+      { expected_response:true }...: avg=14.84s med=18.67s p(90)=24.37s p(95)=25.85s p(99)=28.28s max=46.68s
+      { kind:page,phase:ramp }.....: avg=9.6s   med=6.38s  p(90)=24.07s p(95)=25.01s p(99)=28.19s max=46.68s
+      { kind:page,phase:steady }...: avg=20.48s med=19.96s p(90)=24.94s p(95)=26.45s p(99)=28.47s max=40.63s
+    http_req_failed................: 0.00%  0 out of 9187
+      { kind:page }................: 0.00%  0 out of 8037
+    http_reqs......................: 9187   23.556343/s
+      { kind:auth,phase:ramp }.....: 1146   2.938453/s
+      { kind:auth,phase:steady }...: 4      0.010256/s
+
+    EXECUTION
+    iteration_duration.............: avg=46.81s med=47.94s p(90)=58.62s p(95)=1m0s   p(99)=1m4s   max=1m21s 
+    iterations.....................: 7259   18.612768/s
+    vus............................: 15     min=9         max=1150
+    vus_max........................: 1150   min=1150      max=1150
+
+    NETWORK
+    data_received..................: 1.0 GB 2.6 MB/s
+    data_sent......................: 24 MB  61 kB/s
+
+
+
+
+running (6m30.0s), 0000/1150 VUs, 7259 complete and 917 interrupted iterations
+one_tenant           ✓ [ 100% ] 0000/1000 VUs  6m20s
+other_tenants_load-a ✓ [ 100% ] 00/50 VUs      6m20s
+other_tenants_load-b ✓ [ 100% ] 00/50 VUs      6m20s
+other_tenants_load-c ✓ [ 100% ] 00/50 VUs      6m20s
+time="2026-12-03T17:08:46Z" level=error msg="thresholds on metrics 'http_req_duration{kind:page,phase:steady}' have been crossed"
