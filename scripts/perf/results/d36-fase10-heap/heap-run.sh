@@ -6,9 +6,10 @@
 # override heap-override.yml next to this script), runs npm run load:test and
 # samples the web cgroup every 10 s. Snapshots: "start" after the seed (before
 # load) and one per requested second of k6's clock (#107 used "90 150"; the ramp
-# is 2 min). On a tree that keeps the D60 chain the heap grows past 2 GiB, and a
-# snapshot of that size made V8 exhaust the machine (OOM-killed at 13 GB RSS), so
-# take them before that: at 90 s and 150 s the heap was 271 and 543 MiB on main.
+# is 2 min). On a tree that keeps the D60 chain the web's memory grows past 2 GiB.
+# The first attempt on main snapshotted a 1.9 GB heap and the kernel killed the web
+# at 13.2 GB RSS (exit 137), so take them before that: at 90 s and 150 s the heap
+# was 271 and 543 MiB on main (snapshots.tsv).
 # Needs: the Supabase CLI on PATH and the stack started (supabase start), Docker,
 # and the variables of scripts/perf/lib.sh (NODE_IMAGE, BUILD_PROXY) where the
 # builds need them. Local only.
@@ -46,7 +47,7 @@ snap() { # snap <name>: SIGUSR2 to node (pid 1), wait for the file to exist, hav
   done
   [ "$stable" = 1 ] || { perf_log "snapshot $1: $f still growing after 10 min"; return 1; }
   docker cp "scaliahr-web-1:$f" "$OUT/$1.heapsnapshot" && [ -s "$OUT/$1.heapsnapshot" ] || { perf_log "snapshot $1: docker cp of $f failed"; return 1; }
-  docker exec scaliahr-web-1 rm -f "$f"
+  docker exec scaliahr-web-1 rm -f "$f" || { perf_log "snapshot $1: could not remove $f in the container"; return 1; }
   perf_log "snapshot $1 ($(du -h "$OUT/$1.heapsnapshot" | cut -f1), $(( $(date +%s) - t )) s, web mem $(( $(perf_cgroup | cut -d' ' -f2) / 1048576 )) MiB)"
 }
 snap start
@@ -66,6 +67,9 @@ kill "$SAMPLER" 2>/dev/null || true
 mv "load/.out/summary-$LABEL.json" "$OUT/summary.json" 2>/dev/null || true
 node scripts/perf/pass-stats.mjs "$OUT/summary.json" "$OUT/k6.txt" "$SAMPLES" > "$OUT/stats.tsv" 2>"$OUT/stats.err" || true
 stats="$( [ -s "$OUT/stats.tsv" ] && tr '\t' ' ' < "$OUT/stats.tsv" || echo "none (see $OUT/stats.err)")"
-perf_log "done $LABEL k6_exit=$(cat "$OUT/k6.exit" 2>/dev/null || echo none) snapshots_failed=$FAILED web=$(docker inspect -f '{{.State.Status}}/{{.State.ExitCode}}' scaliahr-web-1) stats=$stats"
-# A threshold crossed by k6 is a result, not a failure of this script; a missing snapshot is.
+k6_exit="$(cat "$OUT/k6.exit" 2>/dev/null || echo none)"
+perf_log "done $LABEL k6_exit=$k6_exit snapshots_failed=$FAILED web=$(docker inspect -f '{{.State.Status}}/{{.State.ExitCode}}' scaliahr-web-1) stats=$stats"
+# k6 exit 0, or 99 (a threshold crossed), is a result, not a failure of this script;
+# any other k6 exit (a crash, a signal, a broken script) or a missing snapshot is.
+case "$k6_exit" in 0|99) ;; *) perf_log "k6 exited $k6_exit: see $OUT/k6.txt"; exit 1 ;; esac
 [ "$FAILED" = 0 ]
