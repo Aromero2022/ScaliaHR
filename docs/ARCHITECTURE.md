@@ -8520,7 +8520,7 @@ throwing) the code does the same stack read per `abort()`.
 
 **Status (2026-12-03, #107): memory resolved, CPU per request pending.** The
 memory growth is fixed (above): with the fix as measured (4c4f357, before
-stage 3) the web's memory held at 370–400 MiB in k6's 4 min at full load of
+stage 3) the web's memory held at 367–400 MiB in k6's 4 min at full load of
 all six passes on the 2.30 GHz container, after rising from about 90 MiB
 during the ramp. The current tree (72cb20f) had medians of 383 and 376 MiB
 in its two one-process passes of `d36-fase10-cluster.tsv`. The closing run on
@@ -8537,16 +8537,17 @@ unchanged (files in `scripts/perf/results/`):
   `/employees?q=Empleado%201` and `/dashboard`): busy CPU per request
   26.2 → 36.6, 26.0 → 37.9 and 21.2 → 31.0 ms. On `/employees` (+10.4 ms)
   the increase is in Next's app-page runtime (React render, RSC payload,
-  streaming: 6.3 → 10.8 ms), in Node's internals (6.4 → 8.9 ms: writing and
-  encoding a response about 3× larger, 63,873 → 190,061 bytes, and
-  AsyncLocalStorage), native code (+1.4 ms) and GC (+0.7 ms). The app's own
+  streaming: 6.3 → 10.8 ms), in Node's internals (6.4 → 8.9 ms:
+  AsyncLocalStorage propagation, promise hooks and microtasks, and writing
+  and encoding a response about 3× larger, 63,873 → 190,061 bytes), native code (+1.4 ms) and GC (+0.7 ms). The app's own
   chunks grow 0.6–0.85 ms per route; zod and the rate limiter are in them
   but cannot be told apart in the minified code. Middleware does not grow
   (2.26–2.42 ms in both trees). The queries (`pg_stat_statements`) change:
-  counting the statements that run once or more per request, 9 against 10
-  on `/employees` and 12 against 10 on `/dashboard`; besides `set_config`
-  (4–5 per request in the head, 3 in ae25e87), none runs twice in one
-  request. The head adds
+  the head runs 5 queries per request against 4 on `/employees`, and 7
+  against 4 on `/dashboard`. Counting every statement that runs once or more
+  per request (with `set_config`, and ae25e87's `BEGIN` and `COMMIT`), that
+  is 9 against 10 and 12 against 10. Besides `set_config` (4–5 per request
+  in the head, 4 in ae25e87), none runs twice in one request. The head adds
   `rbp_context` (0.75–0.79 ms) and a PostgREST RPC call (1.92 ms on
   `/employees`, 0.76 ms on `/dashboard`) to each request, plus
   `rate_limit_consume` on `/dashboard`. Database time is 3.7
@@ -8556,9 +8557,10 @@ unchanged (files in `scripts/perf/results/`):
   times and, on `/employees`, the responsive table's rows
   (`html-summary.md`).
 - **D60's own cost** (`d36-fase10-d60-ab.tsv`, the head with and without
-  `materializeAbortReasonStacks()`): +0.3 % and −3.1 % on the mix, within
-  the noise. Reading the stack is not the CPU increase.
-- **Versions** (npm registry, 2026-12-03): Next 15.5.29, the last 15.x,
+  `materializeAbortReasonStacks()`): +0.3 % and −3.1 % on the mix in the two
+  rounds (mean −1.4 %), within the noise. Reading the stack is not the CPU increase.
+- **Versions** (npm registry, 2026-12-03, `d36-fase10-versions.md`; the
+  packages were compared, not run): Next 15.5.29, the last 15.x,
   ships the same app-page runtimes and Flight server byte for byte. Next
   16.5.0 keeps the same `cacheController.abort(Error(…))`. React 19.3.1 does
   not change the Flight server that Next vendors. None of the versions
