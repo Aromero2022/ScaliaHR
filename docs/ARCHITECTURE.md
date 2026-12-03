@@ -3123,7 +3123,7 @@ machine):**
           - **Update (2026-12-03, #107, D60).** The cause is written in D60:
             the full run shows no Phase 10 regression (on one machine,
             `main` 4763e0b is not worse than 321f03c in an ABBA; both climb
-            from 126–149 MiB at the start of the series to 1.1–2.6 GiB, passes 1, 3 and 4 of
+            from 126–149 MiB in the first 10–30 s of the series (after a first sample of 1.4–2.5 GiB) to 1.1–2.6 GiB, passes 1, 3 and 4 of
             `d36-fase10-full-memory.tsv`, and the web saturated in one of
             them, 321f03c's pass 4) but a retention chain in Next
             15.5.28, which 9c's closing already ran (321f03c grows the same
@@ -8432,13 +8432,13 @@ throwing) the code does the same stack read per `abort()`.
   | 1 | A 321f03c | 7,082 ms | 2,108 ms | 33.18 | 0 % | 100 % | 100 % | 99 | 117 % | 3,327 MiB | 3,285 → 3,373 MiB (entered with 3,343 from its warm-up) | 27 of 41 |
   | 2 | B 4c4f357 | 3,241 ms | 1,422 ms | 33.58 | 0 % | 100 % | 100 % | 99 | 113 % | 388 MiB | 375 → 398 MiB | 27 of 41 |
   | 3 | B 4c4f357 | 2,501 ms | 927 ms | 34.00 | 0 % | 100 % | 100 % | 99 | 112 % | 391 MiB | 384 → 400 MiB | 26 of 41 |
-  | 4 | A 321f03c | 5,197 ms | 2,229 ms | 33.05 | 0 % | 100 % | 100 % | 99 | 119 % | 2,207 MiB | 1,381 → 3,367 MiB | 31 of 41 |
+  | 4 | A 321f03c | 5,197 ms | 2,229 ms | 33.05 | 0 % | 100 % | 100 % | 99 | 119 % | 2,207 MiB | 1,381 → 3,204 MiB | 31 of 41 |
 
   - **Memory.** The head starts every pass near 90 MiB, climbs during the
     2 min ramp and holds at 375–400 MiB for the 4 min at full load, in both
-    passes; when the load restarts it drops back (377 → 140 MiB in 30 s). The
+    passes; when the load restarts it drops back (377 → 91 MiB in 20 s, pass 2). The
     9c tree lives at 3.3 GiB (pass 1) or climbs through the hold (pass 4,
-    1,381 → 3,367 MiB). This is what D60 changes.
+    1,381 → 3,204 MiB). This is what D60 changes.
   - **p95.** ln(B/A) −0.782 (AB) and −0.732 (BA), mean −0.757 (ratio 0.47);
     with four passes there is no t interval (`analyze-ab.mjs` needs eight).
     The head's p95 is stable between its passes (2,501 and 3,241 ms) and
@@ -8447,8 +8447,7 @@ throwing) the code does the same stack read per `abort()`.
     100 % or more).
   - **Why the CPU, and why it is the machine.** Web CPU per request, approximate (web CPU %
     over k6's hold × 10 ÷ requests/s over the whole run, sign-ins and ramps
-    included; the windows are those of `scripts/perf/README.md`, CPU over
-    k6's hold and requests/s over the whole run; from `scripts/perf/results/d36-fase10-fix.tsv`
+    included, windows as in `scripts/perf/README.md`; from `scripts/perf/results/d36-fase10-fix.tsv`
     here, whose head is 4c4f357, and `d36-fase10-full.tsv` at 2.10 GHz): 33.6 ms
     (pass 2) and 32.9 ms (pass 3) for the head, 35.3 ms (pass 1) and 36.0 ms
     (pass 4) for 321f03c, against 20.6–22.4 ms for 321f03c and 4763e0b (the
@@ -8478,10 +8477,10 @@ throwing) the code does the same stack read per `abort()`.
   | 1 | A ae25e87 | 208 ms | 63 ms | 34.87 | 0 % | 100 % | 100 % | 0 | 82 % | 23.5 ms | 1,195 MiB | 1,189 → 1,212 MiB | 0 of 41 |
   | 2 | B 4c4f357 | 3,587 ms | 1,983 ms | 33.26 | 0 % | 100 % | 100 % | 99 | 113 % | 34.0 ms | 384 MiB | 375 → 392 MiB | 29 of 41 |
   | 3 | B 4c4f357 | 3,837 ms | 1,616 ms | 33.57 | 0 % | 100 % | 100 % | 99 | 110 % | 32.8 ms | 386 MiB | 370 → 397 MiB | 28 of 41 |
-  | 4 | A ae25e87 | 481 ms | 114 ms | 34.77 | 0 % | 100 % | 100 % | 0 | 96 % | 27.6 ms | 1,549 MiB | 1,526 → 1,799 MiB | 8 of 41 |
+  | 4 | A ae25e87 | 481 ms | 114 ms | 34.77 | 0 % | 100 % | 100 % | 0 | 96 % | 27.6 ms | 1,549 MiB | 1,526 → 1,796 MiB | 8 of 41 |
   | 5 | B 4c4f357 | 1,870 ms | 498 ms | 34.32 | 0 % | 100 % | 100 % | 99 | 107 % | 31.2 ms | 380 MiB | 375 → 388 MiB | 23 of 41 |
-  | 6 | A ae25e87 | 341 ms | 85 ms | 34.84 | 0 % | 100 % | 100 % | 0 | 91 % | 26.1 ms | 988 MiB | 618 → 1,425 MiB | 3 of 41 |
-  | 7 | A ae25e87 | 692 ms | 93 ms | 34.69 | 0 % | 100 % | 100 % | 99 | 102 % | 29.4 ms | 692 MiB | 432 → 985 MiB | 14 of 41 |
+  | 6 | A ae25e87 | 341 ms | 85 ms | 34.84 | 0 % | 100 % | 100 % | 0 | 91 % | 26.1 ms | 988 MiB | 618 → 1,421 MiB | 3 of 41 |
+  | 7 | A ae25e87 | 692 ms | 93 ms | 34.69 | 0 % | 100 % | 100 % | 99 | 102 % | 29.4 ms | 692 MiB | 432 → 980 MiB | 14 of 41 |
   | 8 | B 4c4f357 | 3,883 ms | 1,065 ms | 33.86 | 0 % | 100 % | 100 % | 99 | 112 % | 33.1 ms | 389 MiB | 382 → 397 MiB | 28 of 41 |
 
   - **Validity: the run does not count.** D36's rule for the closing run is
@@ -8498,8 +8497,8 @@ throwing) the code does the same stack read per `abort()`.
   - **Memory, what the run does show.** The head's web memory held at
     370–397 MiB in the 4 min hold of all four of its passes, after starting
     each near 90 MiB; ae25e87, which keeps the retention chain, had medians
-    of 692–1,549 MiB and climbed inside its passes (4: 1,526 → 1,799; 6: 618 →
-    1,425; 7: 432 → 985 MiB). That difference is D60's; why ae25e87 grows
+    of 692–1,549 MiB and climbed through the hold of its passes (4: 1,526 → 1,796; 6: 618 →
+    1,421; 7: 432 → 980 MiB; pass 4 ended at 1,799). That difference is D60's; why ae25e87 grows
     more here than in #106 (medians of 423–538 MiB there) is not measured.
   - **p95, for the record.** ln(B/A) per pair +2.846, +2.076 (ABBA), +1.702,
     +1.725 (BAAB); mean +2.087 (ratio 8.06); SD pooled within the A-first
