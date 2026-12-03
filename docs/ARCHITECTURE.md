@@ -3123,7 +3123,7 @@ machine):**
           - **Update (2026-12-03, #107, D60).** The cause is written in D60:
             the full run shows no Phase 10 regression (on one machine,
             `main` 4763e0b is not worse than 321f03c in an ABBA; both climb
-            from ~130 MiB to 1.1–2.7 GiB, passes 1, 3 and 4 of `d36-fase10-full-memory.tsv`,
+            from ~130 MiB to 1.1–2.6 GiB, passes 1, 3 and 4 of `d36-fase10-full-memory.tsv`,
             and saturate in some passes) but a retention chain in Next
             15.5.28, which 9c's closing already ran (321f03c grows the same
             way in the full run; its heap was not taken): the `Error` with which React's Flight
@@ -3145,8 +3145,8 @@ machine):**
             and 692 ms at 82–102 % web CPU, against 112–151 ms at 67–75 %
             in #106 on the same model string); the head's memory held at
             370–397 MiB in all four of its passes; ln(B/A) +2.087 (+0.816 to
-            +3.358) with both trees past the CPU knee (31–34 against 24–29 ms
-            of web CPU per page). The closing run against ae25e87 on a
+            +3.358) with both trees past the CPU knee (31.2–34.0 against
+            23.5–29.4 ms of web CPU per page). The closing run against ae25e87 on a
             machine that serves is still owed, and the Phase 10 closing stays
             not approved.
       - "The last ten commits" are counted when the pull request's
@@ -6588,7 +6588,8 @@ D60 fixes (already present at 9c's closing: 321f03c grows the same way in
 the full run) appears only under sustained load: D56 runs in the CI of each
 pull request and was within its limit on the push of #105, the phase's last
 (r 0.8263, ln r −0.191; point 1 of the phase's closing criteria), and the
-full run of RUNBOOK section 9 failed on that same head, 4763e0b. The full
+closing run of RUNBOOK section 9 (`d36-fase10-ab`, #106) failed on that same
+head, 4763e0b: three of its four passes over 500 ms. The full
 run at each phase closing, with its web memory column, is what detects that
 kind of regression; D56 stays as it is.
 
@@ -8259,11 +8260,14 @@ closing and that made the Phase 10 closing run fail.
 **What was measured first (#107, machine on every row).** On a 2.10 GHz
 container, in the full run of RUNBOOK section 9 unchanged, `main` 4763e0b
 is not worse than 321f03c (9c's closing): ln(B/A) +0.014 and −1.478 over an
-ABBA. Both are unstable: the web's memory climbs from ~130 MiB to 1.1–2.7 GiB
-inside a pass (passes 1, 3 and 4 of `d36-fase10-full-memory.tsv`: 133 → 1,157, 126 → 1,556 and 149 → 2,685 MiB) and, when it climbs, the web saturates (321f03c pass 4: p95
-928 ms, 7 of 41 samples at 100 % CPU or more). `route-cpu.sh` at a fixed
-rate under saturation sees no difference either (+0.018 and +0.047 in ln).
-So these runs show no regression added by the Phase 10 pull requests
+ABBA. Both are unstable: the web's memory climbs from ~130 MiB to 1.1–2.6 GiB
+inside a pass (passes 1, 3 and 4 of `d36-fase10-full-memory.tsv`: 133 →
+1,157, 126 → 1,556 and 149 → 2,685 MiB) and, when it climbs, the web
+saturates (321f03c pass 4: p95 928 ms, 7 of 41 samples at 100 % CPU or
+more). `route-cpu.sh` at a fixed rate (15 requests/s per route) sees no
+difference either: ln(B/A) +0.018 and +0.047 of the mix's CPU per request
+(28,548 against 28,043 and 27,821 against 26,537 µs, `d36-fase10-bisect.tsv`).
+So, against 321f03c, these runs show no regression added by the Phase 10 pull requests
 (against ae25e87 the current tree retains more, below; which change of 9a
 to Phase 10 adds that is not measured); the bisection
 between the 9a, 9b and 9c merges was not needed once the heap showed the
@@ -8278,8 +8282,8 @@ load, with snapshots after the seed, at 90 s and at 150 s of k6's clock, on
 one pass, in the passes of `d36-fase10-ref`, below). A snapshot pauses the
 main thread 11 to 44 s, so those runs are not measured passes. The first
 attempt on `main` (not kept; figures from its log) snapshotted a 1.9 GB heap
-and the kernel killed the web at 13.2 GB RSS (exit 137), so the last snapshot
-is the one at 150 s.
+and the kernel killed the web at 13.2 GB RSS (exit 137), so the runs kept
+take their last snapshot at 150 s, while the heap is still far smaller.
 
 - **What grows (`main`, start to 90 s):** strings +64.9 MiB (+769,575),
   plain objects +39.3 MiB (+774,449), arrays +35.7 MiB, closures and their
@@ -8387,7 +8391,7 @@ throwing) the code does the same stack read per `abort()`.
   **the head's memory is stable; both trees saturate the web's CPU on this
   machine.**
 
-  | Pass | Tree | p95 steady | Median | Requests/s | Failed | Checks | Isolation | k6 exit | Web CPU | Web memory median | Memory in the 4 min hold | Samples at ≥ 100 % |
+  | Pass | Tree | p95 steady | Median | Requests/s | Failed | Checks | Isolation | k6 exit | Web CPU | Web memory median | Memory in the 4 min hold, min → max | Samples at ≥ 100 % |
   |---|---|---|---|---|---|---|---|---|---|---|---|---|
   | 1 | A 321f03c | 7,082 ms | 2,108 ms | 33.18 | 0 % | 100 % | 100 % | 99 | 117 % | 3,327 MiB | 3,285 → 3,373 MiB (entered with 3,343 from its warm-up) | 27 of 41 |
   | 2 | B 4c4f357 | 3,241 ms | 1,422 ms | 33.58 | 0 % | 100 % | 100 % | 99 | 113 % | 388 MiB | 375 → 398 MiB | 27 of 41 |
@@ -8412,20 +8416,22 @@ throwing) the code does the same stack read per `abort()`.
     148–212 ms). Both trees cost about 60 % more here, so the difference is
     this machine today, not the fix (which formats one stack per render). At
     33–34 pages/s, 33 ms per page is more than one core, and Node's main
-    thread is one core. It is the same effect that made ae25e87 40 % slower
-    in #106 than at 9c's closing on the same CPU model string.
+    thread is one core. It is the same effect that made ae25e87 about 40 %
+    slower in #106 than in 9c's closing run (#94, `d36-main-ab`) on the same
+    CPU model string.
   - **Not measured here:** whether the head passes the 500 ms criterion on a
     machine where the web has CPU headroom. The next run says how ae25e87
     fares on this same machine.
 - `d36-fase10-ref` (ABBABAAB of ae25e87, A, against the head 4c4f357, B,
   2026-12-03 14:53–16:25 UTC, same container: `Intel(R) Xeon(R) Processor @
-  2.30GHz|2300MHz|4vCPU|16473296kB`, the reference machine's model, MHz,
-  vCPU and memory; commits 577a3a7, 5c3aa8a, 648f436, 94f3db5, da3b0c2,
+  2.30GHz|2300MHz|4vCPU|16473296kB`, the reference machine's model, MHz and
+  vCPU, and its memory within 20 kB of the reference line's 16,473,316 kB;
+  commits 577a3a7, 5c3aa8a, 648f436, 94f3db5, da3b0c2,
   1376e4e, 4147fc7 and afd2bb9; `d36-fase10-ref.tsv` and
   `d36-fase10-ref-memory.tsv`). **The run does not count, and the head's
   memory held in all four passes.**
 
-  | Pass | Tree | p95 steady | Median | Requests/s | Failed | Checks | Isolation | k6 exit | Web CPU | CPU per page | Web memory median | Memory in the 4 min hold | Samples at ≥ 100 % |
+  | Pass | Tree | p95 steady | Median | Requests/s | Failed | Checks | Isolation | k6 exit | Web CPU | CPU per page | Web memory median | Memory in the 4 min hold, min → max | Samples at ≥ 100 % |
   |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
   | 1 | A ae25e87 | 208 ms | 63 ms | 34.87 | 0 % | 100 % | 100 % | 0 | 82 % | 23.5 ms | 1,195 MiB | 1,189 → 1,212 MiB | 0 of 41 |
   | 2 | B 4c4f357 | 3,587 ms | 1,983 ms | 33.26 | 0 % | 100 % | 100 % | 99 | 113 % | 34.0 ms | 384 MiB | 375 → 392 MiB | 29 of 41 |
@@ -8441,8 +8447,9 @@ throwing) the code does the same stack read per `abort()`.
     481, 341 and 692 ms, at 82–102 % web CPU and 23.5–29.4 ms of CPU per
     page. In #106, on a container with the same model string, it gave 112 to
     151 ms at 67–75 %. This container reports the reference machine's model,
-    MHz, vCPU and memory and delivers much less web throughput than the one
-    of #106, so it is not the reference machine today, and the ABBABAAB
+    MHz and vCPU and serves the same 34–35 pages/s with more web CPU per
+    page than the one of #106 (ae25e87 23.5–29.4 against 19.2–21.5 ms,
+    `d36-fase10-ab.tsv`), so it is not the reference machine today, and the ABBABAAB
     against ae25e87 is still owed. Its warm-ups (unmeasured): ae25e87 242,
     388 and 560 ms; the head 1,643, 1,576 and 2,408 ms.
   - **Memory, what the run does show.** The head's web memory held at
@@ -8470,8 +8477,8 @@ throwing) the code does the same stack read per `abort()`.
 **What D56 does not see.** The CI gate (D56) runs k6 with 75 users for a
 few minutes and compares with `main` on the same runner. This growth needs
 sustained load: D56's short run did not show it (within its limit on the
-push of #105, r 0.8263), and the full run failed on that same head,
-4763e0b. D56 measures a regression per request; it does
+push of #105, r 0.8263), and the closing run (`d36-fase10-ab`, #106)
+failed on that same head, 4763e0b. D56 measures a regression per request; it does
 not detect one that only appears under sustained load. The full run of
 RUNBOOK section 9 at each phase closing is what does, and its web memory
 column is part of the criterion since D36.
