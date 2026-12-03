@@ -1,0 +1,3 @@
+label	tag	rev	route	rate	requests	seconds	cpu_us	us_per_request	us_per_request_idle_corrected	idle_us_per_s	p50_ms	p95_ms	status_200_pct	dropped	mem_current_mib	mem_peak_mib	machine
+d36-fase10-routes-r2	72cb20f	72cb20f	/dashboard	15	901	62.8	28680239	31832	31631	2875	30.0	45.6	100.00	0	183	191	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
+d36-fase10-routes-r2	72cb20f	72cb20f	/employees	15	900	63.2	35429794	39366	39165	2875	41.5	58.9	100.00	0	252	261	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
