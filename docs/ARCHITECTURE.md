@@ -8325,8 +8325,42 @@ stops retaining, the control fails: that is the signal that the wrapper can
 go.
 
 **Verification (#107; one commit per pass, the machine on every row):**
-- `d36-fase10-fix`: ABBA of 321f03c (A) against the head (B) on the 2.30 GHz
-  container. In progress when this was written; the result goes here.
+- `d36-fase10-fix` (ABBA of 321f03c, A, against the head 4c4f357, B, on the
+  2.30 GHz container, 2026-12-03 14:03–14:46 UTC; commits 641ff78, 5ff50de,
+  6a8af9a and 5582876; `d36-fase10-fix.tsv` and `d36-fase10-fix-memory.tsv`):
+  **the head's memory is stable; both trees saturate the web's CPU on this
+  machine.**
+
+  | Pass | Tree | p95 steady | Median | Requests/s | Failed | Checks | Isolation | k6 exit | Web CPU | Web memory median | Memory in the 4 min hold | Samples at ≥ 100 % |
+  |---|---|---|---|---|---|---|---|---|---|---|---|---|
+  | 1 | A 321f03c | 7,082 ms | 2,108 ms | 33.18 | 0 % | 100 % | 100 % | 99 | 117 % | 3,327 MiB | 3,285 → 3,373 MiB (entered with 3,343 from its warm-up) | 27 of 41 |
+  | 2 | B 4c4f357 | 3,241 ms | 1,422 ms | 33.58 | 0 % | 100 % | 100 % | 99 | 113 % | 388 MiB | 375 → 398 MiB | 27 of 41 |
+  | 3 | B 4c4f357 | 2,501 ms | 927 ms | 34.00 | 0 % | 100 % | 100 % | 99 | 112 % | 391 MiB | 384 → 400 MiB | 26 of 41 |
+  | 4 | A 321f03c | 5,197 ms | 2,229 ms | 33.05 | 0 % | 100 % | 100 % | 99 | 119 % | 2,207 MiB | 1,381 → 3,367 MiB | 31 of 41 |
+
+  - **Memory.** The head starts every pass near 90 MiB, climbs during the
+    2 min ramp and holds at 375–400 MiB for the 4 min at full load, in both
+    passes; when the load restarts it drops back (377 → 140 MiB in 30 s). The
+    9c tree lives at 3.3 GiB (pass 1) or climbs through the hold (pass 4,
+    1,381 → 3,367 MiB). This is what D60 changes.
+  - **p95.** ln(B/A) −0.782 (AB) and −0.732 (BA), mean −0.757 (ratio 0.47);
+    with four passes there is no t interval (`analyze-ab.mjs` needs eight).
+    The head's p95 is stable between its passes (2,501 and 3,241 ms) and
+    above 500 ms in both: on this machine the web's main thread is saturated
+    in every pass of both trees (112–119 % web CPU, 26–31 of 41 samples at
+    100 % or more).
+  - **Why the CPU, and why it is the machine.** Web CPU per page: 33.6 ms
+    (pass 2) and 32.9 ms (pass 3) for the head, 35.3 ms (pass 1) and 36.0 ms
+    (pass 4) for 321f03c, against 20.6–22.4 ms for the same two trees in the
+    2.10 GHz container (`d36-fase10-full`, passes at 72–78 % CPU and
+    148–212 ms). Both trees cost about 60 % more here, so the difference is
+    this machine today, not the fix (which formats one stack per render). At
+    33–34 pages/s, 33 ms per page is more than one core, and Node's main
+    thread is one core. It is the same effect that made ae25e87 40 % slower
+    in #106 than at 9c's closing on the same CPU model string.
+  - **Not measured here:** whether the head passes the 500 ms criterion on a
+    machine where the web has CPU headroom. The next run says how ae25e87
+    fares on this same machine.
 - `d36-fase10-ref`: ABBABAAB of ae25e87 (A) against the head (B) on the
   reference machine of RUNBOOK section 9 (Intel Xeon @ 2.30 GHz, 4 vCPU,
   15.7 GiB). Follows the first; the result goes here and in D36.
