@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 const html = readFileSync(process.argv[2], "utf8");
 const bytes = (s) => Buffer.byteLength(s);
-const scripts = [...html.matchAll(/<script>self\.__next_f\.push\(([\s\S]*?)\)<\/script>/g)].map((m) => m[0]);
+const scripts = [...html.matchAll(/<script[^>]*>self\.__next_f\.push\(([\s\S]*?)\)<\/script>/g)].map((m) => m[0]);
 const rsc = scripts.reduce((a, s) => a + bytes(s), 0);
 const markup = html.replace(/<script[\s\S]*?<\/script>/g, "");
 const count = (re, s = html) => (s.match(re) || []).length;
@@ -19,3 +19,7 @@ console.log(["  <svg> in markup", svgBytes, `${count(/<svg/g, markup)} svg`].joi
 console.log(["  <a href> in markup", count(/<a /g, markup)].join("\t"));
 console.log(["  <template> (Suspense boundaries)", count(/<template/g, markup)].join("\t"));
 console.log(["  hidden <div hidden id=S:> (streamed segments)", count(/<div hidden id="S:/g, markup)].join("\t"));
+const navs = [...markup.matchAll(/<nav[\s\S]*?<\/nav>/g)].map((m) => bytes(m[0]));
+console.log(["  <nav> blocks in markup", navs.reduce((a, b) => a + b, 0), navs.join(" + ")].join("\t"));
+const dialogs = count(/role="dialog"/g, markup);
+console.log(["  role=dialog in markup", dialogs].join("\t"));
