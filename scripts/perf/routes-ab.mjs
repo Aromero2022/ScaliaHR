@@ -8,7 +8,11 @@ import { WEIGHTS } from "./summarize-routes.mjs";
 const read = (f) => { const [h, ...rows] = readFileSync(f, "utf8").trim().split("\n"); const H = h.split("\t"); return rows.map((r) => Object.fromEntries(r.split("\t").map((v, i) => [H[i], v]))); };
 const [A, B, prefix] = [process.argv[2] ?? "ae25e87", process.argv[3] ?? "72cb20f", process.argv[4] ?? "d36-fase10-routes"];
 const rounds = ["r1", "r2"].map((r) => read(`scripts/perf/results/${prefix}-${r}.tsv`));
-const get = (rows, tag, route) => Number(rows.find((x) => x.tag === tag && x.route === route)?.us_per_request_idle_corrected);
+const get = (rows, tag, route) => {
+  const row = rows.find((x) => x.tag === tag && x.route === route);
+  if (!row) throw new Error(`no row for ${tag} ${route}`);
+  return Number(row.us_per_request_idle_corrected);
+};
 const tot = Object.values(WEIGHTS).reduce((a, b) => a + b, 0);
 console.log("route\tweight\tA r1\tB r1\tA r2\tB r2\tln(B/A) r1\tln(B/A) r2\tmean %");
 const mix = { A: [0, 0], B: [0, 0] };

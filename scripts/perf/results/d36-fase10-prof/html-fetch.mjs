@@ -3,6 +3,9 @@
 //   node html-fetch.mjs <api url> <anon key> <accounts.json> <out dir> <route> ...
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 const [api, anon, accountsFile, out, ...routes] = process.argv.slice(2);
+// Local only: the stack's API on loopback, and paths of this app (no //host or @host).
+if (!["localhost", "127.0.0.1"].includes(new URL(api).hostname)) throw new Error(`not a local API: ${api}`);
+for (const r of routes) if (!/^\/(?!\/)[A-Za-z0-9\/_?=%&.-]*$/.test(r)) throw new Error(`not a local route: ${r}`);
 const { accounts, password } = JSON.parse(readFileSync(accountsFile, "utf8"));
 const a = accounts.find((x) => x.tenant === "load-big");
 if (!a) throw new Error("no load-big account: run load/seed.mjs first");
