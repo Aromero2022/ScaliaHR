@@ -1,1 +1,2 @@
 label	pass	arm	tag	p95_ms	p90_ms	med_ms	requests_per_s	failed_pct	checks_pct	isolation_pct	k6_exit	web_cpu_pct	web_mem_median_mib	machine
+d36-fase10-ref	p1-A	A	ae25e87	208.31	160.66	62.55	34.87	0.000	100.000	100.000	0	82	1195	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
