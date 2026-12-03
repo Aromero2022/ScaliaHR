@@ -1,5 +1,6 @@
 // When does an Error created in a setImmediate callback retain the Immediate (through V8's captured
 // frame receiver)? Variants: callback arrow vs plain function; Error at depth 1 vs 3; single vs batch.
+//   node --expose-gc immediate-error-variants.mjs > immediate-error-variants.txt
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function gcTwice() { await sleep(20); globalThis.gc(); await sleep(50); globalThis.gc(); await sleep(50); }
 async function variant(name, { plain, depth, batch }) {
@@ -24,4 +25,5 @@ await variant("arrow, depth3, single", { plain: false, depth: 3, batch: 1 });
 await variant("function, depth3, single", { plain: true, depth: 3, batch: 1 });
 await variant("arrow, depth1, batch200", { plain: false, depth: 1, batch: 200 });
 await variant("function, depth1, batch200", { plain: true, depth: 1, batch: 200 });
+await variant("arrow, depth3, batch200", { plain: false, depth: 3, batch: 200 });
 await variant("function, depth3, batch200", { plain: true, depth: 3, batch: 200 });

@@ -6580,8 +6580,9 @@ Supabase starts.
 
 **Also: what the gate does not see (2026-12-03, D60):** the gate's k6 run
 is short (75 users, a few minutes) and compares with `main` on the same
-runner, so it measures a regression per request. Phase 10's memory growth
-(D60) appears only under sustained load: each Phase 10 pull request passed
+runner, so it measures a regression per request. The memory growth that
+D60 fixes (a retention chain already present at 9c's closing) appears only
+under sustained load: each Phase 10 pull request passed
 D56 (r 0.83 to 1.16) while the full run of RUNBOOK section 9 failed on the
 same code. The full run at each phase closing, with its web memory column,
 is what detects that kind of regression; D56 stays as it is.
@@ -8238,10 +8239,15 @@ Android works without changes through `adb reverse`. See RUNBOOK §12.
 `apps/web/src/instrumentation.ts` wraps `AbortController.prototype.abort`
 (`materializeAbortReasonStacks`): when the reason is an `Error`, it reads
 `reason.stack` before delegating. Reading the stack formats it, and V8 drops
-the captured frames; the `Error` then holds its text and nothing else. The
-reason is still the same object, `abort()` without a reason keeps Node's
-`AbortError`, a reason that is not an `Error` is untouched, and the edge
-runtime is left alone (`NEXT_RUNTIME !== "nodejs"` returns). Phase 10, #107,
+the captured frames; the `Error` then keeps its message and its stack string.
+The wrapper is global: every `abort()` in the process with an `Error` reason
+goes through it, once per call. The reason is still the same object,
+`abort()` without a reason keeps Node's `AbortError`, a reason that is not an
+`Error` (or an `Error` of another realm, which fails `instanceof`) is
+untouched, and if reading the stack throws the abort still runs. It is
+installed once per process (a second `register()` keeps the first wrapper),
+and the edge runtime is left alone (`NEXT_RUNTIME !== "nodejs"` returns;
+where Next does not set it, nothing is installed). Phase 10, #107,
 2026-12-03; it is the fix of the memory growth that D36 left open at 9c's
 closing and that made the Phase 10 closing run fail.
 
@@ -8256,10 +8262,12 @@ So the Phase 10 pull requests did not add the regression; the bisection
 between the 9a, 9b and 9c merges was not needed once the heap showed the
 chain.
 
-**Heap evidence (`scripts/perf/results/d36-fase10-heap/`, 2.30 GHz).** The
-web ran with `--heapsnapshot-signal` under the same load, with snapshots
-after the seed, at 90 s and at 150 s of k6's clock, on `main` and on
-ae25e87 (the tree that stays at 420–540 MiB). A snapshot pauses the main
+**Heap evidence (`scripts/perf/results/d36-fase10-heap/`, 2.30 GHz; Node 22,
+Next 15.5.28).** The web ran with `--heapsnapshot-signal` under the same
+load, with snapshots after the seed, at 90 s and at 150 s of k6's clock, on
+`main` and on ae25e87 (the tree that stayed at 420–540 MiB in #106's closing
+run; in this container it reached 1,021 MiB RSS at 150 s of the heap run and
+1.0–1.5 GiB in the passes of `d36-fase10-ref`, below). A snapshot pauses the main
 thread 11 to 44 s, so those runs are not measured passes, and a snapshot of
 a heap of 2 GB or more kills the process (13.2 GB RSS, exit 137), so the
 last snapshot is the one at 150 s.
@@ -8281,7 +8289,8 @@ last snapshot is the one at 150 s.
      (`app-page.runtime.prod.js`), creates that `Error` inside a
      `setImmediate` callback when a render has flushed its last chunk
      (`0===e.pendingChunks&&(12>e.status&&e.cacheController.abort(Error(…)))`,
-     scheduled by `function eY(e){…E(function(){W.run(e,eX,e)})…}`). Until
+     scheduled by `function eY(e){…E(function(){W.run(e,eX,e)})…}`; the
+     minified names are those of 15.5.28 and change with any release). Until
      someone reads `.stack`, V8 keeps the captured frames (`CallSiteInfo`,
      820), and the receiver of the callback's frame is the `Immediate`
      itself, because Node runs `immediate._onImmediate()`.
@@ -8305,37 +8314,52 @@ last snapshot is the one at 150 s.
   `immediate-error-variants.mjs`):** in Node, one `Error` created inside a
   `setImmediate` callback keeps that `Immediate` and its whole batch alive
   (200 of 200), with an arrow or a plain function, the `Error` at depth 1
-  or 3; after `.stack` is read, 0 of 200 in every variant.
+  or 3; after `.stack` is read, 0 of 200 in all eight combinations.
 - **`main` against ae25e87 at 90 s:** 13× the `Immediate`s (23,029 against
   1,715), 6× the stores (831 against 140), 5× the `ServerResponse`s (834
   against 159), with the same Next (15.5.28) in ae25e87, 321f03c and
   4763e0b. The current tree does about twice the work units per request (39
   against 21 React thenables; 28 against 12 `Immediate`s per request in
   flight), so nearly every batch holds `Immediate`s of several requests and
-  the chain does not break. That reading of why ae25e87 stays at 420–540
-  MiB is not shown; the retention chain is.
+  the chain does not break. That reading of why ae25e87 grew less (420–540
+  MiB in #106; here it also grew, later in the run) is not shown; the
+  retention chain is.
 
 **Why this fix and not another.** The cause is in the platform (React's
 Flight flush creating the `Error` in an `Immediate`, V8 keeping frames with
 their receivers until the stack is formatted, Node keeping executed
 `Immediate`s chained), not in a cache, a `Map` or a closure of the app, so
-there is nothing of the app to bound or clear. Reading the stack once per
-render costs microseconds and changes no behaviour. Rate limiter, RLS, zod
-and safeError are untouched. Other routes, not taken here: a Next upgrade
+there is nothing of the app to bound or clear. Formatting a stack whose
+frames are already captured costs microseconds per `abort()` (not measured in
+isolation; Stage 3 estimated under 0.3 % of the 20–34 ms of CPU per page
+measured here), and it changes no behaviour of `abort()`. The image runs
+without source maps on the server and without `NODE_OPTIONS`; with
+`--enable-source-maps` formatting costs more, so measure before turning it
+on. Rate limiter, RLS, zod and safeError are untouched. Other routes, not taken here: a Next upgrade
 (its own pull request, when a version drops the `Error` or formats it), or
 `--experimental-async-context-frame` (changes how stores propagate; not
 measured).
 
 **Tests (`apps/web/__tests__/log/instrumentation.test.ts`):** with
 `FinalizationRegistry` and V8's `gc()` (exposed at run time with
-`setFlagsFromString` in a fresh context). The control reproduces the
-retention: an `Error` created in a `setImmediate` callback and kept as the
-abort reason keeps the `Immediate` alive after a second of collections. With
-the wrapper, the `Immediate` is collected and the reason is the same `Error`;
-`abort()` without a reason and with a string are unchanged; `register()`
-installs the wrapper only when `NEXT_RUNTIME` is `nodejs`. If a Node version
-stops retaining, the control fails: that is the signal that the wrapper can
-go.
+`setFlagsFromString` in a fresh context; a sanity test checks that an
+unreachable object is collected, so a `false` in the control means
+retention). The control reproduces both links of the chain: an `Error`
+created in a `setImmediate` callback and kept as the abort reason keeps the
+`Immediate` alive after a second of collections, and, across requests, keeps
+the AsyncLocalStorage store of the next `Immediate` of the batch (request
+B's) alive. With the wrapper both are collected and the reason is the same
+`Error`. `abort()` without a reason, with a string, with a receiver that is
+not an `AbortController`, and with an `Error` whose stack throws behaves as
+before (the last one still aborts); `register()` installs the wrapper once,
+only when `NEXT_RUNTIME` is `nodejs`. With the stack read removed, the three
+tests that depend on it fail (checked in #107).
+- **When to remove it.** The control covers Node only: if a Node version
+  stops retaining, it fails, and that is one signal. Next can make the
+  wrapper unnecessary too, by not creating the `Error` inside an `Immediate`
+  or by formatting it; after a Next upgrade, the web's memory column in the
+  full run (RUNBOOK section 9), or `heap-run.sh` with `heap-abort.mjs`,
+  decides.
 
 **Verification (#107; one commit per pass, the machine on every row):**
 - `d36-fase10-fix` (ABBA of 321f03c, A, against the head 4c4f357, B, on the
