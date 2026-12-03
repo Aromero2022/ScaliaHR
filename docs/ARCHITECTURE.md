@@ -8519,9 +8519,12 @@ throwing) the code does the same stack read per `abort()`.
     load, in its own pull request, would say which page carries it.
 
 **Status (2026-12-03, #107): memory resolved, CPU per request pending.** The
-memory growth is fixed (above): the head's web memory held at 370–400 MiB in
-the hold of all its passes on the 2.30 GHz container, and the closing run
-on a machine that serves is still owed. The head's CPU per request was then measured
+memory growth is fixed (above): with the fix as measured (4c4f357, before
+stage 3) the web's memory held at 370–400 MiB in k6's 4 min at full load of
+all six passes on the 2.30 GHz container, after rising from about 90 MiB
+during the ramp. The current tree (72cb20f) had medians of 383 and 376 MiB
+in its two one-process passes of `d36-fase10-cluster.tsv`. The closing run on
+a machine that serves is still owed. The head's CPU per request was then measured
 on the same 2.30 GHz container, with k6, its VUs and its thresholds
 unchanged (files in `scripts/perf/results/`):
 - **CPU per route** (`route-cpu.sh` AB/BA, `d36-fase10-routes-ab.tsv`): the
@@ -8540,8 +8543,10 @@ unchanged (files in `scripts/perf/results/`):
   chunks grow 0.6–0.85 ms per route; zod and the rate limiter are in them
   but cannot be told apart in the minified code. Middleware does not grow
   (2.26–2.42 ms in both trees). The queries (`pg_stat_statements`) change:
-  10.0 against 11.0 statements per request on `/employees` and 13.0 against
-  11.0 on `/dashboard`, none run twice in one request. The head adds
+  counting the statements that run once or more per request, 9 against 10
+  on `/employees` and 12 against 10 on `/dashboard`; besides `set_config`
+  (4–5 per request in the head, 3 in ae25e87), none runs twice in one
+  request. The head adds
   `rbp_context` (0.75–0.79 ms) and a PostgREST RPC call (1.92 ms on
   `/employees`, 0.76 ms on `/dashboard`) to each request, plus
   `rate_limit_consume` on `/dashboard`. Database time is 3.7
@@ -8556,8 +8561,8 @@ unchanged (files in `scripts/perf/results/`):
 - **Versions** (npm registry, 2026-12-03): Next 15.5.29, the last 15.x,
   ships the same app-page runtimes and Flight server byte for byte. Next
   16.5.0 keeps the same `cacheController.abort(Error(…))`. React 19.3.1 does
-  not change the Flight server that Next vendors. No version fixes the
-  retention, so the wrapper stays.
+  not change the Flight server that Next vendors. None of the versions
+  checked fixes the retention, so the wrapper stays.
 - **Two measured options** (local variants only, not applied):
   - Serving the theme CSS as a static stylesheet changed nothing measurable
     (`d36-fase10-theme-ab.tsv`, −1.2 % mean on the mix).
