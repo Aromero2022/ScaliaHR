@@ -1,6 +1,8 @@
 // Does an Error created inside a setImmediate callback keep the Immediate alive through its captured
 // stack frames, and does reading .stack release it? Also: does one retained Immediate keep the whole
 // batch (the _idleNext/_idlePrev chain) alive? Isolated from the app: Node only.
+//   mkdir -p run && cd run && node --expose-gc ../immediate-error-experiment.mjs
+// (writes a.heapsnapshot and b.heapsnapshot in the current folder and reads them with ../heap-counts.mjs)
 import { writeHeapSnapshot } from "node:v8";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { execFileSync } from "node:child_process";

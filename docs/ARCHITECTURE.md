@@ -6583,8 +6583,8 @@ is short (75 users, a few minutes) and compares with `main` on the same
 runner, so it measures a regression per request. The memory growth that
 D60 fixes (a retention chain already present at 9c's closing) appears only
 under sustained load: each Phase 10 pull request passed
-D56 (r 0.83 to 1.16) while the full run of RUNBOOK section 9 failed on the
-same code. The full run at each phase closing, with its web memory column,
+D56 (point 1 of the phase's closing criteria) while the full run of RUNBOOK
+section 9 failed on the same code. The full run at each phase closing, with its web memory column,
 is what detects that kind of regression; D56 stays as it is.
 
 ---
@@ -8265,9 +8265,10 @@ chain.
 **Heap evidence (`scripts/perf/results/d36-fase10-heap/`, 2.30 GHz; Node 22,
 Next 15.5.28).** The web ran with `--heapsnapshot-signal` under the same
 load, with snapshots after the seed, at 90 s and at 150 s of k6's clock, on
-`main` and on ae25e87 (the tree that stayed at 420–540 MiB in #106's closing
-run; in this container it reached 1,021 MiB RSS at 150 s of the heap run and
-1.0–1.5 GiB in the passes of `d36-fase10-ref`, below). A snapshot pauses the main
+`main` and on ae25e87 (medians of 423–538 MiB in #106's closing run,
+`d36-fase10-ab.tsv`; in this container 1,021 MiB RSS at 150 s of the heap run,
+and medians of 692–1,549 MiB, up to 1,799 MiB, in the passes of
+`d36-fase10-ref`, below). A snapshot pauses the main
 thread 11 to 44 s, so those runs are not measured passes, and a snapshot of
 a heap of 2 GB or more kills the process (13.2 GB RSS, exit 137), so the
 last snapshot is the one at 150 s.
@@ -8313,17 +8314,18 @@ last snapshot is the one at 150 s.
 - **Isolated check (`immediate-error-experiment.mjs`,
   `immediate-error-variants.mjs`):** in Node, one `Error` created inside a
   `setImmediate` callback keeps that `Immediate` and its whole batch alive
-  (200 of 200), with an arrow or a plain function, the `Error` at depth 1
-  or 3; after `.stack` is read, 0 of 200 in all eight combinations.
+  with an arrow or a plain function and the `Error` at depth 1 or 3: in
+  the four batches of 200, 200 of 200 stay alive until `.stack` is read and
+  0 after; with a single `Immediate`, 1 of 1 and 0 of 1.
 - **`main` against ae25e87 at 90 s:** 13× the `Immediate`s (23,029 against
   1,715), 6× the stores (831 against 140), 5× the `ServerResponse`s (834
   against 159), with the same Next (15.5.28) in ae25e87, 321f03c and
   4763e0b. The current tree does about twice the work units per request (39
   against 21 React thenables; 28 against 12 `Immediate`s per request in
   flight), so nearly every batch holds `Immediate`s of several requests and
-  the chain does not break. That reading of why ae25e87 grew less (420–540
-  MiB in #106; here it also grew, later in the run) is not shown; the
-  retention chain is.
+  the chain does not break. That reading of why ae25e87 grew less (medians
+  of 423–538 MiB in #106; here it also grew, later in the run) is not shown;
+  the retention chain is.
 
 **Why this fix and not another.** The cause is in the platform (React's
 Flight flush creating the `Error` in an `Immediate`, V8 keeping frames with
@@ -8332,7 +8334,9 @@ their receivers until the stack is formatted, Node keeping executed
 there is nothing of the app to bound or clear. Formatting a stack whose
 frames are already captured costs microseconds per `abort()` (not measured in
 isolation; Stage 3 estimated under 0.3 % of the 20–34 ms of CPU per page
-measured here), and it changes no behaviour of `abort()`. The image runs
+measured here). It does not change what `abort()` does: it reads the
+reason's stack once, at the call, and a throw from that read is swallowed.
+The image runs
 without source maps on the server and without `NODE_OPTIONS`; with
 `--enable-source-maps` formatting costs more, so measure before turning it
 on. Rate limiter, RLS, zod and safeError are untouched. Other routes, not taken here: a Next upgrade
@@ -8351,8 +8355,9 @@ the AsyncLocalStorage store of the next `Immediate` of the batch (request
 B's) alive. With the wrapper both are collected and the reason is the same
 `Error`. `abort()` without a reason, with a string, with a receiver that is
 not an `AbortController`, and with an `Error` whose stack throws behaves as
-before (the last one still aborts); `register()` installs the wrapper once,
-only when `NEXT_RUNTIME` is `nodejs`. With the stack read removed, the three
+before (the last one still aborts), and an `Error` of another realm is left
+as it is; `register()` installs the wrapper once, only when `NEXT_RUNTIME` is
+`nodejs`, and a second install's restorer leaves the first wrapper in place. With the stack read removed, the three
 tests that depend on it fail (checked in #107).
 - **When to remove it.** The control covers Node only: if a Node version
   stops retaining, it fails, and that is one signal. Next can make the
@@ -8361,7 +8366,11 @@ tests that depend on it fail (checked in #107).
   full run (RUNBOOK section 9), or `heap-run.sh` with `heap-abort.mjs`,
   decides.
 
-**Verification (#107; one commit per pass, the machine on every row):**
+**Verification (#107; one commit per pass, the machine on every row):** both
+runs measured 4c4f357, the wrapper before Stage 3. Stage 3 (72cb20f) added
+the guard around the stack read, the install-once marker and the conditional
+restorer; on the measured path (an `Error` reason whose stack reads without
+throwing) the code does the same stack read per `abort()`.
 - `d36-fase10-fix` (ABBA of 321f03c, A, against the head 4c4f357, B, on the
   2.30 GHz container, 2026-12-03 14:03–14:46 UTC; commits 641ff78, 5ff50de,
   6a8af9a and 5582876; `d36-fase10-fix.tsv` and `d36-fase10-fix-memory.tsv`):
@@ -8428,12 +8437,14 @@ tests that depend on it fail (checked in #107).
     388 and 560 ms; the head 1,643, 1,576 and 2,408 ms.
   - **Memory, what the run does show.** The head's web memory held at
     370–397 MiB in the 4 min hold of all four of its passes, after starting
-    each near 90 MiB; ae25e87, which keeps the retention chain, sat at
-    1.0–1.5 GiB and climbed inside its passes (4: 1,526 → 1,799; 6: 618 →
+    each near 90 MiB; ae25e87, which keeps the retention chain, had medians
+    of 692–1,549 MiB and climbed inside its passes (4: 1,526 → 1,799; 6: 618 →
     1,425; 7: 432 → 985 MiB). That is D60's effect, on a machine where
     requests overlap more than in #106 and ae25e87's own chain breaks less.
   - **p95, for the record.** ln(B/A) per pair +2.846, +2.076 (ABBA), +1.702,
-    +1.725 (BAAB); mean +2.087 (ratio 8.06); pooled SD 0.591 (2 df), SE 0.295;
+    +1.725 (BAAB); mean +2.087 (ratio 8.06); SD pooled within the A-first
+    pairs (+2.846, +1.725) and the B-first pairs (+2.076, +1.702) 0.591
+    (2 df, `analyze-ab.mjs`), SE 0.295;
     95 % interval with t(2) = 4.303 +0.816 to +3.358. Both trees are past the
     web's CPU knee here: the head spends 31.2–34.0 ms of CPU per page
     against ae25e87's 23.5–29.4 ms, 25–35 % more per page, and at 33–35

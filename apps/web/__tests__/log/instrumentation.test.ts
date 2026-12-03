@@ -137,10 +137,13 @@ describe("materializeAbortReasonStacks (D60)", () => {
     expect(await collectedWithin(1000, watch({}, "plain object"))).toBe(true);
   });
 
-  it("control: an Error created in a setImmediate callback and kept as the abort reason retains the Immediate and another request's store", async () => {
+  it("control: an Error created in a setImmediate callback and kept as the abort reason retains the Immediate", async () => {
     const flush = await abortInImmediate();
     expect(flush.controller.signal.aborted).toBe(true);
     expect(flush.collected).toBe(false);
+  });
+
+  it("control: across requests, it retains the store of the next Immediate of the batch (another request's)", async () => {
     const across = await abortBeforeAnotherRequest();
     expect(across.controller.signal.aborted).toBe(true);
     expect(across.collected).toBe(false);
@@ -183,12 +186,23 @@ describe("materializeAbortReasonStacks (D60)", () => {
       expect(() => throwing.abort(reason)).not.toThrow();
       expect(throwing.signal.aborted).toBe(true);
       expect(throwing.signal.reason).toBe(reason);
+      // An Error of another realm fails instanceof and is left as it is.
+      let foreignReads = 0;
+      const foreign: unknown = runInNewContext("new Error('render done')");
+      Object.defineProperty(foreign, "stack", {
+        get: () => {
+          foreignReads += 1;
+          return "Error: render done";
+        },
+      });
+      new AbortController().abort(foreign);
+      expect(foreignReads).toBe(0);
     } finally {
       restore();
     }
   });
 
-  it("register() installs it once, in the Node runtime only, and restore() puts the original back", () => {
+  it("register() installs it once, in the Node runtime only; the restorers keep or put back the original", () => {
     const original = AbortController.prototype.abort;
     try {
       for (const runtime of ["edge", undefined]) {
@@ -204,6 +218,9 @@ describe("materializeAbortReasonStacks (D60)", () => {
       register();
       expect(AbortController.prototype.abort).toBe(installed);
       expect(stackReadsOnAbort()).toBe(1);
+      // A second install returns a restorer that leaves the first wrapper in place.
+      materializeAbortReasonStacks()();
+      expect(AbortController.prototype.abort).toBe(installed);
     } finally {
       AbortController.prototype.abort = original;
       vi.unstubAllEnvs();

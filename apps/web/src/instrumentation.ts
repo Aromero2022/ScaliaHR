@@ -25,8 +25,9 @@ export const onRequestError: Instrumentation.onRequestError = async (error, requ
 // D60 (Fase 10, pull request 107): under the full load run the web process grew from
 // ~130 MiB to over 1 GiB and saturated (D60 in the architecture document). The heap
 // (scripts/perf/results/d36-fase10-heap; Next 15.5.28, Node 22) shows the chain:
-// when a Flight render ends, Next calls `cacheController.abort(Error("This render
-// completed successfully…"))` inside a setImmediate callback; while its stack is
+// when a Flight render ends, the React Flight server bundled in Next calls
+// `cacheController.abort(Error("This render completed successfully…"))` inside a
+// setImmediate callback; while its stack is
 // unformatted the Error keeps its captured frames, the receiver of one of them is
 // that Immediate, Node leaves an executed Immediate linked to the rest of its
 // batch, and each Immediate's AsyncLocalStorage store is another request's Next
@@ -46,7 +47,10 @@ const MATERIALIZED = Symbol.for("scaliahr.d60.materializeAbortReasonStacks");
 
 export function materializeAbortReasonStacks(): () => void {
   const original = AbortController.prototype.abort;
-  // Installed once per process, even if Next loads this module or calls register() again.
+  // A call that finds the marker installs nothing and returns a restorer that does nothing,
+  // so a second load of this module or a second register() keeps one wrapper. A wrapper
+  // put on top by other code, without the marker, would be wrapped again (harmless: one
+  // more stack read). The restorer puts the original back only if this wrapper is in place.
   if (MATERIALIZED in original) return () => {};
   const abort = function abort(this: AbortController, ...args: [reason?: unknown]) {
     if (args[0] instanceof Error) {

@@ -31,7 +31,8 @@ node load/seed.mjs "$DB_URL" "$API_URL" "$SERVICE_KEY" load/.out/accounts.json >
 perf_cgroup_dirs
 SAMPLES="$OUT/cgroup.txt"; : > "$SAMPLES"
 ( while true; do printf '%s %s\n' "$(date +%s)" "$(perf_cgroup)" >> "$SAMPLES"; sleep 10; done ) & SAMPLER=$!
-trap 'kill $SAMPLER 2>/dev/null || true' EXIT
+K6=""; FAILED=0
+trap 'kill $SAMPLER $K6 2>/dev/null || true' EXIT
 snap() { # snap <name>: SIGUSR2 to node (pid 1), wait for the file to exist, have bytes and stop growing, copy it out
   local t=$(date +%s) f="" stable=0
   docker kill -s SIGUSR2 scaliahr-web-1 >/dev/null
@@ -44,11 +45,13 @@ snap() { # snap <name>: SIGUSR2 to node (pid 1), wait for the file to exist, hav
     [ "${s1:-0}" -gt 0 ] && [ "$s1" = "$s2" ] && { stable=1; break; }
   done
   [ "$stable" = 1 ] || { perf_log "snapshot $1: $f still growing after 10 min"; return 1; }
-  docker cp "scaliahr-web-1:$f" "$OUT/$1.heapsnapshot" && docker exec scaliahr-web-1 rm -f "$f"
+  docker cp "scaliahr-web-1:$f" "$OUT/$1.heapsnapshot" && [ -s "$OUT/$1.heapsnapshot" ] || { perf_log "snapshot $1: docker cp of $f failed"; return 1; }
+  docker exec scaliahr-web-1 rm -f "$f"
   perf_log "snapshot $1 ($(du -h "$OUT/$1.heapsnapshot" | cut -f1), $(( $(date +%s) - t )) s, web mem $(( $(perf_cgroup | cut -d' ' -f2) / 1048576 )) MiB)"
 }
 snap start
-(LOAD_SUMMARY="summary-$LABEL.json" bash scripts/load-test.sh > "$OUT/k6.txt" 2>&1; echo $? > "$OUT/k6.exit") & K6=$!
+# set +e: k6 exits 99 when a threshold is crossed, and its exit code must still be written.
+(set +e; LOAD_SUMMARY="summary-$LABEL.json" bash scripts/load-test.sh > "$OUT/k6.txt" 2>&1; echo $? > "$OUT/k6.exit") & K6=$!
 until grep -q "running (" "$OUT/k6.txt" 2>/dev/null; do
   [ -e "$OUT/k6.exit" ] && { perf_log "k6 ended before it ran (exit $(cat "$OUT/k6.exit")): see $OUT/k6.txt"; exit 1; }
   sleep 2
@@ -56,11 +59,13 @@ done
 K6START=$(date +%s)
 for at in $SNAPS; do
   d=$(( at - ($(date +%s) - K6START) )); (( d > 0 )) && sleep "$d"
-  snap "t${at}" || perf_log "snapshot t${at} failed; the load runs to its end"
+  snap "t${at}" || { FAILED=$((FAILED + 1)); perf_log "snapshot t${at} failed; the load runs to its end"; }
 done
 wait "$K6" || true
 kill "$SAMPLER" 2>/dev/null || true
 mv "load/.out/summary-$LABEL.json" "$OUT/summary.json" 2>/dev/null || true
 node scripts/perf/pass-stats.mjs "$OUT/summary.json" "$OUT/k6.txt" "$SAMPLES" > "$OUT/stats.tsv" 2>"$OUT/stats.err" || true
 stats="$( [ -s "$OUT/stats.tsv" ] && tr '\t' ' ' < "$OUT/stats.tsv" || echo "none (see $OUT/stats.err)")"
-perf_log "done $LABEL k6_exit=$(cat "$OUT/k6.exit") web=$(docker inspect -f '{{.State.Status}}/{{.State.ExitCode}}' scaliahr-web-1) stats=$stats"
+perf_log "done $LABEL k6_exit=$(cat "$OUT/k6.exit" 2>/dev/null || echo none) snapshots_failed=$FAILED web=$(docker inspect -f '{{.State.Status}}/{{.State.ExitCode}}' scaliahr-web-1) stats=$stats"
+# A threshold crossed by k6 is a result, not a failure of this script; a missing snapshot is.
+[ "$FAILED" = 0 ]
