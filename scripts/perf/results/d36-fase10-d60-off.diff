@@ -1,0 +1,11 @@
+diff --git a/apps/web/src/instrumentation.ts b/apps/web/src/instrumentation.ts
+index 828b857..c7cd6c6 100644
+--- a/apps/web/src/instrumentation.ts
++++ b/apps/web/src/instrumentation.ts
+@@ -69,5 +69,5 @@ export function register() {
+   // The Node runtime only: the edge runtime has no Immediate. Next sets
+   // NEXT_RUNTIME on the server; where it is unset (scripts, tests), nothing is installed.
+   if (process.env.NEXT_RUNTIME !== "nodejs") return;
+-  materializeAbortReasonStacks();
++  // D60 off (measurement only): materializeAbortReasonStacks();
+ }
