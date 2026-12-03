@@ -8535,14 +8535,14 @@ unchanged (files in `scripts/perf/results/`):
   sign.
 - **Profiles** (`d36-fase10-prof/`, `--cpu-prof` of `/employees`,
   `/employees?q=Empleado%201` and `/dashboard`): busy CPU per request
-  26.2 → 36.6, 26.0 → 37.9 and 21.2 → 31.0 ms. On `/employees` (+10.4 ms)
+  26.2 → 36.6, 26.1 → 37.9 and 21.2 → 31.0 ms. On `/employees` (+10.4 ms)
   the increase is in Next's app-page runtime (React render, RSC payload,
-  streaming: 6.3 → 10.8 ms), in Node's internals (6.4 → 8.9 ms:
+  streaming: 6.3 → 10.9 ms), in Node's internals (6.5 → 9.0 ms:
   AsyncLocalStorage propagation, promise hooks and microtasks, and writing
   and encoding a response about 3× larger, 63,873 → 190,061 bytes), native code (+1.4 ms) and GC (+0.7 ms). The app's own
-  chunks grow 0.6–0.85 ms per route; zod and the rate limiter are in them
+  chunks grow 0.6–0.9 ms per route; zod and the rate limiter are in them
   but cannot be told apart in the minified code. Middleware does not grow
-  (2.26–2.42 ms in both trees). The queries (`pg_stat_statements`) change:
+  (2.25–2.41 ms in both trees). The queries (`pg_stat_statements`) change:
   the head runs 5 queries per request against 4 on `/employees`, and 7
   against 4 on `/dashboard`. Counting every statement that runs once or more
   per request (with `set_config`, and ae25e87's `BEGIN` and `COMMIT`), that
@@ -8552,7 +8552,7 @@ unchanged (files in `scripts/perf/results/`):
   `/employees`, 0.76 ms on `/dashboard`) to each request, plus
   `rate_limit_consume` on `/dashboard`. Database time is 3.7
   and 3.4 ms per request against 1.4 and 1.1 ms; that is not web CPU, though
-  the extra calls show in fetch (+0.36 to +0.74 ms). The extra bytes are D40's theme
+  the extra calls show in fetch (+0.37 to +0.76 ms). The extra bytes are D40's theme
   CSS inlined twice (about 31 KB per page), the navigation rendered three
   times and, on `/employees`, the responsive table's rows
   (`html-summary.md`).

@@ -4,6 +4,7 @@
 //   node prof-analyze.mjs <profile.cpuprofile> <requests> [top]
 import { readFileSync } from "node:fs";
 const [file, requests, top = "30"] = process.argv.slice(2);
+if (!(Number(requests) > 0) || !(Number(top) > 0)) throw new Error("usage: prof-analyze.mjs <profile> <requests > 0> [top > 0]");
 const p = JSON.parse(readFileSync(file, "utf8"));
 const byId = new Map(p.nodes.map((n) => [n.id, n]));
 const strip = (u) => u.replace(/^file:\/\//, "").replace(/^\/app\//, "");
@@ -25,8 +26,9 @@ export function category(url, fn) {
 }
 const cat = new Map(), fns = new Map();
 let total = 0;
+// timeDeltas[i] is the gap before sample i, so sample i lasts timeDeltas[i + 1].
 p.samples.forEach((id, i) => {
-  const n = byId.get(id), d = p.timeDeltas[i] || 0, cf = n.callFrame;
+  const n = byId.get(id), d = p.timeDeltas[i + 1] || 0, cf = n.callFrame;
   const c = category(cf.url, cf.functionName);
   if (c === "idle") return;
   total += d;
