@@ -8519,7 +8519,9 @@ throwing) the code does the same stack read per `abort()`.
     load, in its own pull request, would say which page carries it.
 
 **Status (2026-12-03, #107): memory resolved, CPU per request pending.** The
-memory growth is fixed (above). The head's CPU per request was then measured
+memory growth is fixed (above): the head's web memory held at 370–400 MiB in
+the hold of all its passes on the 2.30 GHz container, and the closing run
+on a machine that serves is still owed. The head's CPU per request was then measured
 on the same 2.30 GHz container, with k6, its VUs and its thresholds
 unchanged (files in `scripts/perf/results/`):
 - **CPU per route** (`route-cpu.sh` AB/BA, `d36-fase10-routes-ab.tsv`): the
@@ -8530,13 +8532,21 @@ unchanged (files in `scripts/perf/results/`):
   sign.
 - **Profiles** (`d36-fase10-prof/`, `--cpu-prof` of `/employees`,
   `/employees?q=Empleado%201` and `/dashboard`): busy CPU per request
-  26.2 → 36.6, 26.0 → 37.9 and 21.2 → 31.0 ms. The increase is in Next's
-  app-page runtime (React render, RSC payload, streaming: 6.3 → 10.8 ms on
-  `/employees`) and in Node's writing and encoding of a response about 3×
-  larger (63,873 → 190,061 bytes; GC +0.7 ms). Middleware (2.26–2.42 ms in
-  both trees), the app's chunks (zod and the rate limiter, +0.6 ms together)
-  and the queries (same count per request, none repeated;
-  `pg_stat_statements`) are not what grew. The extra bytes are D40's theme
+  26.2 → 36.6, 26.0 → 37.9 and 21.2 → 31.0 ms. On `/employees` (+10.4 ms)
+  the increase is in Next's app-page runtime (React render, RSC payload,
+  streaming: 6.3 → 10.8 ms), in Node's internals (6.4 → 8.9 ms: writing and
+  encoding a response about 3× larger, 63,873 → 190,061 bytes, and
+  AsyncLocalStorage), native code (+1.4 ms) and GC (+0.7 ms). The app's own
+  chunks grow 0.6–0.85 ms per route; zod and the rate limiter are in them
+  but cannot be told apart in the minified code. Middleware does not grow
+  (2.26–2.42 ms in both trees). The queries (`pg_stat_statements`) change:
+  10.0 against 11.0 statements per request on `/employees` and 13.0 against
+  11.0 on `/dashboard`, none run twice in one request. The head adds
+  `rbp_context` (0.75–0.79 ms) and a PostgREST RPC call (1.92 ms on
+  `/employees`, 0.76 ms on `/dashboard`) to each request, plus
+  `rate_limit_consume` on `/dashboard`. Database time is 3.7
+  and 3.5 ms per request against 1.4 and 1.1 ms; that is not web CPU, though
+  the extra calls show in fetch (+0.36 to +0.74 ms). The extra bytes are D40's theme
   CSS inlined twice (about 31 KB per page), the navigation rendered three
   times and, on `/employees`, the responsive table's rows
   (`html-summary.md`).
@@ -8552,10 +8562,11 @@ unchanged (files in `scripts/perf/results/`):
   - Serving the theme CSS as a static stylesheet changed nothing measurable
     (`d36-fase10-theme-ab.tsv`, −1.2 % mean on the mix).
   - Running the same image in 2 web processes (`node:cluster`,
-    `d36-fase10-cluster.tsv`, full run ABBA) gave a stable p95 of 120 and
-    85 ms against 327 and 228 ms with one process (ln −1.002 and −0.990).
-    The total web CPU was about the same, and memory went from about 380 to
-    about 670 MiB.
+    `d36-fase10-cluster.tsv`, full run ABBA) gave a p95 of 120 and 85 ms
+    against 327 and 228 ms with one process (ln −1.002 and −0.990). The web
+    CPU was a little higher (98 and 86 % against 90 and 79 %): it does not
+    lower the CPU per request, it uses a second core. Memory went from about
+    380 to about 670 MiB.
   - That changes the topology of D36's run and needs an explicit decision
     in D36 before it counts for the closing criterion.
 - **Open:** which option to follow is the user's decision; the options, with
