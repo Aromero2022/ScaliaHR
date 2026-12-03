@@ -3123,7 +3123,7 @@ machine):**
           - **Update (2026-12-03, #107, D60).** The cause is written in D60:
             the full run shows no Phase 10 regression (on one machine,
             `main` 4763e0b is not worse than 321f03c in an ABBA; both climb
-            from ~130 MiB to 1.1–2.6 GiB, passes 1, 3 and 4 of
+            from 126–149 MiB at the start of the series to 1.1–2.6 GiB, passes 1, 3 and 4 of
             `d36-fase10-full-memory.tsv`, and the web saturated in one of
             them, 321f03c's pass 4) but a retention chain in Next
             15.5.28, which 9c's closing already ran (321f03c grows the same
@@ -8266,10 +8266,12 @@ Stage 3 (72cb20f) reached 402–422 MiB in its heap run (Heap evidence).
 **What was measured first (#107, machine on every row).** On a 2.10 GHz
 container, in the full run of RUNBOOK section 9 unchanged, `main` 4763e0b
 is not worse than 321f03c (9c's closing): ln(B/A) +0.014 and −1.478 over an
-ABBA. Both are unstable: the web's memory climbs from ~130 MiB to 1.1–2.6 GiB
-inside a pass (passes 1, 3 and 4 of `d36-fase10-full-memory.tsv`: 133 →
-1,157, 126 → 1,556 and 149 → 2,685 MiB), and in the pass where it climbed
-highest the web saturated (321f03c pass 4: p95 928 ms, 7 of the series' 41 samples at
+ABBA. Both are unstable: in passes 1, 3 and 4 of `d36-fase10-full-memory.tsv`
+the web's memory climbs 477 → 1,128, 562 → 1,554 and 598 → 2,652 MiB in
+k6's 4 min hold (the window of `scripts/perf/README.md`), and over the
+whole series from 133, 126 and 149 MiB in its first 10–30 s, around k6's
+start, to 1,157, 1,556 and 2,685 MiB; in the pass where it climbed
+highest the web saturated (321f03c pass 4: p95 928 ms, 7 of the 41 samples of the series at
 100 % CPU or more; the other three passes peaked at 80–95 %). `route-cpu.sh` at a fixed rate (15 requests/s per route, no
 saturation) shows a difference in the same direction in both rounds: the
 page mix's idle-corrected CPU per request, with the weights of
@@ -8281,9 +8283,10 @@ since its two rounds share their tags), is 1.8 % and 4.8 % higher on
 usage, page cache included; `scripts/perf/README.md`) was higher on 4763e0b
 in 15 of the 16 route-rounds and does not decide the memory question. So, against
 321f03c, the full run shows memory growing inside a pass in both trees
-(321f03c in passes 1 and 4; 4763e0b in pass 3, while its pass 2 stayed at
-1,514–1,539 MiB from its first sample, 1,530 MiB, without the drop to
-126–149 MiB that passes 1, 3 and 4 show; why is not measured), and route-cpu does not bound the CPU cost the Phase 10 pull requests add
+(321f03c in passes 1 and 4; 4763e0b in pass 3, while its pass 2 held at 1,519–1,539 MiB in the hold
+and at 1,514–1,539 MiB over the whole series from its first sample, 1,530
+MiB, without the drop at the start of the series that passes 1, 3 and 4
+show; the cause is not measured), and route-cpu does not bound the CPU cost the Phase 10 pull requests add
 (against ae25e87 the current tree retains more, below; which change of 9a
 to Phase 10 adds that is not measured); the bisection
 between the 9a, 9b and 9c merges was not needed once the heap showed the
@@ -8440,11 +8443,12 @@ throwing) the code does the same stack read per `abort()`.
     with four passes there is no t interval (`analyze-ab.mjs` needs eight).
     The head's p95 is stable between its passes (2,501 and 3,241 ms) and
     above 500 ms in both: on this machine the web's main thread is saturated
-    in every pass of both trees (112–119 % web CPU, 26–31 of 41 samples at
+    in every pass of both trees (112–119 % web CPU, 26–31 of the 41 samples of the series at
     100 % or more).
   - **Why the CPU, and why it is the machine.** Web CPU per request, approximate (web CPU %
     over k6's hold × 10 ÷ requests/s over the whole run, sign-ins and ramps
-    included, so the two windows differ; those of `scripts/perf/README.md`; from `scripts/perf/results/d36-fase10-fix.tsv`
+    included; the windows are those of `scripts/perf/README.md`, CPU over
+    k6's hold and requests/s over the whole run; from `scripts/perf/results/d36-fase10-fix.tsv`
     here, whose head is 4c4f357, and `d36-fase10-full.tsv` at 2.10 GHz): 33.6 ms
     (pass 2) and 32.9 ms (pass 3) for the head, 35.3 ms (pass 1) and 36.0 ms
     (pass 4) for 321f03c, against 20.6–22.4 ms for 321f03c and 4763e0b (the
