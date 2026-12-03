@@ -1,0 +1,11 @@
+# route-cpu AB/BA, ae25e87 (A) vs 72cb20f (B, the head's app tree), idle-corrected µs per request; rounds in d36-fase10-routes-r1.tsv (AB) and -r2.tsv (BA); weights of scripts/perf/summarize-routes.mjs; machine Intel(R) Xeon(R) Processor @ 2.30GHz|4vCPU
+route	weight	A r1	B r1	A r2	B r2	ln(B/A) r1	ln(B/A) r2	mean %
+/dashboard	3	28207	35014	29937	31631	0.216	0.055	14.5
+/employees	3	32554	36154	30294	39165	0.105	0.257	19.8
+/employees?page=2	1	32940	37110	31246	38830	0.119	0.217	18.3
+/employees?q=Empleado%201	2	30521	39495	27750	34136	0.258	0.207	26.2
+/org-chart	1	22818	25146	21073	24665	0.097	0.157	13.6
+/performance	2	25919	29782	24049	26880	0.139	0.111	13.3
+/skills-hub	1	22652	27029	22611	28290	0.177	0.224	22.2
+/profile	1	27206	31872	26573	33543	0.158	0.233	21.6
+mix	14	28627	33801	27557	32839	0.166	0.175	18.6
