@@ -8256,9 +8256,11 @@ and the edge runtime is left alone (`NEXT_RUNTIME !== "nodejs"` returns;
 where Next does not set it, nothing is installed). Phase 10, #107,
 2026-12-03. It fixes the memory growth that D36 left open at 9c's closing,
 which the Phase 10 closing run also showed (`main` 4763e0b with web memory
-medians of 1,525–3,224 MiB in `d36-fase10-ab`). That the fix makes the closing run pass is not
-shown: on the 2.30 GHz container the head's memory holds at 370–400 MiB
-and its p95 stays above 500 ms (Verification, below).
+medians of 1,525–3,224 MiB in `d36-fase10-ab`). That the fix makes the
+closing run pass is not shown: on the 2.30 GHz container the head measured
+in the ABBA and the ABBABAAB (4c4f357) holds at 370–400 MiB in the 4 min
+hold and its p95 stays above 500 ms (Verification, below); the tree after
+Stage 3 (72cb20f) reached 402–422 MiB in its heap run (Heap evidence).
 
 **What was measured first (#107, machine on every row).** On a 2.10 GHz
 container, in the full run of RUNBOOK section 9 unchanged, `main` 4763e0b
@@ -8268,15 +8270,19 @@ inside a pass (passes 1, 3 and 4 of `d36-fase10-full-memory.tsv`: 133 →
 1,157, 126 → 1,556 and 149 → 2,685 MiB) and, when it climbs, the web
 saturates (321f03c pass 4: p95 928 ms, 7 of 41 samples at 100 % CPU or
 more). `route-cpu.sh` at a fixed rate (15 requests/s per route, no
-saturation) shows a small difference in the same direction in both rounds:
-the page mix's idle-corrected CPU per request, weighted as in
-`scripts/perf/summarize-routes.mjs`, is 1.8 % and 4.8 % higher on 4763e0b (B)
-than on 321f03c (A): 28,548 against 28,043 and 27,821 against 26,537 µs
-(`d36-fase10-bisect.tsv`; two rounds, no interval). So, against 321f03c,
-these runs show no memory regression and no CPU regression beyond a few per
-cent added by the Phase 10 pull requests (against ae25e87 the current tree
-retains more, below; which change of 9a to Phase 10 adds that is not
-measured); the bisection
+saturation) shows a difference in the same direction in both rounds: the
+page mix's idle-corrected CPU per request, with the weights of
+`scripts/perf/summarize-routes.mjs` (the script refuses this file as it is,
+since its two rounds share their tags), is 1.8 % and 4.8 % higher on
+4763e0b (B) than on 321f03c (A): 28,548 against 28,043 and 27,821 against
+26,537 µs (`d36-fase10-bisect.tsv`; two rounds, no interval; per route,
+−0.6 % to +12.9 % in round 2). Its memory columns (the cgroup level, page
+cache included, and a peak counted from the container's start) were higher
+on 4763e0b in both rounds and do not decide the memory question. So,
+against 321f03c, the full run shows the same memory growth in both trees,
+and route-cpu does not bound the CPU cost the Phase 10 pull requests add
+(against ae25e87 the current tree retains more, below; which change of 9a
+to Phase 10 adds that is not measured); the bisection
 between the 9a, 9b and 9c merges was not needed once the heap showed the
 chain.
 
@@ -8359,10 +8365,10 @@ take their last snapshot at 150 s, while the heap is still far smaller.
   a `Promise`, 23 also by a handle, 8 of them by an `Immediate` (`main`: 829
   of 831 at 90 s), and none only by a `Promise` (`store-t150.txt`). The
   web's memory in that run went from 66 MiB before the load to 402–422 MiB
-  from 240 s to its end, with two dips (276 MiB at 130 s and 285 MiB at
-  190 s of `memory.tsv`'s clock). Its k6 numbers, like those of the other
-  two heap runs, are not a measured pass (k6 crossed a threshold, exit 99 in
-  the run's log; `k6-summary.txt`).
+  from 240 s to its end; before that, it dipped twice (276 MiB at 130 s and
+  285 MiB at 190 s of `memory.tsv`'s clock). Its k6 numbers, like those of
+  the other two heap runs, are not a measured pass (k6 crossed its
+  `p(95)<500` threshold on steady page requests, 26.45 s; `k6-summary.txt`).
 
 **Why this fix and not another.** The cause is in the platform (React's
 Flight flush creating the `Error` in an `Immediate`, V8 keeping frames with
@@ -8435,10 +8441,12 @@ throwing) the code does the same stack read per `abort()`.
     100 % or more).
   - **Why the CPU, and why it is the machine.** Web CPU per page: 33.6 ms
     (pass 2) and 32.9 ms (pass 3) for the head, 35.3 ms (pass 1) and 36.0 ms
-    (pass 4) for 321f03c, against 20.6–22.4 ms for the same two trees in the
-    2.10 GHz container (`d36-fase10-full`, passes at 72–78 % CPU and
-    148–212 ms). Both trees cost about 60 % more here, so the difference is
-    this machine today, not the fix (which formats one stack per render). At
+    (pass 4) for 321f03c, against 20.6–22.4 ms for 321f03c and 4763e0b (the
+    head's tree without the fix) in the 2.10 GHz container (`d36-fase10-full`,
+    passes 1 to 3, at 72–78 % CPU and 148–212 ms; the head itself was not
+    measured there). Here both cost 53–67 % more than 21.5 ms, the mean of
+    those three passes, so the difference is this machine today, not the fix
+    (which formats one stack per render). At
     33–34 pages/s, 33 ms per page is more than one core, and Node's main
     thread is one core. It is the same effect that made ae25e87 about 40 %
     slower in #106 than in 9c's closing run (#94, `d36-main-ab`) on the same
@@ -8472,8 +8480,9 @@ throwing) the code does the same stack read per `abort()`.
     page. In #106, on a container with the same model string, it gave 112 to
     151 ms at 67–75 %. This container reports the reference machine's model,
     MHz and vCPU and serves the same 34–35 pages/s with more web CPU per
-    page than the one of #106 (ae25e87 23.5–29.4 against 19.2–21.5 ms, web
-    CPU % ÷ requests/s; `d36-fase10-ab.tsv`), so it is not the reference machine today, and the ABBABAAB
+    page than the one of #106 (ae25e87: 23.5–29.4 ms in the table above
+    against 19.2–21.5 ms in `d36-fase10-ab.tsv`; web CPU % × 10 ÷
+    requests/s), so it is not the reference machine today, and the ABBABAAB
     against ae25e87 is still owed. Its warm-ups (unmeasured): ae25e87 242,
     388 and 560 ms; the head 1,643, 1,576 and 2,408 ms.
   - **Memory, what the run does show.** The head's web memory held at
@@ -8493,8 +8502,8 @@ throwing) the code does the same stack read per `abort()`.
   - **What remains, for the user to decide.** The 500 ms criterion needs a
     machine where ae25e87 serves (112–151 ms at 67–75 % in #106); the run
     is repeated there, with the head's memory expected to hold as here. The
-    head's CPU per page (31–34 ms here, 20.6–22.4 ms on the 2.10 GHz
-    container) is the other half of the Phase 10 closing run's result, and
+    head's CPU per page (31–34 ms here; 20.6–22.4 ms for 4763e0b, its tree
+    without the fix, on the 2.10 GHz container) is the other half of the Phase 10 closing run's result, and
     it is not this decision's scope: a CPU profile per route under the full
     load, in its own pull request, would say which page carries it.
 
