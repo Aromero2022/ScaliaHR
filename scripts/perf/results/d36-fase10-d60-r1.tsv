@@ -1,1 +1,9 @@
 label	tag	rev	route	rate	requests	seconds	cpu_us	us_per_request	us_per_request_idle_corrected	idle_us_per_s	p50_ms	p95_ms	status_200_pct	dropped	mem_current_mib	mem_peak_mib	machine
+d36-fase10-d60-r1	451a1f6	451a1f6	/dashboard	15	900	62.9	27883725	30982	30764	3118	28.9	41.9	100.00	0	297	307	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
+d36-fase10-d60-r1	451a1f6	451a1f6	/employees	15	901	62.8	30600358	33963	33745	3118	34.5	46.2	100.00	0	300	309	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
+d36-fase10-d60-r1	451a1f6	451a1f6	/employees?page=2	15	901	62.9	30097360	33404	33187	3118	34.5	49.1	100.00	0	302	311	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
+d36-fase10-d60-r1	451a1f6	451a1f6	/employees?q=Empleado%201	15	901	62.8	28371428	31489	31271	3118	37.1	48.4	100.00	0	302	311	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
+d36-fase10-d60-r1	451a1f6	451a1f6	/org-chart	15	900	62.7	18990175	21100	20883	3118	20.8	28.8	100.00	0	302	311	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
+d36-fase10-d60-r1	451a1f6	451a1f6	/performance	15	901	62.9	21610263	23985	23767	3118	21.9	32.3	100.00	0	302	311	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
+d36-fase10-d60-r1	451a1f6	451a1f6	/skills-hub	15	900	62.8	20806374	23118	22900	3118	21.1	32.7	100.00	0	303	312	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
+d36-fase10-d60-r1	451a1f6	451a1f6	/profile	15	900	62.9	26068157	28965	28747	3118	30.3	40.6	100.00	0	303	312	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
