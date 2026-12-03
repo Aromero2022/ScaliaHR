@@ -3123,8 +3123,9 @@ machine):**
           - **Update (2026-12-03, #107, D60).** The cause is written in D60:
             the full run shows no Phase 10 regression (on one machine,
             `main` 4763e0b is not worse than 321f03c in an ABBA; both climb
-            from ~130 MiB to 1.1–2.6 GiB, passes 1, 3 and 4 of `d36-fase10-full-memory.tsv`,
-            and saturate in some passes) but a retention chain in Next
+            from ~130 MiB to 1.1–2.6 GiB, passes 1, 3 and 4 of
+            `d36-fase10-full-memory.tsv`, and the web saturated in one of
+            them, 321f03c's pass 4) but a retention chain in Next
             15.5.28, which 9c's closing already ran (321f03c grows the same
             way in the full run; its heap was not taken): the `Error` with which React's Flight
             flush aborts each request's `cacheController`, created inside a
@@ -8267,21 +8268,22 @@ container, in the full run of RUNBOOK section 9 unchanged, `main` 4763e0b
 is not worse than 321f03c (9c's closing): ln(B/A) +0.014 and −1.478 over an
 ABBA. Both are unstable: the web's memory climbs from ~130 MiB to 1.1–2.6 GiB
 inside a pass (passes 1, 3 and 4 of `d36-fase10-full-memory.tsv`: 133 →
-1,157, 126 → 1,556 and 149 → 2,685 MiB) and, when it climbs, the web
-saturates (321f03c pass 4: p95 928 ms, 7 of 41 samples at 100 % CPU or
-more). `route-cpu.sh` at a fixed rate (15 requests/s per route, no
+1,157, 126 → 1,556 and 149 → 2,685 MiB), and in the pass where it climbed
+highest the web saturated (321f03c pass 4: p95 928 ms, 7 of 41 samples at
+100 % CPU or more; the other three passes peaked at 80–95 %). `route-cpu.sh` at a fixed rate (15 requests/s per route, no
 saturation) shows a difference in the same direction in both rounds: the
 page mix's idle-corrected CPU per request, with the weights of
 `scripts/perf/summarize-routes.mjs` (the script refuses this file as it is,
 since its two rounds share their tags), is 1.8 % and 4.8 % higher on
 4763e0b (B) than on 321f03c (A): 28,548 against 28,043 and 27,821 against
 26,537 µs (`d36-fase10-bisect.tsv`; two rounds, no interval; per route,
-−0.6 % to +12.9 % in round 2). Its memory columns (the cgroup level, page
-cache included; `scripts/perf/README.md`) were higher on 4763e0b in 15 of
-the 16 route-rounds and do not decide the memory question. So, against
+−0.6 % to +12.9 % in round 2). Its `mem_current_mib` column (the cgroup's
+usage, page cache included; `scripts/perf/README.md`) was higher on 4763e0b
+in 15 of the 16 route-rounds and does not decide the memory question. So, against
 321f03c, the full run shows memory growing inside a pass in both trees
 (321f03c in passes 1 and 4; 4763e0b in pass 3, while its pass 2 stayed at
-1,514–1,539 MiB from the start), and route-cpu does not bound the CPU cost the Phase 10 pull requests add
+1,514–1,539 MiB from its first sample, 1,530 MiB: it entered warm, without
+the drop to about 130 MiB that passes 1, 3 and 4 show), and route-cpu does not bound the CPU cost the Phase 10 pull requests add
 (against ae25e87 the current tree retains more, below; which change of 9a
 to Phase 10 adds that is not measured); the bisection
 between the 9a, 9b and 9c merges was not needed once the heap showed the
@@ -8441,8 +8443,9 @@ throwing) the code does the same stack read per `abort()`.
     in every pass of both trees (112–119 % web CPU, 26–31 of 41 samples at
     100 % or more).
   - **Why the CPU, and why it is the machine.** Web CPU per page (web CPU %
-    × 10 ÷ requests/s, from `d36-fase10-fix.tsv` here and `d36-fase10-full.tsv`
-    at 2.10 GHz): 33.6 ms
+    over k6's hold × 10 ÷ the run's requests/s, the windows of
+    `scripts/perf/README.md`; from `scripts/perf/results/d36-fase10-fix.tsv`
+    here, whose head is 4c4f357, and `d36-fase10-full.tsv` at 2.10 GHz): 33.6 ms
     (pass 2) and 32.9 ms (pass 3) for the head, 35.3 ms (pass 1) and 36.0 ms
     (pass 4) for 321f03c, against 20.6–22.4 ms for 321f03c and 4763e0b (the
     head's tree without the fix) in the 2.10 GHz container (`d36-fase10-full`,
