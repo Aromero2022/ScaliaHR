@@ -1,0 +1,18 @@
+Immediates 23029; _destroyed: false×50, true×22979; _onImmediate: closure:×50, null×22979
+lists 604; lists with an external retainer 604; nodes with external retainers 830
+external retainers of Immediates (top 12):
+  820	[2] ← hidden
+  4	<symbol kIdleSocketValidationTimeout>(property) ← object:Socket
+  4	[0] ← hidden
+  1	head(property) ← object:ImmediateList
+  1	tail(property) ← object:ImmediateList
+
+native_bind 81060; bound targets (top 8):
+  10803	bound_this(internal)→hidden; bound_function(internal)→closure:native_bind
+  4986	bound_this(internal)→hidden; bound_function(internal)→closure:callable
+  2493	bound_this(internal)→object:da; bound_function(internal)→closure:_getSessionToken
+  854	bound_function(internal)→closure:onwrite
+  835	bound_function(internal)→closure:socketOnClose
+  835	bound_function(internal)→closure:socketOnData
+  835	bound_function(internal)→closure:socketOnDrain
+  835	bound_function(internal)→closure:socketOnEnd

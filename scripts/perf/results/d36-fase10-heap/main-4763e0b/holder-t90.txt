@@ -1,0 +1,17 @@
+holder hidden:system / CallSiteInfo (self 56 B) fields: 
+   map(internal)→hidden:system / Map; [0]→code:system / BytecodeArray; [1]→code:system / BytecodeArray; [2]→object:Immediate; [3]→closure:
+   retained by: 2(internal) ← array:
+      array: retained by: <symbol>(property) ← object:Error
+         object:Error retained by: <symbol kReason>(property) ← object:AbortSignal
+holder hidden:system / CallSiteInfo (self 56 B) fields: 
+   map(internal)→hidden:system / Map; [0]→code:system / BytecodeArray; [1]→code:system / BytecodeArray; [2]→object:Immediate; [3]→closure:
+   retained by: 2(internal) ← array:
+      array: retained by: <symbol>(property) ← object:Error
+         object:Error retained by: <symbol kReason>(property) ← object:AbortSignal
+holder hidden:system / CallSiteInfo (self 56 B) fields: 
+   map(internal)→hidden:system / Map; [0]→code:system / BytecodeArray; [1]→code:system / BytecodeArray; [2]→object:Immediate; [3]→closure:
+   retained by: 2(internal) ← array:
+      array: retained by: <symbol>(property) ← object:Error
+         object:Error retained by: <symbol kReason>(property) ← object:AbortSignal
+
+holder types: hidden:system / CallSiteInfo×820

@@ -1,0 +1,60 @@
+time="2026-12-03T13:28:05Z" level=warning msg="Request Failed" error="Get \"http://localhost:3000/profile\": request timeout"
+time="2026-12-03T13:28:05Z" level=warning msg="Request Failed" error="Get \"http://localhost:3000/performance\": request timeout"
+time="2026-12-03T13:28:05Z" level=warning msg="Request Failed" error="Get \"http://localhost:3000/performance\": request timeout"
+time="2026-12-03T13:28:06Z" level=warning msg="Request Failed" error="Get \"http://localhost:3000/profile\": request timeout"
+time="2026-12-03T13:28:06Z" level=warning msg="Request Failed" error="Get \"http://localhost:3000/employees\": request timeout"
+time="2026-12-03T13:28:06Z" level=warning msg="Request Failed" error="Get \"http://localhost:3000/dashboard\": request timeout"
+time="2026-12-03T13:28:07Z" level=warning msg="Request Failed" error="Get \"http://localhost:3000/dashboard\": request timeout"
+time="2026-12-03T13:28:08Z" level=warning msg="Request Failed" error="Get \"http://localhost:3000/dashboard\": request timeout"
+time="2026-12-03T13:28:09Z" level=warning msg="Request Failed" error="Get \"http://localhost:3000/employees?q=Empleado%201\": request timeout"
+time="2026-12-03T13:28:09Z" level=warning msg="Request Failed" error="Get \"http://localhost:3000/dashboard\": request timeout"
+  █ THRESHOLDS 
+    checks
+    ✗ 'rate>0.99' rate=98.57%
+      {check:no other tenant's employees}
+      ✓ 'rate==1' rate=100.00%
+    http_req_duration{kind:page,phase:ramp}
+    ✓ 'max>=0' max=1m0s
+    http_req_duration{kind:page,phase:steady}
+    ✗ 'p(95)<500' p(95)=56.78s
+    http_req_failed{kind:page}
+    ✗ 'rate<0.01' rate=3.06%
+    http_reqs{kind:auth,phase:ramp}
+    ✓ 'count>=0' count=1146
+    http_reqs{kind:auth,phase:steady}
+    ✓ 'count>=0' count=4
+    sign_in_retries{phase:ramp}
+    ✓ 'count>=0' count=0
+    sign_in_retries{phase:steady}
+    ✓ 'count>=0' count=0
+  █ TOTAL RESULTS 
+    checks_total.......: 15882  40.722826/s
+    checks_succeeded...: 98.57% 15656 out of 15882
+    checks_failed......: 1.42%  226 out of 15882
+    ✓ signed in
+    ✗ page 200
+      ↳  96% — ✓ 7140 / ✗ 226
+    ✓ no other tenant's employees
+    CUSTOM
+    sign_in_retries................: 0      0/s
+      { phase:ramp }...............: 0      0/s
+      { phase:steady }.............: 0      0/s
+    HTTP
+    http_req_duration..............: avg=18.15s med=19.71s   p(90)=50.9s  p(95)=55.58s p(99)=1m0s   max=1m0s  
+      { expected_response:true }...: avg=17.01s med=19.54s   p(90)=40.88s p(95)=51.97s p(99)=56.85s max=59.75s
+      { kind:page,phase:ramp }.....: avg=10.9s  med=730.73ms p(90)=27.08s p(95)=39.75s p(99)=1m0s   max=1m0s  
+      { kind:page,phase:steady }...: avg=27.16s med=20.92s   p(90)=52.3s  p(95)=56.78s p(99)=1m0s   max=1m0s  
+    http_req_failed................: 2.65%  226 out of 8516
+      { kind:page }................: 3.06%  226 out of 7366
+    http_reqs......................: 8516   21.835763/s
+      { kind:auth,phase:ramp }.....: 1146   2.938443/s
+      { kind:auth,phase:steady }...: 4      0.010256/s
+    EXECUTION
+    iteration_duration.............: avg=50.93s med=48.9s    p(90)=1m20s  p(95)=1m27s  p(99)=1m34s  max=1m39s 
+    iterations.....................: 6658   17.071689/s
+    vus............................: 14     min=10          max=1150
+    vus_max........................: 1150   min=1150        max=1150
+    NETWORK
+    data_received..................: 921 MB 2.4 MB/s
+    data_sent......................: 22 MB  57 kB/s
+time="2026-12-03T13:30:46Z" level=error msg="thresholds on metrics 'checks, http_req_duration{kind:page,phase:steady}, http_req_failed{kind:page}' have been crossed"

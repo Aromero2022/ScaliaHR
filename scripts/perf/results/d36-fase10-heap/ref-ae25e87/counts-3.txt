@@ -1,0 +1,57 @@
+== start
+nodes=367959 self_MiB=35.8
+KEY	object:Immediate=0	object:Promise=40	object:ServerResponse=1	object:IncomingMessage=1	object:URL=3	object:ReadableByteStreamController=1	object:_HeadersList=2	native:system / JSArrayBufferData=245	object:Object=16661	(string)=60309	closure:native_bind=833	object:system / Context=8391	object:O=0	object:i=360
+
+Top 14 by self size:
+(string)	11.5 MiB	60309
+(code)	10.4 MiB	126941
+object shape	3.8 MiB	40692
+array:(object properties)	1.7 MiB	2953
+hidden	1.2 MiB	33281
+array:	1.1 MiB	2379
+array:(object elements)	0.9 MiB	7004
+object:Object	0.8 MiB	16661
+object:system / Context	0.5 MiB	8391
+object:Array	0.3 MiB	9522
+closure:	0.3 MiB	5111
+native:system / JSArrayBufferData	0.2 MiB	245
+closure:get	0.2 MiB	3612
+closure:set	0.1 MiB	1759
+== t90
+nodes=807423 self_MiB=76.9
+KEY	object:Immediate=1715	object:Promise=5779	object:ServerResponse=159	object:IncomingMessage=159	object:URL=1007	object:ReadableByteStreamController=1487	object:_HeadersList=1154	native:system / JSArrayBufferData=1149	object:Object=115648	(string)=141693	closure:native_bind=13234	object:system / Context=23581	object:O=2932	object:i=504
+
+Top 14 by self size:
+(code)	21.6 MiB	168294
+(string)	19.3 MiB	141693
+object:Object	5.8 MiB	115648
+array:	5.0 MiB	11251
+object shape	4.3 MiB	49031
+array:(object properties)	4.0 MiB	9153
+hidden	2.8 MiB	54434
+array:(object elements)	1.9 MiB	24023
+object:system / Context	1.4 MiB	23581
+object:Array	1.1 MiB	37572
+closure:	1.1 MiB	19208
+native:system / JSArrayBufferData	0.8 MiB	1149
+closure:native_bind	0.6 MiB	13234
+number	0.4 MiB	24749
+== t150
+nodes=5521930 self_MiB=409.1
+KEY	object:Immediate=46348	object:Promise=80514	object:ServerResponse=1973	object:IncomingMessage=1973	object:URL=13978	object:ReadableByteStreamController=21712	object:_HeadersList=16093	native:system / JSArrayBufferData=13725	object:Object=1414688	(string)=1136685	closure:native_bind=148627	object:system / Context=195062	object:O=46902	object:i=2369
+
+Top 14 by self size:
+(string)	93.5 MiB	1136685
+object:Object	71.1 MiB	1414688
+array:	53.4 MiB	124306
+array:(object properties)	32.0 MiB	80386
+(code)	24.1 MiB	172762
+hidden	17.5 MiB	253494
+array:(object elements)	13.1 MiB	235982
+object:Array	12.0 MiB	391847
+object:system / Context	11.5 MiB	195062
+closure:	10.6 MiB	194551
+closure:native_bind	6.8 MiB	148627
+native:system / JSArrayBufferData	6.7 MiB	13725
+object:Immediate	6.0 MiB	46348
+number	5.0 MiB	326802

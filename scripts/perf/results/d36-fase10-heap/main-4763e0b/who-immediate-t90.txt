@@ -1,0 +1,5 @@
+object:Immediate: 23029 nodes; property names seen: <symbol kResourceStore>×207261, _idleNext×23029, _idlePrev×23029, _onImmediate×23029, _argv×23029, _destroyed×23029, <symbol refed>×23029, <symbol kAsyncContextFrame>×23029, __proto__×23029, properties×23029, map×23029
+
+object:Immediate._onImmediate → target label histogram (top 12):
+  22979	hidden
+  50	closure:

@@ -1,0 +1,29 @@
+# d36-fase10-heap — heap of the web under the full run (Phase 10, #107)
+
+Heap snapshots of the web process under `npm run load:test` with the values of
+`docs/RUNBOOK.md` section 9 (1,150 users, 20–40 s between pages, 2 min ramp,
+4 min hold; no change to k6, VUs or thresholds), on this machine (column
+`machine`). `heap-run.sh` brings a tree up with `scripts/perf/lib.sh`, recreates
+only the web container with `NODE_OPTIONS=--heapsnapshot-signal=SIGUSR2`
+(`heap-override.yml`; same image, same environment), runs the load and takes a
+snapshot after the seed (`start`) and at 90 s and 150 s of k6's clock. A
+snapshot pauses the main thread (11 to 44 s here), so these runs are not
+measured passes: their k6 summaries are in `<run>/k6-summary.txt` for the
+record only. Snapshots of 1 GiB are not kept in git; the analyses are:
+
+- `snapshots.tsv`: per snapshot, RSS, heap self size, node count and the
+  counts that matter (Immediate, Promise, ServerResponse, URL, stream
+  controllers, header lists, Next request stores, abort Errors).
+- `memory.tsv`: the web container's memory and CPU every 10 s.
+- `<run>/`: `counts-3.txt` (per-constructor counts of the three snapshots),
+  `diff-start-t90.txt` (top growers and retainer paths), `chain-t90.txt` and
+  `chain2-t90.txt` (the Immediate lists and what retains them),
+  `holder-t90.txt` (the CallSiteInfo holder), `abort-t90.txt` (the
+  AbortSignal reason Error and its message), `store-t90.txt` (what retains
+  Next's request stores), `bound-t90.txt`, `who-immediate-t90.txt`,
+  `paths-t90.txt`, `stats.tsv`/`stats.err` (pass-stats.mjs on the run).
+- `heap-*.mjs`: the analysis tools (no dependencies; `heap-load.mjs` reads a
+  snapshot of any size by scanning bytes).
+- `immediate-error-experiment.mjs`: the isolated Node experiment (one Error
+  created inside a setImmediate callback keeps the whole batch of Immediates
+  alive until its `.stack` is read).

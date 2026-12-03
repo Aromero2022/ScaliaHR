@@ -1,0 +1,69 @@
+== start
+nodes=428471 self_MiB=40.4
+KEY	object:Immediate=0	object:Promise=49	object:ServerResponse=1	object:IncomingMessage=1	object:URL=3	object:ReadableByteStreamController=1	object:_HeadersList=2	native:system / JSArrayBufferData=245	object:Object=22696	(string)=67398	closure:native_bind=1079	object:system / Context=11212	object:O=0	object:i=29
+
+Top 18 by self size:
+(string)	12.4 MiB	67398
+(code)	11.2 MiB	137610
+object shape	4.6 MiB	49819
+array:(object properties)	1.8 MiB	3238
+hidden	1.4 MiB	38185
+array:	1.4 MiB	3187
+object:Object	1.1 MiB	22696
+array:(object elements)	1.0 MiB	7994
+object:system / Context	0.7 MiB	11212
+closure:	0.4 MiB	7244
+object:Array	0.4 MiB	12477
+closure:get	0.2 MiB	4249
+native:system / JSArrayBufferData	0.2 MiB	245
+closure:set	0.1 MiB	2386
+object:g	0.1 MiB	866
+object:Module	0.1 MiB	590
+native:Node / parser_buffer	0.1 MiB	1
+object:_TstNode	0.1 MiB	939
+== t90
+nodes=3386717 self_MiB=270.7
+KEY	object:Immediate=23029	object:Promise=38460	object:ServerResponse=834	object:IncomingMessage=834	object:URL=6091	object:ReadableByteStreamController=9787	object:_HeadersList=7943	native:system / JSArrayBufferData=6460	object:Object=797145	(string)=836973	closure:native_bind=81060	object:system / Context=98699	object:O=31700	object:i=873
+
+Top 18 by self size:
+(string)	77.3 MiB	836973
+object:Object	40.4 MiB	797145
+array:	37.1 MiB	58030
+(code)	22.8 MiB	179253
+array:(object properties)	17.2 MiB	44364
+hidden	9.5 MiB	146715
+array:(object elements)	9.0 MiB	167106
+object:Array	7.5 MiB	245164
+object:system / Context	5.8 MiB	98699
+object shape	5.4 MiB	60294
+closure:	5.2 MiB	96287
+closure:native_bind	3.7 MiB	81060
+object:Immediate	3.0 MiB	23029
+native:system / JSArrayBufferData	2.7 MiB	6460
+number	2.4 MiB	154118
+object:Promise	1.8 MiB	38460
+object:O	1.5 MiB	31700
+object:Map	0.9 MiB	30801
+== t150
+nodes=7020339 self_MiB=543.4
+KEY	object:Immediate=55715	object:Promise=83976	object:ServerResponse=1891	object:IncomingMessage=1891	object:URL=13903	object:ReadableByteStreamController=22370	object:_HeadersList=18199	native:system / JSArrayBufferData=14090	object:Object=1773693	(string)=1800766	closure:native_bind=181569	object:system / Context=206282	object:O=72152	object:i=1971
+
+Top 18 by self size:
+(string)	157.5 MiB	1800766
+object:Object	90.0 MiB	1773693
+array:	82.8 MiB	127117
+array:(object properties)	36.3 MiB	95003
+(code)	23.7 MiB	180980
+hidden	19.1 MiB	277509
+array:(object elements)	18.9 MiB	365728
+object:Array	16.4 MiB	537104
+object:system / Context	12.1 MiB	206282
+closure:	11.0 MiB	203564
+closure:native_bind	8.3 MiB	181569
+object:Immediate	7.2 MiB	55715
+object shape	5.5 MiB	62452
+number	5.3 MiB	344141
+native:system / JSArrayBufferData	5.2 MiB	14090
+object:Promise	3.8 MiB	83976
+object:O	3.4 MiB	72152
+object:Map	2.2 MiB	70436
