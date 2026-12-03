@@ -7,9 +7,10 @@
 # samples the web cgroup every 10 s. Snapshots: "start" after the seed (before
 # load) and one per requested second of k6's clock (#107 used "90 150"; the ramp
 # is 2 min). On a tree that keeps the D60 chain the web's memory grows past 2 GiB.
-# The first attempt on main snapshotted a 1.9 GB heap and the kernel killed the web
-# at 13.2 GB RSS (exit 137), so take them before that: at 90 s and 150 s the heap
-# was 271 and 543 MiB on main (snapshots.tsv).
+# The first attempt on main (not kept; figures from its log) snapshotted a 1.9 GB
+# heap and the kernel killed the web at 13.2 GB RSS (exit 137), so take them
+# before that: at 90 s and 150 s the heap was 271 and 543 MiB on main
+# (snapshots.tsv).
 # Needs: the Supabase CLI on PATH and the stack started (supabase start), Docker,
 # and the variables of scripts/perf/lib.sh (NODE_IMAGE, BUILD_PROXY) where the
 # builds need them. Local only.
