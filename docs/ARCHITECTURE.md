@@ -3133,6 +3133,19 @@ machine):**
             formats the stack at `abort()` (`instrumentation.ts`). Its
             verification (ABBA against 321f03c here, then ABBABAAB against
             ae25e87 on the reference machine) is in D60 and in #107.
+          - **Result of that verification (2026-12-03, D60).** `d36-fase10-fix`
+            (ABBA against 321f03c): the head's memory holds at 375–400 MiB
+            through the 4 min hold in both passes, 321f03c at 3.3 GiB.
+            `d36-fase10-ref` (ABBABAAB against ae25e87, a container with the
+            reference model string): **the run does not count**, since
+            ae25e87 crossed 500 ms in one of its four passes (208, 481, 341
+            and 692 ms at 82–102 % web CPU, against 112–151 ms at 67–75 %
+            in #106 on the same model string); the head's memory held at
+            370–397 MiB in all four of its passes; ln(B/A) +2.087 (+0.816 to
+            +3.358) with both trees past the CPU knee (31–34 against 24–29 ms
+            of web CPU per page). The closing run against ae25e87 on a
+            machine that serves is still owed, and the Phase 10 closing stays
+            not approved.
       - "The last ten commits" are counted when the pull request's
         verification table is filled, that is, when the CI of its head
         finishes.
@@ -8361,9 +8374,53 @@ go.
   - **Not measured here:** whether the head passes the 500 ms criterion on a
     machine where the web has CPU headroom. The next run says how ae25e87
     fares on this same machine.
-- `d36-fase10-ref`: ABBABAAB of ae25e87 (A) against the head (B) on the
-  reference machine of RUNBOOK section 9 (Intel Xeon @ 2.30 GHz, 4 vCPU,
-  15.7 GiB). Follows the first; the result goes here and in D36.
+- `d36-fase10-ref` (ABBABAAB of ae25e87, A, against the head 4c4f357, B,
+  2026-12-03 14:53–16:25 UTC, same container: `Intel(R) Xeon(R) Processor @
+  2.30GHz|2300MHz|4vCPU|16473296kB`, the reference machine's model, MHz,
+  vCPU and memory; commits 577a3a7, 5c3aa8a, 648f436, 94f3db5, da3b0c2,
+  1376e4e, 4147fc7 and afd2bb9; `d36-fase10-ref.tsv` and
+  `d36-fase10-ref-memory.tsv`). **The run does not count, and the head's
+  memory held in all four passes.**
+
+  | Pass | Tree | p95 steady | Median | Requests/s | Failed | Checks | Isolation | k6 exit | Web CPU | CPU per page | Web memory median | Memory in the 4 min hold | Samples at ≥ 100 % |
+  |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+  | 1 | A ae25e87 | 208 ms | 63 ms | 34.87 | 0 % | 100 % | 100 % | 0 | 82 % | 23.5 ms | 1,195 MiB | 1,189 → 1,212 MiB | 0 of 41 |
+  | 2 | B 4c4f357 | 3,587 ms | 1,983 ms | 33.26 | 0 % | 100 % | 100 % | 99 | 113 % | 34.0 ms | 384 MiB | 375 → 392 MiB | 29 of 41 |
+  | 3 | B 4c4f357 | 3,837 ms | 1,616 ms | 33.57 | 0 % | 100 % | 100 % | 99 | 110 % | 32.8 ms | 386 MiB | 370 → 397 MiB | 28 of 41 |
+  | 4 | A ae25e87 | 481 ms | 114 ms | 34.77 | 0 % | 100 % | 100 % | 0 | 96 % | 27.6 ms | 1,549 MiB | 1,526 → 1,799 MiB | 8 of 41 |
+  | 5 | B 4c4f357 | 1,870 ms | 498 ms | 34.32 | 0 % | 100 % | 100 % | 99 | 107 % | 31.2 ms | 380 MiB | 375 → 388 MiB | 23 of 41 |
+  | 6 | A ae25e87 | 341 ms | 85 ms | 34.84 | 0 % | 100 % | 100 % | 0 | 91 % | 26.1 ms | 988 MiB | 618 → 1,425 MiB | 3 of 41 |
+  | 7 | A ae25e87 | 692 ms | 93 ms | 34.69 | 0 % | 100 % | 100 % | 99 | 102 % | 29.4 ms | 692 MiB | 432 → 985 MiB | 14 of 41 |
+  | 8 | B 4c4f357 | 3,883 ms | 1,065 ms | 33.86 | 0 % | 100 % | 100 % | 99 | 112 % | 33.1 ms | 389 MiB | 382 → 397 MiB | 28 of 41 |
+
+  - **Validity: the run does not count.** D36's rule for the closing run is
+    that ae25e87 stays under 500 ms in its four passes; here it gave 208,
+    481, 341 and 692 ms, at 82–102 % web CPU and 23.5–29.4 ms of CPU per
+    page. In #106, on a container with the same model string, it gave 112 to
+    151 ms at 67–75 %. This container reports the reference machine's model,
+    MHz, vCPU and memory and delivers much less web throughput than the one
+    of #106, so it is not the reference machine today, and the ABBABAAB
+    against ae25e87 is still owed. Its warm-ups (unmeasured): ae25e87 242,
+    388 and 560 ms; the head 1,643, 1,576 and 2,408 ms.
+  - **Memory, what the run does show.** The head's web memory held at
+    370–397 MiB in the 4 min hold of all four of its passes, after starting
+    each near 90 MiB; ae25e87, which keeps the retention chain, sat at
+    1.0–1.5 GiB and climbed inside its passes (4: 1,526 → 1,799; 6: 618 →
+    1,425; 7: 432 → 985 MiB). That is D60's effect, on a machine where
+    requests overlap more than in #106 and ae25e87's own chain breaks less.
+  - **p95, for the record.** ln(B/A) per pair +2.846, +2.076 (ABBA), +1.702,
+    +1.725 (BAAB); mean +2.087 (ratio 8.06); pooled SD 0.591 (2 df), SE 0.295;
+    95 % interval with t(2) = 4.303 +0.816 to +3.358. Both trees are past the
+    web's CPU knee here: the head spends 31.2–34.0 ms of CPU per page
+    against ae25e87's 23.5–29.4 ms, 25–35 % more per page, and at 33–35
+    pages/s that is more than one core.
+  - **What remains, for the user to decide.** The 500 ms criterion needs a
+    machine where ae25e87 serves (112–151 ms at 67–75 % in #106); the run
+    is repeated there, with the head's memory expected to hold as here. The
+    head's CPU per page (31–34 ms here, 20.6–22.4 ms on the 2.10 GHz
+    container) is the other half of the Phase 10 closing run's result, and
+    it is not this decision's scope: a CPU profile per route under the full
+    load, in its own pull request, would say which page carries it.
 
 **What D56 does not see.** The CI gate (D56) runs k6 with 75 users for a
 few minutes and compares with `main` on the same runner. This growth needs
