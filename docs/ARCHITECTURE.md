@@ -3123,8 +3123,10 @@ machine):**
           - **Update (2026-12-03, #107, D60).** The cause is written in D60:
             not a Phase 10 regression (on one machine, `main` 4763e0b is not
             worse than 321f03c in the full run; both climb from ~130 MiB to
-            1.2–2.7 GiB and saturate) but a retention chain that already
-            existed at 9c's closing: the `Error` with which React's Flight
+            1.2–2.7 GiB, passes 1, 3 and 4 of `d36-fase10-full-memory.tsv`,
+            and saturate in some passes) but a retention chain in Next
+            15.5.28, which 9c's closing already ran (321f03c grows the same
+            way in the full run; its heap was not taken): the `Error` with which React's Flight
             flush aborts each request's `cacheController`, created inside a
             `setImmediate` callback, keeps its frames until its stack is
             formatted; one frame's receiver is that `Immediate`, Node keeps
@@ -3132,7 +3134,8 @@ machine):**
             AsyncLocalStorage store is another request's store. The fix
             formats the stack at `abort()` (`instrumentation.ts`). Its
             verification (ABBA against 321f03c here, then ABBABAAB against
-            ae25e87 on the reference machine) is in D60 and in #107.
+            ae25e87, which counts only on the reference machine) is in D60
+            and in #107.
           - **Result of that verification (2026-12-03, D60).** `d36-fase10-fix`
             (ABBA against 321f03c): the head's memory holds at 375–400 MiB
             through the 4 min hold in both passes, 321f03c at 3.3 GiB.
@@ -6581,10 +6584,10 @@ Supabase starts.
 **Also: what the gate does not see (2026-12-03, D60):** the gate's k6 run
 is short (75 users, a few minutes) and compares with `main` on the same
 runner, so it measures a regression per request. The memory growth that
-D60 fixes (a retention chain already present at 9c's closing) appears only
-under sustained load: each Phase 10 pull request passed
-D56 (point 1 of the phase's closing criteria) while the full run of RUNBOOK
-section 9 failed on the same code. The full run at each phase closing, with its web memory column,
+D60 fixes (already present at 9c's closing: 321f03c grows the same way in
+the full run) appears only under sustained load: each Phase 10 pull request
+passed D56 (point 1 of the phase's closing criteria), and the full run of
+RUNBOOK section 9 failed on the phase's head, which contains them all. The full run at each phase closing, with its web memory column,
 is what detects that kind of regression; D56 stays as it is.
 
 ---
@@ -8255,7 +8258,7 @@ closing and that made the Phase 10 closing run fail.
 container, in the full run of RUNBOOK section 9 unchanged, `main` 4763e0b
 is not worse than 321f03c (9c's closing): ln(B/A) +0.014 and −1.478 over an
 ABBA. Both are unstable: the web's memory climbs from ~130 MiB to 1.2–2.7 GiB
-inside a pass and, when it climbs, the web saturates (321f03c pass 4: p95
+inside a pass (passes 1, 3 and 4 of `d36-fase10-full-memory.tsv`: 133 → 1,157, 126 → 1,556 and 149 → 2,685 MiB) and, when it climbs, the web saturates (321f03c pass 4: p95
 928 ms, 7 of 41 samples at 100 % CPU or more). `route-cpu.sh` at a fixed
 rate under saturation sees no difference either (+0.018 and +0.047 in ln).
 So the Phase 10 pull requests did not add the regression; the bisection
@@ -8267,11 +8270,11 @@ Next 15.5.28).** The web ran with `--heapsnapshot-signal` under the same
 load, with snapshots after the seed, at 90 s and at 150 s of k6's clock, on
 `main` and on ae25e87 (medians of 423–538 MiB in #106's closing run,
 `d36-fase10-ab.tsv`; in this container 1,021 MiB RSS at 150 s of the heap run,
-and medians of 692–1,549 MiB, up to 1,799 MiB, in the passes of
-`d36-fase10-ref`, below). A snapshot pauses the main
-thread 11 to 44 s, so those runs are not measured passes, and a snapshot of
-a heap of 2 GB or more kills the process (13.2 GB RSS, exit 137), so the
-last snapshot is the one at 150 s.
+`snapshots.tsv`, and medians of 692–1,549 MiB, with a peak of 1,799 MiB inside
+one pass, in the passes of `d36-fase10-ref`, below). A snapshot pauses the
+main thread 11 to 44 s, so those runs are not measured passes. The first
+attempt on `main` snapshotted a 1.9 GB heap and the kernel killed the web at
+13.2 GB RSS (exit 137), so the last snapshot is the one at 150 s.
 
 - **What grows (`main`, start to 90 s):** strings +64.9 MiB (+769,575),
   plain objects +39.3 MiB (+774,449), arrays +35.7 MiB, closures and their
@@ -8315,8 +8318,9 @@ last snapshot is the one at 150 s.
   `immediate-error-variants.mjs`):** in Node, one `Error` created inside a
   `setImmediate` callback keeps that `Immediate` and its whole batch alive
   with an arrow or a plain function and the `Error` at depth 1 or 3: in
-  the four batches of 200, 200 of 200 stay alive until `.stack` is read and
-  0 after; with a single `Immediate`, 1 of 1 and 0 of 1.
+  each of the four batches of 200 (one per combination), 200 of 200 stay
+  alive until `.stack` is read and 0 after; in each of the four single
+  `Immediate`s, 1 of 1 and 0 of 1 (`immediate-error-variants.txt`).
 - **`main` against ae25e87 at 90 s:** 13× the `Immediate`s (23,029 against
   1,715), 6× the stores (831 against 140), 5× the `ServerResponse`s (834
   against 159), with the same Next (15.5.28) in ae25e87, 321f03c and
@@ -8334,8 +8338,9 @@ their receivers until the stack is formatted, Node keeping executed
 there is nothing of the app to bound or clear. Formatting a stack whose
 frames are already captured costs microseconds per `abort()` (not measured in
 isolation; Stage 3 estimated under 0.3 % of the 20–34 ms of CPU per page
-measured here). It does not change what `abort()` does: it reads the
-reason's stack once, at the call, and a throw from that read is swallowed.
+measured here). It does not change `abort()`'s result or what it throws: it
+reads the reason's stack once per call (which runs any stack getter or
+`Error.prepareStackTrace` in place), and a throw from that read is swallowed.
 The image runs
 without source maps on the server and without `NODE_OPTIONS`; with
 `--enable-source-maps` formatting costs more, so measure before turning it
@@ -8439,16 +8444,16 @@ throwing) the code does the same stack read per `abort()`.
     370–397 MiB in the 4 min hold of all four of its passes, after starting
     each near 90 MiB; ae25e87, which keeps the retention chain, had medians
     of 692–1,549 MiB and climbed inside its passes (4: 1,526 → 1,799; 6: 618 →
-    1,425; 7: 432 → 985 MiB). That is D60's effect, on a machine where
-    requests overlap more than in #106 and ae25e87's own chain breaks less.
+    1,425; 7: 432 → 985 MiB). That difference is D60's; why ae25e87 grows
+    more here than in #106 (medians of 423–538 MiB there) is not measured.
   - **p95, for the record.** ln(B/A) per pair +2.846, +2.076 (ABBA), +1.702,
     +1.725 (BAAB); mean +2.087 (ratio 8.06); SD pooled within the A-first
     pairs (+2.846, +1.725) and the B-first pairs (+2.076, +1.702) 0.591
     (2 df, `analyze-ab.mjs`), SE 0.295;
     95 % interval with t(2) = 4.303 +0.816 to +3.358. Both trees are past the
     web's CPU knee here: the head spends 31.2–34.0 ms of CPU per page
-    against ae25e87's 23.5–29.4 ms, 25–35 % more per page, and at 33–35
-    pages/s that is more than one core.
+    against ae25e87's 23.5–29.4 ms, about 23 % more on average (13 % to
+    45 % per pair), and at 33–34 pages/s the head's is more than one core.
   - **What remains, for the user to decide.** The 500 ms criterion needs a
     machine where ae25e87 serves (112–151 ms at 67–75 % in #106); the run
     is repeated there, with the head's memory expected to hold as here. The
@@ -8459,9 +8464,9 @@ throwing) the code does the same stack read per `abort()`.
 
 **What D56 does not see.** The CI gate (D56) runs k6 with 75 users for a
 few minutes and compares with `main` on the same runner. This growth needs
-sustained load: at 75 users the chain stays small and memory does not
-climb enough to move the p95, so every Phase 10 pull request passed D56
-while the full run failed. D56 measures a regression per request; it does
+sustained load: D56's short run did not show it (every Phase 10 pull
+request passed D56), and the full run failed on the phase's head, which
+contains them all. D56 measures a regression per request; it does
 not detect one that only appears under sustained load. The full run of
 RUNBOOK section 9 at each phase closing is what does, and its web memory
 column is part of the criterion since D36.
