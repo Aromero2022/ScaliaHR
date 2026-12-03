@@ -12,20 +12,22 @@ with the Supabase CLI on `PATH`, `supabase start` running, and `NODE_IMAGE` and
 `BUILD_PROXY` set where the builds need them; see `scripts/perf/lib.sh`). Node
 22 (v22.23.5) and Next 15.5.28 in every tree measured here. A
 snapshot pauses the main thread (11 to 44 s here), so these runs are not
-measured passes: their k6 summaries are in `<run>/k6-summary.txt` for the
-record only. Snapshots of 1 GiB are not kept in git; the analyses are:
+measured passes: their k6 summaries are in each run's `k6-summary.txt` for
+the record only. Snapshots of 1 GiB are not kept in git; the analyses are:
 
 - `snapshots.tsv`: per snapshot, RSS, heap self size, node count and the
   counts that matter (Immediate, Promise, ServerResponse, URL, stream
   controllers, header lists, Next request stores, abort Errors).
 - `memory.tsv`: the web container's memory and CPU every 10 s.
-- `<run>/`: `counts-3.txt` (per-constructor counts of the three snapshots),
-  `diff-start-t90.txt` (top growers and retainer paths), `chain-t90.txt` and
-  `chain2-t90.txt` (the Immediate lists and what retains them),
-  `holder-t90.txt` (the CallSiteInfo holder), `abort-t90.txt` (the
-  AbortSignal reason Error and its message), `store-t90.txt` (what retains
-  Next's request stores), `bound-t90.txt`, `who-immediate-t90.txt`,
-  `paths-t90.txt`, `stats.tsv`/`stats.err` (pass-stats.mjs on the run).
+- One folder per run: `main-4763e0b/` (main) and `ref-ae25e87/` (the
+  reference tree). Each has `counts-3.txt` (per-constructor counts of the three snapshots),
+  `abort-t90.txt` (the AbortSignal reason Error and its message),
+  `store-t90.txt` (what retains Next's request stores), `k6-summary.txt` and
+  `stats.tsv`/`stats.err` (pass-stats.mjs on the run). `main-4763e0b/` also has the
+  chain: `diff-start-t90.txt` (top growers and retainer paths),
+  `chain-t90.txt` and `chain2-t90.txt` (the Immediate lists and what retains
+  them), `holder-t90.txt` (the CallSiteInfo holder), `bound-t90.txt`,
+  `who-immediate-t90.txt` and `paths-t90.txt`.
 - `heap-*.mjs`: the analysis tools (no dependencies; `heap-load.mjs` reads a
   snapshot of any size by scanning bytes).
 - `immediate-error-experiment.mjs`: the isolated Node experiment (one Error
