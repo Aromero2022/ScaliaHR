@@ -3120,6 +3120,19 @@ machine):**
             not approved, and an investigation is open until its cause is
             written here or the user accepts the new level with a decision
             noted here.
+          - **Update (2026-12-03, #107, D60).** The cause is written in D60:
+            not a Phase 10 regression (on one machine, `main` 4763e0b is not
+            worse than 321f03c in the full run; both climb from ~130 MiB to
+            1.2–2.7 GiB and saturate) but a retention chain that already
+            existed at 9c's closing: the `Error` with which React's Flight
+            flush aborts each request's `cacheController`, created inside a
+            `setImmediate` callback, keeps its frames until its stack is
+            formatted; one frame's receiver is that `Immediate`, Node keeps
+            executed `Immediate`s chained with their batch, and each one's
+            AsyncLocalStorage store is another request's store. The fix
+            formats the stack at `abort()` (`instrumentation.ts`). Its
+            verification (ABBA against 321f03c here, then ABBABAAB against
+            ae25e87 on the reference machine) is in D60 and in #107.
       - "The last ten commits" are counted when the pull request's
         verification table is filled, that is, when the CI of its head
         finishes.
@@ -6552,6 +6565,16 @@ Supabase starts.
 
 ---
 
+**Also: what the gate does not see (2026-12-03, D60):** the gate's k6 run
+is short (75 users, a few minutes) and compares with `main` on the same
+runner, so it measures a regression per request. Phase 10's memory growth
+(D60) appears only under sustained load: each Phase 10 pull request passed
+D56 (r 0.83 to 1.16) while the full run of RUNBOOK section 9 failed on the
+same code. The full run at each phase closing, with its web memory column,
+is what detects that kind of regression; D56 stays as it is.
+
+---
+
 ## D57 — Identity Between Scalia Apps: `auth_uid` as the Key and the Email in One Form
 
 **Decision (2026-11-27):** Scalia Nexo ships before Scalia HR. In Nexo's
@@ -8195,6 +8218,130 @@ None was made; they are left for the user's decision in the closing PR.
 Android works without changes through `adb reverse`. See RUNBOOK §12.
 
 ---
+
+## D60 — The Web Process Under Sustained Load: an Abort Reason's Unformatted Stack Retained Every Request
+
+**Decision:** at start-up of the Node runtime, `register()` in
+`apps/web/src/instrumentation.ts` wraps `AbortController.prototype.abort`
+(`materializeAbortReasonStacks`): when the reason is an `Error`, it reads
+`reason.stack` before delegating. Reading the stack formats it, and V8 drops
+the captured frames; the `Error` then holds its text and nothing else. The
+reason is still the same object, `abort()` without a reason keeps Node's
+`AbortError`, a reason that is not an `Error` is untouched, and the edge
+runtime is left alone (`NEXT_RUNTIME !== "nodejs"` returns). Phase 10, #107,
+2026-12-03; it is the fix of the memory growth that D36 left open at 9c's
+closing and that made the Phase 10 closing run fail.
+
+**What was measured first (#107, machine on every row).** On a 2.10 GHz
+container, in the full run of RUNBOOK section 9 unchanged, `main` 4763e0b
+is not worse than 321f03c (9c's closing): ln(B/A) +0.014 and −1.478 over an
+ABBA. Both are unstable: the web's memory climbs from ~130 MiB to 1.2–2.7 GiB
+inside a pass and, when it climbs, the web saturates (321f03c pass 4: p95
+928 ms, 7 of 41 samples at 100 % CPU or more). `route-cpu.sh` at a fixed
+rate under saturation sees no difference either (+0.018 and +0.047 in ln).
+So the Phase 10 pull requests did not add the regression; the bisection
+between the 9a, 9b and 9c merges was not needed once the heap showed the
+chain.
+
+**Heap evidence (`scripts/perf/results/d36-fase10-heap/`, 2.30 GHz).** The
+web ran with `--heapsnapshot-signal` under the same load, with snapshots
+after the seed, at 90 s and at 150 s of k6's clock, on `main` and on
+ae25e87 (the tree that stays at 420–540 MiB). A snapshot pauses the main
+thread 11 to 44 s, so those runs are not measured passes, and a snapshot of
+a heap of 2 GB or more kills the process (13.2 GB RSS, exit 137), so the
+last snapshot is the one at 150 s.
+
+- **What grows (`main`, start to 90 s):** strings +64.9 MiB (+769,575),
+  plain objects +39.3 MiB (+774,449), arrays +35.7 MiB, closures and their
+  contexts +9.9 MiB (+176,530), `native_bind` +79,981, `Immediate` +23,029,
+  `Promise` +38,411, `URL` +6,088, `_HeadersList` +7,941,
+  `ReadableByteStreamController` +9,786, `ServerResponse` +833, buffers
+  +2.5 MiB. Whole answered requests stay in memory: 834 `ServerResponse`
+  at 90 s against 1 at the start. No `Map` or cache of the app is among the
+  growers.
+- **The chain:**
+  1. Each Next request store (`ey`, 831 at 90 s) has a `cacheController`;
+     its `AbortSignal.reason` is an `Error` whose message is "This render
+     completed successfully. All cacheSignals are now aborted to allow
+     clean up of any unused resources." (820 of the 831).
+  2. React's Flight server, bundled in Next 15.5.28
+     (`app-page.runtime.prod.js`), creates that `Error` inside a
+     `setImmediate` callback when a render has flushed its last chunk
+     (`0===e.pendingChunks&&(12>e.status&&e.cacheController.abort(Error(…)))`,
+     scheduled by `function eY(e){…E(function(){W.run(e,eX,e)})…}`). Until
+     someone reads `.stack`, V8 keeps the captured frames (`CallSiteInfo`,
+     820), and the receiver of the callback's frame is the `Immediate`
+     itself, because Node runs `immediate._onImmediate()`.
+  3. Node leaves an executed `Immediate` linked to the rest of its batch
+     (`_idleNext` and `_idlePrev` are not cleared; 22,979 of the 23,029
+     have `_destroyed: true` and `_onImmediate: null`): 604 lists, and
+     820 of the 830 external retainers of an `Immediate` are slot `[2]`
+     of a `CallSiteInfo`.
+  4. Every `Immediate` carries in `kResourceStore` (AsyncLocalStorage)
+     the store of the request it was created in: 829 of the 831 stores are
+     retained by an `Immediate` (the other two by a live `Promise`). So one
+     request's `Error` retains the batch where its abort ran, the batch
+     retains the stores of the requests that were in flight with it, and
+     their `Error`s retain their own, later, batches.
+  5. The root is any live async resource whose `kResourceStore` is a store
+     (17 `TCP`, k6's keep-alive connections; 11 `Timeout`). From it the
+     chain runs forward in time while there is load; when the load stops,
+     the whole web is unreachable and memory returns to ~130 MiB
+     (`d36-fase10-full-memory.tsv`, passes 3 and 4).
+- **Isolated check (`immediate-error-experiment.mjs`,
+  `immediate-error-variants.mjs`):** in Node, one `Error` created inside a
+  `setImmediate` callback keeps that `Immediate` and its whole batch alive
+  (200 of 200), with an arrow or a plain function, the `Error` at depth 1
+  or 3; after `.stack` is read, 0 of 200 in every variant.
+- **`main` against ae25e87 at 90 s:** 13× the `Immediate`s (23,029 against
+  1,715), 6× the stores (831 against 140), 5× the `ServerResponse`s (834
+  against 159), with the same Next (15.5.28) in ae25e87, 321f03c and
+  4763e0b. The current tree does about twice the work units per request (39
+  against 21 React thenables; 28 against 12 `Immediate`s per request in
+  flight), so nearly every batch holds `Immediate`s of several requests and
+  the chain does not break. That reading of why ae25e87 stays at 420–540
+  MiB is not shown; the retention chain is.
+
+**Why this fix and not another.** The cause is in the platform (React's
+Flight flush creating the `Error` in an `Immediate`, V8 keeping frames with
+their receivers until the stack is formatted, Node keeping executed
+`Immediate`s chained), not in a cache, a `Map` or a closure of the app, so
+there is nothing of the app to bound or clear. Reading the stack once per
+render costs microseconds and changes no behaviour. Rate limiter, RLS, zod
+and safeError are untouched. Other routes, not taken here: a Next upgrade
+(its own pull request, when a version drops the `Error` or formats it), or
+`--experimental-async-context-frame` (changes how stores propagate; not
+measured).
+
+**Tests (`apps/web/__tests__/log/instrumentation.test.ts`):** with
+`FinalizationRegistry` and V8's `gc()` (exposed at run time with
+`setFlagsFromString` in a fresh context). The control reproduces the
+retention: an `Error` created in a `setImmediate` callback and kept as the
+abort reason keeps the `Immediate` alive after a second of collections. With
+the wrapper, the `Immediate` is collected and the reason is the same `Error`;
+`abort()` without a reason and with a string are unchanged; `register()`
+installs the wrapper only when `NEXT_RUNTIME` is `nodejs`. If a Node version
+stops retaining, the control fails: that is the signal that the wrapper can
+go.
+
+**Verification (#107; one commit per pass, the machine on every row):**
+- `d36-fase10-fix`: ABBA of 321f03c (A) against the head (B) on the 2.30 GHz
+  container. In progress when this was written; the result goes here.
+- `d36-fase10-ref`: ABBABAAB of ae25e87 (A) against the head (B) on the
+  reference machine of RUNBOOK section 9 (Intel Xeon @ 2.30 GHz, 4 vCPU,
+  15.7 GiB). Follows the first; the result goes here and in D36.
+
+**What D56 does not see.** The CI gate (D56) runs k6 with 75 users for a
+few minutes and compares with `main` on the same runner. This growth needs
+sustained load: at 75 users the chain stays small and memory does not
+climb enough to move the p95, so every Phase 10 pull request passed D56
+while the full run failed. D56 measures a regression per request; it does
+not detect one that only appears under sustained load. The full run of
+RUNBOOK section 9 at each phase closing is what does, and its web memory
+column is part of the criterion since D36.
+
+**Roadmap:** Phase 10, «Verificación del criterio de cierre», point 2, and
+Phase 9c's pending item on the heap profile.
 
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 
