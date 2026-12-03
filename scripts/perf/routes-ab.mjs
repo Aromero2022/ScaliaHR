@@ -1,10 +1,13 @@
-// AB/BA per route of route-cpu.sh: ae25e87 (A) against the head (B), two rounds; run from the repo root:
+// AB/BA per route of route-cpu.sh, two rounds; run from the repo root. Defaults: ae25e87 (A) against
+// the head (B) from d36-fase10-routes-r{1,2}.tsv:
 //   node scripts/perf/routes-ab.mjs > scripts/perf/results/d36-fase10-routes-ab.tsv
+// D60's cost, without the patch (A) against with it (B):
+//   node scripts/perf/routes-ab.mjs 451a1f6 72cb20f d36-fase10-d60 > scripts/perf/results/d36-fase10-d60-ab.tsv
 import { readFileSync } from "node:fs";
 import { WEIGHTS } from "./summarize-routes.mjs";
 const read = (f) => { const [h, ...rows] = readFileSync(f, "utf8").trim().split("\n"); const H = h.split("\t"); return rows.map((r) => Object.fromEntries(r.split("\t").map((v, i) => [H[i], v]))); };
-const A = "ae25e87", B = "72cb20f";
-const rounds = ["r1", "r2"].map((r) => read(`scripts/perf/results/d36-fase10-routes-${r}.tsv`));
+const [A, B, prefix] = [process.argv[2] ?? "ae25e87", process.argv[3] ?? "72cb20f", process.argv[4] ?? "d36-fase10-routes"];
+const rounds = ["r1", "r2"].map((r) => read(`scripts/perf/results/${prefix}-${r}.tsv`));
 const get = (rows, tag, route) => Number(rows.find((x) => x.tag === tag && x.route === route)?.us_per_request_idle_corrected);
 const tot = Object.values(WEIGHTS).reduce((a, b) => a + b, 0);
 console.log("route\tweight\tA r1\tB r1\tA r2\tB r2\tln(B/A) r1\tln(B/A) r2\tmean %");
