@@ -22,7 +22,7 @@ export const onRequestError: Instrumentation.onRequestError = async (error, requ
   );
 };
 
-// D60 (Fase 10, #107): under the full load run the web process grew from
+// D60 (Fase 10, pull request 107): under the full load run the web process grew from
 // ~130 MiB to 1.2–3.2 GiB and saturated. The heap (scripts/perf/results/
 // d36-fase10-heap) shows the chain: when a Flight render ends, Next calls
 // `cacheController.abort(Error("This render completed successfully…"))` inside
