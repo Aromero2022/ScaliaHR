@@ -13,7 +13,7 @@ export function category(url, fn) {
   if (u.includes("compiled/next-server/app-page")) return "next app-page runtime (React Flight + Fizz: render, Suspense, RSC payload, streaming)";
   if (u.includes("next/dist/compiled")) return "next compiled (other)";
   if (u.includes("next/dist/")) return "next server (routing, request handling)";
-  if (u.includes(".next/server/middleware") || u.includes("edge-runtime") || u.includes("edge-chunks")) return "middleware";
+  if (u.includes(".next/server/middleware") || u.includes(".next/server/src/middleware") || u.includes("edge-runtime") || u.includes("edge-chunks")) return "middleware";
   if (u.includes(".next/server/app/")) return "app route bundles (.next/server/app)";
   if (u.includes(".next/server/chunks/")) return "app shared chunks (.next/server/chunks)";
   if (u.includes(".next/server/")) return "next server bundle (other)";
