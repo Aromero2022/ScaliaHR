@@ -8339,6 +8339,19 @@ take their last snapshot at 150 s, while the heap is still far smaller.
   the chain does not break. That reading of why ae25e87 grew less (medians
   of 423–538 MiB in #106; here it also grew, later in the run) is not shown;
   the retention chain is.
+- **The head after the fix (72cb20f, Stage 3; `head-72cb20f/`, the same
+  heap run, 2026-12-03 17:01–17:08 UTC, 2.30 GHz container):** at 90 s and
+  150 s of k6's clock, 38 and 95 `Immediate`s (`main` 23,029 and 55,715;
+  ae25e87 1,715 and 46,348), 28 and 31 Next request stores (`main` 831 at
+  90 s), 30 and 33 `ServerResponse`s (`main` 834 and 1,891), a heap of 63.2
+  and 65.8 MiB (`main` 270.7 and 543.4; ae25e87 76.9 and 409.1) and 327 and
+  346 MiB RSS (`snapshots.tsv`). The abort reasons left (19 at 90 s, 22 at
+  150 s) hang from stores that live `Promise`s hold (31 of 31 at 150 s); 8
+  of those 31 are retained by an `Immediate` (`main`: 829 of 831 at 90 s).
+  The web's memory in that run went from 66 MiB before the load to 402–422
+  MiB from 240 s to its end, with a dip after each snapshot (`memory.tsv`).
+  Its k6 numbers, like those of the other two heap runs, are not a measured
+  pass (k6 exit 99; `k6-summary.txt`).
 
 **Why this fix and not another.** The cause is in the platform (React's
 Flight flush creating the `Error` in an `Immediate`, V8 keeping frames with
