@@ -8277,10 +8277,11 @@ since its two rounds share their tags), is 1.8 % and 4.8 % higher on
 4763e0b (B) than on 321f03c (A): 28,548 against 28,043 and 27,821 against
 26,537 µs (`d36-fase10-bisect.tsv`; two rounds, no interval; per route,
 −0.6 % to +12.9 % in round 2). Its memory columns (the cgroup level, page
-cache included, and a peak counted from the container's start) were higher
-on 4763e0b in both rounds and do not decide the memory question. So,
-against 321f03c, the full run shows the same memory growth in both trees,
-and route-cpu does not bound the CPU cost the Phase 10 pull requests add
+cache included; `scripts/perf/README.md`) were higher on 4763e0b in 15 of
+the 16 route-rounds and do not decide the memory question. So, against
+321f03c, the full run shows memory growing inside a pass in both trees
+(321f03c in passes 1 and 4; 4763e0b in pass 3, while its pass 2 stayed at
+1,514–1,539 MiB from the start), and route-cpu does not bound the CPU cost the Phase 10 pull requests add
 (against ae25e87 the current tree retains more, below; which change of 9a
 to Phase 10 adds that is not measured); the bisection
 between the 9a, 9b and 9c merges was not needed once the heap showed the
@@ -8439,7 +8440,9 @@ throwing) the code does the same stack read per `abort()`.
     above 500 ms in both: on this machine the web's main thread is saturated
     in every pass of both trees (112–119 % web CPU, 26–31 of 41 samples at
     100 % or more).
-  - **Why the CPU, and why it is the machine.** Web CPU per page: 33.6 ms
+  - **Why the CPU, and why it is the machine.** Web CPU per page (web CPU %
+    × 10 ÷ requests/s, from `d36-fase10-fix.tsv` here and `d36-fase10-full.tsv`
+    at 2.10 GHz): 33.6 ms
     (pass 2) and 32.9 ms (pass 3) for the head, 35.3 ms (pass 1) and 36.0 ms
     (pass 4) for 321f03c, against 20.6–22.4 ms for 321f03c and 4763e0b (the
     head's tree without the fix) in the 2.10 GHz container (`d36-fase10-full`,
