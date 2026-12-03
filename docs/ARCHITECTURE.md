@@ -3122,10 +3122,11 @@ machine):**
             noted here.
           - **Update (2026-12-03, #107, D60).** The cause is written in D60:
             the full run shows no Phase 10 regression (on one machine,
-            `main` 4763e0b is not worse than 321f03c in an ABBA; both climb
-            from 126–149 MiB in the first 10–30 s of the series (after a first sample of 1.4–2.5 GiB) to 1.1–2.6 GiB, passes 1, 3 and 4 of
-            `d36-fase10-full-memory.tsv`, and the web saturated in one of
-            them, 321f03c's pass 4) but a retention chain in Next
+            `main` 4763e0b is not worse than 321f03c in an ABBA; passes 1
+            and 4 (321f03c) and 3 (4763e0b) of `d36-fase10-full-memory.tsv`
+            climb from 126–149 MiB in the first 10–30 s of the series to
+            1.1–2.6 GiB, and the web saturated in one of them, 321f03c's
+            pass 4) but a retention chain in Next
             15.5.28, which 9c's closing already ran (321f03c grows the same
             way in the full run; its heap was not taken): the `Error` with which React's Flight
             flush aborts each request's `cacheController`, created inside a
@@ -8434,9 +8435,10 @@ throwing) the code does the same stack read per `abort()`.
   | 3 | B 4c4f357 | 2,501 ms | 927 ms | 34.00 | 0 % | 100 % | 100 % | 99 | 112 % | 391 MiB | 384 → 400 MiB | 26 of 41 |
   | 4 | A 321f03c | 5,197 ms | 2,229 ms | 33.05 | 0 % | 100 % | 100 % | 99 | 119 % | 2,207 MiB | 1,381 → 3,204 MiB | 31 of 41 |
 
-  - **Memory.** The head starts every pass near 90 MiB, climbs during the
-    2 min ramp and holds at 375–400 MiB for the 4 min at full load, in both
-    passes; when the load restarts it drops back (377 → 91 MiB in 20 s, pass 2). The
+  - **Memory.** The head's memory falls to 91–93 MiB in the first 20 s of
+    each pass's series, before k6 starts (377 → 91 MiB in pass 2; the cause
+    is not measured), climbs during the 2 min ramp and holds at 375–400 MiB
+    for the 4 min at full load, in both passes. The
     9c tree lives at 3.3 GiB (pass 1) or climbs through the hold (pass 4,
     1,381 → 3,204 MiB). This is what D60 changes.
   - **p95.** ln(B/A) −0.782 (AB) and −0.732 (BA), mean −0.757 (ratio 0.47);
@@ -8495,8 +8497,8 @@ throwing) the code does the same stack read per `abort()`.
     against ae25e87 is still owed. Its warm-ups (unmeasured): ae25e87 242,
     388 and 560 ms; the head 1,643, 1,576 and 2,408 ms.
   - **Memory, what the run does show.** The head's web memory held at
-    370–397 MiB in the 4 min hold of all four of its passes, after starting
-    each near 90 MiB; ae25e87, which keeps the retention chain, had medians
+    370–397 MiB in the 4 min hold of all four of its passes, after falling
+    to 90–95 MiB before k6 started in each; ae25e87, which keeps the retention chain, had medians
     of 692–1,549 MiB and climbed through the hold of its passes (4: 1,526 → 1,796; 6: 618 →
     1,421; 7: 432 → 980 MiB; pass 4 ended at 1,799). That difference is D60's; why ae25e87 grows
     more here than in #106 (medians of 423–538 MiB there) is not measured.
