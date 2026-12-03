@@ -20,7 +20,7 @@ the record only. Snapshots of 1 GiB are not kept in git; the analyses are:
   controllers, header lists, Next request stores, abort Errors).
 - `memory.tsv`: the web container's memory and CPU every 10 s.
 - One folder per run: `main-4763e0b/` (main), `ref-ae25e87/` (the reference
-  tree) and `head-72cb20f/` (the head after Stage 3, with the D60 wrapper).
+  tree) and `head-72cb20f/` (the tree after Stage 3, with the D60 wrapper).
   Each has `counts-3.txt` (per-constructor counts of the three snapshots),
   `abort-t90.txt` (the AbortSignal reason Error and its message),
   `store-t90.txt` (what retains Next's request stores), `k6-summary.txt` and

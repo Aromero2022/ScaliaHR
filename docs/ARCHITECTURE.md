@@ -8254,8 +8254,11 @@ untouched, and if reading the stack throws the abort still runs. It is
 installed once per process (a second `register()` keeps the first wrapper),
 and the edge runtime is left alone (`NEXT_RUNTIME !== "nodejs"` returns;
 where Next does not set it, nothing is installed). Phase 10, #107,
-2026-12-03; it is the fix of the memory growth that D36 left open at 9c's
-closing and that made the Phase 10 closing run fail.
+2026-12-03. It fixes the memory growth that D36 left open at 9c's closing,
+which the Phase 10 closing run also showed (`main` 4763e0b with web memory
+medians of 1,525–3,224 MiB in `d36-fase10-ab`). That the fix makes the closing run pass is not
+shown: on the 2.30 GHz container the head's memory holds at 370–400 MiB
+and its p95 stays above 500 ms (Verification, below).
 
 **What was measured first (#107, machine on every row).** On a 2.10 GHz
 container, in the full run of RUNBOOK section 9 unchanged, `main` 4763e0b
@@ -8264,19 +8267,23 @@ ABBA. Both are unstable: the web's memory climbs from ~130 MiB to 1.1–2.6 GiB
 inside a pass (passes 1, 3 and 4 of `d36-fase10-full-memory.tsv`: 133 →
 1,157, 126 → 1,556 and 149 → 2,685 MiB) and, when it climbs, the web
 saturates (321f03c pass 4: p95 928 ms, 7 of 41 samples at 100 % CPU or
-more). `route-cpu.sh` at a fixed rate (15 requests/s per route) sees no
-difference either: ln(B/A) +0.018 and +0.047 of the mix's CPU per request
-(28,548 against 28,043 and 27,821 against 26,537 µs, `d36-fase10-bisect.tsv`).
-So, against 321f03c, these runs show no regression added by the Phase 10 pull requests
-(against ae25e87 the current tree retains more, below; which change of 9a
-to Phase 10 adds that is not measured); the bisection
+more). `route-cpu.sh` at a fixed rate (15 requests/s per route, no
+saturation) shows a small difference in the same direction in both rounds:
+the page mix's idle-corrected CPU per request, weighted as in
+`scripts/perf/summarize-routes.mjs`, is 1.8 % and 4.8 % higher on 4763e0b (B)
+than on 321f03c (A): 28,548 against 28,043 and 27,821 against 26,537 µs
+(`d36-fase10-bisect.tsv`; two rounds, no interval). So, against 321f03c,
+these runs show no memory regression and no CPU regression beyond a few per
+cent added by the Phase 10 pull requests (against ae25e87 the current tree
+retains more, below; which change of 9a to Phase 10 adds that is not
+measured); the bisection
 between the 9a, 9b and 9c merges was not needed once the heap showed the
 chain.
 
 **Heap evidence (`scripts/perf/results/d36-fase10-heap/`, 2.30 GHz; Node 22,
 Next 15.5.28).** The web ran with `--heapsnapshot-signal` under the same
 load, with snapshots after the seed, at 90 s and at 150 s of k6's clock, on
-`main` and on ae25e87 (medians of 423–538 MiB in #106's closing run,
+`main`, on ae25e87 and, after the fix, on 72cb20f (ae25e87: medians of 423–538 MiB in #106's closing run,
 `d36-fase10-ab.tsv`; in this container ae25e87 had 1,021 MiB RSS at 150 s of the heap run,
 `snapshots.tsv`, and medians of 692–1,549 MiB, with a peak of 1,799 MiB inside
 one pass, in the passes of `d36-fase10-ref`, below). A snapshot pauses the
@@ -8339,19 +8346,23 @@ take their last snapshot at 150 s, while the heap is still far smaller.
   the chain does not break. That reading of why ae25e87 grew less (medians
   of 423–538 MiB in #106; here it also grew, later in the run) is not shown;
   the retention chain is.
-- **The head after the fix (72cb20f, Stage 3; `head-72cb20f/`, the same
-  heap run, 2026-12-03 17:01–17:08 UTC, 2.30 GHz container):** at 90 s and
+- **The tree after Stage 3, with the fix (72cb20f, `head-72cb20f/`; a heap
+  run of its own with the same procedure, 2026-12-03 17:01–17:08 UTC, 2.30
+  GHz container; the ABBA and the ABBABAAB below measured 4c4f357, before
+  Stage 3):** at 90 s and
   150 s of k6's clock, 38 and 95 `Immediate`s (`main` 23,029 and 55,715;
   ae25e87 1,715 and 46,348), 28 and 31 Next request stores (`main` 831 at
   90 s), 30 and 33 `ServerResponse`s (`main` 834 and 1,891), a heap of 63.2
   and 65.8 MiB (`main` 270.7 and 543.4; ae25e87 76.9 and 409.1) and 327 and
   346 MiB RSS (`snapshots.tsv`). The abort reasons left (19 at 90 s, 22 at
-  150 s) hang from stores that live `Promise`s hold (31 of 31 at 150 s); 8
-  of those 31 are retained by an `Immediate` (`main`: 829 of 831 at 90 s).
-  The web's memory in that run went from 66 MiB before the load to 402–422
-  MiB from 240 s to its end, with a dip after each snapshot (`memory.tsv`).
-  Its k6 numbers, like those of the other two heap runs, are not a measured
-  pass (k6 exit 99; `k6-summary.txt`).
+  150 s) hang from their request stores; at 150 s all 31 stores are held by
+  a `Promise`, 23 also by a handle, 8 of them by an `Immediate` (`main`: 829
+  of 831 at 90 s), and none only by a `Promise` (`store-t150.txt`). The
+  web's memory in that run went from 66 MiB before the load to 402–422 MiB
+  from 240 s to its end, with two dips (276 MiB at 130 s and 285 MiB at
+  190 s of `memory.tsv`'s clock). Its k6 numbers, like those of the other
+  two heap runs, are not a measured pass (k6 crossed a threshold, exit 99 in
+  the run's log; `k6-summary.txt`).
 
 **Why this fix and not another.** The cause is in the platform (React's
 Flight flush creating the `Error` in an `Immediate`, V8 keeping frames with
@@ -8461,8 +8472,8 @@ throwing) the code does the same stack read per `abort()`.
     page. In #106, on a container with the same model string, it gave 112 to
     151 ms at 67–75 %. This container reports the reference machine's model,
     MHz and vCPU and serves the same 34–35 pages/s with more web CPU per
-    page than the one of #106 (ae25e87 23.5–29.4 against 19.2–21.5 ms,
-    `d36-fase10-ab.tsv`), so it is not the reference machine today, and the ABBABAAB
+    page than the one of #106 (ae25e87 23.5–29.4 against 19.2–21.5 ms, web
+    CPU % ÷ requests/s; `d36-fase10-ab.tsv`), so it is not the reference machine today, and the ABBABAAB
     against ae25e87 is still owed. Its warm-ups (unmeasured): ae25e87 242,
     388 and 560 ms; the head 1,643, 1,576 and 2,408 ms.
   - **Memory, what the run does show.** The head's web memory held at
