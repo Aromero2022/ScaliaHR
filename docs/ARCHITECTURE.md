@@ -8551,7 +8551,7 @@ unchanged (files in `scripts/perf/results/`):
   `rbp_context` (0.75–0.79 ms) and a PostgREST RPC call (1.92 ms on
   `/employees`, 0.76 ms on `/dashboard`) to each request, plus
   `rate_limit_consume` on `/dashboard`. Database time is 3.7
-  and 3.5 ms per request against 1.4 and 1.1 ms; that is not web CPU, though
+  and 3.4 ms per request against 1.4 and 1.1 ms; that is not web CPU, though
   the extra calls show in fetch (+0.36 to +0.74 ms). The extra bytes are D40's theme
   CSS inlined twice (about 31 KB per page), the navigation rendered three
   times and, on `/employees`, the responsive table's rows
