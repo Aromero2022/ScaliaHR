@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 const html = readFileSync(process.argv[2], "utf8");
 const bytes = (s) => Buffer.byteLength(s);
 const scripts = [...html.matchAll(/<script[^>]*>self\.__next_f\.push\(([\s\S]*?)\)<\/script>/g)].map((m) => m[0]);
+if (scripts.length === 0) throw new Error("no inline RSC payload (self.__next_f.push) in this page");
 const rsc = scripts.reduce((a, s) => a + bytes(s), 0);
 const markup = html.replace(/<script[\s\S]*?<\/script>/g, "");
 const count = (re, s = html) => (s.match(re) || []).length;

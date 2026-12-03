@@ -4,14 +4,15 @@
 // D60's cost, without the patch (A) against with it (B):
 //   node scripts/perf/routes-ab.mjs 451a1f6 72cb20f d36-fase10-d60 > scripts/perf/results/d36-fase10-d60-ab.tsv
 import { readFileSync } from "node:fs";
-import { WEIGHTS } from "./summarize-routes.mjs";
+import { WEIGHTS, valid } from "./summarize-routes.mjs";
 const read = (f) => { const [h, ...rows] = readFileSync(f, "utf8").trim().split("\n"); const H = h.split("\t"); return rows.map((r) => Object.fromEntries(r.split("\t").map((v, i) => [H[i], v]))); };
 const [A, B, prefix] = [process.argv[2] ?? "ae25e87", process.argv[3] ?? "72cb20f", process.argv[4] ?? "d36-fase10-routes"];
 const rounds = ["r1", "r2"].map((r) => read(`scripts/perf/results/${prefix}-${r}.tsv`));
 const get = (rows, tag, route) => {
-  const row = rows.find((x) => x.tag === tag && x.route === route);
-  if (!row) throw new Error(`no row for ${tag} ${route}`);
-  return Number(row.us_per_request_idle_corrected);
+  const found = rows.filter((x) => x.tag === tag && x.route === route);
+  if (found.length !== 1) throw new Error(`${found.length} rows for ${tag} ${route}, expected 1`);
+  if (!valid(found[0])) throw new Error(`not a valid row (non-200, dropped or no value): ${tag} ${route}`);
+  return Number(found[0].us_per_request_idle_corrected);
 };
 const tot = Object.values(WEIGHTS).reduce((a, b) => a + b, 0);
 console.log("route\tweight\tA r1\tB r1\tA r2\tB r2\tln(B/A) r1\tln(B/A) r2\tmean %");
