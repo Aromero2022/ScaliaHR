@@ -8518,6 +8518,50 @@ throwing) the code does the same stack read per `abort()`.
     it is not this decision's scope: a CPU profile per route under the full
     load, in its own pull request, would say which page carries it.
 
+**Status (2026-12-03, #107): memory resolved, CPU per request pending.** The
+memory growth is fixed (above). The head's CPU per request was then measured
+on the same 2.30 GHz container, with k6, its VUs and its thresholds
+unchanged (files in `scripts/perf/results/`):
+- **CPU per route** (`route-cpu.sh` AB/BA, `d36-fase10-routes-ab.tsv`): the
+  head (72cb20f) costs 13.3 % (`/performance`) to 26.2 %
+  (`/employees?q=Empleado%201`) more web CPU per request than ae25e87, and
+  18.6 % more on the load test's page mix (28,627 → 33,801 and 27,557 →
+  32,839 µs in the two rounds). All 16 route-round differences have the same
+  sign.
+- **Profiles** (`d36-fase10-prof/`, `--cpu-prof` of `/employees`,
+  `/employees?q=Empleado%201` and `/dashboard`): busy CPU per request
+  26.2 → 36.6, 26.0 → 37.9 and 21.2 → 31.0 ms. The increase is in Next's
+  app-page runtime (React render, RSC payload, streaming: 6.3 → 10.8 ms on
+  `/employees`) and in Node's writing and encoding of a response about 3×
+  larger (63,873 → 190,061 bytes; GC +0.7 ms). Middleware (2.26–2.42 ms in
+  both trees), the app's chunks (zod and the rate limiter, +0.6 ms together)
+  and the queries (same count per request, none repeated;
+  `pg_stat_statements`) are not what grew. The extra bytes are D40's theme
+  CSS inlined twice (about 31 KB per page), the navigation rendered three
+  times and, on `/employees`, the responsive table's rows
+  (`html-summary.md`).
+- **D60's own cost** (`d36-fase10-d60-ab.tsv`, the head with and without
+  `materializeAbortReasonStacks()`): +0.3 % and −3.1 % on the mix, within
+  the noise. Reading the stack is not the CPU increase.
+- **Versions** (npm registry, 2026-12-03): Next 15.5.29, the last 15.x,
+  ships the same app-page runtimes and Flight server byte for byte. Next
+  16.5.0 keeps the same `cacheController.abort(Error(…))`. React 19.3.1 does
+  not change the Flight server that Next vendors. No version fixes the
+  retention, so the wrapper stays.
+- **Two measured options** (local variants only, not applied):
+  - Serving the theme CSS as a static stylesheet changed nothing measurable
+    (`d36-fase10-theme-ab.tsv`, −1.2 % mean on the mix).
+  - Running the same image in 2 web processes (`node:cluster`,
+    `d36-fase10-cluster.tsv`, full run ABBA) gave a stable p95 of 120 and
+    85 ms against 327 and 228 ms with one process (ln −1.002 and −0.990).
+    The total web CPU was about the same, and memory went from about 380 to
+    about 670 MiB.
+  - That changes the topology of D36's run and needs an explicit decision
+    in D36 before it counts for the closing criterion.
+- **Open:** which option to follow is the user's decision; the options, with
+  their cost, risk and effort, are in #107. The ABBABAAB against ae25e87 on
+  a machine that serves is still owed (D36). Phase 10 stays open.
+
 **What D56 does not see.** The CI gate (D56) runs k6 with 75 users for a
 few minutes and compares with `main` on the same runner. This growth needs
 sustained load: D56's short run did not show it (within its limit on the
