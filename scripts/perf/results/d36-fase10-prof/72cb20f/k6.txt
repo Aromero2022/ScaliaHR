@@ -1,3 +1,6 @@
 _dashboard.json requests=900 p95=47.6
 _employees.json requests=901 p95=57.9
 _employees_q_Empleado_201.json requests=900 p95=68.8
+_employees bytes_per_request=190061
+_employees_q_Empleado_201 bytes_per_request=190146
+_dashboard bytes_per_request=84873
