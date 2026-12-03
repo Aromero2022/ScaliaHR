@@ -1,1 +1,9 @@
 label	tag	rev	route	rate	requests	seconds	cpu_us	us_per_request	us_per_request_idle_corrected	idle_us_per_s	p50_ms	p95_ms	status_200_pct	dropped	mem_current_mib	mem_peak_mib	machine
+d36-fase10-routes-r1	ae25e87	ae25e87	/dashboard	15	901	63.3	25611976	28426	28207	3116	26.4	39.6	100.00	0	177	185	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
+d36-fase10-routes-r1	ae25e87	ae25e87	/employees	15	901	62.9	29526873	32771	32554	3116	32.0	43.5	100.00	0	220	229	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
+d36-fase10-routes-r1	ae25e87	ae25e87	/employees?page=2	15	900	63.0	29841981	33158	32940	3116	34.0	44.9	100.00	0	229	237	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
+d36-fase10-routes-r1	ae25e87	ae25e87	/employees?q=Empleado%201	15	900	63.1	27665261	30739	30521	3116	37.4	51.4	100.00	0	229	239	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
+d36-fase10-routes-r1	ae25e87	ae25e87	/org-chart	15	900	63.1	20732785	23036	22818	3116	23.0	36.6	100.00	0	230	239	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
+d36-fase10-routes-r1	ae25e87	ae25e87	/performance	15	900	63.2	23523666	26137	25919	3116	26.6	35.4	100.00	0	230	239	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
+d36-fase10-routes-r1	ae25e87	ae25e87	/skills-hub	15	901	63.1	20606559	22871	22652	3116	21.7	36.2	100.00	0	231	240	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
+d36-fase10-routes-r1	ae25e87	ae25e87	/profile	15	900	63.3	24682659	27425	27206	3116	29.7	42.2	100.00	0	239	248	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
