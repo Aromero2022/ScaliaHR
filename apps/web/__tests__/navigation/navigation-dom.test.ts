@@ -1,16 +1,20 @@
 // @vitest-environment jsdom
 import { createElement, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NAV_ITEMS } from "@/lib/navigation/nav-config";
 
 /**
- * D41: the navigation in a DOM. The "Más" dialog keeps the keyboard inside
- * and gives the focus back; rail links are named by hidden text, not by their
- * tooltip; the sidebar writes its cookie; and the three variants show the same
- * links. 9c PR 6b: the tooltips are popovers in the top layer that describe
- * their control; jsdom has no Popover API, so showPopover/hidePopover are
- * stubbed here and the e2e checks them in Chrome.
+ * D41: the navigation in a DOM. One <nav> for every width, which CSS lays out
+ * as the dock, the rail or the sidebar; jsdom applies no CSS, so these tests
+ * read the classes that hide or show each part, and the e2e checks the layout
+ * in Chrome. The "Más" dialog keeps the keyboard inside and gives the focus
+ * back; icon-only links are named by hidden text, not by their tooltip; the
+ * sidebar writes its cookie; and each module is listed once. 9c PR 6b: the
+ * tooltips are popovers in the top layer that describe their control; jsdom
+ * has no Popover API, so showPopover/hidePopover are stubbed here. jsdom has no
+ * matchMedia either: it is stubbed with the window width of each test.
  */
 
 let pathname = "/dashboard";
@@ -23,7 +27,7 @@ vi.mock("next/link", () => ({
 }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: { signOut: vi.fn() } }) }));
 
-import { DockNav, RailNav, SidebarNav, SignOutButton } from "@/components/navigation/app-navigation";
+import { AppNavigation, SignOutButton } from "@/components/navigation/app-navigation";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -31,8 +35,29 @@ const items = NAV_ITEMS.map(({ href, label, shortLabel }) => ({ href, label, sho
 let container: HTMLElement;
 let root: Root;
 
+/** The window width that the matchMedia stub answers for (min-width queries in rem, 16 px each). */
+let width = 360;
+const mediaListeners = new Set<() => void>();
+function setWidth(next: number) {
+  width = next;
+  for (const listener of mediaListeners) listener();
+}
+
 const nativeMatches = Element.prototype.matches;
 beforeEach(() => {
+  width = 360;
+  mediaListeners.clear();
+  window.matchMedia = (query: string) => {
+    const rem = /\(min-width: ([\d.]+)rem\)/.exec(query);
+    if (!rem) throw new Error(`unexpected media query: ${query}`);
+    return {
+      get matches() {
+        return width >= Number(rem[1]) * 16;
+      },
+      addEventListener: (_: string, listener: () => void) => mediaListeners.add(listener),
+      removeEventListener: (_: string, listener: () => void) => mediaListeners.delete(listener),
+    } as unknown as MediaQueryList;
+  };
   // jsdom has no :focus-visible heuristics; here any focus counts as keyboard focus.
   Element.prototype.matches = function (this: Element, selector: string) {
     return selector === ":focus-visible" ? this === document.activeElement : nativeMatches.call(this, selector);
@@ -66,20 +91,42 @@ const accessibleText = (el: Element): string =>
     .join("")
     .trim();
 
+const nav = (props: { items?: typeof items; initialCollapsed?: boolean } = {}) =>
+  createElement(AppNavigation, { items: props.items ?? items, initialCollapsed: props.initialCollapsed ?? false });
+/** The list entries the dock shows: the rest carry max-md:hidden (they are in "Más"). */
+const dockLinks = () => [...container.querySelectorAll("nav > ul > li:not(.max-md\\:hidden) > a")];
+
+describe("one navigation for every width (D41)", () => {
+  it("renders one <nav> with each module once, and no tooltip on the server", () => {
+    const html = renderToString(nav());
+    expect(html.match(/<nav[\s>]/g)).toHaveLength(1);
+    expect(html.match(/aria-label="Principal"/g)).toHaveLength(1);
+    for (const item of items) expect(html.split(`href="${item.href}"`)).toHaveLength(2);
+    expect(html).not.toContain('role="tooltip"');
+    expect(html).not.toContain("aria-describedby");
+  });
+});
+
 describe("mobile dock and the Más dialog (D41)", () => {
   it("shows 4 modules and Más, and marks the current page", async () => {
-    await render(createElement(DockNav, { items }));
-    const links = [...container.querySelectorAll("nav > ul a")];
+    await render(nav());
+    const links = dockLinks();
     expect(links.map((a) => a.getAttribute("href"))).toEqual(items.slice(0, 4).map((i) => i.href));
     expect(links[0].getAttribute("aria-current")).toBe("page");
     expect(links[1].hasAttribute("aria-current")).toBe(false);
+    // The dock shows the short label; the full one is display:none under md.
+    const short = links[1].querySelector("span.md\\:hidden")!;
+    expect(short.textContent).toBe(items[1].shortLabel);
+    expect(links[1].querySelector("span.max-md\\:hidden")!.textContent).toBe(items[1].label);
+    expect(links.some((a) => a.hasAttribute("aria-describedby"))).toBe(false);
     const more = container.querySelector("button[aria-haspopup='dialog']")!;
+    expect(more.closest("li")!.className).toContain("md:hidden");
     expect(accessibleText(more)).toBe("Más");
     expect(more.getAttribute("aria-expanded")).toBe("false");
   });
 
   it("opens a modal dialog with the focus inside, wraps Tab and Shift+Tab, and Esc returns the focus to Más", async () => {
-    await render(createElement(DockNav, { items }));
+    await render(nav());
     const more = container.querySelector<HTMLButtonElement>("button[aria-haspopup='dialog']")!;
     more.focus();
     await act(async () => more.click());
@@ -114,7 +161,7 @@ describe("mobile dock and the Más dialog (D41)", () => {
 
   it("closes with its button too, and highlights Más when the current page is inside it", async () => {
     pathname = "/admin-center";
-    await render(createElement(DockNav, { items }));
+    await render(nav());
     const more = container.querySelector<HTMLButtonElement>("button[aria-haspopup='dialog']")!;
     expect(more.className).toContain("text-accent-fg");
     await act(async () => more.click());
@@ -127,32 +174,40 @@ describe("mobile dock and the Más dialog (D41)", () => {
   });
 
   it("has no Más when 5 modules or fewer are visible", async () => {
-    await render(createElement(DockNav, { items: items.slice(0, 5) }));
-    expect(container.querySelectorAll("nav > ul a")).toHaveLength(5);
+    await render(nav({ items: items.slice(0, 5) }));
+    expect(dockLinks()).toHaveLength(5);
     expect(container.querySelector("button[aria-haspopup='dialog']")).toBeNull();
   });
 });
 
 /** The tooltip that describes a control (aria-describedby). */
 const tooltipOf = (el: Element) => document.getElementById(el.getAttribute("aria-describedby") ?? "")!;
+/** The full label of a link: visible from xl, visually hidden text on the rail. */
+const fullLabel = (link: Element) => link.querySelector("span.max-md\\:hidden")!;
 
 describe("tablet rail (D41)", () => {
   it("names each link with hidden text; a popover tooltip in the top layer describes it (9c PR 6b)", async () => {
-    await render(createElement(RailNav, { items }));
+    width = 1024;
+    await render(nav());
     for (const item of items) {
       const link = container.querySelector(`a[href='${item.href}']`)!;
       expect(link.hasAttribute("aria-label")).toBe(false);
-      expect(accessibleText(link)).toBe(item.label);
+      expect(fullLabel(link).textContent).toBe(item.label);
+      expect(fullLabel(link).className).toContain("md:sr-only");
       const tooltip = tooltipOf(link);
       expect(tooltip.getAttribute("role")).toBe("tooltip");
       expect(tooltip.getAttribute("popover")).toBe("manual");
       expect(tooltip.textContent).toBe(item.label);
       expect(link.contains(tooltip)).toBe(false);
     }
+    const signOut = [...container.querySelectorAll("nav button")].find((b) => accessibleText(b) === "Cerrar sesión")!;
+    expect(signOut.closest("div")!.className).toContain("md:block");
+    expect(tooltipOf(signOut).textContent).toBe("Cerrar sesión");
   });
 
   it("shows the tooltip on focus, hides it with Esc and shows it again on the next focus (WCAG 1.4.13)", async () => {
-    await render(createElement(RailNav, { items }));
+    width = 1024;
+    await render(nav());
     const link = container.querySelector<HTMLAnchorElement>("a[href='/employees']")!;
     const tooltip = tooltipOf(link);
     expect(tooltip.dataset.open).toBeUndefined();
@@ -164,6 +219,15 @@ describe("tablet rail (D41)", () => {
     await act(async () => link.blur());
     await act(async () => link.focus());
     expect(tooltip.dataset.open).toBe("1");
+  });
+
+  it("drops the tooltips when the window narrows to the dock", async () => {
+    width = 1024;
+    await render(nav());
+    expect(container.querySelector("a[href='/employees']")!.hasAttribute("aria-describedby")).toBe(true);
+    await act(async () => setWidth(360));
+    expect(container.querySelector("a[href='/employees']")!.hasAttribute("aria-describedby")).toBe(false);
+    expect(container.querySelector("[role='tooltip']")).toBeNull();
   });
 });
 
@@ -184,15 +248,20 @@ describe("header sign-out on mobile (D41)", () => {
 
 describe("desktop sidebar (D41)", () => {
   it("collapses, writes the cookie with Path, SameSite and no Secure on http, and expands again", async () => {
+    width = 1440;
     const written: string[] = [];
     const descriptor = Object.getOwnPropertyDescriptor(Document.prototype, "cookie")!;
     Object.defineProperty(document, "cookie", { configurable: true, set: (v: string) => written.push(v), get: () => "" });
     try {
-      await render(createElement(SidebarNav, { items, initialCollapsed: false }));
+      await render(nav());
       const toggle = container.querySelector<HTMLButtonElement>("button[aria-controls]")!;
+      expect(toggle.closest("div")!.className).toContain("xl:flex");
       expect(toggle.getAttribute("aria-expanded")).toBe("true");
       expect(toggle.getAttribute("aria-label")).toBe("Contraer menú");
       expect(document.getElementById(toggle.getAttribute("aria-controls")!)).not.toBeNull();
+      // Expanded, the labels show and nothing needs a tooltip.
+      expect(fullLabel(container.querySelector("a[href='/profile']")!).className).toContain("xl:not-sr-only");
+      expect(container.querySelector("[role='tooltip']")).toBeNull();
       await act(async () => toggle.click());
       expect(toggle.getAttribute("aria-expanded")).toBe("false");
       expect(container.querySelector("nav")!.getAttribute("data-collapsed")).toBe("1");
@@ -207,23 +276,24 @@ describe("desktop sidebar (D41)", () => {
     }
   });
 
-  it("starts collapsed when the server read the cookie as collapsed", async () => {
-    await render(createElement(SidebarNav, { items, initialCollapsed: true }));
+  it("starts collapsed when the server read the cookie as collapsed: icons named by hidden text, with tooltips", async () => {
+    width = 1440;
+    await render(nav({ initialCollapsed: true }));
     expect(container.querySelector("nav")!.getAttribute("data-collapsed")).toBe("1");
-    expect(accessibleText(container.querySelector("a[href='/profile']")!)).toBe("Mi perfil");
+    const link = container.querySelector("a[href='/profile']")!;
+    expect(fullLabel(link).textContent).toBe("Mi perfil");
+    expect(fullLabel(link).className).not.toContain("xl:not-sr-only");
+    expect(tooltipOf(link).textContent).toBe("Mi perfil");
   });
 });
 
-describe("the three variants show the same modules (D41)", () => {
-  it("sidebar, rail and dock (with Más open) list exactly the filtered items", async () => {
+describe("each module once (D41)", () => {
+  it("the navigation lists exactly the filtered items, and Más lists the ones the dock leaves out", async () => {
     const visible = items.filter((i) => i.href !== "/lms" && i.href !== "/admin/arco");
-    const hrefs = () => [...container.querySelectorAll("a[href]")].map((a) => a.getAttribute("href"));
-    await render(createElement(SidebarNav, { items: visible, initialCollapsed: false }));
-    expect(hrefs()).toEqual(visible.map((i) => i.href));
-    await render(createElement(RailNav, { items: visible }));
-    expect(hrefs()).toEqual(visible.map((i) => i.href));
-    await render(createElement(DockNav, { items: visible }));
+    const hrefs = (root: ParentNode) => [...root.querySelectorAll("a[href]")].map((a) => a.getAttribute("href"));
+    await render(nav({ items: visible }));
+    expect(hrefs(container)).toEqual(visible.map((i) => i.href));
     await act(async () => container.querySelector<HTMLButtonElement>("button[aria-haspopup='dialog']")!.click());
-    expect(hrefs()).toEqual(visible.map((i) => i.href));
+    expect(hrefs(container.querySelector("[role='dialog']")!)).toEqual(visible.slice(4).map((i) => i.href));
   });
 });

@@ -1,16 +1,17 @@
 "use client";
 
-// D41 — the navigation of the application shell at three widths, all fed by the
-// same list the server already filtered by module flag (D12) and RBP (D14):
+// D41 — the navigation of the application shell, fed by the list the server
+// already filtered by module flag (D12) and RBP (D14). One <nav>, laid out by
+// CSS at three widths:
 // - xl (1280 px and up): full sidebar that can be collapsed (cookie 1/0);
 // - md to xl (768–1279 px): icon rail with tooltips;
 // - under md: bottom dock with at most 5 entries, the last one "Más" when more
 //   modules are enabled, which opens a modal dialog with the rest.
-// Only one is displayed at a time (CSS); the others are display:none, so they
-// are out of the accessibility tree too.
+// What a width does not show is display:none (out of the accessibility tree
+// too) or, for the names of icon-only entries, visually hidden text.
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { clsx } from "clsx";
 import { createClient } from "@/lib/supabase/client";
 import { focusableIn, trapTab } from "@/lib/navigation/focus-trap";
@@ -189,7 +190,12 @@ function useTooltip(side: TooltipSide) {
   };
 }
 
-function NavLink({ item, iconOnly }: { item: ShellNavItem; iconOnly: boolean }) {
+/**
+ * One entry at every width: under md the dock's icon over the short label; from
+ * md the icon, named by the full label, which shows from xl unless the sidebar
+ * is collapsed and is visually hidden text otherwise.
+ */
+function NavLink({ item, collapsed, tooltip }: { item: ShellNavItem; collapsed: boolean; tooltip: boolean }) {
   const pathname = usePathname();
   const active = isActivePath(pathname, item.href);
   const tip = useTooltip("right");
@@ -198,17 +204,18 @@ function NavLink({ item, iconOnly }: { item: ShellNavItem; iconOnly: boolean }) 
       <Link
         href={item.href}
         aria-current={active ? "page" : undefined}
-        {...(iconOnly ? tip.trigger : {})}
+        {...(tooltip ? tip.trigger : {})}
         className={clsx(
-          "flex min-h-11 items-center gap-3 rounded-lg text-sm font-medium transition",
-          iconOnly ? "justify-center" : "px-3",
-          linkTone(active),
+          "flex min-h-16 w-full flex-col items-center justify-center gap-1 px-1 text-xs font-medium transition md:min-h-11 md:flex-row md:gap-3 md:rounded-lg md:px-0 md:text-sm",
+          !collapsed && "xl:justify-start xl:px-3",
+          active ? "text-accent-fg md:bg-accent-subtle" : "text-fg-muted hover:text-fg md:hover:bg-surface-hover",
         )}
       >
         <NavIcon href={item.href} active={active} />
-        {iconOnly ? <span className="sr-only">{item.label}</span> : <span>{item.label}</span>}
+        <span className="max-w-full text-center leading-tight hyphens-manual md:hidden">{item.shortLabel}</span>
+        <span className={clsx("max-md:hidden md:sr-only", !collapsed && "xl:not-sr-only")}>{item.label}</span>
       </Link>
-      {iconOnly && tip.tooltip(item.label)}
+      {tooltip && tip.tooltip(item.label)}
     </>
   );
 }
@@ -244,25 +251,96 @@ export function SignOutButton({ iconOnly = false, tooltipSide = "right" }: { ico
   );
 }
 
-/** 1280 px and up: full sidebar; collapsed it shows icons, like the rail. */
-export function SidebarNav({ items, initialCollapsed }: { items: ShellNavItem[]; initialCollapsed: boolean }) {
+/** "Cerrar sesión" at the foot of the rail and the sidebar; under md it is in the header. */
+function NavSignOut({ collapsed, tooltip }: { collapsed: boolean; tooltip: boolean }) {
+  const signOut = useSignOut();
+  const tip = useTooltip("right");
+  return (
+    <>
+      <button
+        type="button"
+        onClick={signOut}
+        {...(tooltip ? tip.trigger : {})}
+        className={clsx(
+          "flex min-h-11 w-full min-w-11 items-center justify-center gap-3 rounded-lg text-sm font-medium text-fg-muted transition hover:bg-surface-hover hover:text-danger-fg",
+          !collapsed && "xl:justify-start xl:px-3",
+        )}
+      >
+        <LogoutIcon />
+        <span className={clsx("sr-only", !collapsed && "xl:not-sr-only")}>Cerrar sesión</span>
+      </button>
+      {tooltip && tip.tooltip("Cerrar sesión")}
+    </>
+  );
+}
+
+/** The layout the CSS shows at this width (Tailwind's md and xl). Only the tooltips depend on it. */
+type NavLayout = "dock" | "rail" | "sidebar";
+const RAIL_MEDIA = "(min-width: 48rem)";
+const SIDEBAR_MEDIA = "(min-width: 80rem)";
+
+function subscribeLayout(onChange: () => void) {
+  const lists = [RAIL_MEDIA, SIDEBAR_MEDIA].map((query) => window.matchMedia(query));
+  for (const list of lists) list.addEventListener("change", onChange);
+  return () => {
+    for (const list of lists) list.removeEventListener("change", onChange);
+  };
+}
+
+function currentLayout(): NavLayout {
+  if (window.matchMedia(SIDEBAR_MEDIA).matches) return "sidebar";
+  return window.matchMedia(RAIL_MEDIA).matches ? "rail" : "dock";
+}
+
+// The server does not know the width: it renders the entries without tooltips,
+// as the dock has none, and the browser adds them after hydration where the
+// entries show icons only.
+const serverLayout = (): NavLayout => "dock";
+
+const dockItemClass = (active: boolean) =>
+  clsx(
+    "flex min-h-16 w-full flex-col items-center justify-center gap-1 px-1 text-xs font-medium transition",
+    active ? "text-accent-fg" : "text-fg-muted hover:text-fg",
+  );
+
+/** The shell's navigation at every width (see the top of this file). */
+export function AppNavigation({ items, initialCollapsed }: { items: ShellNavItem[]; initialCollapsed: boolean }) {
+  const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(initialCollapsed);
+  const [open, setOpen] = useState(false);
+  const moreButton = useRef<HTMLButtonElement>(null);
   const listId = useId();
+  const dialogId = useId();
+  const layout = useSyncExternalStore(subscribeLayout, currentLayout, serverLayout);
+  const iconOnly = layout === "rail" || (layout === "sidebar" && collapsed);
+  const { dock, more } = splitDock(items);
+  const moreActive = more.some((item) => isActivePath(pathname, item.href));
+
+  // A navigation from inside the dialog closes it.
+  useEffect(() => setOpen(false), [pathname]);
+
   function toggle() {
     const next = !collapsed;
     setCollapsed(next);
     document.cookie = sidebarCookie(next, window.location.protocol === "https:");
   }
+
+  function closeMore() {
+    setOpen(false);
+    moreButton.current?.focus();
+  }
+
   return (
     <nav
       aria-label="Principal"
       data-collapsed={collapsed ? "1" : "0"}
       className={clsx(
-        "sticky top-14 hidden h-[calc(100dvh-3.5rem)] shrink-0 flex-col border-r border-line bg-surface xl:flex",
-        collapsed ? "w-20" : "w-64",
+        "fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)]",
+        "md:sticky md:inset-x-auto md:top-14 md:bottom-auto md:z-auto md:flex md:h-[calc(100dvh-3.5rem)] md:w-20 md:shrink-0 md:flex-col md:border-t-0 md:border-r md:pb-0",
+        !collapsed && "xl:w-64",
       )}
     >
-      <div className={clsx("flex p-3", collapsed ? "justify-center" : "justify-end")}>
+      <div className={clsx("hidden p-3 xl:flex", collapsed ? "justify-center" : "justify-end")}>
         <button
           type="button"
           onClick={toggle}
@@ -274,86 +352,18 @@ export function SidebarNav({ items, initialCollapsed }: { items: ShellNavItem[];
           <CollapseIcon collapsed={collapsed} />
         </button>
       </div>
-      {/* D44: with large text the list can be taller than the window; it scrolls in its
+      {/* D44: with large text the list can be taller than the window; from md it scrolls in its
           own box so the last modules and "Cerrar sesión" stay reachable. 9c PR 6b: collapsed
           too, now that the tooltips live in the top layer and no box can cut them. */}
-      <ul id={listId} className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3">
-        {items.map((item) => (
-          <li key={item.href}>
-            <NavLink item={item} iconOnly={collapsed} />
+      <ul id={listId} className="flex md:min-h-0 md:flex-1 md:flex-col md:gap-1 md:overflow-y-auto md:px-3 md:py-3 xl:py-0">
+        {items.map((item, index) => (
+          // Under md the dock keeps its first entries; the rest are in "Más".
+          <li key={item.href} className={clsx("min-w-0 flex-1 md:flex-none", index >= dock.length && "max-md:hidden")}>
+            <NavLink item={item} collapsed={collapsed} tooltip={iconOnly} />
           </li>
         ))}
-      </ul>
-      <div className="border-t border-line p-3">
-        <SignOutButton iconOnly={collapsed} />
-      </div>
-    </nav>
-  );
-}
-
-/** 768–1279 px: icon rail. */
-export function RailNav({ items }: { items: ShellNavItem[] }) {
-  return (
-    <nav
-      aria-label="Principal"
-      className="sticky top-14 hidden h-[calc(100dvh-3.5rem)] w-20 shrink-0 flex-col border-r border-line bg-surface md:flex xl:hidden"
-    >
-      <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 py-3">
-        {items.map((item) => (
-          <li key={item.href}>
-            <NavLink item={item} iconOnly />
-          </li>
-        ))}
-      </ul>
-      <div className="border-t border-line p-3">
-        <SignOutButton iconOnly />
-      </div>
-    </nav>
-  );
-}
-
-const dockItemClass = (active: boolean) =>
-  clsx(
-    "flex min-h-16 w-full flex-col items-center justify-center gap-1 px-1 text-xs font-medium transition",
-    active ? "text-accent-fg" : "text-fg-muted hover:text-fg",
-  );
-
-/** Under 768 px: bottom dock, at most 5 entries; "Más" opens the rest in a dialog. */
-export function DockNav({ items }: { items: ShellNavItem[] }) {
-  const pathname = usePathname();
-  const { dock, more } = splitDock(items);
-  const [open, setOpen] = useState(false);
-  const moreButton = useRef<HTMLButtonElement>(null);
-  const dialogId = useId();
-  const moreActive = more.some((item) => isActivePath(pathname, item.href));
-
-  // A navigation from inside the dialog closes it.
-  useEffect(() => setOpen(false), [pathname]);
-
-  function close() {
-    setOpen(false);
-    moreButton.current?.focus();
-  }
-
-  return (
-    <nav
-      aria-label="Principal"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
-    >
-      <ul className="flex">
-        {dock.map((item) => {
-          const active = isActivePath(pathname, item.href);
-          return (
-            <li key={item.href} className="min-w-0 flex-1">
-              <Link href={item.href} aria-current={active ? "page" : undefined} className={dockItemClass(active)}>
-                <NavIcon href={item.href} active={active} />
-                <span className="max-w-full text-center leading-tight hyphens-manual">{item.shortLabel}</span>
-              </Link>
-            </li>
-          );
-        })}
         {more.length > 0 && (
-          <li className="min-w-0 flex-1">
+          <li className="min-w-0 flex-1 md:hidden">
             <button
               ref={moreButton}
               type="button"
@@ -369,7 +379,10 @@ export function DockNav({ items }: { items: ShellNavItem[] }) {
           </li>
         )}
       </ul>
-      {open && <MoreDialog id={dialogId} items={more} onClose={close} />}
+      <div className="hidden border-t border-line p-3 md:block">
+        <NavSignOut collapsed={collapsed} tooltip={iconOnly} />
+      </div>
+      {open && <MoreDialog id={dialogId} items={more} onClose={closeMore} />}
     </nav>
   );
 }

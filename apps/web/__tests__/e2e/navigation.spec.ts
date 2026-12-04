@@ -1,16 +1,22 @@
-// D44: the D41 navigation in the production image. Under 768 px the dock has
-// at most 5 entries and "Más" opens the rest in a modal dialog that works with
-// the keyboard alone; from 768 px the rail, and from 1280 px the sidebar.
+// D44: the D41 navigation in the production image. One <nav> in the page, laid
+// out by CSS: under 768 px the dock has at most 5 entries and "Más" opens the
+// rest in a modal dialog that works with the keyboard alone; from 768 px the
+// rail, and from 1280 px the sidebar.
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoWcagViolations } from "./support/axe";
 import { artifactsDir, storageStatePath } from "./support/env";
 import { THEMES, setTheme, openProtected, watchPage, type Role } from "./support/pages";
 
-const visibleNavs = (page: Page) =>
-  page.getByRole("navigation", { name: "Principal" }).evaluateAll((navs) =>
-    navs.filter((n) => getComputedStyle(n).display !== "none").map((n) => (n.className.includes("fixed") ? "dock" : n.hasAttribute("data-collapsed") ? "sidebar" : "rail")),
+/** The layout of each "Principal" navigation in the page (there is one): fixed to the bottom, the dock; with its collapse button shown, the sidebar. */
+const visibleNavs = async (page: Page) => {
+  await expect(page.locator('nav[aria-label="Principal"]'), "one navigation in the DOM, shown or not").toHaveCount(1);
+  return page.getByRole("navigation", { name: "Principal" }).evaluateAll((navs) =>
+    navs
+      .filter((n) => getComputedStyle(n).display !== "none")
+      .map((n) => (getComputedStyle(n).position === "fixed" ? "dock" : n.querySelector("button[aria-controls]")?.checkVisibility() ? "sidebar" : "rail")),
   );
+};
 
 for (const role of ["empleada", "admin"] as const satisfies readonly Role[]) {
   test.describe(`navegación (${role})`, () => {
@@ -23,7 +29,7 @@ for (const role of ["empleada", "admin"] as const satisfies readonly Role[]) {
       expect(await visibleNavs(page)).toEqual(["dock"]);
 
       const dock = page.getByRole("navigation", { name: "Principal" }).filter({ has: page.getByRole("button", { name: "Más" }) });
-      const entries = dock.locator(":scope > ul > li > :is(a, button)");
+      const entries = dock.locator(":scope > ul > li > :is(a, button):visible");
       expect(await entries.count()).toBe(5);
       for (const box of await entries.evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ w: r.width, h: r.height })))) {
         expect(box.w).toBeGreaterThanOrEqual(44);
@@ -108,7 +114,7 @@ test.describe("navegación de solo íconos con el texto al 200 %", () => {
 
   for (const layout of [
     { name: "sidebar contraído", width: 1280, height: 800, nav: "nav[data-collapsed]" },
-    { name: "rail", width: 768, height: 1024, nav: "nav:not([data-collapsed]):not(.fixed)" },
+    { name: "rail", width: 768, height: 1024, nav: 'nav[aria-label="Principal"]' },
   ] as const) {
     test(`${layout.name} a ${layout.width} px`, async ({ page }) => {
       const problems = watchPage(page);
@@ -119,7 +125,8 @@ test.describe("navegación de solo íconos con el texto al 200 %", () => {
       });
       const nav = page.locator(layout.nav);
       await expect(nav).toBeVisible();
-      const controls = nav.locator("a, button:not([aria-controls])");
+      // What this width shows: not the dock's "Más" nor, on the rail, the collapse button.
+      const controls = nav.locator("a:visible, button:visible:not([aria-controls])");
 
       // Tab reaches every entry, each one inside the window once focused, with its tooltip shown.
       // The tooltip follows keyboard focus (:focus-visible), so the first entry is reached with the keyboard.
