@@ -27,7 +27,8 @@ mkdirSync(APP, { recursive: true });
 copyFileSync(path.join(REPO, "apps/web/runtime/cluster.cjs"), path.join(APP, "cluster.cjs"));
 symlinkSync(path.join(REPO, "node_modules"), path.join(ROOT, "node_modules"), "dir");
 // Like Next's server.js: listens on PORT and exits 0 on SIGTERM and SIGINT (or
-// STUB_STOP_CODE, or not at all with STUB_IGNORE_SIGTERM).
+// STUB_STOP_CODE, or not at all with STUB_IGNORE_SIGTERM). With STUB_NO_HANDLERS it
+// has no handlers, like a process still booting: the signal itself ends it.
 writeFileSync(
   path.join(APP, "server.js"),
   `"use strict";
@@ -51,7 +52,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 server.listen(Number(process.env.PORT), "127.0.0.1", () => console.log(JSON.stringify({ event: "stub.listening", pid: process.pid })));
-for (const signal of ["SIGTERM", "SIGINT"]) {
+for (const signal of process.env.STUB_NO_HANDLERS ? [] : ["SIGTERM", "SIGINT"]) {
   process.on(signal, () => { if (!process.env.STUB_IGNORE_SIGTERM) process.exit(Number(process.env.STUB_STOP_CODE ?? 0)); });
 }
 `,
@@ -205,6 +206,16 @@ describe("web processes (D36)", () => {
     expect(events(run, "web.process_stopped").map((line) => [line.level, line.code])).toEqual([
       ["info", 0],
       ["info", 0],
+    ]);
+  });
+
+  it("counts a process that dies of the stop signal itself (still booting) as a clean stop", async () => {
+    const run = await start({ STUB_NO_HANDLERS: "1" });
+    await listening(run, 2);
+    expect(await stopped(run)).toMatchObject({ code: 0, signal: null });
+    expect(events(run, "web.process_stopped").map((line) => [line.level, line.code, line.signal])).toEqual([
+      ["info", null, "SIGTERM"],
+      ["info", null, "SIGTERM"],
     ]);
   });
 
