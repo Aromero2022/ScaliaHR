@@ -36,6 +36,14 @@ for (const role of ["empleada", "admin"] as const satisfies readonly Role[]) {
         expect(box.h).toBeGreaterThanOrEqual(44);
       }
       await expect(dock.getByRole("link", { name: "Inicio" })).toHaveAttribute("aria-current", "page");
+      // Under md each entry is named by its short label; the full one is display:none.
+      await expect(dock.getByRole("link", { name: "Perfil", exact: true })).toBeVisible();
+      await expect(dock.getByRole("link", { name: "Mi perfil", exact: true })).toHaveCount(0);
+      // The skip link is still the first stop and takes the focus past the dock to the content (D41, WCAG 2.4.1).
+      await page.keyboard.press("Tab");
+      await expect(page.getByRole("link", { name: "Saltar al contenido" })).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(page.locator("main#contenido")).toBeFocused();
 
       const more = dock.getByRole("button", { name: "Más" });
       await more.focus();
@@ -82,10 +90,14 @@ for (const role of ["empleada", "admin"] as const satisfies readonly Role[]) {
       await page.setViewportSize({ width: 768, height: 1024 });
       await openProtected(page, "/dashboard");
       expect(await visibleNavs(page)).toEqual(["rail"]);
+      // From md the full label names each entry (visually hidden on the rail).
+      const principal = page.getByRole("navigation", { name: "Principal" });
+      await expect(principal.getByRole("link", { name: "Mi perfil", exact: true })).toHaveCount(1);
 
       await page.setViewportSize({ width: 1280, height: 800 });
       await openProtected(page, "/dashboard");
       expect(await visibleNavs(page)).toEqual(["sidebar"]);
+      await expect(principal.getByRole("link", { name: "Mi perfil", exact: true })).toBeVisible();
       const sidebar = page.locator("nav[data-collapsed]");
       const toggle = sidebar.getByRole("button", { name: "Contraer menú" });
       await toggle.focus();
