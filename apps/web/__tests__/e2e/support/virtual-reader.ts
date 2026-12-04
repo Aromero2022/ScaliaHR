@@ -6,8 +6,11 @@
 // heading, next landmark) while Tab, Enter, Esc and typing go through the
 // real keyboard, and the reader follows the focus. Each step is written to a
 // transcript with what the reader said after it, live regions included
-// («polite: …»). The transcripts go to scripts/a11y/transcripts in the
-// repository and to the artifacts, where the e2e's secret scan reads them.
+// («polite: …»). The transcripts go to the artifacts, where the e2e's secret
+// scan reads them (scripts/e2e-accounts.mjs scan), and the same text, once
+// the walk passed, to scripts/a11y/transcripts in the repository. The
+// phrases are the library's (English roles and states), so the tests' exact
+// strings go with the pinned version in package.json.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -62,8 +65,11 @@ const EMPTY = /^\s*$|^(polite|assertive):\s*$/;
 /** A button or link phrase without its name: the role alone, or the role and then a comma with nothing before the next one. */
 const NAMELESS = /^(button|link)(\s*$|,\s*(,|$))/;
 
+/** A move of the reader's cursor: next or previous item, a quick navigation command, or activating the item. */
+type Move = "next" | "previous" | "act" | Command;
+
 export class VirtualReader {
-  readonly steps: Step[] = [];
+  private readonly steps: Step[] = [];
 
   constructor(
     private readonly page: Page,
@@ -99,39 +105,52 @@ export class VirtualReader {
     return said;
   }
 
+  /** Moves the reader in the page; fails there when the reader is not running on it. */
+  private async move(move: Move): Promise<void> {
+    await this.page.evaluate(async (move) => {
+      const state = (window as unknown as ReaderWindow).__scaliaLector;
+      if (!state) throw new Error("the virtual reader is not running on this page");
+      if (move === "next" || move === "previous" || move === "act") await state.reader[move]();
+      else await state.reader.perform(move);
+    }, move);
+  }
+
   /** The reader's next item (NVDA's down arrow in browse mode). */
   async next(): Promise<string[]> {
-    await this.page.evaluate(() => (window as unknown as ReaderWindow).__scaliaLector?.reader.next());
+    await this.move("next");
     return this.take("siguiente elemento");
   }
 
   /** The reader's previous item (NVDA's up arrow in browse mode). */
   async previous(): Promise<string[]> {
-    await this.page.evaluate(() => (window as unknown as ReaderWindow).__scaliaLector?.reader.previous());
+    await this.move("previous");
     return this.take("elemento anterior");
   }
 
   /** A quick navigation command: next heading, next landmark and so on. */
   async perform(command: Command, step: string): Promise<string[]> {
-    await this.page.evaluate((name) => (window as unknown as ReaderWindow).__scaliaLector?.reader.perform(name), command);
+    await this.move(command);
     return this.take(step);
   }
 
   /** Activates the item under the reader's cursor (Enter or Space in browse mode). */
   async act(): Promise<string[]> {
-    await this.page.evaluate(() => (window as unknown as ReaderWindow).__scaliaLector?.reader.act());
+    await this.move("act");
     return this.take("activar");
   }
 
   /**
    * Activates a link that loads a new document (not a client-side navigation):
-   * the click is not awaited in the page, which goes away with it; `loaded`
-   * waits for the new one. A new document needs a new start().
+   * the click goes out in a later task, so this evaluate returns before the
+   * page goes away; `loaded` waits for the new one. A new document needs a new
+   * start().
    */
   async follow(loaded: () => Promise<void>): Promise<void> {
     await this.page.evaluate(() => {
-      // A rejection here reaches the page's errors, which the tests read (watchPage).
-      void (window as unknown as ReaderWindow).__scaliaLector?.reader.act();
+      const state = (window as unknown as ReaderWindow).__scaliaLector;
+      if (!state) throw new Error("the virtual reader is not running on this page");
+      // A rejection here is an unhandled one in the page, which the tests read (watchPage).
+      setTimeout(() => void state.reader.act(), 0);
     });
     this.steps.push({ step: "activar (carga una página nueva)", said: [] });
     await loaded();
@@ -181,6 +200,7 @@ export class VirtualReader {
 
   /** Every phrase of the steps after a mark, in order. */
   saidSince(mark: number): string[] {
+    if (!Number.isInteger(mark) || mark < 0 || mark > this.steps.length) throw new Error(`${this.name}: ${mark} is not a mark of this transcript`);
     return this.steps.slice(mark).flatMap((s) => s.said);
   }
 
@@ -193,20 +213,26 @@ export class VirtualReader {
     return `${lines.join("\n")}\n`;
   }
 
-  /** Writes the transcript to the repository's folder and to the artifacts. */
-  save(): void {
+  /**
+   * Writes the transcript to the artifacts and, when `toRepository`, to the
+   * repository's folder: a failed walk leaves the committed transcript as it was.
+   */
+  save(toRepository: boolean): void {
     const text = this.transcript();
-    for (const dir of [REPO_TRANSCRIPTS, path.join(artifactsDir(), "a11y", "transcripts")]) {
+    const dirs = [path.join(artifactsDir(), "a11y", "transcripts"), ...(toRepository ? [REPO_TRANSCRIPTS] : [])];
+    for (const dir of dirs) {
       mkdirSync(dir, { recursive: true });
       writeFileSync(path.join(dir, `${this.name}.txt`), text);
     }
   }
 
   /**
-   * What holds on every screen: no empty announcement, no button or link
-   * without a name, and nothing said twice by one step.
+   * What holds on every screen: the reader said something, no empty
+   * announcement, no button or link without a name, and nothing said twice
+   * by one step.
    */
   expectClean(): void {
+    expect(this.phrases().length, `${this.name}: the reader said nothing`).toBeGreaterThan(0);
     for (const { step, said } of this.steps) {
       for (const phrase of said) {
         expect(phrase, `${this.name}, «${step}»: an empty announcement`).not.toMatch(EMPTY);
@@ -248,9 +274,10 @@ export async function watchOrder(page: Page, leaving: Locator, toast: string): P
   return () =>
     page.evaluate(() => {
       const w = window as unknown as OrderWindow;
-      w.__scaliaOrden?.observer.disconnect();
-      const events = w.__scaliaOrden?.events ?? [];
+      const watching = w.__scaliaOrden;
+      if (!watching) throw new Error("watchOrder: the observer is gone (did the page reload?)");
+      watching.observer.disconnect();
       delete w.__scaliaOrden;
-      return events;
+      return watching.events;
     });
 }

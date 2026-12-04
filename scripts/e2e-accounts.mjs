@@ -306,10 +306,10 @@ async function seedInbox(db, initiatorAuthId) {
 }
 
 /**
- * Publishes the workflows of a set of approvals (E2E_HOME, E2E_LECTOR) and
- * starts its requests as the employee account, one transaction each; each
- * reaches the approver an hour after the one before. Returns their ids, the
- * oldest first.
+ * Publishes the workflows of a set of approvals (E2E_HOME, E2E_LECTOR) in one
+ * transaction and starts its requests as the employee account, each in its
+ * own; each reaches the approver an hour after the one before. Returns their
+ * ids, the oldest first.
  */
 async function seedApprovals(db, initiatorAuthId, spec, what) {
   await db.query("BEGIN");

@@ -2,9 +2,10 @@
 // the 9c's manual screen reader pass, walked with a virtual screen reader in
 // the app's real DOM (support/virtual-reader.ts), as a reader's user would:
 // next item, next heading, next landmark, Tab. Each walk saves what was
-// announced to scripts/a11y/transcripts/<name>.txt and asserts what matters:
-// every button and link has a name, nothing empty and nothing said twice by
-// one step, the single navigation (landmark «Principal», «Saltar al
+// announced to the artifacts and, once it passed, to
+// scripts/a11y/transcripts/<name>.txt, and asserts what matters: every button
+// and link has a name (in what was said and in the page's accessibility
+// tree), nothing empty and nothing said twice by one step, the single navigation (landmark «Principal», «Saltar al
 // contenido», short labels under 768 px and full ones from there, the «Más»
 // menu), the group's count on the Home's «Tomar acción», and the toast of an
 // approval or rejection said once, after the list changed and the focus
@@ -16,28 +17,55 @@ import { storageStatePath } from "./support/env";
 import { openProtected, watchPage } from "./support/pages";
 import { installVirtualReader, VirtualReader, watchOrder } from "./support/virtual-reader";
 
-test.describe.configure({ mode: "serial" });
-
 const APPROVED = "Aprobaste la solicitud.";
 const REJECTED = "Rechazaste la solicitud.";
-/** The soft hyphens of the dock's short labels («Emplea­dos»): a reader does not say them. */
-const plain = (phrases: string[]) => phrases.map((p) => p.replaceAll("­", ""));
+/**
+ * The soft hyphens (U+00AD) of the dock's short labels: they stay in the
+ * reader's phrases, and a speech reader does not say them, so they are taken
+ * out before comparing.
+ */
+const plain = (phrases: string[]) => phrases.map((p) => p.replaceAll("\u00AD", ""));
 /** The buttons and links among some phrases, in order. */
 const controls = (phrases: string[]) => plain(phrases).filter((p) => /^(link|button), /.test(p));
 
-/** Opens a page with the reader installed and walks it; the transcript is saved even when the walk fails. */
+/** A string as a literal piece of a RegExp. */
+const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Every visible button and link of the page has a name: read from the
+ * accessibility tree (Playwright's ARIA snapshot), so it covers what the walk
+ * did not reach too.
+ */
+async function expectNamedControls(page: Page) {
+  const tree = await page.locator("body").ariaSnapshot();
+  expect(tree.split("\n").filter((line) => /^\s*- (button|link)\b(?!\s+")/.test(line)), "buttons and links without a name").toEqual([]);
+}
+
+/**
+ * Opens a page with the reader installed and walks it. The transcript always
+ * goes to the artifacts, and to the repository only when the walk passed.
+ */
 async function walk(page: Page, name: string, path: string, width: number, steps: (reader: VirtualReader) => Promise<void>) {
   const problems = watchPage(page);
   await installVirtualReader(page);
   await page.setViewportSize({ width, height: 900 });
   await openProtected(page, path);
   const reader = new VirtualReader(page, name);
+  let passed = false;
   try {
     await reader.start(path);
     await steps(reader);
     reader.expectClean();
+    await expectNamedControls(page);
+    passed = true;
   } finally {
-    reader.save();
+    try {
+      reader.save(passed);
+    } catch (error) {
+      // A walk that failed keeps its own error; the report says the transcript is missing.
+      if (passed) throw error;
+      test.info().annotations.push({ type: "transcripción sin guardar", description: String(error) });
+    }
   }
   expect(problems()).toEqual([]);
 }
@@ -47,6 +75,7 @@ async function landmarks(reader: VirtualReader): Promise<string[]> {
   const heard: string[] = [];
   for (let i = 0; i < 12; i++) {
     const [landmark] = await reader.perform("moveToNextLandmark", "siguiente región");
+    if (landmark === undefined) throw new Error(`the reader said no landmark after: ${heard.join(" | ")}`);
     if (heard.includes(landmark)) return heard;
     heard.push(landmark);
   }
@@ -61,17 +90,18 @@ async function landmarks(reader: VirtualReader): Promise<string[]> {
  * then the toast, said once.
  */
 async function confirm(reader: VirtualReader, page: Page, button: string, toast: string, order: () => Promise<string[]>, focused: { phrase: string; element: Locator }) {
-  await reader.nextUntil(new RegExp(`^button, ${button}$`));
+  await reader.nextUntil(new RegExp(`^button, ${literal(button)}$`));
   const mark = reader.mark();
   await reader.act();
+  // Both in the page first (the toast and the focus), then what the reader said about them.
   await expect(page.locator("[data-toast]").filter({ hasText: toast })).toBeVisible();
-  await reader.take("el aviso ya se ve");
   await expect(focused.element).toBeFocused();
+  await reader.take("el aviso ya se ve");
   expect(await order(), "the list or the request changed before the toast").toEqual(["cambió", "aviso"]);
   const said = reader.saidSince(mark);
   expect(said, "the focus, then the toast, and nothing else").toHaveLength(2);
   expect(said[0]).toBe(focused.phrase);
-  expect(said[1]).toMatch(new RegExp(`^polite: ${toast.replace(".", "\\.")}`));
+  expect(said[1]).toMatch(new RegExp(`^polite: ${literal(toast)}`));
 }
 
 /** The toast was said once in the whole walk. */
@@ -99,6 +129,9 @@ test.describe("lector virtual: navegación única", () => {
         const heard = await landmarks(reader);
         expect(heard.filter((l) => l.startsWith("navigation")), "one navigation, «Principal»").toEqual(["navigation, Principal"]);
         expect(heard.filter((l) => l === "main"), "one main").toHaveLength(1);
+        // landmarks() stops at the first phrase it heard twice, so the page itself is counted too.
+        await expect(page.getByRole("navigation"), "one navigation in the page").toHaveCount(1);
+        await expect(page.getByRole("main"), "one main in the page").toHaveCount(1);
 
         expect(await reader.perform("moveToNextNavigation", "siguiente región: navegación")).toEqual(["navigation, Principal"]);
         const mark = reader.mark();
@@ -168,6 +201,8 @@ test.describe("lector virtual: empleados", () => {
 });
 
 test.describe("lector virtual: aprobar como Sofía Méndez", () => {
+  // The two walks share the setup's requests: the first approves Daniel Herrera's, the second counts on Andrea Silva's and José Ramírez's.
+  test.describe.configure({ mode: "serial" });
   test.use({ storageState: async ({}, provide) => provide(storageStatePath("delegada")) });
 
   test("«Tomar acción»: abrir un grupo, su conteo y aprobar desde ahí", async ({ page }) => {
@@ -201,7 +236,7 @@ test.describe("lector virtual: aprobar como Sofía Méndez", () => {
       await reader.nextUntil(/solicitudes por aprobar$/);
       expect(reader.phrases().at(-1)).toBe("3 solicitudes por aprobar");
 
-      // The toast leaves after 5 s and nothing is said then.
+      // The toast leaves after TOAST_MS (5 s, components/ui/toast.tsx) and nothing is said then.
       await expect(page.locator("[data-toast]")).toHaveCount(0, { timeout: 10_000 });
       expect(await reader.take("el aviso se va")).toEqual([]);
       saidOnce(reader, APPROVED);
@@ -249,6 +284,7 @@ test.describe("lector virtual: aprobar como Sofía Méndez", () => {
       });
       await confirm(reader, page, "Rechazar", REJECTED, rejected, actions);
       await expect(main).toContainText("Rechazada");
+      await expect(main, "the rejection's comment is in the request's log").toContainText("No procede.");
       saidOnce(reader, APPROVED);
       saidOnce(reader, REJECTED);
     });

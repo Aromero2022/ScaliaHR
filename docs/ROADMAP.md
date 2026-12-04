@@ -343,13 +343,16 @@ Motor de workflows configurable, notificaciones push/email/in-app, eventos de ci
    - El e2e completo de `Table` (#105, `table.spec.ts`).
    - Las pruebas con lector de pantalla virtual de este PR (`apps/web/__tests__/e2e/a11y-lector-virtual.spec.ts`, con `@guidepup/virtual-screen-reader` en el DOM real de la imagen de producción): la navegación única a 360, 768 y 1280 px, `/employees` (tabla, paginación y búsqueda), la tarjeta «Tomar acción» (abrir un grupo, su conteo y aprobar desde ahí) y «Mis pendientes» (abrir una solicitud, aprobar y rechazar). Transcripciones en `scripts/a11y/transcripts/`.
    - **Pendiente para antes de salir a clientes (Fase 23):** la pasada manual completa con NVDA, VoiceOver y TalkBack.
-   - Hallazgos de las pruebas con lector virtual: ninguno bloqueante. Se reportan en este PR sin corregirse aquí; la fase en que entran la decide el usuario.
-     - En `/employees`, el campo de búsqueda solo tiene placeholder y no etiqueta: se anuncia «searchbox, placeholder Buscar por nombre, correo o número de empleado…».
-     - En `/employees`, la búsqueda cambia los resultados sin un mensaje de estado (WCAG 4.1.3).
-     - La región en vivo del aviso incluye su botón de cerrar: se anuncia «polite: Aprobaste la solicitud.Cerrar mensaje», sin espacio y con palabras de más.
-     - Después de aprobar desde la tarjeta «Tomar acción», el foco va al título de la siguiente solicitud, que solo dice el nombre del flujo y es igual en todo el grupo.
-     - Los diálogos de aprobar y rechazar ponen el foco primero en «Cerrar» y después en el comentario, con dos anuncios.
-     - Una limitación y no un defecto: la navegación del lado del cliente no le anuncia nada al lector virtual, porque el anunciador de rutas de Next está en un shadow DOM que el lector virtual no lee.
+   - Hallazgos de las pruebas con lector virtual, revisados por a11y-architect contra las transcripciones y el código. Se reportan en este PR sin corregirse aquí; la fase en que entran la decide el usuario.
+     - **Bloqueante para AA según a11y-architect:** en `/employees`, el campo de búsqueda (`search-input.tsx`) solo tiene placeholder, sin etiqueta. El lector virtual lo anuncia «searchbox, placeholder Buscar por nombre, correo o número de empleado…» y, ya con texto, «searchbox, Torres», sin nombre. WCAG 3.3.2 y 1.3.1, nivel A.
+     - **Bloqueante para AA según a11y-architect:** en `/employees`, la búsqueda cambia los resultados sin un mensaje de estado: al escribir «Torres» el lector no dice nada. WCAG 4.1.3, nivel AA.
+     - No bloqueante: la región en vivo del aviso (`toast.tsx`) incluye su botón de cerrar y se anuncia «polite: Aprobaste la solicitud.Cerrar mensaje», sin espacio y con palabras de más. El mensaje sí llega.
+     - No bloqueante: después de aprobar desde la tarjeta «Tomar acción», el foco va al título de la siguiente solicitud (`take-action-list.tsx`), que solo dice el nombre del flujo y es igual en todo el grupo; la persona está en el párrafo de abajo.
+     - Observación para la Fase 23: los diálogos de aprobar y rechazar enfocan primero «Cerrar» (`showModal()`) y, en el mismo ciclo, el comentario. La transcripción no muestra si un lector real anuncia los dos; no es un incumplimiento de WCAG.
+     - Observación, baja: las etiquetas cortas «Pendientes» y «Empleados» del dock llevan un guion blando (U+00AD) entre sílabas en su nombre accesible. Un lector de voz no lo dice, pero el control por voz podría no reconocer la palabra (WCAG 2.5.3).
+     - Observación, baja: después de aprobar en «Mis pendientes», el foco va al título «Acciones» y el estado nuevo, «Aprobada», solo lo dice el aviso de 5 s.
+     - Observación sin prueba, solo del código: el efecto de `search-input.tsx` repone el valor desde la URL, así que una URL que llega tarde podría pisar lo que se escribió después de los 400 ms.
+     - Una limitación y no un defecto: la navegación del lado del cliente no le anuncia nada al lector virtual, porque el anunciador de rutas de Next está en un shadow DOM que el lector virtual no lee. Un lector real sí lo lee; se revisa en la pasada de la Fase 23.
 7. **Cumplido con este PR, al mergearse:** D59 con todas las decisiones, el estado de cada PR, la Tabla de cumplimiento (con las pruebas con lector de pantalla virtual), el resultado de la corrida de cierre (D36 y RUNBOOK §9) y 0 palabras borradas contra `main`.
 8. **Pendiente:** es la decisión del usuario.
 

@@ -283,7 +283,7 @@ Resultados en `apps/web/e2e-artifacts` (fuera de git): `report/index.html`, `axe
 
 Es para la pasada que hace una persona con NVDA, TalkBack o VoiceOver. La lista de verificación está en el PR 7 de la Fase 10 (#105).
 
-Actualizado el 2026-12-04 (decisión del usuario): la pasada manual completa queda para antes de salir a clientes (Fase 23). En la Fase 10 la cubren el e2e de `Table` y las pruebas con lector de pantalla virtual (`apps/web/__tests__/e2e/a11y-lector-virtual.spec.ts`), que corren con `npm run e2e` contra la imagen de producción. Recorren la navegación, `/employees`, «Mis pendientes» y la tarjeta «Tomar acción» como lo haría un lector (siguiente elemento, siguiente título, siguiente región, Tab) y guardan lo que se anuncia en `scripts/a11y/transcripts/<pantalla>.txt`: cada línea `» …` es lo que se hizo y las de abajo, lo que el lector dijo. Sirven de guía para la pasada manual: lo que dice NVDA debería coincidir, con sus propias palabras.
+Actualizado el 2026-12-04 (decisión del usuario): la pasada manual completa queda para antes de salir a clientes (Fase 23). En la Fase 10 la cubren el e2e de `Table` y las pruebas con lector de pantalla virtual (`apps/web/__tests__/e2e/a11y-lector-virtual.spec.ts`), que corren con `npm run e2e` contra la imagen de producción. Recorren la navegación, `/employees`, «Mis pendientes» y la tarjeta «Tomar acción» como lo haría un lector (siguiente elemento, siguiente título, siguiente región, Tab) y, cuando pasan, guardan lo que se anuncia en `scripts/a11y/transcripts/<pantalla>.txt`: cada línea `» …` es lo que se hizo y las de abajo, lo que el lector dijo. Sirven de guía para la pasada manual: lo que dice NVDA debería coincidir, con sus propias palabras.
 
 `npm run demo:pasada` deja la app lista en el tenant demo (Acme Corp): cuatro cuentas y solicitudes pendientes. Solo acepta la pila local. Con cualquier otra base se detiene sin tocar nada, con la misma guarda que `load/seed.mjs` y `scripts/e2e-accounts.mjs`.
 
@@ -380,6 +380,8 @@ Teclas básicas. La tecla NVDA es Insert, o Bloq Mayús con la distribución de 
 - **Etiquetas cortas y completas.** En el dock se oyen las cortas (Inicio, Pendientes, Empleados, Perfil), sin sílabas partidas: el guion que las corta en pantalla no se lee. En el rail y en el sidebar se oyen las completas (Mis pendientes, Mi perfil, Organigrama…), aunque el rail solo muestre íconos y el sidebar esté contraído. La página en la que estás se anuncia como actual.
 - **El menú «Más»** (solo en el dock, cuando hay más secciones de las que caben). Se anuncia como el botón «Más», contraído, que abre un diálogo. Enter abre el diálogo «Más secciones» con el foco dentro, y Tab no sale de él; ahí las secciones tienen su nombre completo. Esc lo cierra y el foco vuelve a «Más».
 - **En el sidebar,** el botón «Contraer menú» o «Expandir menú» se anuncia con su estado.
+
+Las pruebas con lector virtual no cubren dos de estos puntos, que quedan para esta pasada: que Tab no salga del diálogo «Más» y el sidebar contraído (recorren el sidebar expandido).
 
 ### 12.4 Desde un teléfono
 

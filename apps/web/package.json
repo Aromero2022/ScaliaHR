@@ -35,7 +35,7 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@eslint/eslintrc": "^3.3.7",
-    "@guidepup/virtual-screen-reader": "^0.33.0",
+    "@guidepup/virtual-screen-reader": "0.33.0",
     "@playwright/test": "^1.65.1",
     "@types/node": "^22.0.0",
     "@types/pg": "^8.23.1",
