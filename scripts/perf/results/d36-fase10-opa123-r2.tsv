@@ -1,0 +1,4 @@
+label	tag	rev	route	rate	requests	seconds	cpu_us	us_per_request	us_per_request_idle_corrected	idle_us_per_s	p50_ms	p95_ms	status_200_pct	dropped	mem_current_mib	mem_peak_mib	machine	bytes_per_response
+d36-fase10-opa123-r2	1138a50	1138a50	/dashboard	15	900	63.7	29720152	33022	32772	3544	32.5	46.8	100.00	0	279	289	Intel(R) Xeon(R) Processor @ 2.10GHz|2100MHz|4vCPU|16473424kB	57500
+d36-fase10-opa123-r2	1138a50	1138a50	/employees	15	901	63.7	28520437	31654	31403	3544	36.6	49.0	100.00	0	281	291	Intel(R) Xeon(R) Processor @ 2.10GHz|2100MHz|4vCPU|16473424kB	102268
+d36-fase10-opa123-r2	1138a50	1138a50	/employees?page=2	15	900	63.7	30096714	33441	33190	3544	37.9	48.2	100.00	0	283	291	Intel(R) Xeon(R) Processor @ 2.10GHz|2100MHz|4vCPU|16473424kB	102455
