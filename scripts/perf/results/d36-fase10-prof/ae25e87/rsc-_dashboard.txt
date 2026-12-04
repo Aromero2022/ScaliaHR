@@ -1,0 +1,13 @@
+decoded bytes	9925	19 rows
+4318	6:["$","div",null,{"className":"space-y-8","children":[["$","div",null,{"children":[["$","h1",null,{"className":"text-2xl font-bold text-white","children":["Bie
+1800	3:["$","div",null,{"className":"flex h-screen overflow-hidden","children":[["$","$L12",null,{"moduleFlags":{"is_ec_active":true,"is_pmgm_active":true,"is_sdm_ac
+1467	2:["$","html",null,{"lang":"en","children":["$","body",null,{"className":"bg-slate-950 text-slate-100 antialiased","children":["$","$L4",null,{"parallelRouterKe
+1293	0:{"P":null,"b":"NwhJYlfRc1A2Mz26KjYLo","p":"","c":["","dashboard"],"i":false,"f":[[["",{"children":["(protected)",{"children":["dashboard",{"children":["__PAGE
+229	12:I[824,["385","static/chunks/75504863-70425672e227d57f.js","619","static/chunks/619-4615fff36a19bab2.js","724","static/chunks/724-96f3ffffa21f38c5.js","163","
+215	a:{"metadata":[["$","title","0",{"children":"Scalia HR — Enterprise HCM"}],["$","meta","1",{"name":"description","content":"SAP SuccessFactors-class Human Capit
+163	11:I[960,["39","static/chunks/app/error-3145a8478d79cb9a.js"],"default"] :HL["/_next/static/css/d55e519c6c2599b7.css","style",{"nonce":"WGX+8pPqFA6BPTlrJwpPIg==
+125	c:[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1"}]]
+81	10:I[4062,["219","static/chunks/app/global-error-5245e4f8f1977b74.js"],"default"]
+34	9:I[5278,[],"AsyncMetadataOutlet"]
+31	b:I[4431,[],"ViewportBoundary"]
+31	d:I[4431,[],"MetadataBoundary"]

@@ -1,0 +1,12 @@
+file:///home/user/ScaliaHR/scripts/perf/pass-stats.mjs:30
+  if (!f || f.value >= 0.01) throw new Error(`${summaryFile}: ${f ? (100 * f.value).toFixed(2) : "no"} % of the pages failed`);
+                                   ^
+
+Error: /home/user/ScaliaHR/load/.out/heap/main-4763e0b/summary.json: 3.07 % of the pages failed
+    at passStats (file:///home/user/ScaliaHR/scripts/perf/pass-stats.mjs:30:36)
+    at file:///home/user/ScaliaHR/scripts/perf/pass-stats.mjs:56:15
+    at ModuleJob.run (node:internal/modules/esm/module_job:343:25)
+    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:681:26)
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)
+
+Node.js v22.23.5

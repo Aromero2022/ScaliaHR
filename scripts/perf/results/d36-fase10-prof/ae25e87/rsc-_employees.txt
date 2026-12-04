@@ -1,0 +1,13 @@
+decoded bytes	31971	45 rows
+4614	6:["$","div",null,{"className":"space-y-6","children":[["$","div",null,{"className":"flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between","childr
+1800	3:["$","div",null,{"className":"flex h-screen overflow-hidden","children":[["$","$L12",null,{"moduleFlags":{"is_ec_active":true,"is_pmgm_active":true,"is_sdm_ac
+1467	2:["$","html",null,{"lang":"en","children":["$","body",null,{"className":"bg-slate-950 text-slate-100 antialiased","children":["$","$L4",null,{"parallelRouterKe
+1345	25:["$","tr","bd2d76d2-4c74-4ff6-93bd-7761ad0abb4f",{"className":"transition hover:bg-slate-800/40","children":[["$","td",null,{"className":"px-6 py-4","childre
+1293	0:{"P":null,"b":"NwhJYlfRc1A2Mz26KjYLo","p":"","c":["","employees"],"i":false,"f":[[["",{"children":["(protected)",{"children":["employees",{"children":["__PAGE
+1166	1b:["$","tr","b11b0b47-d248-45b2-b223-61461ce073d6",{"className":"transition hover:bg-slate-800/40","children":[["$","td",null,{"className":"px-6 py-4","childre
+1166	1c:["$","tr","a88d7a8f-b8c4-429c-89f4-2fbf37a5e460",{"className":"transition hover:bg-slate-800/40","children":[["$","td",null,{"className":"px-6 py-4","childre
+1164	1d:["$","tr","1a2ae52b-b10c-4c45-9bc7-94bdf9900d51",{"className":"transition hover:bg-slate-800/40","children":[["$","td",null,{"className":"px-6 py-4","childre
+1164	1e:["$","tr","d90c1374-a471-480d-a7fc-d11ae839eae4",{"className":"transition hover:bg-slate-800/40","children":[["$","td",null,{"className":"px-6 py-4","childre
+1164	1f:["$","tr","ff08d10b-384c-4585-bb4a-0e259167992c",{"className":"transition hover:bg-slate-800/40","children":[["$","td",null,{"className":"px-6 py-4","childre
+1164	20:["$","tr","537b7e7e-cfe6-494a-9890-443246c75a84",{"className":"transition hover:bg-slate-800/40","children":[["$","td",null,{"className":"px-6 py-4","childre
+1164	21:["$","tr","ecb0574a-9a68-4592-b79d-796be12afac2",{"className":"transition hover:bg-slate-800/40","children":[["$","td",null,{"className":"px-6 py-4","childre

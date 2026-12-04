@@ -1,0 +1,82 @@
+# CPU.20261203.191326.1.0.001.cpuprofile requests=1126 busy_us=29531662 busy_us_per_request=26227
+category	us_per_request	share
+node internals	6514	24.8%
+next app-page runtime (React Flight + Fizz: render, Suspense, RSC payload, streaming)	6325	24.1%
+app shared chunks (.next/server/chunks)	2536	9.7%
+middleware	2303	8.8%
+native	1852	7.1%
+gc	1787	6.8%
+fetch (undici)	1231	4.7%
+next server (routing, request handling)	1179	4.5%
+program	1007	3.8%
+next compiled (other)	507	1.9%
+prisma client	416	1.6%
+app route bundles (.next/server/app)	282	1.1%
+next server bundle (other)	146	0.6%
+other: wasm://wasm/0002f80e	54	0.2%
+node_modules (other): @opentelemetry/api	47	0.2%
+other: evalmachine.<anonymous>	38	0.1%
+node_modules (other): @next/env	2	0.0%
+node_modules (other): .prisma/client	1	0.0%
+
+function	location	us_per_request
+(garbage collector)	:0:0	1787
+G	apps/web/node_modules/next/dist/compiled/next-server/app-page.runtime.prod.js:2:146150	1496
+(program)	:0:0	1007
+c	apps/web/.next/server/src/middleware.js:36:68683	975
+_propagate	node:internal/async_local_storage/async_hooks:64:13	661
+eB	apps/web/node_modules/next/dist/compiled/next-server/app-page.runtime.prod.js:5:48190	532
+promiseInitHook	node:internal/async_hooks:328:25	409
+runMicrotasks	:0:0	343
+iR	apps/web/node_modules/next/dist/compiled/next-server/app-page.runtime.prod.js:2:120514	316
+ecImportKey	node:internal/crypto/ec:147:21	294
+e$	apps/web/node_modules/next/dist/compiled/next-server/app-page.runtime.prod.js:5:38740	287
+(anonymous)	apps/web/.next/server/chunks/193.js:24:68666	283
+b	apps/web/node_modules/next/dist/compiled/next-server/app-page.runtime.prod.js:5:97270	264
+writeLatin1String	:0:0	245
+encode	node:internal/encoding:351:9	219
+(anonymous)	apps/web/.next/server/src/middleware.js:36:68668	208
+parse	:0:0	197
+dp	apps/web/.next/server/chunks/193.js:24:68612	188
+writev	:0:0	185
+wrapSafe	node:internal/modules/cjs/loader:1671:18	179
+$	apps/web/node_modules/next/dist/compiled/next-server/app-page.runtime.prod.js:2:34527	175
+getItem	apps/web/.next/server/chunks/193.js:46:4621	174
+na	apps/web/node_modules/next/dist/compiled/next-server/app-page.runtime.prod.js:18:27918	164
+trackPromise	node:internal/async_hooks:314:22	148
+cloneAsUint8Array	node:internal/webstreams/util:103:27	131
+c	apps/web/.next/server/webpack-runtime.js:1:44	123
+promiseBeforeHook	node:internal/async_hooks:346:27	123
+encodeUtf8String	:0:0	121
+fp	apps/web/.next/server/src/middleware.js:36:68614	119
+ev	apps/web/node_modules/next/dist/compiled/next-server/app-page.runtime.prod.js:2:156079	117
+handleRequestImpl	apps/web/node_modules/next/dist/server/base-server.js:517:28	113
+readableByteStreamControllerEnqueue	node:internal/webstreams/readablestream:2792:45	109
+n6	apps/web/node_modules/next/dist/compiled/next-server/app-page.runtime.prod.js:2:83219	103
+toJSON	apps/web/node_modules/next/dist/compiled/next-server/app-page.runtime.prod.js:5:36837	102
+decode	:0:0	96
+pullWithDefaultReader	node:internal/webstreams/readablestream:1735:33	92
+(anonymous)	node_modules/@prisma/client/runtime/library.js:111:10697	89
+c	apps/web/.next/server/src/middleware.js:23:41124	86
+eS	apps/web/node_modules/next/dist/compiled/next-server/app-page.runtime.prod.js:2:45486	85
+transform	apps/web/node_modules/next/dist/compiled/next-server/app-page.runtime.prod.js:5:100157	85
+_fromJSON	apps/web/node_modules/next/dist/compiled/next-server/app-page.runtime.prod.js:2:152010	84
+lookupPublicResource	node:internal/async_hooks:177:30	84
+callbackTrampoline	node:internal/async_hooks:118:28	83
+writeUtf8String	:0:0	83
+eb	apps/web/node_modules/next/dist/compiled/next-server/app-page.runtime.prod.js:2:158202	81
+processResponse	apps/web/.next/server/chunks/193.js:4:1119	81
+(anonymous)	apps/web/.next/server/chunks/887.js:22:66491	80
+eJ	apps/web/node_modules/next/dist/compiled/next-server/app-page.runtime.prod.js:5:50000	79
+promiseAfterHook	node:internal/async_hooks:353:26	75
+n5	apps/web/node_modules/next/dist/compiled/next-server/app-page.runtime.prod.js:2:102258	72
+im	apps/web/node_modules/next/dist/compiled/next-server/app-page.runtime.prod.js:2:112690	70
+readFileUtf8	:0:0	65
+n3	apps/web/node_modules/next/dist/compiled/next-server/app-page.runtime.prod.js:2:82723	62
+handleRoute	apps/web/node_modules/next/dist/server/lib/router-utils/resolve-routes.js:207:35	62
+set TextDecoder	:0:0	60
+encodeInto	:0:0	59
+URL	node:internal/url:802:14	57
+(anonymous)	apps/web/node_modules/next/dist/compiled/next-server/app-page.runtime.prod.js:5:98817	57
+parseEngineResponse	node_modules/@prisma/client/runtime/library.js:112:136	56
+decode	node:internal/encoding:442:11	56

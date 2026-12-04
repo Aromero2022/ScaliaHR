@@ -1,0 +1,11 @@
+# route-cpu AB/BA del costo de D60: 451a1f6 (A, 72cb20f sin materializeAbortReasonStacks, ver d36-fase10-d60-off.diff) vs 72cb20f (B, con el parche); µs por request corregidos por el reposo; rondas en d36-fase10-d60-r1.tsv (AB) y -r2.tsv (BA); pesos de scripts/perf/summarize-routes.mjs; máquina Intel(R) Xeon(R) Processor @ 2.30GHz|4vCPU
+route	weight	A r1	B r1	A r2	B r2	ln(B/A) r1	ln(B/A) r2	mean %
+/dashboard	3	30764	31709	33253	31904	0.030	-0.041	-0.6
+/employees	3	33745	32977	33498	31720	-0.023	-0.055	-3.8
+/employees?page=2	1	33187	33574	32784	33316	0.012	0.016	1.4
+/employees?q=Empleado%201	2	31271	31932	32864	32436	0.021	-0.013	0.4
+/org-chart	1	20883	22615	20488	20802	0.080	0.015	4.9
+/performance	2	23767	23015	25958	23325	-0.032	-0.107	-6.7
+/skills-hub	1	22900	22032	23423	24112	-0.039	0.029	-0.5
+/profile	1	28747	28510	27137	28357	-0.008	0.044	1.8
+mix	14	29237	29335	30124	29213	0.003	-0.031	-1.4

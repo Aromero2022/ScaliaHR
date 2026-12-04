@@ -3,7 +3,6 @@ import { requireAuth } from "@/lib/supabase/claims";
 import { getModuleFlags } from "@/lib/tenant/get-module-flags";
 import { isModuleRouteBlocked } from "@/lib/tenant/module-guards";
 import { redirect } from "next/navigation";
-import Link from "next/link";
 import SearchInput from "@/components/search-input";
 import AccessDenied from "@/components/access-denied";
 import { can } from "@/lib/authz/can";
@@ -14,8 +13,7 @@ import { EmployeeListParams } from "@/lib/validations/employees";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { PageLoadError } from "@/components/ui/load-error";
 import { messages } from "@/lib/i18n/es-MX";
-import { Table } from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
+import { EmployeesTable, type EmployeeListRow } from "./employees-table";
 
 const t = messages.employees;
 
@@ -113,13 +111,11 @@ export default async function EmployeesPage({
     viewableIds = ids;
   }
 
-  const rows = (employees ?? []).map((emp) => {
+  const rows: EmployeeListRow[] = (employees ?? []).map((emp) => {
     const pos = Array.isArray(emp.positions)
       ? emp.positions[0]
       : emp.positions;
     const entry = directoryById.get(emp.id as string);
-
-    const canView = viewableIds === null || viewableIds.has(emp.id as string);
 
     return {
       id: emp.id as string,
@@ -128,16 +124,11 @@ export default async function EmployeesPage({
       email: emp.email as string,
       employeeId: emp.employee_id as string | null,
       status: emp.status as string,
+      job: entry?.job_title ?? (pos as { title: string } | null)?.title ?? null,
       department: entry?.department_name ?? null,
-      positionTitle: (pos as { title: string } | null)?.title ?? null,
-      jobTitle: entry?.job_title ?? null,
-      canView,
+      canView: viewableIds === null || viewableIds.has(emp.id as string),
     };
   });
-
-  function initials(first: string, last: string): string {
-    return `${first.charAt(0)}${last.charAt(0)}`.toUpperCase();
-  }
 
   const showingFrom = total === 0 ? 0 : from + 1;
   const showingTo = Math.min(from + PAGE_SIZE, total);
@@ -168,56 +159,9 @@ export default async function EmployeesPage({
       )}
 
       <div className="overflow-hidden rounded-xl border border-line bg-surface">
-        <Table
-          caption={t.heading}
+        <EmployeesTable
           rows={rows}
-          rowKey={(emp) => emp.id}
           empty={person !== undefined ? t.personNotFound : search ? t.noResultsFor(search) : t.none}
-          columns={[
-            {
-              key: "employee",
-              header: t.columns.employee,
-              className: "px-6 py-4",
-              cell: (emp) => (
-                <div className="flex items-center gap-3">
-                  <div aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent-subtle text-xs font-semibold text-accent-fg">
-                    {initials(emp.firstName, emp.lastName)}
-                  </div>
-                  <div className="min-w-0">
-                    <p className="font-medium text-fg">
-                      {emp.firstName} {emp.lastName}
-                    </p>
-                    {/* D59 (PR 7): anywhere, not break-word: a table cell sizes to the longest unbroken word, so an
-                        address without breaks made the table wider than its box at 768 px (table.spec.ts). */}
-                    <p className="text-xs text-fg-subtle wrap-anywhere">{emp.email}</p>
-                  </div>
-                </div>
-              ),
-            },
-            { key: "job", header: t.columns.jobTitle, cell: (emp) => emp.jobTitle ?? emp.positionTitle ?? messages.common.empty },
-            { key: "department", header: t.columns.department, cell: (emp) => emp.department ?? messages.common.empty },
-            {
-              key: "number",
-              header: t.columns.employeeNumber,
-              className: "px-6 py-4 font-mono text-xs text-fg-muted",
-              cell: (emp) => emp.employeeId ?? messages.common.empty,
-            },
-            { key: "status", header: t.columns.status, className: "px-6 py-4", cell: (emp) => <Badge enumName="EmployeeStatus" value={emp.status} /> },
-            {
-              key: "profile",
-              header: t.columns.actions,
-              action: true,
-              className: "px-6 py-4 text-right",
-              cell: (emp) =>
-                emp.canView ? (
-                  <Link href={`/employees/${emp.id}`} className="inline-flex min-h-11 items-center text-sm font-medium text-accent-fg transition hover:text-fg">
-                    {t.viewProfile}
-                    <span className="sr-only">{t.ofEmployee(`${emp.firstName} ${emp.lastName}`)}</span>
-                    <span aria-hidden="true">&nbsp;→</span>
-                  </Link>
-                ) : null,
-            },
-          ]}
         />
 
         {total > 0 && (

@@ -3120,6 +3120,225 @@ machine):**
             not approved, and an investigation is open until its cause is
             written here or the user accepts the new level with a decision
             noted here.
+          - **Update (2026-12-03, #107, D60).** The cause is written in D60:
+            the full run shows no Phase 10 regression (on one machine,
+            `main` 4763e0b is not worse than 321f03c in an ABBA; passes 1
+            and 4 (321f03c) and 3 (4763e0b) of `d36-fase10-full-memory.tsv`
+            climb from 126–149 MiB in the first 10–30 s of the series to
+            1.1–2.6 GiB, and the web saturated in one of them, 321f03c's
+            pass 4) but a retention chain in Next
+            15.5.28, which 9c's closing already ran (321f03c grows the same
+            way in the full run; its heap was not taken): the `Error` with which React's Flight
+            flush aborts each request's `cacheController`, created inside a
+            `setImmediate` callback, keeps its frames until its stack is
+            formatted; one frame's receiver is that `Immediate`, Node keeps
+            executed `Immediate`s chained with their batch, and each one's
+            AsyncLocalStorage store is another request's store. The fix
+            formats the stack at `abort()` (`instrumentation.ts`). Its
+            verification (ABBA against 321f03c here, then ABBABAAB against
+            ae25e87, which counts only on the reference machine) is in D60
+            and in #107.
+          - **Result of that verification (2026-12-03, D60).** `d36-fase10-fix`
+            (ABBA against 321f03c): the head's memory holds at 375–400 MiB
+            through the 4 min hold in both passes, 321f03c at 3.3 GiB.
+            `d36-fase10-ref` (ABBABAAB against ae25e87, a container with the
+            reference model string): **the run does not count**, since
+            ae25e87 crossed 500 ms in one of its four passes (208, 481, 341
+            and 692 ms at 82–102 % web CPU, against 112–151 ms at 67–75 %
+            in #106 on the same model string); the head's memory held at
+            370–397 MiB in all four of its passes; ln(B/A) +2.087 (+0.816 to
+            +3.358) with both trees past the CPU knee (31.2–34.0 against
+            23.5–29.4 ms of web CPU per request). The closing run against ae25e87 on a
+            machine that serves is still owed, and the Phase 10 closing stays
+            not approved.
+          - **The user's decision (2026-12-03, #107): the web runs 2
+            processes.** In the closing run and in local production (the
+            local Docker stack) the web container runs 2 Node processes that
+            share port 3000 (`node:cluster`; `apps/web/runtime/cluster.cjs` is
+            the image's entry since #107). The reason: a Node process uses one
+            core, and under the closing load ae25e87 kept its one process at
+            82–102 % of it in `d36-fase10-ref` (above; that run does not count,
+            and in #106's `d36-fase10-ab`, which does, it was at 67–75 %). What does not change: k6's
+            setup, its VUs (1,150 at 20–40 s between pages) and its
+            thresholds (p95 < 500 ms, under 1 % failed, over 99 % of checks,
+            and the isolation check at `rate==1`). ae25e87 keeps running
+            with 1 process, as the reference tree it is (its image has no
+            `WEB_PROCESSES`). For every tree from this change on, this
+            replaces "one web process" in the decision of 2026-11-27 above.
+            - `WEB_PROCESSES` sets the number: 2 by default, a whole number
+              from 1 to 4 (zod). Any other value stops the container with
+              exit 1 and a line that names the variable, not its value. A
+              process that exits is replaced after 1 s; 3 unexpected exits
+              within 60 s stop the container (exit 1), and Docker's restart
+              policy takes over. SIGTERM and SIGINT stop every process; one
+              still running 10 s later is killed and the container exits 1
+              (compose waits 15 s). Run through `cluster.cjs` (the image),
+              every JSON log line (those of `cluster.cjs` and of the app's
+              logger) carries `pid`, the process that wrote it; Next's own
+              plain-text lines do not. Integration tests:
+              `web-cluster.test.ts`; on the image, the CI's `docker` job.
+            - Nothing depends on one process's memory for being right. The
+              rate limiter counts in the database (D28,
+              `rate_limit_consume`), so its limits hold across processes, as
+              a test with both processes against the local database shows.
+              The caches in a process's memory are bounded by their TTL: the
+              tenant access cache (D35, 5 s) and the `unstable_cache` of
+              module flags and of the tenant's time zone (60 s). No code
+              calls `revalidateTag`; an invalidation added later is not
+              known to reach the other process (Next keeps part of that cache
+              in each process's memory; not measured), so a change can take
+              up to the TTL to show there (an observation for Phases 11 and
+              12; the shared store is Phase 23). D60's patch runs in each
+              process (`register()` runs once per process).
+            - Reading the run's table: the CPU column is the container's
+              (both processes and the primary) in % of one core, so it can
+              pass 100 %; CPU per request is what compares. Memory is the
+              sum too (about 380 MiB with 1 process and 670 MiB with 2 in
+              `d36-fase10-cluster.tsv`). The header of its summary,
+              `d36-fase10-cluster-ab.tsv`, written before this decision, says
+              the 2 processes were not adopted; this decision replaces it. The capacity of one web process
+              (RUNBOOK §9) is measured with `WEB_PROCESSES=1`.
+            - Known limit: a process that hangs without exiting is not
+              detected; the healthcheck goes through the same round-robin
+              as the pages.
+          - **Phase 10 closing run with 2 web processes (2026-12-04, #107,
+            `d36-fase10-close`): it counts, and the head passes.**
+            - **Setup.** A ae25e87 with its 1 web process, B the head a31d19e
+              with `WEB_PROCESSES=2` (the primary and 2 Next processes),
+              sequence ABBABAAB, the full-run values of RUNBOOK section 9
+              unchanged (k6's setup, 1,150 users at 20–40 s between pages, 2 min
+              ramp, 4 min hold, the same thresholds). The eight measured passes
+              ran from 14:30 to 16:02 UTC, with a warm-up at each change of
+              tree. Each pass went into its own commit:
+              `scripts/perf/results/d36-fase10-close.tsv` (`full-ab.sh`'s
+              format), `d36-fase10-close-processes.tsv` (CPU and memory of each
+              process over the hold, read from the host's `/proc` every 10 s)
+              and `d36-fase10-close-memory.tsv` (the container's 10 s series).
+            - **Machine.** Intel(R) Xeon(R) Processor @ 2.30GHz, 2,300 MHz,
+              4 vCPU, 16,473,424 kB (15.7 GiB) on every line: another container
+              than the one of `d36-fase10-ref`, whose lines read
+              16,473,296 kB.
+            - **Images.** Built as in #106 (RUNBOOK section 9, «Imagen base»).
+
+            | Pass | Tree | p95 steady | Median | Requests/s | Failed | Checks | k6 exit | Web CPU | Web memory (median) |
+            |---|---|---|---|---|---|---|---|---|---|
+            | 1 | A | 146.90 ms | 48.75 ms | 34.97 | 0 % | 100 % | 0 | 73 % | 865 MiB |
+            | 2 | B | 147.35 ms | 54.08 ms | 34.88 | 0 % | 100 % | 0 | 99 % | 708 MiB |
+            | 3 | B | 120.07 ms | 51.57 ms | 34.84 | 0 % | 100 % | 0 | 96 % | 625 MiB |
+            | 4 | A | 223.24 ms | 63.40 ms | 34.87 | 0 % | 100 % | 0 | 81 % | 845 MiB |
+            | 5 | B | 140.96 ms | 54.87 ms | 34.85 | 0 % | 100 % | 0 | 99 % | 579 MiB |
+            | 6 | A | 172.05 ms | 49.13 ms | 34.91 | 0 % | 100 % | 0 | 73 % | 1,125 MiB |
+            | 7 | A | 402.76 ms | 81.07 ms | 34.87 | 0 % | 100 % | 0 | 89 % | 700 MiB |
+            | 8 | B | 253.60 ms | 69.93 ms | 34.78 | 0 % | 100 % | 0 | 113 % | 761 MiB |
+
+            - **Validity.** ae25e87 kept its four passes under 500 ms (146.90 to
+              402.76 ms), so the run counts. Its pass 7 came within 97 ms of
+              the limit, at 89 % web CPU, and three of its passes are above the
+              111.52 to 151.05 ms of #106 on the same model string; the cause is
+              not measured. Its p95 spread 2.7 times across its four passes. Its
+              two slowest passes (4 and 7) were the two in which its container's
+              memory rose, and its two fastest (1 and 6) the two in which it
+              stayed flat; whether that rise, without D60's fix, slowed it is
+              not measured, so the comparison with the head may mix the
+              topology with it.
+            - **Result.** The head passes: 120.07 to 253.60 ms in its four
+              passes, 0 % failed pages, 100 % of checks, and no page with
+              another tenant's employees (0 in every pass). That is at RUNBOOK
+              section 9's one load level (about 35 requests/s); the run is not
+              a capacity test.
+            - **Statistics.** ln(B/A) per pair: +0.003 and −0.463 with A first
+              (passes 1–2 and 7–8), −0.620 and −0.199 with B first (3–4 and
+              5–6). Mean −0.320 (ratio 0.726); pooled SD within the two orders
+              0.314 with 2 degrees of freedom, SE 0.157. The 95 % interval with
+              t(2) = 4.303 is −0.995 to +0.355, a head p95 from 0.37 to 1.43
+              times ae25e87's: it includes 0, so the run does not show a
+              difference between them. The point estimate, 0.73, is the head's
+              way, but the interval does not rule out a head up to 43 % slower.
+              What it shows is the 500 ms criterion.
+            - **The last pair.** Passes 7 and 8 were the slowest of each tree
+              (medians 81.07 and 69.93 ms, against 48.75 to 63.40 ms in the
+              other passes; the head's processes at 55–56 % of a core, against
+              47–49 %). Whether the machine or the trees caused it is not
+              measured; with 2 degrees of freedom any one pair moves the
+              interval a lot.
+            - **Per process (over the hold).** B's two Next processes ran at 47
+              to 56 % of a core each on average, within 1 point of each other in
+              every pass, and the primary at 1 %. The container's 10 s samples
+              (the three processes together) peaked at 112 to 153 %; the
+              machine's total CPU was not recorded (the 4 vCPU also run
+              Postgres, PostgREST, Kong, the worker and k6), so how much room is
+              left is not measured. Their
+              memory reached 400 to 439 MiB at most (medians 315 to 437 MiB;
+              the processes file keeps no series, and the container's rose
+              through the hold); the primary's was 68 to 70 MiB. RSS
+              counts shared pages in each process, so the processes' figures do
+              not add up to the container's. ae25e87's one process ran at 73 to
+              89 % of a core, with memory medians of 750 to 1,162 MiB and a
+              maximum of 1,285 MiB.
+            - **CPU per request** (web CPU % × 10 ÷ requests/s, every k6
+              request, sign-ins included): the head 27.6 to 32.5 ms (both
+              processes and the primary), ae25e87 20.9 to 25.5 ms; 1.29 times
+              as much on the means, 1.19 to 1.36 per pair (1.36, 1.19, 1.36 and
+              1.27 in passes 2/1, 3/4, 5/6 and 8/7). Both trees were highest in
+              the last pair, so the ratio may include the machine's drift. The
+              requests/s are k6's rate over the whole
+              pass, ramp included, while the CPU covers the hold, so both trees'
+              figures are overstated alike and their ratio is not. Earlier
+              figures do not compare with it: +5.1 % was CPU per request in
+              option a's page mix with 1 process (D60), and × 1.09 the
+              container's web CPU of 2 processes against 1 on 72cb20f
+              (`d36-fase10-cluster-ab.tsv`). Why the head with 2 processes
+              costs more CPU per request here is not measured.
+            - **Memory** (the container's series, `d36-fase10-close-memory.tsv`).
+              The head's fell to about 200 MiB at the start of each pass,
+              within its first 20 s, also in pass 3, which kept pass 2's
+              container (whether the seed causes the fall is not measured),
+              then rose in steps through the ramp and the hold, with level
+              stretches between them, to at most 724 to 765 MiB (in pass 8 level
+              from about 180 s into the pass, in pass 2 within 697 to 724 MiB
+              from then); its medians over the hold, 579 to 761 MiB, were taken
+              while it still rose. Four minutes
+              at full load neither show nor rule out a leak. ae25e87, without
+              D60's fix, rose in passes 4 and 7 (334 to 1,149 and 92 to
+              1,255 MiB) and stayed flat in passes 1 and 6 (859 to 871 and 1,120
+              to 1,138 MiB); why those two started high is not measured.
+            - **Warm-ups (unmeasured; from the run's log).** ae25e87 166.87,
+              270.98 and 238.18 ms; the head 127.73, 211.64 and 256.19 ms.
+            - **Checks on the head's stack, after pass 8**
+              (`scripts/perf/results/d36-fase10-close-checks.txt`).
+              - D60's patch: Node's inspector, opened in each process in turn,
+                evaluated `Symbol.for("scaliahr.d60.materializeAbortReasonStacks")
+                in AbortController.prototype.abort`: true in both Next processes
+                (pids 14 and 15), false in the primary, which does not load Next.
+                Each evaluation reported the pid it ran in. Node also printed 4
+                "Starting inspector on 127.0.0.1:9229 failed: address already in
+                use" lines between the first inspector's opening and its
+                attachment; those lines carry no pid, so which process printed
+                them, and what tried to open the port again, is not measured.
+                In the code, each process runs Next's server, whose
+                `prepareImpl` runs the instrumentation's `register()`
+                (`next-server.js`, 15.5.28).
+              - `pid`: during the run the head's containers wrote Next's
+                plain-text start lines, which carry no `pid` (RUNBOOK section 9),
+                and `cluster.cjs`'s JSON lines, all with `pid`, with no
+                `web.process_exited` (no process was replaced); the pages of k6
+                wrote no app line (no P2024 or other error; with 2 processes the
+                pool allows up to 20 `prisma_app` connections, 10 per process,
+                D37; how many were open was not measured). With PostgREST
+                stopped (RUNBOOK section 9), pages with a session made the
+                middleware write 4 `tenant.access_lookup` lines with pids 15,
+                14, 15 and 14, from 16:03:13 to 16:04:06; these 4 are the only
+                error lines in the saved log of the last container.
+              - Stop: `docker stop` took 0.2 s with exit code 0;
+                `web.stopping`, then both processes `web.process_stopped` with
+                code 0, and no web process (`next-server`, `cluster.cjs` or
+                `server.js`) was left anywhere on the host, which also covers
+                the containers the harness removed between trees
+                (`docker rm -f`); a check right after each removal was not
+                made.
+            - **What it settles.** The closing run's criterion (point 2 of the
+              ROADMAP's Phase 10 closing) is met by the head. Phase 10 is not
+              closed until the user approves #107.
       - "The last ten commits" are counted when the pull request's
         verification table is filled, that is, when the CI of its head
         finishes.
@@ -3180,7 +3399,8 @@ machine):**
 **Decision:** the Prisma pool is set explicitly instead of Prisma's default
 (2 × CPUs + 1). Phase 9b, PR 5.
 
-- Docker stack: `connection_limit=20&pool_timeout=10` on `DATABASE_URL`.
+- Docker stack: `connection_limit=20&pool_timeout=10` on `DATABASE_URL`
+  (until 2026-12-04; see the update below).
   Local Postgres allows 100 connections.
 - Hosted (Phase 23): the same parameters through Supavisor in transaction
   mode (`:6543`, `pgbouncer=true`), as `.env.example` shows. Transaction mode
@@ -3188,6 +3408,12 @@ machine):**
   `set_config` inside each transaction.
 - The local stack does not run Supavisor (it is excluded from `supabase
   start`), so the load test goes straight to Postgres.
+- **Update (2026-12-04, #107, D36):** the limit is per process. Since the
+  web runs `WEB_PROCESSES` processes (2 by default), the Docker stack sets
+  `connection_limit=10&pool_timeout=10`: 20 connections with the 2 default
+  processes, as before, and up to 40 with the maximum of 4. The hosted URL's
+  `connection_limit` is per process too (`.env.example`): with its 20 and
+  2 processes, up to 40 per web host; Phase 23 sets it.
 
 ---
 
@@ -3413,6 +3639,27 @@ background whose text is not its `on-` token.
 - The email templates (`packages/email`) keep literal colors: email clients do
   not read CSS variables. Their brand values come from D20.
 
+**Update (2026-12-04, #107, D60): the theme's `<style>` reaches the page once.**
+- The root layout, a server component, rendered the `<style>` itself. What a
+  server component renders travels twice: in the HTML, and again in the
+  inline RSC payload (`self.__next_f.push`), where the element and its text
+  are serialized as props. The theme CSS went in every page twice.
+- `src/components/theme-style.tsx` is now a client component that renders the
+  same `<style>` from `DEFAULT_THEME_CSS`. The payload only names the
+  component, so the CSS travels once, in the HTML. The cost moves to the
+  client bundle, once and cached: `themeCss()`, the Clean values and the
+  high-contrast derivation are in the root layout's chunk (8,030 bytes, 3,007
+  gzipped; `global-error.tsx` already carried them in its own chunk).
+- Nothing else changes: the same CSS text, the attributes on `<html>`, the
+  boot script with its nonce, the high-contrast variants and the static test
+  against literal colors. `__tests__/theme/theme-style.test.ts` checks the
+  rendered `<style>` and that the root layout no longer inlines the text;
+  `payload.spec.ts` counts the theme's variables in the production image's
+  response.
+- Phase 11: a tenant's theme keeps this only if the server does not pass the
+  rendered CSS as a prop (it would travel twice again). One way is to pass the
+  tenant's validated values and render `themeCss()` in the client component.
+
 ---
 
 ## D41 — Responsive Layout and Navigation
@@ -3512,6 +3759,42 @@ will follow the tenant's time zone (`platform.timezone`).
   texts of PR 3.
 - Under 768 px, sign-out sits in the header, since the dock keeps its five
   places for modules.
+
+**Update (2026-12-04, #107, D60): one navigation tree.**
+- The shell rendered three navigations (sidebar, rail and dock), two of them
+  hidden by CSS at any width, so the navigation's markup reached every page
+  three times, and its props went three times in the inline RSC payload.
+- Now `AppNavigation` renders one `<nav aria-label="Principal">` and CSS lays
+  it out: under 768 px it is fixed to the bottom as the dock; from 768 px it is
+  the rail (`w-20`, labels visually hidden); from 1280 px the sidebar
+  (`w-64`, or the rail's width when the cookie says collapsed). The widths,
+  the cookie, the five dock places, "Más" and its dialog do not change.
+- Under 768 px each entry shows its short label and the full one is
+  `display: none`, so the short label names it, as in the old dock. The
+  modules after the fourth are `max-md:hidden` and stay in "Más". From 768 px
+  the full label names each entry.
+- Tooltips only where an entry shows no text (the rail and the collapsed
+  sidebar). The width is read with `matchMedia` after hydration
+  (`useSyncExternalStore`, server snapshot "dock"), so the server renders no
+  tooltip and no `aria-describedby`, and a resize adds or drops them.
+  Widening the window past the dock closes "Más", which would otherwise stay
+  open under `display: none` with the page unable to scroll.
+- "Cerrar sesión" is in the navigation from 768 px, as before; under 768 px the
+  header carries it.
+- **Order changes under 768 px.** The navigation now comes before `main` at
+  every width. The old dock came after `main`, so under 768 px Tab went
+  header → content → dock; now it goes header → dock → content. The skip
+  link is still the first focusable element and takes the focus to `main`
+  (checked at 360 px in `navigation.spec.ts`). D41 fixed the landmarks and
+  the skip link, not the place of the dock; the a11y review found the change
+  acceptable with the skip link, and it is for the user to confirm in #107.
+- Tests: `navigation-dom.test.ts` checks one `<nav>` in the server render with
+  each link once and no tooltip, the dock, rail and sidebar by width
+  (`matchMedia`), the "Más" dialog, the tooltips, and "Más" closing when the
+  window widens. `navigation.spec.ts` checks one navigation in the DOM, its
+  layout at 360, 768 and 1280 px, the accessible names at each width, the
+  skip link at 360 px, and the tooltips and "Más" through resizes without a
+  reload; `payload.spec.ts` counts one navigation in the response.
 
 ---
 
@@ -6552,6 +6835,20 @@ Supabase starts.
 
 ---
 
+**Also: what the gate does not see (2026-12-03, D60):** the gate's k6 run
+is short (75 users, a few minutes) and compares with `main` on the same
+runner, so it measures a regression per request. The memory growth that
+D60 fixes (already present at 9c's closing: 321f03c grows the same way in
+the full run) appears only under sustained load: D56 runs in the CI of each
+pull request and was within its limit on the push of #105, the phase's last
+(r 0.8263, ln r −0.191; point 1 of the phase's closing criteria), and the
+closing run of RUNBOOK section 9 (`d36-fase10-ab`, #106) failed on that same
+head, 4763e0b: three of its four passes over 500 ms. The full
+run at each phase closing, with its web memory column, is what detects that
+kind of regression; D56 stays as it is.
+
+---
+
 ## D57 — Identity Between Scalia Apps: `auth_uid` as the Key and the Email in One Form
 
 **Decision (2026-11-27):** Scalia Nexo ships before Scalia HR. In Nexo's
@@ -8195,6 +8492,373 @@ None was made; they are left for the user's decision in the closing PR.
 Android works without changes through `adb reverse`. See RUNBOOK §12.
 
 ---
+
+## D60 — The Web Process Under Sustained Load: an Abort Reason's Unformatted Stack Retained Every Request
+
+**Decision:** at start-up of the Node runtime, `register()` in
+`apps/web/src/instrumentation.ts` wraps `AbortController.prototype.abort`
+(`materializeAbortReasonStacks`): when the reason is an `Error`, it reads
+`reason.stack` before delegating. Reading the stack formats it, and V8 drops
+the captured frames; the `Error` then keeps its message and its stack string.
+The wrapper is global: every `abort()` in the process with an `Error` reason
+goes through it, once per call. The reason is still the same object,
+`abort()` without a reason keeps Node's `AbortError`, a reason that is not an
+`Error` (or an `Error` of another realm, which fails `instanceof`) is
+untouched, and if reading the stack throws the abort still runs. It is
+installed once per process (a second `register()` keeps the first wrapper),
+and the edge runtime is left alone (`NEXT_RUNTIME !== "nodejs"` returns;
+where Next does not set it, nothing is installed). Phase 10, #107,
+2026-12-03. It fixes the memory growth that D36 left open at 9c's closing,
+which the Phase 10 closing run also showed (`main` 4763e0b with web memory
+medians of 1,525–3,224 MiB in `d36-fase10-ab`). That the fix makes the
+closing run pass is not shown: on the 2.30 GHz container the head measured
+in the ABBA and the ABBABAAB (4c4f357) holds at 370–400 MiB in the 4 min
+hold and its p95 stays above 500 ms (Verification, below); the tree after
+Stage 3 (72cb20f) reached 402–422 MiB in its heap run (Heap evidence).
+
+**What was measured first (#107, machine on every row).** On a 2.10 GHz
+container, in the full run of RUNBOOK section 9 unchanged, `main` 4763e0b
+is not worse than 321f03c (9c's closing): ln(B/A) +0.014 and −1.478 over an
+ABBA. Both are unstable: in passes 1, 3 and 4 of `d36-fase10-full-memory.tsv`
+the web's memory climbs 477 → 1,128, 562 → 1,554 and 598 → 2,652 MiB in
+k6's 4 min hold (the window of `scripts/perf/README.md`), and over the
+whole series from 133, 126 and 149 MiB in its first 10–30 s, around k6's
+start, to 1,157, 1,556 and 2,685 MiB; in the pass where it climbed
+highest the web saturated (321f03c pass 4: p95 928 ms, 7 of the 41 samples of the series at
+100 % CPU or more; the other three passes peaked at 80–95 %). `route-cpu.sh` at a fixed rate (15 requests/s per route, no
+saturation) shows a difference in the same direction in both rounds: the
+page mix's idle-corrected CPU per request, with the weights of
+`scripts/perf/summarize-routes.mjs` (the script refuses this file as it is,
+since its two rounds share their tags), is 1.8 % and 4.8 % higher on
+4763e0b (B) than on 321f03c (A): 28,548 against 28,043 and 27,821 against
+26,537 µs (`d36-fase10-bisect.tsv`; two rounds, no interval; per route,
+−0.6 % to +12.9 % in round 2). Its `mem_current_mib` column (the cgroup's
+usage, page cache included; `scripts/perf/README.md`) was higher on 4763e0b
+in 15 of the 16 route-rounds and does not decide the memory question. So, against
+321f03c, the full run shows memory growing inside a pass in both trees
+(321f03c in passes 1 and 4; 4763e0b in pass 3, while its pass 2 held at 1,519–1,539 MiB in the hold
+and at 1,514–1,539 MiB over the whole series from its first sample, 1,530
+MiB, without the drop at the start of the series that passes 1, 3 and 4
+show; the cause is not measured), and route-cpu does not bound the CPU cost the Phase 10 pull requests add
+(against ae25e87 the current tree retains more, below; which change of 9a
+to Phase 10 adds that is not measured); the bisection
+between the 9a, 9b and 9c merges was not needed once the heap showed the
+chain.
+
+**Heap evidence (`scripts/perf/results/d36-fase10-heap/`, 2.30 GHz; Node 22,
+Next 15.5.28).** The web ran with `--heapsnapshot-signal` under the same
+load, with snapshots after the seed, at 90 s and at 150 s of k6's clock, on
+`main`, on ae25e87 and, after the fix, on 72cb20f (ae25e87: medians of 423–538 MiB in #106's closing run,
+`d36-fase10-ab.tsv`; in this container ae25e87 had 1,021 MiB RSS at 150 s of the heap run,
+`snapshots.tsv`, and medians of 692–1,549 MiB, with a peak of 1,799 MiB inside
+one pass, in the passes of `d36-fase10-ref`, below). A snapshot pauses the
+main thread 11 to 44 s, so those runs are not measured passes. The first
+attempt on `main` (not kept; figures from its log) snapshotted a 1.9 GB heap
+and the kernel killed the web at 13.2 GB RSS (exit 137), so the runs kept
+take their last snapshot at 150 s, while the heap is still far smaller.
+
+- **What grows (`main`, start to 90 s):** strings +64.9 MiB (+769,575),
+  plain objects +39.3 MiB (+774,449), arrays +35.7 MiB, closures and their
+  contexts +9.9 MiB (+176,530), `native_bind` +79,981, `Immediate` +23,029,
+  `Promise` +38,411, `URL` +6,088, `_HeadersList` +7,941,
+  `ReadableByteStreamController` +9,786, `ServerResponse` +833, buffers
+  +2.5 MiB. Whole answered requests stay in memory: 834 `ServerResponse`
+  at 90 s against 1 at the start. No `Map` or cache of the app is among the
+  growers.
+- **The chain:**
+  1. Each Next request store (`ey`, 831 at 90 s) has a `cacheController`;
+     its `AbortSignal.reason` is an `Error` whose message is "This render
+     completed successfully. All cacheSignals are now aborted to allow
+     clean up of any unused resources." (820 of the 831).
+  2. React's Flight server, bundled in Next 15.5.28
+     (`app-page.runtime.prod.js`), creates that `Error` inside a
+     `setImmediate` callback when a render has flushed its last chunk
+     (`0===e.pendingChunks&&(12>e.status&&e.cacheController.abort(Error(…)))`,
+     scheduled by `function eY(e){…E(function(){W.run(e,eX,e)})…}`; the
+     minified names are those of 15.5.28 and change with any release). Until
+     someone reads `.stack`, V8 keeps the captured frames (`CallSiteInfo`,
+     820), and the receiver of the callback's frame is the `Immediate`
+     itself, because Node runs `immediate._onImmediate()`.
+  3. Node leaves an executed `Immediate` linked to the rest of its batch
+     (`_idleNext` and `_idlePrev` are not cleared; 22,979 of the 23,029
+     have `_destroyed: true` and `_onImmediate: null`): 604 lists, and
+     820 of the 830 external retainers of an `Immediate` are slot `[2]`
+     of a `CallSiteInfo`.
+  4. Every `Immediate` carries in `kResourceStore` (AsyncLocalStorage)
+     the store of the request it was created in: 829 of the 831 stores are
+     retained by an `Immediate` (the other two by a live `Promise`). So one
+     request's `Error` retains the batch where its abort ran, the batch
+     retains the stores of the requests that were in flight with it, and
+     their `Error`s retain their own, later, batches.
+  5. The root is any live async resource whose `kResourceStore` is a store
+     (17 `TCP`, k6's keep-alive connections; 11 `Timeout`). From it the
+     chain runs forward in time while there is load; when the load stops,
+     the whole web is unreachable and memory returns to ~130 MiB
+     (`d36-fase10-full-memory.tsv`, passes 3 and 4).
+- **Isolated check (`immediate-error-experiment.mjs`,
+  `immediate-error-variants.mjs`):** in Node, one `Error` created inside a
+  `setImmediate` callback keeps that `Immediate` and its whole batch alive
+  with an arrow or a plain function and the `Error` at depth 1 or 3: in
+  each of the four batches of 200 (one per combination), 200 of 200 stay
+  alive until `.stack` is read and 0 after; in each of the four single
+  `Immediate`s, 1 of 1 and 0 of 1 (`immediate-error-variants.txt`).
+- **`main` against ae25e87 at 90 s:** 13× the `Immediate`s (23,029 against
+  1,715), 6× the stores (831 against 140), 5× the `ServerResponse`s (834
+  against 159), with the same Next (15.5.28) in ae25e87, 321f03c and
+  4763e0b. The current tree does about twice the work units per request (39
+  against 21 React thenables; 28 against 12 `Immediate`s per request in
+  flight), so nearly every batch holds `Immediate`s of several requests and
+  the chain does not break. That reading of why ae25e87 grew less (medians
+  of 423–538 MiB in #106; here it also grew, later in the run) is not shown;
+  the retention chain is.
+- **The tree after Stage 3, with the fix (72cb20f, `head-72cb20f/`; a heap
+  run of its own with the same procedure, 2026-12-03 17:01–17:08 UTC, 2.30
+  GHz container; the ABBA and the ABBABAAB below measured 4c4f357, before
+  Stage 3):** at 90 s and
+  150 s of k6's clock, 38 and 95 `Immediate`s (`main` 23,029 and 55,715;
+  ae25e87 1,715 and 46,348), 28 and 31 Next request stores (`main` 831 at
+  90 s), 30 and 33 `ServerResponse`s (`main` 834 and 1,891), a heap of 63.2
+  and 65.8 MiB (`main` 270.7 and 543.4; ae25e87 76.9 and 409.1) and 327 and
+  346 MiB RSS (`snapshots.tsv`). The abort reasons left (19 at 90 s, 22 at
+  150 s) hang from their request stores; at 150 s all 31 stores are held by
+  a `Promise`, 23 also by a handle, 8 of them by an `Immediate` (`main`: 829
+  of 831 at 90 s), and none only by a `Promise` (`store-t150.txt`). The
+  web's memory in that run went from 66 MiB before the load to 402–422 MiB
+  from 240 s to its end; before that, it dipped twice (276 MiB at 130 s and
+  285 MiB at 190 s of `memory.tsv`'s clock). Its k6 numbers, like those of
+  the other two heap runs, are not a measured pass (k6 crossed its
+  `p(95)<500` threshold on steady page requests, 26.45 s; `k6-summary.txt`).
+
+**Why this fix and not another.** The cause is in the platform (React's
+Flight flush creating the `Error` in an `Immediate`, V8 keeping frames with
+their receivers until the stack is formatted, Node keeping executed
+`Immediate`s chained), not in a cache, a `Map` or a closure of the app, so
+there is nothing of the app to bound or clear. Formatting a stack whose
+frames are already captured costs microseconds per `abort()` (not measured in
+isolation; Stage 3 estimated under 0.3 % of the 20–34 ms of CPU per request
+measured here). It does not change `abort()`'s result or what it throws: it
+reads the reason's stack once per call (which runs any stack getter or
+`Error.prepareStackTrace` in place), and a throw from that read is swallowed.
+The image runs
+without source maps on the server and without `NODE_OPTIONS`; with
+`--enable-source-maps` formatting costs more, so measure before turning it
+on. Rate limiter, RLS, zod and safeError are untouched. Other routes, not taken here: a Next upgrade
+(its own pull request, when a version drops the `Error` or formats it), or
+`--experimental-async-context-frame` (changes how stores propagate; not
+measured).
+
+**Tests (`apps/web/__tests__/log/instrumentation.test.ts`):** with
+`FinalizationRegistry` and V8's `gc()` (exposed at run time with
+`setFlagsFromString` in a fresh context; a sanity test checks that an
+unreachable object is collected, so a `false` in the control means
+retention). The control reproduces both links of the chain: an `Error`
+created in a `setImmediate` callback and kept as the abort reason keeps the
+`Immediate` alive after a second of collections, and, across requests, keeps
+the AsyncLocalStorage store of the next `Immediate` of the batch (request
+B's) alive. With the wrapper both are collected and the reason is the same
+`Error`. `abort()` without a reason, with a string, with a receiver that is
+not an `AbortController`, and with an `Error` whose stack throws behaves as
+before (the last one still aborts), and an `Error` of another realm is left
+as it is; `register()` installs the wrapper once, only when `NEXT_RUNTIME` is
+`nodejs`, and a second install's restorer leaves the first wrapper in place. With the stack read removed, the three
+tests that depend on it fail (checked in #107).
+- **When to remove it.** The control covers Node only: if a Node version
+  stops retaining, it fails, and that is one signal. Next can make the
+  wrapper unnecessary too, by not creating the `Error` inside an `Immediate`
+  or by formatting it; after a Next upgrade, the web's memory column in the
+  full run (RUNBOOK section 9), or `heap-run.sh` with `heap-abort.mjs`,
+  decides.
+
+**Verification (#107; one commit per pass, the machine on every row):** both
+runs measured 4c4f357, the wrapper before Stage 3. Stage 3 (72cb20f) added
+the guard around the stack read, the install-once marker and the conditional
+restorer; on the measured path (an `Error` reason whose stack reads without
+throwing) the code does the same stack read per `abort()`.
+- `d36-fase10-fix` (ABBA of 321f03c, A, against the head 4c4f357, B, on the
+  2.30 GHz container, 2026-12-03 14:03–14:46 UTC; commits 641ff78, 5ff50de,
+  6a8af9a and 5582876; `d36-fase10-fix.tsv` and `d36-fase10-fix-memory.tsv`):
+  **the head's memory is stable; both trees saturate the web's CPU on this
+  machine.**
+
+  | Pass | Tree | p95 steady | Median | Requests/s | Failed | Checks | Isolation | k6 exit | Web CPU | Web memory median | Memory in the 4 min hold, min → max | Samples at ≥ 100 % |
+  |---|---|---|---|---|---|---|---|---|---|---|---|---|
+  | 1 | A 321f03c | 7,082 ms | 2,108 ms | 33.18 | 0 % | 100 % | 100 % | 99 | 117 % | 3,327 MiB | 3,285 → 3,373 MiB (entered with 3,343 from its warm-up) | 27 of 41 |
+  | 2 | B 4c4f357 | 3,241 ms | 1,422 ms | 33.58 | 0 % | 100 % | 100 % | 99 | 113 % | 388 MiB | 375 → 398 MiB | 27 of 41 |
+  | 3 | B 4c4f357 | 2,501 ms | 927 ms | 34.00 | 0 % | 100 % | 100 % | 99 | 112 % | 391 MiB | 384 → 400 MiB | 26 of 41 |
+  | 4 | A 321f03c | 5,197 ms | 2,229 ms | 33.05 | 0 % | 100 % | 100 % | 99 | 119 % | 2,207 MiB | 1,381 → 3,204 MiB | 31 of 41 |
+
+  - **Memory.** The head's memory falls to 91–93 MiB in the first 20 s of
+    each pass's series, before k6 starts (377 → 91 MiB in pass 2; the cause
+    is not measured), climbs during the 2 min ramp and holds at 375–400 MiB
+    for the 4 min at full load, in both passes. The
+    9c tree lives at 3.3 GiB (pass 1) or climbs through the hold (pass 4,
+    1,381 → 3,204 MiB). This is what D60 changes.
+  - **p95.** ln(B/A) −0.782 (AB) and −0.732 (BA), mean −0.757 (ratio 0.47);
+    with four passes there is no t interval (`analyze-ab.mjs` needs eight).
+    The head's p95 is stable between its passes (2,501 and 3,241 ms) and
+    above 500 ms in both: on this machine the web's main thread is saturated
+    in every pass of both trees (112–119 % web CPU, 26–31 of the 41 samples of the series at
+    100 % or more).
+  - **Why the CPU, and why it is the machine.** Web CPU per request, approximate (web CPU %
+    over k6's hold × 10 ÷ requests/s over the whole run, sign-ins and ramps
+    included, windows as in `scripts/perf/README.md`; from `scripts/perf/results/d36-fase10-fix.tsv`
+    here, whose head is 4c4f357, and `d36-fase10-full.tsv` at 2.10 GHz): 33.6 ms
+    (pass 2) and 32.9 ms (pass 3) for the head, 35.3 ms (pass 1) and 36.0 ms
+    (pass 4) for 321f03c, against 20.6–22.4 ms for 321f03c and 4763e0b (the
+    head's tree without the fix) in the 2.10 GHz container (`d36-fase10-full`,
+    passes 1 to 3, at 72–78 % CPU and 148–212 ms; the head itself was not
+    measured there). Here both cost 53–67 % more than 21.5 ms, the mean of
+    those three passes, so the difference is this machine today, not the fix
+    (which formats one stack per render). At
+    33–34 requests/s, 33 ms per request is more than one core, and Node's main
+    thread is one core. It is the same effect that made ae25e87 about 40 %
+    slower in #106 than in 9c's closing run (#94, `d36-main-ab`) on the same
+    CPU model string.
+  - **Not measured here:** whether the head passes the 500 ms criterion on a
+    machine where the web has CPU headroom. The next run says how ae25e87
+    fares on this same machine.
+- `d36-fase10-ref` (ABBABAAB of ae25e87, A, against the head 4c4f357, B,
+  2026-12-03 14:53–16:25 UTC, same container: `Intel(R) Xeon(R) Processor @
+  2.30GHz|2300MHz|4vCPU|16473296kB`, the reference machine's model, MHz and
+  vCPU, and its memory within 20 kB of the reference line's 16,473,316 kB;
+  commits 577a3a7, 5c3aa8a, 648f436, 94f3db5, da3b0c2,
+  1376e4e, 4147fc7 and afd2bb9; `d36-fase10-ref.tsv` and
+  `d36-fase10-ref-memory.tsv`). **The run does not count, and the head's
+  memory held in all four passes.**
+
+  | Pass | Tree | p95 steady | Median | Requests/s | Failed | Checks | Isolation | k6 exit | Web CPU | CPU per request | Web memory median | Memory in the 4 min hold, min → max | Samples at ≥ 100 % |
+  |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+  | 1 | A ae25e87 | 208 ms | 63 ms | 34.87 | 0 % | 100 % | 100 % | 0 | 82 % | 23.5 ms | 1,195 MiB | 1,189 → 1,212 MiB | 0 of 41 |
+  | 2 | B 4c4f357 | 3,587 ms | 1,983 ms | 33.26 | 0 % | 100 % | 100 % | 99 | 113 % | 34.0 ms | 384 MiB | 375 → 392 MiB | 29 of 41 |
+  | 3 | B 4c4f357 | 3,837 ms | 1,616 ms | 33.57 | 0 % | 100 % | 100 % | 99 | 110 % | 32.8 ms | 386 MiB | 370 → 397 MiB | 28 of 41 |
+  | 4 | A ae25e87 | 481 ms | 114 ms | 34.77 | 0 % | 100 % | 100 % | 0 | 96 % | 27.6 ms | 1,549 MiB | 1,526 → 1,796 MiB | 8 of 41 |
+  | 5 | B 4c4f357 | 1,870 ms | 498 ms | 34.32 | 0 % | 100 % | 100 % | 99 | 107 % | 31.2 ms | 380 MiB | 375 → 388 MiB | 23 of 41 |
+  | 6 | A ae25e87 | 341 ms | 85 ms | 34.84 | 0 % | 100 % | 100 % | 0 | 91 % | 26.1 ms | 988 MiB | 618 → 1,421 MiB | 3 of 41 |
+  | 7 | A ae25e87 | 692 ms | 93 ms | 34.69 | 0 % | 100 % | 100 % | 99 | 102 % | 29.4 ms | 692 MiB | 432 → 980 MiB | 14 of 41 |
+  | 8 | B 4c4f357 | 3,883 ms | 1,065 ms | 33.86 | 0 % | 100 % | 100 % | 99 | 112 % | 33.1 ms | 389 MiB | 382 → 397 MiB | 28 of 41 |
+
+  - **Validity: the run does not count.** D36's rule for the closing run is
+    that ae25e87 stays under 500 ms in its four passes; here it gave 208,
+    481, 341 and 692 ms, at 82–102 % web CPU and 23.5–29.4 ms of CPU per
+    request. In #106, on a container with the same model string, it gave 112 to
+    151 ms at 67–75 %. This container reports the reference machine's model,
+    MHz and vCPU and serves the same 34–35 requests/s with more web CPU per
+    request than the one of #106 (ae25e87: 23.5–29.4 ms in the table above
+    against 19.2–21.5 ms in `d36-fase10-ab.tsv`; web CPU % × 10 ÷
+    requests/s), so it is not the reference machine today, and the ABBABAAB
+    against ae25e87 is still owed. Its warm-ups (unmeasured): ae25e87 242,
+    388 and 560 ms; the head 1,643, 1,576 and 2,408 ms.
+  - **Memory, what the run does show.** The head's web memory held at
+    370–397 MiB in the 4 min hold of all four of its passes, after falling
+    to 90–95 MiB before k6 started in each; ae25e87, which keeps the retention chain, had medians
+    of 692–1,549 MiB and climbed through the hold of its passes (4: 1,526 → 1,796; 6: 618 →
+    1,421; 7: 432 → 980 MiB; pass 4 ended at 1,799). That difference is D60's; why ae25e87 grows
+    more here than in #106 (medians of 423–538 MiB there) is not measured.
+  - **p95, for the record.** ln(B/A) per pair +2.846, +2.076 (ABBA), +1.702,
+    +1.725 (BAAB); mean +2.087 (ratio 8.06); SD pooled within the A-first
+    pairs (+2.846, +1.725) and the B-first pairs (+2.076, +1.702) 0.591
+    (2 df, `analyze-ab.mjs`), SE 0.295;
+    95 % interval with t(2) = 4.303 +0.816 to +3.358. Both trees are past the
+    web's CPU knee here: the head spends 31.2–34.0 ms of CPU per request
+    against ae25e87's 23.5–29.4 ms, about 23 % more on average (ratio of
+    the means; 13 % to 45 % per pair), and at 33–34 requests/s the head's is more than one core.
+  - **What remains, for the user to decide.** The 500 ms criterion needs a
+    machine where ae25e87 serves (112–151 ms at 67–75 % in #106); the run
+    is repeated there, with the head's memory expected to hold as here. The
+    head's CPU per request (31–34 ms here; 20.6–22.4 ms for 4763e0b, its tree
+    without the fix, on the 2.10 GHz container) is the other half of the Phase 10 closing run's result, and
+    it is not this decision's scope: a CPU profile per route under the full
+    load, in its own pull request, would say which page carries it.
+
+**Status (2026-12-03, #107): memory resolved, CPU per request pending.** The
+memory growth is fixed (above): with the fix as measured (4c4f357, before
+stage 3) the web's memory held at 367–400 MiB in k6's 4 min at full load of
+all six passes on the 2.30 GHz container, after rising from about 90 MiB
+during the ramp. The current tree (72cb20f) had medians of 383 and 376 MiB
+in its two one-process passes of `d36-fase10-cluster.tsv`. The closing run on
+a machine that serves is still owed. The head's CPU per request was then measured
+on the same 2.30 GHz container, with k6, its VUs and its thresholds
+unchanged (files in `scripts/perf/results/`):
+- **CPU per route** (`route-cpu.sh` AB/BA, `d36-fase10-routes-ab.tsv`): the
+  head (72cb20f) costs 13.3 % (`/performance`) to 26.2 %
+  (`/employees?q=Empleado%201`) more web CPU per request than ae25e87, and
+  18.6 % more on the load test's page mix (28,627 → 33,801 and 27,557 →
+  32,839 µs in the two rounds). All 16 route-round differences have the same
+  sign.
+- **Profiles** (`d36-fase10-prof/`, `--cpu-prof` of `/employees`,
+  `/employees?q=Empleado%201` and `/dashboard`): busy CPU per request
+  26.2 → 36.6, 26.1 → 37.9 and 21.2 → 31.0 ms. On `/employees` (+10.4 ms)
+  the increase is in Next's app-page runtime (React render, RSC payload,
+  streaming: 6.3 → 10.9 ms), in Node's internals (6.5 → 9.0 ms:
+  AsyncLocalStorage propagation, promise hooks and microtasks, and writing
+  and encoding a response about 3× larger, 63,873 → 190,061 bytes), native code (+1.4 ms) and GC (+0.7 ms). The app's own
+  chunks grow 0.6–0.9 ms per route; zod and the rate limiter are in them
+  but cannot be told apart in the minified code. Middleware does not grow
+  (2.25–2.41 ms in both trees). The queries (`pg_stat_statements`) change:
+  the head runs 5 queries per request against 4 on `/employees`, and 7
+  against 4 on `/dashboard`. Counting every statement that runs once or more
+  per request (with `set_config`, and ae25e87's `BEGIN` and `COMMIT`), that
+  is 9 against 10 and 12 against 10. Besides `set_config` (4–5 per request
+  in the head, 4 in ae25e87), none runs twice in one request. The head adds
+  `rbp_context` (0.75–0.79 ms) and a PostgREST RPC call (1.92 ms on
+  `/employees`, 0.76 ms on `/dashboard`) to each request, plus
+  `rate_limit_consume` on `/dashboard`. Database time is 3.7
+  and 3.4 ms per request against 1.4 and 1.1 ms; that is not web CPU, though
+  the extra calls show in fetch (+0.37 to +0.76 ms). The extra bytes are D40's theme
+  CSS inlined twice (about 31 KB per page), the navigation rendered three
+  times and, on `/employees`, the responsive table's rows
+  (`html-summary.md`).
+- **D60's own cost** (`d36-fase10-d60-ab.tsv`, the head with and without
+  `materializeAbortReasonStacks()`): +0.3 % and −3.1 % on the mix in the two
+  rounds (mean −1.4 %), within the noise. Reading the stack is not the CPU increase.
+- **Versions** (npm registry, 2026-12-03, `d36-fase10-versions.md`; the
+  packages were compared, not run): Next 15.5.29, the last 15.x,
+  ships the same app-page runtimes and Flight server byte for byte. Next
+  16.5.0 keeps the same `cacheController.abort(Error(…))`. React 19.3.1 does
+  not change the Flight server that Next vendors. None of the versions
+  checked fixes the retention, so the wrapper stays.
+- **Two measured options** (local variants only, not applied):
+  - Serving the theme CSS as a static stylesheet changed nothing measurable
+    (`d36-fase10-theme-ab.tsv`, −1.2 % mean on the mix).
+  - Running the same image in 2 web processes (`node:cluster`,
+    `d36-fase10-cluster.tsv`, full run ABBA) gave a p95 of 120 and 85 ms
+    against 327 and 228 ms with one process (ln −1.002 and −0.990). The web
+    CPU was a little higher (98 and 86 % against 90 and 79 %): it does not
+    lower the CPU per request, it uses a second core. Memory went from about
+    380 to about 670 MiB.
+  - That changes the topology of D36's run and needs an explicit decision
+    in D36 before it counts for the closing criterion.
+- **Open:** which option to follow is the user's decision; the options, with
+  their cost, risk and effort, are in #107. The ABBABAAB against ae25e87 on
+  a machine that serves is still owed (D36). Phase 10 stays open. (Later:
+  it was run on 2026-12-04 with 2 web processes, D36's «Phase 10 closing
+  run with 2 web processes»; Phase 10 stays open until the user approves
+  #107.)
+- **Update (2026-12-04, #107): the user's choices.** First option a: the
+  three changes that remove the duplicates from the response (D40's theme
+  CSS once per page, one navigation tree in D41, and `/employees`' rows once
+  in the RSC payload), which stay. Measured with `route-cpu.sh` in combined AB/BA rounds against
+  ae25e87 (`d36-fase10-opa123-r1.tsv` and `-r2.tsv`, summary in
+  `d36-fase10-opa123-*-ab.tsv`): the mix's web CPU per request went from
+  +14.7 % before the change (31c98c7, a separate series) to +15.2 % after
+  the theme CSS, +16.0 % after the navigation and +5.1 % after the rows.
+  `/employees` and its two variants fell below ae25e87 (−6.6 to −10.0 %);
+  the other routes stayed +12.9 to +21.1 %. Option a alone does not bring
+  the CPU back. Then the web's 2 processes, the explicit decision this
+  status asked for: D36, «The user's decision (2026-12-03, #107)». The
+  patch of this decision runs in each process.
+
+**What D56 does not see.** The CI gate (D56) runs k6 with 75 users for a
+few minutes and compares with `main` on the same runner. This growth needs
+sustained load: D56's short run did not show it (within its limit on the
+push of #105, r 0.8263), and the closing run (`d36-fase10-ab`, #106)
+failed on that same head, 4763e0b. D56 measures a regression per request; it does
+not detect one that only appears under sustained load. The full run of
+RUNBOOK section 9 at each phase closing is what does, and its web memory
+column is part of the criterion since D36.
+
+**Roadmap:** Phase 10, «Verificación del criterio de cierre», point 2, and
+Phase 9c's pending item on the heap profile.
 
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 

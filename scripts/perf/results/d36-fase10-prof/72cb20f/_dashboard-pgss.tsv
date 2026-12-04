@@ -1,0 +1,40 @@
+900	712.6	0.792	900	SELECT public.rbp_context($1::uuid, $2::uuid) AS ctx
+900	680.4	0.756	900	WITH pgrst_source AS (SELECT "pgrst_call".* FROM (SELECT $1 AS json_data) pgrst_payload, LATERAL (SELECT "p_user_ids" FROM json_to_record(pgrst_payload.json_data) AS _("p_user_ids" uuid[]) LIMIT 1) pgrst_body , LATERAL "public"."talent_scores"("p_user_ids" := pgrst_body."p_user_ids") pgrst_call) SEL
+900	647.2	0.719	900	WITH pgrst_source AS ( SELECT "public"."users"."id", "public"."users"."first_name", "public"."users"."last_name", "public"."users"."email", "public"."users"."employee_id", "public"."users"."status", "public"."users"."hire_date", COALESCE( "users_ec_job_information_1"."users_ec_job_information_1", '[
+900	549.7	0.611	900	WITH pgrst_source AS ( SELECT "public"."performance_goals".* FROM "public"."performance_goals" WHERE "public"."performance_goals"."user_id" = $1 ORDER BY "public"."performance_goals"."created_at" DESC LIMIT $2 OFFSET $3 ) SELECT null::bigint AS total_result_set, pg_catalog.count(_postgrest_t) AS
+900	217.8	0.242	900	SELECT public.rate_limit_consume( $1, $2, $3::int, $4::int, $5::uuid ) AS retry_after
+900	145.3	0.161	900	WITH pgrst_source AS ( SELECT "public"."users"."id", "public"."users"."tenant_id", "public"."users"."position_id" FROM "public"."users" WHERE "public"."users"."auth_uid" = $1 LIMIT $2 OFFSET $3 ) SELECT null::bigint AS total_result_set, pg_catalog.count(_postgrest_t) AS page_total, coalesce(json
+4512	122.8	0.027	4512	select set_config('search_path', $1, true), set_config($2, $3, true), set_config('role', $4, true), set_config('request.jwt.claims', $5, true), set_config('request.method', $6, true), set_config('request.path', $7, true), set_config('request.headers', $8, true), set_config('request.cookies', $9, tru
+900	19.1	0.021	900	WITH pgrst_source AS ( SELECT "public"."workflow_request_assignees"."request_id", "public"."workflow_request_assignees"."step_position", "public"."workflow_request_assignees"."created_at" FROM "public"."workflow_request_assignees" WHERE "public"."workflow_request_assignees"."user_id" = $1 AND "pub
+40	6.7	0.167	40	select "public"."custom_access_token_hook"($1)
+13	6.5	0.503	0	SELECT id, expired FROM public.notification_outbox_claim($1)
+40	4.6	0.115	40	INSERT INTO "sessions" ("aal", "created_at", "factor_id", "id", "ip", "not_after", "oauth_client_id", "refresh_token_counter", "refresh_token_hmac_key", "refreshed_at", "scopes", "tag", "updated_at", "user_agent", "user_id") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+40	4.5	0.112	40	INSERT INTO "refresh_tokens" ("created_at", "instance_id", "parent", "revoked", "session_id", "token", "updated_at", "user_id") VALUES ($1, $2, $3, $4, $5, $6, $7, $8) returning id
+40	3.1	0.078	40	INSERT INTO mfa_amr_claims(id, session_id, created_at, updated_at, authentication_method) values ($1, $2, $3, $4, $5) ON CONFLICT ON CONSTRAINT mfa_amr_claims_session_id_authentication_method_pkey DO UPDATE SET updated_at = $6
+40	2.8	0.071	40	UPDATE "users" AS users SET "last_sign_in_at" = $1, "updated_at" = $2 WHERE users.id = $3
+40	1.9	0.047	40	INSERT INTO "audit_log_entries" ("created_at", "id", "instance_id", "ip_address", "payload") VALUES ($1, $2, $3, $4, $5)
+40	1.8	0.044	40	SELECT users.aud, users.banned_until, users.confirmation_sent_at, users.confirmation_token, users.confirmed_at, users.created_at, users.deleted_at, users.email, users.email_change, users.email_change_confirm_status, users.email_change_sent_at, users.email_change_token_current, users.email_change_tok
+12	1.7	0.145	12	WITH pgrst_source AS ( SELECT "public"."tenants"."id", "public"."tenants"."suspended_at" FROM "public"."tenants" WHERE "public"."tenants"."id" = $1 LIMIT $2 OFFSET $3 ) SELECT null::bigint AS total_result_set, pg_catalog.count(_postgrest_t) AS page_total, coalesce(json_agg(_postgrest_t), '[]') A
+13	1.2	0.091	13	UPDATE pgboss.version SET flow_on = pgboss.job_now() WHERE EXTRACT( $1 FROM (pgboss.job_now() - COALESCE(flow_on, pgboss.job_now() - interval $2) ) ) >= $3 RETURNING $4
+1	1.2	1.154	1	SELECT t.relname as name, s.n_live_tup as "liveTuples", s.n_dead_tup as "deadTuples", (extract($1 from GREATEST(s.last_autovacuum, s.last_vacuum)) * $2)::float8 as "lastVacuum", extract($3 from (now() - GREATEST(s.last_autovacuum, s.last_vacuum)))::int as "vacuumAgeSeconds", 
+15	1.0	0.065	75	SELECT q.name, q.policy, q.retry_limit as "retryLimit", q.retry_delay as "retryDelay", q.retry_backoff as "retryBackoff", q.retry_delay_max as "retryDelayMax", q.expire_seconds as "expireInSeconds", q.retention_seconds as "retentionSeconds", q.de
+40	0.9	0.023	40	SELECT identities.created_at, identities.email, identities.id, identities.identity_data, identities.last_sign_in_at, identities.provider, identities.provider_id, identities.updated_at, identities.user_id FROM identities AS identities WHERE user_id = $1
+40	0.9	0.022	40	SELECT mfa_amr_claims.authentication_method, mfa_amr_claims.created_at, mfa_amr_claims.id, mfa_amr_claims.session_id, mfa_amr_claims.updated_at FROM mfa_amr_claims AS mfa_amr_claims WHERE session_id = $1
+40	0.9	0.022	40	SELECT sessions.aal, sessions.created_at, sessions.factor_id, sessions.id, sessions.ip, sessions.not_after, sessions.oauth_client_id, sessions.refresh_token_counter, sessions.refresh_token_hmac_key, sessions.refreshed_at, sessions.scopes, sessions.tag, sessions.updated_at, sessions.user_agent, sessi
+93	0.5	0.005	0	WITH next AS ( SELECT j.id FROM pgboss.job_common j WHERE j.name = $1 AND j.state < $2 AND NOT j.blocked AND j.start_after <= pgboss.job_now() ORDER BY j.priority desc, j.created_on LIMIT $3 FOR 
+2	0.5	0.230	2	INSERT INTO pgboss.instance (id, name, host, pid, version, node_version, heartbeat_seconds, supervise, schedule, migrate, persist_queue_stats, persist_warnings, pool_max, pool_total, pool_idle, pool_waiting, workers, metrics, config, application_name, started_on, heartbeat_on) VALUES
+1	0.4	0.397	5	WITH lock AS MATERIALIZED (SELECT pg_try_advisory_xact_lock(($1 || encode(sha224((current_database() || $2)::bytea), $3))::bit(64)::bigint) AS got), released AS ( UPDATE pgboss.queue SET monitor_claim_on = $4 FROM ( SELECT name FROM pgboss.queue WHERE name = A
+40	0.3	0.008	0	set local statement_timeout TO '2000'
+31	0.3	0.009	0	WITH next AS ( SELECT j.id FROM pgboss.job_common j WHERE j.name = $1 AND j.state < $2 AND NOT j.blocked AND j.start_after <= pgboss.job_now() ORDER BY j.priority desc, j.created_on LIMIT $3 FOR 
+40	0.3	0.007	0	SELECT mfa_factors.created_at, mfa_factors.factor_type, mfa_factors.friendly_name, mfa_factors.id, mfa_factors.last_challenged_at, mfa_factors.last_webauthn_challenge_data, mfa_factors.phone, mfa_factors.secret, mfa_factors.status, mfa_factors.updated_at, mfa_factors.user_id, mfa_factors.web_authn_a
+120	0.2	0.002	0	deallocate $1
+1	0.2	0.185	5	WITH due AS ( SELECT name FROM pgboss.queue WHERE name = ANY($1::text[]) AND EXTRACT( $2 FROM (pgboss.job_now() - COALESCE(monitor_claim_on, monitor_on, pgboss.job_now() - interval $3) ) ) >= $4 ORDER BY name FOR NO KEY UPDATE SKIP LOCKED ) UPDATE pgboss.queue
+1	0.2	0.172	1	SELECT * FROM public.tenant_module_flags($1::uuid)
+13	0.1	0.010	13	WITH locked_parents AS ( SELECT j.name, j.id FROM pgboss.job_common j WHERE j.blocking AND j.state = $2 AND j.name = ANY($1::text[]) ORDER BY j.name, j.id FOR UPDATE OF j SKIP LOCKED LIMIT $3 ), decremented AS ( SELECT d.child_name, d
+40	0.1	0.002	0	set local statement_timeout TO default
+1	0.1	0.086	0	DELETE FROM pgboss.instance WHERE id IN ( SELECT id FROM pgboss.instance WHERE id IN ( SELECT id FROM ( SELECT id, row_number() OVER (ORDER BY started_on DESC, id DESC) as n FROM pgboss.instance WHERE $1 AND (stopped_on IS NOT NULL OR heartbeat_o
+3	0.1	0.029	0	SET LOCAL lock_timeout = 30000
+1	0.1	0.085	0	WITH due AS ( SELECT name FROM pgboss.queue WHERE name = ANY($1::text[]) AND EXTRACT( $2 FROM (pgboss.job_now() - COALESCE(maintain_on, pgboss.job_now() - interval $3) ) ) >= $4 ORDER BY name FOR NO KEY UPDATE SKIP LOCKED ) UPDATE pgboss.queue SET maintain
+40	0.1	0.002	0	commit
+40	0.1	0.002	0	begin
+13	0.1	0.005	13	SELECT $1

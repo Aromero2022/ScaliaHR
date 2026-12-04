@@ -7,6 +7,7 @@ import http from "k6/http";
 import encoding from "k6/encoding";
 import exec from "k6/execution";
 import { check } from "k6";
+import { Trend } from "k6/metrics";
 import { SharedArray } from "k6/data";
 
 const BASE_URL = __ENV.BASE_URL ?? "http://localhost:3000";
@@ -19,6 +20,8 @@ const RATE = Number(__ENV.RATE || 15);
 const DURATION = __ENV.DURATION ?? "60s";
 const SESSIONS = Number(__ENV.SESSIONS || 40);
 const ACCOUNTS_FILE = __ENV.ACCOUNTS ?? "/out/accounts.json";
+// Bytes of each page response body, for the bytes per response of route-cpu.sh.
+const pageBytes = new Trend("page_bytes");
 const ACCOUNTS = new SharedArray("accounts", () => JSON.parse(open(ACCOUNTS_FILE)).accounts);
 const PASSWORD = new SharedArray("password", () => [JSON.parse(open(ACCOUNTS_FILE)).password])[0];
 
@@ -28,7 +31,7 @@ export const options = {
   },
   summaryTrendStats: ["avg", "med", "p(90)", "p(95)", "p(99)", "max"],
   // Listed in the summary only.
-  thresholds: { "http_req_duration{kind:page}": ["max>=0"], "http_reqs{kind:page}": ["count>=0"], "checks{check:status 200}": ["rate>=0"] },
+  thresholds: { "http_req_duration{kind:page}": ["max>=0"], "http_reqs{kind:page}": ["count>=0"], "checks{check:status 200}": ["rate>=0"], page_bytes: ["avg>=0"] },
 };
 
 // The session cookie as @supabase/ssr writes it: chunks of 3180 characters, as
@@ -60,6 +63,9 @@ export default function (data) {
   const cookies = data.sessions[exec.scenario.iterationInTest % data.sessions.length];
   const jar = http.cookieJar();
   for (const [name, value] of Object.entries(cookies)) jar.set(BASE_URL, name, value);
-  const res = http.get(`${BASE_URL}${ROUTE}`, { redirects: 0, tags: { kind: "page" } });
+  const res = http.get(`${BASE_URL}${ROUTE}`, { redirects: 0, responseType: "binary", tags: { kind: "page" } });
   check(res, { "status 200": (r) => r.status === 200 });
+  // The body as k6 hands it over, decompressed: what the server rendered, not what crossed the network.
+  // Only answers that count (200 with a body); a failed one is not a small page.
+  if (res.status === 200 && res.body && res.body.byteLength > 0) pageBytes.add(res.body.byteLength);
 }

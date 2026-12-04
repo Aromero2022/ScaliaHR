@@ -1,0 +1,56 @@
+# d36-fase10-close: checks on the head's stack (a31d19e, WEB_PROCESSES=2), local only.
+# Run after the last measured pass (p8-B) on the same container, from 16:02 UTC on 2026-12-04.
+
+## 1. D60's patch in each process (Node's inspector: SIGUSR1 to one process at a time, one Runtime.evaluate, then inspector.close())
+# Evaluated in each process: [process.pid, process.title, Symbol.for("scaliahr.d60.materializeAbortReasonStacks") in AbortController.prototype.abort]
+node v22.23.5; web processes (children of the primary): 14 15 
+pid 1: [pid title d60] = 1 node false
+pid 14: [pid title d60] = 14 next-server (v15.5.28) true
+pid 15: [pid title d60] = 15 next-server (v15.5.28) true
+
+# Node's own lines in the container log while it ran (the 4 'address already in use' lines came between the first
+# inspector's opening and its attachment; they carry no pid, so which process printed them, and what tried to open the
+# port again, is not measured; each evaluation reports the pid it ran in):
+Debugger listening on ws://127.0.0.1:9229/ddf5144b-adcf-4599-8b4b-6ce345abcde6
+Starting inspector on 127.0.0.1:9229 failed: address already in use
+Starting inspector on 127.0.0.1:9229 failed: address already in use
+Starting inspector on 127.0.0.1:9229 failed: address already in use
+Starting inspector on 127.0.0.1:9229 failed: address already in use
+Debugger attached.
+Debugger listening on ws://127.0.0.1:9229/12ba79a5-34c6-43d4-abf6-f53a4d8d659b
+Debugger attached.
+Debugger listening on ws://127.0.0.1:9229/f9caf063-e91d-45db-9249-fcda1d125a02
+Debugger attached.
+
+## 2. pid on the app's JSON lines: PostgREST stopped (RUNBOOK section 9), pages with a session (the times of the stop and start were not recorded)
+with PostgREST up: 200
+with PostgREST stopped: 404 404 404 404
+web processes: 14 15
+4 tenant.access_lookup lines; pids: [15,14,15,14]; every pid is a web process: true; distinct: 2
+with PostgREST up again: 200
+{"time":"2026-12-04T16:03:13.251Z","level":"error","event":"tenant.access_lookup","pid":15}
+{"time":"2026-12-04T16:04:06.232Z","level":"error","event":"tenant.access_lookup","pid":14}
+{"time":"2026-12-04T16:04:06.236Z","level":"error","event":"tenant.access_lookup","pid":15}
+{"time":"2026-12-04T16:04:06.238Z","level":"error","event":"tenant.access_lookup","pid":14}
+
+## 3. Stop (docker stop scaliahr-web-1)
+before: 3 host processes in the container's cgroup (the primary and 2 Next processes)
+docker stop: 0.2 s, exit code 0, OOMKilled false
+{"time":"2026-12-04T16:04:16.829Z","level":"info","event":"web.stopping","pid":1,"signal":"SIGTERM","processes":2}
+{"time":"2026-12-04T16:04:16.854Z","level":"info","event":"web.process_stopped","pid":1,"workerPid":15,"code":0,"signal":null}
+{"time":"2026-12-04T16:04:16.858Z","level":"info","event":"web.process_stopped","pid":1,"workerPid":14,"code":0,"signal":null}
+after: none of the 3 host processes alive; web processes left on the host (next-server, cluster.cjs, server.js): 0
+
+## 4. Lifecycle lines of the head's three containers during the run (no web.process_exited in any)
+# container 7c25eeb2f23a
+{"time":"2026-12-04T14:37:33.004Z","level":"info","event":"web.starting","pid":1,"processes":2}
+{"time":"2026-12-04T14:37:33.008Z","level":"info","event":"web.process_started","pid":1,"workerPid":13}
+{"time":"2026-12-04T14:37:33.013Z","level":"info","event":"web.process_started","pid":1,"workerPid":14}
+# container e8813e4b36ba
+{"time":"2026-12-04T15:12:51.223Z","level":"info","event":"web.starting","pid":1,"processes":2}
+{"time":"2026-12-04T15:12:51.229Z","level":"info","event":"web.process_started","pid":1,"workerPid":14}
+{"time":"2026-12-04T15:12:51.231Z","level":"info","event":"web.process_started","pid":1,"workerPid":15}
+# container 78f81a9e1d7a
+{"time":"2026-12-04T15:48:09.622Z","level":"info","event":"web.starting","pid":1,"processes":2}
+{"time":"2026-12-04T15:48:09.628Z","level":"info","event":"web.process_started","pid":1,"workerPid":14}
+{"time":"2026-12-04T15:48:09.633Z","level":"info","event":"web.process_started","pid":1,"workerPid":15}

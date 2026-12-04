@@ -1,0 +1,8 @@
+# ABBA de la opción c (D36): 72cb20f con 1 proceso (A) contra la misma imagen con 2 procesos por node:cluster (B, 72cb20f-c2, d36-fase10-cluster/); corrida completa de D36 sin cambios en k6, VUs ni umbrales; pasadas en d36-fase10-cluster.tsv; máquina Intel(R) Xeon(R) Processor @ 2.30GHz|4vCPU. Evidencia para la Fase 23 (réplicas): no se adopta y la topología de D36 (un web de un proceso) no cambia.
+metric	A r1	B r1	A r2	B r2	ln(B/A) r1	ln(B/A) r2	mean ln	B/A (exp mean ln)
+p95_ms	327.25	120.15	228.4	84.86	-1.002	-0.990	-0.996	0.369
+med_ms	81.29	48.94	58.75	40.33	-0.507	-0.376	-0.442	0.643
+web_cpu_pct	90	98	79	86	0.085	0.085	0.085	1.089
+web_mem_median_mib	383	668	376	678	0.556	0.590	0.573	1.773
+requests_per_s	34.85	34.78	34.86	34.88	-0.002	0.001	-0.001	0.999
+# 4 pasadas: sin intervalo t (analyze-ab.mjs pide 8). Fallas 0.000 %, checks y aislamiento 100 % y salida de k6 0 en las cuatro.

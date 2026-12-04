@@ -1,0 +1,11 @@
+sample Immediate #164167: closure: { feedback_cell(internal)→code:system / FeedbackCell; shared(internal)→code:(shared function info); context(internal)→object:system / Context; code(internal)→code:(CompileLazy builtin code) }
+   shared(internal) → code:(shared function info): name_or_scope_info(internal)→code:system / ScopeInfo; script(internal)→code:/app/apps/web/node_modules/next/dist/compiled/next-server/app-page.runtime.prod.js; function_data(internal)→code:(BASELINE code); raw_outer_scope_info_or_feedback_metadata(internal)→code:system / FeedbackMetadata
+   context(internal) → object:system / Context: e(context)→object:nL; scope_info(internal)→code:system / ScopeInfo; previous(internal)→object:system / Context; map(internal)→object shape:system / Map
+sample Immediate #164168: closure: { feedback_cell(internal)→code:system / FeedbackCell; shared(internal)→code:(shared function info); context(internal)→object:system / Context; code(internal)→code:(CompileLazy builtin code) }
+   shared(internal) → code:(shared function info): name_or_scope_info(internal)→code:system / ScopeInfo; script(internal)→code:node:internal/deps/undici/undici; function_data(internal)→code:(BASELINE code); raw_outer_scope_info_or_feedback_metadata(internal)→code:system / FeedbackMetadata
+   context(internal) → object:system / Context: client(context)→object:Client; scope_info(internal)→code:system / ScopeInfo; previous(internal)→object:system / Context; map(internal)→object shape:system / Map
+
+23029 Immediates; _onImmediate targets (top 10):
+  22979	hidden:system / Oddball { [0]→string:null; [1]→string:object }
+  49	closure: { feedback_cell(internal)→code:system / FeedbackCell; shared(internal)→code:(shared function info); context(internal)→object:system / Context; code(internal)→code:(CompileLazy builtin code) }
+  1	closure: { feedback_cell(internal)→code:system / FeedbackCell; shared(internal)→code:(shared function info); context(internal)→object:system / Context; code(internal)→code:(PromiseCapabilityDefaultResolve builtin code) }

@@ -1,0 +1,11 @@
+total	83211
+inline RSC payload (self.__next_f.push)	36878	14 scripts
+other scripts	3559
+markup (HTML without scripts)	42774
+  class attributes in markup	10781
+  <svg> in markup	12351	24 svg
+  <a href> in markup	19
+  <template> (Suspense boundaries)	2
+  hidden <div hidden id=S:> (streamed segments)	2
+  <nav> blocks in markup	19362	6961 + 8521 + 3880
+  role=dialog in markup	0

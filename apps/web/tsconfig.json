@@ -46,6 +46,7 @@
     "**/*.ts",
     "**/*.tsx",
     "next-env.d.ts",
+    "runtime/**/*.cjs",
     "src/**/*.ts",
     "src/**/*.tsx",
     ".next/types/**/*.ts"

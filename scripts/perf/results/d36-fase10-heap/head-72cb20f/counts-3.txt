@@ -1,0 +1,60 @@
+== start
+nodes=428881 self_MiB=40.4
+KEY	object:Immediate=0	object:Promise=49	object:ServerResponse=1	object:IncomingMessage=1	object:URL=3	object:ReadableByteStreamController=1	object:_HeadersList=2	native:system / JSArrayBufferData=245	object:Object=22694	(string)=67462	closure:native_bind=1080	object:system / Context=11213	object:O=0	object:i=29
+
+Top 14 by self size:
+(string)	12.4 MiB	67462
+(code)	11.2 MiB	137728
+object shape	4.6 MiB	50024
+array:(object properties)	1.8 MiB	3238
+hidden	1.4 MiB	38205
+array:	1.4 MiB	3185
+object:Object	1.1 MiB	22694
+array:(object elements)	1.0 MiB	7994
+object:system / Context	0.7 MiB	11213
+closure:	0.4 MiB	7245
+object:Array	0.4 MiB	12477
+closure:get	0.2 MiB	4249
+native:system / JSArrayBufferData	0.2 MiB	245
+closure:set	0.1 MiB	2386
+
+== t90
+nodes=602177 self_MiB=63.2
+KEY	object:Immediate=38	object:Promise=3403	object:ServerResponse=30	object:IncomingMessage=30	object:URL=241	object:ReadableByteStreamController=316	object:_HeadersList=290	native:system / JSArrayBufferData=619	object:Object=43102	(string)=84497	closure:native_bind=5084	object:system / Context=17456	object:O=373	object:i=58
+
+Top 14 by self size:
+(code)	22.6 MiB	179126
+(string)	15.5 MiB	84497
+object shape	5.3 MiB	58849
+array:(object properties)	2.6 MiB	5791
+array:	2.5 MiB	6155
+hidden	2.4 MiB	51654
+object:Object	2.1 MiB	43102
+array:(object elements)	1.4 MiB	12799
+object:system / Context	1.0 MiB	17456
+native:system / JSArrayBufferData	0.8 MiB	619
+closure:	0.8 MiB	13857
+object:Array	0.6 MiB	20154
+closure:get	0.3 MiB	4940
+closure:native_bind	0.2 MiB	5084
+
+== t150
+nodes=627116 self_MiB=65.8
+KEY	object:Immediate=95	object:Promise=4002	object:ServerResponse=33	object:IncomingMessage=33	object:URL=261	object:ReadableByteStreamController=384	object:_HeadersList=311	native:system / JSArrayBufferData=820	object:Object=48567	(string)=88120	closure:native_bind=5503	object:system / Context=18446	object:O=505	object:i=61
+
+Top 14 by self size:
+(code)	23.5 MiB	180995
+(string)	15.7 MiB	88120
+object shape	5.3 MiB	58836
+array:	2.8 MiB	7126
+array:(object properties)	2.7 MiB	6068
+hidden	2.6 MiB	53634
+object:Object	2.4 MiB	48567
+array:(object elements)	1.5 MiB	13635
+object:system / Context	1.1 MiB	18446
+closure:	0.8 MiB	15144
+native:system / JSArrayBufferData	0.8 MiB	820
+object:Array	0.7 MiB	22074
+closure:get	0.3 MiB	4962
+closure:native_bind	0.3 MiB	5503
+

@@ -6,6 +6,7 @@ const out = vi.spyOn(console, "log").mockImplementation(() => {});
 const err = vi.spyOn(console, "error").mockImplementation(() => {});
 afterEach(() => {
   vi.clearAllMocks();
+  vi.unstubAllEnvs();
   setErrorReporter(jsonLogReporter);
 });
 
@@ -35,6 +36,18 @@ describe("JSON logger (D27)", () => {
   it("omits ids that are unknown", () => {
     log("info", "boot");
     expect(Object.keys(lastLine(out)).sort()).toEqual(["event", "level", "time"]);
+  });
+
+  it("carries the id of the web process that runtime/cluster.cjs set (D36)", () => {
+    vi.stubEnv("WEB_PROCESS_ID", "4321");
+    log("info", "employees.listed", {}, { requestId: "r-1" });
+    expect(lastLine(out)).toEqual({ time: expect.any(String), level: "info", event: "employees.listed", pid: 4321, requestId: "r-1" });
+  });
+
+  it.each(["", "abc", "0", "-5", "2.5"])("leaves the id out when WEB_PROCESS_ID is %j", (value) => {
+    vi.stubEnv("WEB_PROCESS_ID", value);
+    log("info", "boot");
+    expect(lastLine(out)).not.toHaveProperty("pid");
   });
 });
 

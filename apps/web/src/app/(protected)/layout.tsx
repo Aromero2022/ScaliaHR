@@ -5,7 +5,7 @@ import type { ModuleFlags } from "@/lib/tenant/module-flags";
 import { canMany } from "@/lib/authz/can";
 import { NAV_ITEMS, filterNavByFlags } from "@/lib/navigation/nav-config";
 import { SIDEBAR_COOKIE, isSidebarCollapsed } from "@/lib/navigation/shell";
-import { DockNav, RailNav, SidebarNav, SignOutButton, type ShellNavItem } from "@/components/navigation/app-navigation";
+import { AppNavigation, SignOutButton, type ShellNavItem } from "@/components/navigation/app-navigation";
 import { CommandPalette } from "@/components/navigation/command-palette";
 import { ReloadNotice } from "@/components/navigation/reload-notice";
 import { CurrentUserUnavailable, getCurrentUser, type CurrentUser } from "@/lib/auth/current-user";
@@ -80,15 +80,15 @@ export default async function ProtectedLayout({
         <div className="ml-auto flex items-center gap-2">
           {/* 9c PR 6b: ⌘K over the menu's destinations; people only for who can open the directory. */}
           <CommandPalette items={items} people={items.some((item) => item.href === "/employees")} />
-          {/* Under 768 px the dock has no room for it; the rail and the sidebar carry their own. */}
+          {/* Under 768 px the dock has no room for it; from md the navigation carries it. */}
           <div className="md:hidden">
             <SignOutButton iconOnly tooltipSide="below" />
           </div>
         </div>
       </header>
       <div className="flex">
-        <SidebarNav items={items} initialCollapsed={collapsed} />
-        <RailNav items={items} />
+        {/* D41: one navigation; under md the CSS fixes it to the bottom as the dock. */}
+        <AppNavigation items={items} initialCollapsed={collapsed} />
         <main
           id="contenido"
           tabIndex={-1}
@@ -97,7 +97,6 @@ export default async function ProtectedLayout({
           {children}
         </main>
       </div>
-      <DockNav items={items} />
     </div>
     </ToastProvider>
     </MotionProvider>

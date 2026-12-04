@@ -1,16 +1,22 @@
-// D44: the D41 navigation in the production image. Under 768 px the dock has
-// at most 5 entries and "Más" opens the rest in a modal dialog that works with
-// the keyboard alone; from 768 px the rail, and from 1280 px the sidebar.
+// D44: the D41 navigation in the production image. One <nav> in the page, laid
+// out by CSS: under 768 px the dock has at most 5 entries and "Más" opens the
+// rest in a modal dialog that works with the keyboard alone; from 768 px the
+// rail, and from 1280 px the sidebar.
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoWcagViolations } from "./support/axe";
 import { artifactsDir, storageStatePath } from "./support/env";
 import { THEMES, setTheme, openProtected, watchPage, type Role } from "./support/pages";
 
-const visibleNavs = (page: Page) =>
-  page.getByRole("navigation", { name: "Principal" }).evaluateAll((navs) =>
-    navs.filter((n) => getComputedStyle(n).display !== "none").map((n) => (n.className.includes("fixed") ? "dock" : n.hasAttribute("data-collapsed") ? "sidebar" : "rail")),
+/** The layout of each "Principal" navigation in the page (there is one): fixed to the bottom, the dock; with its collapse button shown, the sidebar. */
+const visibleNavs = async (page: Page) => {
+  await expect(page.locator('nav[aria-label="Principal"]'), "one navigation in the DOM, shown or not").toHaveCount(1);
+  return page.getByRole("navigation", { name: "Principal" }).evaluateAll((navs) =>
+    navs
+      .filter((n) => getComputedStyle(n).display !== "none")
+      .map((n) => (getComputedStyle(n).position === "fixed" ? "dock" : n.querySelector("button[aria-controls]")?.checkVisibility() ? "sidebar" : "rail")),
   );
+};
 
 for (const role of ["empleada", "admin"] as const satisfies readonly Role[]) {
   test.describe(`navegación (${role})`, () => {
@@ -23,13 +29,21 @@ for (const role of ["empleada", "admin"] as const satisfies readonly Role[]) {
       expect(await visibleNavs(page)).toEqual(["dock"]);
 
       const dock = page.getByRole("navigation", { name: "Principal" }).filter({ has: page.getByRole("button", { name: "Más" }) });
-      const entries = dock.locator(":scope > ul > li > :is(a, button)");
+      const entries = dock.locator(":scope > ul > li > :is(a, button):visible");
       expect(await entries.count()).toBe(5);
       for (const box of await entries.evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ w: r.width, h: r.height })))) {
         expect(box.w).toBeGreaterThanOrEqual(44);
         expect(box.h).toBeGreaterThanOrEqual(44);
       }
       await expect(dock.getByRole("link", { name: "Inicio" })).toHaveAttribute("aria-current", "page");
+      // Under md each entry is named by its short label; the full one is display:none.
+      await expect(dock.getByRole("link", { name: "Perfil", exact: true })).toBeVisible();
+      await expect(dock.getByRole("link", { name: "Mi perfil", exact: true })).toHaveCount(0);
+      // The skip link is still the first stop and takes the focus past the dock to the content (D41, WCAG 2.4.1).
+      await page.keyboard.press("Tab");
+      await expect(page.getByRole("link", { name: "Saltar al contenido" })).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(page.locator("main#contenido")).toBeFocused();
 
       const more = dock.getByRole("button", { name: "Más" });
       await more.focus();
@@ -76,10 +90,14 @@ for (const role of ["empleada", "admin"] as const satisfies readonly Role[]) {
       await page.setViewportSize({ width: 768, height: 1024 });
       await openProtected(page, "/dashboard");
       expect(await visibleNavs(page)).toEqual(["rail"]);
+      // From md the full label names each entry (visually hidden on the rail).
+      const principal = page.getByRole("navigation", { name: "Principal" });
+      await expect(principal.getByRole("link", { name: "Mi perfil", exact: true })).toHaveCount(1);
 
       await page.setViewportSize({ width: 1280, height: 800 });
       await openProtected(page, "/dashboard");
       expect(await visibleNavs(page)).toEqual(["sidebar"]);
+      await expect(principal.getByRole("link", { name: "Mi perfil", exact: true })).toBeVisible();
       const sidebar = page.locator("nav[data-collapsed]");
       const toggle = sidebar.getByRole("button", { name: "Contraer menú" });
       await toggle.focus();
@@ -96,6 +114,47 @@ for (const role of ["empleada", "admin"] as const satisfies readonly Role[]) {
 }
 
 /**
+ * D60 (#107, option a): the one navigation follows the width without a reload.
+ * Its tooltips are added after hydration where an entry shows its icon only
+ * (the rail and the collapsed sidebar) and dropped where it shows text (the dock, the expanded sidebar);
+ * the "Más" dialog belongs to the dock, so widening the window closes it and
+ * the page scrolls again.
+ */
+test.describe("navegación al cambiar de ancho sin recargar", () => {
+  test.use({ storageState: async ({}, provide) => provide(storageStatePath("admin")) });
+
+  test("tooltips solo en el rail y «Más» se cierra al pasar a 768 px", async ({ page }) => {
+    const problems = watchPage(page);
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await openProtected(page, "/dashboard");
+    const principal = page.getByRole("navigation", { name: "Principal" });
+    const profile = principal.locator('a[href="/profile"]');
+    await expect(profile).toHaveAttribute("aria-describedby", /.+/);
+
+    await page.setViewportSize({ width: 360, height: 800 });
+    await expect(profile).not.toHaveAttribute("aria-describedby");
+    await expect(principal.locator('[role="tooltip"]')).toHaveCount(0);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(page.locator("nav[data-collapsed]")).toHaveAttribute("data-collapsed", "0");
+    await expect(profile).not.toHaveAttribute("aria-describedby");
+
+    await page.setViewportSize({ width: 360, height: 800 });
+    await principal.getByRole("button", { name: "Más" }).click();
+    const dialog = page.getByRole("dialog", { name: "Más secciones" });
+    await expect(dialog).toBeVisible();
+    // The dialog locks and unlocks the scroll in an effect, which React runs after
+    // the DOM change when a width change (not a click) closes it: wait for it.
+    const overflow = () => page.evaluate(() => document.body.style.overflow);
+    await expect.poll(overflow).toBe("hidden");
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(overflow).toBe("");
+    await expect(profile).toHaveAttribute("aria-describedby", /.+/);
+    expect(problems()).toEqual([]);
+  });
+});
+
+/**
  * 9c PR 6b: icon-only navigation (the collapsed sidebar at 1280 px and the
  * rail at 768 px) with the root font size at 200 %. Every entry can be reached
  * with Tab and is inside the window once focused (the list scrolls in its own
@@ -108,7 +167,7 @@ test.describe("navegación de solo íconos con el texto al 200 %", () => {
 
   for (const layout of [
     { name: "sidebar contraído", width: 1280, height: 800, nav: "nav[data-collapsed]" },
-    { name: "rail", width: 768, height: 1024, nav: "nav:not([data-collapsed]):not(.fixed)" },
+    { name: "rail", width: 768, height: 1024, nav: 'nav[aria-label="Principal"]' },
   ] as const) {
     test(`${layout.name} a ${layout.width} px`, async ({ page }) => {
       const problems = watchPage(page);
@@ -119,7 +178,8 @@ test.describe("navegación de solo íconos con el texto al 200 %", () => {
       });
       const nav = page.locator(layout.nav);
       await expect(nav).toBeVisible();
-      const controls = nav.locator("a, button:not([aria-controls])");
+      // What this width shows: not the dock's "Más" nor, on the rail, the collapse button.
+      const controls = nav.locator("a:visible, button:visible:not([aria-controls])");
 
       // Tab reaches every entry, each one inside the window once focused, with its tooltip shown.
       // The tooltip follows keyboard focus (:focus-visible), so the first entry is reached with the keyboard.

@@ -1,0 +1,13 @@
+decoded bytes	88690	52 rows
+15784	11:T3aef,:root{--theme-font-sans:var(--font-inter), ui-sans-serif, system-ui, sans-serif;--theme-radius-xs:0.125rem;--theme-radius-sm:0.25rem;--theme-radius-md:
+4321	6:["$","div",null,{"className":"space-y-6","children":[["$","div",null,{"className":"flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between","childr
+3392	3:["$","$L14",null,{"children":["$","$L15",null,{"children":[["$","$L16",null,{}],["$","div",null,{"className":"min-h-dvh bg-canvas","children":[["$","a",null,{
+2872	22:["$","div","da27a297-036d-48fa-9770-f33875c50961",{"role":"row","className":"relative space-y-3 px-4 py-4 md:table-row md:p-0 md:transition md:hover:bg-surfa
+2872	23:["$","div","bcf710cf-4099-4fc5-9887-f937548dbbe5",{"role":"row","className":"relative space-y-3 px-4 py-4 md:table-row md:p-0 md:transition md:hover:bg-surfa
+2870	21:["$","div","a8765703-1864-4967-b3bd-29e5132976a7",{"role":"row","className":"relative space-y-3 px-4 py-4 md:table-row md:p-0 md:transition md:hover:bg-surfa
+2870	24:["$","div","1c12b8c1-63c3-49fd-a164-15e1f4d95a05",{"role":"row","className":"relative space-y-3 px-4 py-4 md:table-row md:p-0 md:transition md:hover:bg-surfa
+2870	25:["$","div","27e729c1-4a8d-4e5a-bf2d-951043d38e73",{"role":"row","className":"relative space-y-3 px-4 py-4 md:table-row md:p-0 md:transition md:hover:bg-surfa
+2870	26:["$","div","4192958c-d5e7-415c-9222-909ede463bb5",{"role":"row","className":"relative space-y-3 px-4 py-4 md:table-row md:p-0 md:transition md:hover:bg-surfa
+2870	27:["$","div","4f058e50-8843-49f4-8c5f-d340ef3b3b37",{"role":"row","className":"relative space-y-3 px-4 py-4 md:table-row md:p-0 md:transition md:hover:bg-surfa
+2870	28:["$","div","8f70218f-b4a6-457f-9a31-b268157a19e6",{"role":"row","className":"relative space-y-3 px-4 py-4 md:table-row md:p-0 md:transition md:hover:bg-surfa
+2870	29:["$","div","aeddbd54-c9bb-4659-82bb-165a62cd287d",{"role":"row","className":"relative space-y-3 px-4 py-4 md:table-row md:p-0 md:transition md:hover:bg-surfa

@@ -1,0 +1,89 @@
+file	nodes	total_self_MiB
+start.heapsnapshot	428471	40.4
+t90.heapsnapshot	3386717	270.7
+
+Top 30 growers by self size, start → end (MiB / count):
+(string)	12.4 / 67398 → 77.3 / 836973	Δ 64.9 MiB, +769575
+object:Object	1.1 / 22696 → 40.4 / 797145	Δ 39.3 MiB, +774449
+array:	1.4 / 3187 → 37.1 / 58030	Δ 35.7 MiB, +54843
+array:(object properties)	1.8 / 3238 → 17.2 / 44364	Δ 15.4 MiB, +41126
+(code)	11.2 / 137610 → 22.8 / 179253	Δ 11.6 MiB, +41643
+hidden	1.4 / 38185 → 9.5 / 146715	Δ 8.0 MiB, +108530
+array:(object elements)	1.0 / 7994 → 9.0 / 167106	Δ 8.0 MiB, +159112
+object:Array	0.4 / 12477 → 7.5 / 245164	Δ 7.1 MiB, +232687
+object:system / Context	0.7 / 11212 → 5.8 / 98699	Δ 5.1 MiB, +87487
+closure:	0.4 / 7244 → 5.2 / 96287	Δ 4.8 MiB, +89043
+closure:native_bind	0.0 / 1079 → 3.7 / 81060	Δ 3.7 MiB, +79981
+object:Immediate	0.0 / 0 → 3.0 / 23029	Δ 3.0 MiB, +23029
+native:system / JSArrayBufferData	0.2 / 245 → 2.7 / 6460	Δ 2.5 MiB, +6215
+number	0.0 / 288 → 2.4 / 154118	Δ 2.3 MiB, +153830
+object:Promise	0.0 / 49 → 1.8 / 38460	Δ 1.8 MiB, +38411
+object:O	0.0 / 0 → 1.5 / 31700	Δ 1.5 MiB, +31700
+object:Map	0.0 / 145 → 0.9 / 30801	Δ 0.9 MiB, +30656
+object shape	4.6 / 49819 → 5.4 / 60294	Δ 0.7 MiB, +10475
+object:URLContext	0.0 / 2 → 0.6 / 6090	Δ 0.6 MiB, +6088
+object:ArrayBuffer	0.0 / 319 → 0.5 / 6536	Δ 0.5 MiB, +6217
+object:WeakMap	0.0 / 121 → 0.4 / 13512	Δ 0.4 MiB, +13391
+closure:get	0.2 / 4249 → 0.6 / 11746	Δ 0.4 MiB, +7497
+object:InternalReadableByteStream	0.0 / 0 → 0.4 / 6226	Δ 0.4 MiB, +6226
+object:ReadableByteStreamController	0.0 / 1 → 0.4 / 9787	Δ 0.4 MiB, +9786
+object:URL	0.0 / 3 → 0.4 / 6091	Δ 0.4 MiB, +6088
+object:_HeadersList	0.0 / 2 → 0.4 / 7943	Δ 0.4 MiB, +7941
+object:ServerResponse	0.0 / 1 → 0.3 / 834	Δ 0.3 MiB, +833
+object:Uint8Array	0.0 / 251 → 0.3 / 3713	Δ 0.3 MiB, +3462
+object:_Headers	0.0 / 2 → 0.3 / 6275	Δ 0.3 MiB, +6273
+object:Set	0.0 / 1192 → 0.3 / 10571	Δ 0.3 MiB, +9379
+
+Retainer paths (end snapshot) for the top growers:
+
+== object:Object (Δ 39.3 MiB, +774449)
+  node self=152 B
+    path ← object:system / Context  context ← closure:lazyCryptoRandom
+    path ← object:system / Context  context ← closure:parseParams
+    exports ← object:Object  17 ← array:(object elements)
+  node self=104 B
+    updateActions ← object:system / Context  context ← closure:lazyCryptoRandom
+    updateActions ← object:system / Context  context ← closure:parseParams
+    updateActions ← object:system / Context  context ← closure:domainToUnicode  70 ← array:(object properties)
+  node self=80 B
+    querystring ← object:system / Context  context ← closure:lazyCryptoRandom
+    querystring ← object:system / Context  context ← closure:parseParams
+    QueryString ← object:system / Context  context ← closure:unescapeBuffer
+
+== array: (Δ 35.7 MiB, +54843)
+  node self=262160 B
+    number_string_cache ← synthetic:(Strong root list)
+  node self=65576 B
+    table ← object:WeakMap  writtenObjects ← object:ey  [9] ← hidden
+    table ← object:WeakMap  writtenObjects ← object:ey  [9] ← hidden
+    table ← object:WeakMap  writtenObjects ← object:ey  <symbol kResourceStore> ← object:Promise  v ← object:Object  10 / part of key ( @386989) -> value (Object @993697) pair in WeakMap (table @992765) ← closure:  function ← object:Generator  4 ← array:
+  node self=65576 B
+    table ← object:WeakMap  writtenObjects ← object:ey  [9] ← hidden  properties ← object:Promise  v ← object:Object  2 / part of key (Object @875065) -> value (Object @903205) pair in WeakMap (table @903203) ← object:Object  100 ← array:(object properties)
+    table ← object:WeakMap  writtenObjects ← object:ey  [9] ← hidden  properties ← object:Promise  v ← object:Object  45 / part of key (i @424331) -> value (Object @1554021) pair in WeakMap (table @901403) ← closure:i  e ← object:system / Context  context ← closure:
+    table ← object:WeakMap  writtenObjects ← object:ey  [9] ← hidden  properties ← object:Promise  v ← object:Object  3 / part of key (i @424331) -> value (Object @1554021) pair in WeakMap (table @901403) ← array:  table ← object:WeakMap  6 ← array:
+
+== array:(object properties) (Δ 15.4 MiB, +41126)
+  node self=98368 B
+    properties ← object:Object  exports ← object:Object
+    properties ← object:Object  exports ← object:Object  450 ← array:(object elements)
+    properties ← object:Object  n ← object:system / Context  context ← closure:contentType
+  node self=98368 B
+    properties ← object:Object  exports ← object:Object
+    properties ← object:Object  exports ← object:Object  183 ← array:(object elements)
+    properties ← object:Object  n ← object:system / Context  context ← closure:compressible  exports ← object:Object
+  node self=49216 B
+    properties ← object:Object  [0] ← hidden
+    properties ← object:Object  extensions ← object:Object  exports ← object:Object  759 ← array:(object elements)
+    properties ← object:Object  extensions ← object:Object  s ← object:system / Context  context ← closure:
+
+== hidden (Δ 8.0 MiB, +108530)
+  node self=6800 B
+    script_list ← synthetic:(Strong root list)
+  node self=2320 B
+    602 ← synthetic:(Global handles)
+    10 ← synthetic:(Handle scope)
+    6 ← synthetic:(Stack roots)
+  node self=2320 B
+    context ← closure:getOwnPropertyDescriptor
+    context ← closure:getOwnPropertyDescriptors
+    context ← closure:  constructor ← object shape

@@ -1,0 +1,14 @@
+request stores (with cacheController): 140 — kinds object:ey×140
+retained by a handle/Immediate: 140 (by an Immediate: 140); retained only by Promises: 0
+store retainers (top 14):
+  140	<symbol kResourceStore>(property) ← object:Promise
+  140	[9] ← hidden:system / PropertyArray
+  140	[2] ← hidden:system / PropertyArray
+  140	<symbol kResourceStore>(property) ← object:Immediate
+  140	e(context) ← object:system / Context
+  139	16(internal) ← array:(object properties)
+  11	<symbol kResourceStore>(property) ← object:Timeout
+  11	[4] ← hidden:system / PropertyArray
+  10	<symbol kResourceStore>(property) ← object:TCP
+  10	[10] ← hidden:system / PropertyArray
+  1	i(context) ← object:system / Context

@@ -1,0 +1,260 @@
+
+== object:ServerResponse: 834 nodes
+  [self 440 B]
+    destination(property) ← object:i
+    res(property) ← object:Object
+    i(context) ← object:system / Context
+    context(internal) ← closure:
+    a(context) ← object:system / Context
+    context(internal) ← closure:
+    onError(property) ← object:nL
+    <symbol kResourceStore>(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+  [self 440 B]
+    destination(property) ← object:i
+    res(property) ← object:Object
+    i(context) ← object:system / Context
+    context(internal) ← closure:
+    i(context) ← object:system / Context
+    context(internal) ← closure:
+    onError(property) ← object:ey
+    <symbol kResourceStore>(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+  [self 440 B]
+    destination(property) ← object:i
+    res(property) ← object:Object
+    i(context) ← object:system / Context
+    context(internal) ← closure:
+    i(context) ← object:system / Context
+    context(internal) ← closure:
+    onError(property) ← object:ey
+    <symbol kResourceStore>(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+
+== object:Immediate: 23029 nodes
+  [self 136 B]
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+  [self 136 B]
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+  [self 136 B]
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+
+== object:URL: 6091 nodes
+  [self 64 B]
+    0(internal) ← array:(object elements)
+    elements(internal) ← object:Array
+    urlList(property) ← object:Object
+    internalResponse(property) ← object:Object
+    state(context) ← object:system / Context
+    context(internal) ← closure:get
+    get(property) ← object:Object
+    [2] ← hidden
+    <symbol state>(property) ← object:_Response
+    reactions_or_result(internal) ← object:Promise
+    1(internal) ← array:(object elements)
+    elements(internal) ← object:Array
+    0(internal) ← array:(object elements)
+    elements(internal) ← object:Array
+  [self 64 B]
+    0(internal) ← array:(object elements)
+    elements(internal) ← object:Array
+    urlList(property) ← object:Object
+    internalResponse(property) ← object:Object
+    state(context) ← object:system / Context
+    context(internal) ← closure:get
+    get(property) ← object:Object
+    [2] ← hidden
+    <symbol state>(property) ← object:_Response
+    reactions_or_result(internal) ← object:Promise
+    1(internal) ← array:(object elements)
+    elements(internal) ← object:Array
+    0(internal) ← array:(object elements)
+    elements(internal) ← object:Array
+  [self 64 B]
+    0(internal) ← array:(object elements)
+    elements(internal) ← object:Array
+    urlList(property) ← object:Object
+    internalResponse(property) ← object:Object
+    state(context) ← object:system / Context
+    context(internal) ← closure:get
+    get(property) ← object:Object
+    [2] ← hidden
+    <symbol state>(property) ← object:_Response
+    reactions_or_result(internal) ← object:Promise
+    1(internal) ← array:(object elements)
+    elements(internal) ← object:Array
+    0(internal) ← array:(object elements)
+    elements(internal) ← object:Array
+
+== object:Promise: 38460 nodes
+  [self 56 B]
+    prototype(property) ← closure:G
+    G(context) ← object:system / Context
+    context(internal) ← closure:
+    createFromFetch(property) ← object:Object
+    exports(property) ← object:Object
+    3236(internal) ← array:(object elements)
+    elements(internal) ← object:Object
+    b(context) ← object:system / Context
+    context(internal) ← closure:c
+    exports(property) ← object:Module
+    <symbol node:module_first_parent>(property) ← object:Module
+    /app/apps/web/.next/server/chunks/4887.js(property) ← object:Object
+    _cache(property) ← closure:Module
+    Module(property) ← object:Object
+  [self 48 B]
+    [1] ← object:system / Context
+    context(internal) ← closure:
+    1(internal) ← array:(object elements)
+    elements(internal) ← object:Array
+    error(property) ← object:Object
+    _events(property) ← object:IncomingMessage
+    req(property) ← object:ServerResponse
+    destination(property) ← object:i
+    res(property) ← object:Object
+    i(context) ← object:system / Context
+    context(internal) ← closure:
+    a(context) ← object:system / Context
+    context(internal) ← closure:
+    onError(property) ← object:nL
+  [self 48 B]
+    promise(property) ← object:Object
+    close(property) ← object:Object
+    <symbol kState>(property) ← object:ReadableStreamDefaultReader
+    reader(property) ← object:Object
+    <symbol kState>(property) ← object:ReadableStream
+    stream(property) ← object:Object
+    <symbol kState>(property) ← object:ReadableByteStreamController
+    40(internal) ← array:(object properties)
+
+== native:system / JSArrayBufferData: 6460 nodes
+  [self 131072 B]
+    backing_store(internal) ← object:ArrayBuffer
+    [2] ← object:Memory
+    memory(property) ← object:Object
+    llhttp(property) ← object:Parser
+    <symbol parser>(property) ← object:Socket
+    <symbol socket>(property) ← object:Client
+    13(internal) ← array:(object elements)
+    elements(internal) ← object:Array
+    <symbol clients>(property) ← object:Pool
+    <symbol pool>(property) ← object:PoolStats
+  [self 2 B]
+    backing_store(internal) ← object:ArrayBuffer
+    buffer(internal) ← object:Uint8Array
+    tU(context) ← object:system / Context
+    context(internal) ← closure:r3
+    onPostpone(property) ← object:nL
+    <symbol kResourceStore>(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+    _idlePrev(property) ← object:Immediate
+  [self 40 B]
+    backing_store(internal) ← object:ArrayBuffer
+    buffer(internal) ← object:Uint8Array
+    startInlineScript(property) ← object:Object
+    renderState(property) ← object:nL
+    <symbol kResourceStore>(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+    _idleNext(property) ← object:Immediate
+
+== object:O: 31700 nodes
+  [self 80 B]
+    serializer(property) ← object:aB
+    realtime(property) ← object:da
+    bound_this(internal) ← closure:native_bind
+  [self 48 B]
+    _payload(property) ← object:Object
+    children(property) ← object:Object
+    props(property) ← object:Object
+    children(property) ← object:Object
+    props(property) ← object:Object
+    children(property) ← object:Object
+    props(property) ← object:Object
+    2(internal) ← array:(object elements)
+    elements(internal) ← object:Array
+    children(property) ← object:Object
+    props(property) ← object:Object
+    2(internal) ← array:(object elements)
+    elements(internal) ← object:Array
+    0(internal) ← array:(object elements)
+  [self 48 B]
+    _payload(property) ← object:Object
+    type(property) ← object:Object
+    value(property) ← object:O
+    _payload(property) ← object:Object
+    children(property) ← object:Object
+    props(property) ← object:Object
+    1(internal) ← array:(object elements)
+    elements(internal) ← object:Array
+    children(property) ← object:Object
+    props(property) ← object:Object
+    value(property) ← object:O
+    _payload(property) ← object:Object
+    0(internal) ← array:(object elements)
+    elements(internal) ← object:Array

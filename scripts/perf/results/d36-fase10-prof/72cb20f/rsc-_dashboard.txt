@@ -1,0 +1,13 @@
+decoded bytes	33561	31 rows
+15784	11:T3aef,:root{--theme-font-sans:var(--font-inter), ui-sans-serif, system-ui, sans-serif;--theme-radius-xs:0.125rem;--theme-radius-sm:0.25rem;--theme-radius-md:
+4426	6:["$","div",null,{"className":"space-y-8","children":[["$","div",null,{"children":[["$","h1",null,{"className":"text-2xl font-bold text-fg","children":"Te damo
+3392	3:["$","$L14",null,{"children":["$","$L15",null,{"children":[["$","$L16",null,{}],["$","div",null,{"className":"min-h-dvh bg-canvas","children":[["$","a",null,{
+2544	0:{"P":null,"b":"evWRL3aXgvuYwwtupAxmR","p":"","c":["","dashboard"],"i":false,"f":[[["",{"children":["(protected)",{"children":["dashboard",{"children":["__PAGE
+1425	12:["$","body",null,{"className":"bg-canvas font-sans text-fg antialiased","children":["$","$L4",null,{"parallelRouterKey":"children","error":"$13","errorStyles
+1086	1e:["$","div",null,{"className":"space-y-3","children":[["$","div","dec323d0-38f7-4346-a817-82b7ef2e268c",{"className":"flex items-center justify-between rounde
+429	14:I[8720,["5385","static/chunks/75504863-9a5cb61e830d0a89.js","2619","static/chunks/2619-1d5bed790ac98e0d.js","172","static/chunks/172-6f0e6b100335cde3.js","88
+429	17:I[6334,["5385","static/chunks/75504863-9a5cb61e830d0a89.js","2619","static/chunks/2619-1d5bed790ac98e0d.js","172","static/chunks/172-6f0e6b100335cde3.js","88
+428	15:I[1275,["5385","static/chunks/75504863-9a5cb61e830d0a89.js","2619","static/chunks/2619-1d5bed790ac98e0d.js","172","static/chunks/172-6f0e6b100335cde3.js","88
+428	18:I[5547,["5385","static/chunks/75504863-9a5cb61e830d0a89.js","2619","static/chunks/2619-1d5bed790ac98e0d.js","172","static/chunks/172-6f0e6b100335cde3.js","88
+427	16:I[6206,["5385","static/chunks/75504863-9a5cb61e830d0a89.js","2619","static/chunks/2619-1d5bed790ac98e0d.js","172","static/chunks/172-6f0e6b100335cde3.js","88
+425	19:I[5547,["5385","static/chunks/75504863-9a5cb61e830d0a89.js","2619","static/chunks/2619-1d5bed790ac98e0d.js","172","static/chunks/172-6f0e6b100335cde3.js","88

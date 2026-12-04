@@ -1,0 +1,15 @@
+AbortSignal #98525 reason object:Error message="This render completed successfully. All cacheSignals are now aborted to allow clean up of any unused resources."
+   #signal(property) ← object:AbortController
+      cacheController(property) ← object:ey
+         16(internal) ← array:(object properties)
+         <symbol kResourceStore>(property) ← object:Promise
+AbortSignal #114343 reason object:Error message="This render completed successfully. All cacheSignals are now aborted to allow clean up of any unused resources."
+   #signal(property) ← object:AbortController
+      cacheController(property) ← object:ey
+         <symbol kResourceStore>(property) ← object:TCP
+         <symbol kResourceStore>(property) ← object:Promise
+
+counts: {"object:Error":723,"object:AbortController":151,"object:AbortSignal":216,"AbortSignal.reason=object:Error":139,"AbortSignal.reason=hidden:system / Oddball":76,"AbortSignal(no kReason)":1,"object:Immediate":1715,"object:DOMException":1}
+reason messages: 139×"This render completed successfully. All cacheSignals are now aborted to allow clean up of any unused resources."
+AbortSignal retainers (top 10):
+  139	#signal(property) ← object:AbortController

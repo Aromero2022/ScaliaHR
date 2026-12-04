@@ -1,0 +1,5 @@
+label	pass	arm	tag	p95_ms	p90_ms	med_ms	requests_per_s	failed_pct	checks_pct	isolation_pct	k6_exit	web_cpu_pct	web_mem_median_mib	machine
+d36-fase10-cluster	p1-A	A	72cb20f	327.25	245.54	81.29	34.85	0.000	100.000	100.000	0	90	383	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
+d36-fase10-cluster	p2-B	B	72cb20f-c2	120.15	95.01	48.94	34.78	0.000	100.000	100.000	0	98	668	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
+d36-fase10-cluster	p3-B	B	72cb20f-c2	84.86	70.18	40.33	34.88	0.000	100.000	100.000	0	86	678	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
+d36-fase10-cluster	p4-A	A	72cb20f	228.40	156.81	58.75	34.86	0.000	100.000	100.000	0	79	376	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB

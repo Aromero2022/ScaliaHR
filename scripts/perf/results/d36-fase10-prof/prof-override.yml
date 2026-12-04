@@ -1,0 +1,4 @@
+services:
+  web:
+    environment:
+      NODE_OPTIONS: ${NODE_OPTIONS:-}

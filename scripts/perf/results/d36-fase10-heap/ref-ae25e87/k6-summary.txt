@@ -1,0 +1,60 @@
+   /  \/    \    | |/ /  /   ‾‾\ 
+  /          \   |   (  |  (‾)  |
+ / __________ \  |_|\_\  \_____/ 
+     execution: local
+        script: /load/pages.js
+        output: -
+     scenarios: (100.00%) 4 scenarios, 1150 max VUs, 6m30s max duration (incl. graceful stop):
+              * one_tenant: Up to 1000 looping VUs for 6m20s over 3 stages (gracefulRampDown: 10s, gracefulStop: 30s)
+              * other_tenants_load-a: Up to 50 looping VUs for 6m20s over 3 stages (gracefulRampDown: 10s, gracefulStop: 30s)
+              * other_tenants_load-b: Up to 50 looping VUs for 6m20s over 3 stages (gracefulRampDown: 10s, gracefulStop: 30s)
+              * other_tenants_load-c: Up to 50 looping VUs for 6m20s over 3 stages (gracefulRampDown: 10s, gracefulStop: 30s)
+  █ THRESHOLDS 
+    checks
+    ✓ 'rate>0.99' rate=100.00%
+      {check:no other tenant's employees}
+      ✓ 'rate==1' rate=100.00%
+    http_req_duration{kind:page,phase:ramp}
+    ✓ 'max>=0' max=9.4s
+    http_req_duration{kind:page,phase:steady}
+    ✗ 'p(95)<500' p(95)=37.63s
+    http_req_failed{kind:page}
+    ✓ 'rate<0.01' rate=0.00%
+    http_reqs{kind:auth,phase:ramp}
+    ✓ 'count>=0' count=1146
+    http_reqs{kind:auth,phase:steady}
+    ✓ 'count>=0' count=4
+    sign_in_retries{phase:ramp}
+    ✓ 'count>=0' count=0
+    sign_in_retries{phase:steady}
+    ✓ 'count>=0' count=0
+  █ TOTAL RESULTS 
+    checks_total.......: 19762   50.671669/s
+    checks_succeeded...: 100.00% 19762 out of 19762
+    checks_failed......: 0.00%   0 out of 19762
+    ✓ signed in
+    ✓ page 200
+    ✓ no other tenant's employees
+    CUSTOM
+    sign_in_retries................: 0      0/s
+      { phase:ramp }...............: 0      0/s
+      { phase:steady }.............: 0      0/s
+    HTTP
+    http_req_duration..............: avg=9.64s  med=9.06s    p(90)=22.45s p(95)=36.08s p(99)=51.72s max=53.08s
+      { expected_response:true }...: avg=9.64s  med=9.06s    p(90)=22.45s p(95)=36.08s p(99)=51.72s max=53.08s
+      { kind:page,phase:ramp }.....: avg=2.66s  med=129.18ms p(90)=8.86s  p(95)=9.05s  p(99)=9.24s  max=9.4s  
+      { kind:page,phase:steady }...: avg=14.45s med=10.53s   p(90)=35.3s  p(95)=37.63s p(99)=52.38s max=53.08s
+    http_req_failed................: 0.00%  0 out of 10456
+      { kind:page }................: 0.00%  0 out of 9306
+    http_reqs......................: 10456  26.81019/s
+      { kind:auth,phase:ramp }.....: 1146   2.938454/s
+      { kind:auth,phase:steady }...: 4      0.010256/s
+    EXECUTION
+    iteration_duration.............: avg=40.73s med=38.29s   p(90)=1m0s   p(95)=1m9s   p(99)=1m22s  max=1m32s 
+    iterations.....................: 8446   21.656356/s
+    vus............................: 10     min=9          max=1150
+    vus_max........................: 1150   min=1150       max=1150
+    NETWORK
+    data_received..................: 366 MB 939 kB/s
+    data_sent......................: 27 MB  70 kB/s
+time="2026-12-03T13:38:55Z" level=error msg="thresholds on metrics 'http_req_duration{kind:page,phase:steady}' have been crossed"

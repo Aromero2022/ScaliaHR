@@ -3,7 +3,8 @@ import localFont from "next/font/local";
 import { headers } from "next/headers";
 import { connection } from "next/server";
 import { NONCE_HEADER } from "@/lib/security/csp";
-import { DEFAULT_THEME_ATTRIBUTES, DEFAULT_THEME_CSS, THEME_BOOT_SCRIPT } from "@/lib/theme";
+import { DEFAULT_THEME_ATTRIBUTES, THEME_BOOT_SCRIPT } from "@/lib/theme";
+import { ThemeStyle } from "@/components/theme-style";
 import { messages } from "@/lib/i18n/es-MX";
 import "./globals.css";
 
@@ -44,7 +45,7 @@ export default async function RootLayout({
       <head>
         {/* D40: a stored theme choice, applied before the first paint, with the CSP nonce (D29). */}
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
-        <style dangerouslySetInnerHTML={{ __html: DEFAULT_THEME_CSS }} />
+        <ThemeStyle />
       </head>
       <body className="bg-canvas font-sans text-fg antialiased">{children}</body>
     </html>

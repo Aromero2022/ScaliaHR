@@ -1,0 +1,14 @@
+Immediates: 23029; ran (_onImmediate=null): 22979; pending: 50; _destroyed=true: 0
+lists: 604; longest: 125, 97, 95, 94, 93; immediates not reached from a head: 0
+
+list len 125: head #248061 retained by: (only Immediates)
+  tail #961165 retained by: (only Immediates)
+  middle #231966 retained by: (only Immediates)
+
+list len 97: head #3066618 retained by: (only Immediates)
+  tail #3056098 retained by: (only Immediates)
+  middle #3066474 retained by: (only Immediates)
+
+list len 95: head #3190259 retained by: (only Immediates)
+  tail #3089040 retained by: (only Immediates)
+  middle #3190117 retained by: (only Immediates)

@@ -1,0 +1,10 @@
+label	tag	snapshot	t_s	web_rss_mib	file_mib	heap_self_mib	nodes	immediates	promises	server_responses	urls	stream_controllers	headers_lists	next_request_stores	abort_errors	machine
+d36-fase10-heap	4763e0b	start	0	99	41	40.4	428471	0	49	1	3	1	2			Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
+d36-fase10-heap	4763e0b	t90	90	729	447	270.7	3386717	23029	38460	834	6091	9787	7943	831	820	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
+d36-fase10-heap	4763e0b	t150	150	1533	958	543.4	7020339	55715	83976	1891	13903	22370	18199			Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
+d36-fase10-heap	ae25e87	start	0	77	35	35.8	367959	0	40	1	3	1	2			Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
+d36-fase10-heap	ae25e87	t90	90	292	95	76.9	807423	1715	5779	159	1007	1487	1154	140	139	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
+d36-fase10-heap	ae25e87	t150	150	1021	758	409.1	5521930	46348	80514	1973	13978	21712	16093			Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
+d36-fase10-heap	72cb20f	start	0	98	41	40.4	428881	0	49	1	3	1	2			Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
+d36-fase10-heap	72cb20f	t90	90	327	62	63.2	602177	38	3403	30	241	316	290	28	19	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
+d36-fase10-heap	72cb20f	t150	150	346	65	65.8	627116	95	4002	33	261	384	311	31	22	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473296kB
