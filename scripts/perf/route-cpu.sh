@@ -72,6 +72,7 @@ for spec in "$@"; do
     # A route is only valid if every request got 200 and the rate was held;
     # the line is written either way, and summarize-routes.mjs leaves it out.
     [ "$(printf '%s' "$line" | cut -f9,10)" = "100.00	0" ] || perf_log "warning: $tag $route has non-200 answers or dropped iterations"
+    [ "${line##*$'\t'}" != NA ] || perf_log "warning: $tag $route has no bytes per response (routes-ab.mjs refuses the row)"
     # The summary's last field (bytes per response) goes after the machine, as in HEADER.
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$LABEL" "$tag" "$(git -C "$dir" rev-parse --short HEAD)" "$route" "$RATE" \
       "${line%$'\t'*}" "$(perf_machine)" "${line##*$'\t'}" >> "$TSV"

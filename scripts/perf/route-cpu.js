@@ -65,5 +65,7 @@ export default function (data) {
   for (const [name, value] of Object.entries(cookies)) jar.set(BASE_URL, name, value);
   const res = http.get(`${BASE_URL}${ROUTE}`, { redirects: 0, responseType: "binary", tags: { kind: "page" } });
   check(res, { "status 200": (r) => r.status === 200 });
-  pageBytes.add(res.body ? res.body.byteLength : 0);
+  // The body as k6 hands it over, decompressed: what the server rendered, not what crossed the network.
+  // Only answers that count (200 with a body); a failed one is not a small page.
+  if (res.status === 200 && res.body && res.body.byteLength > 0) pageBytes.add(res.body.byteLength);
 }
