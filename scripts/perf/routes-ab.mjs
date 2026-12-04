@@ -1,6 +1,8 @@
 // AB/BA per route of route-cpu.sh, two rounds; run from the repo root. Defaults: ae25e87 (A) against
 // the head (B) from d36-fase10-routes-r{1,2}.tsv:
 //   node scripts/perf/routes-ab.mjs > scripts/perf/results/d36-fase10-routes-ab.tsv
+// Files with bytes_per_response (route-cpu.sh since the option a loop) get a second table: the bytes per
+// response of each route and tree, and B/A as the mean of the two rounds.
 // D60's cost, without the patch (A) against with it (B):
 //   node scripts/perf/routes-ab.mjs 451a1f6 72cb20f d36-fase10-d60 > scripts/perf/results/d36-fase10-d60-ab.tsv
 import { readFileSync } from "node:fs";
@@ -25,3 +27,15 @@ for (const [route, w] of Object.entries(WEIGHTS)) {
 }
 const ml = [0, 1].map((i) => Math.log(mix.B[i] / mix.A[i]));
 console.log(["mix", tot, (mix.A[0] / tot).toFixed(0), (mix.B[0] / tot).toFixed(0), (mix.A[1] / tot).toFixed(0), (mix.B[1] / tot).toFixed(0), ml[0].toFixed(3), ml[1].toFixed(3), ((Math.exp((ml[0] + ml[1]) / 2) - 1) * 100).toFixed(1)].join("\t"));
+if (rounds.every((rows) => rows.every((r) => r.bytes_per_response !== undefined))) {
+  const bytes = (rows, tag, route) => {
+    const v = Number(rows.find((x) => x.tag === tag && x.route === route).bytes_per_response);
+    if (!Number.isFinite(v) || v <= 0) throw new Error(`no bytes per response for ${tag} ${route}`);
+    return v;
+  };
+  console.log("\nroute\tbytes A r1\tbytes B r1\tbytes A r2\tbytes B r2\tB/A");
+  for (const route of Object.keys(WEIGHTS)) {
+    const v = rounds.map((rows) => [bytes(rows, A, route), bytes(rows, B, route)]);
+    console.log([route, v[0][0], v[0][1], v[1][0], v[1][1], ((v[0][1] + v[1][1]) / (v[0][0] + v[1][0])).toFixed(3)].join("\t"));
+  }
+}

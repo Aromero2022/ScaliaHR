@@ -6,7 +6,8 @@
 # per route a 15 s warm-up, then a measured run.
 #   route-cpu.sh <label> <rev>[=<tag>] ...
 #   RATE (15/s), DURATION (60s) and ROUTES override the defaults.
-# Writes one line per route to scripts/perf/results/<label>.tsv (see HEADER).
+# Writes one line per route to scripts/perf/results/<label>.tsv (see HEADER); a
+# file started before bytes_per_response existed keeps its own header.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 LABEL=$1; shift
@@ -19,7 +20,7 @@ set +f
 # A path of this app only: no //host or @host that would send the request elsewhere.
 for route in "${ROUTE_LIST[@]}"; do [[ $route =~ ^/[A-Za-z0-9_][A-Za-z0-9/_?=%\&.-]*$|^/$ ]] || perf_die "not a local route: '$route'"; done
 TSV="$PERF_REPO/scripts/perf/results/$LABEL.tsv"
-HEADER="label	tag	rev	route	rate	requests	seconds	cpu_us	us_per_request	us_per_request_idle_corrected	idle_us_per_s	p50_ms	p95_ms	status_200_pct	dropped	mem_current_mib	mem_peak_mib	machine"
+HEADER="label	tag	rev	route	rate	requests	seconds	cpu_us	us_per_request	us_per_request_idle_corrected	idle_us_per_s	p50_ms	p95_ms	status_200_pct	dropped	mem_current_mib	mem_peak_mib	machine	bytes_per_response"
 [ -f "$TSV" ] || printf '%s\n' "$HEADER" > "$TSV"
 K6_IMAGE="$(sed -n 's/^K6_IMAGE="\([^"]*\)".*/\1/p' "$PERF_REPO/scripts/load-test.sh")"
 [ -n "$K6_IMAGE" ] || perf_die "no K6_IMAGE in scripts/load-test.sh"
@@ -61,16 +62,19 @@ for spec in "$@"; do
       const [file, c0, c1, t0, t1, idle, mem, peak] = process.argv.slice(1);
       const m = require(file).metrics;
       const n = m["http_reqs{kind:page}"]?.count ?? 0, d = m["http_req_duration{kind:page}"] ?? {};
-      const ok = m["checks{check:status 200}"]?.value, dropped = m.dropped_iterations?.count ?? 0;
+      const ok = m["checks{check:status 200}"]?.value, dropped = m.dropped_iterations?.count ?? 0, bytes = m.page_bytes?.avg;
       const cpu = c1 - c0, secs = t1 - t0, mib = (b) => (b === "NA" ? "NA" : (b / 1048576).toFixed(0));
       const per = n ? cpu / n : NaN, corr = n ? (cpu - idle * secs) / n : NaN;
       console.log([n, secs.toFixed(1), cpu, per.toFixed(0), corr.toFixed(0), idle, (d.med ?? NaN).toFixed(1),
-        (d["p(95)"] ?? NaN).toFixed(1), ok === undefined ? "NA" : (100 * ok).toFixed(2), dropped, mib(mem), mib(peak)].join("\t"));
+        (d["p(95)"] ?? NaN).toFixed(1), ok === undefined ? "NA" : (100 * ok).toFixed(2), dropped, mib(mem), mib(peak),
+        bytes === undefined ? "NA" : bytes.toFixed(0)].join("\t"));
     ' "$OUTDIR/perf/$name.json" "$c0" "$c1" "$t0" "$t1" "$idle" "$mem" "$peak")" || perf_die "could not read the summary of $route"
     # A route is only valid if every request got 200 and the rate was held;
     # the line is written either way, and summarize-routes.mjs leaves it out.
     [ "$(printf '%s' "$line" | cut -f9,10)" = "100.00	0" ] || perf_log "warning: $tag $route has non-200 answers or dropped iterations"
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$LABEL" "$tag" "$(git -C "$dir" rev-parse --short HEAD)" "$route" "$RATE" "$line" "$(perf_machine)" >> "$TSV"
+    # The summary's last field (bytes per response) goes after the machine, as in HEADER.
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$LABEL" "$tag" "$(git -C "$dir" rev-parse --short HEAD)" "$route" "$RATE" \
+      "${line%$'\t'*}" "$(perf_machine)" "${line##*$'\t'}" >> "$TSV"
     perf_log "route $tag $route $(printf '%s' "$line" | cut -f1,4,5,8)"
   done
 done
