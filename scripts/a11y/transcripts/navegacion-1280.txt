@@ -6,6 +6,8 @@
   link, Saltar al contenido
 » Enter
   main
+» Tab
+  (nada)
 » siguiente región
   region, Tomar acción
 » siguiente región

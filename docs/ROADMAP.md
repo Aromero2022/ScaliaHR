@@ -338,7 +338,11 @@ Motor de workflows configurable, notificaciones push/email/in-app, eventos de ci
    - a31d19e tiene el mismo código de la app que `main` `1ffd3be`: entre los dos solo cambian `docs/` y `scripts/perf/results/`.
 3. **Cumplido.** `workflows-fase.spec.ts` en verde, con el e2e 128/128, en la CI del push de #107 a `main` (run 47394035966).
 4. **Cumplido.** Las mismas pruebas que el 2026-12-02, en la CI del push de #107 a `main` (run 47394035966): integración 834/834 contra la base local y unitarias 2012/2012, con las pruebas estáticas de rate limit, zod, errores controlados y autorización.
-5. **PENDIENTE_BUCLES**
+5. **Cumplido.**
+   - 0/30 colgadas en los tres bucles, en 3 corridas sobre el build final: la imagen de `main` `1ffd3be` con 2 procesos web (2026-12-04). Se corrieron de nuevo porque #107 cambió código de la app.
+   - Los bucles, como aprobador: «Comentar» en el detalle, «Comentar» desde ⌘K en el detalle y «Aprobar» desde ⌘K en el Home. Una vuelta cuenta como colgada si el aviso no llega en 12 s.
+   - Cada vuelta, desde abrir la acción hasta que se ve el aviso: p50 de 740 a 993 ms y máximo de 885 a 1,188 ms entre las 9 series.
+   - `no-mounted-revalidation.test.ts` en verde en la CI del push de #107 a `main` (run 47394035966).
 6. **Cumplido, por decisión del usuario del 2026-12-04** (la nota del punto 6 del «Criterio de cierre»).
    - El e2e completo de `Table` (#105, `table.spec.ts`).
    - Las pruebas con lector de pantalla virtual de este PR (`apps/web/__tests__/e2e/a11y-lector-virtual.spec.ts`, con `@guidepup/virtual-screen-reader` en el DOM real de la imagen de producción): la navegación única a 360, 768 y 1280 px, `/employees` (tabla, paginación y búsqueda), la tarjeta «Tomar acción» (abrir un grupo, su conteo y aprobar desde ahí) y «Mis pendientes» (abrir una solicitud, aprobar y rechazar). Transcripciones en `scripts/a11y/transcripts/`.

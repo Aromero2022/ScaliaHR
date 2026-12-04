@@ -123,8 +123,15 @@ test.describe("lector virtual: navegación única", () => {
         await expect(page.getByRole("link", { name: "Saltar al contenido" })).toBeFocused();
         expect(await reader.press("Enter")).toEqual(["main"]);
         await expect(page.locator("main#contenido")).toBeFocused();
+        // The next Tab goes on from the content: into it when it has a control (the employee's Home has none, so it
+        // leaves the page), never back to the header or the navigation.
         await reader.press("Tab");
-        expect(await page.evaluate(() => document.activeElement?.closest("main")?.id), "the next Tab stays in the content").toBe("contenido");
+        const next = await page.evaluate(() => {
+          const active = document.activeElement;
+          if (!active || active === document.body) return "fin de la página";
+          return active.closest("main") ? "contenido" : `fuera del contenido: ${active.tagName}`;
+        });
+        expect(["contenido", "fin de la página"], "the next Tab goes on from the content").toContain(next);
 
         const heard = await landmarks(reader);
         expect(heard.filter((l) => l.startsWith("navigation")), "one navigation, «Principal»").toEqual(["navigation, Principal"]);
