@@ -3231,10 +3231,10 @@ machine):**
             | 8 | B | 253.60 ms | 69.93 ms | 34.78 | 0 % | 100 % | 0 | 113 % | 761 MiB |
 
             - **Validity.** ae25e87 kept its four passes under 500 ms (146.90 to
-              402.76 ms), so the run counts. Its pass 7 came within 98 ms of
-              the limit, at 89 % web CPU, and three of its passes are above its
-              112 to 151 ms of #106 on the same model string; the cause is not
-              measured.
+              402.76 ms), so the run counts. Its pass 7 came within 97 ms of
+              the limit, at 89 % web CPU, and three of its passes are above the
+              111.52 to 151.05 ms of #106 on the same model string; the cause is
+              not measured.
             - **Result.** The head passes: 120.07 to 253.60 ms in its four
               passes, 0 % failed pages, 100 % of checks, and no page with
               another tenant's employees (0 in every pass).
@@ -3242,42 +3242,71 @@ machine):**
               (passes 1–2 and 7–8), −0.620 and −0.199 with B first (3–4 and
               5–6). Mean −0.320 (ratio 0.726); pooled SD within the two orders
               0.314 with 2 degrees of freedom, SE 0.157. The 95 % interval with
-              t(2) = 4.303 is −0.995 to +0.355: it includes 0, so the run does
-              not show the head faster or slower than ae25e87; what it shows is
-              the 500 ms criterion.
+              t(2) = 4.303 is −0.995 to +0.355, a head p95 from 0.37 to 1.43
+              times ae25e87's: it includes 0, so the run shows the head neither
+              faster nor slower than ae25e87, and it does not rule out a head up
+              to 43 % slower. What it shows is the 500 ms criterion.
+            - **The last pair.** Passes 7 and 8 were the slowest of each tree
+              (medians 81.07 and 69.93 ms, against 48.75 to 63.40 ms in the
+              other passes; the head's processes at 55–56 % of a core, against
+              47–49 %). Whether the machine or the trees caused it is not
+              measured; with 2 degrees of freedom that pair weighs heavily on
+              the pooled SD.
             - **Per process (over the hold).** B's two Next processes ran at 47
               to 56 % of a core each, within 1 point of each other in every
-              pass, and the primary at 1 %; their memory medians were 315 to
-              437 MiB (maxima 400 to 439 MiB), the primary's 68 to 70 MiB.
-              ae25e87's one process ran at 73 to 89 % of a core, with memory
-              medians of 750 to 1,162 MiB and a maximum of 1,285 MiB.
-            - **CPU per request** (web CPU % × 10 ÷ requests/s): the head 27.6
-              to 32.5 ms (both processes and the primary), ae25e87 20.9 to
-              25.5 ms; 1.29 times as much on the means. The earlier figures
-              (+5.1 % in option a's page mix against ae25e87, D60, and × 1.09
-              for 2 processes, `d36-fase10-cluster`) would give about 1.15;
-              the gap is not measured.
-            - **Memory.** The head's container median was 579 to 761 MiB (three
-              processes); it fell back to about 200 MiB when each pass's seed
-              started and held within the hold. ae25e87, without D60's fix,
-              rose within its passes (the container in pass 7: from 92 MiB
-              after its seed to 1,255 MiB).
+              pass, so neither neared a core (the 4 vCPU also run Postgres,
+              PostgREST, Kong, the worker and k6), and the primary at 1 %. Their
+              memory reached 400 to 439 MiB at most (medians 315 to 437 MiB,
+              taken while it still rose); the primary's was 68 to 70 MiB. RSS
+              counts shared pages in each process, so the processes' figures do
+              not add up to the container's. ae25e87's one process ran at 73 to
+              89 % of a core, with memory medians of 750 to 1,162 MiB and a
+              maximum of 1,285 MiB.
+            - **CPU per request** (web CPU % × 10 ÷ requests/s, every k6
+              request, sign-ins included): the head 27.6 to 32.5 ms (both
+              processes and the primary), ae25e87 20.9 to 25.5 ms; 1.29 times
+              as much on the means. The requests/s are k6's rate over the whole
+              pass, ramp included, while the CPU covers the hold, so both trees'
+              figures are overstated alike and their ratio is not. Earlier
+              figures do not compare with it: +5.1 % was CPU per request in
+              option a's page mix with 1 process (D60), and × 1.09 the
+              container's web CPU of 2 processes against 1 on 72cb20f
+              (`d36-fase10-cluster-ab.tsv`). Why the head with 2 processes
+              costs more CPU per request here is not measured.
+            - **Memory** (the container's series, `d36-fase10-close-memory.tsv`).
+              The head's fell to about 200 MiB when each pass's seed started,
+              then rose through the ramp and most of the hold, to at most 724
+              to 765 MiB (in pass 8 level from about 200 s into the pass); its
+              medians over the hold, 579 to 761 MiB, were taken while it still
+              rose. Four minutes at full load neither show nor rule out a leak.
+              ae25e87,
+              without D60's fix, rose in passes 4 and 7 (334 to 1,249 and 92 to
+              1,255 MiB) and stayed flat in passes 1 and 6 (859 to 871 and 1,120
+              to 1,138 MiB); why those two started high is not measured.
             - **Warm-ups (unmeasured; from the run's log).** ae25e87 166.87,
               270.98 and 238.18 ms; the head 127.73, 211.64 and 256.19 ms.
-            - **Checks on the head's stack, after pass 8.**
+            - **Checks on the head's stack, after pass 8**
+              (`scripts/perf/results/d36-fase10-close-checks.txt`).
               - D60's patch: Node's inspector, opened in each process in turn,
-                finds the wrapper's marker on
-                `AbortController.prototype.abort` in both Next processes (pids
-                14 and 15) and not in the primary, which does not load Next.
+                evaluated `Symbol.for("scaliahr.d60.materializeAbortReasonStacks")
+                in AbortController.prototype.abort`: true in both Next processes
+                (pids 14 and 15), false in the primary, which does not load Next.
+                Each evaluation reported the pid it ran in. Node also printed 4
+                "Starting inspector on 127.0.0.1:9229 failed: address already in
+                use" lines right after the primary's inspector opened; what tried
+                to open the port again is not measured.
                 In the code, each process runs Next's server, whose
                 `prepareImpl` runs the instrumentation's `register()`
                 (`next-server.js`, 15.5.28).
-              - `pid`: during the run the head's containers wrote only
-                `cluster.cjs` lines, all with `pid`, and no
+              - `pid`: during the run the head's containers wrote Next's
+                plain-text start lines, which carry no `pid` (RUNBOOK section 9),
+                and `cluster.cjs`'s JSON lines, all with `pid`, with no
                 `web.process_exited` (no process was replaced); the pages of k6
-                write no app lines. With PostgREST stopped a few seconds (RUNBOOK
-                section 9), the middleware wrote 4 `tenant.access_lookup` lines
-                with pids 15, 14, 15 and 14.
+                wrote no app line (no P2024 or other error; with 2 processes the
+                web opens up to 20 `prisma_app` connections, D37). With
+                PostgREST stopped a few seconds (RUNBOOK section 9), the
+                middleware wrote 4 `tenant.access_lookup` lines with pids 15,
+                14, 15 and 14.
               - Stop: `docker stop` took 0.2 s with exit code 0;
                 `web.stopping`, then both processes `web.process_stopped` with
                 code 0, and no web process was left on the host. Between trees
