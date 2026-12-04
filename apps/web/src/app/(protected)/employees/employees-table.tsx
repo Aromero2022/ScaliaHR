@@ -30,7 +30,7 @@ function initials(first: string, last: string): string {
  * The employee list (D43). A client component so that the page's payload
  * carries each row's data once, not the markup of its cells: rendered by the
  * server page, every row's element tree travelled in the HTML and again in the
- * inline RSC payload (D60, #107). The HTML it renders is the same.
+ * inline RSC payload (D60). The HTML it renders is the same.
  */
 export function EmployeesTable({ rows, empty }: { rows: EmployeeListRow[]; empty: string }) {
   return (
