@@ -3,7 +3,8 @@
 
 // D36 (2026-12-04, #107): the web runs WEB_PROCESSES copies of Next's standalone
 // server (2 by default) that share port 3000 through node:cluster. A Node process
-// uses one core, and under the closing load the one process of ae25e87 used 82–102 % of it.
+// uses one core: under the closing load the one process of ae25e87 used 82–102 % of it in
+// d36-fase10-ref (a run that does not count) and 67–75 % in d36-fase10-ab (#106).
 // Plain CommonJS outside src/, so it never enters the Next bundle. The image copies
 // it next to server.js and copies zod beside it (Next bundles zod into its chunks).
 
@@ -13,7 +14,7 @@ const path = require("node:path");
 const { z } = require("zod");
 
 const DEFAULT_WEB_PROCESSES = 2;
-/** D37: each process opens up to 10 prisma_app connections (docker-compose.yml); 4 × 10 stays inside Postgres's 100. */
+/** D37: each process opens up to 10 prisma_app connections (docker-compose.yml): 4 × 10 is the web's share of Postgres's 100, beside the worker, the admin client and Supabase's roles. */
 const MAX_WEB_PROCESSES = 4;
 /** A process that exits on its own is replaced after this delay. */
 const RESTART_DELAY_MS = 1000;

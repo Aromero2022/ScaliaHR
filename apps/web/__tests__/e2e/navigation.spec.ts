@@ -116,7 +116,7 @@ for (const role of ["empleada", "admin"] as const satisfies readonly Role[]) {
 /**
  * D60 (#107, option a): the one navigation follows the width without a reload.
  * Its tooltips are added after hydration where an entry shows its icon only
- * (the rail) and dropped where it shows text (the dock, the expanded sidebar);
+ * (the rail and the collapsed sidebar) and dropped where it shows text (the dock, the expanded sidebar);
  * the "Más" dialog belongs to the dock, so widening the window closes it and
  * the page scrolls again.
  */
