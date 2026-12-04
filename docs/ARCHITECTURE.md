@@ -3151,6 +3151,50 @@ machine):**
             23.5–29.4 ms of web CPU per request). The closing run against ae25e87 on a
             machine that serves is still owed, and the Phase 10 closing stays
             not approved.
+          - **The user's decision (2026-12-03, #107): the web runs 2
+            processes.** In the closing run and in local production the web
+            container runs 2 Node processes that share port 3000
+            (`node:cluster`; `apps/web/runtime/cluster.cjs` is the image's
+            entry since #107). The reason: a Node process uses one core, and
+            under the closing load ae25e87 kept its one process at 82–102 %
+            of it (`d36-fase10-ref`, above). What does not change: k6's
+            setup, its VUs (1,150 at 20–40 s between pages) and its
+            thresholds (p95 < 500 ms, under 1 % failed, over 99 % of checks,
+            and the isolation check at `rate==1`). ae25e87 keeps running
+            with 1 process, as the reference tree it is (its image has no
+            `WEB_PROCESSES`). For every tree from this change on, this
+            replaces "one web process" in the decision of 2026-11-27 above.
+            - `WEB_PROCESSES` sets the number: 2 by default, a whole number
+              from 1 to 4 (zod). Any other value stops the container with
+              exit 1 and a line that names the variable, not its value. A
+              process that exits is replaced after 1 s; 3 unexpected exits
+              within 60 s stop the container (exit 1), and Docker's restart
+              policy takes over. SIGTERM and SIGINT stop every process; one
+              still running 10 s later is killed and the container exits 1
+              (compose waits 15 s). Every log line carries `pid`, the
+              process that wrote it. Integration tests:
+              `web-cluster.test.ts`; on the image, the CI's `docker` job.
+            - Nothing depends on one process's memory for being right. The
+              rate limiter counts in the database (D28,
+              `rate_limit_consume`), so its limits hold across processes, as
+              a test with both processes against the local database shows.
+              The caches in a process's memory are bounded by their TTL: the
+              tenant access cache (D35, 5 s) and the `unstable_cache` of
+              module flags and of the tenant's time zone (60 s). No code
+              calls `revalidateTag`; an invalidation added later would reach
+              only the process that runs it, so a change can take up to the
+              TTL to show in the other one (an observation for Phases 11 and
+              12; the shared store is Phase 23). D60's patch runs in each
+              process (`register()` runs once per process).
+            - Reading the run's table: the CPU column is the container's
+              (both processes and the primary) in % of one core, so it can
+              pass 100 %; CPU per request is what compares. Memory is the
+              sum too (about 380 → 670 MiB with 2 processes in
+              `d36-fase10-cluster.tsv`). The capacity of one web process
+              (RUNBOOK §9) is measured with `WEB_PROCESSES=1`.
+            - Known limit: a process that hangs without exiting is not
+              detected; the healthcheck goes through the same round-robin
+              as the pages.
       - "The last ten commits" are counted when the pull request's
         verification table is filled, that is, when the CI of its head
         finishes.
@@ -3219,6 +3263,10 @@ machine):**
   `set_config` inside each transaction.
 - The local stack does not run Supavisor (it is excluded from `supabase
   start`), so the load test goes straight to Postgres.
+- **Update (2026-12-04, #107, D36):** the limit is per process. Since the
+  web runs `WEB_PROCESSES` processes (2 by default), the Docker stack sets
+  `connection_limit=10&pool_timeout=10`: 20 connections with the 2 default
+  processes, as before, and up to 40 with the maximum of 4.
 
 ---
 
@@ -8636,6 +8684,19 @@ unchanged (files in `scripts/perf/results/`):
 - **Open:** which option to follow is the user's decision; the options, with
   their cost, risk and effort, are in #107. The ABBABAAB against ae25e87 on
   a machine that serves is still owed (D36). Phase 10 stays open.
+- **Update (2026-12-04, #107): the user's choices.** First option a, the
+  three duplicates in the response (D40's theme CSS once per page, one
+  navigation tree in D41, and `/employees`' rows once in the RSC payload),
+  which stay. Measured with `route-cpu.sh` in combined AB/BA rounds against
+  ae25e87 (`d36-fase10-opa123-r1.tsv` and `-r2.tsv`, summary in
+  `d36-fase10-opa123-*-ab.tsv`): the mix's web CPU per request went from
+  +14.7 % before the change (31c98c7, a separate series) to +15.2 % after
+  the theme CSS, +16.0 % after the navigation and +5.1 % after the rows.
+  `/employees` and its two variants fell below ae25e87 (−6.6 to −10.0 %);
+  the other routes stayed +12.9 to +21.1 %. Option a alone does not bring
+  the CPU back. Then the web's 2 processes, the explicit decision this
+  status asked for: D36, «The user's decision (2026-12-03, #107)». The
+  patch of this decision runs in each process.
 
 **What D56 does not see.** The CI gate (D56) runs k6 with 75 users for a
 few minutes and compares with `main` on the same runner. This growth needs

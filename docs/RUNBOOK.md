@@ -182,6 +182,8 @@ Capacidad de un proceso web, con pausas cortas:
 THINK_MIN=2 THINK_MAX=6 LOAD_VUS=150 SMALL_VUS=10 npm run load:test
 ```
 
+Desde #107 (D36, decisión del usuario del 2026-12-03) el web corre `WEB_PROCESSES` procesos de Node, 2 por defecto (de 1 a 4), que comparten el puerto 3000 (`apps/web/runtime/cluster.cjs`). La corrida de cierre y la del CI usan los 2; ae25e87, el árbol de referencia, sigue con 1. Para la capacidad de un proceso, la pila se levanta con `WEB_PROCESSES=1 npm run local:up` antes de la corrida de arriba. La columna de CPU del web suma los procesos y puede pasar de 100 %; la memoria también es la suma. Cada línea de log del web lleva `pid`, el proceso que la escribió.
+
 La prueba deja los tenants `load-*` en la base local; la siguiente corrida o `supabase db reset` los borra.
 
 ### Qué detecta el CI y qué queda para esta corrida
