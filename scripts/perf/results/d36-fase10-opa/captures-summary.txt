@@ -1,0 +1,16 @@
+01:59:52 done captures 31c98c7: 24 screenshots
+02:02:43 done captures 675834d: 24 screenshots
+02:05:28 done captures 51298dc: 24 screenshots
+02:08:11 done captures 1138a50: 24 screenshots
+02:08:13 compare 31c98c7 675834d exit 0: # 24 screenshots, 0 with another size, 0 differing pixels in all
+02:08:15 compare 675834d 51298dc exit 0: # 24 screenshots, 0 with another size, 0 differing pixels in all
+02:08:17 compare 51298dc 1138a50 exit 0: # 24 screenshots, 0 with another size, 0 differing pixels in all
+02:08:19 compare 31c98c7 1138a50 exit 0: # 24 screenshots, 0 with another size, 0 differing pixels in all
+  markup _dashboard: equal markup (42497 bytes without scripts)
+  markup _employees: equal markup (86853 bytes without scripts)
+  markup _dashboard: different markup: 42497 against 33183 bytes without scripts; first difference at tag 56:
+  markup _employees: different markup: 86853 against 77539 bytes without scripts; first difference at tag 56:
+  markup _dashboard: equal markup (33183 bytes without scripts)
+  markup _employees: equal markup (77539 bytes without scripts)
+  markup _dashboard: different markup: 42497 against 33183 bytes without scripts; first difference at tag 56:
+  markup _employees: different markup: 86853 against 77539 bytes without scripts; first difference at tag 56:
