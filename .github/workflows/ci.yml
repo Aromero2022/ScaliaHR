@@ -364,6 +364,46 @@ jobs:
         continue-on-error: true
         run: node scripts/d36-diag.mjs healthy-at scaliahr-web-1
 
+      # D36: the web runs 2 processes (apps/web/runtime/cluster.cjs) under one
+      # container. Kill one: it must be replaced, and logged, without restarting
+      # the container, before the e2e and k6 run.
+      - name: The web runs 2 processes and replaces one that dies (D36)
+        run: |
+          set -euo pipefail
+          workers() {
+            docker exec scaliahr-web-1 sh -c 'for s in /proc/[0-9]*/status; do grep -qs "^PPid:[[:space:]]*1$" "$s" && awk "/^Pid:/ { print \$2 }" "$s"; done; true' | sort -n
+          }
+          ready() { docker logs scaliahr-web-1 2>&1 | grep -c "Ready in" || true; }
+          before="$(workers)"
+          echo "web processes: $(echo $before)"
+          if [ "$(echo "$before" | grep -c .)" -ne 2 ]; then
+            echo "::error::expected 2 web processes, found: $(echo $before)"
+            exit 1
+          fi
+          victim="$(echo "$before" | head -n 1)"
+          docker exec scaliahr-web-1 kill -9 "$victim"
+          for _ in $(seq 1 30); do
+            after="$(workers)"
+            if [ "$(echo "$after" | grep -c .)" -eq 2 ] && ! echo "$after" | grep -qx "$victim" && [ "$(ready)" -ge 3 ]; then break; fi
+            sleep 1
+          done
+          echo "web processes after killing $victim: $(echo $after); servers ready: $(ready)"
+          if [ "$(echo "$after" | grep -c .)" -ne 2 ] || echo "$after" | grep -qx "$victim" || [ "$(ready)" -lt 3 ]; then
+            echo "::error::the web did not replace process $victim within 30 s"
+            exit 1
+          fi
+          if ! docker logs scaliahr-web-1 2>&1 | grep '"event":"web.process_exited"' | grep -q "\"workerPid\":$victim,"; then
+            echo "::error::no web.process_exited line for process $victim"
+            exit 1
+          fi
+          restarts="$(docker inspect -f '{{.RestartCount}}' scaliahr-web-1)"
+          if [ "$restarts" != 0 ]; then
+            echo "::error::the web container restarted ($restarts)"
+            exit 1
+          fi
+          curl -fsS -o /dev/null http://localhost:3000/api/health
+          echo "process $victim was replaced; the container did not restart"
+
       - name: Images run as non-root and carry no secrets
         run: |
           for image in scaliahr-web:local scaliahr-worker:local; do

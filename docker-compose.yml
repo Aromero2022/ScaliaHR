@@ -23,8 +23,9 @@ services:
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
       SUPABASE_INTERNAL_URL: http://kong:8000
       # D37: an explicit pool (Prisma's default is 2 × CPUs + 1) and a wait limit;
-      # local Postgres allows 100 connections.
-      DATABASE_URL: postgresql://prisma_app:${PRISMA_APP_PASSWORD:?set it in .env.docker}@db:5432/postgres?connection_limit=20&pool_timeout=10
+      # local Postgres allows 100 connections. The pool is per process: with
+      # WEB_PROCESSES processes the web opens up to 10 × WEB_PROCESSES (D36).
+      DATABASE_URL: postgresql://prisma_app:${PRISMA_APP_PASSWORD:?set it in .env.docker}@db:5432/postgres?connection_limit=10&pool_timeout=10
       DIRECT_URL: postgresql://prisma_app:${PRISMA_APP_PASSWORD}@db:5432/postgres
       # Fixed superuser password of Supabase local; admin-client needs it (D3).
       ADMIN_DATABASE_URL: postgresql://postgres:postgres@db:5432/postgres
@@ -37,11 +38,15 @@ services:
       # D41: demo credentials shown on /login; empty (off) unless .env.docker sets
       # it, and ignored by a production server whose APP_BASE_URL is not local.
       SCALIA_DEMO_LOGIN_HINT: ${SCALIA_DEMO_LOGIN_HINT:-}
+      # D36: processes of the web server (apps/web/runtime/cluster.cjs); empty means its default, 2.
+      WEB_PROCESSES: ${WEB_PROCESSES:-}
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:3000"
     networks:
       - supabase
     restart: unless-stopped
+    # cluster.cjs kills processes still running 10 s after SIGTERM.
+    stop_grace_period: 15s
 
   worker:
     build:

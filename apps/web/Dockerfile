@@ -46,9 +46,15 @@ ENV NODE_ENV=production \
 
 COPY --from=builder --chown=nextjs:nodejs /repo/apps/web/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /repo/apps/web/.next/static ./apps/web/.next/static
+# D36: WEB_PROCESSES copies of server.js (2 by default) share port 3000 through
+# node:cluster. The entry stays outside the Next bundle; zod, which Next bundles
+# into its chunks, goes beside it, and loading the entry checks that it resolves.
+COPY --from=builder --chown=nextjs:nodejs /repo/apps/web/runtime/cluster.cjs ./apps/web/cluster.cjs
+COPY --from=builder --chown=nextjs:nodejs /repo/node_modules/zod ./node_modules/zod
+RUN node -e "require('/app/apps/web/cluster.cjs')"
 
 USER nextjs
 EXPOSE 3000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=3 \
   CMD wget -qO- http://127.0.0.1:3000/api/health >/dev/null || exit 1
-CMD ["node", "apps/web/server.js"]
+CMD ["node", "apps/web/cluster.cjs"]
