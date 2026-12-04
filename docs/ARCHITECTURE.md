@@ -3234,10 +3234,17 @@ machine):**
               402.76 ms), so the run counts. Its pass 7 came within 97 ms of
               the limit, at 89 % web CPU, and three of its passes are above the
               111.52 to 151.05 ms of #106 on the same model string; the cause is
-              not measured.
+              not measured. Its p95 spread 2.7 times across its four passes. Its
+              two slowest passes (4 and 7) were the two in which its container's
+              memory rose, and its two fastest (1 and 6) the two in which it
+              stayed flat; whether that rise, without D60's fix, slowed it is
+              not measured, so the comparison with the head may mix the
+              topology with it.
             - **Result.** The head passes: 120.07 to 253.60 ms in its four
               passes, 0 % failed pages, 100 % of checks, and no page with
-              another tenant's employees (0 in every pass).
+              another tenant's employees (0 in every pass). That is at RUNBOOK
+              section 9's one load level (about 35 requests/s); the run is not
+              a capacity test.
             - **Statistics.** ln(B/A) per pair: +0.003 and −0.463 with A first
               (passes 1–2 and 7–8), −0.620 and −0.199 with B first (3–4 and
               5–6). Mean −0.320 (ratio 0.726); pooled SD within the two orders
@@ -3250,12 +3257,15 @@ machine):**
               (medians 81.07 and 69.93 ms, against 48.75 to 63.40 ms in the
               other passes; the head's processes at 55–56 % of a core, against
               47–49 %). Whether the machine or the trees caused it is not
-              measured; with 2 degrees of freedom that pair weighs heavily on
-              the pooled SD.
+              measured; with 2 degrees of freedom any one pair moves the
+              interval a lot.
             - **Per process (over the hold).** B's two Next processes ran at 47
-              to 56 % of a core each, within 1 point of each other in every
-              pass, so neither neared a core (the 4 vCPU also run Postgres,
-              PostgREST, Kong, the worker and k6), and the primary at 1 %. Their
+              to 56 % of a core each on average, within 1 point of each other in
+              every pass, and the primary at 1 %. The container's 10 s samples
+              (the three processes together) peaked at 112 to 153 %; the
+              machine's total CPU was not recorded (the 4 vCPU also run
+              Postgres, PostgREST, Kong, the worker and k6), so how much room is
+              left is not measured. Their
               memory reached 400 to 439 MiB at most (medians 315 to 437 MiB,
               taken while it still rose); the primary's was 68 to 70 MiB. RSS
               counts shared pages in each process, so the processes' figures do
@@ -3265,7 +3275,10 @@ machine):**
             - **CPU per request** (web CPU % × 10 ÷ requests/s, every k6
               request, sign-ins included): the head 27.6 to 32.5 ms (both
               processes and the primary), ae25e87 20.9 to 25.5 ms; 1.29 times
-              as much on the means. The requests/s are k6's rate over the whole
+              as much on the means, 1.19 to 1.36 per pair (1.36, 1.19, 1.36 and
+              1.27 in passes 2/1, 3/4, 5/6 and 8/7). Both trees were highest in
+              the last pair, so the ratio may include the machine's drift. The
+              requests/s are k6's rate over the whole
               pass, ramp included, while the CPU covers the hold, so both trees'
               figures are overstated alike and their ratio is not. Earlier
               figures do not compare with it: +5.1 % was CPU per request in
@@ -3275,12 +3288,13 @@ machine):**
               costs more CPU per request here is not measured.
             - **Memory** (the container's series, `d36-fase10-close-memory.tsv`).
               The head's fell to about 200 MiB when each pass's seed started,
-              then rose through the ramp and most of the hold, to at most 724
-              to 765 MiB (in pass 8 level from about 200 s into the pass); its
-              medians over the hold, 579 to 761 MiB, were taken while it still
-              rose. Four minutes at full load neither show nor rule out a leak.
-              ae25e87,
-              without D60's fix, rose in passes 4 and 7 (334 to 1,249 and 92 to
+              then rose in steps through the ramp and the hold, with level
+              stretches between them, to at most 724 to 765 MiB (in pass 8 level
+              from about 180 s into the pass, in pass 2 within 697 to 724 MiB
+              from then); its medians over the
+              hold, 579 to 761 MiB, were taken while it still rose. Four minutes
+              at full load neither show nor rule out a leak. ae25e87, without
+              D60's fix, rose in passes 4 and 7 (334 to 1,149 and 92 to
               1,255 MiB) and stayed flat in passes 1 and 6 (859 to 871 and 1,120
               to 1,138 MiB); why those two started high is not measured.
             - **Warm-ups (unmeasured; from the run's log).** ae25e87 166.87,
