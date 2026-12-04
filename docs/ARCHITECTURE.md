@@ -3201,6 +3201,91 @@ machine):**
             - Known limit: a process that hangs without exiting is not
               detected; the healthcheck goes through the same round-robin
               as the pages.
+          - **Phase 10 closing run with 2 web processes (2026-12-04, #107,
+            `d36-fase10-close`): it counts, and the head passes.**
+            - **Setup.** A ae25e87 with its 1 web process, B the head a31d19e
+              with `WEB_PROCESSES=2` (the primary and 2 Next processes),
+              sequence ABBABAAB, the full-run values of RUNBOOK section 9
+              unchanged (k6's setup, 1,150 users at 20–40 s between pages, 2 min
+              ramp, 4 min hold, the same thresholds). The eight measured passes
+              ran from 14:30 to 16:02 UTC, with a warm-up at each change of
+              tree. Each pass went into its own commit:
+              `scripts/perf/results/d36-fase10-close.tsv` (`full-ab.sh`'s
+              format), `d36-fase10-close-processes.tsv` (CPU and memory of each
+              process over the hold, read from the host's `/proc` every 10 s)
+              and `d36-fase10-close-memory.tsv` (the container's 10 s series).
+            - **Machine.** Intel(R) Xeon(R) Processor @ 2.30GHz, 2,300 MHz,
+              4 vCPU, 16,473,424 kB (15.7 GiB) on every line: a new container,
+              not the one of `d36-fase10-ref`.
+            - **Images.** Built as in #106 (RUNBOOK section 9, «Imagen base»).
+
+            | Pass | Tree | p95 steady | Median | Requests/s | Failed | Checks | k6 exit | Web CPU | Web memory |
+            |---|---|---|---|---|---|---|---|---|---|
+            | 1 | A | 146.90 ms | 48.75 ms | 34.97 | 0 % | 100 % | 0 | 73 % | 865 MiB |
+            | 2 | B | 147.35 ms | 54.08 ms | 34.88 | 0 % | 100 % | 0 | 99 % | 708 MiB |
+            | 3 | B | 120.07 ms | 51.57 ms | 34.84 | 0 % | 100 % | 0 | 96 % | 625 MiB |
+            | 4 | A | 223.24 ms | 63.40 ms | 34.87 | 0 % | 100 % | 0 | 81 % | 845 MiB |
+            | 5 | B | 140.96 ms | 54.87 ms | 34.85 | 0 % | 100 % | 0 | 99 % | 579 MiB |
+            | 6 | A | 172.05 ms | 49.13 ms | 34.91 | 0 % | 100 % | 0 | 73 % | 1,125 MiB |
+            | 7 | A | 402.76 ms | 81.07 ms | 34.87 | 0 % | 100 % | 0 | 89 % | 700 MiB |
+            | 8 | B | 253.60 ms | 69.93 ms | 34.78 | 0 % | 100 % | 0 | 113 % | 761 MiB |
+
+            - **Validity.** ae25e87 kept its four passes under 500 ms (146.90 to
+              402.76 ms), so the run counts. Its pass 7 came within 98 ms of
+              the limit, at 89 % web CPU, and three of its passes are above its
+              112 to 151 ms of #106 on the same model string; the cause is not
+              measured.
+            - **Result.** The head passes: 120.07 to 253.60 ms in its four
+              passes, 0 % failed pages, 100 % of checks, and no page with
+              another tenant's employees (0 in every pass).
+            - **Statistics.** ln(B/A) per pair: +0.003 and −0.463 with A first
+              (passes 1–2 and 7–8), −0.620 and −0.199 with B first (3–4 and
+              5–6). Mean −0.320 (ratio 0.726); pooled SD within the two orders
+              0.314 with 2 degrees of freedom, SE 0.157. The 95 % interval with
+              t(2) = 4.303 is −0.995 to +0.355: it includes 0, so the run does
+              not show the head faster or slower than ae25e87; what it shows is
+              the 500 ms criterion.
+            - **Per process (over the hold).** B's two Next processes ran at 47
+              to 56 % of a core each, within 1 point of each other in every
+              pass, and the primary at 1 %; their memory medians were 315 to
+              437 MiB (maxima 400 to 439 MiB), the primary's 68 to 70 MiB.
+              ae25e87's one process ran at 73 to 89 % of a core, with memory
+              medians of 750 to 1,162 MiB and a maximum of 1,285 MiB.
+            - **CPU per request** (web CPU % × 10 ÷ requests/s): the head 27.6
+              to 32.5 ms (both processes and the primary), ae25e87 20.9 to
+              25.5 ms; 1.29 times as much on the means. The earlier figures
+              (+5.1 % in option a's page mix against ae25e87, D60, and × 1.09
+              for 2 processes, `d36-fase10-cluster`) would give about 1.15;
+              the gap is not measured.
+            - **Memory.** The head's container median was 579 to 761 MiB (three
+              processes); it fell back to about 200 MiB when each pass's seed
+              started and held within the hold. ae25e87, without D60's fix,
+              rose within its passes (the container in pass 7: from 92 MiB
+              after its seed to 1,255 MiB).
+            - **Warm-ups (unmeasured; from the run's log).** ae25e87 166.87,
+              270.98 and 238.18 ms; the head 127.73, 211.64 and 256.19 ms.
+            - **Checks on the head's stack, after pass 8.**
+              - D60's patch: Node's inspector, opened in each process in turn,
+                finds the wrapper's marker on
+                `AbortController.prototype.abort` in both Next processes (pids
+                14 and 15) and not in the primary, which does not load Next.
+                In the code, each process runs Next's server, whose
+                `prepareImpl` runs the instrumentation's `register()`
+                (`next-server.js`, 15.5.28).
+              - `pid`: during the run the head's containers wrote only
+                `cluster.cjs` lines, all with `pid`, and no
+                `web.process_exited` (no process was replaced); the pages of k6
+                write no app lines. With PostgREST stopped a few seconds (RUNBOOK
+                section 9), the middleware wrote 4 `tenant.access_lookup` lines
+                with pids 15, 14, 15 and 14.
+              - Stop: `docker stop` took 0.2 s with exit code 0;
+                `web.stopping`, then both processes `web.process_stopped` with
+                code 0, and no web process was left on the host. Between trees
+                the harness removes the container (`docker rm -f`); no process
+                of a removed container was left either.
+            - **What it settles.** The closing run's criterion (point 2 of the
+              ROADMAP's Phase 10 closing) is met by the head. Phase 10 is not
+              closed until the user approves #107.
       - "The last ten commits" are counted when the pull request's
         verification table is filled, that is, when the CI of its head
         finishes.
