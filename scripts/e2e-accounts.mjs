@@ -103,8 +103,10 @@ export const E2E_HOME = {
 /**
  * Phase 10 closing check (the user's decision of 2026-12-04): what the virtual
  * screen reader e2e (a11y-lector-virtual.spec.ts) approves and rejects, on
- * the Home's card and in the inbox, as Sofía Méndez (e08), whom no other e2e
- * counts requests of. Two workflows of types the registry does not know, so
+ * the Home's card and in the inbox, as Sofía Méndez (e08). Its counts hold
+ * because it is the first e2e file (one worker, files in alphabetical order):
+ * inbox.spec.ts and command-palette-inbox.spec.ts delegate requests to her
+ * later in the run. Two workflows of types the registry does not know, so
  * the card names each group by its workflow, and four requests started by the
  * employee account the way E2E_HOME's are (an hour apart, the oldest first).
  * Their subjects are nobody the other e2e look for.

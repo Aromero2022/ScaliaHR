@@ -5,9 +5,9 @@
 // announced to the artifacts and, once it passed, to
 // scripts/a11y/transcripts/<name>.txt, and asserts what matters: every button
 // and link has a name (in what was said and in the page's accessibility
-// tree), nothing empty and nothing said twice by one step, the single navigation (landmark «Principal», «Saltar al
-// contenido», short labels under 768 px and full ones from there, the «Más»
-// menu), the group's count on the Home's «Tomar acción», and the toast of an
+// tree), nothing empty and nothing said twice by one step, the single
+// navigation (landmark «Principal», «Saltar al contenido», short labels under
+// 768 px and full ones from there, the «Más» menu), the group's count on the Home's «Tomar acción», and the toast of an
 // approval or rejection said once, after the list changed and the focus
 // moved. The setup (scripts/e2e-accounts.mjs, E2E_LECTOR) starts four
 // requests for Sofía Méndez; the walks use three of them. The full pass with
@@ -208,7 +208,8 @@ test.describe("lector virtual: empleados", () => {
 });
 
 test.describe("lector virtual: aprobar como Sofía Méndez", () => {
-  // The two walks share the setup's requests: the first approves Daniel Herrera's, the second counts on Andrea Silva's and José Ramírez's.
+  // The two walks share the setup's requests: the first approves Daniel Herrera's, the second approves Andrea Silva's and
+  // rejects José Ramírez's. Their counts hold because this file runs before the e2e that delegate requests to her.
   test.describe.configure({ mode: "serial" });
   test.use({ storageState: async ({}, provide) => provide(storageStatePath("delegada")) });
 
@@ -243,7 +244,8 @@ test.describe("lector virtual: aprobar como Sofía Méndez", () => {
       await reader.nextUntil(/solicitudes por aprobar$/);
       expect(reader.phrases().at(-1)).toBe("3 solicitudes por aprobar");
 
-      // The toast leaves after TOAST_MS (5 s, components/ui/toast.tsx) and nothing is said then.
+      // The toast leaves after TOAST_MS (5 s, components/ui/toast.tsx; the timer waits while it has the pointer or the
+      // focus, which it has not here) and nothing is said then.
       await expect(page.locator("[data-toast]")).toHaveCount(0, { timeout: 10_000 });
       expect(await reader.take("el aviso se va")).toEqual([]);
       saidOnce(reader, APPROVED);

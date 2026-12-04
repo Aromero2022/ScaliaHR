@@ -339,7 +339,7 @@ Motor de workflows configurable, notificaciones push/email/in-app, eventos de ci
 3. **Cumplido.** `workflows-fase.spec.ts` en verde, con el e2e 128/128, en la CI del push de #107 a `main` (run 47394035966).
 4. **Cumplido.** Las mismas pruebas que el 2026-12-02, en la CI del push de #107 a `main` (run 47394035966): integración 834/834 contra la base local y unitarias 2012/2012, con las pruebas estáticas de rate limit, zod, errores controlados y autorización.
 5. **Cumplido.**
-   - 0/30 colgadas en los tres bucles, en 3 corridas sobre el build final: la imagen de `main` `1ffd3be` con 2 procesos web (2026-12-04). Se corrieron de nuevo porque #107 cambió código de la app.
+   - 0/30 colgadas en los tres bucles, en 3 corridas sobre el build final: la imagen de `main` `1ffd3be` con 2 procesos web (2026-12-04). Se corrieron de nuevo porque #107 cambió código de la app; el resultado de cada corrida está en el PR de verificación (#108). Los valores de la observación del PR 6b (`f2af47b`) son de #105.
    - Los bucles, como aprobador: «Comentar» en el detalle, «Comentar» desde ⌘K en el detalle y «Aprobar» desde ⌘K en el Home. Una vuelta cuenta como colgada si el aviso no llega en 12 s.
    - Cada vuelta, desde abrir la acción hasta que se ve el aviso: p50 de 740 a 993 ms y máximo de 885 a 1,188 ms entre las 9 series.
    - `no-mounted-revalidation.test.ts` en verde en la CI del push de #107 a `main` (run 47394035966).
@@ -354,7 +354,7 @@ Motor de workflows configurable, notificaciones push/email/in-app, eventos de ci
      - No bloqueante: después de aprobar desde la tarjeta «Tomar acción», el foco va al título de la siguiente solicitud (`take-action-list.tsx`), que solo dice el nombre del flujo y es igual en todo el grupo; la persona está en el párrafo de abajo.
      - Observación para la Fase 23: los diálogos de aprobar y rechazar enfocan primero «Cerrar» (`showModal()`) y, en el mismo ciclo, el comentario. La transcripción no muestra si un lector real anuncia los dos; no es un incumplimiento de WCAG.
      - Observación, baja: las etiquetas cortas «Pendientes» y «Empleados» del dock llevan un guion blando (U+00AD) entre sílabas en su nombre accesible. Un lector de voz no lo dice, pero el control por voz podría no reconocer la palabra (WCAG 2.5.3).
-     - Observación, baja: después de aprobar en «Mis pendientes», el foco va al título «Acciones» y el estado nuevo, «Aprobada», solo lo dice el aviso de 5 s.
+     - Observación, baja: después de aprobar en «Mis pendientes», el foco va al título «Acciones» y nadie anuncia el estado nuevo («Aprobada»); solo se oye el aviso «Aprobaste la solicitud.».
      - Observación sin prueba, solo del código: el efecto de `search-input.tsx` repone el valor desde la URL, así que una URL que llega tarde podría pisar lo que se escribió después de los 400 ms.
      - Una limitación y no un defecto: la navegación del lado del cliente no le anuncia nada al lector virtual, porque el anunciador de rutas de Next está en un shadow DOM que el lector virtual no lee. Un lector real sí lo lee; se revisa en la pasada de la Fase 23.
 7. **Cumplido con este PR, al mergearse:** D59 con todas las decisiones, el estado de cada PR, la Tabla de cumplimiento (con las pruebas con lector de pantalla virtual), el resultado de la corrida de cierre (D36 y RUNBOOK §9) y 0 palabras borradas contra `main`.
