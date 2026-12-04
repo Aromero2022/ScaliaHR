@@ -12,3 +12,6 @@ d36-fase10-close	p5-B	B	a31d19e	0	14	worker	49	315	427	24	Intel(R) Xeon(R) Proce
 d36-fase10-close	p5-B	B	a31d19e	0	15	worker	48	364	417	24	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473424kB
 d36-fase10-close	p6-A	A	ae25e87	0	1	single	73	1162	1165	24	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473424kB
 d36-fase10-close	p7-A	A	ae25e87	0	1	single	89	750	1285	24	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473424kB
+d36-fase10-close	p8-B	B	a31d19e	0	1	primary	1	68	69	24	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473424kB
+d36-fase10-close	p8-B	B	a31d19e	0	14	worker	56	428	432	24	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473424kB
+d36-fase10-close	p8-B	B	a31d19e	0	15	worker	55	437	439	24	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473424kB
