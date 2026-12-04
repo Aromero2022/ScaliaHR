@@ -252,25 +252,28 @@ export class VirtualReader {
 export async function watchOrder(page: Page, leaving: Locator, toast: string): Promise<() => Promise<string[]>> {
   const target = await leaving.elementHandle();
   if (!target) throw new Error("watchOrder: the element that must leave is not on the page");
-  await page.evaluate(
-    ([target, toast]) => {
-      const events: string[] = [];
-      const observer = new MutationObserver((records) => {
-        for (const record of records) {
-          for (const node of record.removedNodes) if (node === target || node.contains(target)) events.push("cambió");
-          for (const node of record.addedNodes) {
-            if (node instanceof Element && (node.matches("[data-toast]") || node.querySelector("[data-toast]")) && node.textContent?.includes(toast)) {
-              events.push("aviso");
+  try {
+    await page.evaluate(
+      ([target, toast]) => {
+        const events: string[] = [];
+        const observer = new MutationObserver((records) => {
+          for (const record of records) {
+            for (const node of record.removedNodes) if (node === target || node.contains(target)) events.push("cambió");
+            for (const node of record.addedNodes) {
+              if (node instanceof Element && (node.matches("[data-toast]") || node.querySelector("[data-toast]")) && node.textContent?.includes(toast)) {
+                events.push("aviso");
+              }
             }
           }
-        }
-      });
-      observer.observe(document.body, { childList: true, subtree: true });
-      (window as unknown as OrderWindow).__scaliaOrden = { events, observer };
-    },
-    [target, toast] as const,
-  );
-  await target.dispose();
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+        (window as unknown as OrderWindow).__scaliaOrden = { events, observer };
+      },
+      [target, toast] as const,
+    );
+  } finally {
+    await target.dispose();
+  }
   return () =>
     page.evaluate(() => {
       const w = window as unknown as OrderWindow;

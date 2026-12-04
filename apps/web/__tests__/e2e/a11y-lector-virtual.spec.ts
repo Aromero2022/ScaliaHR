@@ -57,6 +57,7 @@ async function walk(page: Page, name: string, path: string, width: number, steps
     await steps(reader);
     reader.expectClean();
     await expectNamedControls(page);
+    expect(problems()).toEqual([]);
     passed = true;
   } finally {
     try {
@@ -67,7 +68,6 @@ async function walk(page: Page, name: string, path: string, width: number, steps
       test.info().annotations.push({ type: "transcripción sin guardar", description: String(error) });
     }
   }
-  expect(problems()).toEqual([]);
 }
 
 /** Next landmark until it comes back to one already heard: every landmark of the page, once each. */
