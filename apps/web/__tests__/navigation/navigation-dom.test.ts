@@ -173,6 +173,18 @@ describe("mobile dock and the Más dialog (D41)", () => {
     expect(document.activeElement).toBe(more);
   });
 
+  it("closes when the window widens past the dock, and the page scrolls again", async () => {
+    await render(nav());
+    const more = container.querySelector<HTMLButtonElement>("button[aria-haspopup='dialog']")!;
+    await act(async () => more.click());
+    expect(container.querySelector("[role='dialog']")).not.toBeNull();
+    expect(document.body.style.overflow).toBe("hidden");
+    await act(async () => setWidth(1024));
+    expect(container.querySelector("[role='dialog']")).toBeNull();
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(document.body.style.overflow).toBe("");
+  });
+
   it("has no Más when 5 modules or fewer are visible", async () => {
     await render(nav({ items: items.slice(0, 5) }));
     expect(dockLinks()).toHaveLength(5);

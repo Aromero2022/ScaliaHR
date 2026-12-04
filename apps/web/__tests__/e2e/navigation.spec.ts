@@ -114,6 +114,44 @@ for (const role of ["empleada", "admin"] as const satisfies readonly Role[]) {
 }
 
 /**
+ * D60 (#107, option a): the one navigation follows the width without a reload.
+ * Its tooltips are added after hydration where an entry shows its icon only
+ * (the rail) and dropped where it shows text (the dock, the expanded sidebar);
+ * the "Más" dialog belongs to the dock, so widening the window closes it and
+ * the page scrolls again.
+ */
+test.describe("navegación al cambiar de ancho sin recargar", () => {
+  test.use({ storageState: async ({}, provide) => provide(storageStatePath("admin")) });
+
+  test("tooltips solo en el rail y «Más» se cierra al pasar a 768 px", async ({ page }) => {
+    const problems = watchPage(page);
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await openProtected(page, "/dashboard");
+    const principal = page.getByRole("navigation", { name: "Principal" });
+    const profile = principal.locator('a[href="/profile"]');
+    await expect(profile).toHaveAttribute("aria-describedby", /.+/);
+
+    await page.setViewportSize({ width: 360, height: 800 });
+    await expect(profile).not.toHaveAttribute("aria-describedby");
+    await expect(principal.locator('[role="tooltip"]')).toHaveCount(0);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(page.locator("nav[data-collapsed]")).toHaveAttribute("data-collapsed", "0");
+    await expect(profile).not.toHaveAttribute("aria-describedby");
+
+    await page.setViewportSize({ width: 360, height: 800 });
+    await principal.getByRole("button", { name: "Más" }).click();
+    const dialog = page.getByRole("dialog", { name: "Más secciones" });
+    await expect(dialog).toBeVisible();
+    expect(await page.evaluate(() => document.body.style.overflow)).toBe("hidden");
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await expect(dialog).toHaveCount(0);
+    expect(await page.evaluate(() => document.body.style.overflow)).toBe("");
+    await expect(profile).toHaveAttribute("aria-describedby", /.+/);
+    expect(problems()).toEqual([]);
+  });
+});
+
+/**
  * 9c PR 6b: icon-only navigation (the collapsed sidebar at 1280 px and the
  * rail at 768 px) with the root font size at 200 %. Every entry can be reached
  * with Tab and is inside the window once focused (the list scrolls in its own

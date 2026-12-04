@@ -318,6 +318,11 @@ export function AppNavigation({ items, initialCollapsed }: { items: ShellNavItem
 
   // A navigation from inside the dialog closes it.
   useEffect(() => setOpen(false), [pathname]);
+  // The dialog is the dock's: from md it is display:none, and left open it would keep the
+  // page from scrolling with the focus lost inside it. Widening the window closes it.
+  useEffect(() => {
+    if (layout !== "dock") setOpen(false);
+  }, [layout]);
 
   function toggle() {
     const next = !collapsed;
