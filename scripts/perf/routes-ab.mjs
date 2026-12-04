@@ -27,9 +27,15 @@ for (const [route, w] of Object.entries(WEIGHTS)) {
 }
 const ml = [0, 1].map((i) => Math.log(mix.B[i] / mix.A[i]));
 console.log(["mix", tot, (mix.A[0] / tot).toFixed(0), (mix.B[0] / tot).toFixed(0), (mix.A[1] / tot).toFixed(0), (mix.B[1] / tot).toFixed(0), ml[0].toFixed(3), ml[1].toFixed(3), ((Math.exp((ml[0] + ml[1]) / 2) - 1) * 100).toFixed(1)].join("\t"));
-if (rounds.every((rows) => rows.every((r) => r.bytes_per_response !== undefined))) {
+// Bytes: all rows of both rounds have the column, or none (files from before route-cpu.sh recorded it).
+const withBytes = rounds.flat().filter((r) => r.bytes_per_response !== undefined).length;
+if (withBytes > 0 && withBytes < rounds.flat().length) throw new Error(`${withBytes} of ${rounds.flat().length} rows have bytes_per_response: mixed files`);
+if (withBytes === 0) console.error("# no bytes_per_response in these files: no bytes table");
+else {
   const bytes = (rows, tag, route) => {
-    const v = Number(rows.find((x) => x.tag === tag && x.route === route).bytes_per_response);
+    const found = rows.filter((x) => x.tag === tag && x.route === route);
+    if (found.length !== 1) throw new Error(`${found.length} rows for ${tag} ${route}, expected 1`);
+    const v = Number(found[0].bytes_per_response);
     if (!Number.isFinite(v) || v <= 0) throw new Error(`no bytes per response for ${tag} ${route}`);
     return v;
   };

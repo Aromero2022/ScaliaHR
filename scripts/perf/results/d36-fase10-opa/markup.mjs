@@ -1,7 +1,8 @@
 // The markup of two HTML answers without their scripts (the inline RSC payload
 // and the chunks), with what changes on every build or request made the same:
 // chunk and CSS file names, nonces, React ids and UUIDs. Prints whether the two
-// are equal and, when not, the first differing tag of each.
+// are equal and, when not, the first differing tag of each (exit 1). React ids
+// are made the same, so a change of id alone is not reported.
 //   node markup.mjs <a.html> <b.html>
 import { readFileSync } from "node:fs";
 
@@ -14,7 +15,9 @@ const normalize = (html) =>
     .replace(/«[^»]*»/g, "«id»")
     .replace(/_R_[A-Za-z0-9_]*_/g, "_R_id_");
 const [fa, fb] = process.argv.slice(2);
+if (!fa || !fb) throw new Error("usage: node markup.mjs <a.html> <b.html>");
 const [a, b] = [fa, fb].map((f) => normalize(readFileSync(f, "utf8")));
+for (const [f, m] of [[fa, a], [fb, b]]) if (!m.includes('id="contenido"')) throw new Error(`${f}: no main#contenido, not a rendered page`);
 if (a === b) {
   console.log(`equal markup (${Buffer.byteLength(a)} bytes without scripts)`);
 } else {

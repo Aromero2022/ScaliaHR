@@ -53,6 +53,13 @@ try {
         await page.evaluate(() => document.fonts.ready);
         const attrs = await page.evaluate(() => [document.documentElement.dataset.theme, document.documentElement.dataset.contrast].join("/"));
         if (attrs !== `${choice.theme}/${choice.contrast}`) throw new Error(`${route} ${mode}: the page has ${attrs}`);
+        // A rendered page with its theme: the content, a navigation and the theme's <style>.
+        const rendered = await page.evaluate(() => ({
+          main: document.querySelectorAll("main#contenido h1").length > 0,
+          nav: document.querySelectorAll('nav[aria-label="Principal"]').length > 0,
+          theme: [...document.querySelectorAll("style")].some((s) => (s.textContent ?? "").includes("--theme-")),
+        }));
+        if (!rendered.main || !rendered.nav || !rendered.theme) throw new Error(`${route} ${mode}: not a rendered page with its theme ${JSON.stringify(rendered)}`);
         const file = `${out}/${slug(route)}-${width}-${mode}.png`;
         await page.screenshot({ path: file, fullPage: true, animations: "disabled", caret: "hide" });
         console.log(file);
@@ -65,7 +72,9 @@ try {
   for (const route of routes) {
     const r = await fetch(`${BASE}${route}`, { headers: { cookie }, redirect: "manual" });
     if (r.status !== 200) throw new Error(`${route}: ${r.status}`);
-    writeFileSync(`${out}/${slug(route)}.html`, await r.text());
+    const html = await r.text();
+    if (!html.includes('id="contenido"')) throw new Error(`${route}: the HTML has no main#contenido`);
+    writeFileSync(`${out}/${slug(route)}.html`, html);
   }
 } finally {
   await browser.close();

@@ -12,6 +12,9 @@ OUT="$PERF_REPO/load/.out/captures/$tag"; rm -rf "$OUT"; mkdir -p "$OUT"
 dir="$(perf_tree "$rev")"
 perf_build "$dir" "$tag"
 perf_switch "$dir" "$tag"
-(cd "$PERF_REPO" && node load/seed.mjs "$DB_URL" "$API_URL" "$SERVICE_KEY" load/.out/accounts.json) > "$OUT/seed.log" 2>&1
+(cd "$PERF_REPO" && node load/seed.mjs "$DB_URL" "$API_URL" "$SERVICE_KEY" load/.out/accounts.json) > "$OUT/seed.log" 2>&1 \
+  || { tail -20 "$OUT/seed.log" >&2; perf_die "the seed failed for $tag"; }
 node "$HERE/capture.mjs" "$API_URL" "$ANON_KEY" "$PERF_REPO/load/.out/accounts.json" "$OUT" "${ROUTES[@]}" > "$OUT/capture.log"
-perf_log "done captures $tag: $(ls "$OUT"/*.png | wc -l) screenshots"
+n="$(find "$OUT" -name '*.png' | wc -l)"
+[ "$n" -gt 0 ] || perf_die "no screenshots for $tag"
+perf_log "done captures $tag: $n screenshots"
