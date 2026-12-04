@@ -12,7 +12,7 @@ const pngs = (d) => readdirSync(d).filter((f) => f.endsWith(".png")).sort();
 const files = pngs(a);
 const onlyA = files.filter((f) => !pngs(b).includes(f)), onlyB = pngs(b).filter((f) => !files.includes(f));
 if (files.length === 0 || onlyA.length || onlyB.length) throw new Error(`no screenshots in ${a}, or without a pair: ${[...onlyA, ...onlyB].join(" ")}`);
-const browser = await chromium.launch();
+const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined });
 let total = 0, sizes = 0;
 try {
 const page = await browser.newPage();

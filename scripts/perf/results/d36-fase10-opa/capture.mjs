@@ -3,6 +3,7 @@
 // same session cookie as route-cpu.js; for the before/after comparison of
 // option a (D60, #107). Local only.
 //   node capture.mjs <api url> <anon key> <accounts.json> <out dir> <route> ...
+// PLAYWRIGHT_CHROMIUM_PATH picks the browser, as in playwright.config.ts.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright";
 
@@ -36,7 +37,7 @@ const HEIGHTS = { 360: 800, 768: 1024, 1280: 800 };
 const slug = (route) => route.replace(/[^A-Za-z0-9]/g, "_");
 
 mkdirSync(out, { recursive: true });
-const browser = await chromium.launch();
+const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined });
 try {
   for (const [width, height] of Object.entries(HEIGHTS).map(([w, h]) => [Number(w), h])) {
     for (const [mode, choice] of Object.entries(MODES)) {
