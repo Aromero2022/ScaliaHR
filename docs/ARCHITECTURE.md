@@ -3193,9 +3193,9 @@ machine):**
               (both processes and the primary) in % of one core, so it can
               pass 100 %; CPU per request is what compares. Memory is the
               sum too (about 380 MiB with 1 process and 670 MiB with 2 in
-              `d36-fase10-cluster.tsv`). That file's header, written before
-              this decision, says the 2 processes were not adopted; this
-              decision replaces it. The capacity of one web process
+              `d36-fase10-cluster.tsv`). The header of its summary,
+              `d36-fase10-cluster-ab.tsv`, written before this decision, says
+              the 2 processes were not adopted; this decision replaces it. The capacity of one web process
               (RUNBOOK §9) is measured with `WEB_PROCESSES=1`.
             - Known limit: a process that hangs without exiting is not
               detected; the healthcheck goes through the same round-robin
