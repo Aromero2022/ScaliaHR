@@ -3444,6 +3444,27 @@ background whose text is not its `on-` token.
 - The email templates (`packages/email`) keep literal colors: email clients do
   not read CSS variables. Their brand values come from D20.
 
+**Update (2026-12-04, #107, D60): the theme's `<style>` reaches the page once.**
+- The root layout, a server component, rendered the `<style>` itself. What a
+  server component renders travels twice: in the HTML, and again in the
+  inline RSC payload (`self.__next_f.push`), where the element and its text
+  are serialized as props. The theme CSS went in every page twice.
+- `src/components/theme-style.tsx` is now a client component that renders the
+  same `<style>` from `DEFAULT_THEME_CSS`. The payload only names the
+  component, so the CSS travels once, in the HTML. The cost moves to the
+  client bundle, once and cached: `themeCss()`, the Clean values and the
+  high-contrast derivation are in the root layout's chunk (8,030 bytes, 3,007
+  gzipped; `global-error.tsx` already carried them in its own chunk).
+- Nothing else changes: the same CSS text, the attributes on `<html>`, the
+  boot script with its nonce, the high-contrast variants and the static test
+  against literal colors. `__tests__/theme/theme-style.test.ts` checks the
+  rendered `<style>` and that the root layout no longer inlines the text;
+  `payload.spec.ts` counts the theme's variables in the production image's
+  response.
+- Phase 11: a tenant's theme keeps this only if the server does not pass the
+  rendered CSS as a prop (it would travel twice again). One way is to pass the
+  tenant's validated values and render `themeCss()` in the client component.
+
 ---
 
 ## D41 — Responsive Layout and Navigation
@@ -3543,6 +3564,42 @@ will follow the tenant's time zone (`platform.timezone`).
   texts of PR 3.
 - Under 768 px, sign-out sits in the header, since the dock keeps its five
   places for modules.
+
+**Update (2026-12-04, #107, D60): one navigation tree.**
+- The shell rendered three navigations (sidebar, rail and dock), two of them
+  hidden by CSS at any width, so the navigation's markup reached every page
+  three times, and its props went three times in the inline RSC payload.
+- Now `AppNavigation` renders one `<nav aria-label="Principal">` and CSS lays
+  it out: under 768 px it is fixed to the bottom as the dock; from 768 px it is
+  the rail (`w-20`, labels visually hidden); from 1280 px the sidebar
+  (`w-64`, or the rail's width when the cookie says collapsed). The widths,
+  the cookie, the five dock places, "Más" and its dialog do not change.
+- Under 768 px each entry shows its short label and the full one is
+  `display: none`, so the short label names it, as in the old dock. The
+  modules after the fourth are `max-md:hidden` and stay in "Más". From 768 px
+  the full label names each entry.
+- Tooltips only where an entry shows no text (the rail and the collapsed
+  sidebar). The width is read with `matchMedia` after hydration
+  (`useSyncExternalStore`, server snapshot "dock"), so the server renders no
+  tooltip and no `aria-describedby`, and a resize adds or drops them.
+  Widening the window past the dock closes "Más", which would otherwise stay
+  open under `display: none` with the page unable to scroll.
+- "Cerrar sesión" is in the navigation from 768 px, as before; under 768 px the
+  header carries it.
+- **Order changes under 768 px.** The navigation now comes before `main` at
+  every width. The old dock came after `main`, so under 768 px Tab went
+  header → content → dock; now it goes header → dock → content. The skip
+  link is still the first focusable element and takes the focus to `main`
+  (checked at 360 px in `navigation.spec.ts`). D41 fixed the landmarks and
+  the skip link, not the place of the dock; the a11y review found the change
+  acceptable with the skip link, and it is for the user to confirm in #107.
+- Tests: `navigation-dom.test.ts` checks one `<nav>` in the server render with
+  each link once and no tooltip, the dock, rail and sidebar by width
+  (`matchMedia`), the "Más" dialog, the tooltips, and "Más" closing when the
+  window widens. `navigation.spec.ts` checks one navigation in the DOM, its
+  layout at 360, 768 and 1280 px, the accessible names at each width, the
+  skip link at 360 px, and the tooltips and "Más" through resizes without a
+  reload; `payload.spec.ts` counts one navigation in the response.
 
 ---
 
