@@ -1,0 +1,256 @@
+// Phase 10's closing check (the user's decision of 2026-12-04): the screens of
+// the 9c's manual screen reader pass, walked with a virtual screen reader in
+// the app's real DOM (support/virtual-reader.ts), as a reader's user would:
+// next item, next heading, next landmark, Tab. Each walk saves what was
+// announced to scripts/a11y/transcripts/<name>.txt and asserts what matters:
+// every button and link has a name, nothing empty and nothing said twice by
+// one step, the single navigation (landmark «Principal», «Saltar al
+// contenido», short labels under 768 px and full ones from there, the «Más»
+// menu), the group's count on the Home's «Tomar acción», and the toast of an
+// approval or rejection said once, after the list changed and the focus
+// moved. The setup (scripts/e2e-accounts.mjs, E2E_LECTOR) starts four
+// requests for Sofía Méndez; the walks use three of them. The full pass with
+// NVDA, VoiceOver and TalkBack waits for Phase 23.
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { storageStatePath } from "./support/env";
+import { openProtected, watchPage } from "./support/pages";
+import { installVirtualReader, VirtualReader, watchOrder } from "./support/virtual-reader";
+
+test.describe.configure({ mode: "serial" });
+
+const APPROVED = "Aprobaste la solicitud.";
+const REJECTED = "Rechazaste la solicitud.";
+/** The soft hyphens of the dock's short labels («Emplea­dos»): a reader does not say them. */
+const plain = (phrases: string[]) => phrases.map((p) => p.replaceAll("­", ""));
+/** The buttons and links among some phrases, in order. */
+const controls = (phrases: string[]) => plain(phrases).filter((p) => /^(link|button), /.test(p));
+
+/** Opens a page with the reader installed and walks it; the transcript is saved even when the walk fails. */
+async function walk(page: Page, name: string, path: string, width: number, steps: (reader: VirtualReader) => Promise<void>) {
+  const problems = watchPage(page);
+  await installVirtualReader(page);
+  await page.setViewportSize({ width, height: 900 });
+  await openProtected(page, path);
+  const reader = new VirtualReader(page, name);
+  try {
+    await reader.start(path);
+    await steps(reader);
+    reader.expectClean();
+  } finally {
+    reader.save();
+  }
+  expect(problems()).toEqual([]);
+}
+
+/** Next landmark until it comes back to one already heard: every landmark of the page, once each. */
+async function landmarks(reader: VirtualReader): Promise<string[]> {
+  const heard: string[] = [];
+  for (let i = 0; i < 12; i++) {
+    const [landmark] = await reader.perform("moveToNextLandmark", "siguiente región");
+    if (heard.includes(landmark)) return heard;
+    heard.push(landmark);
+  }
+  throw new Error(`more than 12 landmarks: ${heard.join(" | ")}`);
+}
+
+/**
+ * Confirms the open dialog with its button and checks what follows, in the
+ * page (`order`, from watchOrder() before the dialog opened) and in what the
+ * reader said: the element that had to leave left before the toast arrived,
+ * the focus moved (`focused`, whose phrase is the first thing said) and only
+ * then the toast, said once.
+ */
+async function confirm(reader: VirtualReader, page: Page, button: string, toast: string, order: () => Promise<string[]>, focused: { phrase: string; element: Locator }) {
+  await reader.nextUntil(new RegExp(`^button, ${button}$`));
+  const mark = reader.mark();
+  await reader.act();
+  await expect(page.locator("[data-toast]").filter({ hasText: toast })).toBeVisible();
+  await reader.take("el aviso ya se ve");
+  await expect(focused.element).toBeFocused();
+  expect(await order(), "the list or the request changed before the toast").toEqual(["cambió", "aviso"]);
+  const said = reader.saidSince(mark);
+  expect(said, "the focus, then the toast, and nothing else").toHaveLength(2);
+  expect(said[0]).toBe(focused.phrase);
+  expect(said[1]).toMatch(new RegExp(`^polite: ${toast.replace(".", "\\.")}`));
+}
+
+/** The toast was said once in the whole walk. */
+function saidOnce(reader: VirtualReader, toast: string) {
+  expect(reader.phrases().filter((p) => p.includes(toast)), `«${toast}» said once`).toHaveLength(1);
+}
+
+test.describe("lector virtual: navegación única", () => {
+  test.use({ storageState: async ({}, provide) => provide(storageStatePath("empleada")) });
+
+  const FULL = ["link, Inicio, current page", "link, Mis pendientes", "link, Empleados", "link, Mi perfil", "link, Organigrama", "link, Desempeño", "link, Habilidades", "button, Cerrar sesión"];
+  const SHORT = ["link, Inicio, current page", "link, Pendientes", "link, Empleados", "link, Perfil"];
+  const MORE = "button, Más, not expanded, has popup dialog";
+
+  for (const width of [360, 768, 1280]) {
+    test(`navegación a ${width} px: «Saltar al contenido», landmark «Principal» y etiquetas`, async ({ page }) => {
+      await walk(page, `navegacion-${width}`, "/dashboard", width, async (reader) => {
+        expect(await reader.press("Tab")).toEqual(["link, Saltar al contenido"]);
+        await expect(page.getByRole("link", { name: "Saltar al contenido" })).toBeFocused();
+        expect(await reader.press("Enter")).toEqual(["main"]);
+        await expect(page.locator("main#contenido")).toBeFocused();
+        await reader.press("Tab");
+        expect(await page.evaluate(() => document.activeElement?.closest("main")?.id), "the next Tab stays in the content").toBe("contenido");
+
+        const heard = await landmarks(reader);
+        expect(heard.filter((l) => l.startsWith("navigation")), "one navigation, «Principal»").toEqual(["navigation, Principal"]);
+        expect(heard.filter((l) => l === "main"), "one main").toHaveLength(1);
+
+        expect(await reader.perform("moveToNextNavigation", "siguiente región: navegación")).toEqual(["navigation, Principal"]);
+        const mark = reader.mark();
+        if (width === 360) {
+          // Under 768 px: the dock's short labels, and «Más» with the rest in a modal dialog; Esc goes back to «Más».
+          await reader.nextUntil(/^button, Más/);
+          expect(controls(reader.saidSince(mark))).toEqual([...SHORT, MORE]);
+          const opened = reader.mark();
+          expect(await reader.act()).toEqual(["dialog, Más secciones, modal", "button, Cerrar"]);
+          await reader.nextUntil(/^end of dialog/);
+          expect(controls(reader.saidSince(opened))).toEqual(["button, Cerrar", "link, Organigrama", "link, Desempeño", "link, Habilidades"]);
+          expect(await reader.press("Escape")).toEqual([MORE]);
+          await expect(page.getByRole("dialog", { name: "Más secciones" })).toBeHidden();
+          await expect(page.getByRole("button", { name: "Más" })).toBeFocused();
+          await reader.nextUntil(/^end of navigation/);
+        } else {
+          // From 768 px the full labels: as visually hidden text on the rail, as text on the sidebar.
+          await reader.nextUntil(/^end of navigation/);
+          expect(controls(reader.saidSince(mark))).toEqual(width === 1280 ? ["button, Contraer menú, 1 control, expanded", ...FULL] : FULL);
+        }
+      });
+    });
+  }
+});
+
+test.describe("lector virtual: empleados", () => {
+  test.use({ storageState: async ({}, provide) => provide(storageStatePath("admin")) });
+
+  test("/employees: tabla, paginación y búsqueda", async ({ page }) => {
+    await walk(page, "empleados", "/employees", 1280, async (reader) => {
+      expect(await reader.perform("moveToNextMain", "siguiente región: principal")).toEqual(["main"]);
+      expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Empleados, level 1"]);
+      let mark = reader.mark();
+      await reader.nextUntil(/^link, Siguiente/, 1500);
+      let said = reader.saidSince(mark);
+      expect(said).toContain("table, Empleados");
+      for (const header of ["Empleado", "Puesto", "Departamento", "Número de empleado", "Estado", "Acciones"]) expect(said).toContain(`columnheader, ${header}`);
+      expect(said.filter((p) => /^link, Ver perfil de \S/.test(p)), "one named profile link per row").toHaveLength(20);
+      expect(said.some((p) => /^Mostrando 1–20 de \d+$/.test(p))).toBe(true);
+
+      await reader.follow(async () => {
+        await expect(page).toHaveURL(/[?&]page=2/);
+        await expect(page.locator("main h1")).toBeVisible();
+      });
+      await reader.start("/employees?page=2");
+      await reader.perform("moveToNextMain", "siguiente región: principal");
+      mark = reader.mark();
+      await reader.nextUntil(/^link, ← Anterior$/, 1500);
+      expect(reader.saidSince(mark).some((p) => /^Mostrando 21–\d+ de \d+$/.test(p))).toBe(true);
+
+      expect(await reader.perform("moveToPreviousHeading", "título anterior")).toEqual(["heading, Empleados, level 1"]);
+      await reader.nextUntil(/^searchbox/);
+      await reader.focusMode(page.getByRole("main").getByRole("searchbox"));
+      await reader.type("Torres", async () => {
+        await expect(page).toHaveURL(/[?&]q=Torres/);
+        await expect(page.getByRole("table", { name: "Empleados" }).getByRole("rowgroup").nth(1).getByRole("row")).toHaveCount(2);
+      });
+      // The reader lost its place when the field's value changed; it starts over from the main landmark.
+      await reader.perform("moveToNextMain", "siguiente región: principal");
+      mark = reader.mark();
+      await reader.nextUntil(/^Mostrando/);
+      said = reader.saidSince(mark);
+      expect(controls(said).filter((p) => p.startsWith("link, Ver perfil"))).toEqual(["link, Ver perfil de Ana Torres", "link, Ver perfil de Isabel Torres"]);
+      expect(said.at(-1)).toBe("Mostrando 1–2 de 2");
+    });
+  });
+});
+
+test.describe("lector virtual: aprobar como Sofía Méndez", () => {
+  test.use({ storageState: async ({}, provide) => provide(storageStatePath("delegada")) });
+
+  test("«Tomar acción»: abrir un grupo, su conteo y aprobar desde ahí", async ({ page }) => {
+    await walk(page, "tomar-accion", "/dashboard", 1280, async (reader) => {
+      const card = page.getByRole("region", { name: "Tomar acción" });
+      const item = (person: string) => card.locator("li li").filter({ hasText: `Sobre ${person}` });
+      expect(await reader.perform("moveToNextRegion", "siguiente región")).toEqual(["region, Tomar acción"]);
+      const mark = reader.mark();
+      const group = await reader.nextUntil(/^button, \[e2e\] Revisión con lector/);
+      expect(reader.saidSince(mark)).toContain("4 solicitudes por aprobar");
+      expect(group, "the group's count").toBe("button, [e2e] Revisión con lector · 3, 1 control, not expanded");
+
+      await reader.act();
+      await expect(card.getByRole("button", { name: "[e2e] Revisión con lector · 3" })).toHaveAttribute("aria-expanded", "true");
+      await reader.next();
+      expect(await reader.previous()).toEqual(["button, [e2e] Revisión con lector · 3, 1 control, expanded"]);
+      expect(await reader.nextUntil(/^button, Aprobar/)).toBe("button, Aprobar : [e2e] Revisión con lector, sobre Daniel Herrera");
+
+      const order = await watchOrder(page, item("Daniel Herrera"), APPROVED);
+      const opened = await reader.act();
+      expect(opened[0]).toBe("dialog, Aprobar la solicitud");
+      expect(opened.at(-1)).toBe("textbox, Comentario (opcional)");
+      await confirm(reader, page, "Aprobar", APPROVED, order, {
+        phrase: "heading, [e2e] Revisión con lector, level 4",
+        element: item("Andrea Silva").getByRole("heading"),
+      });
+
+      // The count went down: the group's heading, then the card's total.
+      expect(await reader.perform("moveToPreviousHeading", "título anterior")).toEqual(["heading, [e2e] Revisión con lector · 2, level 3"]);
+      expect(await reader.perform("moveToPreviousHeading", "título anterior")).toEqual(["heading, Tomar acción, level 2"]);
+      await reader.nextUntil(/solicitudes por aprobar$/);
+      expect(reader.phrases().at(-1)).toBe("3 solicitudes por aprobar");
+
+      // The toast leaves after 5 s and nothing is said then.
+      await expect(page.locator("[data-toast]")).toHaveCount(0, { timeout: 10_000 });
+      expect(await reader.take("el aviso se va")).toEqual([]);
+      saidOnce(reader, APPROVED);
+    });
+  });
+
+  test("«Mis pendientes»: abrir una solicitud, aprobar y rechazar", async ({ page }) => {
+    await walk(page, "mis-pendientes", "/inbox", 1280, async (reader) => {
+      const main = page.getByRole("main");
+      /** From the inbox's table to a request's actions: its link, its page, its heading and «Acciones». */
+      async function open(person: string) {
+        expect(await reader.perform("moveToNextMain", "siguiente región: principal")).toEqual(["main"]);
+        const mark = reader.mark();
+        expect(await reader.nextUntil(new RegExp(`^link, Abrir.*sobre ${person}$`), 1500)).toBe(`link, Abrir : [e2e] Revisión con lector, sobre ${person}`);
+        expect(reader.saidSince(mark)).toContain("table, Solicitudes pendientes");
+        await reader.act();
+        await expect(main.getByRole("heading", { level: 1 })).toHaveText("[e2e] Revisión con lector");
+        await expect(main).toContainText(`Sobre ${person}`);
+        await reader.take("abre la solicitud");
+        expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, [e2e] Revisión con lector, level 1"]);
+        expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Acciones, level 2"]);
+      }
+      const actions = { phrase: "heading, Acciones, level 2", element: main.getByRole("heading", { name: "Acciones" }) };
+
+      await open("Andrea Silva");
+      expect(await reader.nextUntil(/^button, Aprobar$/)).toBe("button, Aprobar");
+      const approved = await watchOrder(page, main.getByRole("button", { name: "Aprobar", exact: true }), APPROVED);
+      expect((await reader.act())[0]).toBe("dialog, Aprobar la solicitud");
+      await confirm(reader, page, "Aprobar", APPROVED, approved, actions);
+      await expect(main).toContainText("Aprobada");
+
+      // Back to the inbox through the navigation, and the next request.
+      await reader.perform("moveToNextNavigation", "siguiente región: navegación");
+      await reader.nextUntil(/^link, Mis pendientes/);
+      await reader.act();
+      await expect(page).toHaveURL(/\/inbox$/);
+      await reader.take("vuelve a Mis pendientes");
+
+      await open("José Ramírez");
+      expect(await reader.nextUntil(/^button, Rechazar$/)).toBe("button, Rechazar");
+      const rejected = await watchOrder(page, main.getByRole("button", { name: "Rechazar", exact: true }), REJECTED);
+      expect((await reader.act())[0]).toBe("dialog, Rechazar la solicitud");
+      await reader.type("No procede.", async () => {
+        await expect(page.getByRole("dialog").getByRole("textbox")).toHaveValue("No procede.");
+      });
+      await confirm(reader, page, "Rechazar", REJECTED, rejected, actions);
+      await expect(main).toContainText("Rechazada");
+      saidOnce(reader, APPROVED);
+      saidOnce(reader, REJECTED);
+    });
+  });
+});
