@@ -142,10 +142,13 @@ test.describe("navegación al cambiar de ancho sin recargar", () => {
     await principal.getByRole("button", { name: "Más" }).click();
     const dialog = page.getByRole("dialog", { name: "Más secciones" });
     await expect(dialog).toBeVisible();
-    expect(await page.evaluate(() => document.body.style.overflow)).toBe("hidden");
+    // The dialog locks and unlocks the scroll in an effect, which React runs after
+    // the DOM change when a width change (not a click) closes it: wait for it.
+    const overflow = () => page.evaluate(() => document.body.style.overflow);
+    await expect.poll(overflow).toBe("hidden");
     await page.setViewportSize({ width: 768, height: 1024 });
     await expect(dialog).toHaveCount(0);
-    expect(await page.evaluate(() => document.body.style.overflow)).toBe("");
+    await expect.poll(overflow).toBe("");
     await expect(profile).toHaveAttribute("aria-describedby", /.+/);
     expect(problems()).toEqual([]);
   });

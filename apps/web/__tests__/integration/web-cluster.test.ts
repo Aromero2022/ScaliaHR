@@ -26,7 +26,8 @@ const APP = path.join(ROOT, "apps/web");
 mkdirSync(APP, { recursive: true });
 copyFileSync(path.join(REPO, "apps/web/runtime/cluster.cjs"), path.join(APP, "cluster.cjs"));
 symlinkSync(path.join(REPO, "node_modules"), path.join(ROOT, "node_modules"), "dir");
-// Like Next's server.js: listens on PORT and exits 0 on SIGTERM and SIGINT.
+// Like Next's server.js: listens on PORT and exits 0 on SIGTERM and SIGINT (or
+// STUB_STOP_CODE, or not at all with STUB_IGNORE_SIGTERM).
 writeFileSync(
   path.join(APP, "server.js"),
   `"use strict";
@@ -51,7 +52,7 @@ const server = http.createServer(async (req, res) => {
 });
 server.listen(Number(process.env.PORT), "127.0.0.1", () => console.log(JSON.stringify({ event: "stub.listening", pid: process.pid })));
 for (const signal of ["SIGTERM", "SIGINT"]) {
-  process.on(signal, () => { if (!process.env.STUB_IGNORE_SIGTERM) process.exit(0); });
+  process.on(signal, () => { if (!process.env.STUB_IGNORE_SIGTERM) process.exit(Number(process.env.STUB_STOP_CODE ?? 0)); });
 }
 `,
 );
@@ -161,9 +162,9 @@ const alive = (pid: number) => {
 
 const started = (run: Run) => events(run, "web.process_started").map((line) => line.workerPid!);
 
-async function stopped(run: Run) {
+async function stopped(run: Run, signal: NodeJS.Signals = "SIGTERM") {
   const startedAt = Date.now();
-  run.child.kill("SIGTERM");
+  run.child.kill(signal);
   const result = await run.exited;
   return { ...result, seconds: (Date.now() - startedAt) / 1000 };
 }
@@ -194,6 +195,27 @@ describe("web processes (D36)", () => {
     expect(new Set(started(run)).size).toBe(2);
     expect(await servingPids(run)).toEqual(new Set(started(run)));
     expect(await stopped(run)).toMatchObject({ code: 0 });
+  });
+
+  it("stops on SIGINT as on SIGTERM: each process exits 0, then the primary", async () => {
+    const run = await start();
+    await listening(run, 2);
+    expect(await stopped(run, "SIGINT")).toMatchObject({ code: 0, signal: null });
+    expect(events(run, "web.stopping")).toEqual([expect.objectContaining({ level: "info", signal: "SIGINT", processes: 2 })]);
+    expect(events(run, "web.process_stopped").map((line) => [line.level, line.code])).toEqual([
+      ["info", 0],
+      ["info", 0],
+    ]);
+  });
+
+  it("exits 1 when a process ends its stop with another code", async () => {
+    const run = await start({ STUB_STOP_CODE: "3" });
+    await listening(run, 2);
+    expect(await stopped(run)).toMatchObject({ code: 1, signal: null });
+    expect(events(run, "web.process_stopped")).toEqual([
+      expect.objectContaining({ level: "error", code: 3 }),
+      expect.objectContaining({ level: "error", code: 3 }),
+    ]);
   });
 
   it.each([

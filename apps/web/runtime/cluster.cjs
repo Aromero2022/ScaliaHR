@@ -3,7 +3,7 @@
 
 // D36 (2026-12-04, #107): the web runs WEB_PROCESSES copies of Next's standalone
 // server (2 by default) that share port 3000 through node:cluster. A Node process
-// uses one core, and the closing load kept one process at 82–102 % of it.
+// uses one core, and under the closing load the one process of ae25e87 used 82–102 % of it.
 // Plain CommonJS outside src/, so it never enters the Next bundle. The image copies
 // it next to server.js and copies zod beside it (Next bundles zod into its chunks).
 
@@ -24,7 +24,11 @@ const CRASH_WINDOW_MS = 60_000;
 const STOP_TIMEOUT_MS = 10_000;
 
 const RANGE = `must be a whole number from 1 to ${MAX_WEB_PROCESSES}`;
-const WebProcesses = z.string().regex(/^[1-9]\d*$/, RANGE).transform(Number).pipe(z.number().max(MAX_WEB_PROCESSES, RANGE));
+const WebProcesses = z
+  .string()
+  .regex(/^[1-9]\d*$/, RANGE)
+  .transform(Number)
+  .pipe(z.number().int(RANGE).min(1, RANGE).max(MAX_WEB_PROCESSES, RANGE));
 
 /**
  * The number of web processes: WEB_PROCESSES, or 2 when it is unset or empty.
@@ -37,18 +41,19 @@ function loadWebProcesses(env) {
   const parsed = WebProcesses.safeParse(raw);
   if (!parsed.success) {
     // Name the variable, never echo its value (as apps/worker/src/config.ts does).
-    const problems = parsed.error.issues.map((issue) => issue.message).join("; ");
+    // One message per problem: a number past the safe integers fails int() and max() alike.
+    const problems = [...new Set(parsed.error.issues.map((issue) => issue.message))].join("; ");
     throw new Error(`Invalid web environment: WEB_PROCESSES: ${problems}`);
   }
   return parsed.data;
 }
 
 /**
- * Counts unexpected exits over a sliding window.
+ * Counts unexpected exits over a sliding window, on a monotonic clock (a wall-clock jump never moves the window).
  * @param {{ limit: number, windowMs: number, now?: () => number }} options
  * @returns {{ allowRestart: () => boolean }}
  */
-function createRestartGuard({ limit, windowMs, now = Date.now }) {
+function createRestartGuard({ limit, windowMs, now = () => performance.now() }) {
   /** @type {number[]} */
   const exits = [];
   return {
@@ -91,6 +96,10 @@ function runPrimary() {
   /** @type {NodeJS.Signals | null} */
   let stopSignal = null;
 
+  // Node keeps a worker in cluster.workers until it has both exited and disconnected, in either
+  // order, so a process that is gone is told by isDead(), never by the list alone.
+  const live = () => Object.values(cluster.workers ?? {}).filter((worker) => worker !== undefined && !worker.isDead());
+
   const start = () => {
     const worker = cluster.fork();
     log("info", "web.process_started", { workerPid: worker.process.pid });
@@ -107,12 +116,12 @@ function runPrimary() {
     stopSignal = signal;
     for (const timer of pendingRestarts) clearTimeout(timer);
     pendingRestarts.clear();
-    const workers = Object.values(cluster.workers ?? {});
+    const workers = live();
     log("info", "web.stopping", { signal, processes: workers.length });
     if (workers.length === 0) process.exit(code);
     for (const worker of workers) worker?.process.kill(signal);
     setTimeout(() => {
-      const left = Object.values(cluster.workers ?? {});
+      const left = live();
       log("error", "web.stop_timeout", { timeoutSeconds: STOP_TIMEOUT_MS / 1000, killed: left.map((worker) => worker?.process.pid) });
       for (const worker of left) worker?.process.kill("SIGKILL");
       process.exit(1);
@@ -122,13 +131,13 @@ function runPrimary() {
   cluster.on("exit", (worker, code, signal) => {
     const fields = { workerPid: worker.process.pid, code, signal };
     if (stopCode !== null) {
-      // Next's server.js exits 0 on SIGTERM and SIGINT; a process still booting dies of the
-      // signal itself. Any other ending makes the stop fail.
+      // Next's server.js exits 0 on SIGTERM and SIGINT (next/dist/server/lib/start-server.js);
+      // a process still booting dies of the signal itself. Any other ending makes the stop fail.
       const clean = code === 0 || signal === stopSignal;
       if (!clean) stopCode = 1;
       log(clean ? "info" : "error", "web.process_stopped", fields);
-      // A worker leaves cluster.workers before its last 'exit' event.
-      if (Object.keys(cluster.workers ?? {}).length === 0) process.exit(stopCode);
+      // By now this worker is dead (Node marks it before the 'exit' event).
+      if (live().length === 0) process.exit(stopCode);
       return;
     }
     log("error", "web.process_exited", fields);

@@ -364,9 +364,9 @@ jobs:
         continue-on-error: true
         run: node scripts/d36-diag.mjs healthy-at scaliahr-web-1
 
-      # D36: the web runs 2 processes (apps/web/runtime/cluster.cjs) under one
-      # container. Kill one: it must be replaced, and logged, without restarting
-      # the container, before the e2e and k6 run.
+      # D36: the web runs the default 2 processes (apps/web/runtime/cluster.cjs)
+      # under one container. Kill one: it must be replaced, and logged, without
+      # restarting the container, before the e2e and k6 run.
       - name: The web runs 2 processes and replaces one that dies (D36)
         run: |
           set -euo pipefail
@@ -635,6 +635,45 @@ jobs:
         run: |
           docker exec scaliahr-worker-1 node dist/export-tenant.js a0000000-0000-0000-0000-000000000001
           docker exec scaliahr-worker-1 sh -c 'ls -l /backups/tenants/a0000000-0000-0000-0000-000000000001/*.export.gz'
+
+      # D36: the PR's web after the e2e and its k6 passes, before the rollback
+      # drill replaces it. Every app log line names the process that wrote it,
+      # both processes took a share of the load through the one port, and
+      # docker stop ends the container cleanly: each process exits 0 on SIGTERM
+      # within the grace period. The rollback drill's local:up starts it again.
+      - name: The web's processes logged, shared the load and stop cleanly (D36)
+        run: |
+          set -euo pipefail
+          docker logs scaliahr-web-1 > "$RUNNER_TEMP/web-d36.log" 2>&1
+          node -e '
+            const lines = require("fs").readFileSync(process.argv[1], "utf8").split("\n").flatMap((line) => {
+              try { const value = JSON.parse(line); return value && typeof value.event === "string" ? [value] : []; } catch { return []; }
+            });
+            const started = new Set(lines.filter((line) => line.event === "web.process_started").map((line) => line.workerPid));
+            const app = lines.filter((line) => !line.event.startsWith("web."));
+            const missing = app.filter((line) => !started.has(line.pid));
+            console.log(`${app.length} app log lines, from processes ${[...new Set(app.map((line) => line.pid))].join(", ")}; processes started: ${[...started].join(", ")}`);
+            if (app.length === 0) { console.log("::error::no app log line to check"); process.exit(1); }
+            if (missing.length > 0) { console.log(`::error::${missing.length} app log line(s) without the pid of a web process, the first: ${missing[0].event}`); process.exit(1); }
+          ' "$RUNNER_TEMP/web-d36.log"
+          workers="$(docker exec scaliahr-web-1 sh -c 'for s in /proc/[0-9]*/status; do grep -qs "^PPid:[[:space:]]*1$" "$s" && awk "/^Pid:/ { print \$2 }" "$s"; done; true')"
+          # utime + stime of each process, in clock ticks (fields 14 and 15 of /proc/<pid>/stat).
+          shares="$(for pid in $workers; do echo "$pid $(docker exec scaliahr-web-1 sed 's/.*) //' "/proc/$pid/stat" | awk '{ print $12 + $13 }')"; done)"
+          echo "CPU ticks per process: $(echo $shares)"
+          if ! echo "$shares" | awk '{ n++; t += $2; v[n] = $2 } END { if (n != 2 || t == 0) exit 1; for (i = 1; i <= n; i++) if (v[i] < 0.25 * t) exit 1 }'; then
+            echo "::error::expected 2 web processes with at least a quarter of the CPU each: $(echo $shares)"
+            exit 1
+          fi
+          started_at="$(date +%s)"
+          docker stop scaliahr-web-1 > /dev/null
+          seconds="$(( $(date +%s) - started_at ))"
+          code="$(docker inspect -f '{{.State.ExitCode}}' scaliahr-web-1)"
+          clean="$(docker logs scaliahr-web-1 2>&1 | grep '"event":"web.process_stopped"' | grep -c '"code":0,' || true)"
+          echo "docker stop: exit code $code after $seconds s; processes that exited 0: $clean"
+          if [ "$code" != 0 ] || [ "$seconds" -ge 15 ] || [ "$clean" != 2 ]; then
+            echo "::error::the web did not stop cleanly: exit code $code after $seconds s, $clean of 2 processes exited 0"
+            exit 1
+          fi
 
       - name: Rollback drill (D24)
         run: |

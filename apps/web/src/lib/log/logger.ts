@@ -13,8 +13,8 @@ export interface LogContext {
 
 /**
  * The web process that writes the line (D36): runtime/cluster.cjs sets WEB_PROCESS_ID
- * in each of its processes. Read from the environment because the middleware's Edge
- * sandbox copies process.env but has no process.pid.
+ * in each worker process before it loads Next. Read from the environment because the
+ * middleware's Edge sandbox copies process.env but has no process.pid.
  */
 function processId(): number | undefined {
   const id = Number(process.env.WEB_PROCESS_ID);
