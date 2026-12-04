@@ -1,3 +1,4 @@
 label	pass	arm	tag	p95_ms	p90_ms	med_ms	requests_per_s	failed_pct	checks_pct	isolation_pct	k6_exit	web_cpu_pct	web_mem_median_mib	machine
 d36-fase10-close	p1-A	A	ae25e87	146.90	111.31	48.75	34.97	0.000	100.000	100.000	0	73	865	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473424kB
 d36-fase10-close	p2-B	B	a31d19e	147.35	112.02	54.08	34.88	0.000	100.000	100.000	0	99	708	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473424kB
+d36-fase10-close	p3-B	B	a31d19e	120.07	97.80	51.57	34.84	0.000	100.000	100.000	0	96	625	Intel(R) Xeon(R) Processor @ 2.30GHz|2300MHz|4vCPU|16473424kB
