@@ -3215,11 +3215,12 @@ machine):**
               process over the hold, read from the host's `/proc` every 10 s)
               and `d36-fase10-close-memory.tsv` (the container's 10 s series).
             - **Machine.** Intel(R) Xeon(R) Processor @ 2.30GHz, 2,300 MHz,
-              4 vCPU, 16,473,424 kB (15.7 GiB) on every line: a new container,
-              not the one of `d36-fase10-ref`.
+              4 vCPU, 16,473,424 kB (15.7 GiB) on every line: another container
+              than the one of `d36-fase10-ref`, whose lines read
+              16,473,296 kB.
             - **Images.** Built as in #106 (RUNBOOK section 9, «Imagen base»).
 
-            | Pass | Tree | p95 steady | Median | Requests/s | Failed | Checks | k6 exit | Web CPU | Web memory |
+            | Pass | Tree | p95 steady | Median | Requests/s | Failed | Checks | k6 exit | Web CPU | Web memory (median) |
             |---|---|---|---|---|---|---|---|---|---|
             | 1 | A | 146.90 ms | 48.75 ms | 34.97 | 0 % | 100 % | 0 | 73 % | 865 MiB |
             | 2 | B | 147.35 ms | 54.08 ms | 34.88 | 0 % | 100 % | 0 | 99 % | 708 MiB |
@@ -3250,9 +3251,10 @@ machine):**
               5–6). Mean −0.320 (ratio 0.726); pooled SD within the two orders
               0.314 with 2 degrees of freedom, SE 0.157. The 95 % interval with
               t(2) = 4.303 is −0.995 to +0.355, a head p95 from 0.37 to 1.43
-              times ae25e87's: it includes 0, so the run shows the head neither
-              faster nor slower than ae25e87, and it does not rule out a head up
-              to 43 % slower. What it shows is the 500 ms criterion.
+              times ae25e87's: it includes 0, so the run does not show a
+              difference between them. The point estimate, 0.73, is the head's
+              way, but the interval does not rule out a head up to 43 % slower.
+              What it shows is the 500 ms criterion.
             - **The last pair.** Passes 7 and 8 were the slowest of each tree
               (medians 81.07 and 69.93 ms, against 48.75 to 63.40 ms in the
               other passes; the head's processes at 55–56 % of a core, against
@@ -3266,8 +3268,9 @@ machine):**
               machine's total CPU was not recorded (the 4 vCPU also run
               Postgres, PostgREST, Kong, the worker and k6), so how much room is
               left is not measured. Their
-              memory reached 400 to 439 MiB at most (medians 315 to 437 MiB,
-              taken while it still rose); the primary's was 68 to 70 MiB. RSS
+              memory reached 400 to 439 MiB at most (medians 315 to 437 MiB;
+              the processes file keeps no series, and the container's rose
+              through the hold); the primary's was 68 to 70 MiB. RSS
               counts shared pages in each process, so the processes' figures do
               not add up to the container's. ae25e87's one process ran at 73 to
               89 % of a core, with memory medians of 750 to 1,162 MiB and a
@@ -3287,12 +3290,14 @@ machine):**
               (`d36-fase10-cluster-ab.tsv`). Why the head with 2 processes
               costs more CPU per request here is not measured.
             - **Memory** (the container's series, `d36-fase10-close-memory.tsv`).
-              The head's fell to about 200 MiB when each pass's seed started,
+              The head's fell to about 200 MiB at the start of each pass,
+              within its first 20 s, also in pass 3, which kept pass 2's
+              container (whether the seed causes the fall is not measured),
               then rose in steps through the ramp and the hold, with level
               stretches between them, to at most 724 to 765 MiB (in pass 8 level
               from about 180 s into the pass, in pass 2 within 697 to 724 MiB
-              from then); its medians over the
-              hold, 579 to 761 MiB, were taken while it still rose. Four minutes
+              from then); its medians over the hold, 579 to 761 MiB, were taken
+              while it still rose. Four minutes
               at full load neither show nor rule out a leak. ae25e87, without
               D60's fix, rose in passes 4 and 7 (334 to 1,149 and 92 to
               1,255 MiB) and stayed flat in passes 1 and 6 (859 to 871 and 1,120
@@ -3307,8 +3312,9 @@ machine):**
                 (pids 14 and 15), false in the primary, which does not load Next.
                 Each evaluation reported the pid it ran in. Node also printed 4
                 "Starting inspector on 127.0.0.1:9229 failed: address already in
-                use" lines right after the primary's inspector opened; what tried
-                to open the port again is not measured.
+                use" lines between the first inspector's opening and its
+                attachment; those lines carry no pid, so which process printed
+                them, and what tried to open the port again, is not measured.
                 In the code, each process runs Next's server, whose
                 `prepareImpl` runs the instrumentation's `register()`
                 (`next-server.js`, 15.5.28).
@@ -3317,15 +3323,19 @@ machine):**
                 and `cluster.cjs`'s JSON lines, all with `pid`, with no
                 `web.process_exited` (no process was replaced); the pages of k6
                 wrote no app line (no P2024 or other error; with 2 processes the
-                web opens up to 20 `prisma_app` connections, D37). With
-                PostgREST stopped a few seconds (RUNBOOK section 9), the
-                middleware wrote 4 `tenant.access_lookup` lines with pids 15,
-                14, 15 and 14.
+                pool allows up to 20 `prisma_app` connections, 10 per process,
+                D37; how many were open was not measured). With PostgREST
+                stopped (RUNBOOK section 9), pages with a session made the
+                middleware write 4 `tenant.access_lookup` lines with pids 15,
+                14, 15 and 14, from 16:03:13 to 16:04:06; these 4 are the only
+                error lines in the saved log of the last container.
               - Stop: `docker stop` took 0.2 s with exit code 0;
                 `web.stopping`, then both processes `web.process_stopped` with
-                code 0, and no web process was left on the host. Between trees
-                the harness removes the container (`docker rm -f`); no process
-                of a removed container was left either.
+                code 0, and no web process (`next-server`, `cluster.cjs` or
+                `server.js`) was left anywhere on the host, which also covers
+                the containers the harness removed between trees
+                (`docker rm -f`); a check right after each removal was not
+                made.
             - **What it settles.** The closing run's criterion (point 2 of the
               ROADMAP's Phase 10 closing) is met by the head. Phase 10 is not
               closed until the user approves #107.
@@ -3401,7 +3411,9 @@ machine):**
 - **Update (2026-12-04, #107, D36):** the limit is per process. Since the
   web runs `WEB_PROCESSES` processes (2 by default), the Docker stack sets
   `connection_limit=10&pool_timeout=10`: 20 connections with the 2 default
-  processes, as before, and up to 40 with the maximum of 4.
+  processes, as before, and up to 40 with the maximum of 4. The hosted URL's
+  `connection_limit` is per process too (`.env.example`): with its 20 and
+  2 processes, up to 40 per web host; Phase 23 sets it.
 
 ---
 
@@ -8818,7 +8830,10 @@ unchanged (files in `scripts/perf/results/`):
     in D36 before it counts for the closing criterion.
 - **Open:** which option to follow is the user's decision; the options, with
   their cost, risk and effort, are in #107. The ABBABAAB against ae25e87 on
-  a machine that serves is still owed (D36). Phase 10 stays open.
+  a machine that serves is still owed (D36). Phase 10 stays open. (Later:
+  it was run on 2026-12-04 with 2 web processes, D36's «Phase 10 closing
+  run with 2 web processes»; Phase 10 stays open until the user approves
+  #107.)
 - **Update (2026-12-04, #107): the user's choices.** First option a: the
   three changes that remove the duplicates from the response (D40's theme
   CSS once per page, one navigation tree in D41, and `/employees`' rows once

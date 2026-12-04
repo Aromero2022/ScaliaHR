@@ -8,8 +8,9 @@ pid 1: [pid title d60] = 1 node false
 pid 14: [pid title d60] = 14 next-server (v15.5.28) true
 pid 15: [pid title d60] = 15 next-server (v15.5.28) true
 
-# Node's own lines in the container log while it ran (the 4 'address already in use' lines came right after the primary's
-# inspector opened; what tried to open the port again is not measured; each evaluation reports the pid it ran in):
+# Node's own lines in the container log while it ran (the 4 'address already in use' lines came between the first
+# inspector's opening and its attachment; they carry no pid, so which process printed them, and what tried to open the
+# port again, is not measured; each evaluation reports the pid it ran in):
 Debugger listening on ws://127.0.0.1:9229/ddf5144b-adcf-4599-8b4b-6ce345abcde6
 Starting inspector on 127.0.0.1:9229 failed: address already in use
 Starting inspector on 127.0.0.1:9229 failed: address already in use
@@ -21,7 +22,7 @@ Debugger attached.
 Debugger listening on ws://127.0.0.1:9229/f9caf063-e91d-45db-9249-fcda1d125a02
 Debugger attached.
 
-## 2. pid on the app's JSON lines: PostgREST stopped a few seconds (RUNBOOK section 9), 4 pages with a session at once
+## 2. pid on the app's JSON lines: PostgREST stopped (RUNBOOK section 9), pages with a session (the times of the stop and start were not recorded)
 with PostgREST up: 200
 with PostgREST stopped: 404 404 404 404
 web processes: 14 15
