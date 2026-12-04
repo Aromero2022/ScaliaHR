@@ -6,7 +6,8 @@ import { toModuleFlags, type ModuleFlags } from "./module-flags";
 // D35: module flags change only when the platform turns a module on or off,
 // and every page reads them. They are cached per tenant for
 // MODULE_FLAGS_REVALIDATE_SECONDS, under a tag that a change can revalidate at
-// once (revalidateTag(moduleFlagsTag(id))). Callers pass the tenant id of the
+// once (revalidateTag(moduleFlagsTag(id))) in the web process that runs it; the
+// other processes (D36) may keep the old flags up to the 60 s. Callers pass the tenant id of the
 // verified token; public.tenant_module_flags() is for prisma_app only.
 
 export const MODULE_FLAGS_REVALIDATE_SECONDS = 60;

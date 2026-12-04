@@ -3172,9 +3172,10 @@ machine):**
               within 60 s stop the container (exit 1), and Docker's restart
               policy takes over. SIGTERM and SIGINT stop every process; one
               still running 10 s later is killed and the container exits 1
-              (compose waits 15 s). Every JSON log line (those of
-              `cluster.cjs` and of the app's logger) carries `pid`, the
-              process that wrote it; Next's own plain-text lines do not. Integration tests:
+              (compose waits 15 s). Run through `cluster.cjs` (the image),
+              every JSON log line (those of `cluster.cjs` and of the app's
+              logger) carries `pid`, the process that wrote it; Next's own
+              plain-text lines do not. Integration tests:
               `web-cluster.test.ts`; on the image, the CI's `docker` job.
             - Nothing depends on one process's memory for being right. The
               rate limiter counts in the database (D28,
