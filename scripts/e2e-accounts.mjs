@@ -101,6 +101,32 @@ export const E2E_HOME = {
 };
 
 /**
+ * Phase 10 closing check (the user's decision of 2026-12-04): what the virtual
+ * screen reader e2e (a11y-lector-virtual.spec.ts) approves and rejects, on
+ * the Home's card and in the inbox, as Sofía Méndez (e08). Its counts hold
+ * because it is the first e2e file (one worker, files in alphabetical order):
+ * inbox.spec.ts and command-palette-inbox.spec.ts delegate requests to her
+ * later in the run. Two workflows of types the registry does not know, so
+ * the card names each group by its workflow, and four requests started by the
+ * employee account the way E2E_HOME's are (an hour apart, the oldest first).
+ * Their subjects are nobody the other e2e look for.
+ */
+export const E2E_LECTOR = {
+  approver: employee(8),
+  workflows: [
+    { code: "e2e-lector", name: `${E2E_MARK} Revisión con lector`, objectType: "e2e_lector" },
+    { code: "e2e-lector-ausencia", name: `${E2E_MARK} Ausencia con lector`, objectType: "e2e_lector_ausencia" },
+  ],
+  // [workflow index, subject], the oldest first.
+  requests: [
+    [0, employee(20)],
+    [0, employee(21)],
+    [0, employee(22)],
+    [1, employee(25)],
+  ],
+};
+
+/**
  * D59 (PR 7): the workflow the phase's end-to-end test (workflows-fase.spec.ts)
  * configures in Admin Center and starts requests of; the setup only removes
  * it, with its requests and notices, before and after the run.
@@ -108,8 +134,13 @@ export const E2E_HOME = {
 export const E2E_FASE = { code: "e2e-fase", objectType: "e2e_fase" };
 
 /** Every workflow the e2e creates, for the cleanup. */
-const E2E_WORKFLOW_CODES = [E2E_INBOX.code, ...E2E_HOME.workflows.map((w) => w.code), E2E_FASE.code];
-const E2E_OBJECT_TYPES = [E2E_INBOX.objectType, ...E2E_HOME.workflows.map((w) => w.objectType), E2E_FASE.objectType];
+const E2E_WORKFLOW_CODES = [E2E_INBOX.code, ...E2E_HOME.workflows.map((w) => w.code), ...E2E_LECTOR.workflows.map((w) => w.code), E2E_FASE.code];
+const E2E_OBJECT_TYPES = [
+  E2E_INBOX.objectType,
+  ...E2E_HOME.workflows.map((w) => w.objectType),
+  ...E2E_LECTOR.workflows.map((w) => w.objectType),
+  E2E_FASE.objectType,
+];
 
 /**
  * D59 (PR 4): the notice the unsubscribe e2e follows. The setup writes it to
@@ -277,14 +308,15 @@ async function seedInbox(db, initiatorAuthId) {
 }
 
 /**
- * Publishes the Home's two workflows and starts its seven requests as the
- * employee account, one transaction each; each reaches the manager an hour
- * after the one before. Returns their ids, the oldest first.
+ * Publishes the workflows of a set of approvals (E2E_HOME, E2E_LECTOR) in one
+ * transaction and starts its requests as the employee account, each in its
+ * own; each reaches the approver an hour after the one before. Returns their
+ * ids, the oldest first.
  */
-async function seedHome(db, initiatorAuthId) {
+async function seedApprovals(db, initiatorAuthId, spec, what) {
   await db.query("BEGIN");
   try {
-    for (const workflow of E2E_HOME.workflows) {
+    for (const workflow of spec.workflows) {
       // As the inbox's: the route is written while the definition is a draft, then published (D59, PR 6: the guards keep a published one fixed).
       const { rows: [definition] } = await db.query(
         `INSERT INTO public.workflow_definitions (tenant_id, code, version, name, object_type)
@@ -293,7 +325,7 @@ async function seedHome(db, initiatorAuthId) {
       );
       await db.query(
         "INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type, user_id) VALUES ($1, $2, 10, 'person', $3)",
-        [DEMO_TENANT, definition.id, E2E_HOME.approver],
+        [DEMO_TENANT, definition.id, spec.approver],
       );
       await publish(db, definition.id);
     }
@@ -303,20 +335,20 @@ async function seedHome(db, initiatorAuthId) {
     throw error;
   }
   const ids = [];
-  for (const [index, [workflow, subject]] of E2E_HOME.requests.entries()) {
+  for (const [index, [workflow, subject]] of spec.requests.entries()) {
     await db.query("BEGIN");
     try {
       await db.query("SELECT set_config('request.jwt.claims', $1, true)", [
         JSON.stringify({ sub: initiatorAuthId, tenant_id: DEMO_TENANT, role: "authenticated" }),
       ]);
       const { rows: [row] } = await db.query("SELECT public.workflow_start($1, gen_random_uuid(), $2, NULL)::text AS id", [
-        E2E_HOME.workflows[workflow].code,
+        spec.workflows[workflow].code,
         subject,
       ]);
       // Hours apart, the first the oldest: the card's order does not hang on the clock's resolution.
       await db.query("UPDATE public.workflow_request_assignees SET created_at = now() - make_interval(hours => $2) WHERE request_id = $1", [
         row.id,
-        E2E_HOME.requests.length - index,
+        spec.requests.length - index,
       ]);
       await db.query("COMMIT");
       ids.push(row.id);
@@ -325,13 +357,13 @@ async function seedHome(db, initiatorAuthId) {
       throw error;
     }
   }
-  // D59 (PR 7): each request waits on the manager, one assignment each; the setup says so, not only the e2e.
+  // D59 (PR 7): each request waits on the approver, one assignment each; the setup says so, not only the e2e.
   const { rows: [waiting] } = await db.query(
     "SELECT count(*)::int AS n FROM public.workflow_request_assignees WHERE request_id = ANY($1::uuid[]) AND user_id = $2 AND released_at IS NULL",
-    [ids, E2E_HOME.approver],
+    [ids, spec.approver],
   );
-  if (ids.length !== E2E_HOME.requests.length || waiting.n !== E2E_HOME.requests.length) {
-    throw new Error(`the Home's setup left ${ids.length} requests and ${waiting.n} assignments of ${E2E_HOME.requests.length}`);
+  if (ids.length !== spec.requests.length || waiting.n !== spec.requests.length) {
+    throw new Error(`the ${what} setup left ${ids.length} requests and ${waiting.n} assignments of ${spec.requests.length}`);
   }
   return ids;
 }
@@ -546,8 +578,10 @@ async function setup([dbUrl, supabaseUrl, serviceKey, anonKey]) {
     if (!initiator?.auth_uid) throw new Error("the employee account is not linked: the inbox requests need it as their initiator");
     const inbox = await seedInbox(db, initiator.auth_uid);
     console.log(`e2e inbox ready: ${Object.keys(inbox).length} requests`);
-    const home = await seedHome(db, initiator.auth_uid);
+    const home = await seedApprovals(db, initiator.auth_uid, E2E_HOME, "Home's");
     console.log(`e2e Home ready: ${home.length} requests for the manager`);
+    const lector = await seedApprovals(db, initiator.auth_uid, E2E_LECTOR, "virtual reader's");
+    console.log(`e2e virtual reader ready: ${lector.length} requests for the delegate`);
     const unsubscribe = await seedNotice(db);
     console.log("e2e notice ready: one sent email with its unsubscribe link");
     const file = path.join(dir, ACCOUNTS_FILE);

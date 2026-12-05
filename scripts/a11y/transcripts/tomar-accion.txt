@@ -1,0 +1,79 @@
+# Transcripción del lector de pantalla virtual: tomar-accion
+
+» lector iniciado en /dashboard
+  document
+» siguiente región
+  region, Tomar acción
+» siguiente elemento
+  heading, Tomar acción, level 2
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  4 solicitudes por aprobar
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  list
+» siguiente elemento
+  listitem, level 1, position 1, set size 2
+» siguiente elemento
+  heading, [e2e] Revisión con lector · 3, level 3
+» siguiente elemento
+  button, [e2e] Revisión con lector · 3, 1 control, not expanded
+» activar
+  (nada)
+» siguiente elemento
+  end of heading, [e2e] Revisión con lector · 3, level 3
+» elemento anterior
+  button, [e2e] Revisión con lector · 3, 1 control, expanded
+» siguiente elemento
+  end of heading, [e2e] Revisión con lector · 3, level 3
+» siguiente elemento
+  list
+» siguiente elemento
+  listitem, level 2, position 1, set size 3
+» siguiente elemento
+  heading, [e2e] Revisión con lector, level 4
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Sobre Daniel Herrera
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Solicitó Gabriela Morales
+» siguiente elemento
+  ·
+» siguiente elemento
+  Paso 1
+» siguiente elemento
+  ·
+» siguiente elemento
+  Recibida el 4 dic 2026, 9:36 a.m.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  button, Aprobar : [e2e] Revisión con lector, sobre Daniel Herrera
+» activar
+  dialog, Aprobar la solicitud
+  button, Cerrar
+  textbox, Comentario (opcional)
+» siguiente elemento
+  button, Aprobar
+» activar
+  (nada)
+» el aviso ya se ve
+  heading, [e2e] Revisión con lector, level 4
+  polite: Aprobaste la solicitud.Cerrar mensaje
+» título anterior
+  heading, [e2e] Revisión con lector · 2, level 3
+» título anterior
+  heading, Tomar acción, level 2
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  3 solicitudes por aprobar
+» el aviso se va
+  (nada)

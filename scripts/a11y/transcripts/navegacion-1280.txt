@@ -1,0 +1,102 @@
+# Transcripción del lector de pantalla virtual: navegacion-1280
+
+» lector iniciado en /dashboard
+  document
+» Tab
+  link, Saltar al contenido
+» Enter
+  main
+» Tab
+  (nada)
+» siguiente región
+  region, Tomar acción
+» siguiente región
+  banner
+» siguiente región
+  navigation, Principal
+» siguiente región
+  main
+» siguiente región
+  region, Tomar acción
+» siguiente región: navegación
+  navigation, Principal
+» siguiente elemento
+  button, Contraer menú, 1 control, expanded
+» siguiente elemento
+  list
+» siguiente elemento
+  listitem, level 1, position 1, set size 7
+» siguiente elemento
+  link, Inicio, current page
+» siguiente elemento
+  Inicio
+» siguiente elemento
+  end of link, Inicio, current page
+» siguiente elemento
+  end of listitem, level 1, position 1, set size 7
+» siguiente elemento
+  listitem, level 1, position 2, set size 7
+» siguiente elemento
+  link, Mis pendientes
+» siguiente elemento
+  Mis pendientes
+» siguiente elemento
+  end of link, Mis pendientes
+» siguiente elemento
+  end of listitem, level 1, position 2, set size 7
+» siguiente elemento
+  listitem, level 1, position 3, set size 7
+» siguiente elemento
+  link, Empleados
+» siguiente elemento
+  Empleados
+» siguiente elemento
+  end of link, Empleados
+» siguiente elemento
+  end of listitem, level 1, position 3, set size 7
+» siguiente elemento
+  listitem, level 1, position 4, set size 7
+» siguiente elemento
+  link, Mi perfil
+» siguiente elemento
+  Mi perfil
+» siguiente elemento
+  end of link, Mi perfil
+» siguiente elemento
+  end of listitem, level 1, position 4, set size 7
+» siguiente elemento
+  listitem, level 1, position 5, set size 7
+» siguiente elemento
+  link, Organigrama
+» siguiente elemento
+  Organigrama
+» siguiente elemento
+  end of link, Organigrama
+» siguiente elemento
+  end of listitem, level 1, position 5, set size 7
+» siguiente elemento
+  listitem, level 1, position 6, set size 7
+» siguiente elemento
+  link, Desempeño
+» siguiente elemento
+  Desempeño
+» siguiente elemento
+  end of link, Desempeño
+» siguiente elemento
+  end of listitem, level 1, position 6, set size 7
+» siguiente elemento
+  listitem, level 1, position 7, set size 7
+» siguiente elemento
+  link, Habilidades
+» siguiente elemento
+  Habilidades
+» siguiente elemento
+  end of link, Habilidades
+» siguiente elemento
+  end of listitem, level 1, position 7, set size 7
+» siguiente elemento
+  end of list
+» siguiente elemento
+  button, Cerrar sesión
+» siguiente elemento
+  end of navigation, Principal

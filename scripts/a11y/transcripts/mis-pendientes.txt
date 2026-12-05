@@ -1,0 +1,378 @@
+# Transcripción del lector de pantalla virtual: mis-pendientes
+
+» lector iniciado en /inbox
+  document
+» siguiente región: principal
+  main
+» siguiente elemento
+  heading, Mis pendientes, level 1
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Las solicitudes que esperan algo de ti y las que iniciaste y siguen abiertas.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  table, Solicitudes pendientes
+» siguiente elemento
+  rowgroup
+» siguiente elemento
+  row, Solicitud Tu papel Estado Última actualización Acciones
+» siguiente elemento
+  columnheader, Solicitud
+» siguiente elemento
+  columnheader, Tu papel
+» siguiente elemento
+  columnheader, Estado
+» siguiente elemento
+  columnheader, Última actualización
+» siguiente elemento
+  columnheader, Acciones
+» siguiente elemento
+  Acciones
+» siguiente elemento
+  end of columnheader, Acciones
+» siguiente elemento
+  end of row, Solicitud Tu papel Estado Última actualización Acciones
+» siguiente elemento
+  end of rowgroup
+» siguiente elemento
+  rowgroup
+» siguiente elemento
+  row, [e2e] Ausencia con lector Sobre Mónica Salazar Te toca aprobar Pendiente 4 dic 2026, 1:36 p.m. Abrir : [e2e] Ausencia con lector, sobre Mónica Salazar
+» siguiente elemento
+  cell, [e2e] Ausencia con lector Sobre Mónica Salazar
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  [e2e] Ausencia con lector
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Sobre Mónica Salazar
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  end of cell, [e2e] Ausencia con lector Sobre Mónica Salazar
+» siguiente elemento
+  cell, Te toca aprobar
+» siguiente elemento
+  Te toca aprobar
+» siguiente elemento
+  end of cell, Te toca aprobar
+» siguiente elemento
+  cell, Pendiente
+» siguiente elemento
+  Pendiente
+» siguiente elemento
+  end of cell, Pendiente
+» siguiente elemento
+  cell, 4 dic 2026, 1:36 p.m.
+» siguiente elemento
+  4 dic 2026, 1:36 p.m.
+» siguiente elemento
+  end of cell, 4 dic 2026, 1:36 p.m.
+» siguiente elemento
+  cell, Abrir : [e2e] Ausencia con lector, sobre Mónica Salazar
+» siguiente elemento
+  link, Abrir : [e2e] Ausencia con lector, sobre Mónica Salazar
+» siguiente elemento
+  Abrir
+» siguiente elemento
+  : [e2e] Ausencia con lector, sobre Mónica Salazar
+» siguiente elemento
+  end of link, Abrir : [e2e] Ausencia con lector, sobre Mónica Salazar
+» siguiente elemento
+  end of cell, Abrir : [e2e] Ausencia con lector, sobre Mónica Salazar
+» siguiente elemento
+  end of row, [e2e] Ausencia con lector Sobre Mónica Salazar Te toca aprobar Pendiente 4 dic 2026, 1:36 p.m. Abrir : [e2e] Ausencia con lector, sobre Mónica Salazar
+» siguiente elemento
+  row, [e2e] Revisión con lector Sobre José Ramírez Te toca aprobar Pendiente 4 dic 2026, 1:36 p.m. Abrir : [e2e] Revisión con lector, sobre José Ramírez
+» siguiente elemento
+  cell, [e2e] Revisión con lector Sobre José Ramírez
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  [e2e] Revisión con lector
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Sobre José Ramírez
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  end of cell, [e2e] Revisión con lector Sobre José Ramírez
+» siguiente elemento
+  cell, Te toca aprobar
+» siguiente elemento
+  Te toca aprobar
+» siguiente elemento
+  end of cell, Te toca aprobar
+» siguiente elemento
+  cell, Pendiente
+» siguiente elemento
+  Pendiente
+» siguiente elemento
+  end of cell, Pendiente
+» siguiente elemento
+  cell, 4 dic 2026, 1:36 p.m.
+» siguiente elemento
+  4 dic 2026, 1:36 p.m.
+» siguiente elemento
+  end of cell, 4 dic 2026, 1:36 p.m.
+» siguiente elemento
+  cell, Abrir : [e2e] Revisión con lector, sobre José Ramírez
+» siguiente elemento
+  link, Abrir : [e2e] Revisión con lector, sobre José Ramírez
+» siguiente elemento
+  Abrir
+» siguiente elemento
+  : [e2e] Revisión con lector, sobre José Ramírez
+» siguiente elemento
+  end of link, Abrir : [e2e] Revisión con lector, sobre José Ramírez
+» siguiente elemento
+  end of cell, Abrir : [e2e] Revisión con lector, sobre José Ramírez
+» siguiente elemento
+  end of row, [e2e] Revisión con lector Sobre José Ramírez Te toca aprobar Pendiente 4 dic 2026, 1:36 p.m. Abrir : [e2e] Revisión con lector, sobre José Ramírez
+» siguiente elemento
+  row, [e2e] Revisión con lector Sobre Andrea Silva Te toca aprobar Pendiente 4 dic 2026, 1:36 p.m. Abrir : [e2e] Revisión con lector, sobre Andrea Silva
+» siguiente elemento
+  cell, [e2e] Revisión con lector Sobre Andrea Silva
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  [e2e] Revisión con lector
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Sobre Andrea Silva
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  end of cell, [e2e] Revisión con lector Sobre Andrea Silva
+» siguiente elemento
+  cell, Te toca aprobar
+» siguiente elemento
+  Te toca aprobar
+» siguiente elemento
+  end of cell, Te toca aprobar
+» siguiente elemento
+  cell, Pendiente
+» siguiente elemento
+  Pendiente
+» siguiente elemento
+  end of cell, Pendiente
+» siguiente elemento
+  cell, 4 dic 2026, 1:36 p.m.
+» siguiente elemento
+  4 dic 2026, 1:36 p.m.
+» siguiente elemento
+  end of cell, 4 dic 2026, 1:36 p.m.
+» siguiente elemento
+  cell, Abrir : [e2e] Revisión con lector, sobre Andrea Silva
+» siguiente elemento
+  link, Abrir : [e2e] Revisión con lector, sobre Andrea Silva
+» activar
+  (nada)
+» abre la solicitud
+  (nada)
+» siguiente título
+  heading, [e2e] Revisión con lector, level 1
+» siguiente título
+  heading, Acciones, level 2
+» siguiente elemento
+  button, Aprobar
+» activar
+  dialog, Aprobar la solicitud
+  button, Cerrar
+  textbox, Comentario (opcional)
+» siguiente elemento
+  button, Aprobar
+» activar
+  (nada)
+» el aviso ya se ve
+  heading, Acciones, level 2
+  polite: Aprobaste la solicitud.Cerrar mensaje
+» siguiente región: navegación
+  navigation, Principal
+» siguiente elemento
+  button, Contraer menú, 1 control, expanded
+» siguiente elemento
+  list
+» siguiente elemento
+  listitem, level 1, position 1, set size 7
+» siguiente elemento
+  link, Inicio
+» siguiente elemento
+  Inicio
+» siguiente elemento
+  end of link, Inicio
+» siguiente elemento
+  end of listitem, level 1, position 1, set size 7
+» siguiente elemento
+  listitem, level 1, position 2, set size 7
+» siguiente elemento
+  link, Mis pendientes, current page
+» activar
+  (nada)
+» vuelve a Mis pendientes
+  (nada)
+» siguiente región: principal
+  main
+» siguiente elemento
+  heading, Mis pendientes, level 1
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Las solicitudes que esperan algo de ti y las que iniciaste y siguen abiertas.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  table, Solicitudes pendientes
+» siguiente elemento
+  rowgroup
+» siguiente elemento
+  row, Solicitud Tu papel Estado Última actualización Acciones
+» siguiente elemento
+  columnheader, Solicitud
+» siguiente elemento
+  columnheader, Tu papel
+» siguiente elemento
+  columnheader, Estado
+» siguiente elemento
+  columnheader, Última actualización
+» siguiente elemento
+  columnheader, Acciones
+» siguiente elemento
+  Acciones
+» siguiente elemento
+  end of columnheader, Acciones
+» siguiente elemento
+  end of row, Solicitud Tu papel Estado Última actualización Acciones
+» siguiente elemento
+  end of rowgroup
+» siguiente elemento
+  rowgroup
+» siguiente elemento
+  row, [e2e] Ausencia con lector Sobre Mónica Salazar Te toca aprobar Pendiente 4 dic 2026, 1:36 p.m. Abrir : [e2e] Ausencia con lector, sobre Mónica Salazar
+» siguiente elemento
+  cell, [e2e] Ausencia con lector Sobre Mónica Salazar
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  [e2e] Ausencia con lector
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Sobre Mónica Salazar
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  end of cell, [e2e] Ausencia con lector Sobre Mónica Salazar
+» siguiente elemento
+  cell, Te toca aprobar
+» siguiente elemento
+  Te toca aprobar
+» siguiente elemento
+  end of cell, Te toca aprobar
+» siguiente elemento
+  cell, Pendiente
+» siguiente elemento
+  Pendiente
+» siguiente elemento
+  end of cell, Pendiente
+» siguiente elemento
+  cell, 4 dic 2026, 1:36 p.m.
+» siguiente elemento
+  4 dic 2026, 1:36 p.m.
+» siguiente elemento
+  end of cell, 4 dic 2026, 1:36 p.m.
+» siguiente elemento
+  cell, Abrir : [e2e] Ausencia con lector, sobre Mónica Salazar
+» siguiente elemento
+  link, Abrir : [e2e] Ausencia con lector, sobre Mónica Salazar
+» siguiente elemento
+  Abrir
+» siguiente elemento
+  : [e2e] Ausencia con lector, sobre Mónica Salazar
+» siguiente elemento
+  end of link, Abrir : [e2e] Ausencia con lector, sobre Mónica Salazar
+» siguiente elemento
+  end of cell, Abrir : [e2e] Ausencia con lector, sobre Mónica Salazar
+» siguiente elemento
+  end of row, [e2e] Ausencia con lector Sobre Mónica Salazar Te toca aprobar Pendiente 4 dic 2026, 1:36 p.m. Abrir : [e2e] Ausencia con lector, sobre Mónica Salazar
+» siguiente elemento
+  row, [e2e] Revisión con lector Sobre José Ramírez Te toca aprobar Pendiente 4 dic 2026, 1:36 p.m. Abrir : [e2e] Revisión con lector, sobre José Ramírez
+» siguiente elemento
+  cell, [e2e] Revisión con lector Sobre José Ramírez
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  [e2e] Revisión con lector
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Sobre José Ramírez
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  end of cell, [e2e] Revisión con lector Sobre José Ramírez
+» siguiente elemento
+  cell, Te toca aprobar
+» siguiente elemento
+  Te toca aprobar
+» siguiente elemento
+  end of cell, Te toca aprobar
+» siguiente elemento
+  cell, Pendiente
+» siguiente elemento
+  Pendiente
+» siguiente elemento
+  end of cell, Pendiente
+» siguiente elemento
+  cell, 4 dic 2026, 1:36 p.m.
+» siguiente elemento
+  4 dic 2026, 1:36 p.m.
+» siguiente elemento
+  end of cell, 4 dic 2026, 1:36 p.m.
+» siguiente elemento
+  cell, Abrir : [e2e] Revisión con lector, sobre José Ramírez
+» siguiente elemento
+  link, Abrir : [e2e] Revisión con lector, sobre José Ramírez
+» activar
+  (nada)
+» abre la solicitud
+  (nada)
+» siguiente título
+  heading, [e2e] Revisión con lector, level 1
+» siguiente título
+  heading, Acciones, level 2
+» siguiente elemento
+  button, Aprobar
+» siguiente elemento
+  button, Devolver
+» siguiente elemento
+  button, Rechazar
+» activar
+  dialog, Rechazar la solicitud
+  button, Cerrar
+  textbox, Comentario (opcional)
+» escribe «No procede.»
+  (nada)
+» siguiente elemento
+  button, Rechazar
+» activar
+  (nada)
+» el aviso ya se ve
+  heading, Acciones, level 2
+  polite: Rechazaste la solicitud.Cerrar mensaje
