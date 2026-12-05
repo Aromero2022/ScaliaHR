@@ -15,7 +15,7 @@ import { expectNoWcagViolations } from "./support/axe";
 import { artifactsDir, e2eAccounts, storageStatePath } from "./support/env";
 import { HEIGHTS, THEMES, WIDTHS, layoutProblems, openProtected, setTheme, watchPage } from "./support/pages";
 
-const TITLE = "Buscar secciones, pendientes y personas";
+const TITLE = "Buscar secciones, herramientas, pendientes y personas";
 
 async function signedIn(browser: Browser, person: "empleada" | "aprobador"): Promise<{ context: BrowserContext; page: Page; done: () => Promise<void>; problems: () => string[] }> {
   const context = await browser.newContext({ storageState: storageStatePath(person) });

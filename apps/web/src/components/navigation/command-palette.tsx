@@ -18,6 +18,8 @@ import {
   type PaletteAction,
   type PendingItem,
 } from "@/lib/navigation/palette-pending";
+import { matchTools } from "@/lib/admin-center/search";
+import type { AdminToolView } from "@/lib/admin-center/tools";
 import { actOnRequest, listMyPending } from "@/app/(protected)/inbox/actions";
 import { announceRequestActed } from "@/components/workflows/request-acted";
 import { fullNavigate } from "@/lib/navigation/full-reload";
@@ -47,6 +49,9 @@ import type { ShellNavItem } from "./app-navigation";
 const t = messages.commandPalette;
 const inbox = messages.inbox;
 
+/** D61 (PR 1): what the palette receives of each Admin Center tool. */
+export type PaletteTool = Pick<AdminToolView, "id" | "name" | "synonyms" | "section" | "href">;
+
 type Option = { id: string; label: string; detail?: string } & ({ href: string } | { request: PendingItem });
 
 type PendingRead =
@@ -73,7 +78,7 @@ const VARIANT: Record<PaletteAction, "primary" | "secondary" | "danger"> = {
   comment: "secondary",
 };
 
-export function CommandPalette({ items, people }: { items: ShellNavItem[]; people: boolean }) {
+export function CommandPalette({ items, tools = [], people }: { items: ShellNavItem[]; tools?: readonly PaletteTool[]; people: boolean }) {
   const [open, setOpen] = useState(false);
   const [shortcut, setShortcut] = useState<string>(t.shortcut);
   const toast = useToast();
@@ -154,7 +159,7 @@ export function CommandPalette({ items, people }: { items: ShellNavItem[]; peopl
         </kbd>
       </button>
       <Dialog open={open} onClose={() => setOpen(false)} title={t.title} busy={acting}>
-        <PaletteBody items={items} people={people} onGo={() => setOpen(false)} act={act} acting={acting} />
+        <PaletteBody items={items} tools={tools} people={people} onGo={() => setOpen(false)} act={act} acting={acting} />
       </Dialog>
     </>
   );
@@ -162,12 +167,14 @@ export function CommandPalette({ items, people }: { items: ShellNavItem[]; peopl
 
 function PaletteBody({
   items,
+  tools,
   people,
   onGo,
   act,
   acting,
 }: {
   items: ShellNavItem[];
+  tools: readonly PaletteTool[];
   people: boolean;
   onGo: () => void;
   act: Act;
@@ -214,6 +221,17 @@ function PaletteBody({
   const destinations: Option[] = items
     .filter((item) => !q || normalize(item.label).includes(q))
     .map((item) => ({ id: `nav-${item.href}`, label: item.label, href: item.href }));
+  // D61 (PR 1): the Admin Center's tools the person may use (the layout's usableAdminTools), by name and synonyms,
+  // like SuccessFactors' Action Search; listed once something is typed.
+  const showTools = tools.length > 0 && q.length > 0;
+  const toolOptions: Option[] = showTools
+    ? matchTools(tools, query).map((tool) => ({
+        id: `tool-${tool.id}`,
+        label: tool.name,
+        detail: messages.adminCenter.sections[tool.section],
+        href: tool.href,
+      }))
+    : [];
   const requests: Option[] =
     pending.status === "done"
       ? matchPending(pending.items, query).map((item) => ({
@@ -233,7 +251,7 @@ function PaletteBody({
           href: `/employees?person=${p.id}`,
         }))
       : [];
-  const options = [...destinations, ...requests, ...persons];
+  const options = [...destinations, ...toolOptions, ...requests, ...persons];
   const optionId = (option: Option) => `${listId}-${option.id}`;
   const current = options[Math.min(active, options.length - 1)];
 
@@ -425,6 +443,17 @@ function PaletteBody({
                 </li>
               )}
             </ul>
+            {showTools && (
+              <ul role="group" aria-labelledby={`${listId}-tools`} className="space-y-1">
+                {groupHeading(`${listId}-tools`, t.tools)}
+                {toolOptions.map(renderOption)}
+                {toolOptions.length === 0 && (
+                  <li role="presentation" className="px-3 text-sm text-fg-muted">
+                    {t.noTools}
+                  </li>
+                )}
+              </ul>
+            )}
             <ul role="group" aria-labelledby={`${listId}-pending`} className="space-y-1">
               {groupHeading(`${listId}-pending`, t.pending)}
               {requests.map(renderOption)}

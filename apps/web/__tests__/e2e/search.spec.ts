@@ -122,9 +122,9 @@ for (const role of ["empleada", "admin"] as const) {
       const problems = watchPage(page);
       await openProtected(page, "/dashboard");
       await page.keyboard.press("Control+k");
-      const dialog = page.getByRole("dialog", { name: "Buscar secciones, pendientes y personas" });
+      const dialog = page.getByRole("dialog", { name: "Buscar secciones, herramientas, pendientes y personas" });
       await expect(dialog).toBeVisible();
-      const input = dialog.getByRole("combobox", { name: "Buscar secciones, pendientes y personas" });
+      const input = dialog.getByRole("combobox", { name: "Buscar secciones, herramientas, pendientes y personas" });
       await expect(input).toBeFocused();
 
       await page.keyboard.type("desemp");
@@ -145,15 +145,15 @@ for (const role of ["empleada", "admin"] as const) {
       const opener = page.getByRole("button", { name: "Buscar" });
       expect((await opener.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
       await opener.click();
-      const dialog = page.getByRole("dialog", { name: "Buscar secciones, pendientes y personas" });
+      const dialog = page.getByRole("dialog", { name: "Buscar secciones, herramientas, pendientes y personas" });
       // The search box has the focus as soon as the dialog is open: nothing typed is lost.
-      await expect(dialog.getByRole("combobox", { name: "Buscar secciones, pendientes y personas" })).toBeFocused({ timeout: 100 });
+      await expect(dialog.getByRole("combobox", { name: "Buscar secciones, herramientas, pendientes y personas" })).toBeFocused({ timeout: 100 });
       await page.keyboard.type("Patricia");
       const people = dialog.getByRole("group", { name: "Personas" });
       const person = people.getByRole("option", { name: /Patricia Castro/ });
       await expect(person).toBeVisible();
       // The destinations do not match "Patricia": the first option is the person.
-      await expect(dialog.getByRole("combobox", { name: "Buscar secciones, pendientes y personas" })).toHaveAttribute("aria-activedescendant", (await person.getAttribute("id")) ?? "missing id");
+      await expect(dialog.getByRole("combobox", { name: "Buscar secciones, herramientas, pendientes y personas" })).toHaveAttribute("aria-activedescendant", (await person.getAttribute("id")) ?? "missing id");
       await expectNoWcagViolations(page, `cmdk ${role} personas`);
       await page.keyboard.press("Enter");
       // 9c PR 6c: by id, never an email in the URL; the list shows that person only.
