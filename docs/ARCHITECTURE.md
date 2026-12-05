@@ -9096,7 +9096,9 @@ that exist appear, never a «próximamente».
   an ARIA 1.2 combobox (D49's pattern): Down, Up, Home, End, Enter opens the
   tool, Esc closes the list and a second Esc empties the field; a status
   message says how many tools match once the typing settles, and is empty as
-  soon as the field is. Each option reads «name, section».
+  soon as the field is. Each option is named by its content, the tool and
+  then its section, as ⌘K's options (D49), so its name holds all its
+  visible text (2.5.3).
 - **Favorites** (`admin_tool_favorites`,
   `20261205010000_d61_admin_tool_favorites.sql`): one row per person and
   tool, ENABLE + FORCE RLS, each person reads and writes only their own rows

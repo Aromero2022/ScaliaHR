@@ -108,9 +108,6 @@ export function ToolSearch({ tools }: { tools: readonly AdminToolView[] }) {
             id={optionId(index)}
             role="option"
             aria-selected={index === active}
-            // Named by the tool, described by its section: «Registro de auditoría, Seguridad», not one run-on name.
-            aria-labelledby={`${optionId(index)}-name`}
-            aria-describedby={`${optionId(index)}-section`}
             // Keeps the focus on the input, which owns the list.
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => choose(tool)}
@@ -119,12 +116,10 @@ export function ToolSearch({ tools }: { tools: readonly AdminToolView[] }) {
               index === active ? "bg-surface-hover" : "hover:bg-surface-hover",
             )}
           >
-            <span id={`${optionId(index)}-name`} className="font-medium text-fg">
-              {tool.name}
-            </span>
-            <span id={`${optionId(index)}-section`} className="text-xs text-fg-muted">
-              {messages.adminCenter.sections[tool.section]}
-            </span>
+            {/* Named by its content, the tool and then its section, as ⌘K's options (D49): the name holds all the
+                visible text (2.5.3). */}
+            <span className="font-medium text-fg">{tool.name}</span>
+            <span className="text-xs text-fg-muted">{messages.adminCenter.sections[tool.section]}</span>
           </li>
         ))}
       </ul>

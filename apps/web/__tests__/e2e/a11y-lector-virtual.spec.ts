@@ -254,9 +254,8 @@ test.describe("lector virtual: administración", () => {
       await reader.perform("moveToNextMain", "siguiente región: principal");
       expect(await reader.nextUntil(/^listbox/, 40)).toMatch(/^listbox, Buscar herramientas(,|$)/);
       const option = await reader.nextUntil(/^option/, 5);
-      // Named by the tool and described by its section.
-      expect(option).toMatch(/^option, Registro de auditoría, /);
-      expect(option).toContain("Seguridad");
+      // Named by its content, the tool and then its section, as ⌘K's options (D49).
+      expect(option).toMatch(/^option, Registro de auditoría Seguridad, /);
       expect(option).toContain("selected");
       await shot(page, "administracion-busqueda");
       await reader.focusMode(search);
