@@ -13,7 +13,8 @@ import { useEffect, useId, useRef, useState, useTransition } from "react";
 //   what was typed stays.
 // - The results: one search in flight at a time. Two navigations to the same
 //   path with different search params can mix in Next's router (its prefetch
-//   cache matches an entry in flight by path alone, «aliased»), and the older
+//   cache matches an entry in flight by path alone, «aliased», in
+//   prefetch-cache-utils.js of Next 15.5), and the older
 //   answer could land last (table.spec.ts holds one back and saw it). A term
 //   typed while a search is in flight waits, and only the newest one goes out
 //   once that search has landed.
@@ -41,8 +42,11 @@ export default function SearchInput({
   // A search is in flight (set at once, before `navigating` renders), and the newest term waiting for it.
   const inFlight = useRef(false);
   const waiting = useRef<string | null>(null);
+  // The term the URL has now, for push(), which may run from a closure of an earlier render.
+  const landed = useRef(urlValue);
 
   useEffect(() => {
+    landed.current = urlValue;
     if (sent.current.includes(urlValue)) {
       // One of this input's own searches arrived: the newest settles them all; an older one, late, changes nothing.
       if (urlValue === sent.current.at(-1)) sent.current = [];
@@ -77,6 +81,8 @@ export default function SearchInput({
       waiting.current = term;
       return;
     }
+    // Already the URL's: no search to send (and none in flight to wait for).
+    if (term === landed.current) return;
     inFlight.current = true;
     const params = new URLSearchParams(searchParams.toString());
     if (term) {

@@ -158,6 +158,17 @@ describe("SearchInput (Phase 11, PR 0)", () => {
     expect(push.mock.calls.map(([href]) => href)).toEqual(["/employees?q=Ana"]);
   });
 
+  it("sends nothing for a term the URL already has, and the next search still goes out", async () => {
+    urlBecomes("q=Ana");
+    type("Ana M");
+    type("Ana");
+    await wait(400);
+    expect(push).not.toHaveBeenCalled();
+    type("Isa");
+    await wait(400);
+    expect(push).toHaveBeenLastCalledWith("/employees?q=Isa");
+  });
+
   it("sends an empty field as no term, and the first page", async () => {
     urlBecomes("q=Ana&page=2");
     expect(input().value).toBe("Ana");

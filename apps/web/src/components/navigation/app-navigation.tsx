@@ -224,7 +224,7 @@ function NavLink({ item, collapsed, tooltip }: { item: ShellNavItem; collapsed: 
 
 /**
  * Phase 11, PR 0 (WCAG 2.5.3): the dock's short label. Its soft hyphens
- * (U+00AD, nav-config.ts) break a long word at 320 px, but they stayed in the
+ * (U+00AD, from es-MX.ts) break a long word at 320 px, but they stayed in the
  * link's name («Pendien­tes»), where control by voice may not find the word.
  * The hyphenated text is only seen; the name comes from the same word without
  * them, visually hidden.

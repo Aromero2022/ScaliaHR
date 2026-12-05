@@ -131,7 +131,7 @@ export default function RequestActions({ initial }: { initial: RequestView }) {
       </div>
 
       <section aria-labelledby={SECTION_HEADING} className="rounded-xl border border-line bg-surface p-6">
-        {/* tabIndex -1: after an action the dialog's opener may be gone; the focus lands here. */}
+        {/* tabIndex -1: after an action that leaves some, the dialog's opener may be gone; the focus lands here. */}
         <h2 id={SECTION_HEADING} tabIndex={-1} className="text-lg font-semibold text-fg focus:outline-none">
           {d.actionsHeading}
         </h2>
