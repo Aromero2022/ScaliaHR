@@ -9384,7 +9384,8 @@ Manage Permission Roles' «Grant this role to…»:
     `pmgm.view_own_goals`, `tih.employee_skills` (view),
     `tih.job_requirements` (view), `tih.ontology` (view)).
   The catalog migration lists `ec.manage_compensation` and
-  `admin.view_user_permissions` even though PR 2c creates them before it
+  `admin.view_user_permissions`, which PR 2c creates; its timestamp comes
+  after PR 2c's migrations, so its `RAISE` never meets a missing key
   (see «Scope»).
 - **Soft delete:** `deleted_at` and `deleted_by` on the five tables, both
   written only by the database (a BEFORE trigger sets `deleted_by` from the
@@ -9523,7 +9524,10 @@ enforces, so no other path gets around it.
   `set_config` a custom setting, so a setting could be forged. A test writes
   `source = 'criteria'` as `prisma_app`, inserts into the mark table, sets a
   look-alike setting and calls the refresh directly, and all four are
-  refused. The
+  refused. The mark table lives in a schema of its own that `db:sync` does not
+  pull. The deferred triggers (last administrator, empty dynamic group,
+  hub tools) never ask who wrote: they check the state at commit, after the
+  mark is gone. The
   writer's rights come from the session's claims, which `prisma_app` sets
   (`set_config('request.jwt.claims')`); that is today's trust model (D47).
 
@@ -9545,7 +9549,9 @@ enforces, so no other path gets around it.
    group; checked in both directions (granting such a role to such a group,
    and adding such a key to a role granted to one). A grant to «Todos los
    empleados» marks `granted_to_all_employees` in its audit diff. A test lists
-   every seeded role and checks which groups may receive it.
+   every seeded role and checks which groups may receive it, including
+   Employee (Self-Service)'s sensitive `tih.employee_skills` (edit) with
+   `self`, so a wider population there is refused.
 3. **The tenant keeps an administrator.** At least one active person (status
    `ACTIVE`, not deleted or anonymized) keeps `admin_center.access` (view),
    `admin.manage_roles` (edit) and `admin.manage_tenant` (edit), each one
@@ -9657,7 +9663,10 @@ limited. **Decision for the user (G3):** the two permissions.
   of `ec_compensation` refuse a subject equal to the writer unless the writer
   passes `is_tenant_admin()`, so a custom role with `ec.manage_compensation`
   and the `all` population does not reach its holder's own pay. Today `owner`
-  and `hr_admin` can, and still can.
+  and `hr_admin` can, and still can. The same refusal covers the writer's own
+  `manager_id`, position and department in `ec_job_information`, because the
+  reporting populations and the dynamic groups follow them: nobody widens what
+  they reach by rewriting their own reporting line. A test per table.
 - **`tenants_owner_update`** asks `admin.manage_tenant` (edit), seeded to Owner
   only.
 - This closes the Known Risks «insert_effective_record Authorizes by
