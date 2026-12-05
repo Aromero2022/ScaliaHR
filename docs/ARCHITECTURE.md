@@ -9049,7 +9049,9 @@ SuccessFactors' Admin Center: «Buscar herramientas» (Search Tools), the
 person's favorites («Mis favoritos», My Favorites) and every tool the person
 may use, grouped by section; the same tools in ⌘K (Action Search). Only tools
 that exist appear, never a «próximamente».
-- **The registry** (`lib/admin-center/tools.ts`, plain data and client-safe):
+- **The registry** (`lib/admin-center/tools.ts`, plain data read on the
+  server; the browser gets only each tool's view, without its permission,
+  and the sections come from `sections.ts`, a module without imports):
   each tool has a stable id (favorites keep it; never renamed), a name, a
   description and synonyms in es-MX (`messages.adminCenter.tools`), a section,
   a module, a route under `/admin-center` and the RBP permission it needs,
@@ -9093,7 +9095,8 @@ that exist appear, never a «próximamente».
   browser and there is no search endpoint, so no `limitRead` applies. It is
   an ARIA 1.2 combobox (D49's pattern): Down, Up, Home, End, Enter opens the
   tool, Esc closes the list and a second Esc empties the field; a status
-  message says how many tools match once the typing settles.
+  message says how many tools match once the typing settles, and is empty as
+  soon as the field is. Each option reads «name, section».
 - **Favorites** (`admin_tool_favorites`,
   `20261205010000_d61_admin_tool_favorites.sql`): one row per person and
   tool, ENABLE + FORCE RLS, each person reads and writes only their own rows
@@ -9103,10 +9106,13 @@ that exist appear, never a «próximamente».
   sets `deleted_at`; marking again clears it on the same row (the key is not
   partial). `tool_id` has no foreign key (the tools are code): the action
   validates it with zod against the registry, and a CHECK keeps the ids'
-  shape for a write through the Data API; the hub shows only favorites that
-  are in the registry and usable, so a removed tool or a revoked permission
-  never shows. `setAdminToolFavorite`: `limitWrite`, zod, only a usable tool,
-  the person's own session, `safeError` with the request id; it takes the
+  shape for a write through the Data API; the read asks only for the
+  registry's ids, and the hub shows only favorites that are usable, so a
+  removed tool or a revoked permission never shows. When the favorites
+  cannot be read, the hub shows the error and offers no star: its state would
+  be a guess. `setAdminToolFavorite`: `limitWrite`, zod, AAL2 (as every
+  action under `/admin-center`), the person's own session, only a usable
+  tool, `safeError` with the request id; it takes the
   desired state, not a toggle, and writes no audit entry (a personal
   preference, not a change to the tenant's configuration). Under D58,
   favorites are a person's preference, not configuration: Phase 12's
@@ -9128,7 +9134,8 @@ that exist appear, never a «próximamente».
   `arco.manage` also have it; PR 2's role editor must keep in mind that a
   custom role with `arco.manage` and without `admin_center.access` no longer
   reaches ARCO), its actions ask AAL2 themselves (an action can be posted
-  from any path), and it leaves the menu: the hub, the favorites and ⌘K reach
+  from any path), its page has the tools' header (the way back to the hub,
+  its name and title from the registry), and it leaves the menu: the hub, the favorites and ⌘K reach
   it, so the menu no longer marks two entries as current. `/admin/arco`
   answers with a temporary redirect (307) that keeps its query. For the
   user's decision in PR 1.
@@ -9158,7 +9165,11 @@ that exist appear, never a «próximamente».
   and `admin-workflows.spec.ts` from the editor to the list. Whether
   Next.js or React loses the wake-up is open; other sections with nested
   routes and no `loading.tsx` of their own (none failed in these
-  measurements) are an observation for the next Next.js update.
+  measurements) are an observation for the next Next.js update, together
+  with D59's PR 7 (the same route with another query, `/employees`'
+  «Siguiente →», held 5 of 10 on `main`, which is why ARCO's and the
+  directory's pages are full loads): the same boundary stays mounted there
+  too.
 - **Tests:** the registry, the search and `usableAdminTools`
   (`admin-center/tools.test.ts`, `search.test.ts`); against the local
   database, the favorites' RLS, grants, CHECK and isolation by tenant and
