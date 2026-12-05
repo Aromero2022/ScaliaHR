@@ -13,8 +13,9 @@ import { useEffect, useId, useRef, useState, useTransition } from "react";
 //   what was typed stays.
 // - The results: one search in flight at a time. Two navigations to the same
 //   path with different search params can mix in Next's router (its prefetch
-//   cache matches an entry in flight by path alone, «aliased», in
-//   prefetch-cache-utils.js of Next 15.5), and the older
+//   cache matches an entry by path alone, «aliased», in prefetch-cache-utils.js
+//   of Next 15.5 outside development builds, here the first search's entry
+//   while its answer is in flight), and the older
 //   answer could land last (table.spec.ts holds one back and saw it). A term
 //   typed while a search is in flight waits, and only the newest one goes out
 //   once that search has landed.
