@@ -50,7 +50,7 @@ async function signedIn(browser: Browser, person: "empleada" | "jefe") {
 
 const card = (page: Page) => page.getByRole("region", { name: "Tomar acción" });
 /** A group's button: its label and count. */
-const group = (page: Page, label: string) => card(page).getByRole("button", { name: new RegExp(`^${label.replace(/[[\]]/g, "\\$&")}, \\d+ solicitudes?$`) });
+const group = (page: Page, label: string) => card(page).getByRole("button", { name: new RegExp(`^${label.replace(/[[\]]/g, "\\$&")}, (1 solicitud|([02-9]|\\d{2,}) solicitudes)$`) });
 /** The requests the card shows (those of the open groups), each one's heading, in order. */
 const shown = (page: Page) => card(page).locator("li li:visible h4");
 const item = (page: Page, n: number) => card(page).locator("li li").filter({ hasText: about(n) });

@@ -17,29 +17,29 @@
 » siguiente elemento
   listitem, level 1, position 1, set size 2
 » siguiente elemento
-  heading, [e2e] Revisión con lector · 3, level 3
+  heading, [e2e] Revisión con lector, 3 solicitudes, level 3
 » siguiente elemento
-  button, [e2e] Revisión con lector · 3, 1 control, not expanded
+  button, [e2e] Revisión con lector, 3 solicitudes, 1 control, not expanded
 » activar
   (nada)
 » siguiente elemento
-  end of heading, [e2e] Revisión con lector · 3, level 3
+  end of heading, [e2e] Revisión con lector, 3 solicitudes, level 3
 » elemento anterior
-  button, [e2e] Revisión con lector · 3, 1 control, expanded
+  button, [e2e] Revisión con lector, 3 solicitudes, 1 control, expanded
 » siguiente elemento
-  end of heading, [e2e] Revisión con lector · 3, level 3
+  end of heading, [e2e] Revisión con lector, 3 solicitudes, level 3
 » siguiente elemento
   list
 » siguiente elemento
   listitem, level 2, position 1, set size 3
 » siguiente elemento
-  heading, [e2e] Revisión con lector, level 4
+  heading, [e2e] Revisión con lector, sobre Daniel Herrera, level 4
 » siguiente elemento
-  paragraph
+  [e2e] Revisión con lector
 » siguiente elemento
-  Sobre Daniel Herrera
+  , sobre Daniel Herrera
 » siguiente elemento
-  end of paragraph
+  end of heading, [e2e] Revisión con lector, sobre Daniel Herrera, level 4
 » siguiente elemento
   paragraph
 » siguiente elemento
@@ -51,11 +51,11 @@
 » siguiente elemento
   ·
 » siguiente elemento
-  Recibida el 4 dic 2026, 9:36 a.m.
+  Recibida el 4 dic 2026, 8:45 p.m.
 » siguiente elemento
   end of paragraph
 » siguiente elemento
-  button, Aprobar : [e2e] Revisión con lector, sobre Daniel Herrera
+  button, Aprobar: [e2e] Revisión con lector, sobre Daniel Herrera
 » activar
   dialog, Aprobar la solicitud
   button, Cerrar
@@ -65,10 +65,10 @@
 » activar
   (nada)
 » el aviso ya se ve
-  heading, [e2e] Revisión con lector, level 4
-  polite: Aprobaste la solicitud.Cerrar mensaje
+  heading, [e2e] Revisión con lector, sobre Andrea Silva, level 4
+  polite: Aprobaste la solicitud.
 » título anterior
-  heading, [e2e] Revisión con lector · 2, level 3
+  heading, [e2e] Revisión con lector, 2 solicitudes, level 3
 » título anterior
   heading, Tomar acción, level 2
 » siguiente elemento

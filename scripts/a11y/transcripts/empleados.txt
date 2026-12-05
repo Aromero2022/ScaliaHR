@@ -13,7 +13,15 @@
 » siguiente elemento
   end of paragraph
 » siguiente elemento
-  searchbox, placeholder Buscar por nombre, correo o número de empleado…
+  Buscar empleados
+» siguiente elemento
+  searchbox, Buscar empleados, placeholder Buscar por nombre, correo o número de empleado…
+» siguiente elemento
+  status
+» siguiente elemento
+  25 resultados.
+» siguiente elemento
+  end of status
 » siguiente elemento
   table, Empleados
 » siguiente elemento
@@ -1237,7 +1245,15 @@
 » siguiente elemento
   end of paragraph
 » siguiente elemento
-  searchbox, placeholder Buscar por nombre, correo o número de empleado…
+  Buscar empleados
+» siguiente elemento
+  searchbox, Buscar empleados, placeholder Buscar por nombre, correo o número de empleado…
+» siguiente elemento
+  status
+» siguiente elemento
+  25 resultados.
+» siguiente elemento
+  end of status
 » siguiente elemento
   table, Empleados
 » siguiente elemento
@@ -1577,11 +1593,13 @@
 » siguiente elemento
   end of paragraph
 » siguiente elemento
-  searchbox, placeholder Buscar por nombre, correo o número de empleado…
+  Buscar empleados
+» siguiente elemento
+  searchbox, Buscar empleados, placeholder Buscar por nombre, correo o número de empleado…
 » Enter: modo de foco en el campo
   (nada)
 » escribe «Torres»
-  (nada)
+  polite: 2 resultados para "Torres".
 » siguiente región: principal
   main
 » siguiente elemento
@@ -1593,7 +1611,15 @@
 » siguiente elemento
   end of paragraph
 » siguiente elemento
-  searchbox, Torres
+  Buscar empleados
+» siguiente elemento
+  searchbox, Buscar empleados, Torres
+» siguiente elemento
+  status
+» siguiente elemento
+  2 resultados para "Torres".
+» siguiente elemento
+  end of status
 » siguiente elemento
   table, Empleados
 » siguiente elemento
