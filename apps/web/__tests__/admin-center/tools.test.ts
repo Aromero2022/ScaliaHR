@@ -103,6 +103,15 @@ describe("the Admin Center's tool registry (D61)", () => {
     }
   });
 
+  it("keeps the loading boundaries that let a link back to the hub or to the workflows' list finish", () => {
+    // D61: without them, going back sometimes never committed (the e2e
+    // «Volver a Administración» and «del editor a la lista» catch it by chance;
+    // this catches their removal every time).
+    for (const segment of ["admin-center", "admin-center/workflows"]) {
+      expect(existsSync(path.join(PROTECTED, segment, "loading.tsx")), segment).toBe(true);
+    }
+  });
+
   it("names every tool, with synonyms, in a section the hub shows", () => {
     for (const tool of ADMIN_TOOLS) {
       expect(tool.name.trim()).not.toBe("");
