@@ -29,6 +29,9 @@ CREATE TABLE public.admin_tool_favorites (
 
 CREATE UNIQUE INDEX admin_tool_favorites_active_key ON public.admin_tool_favorites (tenant_id, user_id, tool_id)
   WHERE deleted_at IS NULL;
+-- The foreign keys' checks (a tenant's or a user's removal) carry no predicate, so they cannot use the partial
+-- index: this one covers both keys, history rows included.
+CREATE INDEX admin_tool_favorites_tenant_user_idx ON public.admin_tool_favorites (tenant_id, user_id);
 
 CREATE TRIGGER admin_tool_favorites_updated_at BEFORE UPDATE ON public.admin_tool_favorites
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();

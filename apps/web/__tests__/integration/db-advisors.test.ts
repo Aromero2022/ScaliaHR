@@ -55,6 +55,8 @@ describe("Supabase advisors", () => {
         AND NOT EXISTS (
           SELECT 1 FROM pg_index i
           WHERE i.indrelid = con.conrelid
+            -- A partial index does not serve the key's checks (they do not carry its predicate).
+            AND i.indpred IS NULL
             AND (i.indkey::int2[])[0:array_length(con.conkey, 1) - 1] = con.conkey
         )
       ORDER BY 1`);

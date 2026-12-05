@@ -70,7 +70,7 @@ const { default: AdminCenterPage } = await import("@/app/(protected)/admin-cente
 const { default: RateLimitsPage } = await import("@/app/(protected)/admin-center/rate-limits/page");
 const { default: AuditLogPage } = await import("@/app/(protected)/admin-center/audit-log/page");
 const { usableAdminTools } = await import("@/lib/admin-center/access");
-const { loadFavoriteToolIds } = await import("@/lib/admin-center/favorites");
+const { loadFavoriteToolIds, setFavorite } = await import("@/lib/admin-center/favorites");
 const { prisma } = await import("@/lib/db/tenant-client");
 const { AdminHub } = await import("@/components/admin-center/admin-hub");
 const { ToastProvider } = await import("@/components/ui/toast");
@@ -339,6 +339,18 @@ describe("setAdminToolFavorite and loadFavoriteToolIds (D62)", () => {
     expect(rows.filter((r) => !r.deleted)).toHaveLength(1);
     expect(rows.find((r) => !r.deleted)?.id).not.toBe(first.id);
     expect(await loadFavoriteToolIds()).toEqual({ data: ["arco"], error: null });
+
+    // Through the Data API, as the person: clearing deleted_at on the unmarked row while another is active is refused.
+    const { error } = await a.admin.client.from("admin_tool_favorites").update({ deleted_at: null }).eq("id", first.id);
+    expect(error?.code).toBe("23505");
+    expect(await mine()).toEqual(rows);
+  });
+
+  it("throws any error but an active favorite's: here RLS refusing a row for another tenant", async () => {
+    signIn(a, a.admin);
+    await expect(setFavorite(a.admin.client, { tenantId: b.id, userId: a.admin.userId }, "arco", true)).rejects.toMatchObject({
+      code: "42501",
+    });
   });
 
   it("refuses a tool the person may not use, an unknown id and a person without the Admin Center, writing nothing", async () => {
