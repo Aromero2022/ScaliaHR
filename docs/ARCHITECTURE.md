@@ -9535,7 +9535,7 @@ enforces, so no other path gets around it.
    it (ROADMAP, Phase 9b, «Caching»). What is not immediate stays as it is:
    `app_role` lives in the JWT until it is refreshed (until PR 2c, for
    `insert_effective_record` and `tenants`), and the module flags the menu
-   shows are cached 60 s per process (D36), while `can()` reads them fresh.
+   shows are cached 60 s per process (D35, D36), while `can()` reads them fresh.
 7. **Deactivating a role or group in use** is refused while an active grant
    (as `granted_group_id` or `target_group_id`), a workflow step or
    participant of a draft or published definition, or an open request (D59)
