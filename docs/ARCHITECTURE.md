@@ -8912,8 +8912,132 @@ no pull request, for the user to decide.
   at every external entry), and what it holds is configuration in D58's
   sense, so Phase 12's transport moves it.
 
+**Open, added on 2026-12-05 after PR 0's architecture review.** The
+decision stays as it is; these are the questions and limits each pull
+request takes with it, read against the records they touch:
+- **One effective value per module (PR 3).** The module check lives in
+  three places: `PERMISSION_MODULE_MAP` in `can()` (`lib/authz/can.ts`),
+  `rbp_module_active()` in the RLS read policies (D47,
+  `20261110010000_d47_rbp_reads.sql`) and `tenant_module_flags()` /
+  `getModuleFlags`. A tenant's switch next to the license needs one
+  effective value (license and switch) that all three read; otherwise RLS
+  and `can()` disagree. PR 3 also says whether the switch is configuration
+  (it travels in D58's transport, and the target checks its own license) or
+  license (D58: module flags never travel), and whether Phase 12 keeps the
+  local license table.
+- **The 60 s window is more than a stale screen (PR 3).** D36 says an
+  invalidation added later is not known to reach the other process, so
+  adding `revalidateTag` alone is not known to close the window named
+  above (not measured). A
+  cached flag also gates actions: `/lms/launch` reads `getModuleFlags`
+  before it signs in to Moodle and creates the Moodle account. PR 3 either
+  reads the flags without the cache wherever they gate an action (as
+  `rbp_context` already does) or accepts the 60 s in writing.
+- **The framework and D59's tables (PR 5).** Workflows and the notification
+  defaults already have typed tables whose rules live in the database
+  (guard triggers, the SECURITY DEFINER publish, the CHECK that keeps the
+  critical notice on). PR 5 says whether the framework is a registry and
+  screens over those tables (their rules stay) or replaces them. D59 leaves
+  the closed list of `object_type` values for the user's decision, with the
+  engine and the first change flow; PR 5 says whether it takes it.
+- **What the framework never does (PR 5 and every later phase).** Under
+  CLAUDE.md, its metadata is rows and the app never creates tables or
+  columns at run time (`supabase/migrations` is the only source of the
+  schema), and a new `users` column stays unreadable until a migration
+  grants it (D47). Under D58 and the ROADMAP's Phase 12 («Transporte de
+  configuración»: configuration, never employees, accounts or secrets), it
+  holds configuration, never an employee's values, so the transport
+  carries no personal data.
+- **The order of PR 3, PR 4 and PR 5.** Active modules (PR 3) and the
+  Picklist Center (PR 4) come before the framework (PR 5), and picklists
+  would be the framework's basic field type. Before PR 3, the user decides
+  whether the framework's contract is fixed first (a stable `code`,
+  versions, soft delete, audit, transport) or PR 3 and PR 4 are typed
+  modules that the framework references. PR 6 to PR 8 each say whether they go on the framework (PR
+  8's Home Page already needs versions, audit and transport).
+- **What counts as a module in the hub (PR 1 and PR 5).** Workflows,
+  Notifications, Picklists and Theme are not in `PERMISSION_MODULE_MAP`,
+  and permissions without a module (`admin`, `admin_center`, `arco`) are
+  never gated by a flag (D12), so an inactive module's configuration stays
+  editable. Open: one key per module or the single `admin.manage_config`
+  (D59), and whether Employee Central, the core, can be turned off.
+- **A module turned off with work in progress (PR 3).** What happens to its
+  pending workflow requests, its «Tomar acción» cards and its outbox rows.
+- **The import before sensitive data (PR 10 and PR 11).** «Ver dato
+  sensible» masks CURP, RFC and salary on screen from PR 11 (ROADMAP,
+  «Datos sensibles»; D55 extends it to reports and exports); today the
+  profile shows them in full. If PR 10 lands before PR 11, the import's
+  preview and error files would show them: PR 10 masks them, or the order
+  changes, for the user to decide.
+- **Before PR 10 imports (PR 2).** The Known Risk of
+  `insert_effective_record` (it authorizes by `app_role`, not RBP) is
+  closed in PR 2, before PR 10 imports, if the import goes through that
+  function; groups defined by criteria also change who approves a workflow
+  (D59). The Known Risk «Dual Admin Truth» is in the same way: the
+  RESTRICTIVE policies `ec_job_info_admin_insert` and
+  `ec_job_info_admin_update`
+  (`20261030010000_ec_job_info_restrictive_admin.sql`) still require
+  `is_tenant_admin()`, so a custom role with `ec.manage_employees` and no
+  admin role is refused (it fails closed) even after the function is
+  fixed.
+- **Tests in every pull request.** Each pull request of the phase carries
+  its own tests, with security proven against the local database
+  (CLAUDE.md); PR 12 adds the closing runs. The demo license rows go
+  in the seed, never in a migration.
+
 **What PR 0 changes:** no schema and no code for this decision; only the
 ROADMAP and this record.
+
+**The accessibility fixes of PR 0 (#110), where they update an earlier
+record.** The nine findings of #108's virtual screen reader (the Phase 10
+pending list in the ROADMAP), with no schema change:
+- `SearchInput` (`/employees`): a visible label of its own («Buscar
+  empleados»; WCAG 3.3.2, 1.3.1). The page renders a `role="status"`
+  message with the number of results; the client router updates it in place
+  in the same commit as the table, so it is said once and after the table
+  changed (4.1.3). The field keeps what was typed when an older search of
+  its own arrives late, and one search is in flight at a time: with two to
+  `/employees`, Next's router let the older answer land last (its prefetch
+  cache matches an entry by path alone, «aliased», outside development
+  builds, the first search's entry while its answer is in flight), with the URL
+  of the newer one and the table and message of the older. A term typed
+  while a search is in flight waits, and only the newest goes out once that
+  search landed (`useTransition` around `router.push`). `table.spec.ts`
+  holds one search back in a real browser to prove it.
+- «Tomar acción» (D59, PR 6b): the group's name says its count in words
+  («…, 3 solicitudes»); each request's heading carries whose it is («…,
+  sobre Daniel Herrera»), so no two headings in a group are the same; the
+  buttons' and links' names start with their visible word and have no space
+  before the colon (`actionOn` in es-MX, which replaces `ofRequest`; also in
+  «Mis pendientes»), so voice control finds them (2.5.3).
+- The dock's short labels (D41): the text with soft hyphens is only seen;
+  the link's name is the same word without them (2.5.3).
+- The request's page (D59, PR 7): after an action that leaves the person no
+  action (approving or rejecting, for example), the focus goes to
+  the request's title, whose description is its status («Estado:
+  Aprobada»), instead of the «Acciones» heading; with actions left (a
+  comment, a resubmission), to «Acciones» as before. The order stays: the
+  page changes, the dialog closes, the focus moves, then the toast. The
+  user's request named «the next row or the table's title»; approving and
+  rejecting happen on the request's page, not in the table, so its title is
+  the place taken here; going back to the list after deciding is left to
+  the user's decision.
+- `Toast` (D43): the live region holds only each toast's text, visually
+  hidden; the cards with their close button are outside it, and a card's
+  own text is hidden from the reader and describes its button. The reader
+  says «Aprobaste la solicitud.» and no longer «…solicitud.Cerrar mensaje».
+- An observation for PR 1 (the hub) and the next Next.js update, from the
+  toast's change: after «Eliminar borrador» in the workflow editor (D59, PR
+  6), Next's router sometimes holds the navigation to the list until the
+  page renders again. Measured in a real browser on the production image:
+  about 150 ms in most runs, 5.1 s in some (the toast closing is the next
+  render; a hover over it also releases it). It happens with `router.push`
+  in the effect after the action or inside the action, and with or without
+  the list's prefetch. In the run that logged the requests, the list's
+  answer had arrived about 60 ms after the toast. On `main` the
+  old toast kept its text in the live region while it faded, so
+  `admin-workflows.spec.ts`, which read the toast after the list, passed;
+  now it reads the toast first, which comes with the action's answer.
 
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 
