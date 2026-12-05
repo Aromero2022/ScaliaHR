@@ -9197,6 +9197,18 @@ that exist appear, never a «próximamente».
   redirect and the employee (`admin-center-hub.spec.ts`), every tool's page in
   `pages.spec.ts` and `zoom.spec.ts`, and the virtual screen reader's walk of
   the hub and its search.
+- **Decisiones aceptadas por el usuario el 2026-12-05** (with the «aprobado»
+  that merged PR 1, as proposed in its description, nothing changed):
+  1. ARCO inside the Admin Center: AAL2, `admin_center.access` besides
+     `arco.manage`, out of the menu, `/admin/arco` answering with a permanent
+     redirect (308), and 404 without the permission, as every other tool. A
+     custom role with `arco.manage` and without `admin_center.access` is PR 2's
+     role editor's to warn about and block (Phase 11, PR 2).
+  2. The loading boundaries per segment (`admin-center/loading.tsx` and
+     `admin-center/workflows/loading.tsx`) as the mitigation of going back to
+     the hub, rather than turning the prefetch off.
+  3. The summary of counts (roles, groups, permissions, users) stays on the
+     hub, for the same people who saw it before.
 
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 
