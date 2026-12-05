@@ -8,9 +8,11 @@
 -- hub shows only favorites that are in the registry and that the person may
 -- use, so a removed tool or a revoked permission never shows.
 --
--- Rows are never deleted: unmarking sets deleted_at, and marking again clears
--- it on the same row (the key is not partial). Only the person reads and
--- writes their own rows; an administrator does not read other people's.
+-- Rows are never deleted: unmarking sets deleted_at, and marking again adds a
+-- new row. The unique index is partial (deleted_at IS NULL): one active
+-- favorite per person and tool, and the unmarked ones stay as history. Only
+-- the person reads and writes their own rows; an administrator does not read
+-- other people's.
 
 CREATE TABLE public.admin_tool_favorites (
   id         uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -22,9 +24,11 @@ CREATE TABLE public.admin_tool_favorites (
   deleted_at timestamptz,
   CONSTRAINT admin_tool_favorites_user_fkey FOREIGN KEY (tenant_id, user_id)
     REFERENCES public.users (tenant_id, id),
-  CONSTRAINT admin_tool_favorites_key UNIQUE (tenant_id, user_id, tool_id),
   CONSTRAINT admin_tool_favorites_tool_id_shape CHECK (tool_id ~ '^[a-z][a-z0-9-]{0,62}$')
 );
+
+CREATE UNIQUE INDEX admin_tool_favorites_active_key ON public.admin_tool_favorites (tenant_id, user_id, tool_id)
+  WHERE deleted_at IS NULL;
 
 CREATE TRIGGER admin_tool_favorites_updated_at BEFORE UPDATE ON public.admin_tool_favorites
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();

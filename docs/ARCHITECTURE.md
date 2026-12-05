@@ -9100,13 +9100,15 @@ that exist appear, never a «próximamente».
   then its section, as ⌘K's options (D49), so its name holds all its
   visible text (2.5.3).
 - **Favorites** (`admin_tool_favorites`,
-  `20261205010000_d61_admin_tool_favorites.sql`): one row per person and
-  tool, ENABLE + FORCE RLS, each person reads and writes only their own rows
+  `20261205010000_d61_admin_tool_favorites.sql`): one active row per person
+  and tool, ENABLE + FORCE RLS, each person reads and writes only their own rows
   in their own tenant (an administrator does not read other people's), a
   RESTRICTIVE DELETE for everyone (D46), column grants (insert the
   favorite's columns, update only `deleted_at`), nothing for anon. Unmarking
-  sets `deleted_at`; marking again clears it on the same row (the key is not
-  partial). `tool_id` has no foreign key (the tools are code): the action
+  sets `deleted_at`; marking again adds a new row: the unique index
+  `(tenant_id, user_id, tool_id)` is partial (`WHERE deleted_at IS NULL`), so
+  there is one active favorite per person and tool and the unmarked ones stay
+  as history. `tool_id` has no foreign key (the tools are code): the action
   validates it with zod against the registry, and a CHECK keeps the ids'
   shape for a write through the Data API; the read asks only for the
   registry's ids, and the hub shows only favorites that are usable, so a

@@ -28,7 +28,8 @@ export async function loadFavoriteToolIds(): Promise<{ data: AdminToolId[]; erro
 
 /**
  * Marks or unmarks a tool for the person. The row is never deleted (D46):
- * unmarking sets deleted_at and marking again clears it on the same row. The
+ * unmarking sets deleted_at, and marking again adds a new row (the unique index
+ * is partial, deleted_at IS NULL, so the unmarked rows stay as history). The
  * desired state, not a toggle, so the same request sent twice changes nothing.
  * Throws the PostgREST error; the action turns it into safeError.
  */
@@ -50,20 +51,7 @@ export async function setFavorite(
     return;
   }
 
-  const restore = async (): Promise<boolean> => {
-    const { data, error } = await supabase
-      .from("admin_tool_favorites")
-      .update({ deleted_at: null })
-      .eq("tenant_id", owner.tenantId)
-      .eq("user_id", owner.userId)
-      .eq("tool_id", toolId)
-      .select("id");
-    if (error) throw error;
-    return (data ?? []).length > 0;
-  };
-  if (await restore()) return;
   const { error } = await supabase.from("admin_tool_favorites").insert({ tenant_id: owner.tenantId, user_id: owner.userId, tool_id: toolId });
-  // 23505: the same person marked it at the same time in another tab; the row is there now.
-  if (error?.code === "23505" && (await restore())) return;
-  if (error) throw error;
+  // 23505: it is already a favorite (a double click, or another tab); the state asked for is there.
+  if (error && error.code !== "23505") throw error;
 }

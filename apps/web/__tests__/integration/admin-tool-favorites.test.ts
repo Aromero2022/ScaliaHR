@@ -186,7 +186,31 @@ describe("admin_tool_favorites: schema and privileges (D61, PR 1)", () => {
     }
   });
 
-  it("keeps a person in their own tenant (foreign key), one row per person and tool, and the registry's id shape", async () => {
+  it("keeps one active favorite per person and tool with a partial unique index; the unmarked ones stay", async () => {
+    const { rows } = await db.query(
+      `SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'admin_tool_favorites' AND indexdef LIKE 'CREATE UNIQUE INDEX%'
+       AND indexname <> 'admin_tool_favorites_pkey'`,
+    );
+    expect(rows.map((r) => r.indexdef)).toEqual([
+      "CREATE UNIQUE INDEX admin_tool_favorites_active_key ON public.admin_tool_favorites USING btree (tenant_id, user_id, tool_id) WHERE (deleted_at IS NULL)",
+    ]);
+    // A person of their own, so the other tests' rows stay as they are.
+    const someone = await world.addMember(a.id, "employee");
+    const unmarked = await db.query(
+      "INSERT INTO public.admin_tool_favorites (tenant_id, user_id, tool_id, deleted_at) VALUES ($1, $2, 'audit-log', now()) RETURNING id",
+      [a.id, someone.userId],
+    );
+    await db.query("INSERT INTO public.admin_tool_favorites (tenant_id, user_id, tool_id) VALUES ($1, $2, 'audit-log')", [a.id, someone.userId]);
+    await expect(
+      db.query("INSERT INTO public.admin_tool_favorites (tenant_id, user_id, tool_id) VALUES ($1, $2, 'audit-log')", [a.id, someone.userId]),
+    ).rejects.toMatchObject({ code: "23505" });
+    // Clearing deleted_at on an unmarked row while another is active is refused too.
+    await expect(db.query("UPDATE public.admin_tool_favorites SET deleted_at = NULL WHERE id = $1", [unmarked.rows[0].id])).rejects.toMatchObject({
+      code: "23505",
+    });
+  });
+
+  it("keeps a person in their own tenant (foreign key), one active row per person and tool, and the registry's id shape", async () => {
     await expect(
       db.query("INSERT INTO public.admin_tool_favorites (tenant_id, user_id, tool_id) VALUES ($1, $2, 'arco')", [a.id, b.admin.userId]),
     ).rejects.toMatchObject({ code: "23503" });
@@ -294,21 +318,27 @@ async function paletteToolIds(): Promise<string[]> {
 }
 
 describe("setAdminToolFavorite and loadFavoriteToolIds (D61, PR 1)", () => {
-  it("marks, unmarks and marks again on the same row, which is never deleted", async () => {
+  it("marks, unmarks and marks again with a new row; no row is ever deleted", async () => {
     signIn(a, a.admin);
+    const mine = async () => (await stored(a.id)).filter((r) => r.user_id === a.admin.userId && r.tool_id === "arco");
     expect(await setAdminToolFavorite({ toolId: "arco", favorite: true })).toEqual({ favorite: true });
-    const [first] = (await stored(a.id)).filter((r) => r.user_id === a.admin.userId);
+    const [first] = await mine();
     expect(first).toMatchObject({ tool_id: "arco", deleted: false });
     expect(await loadFavoriteToolIds()).toEqual({ data: ["arco"], error: null });
 
     expect(await setAdminToolFavorite({ toolId: "arco", favorite: false })).toEqual({ favorite: false });
-    expect((await stored(a.id)).filter((r) => r.user_id === a.admin.userId)).toEqual([{ ...first, deleted: true }]);
+    expect(await mine()).toEqual([{ ...first, deleted: true }]);
     expect(await loadFavoriteToolIds()).toEqual({ data: [], error: null });
 
-    // Marking twice, as a double click would, keeps one row.
+    // Marking twice, as a double click would, keeps one active row; the unmarked one stays.
     expect(await setAdminToolFavorite({ toolId: "arco", favorite: true })).toEqual({ favorite: true });
     expect(await setAdminToolFavorite({ toolId: "arco", favorite: true })).toEqual({ favorite: true });
-    expect((await stored(a.id)).filter((r) => r.user_id === a.admin.userId)).toEqual([{ ...first, deleted: false }]);
+    const rows = await mine();
+    expect(rows).toHaveLength(2);
+    expect(rows).toContainEqual({ ...first, deleted: true });
+    expect(rows.filter((r) => !r.deleted)).toHaveLength(1);
+    expect(rows.find((r) => !r.deleted)?.id).not.toBe(first.id);
+    expect(await loadFavoriteToolIds()).toEqual({ data: ["arco"], error: null });
   });
 
   it("refuses a tool the person may not use, an unknown id and a person without the Admin Center, writing nothing", async () => {
