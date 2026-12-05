@@ -270,7 +270,7 @@ test.describe("Administración como hub (D61, PR 1)", () => {
     const empleada = await signedIn(browser, "empleada");
     try {
       const old = await admin.page.request.get("/admin/arco?page=2", { maxRedirects: 0 });
-      expect(old.status()).toBe(307);
+      expect(old.status()).toBe(308);
       expect(new URL(old.headers().location, "http://x").pathname + new URL(old.headers().location, "http://x").search).toBe("/admin-center/arco?page=2");
       await admin.page.goto("/admin/arco");
       await admin.page.waitForURL((u) => u.pathname === "/admin-center/arco", { timeout: 15_000 });

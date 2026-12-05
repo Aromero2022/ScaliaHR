@@ -9141,8 +9141,8 @@ that exist appear, never a «próximamente».
   from any path), its page has the tools' header (the way back to the hub,
   its name and title from the registry), and it leaves the menu: the hub, the favorites and ⌘K reach
   it, so the menu no longer marks two entries as current. `/admin/arco`
-  answers with a temporary redirect (307) that keeps its query. For the
-  user's decision in PR 1.
+  answers with a permanent redirect (308) that keeps its query (the user asked
+  for permanent redirects on 2026-12-05). For the user's decision in PR 1.
 - **Going back to the hub, and PR 0's router observation, found.** With the
   hub, «Volver a Administración» from a tool did nothing in 2 to 9 of 12
   tries on the production image (the menu's «Administración» too), held for
