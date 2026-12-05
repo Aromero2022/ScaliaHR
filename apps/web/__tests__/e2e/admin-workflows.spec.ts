@@ -282,8 +282,13 @@ test.describe.serial("Workflows en Administración (D59, PR 6)", () => {
       const dialog = await openDialog(page, "Eliminar borrador", "Eliminar borrador", "workflows eliminar (light)");
       await expect(dialog.getByRole("button", { name: "Conservar" })).toBeFocused();
       await dialog.getByRole("button", { name: "Eliminar borrador" }).click();
-      await page.waitForURL((u) => u.pathname === LIST, { timeout: 15_000 });
+      // The toast comes with the action's answer, before the list. The list can take until the toast
+      // closes (5 s) or the pointer goes over it: Next's router sometimes holds the navigation that
+      // follows the action until the page renders again (Phase 11, PR 0: about 150 ms, and 5.1 s in
+      // some runs; D61). The old toast's text stayed in the live region while it faded, so reading
+      // it after the list passed.
       await toast(page, "Eliminamos el borrador.");
+      await page.waitForURL((u) => u.pathname === LIST, { timeout: 15_000 });
       const row = page.getByRole("row").filter({ hasText: CODE });
       await expect(row).toContainText("Versión 2: Publicada");
       await expect(row).not.toContainText("Versión 3");

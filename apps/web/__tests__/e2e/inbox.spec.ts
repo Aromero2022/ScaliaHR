@@ -24,10 +24,12 @@ async function signedIn(browser: Browser, person: Person): Promise<{ page: Page;
 /**
  * Opens an action's dialog with Enter on its button, writes the comment,
  * picks the delegate with the arrow keys, confirms with Enter, and waits for
- * the toast. Checks axe with the dialog open, and that the focus lands on the
- * actions' heading afterwards (the opener may be gone from the new state).
+ * the toast. Checks axe with the dialog open, and where the focus lands
+ * afterwards (the opener may be gone from the new state): on the actions'
+ * heading when some are left (`left`), and on the request's title, described by
+ * its status, when none are (Phase 11, PR 0).
  */
-async function act(page: Page, label: string, done: string, options: { comment?: string; delegateTo?: string; axe?: string } = {}) {
+async function act(page: Page, label: string, done: string, options: { comment?: string; delegateTo?: string; axe?: string; left?: boolean } = {}) {
   const opener = page.getByRole("main").getByRole("button", { name: label, exact: true });
   await opener.focus();
   await page.keyboard.press("Enter");
@@ -56,7 +58,13 @@ async function act(page: Page, label: string, done: string, options: { comment?:
   // action on a fresh server can still take more than 5 s in CI's containers.
   await expect(page.locator("[data-toast]").filter({ hasText: done })).toBeVisible({ timeout: 15_000 });
   await expect(dialog).toBeHidden();
-  await expect(page.getByRole("heading", { name: "Acciones" })).toBeFocused();
+  if (options.left) {
+    await expect(page.getByRole("heading", { name: "Acciones" })).toBeFocused();
+  } else {
+    const title = page.getByRole("heading", { level: 1 });
+    await expect(title).toBeFocused();
+    await expect(title).toHaveAccessibleDescription(/^Estado: \S/);
+  }
 }
 
 async function openRequest(page: Page, id: string) {
@@ -82,10 +90,11 @@ test.describe("Mis pendientes (D59): flujo", () => {
       await openProtected(aprobador.page, "/inbox");
       await expect(aprobador.page.getByRole("row").filter({ hasText: "Sobre Gabriela Morales" })).toContainText("Te toca aprobar");
       await openRequest(aprobador.page, inbox.a);
-      await act(aprobador.page, "Comentar", "Tu comentario quedó en el historial.", { comment: "Revisé el comprobante.", axe: "inbox comentar (light)" });
+      await act(aprobador.page, "Comentar", "Tu comentario quedó en el historial.", { comment: "Revisé el comprobante.", axe: "inbox comentar (light)", left: true });
       await expect(aprobador.page.getByRole("region", { name: "Historial" })).toContainText("Revisé el comprobante.");
       await act(aprobador.page, "Aprobar", "Aprobaste la solicitud.", { axe: "inbox aprobar (light)" });
       await expect(aprobador.page.getByRole("main")).toContainText("Aprobada");
+      await expect(aprobador.page.getByRole("heading", { level: 1 })).toHaveAccessibleDescription("Estado: Aprobada");
       await expect(aprobador.page.getByRole("main")).toContainText("Esta solicitud no espera una acción tuya.");
 
       // B: sent back to the employee, who resubmits it.
@@ -93,7 +102,7 @@ test.describe("Mis pendientes (D59): flujo", () => {
       await act(aprobador.page, "Devolver", "Devolviste la solicitud a quien la inició.", { comment: "Falta un dato.", axe: "inbox devolver (light)" });
       await openRequest(empleada.page, inbox.b);
       await expect(empleada.page.getByRole("main")).toContainText("Devuelta");
-      await act(empleada.page, "Reenviar", "Reenviaste la solicitud.", { comment: "Ya va el dato.", axe: "inbox reenviar (light)" });
+      await act(empleada.page, "Reenviar", "Reenviaste la solicitud.", { comment: "Ya va el dato.", axe: "inbox reenviar (light)", left: true });
       await expect(empleada.page.getByRole("main")).toContainText("Pendiente");
 
       // B: delegated to Sofía Méndez, who rejects it.

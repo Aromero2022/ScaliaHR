@@ -85,7 +85,8 @@ const headings = (type = "ec_job_information") =>
   [...container.querySelectorAll(`#tomar-accion-lista-${type} li h4`)].map((h) => h.textContent);
 const summary = () => container.querySelector(`#${TAKE_ACTION_TITLE_ID}`)!.parentElement!.querySelector("p")?.textContent ?? null;
 const toastText = () => container.querySelector("[role='status']")!.textContent;
-const button = (name: string) => [...container.querySelectorAll("button")].find((b) => b.textContent === name) as HTMLButtonElement;
+// Phase 11, PR 0: a request's buttons carry their whole name in aria-label; the others are named by their text.
+const button = (name: string) => [...container.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name) as HTMLButtonElement;
 const dialog = () => container.querySelector("dialog")!;
 
 async function openGroup(label: RegExp) {
@@ -128,8 +129,8 @@ describe("«Tomar acción» grouped by request type (D59, PR 6b)", () => {
     await show([jobs(7), timeOff([20, 21])]);
     expect(summary()).toBe("9 solicitudes por aprobar");
     expect(toggles().map((b) => [b.textContent, b.getAttribute("aria-expanded")])).toEqual([
-      ["Cambios de puesto · 7", "false"],
-      ["Solicitud de ausencia · 2", "false"],
+      ["Cambios de puesto, 7 solicitudes", "false"],
+      ["Solicitud de ausencia, 2 solicitudes", "false"],
     ]);
     expect(container.textContent).toContain("Empleados");
     // Closed: the panel is there for aria-controls, hidden.
@@ -143,7 +144,8 @@ describe("«Tomar acción» grouped by request type (D59, PR 6b)", () => {
     await openGroup(/^Cambios de puesto/);
     expect(toggles()[0].getAttribute("aria-expanded")).toBe("true");
     expect(document.getElementById(toggles()[0].getAttribute("aria-controls")!)!.hidden).toBe(false);
-    expect(headings()).toEqual(["Cambio de puesto", "Cambio de puesto", "Cambio de puesto", "Cambio de puesto", "Cambio de puesto"]);
+    // Phase 11, PR 0: each heading has its person, so the headings of a group differ.
+    expect(headings()).toEqual([1, 2, 3, 4, 5].map((n) => `Cambio de puesto, sobre Persona ${n}`));
     expect(container.querySelector("#tomar-accion-lista-ec_job_information li")!.textContent).toContain(
       "Solicitó Pedro Sánchez · Paso 1 · Recibida el 1 nov 2026, 9:00 a.m.",
     );
@@ -165,11 +167,9 @@ describe("«Tomar acción» grouped by request type (D59, PR 6b)", () => {
     await submit("   ");
     expect(actFromHome).toHaveBeenCalledWith("approve", { requestId: item(2).id });
     expect(dialog().hasAttribute("open")).toBe(false);
-    expect(toggles()[0].textContent).toBe("Cambios de puesto · 6");
+    expect(toggles()[0].textContent).toBe("Cambios de puesto, 6 solicitudes");
     expect(summary()).toBe("7 solicitudes por aprobar");
-    expect([...container.querySelectorAll("#tomar-accion-lista-ec_job_information li p:first-of-type")].map((p) => p.textContent)).toEqual(
-      ["Sobre Persona 1", "Sobre Persona 3", "Sobre Persona 4", "Sobre Persona 5", "Sobre Persona 6"],
-    );
+    expect(headings()).toEqual([1, 3, 4, 5, 6].map((n) => `Cambio de puesto, sobre Persona ${n}`));
     expect(document.activeElement?.id).toBe(`tomar-accion-${item(3).id}`);
     expect(toastText()).toContain("Aprobaste la solicitud.");
   });
@@ -181,7 +181,7 @@ describe("«Tomar acción» grouped by request type (D59, PR 6b)", () => {
     await open("Rechazar", 20, "Solicitud de ausencia");
     await submit("  Falta el soporte  ");
     expect(actFromHome).toHaveBeenCalledWith("reject", { requestId: item(20).id, comment: "Falta el soporte" });
-    expect(toggles().map((b) => b.textContent)).toEqual(["Cambios de puesto · 1"]);
+    expect(toggles().map((b) => b.textContent)).toEqual(["Cambios de puesto, 1 solicitud"]);
     expect(document.activeElement).toBe(toggles()[0]);
     expect(toastText()).toContain("Rechazaste la solicitud.");
 
@@ -199,7 +199,7 @@ describe("«Tomar acción» grouped by request type (D59, PR 6b)", () => {
     await openGroup(/^Cambios de puesto/);
     await open("Aprobar", 1);
     await submit();
-    expect(toggles()[0].textContent).toBe("Cambios de puesto · 2");
+    expect(toggles()[0].textContent).toBe("Cambios de puesto, 2 solicitudes");
     expect(document.activeElement).toBe(toggles()[0]);
     expect(container.textContent).toContain("Las demás de este tipo están en Mis pendientes.");
   });
@@ -212,7 +212,7 @@ describe("«Tomar acción» grouped by request type (D59, PR 6b)", () => {
     await submit();
     expect(dialog().hasAttribute("open")).toBe(true);
     expect(dialog().querySelector("[role='alert']")!.textContent).toBe("Esta solicitud no espera una acción tuya. Código: req-9");
-    expect(toggles()[0].textContent).toBe("Cambios de puesto · 3");
+    expect(toggles()[0].textContent).toBe("Cambios de puesto, 3 solicitudes");
     expect(toastText()).toBe("");
   });
 
@@ -227,7 +227,7 @@ describe("«Tomar acción» grouped by request type (D59, PR 6b)", () => {
 
   it("past the read's cap each group's count is a floor, and says so", async () => {
     await show([jobs(3)], 3, true);
-    expect(toggles()[0].textContent).toBe("Cambios de puesto · 3 o más");
+    expect(toggles()[0].textContent).toBe("Cambios de puesto, 3 o más solicitudes");
     expect(summary()).toBe("3 o más solicitudes por aprobar");
   });
 
@@ -245,16 +245,16 @@ describe("«Tomar acción» grouped by request type (D59, PR 6b)", () => {
     await show([jobs(3)]);
     await openGroup(/^Cambios de puesto/);
     await act(async () => announceRequestActed({ requestId: item(2).id, action: "comment", status: "pending", readBack: readBack(item(2).id, "approver") }));
-    expect(toggles()[0].textContent).toBe("Cambios de puesto · 3");
+    expect(toggles()[0].textContent).toBe("Cambios de puesto, 3 solicitudes");
     await act(async () => announceRequestActed({ requestId: item(2).id, action: "approve", status: "approved", readBack: readBack(item(2).id, null) }));
-    expect(toggles()[0].textContent).toBe("Cambios de puesto · 2");
-    expect(container.textContent).not.toContain("Sobre Persona 2");
+    expect(toggles()[0].textContent).toBe("Cambios de puesto, 2 solicitudes");
+    expect(container.textContent).not.toContain("sobre Persona 2");
     expect(toastText()).toBe("");
     // One it does not hold changes nothing.
     await act(async () =>
       announceRequestActed({ requestId: "5f6b6a3e-2c1d-4b5a-9e8f-1a2b3c4d5e6f", action: "approve", status: "approved", readBack: { view: "hidden" } }),
     );
-    expect(toggles()[0].textContent).toBe("Cambios de puesto · 2");
+    expect(toggles()[0].textContent).toBe("Cambios de puesto, 2 solicitudes");
   });
 
   it("PR 7: not read back, it stays while the engine's status is pending and leaves once it is not; hidden by RLS, it leaves", async () => {
@@ -262,11 +262,11 @@ describe("«Tomar acción» grouped by request type (D59, PR 6b)", () => {
     await openGroup(/^Cambios de puesto/);
     const failed = { view: "failed", viewError: "No se pudo actualizar. Código: req-4" } as const;
     await act(async () => announceRequestActed({ requestId: item(1).id, action: "approve", status: "pending", readBack: failed }));
-    expect(toggles()[0].textContent).toBe("Cambios de puesto · 3");
+    expect(toggles()[0].textContent).toBe("Cambios de puesto, 3 solicitudes");
     await act(async () => announceRequestActed({ requestId: item(1).id, action: "reject", status: "rejected", readBack: failed }));
-    expect(toggles()[0].textContent).toBe("Cambios de puesto · 2");
+    expect(toggles()[0].textContent).toBe("Cambios de puesto, 2 solicitudes");
     await act(async () => announceRequestActed({ requestId: item(3).id, action: "delegate", status: "pending", readBack: { view: "hidden" } }));
-    expect(toggles()[0].textContent).toBe("Cambios de puesto · 1");
+    expect(toggles()[0].textContent).toBe("Cambios de puesto, 1 solicitud");
   });
 
   it("PR 7: what was acted on is kept to the lists: a request that waits again in a later read shows again", async () => {
@@ -275,13 +275,13 @@ describe("«Tomar acción» grouped by request type (D59, PR 6b)", () => {
     await openGroup(/^Cambios de puesto/);
     await open("Aprobar", 1);
     await submit();
-    expect(toggles()[0].textContent).toBe("Cambios de puesto · 2");
+    expect(toggles()[0].textContent).toBe("Cambios de puesto, 2 solicitudes");
     // The next read leaves it out (it was sent back) ...
     await show([{ ...jobs(3), count: 2, items: [item(2), item(3)] }]);
-    expect(toggles()[0].textContent).toBe("Cambios de puesto · 2");
+    expect(toggles()[0].textContent).toBe("Cambios de puesto, 2 solicitudes");
     // ... and a later one has it again, resubmitted: it waits on the person once more.
     await show([jobs(3)]);
-    expect(toggles()[0].textContent).toBe("Cambios de puesto · 3");
+    expect(toggles()[0].textContent).toBe("Cambios de puesto, 3 solicitudes");
   });
 
   it("a new read from the server that already left the request out is not counted twice", async () => {
@@ -290,10 +290,10 @@ describe("«Tomar acción» grouped by request type (D59, PR 6b)", () => {
     await openGroup(/^Cambios de puesto/);
     await open("Aprobar", 1);
     await submit();
-    expect(toggles()[0].textContent).toBe("Cambios de puesto · 2");
+    expect(toggles()[0].textContent).toBe("Cambios de puesto, 2 solicitudes");
     // The server's next list (another tab, ⌘K) no longer has it.
     await show([{ ...jobs(3), count: 2, items: [item(2), item(3)] }], 2);
-    expect(toggles()[0].textContent).toBe("Cambios de puesto · 2");
+    expect(toggles()[0].textContent).toBe("Cambios de puesto, 2 solicitudes");
     expect(summary()).toBe("2 solicitudes por aprobar");
   });
 });

@@ -64,6 +64,15 @@ afterEach(() => {
   container.remove();
 });
 
+describe("«Mis pendientes»: each row's link (Phase 11, PR 0)", () => {
+  it("is named by its visible word and then the request, with no space before the colon (WCAG 2.5.3)", async () => {
+    await show([row(1)]);
+    const link = container.querySelector<HTMLAnchorElement>(`a[href="/inbox/${id(1)}"]`)!;
+    expect(link.getAttribute("aria-label")).toBe("Abrir: Cambio de domicilio, sobre Persona 1");
+    expect(link.textContent?.replace(/\u00a0/g, " ")).toBe("Abrir →");
+  });
+});
+
 describe("«Mis pendientes» takes ⌘K's actions into its rows (D59, PR 7)", () => {
   it("a request approved from ⌘K leaves the list; the others stay", async () => {
     await show([row(1), row(2)]);
