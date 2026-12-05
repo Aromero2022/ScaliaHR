@@ -9132,8 +9132,33 @@ that exist appear, never a «próximamente».
   it, so the menu no longer marks two entries as current. `/admin/arco`
   answers with a temporary redirect (307) that keeps its query. For the
   user's decision in PR 1.
-- The router observation of PR 0 (above) is not changed by the hub; it stays
-  for the next Next.js update.
+- **Going back to the hub, and PR 0's router observation, found.** With the
+  hub, «Volver a Administración» from a tool did nothing in 2 to 9 of 12
+  tries on the production image (the menu's «Administración» too), held for
+  75 s and more; from Inicio or «Mis pendientes» to the hub it never failed,
+  nor `/inbox/[id]` to `/inbox`. The cause, measured in the browser: a
+  link's prefetch of a dynamic page stops at the nearest `loading.tsx`, which
+  was `(protected)`'s; the hub's data then came by the router's lazy fetch
+  (a second request whose tree marks `__PAGE__` «refetch»), under that
+  boundary, which stays mounted from a tool to the hub (the `admin-center`
+  segment does not change). React holds a navigation rather than hide what a
+  mounted boundary shows, and that render sometimes never committed: the
+  root kept three transition lanes suspended with nothing pinged, the
+  boundary's retry queue held a promise already fulfilled, and stylesheets
+  were not what it waited for (they were loaded, and React's 60 s timeout
+  for them never fired). With the prefetch blocked, 12 of 12 reached the hub;
+  with it, 2 of 12 held. `admin-center/loading.tsx` (D43's skeleton) gives
+  each tool and the hub a boundary of their own, keyed by the page, which
+  React may show: 12 of 12, in 11 to 21 ms. From the workflow editor back to
+  the list, PR 0's case, the segment that stays is `workflows`, and the
+  same measurement held 7 of 12 with the new boundary alone;
+  `admin-center/workflows/loading.tsx` closes it. The skeleton shows only
+  after 400 ms (D43), so a quick navigation looks as before.
+  `admin-center-hub.spec.ts` goes back to the hub from every tool, twice,
+  and `admin-workflows.spec.ts` from the editor to the list. Whether
+  Next.js or React loses the wake-up is open; other sections with nested
+  routes and no `loading.tsx` of their own (none failed in these
+  measurements) are an observation for the next Next.js update.
 - **Tests:** the registry, the search and `usableAdminTools`
   (`admin-center/tools.test.ts`, `search.test.ts`); against the local
   database, the favorites' RLS, grants, CHECK and isolation by tenant and
