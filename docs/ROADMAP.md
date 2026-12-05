@@ -360,6 +360,24 @@ Motor de workflows configurable, notificaciones push/email/in-app, eventos de ci
 7. **Cumplido con este PR, al mergearse:** D59 con todas las decisiones, el estado de cada PR, la Tabla de cumplimiento (con las pruebas con lector de pantalla virtual), el resultado de la corrida de cierre (D36 y RUNBOOK §9) y 0 palabras borradas contra `main`.
 8. **Pendiente:** es la decisión del usuario.
 
+**Estado: Completada, por decisión explícita del usuario fechada el 2026-12-05.** Actualización de estado, anotada el 2026-12-05 en el PR de cierre de la fase. Con ella, el punto 8 del «Criterio de cierre» queda **cumplido**. Los puntos 1 a 7 quedan como en la verificación del 2026-12-04 de arriba, que sigue como registro, con dos datos posteriores: el punto 7 se cumplió al mergearse #108 (`a3af19f`), y el push de #108 a `main` quedó con MAIN_CI. Los PR de la fase son #97, #98, #99, #100, #101, #103, #104 y #105; también entraron #102 (Dependabot), #106 y #108 (verificación del cierre) y #107 (D60 y 2 procesos web).
+
+- Pendientes de la Fase 10, con la fase a la que pasa cada uno (cierre del 2026-12-05):
+  - Fase 11, de las pruebas con lector de pantalla virtual de #108 (punto 6 de la verificación del 2026-12-04; transcripciones en `scripts/a11y/transcripts/`):
+    - El buscador de `/employees` sin etiqueta propia: solo tiene placeholder (`search-input.tsx`; WCAG 3.3.2 y 1.3.1; bloqueante para AA según a11y-architect).
+    - La búsqueda de `/employees` cambia los resultados sin un mensaje de estado (WCAG 4.1.3; bloqueante para AA según a11y-architect).
+    - El conteo del grupo de la tarjeta «Tomar acción» se anuncia «· 3» («[e2e] Revisión con lector · 3»); mejor «3 solicitudes».
+    - El guion blando (U+00AD) en los nombres accesibles de «Pendientes» y «Empleados» del dock (WCAG 2.5.3).
+    - El foco después de aprobar en «Mis pendientes»: va al título «Acciones» y nadie anuncia el estado nuevo («Aprobada»).
+    - «Aprobar :» con un espacio antes de los dos puntos en el nombre del botón («Aprobar : [e2e] Revisión con lector, sobre Daniel Herrera»; `ofRequest` de `lib/i18n/es-MX.ts`, que usan `take-action-list.tsx` e `inbox-table.tsx`).
+    - El aviso se anuncia «polite: Aprobaste la solicitud.Cerrar mensaje»: la región en vivo de `toast.tsx` incluye su botón de cerrar.
+    - Los títulos de la tarjeta «Tomar acción» (`take-action-list.tsx`) dicen solo el nombre del flujo y son iguales en todo el grupo; después de aprobar, el foco llega a uno de ellos.
+    - El efecto de `search-input.tsx` repone el valor desde la URL, así que una URL que llega tarde podría pisar lo que se escribió después de los 400 ms (observación del código, sin prueba).
+  - Fase 11 (renta de módulos), de los 2 procesos web de #107 (D36): las cachés en la memoria de cada proceso quedan acotadas por su TTL, así que un módulo desactivado puede seguir activo hasta 60 s en el otro proceso web; no se sabe si una invalidación con `revalidateTag` llega al otro proceso (D36, «Phase 10 closing run with 2 web processes»). La Fase 12 ya tiene llamar `revalidateTag(moduleFlagsTag(tenantId))` al prender o apagar un módulo.
+  - Fase 23: la pasada manual completa con NVDA, VoiceOver y TalkBack (ya está en su «Requisito de entrada» desde el 2026-12-04), y dimensionar la capacidad del web: con 2 procesos, el head de la corrida de cierre (`d36-fase10-close`) llegó a 113 % de CPU del contenedor en la pasada 8 (`scripts/perf/results/d36-fase10-close.tsv`), con la carga de RUNBOOK §9, que no es una prueba de capacidad.
+  - Mantenimiento, fuera de una fase: quitar el parche de D60 (`apps/web/src/instrumentation.ts`) cuando Next.js o React corrijan la retención (D60, «When to remove it»); y el peso de las páginas: después de la opción a (`1138a50`), `/dashboard` pesa unas 2.6 veces lo que pesaba en ae25e87 (57,503 contra 22,167 bytes de HTML) y `/employees` unas 1.6 veces (102,512 contra 63,350) (`scripts/perf/results/d36-fase10-opa/html-sizes.tsv` y `scripts/perf/results/d36-fase10-prof/html-summary.md`).
+  - Para decisión del usuario: la observación para la revisión del gate anotada en D56 el 2026-12-05 (su corrida corta no detecta lo que solo aparece con carga sostenida, como lo de D60). D56 no cambia.
+
 Cada PR abre solo los privilegios que necesita sobre las tablas del PR 1.
 
 - **PR 1 — Modelo y migración (D59):** definiciones versionadas por tenant, pasos en orden con su tipo de aprobador (jefe directo, jefe del jefe directo, rol de RBP, grupo dinámico o persona), contribuidores y CC por paso, una solicitud por cambio ligada a su objeto y a su versión, bitácora inmutable de las acciones y outbox de notificaciones. Seis tablas con `tenant_id`, ENABLE + FORCE RLS, llaves foráneas dentro del tenant y sin DELETE para authenticated. Solo el modelo: sin motor ni pantallas. Estado (2026-12-02): mergeado en `main` (#97, `5a382a6`).
@@ -392,6 +410,9 @@ CRUD de RBP (roles, grupos y asignaciones), DPCS (aviso de privacidad versionado
 - Desde D57 (LFPDPPP): definir si Scalia es encargado (el cliente es el responsable) o responsable. Si es encargado, el flujo de datos de HR a Nexo va en el contrato de encargo y en el aviso de privacidad del cliente; si es responsable, lo cubre el DPCS. Validar con asesoría legal.
 - «Tomar Acción para…» sobre una persona y su ficha directa desde ⌘K (decisión del usuario del 2026-11-30): entran aquí, con RBP, cuando `/api/colleagues` revise el permiso de cada resultado (D49). El PR 5 de la Fase 10 trajo a ⌘K solo las acciones del motor sobre «Mis pendientes» (D59). Actualizado el 2026-12-01 (Fase 10, PR 6b): la acción rápida vive en el Home Page, en la tarjeta «Tomar acción»; aquí entra también la configuración de esa tarjeta por rol (qué módulos y acciones muestra a quién), con RBP.
 - Filtrar `/inbox?type=` en la consulta y no en memoria (hoy filtra entre las 200 solicitudes más recientes de la bandeja, que avisa cuando trunca): observación del PR 6b de la Fase 10, que la dejó para el PR 7; movida aquí el 2026-12-02 (#105).
+- Pendientes que llegan de la Fase 10 (cierre del 2026-12-05; el detalle y su origen están en «Pendientes de la Fase 10» de esa fase):
+  - De las pruebas con lector de pantalla virtual (#108): el buscador de `/employees` sin etiqueta propia y sin un mensaje de estado cuando cambian los resultados (los dos, bloqueantes para AA según a11y-architect); el conteo del grupo «· 3», mejor «3 solicitudes»; el guion blando en «Pendientes» y «Empleados»; el foco tras aprobar en «Mis pendientes»; «Aprobar :» con espacio; el aviso «Aprobaste la solicitud.Cerrar mensaje»; los títulos iguales en un grupo de «Tomar acción»; y la URL que llega tarde en `search-input.tsx`.
+  - De los 2 procesos web (#107, D36), para la renta de módulos: un módulo desactivado puede seguir activo hasta 60 s en el otro proceso web.
 
 ### Theme Manager (D18)
 
@@ -713,7 +734,7 @@ Depende de: worker y lib/email (9a), Admin Center con "Ver dato sensible" y el r
 ### Rendimiento
 
 - Prueba de carga con k6 en staging: 1,000 usuarios concurrentes en un tenant y varios tenants a la vez; objetivo p95 < 500 ms.
-- Dimensionar réplicas del web con el resultado de D36: un proceso aguanta unos 180 usuarios con 2–6 s entre páginas; los caches en memoria (D35) pasan a un store compartido.
+- Dimensionar réplicas del web con el resultado de D36: un proceso aguanta unos 180 usuarios con 2–6 s entre páginas; los caches en memoria (D35) pasan a un store compartido. Actualizado el 2026-12-05 (pendiente del cierre de la Fase 10): dimensionar la capacidad con 2 procesos web (D36), porque el head de la corrida de cierre (`d36-fase10-close`) llegó a 113 % de CPU del contenedor en la pasada 8, con la carga de RUNBOOK §9, que no es una prueba de capacidad.
 
 ### Respaldos
 
