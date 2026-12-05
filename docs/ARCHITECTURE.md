@@ -6847,6 +6847,12 @@ head, 4763e0b: three of its four passes over 500 ms. The full
 run at each phase closing, with its web memory column, is what detects that
 kind of regression; D56 stays as it is.
 
+**Also: an observation for the gate's review (2026-12-05, Phase 10
+closing):** the gate's (D56's) short run does not detect a problem that only shows
+under sustained load, as D60's did (the paragraph above). Whether a review
+of the gate adds a check under sustained load, or keeps relying on the full
+run at each phase closing, is the user's decision. D56 does not change.
+
 ---
 
 ## D57 — Identity Between Scalia Apps: `auth_uid` as the Key and the Email in One Form
@@ -8833,7 +8839,8 @@ unchanged (files in `scripts/perf/results/`):
   a machine that serves is still owed (D36). Phase 10 stays open. (Later:
   it was run on 2026-12-04 with 2 web processes, D36's «Phase 10 closing
   run with 2 web processes»; Phase 10 stays open until the user approves
-  #107.)
+  #107.) (Later: the user approved #107, merged as `1ffd3be`, and closed
+  Phase 10 on 2026-12-05; ROADMAP, Phase 10.)
 - **Update (2026-12-04, #107): the user's choices.** First option a: the
   three changes that remove the duplicates from the response (D40's theme
   CSS once per page, one navigation tree in D41, and `/employees`' rows once
