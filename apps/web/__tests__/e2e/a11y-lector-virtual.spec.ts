@@ -95,7 +95,8 @@ async function confirm(reader: VirtualReader, page: Page, button: string, toast:
   const said = reader.saidSince(mark);
   expect(said, "the focus, then the toast, and nothing else").toHaveLength(2);
   expect(said[0]).toBe(focused.phrase);
-  expect(said[1]).toMatch(new RegExp(`^polite: ${literal(toast)}`));
+  // Phase 11, PR 0: the toast's text alone; its close button is not said with it («…solicitud.Cerrar mensaje»).
+  expect(said[1]).toBe(`polite: ${toast}`);
 }
 
 /** The toast was said once in the whole walk. */
