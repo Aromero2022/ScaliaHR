@@ -5,14 +5,16 @@ import "server-only";
 import { queryErrorMessage } from "@/lib/errors/query-error";
 import { messages } from "@/lib/i18n/es-MX";
 import { createClient } from "@/lib/supabase/server";
-import { adminToolIdSchema, type AdminToolId } from "./tools";
+import { ADMIN_TOOL_IDS, adminToolIdSchema, type AdminToolId } from "./tools";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
 /** The ids of the person's favorites that the registry still has, or the section's error (D45). */
 export async function loadFavoriteToolIds(): Promise<{ data: AdminToolId[]; error: null } | { data: null; error: string }> {
   const supabase = await createClient();
-  const { data, error } = await supabase.from("admin_tool_favorites").select("tool_id").is("deleted_at", null);
+  // Only the registry's ids: rows written straight through the Data API with other ids (their own, under RLS) are
+  // never read, so the read stays as small as the registry.
+  const { data, error } = await supabase.from("admin_tool_favorites").select("tool_id").is("deleted_at", null).in("tool_id", [...ADMIN_TOOL_IDS]);
   const message = await queryErrorMessage("admin_center.favorites", error, messages.adminCenter.hub.favoritesLoadError);
   if (message) return { data: null, error: message };
   return {
@@ -27,7 +29,7 @@ export async function loadFavoriteToolIds(): Promise<{ data: AdminToolId[]; erro
 /**
  * Marks or unmarks a tool for the person. The row is never deleted (D46):
  * unmarking sets deleted_at and marking again clears it on the same row. The
- * desired state, not a toggle, so a second click sent twice changes nothing.
+ * desired state, not a toggle, so the same request sent twice changes nothing.
  * Throws the PostgREST error; the action turns it into safeError.
  */
 export async function setFavorite(

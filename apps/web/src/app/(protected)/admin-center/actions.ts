@@ -132,15 +132,16 @@ export async function setAdminToolFavorite(input: unknown): Promise<{ favorite?:
 
   const claims = await getClaims();
   if (!claims?.tenantId) return { error: messages.workflowErrors.noSession };
+  // As every action under /admin-center: an action can be posted from any path, so it asks for AAL2 itself.
+  if (claims.aal !== "aal2") return { error: t.favoriteNeedsMfa };
 
   const { user: bizUser, error: userError } = await currentUserOrError();
   if (userError) return { error: userError };
   if (!bizUser) return { error: messages.workflowErrors.noSession };
 
-  const usable = await usableAdminTools(bizUser.id, claims.tenantId);
-  if (!usable.some((tool) => tool.id === parsed.data.toolId)) return { error: t.favoriteError };
-
   try {
+    const usable = await usableAdminTools(bizUser.id, claims.tenantId);
+    if (!usable.some((tool) => tool.id === parsed.data.toolId)) return { error: t.favoriteError };
     const supabase = await createClient();
     await setFavorite(supabase, { tenantId: claims.tenantId, userId: bizUser.id }, parsed.data.toolId, parsed.data.favorite);
   } catch (error) {

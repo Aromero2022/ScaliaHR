@@ -383,13 +383,14 @@ export const messages = {
       results: (count: number) =>
         count === 0 ? "Ninguna herramienta coincide." : count === 1 ? "1 herramienta encontrada." : `${count} herramientas encontradas.`,
       favoritesHeading: "Mis favoritos",
-      favoritesEmpty: "Aún no tienes favoritos. Marca la estrella de una herramienta para tenerla aquí.",
+      favoritesEmpty: "Aún no tienes favoritos. Usa el botón «Favorito» (la estrella) de una herramienta para tenerla aquí.",
       toolsHeading: "Herramientas",
       // A toggle button (aria-pressed): its name stays, its state says whether it is a favorite.
       favoriteToggle: (tool: string) => `Favorito: ${tool}`,
       favoriteAdded: (tool: string) => `Agregamos ${tool} a tus favoritos.`,
       favoriteRemoved: (tool: string) => `Quitamos ${tool} de tus favoritos.`,
       favoriteError: "No pudimos guardar tu favorito.",
+      favoriteNeedsMfa: "Verifica tu identidad con MFA para guardar tus favoritos.",
       favoritesLoadError: "No pudimos cargar tus favoritos.",
       back: "Volver a Administración",
       summaryHeading: "Resumen",
@@ -404,7 +405,7 @@ export const messages = {
     tools: {
       "rate-limits": {
         name: "Límites de solicitudes",
-        description: "Cuántas acciones y consultas puede hacer cada persona por minuto.",
+        description: "Cuántas acciones y consultas puede hacer cada persona en cada ventana de tiempo.",
         synonyms: ["límites", "peticiones", "solicitudes por minuto", "abuso", "protección de la API", "rate limit"],
       },
       "system-configuration": {

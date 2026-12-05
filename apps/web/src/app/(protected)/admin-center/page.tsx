@@ -10,7 +10,7 @@ import { firstError, queryErrorMessage } from "@/lib/errors/query-error";
 import { AdminHub } from "@/components/admin-center/admin-hub";
 import { usableAdminTools } from "@/lib/admin-center/access";
 import { loadFavoriteToolIds } from "@/lib/admin-center/favorites";
-import { toToolView } from "@/lib/admin-center/tools";
+import { toToolView, type AdminToolView } from "@/lib/admin-center/tools";
 import { setAdminToolFavorite } from "./actions";
 
 // D61 (Phase 11, PR 1): the Admin Center as a hub, as in SuccessFactors: the
@@ -55,7 +55,7 @@ export default async function AdminCenterPage() {
   );
 }
 
-async function Hub({ tools }: { tools: ReturnType<typeof toToolView>[] }) {
+async function Hub({ tools }: { tools: readonly AdminToolView[] }) {
   const favorites = await loadFavoriteToolIds();
   return (
     <AdminHub

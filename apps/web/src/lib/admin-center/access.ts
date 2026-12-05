@@ -1,7 +1,7 @@
 // D61 (Phase 11, PR 1): which Admin Center tools a person may use. The hub, its
 // search, the favorites and ⌘K all list tools through usableAdminTools, so they
 // show the same ones. It only decides what is listed: each tool's page checks
-// its own permission on the server (D41), and admin-center-tools.test.ts proves
+// its own permission on the server (D41), and __tests__/admin-center/tools.test.ts proves
 // that each page asks for the registry's permission.
 import "server-only";
 import { canMany } from "@/lib/authz/can";

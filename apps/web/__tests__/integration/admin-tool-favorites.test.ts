@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import pg from "pg";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
@@ -41,6 +43,8 @@ vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("NOT_FOUND");
   },
+  // The hub's search, rendered to markup below, only navigates when an option is chosen.
+  useRouter: () => ({ push: () => undefined }),
 }));
 // The page reads the tenant's zone through unstable_cache, which needs Next's incremental cache.
 vi.mock("@/lib/tenant/get-tenant-time-zone", () => ({ getTenantTimeZone: async () => ({ timeZone: "America/Mexico_City" }) }));
@@ -57,6 +61,9 @@ const { default: AuditLogPage } = await import("@/app/(protected)/admin-center/a
 const { usableAdminTools } = await import("@/lib/admin-center/access");
 const { loadFavoriteToolIds } = await import("@/lib/admin-center/favorites");
 const { prisma } = await import("@/lib/db/tenant-client");
+const { AdminHub } = await import("@/components/admin-center/admin-hub");
+const { ToastProvider } = await import("@/components/ui/toast");
+const { toToolView } = await import("@/lib/admin-center/tools");
 const { messages } = await import("@/lib/i18n/es-MX");
 
 const db = new pg.Client({ connectionString: env.dbUrl });
@@ -280,6 +287,14 @@ describe("setAdminToolFavorite and loadFavoriteToolIds (D61, PR 1)", () => {
     expect(await stored(a.id)).toEqual(before);
   });
 
+  it("refuses an aal1 session before reading anything, even an administrator's (an action can be posted from any path)", async () => {
+    const before = await stored(a.id);
+    signIn(a, a.admin);
+    mockGetClaims.mockResolvedValue({ userId: a.admin.authId, email: a.admin.email, tenantId: a.id, appRole: null, aal: "aal1" });
+    expect(await setAdminToolFavorite({ toolId: "arco", favorite: false })).toEqual({ error: messages.adminCenter.hub.favoriteNeedsMfa });
+    expect(await stored(a.id)).toEqual(before);
+  });
+
   it("reads only the person's own favorites, in their tenant", async () => {
     signIn(a, otherAdmin);
     expect(await loadFavoriteToolIds()).toEqual({ data: ["manage-roles"], error: null });
@@ -287,5 +302,40 @@ describe("setAdminToolFavorite and loadFavoriteToolIds (D61, PR 1)", () => {
     expect(await loadFavoriteToolIds()).toEqual({ data: ["arco"], error: null });
     signIn(a, a.employee);
     expect(await loadFavoriteToolIds()).toEqual({ data: [], error: null });
+  });
+});
+
+describe("a favorite the person may no longer use never shows (D61, PR 1)", () => {
+  it("leaves out an id the registry no longer has, and the hub shows no tool the person may not use", async () => {
+    // Rows as a retired tool or a revoked permission would leave them: 'payroll' is not in the registry (it passes
+    // the CHECK), and the world's admin role has no admin.manage_config, so 'rate-limits' is not usable.
+    await db.query(
+      `INSERT INTO public.admin_tool_favorites (tenant_id, user_id, tool_id) VALUES ($1, $2, 'payroll'), ($1, $2, 'rate-limits')`,
+      [b.id, b.admin.userId],
+    );
+    signIn(b, b.admin);
+    const favorites = await loadFavoriteToolIds();
+    expect(favorites.error).toBeNull();
+    expect([...(favorites.data ?? [])].sort()).toEqual(["arco", "rate-limits"]);
+
+    const tools = (await usableAdminTools(b.admin.userId, b.id)).map(toToolView);
+    const html = renderToStaticMarkup(
+      createElement(ToastProvider, null, createElement(AdminHub, { tools, favorites: favorites.data ?? [], favoritesError: null, setFavorite: async () => ({}) })),
+    );
+    const favoritesSection = html.slice(html.indexOf('id="admin-favorites"'), html.indexOf('id="admin-tools"'));
+    expect(favoritesSection).toContain('href="/admin-center/arco"');
+    expect(favoritesSection).not.toContain("rate-limits");
+    expect(html).not.toContain("/admin-center/rate-limits");
+    expect(html).not.toContain("payroll");
+  });
+
+  it("offers no favorite buttons when the favorites could not be read: their state would be a guess", async () => {
+    signIn(b, b.admin);
+    const tools = (await usableAdminTools(b.admin.userId, b.id)).map(toToolView);
+    const html = renderToStaticMarkup(
+      createElement(ToastProvider, null, createElement(AdminHub, { tools, favorites: [], favoritesError: "No pudimos cargar tus favoritos.", setFavorite: async () => ({}) })),
+    );
+    expect(html).not.toContain("aria-pressed");
+    expect(html).toContain('href="/admin-center/arco"');
   });
 });

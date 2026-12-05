@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
 import { requireAuth } from "@/lib/supabase/claims";
 import { redirect } from "next/navigation";
@@ -11,6 +12,12 @@ import { getCurrentUser } from "@/lib/auth/current-user";
 import { PageLoadError } from "@/components/ui/load-error";
 import { safeError } from "@/lib/errors/safe-error";
 import { messages } from "@/lib/i18n/es-MX";
+import { ToolPageHeader } from "@/components/admin-center/tool-page-header";
+
+// D61 (PR 1): an Admin Center tool, with the way back to the hub and its name from the registry.
+const tool = messages.adminCenter.tools.arco;
+
+export const metadata: Metadata = { title: `${tool.name} · ${messages.app.name}` };
 
 // D38: the request list is paged; the subject is searched, not listed.
 const ARCO_PAGE_SIZE = 20;
@@ -61,13 +68,7 @@ export default async function ArcoPage({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-fg">Derechos ARCO</h1>
-        <p className="mt-1 text-sm text-fg-muted">
-          Gestión de solicitudes de Acceso, Rectificación, Cancelación y
-          Oposición — Protección de datos personales
-        </p>
-      </div>
+      <ToolPageHeader tool={tool} />
       <ArcoPanel requests={rows} />
       {/* D59 (PR 7): the pages are full loads, not the client router: going to this same route with another query,
           Next 15.5's router sometimes never commits (on main, /employees' «Siguiente →» 5 of 10). */}

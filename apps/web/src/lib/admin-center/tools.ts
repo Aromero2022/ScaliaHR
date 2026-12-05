@@ -1,19 +1,20 @@
 // D61 (Phase 11, PR 1): the Admin Center's tools, as SuccessFactors' Admin
 // Center lists them: each with its section, its module, its route and the RBP
-// permission it needs. Plain data and client-safe; who may use a tool is
+// permission it needs. Plain data, read on the server; client components take
+// only its types and the views it makes (toToolView). Who may use a tool is
 // decided on the server (lib/admin-center/access.ts), and each tool's page
 // still checks its own permission (D41: the list never acts as the guard;
-// admin-center-tools.test.ts proves the page and the registry agree).
+// __tests__/admin-center/tools.test.ts proves the page and the registry agree).
 //
 // A tool's id is stable and never renamed: favorites keep it
 // (admin_tool_favorites.tool_id).
 import { z } from "zod";
 import { messages } from "@/lib/i18n/es-MX";
 import type { RbpAction } from "@/lib/authz/can";
+// The hub's groups live in a module without imports, so the hub's client component takes them without this one.
+import { ADMIN_SECTIONS, type AdminSection } from "./sections";
 
-/** The hub's groups, in the order it shows them. */
-export const ADMIN_SECTIONS = ["plataforma", "seguridad", "proteccion-datos", "workflows", "notificaciones"] as const;
-export type AdminSection = (typeof ADMIN_SECTIONS)[number];
+export { ADMIN_SECTIONS, type AdminSection };
 
 /**
  * The module a tool belongs to, for the tenant's active modules (PR 3). The

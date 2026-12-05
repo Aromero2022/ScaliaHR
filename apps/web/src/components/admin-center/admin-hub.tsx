@@ -1,12 +1,13 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import Link from "next/link";
 import { clsx } from "clsx";
 import { ToolSearch } from "@/components/admin-center/tool-search";
 import { LoadError } from "@/components/ui/load-error";
 import { useToast } from "@/components/ui/toast";
-import { ADMIN_SECTIONS, type AdminToolId, type AdminToolView } from "@/lib/admin-center/tools";
+import { ADMIN_SECTIONS } from "@/lib/admin-center/sections";
+import type { AdminToolId, AdminToolView } from "@/lib/admin-center/tools";
 import { messages } from "@/lib/i18n/es-MX";
 
 // D61 (Phase 11, PR 1): the Admin Center as a hub, as in SuccessFactors: the
@@ -15,6 +16,8 @@ import { messages } from "@/lib/i18n/es-MX";
 // tool's page still checks its own permission. The star is a toggle button
 // (aria-pressed) next to each tool in its section; the favorites list holds
 // links only, so marking or unmarking never takes away the focused button.
+// When the favorites could not be read, the stars are not offered: their
+// state would be a guess (D45).
 const t = messages.adminCenter.hub;
 
 type SetFavorite = (input: { toolId: AdminToolId; favorite: boolean }) => Promise<{ favorite?: boolean; error?: string }>;
@@ -34,6 +37,7 @@ export function AdminHub({
   const [favorites, setFavorites] = useState<ReadonlySet<AdminToolId>>(() => new Set(initialFavorites));
   const [error, setError] = useState<{ toolId: AdminToolId; message: string } | null>(null);
   const pending = useRef(new Set<AdminToolId>());
+  const errorId = useId();
   const favoriteTools = tools.filter((tool) => favorites.has(tool.id));
 
   async function toggle(tool: AdminToolView) {
@@ -120,21 +124,24 @@ export function AdminHub({
                           </Link>
                           <p className="text-sm text-fg-muted">{tool.description}</p>
                         </div>
-                        <button
-                          type="button"
-                          aria-pressed={isFavorite}
-                          aria-label={t.favoriteToggle(tool.name)}
-                          onClick={() => void toggle(tool)}
-                          className={clsx(
-                            "flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-surface-hover",
-                            isFavorite ? "text-warning-fg" : "text-fg-muted",
-                          )}
-                        >
-                          <StarIcon filled={isFavorite} />
-                        </button>
+                        {!favoritesError && (
+                          <button
+                            type="button"
+                            aria-pressed={isFavorite}
+                            aria-label={t.favoriteToggle(tool.name)}
+                            aria-describedby={toolError ? `${errorId}-${tool.id}` : undefined}
+                            onClick={() => void toggle(tool)}
+                            className={clsx(
+                              "flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-surface-hover",
+                              isFavorite ? "text-warning-fg" : "text-fg-muted",
+                            )}
+                          >
+                            <StarIcon filled={isFavorite} />
+                          </button>
+                        )}
                       </div>
                       {toolError && (
-                        <p role="alert" className="mt-2 text-sm text-danger-fg">
+                        <p id={`${errorId}-${tool.id}`} role="alert" className="mt-2 text-sm text-danger-fg">
                           {toolError}
                         </p>
                       )}

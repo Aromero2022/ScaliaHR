@@ -34,8 +34,8 @@ export function ToolSearch({ tools }: { tools: readonly AdminToolView[] }) {
   const expanded = open && results.length > 0;
 
   useEffect(() => {
-    if (active >= 0) document.getElementById(optionId(active))?.scrollIntoView({ block: "nearest" });
-  });
+    if (expanded && active >= 0) document.getElementById(`${listId}-option-${active}`)?.scrollIntoView({ block: "nearest" });
+  }, [expanded, active, listId]);
 
   function choose(tool: AdminToolView) {
     setOpen(false);
@@ -116,14 +116,19 @@ export function ToolSearch({ tools }: { tools: readonly AdminToolView[] }) {
               index === active ? "bg-surface-hover" : "hover:bg-surface-hover",
             )}
           >
-            <span className="font-medium text-fg">{tool.name}</span>
+            {/* The comma only for the reader: «Registro de auditoría, Seguridad», not one run-on name. */}
+            <span className="font-medium text-fg">
+              {tool.name}
+              <span className="sr-only">,</span>
+            </span>
             <span className="text-xs text-fg-muted">{messages.adminCenter.sections[tool.section]}</span>
           </li>
         ))}
       </ul>
       {typed && results.length === 0 && <p className="mt-2 text-sm text-fg-muted">{t.results(0)}</p>}
+      {/* Empty as soon as the field is: a count that no longer applies is never read. */}
       <p role="status" className="sr-only">
-        {announcement}
+        {typed ? announcement : ""}
       </p>
     </div>
   );
