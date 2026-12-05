@@ -30,6 +30,7 @@ model Tenant {
   is_tih_active              Boolean                      @default(false)
   is_pos_mgmt_active         Boolean                      @default(false)
   suspended_at               DateTime?                    @db.Timestamptz(6)
+  admin_tool_favorites       admin_tool_favorites[]
   arco_requests              arco_requests[]
   audit_logs                 AuditLog[]
   business_rules             BusinessRule[]
@@ -97,6 +98,7 @@ model User {
   created_at                                                                                    DateTime                     @default(now()) @db.Timestamptz(6)
   updated_at                                                                                    DateTime                     @default(now()) @updatedAt @db.Timestamptz(6)
   position_id                                                                                   String?                      @db.Uuid
+  admin_tool_favorites                                                                          admin_tool_favorites[]
   arco_requests_arco_requests_tenant_id_requester_idTousers                                     arco_requests[]              @relation("arco_requests_tenant_id_requester_idTousers")
   arco_requests_arco_requests_tenant_id_subject_idTousers                                       arco_requests[]              @relation("arco_requests_tenant_id_subject_idTousers")
   audit_logs                                                                                    AuditLog[]
@@ -1712,6 +1714,23 @@ model notification_preferences {
   users               User?                @relation(fields: [tenant_id, user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "notification_preferences_user_fkey")
 
   @@unique([tenant_id, user_id, event_type, channel], map: "notification_preferences_key")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model admin_tool_favorites {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id  String    @db.Uuid
+  user_id    String    @db.Uuid
+  tool_id    String
+  created_at DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at DateTime  @default(now()) @db.Timestamptz(6)
+  deleted_at DateTime? @db.Timestamptz(6)
+  tenants    Tenant    @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users      User      @relation(fields: [tenant_id, user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "admin_tool_favorites_user_fkey")
+
+  @@unique([tenant_id, user_id, tool_id], map: "admin_tool_favorites_key")
   @@schema("public")
 }
 
