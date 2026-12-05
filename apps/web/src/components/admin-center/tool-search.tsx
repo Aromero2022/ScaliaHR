@@ -108,6 +108,8 @@ export function ToolSearch({ tools }: { tools: readonly AdminToolView[] }) {
             id={optionId(index)}
             role="option"
             aria-selected={index === active}
+            // «Registro de auditoría, Seguridad», not one run-on name made of the two lines.
+            aria-label={`${tool.name}, ${messages.adminCenter.sections[tool.section]}`}
             // Keeps the focus on the input, which owns the list.
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => choose(tool)}
@@ -116,11 +118,7 @@ export function ToolSearch({ tools }: { tools: readonly AdminToolView[] }) {
               index === active ? "bg-surface-hover" : "hover:bg-surface-hover",
             )}
           >
-            {/* The comma only for the reader: «Registro de auditoría, Seguridad», not one run-on name. */}
-            <span className="font-medium text-fg">
-              {tool.name}
-              <span className="sr-only">,</span>
-            </span>
+            <span className="font-medium text-fg">{tool.name}</span>
             <span className="text-xs text-fg-muted">{messages.adminCenter.sections[tool.section]}</span>
           </li>
         ))}
