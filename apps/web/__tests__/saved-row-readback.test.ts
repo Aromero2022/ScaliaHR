@@ -21,7 +21,7 @@ vi.mock("@/lib/rate-limit", () => ({ limitWrite: vi.fn(async () => null) }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => ({ from, rpc: vi.fn(async () => ({ data: "2026-12-20", error: null })) })),
 }));
-vi.mock("@/lib/supabase/claims", () => ({ getClaims: vi.fn(async () => ({ userId: "auth-1", tenantId: "a0000000-0000-0000-0000-000000000001" })) }));
+vi.mock("@/lib/supabase/claims", () => ({ getClaims: vi.fn(async () => ({ userId: "auth-1", tenantId: "a0000000-0000-0000-0000-000000000001", aal: "aal2" })) }));
 vi.mock("@/lib/auth/current-user", () => ({
   currentUserOrError: vi.fn(async () => ({ user: { id: "e0000000-0000-0000-0000-000000000004", tenant_id: "a0000000-0000-0000-0000-000000000001" }, error: null })),
 }));
@@ -30,7 +30,7 @@ vi.mock("@/lib/audit/log", () => ({ writeAuditLog: vi.fn(async () => null) }));
 vi.mock("@/lib/tenant/get-tenant-time-zone", () => ({ getTenantTimeZone: vi.fn(async () => ({ timeZone: "America/Mexico_City" })) }));
 vi.mock("@/lib/errors/safe-error", () => ({ safeError: (...a: [string, unknown, string?]) => safeError(...a) }));
 
-import { createArcoRequest } from "@/app/(protected)/admin/arco/actions";
+import { createArcoRequest } from "@/app/(protected)/admin-center/arco/actions";
 import { createGoal, sendFeedback } from "@/app/(protected)/performance/actions";
 import { messages } from "@/lib/i18n/es-MX";
 

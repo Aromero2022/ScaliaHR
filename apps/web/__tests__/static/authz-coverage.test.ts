@@ -14,6 +14,10 @@ import * as path from "path";
  *                  theirs; no RBP key applies, since everyone may have items
  *   profile/notifications/* – each person's own notices (D59, PR 4): RLS lets
  *                  them read and write only their own rows, like the profile
+ *   admin-center/page.tsx – the hub (D61, PR 1): its layout calls can() for
+ *                  admin_center.access, and the page lists the tools of
+ *                  usableAdminTools (canMany per tool and action); each tool's
+ *                  page calls can() (admin-center/tools.test.ts)
  *   layout.tsx   – calls can() for sidebar filtering, but is not a page/action
  */
 const ALLOWLIST = new Set([
@@ -26,6 +30,7 @@ const ALLOWLIST = new Set([
   "inbox/actions.ts",
   "profile/notifications/page.tsx",
   "profile/notifications/actions.ts",
+  "admin-center/page.tsx",
 ]);
 
 const PROTECTED_ROOT = path.resolve(

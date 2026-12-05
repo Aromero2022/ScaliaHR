@@ -36,7 +36,7 @@ vi.mock("react", async () => {
   return { ...actual, cache: (fn: (...a: unknown[]) => unknown) => fn };
 });
 
-const { createArcoRequest, processArcoRequest } = await import("@/app/(protected)/admin/arco/actions");
+const { createArcoRequest, processArcoRequest } = await import("@/app/(protected)/admin-center/arco/actions");
 const { createGoal, sendFeedback } = await import("@/app/(protected)/performance/actions");
 
 const db = new pg.Client({ connectionString: env.dbUrl });

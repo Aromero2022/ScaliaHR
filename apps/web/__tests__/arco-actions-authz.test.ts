@@ -1,3 +1,4 @@
+import { messages } from "@/lib/i18n/es-MX";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const VALID_UUID = "a0000000-0000-4000-8000-000000000099";
@@ -38,7 +39,7 @@ import {
   createArcoRequest,
   processArcoRequest,
   exportUserData,
-} from "@/app/(protected)/admin/arco/actions";
+} from "@/app/(protected)/admin-center/arco/actions";
 
 function mockProfile(userId: string, tenantId: string) {
   mockFrom.mockReturnValue({
@@ -65,16 +66,18 @@ function mockProfile(userId: string, tenantId: string) {
   });
 }
 
-function authenticatedAsEmployee() {
+// D61 (PR 1): ARCO lives under /admin-center, so its actions ask for AAL2
+// first; the permission is checked on a verified session.
+function authenticatedAsEmployee(aal: "aal1" | "aal2" = "aal2", allowed = false) {
   mockGetClaims.mockResolvedValue({
     userId: "auth-emp-1",
     tenantId: "t1",
     email: "emp@test.com",
     appRole: "member",
-    aal: "aal1",
+    aal,
   });
   mockProfile("user-emp-1", "t1");
-  mockCan.mockResolvedValue({ allowed: false, reason: "no_permission" });
+  mockCan.mockResolvedValue(allowed ? { allowed: true } : { allowed: false, reason: "no_permission" });
 }
 
 beforeEach(() => {
@@ -122,6 +125,22 @@ describe("ARCO Server Actions authorization", () => {
         expect(result.error).toContain("Sin permiso");
       }
       expect(mockCan).toHaveBeenCalledWith("user-emp-1", "arco.manage", "view");
+    });
+  });
+
+  describe("AAL2 (D61)", () => {
+    it("refuses every action on an aal1 session, even with arco.manage, before reading the person or the permission", async () => {
+      for (const run of [
+        () => createArcoRequest({ subjectId: VALID_UUID, requestType: "acceso", description: "test request" }),
+        () => processArcoRequest({ requestId: VALID_UUID, action: "approve" }),
+        () => exportUserData(VALID_UUID),
+      ]) {
+        vi.clearAllMocks();
+        authenticatedAsEmployee("aal1", true);
+        const result = await run();
+        expect(result).toEqual({ success: false, error: messages.arco.needsMfa });
+        expect(mockCan).not.toHaveBeenCalled();
+      }
     });
   });
 });

@@ -73,11 +73,11 @@ export default async function ArcoPage({
           Next 15.5's router sometimes never commits (on main, /employees' «Siguiente →» 5 of 10). */}
       {pages > 1 && (
         <div className="flex items-center justify-between text-sm text-fg-muted">
-          {page > 1 ? <a href={`/admin/arco?page=${page - 1}`} className="hover:text-fg">← Anteriores</a> : <span />}
+          {page > 1 ? <a href={`/admin-center/arco?page=${page - 1}`} className="hover:text-fg">← Anteriores</a> : <span />}
           <span>
             {page} / {pages}
           </span>
-          {page < pages ? <a href={`/admin/arco?page=${page + 1}`} className="hover:text-fg">Siguientes →</a> : <span />}
+          {page < pages ? <a href={`/admin-center/arco?page=${page + 1}`} className="hover:text-fg">Siguientes →</a> : <span />}
         </div>
       )}
     </div>

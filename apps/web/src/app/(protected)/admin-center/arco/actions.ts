@@ -48,6 +48,9 @@ async function savedRow(ctx: { supabase: Awaited<ReturnType<typeof createClient>
 async function getActorContext() {
   const claims = await getClaims();
   if (!claims?.tenantId) return "No autenticado";
+  // D61 (PR 1): the page is under /admin-center, where the middleware asks for
+  // AAL2; an action can be posted from any path, so it asks for it itself (D28).
+  if (claims.aal !== "aal2") return messages.arco.needsMfa;
 
   const { user, error } = await currentUserOrError();
   if (error) return error;
