@@ -69,6 +69,7 @@ const { CommandPalette } = await import("@/components/navigation/command-palette
 const { default: AdminCenterPage } = await import("@/app/(protected)/admin-center/page");
 const { default: RateLimitsPage } = await import("@/app/(protected)/admin-center/rate-limits/page");
 const { default: AuditLogPage } = await import("@/app/(protected)/admin-center/audit-log/page");
+const { default: ArcoPage } = await import("@/app/(protected)/admin-center/arco/page");
 const { usableAdminTools } = await import("@/lib/admin-center/access");
 const { loadFavoriteToolIds, setFavorite } = await import("@/lib/admin-center/favorites");
 const { prisma } = await import("@/lib/db/tenant-client");
@@ -268,10 +269,15 @@ describe("admin_tool_favorites: each person's own rows, in their own tenant (D62
     }
   });
 
-  it("never deletes a row, not even one's own", async () => {
-    const { error } = await otherAdmin.client.from("admin_tool_favorites").delete().eq("tool_id", "manage-roles");
-    expect(error?.code).toBe("42501");
-    expect((await stored(a.id)).map((r) => r.tool_id)).toContain("manage-roles");
+  it("never deletes a row: not one's own, not another person's, not another tenant's", async () => {
+    const before = [...(await stored(a.id)), ...(await stored(b.id))];
+    const own = await otherAdmin.client.from("admin_tool_favorites").delete().eq("tool_id", "manage-roles");
+    expect(own.error?.code).toBe("42501");
+    const others = await a.admin.client.from("admin_tool_favorites").delete().eq("user_id", otherAdmin.userId);
+    expect(others.error?.code).toBe("42501");
+    const otherTenant = await a.admin.client.from("admin_tool_favorites").delete().eq("tenant_id", b.id);
+    expect(otherTenant.error?.code).toBe("42501");
+    expect([...(await stored(a.id)), ...(await stored(b.id))]).toEqual(before);
   });
 });
 
@@ -414,5 +420,32 @@ describe("a favorite the person may no longer use never shows (D62)", () => {
     );
     expect(html).not.toContain("aria-pressed");
     expect(html).toContain('href="/admin-center/arco"');
+  });
+});
+
+describe("the same tool marked twice at once, and a person with only some tools (D62)", () => {
+  it("keeps one active favorite when two marks race (a double click, two tabs)", async () => {
+    signIn(b, b.admin);
+    const results = await Promise.all([
+      setAdminToolFavorite({ toolId: "audit-log", favorite: true }),
+      setAdminToolFavorite({ toolId: "audit-log", favorite: true }),
+    ]);
+    expect(results).toEqual([{ favorite: true }, { favorite: true }]);
+    expect((await stored(b.id)).filter((r) => r.tool_id === "audit-log" && !r.deleted)).toHaveLength(1);
+  });
+
+  it("neither lists ARCO nor opens it, by URL or in ⌘K, to an administrator without arco.manage", async () => {
+    // Runs last: it takes arco.manage away from b's administrators.
+    await db.query("DELETE FROM public.role_permissions WHERE tenant_id = $1 AND role_id = $2 AND permission_key = 'arco.manage'", [
+      b.id,
+      b.adminRoleId,
+    ]);
+    signIn(b, b.admin);
+    const ids = (await usableAdminTools(b.admin.userId, b.id)).map((tool) => tool.id);
+    expect(ids).toContain("audit-log");
+    expect(ids).not.toContain("arco");
+    expect(await paletteToolIds()).toEqual(ids);
+    expect(await blocked(() => ArcoPage({ searchParams: Promise.resolve({}) }))).toBe("NOT_FOUND");
+    expect(await blocked(() => AuditLogPage())).toBe("rendered");
   });
 });

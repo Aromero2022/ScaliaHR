@@ -9084,7 +9084,8 @@ that exist appear, never a «próximamente».
   proves that each page asks for the registry's permission and refuses
   without it. A direct URL without permission answers as before: the
   middleware's AAL2 and the layout's `admin_center.access`, then the page's
-  `can()` (404; ARCO keeps its «Acceso denegado» page). The hub answers 404
+  `can()` (404, ARCO too: its «Acceso denegado» page told that the tool
+  exists). The hub answers 404
   when the person has no tool, as it did without any of its three
   permissions.
 - **What counts as a module in the hub (the open point above, for PR 1).**
@@ -9103,9 +9104,8 @@ that exist appear, never a «próximamente».
   message says how many tools match once the typing settles, and is empty as
   soon as the field is. Each option is named by its content, the tool and
   then its section, as ⌘K's options (D49), so its name holds all its
-  visible text (2.5.3). There is never more than one search in flight: each
-  keystroke filters the list in the same render, with no request, so no
-  answer can arrive late or out of order (the race of `/employees`' search,
+  visible text (2.5.3). There is no request: each keystroke filters the list
+  in the same render, so no answer can arrive late or out of order (the race of `/employees`' search,
   #110, cannot happen here).
 - **Favorites** (`admin_tool_favorites`,
   `20261205010000_d62_admin_tool_favorites.sql`): one active row per person
@@ -9153,11 +9153,12 @@ that exist appear, never a «próximamente».
   it, so the menu no longer marks two entries as current. `/admin/arco`
   answers with a permanent redirect (308) that keeps its query (the user asked
   for permanent redirects on 2026-12-05). For the user's decision in PR 1.
-- **Going back to the hub, and PR 0's router observation, found.** With the
+- **Going back to the hub, and PR 0's router observation, measured and mitigated.** With the
   hub, «Volver a Administración» from a tool did nothing in 2 to 9 of 12
   tries on the production image (the menu's «Administración» too), held for
   75 s and more; from Inicio or «Mis pendientes» to the hub it never failed,
-  nor `/inbox/[id]` to `/inbox`. The cause, measured in the browser: a
+  nor `/inbox/[id]` to `/inbox`. What was measured in the browser (the
+  sequence observed; which layer loses the wake-up is open, below): a
   link's prefetch of a dynamic page stops at the nearest `loading.tsx`, which
   was `(protected)`'s; the hub's data then came by the router's lazy fetch
   (a second request whose tree marks `__PAGE__` «refetch»), under that
@@ -9173,7 +9174,7 @@ that exist appear, never a «próximamente».
   React may show: 12 of 12, in 11 to 21 ms. From the workflow editor back to
   the list, PR 0's case, the segment that stays is `workflows`, and the
   same measurement held 7 of 12 with the new boundary alone;
-  `admin-center/workflows/loading.tsx` closes it. The skeleton shows only
+  `admin-center/workflows/loading.tsx` mitigates it (12 of 12). The skeleton shows only
   after 400 ms (D43), so a quick navigation looks as before.
   `admin-center-hub.spec.ts` goes back to the hub from every tool, twice,
   and `admin-workflows.spec.ts` from the editor to the list. Whether

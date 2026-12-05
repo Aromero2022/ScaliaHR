@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
 import { requireAuth } from "@/lib/supabase/claims";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { can } from "@/lib/authz/can";
 import { z } from "zod";
 import ArcoPanel from "./arco-panel";
@@ -36,17 +36,8 @@ export default async function ArcoPage({
   if (!currentUser) redirect("/login");
 
   const { allowed } = await can(currentUser.id, "arco.manage", "view");
-  if (!allowed) {
-    return (
-      <div className="mx-auto max-w-md py-12 text-center">
-        <h1 className="text-xl font-bold text-fg">Acceso denegado</h1>
-        <p className="mt-2 text-sm text-fg-muted">
-          No tienes permisos para gestionar solicitudes ARCO. Contacta al
-          administrador del tenant.
-        </p>
-      </div>
-    );
-  }
+  // D62: without the permission the tool answers 404, like every Admin Center tool, so its existence is not told.
+  if (!allowed) notFound();
 
   const supabase = await createClient();
   const { data: requests, count, error } = await supabase
