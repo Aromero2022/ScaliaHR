@@ -19,14 +19,8 @@ import { installVirtualReader, VirtualReader, watchOrder } from "./support/virtu
 
 const APPROVED = "Aprobaste la solicitud.";
 const REJECTED = "Rechazaste la solicitud.";
-/**
- * The soft hyphens (U+00AD) of the dock's short labels: they stay in the
- * reader's phrases, and a speech reader does not say them, so they are taken
- * out before comparing.
- */
-const plain = (phrases: string[]) => phrases.map((p) => p.replaceAll("\u00AD", ""));
 /** The buttons and links among some phrases, in order. */
-const controls = (phrases: string[]) => plain(phrases).filter((p) => /^(link|button), /.test(p));
+const controls = (phrases: string[]) => phrases.filter((p) => /^(link|button), /.test(p));
 
 /** A string as a literal piece of a RegExp. */
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -145,6 +139,9 @@ test.describe("lector virtual: navegación única", () => {
         if (width === 360) {
           // Under 768 px: the dock's short labels, and «Más» with the rest in a modal dialog; Esc goes back to «Más».
           await reader.nextUntil(/^button, Más/);
+          // Phase 11, PR 0 (WCAG 2.5.3): the soft hyphens (U+00AD) that break «Pendientes» and «Empleados» at 320 px
+          // are only seen; no phrase carries them.
+          expect(reader.saidSince(mark).filter((p) => p.includes("\u00AD")), "no soft hyphen in a name").toEqual([]);
           expect(controls(reader.saidSince(mark))).toEqual([...SHORT, MORE]);
           const opened = reader.mark();
           expect(await reader.act()).toEqual(["dialog, Más secciones, modal", "button, Cerrar"]);

@@ -115,8 +115,13 @@ describe("mobile dock and the Más dialog (D41)", () => {
     expect(links[0].getAttribute("aria-current")).toBe("page");
     expect(links[1].hasAttribute("aria-current")).toBe(false);
     // The dock shows the short label; the full one is display:none under md.
+    // Phase 11, PR 0 (WCAG 2.5.3): the soft hyphens that break the word are
+    // only seen; the name a screen reader or voice control gets has none.
     const short = links[1].querySelector("span.md\\:hidden")!;
-    expect(short.textContent).toBe(items[1].shortLabel);
+    expect(items[1].shortLabel).toContain("\u00AD");
+    expect(short.querySelector("[aria-hidden='true']")!.textContent).toBe(items[1].shortLabel);
+    expect(accessibleText(short)).toBe(items[1].shortLabel.replaceAll("\u00AD", ""));
+    for (const a of links) expect(accessibleText(a)).not.toContain("\u00AD");
     expect(links[1].querySelector("span.max-md\\:hidden")!.textContent).toBe(items[1].label);
     expect(links.some((a) => a.hasAttribute("aria-describedby"))).toBe(false);
     const more = container.querySelector("button[aria-haspopup='dialog']")!;
