@@ -9103,7 +9103,10 @@ that exist appear, never a «próximamente».
   message says how many tools match once the typing settles, and is empty as
   soon as the field is. Each option is named by its content, the tool and
   then its section, as ⌘K's options (D49), so its name holds all its
-  visible text (2.5.3).
+  visible text (2.5.3). There is never more than one search in flight: each
+  keystroke filters the list in the same render, with no request, so no
+  answer can arrive late or out of order (the race of `/employees`' search,
+  #110, cannot happen here).
 - **Favorites** (`admin_tool_favorites`,
   `20261205010000_d62_admin_tool_favorites.sql`): one active row per person
   and tool, ENABLE + FORCE RLS, each person reads and writes only their own rows
@@ -9122,7 +9125,9 @@ that exist appear, never a «próximamente».
   be a guess. `setAdminToolFavorite`: `limitWrite`, zod, AAL2 (as every
   action under `/admin-center`), the person's own session, only a usable
   tool, `safeError` with the request id; it takes the
-  desired state, not a toggle, and writes no audit entry (a personal
+  desired state, not a toggle, and answers with it without revalidating the
+  mounted page (the rule of #103): the star takes the answer into its own
+  state. It writes no audit entry (a personal
   preference, not a change to the tenant's configuration). Under D58,
   favorites are a person's preference, not configuration: Phase 12's
   transport does not move them.
@@ -9181,9 +9186,12 @@ that exist appear, never a «próximamente».
   too.
 - **Tests:** the registry, the search and `usableAdminTools`
   (`admin-center/tools.test.ts`, `search.test.ts`); against the local
-  database, the favorites' RLS, grants, CHECK and isolation by tenant and
-  person, the action, and that a person without the permission does not see
-  the tool and gets 404 by URL (`admin-tool-favorites.test.ts`); end to end,
+  database, the favorites' RLS, grants, CHECK, partial unique index and
+  isolation by tenant and person, the action, and that a person without any
+  permission and one with some do not see a tool they may not use, in the
+  hub or in ⌘K, and get 404 by URL (`admin-tool-favorites.test.ts`); each old
+  route's permanent redirect (`admin-center/redirects.test.ts`); the two
+  loading boundaries (`tools.test.ts`); end to end,
   the keyboard, reduced motion, reflow at 320 px, text at 200 %, axe, ⌘K, the
   redirect and the employee (`admin-center-hub.spec.ts`), every tool's page in
   `pages.spec.ts` and `zoom.spec.ts`, and the virtual screen reader's walk of
