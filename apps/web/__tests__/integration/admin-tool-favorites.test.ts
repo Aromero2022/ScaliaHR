@@ -35,7 +35,16 @@ vi.mock("@/lib/supabase/claims", () => ({
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => session.client }));
 vi.mock("@/lib/log/request-context", () => ({ requestContext: async () => ({ requestId: "req-admin-favorites" }) }));
-vi.mock("next/headers", () => ({ headers: async () => new Headers({ "user-agent": "vitest", "x-forwarded-for": "203.0.113.11" }) }));
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ "user-agent": "vitest", "x-forwarded-for": "203.0.113.11" }),
+  // The protected layout reads the sidebar's cookie.
+  cookies: async () => ({ get: () => undefined }),
+}));
+// The protected layout reads the module flags through unstable_cache, which needs Next's incremental cache.
+vi.mock("next/cache", async () => {
+  const actual = await vi.importActual<typeof import("next/cache")>("next/cache");
+  return { ...actual, unstable_cache: (fn: () => unknown) => fn };
+});
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
     throw new Error(`REDIRECT ${url}`);
@@ -55,6 +64,8 @@ vi.mock("react", async () => {
 
 const { setAdminToolFavorite } = await import("@/app/(protected)/admin-center/actions");
 const { default: AdminCenterLayout } = await import("@/app/(protected)/admin-center/layout");
+const { default: ProtectedLayout } = await import("@/app/(protected)/layout");
+const { CommandPalette } = await import("@/components/navigation/command-palette");
 const { default: AdminCenterPage } = await import("@/app/(protected)/admin-center/page");
 const { default: RateLimitsPage } = await import("@/app/(protected)/admin-center/rate-limits/page");
 const { default: AuditLogPage } = await import("@/app/(protected)/admin-center/audit-log/page");
@@ -256,7 +267,31 @@ describe("usableAdminTools and the pages, with the real can() (D61, PR 1)", () =
     expect(await blocked(() => RateLimitsPage())).toBe("NOT_FOUND");
     expect(await blocked(() => AuditLogPage())).toBe("rendered");
   });
+
+  it("gives ⌘K the same tools as the hub: none to an employee, and only an administrator's own", async () => {
+    signIn(a, a.employee);
+    expect(await paletteToolIds()).toEqual([]);
+    signIn(a, a.admin);
+    // Rate limits (admin.manage_config) are not the admin role's here: not in ⌘K either.
+    expect(await paletteToolIds()).toEqual(["manage-roles", "audit-log", "arco"]);
+  });
 });
+
+/** The tools the protected layout hands to ⌘K (CommandPalette's tools prop), for the signed-in person. */
+async function paletteToolIds(): Promise<string[]> {
+  const tree = await ProtectedLayout({ children: null });
+  const found: { tools: { id: string }[] }[] = [];
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) return node.forEach(walk);
+    if (!node || typeof node !== "object" || !("props" in node)) return;
+    const element = node as { type: unknown; props: { children?: unknown; tools?: { id: string }[] } };
+    if (element.type === CommandPalette && element.props.tools) found.push({ tools: element.props.tools });
+    walk(element.props.children);
+  };
+  walk(tree);
+  expect(found).toHaveLength(1);
+  return found[0].tools.map((tool) => tool.id);
+}
 
 describe("setAdminToolFavorite and loadFavoriteToolIds (D61, PR 1)", () => {
   it("marks, unmarks and marks again on the same row, which is never deleted", async () => {
