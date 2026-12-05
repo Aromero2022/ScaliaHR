@@ -200,7 +200,8 @@ describe("module flags", () => {
     expect(hrefs).toContain("/dashboard");
     expect(hrefs).toContain("/profile");
     expect(hrefs).toContain("/admin-center");
-    expect(hrefs).toContain("/admin/arco");
+    // D62: ARCO is an Admin Center tool, reached from the hub and ⌘K, not from the menu.
+    expect(hrefs).not.toContain("/admin-center/arco");
   });
 
   it("sidebar includes all module items when their flags are true", async () => {

@@ -28,7 +28,6 @@ import {
   MoreIcon,
   OrgIcon,
   PerformanceIcon,
-  ShieldIcon,
   SkillsIcon,
   UserIcon,
 } from "./nav-icons";
@@ -44,7 +43,6 @@ const ICONS: Record<string, (props: { active?: boolean }) => React.ReactElement>
   "/performance": PerformanceIcon,
   "/lms": LmsIcon,
   "/skills-hub": SkillsIcon,
-  "/admin/arco": ShieldIcon,
   "/admin-center": AdminIcon,
 };
 

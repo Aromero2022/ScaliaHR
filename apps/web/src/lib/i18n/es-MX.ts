@@ -20,12 +20,15 @@ export const messages = {
     open: "Buscar",
     shortcut: "Ctrl K",
     // D59 (PR 5): the title and the field name all three groups (WCAG 2.4.6).
-    title: "Buscar secciones, pendientes y personas",
-    inputLabel: "Buscar secciones, pendientes y personas",
-    placeholder: "Busca una sección, una solicitud o, con 2 letras, una persona",
+    // D62: and the Admin Center's tools.
+    title: "Buscar secciones, herramientas, pendientes y personas",
+    inputLabel: "Buscar secciones, herramientas, pendientes y personas",
+    placeholder: "Busca una sección, una herramienta, una solicitud o, con 2 letras, una persona",
     people: "Personas",
     destinations: "Ir a",
     noDestinations: "Ninguna sección coincide.",
+    tools: "Herramientas de Administración",
+    noTools: "Ninguna herramienta coincide.",
     found: (count: number) => (count === 1 ? "1 resultado" : `${count} resultados`),
     pending: "Mis pendientes",
     pendingLoading: "Cargando tus solicitudes…",
@@ -63,7 +66,6 @@ export const messages = {
     performance: { label: "Desempeño", short: "Desem\u00ADpeño" },
     lms: { label: "Formación", short: "Forma\u00ADción" },
     skills: { label: "Habilidades", short: "Habili\u00ADdades" },
-    arco: { label: "Derechos ARCO", short: "ARCO" },
     adminCenter: { label: "Administración", short: "Admin" },
     inbox: { label: "Mis pendientes", short: "Pendien\u00ADtes" },
   },
@@ -315,6 +317,8 @@ export const messages = {
     created: "Solicitud ARCO creada",
     // D59 (PR 7): the action is saved, but its request could not be read back to show it.
     viewStale: "Guardamos el cambio, pero no se pudo mostrar la solicitud actualizada. Recarga la página.",
+    // D62: ARCO lives under /admin-center, which asks for AAL2; its actions ask for it too.
+    needsMfa: "Verifica tu identidad con MFA para gestionar solicitudes ARCO",
     processed: "Solicitud procesada correctamente",
     rejected: "Solicitud rechazada",
     processedNote: "Procesada",
@@ -365,19 +369,75 @@ export const messages = {
   adminCenter: {
     heading: "Administración",
     subheading: "Panel de administración — permisos por rol y configuración de la plataforma",
-    manageRoles: "Gestionar Roles",
     stats: { roles: "Roles de Permiso", groups: "Grupos de Permiso", permissions: "Permisos Técnicos", users: "Usuarios Activos" },
-    configHeading: "Configuración del Sistema",
     noConfig: "Sin configuraciones registradas.",
-    rateLimits: { heading: "Límites de solicitudes", write: "Acciones de escritura", api: "Rutas HTTP" },
+    rateLimits: { write: "Acciones de escritura", api: "Rutas HTTP" },
     auditHeading: "Registro de Auditoría (Reciente)",
     system: "Sistema",
     noAudit: "Sin entradas de auditoría.",
-    quickLinks: {
-      heading: "Acceso Rápido",
-      roles: "Gestionar Roles y Permisos",
-      orgChart: "Organigrama (Posiciones)",
-      dashboard: "Inicio",
+    // D62 (Phase 11, PR 1): the hub, its tool search and the favorites.
+    hub: {
+      searchLabel: "Buscar herramientas",
+      searchHint: "Escribe el nombre de una herramienta o lo que quieres configurar. Enter abre la elegida.",
+      searchPlaceholder: "Por ejemplo: permisos, avisos, privacidad",
+      results: (count: number) =>
+        count === 0 ? "Ninguna herramienta coincide." : count === 1 ? "1 herramienta encontrada." : `${count} herramientas encontradas.`,
+      favoritesHeading: "Mis favoritos",
+      favoritesEmpty: "Aún no tienes favoritos. Usa el botón «Favorito» (la estrella) de una herramienta para tenerla aquí.",
+      toolsHeading: "Herramientas",
+      // A toggle button (aria-pressed): its name stays, its state says whether it is a favorite.
+      favoriteToggle: (tool: string) => `Favorito: ${tool}`,
+      favoriteAdded: (tool: string) => `Agregamos ${tool} a tus favoritos.`,
+      favoriteRemoved: (tool: string) => `Quitamos ${tool} de tus favoritos.`,
+      favoriteError: "No pudimos guardar tu favorito.",
+      favoriteNeedsMfa: "Verifica tu identidad con MFA para guardar tus favoritos.",
+      favoritesLoadError: "No pudimos cargar tus favoritos.",
+      back: "Volver a Administración",
+      summaryHeading: "Resumen",
+    },
+    sections: {
+      plataforma: "Plataforma",
+      seguridad: "Seguridad",
+      "proteccion-datos": "Protección de datos",
+      workflows: "Workflows",
+      notificaciones: "Notificaciones",
+    },
+    tools: {
+      "rate-limits": {
+        name: "Límites de solicitudes",
+        description: "Cuántas acciones y consultas puede hacer cada persona en cada ventana de tiempo.",
+        synonyms: ["límites", "peticiones", "solicitudes por minuto", "abuso", "protección de la API", "rate limit"],
+      },
+      "system-configuration": {
+        name: "Configuración del sistema",
+        description: "Los parámetros de la plataforma para tu empresa.",
+        synonyms: ["parámetros", "ajustes", "zona horaria", "idioma", "plataforma"],
+      },
+      "manage-roles": {
+        name: "Gestionar roles",
+        description: "Roles de permiso, sus permisos y a quién se asignan.",
+        synonyms: ["permisos", "roles de permiso", "grupos de permiso", "RBP", "accesos", "seguridad por rol"],
+      },
+      "audit-log": {
+        name: "Registro de auditoría",
+        description: "Los cambios más recientes y quién los hizo.",
+        synonyms: ["auditoría", "bitácora", "historial de cambios", "registro de cambios", "logs"],
+      },
+      arco: {
+        name: "Derechos ARCO",
+        description: "Solicitudes de acceso, rectificación, cancelación y oposición de datos personales.",
+        synonyms: ["privacidad", "datos personales", "acceso", "rectificación", "cancelación", "oposición", "LFPDPPP", "titulares"],
+      },
+      workflows: {
+        name: "Workflows",
+        description: "Los flujos de aprobación de cada tipo de solicitud y sus versiones.",
+        synonyms: ["flujos de aprobación", "aprobaciones", "aprobadores", "autorizaciones", "pasos"],
+      },
+      "notification-defaults": {
+        name: "Avisos de la empresa",
+        description: "Qué avisos reciben las personas por correo y en la app mientras no elijan otra cosa.",
+        synonyms: ["notificaciones", "avisos", "correos", "alertas", "preferencias de la empresa"],
+      },
     },
   },
   rolesPage: {
@@ -603,7 +663,6 @@ export const messages = {
     noPermission: "Sin permiso para cambiar los avisos de la empresa",
     needsMfa: "Verifica tu identidad con MFA para cambiar los avisos de la empresa",
     profileLink: "Elegir qué avisos recibir",
-    adminLink: "Avisos de la empresa",
     back: "Volver a Mi perfil",
     adminBack: "Volver a Administración",
     unsubscribe: {
@@ -625,7 +684,6 @@ export const messages = {
     heading: "Workflows",
     subheading:
       "Define quién aprueba cada cambio, quién opina y quién recibe copia. Cada cambio se publica como una versión nueva; las solicitudes en curso siguen con la versión con la que empezaron.",
-    adminLink: "Workflows",
     adminBack: "Volver a Administración",
     listBack: "Volver a Workflows",
     caption: "Workflows de la empresa",

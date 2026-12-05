@@ -51,7 +51,7 @@ describe("mobile dock (D41)", () => {
 describe("menu names (D43)", () => {
   it("are the approved names, from the es-MX module, without module codes", () => {
     expect(NAV_ITEMS.map((i) => i.label)).toEqual([
-      "Inicio", "Mis pendientes", "Empleados", "Mi perfil", "Organigrama", "Desempeño", "Formación", "Habilidades", "Derechos ARCO", "Administración",
+      "Inicio", "Mis pendientes", "Empleados", "Mi perfil", "Organigrama", "Desempeño", "Formación", "Habilidades", "Administración",
     ]);
     for (const item of NAV_ITEMS) expect(item.label, item.href).not.toMatch(/\(|\b(BizX|EC|PMGM|LMS|TIH)\b|Talent|Admin Center/);
     expect(NAV_ITEMS.find((i) => i.href === "/skills-hub")!.shortLabel.replaceAll("\u00AD", "")).toBe("Habilidades");

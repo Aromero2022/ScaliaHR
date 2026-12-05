@@ -306,7 +306,7 @@ describe("desktop sidebar (D41)", () => {
 
 describe("each module once (D41)", () => {
   it("the navigation lists exactly the filtered items, and Más lists the ones the dock leaves out", async () => {
-    const visible = items.filter((i) => i.href !== "/lms" && i.href !== "/admin/arco");
+    const visible = items.filter((i) => i.href !== "/lms" && i.href !== "/skills-hub");
     const hrefs = (root: ParentNode) => [...root.querySelectorAll("a[href]")].map((a) => a.getAttribute("href"));
     await render(nav({ items: visible }));
     expect(hrefs(container)).toEqual(visible.map((i) => i.href));

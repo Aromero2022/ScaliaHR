@@ -6,7 +6,8 @@ import { canMany } from "@/lib/authz/can";
 import { NAV_ITEMS, filterNavByFlags } from "@/lib/navigation/nav-config";
 import { SIDEBAR_COOKIE, isSidebarCollapsed } from "@/lib/navigation/shell";
 import { AppNavigation, SignOutButton, type ShellNavItem } from "@/components/navigation/app-navigation";
-import { CommandPalette } from "@/components/navigation/command-palette";
+import { CommandPalette, type PaletteTool } from "@/components/navigation/command-palette";
+import { usableAdminTools } from "@/lib/admin-center/access";
 import { ReloadNotice } from "@/components/navigation/reload-notice";
 import { CurrentUserUnavailable, getCurrentUser, type CurrentUser } from "@/lib/auth/current-user";
 import { MotionProvider } from "@/components/ui/motion";
@@ -35,6 +36,8 @@ export default async function ProtectedLayout({
   }
 
   const grantedPermissions: string[] = [];
+  // D62: the Admin Center's tools in ⌘K, the same list and permissions as the hub.
+  let adminTools: PaletteTool[] = [];
 
   if (claims.tenantId) {
     let bizUser: CurrentUser | null;
@@ -52,6 +55,13 @@ export default async function ProtectedLayout({
       for (const [key, result] of results) {
         if (result.allowed) grantedPermissions.push(key);
       }
+      adminTools = (await usableAdminTools(bizUser.id, claims.tenantId)).map(({ id, name, synonyms, section, href }) => ({
+        id,
+        name,
+        synonyms,
+        section,
+        href,
+      }));
     }
   }
 
@@ -79,7 +89,7 @@ export default async function ProtectedLayout({
         <span className="text-lg font-bold text-fg">Scalia HR</span>
         <div className="ml-auto flex items-center gap-2">
           {/* 9c PR 6b: ⌘K over the menu's destinations; people only for who can open the directory. */}
-          <CommandPalette items={items} people={items.some((item) => item.href === "/employees")} />
+          <CommandPalette items={items} tools={adminTools} people={items.some((item) => item.href === "/employees")} />
           {/* Under 768 px the dock has no room for it; from md the navigation carries it. */}
           <div className="md:hidden">
             <SignOutButton iconOnly tooltipSide="below" />

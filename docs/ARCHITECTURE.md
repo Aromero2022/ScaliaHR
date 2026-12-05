@@ -532,6 +532,11 @@ expectation of self-service that the system does not deliver.
 4. Gate the menu visibility by `can(actor, "arco.request", "view")` so it
    only appears for users who can do something with it.
 
+**Update (2026-12-05, Phase 11, PR 1, D62):** the administrators' screen is
+an Admin Center tool now (`/admin-center/arco`, with AAL2 and
+`admin_center.access`), out of the menu. The employee's self-service form
+planned here gets a route of its own outside `/admin-center`.
+
 ## Known Risk — `can()` Receives `tenantId` as a Parameter
 
 **Status:** RESOLVED. Registered 2026-10-30, resolved 2026-10-31.
@@ -9038,6 +9043,172 @@ pending list in the ROADMAP), with no schema change:
   old toast kept its text in the live region while it faded, so
   `admin-workflows.spec.ts`, which read the toast after the list, passed;
   now it reads the toast first, which comes with the action's answer.
+
+**PR 1 (the hub)** is written down as D62.
+
+## D62 — The Admin Center Hub: a Tool Registry, a Permission per Tool and Each Person's Favorites
+
+**Decision (the user, 2026-12-05; Phase 11, PR 1, the hub that D61
+plans).** The Admin Center is a hub, as
+SuccessFactors' Admin Center: «Buscar herramientas» (Search Tools), the
+person's favorites («Mis favoritos», My Favorites) and every tool the person
+may use, grouped by section; the same tools in ⌘K (Action Search). Only tools
+that exist appear, never a «próximamente».
+- **The registry** (`lib/admin-center/tools.ts`, plain data read on the
+  server; the browser gets only each tool's view, without its permission,
+  and the sections come from `sections.ts`, a module without imports):
+  each tool has a stable id (favorites keep it; never renamed), a name, a
+  description and synonyms in es-MX (`messages.adminCenter.tools`), a section,
+  a module, a route under `/admin-center` and the RBP permission it needs,
+  with its action. PR 1 adds no permission row (PR 2 is RBP's): the tools
+  take the keys their screens already checked.
+
+  | Tool (id) | Section | Module | Route | Permission |
+  |---|---|---|---|---|
+  | Límites de solicitudes (`rate-limits`) | Plataforma | platform | `/admin-center/rate-limits` | `admin.manage_config` (edit) |
+  | Configuración del sistema (`system-configuration`) | Plataforma | platform | `/admin-center/system-configuration` | `admin.manage_config` (edit) |
+  | Gestionar roles (`manage-roles`) | Seguridad | platform | `/admin-center/manage-roles` | `admin.manage_roles` (edit) |
+  | Registro de auditoría (`audit-log`) | Seguridad | platform | `/admin-center/audit-log` | `admin.view_audit_logs` (view) |
+  | Derechos ARCO (`arco`) | Protección de datos | platform | `/admin-center/arco` | `arco.manage` (view) |
+  | Workflows (`workflows`) | Workflows | workflows | `/admin-center/workflows` | `admin.manage_config` (edit) |
+  | Avisos de la empresa (`notification-defaults`) | Notificaciones | notifications | `/admin-center/notifications` | `admin.manage_config` (edit) |
+
+  Employee Central has no Admin Center tool yet, so it has no section.
+- **Who sees a tool.** `usableAdminTools` (`lib/admin-center/access.ts`,
+  server-only) lists a tool when the person has `admin_center.access` (the
+  layout's gate), the tool's permission with its action (`canMany` once per
+  action, over the same per-request context) and the tool's module active.
+  The hub, its search, the favorites and ⌘K all list through it. It only
+  decides what is listed: each tool's page keeps its own `can()` on the
+  server (D41: the list is never the guard), and `admin-center/tools.test.ts`
+  proves that each page asks for the registry's permission and refuses
+  without it. A direct URL without permission answers as before: the
+  middleware's AAL2 and the layout's `admin_center.access`, then the page's
+  `can()` (404, ARCO too: its «Acceso denegado» page told that the tool
+  exists). The hub answers 404
+  when the person has no tool, as it did without any of its three
+  permissions.
+- **What counts as a module in the hub (the open point above, for PR 1).**
+  A tool's `module` (platform, workflows, notifications) only places it for
+  the tenant's active modules; it is not a permission and gates no page.
+  `activeAdminModules` is the extension point: every module is active until
+  PR 3, which reads there the same effective value as `can()` and RLS (one
+  value per module, above). The platform's tools are always active. One key
+  per module or the single `admin.manage_config` stays open for PR 2 and PR 5.
+- **The search runs in the browser**, over the tools the server already let
+  through (`lib/admin-center/search.ts`, with the same `normalize()` as ⌘K):
+  by name and synonyms, without accents or capitals; nothing typed leaves the
+  browser and there is no search endpoint, so no `limitRead` applies. It is
+  an ARIA 1.2 combobox (D49's pattern): Down, Up, Home, End, Enter opens the
+  tool, Esc closes the list and a second Esc empties the field; a status
+  message says how many tools match once the typing settles, and is empty as
+  soon as the field is. Each option is named by its content, the tool and
+  then its section, as ⌘K's options (D49), so its name holds all its
+  visible text (2.5.3). There is no request: each keystroke filters the list
+  in the same render, so no answer can arrive late or out of order (the race of `/employees`' search,
+  #110, cannot happen here).
+- **Favorites** (`admin_tool_favorites`,
+  `20261205010000_d62_admin_tool_favorites.sql`): one active row per person
+  and tool, ENABLE + FORCE RLS, each person reads and writes only their own rows
+  in their own tenant (an administrator does not read other people's), a
+  RESTRICTIVE DELETE for everyone (D46), column grants (insert the
+  favorite's columns, update only `deleted_at`), nothing for anon. Unmarking
+  sets `deleted_at`; marking again adds a new row: the unique index
+  `(tenant_id, user_id, tool_id)` is partial (`WHERE deleted_at IS NULL`), so
+  there is one active favorite per person and tool and the unmarked ones stay
+  as history. `tool_id` has no foreign key (the tools are code): the action
+  validates it with zod against the registry, and a CHECK keeps the ids'
+  shape for a write through the Data API; the read asks only for the
+  registry's ids, and the hub shows only favorites that are usable, so a
+  removed tool or a revoked permission never shows. When the favorites
+  cannot be read, the hub shows the error and offers no star: its state would
+  be a guess. `setAdminToolFavorite`: `limitWrite`, zod, AAL2 (as every
+  action under `/admin-center`), the person's own session, only a usable
+  tool, `safeError` with the request id; it takes the
+  desired state, not a toggle, and answers with it without revalidating the
+  mounted page (the rule of #103): the star takes the answer into its own
+  state. It writes no audit entry (a personal
+  preference, not a change to the tenant's configuration). Under D58,
+  favorites are a person's preference, not configuration: Phase 12's
+  transport does not move them.
+- **⌘K** lists the tools, in a group «Herramientas de Administración», once
+  something is typed; the layout passes `usableAdminTools`, so the palette
+  gets the same tools as the hub and nothing else. Its title and field name
+  the new group (2.4.6).
+- **The page's former blocks** are tools of their own with the same
+  permissions (rate limits, system configuration, the recent audit entries;
+  the full audit report is PR 11's). The summary (roles, groups, permissions,
+  users) stays on the hub for whoever may use a tool besides ARCO, the three
+  permissions that showed it before; the quick links left (the org chart and
+  Inicio are in the menu; managing roles is a tool).
+- **ARCO is an Admin Center tool** (`/admin-center/arco`), as data privacy
+  tools are in SuccessFactors' Admin Center. What changes: the middleware
+  asks AAL2 of everyone who opens it (before, only of owner and hr_admin by
+  role), the layout asks `admin_center.access` (the seeded roles that have
+  `arco.manage` also have it; PR 2's role editor must keep in mind that a
+  custom role with `arco.manage` and without `admin_center.access` no longer
+  reaches ARCO), its actions ask AAL2 themselves (an action can be posted
+  from any path), its page has the tools' header (the way back to the hub,
+  its name and title from the registry), and it leaves the menu: the hub, the favorites and ⌘K reach
+  it, so the menu no longer marks two entries as current. `/admin/arco`
+  answers with a permanent redirect (308) that keeps its query (the user asked
+  for permanent redirects on 2026-12-05). For the user's decision in PR 1.
+- **Going back to the hub, and PR 0's router observation, measured and mitigated.** With the
+  hub, «Volver a Administración» from a tool did nothing in 2 to 9 of 12
+  tries on the production image (the menu's «Administración» too), held for
+  75 s and more; from Inicio or «Mis pendientes» to the hub it never failed,
+  nor `/inbox/[id]` to `/inbox`. What was measured in the browser (the
+  sequence observed; which layer loses the wake-up is open, below): a
+  link's prefetch of a dynamic page stops at the nearest `loading.tsx`, which
+  was `(protected)`'s; the hub's data then came by the router's lazy fetch
+  (a second request whose tree marks `__PAGE__` «refetch»), under that
+  boundary, which stays mounted from a tool to the hub (the `admin-center`
+  segment does not change). React holds a navigation rather than hide what a
+  mounted boundary shows, and that render sometimes never committed: the
+  root kept three transition lanes suspended with nothing pinged, the
+  boundary's retry queue held a promise already fulfilled, and stylesheets
+  were not what it waited for (they were loaded, and React's 60 s timeout
+  for them never fired). With the prefetch blocked, 12 of 12 reached the hub;
+  with it, 2 of 12 held. `admin-center/loading.tsx` (D43's skeleton) gives
+  each tool and the hub a boundary of their own, keyed by the page, which
+  React may show: 12 of 12, in 11 to 21 ms. From the workflow editor back to
+  the list, PR 0's case, the segment that stays is `workflows`, and the
+  same measurement held 7 of 12 with the new boundary alone;
+  `admin-center/workflows/loading.tsx` mitigates it (12 of 12). The skeleton shows only
+  after 400 ms (D43), so a quick navigation looks as before.
+  `admin-center-hub.spec.ts` goes back to the hub from every tool, twice,
+  and `admin-workflows.spec.ts` from the editor to the list. Whether
+  Next.js or React loses the wake-up is open; other sections with nested
+  routes and no `loading.tsx` of their own (none failed in these
+  measurements) are an observation for the next Next.js update, together
+  with D59's PR 7 (the same route with another query, `/employees`'
+  «Siguiente →», held 5 of 10 on `main`, which is why ARCO's and the
+  directory's pages are full loads): the same boundary stays mounted there
+  too.
+- **Tests:** the registry, the search and `usableAdminTools`
+  (`admin-center/tools.test.ts`, `search.test.ts`); against the local
+  database, the favorites' RLS, grants, CHECK, partial unique index and
+  isolation by tenant and person, the action, and that a person without any
+  permission and one with some do not see a tool they may not use, in the
+  hub or in ⌘K, and get 404 by URL (`admin-tool-favorites.test.ts`); each old
+  route's permanent redirect (`admin-center/redirects.test.ts`); the two
+  loading boundaries (`tools.test.ts`); end to end,
+  the keyboard, reduced motion, reflow at 320 px, text at 200 %, axe, ⌘K, the
+  redirect and the employee (`admin-center-hub.spec.ts`), every tool's page in
+  `pages.spec.ts` and `zoom.spec.ts`, and the virtual screen reader's walk of
+  the hub and its search.
+- **Decisiones aceptadas por el usuario el 2026-12-05** (with the «aprobado»
+  that merged PR 1, as proposed in its description, nothing changed):
+  1. ARCO inside the Admin Center: AAL2, `admin_center.access` besides
+     `arco.manage`, out of the menu, `/admin/arco` answering with a permanent
+     redirect (308), and 404 without the permission, as every other tool. A
+     custom role with `arco.manage` and without `admin_center.access` is PR 2's
+     role editor's to warn about and block (Phase 11, PR 2).
+  2. The loading boundaries per segment (`admin-center/loading.tsx` and
+     `admin-center/workflows/loading.tsx`) as the mitigation of going back to
+     the hub, rather than turning the prefetch off.
+  3. The summary of counts (roles, groups, permissions, users) stays on the
+     hub, for the same people who saw it before.
 
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 

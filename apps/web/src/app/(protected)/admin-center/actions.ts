@@ -10,6 +10,9 @@ import { createClient } from "@/lib/supabase/server";
 import { currentUserOrError } from "@/lib/auth/current-user";
 import { messages } from "@/lib/i18n/es-MX";
 import { CompanyChoices, savePreferences } from "@/lib/notifications/preferences";
+import { usableAdminTools } from "@/lib/admin-center/access";
+import { setFavorite } from "@/lib/admin-center/favorites";
+import { adminToolIdSchema } from "@/lib/admin-center/tools";
 
 // Same bounds as the CHECK constraints of public.tenant_rate_limits (D28).
 const TenantRateLimit = z.object({
@@ -108,4 +111,42 @@ export async function saveNotificationDefaults(input: unknown): Promise<{ error?
   });
   // PR 7: no revalidation; the form already shows what was chosen, as the person's own (saveMyNotificationPreferences).
   return {};
+}
+
+const FavoriteInput = z.object({ toolId: adminToolIdSchema, favorite: z.boolean() });
+
+/**
+ * D62: marks or unmarks one of the person's favorite tools, «My
+ * Favorites» in SuccessFactors. Only a tool the person may use
+ * (usableAdminTools, the same list the hub shows); the row is the person's
+ * own under RLS. A favorite is a personal preference, not a change to the
+ * tenant's configuration, so it writes no audit entry.
+ */
+export async function setAdminToolFavorite(input: unknown): Promise<{ favorite?: boolean; error?: string }> {
+  const t = messages.adminCenter.hub;
+  const limited = await limitWrite();
+  if (limited) return { error: limited };
+
+  const parsed = FavoriteInput.safeParse(input);
+  if (!parsed.success) return { error: t.favoriteError };
+
+  const claims = await getClaims();
+  if (!claims?.tenantId) return { error: messages.workflowErrors.noSession };
+  // As every action under /admin-center: an action can be posted from any path, so it asks for AAL2 itself.
+  if (claims.aal !== "aal2") return { error: t.favoriteNeedsMfa };
+
+  const { user: bizUser, error: userError } = await currentUserOrError();
+  if (userError) return { error: userError };
+  if (!bizUser) return { error: messages.workflowErrors.noSession };
+
+  try {
+    const usable = await usableAdminTools(bizUser.id, claims.tenantId);
+    if (!usable.some((tool) => tool.id === parsed.data.toolId)) return { error: t.favoriteError };
+    const supabase = await createClient();
+    await setFavorite(supabase, { tenantId: claims.tenantId, userId: bizUser.id }, parsed.data.toolId, parsed.data.favorite);
+  } catch (error) {
+    return { error: await safeError("admin_center.favorite", error, t.favoriteError) };
+  }
+  // PR 7: no revalidation; the hub already shows what was chosen.
+  return { favorite: parsed.data.favorite };
 }

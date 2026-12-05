@@ -1,0 +1,226 @@
+# Transcripción del lector de pantalla virtual: administracion
+
+» lector iniciado en /admin-center
+  document
+» siguiente región: principal
+  main
+» siguiente título
+  heading, Administración, level 1
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Panel de administración — permisos por rol y configuración de la plataforma
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  Buscar herramientas
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Escribe el nombre de una herramienta o lo que quieres configurar. Enter abre la elegida.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  combobox, Buscar herramientas, Escribe el nombre de una herramienta o lo que quieres configurar. Enter abre la elegida., has popup listbox, not expanded, autocomplete in list, 1 control
+» Enter: modo de foco en el campo
+  (nada)
+» escribe «bitacora»
+  polite: 1 herramienta encontrada.
+» ArrowDown
+  (nada)
+» siguiente región: principal
+  main
+» siguiente elemento
+  heading, Administración, level 1
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Panel de administración — permisos por rol y configuración de la plataforma
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  Buscar herramientas
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Escribe el nombre de una herramienta o lo que quieres configurar. Enter abre la elegida.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  combobox, Buscar herramientas, bitacora, Escribe el nombre de una herramienta o lo que quieres configurar. Enter abre la elegida., has popup listbox, expanded, active descendant Registro de auditoría Seguridad, autocomplete in list, 1 control
+» siguiente elemento
+  listbox, Buscar herramientas, orientated vertically
+» siguiente elemento
+  option, Registro de auditoría Seguridad, selected, position 1, set size 1
+» Enter: modo de foco en el campo
+  (nada)
+» Escape
+  (nada)
+» Escape
+  (nada)
+» siguiente región: principal
+  main
+» siguiente elemento
+  heading, Administración, level 1
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Panel de administración — permisos por rol y configuración de la plataforma
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  Buscar herramientas
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Escribe el nombre de una herramienta o lo que quieres configurar. Enter abre la elegida.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  combobox, Buscar herramientas, Escribe el nombre de una herramienta o lo que quieres configurar. Enter abre la elegida., has popup listbox, not expanded, autocomplete in list, 1 control
+» siguiente elemento
+  status
+» siguiente elemento
+  region, Mis favoritos
+» siguiente elemento
+  heading, Mis favoritos, level 2
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Aún no tienes favoritos. Usa el botón «Favorito» (la estrella) de una herramienta para tenerla aquí.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  end of region, Mis favoritos
+» siguiente elemento
+  region, Herramientas
+» siguiente elemento
+  heading, Herramientas, level 2
+» siguiente elemento
+  region, Plataforma
+» siguiente elemento
+  heading, Plataforma, level 3
+» siguiente elemento
+  list
+» siguiente elemento
+  listitem, level 1, position 1, set size 2
+» siguiente elemento
+  link, Límites de solicitudes
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Cuántas acciones y consultas puede hacer cada persona en cada ventana de tiempo.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  button, Favorito: Límites de solicitudes, not pressed
+» siguiente elemento
+  end of listitem, level 1, position 1, set size 2
+» siguiente elemento
+  listitem, level 1, position 2, set size 2
+» siguiente elemento
+  link, Configuración del sistema
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Los parámetros de la plataforma para tu empresa.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  button, Favorito: Configuración del sistema, not pressed
+» siguiente elemento
+  end of listitem, level 1, position 2, set size 2
+» siguiente elemento
+  end of list
+» siguiente elemento
+  end of region, Plataforma
+» siguiente elemento
+  region, Seguridad
+» siguiente elemento
+  heading, Seguridad, level 3
+» siguiente elemento
+  list
+» siguiente elemento
+  listitem, level 1, position 1, set size 2
+» siguiente elemento
+  link, Gestionar roles
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Roles de permiso, sus permisos y a quién se asignan.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  button, Favorito: Gestionar roles, not pressed
+» siguiente elemento
+  end of listitem, level 1, position 1, set size 2
+» siguiente elemento
+  listitem, level 1, position 2, set size 2
+» siguiente elemento
+  link, Registro de auditoría
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Los cambios más recientes y quién los hizo.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  button, Favorito: Registro de auditoría, not pressed
+» siguiente elemento
+  end of listitem, level 1, position 2, set size 2
+» siguiente elemento
+  end of list
+» siguiente elemento
+  end of region, Seguridad
+» siguiente elemento
+  region, Protección de datos
+» siguiente elemento
+  heading, Protección de datos, level 3
+» siguiente elemento
+  list
+» siguiente elemento
+  listitem, level 1, position 1, set size 1
+» siguiente elemento
+  link, Derechos ARCO
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Solicitudes de acceso, rectificación, cancelación y oposición de datos personales.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  button, Favorito: Derechos ARCO, not pressed
+» siguiente elemento
+  end of listitem, level 1, position 1, set size 1
+» siguiente elemento
+  end of list
+» siguiente elemento
+  end of region, Protección de datos
+» siguiente elemento
+  region, Workflows
+» siguiente elemento
+  heading, Workflows, level 3
+» siguiente elemento
+  list
+» siguiente elemento
+  listitem, level 1, position 1, set size 1
+» siguiente elemento
+  link, Workflows
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Los flujos de aprobación de cada tipo de solicitud y sus versiones.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  button, Favorito: Workflows, not pressed
+» siguiente elemento
+  end of listitem, level 1, position 1, set size 1
+» siguiente elemento
+  end of list
+» siguiente elemento
+  end of region, Workflows
+» siguiente elemento
+  region, Notificaciones
+» siguiente elemento
+  heading, Notificaciones, level 3

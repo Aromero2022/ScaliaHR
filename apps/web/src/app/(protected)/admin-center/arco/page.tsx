@@ -1,6 +1,7 @@
+import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
 import { requireAuth } from "@/lib/supabase/claims";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { can } from "@/lib/authz/can";
 import { z } from "zod";
 import ArcoPanel from "./arco-panel";
@@ -11,6 +12,12 @@ import { getCurrentUser } from "@/lib/auth/current-user";
 import { PageLoadError } from "@/components/ui/load-error";
 import { safeError } from "@/lib/errors/safe-error";
 import { messages } from "@/lib/i18n/es-MX";
+import { ToolPageHeader } from "@/components/admin-center/tool-page-header";
+
+// D62: an Admin Center tool, with the way back to the hub and its name from the registry.
+const tool = messages.adminCenter.tools.arco;
+
+export const metadata: Metadata = { title: `${tool.name} · ${messages.app.name}` };
 
 // D38: the request list is paged; the subject is searched, not listed.
 const ARCO_PAGE_SIZE = 20;
@@ -29,17 +36,8 @@ export default async function ArcoPage({
   if (!currentUser) redirect("/login");
 
   const { allowed } = await can(currentUser.id, "arco.manage", "view");
-  if (!allowed) {
-    return (
-      <div className="mx-auto max-w-md py-12 text-center">
-        <h1 className="text-xl font-bold text-fg">Acceso denegado</h1>
-        <p className="mt-2 text-sm text-fg-muted">
-          No tienes permisos para gestionar solicitudes ARCO. Contacta al
-          administrador del tenant.
-        </p>
-      </div>
-    );
-  }
+  // D62: without the permission the tool answers 404, like every Admin Center tool, so its existence is not told.
+  if (!allowed) notFound();
 
   const supabase = await createClient();
   const { data: requests, count, error } = await supabase
@@ -61,23 +59,17 @@ export default async function ArcoPage({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-fg">Derechos ARCO</h1>
-        <p className="mt-1 text-sm text-fg-muted">
-          Gestión de solicitudes de Acceso, Rectificación, Cancelación y
-          Oposición — Protección de datos personales
-        </p>
-      </div>
+      <ToolPageHeader tool={tool} />
       <ArcoPanel requests={rows} />
       {/* D59 (PR 7): the pages are full loads, not the client router: going to this same route with another query,
           Next 15.5's router sometimes never commits (on main, /employees' «Siguiente →» 5 of 10). */}
       {pages > 1 && (
         <div className="flex items-center justify-between text-sm text-fg-muted">
-          {page > 1 ? <a href={`/admin/arco?page=${page - 1}`} className="hover:text-fg">← Anteriores</a> : <span />}
+          {page > 1 ? <a href={`/admin-center/arco?page=${page - 1}`} className="hover:text-fg">← Anteriores</a> : <span />}
           <span>
             {page} / {pages}
           </span>
-          {page < pages ? <a href={`/admin/arco?page=${page + 1}`} className="hover:text-fg">Siguientes →</a> : <span />}
+          {page < pages ? <a href={`/admin-center/arco?page=${page + 1}`} className="hover:text-fg">Siguientes →</a> : <span />}
         </div>
       )}
     </div>

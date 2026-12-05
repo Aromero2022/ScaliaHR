@@ -1,0 +1,164 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+
+/**
+ * D62 (Phase 11, PR 1): the Admin Center's tool registry. Each tool's route is
+ * a page under /admin-center, and that page asks can() for the registry's own
+ * permission and action, and refuses without it (D41: the hub only lists; each
+ * page is its own guard). usableAdminTools lists a tool only with
+ * admin_center.access and the tool's permission with its action.
+ */
+
+const state = { perms: new Set<string>(), asked: [] as string[] };
+const claims = { userId: "auth-1", tenantId: "tenant-1", appRole: "employee", aal: "aal2" };
+const grantKey = (key: string, action: string) => `${key}:${action}`;
+
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/supabase/claims", () => ({
+  requireAuth: vi.fn(async () => claims),
+  requireAal2: vi.fn(async () => claims),
+  getClaims: vi.fn(async () => claims),
+}));
+vi.mock("@/lib/auth/current-user", () => ({
+  getCurrentUser: vi.fn(async () => ({ id: "user-1", tenant_id: "tenant-1", position_id: null })),
+}));
+vi.mock("@/lib/authz/can", () => ({
+  can: vi.fn(async (_user: string, key: string, action: string) => {
+    state.asked.push(grantKey(key, action));
+    return { allowed: state.perms.has(grantKey(key, action)) };
+  }),
+  canMany: vi.fn(
+    async (_user: string, keys: string[], action: string) =>
+      new Map(keys.map((key) => [key, { allowed: state.perms.has(grantKey(key, action)) }])),
+  ),
+}));
+// Any query resolves to one row: the guards must refuse before the data matters.
+const query: unknown = new Proxy(() => query, {
+  get: (_t, prop) =>
+    prop === "then"
+      ? (resolve: (v: unknown) => void) => resolve({ data: { id: "user-1" }, error: null, count: 0 })
+      : () => query,
+});
+vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => ({ from: () => query, rpc: () => query })) }));
+vi.mock("next/navigation", () => ({
+  redirect: (url: string) => {
+    throw new Error(`REDIRECT ${url}`);
+  },
+  notFound: () => {
+    throw new Error("NOT_FOUND");
+  },
+}));
+
+const { ADMIN_SECTIONS, ADMIN_TOOLS, ADMIN_TOOL_IDS, adminToolIdSchema } = await import("@/lib/admin-center/tools");
+const { usableAdminTools } = await import("@/lib/admin-center/access");
+
+const PROTECTED = path.resolve(__dirname, "../../src/app/(protected)");
+const PAGES: Record<string, () => Promise<{ default: unknown }>> = {
+  "rate-limits": () => import("@/app/(protected)/admin-center/rate-limits/page"),
+  "system-configuration": () => import("@/app/(protected)/admin-center/system-configuration/page"),
+  "manage-roles": () => import("@/app/(protected)/admin-center/manage-roles/page"),
+  "audit-log": () => import("@/app/(protected)/admin-center/audit-log/page"),
+  arco: () => import("@/app/(protected)/admin-center/arco/page"),
+  workflows: () => import("@/app/(protected)/admin-center/workflows/page"),
+  "notification-defaults": () => import("@/app/(protected)/admin-center/notifications/page"),
+};
+
+type Guarded = (props: Record<string, unknown>) => unknown;
+
+/** "blocked: …" when the server refused the page, "rendered" when it would show it. */
+async function open(toolId: string): Promise<string> {
+  const Page = (await PAGES[toolId]()).default as Guarded;
+  try {
+    const element = await Page({ searchParams: Promise.resolve({}), params: Promise.resolve({}) });
+    const html = renderToStaticMarkup(element as React.ReactElement);
+    return html.includes("Acceso denegado") ? "blocked: access denied" : "rendered";
+  } catch (error) {
+    const message = (error as Error).message;
+    if (message.startsWith("REDIRECT") || message === "NOT_FOUND") return `blocked: ${message}`;
+    throw error;
+  }
+}
+
+const everything = () =>
+  new Set([grantKey("admin_center.access", "view"), ...ADMIN_TOOLS.map((tool) => grantKey(tool.permission.key, tool.permission.action))]);
+
+beforeEach(() => {
+  state.perms = everything();
+  state.asked = [];
+});
+
+describe("the Admin Center's tool registry (D62)", () => {
+  it("has one entry per id, each under /admin-center with a page of its own", () => {
+    expect(ADMIN_TOOLS.map((tool) => tool.id)).toEqual([...ADMIN_TOOL_IDS]);
+    expect(new Set(ADMIN_TOOLS.map((tool) => tool.href)).size).toBe(ADMIN_TOOLS.length);
+    expect(Object.keys(PAGES).sort()).toEqual([...ADMIN_TOOL_IDS].sort());
+    for (const tool of ADMIN_TOOLS) {
+      expect(tool.href).toMatch(/^\/admin-center\/[a-z-]+$/);
+      expect(existsSync(path.join(PROTECTED, tool.href, "page.tsx")), tool.href).toBe(true);
+      expect(adminToolIdSchema.safeParse(tool.id).success).toBe(true);
+      // The favorites' CHECK (20261205010000_d62_admin_tool_favorites.sql) takes every id.
+      expect(tool.id).toMatch(/^[a-z][a-z0-9-]{0,62}$/);
+    }
+  });
+
+  it("keeps the loading boundaries that let a link back to the hub or to the workflows' list finish", () => {
+    // D62: without them, going back sometimes never committed (the e2e
+    // «Volver a Administración» and «del editor a la lista» catch it by chance;
+    // this catches their removal every time).
+    for (const segment of ["admin-center", "admin-center/workflows"]) {
+      expect(existsSync(path.join(PROTECTED, segment, "loading.tsx")), segment).toBe(true);
+    }
+  });
+
+  it("names every tool, with synonyms, in a section the hub shows", () => {
+    for (const tool of ADMIN_TOOLS) {
+      expect(tool.name.trim()).not.toBe("");
+      expect(tool.description.trim()).not.toBe("");
+      expect(tool.synonyms.length).toBeGreaterThan(0);
+      expect(ADMIN_SECTIONS).toContain(tool.section);
+    }
+    // Only sections with a tool: no «próximamente».
+    expect(new Set(ADMIN_TOOLS.map((tool) => tool.section))).toEqual(new Set(ADMIN_SECTIONS));
+  });
+
+  it("refuses unknown ids, as the favorites' action does", () => {
+    for (const id of ["", "ARCO", "arco ", "../arco", "admin-center", 7]) {
+      expect(adminToolIdSchema.safeParse(id).success).toBe(false);
+    }
+  });
+
+  for (const tool of ADMIN_TOOLS) {
+    it(`${tool.id}: the page asks for ${tool.permission.key} (${tool.permission.action}) and refuses without it`, async () => {
+      state.perms.delete(grantKey(tool.permission.key, tool.permission.action));
+      expect(await open(tool.id)).toMatch(/^blocked/);
+      expect(state.asked).toContain(grantKey(tool.permission.key, tool.permission.action));
+    });
+  }
+});
+
+describe("usableAdminTools (D62)", () => {
+  it("lists every tool with every permission, in the registry's order", async () => {
+    expect((await usableAdminTools("user-1", "tenant-1")).map((tool) => tool.id)).toEqual([...ADMIN_TOOL_IDS]);
+  });
+
+  it("lists nothing without admin_center.access, whatever else the person has", async () => {
+    state.perms.delete(grantKey("admin_center.access", "view"));
+    expect(await usableAdminTools("user-1", "tenant-1")).toEqual([]);
+  });
+
+  it("leaves out a tool whose permission is missing, and asks for its action", async () => {
+    state.perms.delete(grantKey("admin.manage_roles", "edit"));
+    // View is not edit: manage-roles needs edit.
+    state.perms.add(grantKey("admin.manage_roles", "view"));
+    const ids = (await usableAdminTools("user-1", "tenant-1")).map((tool) => tool.id);
+    expect(ids).not.toContain("manage-roles");
+    expect(ids).toContain("audit-log");
+  });
+
+  it("lists only ARCO for a person with only arco.manage", async () => {
+    state.perms = new Set([grantKey("admin_center.access", "view"), grantKey("arco.manage", "view")]);
+    expect((await usableAdminTools("user-1", "tenant-1")).map((tool) => tool.id)).toEqual(["arco"]);
+  });
+});

@@ -14,7 +14,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 const createArcoRequest = vi.fn();
 const processArcoRequest = vi.fn();
-vi.mock("@/app/(protected)/admin/arco/actions", () => ({
+vi.mock("@/app/(protected)/admin-center/arco/actions", () => ({
   createArcoRequest: (...a: unknown[]) => createArcoRequest(...a),
   processArcoRequest: (...a: unknown[]) => processArcoRequest(...a),
   exportUserData: vi.fn(),
@@ -23,7 +23,7 @@ vi.mock("@/components/person-search", () => ({
   default: ({ name }: { name: string }) => createElement("input", { name, defaultValue: "e0000000-0000-0000-0000-000000000011" }),
 }));
 
-import ArcoPanel, { type ArcoRow } from "@/app/(protected)/admin/arco/arco-panel";
+import ArcoPanel, { type ArcoRow } from "@/app/(protected)/admin-center/arco/arco-panel";
 import { messages } from "@/lib/i18n/es-MX";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
