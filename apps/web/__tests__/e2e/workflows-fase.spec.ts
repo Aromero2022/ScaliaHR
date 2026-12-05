@@ -112,7 +112,8 @@ async function delivered(requestId: string, event: string, recipient: string, co
 
 /** «Tomar acción» on the manager's Home: this workflow's group (named by the workflow: the registry does not know its type). */
 const card = (page: Page) => page.getByRole("region", { name: "Tomar acción" });
-const group = (page: Page, n: number) => card(page).getByRole("button", { name: `${NAME} · ${n}` });
+// Phase 11, PR 0: the group's name says what it counts.
+const group = (page: Page, n: number) => card(page).getByRole("button", { name: `${NAME}, ${n === 1 ? "1 solicitud" : `${n} solicitudes`}`, exact: true });
 const item = (page: Page) => card(page).locator("li li").filter({ hasText: ABOUT });
 
 async function openHomeGroup(page: Page) {
@@ -126,7 +127,7 @@ async function openHomeGroup(page: Page) {
 
 /** From the card, with the keyboard: the item's button, the dialog's comment, Tab to its submit, Enter. */
 async function actFromHome(page: Page, action: "Aprobar" | "Rechazar", comment: string) {
-  await press(page, item(page).getByRole("button", { name: new RegExp(`^${action} ?:`) }));
+  await press(page, item(page).getByRole("button", { name: new RegExp(`^${action}: `) }));
   const dialog = page.getByRole("dialog", { name: `${action} la solicitud` });
   await expect(dialog.getByRole("textbox", { name: "Comentario (opcional)" })).toBeFocused();
   await expectNoWcagViolations(page, `fase ${action.toLowerCase()} en el inicio (light)`);

@@ -206,23 +206,28 @@ export function TakeActionList({ groups, total, truncated }: TakeAction) {
                     <ol className="space-y-3">
                       {group.left.slice(0, TAKE_ACTION_VISIBLE).map((item) => (
                         <li key={item.id} className="rounded-lg border border-line p-4">
+                          {/* Phase 11, PR 0: the person in the heading (an inline span, so its name reads «…, sobre …»):
+                              the headings of a group differ, also the one the focus lands on after an action. */}
                           <h4 id={headingId(item.id)} tabIndex={-1} className="font-medium text-fg wrap-anywhere">
                             {item.title}
+                            <span className="font-normal text-fg-muted">{t.itemAbout(item.subjectName)}</span>
                           </h4>
-                          <p className="mt-0.5 text-sm text-fg-muted wrap-anywhere">{inbox.about(item.subjectName)}</p>
                           <p className="mt-1 text-xs text-fg-subtle wrap-anywhere">
                             {t.requestedBy(item.initiatorName)} · {t.step(item.step)} · {t.received(item.receivedAt)}
                           </p>
                           <div className="mt-3 flex flex-wrap gap-2">
                             {TAKE_ACTION_ACTIONS.map((action) => (
-                              <Button key={action} variant="secondary" onClick={() => start(item, group.type, action)}>
+                              <Button
+                                key={action}
+                                variant="secondary"
+                                aria-label={inbox.actionOn(inbox.actions[action], item.title, item.subjectName)}
+                                onClick={() => start(item, group.type, action)}
+                              >
                                 {inbox.actions[action]}
-                                <span className="sr-only">{inbox.ofRequest(item.title, item.subjectName)}</span>
                               </Button>
                             ))}
-                            <ButtonLink variant="ghost" href={`/inbox/${item.id}`}>
+                            <ButtonLink variant="ghost" href={`/inbox/${item.id}`} aria-label={inbox.actionOn(t.details, item.title, item.subjectName)}>
                               {t.details}
-                              <span className="sr-only">{inbox.ofRequest(item.title, item.subjectName)}</span>
                             </ButtonLink>
                           </div>
                         </li>

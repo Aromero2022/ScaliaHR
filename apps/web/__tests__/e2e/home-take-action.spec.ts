@@ -36,6 +36,10 @@ const REQUESTS = [
   [CHANGE, "Alejandro Méndez"],
 ] as const;
 const about = (n: number) => `Sobre ${REQUESTS[n][1]}`;
+/** Phase 11, PR 0: a request's heading in the card, with its person. */
+const heading = (n: number) => `${REQUESTS[n][0]}, sobre ${REQUESTS[n][1]}`;
+/** Phase 11, PR 0: a group's name says what it counts. */
+const counted = (label: string, n: number) => `${label}, ${n === 1 ? "1 solicitud" : `${n} solicitudes`}`;
 
 async function signedIn(browser: Browser, person: "empleada" | "jefe") {
   const context = await browser.newContext({ storageState: storageStatePath(person) });
@@ -46,9 +50,9 @@ async function signedIn(browser: Browser, person: "empleada" | "jefe") {
 
 const card = (page: Page) => page.getByRole("region", { name: "Tomar acción" });
 /** A group's button: its label and count. */
-const group = (page: Page, label: string) => card(page).getByRole("button", { name: new RegExp(`^${label.replace(/[[\]]/g, "\\$&")} · \\d+$`) });
-/** The requests the card shows (those of the open groups), each one's «Sobre …» line, in order. */
-const shown = (page: Page) => card(page).locator("li li:visible").getByText(/^Sobre /);
+const group = (page: Page, label: string) => card(page).getByRole("button", { name: new RegExp(`^${label.replace(/[[\]]/g, "\\$&")}, \\d+ solicitudes?$`) });
+/** The requests the card shows (those of the open groups), each one's heading, in order. */
+const shown = (page: Page) => card(page).locator("li li:visible h4");
 const item = (page: Page, n: number) => card(page).locator("li li").filter({ hasText: about(n) });
 const toast = (page: Page, text: string) => page.getByRole("status").filter({ hasText: text });
 
@@ -77,8 +81,8 @@ async function openGroup(page: Page, label: string) {
 }
 
 async function openDialog(page: Page, action: "Aprobar" | "Rechazar", n: number): Promise<Locator> {
-  // The visible word, then the request (visually hidden): «Aprobar : [e2e] …, sobre …», as in the inbox.
-  await item(page, n).getByRole("button", { name: new RegExp(`^${action} ?:`) }).click();
+  // Phase 11, PR 0: the visible word, then the request, in the button's name: «Aprobar: [e2e] …, sobre …», as in the inbox.
+  await item(page, n).getByRole("button", { name: new RegExp(`^${action}: `) }).click();
   const dialog = page.getByRole("dialog", { name: `${action} la solicitud` });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("textbox", { name: "Comentario (opcional)" })).toBeFocused();
@@ -136,14 +140,14 @@ test.describe.serial("Tomar acción en el Home, por tipo de solicitud (D59, PR 6
         await openProtected(page, "/dashboard");
         await expect(card(page)).toContainText("7 solicitudes por aprobar");
         // One group per type, in the order of its oldest request; the registry names one, the other keeps its workflow's name.
-        await expect(card(page).getByRole("button", { expanded: false })).toHaveText([`${JOBS} · 4`, `${TIME_OFF} · 3`]);
+        await expect(card(page).getByRole("button", { expanded: false })).toHaveText([counted(JOBS, 4), counted(TIME_OFF, 3)]);
         await expect(card(page)).toContainText("Empleados");
         await expect(shown(page)).toHaveCount(0);
         await scan("cerrada", width);
 
         await openGroup(page, JOBS);
         await openGroup(page, TIME_OFF);
-        await expect(shown(page)).toHaveText([0, 2, 4, 6, 1, 3, 5].map(about));
+        await expect(shown(page)).toHaveText([0, 2, 4, 6, 1, 3, 5].map(heading));
         await expect(item(page, 0)).toContainText(CHANGE);
         await expect(item(page, 1)).toContainText(TIME_OFF);
         await expect(item(page, 0)).toContainText(/Solicitó Gabriela Morales · Paso 1 · Recibida el \d{1,2} \S+ \d{4}, /);
@@ -217,9 +221,9 @@ test.describe.serial("Tomar acción en el Home, por tipo de solicitud (D59, PR 6
       await expect(toast(page, "Aprobaste la solicitud.")).toBeVisible();
       await expect(dialog).toBeHidden();
       // The list had already changed: the oldest left, the group counts one fewer, and the focus is on the next one.
-      await expect(group(page, JOBS)).toHaveText(`${JOBS} · 3`);
+      await expect(group(page, JOBS)).toHaveText(counted(JOBS, 3));
       await expect(card(page)).toContainText("6 solicitudes por aprobar");
-      await expect(shown(page)).toHaveText([2, 4, 6].map(about));
+      await expect(shown(page)).toHaveText([2, 4, 6].map(heading));
       await expect(item(page, 2).getByRole("heading", { level: 4 })).toBeFocused();
       await expectNoWcagViolations(page, "inicio tomar-accion tras aprobar (light)");
 
@@ -245,7 +249,7 @@ test.describe.serial("Tomar acción en el Home, por tipo de solicitud (D59, PR 6
       await dialog.getByRole("button", { name: "Rechazar", exact: true }).click();
 
       await expect(toast(page, "Rechazaste la solicitud.")).toBeVisible();
-      await expect(group(page, TIME_OFF)).toHaveText(`${TIME_OFF} · 2`);
+      await expect(group(page, TIME_OFF)).toHaveText(counted(TIME_OFF, 2));
       await expect(card(page)).toContainText("5 solicitudes por aprobar");
       await expect(item(page, 3).getByRole("heading", { level: 4 })).toBeFocused();
 
@@ -266,10 +270,10 @@ test.describe.serial("Tomar acción en el Home, por tipo de solicitud (D59, PR 6
       await openGroup(page, JOBS);
       await approve(page, 2);
       await approve(page, 4);
-      await expect(group(page, JOBS)).toHaveText(`${JOBS} · 1`);
+      await expect(group(page, JOBS)).toHaveText(counted(JOBS, 1));
       await approve(page, 6);
       await expect(group(page, JOBS)).toHaveCount(0);
-      await expect(card(page).getByRole("button", { expanded: false })).toHaveText([`${TIME_OFF} · 2`]);
+      await expect(card(page).getByRole("button", { expanded: false })).toHaveText([counted(TIME_OFF, 2)]);
       await expect(group(page, TIME_OFF)).toBeFocused();
       await expect(card(page)).toContainText("2 solicitudes por aprobar");
       await expectNoWcagViolations(page, "inicio tomar-accion grupo vacio (light)");
@@ -303,8 +307,8 @@ test.describe.serial("Tomar acción en el Home, por tipo de solicitud (D59, PR 6
       await expect(toast(page, "Aprobaste la solicitud.")).toHaveCount(0);
       await expectNoWcagViolations(page, "inicio tomar-accion error (light)");
       await dialog.getByRole("button", { name: "Volver" }).click();
-      await expect(shown(page)).toHaveText([3, 5].map(about));
-      await expect(group(page, TIME_OFF)).toHaveText(`${TIME_OFF} · 2`);
+      await expect(shown(page)).toHaveText([3, 5].map(heading));
+      await expect(group(page, TIME_OFF)).toHaveText(counted(TIME_OFF, 2));
       expect(jefe.problems()).toEqual([]);
       expect(empleada.problems()).toEqual([]);
     } finally {
@@ -319,7 +323,7 @@ test.describe.serial("Tomar acción en el Home, por tipo de solicitud (D59, PR 6
       const { page } = jefe;
       await openProtected(page, "/dashboard");
       await openGroup(page, TIME_OFF);
-      await item(page, 5).getByRole("link", { name: new RegExp(`^Ver detalle ?: \\[e2e\\] Solicitud de ausencia, sobre ${REQUESTS[5][1]}$`) }).click();
+      await item(page, 5).getByRole("link", { name: new RegExp(`^Ver detalle: \\[e2e\\] Solicitud de ausencia, sobre ${REQUESTS[5][1]}$`) }).click();
       await page.waitForURL((url) => url.pathname === `/inbox/${home[5]}`);
       await expect(page.getByRole("main")).toContainText(about(5));
 

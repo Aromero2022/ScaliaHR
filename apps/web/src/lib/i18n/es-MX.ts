@@ -482,7 +482,9 @@ export const messages = {
     noneOfType: "No tienes solicitudes pendientes de ese tipo.",
     noneOfTypeRecent: "No hay solicitudes de ese tipo entre las más recientes.",
     open: "Abrir",
-    ofRequest: (title: string, name: string) => `: ${title}, sobre ${name}`,
+    // Phase 11, PR 0: a control's whole name, on the control (aria-label), that starts with its visible word (WCAG
+    // 2.5.3). The request's part, as visually hidden text after the word, was said «Aprobar : …».
+    actionOn: (action: string, title: string, name: string) => `${action}: ${title}, sobre ${name}`,
     back: "Volver a Mis pendientes",
     detail: {
       subject: "Persona",
@@ -547,9 +549,12 @@ export const messages = {
     details: "Ver detalle",
     all: "Ver todas",
     allLabel: "Ver todas tus solicitudes en Mis pendientes",
-    // The card's groups, one per request type (the user's decision of 2026-12-01).
-    group: (label: string, n: number) => `${label} · ${n}`,
-    groupAtLeast: (label: string, n: number) => `${label} · ${n} o más`,
+    // The card's groups, one per request type (the user's decision of 2026-12-01). Phase 11, PR 0: the count says what
+    // it counts («Cambios de puesto, 3 solicitudes»), not «· 3».
+    group: (label: string, n: number) => `${label}, ${n === 1 ? "1 solicitud" : `${n} solicitudes`}`,
+    groupAtLeast: (label: string, n: number) => `${label}, ${n} o más solicitudes`,
+    // Phase 11, PR 0: each request's heading goes on with its person, so the headings of a group differ.
+    itemAbout: (name: string) => `, sobre ${name}`,
     groupAllLabel: (label: string) => `Ver todas las solicitudes de ${label} en Mis pendientes`,
     groupMore: "Las demás de este tipo están en Mis pendientes.",
     loading: "Cargando tus solicitudes por aprobar…",

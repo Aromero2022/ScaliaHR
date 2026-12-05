@@ -221,25 +221,25 @@ test.describe("lector virtual: aprobar como Sofía Méndez", () => {
       const mark = reader.mark();
       const group = await reader.nextUntil(/^button, \[e2e\] Revisión con lector/);
       expect(reader.saidSince(mark)).toContain("4 solicitudes por aprobar");
-      expect(group, "the group's count").toBe("button, [e2e] Revisión con lector · 3, 1 control, not expanded");
+      expect(group, "the group's count").toBe("button, [e2e] Revisión con lector, 3 solicitudes, 1 control, not expanded");
 
       await reader.act();
-      await expect(card.getByRole("button", { name: "[e2e] Revisión con lector · 3" })).toHaveAttribute("aria-expanded", "true");
+      await expect(card.getByRole("button", { name: "[e2e] Revisión con lector, 3 solicitudes" })).toHaveAttribute("aria-expanded", "true");
       await reader.next();
-      expect(await reader.previous()).toEqual(["button, [e2e] Revisión con lector · 3, 1 control, expanded"]);
-      expect(await reader.nextUntil(/^button, Aprobar/)).toBe("button, Aprobar : [e2e] Revisión con lector, sobre Daniel Herrera");
+      expect(await reader.previous()).toEqual(["button, [e2e] Revisión con lector, 3 solicitudes, 1 control, expanded"]);
+      expect(await reader.nextUntil(/^button, Aprobar/)).toBe("button, Aprobar: [e2e] Revisión con lector, sobre Daniel Herrera");
 
       const order = await watchOrder(page, item("Daniel Herrera"), APPROVED);
       const opened = await reader.act();
       expect(opened[0]).toBe("dialog, Aprobar la solicitud");
       expect(opened.at(-1)).toBe("textbox, Comentario (opcional)");
       await confirm(reader, page, "Aprobar", APPROVED, order, {
-        phrase: "heading, [e2e] Revisión con lector, level 4",
+        phrase: "heading, [e2e] Revisión con lector, sobre Andrea Silva, level 4",
         element: item("Andrea Silva").getByRole("heading"),
       });
 
       // The count went down: the group's heading, then the card's total.
-      expect(await reader.perform("moveToPreviousHeading", "título anterior")).toEqual(["heading, [e2e] Revisión con lector · 2, level 3"]);
+      expect(await reader.perform("moveToPreviousHeading", "título anterior")).toEqual(["heading, [e2e] Revisión con lector, 2 solicitudes, level 3"]);
       expect(await reader.perform("moveToPreviousHeading", "título anterior")).toEqual(["heading, Tomar acción, level 2"]);
       await reader.nextUntil(/solicitudes por aprobar$/);
       expect(reader.phrases().at(-1)).toBe("3 solicitudes por aprobar");
@@ -259,7 +259,7 @@ test.describe("lector virtual: aprobar como Sofía Méndez", () => {
       async function open(person: string) {
         expect(await reader.perform("moveToNextMain", "siguiente región: principal")).toEqual(["main"]);
         const mark = reader.mark();
-        expect(await reader.nextUntil(new RegExp(`^link, Abrir.*sobre ${person}$`), 1500)).toBe(`link, Abrir : [e2e] Revisión con lector, sobre ${person}`);
+        expect(await reader.nextUntil(new RegExp(`^link, Abrir.*sobre ${person}$`), 1500)).toBe(`link, Abrir: [e2e] Revisión con lector, sobre ${person}`);
         expect(reader.saidSince(mark)).toContain("table, Solicitudes pendientes");
         await reader.act();
         await expect(main.getByRole("heading", { level: 1 })).toHaveText("[e2e] Revisión con lector");
