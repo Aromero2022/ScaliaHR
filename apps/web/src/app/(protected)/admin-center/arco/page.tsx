@@ -14,7 +14,7 @@ import { safeError } from "@/lib/errors/safe-error";
 import { messages } from "@/lib/i18n/es-MX";
 import { ToolPageHeader } from "@/components/admin-center/tool-page-header";
 
-// D61 (PR 1): an Admin Center tool, with the way back to the hub and its name from the registry.
+// D62: an Admin Center tool, with the way back to the hub and its name from the registry.
 const tool = messages.adminCenter.tools.arco;
 
 export const metadata: Metadata = { title: `${tool.name} · ${messages.app.name}` };

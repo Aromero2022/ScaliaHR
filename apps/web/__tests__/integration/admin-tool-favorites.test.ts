@@ -7,7 +7,7 @@ import { integrationEnv } from "./helpers/env";
 import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
 
 /**
- * D61 (Phase 11, PR 1): the Admin Center hub against the local database.
+ * D62 (Phase 11, PR 1): the Admin Center hub against the local database.
  *
  * admin_tool_favorites: ENABLE + FORCE RLS; each person reads and writes only
  * their own rows in their own tenant (an administrator does not read other
@@ -135,7 +135,7 @@ afterAll(async () => {
   }
 });
 
-describe("admin_tool_favorites: schema and privileges (D61, PR 1)", () => {
+describe("admin_tool_favorites: schema and privileges (D62)", () => {
   it("has RLS enabled and forced, one policy per command and a restrictive DELETE for everyone", async () => {
     const { rows: rls } = await db.query(
       "SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid = 'public.admin_tool_favorites'::regclass",
@@ -224,7 +224,7 @@ describe("admin_tool_favorites: schema and privileges (D61, PR 1)", () => {
   });
 });
 
-describe("admin_tool_favorites: each person's own rows, in their own tenant (D61, PR 1)", () => {
+describe("admin_tool_favorites: each person's own rows, in their own tenant (D62)", () => {
   it("shows a person only their own favorites: not another administrator's, not another tenant's", async () => {
     const seen = async (user: TestUser) => {
       const { data, error } = await user.client.from("admin_tool_favorites").select("tenant_id, user_id, tool_id");
@@ -275,7 +275,7 @@ describe("admin_tool_favorites: each person's own rows, in their own tenant (D61
   });
 });
 
-describe("usableAdminTools and the pages, with the real can() (D61, PR 1)", () => {
+describe("usableAdminTools and the pages, with the real can() (D62)", () => {
   it("gives a person without admin_center.access no tool, and the layout, the hub and a tool's page answer 404", async () => {
     signIn(a, a.employee);
     expect(await usableAdminTools(a.employee.userId, a.id)).toEqual([]);
@@ -317,7 +317,7 @@ async function paletteToolIds(): Promise<string[]> {
   return found[0].tools.map((tool) => tool.id);
 }
 
-describe("setAdminToolFavorite and loadFavoriteToolIds (D61, PR 1)", () => {
+describe("setAdminToolFavorite and loadFavoriteToolIds (D62)", () => {
   it("marks, unmarks and marks again with a new row; no row is ever deleted", async () => {
     signIn(a, a.admin);
     const mine = async () => (await stored(a.id)).filter((r) => r.user_id === a.admin.userId && r.tool_id === "arco");
@@ -370,7 +370,7 @@ describe("setAdminToolFavorite and loadFavoriteToolIds (D61, PR 1)", () => {
   });
 });
 
-describe("a favorite the person may no longer use never shows (D61, PR 1)", () => {
+describe("a favorite the person may no longer use never shows (D62)", () => {
   it("leaves out an id the registry no longer has, and the hub shows no tool the person may not use", async () => {
     // Rows as a retired tool or a revoked permission would leave them: 'payroll' is not in the registry (it passes
     // the CHECK), and the world's admin role has no admin.manage_config, so 'rate-limits' is not usable.

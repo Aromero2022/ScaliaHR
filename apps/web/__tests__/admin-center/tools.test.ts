@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
 /**
- * D61 (Phase 11, PR 1): the Admin Center's tool registry. Each tool's route is
+ * D62 (Phase 11, PR 1): the Admin Center's tool registry. Each tool's route is
  * a page under /admin-center, and that page asks can() for the registry's own
  * permission and action, and refuses without it (D41: the hub only lists; each
  * page is its own guard). usableAdminTools lists a tool only with
@@ -89,7 +89,7 @@ beforeEach(() => {
   state.asked = [];
 });
 
-describe("the Admin Center's tool registry (D61)", () => {
+describe("the Admin Center's tool registry (D62)", () => {
   it("has one entry per id, each under /admin-center with a page of its own", () => {
     expect(ADMIN_TOOLS.map((tool) => tool.id)).toEqual([...ADMIN_TOOL_IDS]);
     expect(new Set(ADMIN_TOOLS.map((tool) => tool.href)).size).toBe(ADMIN_TOOLS.length);
@@ -98,13 +98,13 @@ describe("the Admin Center's tool registry (D61)", () => {
       expect(tool.href).toMatch(/^\/admin-center\/[a-z-]+$/);
       expect(existsSync(path.join(PROTECTED, tool.href, "page.tsx")), tool.href).toBe(true);
       expect(adminToolIdSchema.safeParse(tool.id).success).toBe(true);
-      // The favorites' CHECK (20261205010000_d61_admin_tool_favorites.sql) takes every id.
+      // The favorites' CHECK (20261205010000_d62_admin_tool_favorites.sql) takes every id.
       expect(tool.id).toMatch(/^[a-z][a-z0-9-]{0,62}$/);
     }
   });
 
   it("keeps the loading boundaries that let a link back to the hub or to the workflows' list finish", () => {
-    // D61: without them, going back sometimes never committed (the e2e
+    // D62: without them, going back sometimes never committed (the e2e
     // «Volver a Administración» and «del editor a la lista» catch it by chance;
     // this catches their removal every time).
     for (const segment of ["admin-center", "admin-center/workflows"]) {
@@ -138,7 +138,7 @@ describe("the Admin Center's tool registry (D61)", () => {
   }
 });
 
-describe("usableAdminTools (D61)", () => {
+describe("usableAdminTools (D62)", () => {
   it("lists every tool with every permission, in the registry's order", async () => {
     expect((await usableAdminTools("user-1", "tenant-1")).map((tool) => tool.id)).toEqual([...ADMIN_TOOL_IDS]);
   });

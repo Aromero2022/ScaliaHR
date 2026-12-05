@@ -116,7 +116,7 @@ export async function saveNotificationDefaults(input: unknown): Promise<{ error?
 const FavoriteInput = z.object({ toolId: adminToolIdSchema, favorite: z.boolean() });
 
 /**
- * D61 (PR 1): marks or unmarks one of the person's favorite tools, «My
+ * D62: marks or unmarks one of the person's favorite tools, «My
  * Favorites» in SuccessFactors. Only a tool the person may use
  * (usableAdminTools, the same list the hub shows); the row is the person's
  * own under RLS. A favorite is a personal preference, not a change to the

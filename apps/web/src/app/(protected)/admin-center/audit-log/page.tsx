@@ -11,7 +11,7 @@ import { createClient } from "@/lib/supabase/server";
 import { requireAuth } from "@/lib/supabase/claims";
 import { getTenantTimeZone } from "@/lib/tenant/get-tenant-time-zone";
 
-// D61 (PR 1): the most recent audit entries, the block the Admin Center page
+// D62: the most recent audit entries, the block the Admin Center page
 // showed before it became a hub (the full report is PR 11's). The layout asks
 // for AAL2 and admin_center.access; this page needs admin.view_audit_logs
 // (view), as before.

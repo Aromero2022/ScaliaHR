@@ -95,13 +95,13 @@ Sin tests dedicados (cubierto por authz-matrix.test.ts).
 | `role_grants` | ENABLE+FORCE | SELECT (grants de los grupos propios + `admin.manage_roles`, D47), INSERT/UPDATE (admin-only); RESTRICTIVE `no_hard_delete_authenticated` | FKs a role y granted_group |
 | `audit_logs` | ENABLE+FORCE | SELECT (`admin.view_audit_logs`, D47); INSERT revocado a authenticated (via `write_audit_log()` SECURITY DEFINER); RESTRICTIVE `no_update`/`no_delete` | Inmutable una vez escrito |
 | `system_configurations` | ENABLE+FORCE | SELECT (admin-only), INSERT/UPDATE (admin-only); RESTRICTIVE `no_hard_delete_authenticated` | |
-| `admin_tool_favorites` | ENABLE+FORCE | SELECT/INSERT/UPDATE solo las filas propias (tenant y `current_app_user_id()`); RESTRICTIVE `no_delete`; INSERT `(tenant_id, user_id, tool_id)`, UPDATE solo `deleted_at` | D61 (Fase 11, PR 1): favoritos de cada persona; desmarcar es `deleted_at` |
+| `admin_tool_favorites` | ENABLE+FORCE | SELECT/INSERT/UPDATE solo las filas propias (tenant y `current_app_user_id()`); RESTRICTIVE `no_delete`; INSERT `(tenant_id, user_id, tool_id)`, UPDATE solo `deleted_at` | D62 (Fase 11, PR 1): favoritos de cada persona; desmarcar es `deleted_at` |
 
 ### Rutas
 
 | Ruta | Proteccion auth | `can()` | Module flag |
 |------|----------------|---------|-------------|
-| `/admin-center` | `requireAuth()` | Hub (D61): lista `usableAdminTools` (`canMany` por herramienta y acción); 404 sin herramientas | Ninguno (punto de extensión de módulos activos, PR 3) |
+| `/admin-center` | `requireAuth()` | Hub (D62): lista `usableAdminTools` (`canMany` por herramienta y acción); 404 sin herramientas | Ninguno (punto de extensión de módulos activos, PR 3) |
 | `/admin-center/rate-limits` | `requireAuth()` | `admin.manage_config:edit` | Ninguno |
 | `/admin-center/system-configuration` | `requireAuth()` | `admin.manage_config:edit` | Ninguno |
 | `/admin-center/audit-log` | `requireAuth()` | `admin.view_audit_logs:view` | Ninguno |
@@ -110,7 +110,7 @@ Sin tests dedicados (cubierto por authz-matrix.test.ts).
 | `/admin-center/workflows` | `requireAuth()` | `admin.manage_config:edit` | Ninguno |
 | `/admin-center/notifications` | `requireAuth()` | `admin.manage_config:edit` | Ninguno |
 
-Layout de admin-center verifica `admin_center.access:view` y AAL2. Las herramientas están en el registro `lib/admin-center/tools.ts` (D61); `__tests__/admin-center/tools.test.ts` prueba que cada página pide el permiso del registro. `/admin/arco` redirige a `/admin-center/arco` (`next.config.ts`).
+Layout de admin-center verifica `admin_center.access:view` y AAL2. Las herramientas están en el registro `lib/admin-center/tools.ts` (D62); `__tests__/admin-center/tools.test.ts` prueba que cada página pide el permiso del registro. `/admin/arco` redirige a `/admin-center/arco` (`next.config.ts`).
 
 ### Permisos RBP (seeded)
 
@@ -128,8 +128,8 @@ Layout de admin-center verifica `admin_center.access:view` y AAL2. Las herramien
 | Test | Tipo | Archivo |
 |------|------|---------|
 | Admin Center authz | Integration | `__tests__/integration/admin-center-authz.test.ts` |
-| Hub, favoritos y permisos por herramienta (D61) | Integration | `__tests__/integration/admin-tool-favorites.test.ts` |
-| Registro de herramientas y búsqueda (D61) | Unit | `__tests__/admin-center/tools.test.ts`, `__tests__/admin-center/search.test.ts` |
+| Hub, favoritos y permisos por herramienta (D62) | Integration | `__tests__/integration/admin-tool-favorites.test.ts` |
+| Registro de herramientas y búsqueda (D62) | Unit | `__tests__/admin-center/tools.test.ts`, `__tests__/admin-center/search.test.ts` |
 | can() function | Unit | `__tests__/authz/can.test.ts` |
 | can RBP chain | Integration | `__tests__/integration/can-rbp-chain.test.ts` |
 | can real function | Integration | `__tests__/integration/can-real-function.test.ts` |
@@ -278,7 +278,7 @@ Layout de admin-center verifica `admin_center.access:view` y AAL2. Las herramien
 |------|----------------|---------|-------------|
 | `/admin-center/arco` | `requireAuth()` (y el layout de admin-center: `admin_center.access:view` y AAL2) | `arco.manage:view` | Ninguno |
 
-Desde D61 (Fase 11, PR 1) `/admin/arco` redirige aquí y las acciones piden AAL2.
+Desde D62 (Fase 11, PR 1) `/admin/arco` redirige aquí y las acciones piden AAL2.
 
 ### Server Actions (`admin-center/arco/actions.ts`)
 
@@ -292,7 +292,7 @@ Desde D61 (Fase 11, PR 1) `/admin/arco` redirige aquí y las acciones piden AAL2
 
 | permission_key | Uso en codigo | Seeded |
 |----------------|---------------|--------|
-| `arco.manage` | `can()` en page + actions; hub y ⌘K por `usableAdminTools` (D61) | Si |
+| `arco.manage` | `can()` en page + actions; hub y ⌘K por `usableAdminTools` (D62) | Si |
 | `arco.anonymize` | No se usa en codigo | Si |
 
 ### Tests

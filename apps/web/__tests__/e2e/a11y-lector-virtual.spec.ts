@@ -221,7 +221,7 @@ test.describe("lector virtual: empleados", () => {
   });
 });
 
-// Phase 11, PR 1 (D61): the Admin Center's hub and its «Buscar herramientas», an ARIA 1.2 combobox.
+// Phase 11, PR 1 (D62): the Admin Center's hub and its «Buscar herramientas», an ARIA 1.2 combobox.
 test.describe("lector virtual: administración", () => {
   test.use({ storageState: async ({}, provide) => provide(storageStatePath("admin")) });
 

@@ -66,7 +66,7 @@ function mockProfile(userId: string, tenantId: string) {
   });
 }
 
-// D61 (PR 1): ARCO lives under /admin-center, so its actions ask for AAL2
+// D62: ARCO lives under /admin-center, so its actions ask for AAL2
 // first; the permission is checked on a verified session.
 function authenticatedAsEmployee(aal: "aal1" | "aal2" = "aal2", allowed = false) {
   mockGetClaims.mockResolvedValue({
@@ -128,7 +128,7 @@ describe("ARCO Server Actions authorization", () => {
     });
   });
 
-  describe("AAL2 (D61)", () => {
+  describe("AAL2 (D62)", () => {
     it("refuses every action on an aal1 session, even with arco.manage, before reading the person or the permission", async () => {
       for (const run of [
         () => createArcoRequest({ subjectId: VALID_UUID, requestType: "acceso", description: "test request" }),

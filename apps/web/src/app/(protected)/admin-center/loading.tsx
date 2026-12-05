@@ -1,6 +1,6 @@
 import { SkeletonPage } from "@/components/ui/skeleton";
 
-// D61 (Phase 11, PR 1): the Admin Center's own loading state, the same
+// D62 (Phase 11, PR 1): the Admin Center's own loading state, the same
 // skeleton as (protected)/loading.tsx (D43). Without it, a link's prefetch
 // stops at (protected)'s boundary, which stays mounted from a tool to the hub,
 // and Next's lazy fetch of the page under that visible boundary sometimes

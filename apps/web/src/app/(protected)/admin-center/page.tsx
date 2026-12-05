@@ -13,7 +13,7 @@ import { loadFavoriteToolIds } from "@/lib/admin-center/favorites";
 import { toToolView, type AdminToolView } from "@/lib/admin-center/tools";
 import { setAdminToolFavorite } from "./actions";
 
-// D61 (Phase 11, PR 1): the Admin Center as a hub, as in SuccessFactors: the
+// D62 (Phase 11, PR 1): the Admin Center as a hub, as in SuccessFactors: the
 // tool search, the person's favorites and the tools they may use, by section.
 // The layout asks for AAL2 and admin_center.access; this page lists the
 // tools of usableAdminTools and answers 404 when there is none, as it did

@@ -10,7 +10,7 @@ import { ADMIN_SECTIONS } from "@/lib/admin-center/sections";
 import type { AdminToolId, AdminToolView } from "@/lib/admin-center/tools";
 import { messages } from "@/lib/i18n/es-MX";
 
-// D61 (Phase 11, PR 1): the Admin Center as a hub, as in SuccessFactors: the
+// D62 (Phase 11, PR 1): the Admin Center as a hub, as in SuccessFactors: the
 // tool search, the person's favorites («Mis favoritos») and every tool the
 // person may use, grouped by section. The server sends only those tools; each
 // tool's page still checks its own permission. The star is a toggle button

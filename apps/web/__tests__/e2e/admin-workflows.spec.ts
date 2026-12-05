@@ -270,7 +270,7 @@ test.describe.serial("Workflows en Administración (D59, PR 6)", () => {
     }
   });
 
-  // Phase 11, PR 1 (D61): from the editor back to the list held in 7 of 12 tries before
+  // Phase 11, PR 1 (D62): from the editor back to the list held in 7 of 12 tries before
   // admin-center/workflows/loading.tsx. Six tries, each from the editor's page loaded in full: every one arrives.
   test("del editor a la lista con su enlace, cada vez", async ({ browser }) => {
     const admin = await signedIn(browser, "admin");

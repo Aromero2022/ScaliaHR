@@ -8,7 +8,7 @@ import { matchTools } from "@/lib/admin-center/search";
 import type { AdminToolView } from "@/lib/admin-center/tools";
 import { messages } from "@/lib/i18n/es-MX";
 
-// D61 (Phase 11, PR 1): «Buscar herramientas», like «Search Tools» in
+// D62 (Phase 11, PR 1): «Buscar herramientas», like «Search Tools» in
 // SuccessFactors' Admin Center. An ARIA 1.2 combobox (the pattern of
 // PersonSearch and ⌘K, D49): the input owns a listbox (aria-controls,
 // aria-expanded, aria-activedescendant). Typing opens the list; Down and Up

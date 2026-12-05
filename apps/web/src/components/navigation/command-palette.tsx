@@ -49,7 +49,7 @@ import type { ShellNavItem } from "./app-navigation";
 const t = messages.commandPalette;
 const inbox = messages.inbox;
 
-/** D61 (PR 1): what the palette receives of each Admin Center tool. */
+/** D62: what the palette receives of each Admin Center tool. */
 export type PaletteTool = Pick<AdminToolView, "id" | "name" | "synonyms" | "section" | "href">;
 
 type Option = { id: string; label: string; detail?: string } & ({ href: string } | { request: PendingItem });
@@ -221,7 +221,7 @@ function PaletteBody({
   const destinations: Option[] = items
     .filter((item) => !q || normalize(item.label).includes(q))
     .map((item) => ({ id: `nav-${item.href}`, label: item.label, href: item.href }));
-  // D61 (PR 1): the Admin Center's tools the person may use (the layout's usableAdminTools), by name and synonyms,
+  // D62: the Admin Center's tools the person may use (the layout's usableAdminTools), by name and synonyms,
   // like SuccessFactors' Action Search; listed once something is typed.
   const showTools = tools.length > 0 && q.length > 0;
   const toolOptions: Option[] = showTools

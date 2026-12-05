@@ -532,7 +532,7 @@ expectation of self-service that the system does not deliver.
 4. Gate the menu visibility by `can(actor, "arco.request", "view")` so it
    only appears for users who can do something with it.
 
-**Update (2026-12-05, Phase 11, PR 1, D61):** the administrators' screen is
+**Update (2026-12-05, Phase 11, PR 1, D62):** the administrators' screen is
 an Admin Center tool now (`/admin-center/arco`, with AAL2 and
 `admin_center.access`), out of the menu. The employee's self-service form
 planned here gets a route of its own outside `/admin-center`.
@@ -9044,7 +9044,12 @@ pending list in the ROADMAP), with no schema change:
   `admin-workflows.spec.ts`, which read the toast after the list, passed;
   now it reads the toast first, which comes with the action's answer.
 
-**What PR 1 changes (the hub; 2026-12-05).** The Admin Center is a hub, as
+**PR 1 (the hub)** is written down as D62.
+
+## D62 — The Admin Center Hub: a Tool Registry, a Permission per Tool and Each Person's Favorites
+
+**Decision (the user, 2026-12-05; Phase 11, PR 1, the hub that D61
+plans).** The Admin Center is a hub, as
 SuccessFactors' Admin Center: «Buscar herramientas» (Search Tools), the
 person's favorites («Mis favoritos», My Favorites) and every tool the person
 may use, grouped by section; the same tools in ⌘K (Action Search). Only tools
@@ -9100,7 +9105,7 @@ that exist appear, never a «próximamente».
   then its section, as ⌘K's options (D49), so its name holds all its
   visible text (2.5.3).
 - **Favorites** (`admin_tool_favorites`,
-  `20261205010000_d61_admin_tool_favorites.sql`): one active row per person
+  `20261205010000_d62_admin_tool_favorites.sql`): one active row per person
   and tool, ENABLE + FORCE RLS, each person reads and writes only their own rows
   in their own tenant (an administrator does not read other people's), a
   RESTRICTIVE DELETE for everyone (D46), column grants (insert the

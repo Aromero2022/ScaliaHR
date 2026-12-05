@@ -1,4 +1,4 @@
-// D61 (Phase 11, PR 1): the hub's sections, in the order it shows them. A
+// D62 (Phase 11, PR 1): the hub's sections, in the order it shows them. A
 // module of its own, with no imports, so the hub's client component takes it
 // without the registry (tools.ts, with each tool's permission, and zod), which
 // stays on the server.

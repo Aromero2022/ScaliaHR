@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 import { matchTools } from "@/lib/admin-center/search";
 import { ADMIN_TOOLS } from "@/lib/admin-center/tools";
 
-/** D61 (Phase 11, PR 1): «Buscar herramientas», by name and synonyms, without accents or capitals. */
+/** D62 (Phase 11, PR 1): «Buscar herramientas», by name and synonyms, without accents or capitals. */
 
 const ids = (query: string) => matchTools(ADMIN_TOOLS, query).map((tool) => tool.id);
 
-describe("matchTools (D61)", () => {
+describe("matchTools (D62)", () => {
   it("lists every tool, in the registry's order, for an empty or blank search", () => {
     expect(ids("")).toEqual(ADMIN_TOOLS.map((tool) => tool.id));
     expect(ids("   ")).toEqual(ADMIN_TOOLS.map((tool) => tool.id));

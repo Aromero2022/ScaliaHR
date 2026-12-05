@@ -20,7 +20,7 @@ export const messages = {
     open: "Buscar",
     shortcut: "Ctrl K",
     // D59 (PR 5): the title and the field name all three groups (WCAG 2.4.6).
-    // D61 (PR 1): and the Admin Center's tools.
+    // D62: and the Admin Center's tools.
     title: "Buscar secciones, herramientas, pendientes y personas",
     inputLabel: "Buscar secciones, herramientas, pendientes y personas",
     placeholder: "Busca una sección, una herramienta, una solicitud o, con 2 letras, una persona",
@@ -317,7 +317,7 @@ export const messages = {
     created: "Solicitud ARCO creada",
     // D59 (PR 7): the action is saved, but its request could not be read back to show it.
     viewStale: "Guardamos el cambio, pero no se pudo mostrar la solicitud actualizada. Recarga la página.",
-    // D61 (PR 1): ARCO lives under /admin-center, which asks for AAL2; its actions ask for it too.
+    // D62: ARCO lives under /admin-center, which asks for AAL2; its actions ask for it too.
     needsMfa: "Verifica tu identidad con MFA para gestionar solicitudes ARCO",
     processed: "Solicitud procesada correctamente",
     rejected: "Solicitud rechazada",
@@ -375,7 +375,7 @@ export const messages = {
     auditHeading: "Registro de Auditoría (Reciente)",
     system: "Sistema",
     noAudit: "Sin entradas de auditoría.",
-    // D61 (Phase 11, PR 1): the hub, its tool search and the favorites.
+    // D62 (Phase 11, PR 1): the hub, its tool search and the favorites.
     hub: {
       searchLabel: "Buscar herramientas",
       searchHint: "Escribe el nombre de una herramienta o lo que quieres configurar. Enter abre la elegida.",

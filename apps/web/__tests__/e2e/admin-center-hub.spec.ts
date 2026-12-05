@@ -1,4 +1,4 @@
-// D61 (Phase 11, PR 1): Administración as a hub, as SuccessFactors' Admin
+// D62 (Phase 11, PR 1): Administración as a hub, as SuccessFactors' Admin
 // Center. The admin finds a tool with «Buscar herramientas» using only the
 // keyboard (an ARIA 1.2 combobox: the count said by its status, Down, Up,
 // Home, End, Enter, Esc), marks and unmarks a favorite (a toggle button whose
@@ -46,7 +46,7 @@ async function unmark(page: Page, tool: string) {
   }
 }
 
-test.describe("Administración como hub (D61, PR 1)", () => {
+test.describe("Administración como hub (D62)", () => {
   test("el admin busca una herramienta solo con el teclado y la abre", async ({ browser }) => {
     const admin = await signedIn(browser, "admin");
     const { page } = admin;
@@ -240,7 +240,7 @@ test.describe("Administración como hub (D61, PR 1)", () => {
   });
 
   // A regression: before admin-center/loading.tsx, going back to the hub from a tool sometimes did nothing
-  // (measured: 2 to 9 of 12 tries held for 75 s and more; D61). Each tool's page, freshly loaded, and back to the
+  // (measured: 2 to 9 of 12 tries held for 75 s and more; D62). Each tool's page, freshly loaded, and back to the
   // hub with a link, twice per tool: every try reaches the hub.
   test("«Volver a Administración» llega al hub desde cada herramienta, cada vez", async ({ browser }) => {
     const admin = await signedIn(browser, "admin");

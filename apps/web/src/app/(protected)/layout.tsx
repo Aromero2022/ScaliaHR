@@ -36,7 +36,7 @@ export default async function ProtectedLayout({
   }
 
   const grantedPermissions: string[] = [];
-  // D61 (PR 1): the Admin Center's tools in ⌘K, the same list and permissions as the hub.
+  // D62: the Admin Center's tools in ⌘K, the same list and permissions as the hub.
   let adminTools: PaletteTool[] = [];
 
   if (claims.tenantId) {

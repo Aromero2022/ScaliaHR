@@ -9,7 +9,7 @@ import { messages } from "@/lib/i18n/es-MX";
 import { createClient } from "@/lib/supabase/server";
 import { requireAuth } from "@/lib/supabase/claims";
 
-// D61 (PR 1): the tenant's system configurations, the list the Admin Center
+// D62: the tenant's system configurations, the list the Admin Center
 // page showed before it became a hub. The layout asks for AAL2 and
 // admin_center.access; this page needs admin.manage_config (edit), as before.
 const t = messages.adminCenter;

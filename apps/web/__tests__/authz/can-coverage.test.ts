@@ -19,7 +19,7 @@ const ALLOWLIST = new Set([
   // D59 (PR 4): each person's own notices; RLS lets them read and write only their own rows
   "profile/notifications/page.tsx",
   "profile/notifications/actions.ts",
-  // D61 (PR 1): the hub; its layout calls can(admin_center.access) and it lists usableAdminTools (canMany), each tool's page calls can()
+  // D62: the hub; its layout calls can(admin_center.access) and it lists usableAdminTools (canMany), each tool's page calls can()
   "admin-center/page.tsx",
 ]);
 

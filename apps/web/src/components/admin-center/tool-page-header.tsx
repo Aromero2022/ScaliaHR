@@ -2,7 +2,7 @@ import Link from "next/link";
 import { messages } from "@/lib/i18n/es-MX";
 import type { AdminToolView } from "@/lib/admin-center/tools";
 
-/** D61 (PR 1): the way back to the hub and the tool's name, on each tool's page. */
+/** D62: the way back to the hub and the tool's name, on each tool's page. */
 export function ToolPageHeader({ tool }: { tool: Pick<AdminToolView, "name" | "description"> }) {
   return (
     <>

@@ -19,7 +19,7 @@ const nextConfig: NextConfig = {
     return config;
   },
 
-  // D61 (Phase 11, PR 1): the Admin Center is a hub, and every administration
+  // D62 (Phase 11, PR 1): the Admin Center is a hub, and every administration
   // screen lives under /admin-center. The old route answers with a permanent
   // redirect (308; its query, such as ?page=, goes along); redirects run before the
   // middleware, which then asks for AAL2, and the layout for admin_center.access.
