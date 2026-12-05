@@ -8867,6 +8867,54 @@ column is part of the criterion since D36.
 **Roadmap:** Phase 10, «Verificación del criterio de cierre», point 2, and
 Phase 9c's pending item on the heap profile.
 
+---
+
+## D61 — The Admin Center as a Hub, the Tenant's Active Modules and One Configuration Framework (MDF Style)
+
+**Decision (the user, 2026-12-04; written down on 2026-12-05 in Phase 11's
+PR 0):** Phase 11 builds the Admin Center the way SuccessFactors does. It
+adds to the phase's scope in the ROADMAP and removes nothing from it.
+
+- **A hub.** The Admin Center is one page with a tool search and a section
+  per module; each module's configuration hangs from its section.
+- **The tenant's active modules.** The modules the tenant rents, with
+  activate and deactivate according to the license. In Phase 11 the license
+  is a local table with demo data; the real console is Phase 12's (the
+  platform's console, D12).
+- **Module configuration on one framework.** A common framework in the
+  style of SuccessFactors' MDF (Metadata Framework), and on it the complete
+  configuration of Workflows (D59), Employee Central and Notifications.
+  Every later phase adds its module's configuration on that framework
+  (ROADMAP, Principles 4 and 5).
+
+**The phase's pull requests:** PR 0 accessibility (the virtual screen
+reader findings of #108, Phase 10's pending items, and this decision); PR 1
+the hub; PR 2 RBP; PR 3 active modules; PR 4 Picklist Center; PR 5 module
+configuration; PR 6 company configuration; PR 7 Theme Manager (D18); PR 8
+Manage Home Page; PR 9 DPCS; PR 10 Import Employee Data; PR 11 sensitive data
+and audit; PR 12 tests and closing. The ROADMAP, Phase 11, «PRs de la fase
+(D61)», lists them, and also the items of the phase that the decision gives
+no pull request, for the user to decide.
+
+**Open, for the pull request that builds each part:**
+- **D12 and the tenant's activation (PR 3).** D12 keeps the `is_*_active`
+  columns out of every authenticated role's reach: only the platform
+  changes them. How a tenant's activation within its license lives with
+  that (and where the license table sits) is decided in PR 3 and written
+  here and in D12. Until then D12 holds as it is.
+- **Turning a module off reaches every web process (PR 3).** With 2 web
+  processes (D36), a module turned off can stay on for up to 60 s in the
+  other process (Phase 10's pending item for module rental, 2026-12-05),
+  and no code calls `revalidateTag(moduleFlagsTag(tenantId))` yet (a
+  pending item of Phase 12, D35).
+- **The framework's model (PR 5).** Its tables follow CLAUDE.md's rules
+  for every new table (ENABLE + FORCE RLS, no DELETE for authenticated, zod
+  at every external entry), and what it holds is configuration in D58's
+  sense, so Phase 12's transport moves it.
+
+**What PR 0 changes:** no schema and no code for this decision; only the
+ROADMAP and this record.
+
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 
 **Status:** Accepted (temporary). Registered 2026-11-02.

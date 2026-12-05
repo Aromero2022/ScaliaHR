@@ -36,7 +36,7 @@
 | 9b | Seguridad y rendimiento local (completada) | Rate limiting activo, CSP sin unsafe-eval, server-only, caching por tenant, índices, paginación, logs estructurados en JSON, prueba de carga k6 contra Docker, Dependabot y escaneo de secretos. Errores genéricos con request id, sin rutas de debug, redacción de datos sensibles en logs, bitácora de solo inserción y zod en todas las Server Actions. |
 | 9c | Sistema de diseño y responsividad (criterio de cierre pendiente: corrida completa de k6, D36) — actualizado el 2026-11-30: completada, por decisión explícita del usuario fechada el 2026-11-29 (ver el «Estado» de la Fase 9c) | Design tokens, layout y navegación responsive, búsqueda global ⌘K, reglas UX, accesibilidad WCAG 2.2 AA y biblioteca base de componentes, con axe y capturas en 3 breakpoints en CI. Todos los módulos siguientes se construyen sobre ella. |
 | 10 | Workflows y Notificaciones | Motor de workflows configurable, notificaciones push/email/in-app, eventos de ciclo de vida del empleado; push por adaptador (local/prueba). Consume el correo y worker de la Fase 9a. |
-| 11 | Admin Center base | CRUD de RBP, DPCS, Picklist Center, Import Employee Data, configuración de empresa con Theme Manager por tenant, permiso "Ver dato sensible", reporte de auditoría, política de login y reseteo de contraseña por RH. Desde la decisión del 2026-11-30: «Tomar Acción para…» sobre una persona y su ficha directa desde ⌘K, cuando `/api/colleagues` revise el permiso de cada resultado (D49, D59). Actualizado el 2026-12-01: también la configuración por rol de la tarjeta «Tomar acción» del Home Page (D59, Fase 10 PR 6b). Actualizado el 2026-12-01 (decisión del usuario): el Home Page (Manage Home Page), con su catálogo de tarjetas, mosaicos personalizados con texto enriquecido sanitizado, visibilidad por grupo y configuración versionada y transportable (D59). |
+| 11 | Admin Center base | CRUD de RBP, DPCS, Picklist Center, Import Employee Data, configuración de empresa con Theme Manager por tenant, permiso "Ver dato sensible", reporte de auditoría, política de login y reseteo de contraseña por RH. Desde la decisión del 2026-11-30: «Tomar Acción para…» sobre una persona y su ficha directa desde ⌘K, cuando `/api/colleagues` revise el permiso de cada resultado (D49, D59). Actualizado el 2026-12-01: también la configuración por rol de la tarjeta «Tomar acción» del Home Page (D59, Fase 10 PR 6b). Actualizado el 2026-12-01 (decisión del usuario): el Home Page (Manage Home Page), con su catálogo de tarjetas, mosaicos personalizados con texto enriquecido sanitizado, visibilidad por grupo y configuración versionada y transportable (D59). Actualizado el 2026-12-04 (decisión del usuario, D61): el Admin Center como hub, como en SuccessFactors (buscador de herramientas y una sección por módulo donde cuelga la configuración de cada uno), los módulos activos del tenant según su licencia (en esta fase con una tabla de licencias local con datos demo; la consola real en la Fase 12) y la configuración de módulos sobre un marco común tipo MDF, con la de Workflows, Employee Central y Notificaciones completa; el desglose en PR 0 a PR 12 está en la sección de la fase. |
 | 12 | Consola de plataforma y suscripciones | Catálogo de planes, alta de clientes, facturación por adaptador (local/prueba), consola del proveedor, acceso de soporte, tenants sandbox, canales de release y conversión demo → cliente. Desde D58: ambientes del cliente (DEV, TEST y PRD) con refresh y transporte de configuración, y calendario de releases. |
 | 13 | API pública e integraciones | API REST versionada, API keys, OAuth2, webhooks salientes, documentación OpenAPI. Integraciones con terceros por adaptador (local/prueba). |
 | 14 | Onboarding y Offboarding | Alta y preboarding, captura de datos fiscales, firma electrónica por adaptador (local/prueba), tareas por responsable, offboarding con revocación de accesos. |
@@ -413,6 +413,33 @@ CRUD de RBP (roles, grupos y asignaciones), DPCS (aviso de privacidad versionado
 - Pendientes que llegan de la Fase 10 (cierre del 2026-12-05; el detalle y su origen están en «Pendientes de la Fase 10» de esa fase):
   - De las pruebas con lector de pantalla virtual (#108): el buscador de `/employees` sin etiqueta propia y sin un mensaje de estado cuando cambian los resultados (los dos, bloqueantes para AA según a11y-architect); el conteo del grupo «· 3», mejor «3 solicitudes»; el guion blando en «Pendientes» y «Empleados»; el foco tras aprobar en «Mis pendientes»; «Aprobar :» con espacio; el aviso «Aprobaste la solicitud.Cerrar mensaje»; los títulos iguales en un grupo de «Tomar acción»; y la URL que llega tarde en `search-input.tsx`.
   - De los 2 procesos web (#107, D36), para la renta de módulos (decisión del usuario del 2026-12-05; D36 la deja para las Fases 11 y 12): un módulo desactivado puede seguir activo hasta 60 s en el otro proceso web.
+
+### Admin Center como hub, módulos activos y configuración de módulos (D61)
+
+Actualización: decisión del usuario del 2026-12-04, anotada el 2026-12-05 en el PR 0 de la fase. Amplía el alcance de arriba sin quitarle nada; el marco es SuccessFactors.
+
+- **Admin Center como hub**, como en SuccessFactors: un buscador de herramientas y una sección por módulo, donde cuelga la configuración de cada uno.
+- **Módulos activos del tenant:** los módulos que el tenant renta, con activar y desactivar según la licencia. En esta fase, con una tabla de licencias local con datos demo; la consola real de la plataforma llega en la Fase 12. Aquí entra el pendiente de la Fase 10 para la renta de módulos (un módulo desactivado puede seguir activo hasta 60 s en el otro proceso web). Cómo convive la activación del tenant con D12, que hoy no deja a ningún rol autenticado cambiar los `is_*_active`, lo decide el PR 3 y se anota en D61 y D12.
+- **Configuración de módulos:** un marco común tipo MDF (el Metadata Framework de SuccessFactors) y, sobre él, la configuración completa de Workflows, Employee Central y Notificaciones. Cada fase futura agrega la configuración de su módulo sobre ese marco (Principios 4 y 5).
+
+### PRs de la fase (D61)
+
+Desglose decidido por el usuario el 2026-12-04:
+
+- **PR 0 — Accesibilidad:** los hallazgos de las pruebas con lector de pantalla virtual de #108 (pendientes de la Fase 10) y este desglose, con D61. Sin cambios de esquema. Estado (2026-12-05): en borrador.
+- **PR 1 — Hub:** el Admin Center como hub, con su buscador de herramientas y una sección por módulo.
+- **PR 2 — RBP:** CRUD de roles, grupos y asignaciones, con los puntos de RBP de la lista de arriba.
+- **PR 3 — Módulos activos:** los módulos rentados del tenant, con activar y desactivar según la licencia, sobre la tabla de licencias local con datos demo.
+- **PR 4 — Picklist Center.**
+- **PR 5 — Configuración de módulos:** el marco común tipo MDF y la configuración completa de Workflows, Employee Central y Notificaciones.
+- **PR 6 — Configuración de empresa.**
+- **PR 7 — Theme Manager** (D18; la sección de abajo).
+- **PR 8 — Manage Home Page** (la sección «Home Page» de abajo).
+- **PR 9 — DPCS.**
+- **PR 10 — Import Employee Data.**
+- **PR 11 — Dato sensible y auditoría:** el permiso «Ver dato sensible» (la sección «Datos sensibles» de abajo) y el reporte de auditoría.
+- **PR 12 — Pruebas y cierre.**
+- Sin PR asignado en la decisión del 2026-12-04, para decisión del usuario: la política de login por cliente, el reseteo de contraseña por RH, la sección «Protección de cuentas», «Tomar Acción para…» y la ficha directa desde ⌘K, el filtro de `/inbox?type=` en la consulta, el formulario de límites de solicitudes con `Field` y `Button`, y lo de D57 (el acceso a otras apps Scalia y si Scalia es encargado o responsable).
 
 ### Theme Manager (D18)
 
