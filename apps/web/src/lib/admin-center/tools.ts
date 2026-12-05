@@ -1,0 +1,83 @@
+// D61 (Phase 11, PR 1): the Admin Center's tools, as SuccessFactors' Admin
+// Center lists them: each with its section, its module, its route and the RBP
+// permission it needs. Plain data and client-safe; who may use a tool is
+// decided on the server (lib/admin-center/access.ts), and each tool's page
+// still checks its own permission (D41: the list never acts as the guard;
+// admin-center-tools.test.ts proves the page and the registry agree).
+//
+// A tool's id is stable and never renamed: favorites keep it
+// (admin_tool_favorites.tool_id).
+import { z } from "zod";
+import { messages } from "@/lib/i18n/es-MX";
+import type { RbpAction } from "@/lib/authz/can";
+
+/** The hub's groups, in the order it shows them. */
+export const ADMIN_SECTIONS = ["plataforma", "seguridad", "proteccion-datos", "workflows", "notificaciones"] as const;
+export type AdminSection = (typeof ADMIN_SECTIONS)[number];
+
+/**
+ * The module a tool belongs to, for the tenant's active modules (PR 3). The
+ * platform's tools belong to no rented module and are always there.
+ */
+export type AdminModule = "platform" | "workflows" | "notifications";
+
+export const ADMIN_TOOL_IDS = [
+  "rate-limits",
+  "system-configuration",
+  "manage-roles",
+  "audit-log",
+  "arco",
+  "workflows",
+  "notification-defaults",
+] as const;
+export type AdminToolId = (typeof ADMIN_TOOL_IDS)[number];
+export const adminToolIdSchema = z.enum(ADMIN_TOOL_IDS);
+
+export interface AdminToolPermission {
+  key: string;
+  action: RbpAction;
+}
+
+export interface AdminTool {
+  id: AdminToolId;
+  name: string;
+  description: string;
+  /** Other words a person may type for it, in es-MX. */
+  synonyms: readonly string[];
+  section: AdminSection;
+  module: AdminModule;
+  href: string;
+  permission: AdminToolPermission;
+}
+
+const t = messages.adminCenter.tools;
+
+function tool(
+  id: AdminToolId,
+  section: AdminSection,
+  module: AdminModule,
+  href: string,
+  permission: AdminToolPermission,
+): AdminTool {
+  const { name, description, synonyms } = t[id];
+  return { id, name, description, synonyms, section, module, href, permission };
+}
+
+const CONFIG: AdminToolPermission = { key: "admin.manage_config", action: "edit" };
+
+export const ADMIN_TOOLS: readonly AdminTool[] = [
+  tool("rate-limits", "plataforma", "platform", "/admin-center/rate-limits", CONFIG),
+  tool("system-configuration", "plataforma", "platform", "/admin-center/system-configuration", CONFIG),
+  tool("manage-roles", "seguridad", "platform", "/admin-center/manage-roles", { key: "admin.manage_roles", action: "edit" }),
+  tool("audit-log", "seguridad", "platform", "/admin-center/audit-log", { key: "admin.view_audit_logs", action: "view" }),
+  tool("arco", "proteccion-datos", "platform", "/admin-center/arco", { key: "arco.manage", action: "view" }),
+  tool("workflows", "workflows", "workflows", "/admin-center/workflows", CONFIG),
+  tool("notification-defaults", "notificaciones", "notifications", "/admin-center/notifications", CONFIG),
+];
+
+/** What crosses to the browser: no permission, nothing the page does not show. */
+export type AdminToolView = Pick<AdminTool, "id" | "name" | "description" | "synonyms" | "section" | "href">;
+
+export function toToolView({ id, name, description, synonyms, section, href }: AdminTool): AdminToolView {
+  return { id, name, description, synonyms, section, href };
+}

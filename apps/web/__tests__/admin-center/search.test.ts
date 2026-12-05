@@ -1,0 +1,50 @@
+import { describe, expect, it } from "vitest";
+import { matchTools } from "@/lib/admin-center/search";
+import { ADMIN_TOOLS } from "@/lib/admin-center/tools";
+
+/** D61 (Phase 11, PR 1): «Buscar herramientas», by name and synonyms, without accents or capitals. */
+
+const ids = (query: string) => matchTools(ADMIN_TOOLS, query).map((tool) => tool.id);
+
+describe("matchTools (D61)", () => {
+  it("lists every tool, in the registry's order, for an empty or blank search", () => {
+    expect(ids("")).toEqual(ADMIN_TOOLS.map((tool) => tool.id));
+    expect(ids("   ")).toEqual(ADMIN_TOOLS.map((tool) => tool.id));
+  });
+
+  it("matches the name without accents or capitals", () => {
+    expect(ids("LIMITES")).toEqual(["rate-limits"]);
+    expect(ids("configuracion del sistema")).toEqual(["system-configuration"]);
+    expect(ids("auditoría")).toContain("audit-log");
+  });
+
+  it("matches a synonym", () => {
+    expect(ids("privacidad")).toEqual(["arco"]);
+    expect(ids("flujos de aprobacion")).toEqual(["workflows"]);
+    expect(ids("BITACORA")).toEqual(["audit-log"]);
+    expect(ids("rbp")).toEqual(["manage-roles"]);
+  });
+
+  it("puts a name that starts with the search before one that only contains it, and both before a synonym", () => {
+    const tools = [
+      { id: "c", name: "Otra cosa", synonyms: ["avisos"] },
+      { id: "b", name: "Mis avisos", synonyms: [] },
+      { id: "a", name: "Avisos de la empresa", synonyms: [] },
+    ];
+    expect(matchTools(tools, "avisos").map((tool) => tool.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("matches several words spread over the name and the synonyms", () => {
+    expect(ids("roles accesos")).toEqual(["manage-roles"]);
+  });
+
+  it("returns nothing when no word matches", () => {
+    expect(ids("nómina")).toEqual([]);
+    expect(ids("roles nómina")).toEqual([]);
+  });
+
+  it("treats the search as text, never as a pattern", () => {
+    expect(ids(".*")).toEqual([]);
+    expect(ids("(")).toEqual([]);
+  });
+});
