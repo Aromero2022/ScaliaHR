@@ -221,6 +221,68 @@ test.describe("lector virtual: empleados", () => {
   });
 });
 
+// Phase 11, PR 1 (D61): the Admin Center's hub and its «Buscar herramientas», an ARIA 1.2 combobox.
+test.describe("lector virtual: administración", () => {
+  test.use({ storageState: async ({}, provide) => provide(storageStatePath("admin")) });
+
+  test("/admin-center: el hub, su buscador y sus botones de favorito", async ({ page }) => {
+    const search = page.getByRole("main").getByRole("combobox", { name: "Buscar herramientas" });
+    const status = page.getByRole("main").getByRole("status");
+    await walk(page, "administracion", "/admin-center", 1280, async (reader) => {
+      expect(await reader.perform("moveToNextMain", "siguiente región: principal")).toEqual(["main"]);
+      expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Administración, level 1"]);
+
+      // The combobox, by its visible label, collapsed.
+      const combobox = await reader.nextUntil(/^combobox/);
+      expect(combobox).toMatch(/^combobox, Buscar herramientas(,|$)/);
+      expect(combobox).toContain("not expanded");
+      await reader.focusMode(search);
+      const typed = await reader.type("bitacora", async () => {
+        await expect(status).toHaveText("1 herramienta encontrada.");
+      });
+      // The number of results, said once by the status message.
+      expect(typed.filter((p) => /^(polite|assertive):/.test(p))).toEqual(["polite: 1 herramienta encontrada."]);
+      await reader.press("ArrowDown");
+      await expect(search).toHaveAttribute("aria-expanded", "true");
+      // The virtual reader follows the focus, not aria-activedescendant (NVDA, VoiceOver and TalkBack do; their
+      // pass is Phase 23's): the active option is checked in the page, then the reader reads the list itself.
+      const active = page.locator(`[id="${await search.getAttribute("aria-activedescendant")}"]`);
+      await expect(active).toHaveAttribute("role", "option");
+      await expect(active).toHaveAttribute("aria-selected", "true");
+      await expect(active).toHaveAccessibleName(/^Registro de auditoría/);
+      // The reader lost its place when the field's value changed (as on /employees); it starts over from the main landmark.
+      await reader.perform("moveToNextMain", "siguiente región: principal");
+      expect(await reader.nextUntil(/^listbox/, 40)).toMatch(/^listbox, Buscar herramientas(,|$)/);
+      const option = await reader.nextUntil(/^option/, 5);
+      // Named by the tool and described by its section.
+      expect(option).toMatch(/^option, Registro de auditoría, /);
+      expect(option).toContain("Seguridad");
+      expect(option).toContain("selected");
+      await shot(page, "administracion-busqueda");
+      await reader.focusMode(search);
+      await reader.press("Escape");
+      await expect(search).toHaveAttribute("aria-expanded", "false");
+      await reader.press("Escape");
+      await expect(search).toHaveValue("");
+      // With the field empty, the status says nothing: no count that no longer applies.
+      await expect(status).toHaveText("");
+
+      // The tools by section, one heading each, and every star says its tool and its state.
+      await reader.perform("moveToNextMain", "siguiente región: principal");
+      const mark = reader.mark();
+      await reader.nextUntil(/^heading, Notificaciones, level 3$/);
+      const said = reader.saidSince(mark);
+      for (const section of ["Plataforma", "Seguridad", "Protección de datos", "Workflows", "Notificaciones"]) {
+        expect(said).toContain(`heading, ${section}, level 3`);
+      }
+      const stars = said.filter((p) => p.startsWith("button, Favorito: "));
+      expect(stars.length).toBeGreaterThan(0);
+      for (const star of stars) expect(star).toMatch(/^button, Favorito: [^,]+, (not )?pressed$/);
+      saidOnce(reader, "1 herramienta encontrada.");
+    });
+  });
+});
+
 test.describe("lector virtual: aprobar como Sofía Méndez", () => {
   // The two walks share the setup's requests: the first approves Daniel Herrera's, the second approves Andrea Silva's and
   // rejects José Ramírez's. Their counts hold because this file runs before the e2e that delegate requests to her.
