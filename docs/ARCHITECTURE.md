@@ -9365,6 +9365,27 @@ Manage Permission Roles' «Grant this role to…»:
   migration; the catalog migration then fails (`RAISE`) if any
   `role_permissions` key is still missing, and the test world's
   `employee_profile` becomes a real key.
+- **`category` and `sensitive`, per row of the catalog** (the migration lists
+  every row; a test checks the list). Rule: every key that edits HR data or
+  configuration is `admin`, and a `user` key that reads another person's
+  personal data or edits another person's record is `sensitive`. For the 31
+  live `(key, action)` pairs (checked on 2026-12-05):
+  - `admin`: `admin_center.access`, every `admin.*`, `arco.manage`,
+    `ec.manage_employees` (view and edit), `ec.manage_org_structure`,
+    `ec.manage_positions`, `pmgm.manage_goal_plans`, `sdm.manage_succession`,
+    `tih.ontology` (edit), `tih.job_requirements` (edit), and the new
+    `ec.manage_compensation` and `admin.view_user_permissions`.
+  - `user`, `sensitive`: `ec.view_compensation`, `ec.view_team_profiles`,
+    `pmgm.view_team_feedback`, `pmgm.manage_team_goals`,
+    `tih.manager_assessment`, `sdm.nominate_successors`,
+    `tih.employee_skills` (edit).
+  - `user`, not sensitive: the rest (`ec.view_org_chart`,
+    `ec.view_own_profile`, `lms.access`, `pmgm.give_feedback`,
+    `pmgm.view_own_goals`, `tih.employee_skills` (view),
+    `tih.job_requirements` (view), `tih.ontology` (view)).
+  The catalog migration lists `ec.manage_compensation` and
+  `admin.view_user_permissions` even though PR 2c creates them before it
+  (see «Scope»).
 - **Soft delete:** `deleted_at` and `deleted_by` on the five tables, both
   written only by the database (a BEFORE trigger sets `deleted_by` from the
   session's user). `deleted_at` only goes from NULL to a time: nobody brings a
@@ -9383,7 +9404,9 @@ Manage Permission Roles' «Grant this role to…»:
   and every page read filter `deleted_at IS NULL` on every RBP table, and the
   evaluation joins `permission_roles` and `permission_groups` to do it, so a
   deactivated role or group stops granting even though its grants, permissions
-  and members are untouched. The test is behavioral: for each of the five
+  and members are untouched. Safeguard 7 refuses deactivating one that is in
+  use, so this filter is the second line: it covers a deactivation written by
+  a migration or by the platform through `adminPrisma`. The test is behavioral: for each of the five
   tables, soft-delete one row (and a role and a group whose children stay
   active), then check that `can()`, `rbp_user_ids`, `is_tenant_admin()`,
   `workflow_resolve_assignees` and `rbp_user_permissions` change on the next
@@ -9397,8 +9420,10 @@ Manage Permission Roles' «Grant this role to…»:
   criterion the values are OR, across criteria AND. A static group has no
   criteria; **a dynamic group with no live criterion has no members** (only
   the system group means everyone), enforced in the refresh and by a deferred
-  trigger. Foundation rows are not hard-deleted (D46), so the criteria FKs
-  keep the default `RESTRICT`. `group_members.source` (`manual|criteria`)
+  trigger. Foundation rows are not hard-deleted (D46); the criteria FKs are
+  `NO ACTION`, not `RESTRICT`, so a single hard delete is still refused but a
+  tenant's cascade (D23's restore and purge), which removes the criteria in
+  the same statement, is not. `group_members.source` (`manual|criteria`)
   is written only by the database.
 - **Write path:** `prisma_app` writes through policies that ask
   `rbp_has_permission('admin.manage_roles','edit')` instead of
@@ -9434,21 +9459,35 @@ policies) and every `rbp_visible_user_ids` call.
   and D59 read them; legal entity comes through `departments.legal_entity_id`.
 - **«All Managers»** cannot be written with those four criteria; a fifth,
   «Tiene reportes directos», makes it dynamic too (G7). Without it, it stays
-  static and a new manager does not get the Manager role.
+  static and a new manager does not get the Manager role. The seeded Manager
+  role is granted to it with `direct_reports` and holds sensitive keys
+  (`ec.view_compensation`, `tih.manager_assessment`, …) and no administrator
+  key, so it complies with safeguard 2 as written below.
 - **The seed and the refresh agree on one writer:** `create-tenant.ts` and
   `seed.sql` create «Todos los empleados» as the system group and stop
   inserting its members; a migration turns each tenant's «All Employees» into
-  it.
-- **What a dynamic group may receive** (see safeguard 2): only roles without
-  administrator keys and without sensitive keys beyond `self`. A dynamic
-  group's members come from HR data (department, location, position, legal
-  entity), which people with `ec.manage_employees` or
-  `ec.manage_org_structure` write, not people with `admin.manage_roles`; this
-  keeps HR data from becoming a road to administrator or sensitive access.
+  it. Before converting «All Employees» or «All Managers», the migration
+  checks every grant they hold against safeguard 2 and fails (`RAISE`) if one
+  does not comply, so nothing is stripped silently; today's seed complies
+  (Employee (Self-Service) is all `self`, Manager is all `direct_reports`).
+- **What a dynamic group may receive** (see safeguard 2): no administrator
+  key, and sensitive keys only with a population that follows the reporting
+  line. A dynamic group's members come from HR data (department, location,
+  position, legal entity, manager), which people with `ec.manage_employees`
+  or `ec.manage_org_structure` write, not people with `admin.manage_roles`;
+  this keeps HR data from becoming a road to administrator access or to
+  everyone's sensitive data. `direct_reports` and `all_reports` stay allowed
+  because they already follow the manager relation in HR data, for static
+  groups too (D47): whoever can set a person's manager already decides what
+  those populations reach, and that write needs `ec.manage_employees` (edit)
+  over that person. That is accepted, as in SuccessFactors.
 - **The member preview** shows a count only, never a list, computed by the
   same function as the refresh so the number shown is the number granted;
   under 5 it says «menos de 5», and it is rate limited like a write, so it
-  cannot be used to find out who holds a position.
+  cannot be used to find out who holds a position. Accepted: comparing counts
+  for different criteria still tells something about the tenant's structure;
+  the preview is for holders of `admin.manage_roles` (edit), who already read
+  every group's members (D47), so it tells them nothing they cannot read.
 
 ### «Ver permisos de usuario»
 
@@ -9477,9 +9516,14 @@ enforces, so no other path gets around it.
   of `adminPrisma` (D30; the sign-up seed and the platform) and the
   migrations. Every other writer is guarded, so a new role cannot write
   unguarded. The refresh runs inside a guarded transaction and its writes are
-  recognized by a transaction-local mark that only the definer function sets,
-  in a table no app role can touch; a test writes `source = 'criteria'` as
-  `prisma_app` and calls the refresh directly, and both are refused. The
+  recognized by a transaction-local mark: a row keyed by `txid_current()` in
+  an UNLOGGED table that only the definer function's owner can write,
+  inserted when the refresh starts and deleted when it ends, in the same
+  transaction, so nothing outlives it. Not a setting: any role may
+  `set_config` a custom setting, so a setting could be forged. A test writes
+  `source = 'criteria'` as `prisma_app`, inserts into the mark table, sets a
+  look-alike setting and calls the refresh directly, and all four are
+  refused. The
   writer's rights come from the session's claims, which `prisma_app` sets
   (`set_config('request.jwt.claims')`); that is today's trust model (D47).
 
@@ -9495,11 +9539,13 @@ enforces, so no other path gets around it.
    `is_admin_role`, or adding a member to a group granted one, also needs the
    writer to pass `is_tenant_admin()`.
 2. **What «Todos los empleados» and dynamic groups may receive.** No
-   `is_admin_role` role, no administrator-category key, and no `sensitive` key
-   (compensation, personal data, ARCO, the audit log) with a population other
-   than `self`; checked in both directions (granting such a role to such a
-   group, and adding such a key to a role granted to one). A grant to
-   «Todos los empleados» marks `granted_to_all_employees` in its audit diff.
+   `is_admin_role` role, no `admin` key with any population, and a
+   `sensitive` key (as the catalog lists them) only with `self`,
+   `direct_reports` or `all_reports`, never `all`, `same_department` or a
+   group; checked in both directions (granting such a role to such a group,
+   and adding such a key to a role granted to one). A grant to «Todos los
+   empleados» marks `granted_to_all_employees` in its audit diff. A test lists
+   every seeded role and checks which groups may receive it.
 3. **The tenant keeps an administrator.** At least one active person (status
    `ACTIVE`, not deleted or anonymized) keeps `admin_center.access` (view),
    `admin.manage_roles` (edit) and `admin.manage_tenant` (edit), each one
@@ -9507,15 +9553,26 @@ enforces, so no other path gets around it.
    a job change could empty), and one person holds all three, never split.
    A deferred constraint trigger on the five tables and on `users` (status,
    deletion, anonymization) takes `pg_advisory_xact_lock` on a key namespaced
-   for RBP and the tenant, then counts; it returns at once, before the lock,
-   when the row cannot change who holds those keys, so the refresh and HR
-   writes never wait on it. RBP transactions run at READ COMMITTED (the guard
+   for RBP and the tenant, then counts. It skips the lock only when the row
+   provably cannot change who holds those keys, and the test is conservative:
+   on `role_permissions`, a key other than the three; on `permission_roles`,
+   `role_grants` and `group_members`, a role that holds none of the three, or
+   a group granted no such role; on `users`, a person who holds none of them;
+   anything else takes the lock. So the refresh and most HR writes never wait
+   on it, and a missed case costs a wait, not a lock-out. A concurrency test
+   per table (two sessions, each removing the other) checks it. RBP transactions run at READ COMMITTED (the guard
    raises otherwise), so the count after the lock sees the other
    administrator's commit: two administrators removing each other serialize
    and the second is refused, and so is removing yourself when you are the
    last. `anonymize_user` refuses the last administrator the same way.
-   Break-glass: if a tenant still ends up without one, the platform restores
-   one through `adminPrisma` with an audit entry; nothing in the app can.
+   **Handing over:** the person who holds the three keys adds a successor to
+   a static group granted the Owner role (safeguard 1 is met, since they hold
+   what they hand out), and only then may leave or lose the role; tested.
+   Until then, deactivating, terminating or anonymizing the last one is
+   refused with a message that names the handover.
+   Break-glass: if the last one is gone without handing over, the platform
+   restores one through `adminPrisma` with an audit entry; nothing in the app
+   can.
 4. **A hub tool's permission needs `admin_center.access`** (decision 1 of
    #111, D62): a role that holds a catalog key with `requires_admin_center`
    (`arco.manage`, `admin.manage_roles`, `admin.manage_config`,
@@ -9537,7 +9594,8 @@ enforces, so no other path gets around it.
    `insert_effective_record` and `tenants`), and the module flags the menu
    shows are cached 60 s per process (D35, D36), while `can()` reads them fresh.
 7. **Deactivating a role or group in use** is refused while an active grant
-   (as `granted_group_id` or `target_group_id`), a workflow step or
+   names it (a role as `role_id`; a group as `granted_group_id` or
+   `target_group_id`), a workflow step or
    participant of a draft or published definition, or an open request (D59)
    names it; resolution filters `deleted_at` too, so a missed case fails
    closed with D59's «sin aprobador». The system group is never deactivated.
@@ -9565,7 +9623,10 @@ the counts and the cause, and the people added when the group holds a
 sensitive key) and `USER_PERMISSIONS_VIEWED`. A write refused by a safeguard
 rolls back its own audit row, so the refusal is logged by `safeError` with the
 request id and the code of the safeguard. A static test checks that every
-write to these tables sits in an action that calls `writeAuditLog`.
+write to these tables sits in an action that calls `writeAuditLog`. Accepted:
+there is no audit trigger in the database, so a `prisma_app` write outside an
+action would leave no row; that is D47's trust model (`prisma_app` is the
+app), and the static test is what holds it.
 
 ### The tools in the hub
 
@@ -9592,6 +9653,11 @@ limited. **Decision for the user (G3):** the two permissions.
   keys, so the function and direct writes agree. Because closing the record
   takes the person out of `direct_reports` for the insert that follows, a
   writer scoped to direct reports writes only through the function.
+- **Nobody edits their own pay:** the function and the restrictive policies
+  of `ec_compensation` refuse a subject equal to the writer unless the writer
+  passes `is_tenant_admin()`, so a custom role with `ec.manage_compensation`
+  and the `all` population does not reach its holder's own pay. Today `owner`
+  and `hr_admin` can, and still can.
 - **`tenants_owner_update`** asks `admin.manage_tenant` (edit), seeded to Owner
   only.
 - This closes the Known Risks «insert_effective_record Authorizes by
@@ -9610,7 +9676,10 @@ renumbering anything (G5):
 - **PR 2c — De `app_role` a RBP:** `insert_effective_record`, the three pairs
   of EC restrictive policies, `tenants_owner_update`, `ec.manage_compensation`
   and G4. Small and independent of the UI (its tests build a custom role in
-  the test world); proposed first, because the custom roles of PR 2a would
+  the test world). It adds `ec.manage_compensation` and
+  `admin.view_user_permissions` to the Owner and HR Administrator roles of
+  every existing tenant, and to `create-tenant.ts` and `seed.sql`; PR 2a's
+  catalog then lists both. Proposed first, because the custom roles of PR 2a would
   otherwise meet the dual truth, and it must merge before PR 10 (Import
   Employee Data, D61).
 - **PR 2a — Roles y concesiones:** privileges by column, the catalog, the soft
@@ -9637,8 +9706,11 @@ tenants on every table, escalation (a writer without a key, a writer with a
 narrower population, a writer granting an admin role, a dynamic group pulled
 in by an HR change), the soft delete in every reader, revocation on the next
 request in both web processes, `rbp_user_permissions` against `can()`, the
-privileges by column through a `prisma_app` session, a manager cycle and a
-self-manager row for «Todos los reportes», and the audit row of each action;
+privileges by column through a `prisma_app` session (an `UPDATE …
+RETURNING` included, which needs the SELECT policy too), a manager cycle and a
+self-manager row for «Todos los reportes», a static test that every caller of
+`rbp_context` passes the tenant of the session's claims, and the audit row of
+each action;
 e2e with the keyboard and axe on each new screen, screenshots at 360, 768
 and 1280 px in light and dark, and the virtual screen reader's transcript in
 `scripts/a11y/transcripts`.
@@ -9661,7 +9733,8 @@ and 1280 px in light and dark, and the virtual screen reader's transcript in
   role never gets EC write power through `is_tenant_admin()` until the later
   security PR (after PR 2c, it gets EC writes through its keys).
 - **G7** The criterion «Tiene reportes directos», so «All Managers» refreshes
-  (proposed), or «All Managers» stays static.
+  (proposed; the Manager role complies with safeguard 2 because its
+  population follows the reporting line), or «All Managers» stays static.
 - **G8** `ec.manage_compensation` as its own key for editing pay (proposed),
   or pay stays with `ec.manage_employees`.
 
