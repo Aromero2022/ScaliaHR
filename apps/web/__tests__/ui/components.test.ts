@@ -284,11 +284,19 @@ describe("Toast (D43)", () => {
     expect(region.getAttribute("aria-live")).toBe("polite");
     expect(region.children).toHaveLength(0);
     await send();
-    expect(region.textContent).toContain("Objetivo creado correctamente");
+    // Phase 11, PR 0: the region says the text alone, not «…correctamenteCerrar mensaje»; the close button sits
+    // outside it, described by that text, and the card's own copy of the text is hidden from the reader.
+    expect(region.textContent).toBe("Objetivo creado correctamente");
+    expect(region.querySelector("button")).toBeNull();
+    const close = toast()!.querySelector("button")!;
+    expect(region.contains(close)).toBe(false);
+    expect(document.getElementById(close.getAttribute("aria-describedby")!)!.textContent).toBe("Objetivo creado correctamente");
+    expect(toast()!.querySelector("p")!.getAttribute("aria-hidden")).toBe("true");
     await act(async () => vi.advanceTimersByTime(TOAST_MS - 1));
     expect(toast()).not.toBeNull();
     await act(async () => vi.advanceTimersByTime(1));
     expect(toast()).toBeNull();
+    expect(region.children).toHaveLength(0);
   });
 
   it("pauses while hovered or focused (WCAG 2.2.1), and Esc or its button closes it", async () => {

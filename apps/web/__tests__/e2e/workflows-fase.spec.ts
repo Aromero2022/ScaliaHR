@@ -112,7 +112,8 @@ async function delivered(requestId: string, event: string, recipient: string, co
 
 /** «Tomar acción» on the manager's Home: this workflow's group (named by the workflow: the registry does not know its type). */
 const card = (page: Page) => page.getByRole("region", { name: "Tomar acción" });
-const group = (page: Page, n: number) => card(page).getByRole("button", { name: `${NAME} · ${n}` });
+// Phase 11, PR 0: the group's name says what it counts.
+const group = (page: Page, n: number) => card(page).getByRole("button", { name: `${NAME}, ${n === 1 ? "1 solicitud" : `${n} solicitudes`}`, exact: true });
 const item = (page: Page) => card(page).locator("li li").filter({ hasText: ABOUT });
 
 async function openHomeGroup(page: Page) {
@@ -126,7 +127,7 @@ async function openHomeGroup(page: Page) {
 
 /** From the card, with the keyboard: the item's button, the dialog's comment, Tab to its submit, Enter. */
 async function actFromHome(page: Page, action: "Aprobar" | "Rechazar", comment: string) {
-  await press(page, item(page).getByRole("button", { name: new RegExp(`^${action} ?:`) }));
+  await press(page, item(page).getByRole("button", { name: new RegExp(`^${action}: `) }));
   const dialog = page.getByRole("dialog", { name: `${action} la solicitud` });
   await expect(dialog.getByRole("textbox", { name: "Comentario (opcional)" })).toBeFocused();
   await expectNoWcagViolations(page, `fase ${action.toLowerCase()} en el inicio (light)`);
@@ -152,8 +153,14 @@ async function actOnPage(page: Page, requestId: string, action: "Devolver" | "Re
   await page.keyboard.press("Enter");
   await toast(page, done);
   await expect(dialog).toBeHidden();
-  // The page took the answer in: the focus is on its actions' heading.
-  await expect(page.getByRole("heading", { level: 2, name: "Acciones" })).toBeFocused();
+  // The page took the answer in. Phase 11, PR 0: sent back, nothing is left to the approver and the focus is on the
+  // request's title, described by its new status; resubmitted, the initiator can still cancel, so on «Acciones».
+  if (action === "Devolver") {
+    await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveAccessibleDescription("Estado: Devuelta");
+  } else {
+    await expect(page.getByRole("heading", { level: 2, name: "Acciones" })).toBeFocused();
+  }
 }
 
 /** A select of one notice's group on the preferences page, moved to `option` with the arrow keys. */

@@ -11,7 +11,7 @@
 //   straight to the first profile link, which shows its focus ring.
 // At 320 px it also checks what a reader would lose (layoutProblems); pages.spec.ts
 // does that, axe and the captures on the same page at 360, 768 and 1280 px.
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Request } from "@playwright/test";
 import { expectNoWcagViolations } from "./support/axe";
 import { storageStatePath } from "./support/env";
 import { withDb } from "./support/local-stack";
@@ -208,6 +208,73 @@ test.describe("empleados: el resto de Table (D59, PR 7; pendiente de la 9c)", ()
       expect(await horizontalScroll(page)).toBeLessThanOrEqual(0);
     }
     await expectNoWcagViolations(page, "empleados vacío (light)");
+    expect(problems()).toEqual([]);
+  });
+
+  // Phase 11, PR 0 (findings 1–3 of the virtual reader of #108): the search box has a visible label of its own; the
+  // number of results is said once per change, by a status message, after the table changed (WCAG 4.1.3); and an older
+  // search that answers late does not replace a newer one, in the field or in the table. «Tor» is held back 1.5 s here
+  // while «res» is typed. With two searches in flight, Next's router let «Tor» land after «Torres» (the URL said
+  // «Torres», the table and the message «Tor»); now «Torres» waits for «Tor» and goes out once it landed.
+  test("la búsqueda: etiqueta propia, el número de resultados una vez después de la tabla, y sin la carrera", async ({ page }) => {
+    const problems = watchPage(page);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const isTor = (url: URL) => url.pathname === "/employees" && url.searchParams.get("q") === "Tor";
+    await page.route(isTor, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.continue().catch(() => undefined); // the page may have dropped it already
+    });
+    // When «Tor»'s answer is in (or its request was dropped).
+    const torSettled = new Promise<void>((resolve) => {
+      const settled = (request: Request) => {
+        if (isTor(new URL(request.url()))) resolve();
+      };
+      page.on("requestfinished", settled);
+      page.on("requestfailed", settled);
+    });
+    await openProtected(page, "/employees");
+    const main = page.getByRole("main");
+    await expect(main.getByText("Buscar empleados", { exact: true })).toBeVisible();
+    const search = main.getByRole("searchbox", { name: "Buscar empleados" });
+    await expect(search).toBeVisible();
+    const status = main.getByRole("status");
+    await expect(status).toHaveText(/^\d+ resultados\.$/);
+
+    // Each change of the status message, with the table's rows (Table's ARIA rows, D43) at that moment.
+    await status.evaluate((el) => {
+      const seen: { text: string; rows: string[] }[] = [];
+      new MutationObserver(() => {
+        const body = document.querySelectorAll('main [role="table"] > [role="rowgroup"]')[1];
+        const rows = [...(body?.querySelectorAll('[role="row"]') ?? [])].map((row) => row.querySelector("a")?.textContent?.trim() ?? "");
+        seen.push({ text: el.textContent ?? "", rows });
+      }).observe(el, { subtree: true, childList: true, characterData: true });
+      (window as unknown as { __statusSeen: typeof seen }).__statusSeen = seen;
+    });
+
+    await search.focus();
+    // «Tor» goes out after its debounce and is held back; «res» is typed while it waits.
+    const torSent = page.waitForRequest((request) => isTor(new URL(request.url())));
+    await page.keyboard.type("Tor");
+    await torSent;
+    await page.keyboard.type("res");
+    await expect(page).toHaveURL(/[?&]q=Torres(&|$)/);
+    const rows = page.getByRole("table", { name: "Empleados" }).getByRole("rowgroup").nth(1).getByRole("row");
+    await expect(rows).toHaveCount(2);
+    // Nothing «Tor» brings may land after this, there or in the next frames.
+    await torSettled;
+    await page.waitForTimeout(500);
+    await expect(search).toHaveValue("Torres");
+    await expect(page).toHaveURL(/[?&]q=Torres(&|$)/);
+    await expect(rows).toHaveCount(2);
+    await expect(status).toHaveText('2 resultados para "Torres".');
+    const seen = await page.evaluate(() => (window as unknown as { __statusSeen: { text: string; rows: string[] }[] }).__statusSeen);
+    // «Tor»'s own results first, then «Torres»'s: each said once, with its table already there, and never the reverse.
+    const torres = [expect.stringMatching(/Torres/), expect.stringMatching(/Torres/)];
+    expect(seen, "each said once, with the table already changed").toEqual([
+      { text: '2 resultados para "Tor".', rows: torres },
+      { text: '2 resultados para "Torres".', rows: torres },
+    ]);
+    await expectNoWcagViolations(page, "empleados búsqueda con etiqueta (light)");
     expect(problems()).toEqual([]);
   });
 });

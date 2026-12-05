@@ -22,9 +22,14 @@ const t = messages.inbox;
 // D59 (PR 7): the action renders nothing again (actOnRequest revalidates no
 // path); it answers with the request as it is now, and this page takes it into
 // its own state: the status, the actions and the log. Then, in this order, the
-// dialog closes, the focus goes to the actions' heading (the opener may be
-// gone) and only then the toast (role="status") says what was done. ⌘K acting
-// on this same request tells this page too (request-acted.ts).
+// dialog closes, the focus moves (the opener may be gone) and only then the
+// toast (role="status") says what was done. ⌘K acting on this same request
+// tells this page too (request-acted.ts).
+//
+// Phase 11, PR 0: where the focus goes. With actions left (a comment), to
+// their heading, as before. With none (approved, rejected), to the request's
+// title, whose description is its status: the reader says «…, Estado:
+// Aprobada» there, and the status stays on the page after the 5 s toast.
 const VARIANT: Record<InboxActionName, "primary" | "secondary" | "danger"> = {
   approve: "primary",
   resubmit: "primary",
@@ -35,8 +40,11 @@ const VARIANT: Record<InboxActionName, "primary" | "secondary" | "danger"> = {
   cancel: "danger",
 };
 
-/** The heading of the actions' section, where the focus goes after an action. */
+/** The heading of the actions' section, where the focus goes after an action that leaves some. */
 const SECTION_HEADING = "request-actions";
+/** The request's title, where the focus goes after an action that leaves none; its description is the status. */
+const TITLE = "request-title";
+const STATUS = "request-status";
 
 /**
  * The view after an action: the request read back; hidden by RLS or not read,
@@ -68,7 +76,7 @@ export default function RequestActions({ initial }: { initial: RequestView }) {
     if (current !== null || settled.current === null) return;
     const action = settled.current;
     settled.current = null;
-    document.getElementById(SECTION_HEADING)?.focus();
+    document.getElementById(view.actions.length > 0 ? SECTION_HEADING : TITLE)?.focus();
     toast.success(t.done[action]);
   }, [current, view, toast]);
 
@@ -95,10 +103,16 @@ export default function RequestActions({ initial }: { initial: RequestView }) {
       <div className="rounded-xl border border-line bg-surface p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-2xl font-bold text-fg">{view.title}</h1>
+            {/* tabIndex -1: after an action that leaves none, the focus lands here. */}
+            <h1 id={TITLE} tabIndex={-1} aria-describedby={STATUS} className="text-2xl font-bold text-fg focus:outline-none">
+              {view.title}
+            </h1>
             <p className="mt-1 text-sm text-fg-muted">{t.about(view.subjectName)}</p>
           </div>
-          <Badge enumName="workflow_request_status" value={view.status} />
+          <p id={STATUS}>
+            <span className="sr-only">{d.status}: </span>
+            <Badge enumName="workflow_request_status" value={view.status} />
+          </p>
         </div>
         <dl className="mt-6 grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
           <div>
@@ -117,7 +131,7 @@ export default function RequestActions({ initial }: { initial: RequestView }) {
       </div>
 
       <section aria-labelledby={SECTION_HEADING} className="rounded-xl border border-line bg-surface p-6">
-        {/* tabIndex -1: after an action the dialog's opener may be gone; the focus lands here. */}
+        {/* tabIndex -1: after an action that leaves some, the dialog's opener may be gone; the focus lands here. */}
         <h2 id={SECTION_HEADING} tabIndex={-1} className="text-lg font-semibold text-fg focus:outline-none">
           {d.actionsHeading}
         </h2>

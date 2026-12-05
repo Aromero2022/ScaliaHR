@@ -2,7 +2,7 @@
 
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useMotionOn } from "@/components/ui/motion";
 import { messages } from "@/lib/i18n/es-MX";
 
@@ -14,6 +14,11 @@ import { messages } from "@/lib/i18n/es-MX";
 // D51: each one fades and slides in and fades out with motion/react. With
 // prefers-reduced-motion, or before the animation features load, it has no
 // start or exit state, so it appears and leaves at once.
+// Phase 11, PR 0: the live region holds only each toast's text, visually
+// hidden, so the reader says «Aprobaste la solicitud.» and not
+// «Aprobaste la solicitud.Cerrar mensaje». The cards with their close button
+// sit outside it; a card's own text is hidden from the reader (the region
+// already has it) and is its button's description.
 
 export const TOAST_MS = 5000;
 
@@ -29,6 +34,8 @@ export function useToast() {
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const next = useRef(1);
+  const base = useId();
+  const textId = (id: number) => `${base}-${id}`;
   const dismiss = useCallback((id: number) => setToasts((all) => all.filter((t) => t.id !== id)), []);
   const success = useCallback((message: string) => {
     const id = next.current++;
@@ -38,14 +45,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={{ success }}>
       {children}
-      <div
-        role="status"
-        aria-live="polite"
-        className="pointer-events-none fixed inset-x-4 top-16 z-[70] flex flex-col items-end gap-2 md:left-auto md:w-96"
-      >
+      <div role="status" aria-live="polite" className="sr-only">
+        {toasts.map((t) => (
+          <p key={t.id} id={textId(t.id)}>
+            {t.text}
+          </p>
+        ))}
+      </div>
+      <div className="pointer-events-none fixed inset-x-4 top-16 z-[70] flex flex-col items-end gap-2 md:left-auto md:w-96">
         <AnimatePresence initial={false}>
           {toasts.map((t) => (
-            <ToastItem key={t.id} toast={t} onDismiss={dismiss} />
+            <ToastItem key={t.id} toast={t} textId={textId(t.id)} onDismiss={dismiss} />
           ))}
         </AnimatePresence>
       </div>
@@ -53,7 +63,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
-function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) => void }) {
+function ToastItem({ toast, textId, onDismiss }: { toast: Toast; textId: string; onDismiss: (id: number) => void }) {
   const [paused, setPaused] = useState(false);
   const remaining = useRef(TOAST_MS);
   const motionOn = useMotionOn();
@@ -92,9 +102,12 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number)
         className="pointer-events-auto flex w-full items-center gap-3 rounded-lg border border-success-line bg-surface py-1 pr-1 pl-4 text-sm text-fg shadow-lg"
       >
         <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-success" />
-        <p className="flex-1">{toast.text}</p>
+        <p aria-hidden="true" className="flex-1">
+          {toast.text}
+        </p>
         <button
           type="button"
+          aria-describedby={textId}
           onClick={() => onDismiss(toast.id)}
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-fg-muted transition hover:bg-surface-hover hover:text-fg"
         >

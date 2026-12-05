@@ -212,10 +212,30 @@ function NavLink({ item, collapsed, tooltip }: { item: ShellNavItem; collapsed: 
         )}
       >
         <NavIcon href={item.href} active={active} />
-        <span className="max-w-full text-center leading-tight hyphens-manual md:hidden">{item.shortLabel}</span>
+        <span className="max-w-full text-center leading-tight hyphens-manual md:hidden">
+          <ShortLabel text={item.shortLabel} />
+        </span>
         <span className={clsx("max-md:hidden md:sr-only", !collapsed && "xl:not-sr-only")}>{item.label}</span>
       </Link>
       {tooltip && tip.tooltip(item.label)}
+    </>
+  );
+}
+
+/**
+ * Phase 11, PR 0 (WCAG 2.5.3): the dock's short label. Its soft hyphens
+ * (U+00AD, from es-MX.ts) break a long word at 320 px, but they stayed in the
+ * link's name («Pendien­tes»), where control by voice may not find the word.
+ * The hyphenated text is only seen; the name comes from the same word without
+ * them, visually hidden.
+ */
+function ShortLabel({ text }: { text: string }) {
+  const spoken = text.replaceAll("\u00AD", "");
+  if (spoken === text) return text;
+  return (
+    <>
+      <span aria-hidden="true">{text}</span>
+      <span className="sr-only">{spoken}</span>
     </>
   );
 }

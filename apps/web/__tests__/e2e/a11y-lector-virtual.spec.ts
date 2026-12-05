@@ -13,20 +13,17 @@
 // requests for Sofía Méndez; the walks use three of them. The full pass with
 // NVDA, VoiceOver and TalkBack waits for Phase 23.
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { storageStatePath } from "./support/env";
+import { join } from "node:path";
+import { artifactsDir, storageStatePath } from "./support/env";
 import { openProtected, watchPage } from "./support/pages";
 import { installVirtualReader, VirtualReader, watchOrder } from "./support/virtual-reader";
 
 const APPROVED = "Aprobaste la solicitud.";
 const REJECTED = "Rechazaste la solicitud.";
-/**
- * The soft hyphens (U+00AD) of the dock's short labels: they stay in the
- * reader's phrases, and a speech reader does not say them, so they are taken
- * out before comparing.
- */
-const plain = (phrases: string[]) => phrases.map((p) => p.replaceAll("\u00AD", ""));
+/** A capture of what the walk reached, for the pull request's before and after (Phase 11, PR 0). */
+const shot = (page: Page, name: string) => page.screenshot({ path: join(artifactsDir(), "captures", "lector", `${name}.png`) });
 /** The buttons and links among some phrases, in order. */
-const controls = (phrases: string[]) => plain(phrases).filter((p) => /^(link|button), /.test(p));
+const controls = (phrases: string[]) => phrases.filter((p) => /^(link|button), /.test(p));
 
 /** A string as a literal piece of a RegExp. */
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -56,6 +53,12 @@ async function walk(page: Page, name: string, path: string, width: number, steps
     await reader.start(path);
     await steps(reader);
     reader.expectClean();
+    // Phase 11, PR 0, on every walk: no space before a colon («Aprobar : …», finding 9), no soft
+    // hyphen in what is said (finding 6), and no toast said with its close button (finding 8).
+    const said = reader.phrases();
+    expect(said.filter((p) => p.includes(" :")), "a space before a colon").toEqual([]);
+    expect(said.filter((p) => p.includes("\u00AD")), "a soft hyphen in what is said").toEqual([]);
+    expect(said.filter((p) => /^(polite|assertive):.*Cerrar mensaje/.test(p)), "a toast said with its close button").toEqual([]);
     await expectNamedControls(page);
     expect(problems()).toEqual([]);
     passed = true;
@@ -101,7 +104,8 @@ async function confirm(reader: VirtualReader, page: Page, button: string, toast:
   const said = reader.saidSince(mark);
   expect(said, "the focus, then the toast, and nothing else").toHaveLength(2);
   expect(said[0]).toBe(focused.phrase);
-  expect(said[1]).toMatch(new RegExp(`^polite: ${literal(toast)}`));
+  // Phase 11, PR 0: the toast's text alone; its close button is not said with it («…solicitud.Cerrar mensaje»).
+  expect(said[1]).toBe(`polite: ${toast}`);
 }
 
 /** The toast was said once in the whole walk. */
@@ -119,6 +123,7 @@ test.describe("lector virtual: navegación única", () => {
   for (const width of [360, 768, 1280]) {
     test(`navegación a ${width} px: «Saltar al contenido», landmark «Principal» y etiquetas`, async ({ page }) => {
       await walk(page, `navegacion-${width}`, "/dashboard", width, async (reader) => {
+        if (width === 360) await shot(page, "navegacion-360-dock");
         expect(await reader.press("Tab")).toEqual(["link, Saltar al contenido"]);
         await expect(page.getByRole("link", { name: "Saltar al contenido" })).toBeFocused();
         expect(await reader.press("Enter")).toEqual(["main"]);
@@ -145,6 +150,9 @@ test.describe("lector virtual: navegación única", () => {
         if (width === 360) {
           // Under 768 px: the dock's short labels, and «Más» with the rest in a modal dialog; Esc goes back to «Más».
           await reader.nextUntil(/^button, Más/);
+          // Phase 11, PR 0 (WCAG 2.5.3): the soft hyphens (U+00AD) that break «Pendientes» and «Empleados» in the dock
+          // are only seen; no phrase carries them.
+          expect(reader.saidSince(mark).filter((p) => p.includes("\u00AD")), "no soft hyphen in a name").toEqual([]);
           expect(controls(reader.saidSince(mark))).toEqual([...SHORT, MORE]);
           const opened = reader.mark();
           expect(await reader.act()).toEqual(["dialog, Más secciones, modal", "button, Cerrar"]);
@@ -190,12 +198,18 @@ test.describe("lector virtual: empleados", () => {
       expect(reader.saidSince(mark).some((p) => /^Mostrando 21–\d+ de \d+$/.test(p))).toBe(true);
 
       expect(await reader.perform("moveToPreviousHeading", "título anterior")).toEqual(["heading, Empleados, level 1"]);
-      await reader.nextUntil(/^searchbox/);
-      await reader.focusMode(page.getByRole("main").getByRole("searchbox"));
-      await reader.type("Torres", async () => {
+      // Phase 11, PR 0: the search box's name is its own visible label, not its placeholder (finding 1).
+      expect(await reader.nextUntil(/^searchbox/)).toMatch(/^searchbox, Buscar empleados(,|$)/);
+      await reader.focusMode(page.getByRole("main").getByRole("searchbox", { name: "Buscar empleados" }));
+      const typed = await reader.type("Torres", async () => {
         await expect(page).toHaveURL(/[?&]q=Torres/);
         await expect(page.getByRole("table", { name: "Empleados" }).getByRole("rowgroup").nth(1).getByRole("row")).toHaveCount(2);
+        await expect(page.getByRole("main").getByRole("status")).toHaveText('2 resultados para "Torres".');
       });
+      // The number of results, said once, by a status message (finding 2), and what was typed stays (finding 3).
+      expect(typed.filter((p) => /^(polite|assertive):/.test(p))).toEqual(['polite: 2 resultados para "Torres".']);
+      await expect(page.getByRole("main").getByRole("searchbox")).toHaveValue("Torres");
+      await shot(page, "empleados-busqueda");
       // The reader lost its place when the field's value changed; it starts over from the main landmark.
       await reader.perform("moveToNextMain", "siguiente región: principal");
       mark = reader.mark();
@@ -221,25 +235,31 @@ test.describe("lector virtual: aprobar como Sofía Méndez", () => {
       const mark = reader.mark();
       const group = await reader.nextUntil(/^button, \[e2e\] Revisión con lector/);
       expect(reader.saidSince(mark)).toContain("4 solicitudes por aprobar");
-      expect(group, "the group's count").toBe("button, [e2e] Revisión con lector · 3, 1 control, not expanded");
+      expect(group, "the group's count").toBe("button, [e2e] Revisión con lector, 3 solicitudes, 1 control, not expanded");
 
       await reader.act();
-      await expect(card.getByRole("button", { name: "[e2e] Revisión con lector · 3" })).toHaveAttribute("aria-expanded", "true");
+      await expect(card.getByRole("button", { name: "[e2e] Revisión con lector, 3 solicitudes" })).toHaveAttribute("aria-expanded", "true");
+      // Phase 11, PR 0 (finding 5): the group's three headings say whose request each is, so no two are the same.
+      const headings = await card.getByRole("heading", { level: 4 }).allTextContents();
+      expect(headings).toEqual(expect.arrayContaining(["[e2e] Revisión con lector, sobre Daniel Herrera", "[e2e] Revisión con lector, sobre Andrea Silva"]));
+      expect(new Set(headings).size, "each heading once").toBe(headings.length);
+      await shot(page, "tomar-accion-grupo");
       await reader.next();
-      expect(await reader.previous()).toEqual(["button, [e2e] Revisión con lector · 3, 1 control, expanded"]);
-      expect(await reader.nextUntil(/^button, Aprobar/)).toBe("button, Aprobar : [e2e] Revisión con lector, sobre Daniel Herrera");
+      expect(await reader.previous()).toEqual(["button, [e2e] Revisión con lector, 3 solicitudes, 1 control, expanded"]);
+      expect(await reader.nextUntil(/^button, Aprobar/)).toBe("button, Aprobar: [e2e] Revisión con lector, sobre Daniel Herrera");
 
       const order = await watchOrder(page, item("Daniel Herrera"), APPROVED);
       const opened = await reader.act();
       expect(opened[0]).toBe("dialog, Aprobar la solicitud");
       expect(opened.at(-1)).toBe("textbox, Comentario (opcional)");
       await confirm(reader, page, "Aprobar", APPROVED, order, {
-        phrase: "heading, [e2e] Revisión con lector, level 4",
+        phrase: "heading, [e2e] Revisión con lector, sobre Andrea Silva, level 4",
         element: item("Andrea Silva").getByRole("heading"),
       });
 
+      await shot(page, "tomar-accion-aviso");
       // The count went down: the group's heading, then the card's total.
-      expect(await reader.perform("moveToPreviousHeading", "título anterior")).toEqual(["heading, [e2e] Revisión con lector · 2, level 3"]);
+      expect(await reader.perform("moveToPreviousHeading", "título anterior")).toEqual(["heading, [e2e] Revisión con lector, 2 solicitudes, level 3"]);
       expect(await reader.perform("moveToPreviousHeading", "título anterior")).toEqual(["heading, Tomar acción, level 2"]);
       await reader.nextUntil(/solicitudes por aprobar$/);
       expect(reader.phrases().at(-1)).toBe("3 solicitudes por aprobar");
@@ -259,23 +279,31 @@ test.describe("lector virtual: aprobar como Sofía Méndez", () => {
       async function open(person: string) {
         expect(await reader.perform("moveToNextMain", "siguiente región: principal")).toEqual(["main"]);
         const mark = reader.mark();
-        expect(await reader.nextUntil(new RegExp(`^link, Abrir.*sobre ${person}$`), 1500)).toBe(`link, Abrir : [e2e] Revisión con lector, sobre ${person}`);
+        expect(await reader.nextUntil(new RegExp(`^link, Abrir.*sobre ${person}$`), 1500)).toBe(`link, Abrir: [e2e] Revisión con lector, sobre ${person}`);
         expect(reader.saidSince(mark)).toContain("table, Solicitudes pendientes");
         await reader.act();
         await expect(main.getByRole("heading", { level: 1 })).toHaveText("[e2e] Revisión con lector");
         await expect(main).toContainText(`Sobre ${person}`);
         await reader.take("abre la solicitud");
-        expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, [e2e] Revisión con lector, level 1"]);
+        expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, [e2e] Revisión con lector, Estado: Pendiente, level 1"]);
         expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Acciones, level 2"]);
       }
-      const actions = { phrase: "heading, Acciones, level 2", element: main.getByRole("heading", { name: "Acciones" }) };
+      /**
+       * Phase 11, PR 0: approved or rejected, no action is left; the focus goes to the request's title, and the reader
+       * says its new status there, as its description. The status stays on the page after the toast.
+       */
+      const title = (status: string) => ({
+        phrase: `heading, [e2e] Revisión con lector, Estado: ${status}, level 1`,
+        element: main.getByRole("heading", { level: 1 }),
+      });
 
       await open("Andrea Silva");
       expect(await reader.nextUntil(/^button, Aprobar$/)).toBe("button, Aprobar");
       const approved = await watchOrder(page, main.getByRole("button", { name: "Aprobar", exact: true }), APPROVED);
       expect((await reader.act())[0]).toBe("dialog, Aprobar la solicitud");
-      await confirm(reader, page, "Aprobar", APPROVED, approved, actions);
+      await confirm(reader, page, "Aprobar", APPROVED, approved, title("Aprobada"));
       await expect(main).toContainText("Aprobada");
+      await shot(page, "mis-pendientes-aprobada");
 
       // Back to the inbox through the navigation, and the next request.
       await reader.perform("moveToNextNavigation", "siguiente región: navegación");
@@ -291,7 +319,7 @@ test.describe("lector virtual: aprobar como Sofía Méndez", () => {
       await reader.type("No procede.", async () => {
         await expect(page.getByRole("dialog").getByRole("textbox")).toHaveValue("No procede.");
       });
-      await confirm(reader, page, "Rechazar", REJECTED, rejected, actions);
+      await confirm(reader, page, "Rechazar", REJECTED, rejected, title("Rechazada"));
       await expect(main).toContainText("Rechazada");
       await expect(main, "the rejection's comment is in the request's log").toContainText("No procede.");
       saidOnce(reader, APPROVED);

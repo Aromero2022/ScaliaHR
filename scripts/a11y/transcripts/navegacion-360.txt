@@ -35,21 +35,21 @@
 » siguiente elemento
   listitem, level 1, position 2, set size 5
 » siguiente elemento
-  link, Pendien­tes
+  link, Pendientes
 » siguiente elemento
-  Pendien­tes
+  Pendientes
 » siguiente elemento
-  end of link, Pendien­tes
+  end of link, Pendientes
 » siguiente elemento
   end of listitem, level 1, position 2, set size 5
 » siguiente elemento
   listitem, level 1, position 3, set size 5
 » siguiente elemento
-  link, Emplea­dos
+  link, Empleados
 » siguiente elemento
-  Emplea­dos
+  Empleados
 » siguiente elemento
-  end of link, Emplea­dos
+  end of link, Empleados
 » siguiente elemento
   end of listitem, level 1, position 3, set size 5
 » siguiente elemento

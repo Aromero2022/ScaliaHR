@@ -7,8 +7,10 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
  * D59 (PR 7): a request's page in a DOM. The action renders nothing again
  * (actOnRequest revalidates no path): it answers with the request as it is now,
  * and the page takes it into its own state. In this order, the status, the
- * actions and the log change, the dialog closes, the focus goes to the
- * actions' heading, and only then the toast. A read back that failed shows the
+ * actions and the log change, the dialog closes, the focus moves, and only
+ * then the toast. Phase 11, PR 0: the focus goes to the actions' heading when
+ * some are left, and to the request's title, described by its status, when
+ * none are (approved, rejected). A read back that failed shows the
  * engine's status, no actions and an alert with the request id. An engine
  * error stays in the dialog and the page does not change. ⌘K acting on this
  * same request changes the page too (request-acted.ts).
@@ -107,14 +109,14 @@ describe("a request's page takes the action's answer into its own state (D59, PR
     expect(button("Aprobar")).toBeTruthy();
   });
 
-  it("approving: the page changes, the dialog closes, the focus goes to «Acciones», and only then the toast", async () => {
+  it("approving: the page changes, the dialog closes, the focus goes to the title, which says the new status, and only then the toast", async () => {
     actOnRequest.mockImplementation(async () => {
       events.push("action");
       return { success: true, data: { status: "approved", readBack: { view: "shown", request: approved } } };
     });
     await show(pending);
     // The focus and the toast are watched in the order they happen.
-    const heading = document.getElementById("request-actions")!;
+    const heading = container.querySelector("h1")!;
     heading.addEventListener("focus", () => events.push(`focus; page says ${badge()?.includes("Aprobada") ? "Aprobada" : "Pendiente"}`));
     const observer = new MutationObserver(() => {
       if (toastText()) events.push("toast");
@@ -129,6 +131,9 @@ describe("a request's page takes the action's answer into its own state (D59, PR
     expect(logText()).toContain("Laura Díaz");
     expect(dialog().hasAttribute("open")).toBe(false);
     expect(document.activeElement).toBe(heading);
+    // The title's description is the status, as text after the 5 s toast is gone too (WCAG 4.1.3).
+    expect(heading.getAttribute("tabindex")).toBe("-1");
+    expect(document.getElementById(heading.getAttribute("aria-describedby")!)!.textContent).toBe(`${t.detail.status}: Aprobada`);
     expect(toastText()).toContain(t.done.approve);
     // The page had changed when the focus moved, and the toast came after (the observer may note it more than once).
     expect(events.slice(0, 3)).toEqual(["action", "focus; page says Aprobada", "toast"]);
@@ -142,6 +147,8 @@ describe("a request's page takes the action's answer into its own state (D59, PR
     expect(actOnRequest).toHaveBeenCalledWith("comment", { requestId: ID, comment: "Revisé el comprobante." });
     expect(logText()).toContain("Revisé el comprobante.");
     expect(button("Aprobar")).toBeTruthy();
+    // Actions are left: the focus goes to their heading, next to them.
+    expect(document.activeElement).toBe(document.getElementById("request-actions"));
     expect(toastText()).toContain(t.done.comment);
   });
 

@@ -81,9 +81,12 @@ export function InboxTable({ rows: initial, caption, empty }: { rows: InboxListR
           action: true,
           className: "px-6 py-4 text-right",
           cell: (row) => (
-            <Link href={`/inbox/${row.id}`} className="inline-flex min-h-11 items-center text-sm font-medium text-accent-fg transition hover:text-fg">
+            <Link
+              href={`/inbox/${row.id}`}
+              aria-label={t.actionOn(t.open, row.title, row.subjectName)}
+              className="inline-flex min-h-11 items-center text-sm font-medium text-accent-fg transition hover:text-fg"
+            >
               {t.open}
-              <span className="sr-only">{t.ofRequest(row.title, row.subjectName)}</span>
               <span aria-hidden="true">&nbsp;→</span>
             </Link>
           ),
