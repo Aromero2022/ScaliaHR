@@ -135,7 +135,7 @@ export default async function EmployeesPage({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-fg">{t.heading}</h1>
           <p className="mt-1 text-sm text-fg-muted">
@@ -143,9 +143,15 @@ export default async function EmployeesPage({
           </p>
         </div>
         <Suspense>
-          <SearchInput placeholder={t.searchPlaceholder} />
+          <SearchInput label={t.searchLabel} placeholder={t.searchPlaceholder} />
         </Suspense>
       </div>
+      {/* Phase 11, PR 0 (WCAG 4.1.3): how many results the list has. A search goes through the client router, so this
+          element stays and only its text changes, in the same commit as the table: a reader says it once, after the
+          table changed. The full load of the first visit is not announced. One string, so one text node changes. */}
+      <p role="status" className="sr-only">
+        {t.results(total, person !== undefined ? "" : search)}
+      </p>
 
       {person !== undefined && (
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-fg-muted">

@@ -160,6 +160,13 @@ export const messages = {
     heading: "Empleados",
     subheading: "Directorio de empleados activos",
     searchPlaceholder: "Buscar por nombre, correo o número de empleado…",
+    // Phase 11, PR 0: the search field's own label (WCAG 3.3.2), and the status message that says how many results
+    // the list has after each search (WCAG 4.1.3).
+    searchLabel: "Buscar empleados",
+    results: (count: number, search: string) => {
+      const found = count === 1 ? "1 resultado" : `${count} resultados`;
+      return search ? `${found} para "${search}".` : `${found}.`;
+    },
     loadError: "No se pudo cargar la lista de empleados.",
     columns: {
       employee: "Empleado",
