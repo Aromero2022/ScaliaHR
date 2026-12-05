@@ -1,18 +1,22 @@
 "use client";
 
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 
 // Phase 11, PR 0: a visible label of its own (WCAG 3.3.2 and 1.3.1; the
-// placeholder is only a hint), and what the person types is never overwritten
-// by a search of theirs that arrives late. The input pushes its term to the
-// URL after `debounceMs`; the URL then comes back through useSearchParams. It
-// takes the URL's value only when the URL changed from outside (back, forward,
-// a link): while a term waits for its debounce, or when one of the terms this
-// input sent arrives, what was typed stays. The results need nothing here:
-// Next's router drops a pending navigation once a newer one starts
-// (app-router-instance.js, «discarded»), so an older search's results never
-// replace a newer one's.
+// placeholder is only a hint), and a search of the person's that answers late
+// never replaces a newer one, in the field or in the results.
+// - The field: the input pushes its term to the URL after `debounceMs`; the
+//   URL then comes back through useSearchParams. It takes the URL's value only
+//   when the URL changed from outside (back, forward, a link): while a term
+//   waits for its debounce, or when one of the terms this input sent arrives,
+//   what was typed stays.
+// - The results: one search in flight at a time. Two navigations to the same
+//   path with different search params can mix in Next's router (its prefetch
+//   cache matches an entry in flight by path alone, «aliased»), and the older
+//   answer could land last (table.spec.ts holds one back and saw it). A term
+//   typed while a search is in flight waits, and only the newest one goes out
+//   once that search has landed.
 export default function SearchInput({
   label,
   placeholder = "Buscar…",
@@ -33,6 +37,10 @@ export default function SearchInput({
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The terms this input sent to the URL that have not all arrived yet, the newest last.
   const sent = useRef<string[]>([]);
+  const [navigating, startTransition] = useTransition();
+  // A search is in flight (set at once, before `navigating` renders), and the newest term waiting for it.
+  const inFlight = useRef(false);
+  const waiting = useRef<string | null>(null);
 
   useEffect(() => {
     if (sent.current.includes(urlValue)) {
@@ -43,6 +51,7 @@ export default function SearchInput({
     // Still typing: what was typed wins, and its own search follows.
     if (timer.current) return;
     sent.current = [];
+    waiting.current = null;
     setValue(urlValue);
   }, [urlValue]);
 
@@ -53,7 +62,22 @@ export default function SearchInput({
     [],
   );
 
+  // The search in flight landed: the newest term that waited for it goes out.
+  useEffect(() => {
+    if (navigating) return;
+    inFlight.current = false;
+    const term = waiting.current;
+    waiting.current = null;
+    if (term !== null) push(term);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only the end of a search runs this; push reads this render's URL.
+  }, [navigating]);
+
   function push(term: string) {
+    if (inFlight.current) {
+      waiting.current = term;
+      return;
+    }
+    inFlight.current = true;
     const params = new URLSearchParams(searchParams.toString());
     if (term) {
       params.set(paramName, term);
@@ -62,7 +86,7 @@ export default function SearchInput({
     }
     params.delete("page");
     sent.current = [...sent.current, term];
-    router.push(`${pathname}?${params.toString()}`);
+    startTransition(() => router.push(`${pathname}?${params.toString()}`));
   }
 
   function handleChange(e: React.ChangeEvent<HTMLInputElement>) {

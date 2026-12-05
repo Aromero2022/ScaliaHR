@@ -7,7 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * Phase 11, PR 0: /employees' search field. It has a label of its own (not only
  * the placeholder), and a search of the person's that reaches the URL late
  * never overwrites what they typed after it; a change of the URL from outside
- * (back, forward, a link) still shows in the field.
+ * (back, forward, a link) still shows in the field. One search is in flight at
+ * a time: Next's router can mix two to the same path, and the older answer
+ * could land last (table.spec.ts sees it in a real browser).
  */
 
 const push = vi.fn<(href: string) => void>();
@@ -118,6 +120,42 @@ describe("SearchInput (Phase 11, PR 0)", () => {
     expect(input().value).toBe("");
     urlBecomes("q=Isabel");
     expect(input().value).toBe("Isabel");
+  });
+
+  it("sends one search at a time: what is typed while one is in flight waits for it, and only the newest goes out", async () => {
+    // The navigation as an async transition: in flight until it lands.
+    let land = () => {};
+    push.mockImplementationOnce(() => new Promise<void>((resolve) => (land = resolve)));
+    render();
+    type("Tor");
+    await wait(400);
+    type("Torr");
+    await wait(400);
+    type("Torres");
+    await wait(400);
+    expect(push.mock.calls.map(([href]) => href), "both wait for «Tor»").toEqual(["/employees?q=Tor"]);
+
+    await act(async () => land());
+    urlBecomes("q=Tor");
+    expect(push.mock.calls.map(([href]) => href)).toEqual(["/employees?q=Tor", "/employees?q=Torres"]);
+    expect(input().value).toBe("Torres");
+    urlBecomes("q=Torres");
+    expect(input().value).toBe("Torres");
+  });
+
+  it("drops a term waiting for a search when the URL changes from outside", async () => {
+    let land = () => {};
+    push.mockImplementationOnce(() => new Promise<void>((resolve) => (land = resolve)));
+    render();
+    type("Ana");
+    await wait(400);
+    type("Ana M");
+    await wait(400);
+    // Back, while «Ana M» waits for «Ana».
+    urlBecomes("q=Isabel");
+    expect(input().value).toBe("Isabel");
+    await act(async () => land());
+    expect(push.mock.calls.map(([href]) => href)).toEqual(["/employees?q=Ana"]);
   });
 
   it("sends an empty field as no term, and the first page", async () => {
