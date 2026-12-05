@@ -51,7 +51,6 @@ const GUARDS: Record<string, () => Promise<{ default: unknown }>> = {
   "/performance": () => import("@/app/(protected)/performance/page"),
   "/lms": () => import("@/app/(protected)/lms/page"),
   "/skills-hub": () => import("@/app/(protected)/skills-hub/page"),
-  "/admin/arco": () => import("@/app/(protected)/admin/arco/page"),
   // Admin Center checks its permission in the layout, for every page under it.
   "/admin-center": () => import("@/app/(protected)/admin-center/layout"),
 };

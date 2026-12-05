@@ -27,7 +27,6 @@ export const NAV_ITEMS: NavItemConfig[] = [
   { href: "/performance", label: nav.performance.label, shortLabel: nav.performance.short, moduleFlag: "is_pmgm_active", permissionKey: "pmgm.view_own_goals" },
   { href: "/lms", label: nav.lms.label, shortLabel: nav.lms.short, moduleFlag: "is_lms_active", permissionKey: "lms.access" },
   { href: "/skills-hub", label: nav.skills.label, shortLabel: nav.skills.short, moduleFlag: "is_tih_active", permissionKey: "tih.employee_skills" },
-  { href: "/admin/arco", label: nav.arco.label, shortLabel: nav.arco.short, permissionKey: "arco.manage" },
   { href: "/admin-center", label: nav.adminCenter.label, shortLabel: nav.adminCenter.short, permissionKey: "admin_center.access" },
 ];
 
