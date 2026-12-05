@@ -532,6 +532,11 @@ expectation of self-service that the system does not deliver.
 4. Gate the menu visibility by `can(actor, "arco.request", "view")` so it
    only appears for users who can do something with it.
 
+**Update (2026-12-05, Phase 11, PR 1, D61):** the administrators' screen is
+an Admin Center tool now (`/admin-center/arco`, with AAL2 and
+`admin_center.access`), out of the menu. The employee's self-service form
+planned here gets a route of its own outside `/admin-center`.
+
 ## Known Risk — `can()` Receives `tenantId` as a Parameter
 
 **Status:** RESOLVED. Registered 2026-10-30, resolved 2026-10-31.
@@ -9038,6 +9043,106 @@ pending list in the ROADMAP), with no schema change:
   old toast kept its text in the live region while it faded, so
   `admin-workflows.spec.ts`, which read the toast after the list, passed;
   now it reads the toast first, which comes with the action's answer.
+
+**What PR 1 changes (the hub; 2026-12-05).** The Admin Center is a hub, as
+SuccessFactors' Admin Center: «Buscar herramientas» (Search Tools), the
+person's favorites («Mis favoritos», My Favorites) and every tool the person
+may use, grouped by section; the same tools in ⌘K (Action Search). Only tools
+that exist appear, never a «próximamente».
+- **The registry** (`lib/admin-center/tools.ts`, plain data and client-safe):
+  each tool has a stable id (favorites keep it; never renamed), a name, a
+  description and synonyms in es-MX (`messages.adminCenter.tools`), a section,
+  a module, a route under `/admin-center` and the RBP permission it needs,
+  with its action. PR 1 adds no permission row (PR 2 is RBP's): the tools
+  take the keys their screens already checked.
+
+  | Tool (id) | Section | Module | Route | Permission |
+  |---|---|---|---|---|
+  | Límites de solicitudes (`rate-limits`) | Plataforma | platform | `/admin-center/rate-limits` | `admin.manage_config` (edit) |
+  | Configuración del sistema (`system-configuration`) | Plataforma | platform | `/admin-center/system-configuration` | `admin.manage_config` (edit) |
+  | Gestionar roles (`manage-roles`) | Seguridad | platform | `/admin-center/manage-roles` | `admin.manage_roles` (edit) |
+  | Registro de auditoría (`audit-log`) | Seguridad | platform | `/admin-center/audit-log` | `admin.view_audit_logs` (view) |
+  | Derechos ARCO (`arco`) | Protección de datos | platform | `/admin-center/arco` | `arco.manage` (view) |
+  | Workflows (`workflows`) | Workflows | workflows | `/admin-center/workflows` | `admin.manage_config` (edit) |
+  | Avisos de la empresa (`notification-defaults`) | Notificaciones | notifications | `/admin-center/notifications` | `admin.manage_config` (edit) |
+
+  Employee Central has no Admin Center tool yet, so it has no section.
+- **Who sees a tool.** `usableAdminTools` (`lib/admin-center/access.ts`,
+  server-only) lists a tool when the person has `admin_center.access` (the
+  layout's gate), the tool's permission with its action (`canMany` once per
+  action, over the same per-request context) and the tool's module active.
+  The hub, its search, the favorites and ⌘K all list through it. It only
+  decides what is listed: each tool's page keeps its own `can()` on the
+  server (D41: the list is never the guard), and `admin-center/tools.test.ts`
+  proves that each page asks for the registry's permission and refuses
+  without it. A direct URL without permission answers as before: the
+  middleware's AAL2 and the layout's `admin_center.access`, then the page's
+  `can()` (404; ARCO keeps its «Acceso denegado» page). The hub answers 404
+  when the person has no tool, as it did without any of its three
+  permissions.
+- **What counts as a module in the hub (the open point above, for PR 1).**
+  A tool's `module` (platform, workflows, notifications) only places it for
+  the tenant's active modules; it is not a permission and gates no page.
+  `activeAdminModules` is the extension point: every module is active until
+  PR 3, which reads there the same effective value as `can()` and RLS (one
+  value per module, above). The platform's tools are always active. One key
+  per module or the single `admin.manage_config` stays open for PR 2 and PR 5.
+- **The search runs in the browser**, over the tools the server already let
+  through (`lib/admin-center/search.ts`, with the same `normalize()` as ⌘K):
+  by name and synonyms, without accents or capitals; nothing typed leaves the
+  browser and there is no search endpoint, so no `limitRead` applies. It is
+  an ARIA 1.2 combobox (D49's pattern): Down, Up, Home, End, Enter opens the
+  tool, Esc closes the list and a second Esc empties the field; a status
+  message says how many tools match once the typing settles.
+- **Favorites** (`admin_tool_favorites`,
+  `20261205010000_d61_admin_tool_favorites.sql`): one row per person and
+  tool, ENABLE + FORCE RLS, each person reads and writes only their own rows
+  in their own tenant (an administrator does not read other people's), a
+  RESTRICTIVE DELETE for everyone (D46), column grants (insert the
+  favorite's columns, update only `deleted_at`), nothing for anon. Unmarking
+  sets `deleted_at`; marking again clears it on the same row (the key is not
+  partial). `tool_id` has no foreign key (the tools are code): the action
+  validates it with zod against the registry, and a CHECK keeps the ids'
+  shape for a write through the Data API; the hub shows only favorites that
+  are in the registry and usable, so a removed tool or a revoked permission
+  never shows. `setAdminToolFavorite`: `limitWrite`, zod, only a usable tool,
+  the person's own session, `safeError` with the request id; it takes the
+  desired state, not a toggle, and writes no audit entry (a personal
+  preference, not a change to the tenant's configuration). Under D58,
+  favorites are a person's preference, not configuration: Phase 12's
+  transport does not move them.
+- **⌘K** lists the tools, in a group «Herramientas de Administración», once
+  something is typed; the layout passes `usableAdminTools`, so the palette
+  gets the same tools as the hub and nothing else. Its title and field name
+  the new group (2.4.6).
+- **The page's former blocks** are tools of their own with the same
+  permissions (rate limits, system configuration, the recent audit entries;
+  the full audit report is PR 11's). The summary (roles, groups, permissions,
+  users) stays on the hub for whoever may use a tool besides ARCO, the three
+  permissions that showed it before; the quick links left (the org chart and
+  Inicio are in the menu; managing roles is a tool).
+- **ARCO is an Admin Center tool** (`/admin-center/arco`), as data privacy
+  tools are in SuccessFactors' Admin Center. What changes: the middleware
+  asks AAL2 of everyone who opens it (before, only of owner and hr_admin by
+  role), the layout asks `admin_center.access` (the seeded roles that have
+  `arco.manage` also have it; PR 2's role editor must keep in mind that a
+  custom role with `arco.manage` and without `admin_center.access` no longer
+  reaches ARCO), its actions ask AAL2 themselves (an action can be posted
+  from any path), and it leaves the menu: the hub, the favorites and ⌘K reach
+  it, so the menu no longer marks two entries as current. `/admin/arco`
+  answers with a temporary redirect (307) that keeps its query. For the
+  user's decision in PR 1.
+- The router observation of PR 0 (above) is not changed by the hub; it stays
+  for the next Next.js update.
+- **Tests:** the registry, the search and `usableAdminTools`
+  (`admin-center/tools.test.ts`, `search.test.ts`); against the local
+  database, the favorites' RLS, grants, CHECK and isolation by tenant and
+  person, the action, and that a person without the permission does not see
+  the tool and gets 404 by URL (`admin-tool-favorites.test.ts`); end to end,
+  the keyboard, reduced motion, reflow at 320 px, text at 200 %, axe, ⌘K, the
+  redirect and the employee (`admin-center-hub.spec.ts`), every tool's page in
+  `pages.spec.ts` and `zoom.spec.ts`, and the virtual screen reader's walk of
+  the hub and its search.
 
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 

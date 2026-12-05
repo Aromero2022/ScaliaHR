@@ -16,8 +16,12 @@ export const PROTECTED_PAGES: { path: string; name: string; roles: Role[] }[] = 
   { path: "/org-chart", name: "organigrama", roles: ["empleada", "admin"] },
   { path: "/performance", name: "desempeno", roles: ["empleada", "admin"] },
   { path: "/skills-hub", name: "habilidades", roles: ["empleada", "admin"] },
-  { path: "/admin/arco", name: "arco", roles: ["admin"] },
   { path: "/admin-center", name: "administracion", roles: ["admin"] },
+  // D61 (Phase 11, PR 1): every tool of the hub has its page under /admin-center.
+  { path: "/admin-center/arco", name: "arco", roles: ["admin"] },
+  { path: "/admin-center/rate-limits", name: "limites", roles: ["admin"] },
+  { path: "/admin-center/system-configuration", name: "configuracion", roles: ["admin"] },
+  { path: "/admin-center/audit-log", name: "auditoria", roles: ["admin"] },
   { path: "/admin-center/manage-roles", name: "roles", roles: ["admin"] },
   { path: "/admin-center/notifications", name: "avisos-empresa", roles: ["admin"] },
   { path: "/admin-center/workflows", name: "workflows", roles: ["admin"] },
