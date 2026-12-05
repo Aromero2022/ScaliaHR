@@ -153,8 +153,14 @@ async function actOnPage(page: Page, requestId: string, action: "Devolver" | "Re
   await page.keyboard.press("Enter");
   await toast(page, done);
   await expect(dialog).toBeHidden();
-  // The page took the answer in: the focus is on its actions' heading.
-  await expect(page.getByRole("heading", { level: 2, name: "Acciones" })).toBeFocused();
+  // The page took the answer in. Phase 11, PR 0: sent back, nothing is left to the approver and the focus is on the
+  // request's title, described by its new status; resubmitted, the initiator can still cancel, so on «Acciones».
+  if (action === "Devolver") {
+    await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveAccessibleDescription("Estado: Devuelta");
+  } else {
+    await expect(page.getByRole("heading", { level: 2, name: "Acciones" })).toBeFocused();
+  }
 }
 
 /** A select of one notice's group on the preferences page, moved to `option` with the arrow keys. */

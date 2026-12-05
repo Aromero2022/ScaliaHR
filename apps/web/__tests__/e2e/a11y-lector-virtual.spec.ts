@@ -262,16 +262,23 @@ test.describe("lector virtual: aprobar como Sofía Méndez", () => {
         await expect(main.getByRole("heading", { level: 1 })).toHaveText("[e2e] Revisión con lector");
         await expect(main).toContainText(`Sobre ${person}`);
         await reader.take("abre la solicitud");
-        expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, [e2e] Revisión con lector, level 1"]);
+        expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, [e2e] Revisión con lector, Estado: Pendiente, level 1"]);
         expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Acciones, level 2"]);
       }
-      const actions = { phrase: "heading, Acciones, level 2", element: main.getByRole("heading", { name: "Acciones" }) };
+      /**
+       * Phase 11, PR 0: approved or rejected, no action is left; the focus goes to the request's title, and the reader
+       * says its new status there, as its description. The status stays on the page after the toast.
+       */
+      const title = (status: string) => ({
+        phrase: `heading, [e2e] Revisión con lector, Estado: ${status}, level 1`,
+        element: main.getByRole("heading", { level: 1 }),
+      });
 
       await open("Andrea Silva");
       expect(await reader.nextUntil(/^button, Aprobar$/)).toBe("button, Aprobar");
       const approved = await watchOrder(page, main.getByRole("button", { name: "Aprobar", exact: true }), APPROVED);
       expect((await reader.act())[0]).toBe("dialog, Aprobar la solicitud");
-      await confirm(reader, page, "Aprobar", APPROVED, approved, actions);
+      await confirm(reader, page, "Aprobar", APPROVED, approved, title("Aprobada"));
       await expect(main).toContainText("Aprobada");
 
       // Back to the inbox through the navigation, and the next request.
@@ -288,7 +295,7 @@ test.describe("lector virtual: aprobar como Sofía Méndez", () => {
       await reader.type("No procede.", async () => {
         await expect(page.getByRole("dialog").getByRole("textbox")).toHaveValue("No procede.");
       });
-      await confirm(reader, page, "Rechazar", REJECTED, rejected, actions);
+      await confirm(reader, page, "Rechazar", REJECTED, rejected, title("Rechazada"));
       await expect(main).toContainText("Rechazada");
       await expect(main, "the rejection's comment is in the request's log").toContainText("No procede.");
       saidOnce(reader, APPROVED);
