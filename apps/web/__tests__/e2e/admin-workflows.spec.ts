@@ -270,6 +270,26 @@ test.describe.serial("Workflows en Administración (D59, PR 6)", () => {
     }
   });
 
+  // Phase 11, PR 1 (D61): from the editor back to the list held in 7 of 12 tries before
+  // admin-center/workflows/loading.tsx. Six tries, each from the editor's page loaded in full: every one arrives.
+  test("del editor a la lista con su enlace, cada vez", async ({ browser }) => {
+    const admin = await signedIn(browser, "admin");
+    const { page } = admin;
+    try {
+      await openProtected(page, LIST);
+      const href = String(await page.getByRole("row").filter({ hasText: CODE }).getByRole("link").getAttribute("href"));
+      for (let attempt = 1; attempt <= 6; attempt++) {
+        await openProtected(page, href);
+        await page.getByRole("main").locator(`a[href="${LIST}"]`).first().click();
+        await page.waitForURL((u) => u.pathname === LIST, { timeout: 5_000 });
+        await expect(page.getByRole("row").filter({ hasText: CODE }), `vuelta ${attempt}`).toBeVisible();
+      }
+      expect(admin.problems()).toEqual([]);
+    } finally {
+      await admin.done();
+    }
+  });
+
   test("eliminar el borrador: la confirmación empieza en «Conservar» y lleva a la lista sin la versión", async ({ browser }) => {
     const admin = await signedIn(browser, "admin");
     const { page } = admin;
