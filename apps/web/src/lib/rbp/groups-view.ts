@@ -118,16 +118,20 @@ export async function loadGroupsView(): Promise<GroupsViewRead> {
   const [members, counts] = await Promise.all([
     staticIds.length === 0
       ? Promise.resolve({ data: [] as { group_id: string; user_id: string }[], error: null })
-      : readAll<{ group_id: string; user_id: string }>(async (from, to) => {
-          const { data, error } = await supabase
-            .from("group_members")
-            .select("group_id, user_id")
-            .in("group_id", staticIds)
-            .is("deleted_at", null)
-            .order("id")
-            .range(from, to);
-          return { data, error };
-        }),
+      : Promise.all(
+          chunks(staticIds).map((ids) =>
+            readAll<{ group_id: string; user_id: string }>(async (from, to) => {
+              const { data, error } = await supabase
+                .from("group_members")
+                .select("group_id, user_id")
+                .in("group_id", ids)
+                .is("deleted_at", null)
+                .order("id")
+                .range(from, to);
+              return { data, error };
+            }),
+          ),
+        ).then((parts) => ({ data: parts.flatMap((p) => p.data), error: firstError(...parts.map((p) => p.error)) })),
     Promise.all(
       groupRows
         .filter((g) => g.kind === "dynamic")

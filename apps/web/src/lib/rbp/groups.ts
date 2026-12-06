@@ -233,6 +233,7 @@ async function setCriteria(tx: Tx, scope: SessionScope, groupId: string, criteri
       : await tx.$queryRaw<{ pair: string }[]>`
           UPDATE public.permission_group_criteria SET deleted_at = now()
           WHERE tenant_id = ${scope.tenantId}::uuid AND id = ANY(${stale.map((c) => c.id)}::uuid[])
+            AND deleted_at IS NULL
           RETURNING ${PAIR_SQL} AS pair`;
   const have = new Set(live.map((c) => c.pair));
   const added = wanted.filter((p) => !have.has(p));
