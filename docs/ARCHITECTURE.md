@@ -9799,10 +9799,12 @@ migration through `20261206020000` applied.
   `ec.manage_compensation` for `ec_compensation`, `ec.manage_employees` for
   `ec_job_information` and `ec_personal_information`. A subject equal to the
   caller is refused on `ec_compensation` and `ec_job_information` unless the
-  caller passes `is_tenant_admin()`. Every refusal is the same 42501 («Not
-  authorized to write … for this person»), so a refusal does not say whether
-  the person exists. The column checks, the close and the insert are as
-  before. EXECUTE: `authenticated` only.
+  caller passes `is_tenant_admin()`. Every authorization refusal is the same
+  42501 («Not authorized to write … for this person»), so a refusal does not
+  say whether the person exists; a table or column outside the closed lists
+  is 22023, as before. The column checks, the close and the insert are as
+  before. EXECUTE: `authenticated`, and `prisma_app` as before (it has no JWT,
+  so `current_app_user_id()` is NULL and every call is refused).
 - **The six RESTRICTIVE policies** (`20261206020000_d63_ec_tenants_policies_rbp.sql`)
   ask the same keys through `rbp_visible_user_ids(key, 'edit')`; the four of
   `ec_compensation` and `ec_job_information` also the same self rule (the two
