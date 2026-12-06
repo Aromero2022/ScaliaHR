@@ -9879,6 +9879,24 @@ migration through `20261206020000` applied.
 - **Left for PR 2a and PR 2b:** the `all_reports` and `group` populations,
   the catalog, the soft-delete conversions, the guards and the three tools.
 
+### Built in PR 2a (in progress, #113)
+
+Checked against the local database after `supabase db reset` with every
+migration through `20261207001000` applied. Completed as the PR goes.
+
+- **`rbp_admin` lives in the token until it is refreshed.** The claim comes
+  from `rbp_holds_admin_permission`, which since `20261207001000` reads the
+  catalog (`category = 'admin'`) instead of the list PR 2c wrote, and
+  filters `deleted_at` on members, grants, permissions, roles and groups (it
+  and `custom_access_token_hook` are the seventh direct reader).
+  An administrator permission granted now forces MFA enrollment from the next
+  token, not from the next request; one revoked now stops forcing it from the
+  next token. The token lives at most `jwt_expiry` (900 s). Nothing depends on
+  the claim being fresh: `/admin-center` asks AAL2 of anyone under it, and
+  every Server Action that needs it asks AAL2 itself.
+  `rbp-admin-claim.test.ts` fails if a catalog administrator key does not
+  turn the claim on, or a user key does.
+
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 
 **Status:** Accepted (temporary). Registered 2026-11-02.
