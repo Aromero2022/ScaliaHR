@@ -10446,6 +10446,71 @@ ROADMAP under PR 3 without renumbering anything:
    back, `enabled` keeps the tenant's last choice, as point 3 of the
    proposal says.
 
+### Implementation (Phase 11 PR 3a, #115, 2026-12-06)
+
+What PR 3a built in the database, against the local stack:
+
+- **Schema.** `public.tenant_module`, an enum of the twelve modules (its own
+  migration, `20261209000100`). `tenant_modules (tenant_id, module,
+  licensed, enabled, license_note, created_at, updated_at, updated_by)`, key
+  `(tenant_id, module)`, composite FK of `updated_by` to `users`, and
+  `CHECK (module <> 'ec' OR enabled)`. No row means never licensed.
+  `tenant_module_dependencies (module, requires)`, empty, as decided.
+  ENABLE + FORCE RLS on both.
+- **Privileges.** No app role inserts or deletes in `tenant_modules`
+  (RESTRICTIVE `no_hard_delete_authenticated` as the second lock).
+  `prisma_app` holds `UPDATE (enabled)` only, under the policy
+  `tenant_modules_update` (the session's tenant and
+  `admin.manage_modules` edit); `authenticated` and `prisma_app` read with
+  view or edit; `service_role` reads, as it reads every table, and writes
+  nothing. No app role writes `tenant_module_dependencies`.
+- **The guard** (`tenant_modules_guard`, BEFORE INSERT OR UPDATE): only
+  the platform (`rbp_writer_is_platform()`, the session user `postgres` or
+  `supabase_admin`) licenses, inserts or writes `license_note`
+  (`module.license_platform_only`); a first license starts licensed and
+  enabled (`module.first_license_starts_on`); a module without its license
+  is never switched on (`module.not_licensed`); tenant, module and creation
+  are frozen (`module.identity_frozen`); the dependencies are checked both
+  ways with `module.requires_inactive` and `module.required_by_active`,
+  naming the modules in DETAIL, under a lock on the tenant's row.
+- **The effective value.** `tenant_modules_effective()` is licensed AND
+  enabled AND every requirement effective, to a fixed point;
+  `tenant_modules_apply()` writes it into `tenants.is_*_active` after each
+  change of a row, in the same transaction, and after any change to the
+  dependency list, for every tenant. `tenants_module_flags_guard` refuses
+  any write of `is_*_active` that is not that value
+  (`module.flags_derived`), from the app, migrations or the seed alike; the
+  column grants of `tenants` leave those columns out for `prisma_app` and
+  `service_role`. A new tenant gets its EC row from
+  `tenants_add_base_module`.
+- **The platform as an actor.** `audit_logs.actor_kind` (`user` with the
+  user's id, `platform` with none; one CHECK holds the pair),
+  `audit_logs_actor_guard` and `platform_write_audit_log()`, SECURITY
+  DEFINER, executable by its owner alone.
+- **Every SECURITY DEFINER function** has an empty `search_path` and no
+  EXECUTE for PUBLIC, anon, authenticated, service_role or `prisma_app`.
+- **Backfill.** Every module a tenant had on became licensed and enabled,
+  EC always; the migration stops if a tenant had EC off. No effective value
+  changes (`tenant-modules-backfill.test.ts` runs the block).
+- **The key.** `admin.manage_modules` (view, edit) is in the catalog from
+  PR 3a, not 3b as first proposed, because the policies of `tenant_modules`
+  ask for it; it is seeded with edit to Owner and HR Administrator in every
+  tenant, `seed.sql` and `createTenant`. Its tool comes in PR 3b.
+- **The platform's tool.** `scripts/platform-license.mjs` (zod arguments,
+  local database only): the license and `LICENSE_CHANGED` in one
+  transaction; `--cascade` switches the dependents off first, each with a
+  platform `MODULE_DEACTIVATED`. `createTenant` licenses EC and the chosen
+  modules with `LICENSE_CHANGED` (`cause: tenant_created`); `seed.sql` and
+  `load/seed.mjs` write `tenant_modules`.
+- **Tests against the local database:** `tenant-modules.test.ts`,
+  `tenant-modules-backfill.test.ts`, `platform-license.test.ts` and
+  `create-tenant.test.ts`; the tests that wrote the flags directly use
+  `helpers/modules.ts` with the same assertions.
+- **Still EC by the database only.** The platform can take EC's license
+  away (`licensed = false`) at the database level, which the tests use to
+  turn EC off; the script refuses it. Reading the modules without the cache
+  between requests is PR 3c.
+
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 
 **Status:** Accepted (temporary). Registered 2026-11-02.
