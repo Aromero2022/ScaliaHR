@@ -505,9 +505,9 @@ BEGIN
   IF NOT EXISTS (
     SELECT 1
     FROM public.role_grants rg
-    JOIN public.permission_roles pr ON pr.id = rg.role_id AND pr.is_admin_role
-    JOIN public.group_members gm ON gm.group_id = rg.granted_group_id
-    WHERE rg.tenant_id = v_tenant
+    JOIN public.permission_roles pr ON pr.id = rg.role_id AND pr.is_admin_role AND pr.deleted_at IS NULL
+    JOIN public.group_members gm ON gm.group_id = rg.granted_group_id AND gm.deleted_at IS NULL
+    WHERE rg.tenant_id = v_tenant AND rg.deleted_at IS NULL
   ) THEN
     RAISE EXCEPTION 'seed.sql: no admin role grant with group members in acme-corp';
   END IF;

@@ -70,9 +70,10 @@ async function Hub({ tools }: { tools: readonly AdminToolView[] }) {
 async function Summary() {
   const supabase = await createClient();
   const [rolesRes, groupsRes, permsRes, usersRes] = await Promise.all([
-    supabase.from("permission_roles").select("id, name, is_admin_role", { count: "exact", head: true }),
-    supabase.from("permission_groups").select("id", { count: "exact", head: true }),
-    supabase.from("role_permissions").select("id", { count: "exact", head: true }),
+    // D63: deactivated roles, groups and permissions are not counted.
+    supabase.from("permission_roles").select("id, name, is_admin_role", { count: "exact", head: true }).is("deleted_at", null),
+    supabase.from("permission_groups").select("id", { count: "exact", head: true }).is("deleted_at", null),
+    supabase.from("role_permissions").select("id", { count: "exact", head: true }).is("deleted_at", null),
     supabase.from("users").select("id", { count: "exact", head: true }),
   ]);
   // D45: the summary shows its own error.

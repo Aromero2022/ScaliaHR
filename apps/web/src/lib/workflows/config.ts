@@ -580,8 +580,9 @@ export async function loadWorkflow(definitionId: string): Promise<Load<WorkflowD
       .eq("definition_id", definitionId)
       .is("deleted_at", null)
       .order("position"),
-    supabase.from("permission_roles").select("id, name").order("name"),
-    supabase.from("permission_groups").select("id, name").order("name"),
+    // D63: a deactivated role or group is not offered.
+    supabase.from("permission_roles").select("id, name").is("deleted_at", null).order("name"),
+    supabase.from("permission_groups").select("id, name").is("deleted_at", null).order("name"),
   ]);
   if (head.error) return fail("workflow_config.detail", head.error);
   if (!head.data) return { data: null, error: null };

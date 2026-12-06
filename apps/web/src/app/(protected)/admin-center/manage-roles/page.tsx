@@ -41,11 +41,16 @@ export default async function ManageRolesPage() {
        permissions:role_permissions(permission_key, action),
        grants:role_grants(id, target_population, granted_group:permission_groups!role_grants_granted_group_id_fkey(name))`
     )
+    // D63: a deactivated role, permission or grant is not shown.
+    .is("deleted_at", null)
+    .is("permissions.deleted_at", null)
+    .is("grants.deleted_at", null)
     .order("name");
 
   const { data: groups, error: groupsError } = await supabase
     .from("permission_groups")
     .select("id, name, description")
+    .is("deleted_at", null)
     .order("name");
 
   // D45: the two lists are independent; each shows its own error.

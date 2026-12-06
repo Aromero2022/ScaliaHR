@@ -52,11 +52,11 @@ async function cloneRbp(db, tenantId) {
   const { rows } = await db.query(
     `WITH g AS (
        INSERT INTO public.permission_groups (tenant_id, name)
-       SELECT $2, name FROM public.permission_groups WHERE tenant_id = $1
+       SELECT $2, name FROM public.permission_groups WHERE tenant_id = $1 AND deleted_at IS NULL
        RETURNING id, name
      ), r AS (
        INSERT INTO public.permission_roles (tenant_id, name, description, is_admin_role)
-       SELECT $2, name, description, is_admin_role FROM public.permission_roles WHERE tenant_id = $1
+       SELECT $2, name, description, is_admin_role FROM public.permission_roles WHERE tenant_id = $1 AND deleted_at IS NULL
        RETURNING id, name
      ), p AS (
        INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action)
@@ -64,7 +64,7 @@ async function cloneRbp(db, tenantId) {
        FROM public.role_permissions rp
        JOIN public.permission_roles tr ON tr.id = rp.role_id
        JOIN r ON r.name = tr.name
-       WHERE rp.tenant_id = $1
+       WHERE rp.tenant_id = $1 AND rp.deleted_at IS NULL AND tr.deleted_at IS NULL
        RETURNING 1
      ), gr AS (
        INSERT INTO public.role_grants (tenant_id, role_id, granted_group_id, target_population)
@@ -74,7 +74,7 @@ async function cloneRbp(db, tenantId) {
        JOIN public.permission_groups tg ON tg.id = rg.granted_group_id
        JOIN r ON r.name = tr.name
        JOIN g ON g.name = tg.name
-       WHERE rg.tenant_id = $1
+       WHERE rg.tenant_id = $1 AND rg.deleted_at IS NULL AND tr.deleted_at IS NULL AND tg.deleted_at IS NULL
        RETURNING 1
      )
      SELECT (SELECT count(*) FROM p) AS permissions, (SELECT count(*) FROM gr) AS grants,

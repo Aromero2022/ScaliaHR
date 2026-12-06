@@ -66,8 +66,9 @@ FROM public.users u
 JOIN public.role_grants rg
   ON rg.tenant_id = u.tenant_id
 JOIN public.permission_roles pr
-  ON pr.id = rg.role_id AND pr.tenant_id = rg.tenant_id
+  ON pr.id = rg.role_id AND pr.tenant_id = rg.tenant_id AND pr.deleted_at IS NULL
 WHERE u.auth_uid = :'owner_id'::uuid
+  AND rg.deleted_at IS NULL
   AND lower(pr.name) = 'owner'
 ON CONFLICT (group_id, user_id) WHERE deleted_at IS NULL DO NOTHING;
 
@@ -78,8 +79,9 @@ FROM public.users u
 JOIN public.role_grants rg
   ON rg.tenant_id = u.tenant_id
 JOIN public.permission_roles pr
-  ON pr.id = rg.role_id AND pr.tenant_id = rg.tenant_id
+  ON pr.id = rg.role_id AND pr.tenant_id = rg.tenant_id AND pr.deleted_at IS NULL
 WHERE u.auth_uid = :'owner_id'::uuid
+  AND rg.deleted_at IS NULL
   AND lower(pr.name) LIKE 'employee%'
 ON CONFLICT (group_id, user_id) WHERE deleted_at IS NULL DO NOTHING;
 
