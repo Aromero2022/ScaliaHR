@@ -106,28 +106,42 @@ describe("applyLicense (D64)", () => {
         entity_id: "rcm",
         actor_kind: "platform",
         user_id: null,
-        diff: { module: "rcm", before: null, after: { licensed: true, enabled: true }, note: "contrato" },
+        diff: { module: "rcm", before: null, after: { licensed: true, enabled: true }, note: "contrato", previous_note: null },
       },
     ]);
   });
 
   it("a license already held changes nothing and writes nothing", async () => {
-    expect(await applyLicense(platform, args({ module: "rcm", grant: true }))).toEqual({ changed: false, switchedOff: [] });
+    expect(await applyLicense(platform, args({ module: "rcm", grant: true, note: "otra" }))).toEqual({
+      changed: false,
+      switchedOff: [],
+      reason: "already_licensed",
+    });
+    expect(await row("rcm")).toMatchObject({ license_note: "contrato" });
     expect(await audit()).toHaveLength(1);
   });
 
   it("a license taken away and given back keeps the tenant's last choice", async () => {
     await db.query("UPDATE public.tenant_modules SET enabled = false WHERE tenant_id = $1 AND module = 'rcm'", [tenant.id]);
     expect(await applyLicense(platform, args({ module: "rcm", revoke: true }))).toEqual({ changed: true, switchedOff: [] });
-    expect(await row("rcm")).toMatchObject({ licensed: false, enabled: false });
-    expect(await applyLicense(platform, args({ module: "rcm", revoke: true }))).toEqual({ changed: false, switchedOff: [] });
+    // A revoke without a note keeps the row's note.
+    expect(await row("rcm")).toEqual({ licensed: false, enabled: false, license_note: "contrato" });
+    expect(await applyLicense(platform, args({ module: "rcm", revoke: true }))).toEqual({ changed: false, switchedOff: [], reason: "not_licensed" });
+    expect(await applyLicense(platform, args({ module: "wfa", revoke: true }))).toEqual({ changed: false, switchedOff: [], reason: "not_licensed" });
     expect(await applyLicense(platform, args({ module: "rcm", grant: true }))).toEqual({ changed: true, switchedOff: [] });
     expect(await row("rcm")).toMatchObject({ licensed: true, enabled: false });
     expect(await flag("rcm")).toBe(false);
     const entries = await audit();
     expect(entries.slice(1).map((e) => e.diff)).toEqual([
-      { module: "rcm", before: { licensed: true, enabled: false }, after: { licensed: false, enabled: false }, note: null, switched_off: [] },
-      { module: "rcm", before: { licensed: false, enabled: false }, after: { licensed: true, enabled: false }, note: null },
+      {
+        module: "rcm",
+        before: { licensed: true, enabled: false },
+        after: { licensed: false, enabled: false },
+        note: null,
+        previous_note: "contrato",
+        switched_off: [],
+      },
+      { module: "rcm", before: { licensed: false, enabled: false }, after: { licensed: true, enabled: false }, note: null, previous_note: "contrato" },
     ]);
     await db.query("UPDATE public.tenant_modules SET enabled = true WHERE tenant_id = $1 AND module = 'rcm'", [tenant.id]);
   });

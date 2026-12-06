@@ -21,8 +21,9 @@
 --    disagrees with tenant_modules, from any role, migrations and the seed
 --    included (D12 as changed by D64).
 --
--- No app role holds DELETE on tenant_modules or its dependencies; no row is
--- ever deleted (a license taken away is licensed = false).
+-- No app role holds DELETE on tenant_modules or its dependencies; no app role
+-- deletes a row (a license taken away is licensed = false). A tenant's rows go
+-- only with the tenant (ON DELETE CASCADE) or a platform restore.
 
 -- ─── 1. Tables ─────────────────────────────────────────────────────────────
 
@@ -38,8 +39,9 @@ CREATE TABLE public.tenant_modules (
   PRIMARY KEY (tenant_id, module),
   CONSTRAINT tenant_modules_updated_by_fkey FOREIGN KEY (tenant_id, updated_by)
     REFERENCES public.users(tenant_id, id),
-  -- EC is the base module: the tenant cannot switch it off (D64, decision 2).
-  CONSTRAINT tenant_modules_ec_enabled CHECK (module <> 'ec' OR enabled),
+  -- EC is the base module: the tenant cannot switch it off, and its license is
+  -- a condition of having a tenant, so no one takes it away (D64, decision 2).
+  CONSTRAINT tenant_modules_ec_enabled CHECK (module <> 'ec' OR (licensed AND enabled)),
   CONSTRAINT tenant_modules_license_note_len CHECK (license_note IS NULL OR length(license_note) <= 500)
 );
 
@@ -148,8 +150,12 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  e public.tenant_module[] := public.tenant_modules_effective(p_tenant_id);
+  e public.tenant_module[];
 BEGIN
+  -- The tenant's lock first, so the value computed is the one written even
+  -- when a switch commits meanwhile (the guard takes the same lock).
+  PERFORM 1 FROM public.tenants t WHERE t.id = p_tenant_id FOR NO KEY UPDATE;
+  e := public.tenant_modules_effective(p_tenant_id);
   UPDATE public.tenants t SET
     is_ec_active       = 'ec'       = ANY (e),
     is_pmgm_active     = 'pmgm'     = ANY (e),
@@ -222,7 +228,9 @@ BEGIN
 
   -- One writer of a tenant's modules at a time, so two switches cannot each
   -- pass the dependency check against the other's old state.
-  PERFORM 1 FROM public.tenants t WHERE t.id = NEW.tenant_id FOR UPDATE;
+  -- NO KEY UPDATE: it serializes the writers of the tenant's modules without
+  -- blocking the inserts of other tables that reference the tenant.
+  PERFORM 1 FROM public.tenants t WHERE t.id = NEW.tenant_id FOR NO KEY UPDATE;
 
   IF v_on AND NOT v_was_on THEN
     SELECT string_agg(d.requires::text, ', ' ORDER BY d.requires) INTO v_names
@@ -270,7 +278,8 @@ CREATE TRIGGER tenant_modules_derive
   FOR EACH ROW EXECUTE FUNCTION public.tenant_modules_derive();
 
 -- A dependency added or removed by a migration changes what is effective in
--- every tenant at once.
+-- every tenant at once. A cycle is refused: its modules could only be on
+-- together, and none could be switched on alone.
 CREATE FUNCTION public.tenant_module_dependencies_derive()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -279,7 +288,20 @@ SET search_path = ''
 AS $$
 DECLARE
   v_tenant uuid;
+  v_cycle  text;
 BEGIN
+  WITH RECURSIVE reach(module, requires) AS (
+    SELECT d.module, d.requires FROM public.tenant_module_dependencies d
+    UNION
+    SELECT r.module, d.requires FROM reach r
+    JOIN public.tenant_module_dependencies d ON d.module = r.requires
+  )
+  SELECT string_agg(DISTINCT r.module::text, ', ') INTO v_cycle
+  FROM reach r WHERE r.module = r.requires;
+  IF v_cycle IS NOT NULL THEN
+    RAISE EXCEPTION USING ERRCODE = '23514', MESSAGE = 'module.dependency_cycle', DETAIL = v_cycle;
+  END IF;
+
   FOR v_tenant IN SELECT t.id FROM public.tenants t ORDER BY t.id LOOP
     PERFORM public.tenant_modules_apply(v_tenant);
   END LOOP;
@@ -288,7 +310,7 @@ END;
 $$;
 
 CREATE TRIGGER tenant_module_dependencies_derive
-  AFTER INSERT OR UPDATE OR DELETE ON public.tenant_module_dependencies
+  AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON public.tenant_module_dependencies
   FOR EACH STATEMENT EXECUTE FUNCTION public.tenant_module_dependencies_derive();
 
 -- ─── 4. Backfill: today's flags become licenses, with no effective change ──
@@ -331,6 +353,19 @@ CROSS JOIN LATERAL (VALUES
 ) AS m(module, active)
 WHERE m.active
 ON CONFLICT (tenant_id, module) DO NOTHING;
+
+DO $$
+DECLARE
+  v_missing text;
+BEGIN
+  SELECT string_agg(t.id::text, ', ' ORDER BY t.id) INTO v_missing
+  FROM public.tenants t
+  WHERE NOT EXISTS (SELECT 1 FROM public.tenant_modules tm WHERE tm.tenant_id = t.id AND tm.module = 'ec');
+  IF v_missing IS NOT NULL THEN
+    RAISE EXCEPTION 'D64: these tenants have no EC row after the backfill: %', v_missing;
+  END IF;
+END;
+$$;
 -- backfill:end
 
 -- ─── 5. The guard on tenants and EC for every new tenant ───────────────────

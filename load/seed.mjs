@@ -163,6 +163,7 @@ async function seedTenant(db, supabaseUrl, serviceKey, spec) {
   const { rows: [{ licensing }] } = await db.query(
     "SELECT to_regclass('public.tenant_modules') IS NOT NULL AS licensing",
   );
+  if (!licensing) console.warn("seed: no tenant_modules in this database (main before D64); writing the module flags directly");
   const { rows } = licensing
     ? await db.query(`INSERT INTO public.tenants (name, slug) VALUES ($1, $2) RETURNING id`, [spec.name, spec.slug])
     : await db.query(
@@ -174,7 +175,7 @@ async function seedTenant(db, supabaseUrl, serviceKey, spec) {
   if (licensing) {
     await db.query(
       `INSERT INTO public.tenant_modules (tenant_id, module)
-       SELECT $1, m::public.tenant_module FROM unnest(ARRAY['pmgm', 'tih']) AS m`,
+       SELECT $1::uuid, m::public.tenant_module FROM unnest(ARRAY['pmgm', 'tih']) AS m`,
       [tenantId],
     );
   }

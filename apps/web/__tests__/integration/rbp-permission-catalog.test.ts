@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld, type TestTenant } from "./helpers/world";
-import { modulesFromFlags, setModules } from "./helpers/modules";
+import { forceEcFlag, modulesFromFlags, setModules } from "./helpers/modules";
 import { messages } from "@/lib/i18n/es-MX";
 import { PERMISSION_MODULE_MAP } from "@/lib/authz/can";
 import { ADMIN_TOOLS } from "@/lib/admin-center/tools";
@@ -139,7 +139,9 @@ describe("the RBP permission catalog (D63, PR 2a)", () => {
     await db.query("BEGIN");
     try {
       // Every rented module off: only the platform's keys stay on.
-      await setModules(db, tenant.id, modulesFromFlags(Object.values(PERMISSION_MODULE_MAP), () => false));
+      const switchable = Object.values(PERMISSION_MODULE_MAP).filter((c) => c !== "is_ec_active");
+      await setModules(db, tenant.id, modulesFromFlags(switchable, () => false));
+      await forceEcFlag(db, tenant.id, false); // D64: EC never goes off; forced for this reader test, rolled back.
       for (const row of rows) {
         const prefix = row.key.split(".")[0];
         const { rows: active } = await db.query<{ on: boolean }>("SELECT public.rbp_module_active($1, $2) AS on", [tenant.id, row.key]);

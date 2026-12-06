@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import pg from "pg";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
-import { setModules, type TenantModule } from "./helpers/modules";
+import { setModules, TENANT_MODULES, type TenantModule } from "./helpers/modules";
+import { MODULES as SCRIPT_MODULES } from "../../../../scripts/platform-license.mjs";
 
 /**
  * D64, Phase 11 PR 3a: the platform's license and the tenant's switch, held
@@ -27,6 +28,7 @@ vi.mock("react", async () => {
 vi.mock("next/cache", () => ({ unstable_cache: (fn: () => unknown) => fn, revalidateTag: vi.fn() }));
 
 const { can, PERMISSION_MODULE_MAP } = await import("@/lib/authz/can");
+const { MODULE_FLAG_KEYS } = await import("@/lib/tenant/module-flags");
 
 const db = new pg.Client({ connectionString: env.dbUrl });
 await db.connect();
@@ -197,12 +199,43 @@ describe("tenant_modules: the tenant's switch (D64)", () => {
     expect(await flag(db, b.id, "pmgm")).toBe(true);
   });
 
-  it("EC never goes off, whoever asks", async () => {
+  it("an administrator cannot license, insert or switch another tenant's modules through the Data API, and B's flags do not move", async () => {
+    const before = (await db.query("SELECT * FROM public.tenant_module_flags($1)", [b.id])).rows;
+    const licensed = await a.admin.client.from("tenant_modules").update({ licensed: false }).eq("tenant_id", b.id);
+    expect(licensed.error?.code).toBe("42501");
+    const inserted = await a.admin.client.from("tenant_modules").insert({ tenant_id: b.id, module: "rcm" });
+    expect(inserted.error?.code).toBe("42501");
+    const read = await a.admin.client.from("tenant_modules").select("module").eq("tenant_id", b.id);
+    expect(read.error).toBeNull();
+    expect(read.data).toEqual([]);
+    // A switch in A, committed, changes nothing in B.
+    await app.query("BEGIN");
+    await app.query("SELECT set_config('request.jwt.claims', $1, true)", [claimsOf(a.admin)]);
+    await app.query("UPDATE public.tenant_modules SET enabled = false WHERE module = 'tih'");
+    await app.query("COMMIT");
+    try {
+      expect(await flag(db, a.id, "tih")).toBe(false);
+      expect((await db.query("SELECT * FROM public.tenant_module_flags($1)", [b.id])).rows).toEqual(before);
+    } finally {
+      await db.query("UPDATE public.tenant_modules SET enabled = true WHERE tenant_id = $1 AND module = 'tih'", [a.id]);
+    }
+  });
+
+  it("EC never goes off, by switch or by license, whoever asks", async () => {
     await asApp(a.admin, async () => {
       expect(await failure(app, "UPDATE public.tenant_modules SET enabled = false WHERE tenant_id = $1 AND module = 'ec'", [a.id])).toMatchObject({ code: "23514" });
+      expect(await failure(app, "UPDATE public.tenant_modules SET licensed = false WHERE tenant_id = $1 AND module = 'ec'", [a.id])).toMatchObject({ code: "42501" });
     });
+    const viaApi = await a.admin.client.from("tenant_modules").update({ licensed: false }).eq("module", "ec");
+    expect(viaApi.error?.code).toBe("42501");
+    const viaService = await world.svc.from("tenant_modules").update({ licensed: false }).eq("tenant_id", a.id).eq("module", "ec");
+    expect(viaService.error?.code).toBe("42501");
     await asPlatform(async () => {
       expect(await failure(db, "UPDATE public.tenant_modules SET enabled = false WHERE tenant_id = $1 AND module = 'ec'", [a.id])).toMatchObject({ code: "23514" });
+      expect(await failure(db, "UPDATE public.tenant_modules SET licensed = false WHERE tenant_id = $1 AND module = 'ec'", [a.id])).toMatchObject({
+        code: "23514",
+        message: expect.stringContaining("tenant_modules_ec_enabled"),
+      });
     });
     expect(await flag(db, a.id, "ec")).toBe(true);
   });
@@ -310,6 +343,48 @@ describe("module dependencies (D64), with a test list in a rolled-back transacti
     });
   });
 
+  it("follows a chain of requirements to its end, and refuses only the module a switched-on one requires directly", async () => {
+    await asPlatform(async () => {
+      // onb requires comp, comp requires pmgm.
+      await db.query("INSERT INTO public.tenant_module_dependencies (module, requires) VALUES ('comp', 'pmgm'), ('onb', 'comp')");
+      await db.query("INSERT INTO public.tenant_modules (tenant_id, module) VALUES ($1, 'comp')", [a.id]);
+      await db.query("INSERT INTO public.tenant_modules (tenant_id, module) VALUES ($1, 'onb')", [a.id]);
+      expect([await flag(db, a.id, "comp"), await flag(db, a.id, "onb")]).toEqual([true, true]);
+
+      expect(await failure(db, "UPDATE public.tenant_modules SET enabled = false WHERE tenant_id = $1 AND module = 'pmgm'", [a.id])).toMatchObject({
+        message: "module.required_by_active",
+        detail: "comp",
+      });
+      expect(await failure(db, "UPDATE public.tenant_modules SET enabled = false WHERE tenant_id = $1 AND module = 'comp'", [a.id])).toMatchObject({
+        message: "module.required_by_active",
+        detail: "onb",
+      });
+
+      // pmgm's license taken away in b, where nothing required it yet: the whole chain goes with it once it does.
+      await db.query("INSERT INTO public.tenant_modules (tenant_id, module) VALUES ($1, 'comp'), ($1, 'onb')", [b.id]);
+      await db.query("DELETE FROM public.tenant_module_dependencies");
+      await db.query("UPDATE public.tenant_modules SET licensed = false WHERE tenant_id = $1 AND module = 'pmgm'", [b.id]);
+      expect([await flag(db, b.id, "comp"), await flag(db, b.id, "onb")]).toEqual([true, true]);
+      await db.query("INSERT INTO public.tenant_module_dependencies (module, requires) VALUES ('comp', 'pmgm'), ('onb', 'comp')");
+      expect([await flag(db, b.id, "pmgm"), await flag(db, b.id, "comp"), await flag(db, b.id, "onb")]).toEqual([false, false, false]);
+      const { rows } = await db.query("SELECT module::text FROM public.tenant_modules WHERE tenant_id = $1 AND licensed AND enabled AND module IN ('comp', 'onb') ORDER BY 1", [b.id]);
+      expect(rows).toEqual([{ module: "comp" }, { module: "onb" }]);
+    });
+  });
+
+  it("refuses a cycle of requirements, and a module that requires itself", async () => {
+    await asPlatform(async () => {
+      expect(
+        await failure(db, "INSERT INTO public.tenant_module_dependencies (module, requires) VALUES ('sdm', 'pmgm'), ('pmgm', 'sdm')"),
+      ).toMatchObject({ code: "23514", message: "module.dependency_cycle", detail: "pmgm, sdm" });
+      expect(
+        await failure(db, "INSERT INTO public.tenant_module_dependencies (module, requires) VALUES ('sdm', 'pmgm'), ('pmgm', 'comp'), ('comp', 'sdm')"),
+      ).toMatchObject({ message: "module.dependency_cycle" });
+      expect(await failure(db, "INSERT INTO public.tenant_module_dependencies (module, requires) VALUES ('sdm', 'sdm')")).toMatchObject({ code: "23514" });
+      expect((await db.query("SELECT count(*)::int AS n FROM public.tenant_module_dependencies")).rows).toEqual([{ n: 0 }]);
+    });
+  });
+
   it("is read by the app roles and written by none", async () => {
     await asApp(a.admin, async () => {
       expect(await failure(app, "INSERT INTO public.tenant_module_dependencies (module, requires) VALUES ('sdm', 'pmgm')")).toMatchObject({ code: "42501" });
@@ -359,6 +434,44 @@ describe("one effective value: can(), rbp_module_active() and tenant_module_flag
       await setModules(db, a.id, { [module]: true });
       expect(await views(module, key, action), `${module} back on`).toEqual(all(true));
     }
+  });
+});
+
+describe("one effective value for every module (D64)", () => {
+  it("tenant_module_flags(), rbp_module_active() and tenant_modules_effective() agree on all twelve modules, a requirement off included", async () => {
+    await asPlatform(async () => {
+      // sdm licensed and on, but it requires pmgm, which the tenant switched off: sdm is not effective.
+      await db.query("INSERT INTO public.tenant_modules (tenant_id, module) VALUES ($1, 'sdm'), ($1, 'rcm')", [a.id]);
+      await db.query("UPDATE public.tenant_modules SET enabled = false WHERE tenant_id = $1 AND module = 'pmgm'", [a.id]);
+      await db.query("INSERT INTO public.tenant_module_dependencies (module, requires) VALUES ('sdm', 'pmgm')");
+      const { rows: stored } = await db.query("SELECT licensed, enabled FROM public.tenant_modules WHERE tenant_id = $1 AND module = 'sdm'", [a.id]);
+      expect(stored).toEqual([{ licensed: true, enabled: true }]);
+
+      const { rows: flags } = await db.query<Record<string, boolean>>("SELECT * FROM public.tenant_module_flags($1)", [a.id]);
+      const { rows: eff } = await db.query<{ e: string[] }>("SELECT public.tenant_modules_effective($1)::text[] AS e", [a.id]);
+      // lms: licensed by "a module without its license cannot be switched on", above.
+      const expected: Record<string, boolean> = { ec: true, pmgm: false, sdm: false, rcm: true, lms: true, tih: true };
+      for (const m of TENANT_MODULES) {
+        const on = expected[m] ?? false;
+        expect(flags[0][`is_${m}_active`], `${m} flag`).toBe(on);
+        expect(eff[0].e.includes(m), `${m} effective`).toBe(on);
+      }
+      for (const [prefix, column] of Object.entries(PERMISSION_MODULE_MAP)) {
+        const { rows } = await db.query<{ on: boolean }>("SELECT public.rbp_module_active($1, $2) AS on", [a.id, `${prefix}.key`]);
+        expect(rows[0].on, prefix).toBe(flags[0][column]);
+      }
+    });
+  });
+
+  it("names the same twelve modules in the enum, the flags, the platform's script and the tests", async () => {
+    const { rows } = await db.query<{ label: string }>(
+      "SELECT enumlabel AS label FROM pg_enum WHERE enumtypid = 'public.tenant_module'::regtype ORDER BY enumsortorder",
+    );
+    const labels = rows.map((r) => r.label);
+    expect(labels).toHaveLength(12);
+    expect([...SCRIPT_MODULES]).toEqual(labels);
+    expect([...TENANT_MODULES]).toEqual(labels);
+    expect([...MODULE_FLAG_KEYS].sort()).toEqual(labels.map((m) => `is_${m}_active`).sort());
   });
 });
 

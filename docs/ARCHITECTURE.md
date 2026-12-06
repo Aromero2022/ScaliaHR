@@ -10506,10 +10506,22 @@ What PR 3a built in the database, against the local stack:
   `tenant-modules-backfill.test.ts`, `platform-license.test.ts` and
   `create-tenant.test.ts`; the tests that wrote the flags directly use
   `helpers/modules.ts` with the same assertions.
-- **Still EC by the database only.** The platform can take EC's license
-  away (`licensed = false`) at the database level, which the tests use to
-  turn EC off; the script refuses it. Reading the modules without the cache
-  between requests is PR 3c.
+- **EC in the database.** `CHECK (module <> 'ec' OR (licensed AND enabled))`:
+  no one, the platform included, switches EC off or takes its license away
+  (decision 2); the script refuses it before the database does. Tests of the
+  flag's readers (`can()`, `rbp_module_active`, RLS) with EC off force
+  `is_ec_active` past the guard inside the test (`forceEcFlag`), the one state
+  the database otherwise never reaches.
+- **Dependencies.** A cycle (and a module that requires itself) is refused
+  (`module.dependency_cycle`); the derivation also runs after a TRUNCATE of
+  the list. The tenant's row is locked `FOR NO KEY UPDATE` before the
+  effective value is computed, so writers of a tenant's modules are
+  serialized without blocking other tables' inserts for that tenant.
+- **Notes.** A grant or revoke without `--note` keeps the row's note; the
+  audit entry carries the new note and the previous one. A command that
+  changes nothing says why (`already_licensed`, `not_licensed`) and writes no
+  audit entry.
+- Reading the modules without the cache between requests is PR 3c.
 
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 

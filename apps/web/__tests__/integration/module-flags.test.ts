@@ -62,8 +62,8 @@ describe("module flags", () => {
     const tenantA = await world.createTenant();
     const tenantB = await world.createTenant();
 
-    // Disable a flag on tenant B to make it distinguishable
-    await setModules(db, tenantB.id, { ec: false });
+    // Disable a flag on tenant B to make it distinguishable (D64: EC never goes off).
+    await setModules(db, tenantB.id, { tih: false });
 
     // Tenant A's admin reads tenants: should see only their own tenant
     const { data: rowsA, error: errA } = await tenantA.admin.client
@@ -149,12 +149,13 @@ describe("module flags", () => {
 
   it("route guard allows unguarded routes regardless of flags", async () => {
     const tenant = await world.createTenant();
-    await setModules(db, tenant.id, { ec: false, pmgm: false });
+    await setModules(db, tenant.id, { pmgm: false });
     const { rows } = await db.query(
       `SELECT ${MODULE_FLAG_KEYS.join(", ")} FROM public.tenants WHERE id = $1`,
       [tenant.id],
     );
-    const flags = toModuleFlags(rows[0] as Record<string, unknown>);
+    // D64: the database never has EC off; the guard still gets every flag off here.
+    const flags = { ...toModuleFlags(rows[0] as Record<string, unknown>), is_ec_active: false };
     expect(isModuleRouteBlocked("/dashboard", flags)).toBe(false);
     expect(isModuleRouteBlocked("/profile", flags)).toBe(false);
     expect(isModuleRouteBlocked("/admin-center", flags)).toBe(false);
@@ -162,12 +163,13 @@ describe("module flags", () => {
 
   it("sidebar excludes module items when their flags are false", async () => {
     const tenant = await world.createTenant();
-    await setModules(db, tenant.id, { lms: false, tih: false, ec: false });
+    await setModules(db, tenant.id, { lms: false, tih: false });
     const { rows } = await db.query(
       `SELECT ${MODULE_FLAG_KEYS.join(", ")} FROM public.tenants WHERE id = $1`,
       [tenant.id],
     );
-    const flags = toModuleFlags(rows[0] as Record<string, unknown>);
+    // D64: the database never has EC off; the menu still hides EC's items when its flag is false.
+    const flags = { ...toModuleFlags(rows[0] as Record<string, unknown>), is_ec_active: false };
     const perms = new Set(["admin_center.access", "arco.manage"]);
     const visible = filterNavByFlags(NAV_ITEMS, flags, perms);
     const hrefs = visible.map((i) => i.href);

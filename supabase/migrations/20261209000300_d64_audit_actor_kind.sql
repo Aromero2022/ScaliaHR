@@ -22,8 +22,9 @@ ALTER TABLE public.audit_logs
 COMMENT ON COLUMN public.audit_logs.actor_kind IS
   'D64: user (user_id is the actor) or platform (no user_id; written only by the platform).';
 
--- prisma_app and authenticated read audit rows through their policies; the
--- new column follows the same grants as the rest of the row.
+-- authenticated reads audit rows with its table-level SELECT; prisma_app has
+-- column grants (D47), so it is given the new column. Both through their
+-- policies.
 GRANT SELECT (actor_kind) ON public.audit_logs TO prisma_app;
 
 CREATE FUNCTION public.audit_logs_actor_guard()
@@ -40,6 +41,8 @@ END;
 $$;
 
 -- Not SECURITY DEFINER: it reads the writer's session (rbp_writer_is_platform).
+-- The roles that write audit rows execute it; called directly it only reads
+-- the session and writes nothing.
 REVOKE ALL ON FUNCTION public.audit_logs_actor_guard() FROM PUBLIC, anon, authenticated, service_role, prisma_app;
 GRANT EXECUTE ON FUNCTION public.audit_logs_actor_guard() TO authenticated, service_role, prisma_app;
 

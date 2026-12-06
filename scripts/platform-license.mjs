@@ -14,7 +14,10 @@
 // tenant's last choice. Revoking a module that a switched-on module requires
 // is refused by the database unless --cascade, which first switches those
 // dependents off (MODULE_DEACTIVATED, by the platform) and names them in
-// LICENSE_CHANGED. EC is the base module and is never revoked here.
+// LICENSE_CHANGED. EC is the base module and is never revoked here. A note
+// replaces the row's note only when given; the audit entry keeps both. A
+// command that changes nothing says why (already_licensed, not_licensed) and
+// writes no audit entry.
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { PrismaClient } from "@prisma/client";
@@ -41,7 +44,7 @@ export const argsSchema = z
  * Applies one license change in one transaction.
  * @param {import("@prisma/client").PrismaClient} prisma a client connected as the platform (postgres)
  * @param {z.infer<typeof argsSchema>} args
- * @returns {Promise<{ changed: boolean, switchedOff: string[] }>}
+ * @returns {Promise<{ changed: boolean, switchedOff: string[], reason?: "already_licensed" | "not_licensed" }>}
  */
 export async function applyLicense(prisma, args) {
   return prisma.$transaction(async (tx) => {
@@ -49,16 +52,16 @@ export async function applyLicense(prisma, args) {
     if (tenant.length !== 1) throw new Error(`tenant ${args.tenant} not found`);
 
     const rows = await tx.$queryRaw`
-      SELECT licensed, enabled FROM public.tenant_modules
+      SELECT licensed, enabled, license_note FROM public.tenant_modules
       WHERE tenant_id = ${args.tenant}::uuid AND module = ${args.module}::public.tenant_module`;
     const before = rows[0] ?? null;
 
     if (args.grant) {
-      if (before?.licensed) return { changed: false, switchedOff: [] };
+      if (before?.licensed) return { changed: false, switchedOff: [], reason: "already_licensed" };
       if (before) {
-        await tx.$executeRaw`
-          UPDATE public.tenant_modules SET licensed = true, license_note = ${args.note ?? null}
-          WHERE tenant_id = ${args.tenant}::uuid AND module = ${args.module}::public.tenant_module`;
+        one(await tx.$executeRaw`
+          UPDATE public.tenant_modules SET licensed = true, license_note = coalesce(${args.note ?? null}, license_note)
+          WHERE tenant_id = ${args.tenant}::uuid AND module = ${args.module}::public.tenant_module`);
       } else {
         await tx.$executeRaw`
           INSERT INTO public.tenant_modules (tenant_id, module, license_note)
@@ -70,11 +73,12 @@ export async function applyLicense(prisma, args) {
         before: before ? { licensed: false, enabled: before.enabled } : null,
         after,
         note: args.note ?? null,
+        previous_note: before?.license_note ?? null,
       });
       return { changed: true, switchedOff: [] };
     }
 
-    if (!before?.licensed) return { changed: false, switchedOff: [] };
+    if (!before?.licensed) return { changed: false, switchedOff: [], reason: "not_licensed" };
 
     // The switched-on modules that require this one, directly or not, deepest
     // first, so each is off before the module it requires.
@@ -98,9 +102,9 @@ export async function applyLicense(prisma, args) {
 
     const switchedOff = [];
     for (const d of dependents) {
-      await tx.$executeRaw`
+      one(await tx.$executeRaw`
         UPDATE public.tenant_modules SET enabled = false
-        WHERE tenant_id = ${args.tenant}::uuid AND module = ${d.module}::public.tenant_module`;
+        WHERE tenant_id = ${args.tenant}::uuid AND module = ${d.module}::public.tenant_module`);
       await audit(tx, args.tenant, "MODULE_DEACTIVATED", d.module, {
         module: d.module,
         before: { enabled: true },
@@ -110,18 +114,24 @@ export async function applyLicense(prisma, args) {
       switchedOff.push(d.module);
     }
 
-    await tx.$executeRaw`
-      UPDATE public.tenant_modules SET licensed = false, license_note = ${args.note ?? null}
-      WHERE tenant_id = ${args.tenant}::uuid AND module = ${args.module}::public.tenant_module`;
+    one(await tx.$executeRaw`
+      UPDATE public.tenant_modules SET licensed = false, license_note = coalesce(${args.note ?? null}, license_note)
+      WHERE tenant_id = ${args.tenant}::uuid AND module = ${args.module}::public.tenant_module`);
     await audit(tx, args.tenant, "LICENSE_CHANGED", args.module, {
       module: args.module,
       before: { licensed: true, enabled: before.enabled },
       after: { licensed: false, enabled: before.enabled },
       note: args.note ?? null,
+      previous_note: before.license_note ?? null,
       switched_off: switchedOff,
     });
     return { changed: true, switchedOff };
   });
+}
+
+/** Each write names one row; the tenant's lock makes any other count a bug, never a silent success. */
+function one(count) {
+  if (count !== 1) throw new Error(`expected to write one tenant_modules row, wrote ${count}`);
 }
 
 async function audit(tx, tenantId, action, module, diff) {
@@ -157,6 +167,7 @@ async function main() {
   try {
     const result = await applyLicense(prisma, args);
     console.log(JSON.stringify({ tenant: args.tenant, module: args.module, ...result }));
+    if (!result.changed) console.warn(`nothing changed: ${result.reason}${args.note ? "; the note was not written" : ""}`);
   } finally {
     await prisma.$disconnect();
   }
