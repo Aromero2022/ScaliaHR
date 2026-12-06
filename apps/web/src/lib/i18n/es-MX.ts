@@ -564,6 +564,8 @@ export const messages = {
     rateLimits: { write: "Acciones de escritura", api: "Rutas HTTP" },
     auditHeading: "Registro de Auditoría (Reciente)",
     system: "Sistema",
+    // D64: a row whose actor is the platform (actor_kind = platform).
+    platform: "Proveedor",
     noAudit: "Sin entradas de auditoría.",
     // D62 (Phase 11, PR 1): the hub, its tool search and the favorites.
     hub: {
