@@ -25,11 +25,7 @@
 » siguiente elemento
   Employee (Self-Service)
 » siguiente elemento
-  paragraph
-» siguiente elemento
   View own profile, goals, feedback and skills
-» siguiente elemento
-  end of paragraph
 » siguiente elemento
   9 permisos
 » siguiente elemento
@@ -47,11 +43,7 @@
 » siguiente elemento
   Administrador
 » siguiente elemento
-  paragraph
-» siguiente elemento
   Full access to all HR modules and configuration
-» siguiente elemento
-  end of paragraph
 » siguiente elemento
   21 permisos
 » siguiente elemento
@@ -67,11 +59,7 @@
 » siguiente elemento
   Manager
 » siguiente elemento
-  paragraph
-» siguiente elemento
   View and manage direct reports
-» siguiente elemento
-  end of paragraph
 » siguiente elemento
   10 permisos
 » siguiente elemento
@@ -95,11 +83,7 @@
 » siguiente elemento
   Administrador
 » siguiente elemento
-  paragraph
-» siguiente elemento
   Tenant owner with full control
-» siguiente elemento
-  end of paragraph
 » siguiente elemento
   23 permisos
 » siguiente elemento
