@@ -545,6 +545,7 @@ export const messages = {
       "rbp.group_kind_fixed": "El tipo de un grupo no cambia una vez que tiene miembros, criterios o asignaciones.",
       "rbp.criteria_static_group": "Solo un grupo dinámico tiene criterios.",
       "rbp.criteria_frozen": "Un criterio no se edita: quítalo y agrega otro.",
+      "rbp.forbidden": "No tienes permiso para consultar esto.",
     },
     permissions: {
       "admin_center.access": { view: "Acceder a Administración" },
