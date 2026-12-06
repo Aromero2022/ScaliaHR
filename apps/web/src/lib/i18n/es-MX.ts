@@ -472,7 +472,36 @@ export const messages = {
     heading: "Grupos de permiso",
     subheading: "Quién forma cada grupo: personas elegidas o criterios que se actualizan solos.",
   },
-
+  // D63 (Phase 11, PR 2b): «Ver permisos de usuario», as SuccessFactors' View User Permission.
+  userPermissions: {
+    breadcrumb: "Ruta",
+    current: "Ver permisos de usuario",
+    heading: "Permisos de usuario",
+    subheading: "Qué puede hacer una persona, con qué rol, por qué grupo y sobre quién.",
+    person: "Persona",
+    show: "Ver permisos",
+    resultsHeading: (name: string) => `Permisos de ${name}`,
+    count: (count: number) => (count === 1 ? "1 permiso" : `${count} permisos`),
+    none: "Esta persona no recibe ningún permiso.",
+    columns: {
+      permission: "Permiso",
+      role: "Rol",
+      group: "Grupo",
+      population: "Sobre quién",
+      module: "Módulo",
+    },
+    field: (field: string) => `campo ${field}`,
+    moduleActive: "Activo",
+    moduleInactive: "Inactivo: no se aplica",
+    targetGroup: (name: string) => `Grupo: ${name}`,
+    errors: {
+      needsMfa: "Verifica tu identidad con MFA para ver permisos.",
+      noPermission: "No tienes permiso para ver los permisos de otras personas.",
+      noSession: "Tu sesión expiró. Vuelve a iniciar sesión.",
+      invalidInput: "Elige a una persona.",
+      loadError: "No se pudieron consultar los permisos.",
+    },
+  },
   arco: {
     created: "Solicitud ARCO creada",
     // D59 (PR 7): the action is saved, but its request could not be read back to show it.

@@ -33,6 +33,7 @@ vi.mock("react", async () => {
 });
 
 const groups = await import("@/app/(protected)/admin-center/manage-groups/actions");
+const userPermissions = await import("@/app/(protected)/admin-center/user-permissions/actions");
 const { messages } = await import("@/lib/i18n/es-MX");
 const { prisma } = await import("@/lib/db/tenant-client");
 
@@ -343,5 +344,56 @@ describe("Gestionar grupos: who may (D63 PR 2b)", () => {
     const result = await groups.copyGroupAction({ groupId: rows[0].id, name: "Robado" });
     expect(result).toEqual(refused(t.notFound));
     expect(await groupsNamed(b.id, "Robado")).toBe(0);
+  });
+});
+
+describe("Ver permisos de usuario (D63 PR 2b)", () => {
+  it("lists what the person holds, with role, group and population, and audits the query", async () => {
+    signIn(a, a.admin);
+    const result = await userPermissions.viewUserPermissionsAction({ userId: a.employee.userId });
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.data).toContainEqual(
+      expect.objectContaining({
+        permissionKey: "ec.view_own_profile",
+        action: "view",
+        roleId: a.employeeRoleId,
+        groupId: a.employeeGroupId,
+        population: "self",
+        moduleActive: true,
+      }),
+    );
+    const { rows } = await db.query(
+      `SELECT diff, host(ip) AS ip FROM public.audit_logs
+       WHERE tenant_id = $1 AND action = 'USER_PERMISSIONS_VIEWED' AND entity = 'user' AND entity_id = $2`,
+      [a.id, a.employee.userId],
+    );
+    expect(rows).toEqual([{ diff: { permissions: result.data.length }, ip: "203.0.113.31" }]);
+  });
+
+  it("answers another tenant's person with the one text, and audits nothing", async () => {
+    const result = await userPermissions.viewUserPermissionsAction({ userId: b.employee.userId });
+    expect(result).toEqual(refused(messages.userPermissions.errors.loadError));
+    const { rows } = await db.query("SELECT id FROM public.audit_logs WHERE action = 'USER_PERMISSIONS_VIEWED' AND entity_id = $1", [
+      b.employee.userId,
+    ]);
+    expect(rows).toEqual([]);
+  });
+
+  it("refuses AAL1, a person without admin.view_user_permissions and a malformed id", async () => {
+    signIn(a, a.admin, "aal1");
+    expect(await userPermissions.viewUserPermissionsAction({ userId: a.employee.userId })).toEqual({
+      success: false,
+      error: messages.userPermissions.errors.needsMfa,
+    });
+    signIn(a, a.employee);
+    expect(await userPermissions.viewUserPermissionsAction({ userId: a.manager.userId })).toEqual({
+      success: false,
+      error: messages.userPermissions.errors.noPermission,
+    });
+    expect(await userPermissions.viewUserPermissionsAction({ userId: "nope" })).toEqual({
+      success: false,
+      error: messages.userPermissions.errors.invalidInput,
+    });
   });
 });

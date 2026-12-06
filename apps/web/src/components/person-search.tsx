@@ -176,7 +176,7 @@ export default function PersonSearch({
       {!onChoose && <input type="hidden" name={name} value={person?.id ?? ""} />}
       {person ? (
         <div className="mt-1 flex min-h-11 items-center justify-between gap-3 rounded-lg border border-line bg-surface-raised pl-3 text-sm text-fg">
-          <span className="min-w-0 wrap-anywhere">{describe(person)}</span>
+          <span data-person-name className="min-w-0 wrap-anywhere">{describe(person)}</span>
           <button
             ref={changeRef}
             type="button"
