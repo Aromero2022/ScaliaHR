@@ -729,6 +729,31 @@ describe("rbp_user_permissions (View User Permission)", () => {
   it("returns, for each person of the tenant, exactly the pairs where can() says yes", async () => {
     // A module turned off: its keys come back with module_active = false, and can() says no.
     await db.query("UPDATE public.tenants SET is_tih_active = false WHERE id = $1", [tenant.id]);
+    // A wider matrix than the seeded roles: a permission on one field only, and a
+    // grant to the population «Un grupo» (the managers' group), held by the employee.
+    const fieldRole = await world.createCustomRole(tenant.id, [], "self");
+    await db.query(
+      "INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action, field_key) VALUES ($1, $2, 'ec.view_compensation', 'view', 'base_salary')",
+      [tenant.id, fieldRole.roleId],
+    );
+    await world.grantRoleTo(tenant.id, fieldRole, tenant.employee.userId);
+    const groupRole = await world.createCustomRole(tenant.id, [], "self");
+    await db.query(
+      "INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action) VALUES ($1, $2, 'ec.view_team_profiles', 'view')",
+      [tenant.id, groupRole.roleId],
+    );
+    await db.query(
+      "UPDATE public.role_grants SET deleted_at = now() WHERE tenant_id = $1 AND role_id = $2 AND deleted_at IS NULL",
+      [tenant.id, groupRole.roleId],
+    );
+    await db.query(
+      `INSERT INTO public.role_grants (tenant_id, role_id, granted_group_id, target_population, target_group_id)
+       VALUES ($1, $2, $3, 'group', $4)`,
+      [tenant.id, groupRole.roleId, groupRole.groupId, tenant.managerGroupId],
+    );
+    await world.grantRoleTo(tenant.id, groupRole, tenant.employee.userId);
+    let employeeFieldSeen = false;
+    let employeeGroupGrantSeen = false;
     try {
       const { rows: people } = await db.query<{ id: string }>(
         "SELECT id FROM public.users WHERE tenant_id = $1 AND status = 'ACTIVE' AND deleted_at IS NULL",
@@ -741,12 +766,29 @@ describe("rbp_user_permissions (View User Permission)", () => {
         const { rows: auth } = await db.query<{ auth_uid: string }>("SELECT auth_uid FROM public.users WHERE id = $1", [person.id]);
         mockGetClaims.mockResolvedValue({ userId: auth[0].auth_uid, email: "", tenantId: tenant.id, appRole: null, aal: "aal1" as const });
         const listed = new Set<string>();
+        const fields: { key: string; action: string; field: string }[] = [];
         await as(tenant.admin, tenant.id, async (client) => {
-          const { rows } = await client.query<{ permission_key: string; action: string; field_key: string | null; module_active: boolean }>(
-            "SELECT permission_key, action::text, field_key, module_active FROM public.rbp_user_permissions($1)",
+          const { rows } = await client.query<{
+            permission_key: string;
+            action: string;
+            field_key: string | null;
+            module_active: boolean;
+            target_population: string;
+            target_group_id: string | null;
+          }>(
+            "SELECT permission_key, action::text, field_key, module_active, target_population, target_group_id::text FROM public.rbp_user_permissions($1)",
             [person.id],
           );
-          for (const row of rows) if (row.module_active && row.field_key === null) listed.add(`${row.permission_key}:${row.action}`);
+          for (const row of rows) {
+            if (!row.module_active) continue;
+            // can() without a field answers yes for a key held on any field, as the viewer lists it.
+            listed.add(`${row.permission_key}:${row.action}`);
+            if (row.field_key !== null) fields.push({ key: row.permission_key, action: row.action, field: row.field_key });
+            if (person.id === tenant.employee.userId && row.field_key === "base_salary") employeeFieldSeen = true;
+            if (person.id === tenant.employee.userId && row.target_population === "group" && row.target_group_id === tenant.managerGroupId) {
+              employeeGroupGrantSeen = true;
+            }
+          }
         });
         // The real can(), as a page asks it: without a target.
         const yes = new Set<string>();
@@ -755,7 +797,15 @@ describe("rbp_user_permissions (View User Permission)", () => {
           if (allowed) yes.add(`${entry.key}:${entry.action}`);
         }
         expect([...listed].sort(), person.id).toEqual([...yes].sort());
+        // And each field-scoped row is a yes of can() for that field.
+        for (const f of fields) {
+          const { allowed } = await can(person.id, f.key, f.action as "view" | "edit", undefined, f.field);
+          expect(allowed, `${person.id} ${f.key}:${f.action}:${f.field}`).toBe(true);
+        }
       }
+      // The two additions reached the employee.
+      expect(employeeFieldSeen, "field-scoped row listed").toBe(true);
+      expect(employeeGroupGrantSeen, "«Un grupo» grant listed").toBe(true);
     } finally {
       await db.query("UPDATE public.tenants SET is_tih_active = true WHERE id = $1", [tenant.id]);
     }

@@ -145,7 +145,7 @@ interface GroupRow {
 }
 
 /**
- * Locks the group the editor saw and moves its updated_at, only if it is
+ * Claims the group at the version the editor saw (an optimistic check) and moves its updated_at, only if it is
  * still live with the updated_at they saw and is not «Todos los empleados».
  */
 async function touchGroup(tx: Tx, scope: SessionScope, groupId: string, seen: string): Promise<GroupRow> {
@@ -225,12 +225,15 @@ async function setCriteria(tx: Tx, scope: SessionScope, groupId: string, criteri
   const live = await tx.$queryRaw<{ id: string; pair: string }[]>`
     SELECT id::text AS id, ${PAIR_SQL} AS pair FROM public.permission_group_criteria
     WHERE tenant_id = ${scope.tenantId}::uuid AND group_id = ${groupId}::uuid AND deleted_at IS NULL`;
-  const removed = live.filter((c) => !wanted.includes(c.pair));
-  if (removed.length > 0) {
-    await tx.$executeRaw`
-      UPDATE public.permission_group_criteria SET deleted_at = now()
-      WHERE tenant_id = ${scope.tenantId}::uuid AND id = ANY(${removed.map((c) => c.id)}::uuid[])`;
-  }
+  const stale = live.filter((c) => !wanted.includes(c.pair));
+  // Audited from what the UPDATE returned, not from the plan.
+  const removed =
+    stale.length === 0
+      ? []
+      : await tx.$queryRaw<{ pair: string }[]>`
+          UPDATE public.permission_group_criteria SET deleted_at = now()
+          WHERE tenant_id = ${scope.tenantId}::uuid AND id = ANY(${stale.map((c) => c.id)}::uuid[])
+          RETURNING ${PAIR_SQL} AS pair`;
   const have = new Set(live.map((c) => c.pair));
   const added = wanted.filter((p) => !have.has(p));
   for (const pair of added) await insertCriterion(tx, scope, groupId, pair);
@@ -327,7 +330,9 @@ export async function previewGroup(scope: SessionScope, criteria: GroupCriteria)
         SELECT public.rbp_group_preview_count(${criteria.departmentIds}::uuid[], ${criteria.locationIds}::uuid[],
           ${criteria.positionIds}::uuid[], ${criteria.legalEntityIds}::uuid[], ${criteria.hasDirectReports}) AS count`,
     );
-    return { success: true, data: { count: rows[0]?.count ?? null } };
+    // The function always answers one row; anything else is an error, not «menos de 5».
+    if (rows.length !== 1) throw new Error(`rbp_group_preview_count returned ${rows.length} rows`);
+    return { success: true, data: { count: rows[0].count } };
   } catch (error) {
     return { success: false, error: await safeError("manage_groups.preview", error, t.previewError) };
   }

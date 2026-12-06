@@ -162,6 +162,9 @@ export default function PersonSearch({
       setActive((i) => (i <= 0 ? count - 1 : i - 1));
     } else if (e.key === "Enter" && open && active >= 0) {
       choose(results[active]);
+    } else if (e.key === "Enter" && onChoose) {
+      // Picking one person after another inside another form (the group
+      // editor): Enter without a highlighted option must not submit that form.
     } else if (e.key === "Escape" && open) {
       setOpen(false);
       setActive(-1);

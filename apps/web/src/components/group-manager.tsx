@@ -58,11 +58,14 @@ export default function GroupManager({ initialView, groupsError = null, optionsE
 
   const optionNames = useMemo(() => optionMap(view.options), [view.options]);
 
+  // After a save, a copy or a deactivation the focus goes to the group (or to
+  // «Nuevo grupo» when the group is not in the list, e.g. the list could not be
+  // read again); the deps cover the stale branch, where view does not change.
   useEffect(() => {
-    if (editing || !focusAfter.current) return;
-    document.getElementById(focusAfter.current)?.focus();
+    if (editing || copying || deactivating || !focusAfter.current) return;
+    (document.getElementById(focusAfter.current) ?? document.getElementById(newGroupId))?.focus();
     focusAfter.current = null;
-  }, [editing, view]);
+  }, [editing, copying, deactivating, view, stale, expanded, newGroupId]);
 
   function applySaved(result: Extract<GroupActionResult, { success: true }>, message: string) {
     if (result.data.view) {

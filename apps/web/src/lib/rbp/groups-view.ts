@@ -64,42 +64,100 @@ interface CriterionRow {
   has_direct_reports: boolean | null;
 }
 
+// PostgREST answers at most 1000 rows a request: every list that can be longer
+// is read by pages, and ids go in the URL in chunks.
+const PAGE = 1000;
+const ID_CHUNK = 100;
+
+type Page<T> = PromiseLike<{ data: T[] | null; error: { message: string; code?: string } | null }>;
+
+async function readAll<T>(page: (from: number, to: number) => Page<T>): Promise<{ data: T[]; error: { message: string; code?: string } | null }> {
+  const rows: T[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await page(from, from + PAGE - 1);
+    if (error) return { data: rows, error };
+    rows.push(...(data ?? []));
+    if ((data ?? []).length < PAGE) return { data: rows, error: null };
+  }
+}
+
+function chunks<T>(items: T[]): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += ID_CHUNK) out.push(items.slice(i, i + ID_CHUNK));
+  return out;
+}
+
 export async function loadGroupsView(): Promise<GroupsViewRead> {
   const supabase = await createClient();
-  const [groups, members, criteria, departments, locations, positions, legalEntities] = await Promise.all([
+  const [groups, criteria, departments, locations, positions, legalEntities] = await Promise.all([
     supabase
       .from("permission_groups")
       .select("id, name, description, kind, is_system, updated_at")
       .is("deleted_at", null)
       .order("name"),
-    supabase.from("group_members").select("group_id, user_id").is("deleted_at", null),
-    supabase
-      .from("permission_group_criteria")
-      .select("group_id, department_id, location_id, position_id, legal_entity_id, has_direct_reports")
-      .is("deleted_at", null)
-      .returns<CriterionRow[]>(),
+    readAll<CriterionRow>((from, to) =>
+      supabase
+        .from("permission_group_criteria")
+        .select("group_id, department_id, location_id, position_id, legal_entity_id, has_direct_reports")
+        .is("deleted_at", null)
+        .order("id")
+        .range(from, to)
+        .returns<CriterionRow[]>(),
+    ),
     supabase.from("departments").select("id, name").order("name"),
     supabase.from("locations").select("id, name").order("name"),
     supabase.from("positions").select("id, name:title").order("title"),
     supabase.from("legal_entities").select("id, name").order("name"),
   ]);
 
-  // The names of the static groups' people only: a dynamic group shows a count.
-  const staticIds = new Set((groups.data ?? []).filter((g) => g.kind === "static").map((g) => g.id));
-  const memberRows = members.data ?? [];
-  const staticUserIds = [...new Set(memberRows.filter((m) => staticIds.has(m.group_id)).map((m) => m.user_id))];
-  const people = await supabase.from("users").select("id, first_name, last_name").in("id", staticUserIds);
+  // A static group's people are listed (at most MAX_MEMBERS each); a dynamic
+  // group, «Todos los empleados» included, only counted, never read row by row.
+  const groupRows = groups.data ?? [];
+  const staticIds = groupRows.filter((g) => g.kind === "static").map((g) => g.id);
+  const [members, counts] = await Promise.all([
+    staticIds.length === 0
+      ? Promise.resolve({ data: [] as { group_id: string; user_id: string }[], error: null })
+      : readAll<{ group_id: string; user_id: string }>((from, to) =>
+          supabase.from("group_members").select("group_id, user_id").in("group_id", staticIds).is("deleted_at", null).order("id").range(from, to),
+        ),
+    Promise.all(
+      groupRows
+        .filter((g) => g.kind === "dynamic")
+        .map(async (g) => {
+          const { count, error } = await supabase
+            .from("group_members")
+            .select("id", { count: "exact", head: true })
+            .eq("group_id", g.id)
+            .is("deleted_at", null);
+          return { id: g.id, count: count ?? 0, error };
+        }),
+    ),
+  ]);
+  const memberRows = members.data;
+  const staticUserIds = [...new Set(memberRows.map((m) => m.user_id))];
+  const people = await Promise.all(
+    chunks(staticUserIds).map((ids) => supabase.from("users").select("id, first_name, last_name").in("id", ids)),
+  );
 
   const [groupsError, optionsError] = await Promise.all([
-    queryErrorMessage("manage_groups.groups", firstError(groups.error, members.error, criteria.error, people.error)),
+    queryErrorMessage(
+      "manage_groups.groups",
+      firstError(groups.error, members.error, criteria.error, ...counts.map((c) => c.error), ...people.map((p) => p.error)),
+    ),
     queryErrorMessage("manage_groups.options", firstError(departments.error, locations.error, positions.error, legalEntities.error)),
   ]);
 
-  const names = new Map((people.data ?? []).map((p) => [p.id, `${p.first_name} ${p.last_name}`]));
-  const groupList: ManagedGroupView[] = (groups.data ?? []).map((g) => {
-    const own = memberRows.filter((m) => m.group_id === g.id);
+  const names = new Map(people.flatMap((p) => p.data ?? []).map((p) => [p.id, `${p.first_name} ${p.last_name}`]));
+  const dynamicCounts = new Map(counts.map((c) => [c.id, c.count]));
+  const membersByGroup = new Map<string, { group_id: string; user_id: string }[]>();
+  for (const m of memberRows) membersByGroup.set(m.group_id, [...(membersByGroup.get(m.group_id) ?? []), m]);
+  const criteriaByGroup = new Map<string, CriterionRow[]>();
+  for (const r of criteria.data) criteriaByGroup.set(r.group_id, [...(criteriaByGroup.get(r.group_id) ?? []), r]);
+
+  const groupList: ManagedGroupView[] = groupRows.map((g) => {
+    const own = membersByGroup.get(g.id) ?? [];
     const c: GroupCriteria = { departmentIds: [], locationIds: [], positionIds: [], legalEntityIds: [], hasDirectReports: false };
-    for (const row of (criteria.data ?? []).filter((r) => r.group_id === g.id)) {
+    for (const row of criteriaByGroup.get(g.id) ?? []) {
       if (row.department_id) c.departmentIds.push(row.department_id);
       else if (row.location_id) c.locationIds.push(row.location_id);
       else if (row.position_id) c.positionIds.push(row.position_id);
@@ -113,7 +171,7 @@ export async function loadGroupsView(): Promise<GroupsViewRead> {
       kind: g.kind,
       isSystem: g.is_system,
       updatedAt: g.updated_at,
-      memberCount: own.length,
+      memberCount: g.kind === "static" ? own.length : (dynamicCounts.get(g.id) ?? 0),
       members:
         g.kind === "static"
           ? own

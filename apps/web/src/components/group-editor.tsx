@@ -120,14 +120,21 @@ export default function GroupEditor({
     }));
   }
 
+  // Emptied first and set on the next frame, so the same message twice (the
+  // same person chosen again) is announced again.
+  function announce(message: string) {
+    setNotice("");
+    requestAnimationFrame(() => setNotice(message));
+  }
+
   function addMember(person: PersonOption) {
     const label = `${person.first_name} ${person.last_name}`;
     if (members.some((m) => m.userId === person.id)) {
-      setNotice(e.memberAlready(label));
+      announce(e.memberAlready(label));
       return;
     }
     setMembers((current) => [...current, { userId: person.id, name: label }]);
-    setNotice(e.memberAdded(label));
+    announce(e.memberAdded(label));
   }
 
   async function runPreview() {
@@ -240,6 +247,7 @@ export default function GroupEditor({
                       aria-label={e.removeMember(m.name)}
                       onClick={() => {
                         setMembers((current) => current.filter((x) => x.userId !== m.userId));
+                        announce(e.memberRemoved(m.name));
                         document.querySelector<HTMLInputElement>(`#${CSS.escape(formId)}-members input[role="combobox"]`)?.focus();
                       }}
                     >

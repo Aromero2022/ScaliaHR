@@ -192,7 +192,7 @@ CREATE UNIQUE INDEX role_grants_live
                          coalesce(target_group_id, '00000000-0000-0000-0000-000000000000'::uuid))
   WHERE deleted_at IS NULL;
 
--- The trigger above reads role_grants.target_group_id, so it is created after the column.
+-- The guard reads role_grants.target_group_id at run time; the trigger goes here, with the rest of the table's setup.
 REVOKE ALL ON FUNCTION public.rbp_group_kind_guard() FROM PUBLIC, anon, authenticated, service_role, prisma_app;
 CREATE TRIGGER permission_groups_kind_fixed BEFORE UPDATE OF kind ON public.permission_groups
   FOR EACH ROW EXECUTE FUNCTION public.rbp_group_kind_guard();

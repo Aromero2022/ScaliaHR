@@ -83,14 +83,16 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 BEGIN
+  -- The group first (one row, one index probe for its criteria), then one live
+  -- member: a refresh that adds N members costs N probes, not N scans.
   IF EXISTS (
-    SELECT 1 FROM public.group_members gm
-    JOIN public.permission_groups pg
-      ON pg.tenant_id = gm.tenant_id AND pg.id = gm.group_id
-     AND pg.kind = 'dynamic' AND NOT pg.is_system
-    WHERE gm.tenant_id = NEW.tenant_id AND gm.group_id = NEW.group_id AND gm.deleted_at IS NULL
+    SELECT 1 FROM public.permission_groups pg
+    WHERE pg.tenant_id = NEW.tenant_id AND pg.id = NEW.group_id
+      AND pg.kind = 'dynamic' AND NOT pg.is_system
       AND NOT EXISTS (SELECT 1 FROM public.permission_group_criteria c
-                      WHERE c.tenant_id = pg.tenant_id AND c.group_id = pg.id AND c.deleted_at IS NULL))
+                      WHERE c.tenant_id = pg.tenant_id AND c.group_id = pg.id AND c.deleted_at IS NULL)
+      AND EXISTS (SELECT 1 FROM public.group_members gm
+                  WHERE gm.tenant_id = pg.tenant_id AND gm.group_id = pg.id AND gm.deleted_at IS NULL))
   THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'rbp.dynamic_group_without_criteria';
   END IF;

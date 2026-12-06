@@ -9238,7 +9238,9 @@ that exist appear, never a «próximamente».
 gave the decisions below.) Phase 11, PR 2 (D61). The frame is SuccessFactors' Role-Based Permissions:
 Manage Permission Roles, Manage Permission Groups and View User Permission.
 PR 2c is built (#112, 2026-12-06; see «Built in PR 2c» at the end); PR 2a
-and PR 2b are not. The decisions G1 to G8 are settled in «Decisiones
+and PR 2b are not. (Update 2026-12-06: PR 2a is built and merged, #113; PR 2b
+is built in #114, see «Built in PR 2a» and «Built in PR 2b».) (Update 2026-12-06: PR 2a is built and merged, #113; PR 2b
+is built in #114, see «Built in PR 2a» and «Built in PR 2b».) The decisions G1 to G8 are settled in «Decisiones
 aceptadas por el usuario el 2026-12-05». (Rewritten on 2026-12-06: it read
 «Nothing here is built yet; the PR that carries this text changes no code and
 no schema. Each «Decision for the user» (G1 to G8, at the end) is a proposal
@@ -10119,9 +10121,20 @@ migration through `20261208000700` applied. Completed as the PR goes.
   spans (`components/group-editor.tsx`).
 - **Observations, with their phase:** the role editor does not yet offer the
   population «Un grupo» (the database and `can()` do), for a PR of its own in
-  Phase 11 after PR 2b; `groups-view.ts` reads every live member row to count
-  and list them, fine at the 500-member cap of a static group, to page for
-  large dynamic groups before the Phase 12 platform console.
+  Phase 11 after PR 2b.
+- **Agent review (stage 3):** `groups-view.ts` read every live member of the
+  tenant in one PostgREST request, which answers at most 1000 rows: in a tenant
+  of more than 1000 people («Todos los empleados» has one row each) a static
+  group's list came back short, and saving it would have removed the missing
+  people. It now reads only the static groups' members, by pages, counts each
+  dynamic group with `count: exact` without reading its rows, and asks the
+  names in chunks of 100 ids. Enter in the member search no longer submits the
+  editor's form; removing a member is announced, and so is the same person
+  chosen twice; after a copy or a deactivation the focus lands on the group or
+  on «Nuevo grupo» even when the list could not be read again. The criteria
+  removed are audited from what the UPDATE returned, and the preview answers an
+  error, not «Menos de 5», if its function returns no row. What stays as an
+  observation, with its phase, is in #114's verification table.
 
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 

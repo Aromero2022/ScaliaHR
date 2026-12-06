@@ -422,6 +422,7 @@ export const messages = {
       removeMember: (name: string) => `Quitar a ${name}`,
       memberAdded: (name: string) => `${name} agregado al grupo.`,
       memberAlready: (name: string) => `${name} ya está en el grupo.`,
+      memberRemoved: (name: string) => `${name} ya no está en el grupo.`,
       criteriaHeading: "Criterios",
       criteriaHint: "Una persona entra si cumple todos los criterios elegidos; dentro de un criterio basta con una opción.",
       criteriaNone: "Elige al menos un criterio.",

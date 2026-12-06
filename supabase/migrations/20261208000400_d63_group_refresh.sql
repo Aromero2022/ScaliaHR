@@ -161,7 +161,13 @@ BEGIN
   END IF;
   INSERT INTO rbp_refresh.marks (txid) VALUES (v_tx) ON CONFLICT DO NOTHING;
 
-  FOR v_tenant IN SELECT DISTINCT q.tenant_id FROM rbp_refresh.queue q WHERE q.txid = v_tx LOOP
+  -- One refresh per tenant at a time, under the tenant's RBP lock (the one of
+  -- safeguard 3 and the Server Actions, so no new lock order can deadlock):
+  -- a refresh that waited reads, statement by statement in READ COMMITTED,
+  -- what the other one committed, so a job change and a new criterion that
+  -- commit together never leave a membership stale. Tenants in uuid order.
+  FOR v_tenant IN SELECT DISTINCT q.tenant_id FROM rbp_refresh.queue q WHERE q.txid = v_tx ORDER BY 1 LOOP
+    PERFORM pg_advisory_xact_lock(6301, hashtext(v_tenant::text));
     SELECT array_agg(DISTINCT q.user_id) FILTER (WHERE q.user_id IS NOT NULL),
            array_agg(DISTINCT q.group_id) FILTER (WHERE q.group_id IS NOT NULL)
     INTO v_users, v_groups
