@@ -607,6 +607,16 @@ export const messages = {
         description: "Roles de permiso, sus permisos y a quién se asignan.",
         synonyms: ["permisos", "roles de permiso", "grupos de permiso", "RBP", "accesos", "seguridad por rol"],
       },
+      "manage-groups": {
+        name: "Gestionar grupos",
+        description: "Grupos de permiso: personas elegidas o criterios que se actualizan solos.",
+        synonyms: ["grupos de permiso", "grupos dinámicos", "grupos estáticos", "miembros", "criterios", "RBP"],
+      },
+      "user-permissions": {
+        name: "Ver permisos de usuario",
+        description: "Qué puede hacer una persona, con qué rol, por qué grupo y sobre quién.",
+        synonyms: ["permisos de una persona", "accesos", "qué puede ver", "auditoría de permisos", "RBP"],
+      },
       "audit-log": {
         name: "Registro de auditoría",
         description: "Los cambios más recientes y quién los hizo.",
