@@ -141,7 +141,7 @@
 » siguiente elemento
   list
 » siguiente elemento
-  listitem, level 1, position 1, set size 2
+  listitem, level 1, position 1, set size 4
 » siguiente elemento
   link, Gestionar roles
 » siguiente elemento
@@ -153,9 +153,37 @@
 » siguiente elemento
   button, Favorito: Gestionar roles, not pressed
 » siguiente elemento
-  end of listitem, level 1, position 1, set size 2
+  end of listitem, level 1, position 1, set size 4
 » siguiente elemento
-  listitem, level 1, position 2, set size 2
+  listitem, level 1, position 2, set size 4
+» siguiente elemento
+  link, Gestionar grupos
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Grupos de permiso: personas elegidas o criterios que se actualizan solos.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  button, Favorito: Gestionar grupos, not pressed
+» siguiente elemento
+  end of listitem, level 1, position 2, set size 4
+» siguiente elemento
+  listitem, level 1, position 3, set size 4
+» siguiente elemento
+  link, Ver permisos de usuario
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Qué puede hacer una persona, con qué rol, por qué grupo y sobre quién.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  button, Favorito: Ver permisos de usuario, not pressed
+» siguiente elemento
+  end of listitem, level 1, position 3, set size 4
+» siguiente elemento
+  listitem, level 1, position 4, set size 4
 » siguiente elemento
   link, Registro de auditoría
 » siguiente elemento
@@ -167,7 +195,7 @@
 » siguiente elemento
   button, Favorito: Registro de auditoría, not pressed
 » siguiente elemento
-  end of listitem, level 1, position 2, set size 2
+  end of listitem, level 1, position 4, set size 4
 » siguiente elemento
   end of list
 » siguiente elemento

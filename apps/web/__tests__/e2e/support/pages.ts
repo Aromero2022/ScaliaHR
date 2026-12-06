@@ -23,6 +23,9 @@ export const PROTECTED_PAGES: { path: string; name: string; roles: Role[] }[] = 
   { path: "/admin-center/system-configuration", name: "configuracion", roles: ["admin"] },
   { path: "/admin-center/audit-log", name: "auditoria", roles: ["admin"] },
   { path: "/admin-center/manage-roles", name: "roles", roles: ["admin"] },
+  // D63 (Phase 11, PR 2b).
+  { path: "/admin-center/manage-groups", name: "grupos", roles: ["admin"] },
+  { path: "/admin-center/user-permissions", name: "permisos-usuario", roles: ["admin"] },
   { path: "/admin-center/notifications", name: "avisos-empresa", roles: ["admin"] },
   { path: "/admin-center/workflows", name: "workflows", roles: ["admin"] },
 ];

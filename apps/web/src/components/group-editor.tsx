@@ -210,8 +210,9 @@ export default function GroupEditor({
                   className="h-4 w-4 shrink-0 border-control bg-surface-raised text-accent-fg focus:ring-focus"
                 />
                 <span>
-                  <span className="font-medium">{t.kind[k]}</span>
-                  <span className="text-fg-muted"> · {t.kindHint[k]}</span>
+                  {/* A real space between the two spans, so the name is said «Dinámico · …» (the reader trims a leading one). */}
+                  <span className="font-medium">{t.kind[k]}</span>{" "}
+                  <span className="text-fg-muted">· {t.kindHint[k]}</span>
                 </span>
               </label>
             ))}
