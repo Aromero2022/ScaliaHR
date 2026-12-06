@@ -433,6 +433,15 @@ database operations or migrations.
 2. Wire the "Nuevo Rol" modal and inline-edit controls to these actions.
 3. Add integration tests that verify CRUD operations respect RBP guards.
 
+**Closed (2026-12-06, Phase 11 PR 2a, #113, D63):** «Gestionar roles» creates,
+edits, copies and deactivates roles and their grants through Server Actions
+gated by `admin.manage_roles` (edit) with AAL2, each write with its audit
+entries in one transaction; the database's safeguards refuse what the editor
+also warns about. `rbp-actions.test.ts` runs the real actions against the
+local database (each audit action, each safeguard's refusal rolled back, AAL1,
+no permission, another tenant) and `admin-roles.spec.ts` the screens with the
+keyboard and axe. Groups and their members are PR 2b's.
+
 ## Known Risk — Denial Tests Do Not Assert Rows Exist Before Checking Zero
 
 **Status:** Accepted (temporary). Registered 2026-10-29.
@@ -9884,6 +9893,9 @@ migration through `20261206020000` applied.
 Checked against the local database after `supabase db reset` with every
 migration through `20261207001000` applied. Completed as the PR goes.
 
+Update (2026-12-06): checked again with every migration of the PR through
+`20261207002400` applied (the safeguards 1 to 7); what each adds is below.
+
 - **`rbp_admin` lives in the token until it is refreshed.** The claim comes
   from `rbp_holds_admin_permission`, which since `20261207001000` reads the
   catalog (`category = 'admin'`) instead of the list PR 2c wrote, and
@@ -9896,6 +9908,108 @@ migration through `20261207001000` applied. Completed as the PR goes.
   every Server Action that needs it asks AAL2 itself.
   `rbp-admin-claim.test.ts` fails if a catalog administrator key does not
   turn the claim on, or a user key does.
+- **The safeguards, in the database (`20261207002000` to `20261207002400`).**
+  Each one raises `P0001` with an `rbp.*` code as its message, which the
+  Server Actions turn into its Spanish text (`messages.rbp.errors`; a static
+  test fails if a code a migration raises has no text, or a text has no code):
+  1. Grant only what you hold (`rbp_guard_grant_what_you_hold`, BEFORE INSERT
+     on `role_permissions`, `role_grants` and `group_members`): every pair a
+     row hands out, the writer holds through live rows with a population that
+     covers the one handed out (`all` covers everything, `all_reports` covers
+     itself and `direct_reports`); an `is_admin_role` role only by someone who
+     passes `is_tenant_admin()`; nothing into a deactivated role or group; and
+     no write without a person (`rbp.no_writer`, which is what `service_role`
+     gets). A copy is one INSERT … SELECT, so it is refused whole.
+  2. «Todos los empleados» (`is_system`) receives no `is_admin_role` role, no
+     administrator key and no sensitive key with a population other than
+     `self`, `direct_reports` or `all_reports`. `is_system` arrives in this PR,
+     set by migration and frozen like `is_admin_role` (at most one per tenant),
+     although the group stays static until PR 2b; a DO block checked the
+     existing grants when the migration ran.
+  3. The tenant keeps an administrator (an active, non-deleted, non-anonymized
+     person holding `admin_center.access` (view), `admin.manage_roles` (edit)
+     and `admin.manage_tenant` (edit) through live rows): deferred constraint
+     triggers on the five RBP tables and on `users` (status, `deleted_at`,
+     `is_anonymized`) count at COMMIT, under `pg_advisory_xact_lock(6301,
+     hashtext(tenant_id))`, and only in READ COMMITTED (`rbp.read_committed`
+     otherwise, so two transactions cannot each see the other's admin). The
+     HINT says how to hand over first. The Server Actions take the same lock
+     before writing, so two RBP writes of one tenant never interleave.
+  4. A hub tool's key needs `admin_center.access` in the same role, checked
+     per role at COMMIT (deferred), so the order of the rows inside one save
+     does not matter.
+  5. Tenant isolation: the composite foreign keys and the policies, unchanged.
+  6. A revoked permission stops at the next request in both web processes
+     (`web-cluster.test.ts` soft-deletes the grant through `prisma_app` with the
+     administrator's claims).
+  7. A role or group in use is not deactivated: a live grant
+     (`rbp.in_use.grant`), a step or participant of a draft or published
+     workflow (`rbp.in_use.workflow`) or of a retired one with a pending or
+     sent-back request (`rbp.in_use.request`); «Todos los empleados» never
+     (`rbp.system_group_frozen`).
+
+  **The platform is exempt.** A session whose `session_user` is `postgres` or
+  `supabase_admin` (migrations, `adminPrisma`, the integration fixtures, the
+  e2e accounts and the break-glass of `docs/RUNBOOK.md` §13) passes every
+  safeguard, as D63 says of `adminPrisma`; `service_role` (`authenticator`) is
+  guarded. Every safeguard is tested against the local database in
+  `rbp-safeguards.test.ts`, the concurrency of safeguard 3 on each of the six
+  tables with two transactions that COMMIT together (exactly one refused).
+- **Fixtures the safeguards changed, no assertion loosened.** The integration
+  world's administrator role gained `admin.manage_tenant` (edit), as the seed's
+  Owner and HR Administrator have; `tenants-policies.test.ts` gives its RBP
+  writer a custom role instead of the administrators' group;
+  `rbp-soft-delete.test.ts` revokes a grant before deactivating its role and
+  deletes children first; `rbp-column-privileges.test.ts`,
+  `rbp-write-path.test.ts` and `rbp-permission-catalog.test.ts` use keys
+  their writers hold (the last one asserts both the platform's 23503 and
+  `prisma_app`'s `rbp.not_held`).
+- **«Gestionar roles» with the real CRUD** (`components/role-manager.tsx`,
+  `components/role-editor.tsx`), replacing D43's simulation: create and edit in
+  an editor that takes the list's place, with the catalog's permissions grouped
+  by category (user, administrator) and module, with their es-MX labels and
+  «sensible» marked; `is_admin_role` read-only; grants to the existing groups
+  with `all`, `self`, `direct_reports` or `all_reports` («Mismo departamento
+  (heredado)» only shown); copy (the source's live permissions, field-scoped
+  ones included, and no grant) and deactivate in a dialog. Field-scoped
+  permissions are kept as they are on an edit. Every action returns the roles
+  as saved and the page shows them (no revalidation, rule of PR 103).
+  **The editor's checks** (`lib/rbp/rules.ts`) mirror safeguards 1, 2 and 4
+  and the grants of safeguard 7, and block the save naming why; workflows,
+  open requests and the last administrator are the database's to say, and
+  their refusal arrives as its text with the request id.
+- **Server Actions** (`admin-center/manage-roles/actions.ts`): write token
+  (D28), zod against the catalog (`lib/rbp/catalog.ts`, equal to
+  `rbp_permission_catalog` row by row, tested), AAL2, `can()` for
+  `admin.manage_roles` (edit), then one transaction through `prisma_app` with
+  the session's claims: the tenant's lock, the writes and `write_audit_log` for
+  each change: `ROLE_CREATED` (with `copied_from` and the copied ids on a copy),
+  `ROLE_UPDATED`, `ROLE_DELETED`, `PERMISSION_GRANTED`, `PERMISSION_REVOKED`,
+  `GRANT_CREATED` (with `granted_to_all_employees`) and `GRANT_REVOKED`, each
+  with the role as `entity_id` and the ids in its diff. A refused write rolls
+  back its audit entries. No `adminPrisma` in `lib/rbp` or the actions, and only
+  the actions import the writes (`rbp-writes.test.ts`); `rbp-actions.test.ts`
+  runs the real actions against the local database.
+- **Observation for PR 2b:** `group_members`' SELECT stays on
+  `admin.manage_roles` (D47, G3), so someone holding only
+  `admin.manage_permission_groups` cannot find the member rows to soft-delete
+  (`rbp-write-path.test.ts`). PR 2b opens the read or the write path for
+  «Gestionar grupos».
+- **D56 measures «Todos los reportes».** The load fixture (`load/seed.mjs`)
+  puts the team leads (one employee in 25) in «All Managers» and has them
+  report to the first one, a line two levels deep; where the schema has the
+  population, «Manager» also reaches them with `all_reports`. Main's schema
+  may not have it yet: there the same fixture keeps the `direct_reports`
+  grant of the template. `load/pages.js` tags the team leads' pages
+  `who:manager`, listed apart in the summary, with no threshold of its own;
+  they are samples of the page p95 D56 compares all the same.
+- **Agent review (stage 3):** the editor gives the focus back to «Grupo»
+  after adding or removing a grant (WCAG 2.4.3); a failed read of the groups
+  no longer drops every grant from the roles as if their group were gone; a
+  duplicate name is read from its SQLSTATE before any `rbp.*` text (a role
+  may be named like a code); the tenant's lock hashes the canonical uuid text,
+  as safeguard 3 does. What stays as an observation, with its phase, is in
+  #113's verification table.
 
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 
@@ -9965,6 +10079,12 @@ logged because the Admin Center CRUD UI does not exist. Each Server Action in
 the Phase 11 RBP CRUD must call `writeAuditLog()` with the appropriate action
 (`ROLE_CREATED`, `ROLE_UPDATED`, `PERMISSION_GRANTED`, `PERMISSION_REVOKED`,
 `GROUP_MEMBER_ADDED`, `GROUP_MEMBER_REMOVED`).
+
+**Update (2026-12-06, Phase 11 PR 2a, #113, D63):** role CRUD and grants are
+logged: `ROLE_CREATED`, `ROLE_UPDATED`, `ROLE_DELETED`, `PERMISSION_GRANTED`,
+`PERMISSION_REVOKED`, `GRANT_CREATED` and `GRANT_REVOKED`, written by
+`write_audit_log` in the same transaction as the change. Group membership
+(`GROUP_MEMBER_ADDED`, `GROUP_MEMBER_REMOVED`) remains, with PR 2b.
 
 ## Known Risk — Login Audit Depends on the Client
 
