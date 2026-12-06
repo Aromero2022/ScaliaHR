@@ -29,8 +29,9 @@ export const E2E_ACCOUNTS = {
   empleada: { email: `empleada@${E2E_EMAIL_DOMAIN}`, userId: employee(11), appRole: "employee", totp: false },
   // Ana Torres (e04), HR Director: All Administrators. hr_admin needs AAL2 everywhere.
   admin: { email: `admin@${E2E_EMAIL_DOMAIN}`, userId: employee(4), appRole: "hr_admin", totp: true },
-  // Valeria Gutiérrez (e23): hr_admin without a factor, sent to the forced enrollment.
-  adminSinFactor: { email: `admin-sin-factor@${E2E_EMAIL_DOMAIN}`, userId: employee(23), appRole: "hr_admin", totp: false },
+  // Valeria Gutiérrez (e23): hr_admin without a factor, sent to the forced enrollment. D63 (G4): AAL2 goes
+  // by an administrator permission, not by app_role, so the setup adds her to All Administrators.
+  adminSinFactor: { email: `admin-sin-factor@${E2E_EMAIL_DOMAIN}`, userId: employee(23), appRole: "hr_admin", totp: false, adminGroup: true },
   // D59 (PR 3): Laura Díaz (e06) approves the inbox's requests; Sofía Méndez (e08) receives a delegation.
   aprobador: { email: `aprobador@${E2E_EMAIL_DOMAIN}`, userId: employee(6), appRole: "employee", totp: false },
   delegada: { email: `delegada@${E2E_EMAIL_DOMAIN}`, userId: employee(8), appRole: "employee", totp: false },
@@ -441,6 +442,20 @@ async function cleanupDemoWrites(db) {
  */
 export const E2E_LONG_EMAIL_PERSON = "e2e07680-0000-4000-8000-000000000768";
 
+/**
+ * D63 (G4): the seed's All Administrators group (Owner and HR Administrator,
+ * population all), and the id of the membership the setup gives the accounts
+ * marked adminGroup, so the cleanup removes exactly that row.
+ */
+const ADMIN_GROUP = "cc100000-0000-0000-0000-000000000001";
+const adminMembershipId = (userId) => `e2e0ad00-0000-4000-8000-${userId.slice(-12)}`;
+
+async function cleanupAdminMemberships(db) {
+  const ids = Object.values(E2E_ACCOUNTS).filter((a) => a.adminGroup).map((a) => adminMembershipId(a.userId));
+  const removed = (await db.query("DELETE FROM public.group_members WHERE id = ANY($1::uuid[])", [ids])).rowCount;
+  return { adminMemberships: removed };
+}
+
 async function cleanupLongEmailPerson(db) {
   await db.query("BEGIN");
   let removed;
@@ -461,6 +476,7 @@ async function cleanup(db) {
   const demo = {
     ...(await cleanupDemoWrites(db)),
     ...(await cleanupLongEmailPerson(db)),
+    ...(await cleanupAdminMemberships(db)),
     ...(await cleanupInbox(db)),
     ...(await cleanupWorkflowConfig(db)),
     ...(await cleanupNotifications(db)),
@@ -558,6 +574,12 @@ async function setup([dbUrl, supabaseUrl, serviceKey, anonKey]) {
           [user.id, DEMO_TENANT, spec.appRole],
         );
         await db.query("INSERT INTO public.user_settings (user_id, active_tenant_id) VALUES ($1, $2)", [user.id, DEMO_TENANT]);
+        if (spec.adminGroup) {
+          await db.query(
+            "INSERT INTO public.group_members (id, tenant_id, group_id, user_id) VALUES ($1, $2, $3, $4)",
+            [adminMembershipId(spec.userId), DEMO_TENANT, ADMIN_GROUP, spec.userId],
+          );
+        }
         await db.query("COMMIT");
       } catch (error) {
         await db.query("ROLLBACK");
@@ -565,7 +587,7 @@ async function setup([dbUrl, supabaseUrl, serviceKey, anonKey]) {
       }
       accounts[key] = { email: spec.email, userId: spec.userId };
       if (spec.totp) Object.assign(accounts[key], { totp: await enrollTotp(supabaseUrl, anonKey, spec.email, password) });
-      console.log(`e2e account ready: ${spec.email} (${spec.appRole}${spec.totp ? ", TOTP" : ""})`);
+      console.log(`e2e account ready: ${spec.email} (${spec.appRole}${spec.adminGroup ? ", All Administrators" : ""}${spec.totp ? ", TOTP" : ""})`);
     }
     // D46: the skill the employee assesses, with a seed-shaped id.
     await db.query(
@@ -689,7 +711,7 @@ async function main() {
     try {
       const done = await cleanup(db);
       console.log(
-        `e2e cleanup: deleted ${done.accounts} accounts and ${done.factors} MFA factors; undid ${done.jobChanges} job changes and ${done.assessments} assessments on demo data; removed ${done.inboxWorkflows} inbox workflow(s), ${done.configWorkflows} Admin Center workflow version(s), ${done.noticeRows} e2e notice(s) and ${done.preferenceRows} notice preference(s)`,
+        `e2e cleanup: deleted ${done.accounts} accounts and ${done.factors} MFA factors; undid ${done.jobChanges} job changes and ${done.assessments} assessments on demo data; removed ${done.inboxWorkflows} inbox workflow(s), ${done.configWorkflows} Admin Center workflow version(s), ${done.noticeRows} e2e notice(s), ${done.preferenceRows} notice preference(s) and ${done.adminMemberships} admin group membership(s)`,
       );
     } finally {
       await db.end();

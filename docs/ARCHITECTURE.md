@@ -590,6 +590,16 @@ that the path works end-to-end for owner and is blocked for employee. A future
 unification (making `insert_effective_record()` also check RBP, or replacing
 `app_role` with RBP entirely) would eliminate this risk.
 
+**Closed for EC writes (2026-12-06, Phase 11 PR 2c, #112, D63):**
+`insert_effective_record()` and the RESTRICTIVE policies of
+`ec_job_information`, `ec_compensation` and `ec_personal_information` now ask
+the same RBP keys (`ec.manage_employees`, `ec.manage_compensation`) with the
+subject in the caller's population, so the function and a direct write agree
+and neither reads `app_role`. `tenants_owner_update` asks
+`admin.manage_tenant`. `app_role` remains in the JWT and in the middleware's
+fallback for tokens issued before the `rbp_admin` claim; no policy or
+database function other than `custom_access_token_hook` reads it.
+
 ---
 
 ## D12 — Licensing by Module Flag
@@ -4130,8 +4140,10 @@ record what the tests type.
   demo tenant that has no account: Gabriela Morales (e11) as `employee`; Ana
   Torres (e04, All Administrators) as `hr_admin` with a TOTP factor enrolled
   and verified through the Auth API; Valeria Gutiérrez (e23) as `hr_admin`
-  without a factor, for the forced enrollment. Setup refuses if one of those
-  employees already has an account.
+  without a factor, for the forced enrollment (since D63, PR 2c, also added
+  to All Administrators by the setup: AAL2 goes by administrator
+  permission). Setup refuses if one of those employees already has an
+  account.
 - The password is new and random on every run. The password, the TOTP secret
   and the browser sessions live only in `E2E_PRIVATE_DIR`, a `mktemp` folder
   with mode 700 outside the repository and outside the artifacts.
@@ -9210,6 +9222,663 @@ that exist appear, never a «próximamente».
   3. The summary of counts (roles, groups, permissions, users) stays on the
      hub, for the same people who saw it before.
 
+## D63 — RBP in the Admin Center: Roles, Grants, Permission Groups and «Ver permisos de usuario» (SuccessFactors Style)
+
+**Status: accepted (2026-12-05).** (Rewritten on 2026-12-05: it read
+«proposed (2026-12-05), for the user's review before any code» until the user
+gave the decisions below.) Phase 11, PR 2 (D61). The frame is SuccessFactors' Role-Based Permissions:
+Manage Permission Roles, Manage Permission Groups and View User Permission.
+PR 2c is built (#112, 2026-12-06; see «Built in PR 2c» at the end); PR 2a
+and PR 2b are not. The decisions G1 to G8 are settled in «Decisiones
+aceptadas por el usuario el 2026-12-05». (Rewritten on 2026-12-06: it read
+«Nothing here is built yet; the PR that carries this text changes no code and
+no schema. Each «Decision for the user» (G1 to G8, at the end) is a proposal
+until the user says otherwise.» until PR 2c was built.)
+
+### The model that exists
+
+Checked on 2026-12-05 against the local database with every migration through
+`20261205010000` applied, and against the migrations named here.
+
+| Table | What it holds | RLS | Writes today | Soft delete |
+|---|---|---|---|---|
+| `permission_roles` (`20261022040000_rbp_admin_center.sql:64`) | `name`, `description`, `is_admin_role`; `UNIQUE (tenant_id, name)` | ENABLE + FORCE (`20261023030200_rls_policies_v2.sql:47-49`); SELECT for the tenant | INSERT/UPDATE if `is_tenant_admin()`; DELETE: no permissive policy, a RESTRICTIVE `false` (`20261027040000_no_hard_delete_rbp_config.sql`) and no privilege (`20261109010000_d46_no_hard_delete.sql:35`) | none |
+| `permission_groups` (same file, :35) | `name`, `description`; `criteria_json` was dropped (`20261024030000_s1_deprecate_rbp_v1.sql:126`) | ENABLE + FORCE | as roles | none |
+| `role_permissions` (:93; `20261023040000_rbp_model_v2.sql:33`) | `permission_key` (free text), `field_key`, `action` (`rbp_action`: `view`, `edit`); unique index `idx_role_permissions_unique_v2 (role_id, permission_key, coalesce(field_key,''), action)` | ENABLE + FORCE | as roles | none: revoking means a DELETE nobody may run |
+| `role_grants` (`rbp_model_v2.sql:94`) | `role_id`, `granted_group_id` (NOT NULL), `target_population` (`all`, `same_department`, `direct_reports`, `self`); `UNIQUE (role_id, granted_group_id, target_population)` | ENABLE + FORCE; SELECT own groups' grants or `admin.manage_roles` (edit) (D47) | INSERT/UPDATE if `is_tenant_admin()` | none |
+| `group_members` (`rbp_model_v2.sql:65`) | `group_id`, `user_id`; `UNIQUE (group_id, user_id)` | ENABLE + FORCE; SELECT own rows or `admin.manage_roles` (edit) (D47) | INSERT/UPDATE if `is_tenant_admin()` | none |
+
+- **Privileges:** `anon`, `authenticated` and `prisma_app` hold table-level
+  SELECT, INSERT and UPDATE on all five (Supabase's default privileges, and
+  `rbp_model_v2.sql:125-133` for two of them); no column grants. Only RLS
+  stops a write today, and the app may write any column, `is_admin_role`
+  included, wherever a policy lets it. New tables in `public` get the same
+  defaults (`pg_default_acl`), and new functions get EXECUTE for `anon`,
+  `authenticated` and `service_role`, unless a migration revokes them.
+- **No permission catalog.** Keys are free text; the module comes from the
+  prefix (`PERMISSION_MODULE_MAP`, `apps/web/src/lib/authz/can.ts:15-28`, and
+  the CASE in `rbp_module_active`). The sign-up seed writes 26 keys
+  (`apps/web/src/lib/admin/create-tenant.ts:92-165`), the 26 the local
+  database holds; a database seeded by the v1 migrations may also carry legacy
+  keys of the form `tih.ontology.view` (`20261023090000_rbp_tih_seeds.sql:87-119`).
+  The test world adds a key production lacks (`employee_profile`,
+  `__tests__/integration/helpers/world.ts:212`).
+- **Evaluation (D47):** `rbp_population_user_ids` defines each population
+  once; `rbp_user_ids` (and through it `rbp_visible_user_ids`) and
+  `rbp_target_in_population` build on it, while `rbp_has_permission` and
+  `rbp_context` read the RBP tables directly. `can()` reads `rbp_context` once
+  per request (`React.cache`, keyed by user and tenant; D14). There is no
+  cache across requests, so a revoked grant stops working on the next request;
+  `can-revoked-grant.test.ts` checks the sequential case with `cache` mocked,
+  and the two web processes (D36) are not tested.
+- **Six functions read the RBP tables directly:** `is_tenant_admin`,
+  `rbp_context`, `rbp_has_permission`, `rbp_user_ids`, `workflow_publish` and
+  `workflow_resolve_assignees` (D59). None joins both `permission_roles` and
+  `permission_groups`: the evaluation reads `group_members`, `role_grants` and
+  `role_permissions` only.
+- **`is_tenant_admin()`** (`s1_deprecate_rbp_v1.sql:85`) is «in a group that
+  holds any `is_admin_role` role». It gates the RBP writes and 36 live
+  policies on 18 tables (RBP, EC, foundation, TIH, PMGM, ARCO, system
+  configuration and rate limits), whatever the keys of that role.
+- **`app_role` still authorizes** in two places: `insert_effective_record`
+  (`20261028050000_insert_effective_record_authorized.sql:32-37`, owner or
+  hr_admin) and the `tenants_owner_update` policy. `mfa-policy.ts` also asks
+  AAL2 everywhere only of owner and hr_admin by `app_role`; anyone under
+  `/admin-center` already needs it.
+- **The UI:** `admin-center/manage-roles/page.tsx` reads roles, their
+  permissions and grants, and the groups; `role-manager.tsx` shows them, and
+  «Crear Nuevo Rol» is D43's simulation (it saves nothing and its toast says
+  so). There is no RBP Server Action and no RBP audit action.
+- **Seed groups:** «All Employees» and «All Managers» were resolved once into
+  `group_members` rows (`s1_deprecate_rbp_v1.sql:40-78`) and never refresh;
+  `create-tenant.ts` inserts the owner into them with a plain `INSERT`.
+- **Workflows (D59)** name roles and groups as assignees with composite FKs
+  (`d59_workflow_model.sql:102-105, 141-144`).
+- **`ON CONFLICT (…)` on these tables** outside the migrations:
+  `scripts/link-owner.sh:72, 84` and the integration tests
+  `can-rbp-chain.test.ts:188`, `can-real-function.test.ts:174`,
+  `link-owner.test.ts:129, 141` and `__tests__/scripts/link-owner.test.ts:56`.
+
+### What is missing for the CRUD
+
+1. A soft delete on all five tables: deactivating a role, revoking a
+   permission, ending a grant and removing a member have no legal write today
+   (D46 forbids the DELETE they would need).
+2. A permission catalog with each key's action, module, category (user or
+   administrator), whether it opens a hub tool and whether it exposes
+   sensitive data.
+3. Grants as SuccessFactors has them: «granted to» everyone, and the target
+   populations «all reports» and «a group».
+4. Dynamic groups (criteria) and «Todos los empleados» kept current.
+5. Writes only through the app's checked path: privileges by column, policies
+   that ask the permission the page asks (`admin.manage_roles`), and a guard on
+   `is_admin_role`.
+6. The safeguards (below), in the database, so no other path gets around them.
+7. A function that answers «what can this person do, and why».
+8. Server Actions with the audit entry in the same transaction.
+
+### Grants, as in SuccessFactors
+
+A grant is **role → granted to → target population**, the three columns of
+Manage Permission Roles' «Grant this role to…»:
+
+- **Granted to:** a permission group, or «Todos los empleados». The latter
+  becomes a **system group** per tenant (`is_system`, dynamic with no
+  criteria, not editable, never deactivated); its members are the active
+  people (`users.status = 'ACTIVE'`, `deleted_at IS NULL`, not anonymized).
+  `granted_group_id` stays NOT NULL, so every join D47 wrote keeps its shape.
+- **Target population:** «Todos» (`all`), «Uno mismo» (`self`), «Reportes
+  directos» (`direct_reports`), «Todos los reportes» (new `all_reports`) and
+  «Un grupo» (new `group`, with `role_grants.target_group_id`, a composite FK,
+  an index `(tenant_id, target_group_id)` and a CHECK that it is set exactly
+  when the population is `group`). A deactivated target group is an empty
+  population, never everyone.
+- **«Todos los reportes»:** the line below the user over the current job
+  record's `manager_id`, without the user, at most 20 levels. Expanding the
+  set (`rbp_user_ids`) walks down; asking whether one person is in it
+  (`rbp_target_in_population`, `workflow_resolve_assignees`, `can()` with a
+  target) walks up from that person, which is cheaper. One definition of each
+  walk, used by SQL and `can.ts` alike. The index
+  `ec_job_information (tenant_id, manager_id) INCLUDE (user_id) WHERE
+  end_date IS NULL` replaces the single-column `idx_ec_job_info_manager`;
+  D47's k6 gate (D36, D56) measures it on a hierarchy ten levels deep.
+- **`same_department` stays** in the database (D47's tests and existing grants
+  use it) and is shown as «Mismo departamento (heredado)»; new grants cannot
+  choose it, until Phase 14 gives the department one source (D47).
+- **Evaluation stays in one place:** `rbp_population_user_ids(tenant, user,
+  population, target_group_id)` learns the two new populations; the
+  three-argument versions of it and of `rbp_target_in_population` are dropped
+  in the same migration (otherwise they would linger and answer «nobody» for
+  the new populations), and the EXECUTE grants are set again as today.
+- A new enum value cannot be used in the transaction that adds it, so each
+  `ALTER TYPE … ADD VALUE` gets its own migration file, and what uses it comes
+  in a later one.
+
+### Schema changes (all in `supabase/migrations`, then `npm run db:sync`)
+
+- **Privileges first.** Every new table and function starts with `REVOKE ALL
+  … FROM PUBLIC, anon, authenticated, service_role, prisma_app` and then gets
+  explicit grants. On the five existing tables, INSERT and UPDATE are revoked
+  at table level from `anon`, `authenticated` and `prisma_app` and granted
+  back to `prisma_app` by column (column grants add to table grants, so the
+  table-level ones must go). The Data API keeps its reads, as D59's PR 6 did
+  for the workflow configuration. A test lists `column_privileges` for these
+  tables against the expected set and writes through a real `prisma_app`
+  session (never `prisma_test`, which may DELETE).
+- **Catalog:** global table `rbp_permission_catalog` (`key`, `action`,
+  `module`, `category` `user|admin`, `requires_admin_center`, `sensitive`,
+  `deprecated`; PK `(key, action)`; a CHECK that `requires_admin_center`
+  implies `category = 'admin'`), ENABLE + FORCE RLS, SELECT for
+  `authenticated` and `prisma_app` only, written only by migrations, so a new
+  key, above all an administrator key, is a reviewed change.
+  `role_permissions (permission_key, action)` gets an FK to it (covered by
+  `idx_role_permissions_pkey_action`). Labels will live in the es-MX module
+  (`messages.rbp.permissions`, to be created), as D62 keeps the tools' names;
+  a test against the local database checks that every live row has a label
+  and every label a row, and that `module` agrees with
+  `PERMISSION_MODULE_MAP` and `rbp_module_active`. The catalog is not joined
+  on the evaluation path. Legacy keys are mapped or soft-deleted by an earlier
+  migration; the catalog migration then fails (`RAISE`) if any
+  `role_permissions` key is still missing, and the test world's
+  `employee_profile` becomes a real key.
+- **`category` and `sensitive`, per row of the catalog** (the migration lists
+  every row; a test checks the list). Rule: every key that edits HR data or
+  configuration is `admin`, and a `user` key that reads another person's
+  personal data or edits another person's record is `sensitive`. For the 31
+  live `(key, action)` pairs (checked on 2026-12-05):
+  - `admin`: `admin_center.access`, every `admin.*`, `arco.manage`,
+    `ec.manage_employees` (view and edit), `ec.manage_org_structure`,
+    `ec.manage_positions`, `pmgm.manage_goal_plans`, `sdm.manage_succession`,
+    `tih.ontology` (edit), `tih.job_requirements` (edit), and the new
+    `ec.manage_compensation`, `admin.view_user_permissions` and
+    `admin.manage_permission_groups`.
+  - `user`, `sensitive`: `ec.view_compensation`, `ec.view_team_profiles`,
+    `pmgm.view_team_feedback`, `pmgm.manage_team_goals`,
+    `tih.manager_assessment`, `sdm.nominate_successors`,
+    `tih.employee_skills` (edit).
+  - `user`, not sensitive: the rest (`ec.view_org_chart`,
+    `ec.view_own_profile`, `lms.access`, `pmgm.give_feedback`,
+    `pmgm.view_own_goals`, `tih.employee_skills` (view),
+    `tih.job_requirements` (view), `tih.ontology` (view)).
+  The catalog migration lists `ec.manage_compensation`,
+  `admin.view_user_permissions` and `admin.manage_permission_groups`, which
+  PR 2c creates; its timestamp comes
+  after PR 2c's migrations, so its `RAISE` never meets a missing key
+  (see «Scope»).
+- **Soft delete:** `deleted_at` and `deleted_by` on the five tables, both
+  written only by the database (a BEFORE trigger sets `deleted_by` from the
+  session's user). `deleted_at` only goes from NULL to a time: nobody brings a
+  row back, and adding something again inserts a new row (as
+  `admin_tool_favorites` does, D62). The unique constraints are dropped
+  (`DROP CONSTRAINT`; only `idx_role_permissions_unique_v2` is a plain index)
+  and recreated as partial unique indexes `WHERE deleted_at IS NULL`; the one
+  on `role_grants` adds `coalesce(target_group_id, '00000000-…')`.
+  `UNIQUE (tenant_id, id)` stays for the composite FKs. Every `ON CONFLICT
+  (…)` on these tables (the list above) gains the same `WHERE deleted_at IS
+  NULL`, or it fails with 42P10; `db:sync` drops the `@@unique` of
+  `group_members` and `role_grants` from `schema.prisma` (Prisma cannot model
+  a partial index; no code uses them).
+- **A deactivated role or group stops counting.** The six functions, the D47
+  policies on `group_members` and `role_grants`, the INSERT/UPDATE policies
+  and every page read filter `deleted_at IS NULL` on every RBP table, and the
+  evaluation joins `permission_roles` and `permission_groups` to do it, so a
+  deactivated role or group stops granting even though its grants, permissions
+  and members are untouched. Safeguard 7 refuses deactivating one that is in
+  use, so this filter is the second line: it covers a deactivation written by
+  a migration or by the platform through `adminPrisma`. The test is behavioral: for each of the five
+  tables, soft-delete one row (and a role and a group whose children stay
+  active), then check that `can()`, `rbp_user_ids`, `is_tenant_admin()`,
+  `workflow_resolve_assignees` and `rbp_user_permissions` change on the next
+  statement.
+- **Roles:** `copied_from_role_id` (composite FK, indexed).
+- **Groups:** `kind` (`static|dynamic`, fixed once the group has a grant or a
+  member), `is_system`, and a table `permission_group_criteria` with one
+  nullable composite FK per criterion (department, location, position, legal
+  entity), each indexed, a CHECK that exactly one is set, and a partial
+  unique index per value; ENABLE + FORCE RLS, soft delete, no DELETE. Within a
+  criterion the values are OR, across criteria AND. A static group has no
+  criteria; **a dynamic group with no live criterion has no members** (only
+  the system group means everyone), enforced in the refresh and by a deferred
+  trigger. Foundation rows are not hard-deleted (D46); the criteria FKs are
+  `NO ACTION`, not `RESTRICT`, so a single hard delete is still refused but a
+  tenant's cascade (D23's restore and purge), which removes the criteria in
+  the same statement, is not. `group_members.source` (`manual|criteria`)
+  is written only by the database.
+- **Write path:** `prisma_app` writes through policies that ask
+  `rbp_has_permission('admin.manage_roles','edit')` instead of
+  `is_tenant_admin()` (`prisma_app` reaches that function as a member of
+  `authenticated`, as today). Never updatable: `tenant_id`, the ids,
+  `role_id` and `group_id` on link tables, `is_admin_role`, `is_system`,
+  `kind`, `copied_from_role_id`, `created_at`; on the link tables only
+  `deleted_at` is.
+- **`is_admin_role` is frozen:** no column grant for any app role, and a
+  trigger on INSERT and UPDATE refuses `true` unless a migration writes it.
+  «Copiar rol» never copies it; the editor shows it read-only. Replacing
+  `is_tenant_admin()` across its 36 policies with per-table keys is a security
+  PR of its own, later.
+
+### Dynamic groups and «Todos los empleados»
+
+**Proposal: membership materialized in `group_members`, refreshed in the same
+transaction** (G1). The alternative is to compute members at evaluation time:
+nothing to refresh, but the criteria joins enter `is_tenant_admin()` (36
+policies) and every `rbp_visible_user_ids` call.
+
+- **The refresh** is a SECURITY DEFINER function, `search_path` empty, that no
+  app role may execute and that takes no tenant from a caller. It runs once
+  per transaction from a deferred trigger, for the people and groups the
+  transaction touched (the current job record, a group's criteria, a user
+  created, deactivated or anonymized, a department's legal entity), so
+  `insert_effective_record`'s close-and-insert leaves no member removed and
+  added back. It writes with `ON CONFLICT (group_id, user_id) WHERE
+  deleted_at IS NULL DO NOTHING`, so two transactions adding the same person
+  do not fail.
+- **The canonical department, location and position** are those of the
+  current job record (`end_date IS NULL`), as the directory, `direct_reports`
+  and D59 read them; legal entity comes through `departments.legal_entity_id`.
+- **«All Managers»** cannot be written with those four criteria; a fifth,
+  «Tiene reportes directos», makes it dynamic too (G7). Without it, it stays
+  static and a new manager does not get the Manager role. The seeded Manager
+  role is granted to it with `direct_reports` and holds sensitive keys
+  (`ec.view_compensation`, `tih.manager_assessment`, …) and no administrator
+  key, so it complies with safeguard 2 as written below.
+- **The seed and the refresh agree on one writer:** `create-tenant.ts` and
+  `seed.sql` create «Todos los empleados» as the system group and stop
+  inserting its members; a migration turns each tenant's «All Employees» into
+  it. Before converting «All Employees» or «All Managers», the migration
+  checks every grant they hold against safeguard 2 and fails (`RAISE`) if one
+  does not comply, so nothing is stripped silently; today's seed complies
+  (Employee (Self-Service) is all `self`, Manager is all `direct_reports`).
+- **What a dynamic group may receive** (see safeguard 2): no administrator
+  key, and sensitive keys only with a population that follows the reporting
+  line. A dynamic group's members come from HR data (department, location,
+  position, legal entity, manager), which people with `ec.manage_employees`
+  or `ec.manage_org_structure` write, not people with `admin.manage_roles`;
+  this keeps HR data from becoming a road to administrator access or to
+  everyone's sensitive data. `direct_reports` and `all_reports` stay allowed
+  because they already follow the manager relation in HR data, for static
+  groups too (D47): whoever can set a person's manager already decides what
+  those populations reach, and that write needs `ec.manage_employees` (edit)
+  over that person. That is accepted, as in SuccessFactors.
+- **The member preview** shows a count only, never a list, computed by the
+  same function as the refresh so the number shown is the number granted;
+  under 5 it says «menos de 5», and it is rate limited like a write, so it
+  cannot be used to find out who holds a position. Accepted: comparing counts
+  for different criteria still tells something about the tenant's structure;
+  the preview is for holders of `admin.manage_roles` (edit), who already read
+  every group's members (D47), so it tells them nothing they cannot read.
+
+### «Ver permisos de usuario»
+
+`rbp_user_permissions(p_user_id)`: SECURITY DEFINER, STABLE, `search_path`
+empty, its own query (it does not reuse `rbp_context`), tenant from
+`requesting_tenant_id()` and never from an argument. The same 42501 for no
+permission, a person of another tenant, a person who does not exist and a
+deactivated one, so ids cannot be probed; the Server Action asks `can()` first
+and answers the same way for all of them. Its scope is the whole tenant, as
+SuccessFactors' View User Permission, because it is an administrator's tool
+(G3 names its permission). Returns each `(key, action, field_key)` with the
+role, the group it is granted to, the target population and group, and
+whether its module is active. EXECUTE only for `prisma_app`. Each use writes
+`USER_PERMISSIONS_VIEWED` with the person as `entity_id`. A test against the
+local database checks, for each person of the test world, that the set it
+returns is exactly the set where the real `can()` says yes.
+
+### Safeguards, in the database
+
+The Server Action checks first so the editor can explain; the database
+enforces, so no other path gets around it.
+
+- **Who is writing.** The guard functions are SECURITY DEFINER (they must
+  count across RLS) and decide by `session_user`, not `current_user` (which
+  inside a definer is its owner). Exempt by name: the superuser connection
+  of `adminPrisma` (D30; the sign-up seed and the platform) and the
+  migrations. Every other writer is guarded, so a new role cannot write
+  unguarded. The refresh runs inside a guarded transaction and its writes are
+  recognized by a transaction-local mark: a row keyed by `txid_current()` in
+  an UNLOGGED table that only the definer function's owner can write,
+  inserted when the refresh starts and deleted when it ends, in the same
+  transaction, so nothing outlives it. Not a setting: any role may
+  `set_config` a custom setting, so a setting could be forged. A test writes
+  `source = 'criteria'` as `prisma_app`, inserts into the mark table, sets a
+  look-alike setting and calls the refresh directly, and all four are
+  refused. The mark table lives in a schema of its own that `db:sync` does not
+  pull. The deferred triggers (last administrator, empty dynamic group,
+  hub tools) never ask who wrote: they check the state at commit, after the
+  mark is gone. The
+  writer's rights come from the session's claims, which `prisma_app` sets
+  (`set_config('request.jwt.claims')`); that is today's trust model (D47).
+
+1. **Nobody grants what they do not hold, for more people than they hold it
+   for** (G2). Adding a `(key, action)` to a role, creating a grant, adding a
+   member to a group with grants, or changing a group's criteria needs the
+   writer to hold every `(key, action)` that change hands out, with a
+   population that covers the one handed out: `all` covers everything,
+   `all_reports` covers `direct_reports` and itself, `self` covers `self`, and
+   a group target is covered by `all` only. «Copiar rol» is one transaction
+   under the same check and is refused whole if any permission is not held;
+   its audit entry lists what was copied. Handing out a role with
+   `is_admin_role`, or adding a member to a group granted one, also needs the
+   writer to pass `is_tenant_admin()`.
+2. **What «Todos los empleados» and dynamic groups may receive.** No
+   `is_admin_role` role, no `admin` key with any population, and a
+   `sensitive` key (as the catalog lists them) only with `self`,
+   `direct_reports` or `all_reports`, never `all`, `same_department` or a
+   group; checked in both directions (granting such a role to such a group,
+   and adding such a key to a role granted to one). A grant to «Todos los
+   empleados» marks `granted_to_all_employees` in its audit diff. A test lists
+   every seeded role and checks which groups may receive it, including
+   Employee (Self-Service)'s sensitive `tih.employee_skills` (edit) with
+   `self`, so a wider population there is refused.
+3. **The tenant keeps an administrator.** At least one active person (status
+   `ACTIVE`, not deleted or anonymized) keeps `admin_center.access` (view),
+   `admin.manage_roles` (edit) and `admin.manage_tenant` (edit), each one
+   through a static group or «Todos los empleados» (not a dynamic group, which
+   a job change could empty), and one person holds all three, never split.
+   A deferred constraint trigger on the five tables and on `users` (status,
+   deletion, anonymization) takes `pg_advisory_xact_lock` on a key namespaced
+   for RBP and the tenant, then counts. It skips the lock only when the row
+   provably cannot change who holds those keys, and the test is conservative:
+   on `role_permissions`, a key other than the three; on `permission_roles`,
+   `role_grants` and `group_members`, a role that holds none of the three, or
+   a group granted no such role; on `users`, a person who holds none of them;
+   anything else takes the lock. So the refresh and most HR writes never wait
+   on it, and a missed case costs a wait, not a lock-out. A concurrency test
+   per table (two sessions, each removing the other) checks it. RBP transactions run at READ COMMITTED (the guard
+   raises otherwise), so the count after the lock sees the other
+   administrator's commit: two administrators removing each other serialize
+   and the second is refused, and so is removing yourself when you are the
+   last. `anonymize_user` refuses the last administrator the same way.
+   **Handing over:** the person who holds the three keys adds a successor to
+   a static group granted the Owner role (safeguard 1 is met, since they hold
+   what they hand out), and only then may leave or lose the role; tested.
+   Until then, deactivating, terminating or anonymizing the last one is
+   refused with a message that names the handover.
+   Break-glass: if the last one is gone without handing over, the platform
+   restores one through `adminPrisma` with an audit entry; nothing in the app
+   can.
+4. **A hub tool's permission needs `admin_center.access`** (decision 1 of
+   #111, D62): a role that holds a catalog key with `requires_admin_center`
+   (`arco.manage`, `admin.manage_roles`, `admin.manage_config`,
+   `admin.view_audit_logs`, and the new tools' keys
+   `admin.manage_permission_groups` and `admin.view_user_permissions`) must
+   hold
+   `admin_center.access` too, and removing `admin_center.access` from such a
+   role is refused. Per role, not per person: the editor warns and blocks
+   save, and a deferred trigger refuses it in the database. Today's seeded
+   roles comply (checked on 2026-12-05).
+5. **Tenant isolation:** composite FKs and RLS by tenant on every table, new
+   ones included, and the tenant filter in every statement of the refresh;
+   tested with two tenants on each table, for reads and writes.
+6. **A revoked permission stops at the next request:** RBP is read per
+   request (D14), and RLS reads the tables on every statement; a request
+   already running keeps what it read until it ends. A test revokes through
+   one web process and checks the other (D36). If a cache across requests is
+   ever added, its key includes `tenant_id` and every RBP write invalidates
+   it (ROADMAP, Phase 9b, «Caching»). What is not immediate stays as it is:
+   `app_role` lives in the JWT until it is refreshed (until PR 2c, for
+   `insert_effective_record` and `tenants`), and the module flags the menu
+   shows are cached 60 s per process (D35, D36), while `can()` reads them fresh.
+7. **Deactivating a role or group in use** is refused while an active grant
+   names it (a role as `role_id`; a group as `granted_group_id` or
+   `target_group_id`), a workflow step or
+   participant of a draft or published definition, or an open request (D59)
+   names it; resolution filters `deleted_at` too, so a missed case fails
+   closed with D59's «sin aprobador». The system group is never deactivated.
+
+Every SECURITY DEFINER function here has `search_path` empty, qualified
+names, its own gate in the body and EXECUTE revoked from every role but the
+one that needs it; trigger functions need none.
+
+### Server Actions and the audit
+
+Every RBP write is a Server Action: `limitWrite`, zod (ids, keys and actions
+against the catalog too, not only by the FK), AAL2, `can()`, the per-tenant
+lock, the writes and `writeAuditLog` in one Prisma transaction with the
+session's claims (the pattern of `lib/workflows/config.ts`), and `safeError`
+with the request id. No RBP action uses `adminPrisma` (a static test checks
+it). They return their state and never revalidate the mounted page (rule of
+#103). Audit actions, each with `entity_id` and a `diff` of ids (never the
+criteria's personal data): `ROLE_CREATED` (a copy carries `copied_from` and
+the permissions copied), `ROLE_UPDATED`, `ROLE_DELETED`,
+`PERMISSION_GRANTED`, `PERMISSION_REVOKED`, `GRANT_CREATED`,
+`GRANT_REVOKED`, `GROUP_CREATED`, `GROUP_UPDATED`, `GROUP_DELETED`,
+`GROUP_CRITERIA_UPDATED`, `GROUP_MEMBER_ADDED`, `GROUP_MEMBER_REMOVED`,
+`GROUP_MEMBERS_REFRESHED` (one per refresh that changed a group with grants:
+the counts and the cause, and the people added when the group holds a
+sensitive key) and `USER_PERMISSIONS_VIEWED`. A write refused by a safeguard
+rolls back its own audit row, so the refusal is logged by `safeError` with the
+request id and the code of the safeguard. A static test checks that every
+write to these tables sits in an action that calls `writeAuditLog`. Accepted:
+there is no audit trigger in the database, so a `prisma_app` write outside an
+action would leave no row; that is D47's trust model (`prisma_app` is the
+app), and the static test is what holds it.
+
+### The tools in the hub
+
+| Tool | Route | Permission |
+|---|---|---|
+| Gestionar roles (exists) | `/admin-center/manage-roles` | `admin.manage_roles` (edit) |
+| Gestionar grupos | `/admin-center/manage-groups` | new `admin.manage_permission_groups` (edit), seeded to Owner and HR Administrator (G3 as accepted; proposed: `admin.manage_roles` (edit), as D47 already opens the member reads with it) |
+| Ver permisos de usuario | `/admin-center/user-permissions` | new `admin.view_user_permissions` (view), seeded to Owner and HR Administrator |
+
+Each one in the registry (D62) and in ⌘K, its page with `can()` and 404
+without it; the member preview and «Ver permisos de usuario» are rate
+limited. **Decision for the user (G3):** the two permissions. Accepted with a
+change: as in SuccessFactors, where Manage Permission Groups and Manage
+Permission Roles are separate permissions, «Gestionar grupos» has a key of its
+own, `admin.manage_permission_groups` (edit), category `admin`,
+`requires_admin_center`. The member reads of D47 stay on `admin.manage_roles`,
+so the write paths of PR 2b (groups, criteria, members, the preview) ask the
+new key and the reads keep theirs.
+
+### `app_role` to RBP
+
+- **`insert_effective_record`** asks, at its start and before closing the
+  current record, that the subject be in `rbp_user_ids(tenant, me, key,
+  'edit')`, with one key per table: `ec.manage_employees` for
+  `ec_job_information` and `ec_personal_information`, and a new
+  `ec.manage_compensation` (edit), seeded to Owner and HR Administrator, for
+  `ec_compensation`, so `ec.manage_employees` alone never edits pay (G8). The
+  three pairs of RESTRICTIVE policies (`ec_job_info_admin_*` and those of
+  `ec_compensation` and `ec_personal_information`) move together to the same
+  keys, so the function and direct writes agree. Because closing the record
+  takes the person out of `direct_reports` for the insert that follows, a
+  writer scoped to direct reports writes only through the function.
+- **Nobody edits their own pay:** the function and the restrictive policies
+  of `ec_compensation` refuse a subject equal to the writer unless the writer
+  passes `is_tenant_admin()`, so a custom role with `ec.manage_compensation`
+  and the `all` population does not reach its holder's own pay. Today `owner`
+  and `hr_admin` can, and still can. The same refusal covers the writer's own
+  `manager_id`, position and department in `ec_job_information`, because the
+  reporting populations and the dynamic groups follow them: nobody widens what
+  they reach by rewriting their own reporting line. A test per table.
+- **`tenants_owner_update`** asks `admin.manage_tenant` (edit), seeded to Owner
+  only.
+- This closes the Known Risks «insert_effective_record Authorizes by
+  app_role» and «Dual Admin Truth» for EC writes. AAL2 by `app_role` in
+  `mfa-policy.ts` (G4): proposed to move in PR 2c to «anyone holding an
+  administrator-category permission», since every Server Action already asks
+  AAL2 of everyone and this only decides where enrollment is forced.
+  (Corrected on 2026-12-06, by the PR 2c review: not every Server Action
+  asked AAL2; the Admin Center, ARCO and workflow ones did, the EC write
+  ones did not. Since PR 2c the three EC write actions ask it too; see
+  «Built in PR 2c».)
+
+### Scope: three PRs
+
+It does not fit one reviewable PR (about ten migrations, a catalog, five
+soft-delete conversions, the database guards, three tools and the full
+accessibility and e2e pass). Proposed, added to the ROADMAP without
+renumbering anything (G5):
+
+- **PR 2c — De `app_role` a RBP:** `insert_effective_record`, the three pairs
+  of EC restrictive policies, `tenants_owner_update`, `ec.manage_compensation`
+  and G4. Small and independent of the UI (its tests build a custom role in
+  the test world). It adds `ec.manage_compensation`,
+  `admin.view_user_permissions` and `admin.manage_permission_groups` to the
+  Owner and HR Administrator roles of every existing tenant, and to
+  `create-tenant.ts` and `seed.sql`; PR 2a's catalog then lists the three. Proposed first, because the custom roles of PR 2a would
+  otherwise meet the dual truth, and it must merge before PR 10 (Import
+  Employee Data, D61).
+- **PR 2a — Roles y concesiones:** privileges by column, the catalog, the soft
+  delete with every reader filtering it and the `ON CONFLICT` call sites, the
+  write path, the frozen `is_admin_role`, the safeguards, «Gestionar roles»
+  with the real CRUD (create, edit, copy, deactivate; permissions by category
+  and module) and the grants to the existing groups (the seed's «All
+  Employees» included, still static) with the populations `all`, `self`,
+  `direct_reports` and `all_reports`, and the `ROLE_*`, `PERMISSION_*` and
+  `GRANT_*` audit actions. Groups stay read-only, as today. Closes the Known
+  Risk «Admin Center Cannot Create or Edit Roles» and D43's simulation.
+- **PR 2b — Grupos y «Ver permisos de usuario»:** static and dynamic groups
+  with the member preview and the refresh, «Todos los empleados» as the
+  system group (with `create-tenant.ts` and `seed.sql`), the `group`
+  population, «Ver permisos de usuario», the tools «Gestionar grupos» and «Ver
+  permisos de usuario» in the hub and ⌘K, and the `GROUP_*` and
+  `USER_PERMISSIONS_VIEWED` audit actions.
+
+### Tests (each PR, against the local database)
+
+Unit (catalog, zod schemas, the editor's grouping and warnings); integration
+for each safeguard and each way around it named above, isolation between two
+tenants on every table, escalation (a writer without a key, a writer with a
+narrower population, a writer granting an admin role, a dynamic group pulled
+in by an HR change), the soft delete in every reader, revocation on the next
+request in both web processes, `rbp_user_permissions` against `can()`, the
+privileges by column through a `prisma_app` session (an `UPDATE …
+RETURNING` included, which needs the SELECT policy too), a manager cycle and a
+self-manager row for «Todos los reportes», a static test that every caller of
+`rbp_context` passes the tenant of the session's claims, and the audit row of
+each action;
+e2e with the keyboard and axe on each new screen, screenshots at 360, 768
+and 1280 px in light and dark, and the virtual screen reader's transcript in
+`scripts/a11y/transcripts`.
+
+### Decisions for the user
+
+- **G1** Dynamic groups: membership materialized and refreshed once per
+  transaction (proposed), or computed at evaluation.
+- **G2** «Nobody grants what they do not hold»: the writer's population must
+  cover the one handed out (proposed); the simpler «holds the key with any
+  population» lets a manager scoped to direct reports hand out a key for
+  everyone.
+- **G3** Permissions: «Gestionar grupos» with `admin.manage_roles` (proposed)
+  or a key of its own; «Ver permisos de usuario» with a new
+  `admin.view_user_permissions`, tenant-wide.
+- **G4** AAL2 by RBP instead of `app_role`: in PR 2c (proposed) or later.
+- **G5** The split into PR 2c, 2a and 2b, in that order (proposed).
+- **G6** `is_admin_role` frozen and read-only in the editor (proposed): a new
+  administrator role comes only from granting an existing one, and a custom
+  role never gets EC write power through `is_tenant_admin()` until the later
+  security PR (after PR 2c, it gets EC writes through its keys).
+- **G7** The criterion «Tiene reportes directos», so «All Managers» refreshes
+  (proposed; the Manager role complies with safeguard 2 because its
+  population follows the reporting line), or «All Managers» stays static.
+- **G8** `ec.manage_compensation` as its own key for editing pay (proposed),
+  or pay stays with `ec.manage_employees`.
+
+### Decisiones aceptadas por el usuario el 2026-12-05
+
+- **G1, G2, G4, G5, G6, G7 and G8:** accepted as proposed.
+- **G3, accepted with a change,** to follow SuccessFactors, where Manage
+  Permission Groups and Manage Permission Roles are separate permissions:
+  «Gestionar grupos» uses a key of its own, `admin.manage_permission_groups`
+  (edit), category `admin`, `requires_admin_center`, seeded to Owner and HR
+  Administrator. «Ver permisos de usuario» uses `admin.view_user_permissions`
+  (view), tenant-wide, as proposed. The member reads of D47 stay on
+  `admin.manage_roles`. The catalog, safeguard 4, the tools' table and PR
+  2c's scope above carry the new key.
+- PR 2c goes first, in #112; PR 2a and PR 2b follow, each in its own PR, in
+  that order, and PR 2a opens only after #112 merges.
+
+### Built in PR 2c (#112, 2026-12-06)
+
+Checked against the local database after `supabase db reset` with every
+migration through `20261206020000` applied.
+
+- **`insert_effective_record`** (`20261206010000_d63_insert_effective_record_rbp.sql`)
+  asks `rbp_user_ids(tenant, caller, key, 'edit')` for the subject:
+  `ec.manage_compensation` for `ec_compensation`, `ec.manage_employees` for
+  `ec_job_information` and `ec_personal_information`. A subject equal to the
+  caller is refused on `ec_compensation` and `ec_job_information` unless the
+  caller passes `is_tenant_admin()`. Every authorization refusal is the same
+  42501 («Not authorized to write … for this person»), so a refusal does not
+  say whether the person exists; a table or column outside the closed lists
+  is 22023, as before. The column checks, the close and the insert are as
+  before. EXECUTE: `authenticated`, and `prisma_app` as before (it has no JWT,
+  so `current_app_user_id()` is NULL and every call is refused).
+- **The six RESTRICTIVE policies** (`20261206020000_d63_ec_tenants_policies_rbp.sql`)
+  ask the same keys through `rbp_visible_user_ids(key, 'edit')`; the four of
+  `ec_compensation` and `ec_job_information` also the same self rule (the two
+  of `ec_personal_information` have none, as in the function). INSERT and
+  both sides of UPDATE also ask `end_date IS NULL`: only the function closes
+  a record, and it inserts the successor in the same call, so a direct write
+  can neither close the current record, nor edit or reopen a closed one, nor
+  invent a closed one in the past. That is what keeps a writer scoped to direct reports
+  to the function, as the safeguard above says. `tenants_owner_update` asks
+  `admin.manage_tenant` (edit). No policy and no function asks `app_role`
+  any more; the only one that reads it is `custom_access_token_hook`, which
+  writes the claim.
+- **The three keys** (`20261206000500_d63_rbp_keys_and_aal2_claim.sql`,
+  ordered before the two above, which ask them, so no tenant is without
+  them in between): `ec.manage_compensation` (edit),
+  `admin.view_user_permissions` (view) and `admin.manage_permission_groups`
+  (edit) are added to the Owner and HR Administrator roles of every existing
+  tenant, only where the role is `is_admin_role` (a custom role someone
+  named «Owner» gets nothing), to `create-tenant.ts` and to `seed.sql`; Owner
+  keeps `admin.manage_tenant` (edit). A tenant without an admin role named
+  Owner is listed in a WARNING. `rbp-key-backfill.test.ts` runs that block
+  of the migration against tenants that lack the keys. The hook's EXECUTE is
+  revoked from `service_role` too (CREATE OR REPLACE kept the default grant).
+- **AAL2 by RBP (G4).** `rbp_holds_admin_permission(tenant, user)` (SECURITY
+  DEFINER, `search_path=''`, EXECUTE revoked from PUBLIC, `anon`,
+  `authenticated` and `service_role`) says whether the person holds any
+  administrator-category permission. Until PR 2a brings the catalog with its
+  `category` column, the list is written in the function: every `admin.*`
+  key, `admin_center.access`, `arco.manage`, `ec.manage_employees`,
+  `ec.manage_org_structure`, `ec.manage_positions`, `ec.manage_compensation`,
+  `pmgm.manage_goal_plans`, `sdm.manage_succession`, and `tih.ontology` and
+  `tih.job_requirements` with edit. PR 2a replaces the list with the catalog
+  query. The hook calls it and writes a boolean claim, `rbp_admin`; the Edge
+  middleware cannot reach the database, so it reads the claim
+  (`rbpAdminFromClaims` in `mfa-policy.ts`) and forces enrollment everywhere
+  when it is true. A token issued before this migration has no `rbp_admin`;
+  for it the middleware falls back to `app_role` owner or hr_admin, as
+  before, until the token is refreshed (at most `jwt_expiry`, 900 s). The
+  hook always writes a boolean: a person with no grant, or with no `users`
+  row in the tenant (so no RBP at all), gets `false`, whatever the
+  `app_role`, as G4 decides. A grant or a revocation reaches the claim at the
+  next token; until then the claim can be stale by up to 900 s, so the EC
+  write actions ask AAL2 themselves (below).
+- **Server Actions:** `createCompensationChange` asks
+  `can(…, 'ec.manage_compensation', 'edit', subject)`. `createJobChange`,
+  `createCompensationChange` and `createPersonalInfoChange` refuse a session
+  below AAL2 before the permission check. The keys they ask are
+  administrator-category, so their holders are already at AAL2; this covers
+  a key granted minutes ago, which the token's claim does not show yet.
+- **Tests against the local database:** `rbp-ec-writes.test.ts` (custom role
+  with and without the key, trimmed hr_admin, pay apart, self pay and self
+  job refused through the function and directly (INSERT and UPDATE),
+  direct-reports writer only through the function, no closed record edited
+  or reopened, two tenants, revocation at the next call);
+  `rbp-key-backfill.test.ts` (the migration's backfill);
+  `tenants-policies.test.ts` (by key, not by `app_role`); `mfa-flow.test.ts`
+  (`rbp_admin` follows RBP, is false with no `users` row, and drops at the
+  next token after a revocation); `rls-isolation.test.ts` (the hook runs
+  only for `supabase_auth_admin`, not `service_role`);
+  `personal-info-action.test.ts` (AAL1 is refused before the permission);
+  `web-cluster.test.ts` (a revoked permission stops at the next request in
+  both web processes of D36, in `rbp_context` and in the write).
+- **e2e (D44):** the account for the forced enrollment, Valeria Gutiérrez
+  (e23, `hr_admin`), was in no group with an administrator role; under G4 her
+  token got `rbp_admin` false and she landed on the Home without enrolling,
+  which `mfa-enroll.spec.ts` caught in CI. `scripts/e2e-accounts.mjs` now
+  adds her to All Administrators, under an id of its own that the cleanup
+  deletes, so the test still checks what D44 asks: an administrator without
+  a factor is sent to enrollment.
+- **Left for PR 2a and PR 2b:** the `all_reports` and `group` populations,
+  the catalog, the soft-delete conversions, the guards and the three tools.
+
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 
 **Status:** Accepted (temporary). Registered 2026-11-02.
@@ -9240,6 +9909,14 @@ will still pass. The function's authorization does not follow the RBP model.
    authorizes by `app_role` instead of RBP.
 3. Add integration tests verifying that a custom role with `ec.manage_employees`
    can call the function, and that a role without it is rejected.
+
+**Closed (2026-12-06, Phase 11 PR 2c, #112, D63):** the three steps are
+done. The function asks `rbp_user_ids()` for `ec.manage_employees` or, for
+pay, `ec.manage_compensation`; no other database function authorizes by
+`app_role` (checked against the local database: only
+`custom_access_token_hook` reads it, to write the claim);
+`rbp-ec-writes.test.ts` covers a custom role with and without the key and an
+hr_admin whose RBP was trimmed.
 
 ## Known Risk — Audit Log Empty in Admin Center
 

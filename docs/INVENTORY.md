@@ -20,9 +20,9 @@
 | `job_roles` | ENABLE+FORCE | CRUD tenant isolation; RESTRICTIVE `no_hard_delete_authenticated` | FK compuesto a job_family |
 | `job_classifications` | ENABLE+FORCE | CRUD tenant isolation; RESTRICTIVE `no_hard_delete_authenticated` | FK compuesto a job_role |
 | `positions` | ENABLE+FORCE | CRUD tenant isolation; RESTRICTIVE `no_hard_delete_authenticated` | FKs a department, classification, parent_position |
-| `ec_job_information` | ENABLE+FORCE | SELECT/INSERT/UPDATE tenant isolation; RESTRICTIVE `ec_job_info_rbp_select` (own + `ec.view_team_profiles` + `ec.manage_employees`, D47); RESTRICTIVE `no_hard_delete_authenticated`; RESTRICTIVE admin-only INSERT/UPDATE (`is_tenant_admin()`) | Effective-dated con EXCLUDE btree_gist |
-| `ec_compensation` | ENABLE+FORCE | SELECT (own + `ec.view_compensation`, D47), INSERT/UPDATE (admin-only); RESTRICTIVE `no_hard_delete_authenticated` | Effective-dated; PII policy RESTRICTIVE |
-| `ec_personal_information` | ENABLE+FORCE | SELECT (own + `ec.view_team_profiles` + `ec.manage_employees`, D47), INSERT/UPDATE (admin-only); RESTRICTIVE `no_hard_delete_authenticated` | Effective-dated; PII policy RESTRICTIVE |
+| `ec_job_information` | ENABLE+FORCE | SELECT/INSERT/UPDATE tenant isolation; RESTRICTIVE `ec_job_info_rbp_select` (own + `ec.view_team_profiles` + `ec.manage_employees`, D47); RESTRICTIVE `no_hard_delete_authenticated`; RESTRICTIVE admin-only INSERT/UPDATE (`is_tenant_admin()`) — desde el PR 2c esa RESTRICTIVE pide `ec.manage_employees` (edit) con la persona en la población, `end_date IS NULL` y, para el propio registro, `is_tenant_admin()` (PR 2c, #112, 2026-12-06, D63) | Effective-dated con EXCLUDE btree_gist |
+| `ec_compensation` | ENABLE+FORCE | SELECT (own + `ec.view_compensation`, D47), INSERT/UPDATE (admin-only); RESTRICTIVE `no_hard_delete_authenticated` — desde el PR 2c, INSERT/UPDATE con `ec.manage_compensation` (edit) y la persona en la población, `end_date IS NULL` y, para el propio sueldo, `is_tenant_admin()` (PR 2c, #112, 2026-12-06, D63) | Effective-dated; PII policy RESTRICTIVE |
+| `ec_personal_information` | ENABLE+FORCE | SELECT (own + `ec.view_team_profiles` + `ec.manage_employees`, D47), INSERT/UPDATE (admin-only); RESTRICTIVE `no_hard_delete_authenticated` — desde el PR 2c, INSERT/UPDATE con `ec.manage_employees` (edit), la persona en la población y `end_date IS NULL` (PR 2c, #112, 2026-12-06, D63) | Effective-dated; PII policy RESTRICTIVE |
 | `object_definitions` | ENABLE+FORCE | CRUD tenant isolation; RESTRICTIVE `no_hard_delete_authenticated` | Metadata de objetos |
 | `business_rules` | ENABLE+FORCE | CRUD tenant isolation; RESTRICTIVE `no_hard_delete_authenticated` | Reglas de negocio |
 
@@ -37,15 +37,16 @@
 
 | Action | `can()` | Notas |
 |--------|---------|-------|
-| `createJobChange` | `ec.manage_employees:edit` | Con targetUserId |
-| `createCompensationChange` | `ec.manage_employees:edit` | Con targetUserId |
-| `createPersonalInfoChange` | `ec.manage_employees:edit` | Con targetUserId |
+| `createJobChange` | `ec.manage_employees:edit` | Con targetUserId — desde el PR 2c pide AAL2 antes del permiso (PR 2c, #112, 2026-12-06, D63) |
+| `createCompensationChange` | `ec.manage_employees:edit` | Con targetUserId — desde el PR 2c, `ec.manage_compensation:edit` y AAL2 antes del permiso (PR 2c, #112, 2026-12-06, D63) |
+| `createPersonalInfoChange` | `ec.manage_employees:edit` | Con targetUserId — desde el PR 2c pide AAL2 antes del permiso (PR 2c, #112, 2026-12-06, D63) |
 
 ### Permisos RBP (seeded)
 
 | permission_key | Uso en codigo |
 |----------------|---------------|
 | `ec.manage_employees` | `can()` en employees/[id], actions, dashboard (KPIs) |
+| `ec.manage_compensation` | `can()` en createCompensationChange; `insert_effective_record` y las políticas de `ec_compensation` (PR 2c, #112, 2026-12-06, D63) |
 | `ec.manage_org_structure` | Seeded, sin uso directo en `can()` |
 | `ec.manage_positions` | Seeded, sin uso directo en `can()` |
 | `ec.view_org_chart` | `can()` en employees/page, org-chart/page, sidebar |
@@ -60,6 +61,8 @@
 | Audit + effective records | Integration | `__tests__/integration/audit-and-effective-records.test.ts` |
 | Authz matrix (EC perms) | Integration | `__tests__/integration/authz-matrix.test.ts` |
 | RESTRICTIVE RLS ec_job_info | Integration | `__tests__/integration/insert-effective-record-rls.test.ts` |
+| Escrituras de EC por RBP (D63) | Integration | `__tests__/integration/rbp-ec-writes.test.ts` |
+| Claves de D63 para tenants existentes | Integration | `__tests__/integration/rbp-key-backfill.test.ts` |
 | createTenant() parity | Integration | `__tests__/integration/create-tenant.test.ts` |
 
 ---
@@ -121,7 +124,9 @@ Layout de admin-center verifica `admin_center.access:view` y AAL2. Las herramien
 | `admin.manage_roles` | `can()` en manage-roles/page; `usableAdminTools` |
 | `admin.view_audit_logs` | `can()` en audit-log/page; `usableAdminTools` |
 | `admin.manage_billing` | Seeded, sin uso en codigo |
-| `admin.manage_tenant` | Seeded, sin uso en codigo |
+| `admin.manage_tenant` | Seeded, sin uso en codigo — desde el PR 2c lo pide `tenants_owner_update` (PR 2c, #112, 2026-12-06, D63) |
+| `admin.view_user_permissions` | Seeded a Owner y HR Administrator; su herramienta llega en el PR 2b (PR 2c, #112, 2026-12-06, D63) |
+| `admin.manage_permission_groups` | Seeded a Owner y HR Administrator; su herramienta llega en el PR 2b (PR 2c, #112, 2026-12-06, D63) |
 
 ### Tests
 
@@ -137,7 +142,7 @@ Layout de admin-center verifica `admin_center.access:view` y AAL2. Las herramien
 | authz coverage (static) | Static | `__tests__/static/authz-coverage.test.ts` |
 | Authz matrix (full) | Integration | `__tests__/integration/authz-matrix.test.ts` |
 | RLS isolation | Integration | `__tests__/integration/rls-isolation.test.ts` |
-| Tenants policies | Integration | `__tests__/integration/tenants-policies.test.ts` |
+| Tenants policies | Integration | `__tests__/integration/tenants-policies.test.ts` — por `admin.manage_tenant` desde el PR 2c |
 | Module flags | Unit + Integration | `__tests__/tenant-module-flags.test.ts`, `__tests__/integration/module-flags.test.ts` |
 
 ---
@@ -341,7 +346,7 @@ Sin tests dedicados.
 
 | Tabla | RLS | Politicas | Notas |
 |-------|-----|-----------|-------|
-| `tenants` | ENABLE+FORCE | SELECT (own tenant), UPDATE (owner-only via `has_app_role('owner')`); sin INSERT/DELETE para authenticated | Module flags como columnas booleanas |
+| `tenants` | ENABLE+FORCE | SELECT (own tenant), UPDATE (owner-only via `has_app_role('owner')`); sin INSERT/DELETE para authenticated — desde el PR 2c el UPDATE pide `admin.manage_tenant` (edit) por RBP (PR 2c, #112, 2026-12-06, D63) | Module flags como columnas booleanas |
 | `user_tenant_memberships` | ENABLE+FORCE | SELECT (own rows via `auth.uid()`); sin INSERT/UPDATE/DELETE para authenticated | CHECK: app_role IN (owner, hr_admin, manager, employee) |
 | `user_settings` | ENABLE+FORCE | SELECT/INSERT/UPDATE (own, con validacion de membership activa) | active_tenant_id |
 | `rate_limits` | Sin politicas user-facing | Solo service_role | Funciones SECURITY DEFINER |
@@ -361,13 +366,13 @@ Sin tests dedicados.
 
 | Funcion | Acceso | Proposito |
 |---------|--------|-----------|
-| `custom_access_token_hook(jsonb)` | `supabase_auth_admin` only | Inyecta tenant_id + app_role en JWT |
+| `custom_access_token_hook(jsonb)` | `supabase_auth_admin` only | Inyecta tenant_id + app_role en JWT — desde el PR 2c, también `rbp_admin` (G4) (PR 2c, #112, 2026-12-06, D63) |
 | `requesting_tenant_id()` | authenticated, prisma_app | Lee tenant_id del JWT |
 | `is_tenant_admin()` | authenticated, prisma_app | Verifica admin via role_grants v2 |
 | `current_app_user_id()` | authenticated | Mapea auth.uid() a users.id dentro del tenant |
-| `has_app_role(text)` | authenticated | Verifica app_role claim en JWT |
+| `has_app_role(text)` | authenticated | Verifica app_role claim en JWT — desde el PR 2c ninguna política ni función la usa (PR 2c, #112, 2026-12-06, D63) |
 | `write_audit_log(...)` | authenticated, service_role | Fuerza tenant/user de sesion |
-| `insert_effective_record(...)` | authenticated | Hardened: tabla cerrada, format(%I), tenant forzado |
+| `insert_effective_record(...)` | authenticated | Hardened: tabla cerrada, format(%I), tenant forzado — autoriza por RBP (`ec.manage_employees`, `ec.manage_compensation`) y nadie escribe su propio sueldo ni su propio registro de puesto salvo `is_tenant_admin()` (PR 2c, #112, 2026-12-06, D63) |
 | `rate_limit_consume(...)` | prisma_app | Rate limiting (D28): gasta un token y devuelve los segundos de espera |
 | `rls_auto_enable()` | service_role | Event trigger auto-enable RLS en tablas nuevas |
 | `rbp_visible_user_ids(text, rbp_action)` | authenticated | D47: usuarios que la sesión puede ver con una llave (unión de las poblaciones de sus grants) |
@@ -376,6 +381,7 @@ Sin tests dedicados.
 | `rbp_target_in_population(uuid, uuid, uuid, text)` | prisma_app | D47: si un usuario está en una población (`direct_reports`, `same_department`) de otro |
 | `talent_scores(uuid[])` | authenticated | D47: calificaciones propias y de la población de `ec.manage_employees` |
 | `directory_entries(uuid[])` | authenticated | D47: nombre, puesto y departamento vigentes del tenant, con `ec.view_org_chart` (42501 sin ella) |
+| `rbp_holds_admin_permission(uuid, uuid)` | ninguno (la llama el hook) | Si la persona tiene un permiso de categoría admin, para el claim `rbp_admin` (PR 2c, #112, 2026-12-06, D63) |
 | `rbp_module_active`, `rbp_population_user_ids`, `rbp_user_ids` | ninguno (internas) | D47: módulo activo por prefijo de llave y población, definida una sola vez |
 
 ### Module Flags
@@ -462,7 +468,7 @@ allowlist: profile, MFA).
 | `sdm.manage_succession` | SDM | Seeded, sin rutas SDM |
 | `sdm.nominate_successors` | SDM | Seeded, sin rutas SDM |
 | `admin.manage_billing` | Admin | Seeded, sin UI billing |
-| `admin.manage_tenant` | Admin | Seeded, sin UI tenant config |
+| `admin.manage_tenant` | Admin | Seeded, sin UI tenant config — la política `tenants_owner_update` lo pide desde el PR 2c (PR 2c, #112, 2026-12-06, D63) |
 | `arco.anonymize` | ARCO | Seeded, sin uso en `can()` |
 | `tih.self_assessment` | TIH | Seeded, sin uso en `can()` |
 
@@ -523,7 +529,7 @@ createTenant() solo usan formato v2.
 | Tablas con ENABLE+FORCE RLS | 29/29 |
 | Tablas con RESTRICTIVE no_hard_delete | 22 |
 | Tablas con RESTRICTIVE admin-only INSERT/UPDATE | 3 (`ec_personal_information`, `ec_compensation`, `ec_job_information`) |
-| Funciones SECURITY DEFINER | 17 |
+| Funciones SECURITY DEFINER | 17 — cifra anterior; hoy son 56 en `public`, contadas contra la base local el 2026-12-06 con `rbp_holds_admin_permission` del PR 2c |
 | Rutas protegidas | 13 |
 | Rutas con `can()` | 10 de 13 (excepto profile, mfa/enroll, mfa/verify) |
 | Server Actions | 11 |

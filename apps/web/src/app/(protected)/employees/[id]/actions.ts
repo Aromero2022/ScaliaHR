@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { getClaims } from "@/lib/supabase/claims";
 import { writeAuditLog } from "@/lib/audit/log";
 import { can } from "@/lib/authz/can";
 import { safeError } from "@/lib/errors/safe-error";
@@ -39,6 +40,17 @@ async function getActorContext() {
   if (!profile) return "No autenticado";
 
   return { supabase, actorId: profile.id, tenantId: profile.tenant_id };
+}
+
+/**
+ * D63 (G4): an EC write asks AAL2 here too, not only in the middleware. The
+ * keys that write EC are administrator-category, so their holders are already
+ * at AAL2; this covers a key granted minutes ago, which reaches the token's
+ * rbp_admin claim only when the token is refreshed (up to 900 s).
+ */
+async function needsMfa(): Promise<string | null> {
+  const claims = await getClaims();
+  return claims?.aal === "aal2" ? null : "Verifica tu identidad con MFA para cambiar datos de empleados";
 }
 
 // ─── "Tomar Acción" options ────────────────────────────────────────
@@ -136,6 +148,9 @@ export async function createJobChange(
   const ctx = await getActorContext();
   if (typeof ctx === "string") return { success: false, error: ctx };
 
+  const mfa = await needsMfa();
+  if (mfa) return { success: false, error: mfa };
+
   const { allowed } = await can(ctx.actorId, "ec.manage_employees", "edit", parsed.data.userId);
   if (!allowed) return { success: false, error: "Sin permiso para gestionar empleados" };
 
@@ -198,8 +213,11 @@ export async function createCompensationChange(
   const ctx = await getActorContext();
   if (typeof ctx === "string") return { success: false, error: ctx };
 
-  const { allowed } = await can(ctx.actorId, "ec.manage_employees", "edit", parsed.data.userId);
-  if (!allowed) return { success: false, error: "Sin permiso para gestionar empleados" };
+  const mfa = await needsMfa();
+  if (mfa) return { success: false, error: mfa };
+
+  const { allowed } = await can(ctx.actorId, "ec.manage_compensation", "edit", parsed.data.userId);
+  if (!allowed) return { success: false, error: "Sin permiso para gestionar sueldos" };
 
   const { userId, startDate, baseSalary, currency, payFrequency, bonusTargetPct, payGroup, eventReason } = parsed.data;
 
@@ -288,6 +306,9 @@ export async function createPersonalInfoChange(
 
   const ctx = await getActorContext();
   if (typeof ctx === "string") return { success: false, error: ctx };
+
+  const mfa = await needsMfa();
+  if (mfa) return { success: false, error: mfa };
 
   const { allowed } = await can(ctx.actorId, "ec.manage_employees", "edit", parsed.data.userId);
   if (!allowed) return { success: false, error: "Sin permiso para gestionar empleados" };

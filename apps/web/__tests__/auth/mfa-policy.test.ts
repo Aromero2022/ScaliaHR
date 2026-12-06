@@ -3,6 +3,7 @@ import {
   aalFromClaims,
   appRoleFromClaims,
   mfaStepFor,
+  rbpAdminFromClaims,
   requiresAal2,
   safeNextPath,
 } from "@/lib/auth/mfa-policy";
@@ -32,31 +33,44 @@ describe("aalFromClaims", () => {
   });
 });
 
-describe("requiresAal2", () => {
-  it("applies to owner and hr_admin on every protected path", () => {
-    for (const role of ["owner", "hr_admin"]) {
-      expect(requiresAal2("/dashboard", role)).toBe(true);
-      expect(requiresAal2("/employees/123", role)).toBe(true);
-    }
+describe("rbpAdminFromClaims (D63, G4)", () => {
+  it("reads rbp_admin from the claim root, whatever the app_role", () => {
+    expect(rbpAdminFromClaims({ rbp_admin: true, app_role: "employee" })).toBe(true);
+    expect(rbpAdminFromClaims({ rbp_admin: false, app_role: "owner" })).toBe(false);
   });
 
-  it("does not apply to other roles outside AAL2 paths", () => {
-    for (const role of ["employee", "manager", null]) {
-      expect(requiresAal2("/dashboard", role)).toBe(false);
-    }
+  it("falls back to app_role owner or hr_admin only when the token has no rbp_admin", () => {
+    expect(rbpAdminFromClaims({ app_role: "owner" })).toBe(true);
+    expect(rbpAdminFromClaims({ app_role: "hr_admin" })).toBe(true);
+    expect(rbpAdminFromClaims({ app_role: "employee" })).toBe(false);
+    expect(rbpAdminFromClaims(null)).toBe(false);
+  });
+
+  it("ignores a non-boolean rbp_admin and one inside app_metadata", () => {
+    expect(rbpAdminFromClaims({ rbp_admin: "true", app_role: "employee" })).toBe(false);
+    expect(rbpAdminFromClaims({ app_metadata: { rbp_admin: true }, app_role: "employee" })).toBe(false);
+  });
+});
+
+describe("requiresAal2", () => {
+  it("applies to holders of an administrator permission on every protected path", () => {
+    expect(requiresAal2("/dashboard", true)).toBe(true);
+    expect(requiresAal2("/employees/123", true)).toBe(true);
+  });
+
+  it("does not apply to anyone else outside AAL2 paths", () => {
+    expect(requiresAal2("/dashboard", false)).toBe(false);
   });
 
   it("applies to everyone on /admin-center and its subpaths", () => {
-    for (const role of ["employee", "manager", null]) {
-      expect(requiresAal2("/admin-center", role)).toBe(true);
-      expect(requiresAal2("/admin-center/manage-roles", role)).toBe(true);
-    }
-    expect(requiresAal2("/admin-centerx", "employee")).toBe(false);
+    expect(requiresAal2("/admin-center", false)).toBe(true);
+    expect(requiresAal2("/admin-center/manage-roles", false)).toBe(true);
+    expect(requiresAal2("/admin-centerx", false)).toBe(false);
   });
 
   it("never applies on the MFA pages themselves", () => {
-    expect(requiresAal2("/mfa/enroll", "owner")).toBe(false);
-    expect(requiresAal2("/mfa/verify", "hr_admin")).toBe(false);
+    expect(requiresAal2("/mfa/enroll", true)).toBe(false);
+    expect(requiresAal2("/mfa/verify", true)).toBe(false);
   });
 });
 

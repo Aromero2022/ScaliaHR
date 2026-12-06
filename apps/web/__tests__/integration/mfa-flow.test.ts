@@ -8,6 +8,7 @@ import {
   aalFromClaims,
   appRoleFromClaims,
   mfaStepFor,
+  rbpAdminFromClaims,
   requiresAal2,
 } from "@/lib/auth/mfa-policy";
 
@@ -101,9 +102,13 @@ describe("MFA integration flow", () => {
 
   it("policy guards: AAL1 session is redirected, AAL2 is accepted", async () => {
     const tenant = await world.createTenant();
-    // createTenant assigns app_role "owner" which IS in MFA_REQUIRED_ROLES.
-    // Use a separate addMember with "owner" to isolate the test user.
-    const owner = await world.addMember(tenant.id, "owner");
+    // D63 (G4): an employee by app_role who holds the world's administrator
+    // role through the Admins group; the hook writes rbp_admin true for them.
+    const owner = await world.addMember(tenant.id, "employee");
+    await db.query(
+      "INSERT INTO group_members (tenant_id, group_id, user_id) VALUES ($1, $2, $3)",
+      [tenant.id, tenant.adminGroupId, owner.userId],
+    );
 
     const client = createClient(env.supabaseUrl, env.anonKey, {
       auth: { persistSession: false, autoRefreshToken: false },
@@ -114,12 +119,13 @@ describe("MFA integration flow", () => {
       password: (world as unknown as { password: string }).password,
     });
     const aal1Claims = claimsOf(signIn.session!.access_token);
-    const appRole = appRoleFromClaims(aal1Claims);
+    const rbpAdmin = rbpAdminFromClaims(aal1Claims);
 
-    // Owner at AAL1 should require AAL2 on any path (MFA_REQUIRED_ROLES)
-    expect(appRole).toBe("owner");
-    expect(requiresAal2("/dashboard", appRole)).toBe(true);
-    expect(requiresAal2("/admin-center", appRole)).toBe(true);
+    // An administrator permission at AAL1 requires AAL2 on any path (D63, G4)
+    expect(appRoleFromClaims(aal1Claims)).toBe("employee");
+    expect(aal1Claims.rbp_admin).toBe(true);
+    expect(requiresAal2("/dashboard", rbpAdmin)).toBe(true);
+    expect(requiresAal2("/admin-center", rbpAdmin)).toBe(true);
 
     // MFA step for AAL1 (no factor enrolled yet) → enroll
     const { data: assurance1 } =
@@ -142,11 +148,9 @@ describe("MFA integration flow", () => {
     });
 
     const aal2Claims = claimsOf(v!.access_token);
-    const aal2Role = appRoleFromClaims(aal2Claims);
-
     // After AAL2 the policy accepts the session
     expect(aalFromClaims(aal2Claims)).toBe("aal2");
-    expect(requiresAal2("/dashboard", aal2Role)).toBe(true);
+    expect(requiresAal2("/dashboard", rbpAdminFromClaims(aal2Claims))).toBe(true);
   });
 
   it("rejects an invalid TOTP code and session stays AAL1", async () => {
@@ -233,9 +237,57 @@ describe("MFA integration flow", () => {
   });
 
   it("non-admin employee at AAL1 is accepted on /dashboard but rejected on /admin-center", () => {
-    // Pure policy test: employee role does not require MFA everywhere
-    expect(requiresAal2("/dashboard", "employee")).toBe(false);
-    expect(requiresAal2("/admin-center", "employee")).toBe(true);
-    expect(requiresAal2("/mfa/enroll", "owner")).toBe(false);
+    // Pure policy test: without an administrator permission, AAL2 only on /admin-center
+    expect(requiresAal2("/dashboard", false)).toBe(false);
+    expect(requiresAal2("/admin-center", false)).toBe(true);
+    expect(requiresAal2("/mfa/enroll", true)).toBe(false);
+  });
+
+  it("rbp_admin follows RBP, not app_role, and drops at the next token after a revocation (D63, G4)", async () => {
+    const tenant = await world.createTenant();
+    const signInClaims = async (email: string) => {
+      const c = createClient(env.supabaseUrl, env.anonKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      const { data, error } = await c.auth.signInWithPassword({
+        email,
+        password: (world as unknown as { password: string }).password,
+      });
+      expect(error).toBeNull();
+      return claimsOf(data.session!.access_token);
+    };
+
+    // app_role owner without any RBP grant: no administrator permission.
+    const ownerByRole = await world.addMember(tenant.id, "owner");
+    const ownerClaims = await signInClaims(ownerByRole.email);
+    expect(ownerClaims.app_role).toBe("owner");
+    expect(ownerClaims.rbp_admin).toBe(false);
+    expect(requiresAal2("/dashboard", rbpAdminFromClaims(ownerClaims))).toBe(false);
+
+    // A membership with no person row in the tenant holds no RBP permission
+    // either (group_members points at users): false, as G4 decides, not app_role.
+    const noPerson = await world.createAuthUser();
+    await db.query(
+      "INSERT INTO public.user_tenant_memberships (user_id, tenant_id, app_role, is_active) VALUES ($1, $2, 'owner', true)",
+      [noPerson.authId, tenant.id],
+    );
+    await db.query("INSERT INTO public.user_settings (user_id, active_tenant_id) VALUES ($1, $2)", [noPerson.authId, tenant.id]);
+    const noPersonClaims = await signInClaims(noPerson.email);
+    expect(noPersonClaims.tenant_id).toBe(tenant.id);
+    expect(noPersonClaims.app_role).toBe("owner");
+    expect(noPersonClaims.rbp_admin).toBe(false);
+
+    // The world's administrator holds administrator keys through the Admins group.
+    expect((await signInClaims(tenant.admin.email)).rbp_admin).toBe(true);
+
+    // A role whose only administrator-category key is ec.manage_compensation counts too.
+    const payroll = await world.addMember(tenant.id, "employee");
+    const role = await world.createCustomRole(tenant.id, [["ec.manage_compensation", "edit"]], "all");
+    await world.grantRoleTo(tenant.id, role, payroll.userId);
+    expect((await signInClaims(payroll.email)).rbp_admin).toBe(true);
+
+    // Out of the group: the next token no longer carries it.
+    await db.query("DELETE FROM group_members WHERE tenant_id = $1 AND user_id = $2", [tenant.id, payroll.userId]);
+    expect((await signInClaims(payroll.email)).rbp_admin).toBe(false);
   });
 });

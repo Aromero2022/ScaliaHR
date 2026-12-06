@@ -1,4 +1,4 @@
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -9,6 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { integrationEnv } from "./helpers/env";
+import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
 
 /**
  * D36 (#107): runtime/cluster.cjs, the image's entry, runs the server in
@@ -17,6 +18,8 @@ import { integrationEnv } from "./helpers/env";
  * next to server.js, node_modules at the root): the processes it starts, what it
  * does when one dies or keeps dying, how it stops, and that the rate limiter of
  * D28 still counts once across processes, in the local database as prisma_app.
+ * Also that a revoked permission (D63) stops at the next request in both
+ * processes: what can() reads (rbp_context) and the EC write itself.
  */
 
 const env = integrationEnv();
@@ -45,6 +48,36 @@ const server = http.createServer(async (req, res) => {
         [url.searchParams.get("key"), Number(url.searchParams.get("max"))],
       );
       body.retryAfter = rows[0].retry_after;
+    }
+    if (url.pathname === "/can") {
+      // What can() reads on every request (D47): rbp_context, as prisma_app, with no cache between requests.
+      const { rows } = await pool.query("SELECT public.rbp_context($1::uuid, $2::uuid) AS ctx", [
+        url.searchParams.get("tenant"),
+        url.searchParams.get("user"),
+      ]);
+      if (!rows[0].ctx) throw new Error("rbp_context returned nothing");
+      const permissions = rows[0].ctx.permissions ?? [];
+      body.allowed = permissions.some((p) => p.permission_key === url.searchParams.get("key") && p.action === "edit");
+    }
+    if (url.pathname === "/write") {
+      // An EC write as the signed-in user, through the Data API, as the app's server code does.
+      const response = await fetch(process.env.SUPABASE_URL + "/rest/v1/rpc/insert_effective_record", {
+        method: "POST",
+        headers: {
+          apikey: process.env.SUPABASE_ANON_KEY,
+          authorization: "Bearer " + url.searchParams.get("token"),
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          p_table: "ec_personal_information",
+          p_user_id: url.searchParams.get("subject"),
+          p_data: { first_name: "Ana", last_name: "Cluster", event_reason: "d36" },
+          p_start: url.searchParams.get("start"),
+        }),
+      });
+      const answer = await response.json();
+      body.writeStatus = response.status;
+      body.writeCode = response.ok ? null : answer.code;
     }
     res.writeHead(200, { "content-type": "application/json", connection: "close" }).end(JSON.stringify(body));
   } catch (error) {
@@ -130,7 +163,16 @@ const events = (run: Run, event: string) => run.lines.filter((line) => line.even
 const listening = (run: Run, count: number) => waitFor(`${count} listening`, () => events(run, "stub.listening").length >= count);
 
 /** One request on its own connection, so the primary hands it to the next process in turn. */
-function get(run: Run, pathAndQuery: string): Promise<{ pid: number; webProcessId: string; retryAfter?: number }> {
+interface Answer {
+  pid: number;
+  webProcessId: string;
+  retryAfter?: number;
+  allowed?: boolean;
+  writeStatus?: number;
+  writeCode?: string | null;
+}
+
+function get(run: Run, pathAndQuery: string): Promise<Answer> {
   return new Promise((resolve, reject) => {
     http
       .get({ host: "127.0.0.1", port: run.port, path: pathAndQuery, agent: false }, (res) => {
@@ -319,4 +361,66 @@ describe("rate limiter across processes (D28, D36)", () => {
     expect(answers.filter((answer) => (answer.retryAfter ?? 0) > 0)).toHaveLength(max);
     expect(await stopped(run)).toMatchObject({ code: 0 });
   });
+});
+
+describe("a revoked permission across processes (D36, D63)", () => {
+  const db = new pg.Client({ connectionString: env.dbUrl });
+  const world = new TestWorld(env, db);
+  let tenant: TestTenant;
+  let writer: TestUser;
+  let role: { roleId: string; groupId: string };
+  let day = 0;
+  const nextStart = () => new Date(Date.UTC(2028, 0, 1) + ++day * 86_400_000).toISOString().slice(0, 10);
+
+  beforeAll(async () => {
+    await db.connect();
+    tenant = await world.createTenant();
+    writer = await world.addMember(tenant.id, "employee");
+    role = await world.createCustomRole(tenant.id, [["ec.manage_employees", "edit"]], "all");
+    await world.grantRoleTo(tenant.id, role, writer.userId);
+  }, 60_000);
+
+  afterAll(async () => {
+    try {
+      await world.cleanup();
+    } finally {
+      await db.end();
+    }
+  });
+
+  const can = (run: Run) =>
+    get(run, `/can?tenant=${tenant.id}&user=${writer.userId}&key=ec.manage_employees`);
+  const write = (run: Run) =>
+    get(run, `/write?token=${writer.token}&subject=${tenant.employee.userId}&start=${nextStart()}`);
+
+  it("stops at the next request in both processes, for can() and for the write itself", async () => {
+    const run = await start({ SUPABASE_URL: env.supabaseUrl, SUPABASE_ANON_KEY: env.anonKey });
+    await listening(run, 2);
+
+    // One person's records are written in order: each closes the one before it.
+    const inTurn = async (ask: (run: Run) => Promise<Answer>, times: number) => {
+      const answers: Answer[] = [];
+      for (let i = 0; i < times; i++) answers.push(await ask(run));
+      return answers;
+    };
+
+    const checksBefore = await inTurn(can, 4);
+    expect(new Set(checksBefore.map((a) => a.pid))).toEqual(new Set(started(run)));
+    expect(checksBefore.map((a) => a.allowed)).toEqual(Array(4).fill(true));
+    const writesBefore = await inTurn(write, 4);
+    expect(new Set(writesBefore.map((a) => a.pid))).toEqual(new Set(started(run)));
+    expect(writesBefore.map((a) => [a.writeStatus, a.writeCode])).toEqual(Array(4).fill([200, null]));
+
+    await db.query("DELETE FROM public.role_permissions WHERE role_id = $1", [role.roleId]);
+
+    const checks = await inTurn(can, 6);
+    expect(new Set(checks.map((a) => a.pid))).toEqual(new Set(started(run)));
+    expect(checks.map((a) => a.allowed)).toEqual(Array(6).fill(false));
+
+    const writes = await inTurn(write, 6);
+    expect(new Set(writes.map((a) => a.pid))).toEqual(new Set(started(run)));
+    expect(writes.map((a) => a.writeCode)).toEqual(Array(6).fill("42501"));
+
+    expect(await stopped(run)).toMatchObject({ code: 0 });
+  }, 30_000);
 });

@@ -422,3 +422,74 @@ Antes de `npm run e2e`, limpia la pasada. El e2e usa a las mismas personas del t
 La prueba de integración de `demo:pasada` (`demo-pasada.test.ts`) crea y limpia lo mismo. No corras la integración a la mitad de una pasada: al terminar, borra lo que hayas creado. Vuelve a correr `npm run demo:pasada` después.
 
 Para apagar la pila: `npm run local:down`.
+
+## 13. Break-glass: un tenant sin administrador (D63)
+
+Un tenant debe conservar a una persona activa con `admin_center.access` (view), `admin.manage_roles` (edit) y `admin.manage_tenant` (edit) (salvaguarda 3 de D63). La guarda en la base que impide quitar a la última llega con el PR 2a; hasta entonces, y después si la persona se fue sin entregar el rol, el tenant puede quedarse sin nadie, y nada dentro de la app lo devuelve. Lo hace la plataforma, con la conexión privilegiada que usa `adminPrisma` (`ADMIN_DATABASE_URL`, D30; en local es `postgresql://postgres:postgres@127.0.0.1:54322/postgres`). Esa conexión nunca va en código cliente, y su rol debe saltarse RLS (superusuario o `BYPASSRLS`, como `postgres`): las tablas de RBP tienen FORCE RLS, y con otro rol la inserción no encuentra filas.
+
+Antes de empezar, pide por escrito al cliente quién va a ser el administrador y anota el número de ticket. La persona ya debe existir en el tenant, activa y con su membresía activa.
+
+**1. Confirma que no queda nadie** (solo lectura). Si sale alguna fila, detente: no es un break-glass, y esa persona puede entregar el rol desde la app.
+
+```bash
+psql "$ADMIN_DATABASE_URL" -v ON_ERROR_STOP=1 -v tenant=<TENANT_ID> -f break-glass-check.sql
+```
+
+`break-glass-check.sql`:
+
+```sql
+SELECT u.id, u.email
+FROM public.users u
+WHERE u.tenant_id = :'tenant'::uuid AND u.status = 'ACTIVE' AND u.deleted_at IS NULL
+  AND (SELECT count(DISTINCT rp.permission_key)
+       FROM public.group_members gm
+       JOIN public.role_grants rg ON rg.tenant_id = gm.tenant_id AND rg.granted_group_id = gm.group_id
+       JOIN public.role_permissions rp ON rp.tenant_id = rg.tenant_id AND rp.role_id = rg.role_id
+       WHERE gm.tenant_id = u.tenant_id AND gm.user_id = u.id
+         AND (rp.permission_key, rp.action) IN (('admin_center.access','view'), ('admin.manage_roles','edit'), ('admin.manage_tenant','edit'))
+      ) = 3;
+```
+
+**2. Devuelve el rol con su entrada de bitácora**, en una sola transacción (`-1`). La persona designada entra al grupo al que se otorgó primero el rol Owner (marcado `is_admin_role`), solo si está activa y su membresía también. En la misma sentencia se escribe `RBP_BREAK_GLASS` en `audit_logs`, así que la bitácora solo se escribe si se agregó la membresía. `write_audit_log()` pide un usuario con sesión y la plataforma no la tiene, así que se inserta directo. `audit_logs.user_id` debe ser una persona del tenant, así que la entrada lleva a la persona restituida, y el `diff` dice que lo hizo la plataforma (`by: platform`) y con qué ticket; aparece en el reporte de auditoría del Admin Center.
+
+```bash
+psql "$ADMIN_DATABASE_URL" -1 -v ON_ERROR_STOP=1 -v tenant=<TENANT_ID> -v person=<USER_ID> -v ticket=<TICKET> -f break-glass.sql
+```
+
+`break-glass.sql`:
+
+```sql
+WITH added AS (
+  INSERT INTO public.group_members (tenant_id, group_id, user_id)
+  SELECT :'tenant'::uuid, rg.granted_group_id, u.id
+  FROM public.users u
+  JOIN public.user_tenant_memberships utm
+    ON utm.user_id = u.auth_uid AND utm.tenant_id = u.tenant_id AND utm.is_active
+  JOIN LATERAL (
+    SELECT rg.granted_group_id
+    FROM public.role_grants rg
+    JOIN public.permission_roles r ON r.id = rg.role_id AND r.tenant_id = rg.tenant_id
+    WHERE rg.tenant_id = :'tenant'::uuid AND r.name = 'Owner' AND r.is_admin_role
+    ORDER BY rg.created_at
+    LIMIT 1
+  ) rg ON true
+  WHERE u.id = :'person'::uuid AND u.tenant_id = :'tenant'::uuid
+    AND u.status = 'ACTIVE' AND u.deleted_at IS NULL
+  RETURNING tenant_id, group_id, user_id
+)
+INSERT INTO public.audit_logs (tenant_id, user_id, action, entity, entity_id, diff)
+SELECT tenant_id, user_id, 'RBP_BREAK_GLASS', 'group_members', user_id::text,
+       jsonb_build_object('by', 'platform', 'ticket', :'ticket', 'role', 'Owner', 'group_id', group_id)
+FROM added
+RETURNING id;
+```
+
+Debe devolver una fila. Si devuelve cero, no cambió nada: la persona no está activa en el tenant, su membresía no está activa o el tenant no tiene el rol Owner otorgado a ningún grupo; revisa cuál antes de seguir. Si la persona ya estaba en ese grupo, falla con una violación de unicidad y tampoco cambia nada: entonces el problema es otro (por ejemplo, al rol Owner le falta una de las tres claves); revísalo con el paso 1 y los permisos del rol.
+
+**3. Comprueba** corriendo otra vez el paso 1: ahora debe salir la persona. Si no sale, el rol Owner del tenant no tiene las tres claves; la restitución no basta y hay que revisar sus permisos.
+
+Después:
+
+- La persona debe volver a iniciar sesión. Su siguiente token trae `rbp_admin` en `true` y la app le pide MFA (AAL2) en todas partes (G4). Con el token anterior le puede tardar hasta 15 minutos (`jwt_expiry`).
+- Confirma en el reporte de auditoría del Admin Center que aparece `RBP_BREAK_GLASS` con el ticket.
+- Las dos consultas se probaron contra la base local (2026-12-06, PR 2c, #112): la de escritura dentro de una transacción revertida, con una persona activa (una fila), una inactiva (cero filas) y una que ya estaba en el grupo (violación de unicidad), y el paso 3 encontró a la persona. La versión para producción se escribe en la Fase 23.
