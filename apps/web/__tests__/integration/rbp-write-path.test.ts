@@ -203,10 +203,10 @@ describe("write policies (D63, PR 2a)", () => {
       ]);
       const { rows } = await app.query("UPDATE public.permission_groups SET deleted_at = now() WHERE id = $1 RETURNING id", [groupId]);
       expect(rows).toEqual([{ id: groupId }]);
-      // The member reads stay on admin.manage_roles (D47, G3): without it, a member row is not found to update.
-      // PR 2b's member editor meets this.
+      // D63 PR 2b: the member reads open to admin.manage_permission_groups (edit) too, so «Gestionar grupos»
+      // finds the member it removes (in PR 2a, without admin.manage_roles, the row was not found).
       const { rowCount: members } = await app.query("UPDATE public.group_members SET deleted_at = now() WHERE id = $1", [memberId]);
-      expect(members).toBe(0);
+      expect(members).toBe(1);
       expect(await codeOf(app, "INSERT INTO public.permission_roles (id, tenant_id, name) VALUES ($1, $2, 'Ajeno')", [randomUUID(), tenant.id])).toBe(
         "42501",
       );

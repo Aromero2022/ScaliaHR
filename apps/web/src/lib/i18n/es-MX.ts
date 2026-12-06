@@ -542,7 +542,12 @@ export const messages = {
       "rbp.in_use.workflow": "No se puede desactivar: un workflow publicado o en borrador lo usa en un paso.",
       "rbp.in_use.request": "No se puede desactivar: una solicitud abierta lo usa en un paso.",
       // D63 (PR 2b): groups, their criteria and members.
+      "rbp.dynamic_group":
+        "Un grupo dinámico no puede recibir permisos de administrador, ni permisos sensibles con esa población.",
+      "rbp.dynamic_group_without_criteria": "Un grupo dinámico sin criterios no tiene miembros.",
       "rbp.group_kind_fixed": "El tipo de un grupo no cambia una vez que tiene miembros, criterios o asignaciones.",
+      "rbp.member_dynamic_group": "Los miembros de un grupo dinámico salen de sus criterios: no se agregan ni se quitan a mano.",
+      "rbp.member_source": "El origen de un miembro lo escribe el sistema.",
       "rbp.criteria_static_group": "Solo un grupo dinámico tiene criterios.",
       "rbp.criteria_frozen": "Un criterio no se edita: quítalo y agrega otro.",
       "rbp.forbidden": "No tienes permiso para consultar esto.",
