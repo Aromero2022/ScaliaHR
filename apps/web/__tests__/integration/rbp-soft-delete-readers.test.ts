@@ -83,15 +83,15 @@ async function readAs<T extends pg.QueryResultRow>(role: "authenticated" | "owne
   }
 }
 
-/** The permission readers' answers for the tenant's employee, whose role grants employee_profile to themself. */
+/** The permission readers' answers for the tenant's employee, whose role grants ec.view_own_profile to themself. */
 async function permissionReads() {
   const employee = tenant.employee;
   const [hasPermission] = await readAs<{ v: boolean }>(
     "authenticated",
     employee,
-    "SELECT public.rbp_has_permission('employee_profile', 'view') AS v",
+    "SELECT public.rbp_has_permission('ec.view_own_profile', 'view') AS v",
   );
-  const userIds = await readAs<{ id: string }>("owner", employee, "SELECT public.rbp_user_ids($1, $2, 'employee_profile', 'view') AS id", [
+  const userIds = await readAs<{ id: string }>("owner", employee, "SELECT public.rbp_user_ids($1, $2, 'ec.view_own_profile', 'view') AS id", [
     tenant.id,
     employee.userId,
   ]);
@@ -107,7 +107,7 @@ async function permissionReads() {
   return {
     hasPermission: hasPermission.v,
     userIds: userIds.some((row) => row.id === employee.userId),
-    context: context.ctx.permissions.some((p) => p.permission_key === "employee_profile"),
+    context: context.ctx.permissions.some((p) => p.permission_key === "ec.view_own_profile"),
     visibleGrants: visibleGrants.length > 0,
   };
 }

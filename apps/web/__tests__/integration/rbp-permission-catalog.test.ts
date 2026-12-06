@@ -1,0 +1,207 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import { integrationEnv } from "./helpers/env";
+import { TestWorld, type TestTenant } from "./helpers/world";
+import { messages } from "@/lib/i18n/es-MX";
+import { PERMISSION_MODULE_MAP } from "@/lib/authz/can";
+import { ADMIN_TOOLS } from "@/lib/admin-center/tools";
+
+/**
+ * D63, Phase 11 PR 2a: the permission catalog, against the local database.
+ * The rows are exactly D63's list (category and sensitive included); every
+ * row has an es-MX label and every label a row; the module agrees with
+ * PERMISSION_MODULE_MAP and rbp_module_active; the hub tools' permissions are
+ * the rows that require the Admin Center; nobody but a migration writes it;
+ * and role_permissions cannot name a pair it does not list.
+ */
+
+const env = integrationEnv();
+const db = new pg.Client({ connectionString: env.dbUrl });
+await db.connect();
+const app = new pg.Client({ connectionString: env.prismaAppDbUrl });
+await app.connect();
+const world = new TestWorld(env, db);
+let tenant: TestTenant;
+
+beforeAll(async () => {
+  tenant = await world.createTenant();
+});
+
+afterAll(async () => {
+  await world.cleanup();
+  await app.end();
+  await db.end();
+});
+
+interface CatalogRow {
+  key: string;
+  action: "view" | "edit";
+  module: string;
+  category: "user" | "admin";
+  requires_admin_center: boolean;
+  sensitive: boolean;
+  deprecated: boolean;
+}
+
+async function catalog(): Promise<CatalogRow[]> {
+  const { rows } = await db.query<CatalogRow>("SELECT * FROM public.rbp_permission_catalog ORDER BY key, action");
+  return rows;
+}
+
+const pair = (row: { key: string; action: string }) => `${row.key}:${row.action}`;
+
+/** D63, «category and sensitive, per row of the catalog». */
+const ADMIN = [
+  "admin_center.access:view",
+  "admin.manage_billing:edit",
+  "admin.manage_config:edit",
+  "admin.manage_permission_groups:edit",
+  "admin.manage_roles:edit",
+  "admin.manage_tenant:edit",
+  "admin.view_audit_logs:view",
+  "admin.view_user_permissions:view",
+  "arco.manage:view",
+  "ec.manage_compensation:edit",
+  "ec.manage_employees:edit",
+  "ec.manage_employees:view",
+  "ec.manage_org_structure:edit",
+  "ec.manage_positions:edit",
+  "pmgm.manage_goal_plans:edit",
+  "sdm.manage_succession:edit",
+  "tih.job_requirements:edit",
+  "tih.ontology:edit",
+];
+const USER_SENSITIVE = [
+  "ec.view_compensation:view",
+  "ec.view_team_profiles:view",
+  "pmgm.manage_team_goals:edit",
+  "pmgm.view_team_feedback:view",
+  "sdm.nominate_successors:edit",
+  "tih.employee_skills:edit",
+  "tih.manager_assessment:edit",
+];
+const USER = [
+  "ec.view_org_chart:view",
+  "ec.view_own_profile:view",
+  "lms.access:view",
+  "pmgm.give_feedback:edit",
+  "pmgm.view_own_goals:edit",
+  "pmgm.view_own_goals:view",
+  "tih.employee_skills:view",
+  "tih.job_requirements:view",
+  "tih.ontology:view",
+];
+/** PR 2b's tools, not in the registry yet. */
+const PR_2B_TOOLS = ["admin.manage_permission_groups:edit", "admin.view_user_permissions:view"];
+
+describe("the RBP permission catalog (D63, PR 2a)", () => {
+  it("lists D63's 34 pairs with their category and sensitivity, none deprecated", async () => {
+    const rows = await catalog();
+    expect(rows).toHaveLength(34);
+    const by = (filter: (row: CatalogRow) => boolean) => rows.filter(filter).map(pair).sort();
+    expect(by((row) => row.category === "admin")).toEqual([...ADMIN].sort());
+    expect(by((row) => row.category === "user" && row.sensitive)).toEqual([...USER_SENSITIVE].sort());
+    expect(by((row) => row.category === "user" && !row.sensitive)).toEqual([...USER].sort());
+    expect(by((row) => row.deprecated)).toEqual([]);
+  });
+
+  it("has an es-MX label for every row and a row for every label", async () => {
+    const labels = Object.entries(messages.rbp.permissions).flatMap(([key, actions]) =>
+      Object.entries(actions).map(([action, label]) => ({ key, action, label })),
+    );
+    expect(labels.map(pair).sort()).toEqual((await catalog()).map(pair).sort());
+    for (const { key, action, label } of labels) expect(label.trim(), `${key}:${action}`).not.toBe("");
+  });
+
+  it("names the module that can() and rbp_module_active() read for the key's prefix", async () => {
+    const rows = await catalog();
+    await db.query("BEGIN");
+    try {
+      // Every rented module off: only the platform's keys stay on.
+      const off = Object.values(PERMISSION_MODULE_MAP).map((column) => `${column} = false`).join(", ");
+      await db.query(`UPDATE public.tenants SET ${off} WHERE id = $1`, [tenant.id]);
+      for (const row of rows) {
+        const prefix = row.key.split(".")[0];
+        const { rows: active } = await db.query<{ on: boolean }>("SELECT public.rbp_module_active($1, $2) AS on", [tenant.id, row.key]);
+        if (row.module === "platform") {
+          expect(PERMISSION_MODULE_MAP[prefix], pair(row)).toBeUndefined();
+          expect(active[0].on, pair(row)).toBe(true);
+        } else {
+          expect(prefix, pair(row)).toBe(row.module);
+          expect(PERMISSION_MODULE_MAP[prefix], pair(row)).toBeDefined();
+          expect(active[0].on, pair(row)).toBe(false);
+        }
+      }
+    } finally {
+      await db.query("ROLLBACK");
+    }
+  });
+
+  it("marks as requiring the Admin Center exactly the hub tools' permissions", async () => {
+    const hub = (await catalog()).filter((row) => row.requires_admin_center).map(pair).sort();
+    const tools = [...new Set(ADMIN_TOOLS.map((tool) => pair(tool.permission)))];
+    expect(hub).toEqual([...tools, ...PR_2B_TOOLS].sort());
+    expect(hub).not.toContain("admin_center.access:view");
+  });
+
+  it("refuses a hub key outside the administrator category, by its CHECK", async () => {
+    await db.query("BEGIN");
+    try {
+      await expect(
+        db.query(
+          "INSERT INTO public.rbp_permission_catalog (key, action, module, category, requires_admin_center) VALUES ('x.tool', 'view', 'platform', 'user', true)",
+        ),
+      ).rejects.toMatchObject({ code: "23514" });
+    } finally {
+      await db.query("ROLLBACK");
+    }
+  });
+
+  it("is read by authenticated and prisma_app, written by no app role, and has RLS enabled and forced", async () => {
+    const { rows: rls } = await db.query<{ enabled: boolean; forced: boolean }>(
+      "SELECT relrowsecurity AS enabled, relforcerowsecurity AS forced FROM pg_class WHERE oid = 'public.rbp_permission_catalog'::regclass",
+    );
+    expect(rls).toEqual([{ enabled: true, forced: true }]);
+    const { rows: grants } = await db.query<{ grantee: string; privilege_type: string }>(
+      `SELECT grantee, privilege_type FROM information_schema.role_table_grants
+        WHERE table_schema = 'public' AND table_name = 'rbp_permission_catalog'
+          AND grantee IN ('anon', 'authenticated', 'prisma_app', 'service_role', 'PUBLIC')
+        ORDER BY 1, 2`,
+    );
+    expect(grants).toEqual([
+      { grantee: "authenticated", privilege_type: "SELECT" },
+      { grantee: "prisma_app", privilege_type: "SELECT" },
+    ]);
+
+    const anon = await world.anon.from("rbp_permission_catalog").select("key");
+    expect(anon.error?.code).toBe("42501");
+    const read = await tenant.employee.client.from("rbp_permission_catalog").select("key, action");
+    expect(read.error).toBeNull();
+    expect(read.data).toHaveLength(34);
+    const write = await tenant.admin.client
+      .from("rbp_permission_catalog")
+      .insert({ key: "admin.everything", action: "edit", module: "platform", category: "admin" });
+    expect(write.error?.code).toBe("42501");
+  });
+
+  it("keeps role_permissions to the catalog's pairs: an unknown key or a known key with another action is refused", async () => {
+    await app.query("BEGIN");
+    try {
+      await app.query("SELECT set_config('request.jwt.claims', $1, true)", [
+        JSON.stringify({ sub: tenant.admin.authId, tenant_id: tenant.id, role: "authenticated" }),
+      ]);
+      const insert = (key: string, action: string) =>
+        app.query(
+          "INSERT INTO public.role_permissions (id, tenant_id, role_id, permission_key, action) VALUES ($1, $2, $3, $4, $5)",
+          [randomUUID(), tenant.id, tenant.employeeRoleId, key, action],
+        );
+      await app.query("SAVEPOINT s");
+      await expect(insert("admin.everything", "edit")).rejects.toMatchObject({ code: "23503" });
+      await app.query("ROLLBACK TO SAVEPOINT s");
+      await expect(insert("arco.manage", "edit")).rejects.toMatchObject({ code: "23503" });
+    } finally {
+      await app.query("ROLLBACK");
+    }
+  });
+});
