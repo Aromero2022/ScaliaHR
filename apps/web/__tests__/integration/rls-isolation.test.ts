@@ -73,6 +73,14 @@ async function toCtx(t: TestTenant): Promise<TenantCtx> {
   return { tenantId: t.id, authUserId: t.admin.authId, fixtures, world: t };
 }
 
+/**
+ * Values a generic row cannot guess: a CHECK across nullable columns.
+ * D63 (PR 2b): a group criterion holds exactly one criterion.
+ */
+const FIXTURE_OVERRIDES: Record<string, Row> = {
+  permission_group_criteria: { has_direct_reports: true },
+};
+
 async function createFixtures(ctx: TenantCtx) {
   const tableMetas: TableMeta[] = [];
   for (const table of TABLES) tableMetas.push(await meta(table));
@@ -81,7 +89,9 @@ async function createFixtures(ctx: TenantCtx) {
     if (REAL_ROW_TABLES.has(tableMeta.name)) continue;
     ctx.fixtures.set(
       tableMeta.name,
-      await insertRow(db, tableMeta, buildRow(tableMeta, ctx), { bypassForeignKeys: true }),
+      await insertRow(db, tableMeta, buildRow(tableMeta, { ...ctx, overrides: FIXTURE_OVERRIDES[tableMeta.name] }), {
+        bypassForeignKeys: true,
+      }),
     );
   }
 }
@@ -338,6 +348,7 @@ describe.each(TABLES)("tenant isolation on public.%s", (table) => {
       tenantId: tenantB.tenantId,
       authUserId: noTenantUserId,
       fixtures: tenantB.fixtures,
+      overrides: FIXTURE_OVERRIDES[table],
     });
     const before = await countTenantRows(table, tenantB.tenantId);
     const { error } = await asA.from(table).insert(candidate);

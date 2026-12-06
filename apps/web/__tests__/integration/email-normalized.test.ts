@@ -77,6 +77,9 @@ describe("public.users.email in one form (D57)", () => {
       );
       await db.query(collisionCheck());
       await db.query(backfill());
+      // D63 (PR 2b): inserting a user queues the deferred refresh of the groups (20261208000400), and Postgres
+      // refuses ALTER TABLE on a table with pending trigger events: run them now, as such a migration would.
+      await db.query("SET CONSTRAINTS ALL IMMEDIATE");
       await db.query(addCheck());
       const { rows: after } = await db.query(
         "SELECT id, email, updated_at FROM public.users WHERE tenant_id = $1 ORDER BY id",

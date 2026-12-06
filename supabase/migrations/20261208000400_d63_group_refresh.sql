@@ -54,6 +54,8 @@ CREATE UNLOGGED TABLE rbp_refresh.marks (
 );
 
 CREATE UNLOGGED TABLE rbp_refresh.queue (
+  -- A key of its own (D25's advisors): the rows are read and deleted by txid.
+  id        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   txid      bigint NOT NULL,
   tenant_id uuid   NOT NULL,
   group_id  uuid,

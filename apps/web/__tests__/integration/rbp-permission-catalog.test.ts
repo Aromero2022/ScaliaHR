@@ -95,7 +95,6 @@ const USER = [
   "tih.ontology:view",
 ];
 /** PR 2b's tools, not in the registry yet. */
-const PR_2B_TOOLS = ["admin.manage_permission_groups:edit", "admin.view_user_permissions:view"];
 
 describe("the RBP permission catalog (D63, PR 2a)", () => {
   it("lists D63's 34 pairs with their category and sensitivity, none deprecated", async () => {
@@ -157,7 +156,7 @@ describe("the RBP permission catalog (D63, PR 2a)", () => {
   it("marks as requiring the Admin Center exactly the hub tools' permissions", async () => {
     const hub = (await catalog()).filter((row) => row.requires_admin_center).map(pair).sort();
     const tools = [...new Set(ADMIN_TOOLS.map((tool) => pair(tool.permission)))];
-    expect(hub).toEqual([...tools, ...PR_2B_TOOLS].sort());
+    expect(hub).toEqual(tools.sort());
     expect(hub).not.toContain("admin_center.access:view");
   });
 
