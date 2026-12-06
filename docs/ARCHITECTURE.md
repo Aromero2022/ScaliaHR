@@ -4140,7 +4140,8 @@ record what the tests type.
   demo tenant that has no account: Gabriela Morales (e11) as `employee`; Ana
   Torres (e04, All Administrators) as `hr_admin` with a TOTP factor enrolled
   and verified through the Auth API; Valeria Gutiérrez (e23) as `hr_admin`
-  without a factor, for the forced enrollment. Setup refuses if one of those
+  without a factor, for the forced enrollment (since D63, PR 2c, also added
+  to All Administrators by the setup: AAL2 goes by administrator permission). Setup refuses if one of those
   employees already has an account.
 - The password is new and random on every run. The password, the TOTP secret
   and the browser sessions live only in `E2E_PRIVATE_DIR`, a `mktemp` folder
@@ -9867,6 +9868,13 @@ migration through `20261206020000` applied.
   `personal-info-action.test.ts` (AAL1 is refused before the permission);
   `web-cluster.test.ts` (a revoked permission stops at the next request in
   both web processes of D36, in `rbp_context` and in the write).
+- **e2e (D44):** the account for the forced enrollment, Valeria Gutiérrez
+  (e23, `hr_admin`), was in no group with an administrator role; under G4 her
+  token got `rbp_admin` false and she landed on the Home without enrolling,
+  which `mfa-enroll.spec.ts` caught in CI. `scripts/e2e-accounts.mjs` now
+  adds her to All Administrators, under an id of its own that the cleanup
+  deletes, so the test still checks what D44 asks: an administrator without
+  a factor is sent to enrollment.
 - **Left for PR 2a and PR 2b:** the `all_reports` and `group` populations,
   the catalog, the soft-delete conversions, the guards and the three tools.
 
