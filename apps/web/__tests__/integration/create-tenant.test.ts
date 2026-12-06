@@ -147,6 +147,42 @@ describe("createTenant() produces same structure as seed.sql demo tenant", () =>
     expect(grants).toHaveLength(4);
   }, 30_000);
 
+  it("D64: licenses EC and the chosen modules in tenant_modules, on, with LICENSE_CHANGED by the platform", async () => {
+    expect(createdTenantId).not.toBeNull();
+    const { rows: modules } = await db.query<{ module: string; licensed: boolean; enabled: boolean; updated_by: string | null }>(
+      "SELECT module::text, licensed, enabled, updated_by FROM public.tenant_modules WHERE tenant_id = $1 ORDER BY module",
+      [createdTenantId],
+    );
+    expect(modules).toEqual(
+      ["ec", "lms", "pmgm"].map((module) => ({ module, licensed: true, enabled: true, updated_by: null })),
+    );
+    const { rows: flags } = await db.query("SELECT is_ec_active, is_pmgm_active, is_lms_active, is_rcm_active FROM public.tenants WHERE id = $1", [
+      createdTenantId,
+    ]);
+    expect(flags).toEqual([{ is_ec_active: true, is_pmgm_active: true, is_lms_active: true, is_rcm_active: false }]);
+
+    const { rows: audit } = await db.query<{ entity_id: string; actor_kind: string; user_id: string | null; diff: Record<string, unknown> }>(
+      "SELECT entity_id, actor_kind, user_id, diff FROM public.audit_logs WHERE tenant_id = $1 AND action = 'LICENSE_CHANGED' ORDER BY entity_id",
+      [createdTenantId],
+    );
+    expect(audit).toEqual(
+      ["ec", "lms", "pmgm"].map((module) => ({
+        entity_id: module,
+        actor_kind: "platform",
+        user_id: null,
+        diff: { module, before: { licensed: false }, after: { licensed: true, enabled: true }, cause: "tenant_created" },
+      })),
+    );
+
+    const { rows: key } = await db.query<{ name: string }>(
+      `SELECT pr.name FROM public.role_permissions rp JOIN public.permission_roles pr ON pr.id = rp.role_id
+       WHERE rp.tenant_id = $1 AND rp.permission_key = 'admin.manage_modules' AND rp.action = 'edit' AND rp.deleted_at IS NULL
+       ORDER BY pr.name`,
+      [createdTenantId],
+    );
+    expect(key.map((r) => r.name)).toEqual(["HR Administrator", "Owner"]);
+  });
+
   it("D57: stores the owner's email trimmed and in lower case, equal to auth.users", async () => {
     const { rows } = await db.query(
       `SELECT u.email, au.email AS auth_email
