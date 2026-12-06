@@ -163,6 +163,57 @@ describe("Dialog (D43)", () => {
     expect(onClose).toHaveBeenCalledTimes(2);
     expect(dialog.querySelector("input")).toBeNull();
   });
+
+  /**
+   * D63 (PR 2a), «Copy dialog focus»: a native modal <dialog> sends Tab past
+   * its last control to the browser's own interface. In a dialog of four
+   * controls («Copiar rol») that is one press in five with nothing of the
+   * page focused (dialogs.spec.ts measured 20 of 25). The Dialog keeps Tab
+   * inside, as the APG modal dialog pattern asks: from the last control to
+   * the first, and Shift+Tab from the first to the last.
+   */
+  it("keeps Tab inside: from the last control to the first and Shift+Tab back, skipping what is disabled", async () => {
+    function Four() {
+      const [open, setOpen] = useState(false);
+      return createElement(
+        "div",
+        null,
+        createElement("button", { id: "opener", onClick: () => setOpen(true) }, "Abrir"),
+        createElement(
+          Dialog,
+          { open, title: "Copiar rol", onClose: () => setOpen(false) } as React.ComponentProps<typeof Dialog>,
+          createElement("input", { name: "nombre" }),
+          createElement("button", { id: "submit" }, "Copiar rol"),
+          createElement("button", { id: "cancel" }, "Cancelar"),
+          createElement("button", { id: "off", disabled: true }, "Apagado"),
+        ),
+      );
+    }
+    await render(createElement(Four));
+    await act(async () => container.querySelector<HTMLButtonElement>("#opener")!.click());
+    const dialog = container.querySelector("dialog")!;
+    const close = [...dialog.querySelectorAll("button")].find((b) => b.textContent === "Cerrar")!;
+    const cancel = dialog.querySelector<HTMLButtonElement>("#cancel")!;
+    const tab = (target: HTMLElement, shiftKey = false) => {
+      const event = new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true });
+      target.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    // The last control that takes the focus is «Cancelar» (the disabled one does not): Tab goes to the first.
+    cancel.focus();
+    expect(tab(cancel)).toBe(true);
+    expect(document.activeElement).toBe(close);
+    // Shift+Tab on the first goes to the last.
+    expect(tab(close, true)).toBe(true);
+    expect(document.activeElement).toBe(cancel);
+    // Anywhere else, the browser moves the focus as usual.
+    const input = dialog.querySelector("input")!;
+    input.focus();
+    expect(tab(input)).toBe(false);
+    expect(tab(input, true)).toBe(false);
+    expect(document.activeElement).toBe(input);
+  });
 });
 
 describe("Badge (D43)", () => {

@@ -136,6 +136,39 @@ test.describe("diálogo del admin", () => {
   }
 });
 
+// D63 (PR 2a), «Copy dialog focus»: every dialog of «Gestionar roles» (copiar
+// and desactivar; the role editor is a section of the page, not a dialog)
+// keeps the focus with the keyboard, at 360 and 1280 px, light and dark.
+test.describe("diálogos de «Gestionar roles»", () => {
+  test.use({ storageState: async ({}, provide) => provide(storageStatePath("admin")) });
+
+  for (const width of [360, 1280] as const) {
+    for (const theme of THEMES) {
+      test(`copiar y desactivar atrapan el foco a ${width} px (${theme})`, async ({ page }) => {
+        const problems = watchPage(page);
+        await page.setViewportSize({ width, height: 800 });
+        await setTheme(page, theme);
+        await openProtected(page, "/admin-center/manage-roles");
+        const row = page.getByRole("main").getByRole("button", { name: /^Employee \(Self-Service\) / });
+        await row.focus();
+        await page.keyboard.press("Enter");
+        await expect(row).toHaveAttribute("aria-expanded", "true");
+        for (const [action, title] of [
+          ["Copiar", "Copiar rol"],
+          ["Desactivar", "Desactivar rol"],
+        ] as const) {
+          const opener = page.getByRole("button", { name: `${action}: Employee (Self-Service)` });
+          const dialog = await checkWithKeyboard(page, opener, `${title}: Employee (Self-Service)`);
+          await page.keyboard.press("Escape");
+          await expect(dialog).toBeHidden();
+          await expect(opener).toBeFocused();
+        }
+        expect(problems()).toEqual([]);
+      });
+    }
+  }
+});
+
 test.describe("Tomar Acción del admin", () => {
   test.use({ storageState: async ({}, provide) => provide(storageStatePath("admin")) });
 
