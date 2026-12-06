@@ -64,6 +64,12 @@ beforeAll(async () => {
      VALUES ($1, $2, 'Admin', true)`,
     [adminRoleId, tid],
   );
+  // D63 (PR 2c): writes ask the table's RBP key, not the app_role.
+  await db.query(
+    `INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action)
+     VALUES ($1, $2, 'ec.manage_employees', 'edit'), ($1, $2, 'ec.manage_compensation', 'edit')`,
+    [tid, adminRoleId],
+  );
   await db.query(
     `INSERT INTO public.role_grants (tenant_id, role_id, granted_group_id, target_population)
      VALUES ($1, $2, $3, 'all')`,
@@ -96,7 +102,7 @@ afterAll(async () => {
 }, 15_000);
 
 describe("insert_effective_record with RESTRICTIVE admin policy", () => {
-  it("owner (app_role='owner', is_tenant_admin) can insert via RPC", async () => {
+  it("owner (is_tenant_admin, with ec.manage_employees edit) can insert via RPC", async () => {
     const client = world.clientFor(ownerToken);
     const { data, error } = await client.rpc("insert_effective_record", {
       p_table: "ec_job_information",

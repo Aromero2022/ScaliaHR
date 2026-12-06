@@ -216,7 +216,9 @@ export class TestWorld {
               ($1, $2, 'arco.manage', 'view'),
               ($1, $2, 'admin.manage_roles', 'edit'),
               ($1, $2, 'ec.manage_employees', 'view'),
+              ($1, $2, 'ec.manage_employees', 'edit'),
               ($1, $2, 'ec.view_compensation', 'view'),
+              ($1, $2, 'ec.manage_compensation', 'edit'),
               ($1, $2, 'pmgm.manage_goal_plans', 'edit'),
               ($1, $2, 'tih.employee_skills', 'view'),
               ($1, $4, 'ec.view_team_profiles', 'view'),
@@ -254,6 +256,48 @@ export class TestWorld {
       managerGroupId,
       managerRoleId,
     };
+  }
+
+  /**
+   * D63: a custom role (not an administrator role) holding exactly `permissions`,
+   * granted with `population` to a group of its own. Add people with grantRoleTo.
+   */
+  async createCustomRole(
+    tenantId: string,
+    permissions: ReadonlyArray<readonly [string, "view" | "edit"]>,
+    population: "all" | "self" | "direct_reports" | "same_department",
+  ): Promise<{ roleId: string; groupId: string }> {
+    const roleId = randomUUID();
+    const groupId = randomUUID();
+    const suffix = roleId.slice(0, 8);
+    await this.db.query(
+      "INSERT INTO public.permission_roles (id, tenant_id, name, is_admin_role) VALUES ($1, $2, $3, false)",
+      [roleId, tenantId, `Custom ${suffix}`],
+    );
+    await this.db.query(
+      "INSERT INTO public.permission_groups (id, tenant_id, name) VALUES ($1, $2, $3)",
+      [groupId, tenantId, `Custom group ${suffix}`],
+    );
+    for (const [key, action] of permissions) {
+      await this.db.query(
+        "INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action) VALUES ($1, $2, $3, $4)",
+        [tenantId, roleId, key, action],
+      );
+    }
+    await this.db.query(
+      `INSERT INTO public.role_grants (tenant_id, role_id, granted_group_id, target_population)
+       VALUES ($1, $2, $3, $4)`,
+      [tenantId, roleId, groupId, population],
+    );
+    return { roleId, groupId };
+  }
+
+  /** Puts a person in the group a custom role is granted to. */
+  async grantRoleTo(tenantId: string, role: { groupId: string }, userId: string): Promise<void> {
+    await this.db.query(
+      "INSERT INTO public.group_members (tenant_id, group_id, user_id) VALUES ($1, $2, $3)",
+      [tenantId, role.groupId, userId],
+    );
   }
 
   async cleanup(): Promise<void> {

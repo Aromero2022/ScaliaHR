@@ -6,8 +6,9 @@ import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
 /**
  * write_audit_log() records the caller's own tenant and actor whatever it is
  * passed, and audit_logs only accepts writes through it.
- * insert_effective_record() works on a closed list of tables, only for the
- * owner or hr_admin of the subject's tenant.
+ * insert_effective_record() works on a closed list of tables, only for a
+ * caller whose RBP holds the table's key for the subject (D63, PR 2c); the
+ * app_role alone no longer counts.
  */
 
 const env = integrationEnv();
@@ -21,6 +22,8 @@ let owner: TestUser;
 let hrAdmin: TestUser;
 let rbpAdmin: TestUser;
 let otherOwner: TestUser;
+let ownerByRoleOnly: TestUser;
+let hrAdminByRoleOnly: TestUser;
 
 beforeAll(async () => {
   tenant = await world.createTenant();
@@ -28,12 +31,17 @@ beforeAll(async () => {
   owner = await world.addMember(tenant.id, "owner");
   hrAdmin = await world.addMember(tenant.id, "hr_admin");
   rbpAdmin = await world.addMember(tenant.id, "employee");
-  await db.query(
-    `INSERT INTO public.group_members (tenant_id, group_id, user_id)
-     VALUES ($1, $2, $3)`,
-    [tenant.id, tenant.adminGroupId, rbpAdmin.userId],
-  );
-  otherOwner = await world.addMember(otherTenant.id, "owner");
+  // D63 (PR 2c): the owner and hr_admin write through the Admins group's keys.
+  for (const user of [owner, hrAdmin, rbpAdmin]) {
+    await db.query(
+      `INSERT INTO public.group_members (tenant_id, group_id, user_id)
+       VALUES ($1, $2, $3)`,
+      [tenant.id, tenant.adminGroupId, user.userId],
+    );
+  }
+  otherOwner = otherTenant.admin;
+  ownerByRoleOnly = await world.addMember(tenant.id, "owner");
+  hrAdminByRoleOnly = await world.addMember(tenant.id, "hr_admin");
 });
 
 afterAll(async () => {
@@ -96,8 +104,8 @@ describe("insert_effective_record()", () => {
     }
   });
 
-  it("cannot be used by employees, managers or RBP admins without owner/hr_admin role", async () => {
-    for (const user of [tenant.employee, tenant.manager, rbpAdmin]) {
+  it("cannot be used without the table's RBP key: employees, managers, or owner and hr_admin by app_role alone", async () => {
+    for (const user of [tenant.employee, tenant.manager, ownerByRoleOnly, hrAdminByRoleOnly]) {
       const { error } = await user.client.rpc("insert_effective_record", {
         p_table: "ec_compensation",
         p_user_id: tenant.employee.userId,
@@ -109,6 +117,16 @@ describe("insert_effective_record()", () => {
       tenant.employee.userId,
     ]);
     expect(rows).toEqual([]);
+  });
+
+  it("lets an RBP administrator with the key write whatever their app_role (D63, PR 2c)", async () => {
+    const { error } = await rbpAdmin.client.rpc("insert_effective_record", {
+      p_table: "ec_personal_information",
+      p_user_id: tenant.manager.userId,
+      p_data: { first_name: "Ana", last_name: "Prueba", nationality: "MX" },
+      p_start: "2026-05-01",
+    });
+    expect(error).toBeNull();
   });
 
   it("rejects subjects from another tenant", async () => {

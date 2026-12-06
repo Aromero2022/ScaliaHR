@@ -5,7 +5,8 @@ import { integrationEnv } from "./helpers/env";
 import { claimsOf, TestWorld, type TestTenant, type TestUser } from "./helpers/world";
 
 /**
- * tenants: members read their own tenant; only the owner updates it, and only
+ * tenants: members read their own tenant; only a holder of admin.manage_tenant
+ * (edit) updates it (D63, PR 2c: RBP, not the app_role owner), and only
  * descriptive fields (name, domain); module flags are platform-controlled and
  * not writable by any authenticated role; nobody inserts or deletes.
  */
@@ -19,6 +20,8 @@ let tenant: TestTenant;
 let otherTenant: TestTenant;
 let owner: TestUser;
 let rbpAdmin: TestUser;
+let ownerByRoleOnly: TestUser;
+let tenantManager: TestUser;
 
 async function tenantRow(id: string) {
   const { rows } = await db.query<{ name: string; slug: string; is_lms_active: boolean }>(
@@ -38,6 +41,14 @@ beforeAll(async () => {
      VALUES ($1, $2, $3)`,
     [tenant.id, tenant.adminGroupId, rbpAdmin.userId],
   );
+  // D63 (PR 2c): the owner updates the tenant through admin.manage_tenant (edit),
+  // as the seed's Owner role holds it; the app_role owner alone does not.
+  const ownerRole = await world.createCustomRole(tenant.id, [["admin.manage_tenant", "edit"]], "all");
+  await world.grantRoleTo(tenant.id, ownerRole, owner.userId);
+  ownerByRoleOnly = await world.addMember(tenant.id, "owner");
+  // An employee by app_role who holds the key: RBP decides, not the app_role.
+  tenantManager = await world.addMember(tenant.id, "employee");
+  await world.grantRoleTo(tenant.id, ownerRole, tenantManager.userId);
 });
 
 afterAll(async () => {
@@ -89,9 +100,18 @@ describe("tenants — update", () => {
     expect(after.is_lms_active).toBe(before.is_lms_active);
   });
 
-  it("members and RBP admins cannot change the tenant name", async () => {
+  it("an employee by app_role who holds admin.manage_tenant (edit) updates the name (D63)", async () => {
+    const { error } = await tenantManager.client
+      .from("tenants")
+      .update({ name: "Renamed by key" })
+      .eq("id", tenant.id);
+    expect(error).toBeNull();
+    expect((await tenantRow(tenant.id)).name).toBe("Renamed by key");
+  });
+
+  it("members, RBP admins without admin.manage_tenant and an owner by app_role alone cannot change the name", async () => {
     const before = await tenantRow(tenant.id);
-    for (const user of [tenant.employee, tenant.manager, rbpAdmin]) {
+    for (const user of [tenant.employee, tenant.manager, rbpAdmin, ownerByRoleOnly]) {
       const { error } = await user.client
         .from("tenants")
         .update({ name: "Hijacked" })
