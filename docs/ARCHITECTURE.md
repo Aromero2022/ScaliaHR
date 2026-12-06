@@ -10158,7 +10158,7 @@ migration through `20261208000700` applied. Completed as the PR goes.
 
 ## D64 — Active Modules: the Platform's License as the Ceiling and the Tenant's Switch Within It (SuccessFactors Provisioning Style)
 
-**Status:** proposed on 2026-12-06 in Phase 11's PR 3, for the user's review
+**Status:** accepted (2026-12-06); proposed on 2026-12-06 in Phase 11's PR 3, for the user's review
 before any code. It answers D61's open items for PR 3 and changes D12 as
 written below. Nothing in this record is built yet.
 
@@ -10409,6 +10409,32 @@ ROADMAP under PR 3 without renumbering anything:
 - Option A for the flags, and whether the 5 s suspension cache goes too or
   stays written down.
 - The split into PR 3a, 3b and 3c.
+
+### Decisiones aceptadas por el usuario el 2026-12-06
+
+1. **The key** is `admin.manage_modules`, with levels `view` and `edit`,
+   category `admin`, module `platform` and `requires_admin_center`. It is
+   seeded with `edit` for Owner and HR Administrator.
+2. **EC is the base module** and the tenant cannot switch it off. Its
+   license is a condition of having a tenant.
+3. **The first list of dependencies is empty.** Rule: a dependency is added
+   in the phase whose code really reads another module's tables, with its
+   migration and its test (for example Calibration and 360 → `pmgm`).
+   `sdm` → `pmgm` does not go in until SDM reads performance ratings.
+4. **Option A:** the modules are read in every request, with no
+   `unstable_cache` and no `moduleFlagsTag` (only React's `cache()` within a
+   request). The 5 s cache of the tenant's suspension goes too: a suspension
+   must hold on the next request. If D56 comes out over its limit because of
+   this, the change moves to option B (`modules_version`) and is written down
+   with the measurement; the limit is never raised.
+5. **The split** into PR 3a, 3b and 3c, as proposed above, added to the
+   ROADMAP under PR 3 without renumbering. Each goes in its own pull request,
+   in that order (#115 is PR 3a).
+6. **A module licensed for the first time starts enabled** (`enabled =
+   true`): the customer rented it to use it, as in Provisioning. The tenant
+   switches it off afterwards if it wants. If the license is removed and given
+   back, `enabled` keeps the tenant's last choice, as point 3 of the
+   proposal says.
 
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 
