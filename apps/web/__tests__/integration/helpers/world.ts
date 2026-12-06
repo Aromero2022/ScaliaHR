@@ -265,7 +265,7 @@ export class TestWorld {
   async createCustomRole(
     tenantId: string,
     permissions: ReadonlyArray<readonly [string, "view" | "edit"]>,
-    population: "all" | "self" | "direct_reports" | "same_department",
+    population: "all" | "self" | "direct_reports" | "all_reports" | "same_department",
   ): Promise<{ roleId: string; groupId: string }> {
     const roleId = randomUUID();
     const groupId = randomUUID();
