@@ -105,6 +105,36 @@ async function cloneRbp(db, tenantId) {
   return rows[0].employees_group;
 }
 
+/**
+ * D56 measures «Todos los reportes» too (D63, PR 2a): the team leads join
+ * «All Managers», and its «Manager» role reaches their people with
+ * all_reports as well as direct_reports, where the schema has that
+ * population. Main's may not yet: there the team leads keep the
+ * direct_reports grant the template already has, the path main has.
+ */
+async function addManagers(db, tenantId) {
+  await db.query(
+    `INSERT INTO public.group_members (tenant_id, group_id, user_id)
+     SELECT $1, g.id, j.user_id
+     FROM public.ec_job_information j JOIN public.permission_groups g ON g.tenant_id = $1 AND g.name = 'All Managers'
+     WHERE j.tenant_id = $1 AND j.job_title = 'Team Lead'`,
+    [tenantId],
+  );
+  const { rows } = await db.query(
+    `SELECT 'all_reports' = ANY (enum_range(NULL::public.target_population_type)::text[]) AS all_reports`,
+  );
+  if (!rows[0].all_reports) return false;
+  const { rowCount } = await db.query(
+    `INSERT INTO public.role_grants (tenant_id, role_id, granted_group_id, target_population)
+     SELECT $1, r.id, g.id, 'all_reports'
+     FROM public.permission_roles r JOIN public.permission_groups g ON g.tenant_id = $1 AND g.name = 'All Managers'
+     WHERE r.tenant_id = $1 AND r.name = 'Manager'`,
+    [tenantId],
+  );
+  if (rowCount !== 1) throw new Error("the template's «Manager» role or «All Managers» group is missing");
+  return true;
+}
+
 async function createAccounts(supabaseUrl, serviceKey, emails) {
   const ids = new Array(emails.length);
   let next = 0;
@@ -157,6 +187,8 @@ async function seedTenant(db, supabaseUrl, serviceKey, spec) {
   );
 
   // A manager per 25 employees, one job record each, and some goals and feedback.
+  // D63 (PR 2a): the team leads report to the first one, so the reports are a
+  // line two levels deep, which «Todos los reportes» walks (see addManagers).
   await db.query(
     `WITH ranked AS (
        SELECT id, row_number() OVER (ORDER BY employee_id) AS n FROM public.users WHERE tenant_id = $1
@@ -165,10 +197,11 @@ async function seedTenant(db, supabaseUrl, serviceKey, spec) {
      )
      INSERT INTO public.ec_job_information (tenant_id, user_id, start_date, job_title, manager_id)
      SELECT $1, r.id, DATE '2026-01-01', CASE WHEN (r.n - 1) % 25 = 0 THEN 'Team Lead' ELSE 'Analyst' END,
-            CASE WHEN (r.n - 1) % 25 = 0 THEN NULL ELSE m.id END
-     FROM ranked r JOIN managers m ON m.n = ((r.n - 1) / 25) * 25 + 1`,
+            CASE WHEN (r.n - 1) % 25 = 0 THEN NULLIF(head.id, r.id) ELSE m.id END
+     FROM ranked r JOIN managers m ON m.n = ((r.n - 1) / 25) * 25 + 1 JOIN managers head ON head.n = 1`,
     [tenantId],
   );
+  await addManagers(db, tenantId);
   await db.query(
     `INSERT INTO public.performance_goals (tenant_id, user_id, title, status, progress_percentage, period_start, period_end, weight)
      SELECT $1, u.id, 'Objetivo ' || g, 'ON_TRACK', 40, DATE '2026-01-01', DATE '2026-12-31', 0.5
@@ -182,7 +215,8 @@ async function seedTenant(db, supabaseUrl, serviceKey, spec) {
      FROM ranked a JOIN ranked b ON b.n = (a.n % a.total) + 1`,
     [tenantId],
   );
-  return { tenantId, accounts: emails.map((email) => ({ email, tenant: spec.slug, tag: spec.tag })) };
+  // The n-th account is the n-th employee_id: every 25th, from the first, is a team lead.
+  return { tenantId, accounts: emails.map((email, i) => ({ email, tenant: spec.slug, tag: spec.tag, manager: i % 25 === 0 })) };
 }
 
 /**

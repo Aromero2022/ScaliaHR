@@ -861,7 +861,12 @@ interface Recorded {
   checks: { passed: boolean; tags: Record<string, string> }[];
 }
 /** `pageBodies`: the bodies of the first pages, in order; later pages get an empty page. */
-function loadPages({ authStatus = 200, ramp = "20s", pageBodies = [] }: { authStatus?: number; ramp?: string; pageBodies?: string[] } = {}) {
+function loadPages({
+  authStatus = 200,
+  ramp = "20s",
+  pageBodies = [],
+  manager = false,
+}: { authStatus?: number; ramp?: string; pageBodies?: string[]; manager?: boolean } = {}) {
   const recorded: Recorded = { requests: [], sleeps: [], counters: [], checks: [] };
   const bodies = [...pageBodies];
   const clock = { ms: 0 };
@@ -916,7 +921,7 @@ function loadPages({ authStatus = 200, ramp = "20s", pageBodies = [] }: { authSt
   expect(source).not.toMatch(/^\s*(import|export)\b/m);
   // k6 runs modules in strict mode; so does this copy.
   source = `"use strict";\n${source}\nreturn { options, iteration: __iteration };`;
-  const accounts = JSON.stringify({ password: "p", accounts: [{ email: "a@load.test", tenant: "load-big", tag: "LoadGrande" }] });
+  const accounts = JSON.stringify({ password: "p", accounts: [{ email: "a@load.test", tenant: "load-big", tag: "LoadGrande", manager }] });
   const env = { RAMP: ramp, HOLD: "40s", TENANT: "load-big", THINK_MIN: "2", THINK_MAX: "6" };
   const script = new Function("__k6", "__ENV", "open", source)(stubs, env, () => accounts) as {
     options: { thresholds: Record<string, string[]>; scenarios: Record<string, { stages: unknown[] }> };
@@ -944,6 +949,8 @@ describe("load/pages.js: the sign-in phase tag leaves the page p95 alone (D54)",
       "http_reqs{kind:auth,phase:steady}": ["count>=0"],
       "sign_in_retries{phase:ramp}": ["count>=0"],
       "sign_in_retries{phase:steady}": ["count>=0"],
+      // D63 (PR 2a): the team leads' pages (all_reports), listed in the summary only.
+      "http_req_duration{kind:page,phase:steady,who:manager}": ["max>=0"],
     });
     expect(options.scenarios.one_tenant.stages).toEqual([
       { duration: "20s", target: 1000 },
@@ -952,7 +959,7 @@ describe("load/pages.js: the sign-in phase tag leaves the page p95 alone (D54)",
     ]);
   });
 
-  it("opens a page with exactly its old parameters: no redirects, and the tags kind, page and phase, the phase changing at RAMP", () => {
+  it("opens a page with exactly its old parameters: no redirects, and the tags kind, page and phase (and who, D63), the phase changing at RAMP", () => {
     for (const [ms, phase] of [
       [19_999, "ramp"],
       [20_000, "steady"],
@@ -963,8 +970,18 @@ describe("load/pages.js: the sign-in phase tag leaves the page p95 alone (D54)",
       const page = recorded.requests.find((request) => request.method === "GET");
       const pagePath = page?.url.slice("http://localhost:3000".length) ?? "";
       expect(PAGE_PATHS).toContain(pagePath);
-      expect(page?.params).toEqual({ redirects: 0, tags: { kind: "page", page: pagePath.split("?")[0], phase } });
+      expect(page?.params).toEqual({ redirects: 0, tags: { kind: "page", page: pagePath.split("?")[0], phase, who: "employee" } });
     }
+  });
+
+  it("tags a team lead's page who:manager (D63, PR 2a), a sample of the page p95 all the same", () => {
+    const { iteration, recorded, clock } = loadPages({ manager: true });
+    clock.ms = 20_000;
+    iteration();
+    const page = recorded.requests.find((request) => request.method === "GET");
+    expect(page?.tags).toMatchObject({ kind: "page", phase: "steady", who: "manager" });
+    expect(inSubmetric({ kind: "page", phase: "steady" }, page?.tags ?? {})).toBe(true);
+    expect(inSubmetric({ kind: "page", phase: "steady", who: "manager" }, page?.tags ?? {})).toBe(true);
   });
 
   it("tags a sign-in with kind auth and its phase", () => {
