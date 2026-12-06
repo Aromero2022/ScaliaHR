@@ -95,15 +95,16 @@ export async function loadGroupsView(): Promise<GroupsViewRead> {
       .select("id, name, description, kind, is_system, updated_at")
       .is("deleted_at", null)
       .order("name"),
-    readAll<CriterionRow>((from, to) =>
-      supabase
+    readAll<CriterionRow>(async (from, to) => {
+      const { data, error } = await supabase
         .from("permission_group_criteria")
         .select("group_id, department_id, location_id, position_id, legal_entity_id, has_direct_reports")
         .is("deleted_at", null)
         .order("id")
         .range(from, to)
-        .returns<CriterionRow[]>(),
-    ),
+        .returns<CriterionRow[]>();
+      return { data, error };
+    }),
     supabase.from("departments").select("id, name").order("name"),
     supabase.from("locations").select("id, name").order("name"),
     supabase.from("positions").select("id, name:title").order("title"),
@@ -117,9 +118,16 @@ export async function loadGroupsView(): Promise<GroupsViewRead> {
   const [members, counts] = await Promise.all([
     staticIds.length === 0
       ? Promise.resolve({ data: [] as { group_id: string; user_id: string }[], error: null })
-      : readAll<{ group_id: string; user_id: string }>((from, to) =>
-          supabase.from("group_members").select("group_id, user_id").in("group_id", staticIds).is("deleted_at", null).order("id").range(from, to),
-        ),
+      : readAll<{ group_id: string; user_id: string }>(async (from, to) => {
+          const { data, error } = await supabase
+            .from("group_members")
+            .select("group_id, user_id")
+            .in("group_id", staticIds)
+            .is("deleted_at", null)
+            .order("id")
+            .range(from, to);
+          return { data, error };
+        }),
     Promise.all(
       groupRows
         .filter((g) => g.kind === "dynamic")
@@ -136,7 +144,10 @@ export async function loadGroupsView(): Promise<GroupsViewRead> {
   const memberRows = members.data;
   const staticUserIds = [...new Set(memberRows.map((m) => m.user_id))];
   const people = await Promise.all(
-    chunks(staticUserIds).map((ids) => supabase.from("users").select("id, first_name, last_name").in("id", ids)),
+    chunks(staticUserIds).map(async (ids) => {
+      const { data, error } = await supabase.from("users").select("id, first_name, last_name").in("id", ids);
+      return { data, error };
+    }),
   );
 
   const [groupsError, optionsError] = await Promise.all([
