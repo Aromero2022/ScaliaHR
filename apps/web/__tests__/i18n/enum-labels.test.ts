@@ -38,7 +38,7 @@ const fromMigrations = enumsInMigrations(sql);
 describe("enum labels (D42)", () => {
   it("finds the enums of the migrations, and only those of public", () => {
     expect(fromMigrations.get("GoalStatus")).toEqual(new Set(["NOT_STARTED", "ON_TRACK", "AT_RISK", "COMPLETED", "CANCELLED"]));
-    expect(fromMigrations.get("target_population_type")).toEqual(new Set(["all", "same_department", "direct_reports", "self", "all_reports"]));
+    expect(fromMigrations.get("target_population_type")).toEqual(new Set(["all", "same_department", "direct_reports", "self", "all_reports", "group"]));
     expect(fromMigrations.has("job_state")).toBe(false); // pgboss.job_state is pg-boss's own
   });
 

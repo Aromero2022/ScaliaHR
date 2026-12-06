@@ -16,6 +16,9 @@ import { tooManyRequestsText } from "@/lib/rate-limit-message";
 // "no results"; so does a refused request (400, 403, 415, 9c PR 6c), whatever
 // text the route answered. D59 (PR 6): `initial` starts it on a person already
 // chosen (editing a workflow step), shown like one picked from the list.
+// D63 (PR 2b): with `onChoose`, it picks several people one after another
+// (the members of a static group): each pick goes to the caller, the field
+// clears and keeps the focus for the next search, and there is no hidden input.
 
 const t = messages.peopleSearch;
 
@@ -95,12 +98,15 @@ export default function PersonSearch({
   includeSelf = false,
   showEmail = false,
   initial = null,
+  onChoose,
 }: {
   name: string;
   label: string;
   includeSelf?: boolean;
   showEmail?: boolean;
   initial?: PersonOption | null;
+  /** Several picks: each chosen person goes here and the field clears for the next one. */
+  onChoose?: (person: PersonOption) => void;
 }) {
   const [query, setQuery] = useState("");
   const [person, setPerson] = useState<PersonOption | null>(initial);
@@ -133,6 +139,14 @@ export default function PersonSearch({
   }, [person]);
 
   function choose(p: PersonOption) {
+    if (onChoose) {
+      onChoose(p);
+      setQuery("");
+      setOpen(false);
+      setActive(-1);
+      inputRef.current?.focus();
+      return;
+    }
     focusAfterRender.current = "change";
     setPerson(p);
     setOpen(false);
@@ -159,7 +173,7 @@ export default function PersonSearch({
 
   return (
     <div>
-      <input type="hidden" name={name} value={person?.id ?? ""} />
+      {!onChoose && <input type="hidden" name={name} value={person?.id ?? ""} />}
       {person ? (
         <div className="mt-1 flex min-h-11 items-center justify-between gap-3 rounded-lg border border-line bg-surface-raised pl-3 text-sm text-fg">
           <span className="min-w-0 wrap-anywhere">{describe(person)}</span>

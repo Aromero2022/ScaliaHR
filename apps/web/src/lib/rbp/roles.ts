@@ -11,14 +11,12 @@
 // caller: only the Server Actions of manage-roles/actions.ts import them
 // (rbp-actions.test.ts).
 import "server-only";
-import { isIP } from "node:net";
-import { headers } from "next/headers";
 import { z } from "zod";
-import { Prisma } from "@/lib/db/tenant-client";
 import { safeError } from "@/lib/errors/safe-error";
 import { messages } from "@/lib/i18n/es-MX";
 import { asSession, type SessionScope } from "@/lib/workflows/engine";
 import { RBP_CATALOG, catalogEntry, pairId } from "./catalog";
+import { auditContext, lockTenant, sqlState, type Tx } from "./session-write";
 import { GRANTABLE_POPULATIONS } from "./rules";
 
 const t = messages.roles.errors;
@@ -96,12 +94,6 @@ class RoleRefusal extends Error {
   }
 }
 
-function sqlState(error: unknown): string | null {
-  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2010") return null;
-  const code = (error.meta as { code?: unknown } | undefined)?.code;
-  return typeof code === "string" ? code : null;
-}
-
 /** What the person reads for a failed write; every failure is logged with the request id (D27). */
 async function roleError(event: string, error: unknown): Promise<string> {
   if (error instanceof RoleRefusal) return safeError(event, error, error.userMessage);
@@ -120,7 +112,6 @@ async function roleError(event: string, error: unknown): Promise<string> {
 
 // ─── Writes ────────────────────────────────────────────────────────────────
 
-type Tx = Prisma.TransactionClient;
 type AuditAction =
   | "ROLE_CREATED"
   | "ROLE_UPDATED"
@@ -130,24 +121,12 @@ type AuditAction =
   | "GRANT_CREATED"
   | "GRANT_REVOKED";
 
-/** The request's client address (when it is one) and user agent, as write_audit_log() records them. */
-async function auditContext(): Promise<{ ip: string | null; userAgent: string | null }> {
-  const h = await headers();
-  const first = h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "";
-  return { ip: isIP(first) ? first : null, userAgent: h.get("user-agent")?.slice(0, 1000) ?? null };
-}
-
 /** An audit entry about one role, in the write's own transaction: write_audit_log() takes the tenant and the actor from the claims. */
 async function audit(tx: Tx, action: AuditAction, roleId: string, diff: Record<string, unknown>): Promise<void> {
   const { ip, userAgent } = await auditContext();
   await tx.$queryRaw`
     SELECT public.write_audit_log(NULL::uuid, NULL::uuid, ${action}, 'permission_role', ${roleId},
       ${JSON.stringify(diff)}::jsonb, ${ip}::inet, ${userAgent}::text)::text AS id`;
-}
-
-/** The per-tenant lock of RBP writes (6301, the key safeguard 3 takes too): one RBP write per tenant at a time. */
-async function lockTenant(tx: Tx, scope: SessionScope): Promise<void> {
-  await tx.$queryRaw`SELECT pg_advisory_xact_lock(6301, hashtext(${scope.tenantId}::uuid::text))::text AS locked`;
 }
 
 /**
