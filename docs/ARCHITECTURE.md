@@ -10010,6 +10010,24 @@ Update (2026-12-06): checked again with every migration of the PR through
   may be named like a code); the tenant's lock hashes the canonical uuid text,
   as safeguard 3 does. What stays as an observation, with its phase, is in
   #113's verification table.
+- **Copy dialog focus.** CI on `fc97f3a` (run 47620038560, attempt 1) failed
+  `dialogs.spec.ts` «copiar rol con el teclado» at 1280 px light and 360 px
+  dark: 20 of 25 Tab presses inside the dialog, where it asks for more than
+  20. Measured in local Chromium, Tab by Tab: Cerrar → «Nombre de la copia» →
+  «Copiar rol» → «Cancelar» → nothing of the page focused → Cerrar again.
+  The focus never reached the page behind (the dialog is the D43 `Dialog`,
+  native `<dialog>` with `showModal()`, mounted outside the role's row, and
+  the rest of the page is inert); past its last control a native modal sends
+  Tab to the browser's own interface, and with four controls that is one
+  press in five. The employee's dialogs have more controls than 25 presses
+  go through, so they never showed it. The fix is in the component, not the
+  test: the D43 `Dialog` keeps Tab inside, from the last control to the
+  first and Shift+Tab from the first to the last, as the APG modal dialog
+  pattern asks (`components/ui/dialog.tsx`); every dialog of the app gets it.
+  `components.test.ts` (jsdom) fails without it and passes with it, and
+  `dialogs.spec.ts` adds «diálogos de «Gestionar roles»», copy and
+  deactivate at 360 and 1280 px, light and dark. The role editor is a section
+  of the page (as in Manage Permission Roles), not a dialog.
 
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 
