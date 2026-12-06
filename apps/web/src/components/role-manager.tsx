@@ -215,19 +215,21 @@ function RoleRow({
         aria-controls={panelId}
         className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 px-4 py-4 text-left transition hover:bg-surface-hover md:px-6"
       >
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-surface-raised">
+        {/* Only phrasing content inside a button: spans laid out as blocks. The text takes at least 12rem
+            before the counts wrap below it, so at 200 % text no word is wider than its box (WCAG 1.4.4). */}
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-surface-raised">
           <RoleIcon admin={role.isAdminRole} />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
+        </span>
+        <span className="block min-w-0 flex-1 basis-48">
+          <span className="flex flex-wrap items-center gap-2">
             <span className="font-medium text-fg">{role.name}</span>
             {role.isAdminRole && (
               <span className="rounded-full bg-warning-subtle px-2 py-0.5 text-[10px] font-medium text-warning-fg">{t.adminBadge}</span>
             )}
-          </div>
-          <p className="text-sm text-fg-muted">{role.description ?? t.noDescription}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-fg-subtle">
+          </span>
+          <span className="block text-sm text-fg-muted">{role.description ?? t.noDescription}</span>
+        </span>
+        <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-fg-subtle">
           <span>{t.permissionsCount(role.permissions.length)}</span>
           <span>{t.grantsCount(role.grants.length)}</span>
           <svg
@@ -240,7 +242,7 @@ function RoleRow({
           >
             <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
           </svg>
-        </div>
+        </span>
       </button>
 
       {expanded && (
