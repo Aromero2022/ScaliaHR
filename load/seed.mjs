@@ -47,16 +47,34 @@ async function cleanup(db) {
   await db.query("DELETE FROM auth.users WHERE email LIKE $1", [`%@${LOAD_EMAIL_DOMAIN}`]);
 }
 
-/** Copies the demo tenant's groups, roles, permissions and grants; returns the new "All Employees" group id. */
+/**
+ * D63 (Phase 11, PR 2a) adds soft delete to the RBP tables and is_system to
+ * the groups. D56 runs this harness on main's schema too, which may not have
+ * them yet, so the copy asks which columns exist instead of assuming them.
+ */
+async function rbpColumns(db) {
+  const { rows } = await db.query(
+    `SELECT table_name, column_name FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name IN ('permission_roles', 'permission_groups')
+       AND column_name IN ('deleted_at', 'is_system')`,
+  );
+  const has = (table, column) => rows.some((row) => row.table_name === table && row.column_name === column);
+  return { softDelete: has("permission_roles", "deleted_at"), isSystem: has("permission_groups", "is_system") };
+}
+
+/** Copies the demo tenant's live groups, roles, permissions and grants; returns the new "All Employees" group id. */
 async function cloneRbp(db, tenantId) {
+  const { softDelete, isSystem } = await rbpColumns(db);
+  const live = (...aliases) => (softDelete ? aliases.map((alias) => ` AND ${alias}.deleted_at IS NULL`).join("") : "");
+  const system = isSystem ? ", is_system" : "";
   const { rows } = await db.query(
     `WITH g AS (
-       INSERT INTO public.permission_groups (tenant_id, name, is_system)
-       SELECT $2, name, is_system FROM public.permission_groups WHERE tenant_id = $1 AND deleted_at IS NULL
+       INSERT INTO public.permission_groups (tenant_id, name${system})
+       SELECT $2, sg.name${isSystem ? ", sg.is_system" : ""} FROM public.permission_groups sg WHERE sg.tenant_id = $1${live("sg")}
        RETURNING id, name
      ), r AS (
        INSERT INTO public.permission_roles (tenant_id, name, description, is_admin_role)
-       SELECT $2, name, description, is_admin_role FROM public.permission_roles WHERE tenant_id = $1 AND deleted_at IS NULL
+       SELECT $2, sr.name, sr.description, sr.is_admin_role FROM public.permission_roles sr WHERE sr.tenant_id = $1${live("sr")}
        RETURNING id, name
      ), p AS (
        INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action)
@@ -64,7 +82,7 @@ async function cloneRbp(db, tenantId) {
        FROM public.role_permissions rp
        JOIN public.permission_roles tr ON tr.id = rp.role_id
        JOIN r ON r.name = tr.name
-       WHERE rp.tenant_id = $1 AND rp.deleted_at IS NULL AND tr.deleted_at IS NULL
+       WHERE rp.tenant_id = $1${live("rp", "tr")}
        RETURNING 1
      ), gr AS (
        INSERT INTO public.role_grants (tenant_id, role_id, granted_group_id, target_population)
@@ -74,7 +92,7 @@ async function cloneRbp(db, tenantId) {
        JOIN public.permission_groups tg ON tg.id = rg.granted_group_id
        JOIN r ON r.name = tr.name
        JOIN g ON g.name = tg.name
-       WHERE rg.tenant_id = $1 AND rg.deleted_at IS NULL AND tr.deleted_at IS NULL AND tg.deleted_at IS NULL
+       WHERE rg.tenant_id = $1${live("rg", "tr", "tg")}
        RETURNING 1
      )
      SELECT (SELECT count(*) FROM p) AS permissions, (SELECT count(*) FROM gr) AS grants,
