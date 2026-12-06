@@ -297,11 +297,19 @@ INSERT INTO public.permission_roles (id, tenant_id, name, description, is_admin_
   ('bb100000-0000-0000-0000-000000000010', 'a0000000-0000-0000-0000-000000000001', 'Owner',                   'Tenant owner with full control',                        true)
 ON CONFLICT DO NOTHING;
 
--- D63: «All Employees» is the tenant's system group (is_system), protected by safeguard 2.
-INSERT INTO public.permission_groups (id, tenant_id, name, description, is_system) VALUES
-  ('cc100000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', 'All Administrators', 'Users with HR admin access',          false),
-  ('cc100000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000001', 'All Employees',      'Every active employee in the tenant', true),
-  ('cc100000-0000-0000-0000-000000000003', 'a0000000-0000-0000-0000-000000000001', 'All Managers',       'Employees with direct reports',       false)
+-- D63: «All Employees» is the tenant's system group (is_system, dynamic with no
+-- criteria: every active person), protected by safeguard 2. «All Managers» is
+-- dynamic with «Tiene reportes directos» (G7). The database's refresh writes
+-- both groups' members (20261208000400); only «All Administrators» is static.
+INSERT INTO public.permission_groups (id, tenant_id, name, description, is_system, kind) VALUES
+  ('cc100000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', 'All Administrators', 'Users with HR admin access',          false, 'static'),
+  ('cc100000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000001', 'All Employees',      'Every active employee in the tenant', true,  'dynamic'),
+  ('cc100000-0000-0000-0000-000000000003', 'a0000000-0000-0000-0000-000000000001', 'All Managers',       'Employees with direct reports',       false, 'dynamic')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO public.permission_group_criteria (id, tenant_id, group_id, has_direct_reports) VALUES
+  (md5('acme:gc:cc100000-0000-0000-0000-000000000003:has_direct_reports')::uuid,
+   'a0000000-0000-0000-0000-000000000001', 'cc100000-0000-0000-0000-000000000003', true)
 ON CONFLICT DO NOTHING;
 
 -- Ids: md5('acme:rp:' || role || ':' || key || ':' || action).
@@ -361,8 +369,8 @@ FROM (VALUES
 ON CONFLICT DO NOTHING;
 
 -- Ids: md5('acme:gm:' || group || ':' || user).
--- Administrators: Elena (e01, CEO) and Ana (e04, HR Director).
--- All Employees: e01–e25. All Managers: everyone with a current direct report.
+-- Administrators: Elena (e01, CEO) and Ana (e04, HR Director). «All Employees»
+-- and «All Managers» are not written here: the refresh fills them.
 INSERT INTO public.group_members (id, tenant_id, group_id, user_id)
 SELECT md5('acme:gm:' || m.group_id || ':' || m.user_id)::uuid,
        'a0000000-0000-0000-0000-000000000001',
@@ -370,14 +378,6 @@ SELECT md5('acme:gm:' || m.group_id || ':' || m.user_id)::uuid,
 FROM (
   SELECT 'cc100000-0000-0000-0000-000000000001' AS group_id, u.user_id
   FROM (VALUES ('e0000000-0000-0000-0000-000000000001'), ('e0000000-0000-0000-0000-000000000004')) AS u(user_id)
-  UNION ALL
-  SELECT 'cc100000-0000-0000-0000-000000000002', 'e0000000-0000-0000-0000-' || lpad(n::text, 12, '0')
-  FROM generate_series(1, 25) AS n
-  UNION ALL
-  SELECT DISTINCT 'cc100000-0000-0000-0000-000000000003', eji.manager_id::text
-  FROM public.ec_job_information eji
-  WHERE eji.tenant_id = 'a0000000-0000-0000-0000-000000000001'
-    AND eji.end_date IS NULL AND eji.manager_id IS NOT NULL
 ) AS m
 ON CONFLICT DO NOTHING;
 
