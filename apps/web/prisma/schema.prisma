@@ -1954,6 +1954,7 @@ enum target_population_type {
   same_department
   direct_reports
   self
+  all_reports
 
   @@schema("public")
 }

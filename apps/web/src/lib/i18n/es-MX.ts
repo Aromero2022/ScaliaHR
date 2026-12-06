@@ -901,7 +901,14 @@ export const ENUM_LABELS = {
   pay_frequency: { monthly: "Mensual", biweekly: "Quincenal", weekly: "Semanal", annual: "Anual" },
   arco_request_type: { acceso: "Acceso", rectificacion: "Rectificación", cancelacion: "Cancelación", oposicion: "Oposición" },
   arco_request_status: { pending: "Pendiente", in_progress: "En proceso", completed: "Completada", rejected: "Rechazada" },
-  target_population_type: { all: "Todos", same_department: "Mismo departamento", direct_reports: "Reportes directos", self: "Solo lo propio" },
+  // D63: «Mismo departamento» is inherited (D47): shown, never offered for a new grant.
+  target_population_type: {
+    all: "Todos",
+    same_department: "Mismo departamento (heredado)",
+    direct_reports: "Reportes directos",
+    all_reports: "Todos los reportes",
+    self: "Uno mismo",
+  },
   rbp_action: { view: "Ver", edit: "Editar" },
   // D59: workflows. "Publicada" and "Retirada" agree with "versión" ("Borrador" is a noun); a request's and a notification's states, with their nouns.
   workflow_definition_status: { draft: "Borrador", published: "Publicada", retired: "Retirada" },
