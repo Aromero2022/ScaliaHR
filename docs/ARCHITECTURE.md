@@ -634,6 +634,11 @@ toggle module flags.
 3. **Permissions without a module** (`admin`, `admin_center`, `arco`) are not
    gated by any flag and are always evaluated through the normal RBP path.
 
+**Update (2026-12-06, Phase 11 PR 3, proposed):** D64 proposes the
+platform's license and the tenant's switch in `tenant_modules`, with these
+columns kept as the effective value and written only by its trigger. Until the
+user accepts D64, D12 holds as written.
+
 **`PERMISSION_MODULE_MAP`:**
 
 | Prefix | Flag |
@@ -10150,6 +10155,260 @@ migration through `20261208000700` applied. Completed as the PR goes.
   lock (safeguard 3). The guard on dynamic groups without criteria reads the
   group before its members, one probe per row instead of a scan. What stays as
   an observation, with its phase, is in #114's verification table.
+
+## D64 — Active Modules: the Platform's License as the Ceiling and the Tenant's Switch Within It (SuccessFactors Provisioning Style)
+
+**Status:** proposed on 2026-12-06 in Phase 11's PR 3, for the user's review
+before any code. It answers D61's open items for PR 3 and changes D12 as
+written below. Nothing in this record is built yet.
+
+**Frame.** In SuccessFactors the vendor turns a module on in Provisioning
+(the license) and the customer's administrator then uses only what was
+provisioned. Here the platform (D12; its console is Phase 12's) writes the
+license, and the tenant turns a licensed module on or off from the Admin
+Center. A tenant never reaches past its license.
+
+### What exists today (main at `1cda5a9`)
+
+- **The flags (D12).** Twelve `boolean NOT NULL DEFAULT false` columns on
+  `tenants`: `is_ec_active`, `is_pmgm_active`, `is_sdm_active`,
+  `is_rcm_active`, `is_lms_active`, `is_onb_active`, `is_comp_active`,
+  `is_wfa_active`, `is_wfp_active`, `is_tme_active`, `is_tih_active`
+  (`20261021000000_bootstrap_core_tables.sql`, recreated in
+  `20261023030000_core_schema_consolidation.sql`) and `is_pos_mgmt_active`
+  (`20261023050000_ec_foundation.sql`). `MODULE_FLAG_KEYS`
+  (`lib/tenant/module-flags.ts`) mirrors them, and an integration test
+  compares the mirror with the database.
+- **Who writes them.** `20261031010000_d12_protect_module_flags.sql` revokes
+  UPDATE of the twelve from `authenticated`; no trigger guards them. The only
+  writer in the app is `createTenant` (`lib/admin/create-tenant.ts`, through
+  `adminPrisma`), which sets four of them (ec, rcm, pmgm, lms) at creation;
+  `supabase/seed.sql` and `load/seed.mjs` set them for the demo and load
+  tenants, and integration tests update them directly. Nothing writes an
+  audit entry when they change, and no page changes them after creation.
+- **`moduleFlagsTag` and `getModuleFlags`** (`lib/tenant/get-module-flags.ts`):
+  the twelve flags per tenant, read through `tenant_module_flags(uuid)`
+  (SECURITY DEFINER, EXECUTE only for `prisma_app`, D35), held by
+  `unstable_cache` for 60 s under the tag `tenant:<id>:modules` and by React
+  `cache()` within a request. Nothing calls `revalidateTag` on that tag. Its
+  readers: the main navigation (`filterNavByFlags`), the five guarded routes
+  of `lib/tenant/module-guards.ts` (`/employees`, `/org-chart`,
+  `/performance`, `/skills-hub`, `/lms`) and `/lms/launch`, which signs in to
+  Moodle and creates the Moodle account after reading them (D61).
+- **`tenantAccessCache`** (`lib/tenant/access-cache.ts`): 5 s, in memory per
+  process, keyed by requested and token tenant, holding only «allowed». It
+  caches the tenant's suspension check of D21 in the middleware, not the
+  flags. Its `invalidate(tenantId)` is never called.
+- **Why the window is 60 s.** The web image runs `node:cluster` with 2
+  workers (D36, `apps/web/runtime/cluster.cjs`). `unstable_cache` and the
+  access cache live in each process, and `revalidateTag` reaches only the
+  process that calls it.
+- **`can()`** (`lib/authz/can.ts`) does not read the cache: the flags come in
+  `rbp_context()`'s `tenant` object, read in every request, and
+  `PERMISSION_MODULE_MAP` (twelve prefixes) answers `module_inactive` before
+  any grant. `admin`, `admin_center` and `arco` are never gated.
+- **In the database.** `rbp_module_active(tenant, key)`
+  (`20261110010000_d47_rbp_reads.sql`) gates the RBP read paths
+  (`rbp_user_ids`, `rbp_has_permission`, and through them the read policies
+  of D47). No write policy checks a module (D47 kept writes as they were).
+  `rbp_user_permissions` returns `module_active` per row (D63).
+- **The hub.** `activeAdminModules` (`lib/admin-center/access.ts`) is a stub
+  that returns every hub module (`platform`, `workflows`, `notifications`);
+  none of them is one of the twelve flags.
+- **The RBP catalog's modules** (`lib/rbp/catalog.ts`): `platform` (no flag),
+  `ec`, `pmgm`, `tih`, `lms`, `sdm`. The catalog has no key yet for rcm, onb,
+  comp, wfa, wfp, tme or pos_mgmt; compensation keys are `ec.*`.
+
+### The proposal
+
+**1. One table, `tenant_modules`, holds the license and the switch.**
+
+- Columns: `tenant_id`, `module` (an enum `tenant_module` with the twelve
+  names, `ec` to `pos_mgmt`), `licensed boolean`, `enabled boolean`,
+  `license_note text` (the platform's reason, optional), timestamps, and
+  `updated_by` (null when the platform wrote the row). Primary key
+  `(tenant_id, module)`; FK to `tenants`; ENABLE + FORCE RLS; no DELETE for
+  anyone but the owner (a row is never deleted: a license taken away is
+  `licensed = false`).
+- **The license (`licensed`) is written only by the platform:** migrations,
+  `seed.sql` (the demo rows, never in a migration, D61) and a platform
+  script, `scripts/platform-license.mjs`, which runs with `adminPrisma` and
+  writes the license and its audit entry in one transaction. No app role
+  holds a column privilege on `licensed`, and a guard trigger refuses any
+  change to it unless `rbp_writer_is_platform()` (D63) is true, so neither
+  `prisma_app` nor `service_role` through PostgREST moves it. In Phase 12 the
+  console takes the script's place and keeps the table.
+- **The switch (`enabled`) is written by the tenant** through a Server
+  Action, with `prisma_app` holding UPDATE of `enabled` only, an RLS UPDATE
+  policy that asks the new RBP key, and the same guard trigger refusing
+  `enabled = true` while `licensed = false`. Removing a license leaves
+  `enabled` as it was (see 3).
+- **The effective value stays in `tenants.is_*_active`.** A trigger on
+  `tenant_modules` sets `is_<module>_active = licensed AND enabled AND every
+  dependency effective` (see 4) in the same transaction. So the three readers
+  D61 named (`can()` through `rbp_context`, `rbp_module_active()` in RLS, and
+  `tenant_module_flags()` / `getModuleFlags`) keep reading the columns they
+  read today and always agree, and no reader learns a second rule.
+- **How D12 changes.** D12 holds for the columns: no authenticated role,
+  the owner included, writes `is_*_active`; from PR 3a only that trigger
+  does (a guard on `tenants` refuses a change to them from any other path,
+  the platform's migrations and seed included, which write
+  `tenant_modules` instead). What the tenant gains is `enabled`, inside its
+  license. D12's text gets a dated update pointing here.
+- **`createTenant`** writes the new tenant's license rows (the four modules
+  it offers today, licensed and enabled) through `adminPrisma`, with
+  `LICENSE_CHANGED`, instead of setting the flags.
+
+**2. The new RBP key: `admin.manage_modules`.**
+
+- Category `admin` (so safeguard 2 keeps it away from «Todos los empleados»
+  and every dynamic group, D63), module `platform` (never gated by a flag,
+  so a tenant can always turn a module back on), `requires_admin_center =
+  true`, with levels `view` (see the list) and `edit` (turn on and off). The
+  seeded administrator roles receive it with `edit`.
+- Its tool, «Módulos activos» at `/admin-center/modules`, goes in the hub's
+  registry and in ⌘K, in the «Plataforma» section, and its page checks
+  `can()` on the server and answers 404 without it (D62). It lists every
+  module with three states: «Activo», «Inactivo» (licensed, switched off)
+  and «Sin licencia» (shown, not switchable, with «Contacta a tu proveedor»).
+- Turning a module off asks for confirmation in the D43 `Dialog`, naming
+  what stops being visible and the modules that depend on it.
+
+**3. A module turned off keeps its data.**
+
+- Nothing is deleted or rewritten: not the module's rows, not its RBP
+  grants, not its permission keys. Its screens, routes, ⌘K entries and
+  actions stop answering (`can()` returns `module_inactive`, the guarded
+  routes redirect, RLS read paths through `rbp_module_active` return
+  nothing), and turning it on again shows everything as it was.
+- **Writes.** Today a module's write policies do not check the flag; only
+  `can()` in the Server Action stops a write. PR 3c adds
+  `rbp_module_active` to the write policies of the modules' tables, so a
+  direct write through PostgREST is refused as well; where a table belongs to
+  no single module (users, the RBP tables, audit) nothing changes.
+- **The license removed.** The same: the effective flag goes off, the data
+  stays, and `enabled` keeps the tenant's last choice, so a license given
+  back restores the module exactly as the tenant had it (on or off).
+- **Work in progress (D61).** Pending workflow requests of the module stay
+  as they are, frozen: they are hidden from «Mis pendientes» and «Tomar
+  acción», and nobody can act on them until the module is on again; the
+  notification outbox keeps their rows and the worker skips them (no send,
+  no retry counted) while the module is off. Today no workflow object type
+  belongs to a module that can be turned off (EC is not switchable, see 4),
+  so PR 3 adds the rule with its test and nothing changes for current data.
+
+**4. Dependencies between modules.**
+
+- **Today in the code there are none between switchable modules.** There
+  is no calibration, 360 or compensation module yet (those are only flags or
+  not even that), and nothing outside EC reads another module's tables. The
+  one real dependency is on EC: RBP's populations (`direct_reports`,
+  `all_reports`, groups by criteria) read `ec_job_information`, and every
+  module's screens use the employee record.
+- **Proposal:** EC is the core and cannot be switched off by the tenant
+  (`enabled` for `ec` fixed at true by a CHECK; the platform's license for
+  EC is a condition of having a tenant). The other dependencies are a table
+  `tenant_module_dependencies (module, requires)` filled by migration, the
+  same list mirrored in code for the screen, starting empty apart from what
+  the user confirms (for example `sdm` → `pmgm`, if succession is to read
+  performance ratings). Calibration and 360 are added as
+  `requires = pmgm` with the phase that builds them.
+- **How they are enforced (the guard trigger, in the database):** turning
+  a module on is refused while one of its requirements is not effective
+  (`module.requires_inactive`, naming it); turning one off is refused while
+  a module that requires it is on (`module.required_by_active`, naming them),
+  and the screen says which to turn off first. A license removed by the
+  platform under a module that others need is refused the same way unless
+  the script names `--cascade`, which switches the dependents off in the
+  same transaction, each with its own audit entry.
+
+**5. Closing the 60 s window (and the 5 s one) without paid services.**
+
+- **Option A, proposed: read the flags without a cross-request cache.**
+  `getModuleFlags` keeps React `cache()` (one read per request) and drops
+  `unstable_cache` and `moduleFlagsTag`. The read is one primary-key lookup
+  through `tenant_module_flags()`, the same cost `rbp_context()` already pays
+  in every request for `can()`. With no cached copy there is no window in
+  either process, and `/lms/launch` reads the current value before it acts.
+- **Option B, if D56 measures A as too slow:** a per-tenant
+  `modules_version bigint` on `tenants`, bumped by the same trigger, read in
+  every request (like D28's rate limiter, one statement in Postgres) and
+  compared with the version cached with the flags. It costs the same
+  round-trip as A to save only the row's decoding, so it is the fallback,
+  not the proposal.
+- **LISTEN/NOTIFY is not proposed:** each web process would need a
+  dedicated session connection (the pooler in transaction mode does not
+  carry LISTEN), and a notice lost while that connection reconnects reopens
+  the window with nothing to show it.
+- **`tenantAccessCache` (5 s, the tenant's suspension, D21):** the same
+  choice. Proposed: the middleware reads the suspension state in every
+  request with the same lookup and the cache goes; the alternative is to keep
+  the 5 s and write it down as accepted for a suspension (not for a module).
+  For the user to decide, with D56's number in hand.
+- **The test with the 2 processes.** In the Docker stack's job, with
+  `WEB_PROCESS_ID` (already exposed by `cluster.cjs`) in a test-only
+  response header: warm both processes on a module's page, turn the module
+  off through the action, then send requests until both process ids answered
+  after the change; every one of them must be refused (redirect or 404) and
+  the first request to each process counts. The same for a suspended tenant
+  if the 5 s cache goes. D56 then measures the cost of A against `main`.
+
+**6. Audit.**
+
+- `MODULE_ACTIVATED` and `MODULE_DEACTIVATED`: written by the tenant's
+  Server Action with `write_audit_log`, in the same transaction as the
+  switch, with the module and the modules switched with it.
+- `LICENSE_CHANGED`: written by the platform script (and by
+  `createTenant`) in the tenant's audit log, with the module, before and
+  after, the note and the dependents switched off by `--cascade`.
+  `audit_logs.user_id` is NOT NULL today, so PR 3a adds an
+  `actor_kind ('user', 'platform')` with a CHECK (a user id exactly when
+  the actor is a user) and a SECURITY DEFINER writer that only the platform
+  role executes. The tenant's «Registro de auditoría» shows these rows as
+  «Proveedor».
+- When the effective value changes because a license changed, the entry is
+  the `LICENSE_CHANGED` one; no second `MODULE_*` row is written.
+
+**7. D58 (environments) and Phase 12.**
+
+- The license never travels between a customer's environments (D58: module
+  flags never travel). The switch is configuration: it travels with the
+  transport, and the target refuses to turn on a module it has no license
+  for (the same guard).
+- Phase 12's console writes `tenant_modules.licensed` in place of the
+  script and keeps the table and its audit.
+
+### Size: three pull requests, PR 3a, 3b and 3c
+
+One pull request would carry schema, guards, a platform script, a new
+tool, the cache change with a two-process test and new write policies on
+every module's tables, too much to review at once. Proposed, added to the
+ROADMAP under PR 3 without renumbering anything:
+
+- **PR 3a — License and switch in the database:** `tenant_modules`, the
+  guard and effective-value triggers, the guard on `tenants.is_*_active`,
+  dependencies, `actor_kind` in `audit_logs`, `scripts/platform-license.mjs`,
+  `createTenant` and `seed.sql` on the new table, D12's update; tests
+  against the local database for every way around the guards and for two
+  tenants.
+- **PR 3b — «Módulos activos»:** the key `admin.manage_modules`, the tool in
+  the hub and ⌘K, the Server Actions (`limitWrite`, zod, AAL2, `can()`, the
+  tenant's lock, write and audit in one transaction, `safeError`), the
+  `activeAdminModules` stub replaced where a hub module maps to a flag, and
+  e2e with keyboard and axe and the virtual reader's transcript.
+- **PR 3c — The next request in both processes:** option A (or B),
+  `tenantAccessCache` as the user decides, the test with the 2 web
+  processes, write policies with `rbp_module_active`, frozen work in
+  progress and D56.
+
+### For the user to decide
+
+- The key's name (`admin.manage_modules`) and its two levels.
+- EC as a core module that cannot be switched off.
+- Which dependencies go in the first list (none, or `sdm` → `pmgm`).
+- Option A for the flags, and whether the 5 s suspension cache goes too or
+  stays written down.
+- The split into PR 3a, 3b and 3c.
 
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 
