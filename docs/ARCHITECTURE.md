@@ -4141,8 +4141,9 @@ record what the tests type.
   Torres (e04, All Administrators) as `hr_admin` with a TOTP factor enrolled
   and verified through the Auth API; Valeria Gutiérrez (e23) as `hr_admin`
   without a factor, for the forced enrollment (since D63, PR 2c, also added
-  to All Administrators by the setup: AAL2 goes by administrator permission). Setup refuses if one of those
-  employees already has an account.
+  to All Administrators by the setup: AAL2 goes by administrator
+  permission). Setup refuses if one of those employees already has an
+  account.
 - The password is new and random on every run. The password, the TOTP secret
   and the browser sessions live only in `E2E_PRIVATE_DIR`, a `mktemp` folder
   with mode 700 outside the repository and outside the artifacts.

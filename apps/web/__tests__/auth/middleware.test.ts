@@ -98,6 +98,11 @@ describe("middleware MFA policy", () => {
     expect(await visit("/dashboard")).toBeNull();
   });
 
+  it("lets an hr_admin without an administrator permission reach /dashboard at aal1 (D63, G4)", async () => {
+    session({ ...base, app_role: "hr_admin", rbp_admin: false });
+    expect(await visit("/dashboard")).toBeNull();
+  });
+
   it("requires aal2 on /admin-center for any role", async () => {
     session({ ...base, app_role: "employee" }, "aal2");
     const to = await visit("/admin-center/manage-roles");
