@@ -6,10 +6,12 @@ import { TestWorld, type TestTenant } from "./helpers/world";
 import { messages } from "@/lib/i18n/es-MX";
 import { PERMISSION_MODULE_MAP } from "@/lib/authz/can";
 import { ADMIN_TOOLS } from "@/lib/admin-center/tools";
+import { RBP_CATALOG } from "@/lib/rbp/catalog";
 
 /**
  * D63, Phase 11 PR 2a: the permission catalog, against the local database.
- * The rows are exactly D63's list (category and sensitive included); every
+ * The rows are exactly D63's list (category and sensitive included) and the
+ * app's copy in lib/rbp/catalog.ts; every
  * row has an es-MX label and every label a row; the module agrees with
  * PERMISSION_MODULE_MAP and rbp_module_active; the hub tools' permissions are
  * the rows that require the Admin Center; nobody but a migration writes it;
@@ -104,6 +106,20 @@ describe("the RBP permission catalog (D63, PR 2a)", () => {
     expect(by((row) => row.category === "user" && row.sensitive)).toEqual([...USER_SENSITIVE].sort());
     expect(by((row) => row.category === "user" && !row.sensitive)).toEqual([...USER].sort());
     expect(by((row) => row.deprecated)).toEqual([]);
+  });
+
+  it("is the catalog the app checks against (lib/rbp/catalog.ts): the same rows, field by field", async () => {
+    const rows = (await catalog()).map((row) => ({
+      key: row.key,
+      action: row.action,
+      module: row.module,
+      category: row.category,
+      requiresAdminCenter: row.requires_admin_center,
+      sensitive: row.sensitive,
+    }));
+    const order = (a: { key: string; action: string }, b: { key: string; action: string }) =>
+      `${a.key}:${a.action}`.localeCompare(`${b.key}:${b.action}`);
+    expect([...RBP_CATALOG].sort(order)).toEqual(rows.sort(order));
   });
 
   it("has an es-MX label for every row and a row for every label", async () => {

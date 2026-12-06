@@ -63,6 +63,7 @@ describe("zod in every Server Action (D31)", () => {
     expect(actionFiles.map(({ rel }) => rel).sort()).toEqual([
       "app/(protected)/admin-center/actions.ts",
       "app/(protected)/admin-center/arco/actions.ts",
+      "app/(protected)/admin-center/manage-roles/actions.ts",
       "app/(protected)/admin-center/workflows/actions.ts",
       "app/(protected)/employees/[id]/actions.ts",
       "app/(protected)/inbox/actions.ts",
