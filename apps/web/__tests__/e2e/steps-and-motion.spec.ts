@@ -192,16 +192,18 @@ test.describe("motion/react y movimiento reducido (D51)", () => {
       await page.keyboard.press("Escape");
       await expect(dialog).toBeHidden();
 
-      // The toast of "crear rol" (a simulation, D43: nothing is written).
+      // The toast of "copiar rol" (D63, PR 2a: a real copy; scripts/e2e-accounts.mjs removes the roles named with [e2e]).
+      const copyName = `[e2e] Movimiento ${reducedMotion}`;
       await openProtected(page, "/admin-center/manage-roles");
-      await page.getByRole("button", { name: "+ Nuevo Rol" }).click();
-      const roleDialog = page.getByRole("dialog", { name: "Crear Nuevo Rol" });
-      await roleDialog.getByLabel("Nombre del Rol").fill("Rol de prueba de movimiento");
+      await page.getByRole("main").getByRole("button", { name: /^Employee \(Self-Service\) / }).click();
+      await page.getByRole("button", { name: "Copiar: Employee (Self-Service)" }).click();
+      const roleDialog = page.getByRole("dialog", { name: "Copiar rol: Employee (Self-Service)" });
+      await roleDialog.getByLabel("Nombre de la copia").fill(copyName);
       await sample(page, "[data-toast]");
-      await roleDialog.getByLabel("Nombre del Rol").press("Enter");
-      const toast = page.locator("[data-toast]").filter({ hasText: "Rol de prueba de movimiento" });
-      await expect(toast).toBeVisible();
-      await expect(page.getByRole("status").filter({ hasText: "Rol de prueba de movimiento" })).toHaveAttribute("aria-live", "polite");
+      await roleDialog.getByLabel("Nombre de la copia").press("Enter");
+      const toast = page.locator("[data-toast]").filter({ hasText: copyName });
+      await expect(toast).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole("status").filter({ hasText: copyName })).toHaveAttribute("aria-live", "polite");
       const toastFrames = await allFrames(page);
       expect(toastFrames.length).toBeGreaterThan(0);
       if (reducedMotion === "reduce") {

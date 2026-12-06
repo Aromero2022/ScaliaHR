@@ -8,6 +8,8 @@
 // Thresholds: page p95 < 500 ms, < 1 % failed requests, > 99 % checks; every
 // page is also checked to show no other tenant's employees.
 // That check also has a threshold of its own (rate==1): one such page fails the run.
+// D63 (PR 2a): one employee in 25 is a team lead whose pages read their
+// people through «Todos los reportes»; their page times are listed apart too.
 // D54 (diagnostics only): sign-ins carry the phase too, and the retries after a
 // failed sign-in are counted per phase. Both are listed in the summary; neither
 // is a page request, so the page p95 that D36 reads is the same set of samples.
@@ -74,6 +76,9 @@ export const options = {
     "http_reqs{kind:auth,phase:steady}": ["count>=0"],
     "sign_in_retries{phase:ramp}": ["count>=0"],
     "sign_in_retries{phase:steady}": ["count>=0"],
+    // D63 (PR 2a), listed in the summary only: the team leads' pages, read
+    // through «Todos los reportes» where the schema has it (load/seed.mjs).
+    "http_req_duration{kind:page,phase:steady,who:manager}": ["max>=0"],
   },
   summaryTrendStats: ["avg", "med", "p(90)", "p(95)", "p(99)", "max"],
   // Keep each user's session across iterations, as a browser would (k6 clears
@@ -140,7 +145,8 @@ export default function () {
   }
   const path = WEIGHTED[Math.floor(Math.random() * WEIGHTED.length)];
   const phase = currentPhase();
-  const res = http.get(`${BASE_URL}${path}`, { redirects: 0, tags: { kind: "page", page: path.split("?")[0], phase } });
+  const who = myAccount.manager ? "manager" : "employee";
+  const res = http.get(`${BASE_URL}${path}`, { redirects: 0, tags: { kind: "page", page: path.split("?")[0], phase, who } });
   const ownTag = myAccount.tag;
   check(res, {
     "page 200": (r) => r.status === 200,

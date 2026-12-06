@@ -136,11 +136,12 @@ beforeAll(async () => {
   approverTwo = await world.addMember(a.id, "employee");
   ccPerson = await world.addMember(a.id, "employee");
   for (const tenant of [a, b]) {
-    // The configuration permission, as each tenant's admin role holds it; the manager role sees it only.
+    // The configuration permission, as each tenant's admin role holds it; the manager role has none (the catalog,
+    // D63, lists the key with edit only, so a view-only holder cannot exist).
     await db.query(
       `INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action)
-       VALUES ($1, $2, 'admin.manage_config', 'edit'), ($1, $3, 'admin.manage_config', 'view') ON CONFLICT DO NOTHING`,
-      [tenant.id, tenant.adminRoleId, tenant.managerRoleId],
+       VALUES ($1, $2, 'admin.manage_config', 'edit') ON CONFLICT DO NOTHING`,
+      [tenant.id, tenant.adminRoleId],
     );
     // This suite writes more than the default 30 a minute (D28): the tenant's own limit.
     await db.query(
@@ -222,7 +223,7 @@ describe("workflow configuration: only the tenant's configuration admin edits an
     const before = await definitionState(id);
     const input = { definitionId: id, updatedAt: await seen(id), name: "Cambiado", description: "" };
 
-    signIn(a, a.manager); // admin.manage_config with view only
+    signIn(a, a.manager); // no admin.manage_config
     expect(await actions.updateWorkflowDetails(input)).toEqual({ success: false, error: t.noPermission });
     expect(await actions.createWorkflow({ code: "del-jefe", name: "Del jefe", objectType: "ec_job_information" })).toEqual({ success: false, error: t.noPermission });
     signIn(a, a.employee);

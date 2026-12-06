@@ -47,16 +47,34 @@ async function cleanup(db) {
   await db.query("DELETE FROM auth.users WHERE email LIKE $1", [`%@${LOAD_EMAIL_DOMAIN}`]);
 }
 
-/** Copies the demo tenant's groups, roles, permissions and grants; returns the new "All Employees" group id. */
+/**
+ * D63 (Phase 11, PR 2a) adds soft delete to the RBP tables and is_system to
+ * the groups. D56 runs this harness on main's schema too, which may not have
+ * them yet, so the copy asks which columns exist instead of assuming them.
+ */
+async function rbpColumns(db) {
+  const { rows } = await db.query(
+    `SELECT table_name, column_name FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name IN ('permission_roles', 'permission_groups')
+       AND column_name IN ('deleted_at', 'is_system')`,
+  );
+  const has = (table, column) => rows.some((row) => row.table_name === table && row.column_name === column);
+  return { softDelete: has("permission_roles", "deleted_at"), isSystem: has("permission_groups", "is_system") };
+}
+
+/** Copies the demo tenant's live groups, roles, permissions and grants; returns the new "All Employees" group id. */
 async function cloneRbp(db, tenantId) {
+  const { softDelete, isSystem } = await rbpColumns(db);
+  const live = (...aliases) => (softDelete ? aliases.map((alias) => ` AND ${alias}.deleted_at IS NULL`).join("") : "");
+  const system = isSystem ? ", is_system" : "";
   const { rows } = await db.query(
     `WITH g AS (
-       INSERT INTO public.permission_groups (tenant_id, name)
-       SELECT $2, name FROM public.permission_groups WHERE tenant_id = $1
+       INSERT INTO public.permission_groups (tenant_id, name${system})
+       SELECT $2, sg.name${isSystem ? ", sg.is_system" : ""} FROM public.permission_groups sg WHERE sg.tenant_id = $1${live("sg")}
        RETURNING id, name
      ), r AS (
        INSERT INTO public.permission_roles (tenant_id, name, description, is_admin_role)
-       SELECT $2, name, description, is_admin_role FROM public.permission_roles WHERE tenant_id = $1
+       SELECT $2, sr.name, sr.description, sr.is_admin_role FROM public.permission_roles sr WHERE sr.tenant_id = $1${live("sr")}
        RETURNING id, name
      ), p AS (
        INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action)
@@ -64,7 +82,7 @@ async function cloneRbp(db, tenantId) {
        FROM public.role_permissions rp
        JOIN public.permission_roles tr ON tr.id = rp.role_id
        JOIN r ON r.name = tr.name
-       WHERE rp.tenant_id = $1
+       WHERE rp.tenant_id = $1${live("rp", "tr")}
        RETURNING 1
      ), gr AS (
        INSERT INTO public.role_grants (tenant_id, role_id, granted_group_id, target_population)
@@ -74,7 +92,7 @@ async function cloneRbp(db, tenantId) {
        JOIN public.permission_groups tg ON tg.id = rg.granted_group_id
        JOIN r ON r.name = tr.name
        JOIN g ON g.name = tg.name
-       WHERE rg.tenant_id = $1
+       WHERE rg.tenant_id = $1${live("rg", "tr", "tg")}
        RETURNING 1
      )
      SELECT (SELECT count(*) FROM p) AS permissions, (SELECT count(*) FROM gr) AS grants,
@@ -85,6 +103,36 @@ async function cloneRbp(db, tenantId) {
     throw new Error("the demo tenant's RBP template is missing: run supabase db reset (seed.sql) first");
   }
   return rows[0].employees_group;
+}
+
+/**
+ * D56 measures «Todos los reportes» too (D63, PR 2a): the team leads join
+ * «All Managers», and its «Manager» role reaches their people with
+ * all_reports as well as direct_reports, where the schema has that
+ * population. Main's may not yet: there the team leads keep the
+ * direct_reports grant the template already has, the path main has.
+ */
+async function addManagers(db, tenantId) {
+  await db.query(
+    `INSERT INTO public.group_members (tenant_id, group_id, user_id)
+     SELECT $1, g.id, j.user_id
+     FROM public.ec_job_information j JOIN public.permission_groups g ON g.tenant_id = $1 AND g.name = 'All Managers'
+     WHERE j.tenant_id = $1 AND j.job_title = 'Team Lead'`,
+    [tenantId],
+  );
+  const { rows } = await db.query(
+    `SELECT 'all_reports' = ANY (enum_range(NULL::public.target_population_type)::text[]) AS all_reports`,
+  );
+  if (!rows[0].all_reports) return false;
+  const { rowCount } = await db.query(
+    `INSERT INTO public.role_grants (tenant_id, role_id, granted_group_id, target_population)
+     SELECT $1, r.id, g.id, 'all_reports'
+     FROM public.permission_roles r JOIN public.permission_groups g ON g.tenant_id = $1 AND g.name = 'All Managers'
+     WHERE r.tenant_id = $1 AND r.name = 'Manager'`,
+    [tenantId],
+  );
+  if (rowCount !== 1) throw new Error("the template's «Manager» role or «All Managers» group is missing");
+  return true;
 }
 
 async function createAccounts(supabaseUrl, serviceKey, emails) {
@@ -139,6 +187,8 @@ async function seedTenant(db, supabaseUrl, serviceKey, spec) {
   );
 
   // A manager per 25 employees, one job record each, and some goals and feedback.
+  // D63 (PR 2a): the team leads report to the first one, so the reports are a
+  // line two levels deep, which «Todos los reportes» walks (see addManagers).
   await db.query(
     `WITH ranked AS (
        SELECT id, row_number() OVER (ORDER BY employee_id) AS n FROM public.users WHERE tenant_id = $1
@@ -147,10 +197,11 @@ async function seedTenant(db, supabaseUrl, serviceKey, spec) {
      )
      INSERT INTO public.ec_job_information (tenant_id, user_id, start_date, job_title, manager_id)
      SELECT $1, r.id, DATE '2026-01-01', CASE WHEN (r.n - 1) % 25 = 0 THEN 'Team Lead' ELSE 'Analyst' END,
-            CASE WHEN (r.n - 1) % 25 = 0 THEN NULL ELSE m.id END
-     FROM ranked r JOIN managers m ON m.n = ((r.n - 1) / 25) * 25 + 1`,
+            CASE WHEN (r.n - 1) % 25 = 0 THEN NULLIF(head.id, r.id) ELSE m.id END
+     FROM ranked r JOIN managers m ON m.n = ((r.n - 1) / 25) * 25 + 1 JOIN managers head ON head.n = 1`,
     [tenantId],
   );
+  await addManagers(db, tenantId);
   await db.query(
     `INSERT INTO public.performance_goals (tenant_id, user_id, title, status, progress_percentage, period_start, period_end, weight)
      SELECT $1, u.id, 'Objetivo ' || g, 'ON_TRACK', 40, DATE '2026-01-01', DATE '2026-12-31', 0.5
@@ -164,7 +215,8 @@ async function seedTenant(db, supabaseUrl, serviceKey, spec) {
      FROM ranked a JOIN ranked b ON b.n = (a.n % a.total) + 1`,
     [tenantId],
   );
-  return { tenantId, accounts: emails.map((email) => ({ email, tenant: spec.slug, tag: spec.tag })) };
+  // The n-th account is the n-th employee_id: every 25th, from the first, is a team lead.
+  return { tenantId, accounts: emails.map((email, i) => ({ email, tenant: spec.slug, tag: spec.tag, manager: i % 25 === 0 })) };
 }
 
 /**

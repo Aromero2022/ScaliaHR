@@ -53,6 +53,14 @@ describe("link-owner.sh completeness", () => {
     expect(script).toMatch(/NOT EXISTS[\s\S]*ec_job_information/);
   });
 
+  it("matches group_members' partial unique index, so its ON CONFLICT does not fail with 42P10 (D63)", () => {
+    const blocks = script.match(/INSERT INTO public\.group_members[\s\S]*?;/g) ?? [];
+    expect(blocks).toHaveLength(2);
+    for (const block of blocks) {
+      expect(block).toMatch(/ON CONFLICT \(group_id, user_id\) WHERE deleted_at IS NULL DO NOTHING/);
+    }
+  });
+
   it("is idempotent (uses ON CONFLICT for all inserts)", () => {
     const insertBlocks = script.split(/INSERT INTO/g).slice(1);
     for (const block of insertBlocks) {

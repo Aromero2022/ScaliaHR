@@ -137,7 +137,9 @@ export class TestWorld {
   /**
    * admin: member of an "Admins" group granted an is_admin_role role (target all)
    * with the keys of the seed's HR Administrator that guard reads (D47), and
-   * the edit keys of EC writes (ec.manage_employees, ec.manage_compensation, D63).
+   * the edit keys of EC writes (ec.manage_employees, ec.manage_compensation, D63),
+   * and admin.manage_tenant, so the admin is the tenant's administrator that
+   * D63's safeguard 3 keeps.
    * manager/employee: members of an "Employees" group granted a non-admin role
    * (target self); employee reports to manager in ec_job_information. The
    * manager is also in a "Managers" group granted the seed's Manager keys over
@@ -210,12 +212,13 @@ export class TestWorld {
     );
     await this.db.query(
       `INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action)
-       VALUES ($1, $2, 'employee_profile', 'view'), ($1, $3, 'employee_profile', 'view'),
-              ($1, $2, 'employee_profile', 'edit'),
+       VALUES ($1, $2, 'ec.view_own_profile', 'view'), ($1, $3, 'ec.view_own_profile', 'view'),
               ($1, $2, 'admin_center.access', 'view'),
               ($1, $2, 'admin.view_audit_logs', 'view'),
               ($1, $2, 'arco.manage', 'view'),
               ($1, $2, 'admin.manage_roles', 'edit'),
+              ($1, $2, 'admin.manage_permission_groups', 'edit'),
+              ($1, $2, 'admin.manage_tenant', 'edit'),
               ($1, $2, 'ec.manage_employees', 'view'),
               ($1, $2, 'ec.manage_employees', 'edit'),
               ($1, $2, 'ec.view_compensation', 'view'),
@@ -266,7 +269,7 @@ export class TestWorld {
   async createCustomRole(
     tenantId: string,
     permissions: ReadonlyArray<readonly [string, "view" | "edit"]>,
-    population: "all" | "self" | "direct_reports" | "same_department",
+    population: "all" | "self" | "direct_reports" | "all_reports" | "same_department",
   ): Promise<{ roleId: string; groupId: string }> {
     const roleId = randomUUID();
     const groupId = randomUUID();

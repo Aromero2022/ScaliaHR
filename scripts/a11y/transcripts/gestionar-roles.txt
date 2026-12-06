@@ -1,0 +1,294 @@
+# Transcripción del lector de pantalla virtual: gestionar-roles
+
+» lector iniciado en /admin-center/manage-roles
+  document
+» siguiente región: principal
+  main
+» siguiente título
+  heading, Permisos por rol, level 1
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Roles de permiso, permisos técnicos asignados y asignaciones de grupo
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  heading, Roles de Permiso (4), level 2
+» siguiente elemento
+  button, + Nuevo Rol
+» siguiente elemento
+  list
+» siguiente elemento
+  listitem, level 1, position 1, set size 4
+» siguiente elemento
+  button, Employee (Self-Service) View own profile, goals, feedback and skills 9 permisos 1 asignación, not expanded
+» siguiente elemento
+  Employee (Self-Service)
+» siguiente elemento
+  View own profile, goals, feedback and skills
+» siguiente elemento
+  9 permisos
+» siguiente elemento
+  1 asignación
+» siguiente elemento
+  end of button, Employee (Self-Service) View own profile, goals, feedback and skills 9 permisos 1 asignación, not expanded
+» siguiente elemento
+  end of listitem, level 1, position 1, set size 4
+» siguiente elemento
+  listitem, level 1, position 2, set size 4
+» siguiente elemento
+  button, HR Administrator Administrador Full access to all HR modules and configuration 21 permisos 1 asignación, not expanded
+» siguiente elemento
+  HR Administrator
+» siguiente elemento
+  Administrador
+» siguiente elemento
+  Full access to all HR modules and configuration
+» siguiente elemento
+  21 permisos
+» siguiente elemento
+  1 asignación
+» siguiente elemento
+  end of button, HR Administrator Administrador Full access to all HR modules and configuration 21 permisos 1 asignación, not expanded
+» siguiente elemento
+  end of listitem, level 1, position 2, set size 4
+» siguiente elemento
+  listitem, level 1, position 3, set size 4
+» siguiente elemento
+  button, Manager View and manage direct reports 10 permisos 1 asignación, not expanded
+» siguiente elemento
+  Manager
+» siguiente elemento
+  View and manage direct reports
+» siguiente elemento
+  10 permisos
+» siguiente elemento
+  1 asignación
+» siguiente elemento
+  end of button, Manager View and manage direct reports 10 permisos 1 asignación, not expanded
+» siguiente elemento
+  end of listitem, level 1, position 3, set size 4
+» siguiente elemento
+  listitem, level 1, position 4, set size 4
+» siguiente elemento
+  button, Owner Administrador Tenant owner with full control 23 permisos 1 asignación, not expanded
+» activar
+  (nada)
+» elemento anterior
+  listitem, level 1, position 4, set size 4
+» siguiente elemento
+  button, Owner Administrador Tenant owner with full control 23 permisos 1 asignación, 1 control, expanded
+» siguiente elemento
+  Owner
+» siguiente elemento
+  Administrador
+» siguiente elemento
+  Tenant owner with full control
+» siguiente elemento
+  23 permisos
+» siguiente elemento
+  1 asignación
+» siguiente elemento
+  end of button, Owner Administrador Tenant owner with full control 23 permisos 1 asignación, 1 control, expanded
+» siguiente elemento
+  heading, Permisos, level 3
+» siguiente elemento
+  list
+» siguiente elemento
+  listitem, level 2, position 1, set size 23
+» siguiente elemento
+  Acceder a Administración
+» siguiente elemento
+  end of listitem, level 2, position 1, set size 23
+» siguiente elemento
+  listitem, level 2, position 2, set size 23
+» siguiente elemento
+  Administrar la facturación
+» siguiente elemento
+  end of listitem, level 2, position 2, set size 23
+» siguiente elemento
+  listitem, level 2, position 3, set size 23
+» siguiente elemento
+  Administrar la configuración del sistema
+» siguiente elemento
+  end of listitem, level 2, position 3, set size 23
+» siguiente elemento
+  listitem, level 2, position 4, set size 23
+» siguiente elemento
+  Gestionar grupos de permisos
+» siguiente elemento
+  end of listitem, level 2, position 4, set size 23
+» siguiente elemento
+  listitem, level 2, position 5, set size 23
+» siguiente elemento
+  Gestionar roles de permisos
+» siguiente elemento
+  end of listitem, level 2, position 5, set size 23
+» siguiente elemento
+  listitem, level 2, position 6, set size 23
+» siguiente elemento
+  Administrar los datos de la empresa
+» siguiente elemento
+  end of listitem, level 2, position 6, set size 23
+» siguiente elemento
+  listitem, level 2, position 7, set size 23
+» siguiente elemento
+  Ver la bitácora de auditoría
+» siguiente elemento
+  end of listitem, level 2, position 7, set size 23
+» siguiente elemento
+  listitem, level 2, position 8, set size 23
+» siguiente elemento
+  Ver permisos de usuario
+» siguiente elemento
+  end of listitem, level 2, position 8, set size 23
+» siguiente elemento
+  listitem, level 2, position 9, set size 23
+» siguiente elemento
+  Atender solicitudes ARCO
+» siguiente elemento
+  end of listitem, level 2, position 9, set size 23
+» siguiente elemento
+  listitem, level 2, position 10, set size 23
+» siguiente elemento
+  Editar la compensación
+» siguiente elemento
+  end of listitem, level 2, position 10, set size 23
+» siguiente elemento
+  listitem, level 2, position 11, set size 23
+» siguiente elemento
+  Editar expedientes de empleados
+» siguiente elemento
+  end of listitem, level 2, position 11, set size 23
+» siguiente elemento
+  listitem, level 2, position 12, set size 23
+» siguiente elemento
+  Ver expedientes de empleados
+» siguiente elemento
+  end of listitem, level 2, position 12, set size 23
+» siguiente elemento
+  listitem, level 2, position 13, set size 23
+» siguiente elemento
+  Administrar la estructura organizacional
+» siguiente elemento
+  end of listitem, level 2, position 13, set size 23
+» siguiente elemento
+  listitem, level 2, position 14, set size 23
+» siguiente elemento
+  Administrar puestos
+» siguiente elemento
+  end of listitem, level 2, position 14, set size 23
+» siguiente elemento
+  listitem, level 2, position 15, set size 23
+» siguiente elemento
+  Ver la compensación
+» siguiente elemento
+  end of listitem, level 2, position 15, set size 23
+» siguiente elemento
+  listitem, level 2, position 16, set size 23
+» siguiente elemento
+  Administrar planes de objetivos
+» siguiente elemento
+  end of listitem, level 2, position 16, set size 23
+» siguiente elemento
+  listitem, level 2, position 17, set size 23
+» siguiente elemento
+  Administrar planes de sucesión
+» siguiente elemento
+  end of listitem, level 2, position 17, set size 23
+» siguiente elemento
+  listitem, level 2, position 18, set size 23
+» siguiente elemento
+  Editar habilidades de empleados
+» siguiente elemento
+  end of listitem, level 2, position 18, set size 23
+» siguiente elemento
+  listitem, level 2, position 19, set size 23
+» siguiente elemento
+  Ver habilidades de empleados
+» siguiente elemento
+  end of listitem, level 2, position 19, set size 23
+» siguiente elemento
+  listitem, level 2, position 20, set size 23
+» siguiente elemento
+  Editar requisitos de puestos
+» siguiente elemento
+  end of listitem, level 2, position 20, set size 23
+» siguiente elemento
+  listitem, level 2, position 21, set size 23
+» siguiente elemento
+  Ver requisitos de puestos
+» siguiente elemento
+  end of listitem, level 2, position 21, set size 23
+» siguiente elemento
+  listitem, level 2, position 22, set size 23
+» siguiente elemento
+  Editar el catálogo de habilidades
+» siguiente elemento
+  end of listitem, level 2, position 22, set size 23
+» siguiente elemento
+  listitem, level 2, position 23, set size 23
+» siguiente elemento
+  Ver el catálogo de habilidades
+» siguiente elemento
+  end of listitem, level 2, position 23, set size 23
+» siguiente elemento
+  end of list
+» siguiente elemento
+  heading, Asignaciones, level 3
+» siguiente elemento
+  list
+» siguiente elemento
+  listitem, level 2, position 1, set size 1
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Grupo otorgado:
+» siguiente elemento
+  All Administrators
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Población objetivo:
+» siguiente elemento
+  Todos
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  end of listitem, level 2, position 1, set size 1
+» siguiente elemento
+  end of list
+» siguiente elemento
+  group, Acciones del rol Owner
+» siguiente elemento
+  button, Editar: Owner
+» siguiente elemento
+  Editar
+» siguiente elemento
+  end of button, Editar: Owner
+» siguiente elemento
+  button, Copiar: Owner
+» siguiente elemento
+  Copiar
+» siguiente elemento
+  end of button, Copiar: Owner
+» siguiente elemento
+  button, Desactivar: Owner
+» Enter
+  button, + Nuevo Rol
+  heading, Nuevo rol, level 2
+» Enter: modo de foco en el campo
+  checkbox, Ver la compensación (sensible), not checked
+» Space
+  (nada)
+» Enter
+  button, Agregar asignación
+  combobox, Grupo, has popup listbox, not expanded
+  polite: Antes de guardar«Todos los empleados» no puede recibir «Ver la compensación» con «Todos».Resuelve lo anterior para poder guardar.
+» aviso del editor
+  (nada)
+» Enter
+  button, Cancelar
+  button, + Nuevo Rol

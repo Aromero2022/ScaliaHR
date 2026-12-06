@@ -42,7 +42,7 @@ let queryCallIndex = 0;
 // org-structure answers. loadPermissionContext (D47) issues one query,
 // public.rbp_context(), whose row holds tenant, grants and permissions;
 // evaluateTargetPopulation adds one public.rbp_target_in_population() call per
-// direct_reports or same_department population that grants the permission.
+// direct_reports, all_reports or same_department population that grants the permission.
 function setupQuerySequence(flags: unknown[], grants: unknown[], permissions: unknown[], ...rest: unknown[][]) {
   const responses: unknown[][] = [[{ ctx: { tenant: flags[0] ?? null, grants, permissions } }], ...rest];
   queryCallIndex = 0;
@@ -175,6 +175,33 @@ describe("can()", () => {
       );
       const result = await can(USER_A, "employee.view", "view", USER_B);
       expect(result.allowed).toBe(false);
+    });
+  });
+
+  describe("target_population: all_reports (D63)", () => {
+    it("asks rbp_target_in_population for all_reports and allows on a match", async () => {
+      setupQuerySequence(
+        [{}],
+        [{ role_id: ROLE_1, target_population: "all_reports" }],
+        [{ role_id: ROLE_1, ...PERM }],
+        [{ match: true }],
+      );
+      const result = await can(USER_A, "employee.view", "view", USER_B);
+      expect(result.allowed).toBe(true);
+      expect(mockQueryRaw).toHaveBeenCalledTimes(2);
+      expect(JSON.stringify(mockQueryRaw.mock.calls[1])).toContain("all_reports");
+    });
+
+    it("denies when the target is not below the actor", async () => {
+      setupQuerySequence(
+        [{}],
+        [{ role_id: ROLE_1, target_population: "all_reports" }],
+        [{ role_id: ROLE_1, ...PERM }],
+        [{ match: false }],
+      );
+      const result = await can(USER_A, "employee.view", "view", USER_B);
+      expect(result.allowed).toBe(false);
+      expect(result.reason).toBe("target_population_mismatch");
     });
   });
 

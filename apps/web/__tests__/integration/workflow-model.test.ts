@@ -61,14 +61,15 @@ let fb: Fixtures;
 
 /**
  * The tenant's admin role gets admin.manage_config (edit), the key of Admin
- * Center's configuration; its manager role gets the same key with view only,
- * which is not enough.
+ * Center's configuration; its manager role gets none. (Until D63's catalog,
+ * PR 2a, the manager role got the key with view only; the catalog lists the
+ * key with edit only, so that row can no longer exist.)
  */
 async function grantManageConfig(t: TestTenant): Promise<void> {
   await db.query(
     `INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action)
-     VALUES ($1, $2, 'admin.manage_config', 'edit'), ($1, $3, 'admin.manage_config', 'view')`,
-    [t.id, t.adminRoleId, t.managerRoleId],
+     VALUES ($1, $2, 'admin.manage_config', 'edit')`,
+    [t.id, t.adminRoleId],
   );
 }
 
@@ -476,7 +477,14 @@ describe("workflow model: privileges by role (D59)", () => {
     });
   });
 
-  it("admin.manage_config with view only is not enough to read or write the configuration", async () => {
+  it("without admin.manage_config (edit) nobody reads or writes the configuration, and the key has no view-only form", async () => {
+    // The catalog (D63) lists admin.manage_config with edit only: a role cannot hold it with view.
+    await expect(
+      db.query("INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action) VALUES ($1, $2, 'admin.manage_config', 'view')", [
+        a.id,
+        a.managerRoleId,
+      ]),
+    ).rejects.toMatchObject({ code: "23503" });
     for (const table of CONFIG_TABLES) {
       const { data, error } = await a.manager.client.from(table).select("id");
       expect(error, table).toBeNull();

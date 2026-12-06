@@ -110,11 +110,16 @@ model User {
   ec_personal_information                                                                       ec_personal_information[]
   employee_skills_employee_skills_tenant_id_manager_assessed_byTousers                          EmployeeSkill[]              @relation("employee_skills_tenant_id_manager_assessed_byTousers")
   employee_skills_employee_skills_tenant_id_user_idTousers                                      EmployeeSkill[]              @relation("employee_skills_tenant_id_user_idTousers")
+  group_members_group_members_tenant_id_deleted_byTousers                                       group_members[]              @relation("group_members_tenant_id_deleted_byTousers")
   group_members                                                                                 group_members[]
   lms_user_map                                                                                  lms_user_map?
   notification_outbox                                                                           notification_outbox[]
   notification_preferences                                                                      notification_preferences[]
   performance_goals                                                                             PerformanceGoal[]
+  permission_groups                                                                             PermissionGroup[]
+  permission_roles                                                                              PermissionRole[]
+  role_grants                                                                                   role_grants[]
+  role_permissions                                                                              RolePermission[]
   succession_nominees                                                                           SuccessionNominee[]
   talent_pool_entries                                                                           TalentPoolEntry[]
   departments                                                                                   Department?                  @relation(fields: [tenant_id, department_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "users_department_id_fkey")
@@ -530,15 +535,19 @@ model PermissionGroup {
   description                String?
   created_at                 DateTime                     @default(now()) @db.Timestamptz(6)
   updated_at                 DateTime                     @default(now()) @updatedAt @db.Timestamptz(6)
+  deleted_at                 DateTime?                    @db.Timestamptz(6)
+  deleted_by                 String?                      @db.Uuid
+  is_system                  Boolean                      @default(false)
   group_members              group_members[]
+  users                      User?                        @relation(fields: [tenant_id, deleted_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "permission_groups_deleted_by_fkey")
   tenant                     Tenant                       @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   role_grants                role_grants[]
   workflow_step_participants workflow_step_participants[]
   workflow_steps             workflow_steps[]
 
-  @@unique([tenant_id, name])
   @@unique([tenant_id, id])
   @@index([tenant_id], map: "idx_permission_groups_tenant")
+  @@index([tenant_id, deleted_by], map: "idx_permission_groups_deleted_by")
   @@map("permission_groups")
   @@schema("public")
 }
@@ -551,35 +560,43 @@ model PermissionRole {
   is_admin_role              Boolean                      @default(false)
   created_at                 DateTime                     @default(now()) @db.Timestamptz(6)
   updated_at                 DateTime                     @default(now()) @updatedAt @db.Timestamptz(6)
+  deleted_at                 DateTime?                    @db.Timestamptz(6)
+  deleted_by                 String?                      @db.Uuid
+  users                      User?                        @relation(fields: [tenant_id, deleted_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "permission_roles_deleted_by_fkey")
   tenant                     Tenant                       @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   role_grants                role_grants[]
   role_permissions           RolePermission[]
   workflow_step_participants workflow_step_participants[]
   workflow_steps             workflow_steps[]
 
-  @@unique([tenant_id, name])
   @@unique([tenant_id, id])
   @@index([tenant_id], map: "idx_permission_roles_tenant")
+  @@index([tenant_id, deleted_by], map: "idx_permission_roles_deleted_by")
   @@map("permission_roles")
   @@schema("public")
 }
 
 /// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
 model RolePermission {
-  id               String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenant_id        String         @db.Uuid
-  role_id          String         @db.Uuid
-  created_at       DateTime       @default(now()) @db.Timestamptz(6)
-  permission_key   String
-  field_key        String?
-  action           rbp_action     @default(view)
-  permission_roles PermissionRole @relation(fields: [tenant_id, role_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "role_permissions_role_id_fkey")
-  tenant           Tenant         @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  id                     String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id              String                 @db.Uuid
+  role_id                String                 @db.Uuid
+  created_at             DateTime               @default(now()) @db.Timestamptz(6)
+  permission_key         String
+  field_key              String?
+  action                 rbp_action             @default(view)
+  deleted_at             DateTime?              @db.Timestamptz(6)
+  deleted_by             String?                @db.Uuid
+  rbp_permission_catalog rbp_permission_catalog @relation(fields: [permission_key, action], references: [key, action], onDelete: NoAction, onUpdate: NoAction, map: "role_permissions_catalog_fkey")
+  users                  User?                  @relation(fields: [tenant_id, deleted_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "role_permissions_deleted_by_fkey")
+  permission_roles       PermissionRole         @relation(fields: [tenant_id, role_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "role_permissions_role_id_fkey")
+  tenant                 Tenant                 @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([permission_key, action], map: "idx_role_permissions_pkey_action")
   @@index([role_id], map: "idx_role_permissions_role")
   @@index([tenant_id], map: "idx_role_permissions_tenant")
   @@index([tenant_id, role_id], map: "idx_role_permissions_tenant_id_role_id_fk")
+  @@index([tenant_id, deleted_by], map: "idx_role_permissions_deleted_by")
   @@map("role_permissions")
   @@schema("public")
 }
@@ -1279,7 +1296,6 @@ model ec_job_information {
   tenants                                              Tenant             @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   users_ec_job_information_tenant_id_user_idTousers    User               @relation("ec_job_information_tenant_id_user_idTousers", fields: [tenant_id, user_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "ec_job_information_user_id_fkey")
 
-  @@index([manager_id], map: "idx_ec_job_info_manager")
   @@index([position_id], map: "idx_ec_job_info_position")
   @@index([tenant_id], map: "idx_ec_job_info_tenant")
   @@index([user_id], map: "idx_ec_job_info_user")
@@ -1334,21 +1350,24 @@ model ec_personal_information {
 
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model group_members {
-  id                String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenant_id         String          @db.Uuid
-  group_id          String          @db.Uuid
-  user_id           String          @db.Uuid
-  created_at        DateTime        @default(now()) @db.Timestamptz(6)
-  permission_groups PermissionGroup @relation(fields: [tenant_id, group_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "group_members_group_id_fkey")
-  tenants           Tenant          @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  users             User            @relation(fields: [tenant_id, user_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "group_members_user_id_fkey")
+  id                                              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id                                       String          @db.Uuid
+  group_id                                        String          @db.Uuid
+  user_id                                         String          @db.Uuid
+  created_at                                      DateTime        @default(now()) @db.Timestamptz(6)
+  deleted_at                                      DateTime?       @db.Timestamptz(6)
+  deleted_by                                      String?         @db.Uuid
+  users_group_members_tenant_id_deleted_byTousers User?           @relation("group_members_tenant_id_deleted_byTousers", fields: [tenant_id, deleted_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "group_members_deleted_by_fkey")
+  permission_groups                               PermissionGroup @relation(fields: [tenant_id, group_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "group_members_group_id_fkey")
+  tenants                                         Tenant          @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                                           User            @relation(fields: [tenant_id, user_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "group_members_user_id_fkey")
 
-  @@unique([group_id, user_id])
   @@index([group_id], map: "idx_group_members_group")
   @@index([tenant_id], map: "idx_group_members_tenant")
   @@index([user_id], map: "idx_group_members_user")
   @@index([tenant_id, group_id], map: "idx_group_members_tenant_id_group_id_fk")
   @@index([tenant_id, user_id], map: "idx_group_members_tenant_id_user_id_fk")
+  @@index([tenant_id, deleted_by], map: "idx_group_members_deleted_by")
   @@schema("public")
 }
 
@@ -1450,15 +1469,18 @@ model role_grants {
   target_population target_population_type @default(self)
   created_at        DateTime               @default(now()) @db.Timestamptz(6)
   updated_at        DateTime               @default(now()) @db.Timestamptz(6)
+  deleted_at        DateTime?              @db.Timestamptz(6)
+  deleted_by        String?                @db.Uuid
+  users             User?                  @relation(fields: [tenant_id, deleted_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "role_grants_deleted_by_fkey")
   permission_groups PermissionGroup        @relation(fields: [tenant_id, granted_group_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "role_grants_granted_group_id_fkey")
   permission_roles  PermissionRole         @relation(fields: [tenant_id, role_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "role_grants_role_id_fkey")
   tenants           Tenant                 @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
-  @@unique([role_id, granted_group_id, target_population])
   @@index([role_id], map: "idx_role_grants_role")
   @@index([tenant_id], map: "idx_role_grants_tenant")
   @@index([tenant_id, granted_group_id], map: "idx_role_grants_tenant_id_granted_group_id_fk")
   @@index([tenant_id, role_id], map: "idx_role_grants_tenant_id_role_id_fk")
+  @@index([tenant_id, deleted_by], map: "idx_role_grants_deleted_by")
   @@schema("public")
 }
 
@@ -1734,6 +1756,22 @@ model admin_tool_favorites {
   @@schema("public")
 }
 
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model rbp_permission_catalog {
+  key                   String
+  action                rbp_action
+  module                String
+  category              String
+  requires_admin_center Boolean          @default(false)
+  sensitive             Boolean          @default(false)
+  deprecated            Boolean          @default(false)
+  role_permissions      RolePermission[]
+
+  @@id([key, action])
+  @@schema("public")
+}
+
 enum EmployeeStatus {
   ACTIVE
   INACTIVE
@@ -1916,6 +1954,7 @@ enum target_population_type {
   same_department
   direct_reports
   self
+  all_reports
 
   @@schema("public")
 }

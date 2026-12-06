@@ -82,11 +82,12 @@ export async function createTenant(input: CreateTenantInput) {
       `);
 
       await tx.$executeRaw(Prisma.sql`
-        INSERT INTO public.permission_groups (tenant_id, name, description)
+        INSERT INTO public.permission_groups (tenant_id, name, description, is_system)
         VALUES
-          (${tid}::uuid, 'All Administrators', 'Users with HR admin access'),
-          (${tid}::uuid, 'All Employees',      'Every active employee in the tenant'),
-          (${tid}::uuid, 'All Managers',       'Employees with direct reports')
+          (${tid}::uuid, 'All Administrators', 'Users with HR admin access',          false),
+          -- D63: the tenant's system group, protected by safeguard 2.
+          (${tid}::uuid, 'All Employees',      'Every active employee in the tenant', true),
+          (${tid}::uuid, 'All Managers',       'Employees with direct reports',       false)
       `);
 
       await tx.$executeRaw(Prisma.sql`

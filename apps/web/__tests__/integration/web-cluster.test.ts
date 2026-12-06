@@ -369,6 +369,8 @@ describe("a revoked permission across processes (D36, D63)", () => {
   let tenant: TestTenant;
   let writer: TestUser;
   let role: { roleId: string; groupId: string };
+  let softWriter: TestUser;
+  let softRole: { roleId: string; groupId: string };
   let day = 0;
   const nextStart = () => new Date(Date.UTC(2028, 0, 1) + ++day * 86_400_000).toISOString().slice(0, 10);
 
@@ -378,6 +380,9 @@ describe("a revoked permission across processes (D36, D63)", () => {
     writer = await world.addMember(tenant.id, "employee");
     role = await world.createCustomRole(tenant.id, [["ec.manage_employees", "edit"]], "all");
     await world.grantRoleTo(tenant.id, role, writer.userId);
+    softWriter = await world.addMember(tenant.id, "employee");
+    softRole = await world.createCustomRole(tenant.id, [["ec.manage_employees", "edit"]], "all");
+    await world.grantRoleTo(tenant.id, softRole, softWriter.userId);
   }, 60_000);
 
   afterAll(async () => {
@@ -388,10 +393,10 @@ describe("a revoked permission across processes (D36, D63)", () => {
     }
   });
 
-  const can = (run: Run) =>
-    get(run, `/can?tenant=${tenant.id}&user=${writer.userId}&key=ec.manage_employees`);
-  const write = (run: Run) =>
-    get(run, `/write?token=${writer.token}&subject=${tenant.employee.userId}&start=${nextStart()}`);
+  const can = (run: Run, who: TestUser = writer) =>
+    get(run, `/can?tenant=${tenant.id}&user=${who.userId}&key=ec.manage_employees`);
+  const write = (run: Run, who: TestUser = writer) =>
+    get(run, `/write?token=${who.token}&subject=${tenant.employee.userId}&start=${nextStart()}`);
 
   it("stops at the next request in both processes, for can() and for the write itself", async () => {
     const run = await start({ SUPABASE_URL: env.supabaseUrl, SUPABASE_ANON_KEY: env.anonKey });
@@ -418,6 +423,43 @@ describe("a revoked permission across processes (D36, D63)", () => {
     expect(checks.map((a) => a.allowed)).toEqual(Array(6).fill(false));
 
     const writes = await inTurn(write, 6);
+    expect(new Set(writes.map((a) => a.pid))).toEqual(new Set(started(run)));
+    expect(writes.map((a) => a.writeCode)).toEqual(Array(6).fill("42501"));
+
+    expect(await stopped(run)).toMatchObject({ code: 0 });
+  }, 30_000);
+  // D63, PR 2a: the app revokes by soft delete, through prisma_app with the administrator's claims.
+  it("stops at the next request in both processes when the grant is soft-deleted through prisma_app", async () => {
+    const run = await start({ SUPABASE_URL: env.supabaseUrl, SUPABASE_ANON_KEY: env.anonKey });
+    await listening(run, 2);
+    const inTurn = async (ask: (run: Run) => Promise<Answer>, times: number) => {
+      const answers: Answer[] = [];
+      for (let i = 0; i < times; i++) answers.push(await ask(run));
+      return answers;
+    };
+    const checksBefore = await inTurn((r) => can(r, softWriter), 4);
+    expect(checksBefore.map((a) => a.allowed)).toEqual(Array(4).fill(true));
+    const writesBefore = await inTurn((r) => write(r, softWriter), 4);
+    expect(writesBefore.map((a) => [a.writeStatus, a.writeCode])).toEqual(Array(4).fill([200, null]));
+
+    const app = new pg.Client({ connectionString: env.prismaAppDbUrl });
+    await app.connect();
+    try {
+      await app.query("BEGIN");
+      await app.query("SELECT set_config('request.jwt.claims', $1, true)", [
+        JSON.stringify({ sub: tenant.admin.authId, tenant_id: tenant.id, role: "authenticated" }),
+      ]);
+      const { rowCount } = await app.query("UPDATE public.role_grants SET deleted_at = now() WHERE role_id = $1", [softRole.roleId]);
+      expect(rowCount).toBe(1);
+      await app.query("COMMIT");
+    } finally {
+      await app.end();
+    }
+
+    const checks = await inTurn((r) => can(r, softWriter), 6);
+    expect(new Set(checks.map((a) => a.pid))).toEqual(new Set(started(run)));
+    expect(checks.map((a) => a.allowed)).toEqual(Array(6).fill(false));
+    const writes = await inTurn((r) => write(r, softWriter), 6);
     expect(new Set(writes.map((a) => a.pid))).toEqual(new Set(started(run)));
     expect(writes.map((a) => a.writeCode)).toEqual(Array(6).fill("42501"));
 

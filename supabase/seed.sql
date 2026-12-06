@@ -297,10 +297,11 @@ INSERT INTO public.permission_roles (id, tenant_id, name, description, is_admin_
   ('bb100000-0000-0000-0000-000000000010', 'a0000000-0000-0000-0000-000000000001', 'Owner',                   'Tenant owner with full control',                        true)
 ON CONFLICT DO NOTHING;
 
-INSERT INTO public.permission_groups (id, tenant_id, name, description) VALUES
-  ('cc100000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', 'All Administrators', 'Users with HR admin access'),
-  ('cc100000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000001', 'All Employees',      'Every active employee in the tenant'),
-  ('cc100000-0000-0000-0000-000000000003', 'a0000000-0000-0000-0000-000000000001', 'All Managers',       'Employees with direct reports')
+-- D63: «All Employees» is the tenant's system group (is_system), protected by safeguard 2.
+INSERT INTO public.permission_groups (id, tenant_id, name, description, is_system) VALUES
+  ('cc100000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', 'All Administrators', 'Users with HR admin access',          false),
+  ('cc100000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000001', 'All Employees',      'Every active employee in the tenant', true),
+  ('cc100000-0000-0000-0000-000000000003', 'a0000000-0000-0000-0000-000000000001', 'All Managers',       'Employees with direct reports',       false)
 ON CONFLICT DO NOTHING;
 
 -- Ids: md5('acme:rp:' || role || ':' || key || ':' || action).
@@ -505,9 +506,9 @@ BEGIN
   IF NOT EXISTS (
     SELECT 1
     FROM public.role_grants rg
-    JOIN public.permission_roles pr ON pr.id = rg.role_id AND pr.is_admin_role
-    JOIN public.group_members gm ON gm.group_id = rg.granted_group_id
-    WHERE rg.tenant_id = v_tenant
+    JOIN public.permission_roles pr ON pr.id = rg.role_id AND pr.is_admin_role AND pr.deleted_at IS NULL
+    JOIN public.group_members gm ON gm.group_id = rg.granted_group_id AND gm.deleted_at IS NULL
+    WHERE rg.tenant_id = v_tenant AND rg.deleted_at IS NULL
   ) THEN
     RAISE EXCEPTION 'seed.sql: no admin role grant with group members in acme-corp';
   END IF;

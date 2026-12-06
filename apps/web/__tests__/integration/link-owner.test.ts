@@ -126,7 +126,7 @@ async function linkOwnerSql(ownerId: string, email: string): Promise<void> {
      JOIN public.role_grants rg ON rg.tenant_id = u.tenant_id
      JOIN public.permission_roles pr ON pr.id = rg.role_id AND pr.tenant_id = rg.tenant_id
      WHERE u.auth_uid = $1::uuid AND lower(pr.name) = 'owner'
-     ON CONFLICT (group_id, user_id) DO NOTHING`,
+     ON CONFLICT (group_id, user_id) WHERE deleted_at IS NULL DO NOTHING`,
     [ownerId],
   );
 
@@ -138,7 +138,7 @@ async function linkOwnerSql(ownerId: string, email: string): Promise<void> {
      JOIN public.role_grants rg ON rg.tenant_id = u.tenant_id
      JOIN public.permission_roles pr ON pr.id = rg.role_id AND pr.tenant_id = rg.tenant_id
      WHERE u.auth_uid = $1::uuid AND lower(pr.name) LIKE 'employee%'
-     ON CONFLICT (group_id, user_id) DO NOTHING`,
+     ON CONFLICT (group_id, user_id) WHERE deleted_at IS NULL DO NOTHING`,
     [ownerId],
   );
 

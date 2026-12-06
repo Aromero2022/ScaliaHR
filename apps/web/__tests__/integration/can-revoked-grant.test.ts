@@ -79,10 +79,10 @@ describe("revoked grant — can() reflects removal immediately", () => {
     expect(result3).toEqual({ allowed: true });
   });
 
-  it("employee has employee_profile:view via self-grant, loses it after group removal", async () => {
+  it("employee has ec.view_own_profile:view via self-grant, loses it after group removal", async () => {
     const result1 = await can(
       tenant.employee.userId,
-      "employee_profile",
+      "ec.view_own_profile",
       "view",
       tenant.employee.userId,
     );
@@ -96,7 +96,7 @@ describe("revoked grant — can() reflects removal immediately", () => {
     try {
       const result2 = await can(
         tenant.employee.userId,
-        "employee_profile",
+        "ec.view_own_profile",
         "view",
         tenant.employee.userId,
       );

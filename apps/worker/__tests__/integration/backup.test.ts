@@ -199,7 +199,8 @@ describe("what a tenant export covers (D23)", () => {
       "SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p') AND NOT relispartition",
     );
     const { rows: covered } = await admin.query<{ table_name: string }>("SELECT table_name FROM public.tenant_backup_tables()");
-    const notExported = ["rate_limits", "user_settings"];
+    // rbp_permission_catalog (D63) is global, written only by migrations: every database has it, no tenant owns a row.
+    const notExported = ["rate_limits", "user_settings", "rbp_permission_catalog"];
     const unclassified = all
       .map((r) => r.relname)
       .filter((t) => !covered.some((c) => c.table_name === t) && !notExported.includes(t));

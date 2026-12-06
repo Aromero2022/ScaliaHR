@@ -152,7 +152,7 @@ async function evaluateTargetPopulation(
   // administrator (all) could be refused depending on the grants' order.
   if (populations.has("all")) return { allowed: true };
   if (populations.has("self") && targetUserId === userId) return { allowed: true };
-  for (const population of ["direct_reports", "same_department"] as const) {
+  for (const population of ["direct_reports", "all_reports", "same_department"] as const) {
     if (!populations.has(population)) continue;
     // The membership comes from public.rbp_target_in_population(), the same
     // population the policies read; only prisma_app may execute it.

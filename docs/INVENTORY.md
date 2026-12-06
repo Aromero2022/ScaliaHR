@@ -91,11 +91,12 @@ Sin tests dedicados (cubierto por authz-matrix.test.ts).
 
 | Tabla | RLS | Politicas | Notas |
 |-------|-----|-----------|-------|
-| `permission_groups` | ENABLE+FORCE | SELECT (all tenant), INSERT/UPDATE (admin-only); RESTRICTIVE `no_hard_delete_authenticated` | |
-| `permission_roles` | ENABLE+FORCE | SELECT (all tenant), INSERT/UPDATE (admin-only); RESTRICTIVE `no_hard_delete_authenticated` | |
-| `role_permissions` | ENABLE+FORCE | SELECT (all tenant), INSERT/UPDATE (admin-only); RESTRICTIVE `no_hard_delete_authenticated` | Columns: `permission_key`, `field_key`, `action` (v2) |
-| `group_members` | ENABLE+FORCE | SELECT (own + `admin.manage_roles`, D47), INSERT/UPDATE (admin-only); RESTRICTIVE `no_hard_delete_authenticated` | FKs compuestos a group y user |
-| `role_grants` | ENABLE+FORCE | SELECT (grants de los grupos propios + `admin.manage_roles`, D47), INSERT/UPDATE (admin-only); RESTRICTIVE `no_hard_delete_authenticated` | FKs a role y granted_group |
+| `permission_groups` | ENABLE+FORCE | SELECT (all tenant), INSERT/UPDATE (admin-only); RESTRICTIVE `no_hard_delete_authenticated` — desde el PR 2a: privilegios por columna (INSERT y UPDATE solo para `prisma_app`), borrado lógico (`deleted_at`, `deleted_by` puestos por la base) con índices únicos parciales, `is_system` («Todos los empleados») congelado, y no se desactiva mientras un rol, un workflow o una solicitud abierta lo use (PR 2a, #113, 2026-12-06, D63) | |
+| `permission_roles` | ENABLE+FORCE | SELECT (all tenant), INSERT/UPDATE (admin-only); RESTRICTIVE `no_hard_delete_authenticated` — desde el PR 2a: escritura por `admin.manage_roles` (edit), privilegios por columna, borrado lógico con nombre único entre los vivos, `is_admin_role` congelado (sin GRANT de columna), y no se desactiva con concesiones vivas ni en uso por un workflow o una solicitud abierta (salvaguarda 7) (PR 2a, #113, 2026-12-06, D63) | |
+| `role_permissions` | ENABLE+FORCE | SELECT (all tenant), INSERT/UPDATE (admin-only); RESTRICTIVE `no_hard_delete_authenticated` — desde el PR 2a: FK al catálogo, escritura por `admin.manage_roles` (edit), privilegios por columna, borrado lógico; nadie otorga lo que no tiene (salvaguarda 1) y una herramienta del hub exige `admin_center.access` en el rol (salvaguarda 4, al COMMIT) (PR 2a, #113, 2026-12-06, D63) | Columns: `permission_key`, `field_key`, `action` (v2) |
+| `group_members` | ENABLE+FORCE | SELECT (own + `admin.manage_roles`, D47), INSERT/UPDATE (admin-only); RESTRICTIVE `no_hard_delete_authenticated` — desde el PR 2a: privilegios por columna, borrado lógico y salvaguardas 1 y 3; su pantalla llega en el PR 2b (PR 2a, #113, 2026-12-06, D63) | FKs compuestos a group y user |
+| `role_grants` | ENABLE+FORCE | SELECT (grants de los grupos propios + `admin.manage_roles`, D47), INSERT/UPDATE (admin-only); RESTRICTIVE `no_hard_delete_authenticated` — desde el PR 2a: escritura por `admin.manage_roles` (edit), población `all_reports`, privilegios por columna, borrado lógico, salvaguardas 1, 2 y 3 (PR 2a, #113, 2026-12-06, D63) | FKs a role y granted_group |
+| `rbp_permission_catalog` | ENABLE+FORCE | SELECT para authenticated y `prisma_app`; ningún rol de la app escribe (solo migraciones) (PR 2a, #113, 2026-12-06, D63) | 34 parejas (key, action) con módulo, categoría, `requires_admin_center` y `sensitive`; igual a `lib/rbp/catalog.ts` |
 | `audit_logs` | ENABLE+FORCE | SELECT (`admin.view_audit_logs`, D47); INSERT revocado a authenticated (via `write_audit_log()` SECURITY DEFINER); RESTRICTIVE `no_update`/`no_delete` | Inmutable una vez escrito |
 | `system_configurations` | ENABLE+FORCE | SELECT (admin-only), INSERT/UPDATE (admin-only); RESTRICTIVE `no_hard_delete_authenticated` | |
 | `admin_tool_favorites` | ENABLE+FORCE | SELECT/INSERT/UPDATE solo las filas propias (tenant y `current_app_user_id()`); RESTRICTIVE `no_delete`; INSERT `(tenant_id, user_id, tool_id)`, UPDATE solo `deleted_at` | D62 (Fase 11, PR 1): favoritos de cada persona; desmarcar es `deleted_at` |
@@ -108,12 +109,21 @@ Sin tests dedicados (cubierto por authz-matrix.test.ts).
 | `/admin-center/rate-limits` | `requireAuth()` | `admin.manage_config:edit` | Ninguno |
 | `/admin-center/system-configuration` | `requireAuth()` | `admin.manage_config:edit` | Ninguno |
 | `/admin-center/audit-log` | `requireAuth()` | `admin.view_audit_logs:view` | Ninguno |
-| `/admin-center/manage-roles` | `requireAuth()` | `admin.manage_roles:edit` | Ninguno |
+| `/admin-center/manage-roles` | `requireAuth()` | `admin.manage_roles:edit` — desde el PR 2a con el CRUD real: crear, editar, copiar y desactivar roles y sus concesiones (PR 2a, #113, 2026-12-06, D63) | Ninguno |
 | `/admin-center/arco` | `requireAuth()` | `arco.manage:view` | Ninguno |
 | `/admin-center/workflows` | `requireAuth()` | `admin.manage_config:edit` | Ninguno |
 | `/admin-center/notifications` | `requireAuth()` | `admin.manage_config:edit` | Ninguno |
 
 Layout de admin-center verifica `admin_center.access:view` y AAL2. Las herramientas están en el registro `lib/admin-center/tools.ts` (D62); `__tests__/admin-center/tools.test.ts` prueba que cada página pide el permiso del registro. `/admin/arco` redirige a `/admin-center/arco` (`next.config.ts`).
+
+### Server Actions (`admin-center/manage-roles/actions.ts`)
+
+| Action | `can()` | Notas |
+|--------|---------|-------|
+| `createRoleAction` | `admin.manage_roles:edit` | limitWrite, zod contra el catálogo, AAL2; una transacción de `prisma_app` con el candado del tenant y `ROLE_CREATED`, `PERMISSION_GRANTED`, `GRANT_CREATED` (PR 2a, #113, 2026-12-06, D63) |
+| `updateRoleAction` | `admin.manage_roles:edit` | Igual; comprobación optimista de `updated_at`; `ROLE_UPDATED`, `GRANT_REVOKED`, `PERMISSION_REVOKED`, `PERMISSION_GRANTED`, `GRANT_CREATED` (PR 2a, #113, 2026-12-06, D63) |
+| `copyRoleAction` | `admin.manage_roles:edit` | Igual; un solo INSERT … SELECT, rechazado completo si falta un permiso; `ROLE_CREATED` con `copied_from` (PR 2a, #113, 2026-12-06, D63) |
+| `deactivateRoleAction` | `admin.manage_roles:edit` | Igual; borrado lógico, rechazado si el rol está en uso (salvaguarda 7); `ROLE_DELETED` (PR 2a, #113, 2026-12-06, D63) |
 
 ### Permisos RBP (seeded)
 
@@ -121,7 +131,7 @@ Layout de admin-center verifica `admin_center.access:view` y AAL2. Las herramien
 |----------------|---------------|
 | `admin_center.access` | `can()` en layout + sidebar |
 | `admin.manage_config` | `can()` en rate-limits, system-configuration, workflows y notifications; `usableAdminTools` |
-| `admin.manage_roles` | `can()` en manage-roles/page; `usableAdminTools` |
+| `admin.manage_roles` | `can()` en manage-roles/page; `usableAdminTools` — desde el PR 2a también en las cuatro Server Actions de manage-roles/actions.ts y en las políticas de escritura de las tablas de RBP (PR 2a, #113, 2026-12-06, D63) |
 | `admin.view_audit_logs` | `can()` en audit-log/page; `usableAdminTools` |
 | `admin.manage_billing` | Seeded, sin uso en codigo |
 | `admin.manage_tenant` | Seeded, sin uso en codigo — desde el PR 2c lo pide `tenants_owner_update` (PR 2c, #112, 2026-12-06, D63) |
@@ -143,6 +153,12 @@ Layout de admin-center verifica `admin_center.access:view` y AAL2. Las herramien
 | Authz matrix (full) | Integration | `__tests__/integration/authz-matrix.test.ts` |
 | RLS isolation | Integration | `__tests__/integration/rls-isolation.test.ts` |
 | Tenants policies | Integration | `__tests__/integration/tenants-policies.test.ts` — por `admin.manage_tenant` desde el PR 2c |
+| Salvaguardas de RBP 1 a 7 (D63) | Integration | `__tests__/integration/rbp-safeguards.test.ts`, `__tests__/integration/web-cluster.test.ts` (revocación en los 2 procesos) |
+| Server Actions de «Gestionar roles» con su bitácora (D63) | Integration | `__tests__/integration/rbp-actions.test.ts` |
+| Catálogo de permisos igual a la base (D63) | Integration | `__tests__/integration/rbp-permission-catalog.test.ts` |
+| Reglas del editor de roles (D63) | Unit | `__tests__/rbp/rules.test.ts` |
+| Escrituras de RBP sin adminPrisma y códigos `rbp.*` con texto (D63) | Static | `__tests__/static/rbp-writes.test.ts` |
+| «Gestionar roles» con teclado, axe y capturas (D63) | E2E | `__tests__/e2e/admin-roles.spec.ts`; lector virtual en `__tests__/e2e/a11y-lector-virtual.spec.ts` |
 | Module flags | Unit + Integration | `__tests__/tenant-module-flags.test.ts`, `__tests__/integration/module-flags.test.ts` |
 
 ---

@@ -66,10 +66,11 @@ FROM public.users u
 JOIN public.role_grants rg
   ON rg.tenant_id = u.tenant_id
 JOIN public.permission_roles pr
-  ON pr.id = rg.role_id AND pr.tenant_id = rg.tenant_id
+  ON pr.id = rg.role_id AND pr.tenant_id = rg.tenant_id AND pr.deleted_at IS NULL
 WHERE u.auth_uid = :'owner_id'::uuid
+  AND rg.deleted_at IS NULL
   AND lower(pr.name) = 'owner'
-ON CONFLICT (group_id, user_id) DO NOTHING;
+ON CONFLICT (group_id, user_id) WHERE deleted_at IS NULL DO NOTHING;
 
 -- Also add to the "All Employees" group (the group granted the Employee role).
 INSERT INTO public.group_members (tenant_id, group_id, user_id)
@@ -78,10 +79,11 @@ FROM public.users u
 JOIN public.role_grants rg
   ON rg.tenant_id = u.tenant_id
 JOIN public.permission_roles pr
-  ON pr.id = rg.role_id AND pr.tenant_id = rg.tenant_id
+  ON pr.id = rg.role_id AND pr.tenant_id = rg.tenant_id AND pr.deleted_at IS NULL
 WHERE u.auth_uid = :'owner_id'::uuid
+  AND rg.deleted_at IS NULL
   AND lower(pr.name) LIKE 'employee%'
-ON CONFLICT (group_id, user_id) DO NOTHING;
+ON CONFLICT (group_id, user_id) WHERE deleted_at IS NULL DO NOTHING;
 
 -- Current EC records, only when the owner has none yet.
 INSERT INTO public.ec_personal_information (tenant_id, user_id, start_date, first_name, last_name, event_reason)
