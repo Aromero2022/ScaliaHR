@@ -10133,8 +10133,15 @@ migration through `20261208000700` applied. Completed as the PR goes.
   chosen twice; after a copy or a deactivation the focus lands on the group or
   on «Nuevo grupo» even when the list could not be read again. The criteria
   removed are audited from what the UPDATE returned, and the preview answers an
-  error, not «Menos de 5», if its function returns no row. What stays as an
-  observation, with its phase, is in #114's verification table.
+  error, not «Menos de 5», if its function returns no row. The refresh takes
+  `FOR SHARE` on the rows of the groups it looks at: a group being edited (its
+  row is updated first, in the same transaction as its new criteria) is waited
+  for, so a job change and a new criterion that commit together never leave a
+  membership stale (`rbp-groups.test.ts`, which fails without it); refreshes
+  never wait for each other, and an HR write never waits for the tenant's RBP
+  lock (safeguard 3). The guard on dynamic groups without criteria reads the
+  group before its members, one probe per row instead of a scan. What stays as
+  an observation, with its phase, is in #114's verification table.
 
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 

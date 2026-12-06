@@ -416,6 +416,49 @@ describe("the refresh of dynamic groups (G1)", () => {
     expect(results).toEqual([null, null]);
     expect(await members(group)).toEqual([tenant.manager.userId]);
   });
+
+  it("waits for a group being edited: a job change and a new criterion that commit together leave nobody stale", async () => {
+    const group = await dynamicGroup(tenant.id, [{ department_id: deptA }]);
+    const person = await world.addMember(tenant.id, "employee");
+    await db.query(
+      "INSERT INTO public.ec_job_information (tenant_id, user_id, start_date, job_title) VALUES ($1, $2, DATE '2026-01-01', 'Sin área')",
+      [tenant.id, person.userId],
+    );
+    // The editor, as «Gestionar grupos» saves: the group's row first, then a criterion;
+    // its refresh runs now (IMMEDIATE), before the HR change below commits.
+    const editor = await appClient();
+    await begin(editor, tenant.admin, tenant.id);
+    await editor.query("UPDATE public.permission_groups SET updated_at = now() WHERE id = $1", [group]);
+    await editor.query("INSERT INTO public.permission_group_criteria (tenant_id, group_id, department_id) VALUES ($1, $2, $3)", [
+      tenant.id,
+      group,
+      deptB,
+    ]);
+    await editor.query("SET CONSTRAINTS ALL IMMEDIATE");
+    expect(await members(group, editor)).not.toContain(person.userId);
+    // HR moves the person to deptB and commits: its refresh waits for the group being edited.
+    const hr = new pg.Client({ connectionString: env.dbUrl });
+    await hr.connect();
+    clients.push(hr);
+    await hr.query("BEGIN");
+    await hr.query("UPDATE public.ec_job_information SET department_id = $2 WHERE user_id = $1 AND end_date IS NULL", [
+      person.userId,
+      deptB,
+    ]);
+    let hrDone = false;
+    const hrCommit = hr.query("COMMIT").then(() => {
+      hrDone = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(hrDone).toBe(false);
+    expect(await commitError(editor)).toBeNull();
+    await hrCommit;
+    // Without the wait, each refresh missed the other's change and the person stayed out.
+    expect(await members(group)).toContain(person.userId);
+    // Out of deptB again, so the tests that count deptB are not changed by this one.
+    await setJob(person.userId, { department_id: null });
+    expect(await members(group)).not.toContain(person.userId);
+  });
 });
 
 describe("the refresh's mark (D63, «Who is writing»)", () => {

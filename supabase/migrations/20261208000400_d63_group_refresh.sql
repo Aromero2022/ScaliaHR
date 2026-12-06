@@ -161,22 +161,24 @@ BEGIN
   END IF;
   INSERT INTO rbp_refresh.marks (txid) VALUES (v_tx) ON CONFLICT DO NOTHING;
 
-  -- One refresh per tenant at a time, under the tenant's RBP lock (the one of
-  -- safeguard 3 and the Server Actions, so no new lock order can deadlock):
-  -- a refresh that waited reads, statement by statement in READ COMMITTED,
-  -- what the other one committed, so a job change and a new criterion that
-  -- commit together never leave a membership stale. Tenants in uuid order.
   FOR v_tenant IN SELECT DISTINCT q.tenant_id FROM rbp_refresh.queue q WHERE q.txid = v_tx ORDER BY 1 LOOP
-    PERFORM pg_advisory_xact_lock(6301, hashtext(v_tenant::text));
     SELECT array_agg(DISTINCT q.user_id) FILTER (WHERE q.user_id IS NOT NULL),
            array_agg(DISTINCT q.group_id) FILTER (WHERE q.group_id IS NOT NULL)
     INTO v_users, v_groups
     FROM rbp_refresh.queue q WHERE q.txid = v_tx AND q.tenant_id = v_tenant;
 
+    -- FOR SHARE: a group being edited (its row is updated first, by touchGroup,
+    -- in the same transaction as its new criteria) is waited for, and then
+    -- read, statement by statement in READ COMMITTED, as committed; so a job
+    -- change and a new criterion that commit together never leave a membership
+    -- stale. Two refreshes share the lock and never wait for each other, and an
+    -- HR write never waits for the tenant's RBP lock (safeguard 3). In id order.
     FOR v_group IN
       SELECT pg.id FROM public.permission_groups pg
       WHERE pg.tenant_id = v_tenant AND pg.deleted_at IS NULL AND (pg.is_system OR pg.kind = 'dynamic')
         AND (pg.id = ANY (coalesce(v_groups, '{}')) OR v_users IS NOT NULL)
+      ORDER BY pg.id
+      FOR SHARE OF pg
     LOOP
       -- A queued group is looked at whole; otherwise only the queued people.
       v_scope := CASE WHEN v_group.id = ANY (coalesce(v_groups, '{}')) THEN NULL ELSE v_users END;
