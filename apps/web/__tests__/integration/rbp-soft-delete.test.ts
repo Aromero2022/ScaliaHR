@@ -77,7 +77,7 @@ async function createRows(): Promise<Rows> {
   await app.query("INSERT INTO public.permission_roles (id, tenant_id, name) VALUES ($1, $2, $3)", [rows.roleId, tenant.id, name]);
   await app.query("INSERT INTO public.permission_groups (id, tenant_id, name) VALUES ($1, $2, $3)", [rows.groupId, tenant.id, name]);
   await app.query(
-    "INSERT INTO public.role_permissions (id, tenant_id, role_id, permission_key, action) VALUES ($1, $2, $3, 'ec.view_org_chart', 'view')",
+    "INSERT INTO public.role_permissions (id, tenant_id, role_id, permission_key, action) VALUES ($1, $2, $3, 'ec.view_own_profile', 'view')",
     [rows.permissionId, tenant.id, rows.roleId],
   );
   await app.query(
@@ -93,12 +93,13 @@ async function createRows(): Promise<Rows> {
   return rows;
 }
 
+/** Children first: a role or group in use by a live grant is not deactivated (D63, safeguard 7). */
 const TABLE_ROW: Record<string, keyof Rows> = {
+  group_members: "memberId",
+  role_grants: "grantId",
+  role_permissions: "permissionId",
   permission_roles: "roleId",
   permission_groups: "groupId",
-  role_permissions: "permissionId",
-  role_grants: "grantId",
-  group_members: "memberId",
 };
 
 describe("soft delete on the RBP tables (D63, PR 2a)", () => {
@@ -121,6 +122,7 @@ describe("soft delete on the RBP tables (D63, PR 2a)", () => {
   it("never brings a row back, never moves its time and never takes deleted_by from the writer", async () => {
     await asAdmin(async () => {
       const rows = await createRows();
+      await app.query("UPDATE public.role_grants SET deleted_at = now() WHERE id = $1", [rows.grantId]);
       await app.query("UPDATE public.permission_roles SET deleted_at = now() WHERE id = $1", [rows.roleId]);
       expect(await codeOf(app, "UPDATE public.permission_roles SET deleted_at = NULL WHERE id = $1", [rows.roleId])).toBe("42501");
       expect(
@@ -173,26 +175,38 @@ describe("soft delete on the RBP tables (D63, PR 2a)", () => {
         ]),
       ).toBe("23505");
 
+      // A deleted membership, grant or permission can be added again to the live role and group.
       await app.query("UPDATE public.group_members SET deleted_at = now() WHERE id = $1", [rows.memberId]);
       await app.query("UPDATE public.role_grants SET deleted_at = now() WHERE id = $1", [rows.grantId]);
       await app.query("UPDATE public.role_permissions SET deleted_at = now() WHERE id = $1", [rows.permissionId]);
-      await app.query("UPDATE public.permission_roles SET deleted_at = now() WHERE id = $1", [rows.roleId]);
-
-      await app.query("INSERT INTO public.permission_roles (id, tenant_id, name) VALUES ($1, $2, $3)", [randomUUID(), tenant.id, name]);
       await app.query("INSERT INTO public.group_members (id, tenant_id, group_id, user_id) VALUES ($1, $2, $3, $4)", [
         randomUUID(),
         tenant.id,
         rows.groupId,
         tenant.employee.userId,
       ]);
+      const grantAgain = randomUUID();
       await app.query(
         "INSERT INTO public.role_grants (id, tenant_id, role_id, granted_group_id, target_population) VALUES ($1, $2, $3, $4, 'self')",
-        [randomUUID(), tenant.id, rows.roleId, rows.groupId],
+        [grantAgain, tenant.id, rows.roleId, rows.groupId],
       );
       await app.query(
-        "INSERT INTO public.role_permissions (id, tenant_id, role_id, permission_key, action) VALUES ($1, $2, $3, 'ec.view_org_chart', 'view')",
+        "INSERT INTO public.role_permissions (id, tenant_id, role_id, permission_key, action) VALUES ($1, $2, $3, 'ec.view_own_profile', 'view')",
         [randomUUID(), tenant.id, rows.roleId],
       );
+
+      // A deleted role's name can be taken again (its grant goes first, safeguard 7).
+      await app.query("UPDATE public.role_grants SET deleted_at = now() WHERE id = $1", [grantAgain]);
+      await app.query("UPDATE public.permission_roles SET deleted_at = now() WHERE id = $1", [rows.roleId]);
+      await app.query("INSERT INTO public.permission_roles (id, tenant_id, name) VALUES ($1, $2, $3)", [randomUUID(), tenant.id, name]);
+      // The deleted role itself takes nothing more (safeguard 1).
+      expect(
+        await codeOf(
+          app,
+          "INSERT INTO public.role_grants (id, tenant_id, role_id, granted_group_id, target_population) VALUES ($1, $2, $3, $4, 'self')",
+          [randomUUID(), tenant.id, rows.roleId, rows.groupId],
+        ),
+      ).toBe("P0001");
     });
   });
 

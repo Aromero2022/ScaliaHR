@@ -186,6 +186,26 @@ describe("the RBP permission catalog (D63, PR 2a)", () => {
   });
 
   it("keeps role_permissions to the catalog's pairs: an unknown key or a known key with another action is refused", async () => {
+    // The FK, from a platform session (no safeguard runs there, D63).
+    await db.query("BEGIN");
+    try {
+      const insert = (key: string, action: string) =>
+        db.query("INSERT INTO public.role_permissions (id, tenant_id, role_id, permission_key, action) VALUES ($1, $2, $3, $4, $5)", [
+          randomUUID(),
+          tenant.id,
+          tenant.employeeRoleId,
+          key,
+          action,
+        ]);
+      await db.query("SAVEPOINT s");
+      await expect(insert("admin.everything", "edit")).rejects.toMatchObject({ code: "23503" });
+      await db.query("ROLLBACK TO SAVEPOINT s");
+      await expect(insert("arco.manage", "edit")).rejects.toMatchObject({ code: "23503" });
+    } finally {
+      await db.query("ROLLBACK");
+    }
+
+    // Through prisma_app, the administrator is refused too: nobody holds a pair the catalog lacks (safeguard 1).
     await app.query("BEGIN");
     try {
       await app.query("SELECT set_config('request.jwt.claims', $1, true)", [
@@ -197,9 +217,9 @@ describe("the RBP permission catalog (D63, PR 2a)", () => {
           [randomUUID(), tenant.id, tenant.employeeRoleId, key, action],
         );
       await app.query("SAVEPOINT s");
-      await expect(insert("admin.everything", "edit")).rejects.toMatchObject({ code: "23503" });
+      await expect(insert("admin.everything", "edit")).rejects.toMatchObject({ code: "P0001", message: "rbp.not_held" });
       await app.query("ROLLBACK TO SAVEPOINT s");
-      await expect(insert("arco.manage", "edit")).rejects.toMatchObject({ code: "23503" });
+      await expect(insert("arco.manage", "edit")).rejects.toMatchObject({ code: "P0001", message: "rbp.not_held" });
     } finally {
       await app.query("ROLLBACK");
     }

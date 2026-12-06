@@ -23,6 +23,7 @@ const world = new TestWorld(env, db);
 let tenant: TestTenant;
 let rolesEditor: TestUser;
 let groupsEditor: TestUser;
+let rolesEditorGroupId: string;
 
 beforeAll(async () => {
   tenant = await world.createTenant();
@@ -33,10 +34,13 @@ beforeAll(async () => {
     [
       ["admin_center.access", "view"],
       ["admin.manage_roles", "edit"],
+      // D63, safeguard 1: what they add to a role, they hold.
+      ["ec.view_org_chart", "view"],
     ],
     "all",
   );
   await world.grantRoleTo(tenant.id, roles, rolesEditor.userId);
+  rolesEditorGroupId = roles.groupId;
   const groups = await world.createCustomRole(
     tenant.id,
     [
@@ -170,7 +174,8 @@ describe("write policies (D63, PR 2a)", () => {
         const { rows } = await app.query(`UPDATE public.${table} SET deleted_at = now() WHERE id = $1 RETURNING id`, [id]);
         expect(rows, table).toEqual([{ id }]);
       }
-      // Groups and members are not theirs.
+      // Groups and members are not theirs: the policy refuses even a member of their own group, whose grants they hold
+      // (safeguard 1 passes, so the refusal is the policy's).
       expect(await codeOf(app, "INSERT INTO public.permission_groups (id, tenant_id, name) VALUES ($1, $2, 'Ajeno')", [randomUUID(), tenant.id])).toBe(
         "42501",
       );
@@ -178,7 +183,7 @@ describe("write policies (D63, PR 2a)", () => {
         await codeOf(app, "INSERT INTO public.group_members (id, tenant_id, group_id, user_id) VALUES ($1, $2, $3, $4)", [
           randomUUID(),
           tenant.id,
-          tenant.managerGroupId,
+          rolesEditorGroupId,
           tenant.employee.userId,
         ]),
       ).toBe("42501");

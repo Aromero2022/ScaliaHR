@@ -35,12 +35,19 @@ beforeAll(async () => {
   tenant = await world.createTenant();
   otherTenant = await world.createTenant();
   owner = await world.addMember(tenant.id, "owner");
+  // An RBP administrator (administrator keys over everyone) without admin.manage_tenant;
+  // the world's admin role holds it since D63's safeguard 3 keeps one per tenant.
   rbpAdmin = await world.addMember(tenant.id, "employee");
-  await db.query(
-    `INSERT INTO public.group_members (tenant_id, group_id, user_id)
-     VALUES ($1, $2, $3)`,
-    [tenant.id, tenant.adminGroupId, rbpAdmin.userId],
+  const adminWithoutTenant = await world.createCustomRole(
+    tenant.id,
+    [
+      ["admin_center.access", "view"],
+      ["admin.manage_roles", "edit"],
+      ["admin.view_audit_logs", "view"],
+    ],
+    "all",
   );
+  await world.grantRoleTo(tenant.id, adminWithoutTenant, rbpAdmin.userId);
   // D63 (PR 2c): the owner updates the tenant through admin.manage_tenant (edit),
   // as the seed's Owner role holds it; the app_role owner alone does not.
   const ownerRole = await world.createCustomRole(tenant.id, [["admin.manage_tenant", "edit"]], "all");

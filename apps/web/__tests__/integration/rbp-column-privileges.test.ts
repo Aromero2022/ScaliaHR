@@ -132,7 +132,7 @@ describe("privileges by column on the RBP tables (D63, PR 2a)", () => {
 
       const permissionId = randomUUID();
       await app.query(
-        "INSERT INTO public.role_permissions (id, tenant_id, role_id, permission_key, action) VALUES ($1, $2, $3, 'ec.view_org_chart', 'view')",
+        "INSERT INTO public.role_permissions (id, tenant_id, role_id, permission_key, action) VALUES ($1, $2, $3, 'ec.view_own_profile', 'view')",
         [permissionId, tenant.id, roleId],
       );
       expect(
