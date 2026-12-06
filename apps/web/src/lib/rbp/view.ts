@@ -104,7 +104,9 @@ export async function loadRolesView(userId: string): Promise<RolesViewRead> {
     description: g.description,
     isSystem: g.is_system,
   }));
-  const liveGroups = new Set(groupList.map((g) => g.id));
+  // Only a list that was read says which groups are live: when it failed, no grant is dropped as if its group were gone
+  // (the roles would read as granted to no one, and an edit would revoke what it did not show).
+  const liveGroups = groups.error ? null : new Set(groupList.map((g) => g.id));
 
   const roleList: RoleView[] = (roles.data ?? []).map((r) => ({
     id: r.id,
@@ -117,7 +119,7 @@ export async function loadRolesView(userId: string): Promise<RolesViewRead> {
       .sort((a, b) => `${a.key}:${a.action}`.localeCompare(`${b.key}:${b.action}`)),
     // A grant to a deactivated group grants nothing (the readers join the group, 20261207000300).
     grants: (r.grants ?? [])
-      .filter((g) => liveGroups.has(g.granted_group_id))
+      .filter((g) => !liveGroups || liveGroups.has(g.granted_group_id))
       .map((g) => ({ id: g.id, groupId: g.granted_group_id, population: g.target_population })),
   }));
 

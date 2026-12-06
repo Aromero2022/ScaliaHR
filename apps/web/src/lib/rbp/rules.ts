@@ -9,8 +9,10 @@
 //   - Safeguard 2: «Todos los empleados» receives no is_admin_role role, no
 //     administrator key and no sensitive key with all or same_department.
 //   - Safeguard 4: a hub tool's key needs admin_center.access in the role.
-//   - Safeguard 7, as far as the editor sees it: a role with live grants is
-//     not deactivated (workflows and open requests are the database's to say).
+//   - Safeguard 7 is not here: the deactivate dialog (role-manager.tsx) checks
+//     the role's live grants itself; workflows and open requests are the
+//     database's to say. Safeguard 3 (the last administrator) is only the
+//     database's, at COMMIT.
 
 import { ADMIN_CENTER_ACCESS, catalogEntry, pairId, type RbpAction } from "./catalog";
 

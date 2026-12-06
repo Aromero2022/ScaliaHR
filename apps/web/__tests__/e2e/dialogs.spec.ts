@@ -1,5 +1,6 @@
 // D44: the three Dialogs of D43 with the keyboard only (nuevo objetivo and
-// feedback for the employee, crear rol for the admin), at 1280 px light and
+// feedback for the employee; for the admin, crear rol until D63 made it a real
+// editor, and copiar rol since, PR 2a), at 1280 px light and
 // 360 px dark, and axe with each dialog open in light and dark. 9c PR 6a adds
 // "Tomar Acción", which now opens from its menu straight on the chosen form.
 import path from "node:path";
@@ -104,23 +105,31 @@ test.describe("diálogo del admin", () => {
   test.use({ storageState: async ({}, provide) => provide(storageStatePath("admin")) });
 
   for (const layout of LAYOUTS) {
-    test(`crear rol con el teclado a ${layout.width} px (${layout.theme}), con su toast`, async ({ page }) => {
+    test(`copiar rol con el teclado a ${layout.width} px (${layout.theme}), con su toast`, async ({ page }) => {
       const problems = watchPage(page);
       await page.setViewportSize({ width: layout.width, height: layout.height });
       await setTheme(page, layout.theme);
       await openProtected(page, "/admin-center/manage-roles");
 
-      const dialog = await checkWithKeyboard(page, page.getByRole("button", { name: "+ Nuevo Rol" }), "Crear Nuevo Rol");
-      await axeWithDialogOpen(page, `dialogo crear rol ${layout.width}px`, `crear-rol-${layout.width}`);
+      // D63 (PR 2a): the role's actions are in its row, opened with the keyboard.
+      const row = page.getByRole("main").getByRole("button", { name: /^Employee \(Self-Service\) / });
+      await row.focus();
+      await page.keyboard.press("Enter");
+      await expect(row).toHaveAttribute("aria-expanded", "true");
+      const opener = page.getByRole("button", { name: "Copiar: Employee (Self-Service)" });
+      const dialog = await checkWithKeyboard(page, opener, "Copiar rol: Employee (Self-Service)");
+      await axeWithDialogOpen(page, `dialogo copiar rol ${layout.width}px`, `copiar-rol-${layout.width}`);
 
-      // Submitted with the keyboard. Creating a role is still a simulation (D43): nothing is written.
+      // Submitted with the keyboard: a real copy (scripts/e2e-accounts.mjs removes the roles named with [e2e]).
+      const name = `[e2e] Copia ${layout.width}`;
       await expect.poll(() => focusInside(dialog)).toBe(true);
-      await dialog.getByLabel("Nombre del Rol").focus();
-      await page.keyboard.type("Rol de prueba e2e");
+      await dialog.getByLabel("Nombre de la copia").focus();
+      await page.keyboard.press("ControlOrMeta+A");
+      await page.keyboard.type(name);
       await page.keyboard.press("Enter");
       await expect(dialog).toBeHidden();
-      const status = page.getByRole("status").filter({ hasText: "Rol de prueba e2e" });
-      await expect(status).toBeVisible();
+      const status = page.getByRole("status").filter({ hasText: name });
+      await expect(status).toBeVisible({ timeout: 15_000 });
       await expect(status).toHaveAttribute("aria-live", "polite");
       expect(problems()).toEqual([]);
     });

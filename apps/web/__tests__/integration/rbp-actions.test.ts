@@ -263,6 +263,36 @@ describe("Gestionar roles: each write and its audit entries (D63)", () => {
     expect((await auditRows(roleId)).length).toBe(count);
   });
 
+  it("two edits of the same version at once: the tenant's lock lets one save and the other reads as changed", async () => {
+    signIn(a, a.admin);
+    const version = await seen(roleId);
+    const { rows: grants } = await db.query<{ id: string }>(
+      "SELECT id FROM public.role_grants WHERE role_id = $1 AND deleted_at IS NULL",
+      [roleId],
+    );
+    const count = (await auditRows(roleId)).length;
+    const edit = (description: string) =>
+      actions.updateRoleAction({
+        roleId,
+        updatedAt: version,
+        name: "Analistas de equipo",
+        description,
+        permissions: [
+          { key: "ec.view_own_profile", action: "view" },
+          { key: "ec.manage_employees", action: "view" },
+        ],
+        keepGrantIds: grants.map((row) => row.id),
+        grants: [],
+      });
+    const results = await Promise.all([edit("Primera"), edit("Segunda")]);
+    expect(results.filter((result) => result.success)).toHaveLength(1);
+    expect(results.filter((result) => !result.success)).toEqual([refused(t.changed)]);
+    const { rows } = await db.query<{ description: string }>("SELECT description FROM public.permission_roles WHERE id = $1", [roleId]);
+    expect(["Primera", "Segunda"]).toContain(rows[0].description);
+    // One save, one entry: the refused one wrote nothing.
+    expect((await auditRows(roleId)).length).toBe(count + 1);
+  });
+
   it("copies the live permissions of a role, without its grants, with copied_from in the entry", async () => {
     signIn(a, a.admin);
     const result = await actions.copyRoleAction({ roleId, name: "Analistas (copia)" });
@@ -403,6 +433,11 @@ describe("Gestionar roles: what a safeguard refuses rolls back whole, audit incl
     await create({ name: "Duplicado", permissions: [] });
     expect(await actions.createRoleAction({ name: "Duplicado", description: "", permissions: [], grants: [] })).toEqual(refused(t.nameTaken));
     expect(await traces(a.id, "Duplicado")).toEqual({ roles: 1, audits: 1 });
+    // A name that reads like a safeguard's code is still a taken name (the SQLSTATE is read first).
+    await create({ name: "rbp.last_admin", permissions: [] });
+    expect(await actions.createRoleAction({ name: "rbp.last_admin", description: "", permissions: [], grants: [] })).toEqual(
+      refused(t.nameTaken),
+    );
   });
 });
 

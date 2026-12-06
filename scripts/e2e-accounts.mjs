@@ -230,6 +230,32 @@ async function cleanupWorkflowConfig(db) {
   return { configWorkflows: removed };
 }
 
+/**
+ * D63 (PR 2a): the roles «Gestionar roles» e2e creates, copies and edits, all
+ * named with E2E_MARK (a copy keeps it inside its name), with their permissions and grants. Runs as postgres:
+ * the platform is exempt from the RBP safeguards, and no workflow uses them.
+ * Their audit entries stay, as every audit entry does.
+ */
+async function cleanupRoles(db) {
+  await db.query("BEGIN");
+  let removed = 0;
+  try {
+    const { rows } = await db.query("SELECT id FROM public.permission_roles WHERE tenant_id = $1 AND name LIKE $2", [DEMO_TENANT, `%${E2E_MARK}%`]);
+    const ids = rows.map((r) => r.id);
+    removed = ids.length;
+    await db.query("DELETE FROM public.role_grants WHERE tenant_id = $1 AND role_id = ANY($2::uuid[])", [DEMO_TENANT, ids]);
+    await db.query("DELETE FROM public.role_permissions WHERE tenant_id = $1 AND role_id = ANY($2::uuid[])", [DEMO_TENANT, ids]);
+    await db.query("DELETE FROM public.permission_roles WHERE tenant_id = $1 AND id = ANY($2::uuid[])", [DEMO_TENANT, ids]);
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
+  }
+  const { rows: left } = await db.query("SELECT count(*)::int AS n FROM public.permission_roles WHERE tenant_id = $1 AND name LIKE $2", [DEMO_TENANT, `%${E2E_MARK}%`]);
+  if (left[0].n > 0) throw new Error(`the roles cleanup left ${left[0].n} role(s) behind`);
+  return { roles: removed };
+}
+
 /** Undoes the inbox and Home e2e: their requests with their log, assignments and notices, then their workflows. Runs as postgres. */
 async function cleanupInbox(db) {
   let removed = 0;
@@ -480,6 +506,7 @@ async function cleanup(db) {
     ...(await cleanupInbox(db)),
     ...(await cleanupWorkflowConfig(db)),
     ...(await cleanupNotifications(db)),
+    ...(await cleanupRoles(db)),
   };
   const { rows } = await db.query("SELECT id FROM auth.users WHERE email LIKE $1", [`%@${E2E_EMAIL_DOMAIN}`]);
   const ids = rows.map((r) => r.id);
@@ -711,7 +738,7 @@ async function main() {
     try {
       const done = await cleanup(db);
       console.log(
-        `e2e cleanup: deleted ${done.accounts} accounts and ${done.factors} MFA factors; undid ${done.jobChanges} job changes and ${done.assessments} assessments on demo data; removed ${done.inboxWorkflows} inbox workflow(s), ${done.configWorkflows} Admin Center workflow version(s), ${done.noticeRows} e2e notice(s), ${done.preferenceRows} notice preference(s) and ${done.adminMemberships} admin group membership(s)`,
+        `e2e cleanup: deleted ${done.accounts} accounts and ${done.factors} MFA factors; undid ${done.jobChanges} job changes and ${done.assessments} assessments on demo data; removed ${done.inboxWorkflows} inbox workflow(s), ${done.configWorkflows} Admin Center workflow version(s), ${done.noticeRows} e2e notice(s), ${done.preferenceRows} notice preference(s), ${done.adminMemberships} admin group membership(s) and ${done.roles} e2e role(s)`,
       );
     } finally {
       await db.end();

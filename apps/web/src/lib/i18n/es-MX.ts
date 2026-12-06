@@ -289,9 +289,8 @@ export const messages = {
     newRole: "+ Nuevo Rol",
     adminBadge: "Administrador",
     noDescription: "Sin descripción",
-    permissionsCount: (count: number) => `${count} permisos`,
-    grantsCount: (count: number) => `${count} asignaciones`,
-    technicalPermissions: "Permisos Técnicos",
+    permissionsCount: (count: number) => (count === 1 ? "1 permiso" : `${count} permisos`),
+    grantsCount: (count: number) => (count === 1 ? "1 asignación" : `${count} asignaciones`),
     noPermissions: "Sin permisos asignados",
     grants: "Asignaciones",
     grantedGroup: "Grupo otorgado:",
@@ -299,7 +298,6 @@ export const messages = {
     noGrants: "Sin asignaciones",
     noRoles: "No hay roles de permiso configurados.",
     groupsHeading: (count: number | null) => (count === null ? "Grupos de Permiso" : `Grupos de Permiso (${count})`),
-    membership: "membresía vía group_members",
     noGroups: "No hay grupos de permiso configurados.",
     // D63 (Phase 11, PR 2a): the real CRUD, which replaces D43's simulation.
     // A control's whole name starts with its visible word (WCAG 2.5.3).

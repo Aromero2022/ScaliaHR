@@ -93,7 +93,8 @@ function PermissionPicker({ selected, onToggle }: { selected: Set<string>; onTog
                             />
                             <span>
                               {permissionLabel(entry)}
-                              {entry.sensitive && <span className="ml-1 text-xs text-fg-subtle">({e.sensitive})</span>}
+                              {/* A real space, so the name is said «… (sensible)» and not glued to the label. */}
+                              {entry.sensitive && <> <span className="text-xs text-fg-subtle">({e.sensitive})</span></>}
                             </span>
                           </label>
                         </li>
@@ -129,6 +130,8 @@ export default function RoleEditor({
   onSaved: (result: Extract<RoleActionResult, { success: true }>, name: string) => void;
 }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
+  // After adding or removing a grant, its button is gone or disabled: the focus goes back to «Grupo» (WCAG 2.4.3).
+  const groupRef = useRef<HTMLSelectElement>(null);
   const problemsId = useId();
   const original = useMemo(
     () => new Set((role?.permissions ?? []).filter((p) => p.fieldKey === null).map(pairId)),
@@ -190,6 +193,7 @@ export default function RoleEditor({
     setPickGroup("");
     setPickPopulation("");
     setPickError(null);
+    groupRef.current?.focus();
   }
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
@@ -271,7 +275,7 @@ export default function RoleEditor({
                       <span className="font-medium text-fg">{groupName}</span>
                       {group?.isSystem && <span className="text-fg-subtle"> ({e.systemGroup})</span>}
                       <span className="text-fg-muted"> · {populationLabel(g.population)}</span>
-                      {g.isNew && <span className="ml-2 rounded-full bg-info-subtle px-2 py-0.5 text-xs text-info-fg">{e.newGrant}</span>}
+                      {g.isNew && <> <span className="ml-1 rounded-full bg-info-subtle px-2 py-0.5 text-xs text-info-fg">{e.newGrant}</span></>}
                     </span>
                     <Button
                       variant="ghost"
@@ -284,6 +288,7 @@ export default function RoleEditor({
                             next.delete(g.id);
                             return next;
                           });
+                        groupRef.current?.focus();
                       }}
                     >
                       {e.remove}
@@ -294,7 +299,7 @@ export default function RoleEditor({
             </ul>
           )}
           <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-[1fr_1fr_auto]">
-            <SelectField label={e.group} value={pickGroup} onChange={(ev) => setPickGroup(ev.target.value)} error={pickError}>
+            <SelectField ref={groupRef} label={e.group} value={pickGroup} onChange={(ev) => setPickGroup(ev.target.value)} error={pickError}>
               <option value="">{e.choose}</option>
               {groups.map((g) => (
                 <option key={g.id} value={g.id}>

@@ -345,14 +345,17 @@ function CopyRoleDialog({
 }) {
   const d = t.copyDialog;
   const problemsId = useId();
-  const [name, setName] = useState("");
+  // The name typed for this role; until then, the default one. Derived, not set by an effect: the
+  // field is never empty for a render (the submit button would flash disabled).
+  const [typed, setTyped] = useState<{ roleId: string; name: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const name = role ? (typed?.roleId === role.id ? typed.name : d.defaultName(role.name)) : "";
 
   useEffect(() => {
-    setName(role ? d.defaultName(role.name) : "");
+    setTyped(null);
     setError(null);
-  }, [role, d]);
+  }, [role]);
 
   const problems = role ? copyProblems(role.permissions, writer) : [];
 
@@ -373,7 +376,14 @@ function CopyRoleDialog({
   return (
     <Dialog open={role !== null} onClose={onClose} title={role ? d.title(role.name) : d.submit} busy={saving}>
       <form onSubmit={submit} className="space-y-5">
-        <InputField label={d.name} hint={d.hint} required maxLength={120} value={name} onChange={(ev) => setName(ev.target.value)} />
+        <InputField
+          label={d.name}
+          hint={d.hint}
+          required
+          maxLength={120}
+          value={name}
+          onChange={(ev) => role && setTyped({ roleId: role.id, name: ev.target.value })}
+        />
         <Problems problems={problems} id={problemsId} />
         {error && (
           <p role="alert" className="rounded-lg border border-danger-line bg-danger-subtle px-4 py-2 text-sm text-danger-fg">

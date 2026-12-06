@@ -64,7 +64,11 @@ async function asAdmin(body: () => Promise<void>): Promise<void> {
   }
 }
 
-/** The SQLSTATE of `sql`, run inside a savepoint so the transaction goes on. */
+/**
+ * The SQLSTATE of `sql`, run inside a savepoint so the transaction goes on.
+ * A refusal for want of the privilege reads "42501"; a row the policies
+ * refuse is 42501 too, so its message tells them apart ("42501 rls").
+ */
 async function codeOf(sql: string, params: unknown[] = []): Promise<string | null> {
   await app.query("SAVEPOINT s");
   try {
@@ -73,7 +77,9 @@ async function codeOf(sql: string, params: unknown[] = []): Promise<string | nul
     return null;
   } catch (error) {
     await app.query("ROLLBACK TO SAVEPOINT s");
-    return (error as { code?: string }).code ?? "unknown";
+    const { code, message } = error as { code?: string; message?: string };
+    if (code === "42501" && !String(message).startsWith("permission denied for table")) return "42501 rls";
+    return code ?? "unknown";
   }
 }
 
@@ -128,7 +134,9 @@ describe("privileges by column on the RBP tables (D63, PR 2a)", () => {
         ),
       ).toBe("42501");
       expect(await codeOf("UPDATE public.permission_roles SET is_admin_role = true WHERE id = $1", [roleId])).toBe("42501");
-      expect(await codeOf("UPDATE public.permission_roles SET tenant_id = tenant_id WHERE id = $1", [roleId])).toBe("42501");
+      // Each refused column with a value that differs from the row's: no privilege, whatever the policies would say.
+      expect(await codeOf("UPDATE public.permission_roles SET tenant_id = $2 WHERE id = $1", [roleId, randomUUID()])).toBe("42501");
+      expect(await codeOf("UPDATE public.permission_roles SET id = $2 WHERE id = $1", [roleId, randomUUID()])).toBe("42501");
 
       const permissionId = randomUUID();
       await app.query(
@@ -138,7 +146,10 @@ describe("privileges by column on the RBP tables (D63, PR 2a)", () => {
       expect(
         await codeOf("UPDATE public.role_permissions SET permission_key = 'admin.manage_roles' WHERE id = $1", [permissionId]),
       ).toBe("42501");
-      expect(await codeOf("UPDATE public.role_permissions SET role_id = role_id WHERE id = $1", [permissionId])).toBe("42501");
+      expect(await codeOf("UPDATE public.role_permissions SET role_id = $2 WHERE id = $1", [permissionId, tenant.adminRoleId])).toBe("42501");
+      expect(await codeOf("UPDATE public.role_permissions SET action = 'edit' WHERE id = $1", [permissionId])).toBe("42501");
+      expect(await codeOf("UPDATE public.role_permissions SET field_key = 'base_salary' WHERE id = $1", [permissionId])).toBe("42501");
+      expect(await codeOf("UPDATE public.role_permissions SET tenant_id = $2 WHERE id = $1", [permissionId, randomUUID()])).toBe("42501");
 
       const grantId = randomUUID();
       await app.query(
@@ -149,6 +160,8 @@ describe("privileges by column on the RBP tables (D63, PR 2a)", () => {
       expect(await codeOf("UPDATE public.role_grants SET granted_group_id = $2 WHERE id = $1", [grantId, tenant.adminGroupId])).toBe(
         "42501",
       );
+      expect(await codeOf("UPDATE public.role_grants SET role_id = $2 WHERE id = $1", [grantId, tenant.adminRoleId])).toBe("42501");
+      expect(await codeOf("UPDATE public.role_grants SET tenant_id = $2 WHERE id = $1", [grantId, randomUUID()])).toBe("42501");
 
       const memberId = randomUUID();
       await app.query("INSERT INTO public.group_members (id, tenant_id, group_id, user_id) VALUES ($1, $2, $3, $4)", [
@@ -163,6 +176,43 @@ describe("privileges by column on the RBP tables (D63, PR 2a)", () => {
       expect(
         await codeOf("UPDATE public.group_members SET group_id = $2 WHERE id = $1", [memberId, tenant.employeeGroupId]),
       ).toBe("42501");
+      expect(await codeOf("UPDATE public.group_members SET tenant_id = $2 WHERE id = $1", [memberId, randomUUID()])).toBe("42501");
+
+      const groupId = randomUUID();
+      await app.query("INSERT INTO public.permission_groups (id, tenant_id, name) VALUES ($1, $2, 'Por columna')", [groupId, tenant.id]);
+      expect(
+        await codeOf("INSERT INTO public.permission_groups (id, tenant_id, name, is_system) VALUES ($1, $2, 'Sistema', true)", [
+          randomUUID(),
+          tenant.id,
+        ]),
+      ).toBe("42501");
+      expect(await codeOf("UPDATE public.permission_groups SET is_system = true WHERE id = $1", [groupId])).toBe("42501");
+      expect(await codeOf("UPDATE public.permission_groups SET tenant_id = $2 WHERE id = $1", [groupId, randomUUID()])).toBe("42501");
+      // No DELETE on any of the five: rows only go by soft delete.
+      for (const [table, id] of [
+        ["group_members", memberId],
+        ["role_grants", grantId],
+        ["role_permissions", permissionId],
+        ["permission_roles", roleId],
+        ["permission_groups", groupId],
+      ] as const) {
+        expect(await codeOf(`DELETE FROM public.${table} WHERE id = $1`, [id]), `${table} DELETE`).toBe("42501");
+      }
+
+      // The soft delete of each, through UPDATE … RETURNING: deleted_by is set by the database.
+      for (const [table, id] of [
+        ["group_members", memberId],
+        ["role_grants", grantId],
+        ["role_permissions", permissionId],
+        ["permission_roles", roleId],
+        ["permission_groups", groupId],
+      ] as const) {
+        const { rows } = await app.query<{ by: string | null }>(
+          `UPDATE public.${table} SET deleted_at = now() WHERE id = $1 RETURNING deleted_by AS by`,
+          [id],
+        );
+        expect(rows, `${table} soft delete`).toEqual([{ by: tenant.admin.userId }]);
+      }
     });
   });
 

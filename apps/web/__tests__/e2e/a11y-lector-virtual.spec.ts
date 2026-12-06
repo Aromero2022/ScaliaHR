@@ -280,6 +280,56 @@ test.describe("lector virtual: administración", () => {
       saidOnce(reader, "1 herramienta encontrada.");
     });
   });
+
+  test("/admin-center/manage-roles: la lista, un rol abierto y el editor con su aviso (D63, PR 2a)", async ({ page }) => {
+    const main = page.getByRole("main");
+    const warning = "«Todos los empleados» no puede recibir «Ver la compensación» con «Todos».";
+    await walk(page, "gestionar-roles", "/admin-center/manage-roles", 1280, async (reader) => {
+      expect(await reader.perform("moveToNextMain", "siguiente región: principal")).toEqual(["main"]);
+      expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Permisos por rol, level 1"]);
+      expect(await reader.nextUntil(/^heading, Roles de Permiso/)).toMatch(/^heading, Roles de Permiso \(\d+\), level 2$/);
+      expect(await reader.nextUntil(/^button, \+ Nuevo Rol/)).toBe("button, + Nuevo Rol");
+
+      // Each role is a disclosure named by its content: name, badge, description and counts, collapsed.
+      const owner = await reader.nextUntil(/^button, Owner /);
+      expect(owner).toMatch(/^button, Owner Administrador .+ \d+ permisos 1 asignación, not expanded/);
+      await reader.act();
+      await expect(main.getByRole("button", { name: /^Owner / })).toHaveAttribute("aria-expanded", "true");
+      // The reader says the new state when it reads the button again.
+      await reader.previous();
+      expect((await reader.next()).join(" ")).toMatch(/^button, Owner .*, expanded/);
+      const mark = reader.mark();
+      await reader.nextUntil(/^button, Desactivar: Owner$/);
+      const opened = reader.saidSince(mark);
+      expect(opened).toContain("heading, Permisos, level 3");
+      expect(opened).toContain("heading, Asignaciones, level 3");
+      expect(opened.filter((p) => /^group, Acciones del rol Owner/.test(p))).toHaveLength(1);
+      // Each action names its role (WCAG 2.5.3: the name starts with the visible word).
+      expect(controls(opened).filter((p) => /^button, (Editar|Copiar|Desactivar): Owner$/.test(p))).toHaveLength(3);
+
+      // The editor: its heading takes the focus; the warning of a change a safeguard would refuse is said once.
+      await main.getByRole("button", { name: "+ Nuevo Rol" }).focus();
+      expect(await reader.press("Enter")).toContain("heading, Nuevo rol, level 2");
+      const compensation = main.getByRole("checkbox", { name: /^Ver la compensación/ });
+      // The checkbox, by its label with «sensible», unchecked; Space checks it.
+      expect((await reader.focusMode(compensation)).join(" ")).toMatch(/checkbox, Ver la compensación \(sensible\), not checked/);
+      await reader.press("Space");
+      await expect(compensation).toBeChecked();
+      await main.getByLabel("Grupo", { exact: true }).selectOption({ label: "All Employees (todos los empleados)" });
+      await main.getByLabel("Población objetivo", { exact: true }).selectOption({ label: "Todos" });
+      await main.getByRole("button", { name: "Agregar asignación" }).focus();
+      const added = await reader.press("Enter");
+      await expect(main).toContainText(warning);
+      const live = [...added, ...(await reader.take("aviso del editor"))].filter((p) => /^(polite|assertive):/.test(p));
+      expect(live.filter((p) => p.includes(warning)), "the warning, said once").toHaveLength(1);
+      await shot(page, "gestionar-roles-aviso");
+
+      // Cancel: back to the list, on «+ Nuevo Rol».
+      await main.getByRole("button", { name: "Cancelar" }).focus();
+      expect(await reader.press("Enter")).toContain("button, + Nuevo Rol");
+      saidOnce(reader, warning);
+    });
+  });
 });
 
 test.describe("lector virtual: aprobar como Sofía Méndez", () => {

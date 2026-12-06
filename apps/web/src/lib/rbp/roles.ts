@@ -105,8 +105,7 @@ function sqlState(error: unknown): string | null {
 /** What the person reads for a failed write; every failure is logged with the request id (D27). */
 async function roleError(event: string, error: unknown): Promise<string> {
   if (error instanceof RoleRefusal) return safeError(event, error, error.userMessage);
-  const code = rbpErrorCode(error);
-  if (code) return safeError(`${event}.${code}`, error, RBP_ERROR_MESSAGES[code]);
+  // The SQLSTATE first: a duplicate name echoes the name in its message, and a role may be named like a code.
   const state = sqlState(error);
   // permission_roles_tenant_name_live: a live role already has the name.
   if (state === "23505") return safeError(event, error, t.nameTaken);
@@ -114,6 +113,8 @@ async function roleError(event: string, error: unknown): Promise<string> {
   if (state === "23503") return safeError(event, error, t.groupUnavailable);
   // The policies refused: the session lost admin.manage_roles (edit).
   if (state === "42501") return safeError(event, error, t.noPermission);
+  const code = rbpErrorCode(error);
+  if (code) return safeError(`${event}.${code}`, error, RBP_ERROR_MESSAGES[code]);
   return safeError(event, error, t.saveError);
 }
 
@@ -146,7 +147,7 @@ async function audit(tx: Tx, action: AuditAction, roleId: string, diff: Record<s
 
 /** The per-tenant lock of RBP writes (6301, the key safeguard 3 takes too): one RBP write per tenant at a time. */
 async function lockTenant(tx: Tx, scope: SessionScope): Promise<void> {
-  await tx.$queryRaw`SELECT pg_advisory_xact_lock(6301, hashtext(${scope.tenantId}))::text AS locked`;
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(6301, hashtext(${scope.tenantId}::uuid::text))::text AS locked`;
 }
 
 /**
