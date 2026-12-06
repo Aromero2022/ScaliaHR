@@ -51,8 +51,8 @@ async function cleanup(db) {
 async function cloneRbp(db, tenantId) {
   const { rows } = await db.query(
     `WITH g AS (
-       INSERT INTO public.permission_groups (tenant_id, name)
-       SELECT $2, name FROM public.permission_groups WHERE tenant_id = $1 AND deleted_at IS NULL
+       INSERT INTO public.permission_groups (tenant_id, name, is_system)
+       SELECT $2, name, is_system FROM public.permission_groups WHERE tenant_id = $1 AND deleted_at IS NULL
        RETURNING id, name
      ), r AS (
        INSERT INTO public.permission_roles (tenant_id, name, description, is_admin_role)

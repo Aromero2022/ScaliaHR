@@ -215,6 +215,7 @@ export class TestWorld {
               ($1, $2, 'admin.view_audit_logs', 'view'),
               ($1, $2, 'arco.manage', 'view'),
               ($1, $2, 'admin.manage_roles', 'edit'),
+              ($1, $2, 'admin.manage_permission_groups', 'edit'),
               ($1, $2, 'ec.manage_employees', 'view'),
               ($1, $2, 'ec.manage_employees', 'edit'),
               ($1, $2, 'ec.view_compensation', 'view'),
