@@ -541,6 +541,10 @@ export const messages = {
       "rbp.in_use.grant": "No se puede desactivar mientras tenga asignaciones activas: quítalas primero.",
       "rbp.in_use.workflow": "No se puede desactivar: un workflow publicado o en borrador lo usa en un paso.",
       "rbp.in_use.request": "No se puede desactivar: una solicitud abierta lo usa en un paso.",
+      // D63 (PR 2b): groups, their criteria and members.
+      "rbp.group_kind_fixed": "El tipo de un grupo no cambia una vez que tiene miembros, criterios o asignaciones.",
+      "rbp.criteria_static_group": "Solo un grupo dinámico tiene criterios.",
+      "rbp.criteria_frozen": "Un criterio no se edita: quítalo y agrega otro.",
     },
     permissions: {
       "admin_center.access": { view: "Acceder a Administración" },

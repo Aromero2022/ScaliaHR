@@ -32,6 +32,8 @@ export const PERMISSION_MODULE_MAP: Record<string, string> = {
 type GrantRow = {
   role_id: string;
   target_population: string;
+  /** D63: the group of the population «Un grupo» (group); null for every other population. */
+  target_group_id?: string | null;
 };
 
 type PermissionRow = {
@@ -144,7 +146,8 @@ async function evaluateTargetPopulation(
   }
 
   const permittedRoleIds = new Set(matchingPerms.map((p) => p.role_id));
-  const populations = new Set(ctx.grants.filter((g) => permittedRoleIds.has(g.role_id)).map((g) => g.target_population));
+  const permittedGrants = ctx.grants.filter((g) => permittedRoleIds.has(g.role_id));
+  const populations = new Set(permittedGrants.map((g) => g.target_population));
 
   // D47: the union of every population that grants the permission, like the
   // RLS policies (rbp_visible_user_ids). Before, the first direct_reports or
@@ -157,7 +160,17 @@ async function evaluateTargetPopulation(
     // The membership comes from public.rbp_target_in_population(), the same
     // population the policies read; only prisma_app may execute it.
     const rows = await prisma.$queryRaw<{ match: boolean }[]>(Prisma.sql`
-      SELECT public.rbp_target_in_population(${tenantId}::uuid, ${userId}::uuid, ${targetUserId}::uuid, ${population}) AS match
+      SELECT public.rbp_target_in_population(${tenantId}::uuid, ${userId}::uuid, ${targetUserId}::uuid, ${population}, NULL::uuid) AS match
+    `);
+    if (rows[0]?.match) return { allowed: true };
+  }
+  // D63: «Un grupo», one question per target group (the live members of a live group).
+  const targetGroups = new Set(
+    permittedGrants.filter((g) => g.target_population === "group" && g.target_group_id).map((g) => g.target_group_id as string),
+  );
+  for (const groupId of targetGroups) {
+    const rows = await prisma.$queryRaw<{ match: boolean }[]>(Prisma.sql`
+      SELECT public.rbp_target_in_population(${tenantId}::uuid, ${userId}::uuid, ${targetUserId}::uuid, 'group', ${groupId}::uuid) AS match
     `);
     if (rows[0]?.match) return { allowed: true };
   }

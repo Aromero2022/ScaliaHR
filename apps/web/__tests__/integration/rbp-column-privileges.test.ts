@@ -21,21 +21,34 @@ await app.connect();
 const world = new TestWorld(env, db);
 let tenant: TestTenant;
 
-const TABLES = ["group_members", "permission_groups", "permission_roles", "role_grants", "role_permissions"] as const;
+const TABLES = [
+  "group_members",
+  "permission_group_criteria",
+  "permission_groups",
+  "permission_roles",
+  "role_grants",
+  "role_permissions",
+] as const;
 
 /** What prisma_app may write, by table and privilege (columns sorted). */
 const EXPECTED: Record<(typeof TABLES)[number], { INSERT: string[]; UPDATE: string[] }> = {
+  // D63 PR 2b: source is written only by the database (the refresh), so it has no grant.
   group_members: { INSERT: ["group_id", "id", "tenant_id", "user_id"], UPDATE: ["deleted_at"] },
+  permission_group_criteria: {
+    INSERT: ["department_id", "group_id", "has_direct_reports", "id", "legal_entity_id", "location_id", "position_id", "tenant_id"],
+    UPDATE: ["deleted_at"],
+  },
+  // D63 PR 2b: kind, which a trigger fixes once the group has a grant, a member or a criterion.
   permission_groups: {
-    INSERT: ["description", "id", "name", "tenant_id", "updated_at"],
-    UPDATE: ["deleted_at", "description", "name", "updated_at"],
+    INSERT: ["description", "id", "kind", "name", "tenant_id", "updated_at"],
+    UPDATE: ["deleted_at", "description", "kind", "name", "updated_at"],
   },
   permission_roles: {
     INSERT: ["description", "id", "name", "tenant_id", "updated_at"],
     UPDATE: ["deleted_at", "description", "name", "updated_at"],
   },
   role_grants: {
-    INSERT: ["granted_group_id", "id", "role_id", "target_population", "tenant_id", "updated_at"],
+    INSERT: ["granted_group_id", "id", "role_id", "target_group_id", "target_population", "tenant_id", "updated_at"],
     UPDATE: ["deleted_at"],
   },
   role_permissions: { INSERT: ["action", "field_key", "id", "permission_key", "role_id", "tenant_id"], UPDATE: ["deleted_at"] },
