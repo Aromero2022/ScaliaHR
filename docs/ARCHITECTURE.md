@@ -10121,7 +10121,15 @@ migration through `20261208000700` applied. Completed as the PR goes.
   spans (`components/group-editor.tsx`).
 - **Observations, with their phase:** the role editor does not yet offer the
   population «Un grupo» (the database and `can()` do), for a PR of its own in
-  Phase 11 after PR 2b.
+  Phase 11 after PR 2b. A dynamic group created while an HR change to someone
+  it would include is in flight can miss that person, when both refreshes run
+  before either commits (the new group is not yet visible to the HR refresh, so
+  `FOR SHARE` has no row to wait for); the next change to the person or to the
+  group puts them in. Closing it with a lock reopens a lock order against
+  safeguard 3's, so it waits for a periodic reconciliation of dynamic groups
+  (Phase 12, with the platform console's jobs). Every HR write that queues
+  people share-locks the tenant's dynamic groups (a row lock each, more WAL for
+  tenants with many groups), to measure with k6 before Phase 12.
 - **Agent review (stage 3):** `groups-view.ts` read every live member of the
   tenant in one PostgREST request, which answers at most 1000 rows: in a tenant
   of more than 1000 people («Todos los empleados» has one row each) a static
