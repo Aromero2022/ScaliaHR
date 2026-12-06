@@ -9212,8 +9212,9 @@ that exist appear, never a «próximamente».
 
 ## D63 — RBP in the Admin Center: Roles, Grants, Permission Groups and «Ver permisos de usuario» (SuccessFactors Style)
 
-**Status: proposed (2026-12-05), for the user's review before any code.**
-Phase 11, PR 2 (D61). The frame is SuccessFactors' Role-Based Permissions:
+**Status: accepted (2026-12-05).** (Rewritten on 2026-12-05: it read
+«proposed (2026-12-05), for the user's review before any code» until the user
+gave the decisions below.) Phase 11, PR 2 (D61). The frame is SuccessFactors' Role-Based Permissions:
 Manage Permission Roles, Manage Permission Groups and View User Permission.
 Nothing here is built yet; the PR that carries this text changes no code and
 no schema. Each «Decision for the user» (G1 to G8, at the end) is a proposal
@@ -9374,7 +9375,8 @@ Manage Permission Roles' «Grant this role to…»:
     `ec.manage_employees` (view and edit), `ec.manage_org_structure`,
     `ec.manage_positions`, `pmgm.manage_goal_plans`, `sdm.manage_succession`,
     `tih.ontology` (edit), `tih.job_requirements` (edit), and the new
-    `ec.manage_compensation` and `admin.view_user_permissions`.
+    `ec.manage_compensation`, `admin.view_user_permissions` and
+    `admin.manage_permission_groups`.
   - `user`, `sensitive`: `ec.view_compensation`, `ec.view_team_profiles`,
     `pmgm.view_team_feedback`, `pmgm.manage_team_goals`,
     `tih.manager_assessment`, `sdm.nominate_successors`,
@@ -9383,8 +9385,9 @@ Manage Permission Roles' «Grant this role to…»:
     `ec.view_own_profile`, `lms.access`, `pmgm.give_feedback`,
     `pmgm.view_own_goals`, `tih.employee_skills` (view),
     `tih.job_requirements` (view), `tih.ontology` (view)).
-  The catalog migration lists `ec.manage_compensation` and
-  `admin.view_user_permissions`, which PR 2c creates; its timestamp comes
+  The catalog migration lists `ec.manage_compensation`,
+  `admin.view_user_permissions` and `admin.manage_permission_groups`, which
+  PR 2c creates; its timestamp comes
   after PR 2c's migrations, so its `RAISE` never meets a missing key
   (see «Scope»).
 - **Soft delete:** `deleted_at` and `deleted_by` on the five tables, both
@@ -9582,7 +9585,9 @@ enforces, so no other path gets around it.
 4. **A hub tool's permission needs `admin_center.access`** (decision 1 of
    #111, D62): a role that holds a catalog key with `requires_admin_center`
    (`arco.manage`, `admin.manage_roles`, `admin.manage_config`,
-   `admin.view_audit_logs`, and the new tools' keys) must hold
+   `admin.view_audit_logs`, and the new tools' keys
+   `admin.manage_permission_groups` and `admin.view_user_permissions`) must
+   hold
    `admin_center.access` too, and removing `admin_center.access` from such a
    role is refused. Per role, not per person: the editor warns and blocks
    save, and a deferred trigger refuses it in the database. Today's seeded
@@ -9639,12 +9644,18 @@ app), and the static test is what holds it.
 | Tool | Route | Permission |
 |---|---|---|
 | Gestionar roles (exists) | `/admin-center/manage-roles` | `admin.manage_roles` (edit) |
-| Gestionar grupos | `/admin-center/manage-groups` | `admin.manage_roles` (edit), proposed: D47 already opens the member reads with it |
+| Gestionar grupos | `/admin-center/manage-groups` | new `admin.manage_permission_groups` (edit), seeded to Owner and HR Administrator (G3 as accepted; proposed: `admin.manage_roles` (edit), as D47 already opens the member reads with it) |
 | Ver permisos de usuario | `/admin-center/user-permissions` | new `admin.view_user_permissions` (view), seeded to Owner and HR Administrator |
 
 Each one in the registry (D62) and in ⌘K, its page with `can()` and 404
 without it; the member preview and «Ver permisos de usuario» are rate
-limited. **Decision for the user (G3):** the two permissions.
+limited. **Decision for the user (G3):** the two permissions. Accepted with a
+change: as in SuccessFactors, where Manage Permission Groups and Manage
+Permission Roles are separate permissions, «Gestionar grupos» has a key of its
+own, `admin.manage_permission_groups` (edit), category `admin`,
+`requires_admin_center`. The member reads of D47 stay on `admin.manage_roles`,
+so the write paths of PR 2b (groups, criteria, members, the preview) ask the
+new key and the reads keep theirs.
 
 ### `app_role` to RBP
 
@@ -9685,10 +9696,10 @@ renumbering anything (G5):
 - **PR 2c — De `app_role` a RBP:** `insert_effective_record`, the three pairs
   of EC restrictive policies, `tenants_owner_update`, `ec.manage_compensation`
   and G4. Small and independent of the UI (its tests build a custom role in
-  the test world). It adds `ec.manage_compensation` and
-  `admin.view_user_permissions` to the Owner and HR Administrator roles of
-  every existing tenant, and to `create-tenant.ts` and `seed.sql`; PR 2a's
-  catalog then lists both. Proposed first, because the custom roles of PR 2a would
+  the test world). It adds `ec.manage_compensation`,
+  `admin.view_user_permissions` and `admin.manage_permission_groups` to the
+  Owner and HR Administrator roles of every existing tenant, and to
+  `create-tenant.ts` and `seed.sql`; PR 2a's catalog then lists the three. Proposed first, because the custom roles of PR 2a would
   otherwise meet the dual truth, and it must merge before PR 10 (Import
   Employee Data, D61).
 - **PR 2a — Roles y concesiones:** privileges by column, the catalog, the soft
@@ -9746,6 +9757,20 @@ and 1280 px in light and dark, and the virtual screen reader's transcript in
   population follows the reporting line), or «All Managers» stays static.
 - **G8** `ec.manage_compensation` as its own key for editing pay (proposed),
   or pay stays with `ec.manage_employees`.
+
+### Decisiones aceptadas por el usuario el 2026-12-05
+
+- **G1, G2, G4, G5, G6, G7 and G8:** accepted as proposed.
+- **G3, accepted with a change,** to follow SuccessFactors, where Manage
+  Permission Groups and Manage Permission Roles are separate permissions:
+  «Gestionar grupos» uses a key of its own, `admin.manage_permission_groups`
+  (edit), category `admin`, `requires_admin_center`, seeded to Owner and HR
+  Administrator. «Ver permisos de usuario» uses `admin.view_user_permissions`
+  (view), tenant-wide, as proposed. The member reads of D47 stay on
+  `admin.manage_roles`. The catalog, safeguard 4, the tools' table and PR
+  2c's scope above carry the new key.
+- PR 2c goes first, in #112; PR 2a and PR 2b follow, each in its own PR, in
+  that order, and PR 2a opens only after #112 merges.
 
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 
