@@ -590,6 +590,16 @@ that the path works end-to-end for owner and is blocked for employee. A future
 unification (making `insert_effective_record()` also check RBP, or replacing
 `app_role` with RBP entirely) would eliminate this risk.
 
+**Closed for EC writes (2026-12-06, Phase 11 PR 2c, #112, D63):**
+`insert_effective_record()` and the RESTRICTIVE policies of
+`ec_job_information`, `ec_compensation` and `ec_personal_information` now ask
+the same RBP keys (`ec.manage_employees`, `ec.manage_compensation`) with the
+subject in the caller's population, so the function and a direct write agree
+and neither reads `app_role`. `tenants_owner_update` asks
+`admin.manage_tenant`. `app_role` remains in the JWT and in the middleware's
+fallback for tokens issued before the `rbp_admin` claim; no policy or
+database function other than `custom_access_token_hook` reads it.
+
 ---
 
 ## D12 — Licensing by Module Flag
@@ -9216,9 +9226,12 @@ that exist appear, never a «próximamente».
 «proposed (2026-12-05), for the user's review before any code» until the user
 gave the decisions below.) Phase 11, PR 2 (D61). The frame is SuccessFactors' Role-Based Permissions:
 Manage Permission Roles, Manage Permission Groups and View User Permission.
-Nothing here is built yet; the PR that carries this text changes no code and
+PR 2c is built (#112, 2026-12-06; see «Built in PR 2c» at the end); PR 2a
+and PR 2b are not. The decisions G1 to G8 are settled in «Decisiones
+aceptadas por el usuario el 2026-12-05». (Rewritten on 2026-12-06: it read
+«Nothing here is built yet; the PR that carries this text changes no code and
 no schema. Each «Decision for the user» (G1 to G8, at the end) is a proposal
-until the user says otherwise.
+until the user says otherwise.» until PR 2c was built.)
 
 ### The model that exists
 
@@ -9772,6 +9785,66 @@ and 1280 px in light and dark, and the virtual screen reader's transcript in
 - PR 2c goes first, in #112; PR 2a and PR 2b follow, each in its own PR, in
   that order, and PR 2a opens only after #112 merges.
 
+### Built in PR 2c (#112, 2026-12-06)
+
+Checked against the local database after `supabase db reset` with every
+migration through `20261206030000` applied.
+
+- **`insert_effective_record`** (`20261206010000_d63_insert_effective_record_rbp.sql`)
+  asks `rbp_user_ids(tenant, caller, key, 'edit')` for the subject:
+  `ec.manage_compensation` for `ec_compensation`, `ec.manage_employees` for
+  `ec_job_information` and `ec_personal_information`. A subject equal to the
+  caller is refused on `ec_compensation` and `ec_job_information` unless the
+  caller passes `is_tenant_admin()`. Every refusal is the same 42501 («Not
+  authorized to write … for this person»), so a refusal does not say whether
+  the person exists. The column checks, the close and the insert are as
+  before. EXECUTE: `authenticated` only.
+- **The six RESTRICTIVE policies** (`20261206020000_d63_ec_tenants_policies_rbp.sql`)
+  ask the same keys through `rbp_visible_user_ids(key, 'edit')` and the same
+  self rule. INSERT and the WITH CHECK of UPDATE also ask `end_date IS NULL`:
+  only the function closes a record, and it inserts the successor in the same
+  call, so a direct write can neither close the current record nor invent a
+  closed one in the past. That is what keeps a writer scoped to direct reports
+  to the function, as the safeguard above says. `tenants_owner_update` asks
+  `admin.manage_tenant` (edit). No policy and no function asks `app_role`
+  any more; the only one that reads it is `custom_access_token_hook`, which
+  writes the claim.
+- **The three keys** (`20261206030000_d63_rbp_keys_and_aal2_claim.sql`):
+  `ec.manage_compensation` (edit), `admin.view_user_permissions` (view) and
+  `admin.manage_permission_groups` (edit) are added to the Owner and HR
+  Administrator roles of every existing tenant, to `create-tenant.ts` and to
+  `seed.sql`; Owner keeps `admin.manage_tenant` (edit).
+- **AAL2 by RBP (G4).** `rbp_holds_admin_permission(tenant, user)` (SECURITY
+  DEFINER, `search_path=''`, EXECUTE revoked from PUBLIC, `anon`,
+  `authenticated` and `service_role`) says whether the person holds any
+  administrator-category permission. Until PR 2a brings the catalog with its
+  `category` column, the list is written in the function: every `admin.*`
+  key, `admin_center.access`, `arco.manage`, `ec.manage_employees`,
+  `ec.manage_org_structure`, `ec.manage_positions`, `ec.manage_compensation`,
+  `pmgm.manage_goal_plans`, `sdm.manage_succession`, and `tih.ontology` and
+  `tih.job_requirements` with edit. PR 2a replaces the list with the catalog
+  query. The hook calls it and writes a boolean claim, `rbp_admin`; the Edge
+  middleware cannot reach the database, so it reads the claim
+  (`rbpAdminFromClaims` in `mfa-policy.ts`) and forces enrollment everywhere
+  when it is true. A token issued before this migration has no `rbp_admin`;
+  for it the middleware falls back to `app_role` owner or hr_admin, as
+  before, until the token is refreshed (at most `jwt_expiry`, 900 s). A
+  revocation reaches the claim at the next token, and every Server Action
+  already asks AAL2 of everyone, so the claim only decides where enrollment
+  is forced.
+- **Server Actions:** `createCompensationChange` asks
+  `can(…, 'ec.manage_compensation', 'edit', subject)`.
+- **Tests against the local database:** `rbp-ec-writes.test.ts` (custom role
+  with and without the key, trimmed hr_admin, pay apart, self pay and self
+  job refused through the function and directly, direct-reports writer only
+  through the function, two tenants, revocation at the next call);
+  `tenants-policies.test.ts` (by key, not by `app_role`); `mfa-flow.test.ts`
+  (`rbp_admin` follows RBP and drops at the next token after a revocation);
+  `web-cluster.test.ts` (a revoked permission stops at the next request in
+  both web processes of D36, in `rbp_context` and in the write).
+- **Left for PR 2a and PR 2b:** the `all_reports` and `group` populations,
+  the catalog, the soft-delete conversions, the guards and the three tools.
+
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 
 **Status:** Accepted (temporary). Registered 2026-11-02.
@@ -9802,6 +9875,14 @@ will still pass. The function's authorization does not follow the RBP model.
    authorizes by `app_role` instead of RBP.
 3. Add integration tests verifying that a custom role with `ec.manage_employees`
    can call the function, and that a role without it is rejected.
+
+**Closed (2026-12-06, Phase 11 PR 2c, #112, D63):** the three steps are
+done. The function asks `rbp_user_ids()` for `ec.manage_employees` or, for
+pay, `ec.manage_compensation`; no other database function authorizes by
+`app_role` (checked against the local database: only
+`custom_access_token_hook` reads it, to write the claim);
+`rbp-ec-writes.test.ts` covers a custom role with and without the key and an
+hr_admin whose RBP was trimmed.
 
 ## Known Risk — Audit Log Empty in Admin Center
 
