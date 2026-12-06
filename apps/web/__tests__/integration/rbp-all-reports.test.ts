@@ -60,12 +60,12 @@ async function job(userId: string, managerId: string | null): Promise<void> {
 }
 
 async function walkDown(userId: string): Promise<string[]> {
-  const { rows } = await db.query<{ id: string }>("SELECT public.rbp_population_user_ids($1, $2, 'all_reports') AS id", [tenant.id, userId]);
+  const { rows } = await db.query<{ id: string }>("SELECT public.rbp_population_user_ids($1, $2, 'all_reports', NULL) AS id", [tenant.id, userId]);
   return rows.map((row) => row.id).sort();
 }
 
 async function walkUp(userId: string, target: string): Promise<boolean> {
-  const { rows } = await db.query<{ v: boolean }>("SELECT public.rbp_target_in_population($1, $2, $3, 'all_reports') AS v", [
+  const { rows } = await db.query<{ v: boolean }>("SELECT public.rbp_target_in_population($1, $2, $3, 'all_reports', NULL) AS v", [
     tenant.id,
     userId,
     target,
@@ -163,7 +163,7 @@ describe("«Todos los reportes» (all_reports, D63 PR 2a)", () => {
     expect(await can(head.userId, "ec.view_team_profiles", "view", chain[20])).toMatchObject({ allowed: false });
     expect(await can(head.userId, "ec.view_team_profiles", "view", outsider)).toMatchObject({ allowed: false });
     // The person is not in their own line.
-    const { rows: own } = await db.query<{ v: boolean }>("SELECT public.rbp_target_in_population($1, $2, $2, 'all_reports') AS v", [
+    const { rows: own } = await db.query<{ v: boolean }>("SELECT public.rbp_target_in_population($1, $2, $2, 'all_reports', NULL) AS v", [
       tenant.id,
       head.userId,
     ]);

@@ -9238,7 +9238,9 @@ that exist appear, never a «próximamente».
 gave the decisions below.) Phase 11, PR 2 (D61). The frame is SuccessFactors' Role-Based Permissions:
 Manage Permission Roles, Manage Permission Groups and View User Permission.
 PR 2c is built (#112, 2026-12-06; see «Built in PR 2c» at the end); PR 2a
-and PR 2b are not. The decisions G1 to G8 are settled in «Decisiones
+and PR 2b are not. (Update 2026-12-06: PR 2a is built and merged, #113; PR 2b
+is built in #114, see «Built in PR 2a» and «Built in PR 2b».) (Update 2026-12-06: PR 2a is built and merged, #113; PR 2b
+is built in #114, see «Built in PR 2a» and «Built in PR 2b».) The decisions G1 to G8 are settled in «Decisiones
 aceptadas por el usuario el 2026-12-05». (Rewritten on 2026-12-06: it read
 «Nothing here is built yet; the PR that carries this text changes no code and
 no schema. Each «Decision for the user» (G1 to G8, at the end) is a proposal
@@ -10029,6 +10031,126 @@ Update (2026-12-06): checked again with every migration of the PR through
   deactivate at 360 and 1280 px, light and dark. The role editor is a section
   of the page (as in Manage Permission Roles), not a dialog.
 
+### Built in PR 2b (in progress, #114)
+
+Checked against the local database after `supabase db reset` with every
+migration through `20261208000700` applied. Completed as the PR goes.
+
+- **Schema (`20261208000100` to `20261208000300`).** The enum value
+  `group` of `target_population_type` has a file of its own (a new value is
+  not usable in the transaction that adds it). `permission_groups.kind`
+  (`static`, `dynamic`), fixed by a trigger once the group has a grant, a
+  member or a criterion, live or not. `permission_group_criteria`, one row per
+  value: one nullable composite FK per criterion (department, location,
+  position, legal entity), each indexed, plus `has_direct_reports` (G7), a
+  CHECK of exactly one criterion and a partial unique index per value among
+  live rows; ENABLE + FORCE RLS, soft delete and no DELETE. `group_members.source`
+  (`manual`, `criteria`), with no column grant for any app role.
+  `role_grants.target_group_id` with its composite FK, index and CHECK (set
+  exactly when the population is `group`); a deactivated target group is an
+  empty population, never everyone. Column privileges for `prisma_app` only.
+- **The refresh (G1, `20261208000400`).** AFTER ROW triggers queue the people
+  and groups a transaction touches (a person's status, deletion or
+  anonymization; a job record and its manager before and after; a group's
+  criteria or kind; a department's legal entity) in `rbp_refresh.queue`, an
+  UNLOGGED table keyed by `txid_current()`; a deferred constraint trigger runs
+  `rbp_refresh.process()` once at commit. It reads the current job record
+  (`end_date IS NULL`) and the legal entity through
+  `departments.legal_entity_id`, counts only active people, adds with
+  `ON CONFLICT (group_id, user_id) WHERE deleted_at IS NULL DO NOTHING` and
+  soft-deletes who no longer matches. A dynamic group with no live criterion
+  has no members. One `GROUP_MEMBERS_REFRESHED` per group that changed, with
+  the counts and the causes, and the people added only when the group is
+  granted a sensitive key. No app role executes it, and it takes no tenant
+  from its caller.
+- **The mark.** While the refresh runs, a row keyed by `txid_current()` sits in
+  `rbp_refresh.marks` (UNLOGGED, in the schema `rbp_refresh`, which no app role
+  may use). `rbp-groups.test.ts` shows the four forgeries refused:
+  `source = criteria` written by hand, a row inserted in the mark table, a
+  look-alike setting (`set_config`) and the refresh called directly.
+- **«Todos los empleados» (`20261208000500`).** Before converting, the
+  migration checks every live grant of «All Employees» and «All Managers»
+  against safeguard 2 and fails with RAISE if one does not comply. Then each
+  tenant's system group becomes dynamic with no criteria (everyone active; not
+  editable; never deactivated) and «All Managers» dynamic with «Tiene reportes
+  directos». `create-tenant.ts` and `seed.sql` create them so and no longer
+  insert their members by hand.
+- **The safeguards for groups (`20261208000600`).** Members of a dynamic group
+  are written only by a marked transaction; a deferred trigger refuses a live
+  member left in a dynamic group without a live criterion. Safeguard 1 covers
+  criteria (adding or removing one hands out what the group is granted),
+  members of a target group and grants to «Un grupo» (covered by `all` only).
+  Safeguard 2 applies to every dynamic group, in both directions
+  (`rbp.dynamic_group`, `rbp.system_group`). Safeguard 3 counts an
+  administrator only through a static group or «Todos los empleados».
+  Safeguard 7 refuses deactivating a group named by a live grant as
+  `granted_group_id` or `target_group_id`. `group_members`' SELECT opens to
+  `admin.manage_permission_groups` (edit), closing PR 2a's observation.
+- **«Ver permisos de usuario» (`20261208000700`).**
+  `rbp_user_permissions(p_user_id)`: SECURITY DEFINER, STABLE, empty
+  `search_path`, tenant from `requesting_tenant_id()`, the same 42501 for no
+  permission, another tenant, nobody and an inactive person, EXECUTE only for
+  `prisma_app`. `rbp-groups.test.ts` checks, for each person of the test
+  world, that the set it returns is exactly where `can()` says yes.
+- **The two tools.** «Gestionar grupos» (`/admin-center/manage-groups`,
+  `admin.manage_permission_groups` edit): create, edit, copy and deactivate
+  static groups (people chosen with the people search) and dynamic ones
+  (criteria, OR within one, AND across); the member preview shows only the
+  count, «Menos de 5» under 5, from the refresh's own definition
+  (`rbp_group_preview_count`), rate-limited as a write. «Ver permisos de
+  usuario» (`/admin-center/user-permissions`, `admin.view_user_permissions`
+  view): each permission with its role, the group it is granted to, the
+  population and whether its module is active; every query writes
+  `USER_PERMISSIONS_VIEWED` in the same transaction. Both are in the hub's
+  registry and in ⌘K; each page asks `can()` on the server and answers 404.
+  Copy and deactivate use the D43 `Dialog`; the editor is a section of the
+  page, as the role editor.
+- **Server Actions.** `limitWrite`, zod, AAL2, `can()`, the tenant's lock
+  (`lib/rbp/session-write.ts`, shared with the roles), writes and
+  `write_audit_log` in one transaction through `prisma_app`, `safeError`, no
+  `adminPrisma` and no revalidation of the mounted page. Audit:
+  `GROUP_CREATED`, `GROUP_UPDATED`, `GROUP_DELETED`, `GROUP_CRITERIA_UPDATED`,
+  `GROUP_MEMBER_ADDED`, `GROUP_MEMBER_REMOVED`, `GROUP_MEMBERS_REFRESHED` and
+  `USER_PERMISSIONS_VIEWED`. `rbp-group-actions.test.ts` runs the real actions
+  against the local database.
+- **A migration that alters `users` in a transaction with pending deferred
+  events** (safeguard 3's constraint triggers) needs `SET CONSTRAINTS ALL
+  IMMEDIATE` first, or Postgres refuses the ALTER (`email-normalized.test.ts`).
+- **Virtual reader finding, fixed:** the kind radios were named «Estático·
+  Eliges…» with no space; the label now has a real space between its two
+  spans (`components/group-editor.tsx`).
+- **Observations, with their phase:** the role editor does not yet offer the
+  population «Un grupo» (the database and `can()` do), for a PR of its own in
+  Phase 11 after PR 2b. A dynamic group created while an HR change to someone
+  it would include is in flight can miss that person, when both refreshes run
+  before either commits (the new group is not yet visible to the HR refresh, so
+  `FOR SHARE` has no row to wait for); the next change to the person or to the
+  group puts them in. Closing it with a lock reopens a lock order against
+  safeguard 3's, so it waits for a periodic reconciliation of dynamic groups
+  (Phase 12, with the platform console's jobs). Every HR write that queues
+  people share-locks the tenant's dynamic groups (a row lock each, more WAL for
+  tenants with many groups), to measure with k6 before Phase 12.
+- **Agent review (stage 3):** `groups-view.ts` read every live member of the
+  tenant in one PostgREST request, which answers at most 1000 rows: in a tenant
+  of more than 1000 people («Todos los empleados» has one row each) a static
+  group's list came back short, and saving it would have removed the missing
+  people. It now reads only the static groups' members, by pages, counts each
+  dynamic group with `count: exact` without reading its rows, and asks the
+  names in chunks of 100 ids. Enter in the member search no longer submits the
+  editor's form; removing a member is announced, and so is the same person
+  chosen twice; after a copy or a deactivation the focus lands on the group or
+  on «Nuevo grupo» even when the list could not be read again. The criteria
+  removed are audited from what the UPDATE returned, and the preview answers an
+  error, not «Menos de 5», if its function returns no row. The refresh takes
+  `FOR SHARE` on the rows of the groups it looks at: a group being edited (its
+  row is updated first, in the same transaction as its new criteria) is waited
+  for, so a job change and a new criterion that commit together never leave a
+  membership stale (`rbp-groups.test.ts`, which fails without it); refreshes
+  never wait for each other, and an HR write never waits for the tenant's RBP
+  lock (safeguard 3). The guard on dynamic groups without criteria reads the
+  group before its members, one probe per row instead of a scan. What stays as
+  an observation, with its phase, is in #114's verification table.
+
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 
 **Status:** Accepted (temporary). Registered 2026-11-02.
@@ -10103,6 +10225,16 @@ logged: `ROLE_CREATED`, `ROLE_UPDATED`, `ROLE_DELETED`, `PERMISSION_GRANTED`,
 `PERMISSION_REVOKED`, `GRANT_CREATED` and `GRANT_REVOKED`, written by
 `write_audit_log` in the same transaction as the change. Group membership
 (`GROUP_MEMBER_ADDED`, `GROUP_MEMBER_REMOVED`) remains, with PR 2b.
+
+**Closed (2026-12-06, Phase 11 PR 2b, #114, D63):** group changes are
+logged: `GROUP_CREATED`, `GROUP_UPDATED`, `GROUP_DELETED`,
+`GROUP_CRITERIA_UPDATED`, `GROUP_MEMBER_ADDED` and `GROUP_MEMBER_REMOVED` by
+the Server Actions of «Gestionar grupos», in the same transaction as the
+change; `GROUP_MEMBERS_REFRESHED` by the database's refresh of dynamic groups
+when an HR change moves someone in or out; and `USER_PERMISSIONS_VIEWED` for
+each query of «Ver permisos de usuario». Every permission change listed above
+now leaves an entry. What the platform writes without a person (migrations,
+`adminPrisma`, the seed) has no actor and is not audited, as before.
 
 ## Known Risk — Login Audit Depends on the Client
 

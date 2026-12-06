@@ -82,12 +82,21 @@ export async function createTenant(input: CreateTenantInput) {
       `);
 
       await tx.$executeRaw(Prisma.sql`
-        INSERT INTO public.permission_groups (tenant_id, name, description, is_system)
+        INSERT INTO public.permission_groups (tenant_id, name, description, is_system, kind)
         VALUES
-          (${tid}::uuid, 'All Administrators', 'Users with HR admin access',          false),
-          -- D63: the tenant's system group, protected by safeguard 2.
-          (${tid}::uuid, 'All Employees',      'Every active employee in the tenant', true),
-          (${tid}::uuid, 'All Managers',       'Employees with direct reports',       false)
+          (${tid}::uuid, 'All Administrators', 'Users with HR admin access',          false, 'static'),
+          -- D63: the tenant's system group (dynamic, no criteria: every active
+          -- person), protected by safeguard 2; the database's refresh writes its members.
+          (${tid}::uuid, 'All Employees',      'Every active employee in the tenant', true,  'dynamic'),
+          (${tid}::uuid, 'All Managers',       'Employees with direct reports',       false, 'dynamic')
+      `);
+
+      // D63 (G7): «All Managers» is dynamic with «Tiene reportes directos».
+      await tx.$executeRaw(Prisma.sql`
+        INSERT INTO public.permission_group_criteria (tenant_id, group_id, has_direct_reports)
+        SELECT ${tid}::uuid, pg.id, true
+        FROM public.permission_groups pg
+        WHERE pg.tenant_id = ${tid}::uuid AND pg.name = 'All Managers'
       `);
 
       await tx.$executeRaw(Prisma.sql`
@@ -204,7 +213,7 @@ export async function createTenant(input: CreateTenantInput) {
         INSERT INTO public.group_members (tenant_id, group_id, user_id)
         SELECT ${tid}::uuid, pg.id, ${newUser[0].id}::uuid
         FROM public.permission_groups pg
-        WHERE pg.tenant_id = ${tid}::uuid AND pg.name IN ('All Administrators', 'All Employees')
+        WHERE pg.tenant_id = ${tid}::uuid AND pg.name = 'All Administrators'
       `);
 
       return tenant;

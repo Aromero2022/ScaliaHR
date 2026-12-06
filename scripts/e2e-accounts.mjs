@@ -256,6 +256,36 @@ async function cleanupRoles(db) {
   return { roles: removed };
 }
 
+/**
+ * D63 (PR 2b): the groups «Gestionar grupos» e2e creates, copies and edits,
+ * all named with E2E_MARK, with their members, criteria and any grant to or
+ * over them. Runs as postgres, exempt from the RBP safeguards. Their audit
+ * entries stay, as every audit entry does.
+ */
+async function cleanupGroups(db) {
+  await db.query("BEGIN");
+  let removed = 0;
+  try {
+    const { rows } = await db.query("SELECT id FROM public.permission_groups WHERE tenant_id = $1 AND name LIKE $2", [DEMO_TENANT, `%${E2E_MARK}%`]);
+    const ids = rows.map((r) => r.id);
+    removed = ids.length;
+    await db.query(
+      "DELETE FROM public.role_grants WHERE tenant_id = $1 AND (granted_group_id = ANY($2::uuid[]) OR target_group_id = ANY($2::uuid[]))",
+      [DEMO_TENANT, ids],
+    );
+    await db.query("DELETE FROM public.group_members WHERE tenant_id = $1 AND group_id = ANY($2::uuid[])", [DEMO_TENANT, ids]);
+    await db.query("DELETE FROM public.permission_group_criteria WHERE tenant_id = $1 AND group_id = ANY($2::uuid[])", [DEMO_TENANT, ids]);
+    await db.query("DELETE FROM public.permission_groups WHERE tenant_id = $1 AND id = ANY($2::uuid[])", [DEMO_TENANT, ids]);
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
+  }
+  const { rows: left } = await db.query("SELECT count(*)::int AS n FROM public.permission_groups WHERE tenant_id = $1 AND name LIKE $2", [DEMO_TENANT, `%${E2E_MARK}%`]);
+  if (left[0].n > 0) throw new Error(`the groups cleanup left ${left[0].n} group(s) behind`);
+  return { groups: removed };
+}
+
 /** Undoes the inbox and Home e2e: their requests with their log, assignments and notices, then their workflows. Runs as postgres. */
 async function cleanupInbox(db) {
   let removed = 0;
@@ -507,6 +537,7 @@ async function cleanup(db) {
     ...(await cleanupWorkflowConfig(db)),
     ...(await cleanupNotifications(db)),
     ...(await cleanupRoles(db)),
+    ...(await cleanupGroups(db)),
   };
   const { rows } = await db.query("SELECT id FROM auth.users WHERE email LIKE $1", [`%@${E2E_EMAIL_DOMAIN}`]);
   const ids = rows.map((r) => r.id);

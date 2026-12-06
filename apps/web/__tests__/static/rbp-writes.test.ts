@@ -30,7 +30,15 @@ const file = (rel: string) => {
 describe("RBP writes (D63, PR 2a)", () => {
   it("never use adminPrisma", () => {
     const offenders = files
-      .filter(({ rel }) => rel.startsWith("lib/rbp/") || rel === ACTIONS || rel === "components/role-manager.tsx" || rel === "components/role-editor.tsx")
+      .filter(
+        ({ rel }) =>
+          rel.startsWith("lib/rbp/") ||
+          rel === ACTIONS ||
+          rel.startsWith("app/(protected)/admin-center/manage-groups/") ||
+          rel.startsWith("app/(protected)/admin-center/user-permissions/") ||
+          /^components\/(role|group)-(manager|editor)\.tsx$/.test(rel) ||
+          rel === "components/user-permissions-viewer.tsx",
+      )
       .filter(({ source }) => /["']@\/lib\/db\/admin-client["']|\badminPrisma\s*[.(]/.test(source))
       .map(({ rel }) => rel);
     expect(offenders).toEqual([]);
@@ -55,6 +63,29 @@ describe("RBP writes (D63, PR 2a)", () => {
     }
     // write() takes the lock before running the change.
     expect(source).toMatch(/asSession\(scope, async \(tx\) => \{\s*await lockTenant\(tx, scope\);/);
+  });
+
+  it("of groups (PR 2b) are imported only by the group actions, and each runs in write() with its audit entry", () => {
+    const groupWrites = ["createGroup", "updateGroup", "copyGroup", "deactivateGroup"];
+    const importers = files
+      .filter(({ source }) => /from\s+["']@\/lib\/rbp\/groups["']/.test(source))
+      .filter(({ source }) => groupWrites.some((name) => new RegExp(`\\b${name}\\b`).test(source)))
+      .map(({ rel }) => rel);
+    expect(importers).toEqual(["app/(protected)/admin-center/manage-groups/actions.ts"]);
+    const source = file("lib/rbp/groups.ts");
+    const writes = moduleExports(source).functions.filter((f) => groupWrites.includes(f.name));
+    expect(writes.map((f) => f.name).sort()).toEqual([...groupWrites].sort());
+    for (const w of writes) {
+      expect(w.body, w.name).toMatch(/\bwrite\(/);
+      expect(w.body, w.name).toMatch(/\baudit\(tx, "GROUP_(CREATED|UPDATED|DELETED)"/);
+    }
+    expect(source).toMatch(/asSession\(scope, async \(tx\) => \{\s*await lockTenant\(tx, scope\);/);
+  });
+
+  it("of «Ver permisos de usuario» (PR 2b) read and audit in one transaction", () => {
+    expect(file("lib/rbp/user-permissions.ts")).toMatch(
+      /asSession\(scope, async \(tx\) => \{[\s\S]*rbp_user_permissions[\s\S]*'USER_PERMISSIONS_VIEWED'[\s\S]*\}\);/,
+    );
   });
 
   it("have a Spanish text for every rbp.* code a migration raises, and no other", () => {

@@ -22,7 +22,8 @@ describe("matchTools (D62)", () => {
     expect(ids("privacidad")).toEqual(["arco"]);
     expect(ids("flujos de aprobacion")).toEqual(["workflows"]);
     expect(ids("BITACORA")).toEqual(["audit-log"]);
-    expect(ids("rbp")).toEqual(["manage-roles"]);
+    // D63 (PR 2b): the three RBP tools share the synonym.
+    expect(ids("rbp")).toEqual(["manage-roles", "manage-groups", "user-permissions"]);
   });
 
   it("puts a name that starts with the search before one that only contains it, and both before a synonym", () => {

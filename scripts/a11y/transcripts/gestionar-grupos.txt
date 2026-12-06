@@ -1,0 +1,76 @@
+# Transcripción del lector de pantalla virtual: gestionar-grupos
+
+» lector iniciado en /admin-center/manage-groups
+  document
+» siguiente región: principal
+  main
+» siguiente título
+  heading, Grupos de permiso, level 1
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Quién forma cada grupo: personas elegidas o criterios que se actualizan solos.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  heading, Grupos de permiso (3), level 2
+» siguiente elemento
+  button, + Nuevo grupo
+» siguiente elemento
+  list
+» siguiente elemento
+  listitem, level 1, position 1, set size 3
+» siguiente elemento
+  button, All Administrators Estático Users with HR admin access 3 miembros, not expanded
+» siguiente elemento
+  All Administrators
+» siguiente elemento
+  Estático
+» siguiente elemento
+  Users with HR admin access
+» siguiente elemento
+  3 miembros
+» siguiente elemento
+  end of button, All Administrators Estático Users with HR admin access 3 miembros, not expanded
+» siguiente elemento
+  end of listitem, level 1, position 1, set size 3
+» siguiente elemento
+  listitem, level 1, position 2, set size 3
+» siguiente elemento
+  button, All Employees Dinámico Del sistema Every active employee in the tenant 25 miembros, not expanded
+» activar
+  (nada)
+» siguiente elemento
+  All Employees
+» siguiente elemento
+  Dinámico
+» siguiente elemento
+  Del sistema
+» siguiente elemento
+  Every active employee in the tenant
+» siguiente elemento
+  25 miembros
+» siguiente elemento
+  end of button, All Employees Dinámico Del sistema Every active employee in the tenant 25 miembros, 1 control, expanded
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  «Todos los empleados» lo mantiene el sistema: no se edita ni se desactiva.
+» Enter
+  button, + Nuevo grupo
+  heading, Nuevo grupo, level 2
+» Enter: modo de foco en el campo
+  radio, Estático · Eliges a las personas una por una., checked, position 1, set size 2
+» ArrowRight
+  radio, Dinámico · Las personas entran y salen solas según sus criterios., not checked, position 2, set size 2
+» Enter: modo de foco en el campo
+  checkbox, Sales, not checked
+» Space
+  (nada)
+» Enter
+  button, Calcular miembros
+» vista previa
+  polite: 5 personas cumplen los criterios.
+» Enter
+  button, Cancelar
+  button, + Nuevo grupo

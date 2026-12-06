@@ -1,0 +1,86 @@
+# Transcripción del lector de pantalla virtual: ver-permisos-usuario
+
+» lector iniciado en /admin-center/user-permissions
+  document
+» siguiente región: principal
+  main
+» siguiente título
+  heading, Permisos de usuario, level 1
+» Enter: modo de foco en el campo
+  combobox, Persona, has popup listbox, not expanded, autocomplete in list, 1 control
+» resultados de la búsqueda
+  (nada)
+» ArrowDown
+  (nada)
+» Enter
+  button, Cambiar Gabriela Morales
+» Enter
+  button, Ver permisos
+» resultados
+  heading, Permisos de Gabriela Morales, level 2
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  9 permisos
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  table, Permisos de Gabriela Morales
+» siguiente elemento
+  rowgroup
+» siguiente elemento
+  row, Permiso Rol Grupo Sobre quién Módulo
+» siguiente elemento
+  columnheader, Permiso
+» siguiente elemento
+  columnheader, Rol
+» siguiente elemento
+  columnheader, Grupo
+» siguiente elemento
+  columnheader, Sobre quién
+» siguiente elemento
+  columnheader, Módulo
+» siguiente elemento
+  end of row, Permiso Rol Grupo Sobre quién Módulo
+» siguiente elemento
+  end of rowgroup
+» siguiente elemento
+  rowgroup
+» siguiente elemento
+  row, Ver el organigrama Employee (Self-Service) All Employees Uno mismo Activo
+» siguiente elemento
+  cell, Ver el organigrama
+» siguiente elemento
+  Ver el organigrama
+» siguiente elemento
+  end of cell, Ver el organigrama
+» siguiente elemento
+  cell, Employee (Self-Service)
+» siguiente elemento
+  Employee (Self-Service)
+» siguiente elemento
+  end of cell, Employee (Self-Service)
+» siguiente elemento
+  cell, All Employees
+» siguiente elemento
+  All Employees
+» siguiente elemento
+  end of cell, All Employees
+» siguiente elemento
+  cell, Uno mismo
+» siguiente elemento
+  Uno mismo
+» siguiente elemento
+  end of cell, Uno mismo
+» siguiente elemento
+  cell, Activo
+» siguiente elemento
+  Activo
+» siguiente elemento
+  end of cell, Activo
+» siguiente elemento
+  end of row, Ver el organigrama Employee (Self-Service) All Employees Uno mismo Activo
+» siguiente elemento
+  row, Ver el perfil propio Employee (Self-Service) All Employees Uno mismo Activo
+» siguiente elemento
+  cell, Ver el perfil propio

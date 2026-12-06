@@ -55,6 +55,7 @@ model Tenant {
   notification_preferences   notification_preferences[]
   object_definitions         ObjectDefinition[]
   performance_goals          PerformanceGoal[]
+  permission_group_criteria  permission_group_criteria[]
   permission_groups          PermissionGroup[]
   permission_roles           PermissionRole[]
   positions                  Position[]
@@ -116,6 +117,7 @@ model User {
   notification_outbox                                                                           notification_outbox[]
   notification_preferences                                                                      notification_preferences[]
   performance_goals                                                                             PerformanceGoal[]
+  permission_group_criteria                                                                     permission_group_criteria[]
   permission_groups                                                                             PermissionGroup[]
   permission_roles                                                                              PermissionRole[]
   role_grants                                                                                   role_grants[]
@@ -148,26 +150,27 @@ model User {
 }
 
 model Department {
-  id                 String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenant_id          String               @db.Uuid
-  name               String
-  code               String?
-  parent_id          String?              @db.Uuid
-  cost_center        String?
-  created_at         DateTime             @default(now()) @db.Timestamptz(6)
-  updated_at         DateTime             @default(now()) @updatedAt @db.Timestamptz(6)
-  legal_entity_id    String?              @db.Uuid
-  business_unit_id   String?              @db.Uuid
-  location_id        String?              @db.Uuid
-  business_units     business_units?      @relation(fields: [tenant_id, business_unit_id], references: [tenant_id, id], onDelete: SetNull, onUpdate: NoAction, map: "departments_business_unit_id_fkey")
-  legal_entities     legal_entities?      @relation(fields: [tenant_id, legal_entity_id], references: [tenant_id, id], onDelete: SetNull, onUpdate: NoAction, map: "departments_legal_entity_id_fkey")
-  locations          locations?           @relation(fields: [tenant_id, location_id], references: [tenant_id, id], onDelete: SetNull, onUpdate: NoAction, map: "departments_location_id_fkey")
-  departments        Department?          @relation("departmentsTodepartments", fields: [tenant_id, parent_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "departments_parent_id_fkey")
-  other_departments  Department[]         @relation("departmentsTodepartments")
-  tenant             Tenant               @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  ec_job_information ec_job_information[]
-  positions          Position[]
-  users              User[]
+  id                        String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id                 String                      @db.Uuid
+  name                      String
+  code                      String?
+  parent_id                 String?                     @db.Uuid
+  cost_center               String?
+  created_at                DateTime                    @default(now()) @db.Timestamptz(6)
+  updated_at                DateTime                    @default(now()) @updatedAt @db.Timestamptz(6)
+  legal_entity_id           String?                     @db.Uuid
+  business_unit_id          String?                     @db.Uuid
+  location_id               String?                     @db.Uuid
+  business_units            business_units?             @relation(fields: [tenant_id, business_unit_id], references: [tenant_id, id], onDelete: SetNull, onUpdate: NoAction, map: "departments_business_unit_id_fkey")
+  legal_entities            legal_entities?             @relation(fields: [tenant_id, legal_entity_id], references: [tenant_id, id], onDelete: SetNull, onUpdate: NoAction, map: "departments_legal_entity_id_fkey")
+  locations                 locations?                  @relation(fields: [tenant_id, location_id], references: [tenant_id, id], onDelete: SetNull, onUpdate: NoAction, map: "departments_location_id_fkey")
+  departments               Department?                 @relation("departmentsTodepartments", fields: [tenant_id, parent_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "departments_parent_id_fkey")
+  other_departments         Department[]                @relation("departmentsTodepartments")
+  tenant                    Tenant                      @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  ec_job_information        ec_job_information[]
+  permission_group_criteria permission_group_criteria[]
+  positions                 Position[]
+  users                     User[]
 
   @@unique([tenant_id, code])
   @@unique([tenant_id, id])
@@ -247,25 +250,26 @@ model JobClassification {
 }
 
 model Position {
-  id                    String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenant_id             String               @db.Uuid
-  position_code         String
-  title                 String
-  fte                   Float                @default(1.0)
-  is_vacant             Boolean              @default(true)
-  department_id         String?              @db.Uuid
-  job_classification_id String?              @db.Uuid
-  parent_position_id    String?              @db.Uuid
-  created_at            DateTime             @default(now()) @db.Timestamptz(6)
-  updated_at            DateTime             @default(now()) @updatedAt @db.Timestamptz(6)
-  ec_job_information    ec_job_information[]
-  job_informations      JobInformation[]
-  departments           Department?          @relation(fields: [tenant_id, department_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "positions_department_id_fkey")
-  job_classifications   JobClassification?   @relation(fields: [tenant_id, job_classification_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "positions_job_classification_id_fkey")
-  positions             Position?            @relation("positionsTopositions", fields: [tenant_id, parent_position_id], references: [tenant_id, id], onDelete: SetNull, onUpdate: NoAction, map: "positions_parent_position_id_fkey")
-  other_positions       Position[]           @relation("positionsTopositions")
-  tenant                Tenant               @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  users                 User[]
+  id                        String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id                 String                      @db.Uuid
+  position_code             String
+  title                     String
+  fte                       Float                       @default(1.0)
+  is_vacant                 Boolean                     @default(true)
+  department_id             String?                     @db.Uuid
+  job_classification_id     String?                     @db.Uuid
+  parent_position_id        String?                     @db.Uuid
+  created_at                DateTime                    @default(now()) @db.Timestamptz(6)
+  updated_at                DateTime                    @default(now()) @updatedAt @db.Timestamptz(6)
+  ec_job_information        ec_job_information[]
+  job_informations          JobInformation[]
+  permission_group_criteria permission_group_criteria[]
+  departments               Department?                 @relation(fields: [tenant_id, department_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "positions_department_id_fkey")
+  job_classifications       JobClassification?          @relation(fields: [tenant_id, job_classification_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "positions_job_classification_id_fkey")
+  positions                 Position?                   @relation("positionsTopositions", fields: [tenant_id, parent_position_id], references: [tenant_id, id], onDelete: SetNull, onUpdate: NoAction, map: "positions_parent_position_id_fkey")
+  other_positions           Position[]                  @relation("positionsTopositions")
+  tenant                    Tenant                      @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                     User[]
 
   @@unique([tenant_id, position_code])
   @@unique([tenant_id, id])
@@ -529,21 +533,24 @@ model EmployeeSkill {
 }
 
 model PermissionGroup {
-  id                         String                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenant_id                  String                       @db.Uuid
-  name                       String
-  description                String?
-  created_at                 DateTime                     @default(now()) @db.Timestamptz(6)
-  updated_at                 DateTime                     @default(now()) @updatedAt @db.Timestamptz(6)
-  deleted_at                 DateTime?                    @db.Timestamptz(6)
-  deleted_by                 String?                      @db.Uuid
-  is_system                  Boolean                      @default(false)
-  group_members              group_members[]
-  users                      User?                        @relation(fields: [tenant_id, deleted_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "permission_groups_deleted_by_fkey")
-  tenant                     Tenant                       @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  role_grants                role_grants[]
-  workflow_step_participants workflow_step_participants[]
-  workflow_steps             workflow_steps[]
+  id                                                                   String                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id                                                            String                       @db.Uuid
+  name                                                                 String
+  description                                                          String?
+  created_at                                                           DateTime                     @default(now()) @db.Timestamptz(6)
+  updated_at                                                           DateTime                     @default(now()) @updatedAt @db.Timestamptz(6)
+  deleted_at                                                           DateTime?                    @db.Timestamptz(6)
+  deleted_by                                                           String?                      @db.Uuid
+  is_system                                                            Boolean                      @default(false)
+  kind                                                                 rbp_group_kind               @default(static)
+  group_members                                                        group_members[]
+  permission_group_criteria                                            permission_group_criteria[]
+  users                                                                User?                        @relation(fields: [tenant_id, deleted_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "permission_groups_deleted_by_fkey")
+  tenant                                                               Tenant                       @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  role_grants                                                          role_grants[]
+  role_grants_role_grants_tenant_id_target_group_idTopermission_groups role_grants[]                @relation("role_grants_tenant_id_target_group_idTopermission_groups")
+  workflow_step_participants                                           workflow_step_participants[]
+  workflow_steps                                                       workflow_steps[]
 
   @@unique([tenant_id, id])
   @@index([tenant_id], map: "idx_permission_groups_tenant")
@@ -1350,17 +1357,18 @@ model ec_personal_information {
 
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model group_members {
-  id                                              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenant_id                                       String          @db.Uuid
-  group_id                                        String          @db.Uuid
-  user_id                                         String          @db.Uuid
-  created_at                                      DateTime        @default(now()) @db.Timestamptz(6)
-  deleted_at                                      DateTime?       @db.Timestamptz(6)
-  deleted_by                                      String?         @db.Uuid
-  users_group_members_tenant_id_deleted_byTousers User?           @relation("group_members_tenant_id_deleted_byTousers", fields: [tenant_id, deleted_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "group_members_deleted_by_fkey")
-  permission_groups                               PermissionGroup @relation(fields: [tenant_id, group_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "group_members_group_id_fkey")
-  tenants                                         Tenant          @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  users                                           User            @relation(fields: [tenant_id, user_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "group_members_user_id_fkey")
+  id                                              String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id                                       String            @db.Uuid
+  group_id                                        String            @db.Uuid
+  user_id                                         String            @db.Uuid
+  created_at                                      DateTime          @default(now()) @db.Timestamptz(6)
+  deleted_at                                      DateTime?         @db.Timestamptz(6)
+  deleted_by                                      String?           @db.Uuid
+  source                                          rbp_member_source @default(manual)
+  users_group_members_tenant_id_deleted_byTousers User?             @relation("group_members_tenant_id_deleted_byTousers", fields: [tenant_id, deleted_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "group_members_deleted_by_fkey")
+  permission_groups                               PermissionGroup   @relation(fields: [tenant_id, group_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "group_members_group_id_fkey")
+  tenants                                         Tenant            @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                                           User              @relation(fields: [tenant_id, user_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "group_members_user_id_fkey")
 
   @@index([group_id], map: "idx_group_members_group")
   @@index([tenant_id], map: "idx_group_members_tenant")
@@ -1373,17 +1381,18 @@ model group_members {
 
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model legal_entities {
-  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenant_id      String           @db.Uuid
-  code           String
-  name           String
-  country        String           @default("MX")
-  rfc            String?
-  created_at     DateTime         @default(now()) @db.Timestamptz(6)
-  updated_at     DateTime         @default(now()) @db.Timestamptz(6)
-  business_units business_units[]
-  departments    Department[]
-  tenants        Tenant           @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  id                        String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id                 String                      @db.Uuid
+  code                      String
+  name                      String
+  country                   String                      @default("MX")
+  rfc                       String?
+  created_at                DateTime                    @default(now()) @db.Timestamptz(6)
+  updated_at                DateTime                    @default(now()) @db.Timestamptz(6)
+  business_units            business_units[]
+  departments               Department[]
+  tenants                   Tenant                      @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  permission_group_criteria permission_group_criteria[]
 
   @@unique([tenant_id, code])
   @@unique([tenant_id, id])
@@ -1423,21 +1432,22 @@ model lms_user_map {
 
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model locations {
-  id                 String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenant_id          String               @db.Uuid
-  code               String
-  name               String
-  address            String?
-  city               String?
-  state              String?
-  country            String               @default("MX")
-  postal_code        String?
-  timezone           String               @default("America/Mexico_City")
-  created_at         DateTime             @default(now()) @db.Timestamptz(6)
-  updated_at         DateTime             @default(now()) @db.Timestamptz(6)
-  departments        Department[]
-  ec_job_information ec_job_information[]
-  tenants            Tenant               @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  id                        String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id                 String                      @db.Uuid
+  code                      String
+  name                      String
+  address                   String?
+  city                      String?
+  state                     String?
+  country                   String                      @default("MX")
+  postal_code               String?
+  timezone                  String                      @default("America/Mexico_City")
+  created_at                DateTime                    @default(now()) @db.Timestamptz(6)
+  updated_at                DateTime                    @default(now()) @db.Timestamptz(6)
+  departments               Department[]
+  ec_job_information        ec_job_information[]
+  tenants                   Tenant                      @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  permission_group_criteria permission_group_criteria[]
 
   @@unique([tenant_id, code])
   @@unique([tenant_id, id])
@@ -1462,25 +1472,28 @@ model rate_limits {
 
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model role_grants {
-  id                String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenant_id         String                 @db.Uuid
-  role_id           String                 @db.Uuid
-  granted_group_id  String                 @db.Uuid
-  target_population target_population_type @default(self)
-  created_at        DateTime               @default(now()) @db.Timestamptz(6)
-  updated_at        DateTime               @default(now()) @db.Timestamptz(6)
-  deleted_at        DateTime?              @db.Timestamptz(6)
-  deleted_by        String?                @db.Uuid
-  users             User?                  @relation(fields: [tenant_id, deleted_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "role_grants_deleted_by_fkey")
-  permission_groups PermissionGroup        @relation(fields: [tenant_id, granted_group_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "role_grants_granted_group_id_fkey")
-  permission_roles  PermissionRole         @relation(fields: [tenant_id, role_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "role_grants_role_id_fkey")
-  tenants           Tenant                 @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  id                                                                         String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id                                                                  String                 @db.Uuid
+  role_id                                                                    String                 @db.Uuid
+  granted_group_id                                                           String                 @db.Uuid
+  target_population                                                          target_population_type @default(self)
+  created_at                                                                 DateTime               @default(now()) @db.Timestamptz(6)
+  updated_at                                                                 DateTime               @default(now()) @db.Timestamptz(6)
+  deleted_at                                                                 DateTime?              @db.Timestamptz(6)
+  deleted_by                                                                 String?                @db.Uuid
+  target_group_id                                                            String?                @db.Uuid
+  users                                                                      User?                  @relation(fields: [tenant_id, deleted_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "role_grants_deleted_by_fkey")
+  permission_groups                                                          PermissionGroup        @relation(fields: [tenant_id, granted_group_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "role_grants_granted_group_id_fkey")
+  permission_roles                                                           PermissionRole         @relation(fields: [tenant_id, role_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "role_grants_role_id_fkey")
+  permission_groups_role_grants_tenant_id_target_group_idTopermission_groups PermissionGroup?       @relation("role_grants_tenant_id_target_group_idTopermission_groups", fields: [tenant_id, target_group_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "role_grants_target_group_fkey")
+  tenants                                                                    Tenant                 @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([role_id], map: "idx_role_grants_role")
   @@index([tenant_id], map: "idx_role_grants_tenant")
   @@index([tenant_id, granted_group_id], map: "idx_role_grants_tenant_id_granted_group_id_fk")
   @@index([tenant_id, role_id], map: "idx_role_grants_tenant_id_role_id_fk")
   @@index([tenant_id, deleted_by], map: "idx_role_grants_deleted_by")
+  @@index([tenant_id, target_group_id], map: "idx_role_grants_tenant_id_target_group_id_fk")
   @@schema("public")
 }
 
@@ -1772,6 +1785,38 @@ model rbp_permission_catalog {
   @@schema("public")
 }
 
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model permission_group_criteria {
+  id                 String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id          String          @db.Uuid
+  group_id           String          @db.Uuid
+  department_id      String?         @db.Uuid
+  location_id        String?         @db.Uuid
+  position_id        String?         @db.Uuid
+  legal_entity_id    String?         @db.Uuid
+  has_direct_reports Boolean?
+  created_at         DateTime        @default(now()) @db.Timestamptz(6)
+  deleted_at         DateTime?       @db.Timestamptz(6)
+  deleted_by         String?         @db.Uuid
+  users              User?           @relation(fields: [tenant_id, deleted_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "permission_group_criteria_deleted_by_fkey")
+  departments        Department?     @relation(fields: [tenant_id, department_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "permission_group_criteria_department_fkey")
+  permission_groups  PermissionGroup @relation(fields: [tenant_id, group_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "permission_group_criteria_group_fkey")
+  legal_entities     legal_entities? @relation(fields: [tenant_id, legal_entity_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "permission_group_criteria_legal_entity_fkey")
+  locations          locations?      @relation(fields: [tenant_id, location_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "permission_group_criteria_location_fkey")
+  positions          Position?       @relation(fields: [tenant_id, position_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "permission_group_criteria_position_fkey")
+  tenants            Tenant          @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([tenant_id, id])
+  @@index([tenant_id, deleted_by], map: "idx_permission_group_criteria_deleted_by")
+  @@index([tenant_id, department_id], map: "idx_permission_group_criteria_department")
+  @@index([tenant_id, group_id], map: "idx_permission_group_criteria_group")
+  @@index([tenant_id, legal_entity_id], map: "idx_permission_group_criteria_legal_entity")
+  @@index([tenant_id, location_id], map: "idx_permission_group_criteria_location")
+  @@index([tenant_id, position_id], map: "idx_permission_group_criteria_position")
+  @@schema("public")
+}
+
 enum EmployeeStatus {
   ACTIVE
   INACTIVE
@@ -1955,6 +2000,7 @@ enum target_population_type {
   direct_reports
   self
   all_reports
+  group
 
   @@schema("public")
 }
@@ -2026,6 +2072,20 @@ enum workflow_assignment_kind {
   approver
   contributor
   cc
+
+  @@schema("public")
+}
+
+enum rbp_group_kind {
+  static
+  dynamic
+
+  @@schema("public")
+}
+
+enum rbp_member_source {
+  manual
+  criteria
 
   @@schema("public")
 }

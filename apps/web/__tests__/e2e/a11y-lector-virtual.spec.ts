@@ -330,6 +330,80 @@ test.describe("lector virtual: administración", () => {
       saidOnce(reader, warning);
     });
   });
+
+  test("/admin-center/manage-groups: la lista, «Todos los empleados» y el editor dinámico con su vista previa (D63, PR 2b)", async ({ page }) => {
+    const main = page.getByRole("main");
+    await walk(page, "gestionar-grupos", "/admin-center/manage-groups", 1280, async (reader) => {
+      expect(await reader.perform("moveToNextMain", "siguiente región: principal")).toEqual(["main"]);
+      expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Grupos de permiso, level 1"]);
+      expect(await reader.nextUntil(/^heading, Grupos de permiso \(/)).toMatch(/^heading, Grupos de permiso \(\d+\), level 2$/);
+      expect(await reader.nextUntil(/^button, \+ Nuevo grupo/)).toBe("button, + Nuevo grupo");
+
+      // Each group is a disclosure named by its content: name, kind, badge, description and members, collapsed.
+      const all = await reader.nextUntil(/^button, All Employees /);
+      expect(all).toMatch(/^button, All Employees Dinámico Del sistema .* \d+ miembros, not expanded/);
+      await reader.act();
+      await expect(main.getByRole("button", { name: /^All Employees / })).toHaveAttribute("aria-expanded", "true");
+      // «Todos los empleados» says why it has no actions.
+      const mark = reader.mark();
+      await reader.nextUntil(/lo mantiene el sistema/);
+      expect(controls(reader.saidSince(mark)).filter((p) => /^button, (Editar|Copiar|Desactivar): All Employees$/.test(p))).toHaveLength(0);
+
+      // The editor: its heading takes the focus; the kind is a radio group; the preview's count is said once.
+      await main.getByRole("button", { name: "+ Nuevo grupo" }).focus();
+      expect(await reader.press("Enter")).toContain("heading, Nuevo grupo, level 2");
+      const dynamic = main.getByRole("radio", { name: /^Dinámico/ });
+      expect((await reader.focusMode(main.getByRole("radio", { name: /^Estático/ }))).join(" ")).toMatch(
+        /radio, Estático · Eliges a las personas una por una\., checked, position 1, set size 2/,
+      );
+      const moved = await reader.press("ArrowRight");
+      await expect(dynamic).toBeChecked();
+      // The reader says the radio as the focus reaches it, a moment before the browser checks it: its state is the DOM's.
+      expect(moved.join(" ")).toMatch(/radio, Dinámico · Las personas entran y salen solas según sus criterios\., (not )?checked, position 2, set size 2/);
+      const sales = main.getByRole("checkbox", { name: "Sales", exact: true });
+      expect((await reader.focusMode(sales)).join(" ")).toMatch(/checkbox, Sales, not checked/);
+      await reader.press("Space");
+      await expect(sales).toBeChecked();
+      await main.getByRole("button", { name: "Calcular miembros" }).focus();
+      const pressed = await reader.press("Enter");
+      await expect(main).toContainText("5 personas cumplen los criterios.");
+      const counted = [...pressed, ...(await reader.take("vista previa"))];
+      expect(counted.filter((p) => p === "polite: 5 personas cumplen los criterios."), "the count, said once").toHaveLength(1);
+      await shot(page, "gestionar-grupos-vista-previa");
+
+      // Cancel: back to the list, on «+ Nuevo grupo».
+      await main.getByRole("button", { name: "Cancelar" }).focus();
+      expect(await reader.press("Enter")).toContain("button, + Nuevo grupo");
+    });
+  });
+
+  test("/admin-center/user-permissions: elegir a una persona y oír sus permisos (D63, PR 2b)", async ({ page }) => {
+    const main = page.getByRole("main");
+    await walk(page, "ver-permisos-usuario", "/admin-center/user-permissions", 1280, async (reader) => {
+      expect(await reader.perform("moveToNextMain", "siguiente región: principal")).toEqual(["main"]);
+      expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Permisos de usuario, level 1"]);
+      const search = main.getByRole("combobox", { name: "Persona" });
+      expect((await reader.focusMode(search)).join(" ")).toMatch(/combobox, Persona/);
+      await page.keyboard.type("Gabriela");
+      await expect(main.getByRole("option", { name: /^Gabriela Morales/ })).toBeVisible({ timeout: 10_000 });
+      await reader.take("resultados de la búsqueda");
+      await reader.press("ArrowDown");
+      await reader.press("Enter");
+      await main.getByRole("button", { name: "Ver permisos" }).focus();
+      // The results' heading takes the focus once the answer arrives, and is said with the person's name.
+      const pressed = await reader.press("Enter");
+      await expect(main.getByRole("heading", { level: 2, name: /^Permisos de Gabriela Morales/ })).toBeFocused({ timeout: 15_000 });
+      const shown = [...pressed, ...(await reader.take("resultados"))];
+      expect(shown.join(" | ")).toMatch(/heading, Permisos de Gabriela Morales, level 2/);
+      // The table: its name, then the column headers, then each permission with role, group, population and module.
+      expect(await reader.nextUntil(/^table, Permisos de Gabriela Morales/)).toMatch(/^table, Permisos de Gabriela Morales/);
+      const mark = reader.mark();
+      await reader.nextUntil(/^cell, Ver el perfil propio/);
+      const said = reader.saidSince(mark);
+      for (const header of ["Permiso", "Rol", "Grupo", "Sobre quién", "Módulo"]) expect(said).toContain(`columnheader, ${header}`);
+      await shot(page, "ver-permisos-usuario");
+    });
+  });
 });
 
 test.describe("lector virtual: aprobar como Sofía Méndez", () => {

@@ -59,6 +59,8 @@ const PAGES: Record<string, () => Promise<{ default: unknown }>> = {
   "rate-limits": () => import("@/app/(protected)/admin-center/rate-limits/page"),
   "system-configuration": () => import("@/app/(protected)/admin-center/system-configuration/page"),
   "manage-roles": () => import("@/app/(protected)/admin-center/manage-roles/page"),
+  "manage-groups": () => import("@/app/(protected)/admin-center/manage-groups/page"),
+  "user-permissions": () => import("@/app/(protected)/admin-center/user-permissions/page"),
   "audit-log": () => import("@/app/(protected)/admin-center/audit-log/page"),
   arco: () => import("@/app/(protected)/admin-center/arco/page"),
   workflows: () => import("@/app/(protected)/admin-center/workflows/page"),
