@@ -315,6 +315,8 @@ FROM (
     ('admin_center.access', 'view'), ('arco.manage', 'view'),
     ('admin.manage_roles', 'edit'), ('admin.manage_config', 'edit'), ('admin.view_audit_logs', 'view'),
     ('ec.manage_employees', 'view'), ('ec.manage_employees', 'edit'), ('ec.view_compensation', 'view'),
+    ('ec.manage_compensation', 'edit'), ('admin.view_user_permissions', 'view'),
+    ('admin.manage_permission_groups', 'edit'),
     ('ec.manage_positions', 'edit'), ('ec.manage_org_structure', 'edit'),
     ('pmgm.manage_goal_plans', 'edit'), ('sdm.manage_succession', 'edit'),
     ('tih.ontology', 'view'), ('tih.ontology', 'edit'),

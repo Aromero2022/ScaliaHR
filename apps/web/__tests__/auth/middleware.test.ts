@@ -88,6 +88,16 @@ describe("middleware MFA policy", () => {
     expect((await visit("/dashboard"))?.pathname).toBe("/mfa/enroll");
   });
 
+  it("asks aal2 everywhere of whoever holds an administrator permission, by rbp_admin (D63, G4)", async () => {
+    session({ ...base, app_role: "employee", rbp_admin: true });
+    expect((await visit("/dashboard"))?.pathname).toBe("/mfa/enroll");
+  });
+
+  it("lets an owner without an administrator permission reach /dashboard at aal1 (D63, G4)", async () => {
+    session({ ...base, app_role: "owner", rbp_admin: false });
+    expect(await visit("/dashboard")).toBeNull();
+  });
+
   it("requires aal2 on /admin-center for any role", async () => {
     session({ ...base, app_role: "employee" }, "aal2");
     const to = await visit("/admin-center/manage-roles");

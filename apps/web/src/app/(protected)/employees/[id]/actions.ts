@@ -198,8 +198,8 @@ export async function createCompensationChange(
   const ctx = await getActorContext();
   if (typeof ctx === "string") return { success: false, error: ctx };
 
-  const { allowed } = await can(ctx.actorId, "ec.manage_employees", "edit", parsed.data.userId);
-  if (!allowed) return { success: false, error: "Sin permiso para gestionar empleados" };
+  const { allowed } = await can(ctx.actorId, "ec.manage_compensation", "edit", parsed.data.userId);
+  if (!allowed) return { success: false, error: "Sin permiso para gestionar sueldos" };
 
   const { userId, startDate, baseSalary, currency, payFrequency, bonusTargetPct, payGroup, eventReason } = parsed.data;
 

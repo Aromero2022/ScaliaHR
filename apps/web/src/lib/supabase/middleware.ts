@@ -1,6 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { appRoleFromClaims, aalFromClaims, mfaStepFor, requiresAal2 } from "@/lib/auth/mfa-policy";
+import { rbpAdminFromClaims, aalFromClaims, mfaStepFor, requiresAal2 } from "@/lib/auth/mfa-policy";
 import { COMPANY_CODE_COOKIE, requestedTenant, tenantAccessAllowed, tenantNotFound } from "@/lib/tenant/host";
 import { REQUEST_ID_HEADER, TENANT_ID_HEADER } from "@/lib/log/request-context";
 import { tenantAccessCache, tenantAccessKey } from "@/lib/tenant/access-cache";
@@ -93,7 +93,7 @@ export async function updateSession(request: NextRequest) {
       }
     }
 
-    if (claims && requiresAal2(pathname, appRoleFromClaims(claims)) && aalFromClaims(claims) !== "aal2") {
+    if (claims && requiresAal2(pathname, rbpAdminFromClaims(claims)) && aalFromClaims(claims) !== "aal2") {
       const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
       const url = request.nextUrl.clone();
       url.pathname = mfaStepFor(aal?.nextLevel);
