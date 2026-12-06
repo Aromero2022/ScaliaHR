@@ -171,7 +171,7 @@ describe("real can() — link-owner on demo tenant", () => {
        FROM public.role_grants rg
        JOIN public.permission_roles pr ON pr.id = rg.role_id AND pr.tenant_id = rg.tenant_id
        WHERE rg.tenant_id = $1::uuid AND lower(pr.name) = 'owner'
-       ON CONFLICT (group_id, user_id) DO NOTHING`,
+       ON CONFLICT (group_id, user_id) WHERE deleted_at IS NULL DO NOTHING`,
       [DEMO_TENANT, userId],
     );
 

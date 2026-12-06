@@ -25,20 +25,20 @@ const TABLES = ["group_members", "permission_groups", "permission_roles", "role_
 
 /** What prisma_app may write, by table and privilege (columns sorted). */
 const EXPECTED: Record<(typeof TABLES)[number], { INSERT: string[]; UPDATE: string[] }> = {
-  group_members: { INSERT: ["group_id", "id", "tenant_id", "user_id"], UPDATE: [] },
+  group_members: { INSERT: ["group_id", "id", "tenant_id", "user_id"], UPDATE: ["deleted_at"] },
   permission_groups: {
     INSERT: ["description", "id", "name", "tenant_id", "updated_at"],
-    UPDATE: ["description", "name", "updated_at"],
+    UPDATE: ["deleted_at", "description", "name", "updated_at"],
   },
   permission_roles: {
     INSERT: ["description", "id", "name", "tenant_id", "updated_at"],
-    UPDATE: ["description", "name", "updated_at"],
+    UPDATE: ["deleted_at", "description", "name", "updated_at"],
   },
   role_grants: {
     INSERT: ["granted_group_id", "id", "role_id", "target_population", "tenant_id", "updated_at"],
-    UPDATE: [],
+    UPDATE: ["deleted_at"],
   },
-  role_permissions: { INSERT: ["action", "field_key", "id", "permission_key", "role_id", "tenant_id"], UPDATE: [] },
+  role_permissions: { INSERT: ["action", "field_key", "id", "permission_key", "role_id", "tenant_id"], UPDATE: ["deleted_at"] },
 };
 
 beforeAll(async () => {
