@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
+import { setModules } from "./helpers/modules";
 
 /**
  * D63, Phase 11 PR 2b: static and dynamic groups, against the local database.
@@ -771,7 +772,7 @@ describe("rbp_user_permissions (View User Permission)", () => {
 
   it("returns, for each person of the tenant, exactly the pairs where can() says yes", async () => {
     // A module turned off: its keys come back with module_active = false, and can() says no.
-    await db.query("UPDATE public.tenants SET is_tih_active = false WHERE id = $1", [tenant.id]);
+    await setModules(db, tenant.id, { tih: false });
     // A wider matrix than the seeded roles: a permission on one field only, and a
     // grant to the population «Un grupo» (the managers' group), held by the employee.
     const fieldRole = await world.createCustomRole(tenant.id, [], "self");
@@ -850,7 +851,7 @@ describe("rbp_user_permissions (View User Permission)", () => {
       expect(employeeFieldSeen, "field-scoped row listed").toBe(true);
       expect(employeeGroupGrantSeen, "«Un grupo» grant listed").toBe(true);
     } finally {
-      await db.query("UPDATE public.tenants SET is_tih_active = true WHERE id = $1", [tenant.id]);
+      await setModules(db, tenant.id, { tih: true });
     }
   });
 });

@@ -156,12 +156,28 @@ async function createAccounts(supabaseUrl, serviceKey, emails) {
 }
 
 async function seedTenant(db, supabaseUrl, serviceKey, spec) {
-  const { rows } = await db.query(
-    `INSERT INTO public.tenants (name, slug, is_ec_active, is_pmgm_active, is_tih_active)
-     VALUES ($1, $2, true, true, true) RETURNING id`,
-    [spec.name, spec.slug],
+  // D64: the modules are licensed in tenant_modules (EC comes with the tenant)
+  // and is_*_active is derived from it. D56 runs this harness against main's
+  // database too, which may not have tenant_modules yet: there the flags are
+  // still written directly.
+  const { rows: [{ licensing }] } = await db.query(
+    "SELECT to_regclass('public.tenant_modules') IS NOT NULL AS licensing",
   );
+  const { rows } = licensing
+    ? await db.query(`INSERT INTO public.tenants (name, slug) VALUES ($1, $2) RETURNING id`, [spec.name, spec.slug])
+    : await db.query(
+        `INSERT INTO public.tenants (name, slug, is_ec_active, is_pmgm_active, is_tih_active)
+         VALUES ($1, $2, true, true, true) RETURNING id`,
+        [spec.name, spec.slug],
+      );
   const tenantId = rows[0].id;
+  if (licensing) {
+    await db.query(
+      `INSERT INTO public.tenant_modules (tenant_id, module)
+       SELECT $1, m::public.tenant_module FROM unnest(ARRAY['pmgm', 'tih']) AS m`,
+      [tenantId],
+    );
+  }
   const employeesGroup = await cloneRbp(db, tenantId);
   const emails = Array.from({ length: spec.users }, (_, i) => `${spec.slug}-${i + 1}@${LOAD_EMAIL_DOMAIN}`);
   const authIds = await createAccounts(supabaseUrl, serviceKey, emails);

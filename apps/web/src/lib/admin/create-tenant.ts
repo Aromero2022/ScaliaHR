@@ -36,17 +36,33 @@ export async function createTenant(input: CreateTenantInput) {
         throw new Error("__USER_ALREADY_IN_TENANT__");
       }
 
+      // D64: is_*_active is derived from tenant_modules. Creating the tenant
+      // licenses EC (the base module); the platform licenses the rest here,
+      // each module enabled, with LICENSE_CHANGED as the platform's entry.
       const tenant = await tx.tenant.create({
-        data: {
-          name,
-          slug,
-          domain: rfc || null,
-          is_ec_active: modules.employee_central,
-          is_rcm_active: modules.recruiting,
-          is_pmgm_active: modules.performance,
-          is_lms_active: modules.lms,
-        },
+        data: { name, slug, domain: rfc || null },
       });
+
+      const licensed: string[] = [
+        ...(modules.recruiting ? ["rcm"] : []),
+        ...(modules.performance ? ["pmgm"] : []),
+        ...(modules.lms ? ["lms"] : []),
+      ];
+      if (licensed.length > 0) {
+        await tx.$executeRaw(Prisma.sql`
+          INSERT INTO public.tenant_modules (tenant_id, module)
+          SELECT ${tenant.id}::uuid, m::public.tenant_module
+          FROM unnest(${licensed}::text[]) AS m
+        `);
+      }
+      for (const mod of ["ec", ...licensed]) {
+        await tx.$queryRaw(Prisma.sql`
+          SELECT public.platform_write_audit_log(
+            ${tenant.id}::uuid, 'LICENSE_CHANGED', 'tenant_module', ${mod},
+            ${JSON.stringify({ module: mod, before: { licensed: false }, after: { licensed: true, enabled: true }, cause: "tenant_created" })}::jsonb
+          )
+        `);
+      }
 
       await tx.$executeRaw(
         Prisma.sql`
@@ -115,6 +131,7 @@ export async function createTenant(input: CreateTenantInput) {
           ('ec.manage_compensation', 'edit'),
           ('admin.view_user_permissions',    'view'),
           ('admin.manage_permission_groups', 'edit'),
+          ('admin.manage_modules',           'edit'),
           ('ec.manage_positions',    'edit'),
           ('ec.manage_org_structure','edit'),
           ('pmgm.manage_goal_plans', 'edit'),

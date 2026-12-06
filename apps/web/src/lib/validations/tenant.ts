@@ -22,7 +22,8 @@ export const createTenantSchema = z.object({
     .optional()
     .or(z.literal("")),
   modules: z.object({
-    employee_central: z.boolean().default(true),
+    // D64: EC is the base module; its license is a condition of having a tenant.
+    employee_central: z.literal(true).default(true),
     recruiting: z.boolean().default(false),
     performance: z.boolean().default(false),
     lms: z.boolean().default(false),

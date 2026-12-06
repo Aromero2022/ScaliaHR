@@ -344,7 +344,7 @@ describe("createTenant() produces same structure as seed.sql demo tenant", () =>
   it("refuses the fourth attempt of an account within the hour (D28)", async () => {
     const someone = await world.createAuthUser();
     const asSomeone = { data: { user: { id: someone.authId, email: someone.email } }, error: null };
-    const invalid = { name: "x", slug: "x", rfc: "", modules: { employee_central: true, recruiting: false, performance: false, lms: false } };
+    const invalid = { name: "x", slug: "x", rfc: "", modules: { employee_central: true as const, recruiting: false, performance: false, lms: false } };
     for (let i = 0; i < 3; i++) {
       mockGetUser.mockResolvedValueOnce(asSomeone);
       const result = await createTenant(invalid);

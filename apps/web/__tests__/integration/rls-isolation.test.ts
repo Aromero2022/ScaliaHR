@@ -30,7 +30,8 @@ const TABLES = await tenantScopedTables(db);
 const world = new TestWorld(env, db);
 const { svc, anon } = world;
 
-const REAL_ROW_TABLES = new Set(["users", "user_tenant_memberships"]);
+// D64: every tenant has its EC row in tenant_modules from birth; that real row is the fixture.
+const REAL_ROW_TABLES = new Set(["users", "user_tenant_memberships", "tenant_modules"]);
 
 interface TenantCtx {
   tenantId: string;
@@ -70,6 +71,7 @@ async function toCtx(t: TestTenant): Promise<TenantCtx> {
     "user_tenant_memberships",
     await storedRow("user_tenant_memberships", "user_id = $1 AND tenant_id = $2", [t.admin.authId, t.id]),
   );
+  fixtures.set("tenant_modules", await storedRow("tenant_modules", "tenant_id = $1 AND module = 'ec'", [t.id]));
   return { tenantId: t.id, authUserId: t.admin.authId, fixtures, world: t };
 }
 
@@ -81,6 +83,15 @@ const FIXTURE_OVERRIDES: Record<string, Row> = {
   permission_group_criteria: { has_direct_reports: true },
 };
 
+/**
+ * The overrides of a table's row in a tenant. D64: a user's audit row names
+ * the user (audit_logs_actor_kind), here the tenant's admin.
+ */
+function overridesFor(table: string, ctx: TenantCtx): Row | undefined {
+  if (table === "audit_logs") return { user_id: ctx.world.admin.userId };
+  return FIXTURE_OVERRIDES[table];
+}
+
 async function createFixtures(ctx: TenantCtx) {
   const tableMetas: TableMeta[] = [];
   for (const table of TABLES) tableMetas.push(await meta(table));
@@ -89,7 +100,7 @@ async function createFixtures(ctx: TenantCtx) {
     if (REAL_ROW_TABLES.has(tableMeta.name)) continue;
     ctx.fixtures.set(
       tableMeta.name,
-      await insertRow(db, tableMeta, buildRow(tableMeta, { ...ctx, overrides: FIXTURE_OVERRIDES[tableMeta.name] }), {
+      await insertRow(db, tableMeta, buildRow(tableMeta, { ...ctx, overrides: overridesFor(tableMeta.name, ctx) }), {
         bypassForeignKeys: true,
       }),
     );
@@ -348,7 +359,7 @@ describe.each(TABLES)("tenant isolation on public.%s", (table) => {
       tenantId: tenantB.tenantId,
       authUserId: noTenantUserId,
       fixtures: tenantB.fixtures,
-      overrides: FIXTURE_OVERRIDES[table],
+      overrides: overridesFor(table, tenantB),
     });
     const before = await countTenantRows(table, tenantB.tenantId);
     const { error } = await asA.from(table).insert(candidate);

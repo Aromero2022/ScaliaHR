@@ -66,8 +66,8 @@ ALTER TABLE public.tenant_module_dependencies ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.tenant_module_dependencies FORCE ROW LEVEL SECURITY;
 
 -- Supabase's default privileges grant every new table to the API roles; none
--- of them keeps anything it is not given back below (service_role bypasses
--- RLS, so it gets nothing at all).
+-- of them keeps anything it is not given back below. service_role bypasses
+-- RLS, so it only reads, as it reads every other table, and writes nothing.
 REVOKE ALL ON public.tenant_modules FROM PUBLIC, anon, authenticated, service_role, prisma_app;
 REVOKE ALL ON public.tenant_module_dependencies FROM PUBLIC, anon, authenticated, service_role, prisma_app;
 
@@ -75,7 +75,8 @@ GRANT SELECT (tenant_id, module, licensed, enabled, updated_at) ON public.tenant
 GRANT SELECT (tenant_id, module, licensed, enabled, license_note, created_at, updated_at, updated_by)
   ON public.tenant_modules TO prisma_app;
 GRANT UPDATE (enabled) ON public.tenant_modules TO prisma_app;
-GRANT SELECT ON public.tenant_module_dependencies TO authenticated, prisma_app;
+GRANT SELECT ON public.tenant_modules TO service_role;
+GRANT SELECT ON public.tenant_module_dependencies TO authenticated, prisma_app, service_role;
 
 CREATE POLICY tenant_modules_select ON public.tenant_modules
   FOR SELECT TO authenticated, prisma_app

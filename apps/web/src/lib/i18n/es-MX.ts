@@ -692,6 +692,7 @@ export const messages = {
       "admin_center.access": { view: "Acceder a Administración" },
       "admin.manage_billing": { edit: "Administrar la facturación" },
       "admin.manage_config": { edit: "Administrar la configuración del sistema" },
+      "admin.manage_modules": { view: "Ver los módulos activos", edit: "Activar y desactivar módulos" },
       "admin.manage_permission_groups": { edit: "Gestionar grupos de permisos" },
       "admin.manage_roles": { edit: "Gestionar roles de permisos" },
       "admin.manage_tenant": { edit: "Administrar los datos de la empresa" },
@@ -1154,6 +1155,21 @@ export const ENUM_LABELS = {
   rbp_group_kind: { static: "Estático", dynamic: "Dinámico" },
   rbp_member_source: { manual: "Agregado a mano", criteria: "Por criterios" },
   rbp_action: { view: "Ver", edit: "Editar" },
+  // D64 (PR 3a): the modules a tenant is licensed for and switches on.
+  tenant_module: {
+    ec: "Employee Central",
+    pmgm: "Desempeño y metas",
+    sdm: "Sucesión y desarrollo",
+    rcm: "Reclutamiento",
+    lms: "Aprendizaje",
+    onb: "Incorporación",
+    comp: "Compensación",
+    wfa: "Analítica de la fuerza laboral",
+    wfp: "Planeación de la fuerza laboral",
+    tme: "Tiempo y asistencia",
+    tih: "Talent Intelligence Hub",
+    pos_mgmt: "Gestión de posiciones",
+  },
   // D59: workflows. "Publicada" and "Retirada" agree with "versión" ("Borrador" is a noun); a request's and a notification's states, with their nouns.
   workflow_definition_status: { draft: "Borrador", published: "Publicada", retired: "Retirada" },
   workflow_assignee_type: {

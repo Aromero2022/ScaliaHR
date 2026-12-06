@@ -140,13 +140,14 @@ export async function restoreTenant(client, tenantId, data) {
       }
     }
 
-    // Audit entries written after the export stay when their user still exists.
+    // Audit entries written after the export stay when their user still exists
+    // or when the platform wrote them (no user, D64).
     let kept = [];
     if (newer.length > 0) {
       const res = await client.query(
         `INSERT INTO public.audit_logs
          SELECT r.* FROM jsonb_populate_recordset(NULL::public.audit_logs, $1::jsonb) r
-         WHERE EXISTS (SELECT 1 FROM public.users u WHERE u.tenant_id = r.tenant_id AND u.id = r.user_id)
+         WHERE r.user_id IS NULL OR EXISTS (SELECT 1 FROM public.users u WHERE u.tenant_id = r.tenant_id AND u.id = r.user_id)
          RETURNING id`,
         [`[${newer.map((n) => n.r).join(",")}]`],
       );

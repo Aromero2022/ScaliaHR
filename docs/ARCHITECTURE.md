@@ -639,6 +639,16 @@ platform's license and the tenant's switch in `tenant_modules`, with these
 columns kept as the effective value and written only by its trigger. Until the
 user accepts D64, D12 holds as written.
 
+**Update (2026-12-06, Phase 11 PR 3a, accepted and built):** the user accepted
+D64 on 2026-12-06, and PR 3a builds it in the database. `tenants.is_*_active`
+remain the effective value that `can()`, `rbp_module_active()` and
+`tenant_module_flags()` read, but no one writes them any more: the trigger on
+`tenant_modules` derives each one as licensed AND enabled AND its
+dependencies, in the same transaction, and the guard on `tenants` refuses any
+other write, from the app, migrations or the seed alike (`module.flags_derived`).
+The platform licenses through `scripts/platform-license.mjs` and
+`createTenant`; the tenant's switch comes in PR 3b. See D64.
+
 **`PERMISSION_MODULE_MAP`:**
 
 | Prefix | Flag |

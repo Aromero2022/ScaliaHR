@@ -1,3 +1,4 @@
+import { setModules } from "./modules";
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
@@ -154,10 +155,11 @@ export class TestWorld {
     const slug = `it-${id.slice(0, 8)}`;
     this.tenantIds.push(id);
     await this.db.query(
-      `INSERT INTO public.tenants (id, name, slug, is_ec_active, is_pmgm_active, is_tih_active)
-       VALUES ($1, $2, $3, true, true, true)`,
+      `INSERT INTO public.tenants (id, name, slug) VALUES ($1, $2, $3)`,
       [id, `Integration ${slug}`, slug],
     );
+    // D64: EC comes with the tenant; the platform licenses the rest.
+    await setModules(this.db, id, { pmgm: true, tih: true });
 
     const users = {} as Record<Role, Omit<TestUser, "token" | "client">>;
     for (const role of ["admin", "manager", "employee"] as const) {
@@ -221,6 +223,7 @@ export class TestWorld {
               ($1, $2, 'admin.manage_permission_groups', 'edit'),
               ($1, $2, 'admin.view_user_permissions', 'view'),
               ($1, $2, 'admin.manage_tenant', 'edit'),
+              ($1, $2, 'admin.manage_modules', 'edit'),
               ($1, $2, 'ec.manage_employees', 'view'),
               ($1, $2, 'ec.manage_employees', 'edit'),
               ($1, $2, 'ec.view_compensation', 'view'),
