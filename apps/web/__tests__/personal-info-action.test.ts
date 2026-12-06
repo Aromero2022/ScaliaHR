@@ -12,11 +12,13 @@ const mockGetUser = vi.fn();
 const mockFrom = vi.fn();
 const mockRpc = vi.fn();
 const mockCan = vi.fn();
+const mockGetClaims = vi.fn();
 
 vi.mock("@/lib/rate-limit", () => ({ limitWrite: vi.fn(async () => null), limitRead: vi.fn(async () => null) }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => ({ auth: { getUser: mockGetUser }, from: mockFrom, rpc: mockRpc })),
 }));
+vi.mock("@/lib/supabase/claims", () => ({ getClaims: () => mockGetClaims() }));
 vi.mock("@/lib/authz/can", () => ({ can: (...args: unknown[]) => mockCan(...args) }));
 vi.mock("@/lib/audit/log", () => ({ writeAuditLog: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -46,6 +48,7 @@ beforeEach(() => {
     }),
   });
   mockCan.mockResolvedValue({ allowed: true });
+  mockGetClaims.mockResolvedValue({ userId: "auth-1", tenantId: "t1", aal: "aal2" });
   mockRpc.mockResolvedValue({ data: "rec-1", error: null });
 });
 
@@ -71,6 +74,14 @@ describe("createPersonalInfoChange validates the whole object (9c PR 6d)", () =>
   it("leaves out of fieldErrors an error that no field shows when fields fail too", async () => {
     const result = await createPersonalInfoChange({ ...valid, userId: "not-an-id", firstName: "" });
     expect(result).toEqual({ success: false, error: t.fixFields, fieldErrors: { firstName: t.required } });
+    expect(mockRpc).not.toHaveBeenCalled();
+  });
+
+  it("asks AAL2 before the permission, whatever the token's rbp_admin says (D63, G4)", async () => {
+    mockGetClaims.mockResolvedValue({ userId: "auth-1", tenantId: "t1", aal: "aal1" });
+    const result = await createPersonalInfoChange(valid);
+    expect(result).toEqual({ success: false, error: "Verifica tu identidad con MFA para cambiar datos de empleados" });
+    expect(mockCan).not.toHaveBeenCalled();
     expect(mockRpc).not.toHaveBeenCalled();
   });
 

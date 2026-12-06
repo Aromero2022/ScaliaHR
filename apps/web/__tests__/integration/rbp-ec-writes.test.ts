@@ -129,7 +129,7 @@ describe("insert_effective_record by RBP key (D63, PR 2c)", () => {
   });
 });
 
-describe("nobody writes their own pay or job record (one test per table)", () => {
+describe("one's own records: pay and job refused, personal data allowed (one test per table)", () => {
   it("ec_compensation: refused through the function and directly, unless is_tenant_admin()", async () => {
     expect((await write(fullWriter, "ec_compensation", fullWriter.userId)).error?.code).toBe("42501");
     const direct = await fullWriter.client.from("ec_compensation").insert({
@@ -164,6 +164,38 @@ describe("nobody writes their own pay or job record (one test per table)", () =>
     expect(await openRows("ec_job_information", fullWriter.userId)).toBe(0);
 
     expect((await write(tenant.admin, "ec_job_information", tenant.admin.userId)).error).toBeNull();
+  });
+
+  it("a direct UPDATE of one's own current pay or job record is refused too", async () => {
+    // The tenant's administrator writes the writer's records, as HR would.
+    expect((await write(tenant.admin, "ec_compensation", fullWriter.userId)).error).toBeNull();
+    expect((await write(tenant.admin, "ec_job_information", fullWriter.userId)).error).toBeNull();
+
+    const pay = await fullWriter.client
+      .from("ec_compensation")
+      .update({ base_salary: 999999 })
+      .eq("user_id", fullWriter.userId)
+      .is("end_date", null)
+      .select("id");
+    expect(pay.error).toBeNull();
+    expect(pay.data).toEqual([]);
+    const job = await fullWriter.client
+      .from("ec_job_information")
+      .update({ manager_id: tenant.admin.userId })
+      .eq("user_id", fullWriter.userId)
+      .is("end_date", null)
+      .select("id");
+    expect(job.error).toBeNull();
+    expect(job.data).toEqual([]);
+
+    const { rows } = await db.query<{ base_salary: string; manager_id: string | null }>(
+      `SELECT c.base_salary, j.manager_id
+       FROM public.ec_compensation c, public.ec_job_information j
+       WHERE c.user_id = $1 AND c.end_date IS NULL AND j.user_id = $1 AND j.end_date IS NULL`,
+      [fullWriter.userId],
+    );
+    expect(Number(rows[0].base_salary)).toBe(1000);
+    expect(rows[0].manager_id).not.toBe(tenant.admin.userId);
   });
 
   it("ec_personal_information: one's own personal data stays writable with the key (it changes no population)", async () => {
@@ -212,6 +244,24 @@ describe("a writer scoped to direct reports writes only through the function", (
     });
     expect(history.error?.code).toBe("42501");
     const { rows } = await db.query("SELECT 1 FROM public.ec_job_information WHERE job_title = 'Invented'");
+    expect(rows).toEqual([]);
+  });
+
+  it("cannot edit or reopen a closed record directly", async () => {
+    // The report's earlier records were closed by the function.
+    const { rows: closed } = await db.query<{ id: string }>(
+      "SELECT id FROM public.ec_job_information WHERE user_id = $1 AND end_date IS NOT NULL",
+      [tenant.employee.userId],
+    );
+    expect(closed.length).toBeGreaterThan(0);
+    const reopen = await manager.client
+      .from("ec_job_information")
+      .update({ end_date: null, job_title: "Rewritten" })
+      .in("id", closed.map((row) => row.id))
+      .select("id");
+    expect(reopen.error).toBeNull();
+    expect(reopen.data).toEqual([]);
+    const { rows } = await db.query("SELECT 1 FROM public.ec_job_information WHERE job_title = 'Rewritten'");
     expect(rows).toEqual([]);
   });
 });

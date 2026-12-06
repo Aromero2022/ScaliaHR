@@ -55,7 +55,8 @@ const server = http.createServer(async (req, res) => {
         url.searchParams.get("tenant"),
         url.searchParams.get("user"),
       ]);
-      const permissions = rows[0].ctx?.permissions ?? [];
+      if (!rows[0].ctx) throw new Error("rbp_context returned nothing");
+      const permissions = rows[0].ctx.permissions ?? [];
       body.allowed = permissions.some((p) => p.permission_key === url.searchParams.get("key") && p.action === "edit");
     }
     if (url.pathname === "/write") {

@@ -28,9 +28,12 @@ export function appRoleFromClaims(claims: Claims): string | null {
 
 /**
  * Whether the person holds an administrator-category RBP permission (D63, G4),
- * as written by custom_access_token_hook. A token without the claim (issued
- * before the hook wrote it) falls back to its app_role, so nobody who needed
- * AAL2 before stops needing it while their token lives.
+ * as written by custom_access_token_hook, which always writes a boolean. Any
+ * other value (a token issued before the hook wrote the claim) falls back to
+ * the app_role, as before D63, until the token is refreshed (jwt_expiry, 900 s).
+ * The claim follows RBP, not app_role: an owner without an administrator
+ * permission gets false and is asked AAL2 only on AAL2_PATHS (G4). A grant or
+ * revocation reaches the claim at the next token.
  */
 export function rbpAdminFromClaims(claims: Claims): boolean {
   const rbpAdmin = claims?.rbp_admin;

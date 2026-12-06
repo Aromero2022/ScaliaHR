@@ -264,6 +264,19 @@ describe("MFA integration flow", () => {
     expect(ownerClaims.rbp_admin).toBe(false);
     expect(requiresAal2("/dashboard", rbpAdminFromClaims(ownerClaims))).toBe(false);
 
+    // A membership with no person row in the tenant holds no RBP permission
+    // either (group_members points at users): false, as G4 decides, not app_role.
+    const noPerson = await world.createAuthUser();
+    await db.query(
+      "INSERT INTO public.user_tenant_memberships (user_id, tenant_id, app_role, is_active) VALUES ($1, $2, 'owner', true)",
+      [noPerson.authId, tenant.id],
+    );
+    await db.query("INSERT INTO public.user_settings (user_id, active_tenant_id) VALUES ($1, $2)", [noPerson.authId, tenant.id]);
+    const noPersonClaims = await signInClaims(noPerson.email);
+    expect(noPersonClaims.tenant_id).toBe(tenant.id);
+    expect(noPersonClaims.app_role).toBe("owner");
+    expect(noPersonClaims.rbp_admin).toBe(false);
+
     // The world's administrator holds administrator keys through the Admins group.
     expect((await signInClaims(tenant.admin.email)).rbp_admin).toBe(true);
 

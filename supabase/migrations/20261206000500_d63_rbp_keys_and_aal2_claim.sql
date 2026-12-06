@@ -8,6 +8,12 @@
 --      admin.manage_permission_groups (edit) «Gestionar grupos» (G3, as accepted)
 --    admin.manage_tenant (edit) stays Owner-only; tenants_owner_update asks it
 --    now (20261206020000), so an Owner role without it gets it here.
+--    Only roles marked is_admin_role, as the seeded ones are: a custom role
+--    someone named «Owner» gets nothing. This file runs before
+--    20261206010000 and 20261206020000, which ask these keys, so no tenant
+--    is ever without them between the two. A tenant whose admin roles were
+--    renamed matches nothing: the migration lists it in a WARNING.
+--    rbp-key-backfill.test.ts runs the block between the backfill markers.
 --
 -- 2. custom_access_token_hook writes rbp_admin: true when the person holds an
 --    administrator-category permission in their tenant, through any grant.
@@ -19,6 +25,8 @@
 
 -- ─── 1. Keys ───────────────────────────────────────────────────────────────
 
+-- backfill:begin
+
 INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action)
 SELECT pr.tenant_id, pr.id, k.permission_key, k.action::public.rbp_action
 FROM public.permission_roles pr
@@ -28,6 +36,7 @@ CROSS JOIN (VALUES
   ('admin.manage_permission_groups', 'edit')
 ) AS k(permission_key, action)
 WHERE pr.name IN ('Owner', 'HR Administrator')
+  AND pr.is_admin_role
   AND NOT EXISTS (
     SELECT 1 FROM public.role_permissions rp
     WHERE rp.role_id = pr.id AND rp.permission_key = k.permission_key
@@ -38,11 +47,29 @@ INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action)
 SELECT pr.tenant_id, pr.id, 'admin.manage_tenant', 'edit'::public.rbp_action
 FROM public.permission_roles pr
 WHERE pr.name = 'Owner'
+  AND pr.is_admin_role
   AND NOT EXISTS (
     SELECT 1 FROM public.role_permissions rp
     WHERE rp.role_id = pr.id AND rp.permission_key = 'admin.manage_tenant'
       AND rp.action = 'edit'::public.rbp_action
   );
+
+DO $$
+DECLARE
+  v_missing text;
+BEGIN
+  SELECT string_agg(t.id::text, ', ' ORDER BY t.id) INTO v_missing
+  FROM public.tenants t
+  WHERE NOT EXISTS (
+    SELECT 1 FROM public.permission_roles pr
+    WHERE pr.tenant_id = t.id AND pr.name = 'Owner' AND pr.is_admin_role
+  );
+  IF v_missing IS NOT NULL THEN
+    RAISE WARNING 'D63: tenants without an admin role named Owner got no new keys: %', v_missing;
+  END IF;
+END;
+$$;
+-- backfill:end
 
 -- ─── 2. Whether a person holds an administrator-category permission ────────
 
@@ -147,4 +174,6 @@ $$;
 REVOKE EXECUTE ON FUNCTION public.custom_access_token_hook(jsonb) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION public.custom_access_token_hook(jsonb) FROM anon;
 REVOKE EXECUTE ON FUNCTION public.custom_access_token_hook(jsonb) FROM authenticated;
+-- CREATE OR REPLACE keeps the default grant to service_role; only Auth calls the hook.
+REVOKE EXECUTE ON FUNCTION public.custom_access_token_hook(jsonb) FROM service_role;
 GRANT  EXECUTE ON FUNCTION public.custom_access_token_hook(jsonb) TO supabase_auth_admin;

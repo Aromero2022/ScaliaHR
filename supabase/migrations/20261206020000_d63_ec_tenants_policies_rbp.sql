@@ -7,7 +7,8 @@
 -- the subject in the caller's population, and refuses the writer's own row on
 -- ec_compensation and ec_job_information unless they pass is_tenant_admin().
 -- UPDATE gets the same WITH CHECK as its USING, so an update cannot move a row
--- to a subject outside the population. INSERT and UPDATE refuse a closed row
+-- to a subject outside the population; its USING reaches only current rows, so
+-- a closed record cannot be edited or reopened directly. INSERT and UPDATE refuse a closed row
 -- (end_date set): only insert_effective_record closes a record, and it inserts
 -- the successor in the same call; a direct write cannot close one or invent a
 -- closed one in the past. The PERMISSIVE tenant policies and the
@@ -30,7 +31,8 @@ ALTER POLICY "ec_job_info_admin_insert" ON public.ec_job_information
 
 ALTER POLICY "ec_job_info_admin_update" ON public.ec_job_information
   USING (
-    user_id IN (SELECT public.rbp_visible_user_ids('ec.manage_employees', 'edit'))
+    end_date IS NULL
+    AND user_id IN (SELECT public.rbp_visible_user_ids('ec.manage_employees', 'edit'))
     AND (user_id <> (SELECT public.current_app_user_id()) OR (SELECT public.is_tenant_admin()))
   )
   WITH CHECK (
@@ -48,7 +50,8 @@ ALTER POLICY "ec_comp_admin_write" ON public.ec_compensation
 
 ALTER POLICY "ec_comp_admin_update" ON public.ec_compensation
   USING (
-    user_id IN (SELECT public.rbp_visible_user_ids('ec.manage_compensation', 'edit'))
+    end_date IS NULL
+    AND user_id IN (SELECT public.rbp_visible_user_ids('ec.manage_compensation', 'edit'))
     AND (user_id <> (SELECT public.current_app_user_id()) OR (SELECT public.is_tenant_admin()))
   )
   WITH CHECK (
@@ -66,7 +69,10 @@ ALTER POLICY "ec_personal_admin_write" ON public.ec_personal_information
   );
 
 ALTER POLICY "ec_personal_admin_update" ON public.ec_personal_information
-  USING (user_id IN (SELECT public.rbp_visible_user_ids('ec.manage_employees', 'edit')))
+  USING (
+    end_date IS NULL
+    AND user_id IN (SELECT public.rbp_visible_user_ids('ec.manage_employees', 'edit'))
+  )
   WITH CHECK (
     end_date IS NULL
     AND user_id IN (SELECT public.rbp_visible_user_ids('ec.manage_employees', 'edit'))

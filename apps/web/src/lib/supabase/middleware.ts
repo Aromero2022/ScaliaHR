@@ -93,6 +93,7 @@ export async function updateSession(request: NextRequest) {
       }
     }
 
+    // D63 (G4): AAL2 everywhere for whoever holds an administrator permission (rbp_admin), not by app_role.
     if (claims && requiresAal2(pathname, rbpAdminFromClaims(claims)) && aalFromClaims(claims) !== "aal2") {
       const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
       const url = request.nextUrl.clone();

@@ -37,9 +37,9 @@
 
 | Action | `can()` | Notas |
 |--------|---------|-------|
-| `createJobChange` | `ec.manage_employees:edit` | Con targetUserId |
-| `createCompensationChange` | `ec.manage_employees:edit` | Con targetUserId — desde el PR 2c, `ec.manage_compensation:edit` (PR 2c, #112, 2026-12-06, D63) |
-| `createPersonalInfoChange` | `ec.manage_employees:edit` | Con targetUserId |
+| `createJobChange` | `ec.manage_employees:edit` | Con targetUserId — desde el PR 2c pide AAL2 antes del permiso (PR 2c, #112, 2026-12-06, D63) |
+| `createCompensationChange` | `ec.manage_employees:edit` | Con targetUserId — desde el PR 2c, `ec.manage_compensation:edit` y AAL2 antes del permiso (PR 2c, #112, 2026-12-06, D63) |
+| `createPersonalInfoChange` | `ec.manage_employees:edit` | Con targetUserId — desde el PR 2c pide AAL2 antes del permiso (PR 2c, #112, 2026-12-06, D63) |
 
 ### Permisos RBP (seeded)
 
@@ -62,6 +62,7 @@
 | Authz matrix (EC perms) | Integration | `__tests__/integration/authz-matrix.test.ts` |
 | RESTRICTIVE RLS ec_job_info | Integration | `__tests__/integration/insert-effective-record-rls.test.ts` |
 | Escrituras de EC por RBP (D63) | Integration | `__tests__/integration/rbp-ec-writes.test.ts` |
+| Claves de D63 para tenants existentes | Integration | `__tests__/integration/rbp-key-backfill.test.ts` |
 | createTenant() parity | Integration | `__tests__/integration/create-tenant.test.ts` |
 
 ---
@@ -528,7 +529,7 @@ createTenant() solo usan formato v2.
 | Tablas con ENABLE+FORCE RLS | 29/29 |
 | Tablas con RESTRICTIVE no_hard_delete | 22 |
 | Tablas con RESTRICTIVE admin-only INSERT/UPDATE | 3 (`ec_personal_information`, `ec_compensation`, `ec_job_information`) |
-| Funciones SECURITY DEFINER | 17 — 56 en `public`, contadas contra la base local el 2026-12-06 con `rbp_holds_admin_permission` del PR 2c |
+| Funciones SECURITY DEFINER | 17 — cifra anterior; hoy son 56 en `public`, contadas contra la base local el 2026-12-06 con `rbp_holds_admin_permission` del PR 2c |
 | Rutas protegidas | 13 |
 | Rutas con `can()` | 10 de 13 (excepto profile, mfa/enroll, mfa/verify) |
 | Server Actions | 11 |

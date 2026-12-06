@@ -229,11 +229,12 @@ describe("custom_access_token_hook", () => {
       SELECT r.rolname AS grantee,
              has_function_privilege(r.rolname, 'public.custom_access_token_hook(jsonb)', 'EXECUTE') AS can_execute
       FROM pg_roles r
-      WHERE r.rolname IN ('anon', 'authenticated', 'supabase_auth_admin')
+      WHERE r.rolname IN ('anon', 'authenticated', 'service_role', 'supabase_auth_admin')
       ORDER BY r.rolname`);
     expect(rows).toEqual([
       { grantee: "anon", can_execute: false },
       { grantee: "authenticated", can_execute: false },
+      { grantee: "service_role", can_execute: false },
       { grantee: "supabase_auth_admin", can_execute: true },
     ]);
 

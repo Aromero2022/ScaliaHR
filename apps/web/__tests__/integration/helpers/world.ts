@@ -136,7 +136,8 @@ export class TestWorld {
 
   /**
    * admin: member of an "Admins" group granted an is_admin_role role (target all)
-   * with the keys of the seed's HR Administrator that guard reads (D47).
+   * with the keys of the seed's HR Administrator that guard reads (D47), and
+   * the edit keys of EC writes (ec.manage_employees, ec.manage_compensation, D63).
    * manager/employee: members of an "Employees" group granted a non-admin role
    * (target self); employee reports to manager in ec_job_information. The
    * manager is also in a "Managers" group granted the seed's Manager keys over

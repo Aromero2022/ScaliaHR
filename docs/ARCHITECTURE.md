@@ -9698,6 +9698,10 @@ new key and the reads keep theirs.
   `mfa-policy.ts` (G4): proposed to move in PR 2c to «anyone holding an
   administrator-category permission», since every Server Action already asks
   AAL2 of everyone and this only decides where enrollment is forced.
+  (Corrected on 2026-12-06, by the PR 2c review: not every Server Action
+  asked AAL2; the Admin Center, ARCO and workflow ones did, the EC write
+  ones did not. Since PR 2c the three EC write actions ask it too; see
+  «Built in PR 2c».)
 
 ### Scope: three PRs
 
@@ -9788,7 +9792,7 @@ and 1280 px in light and dark, and the virtual screen reader's transcript in
 ### Built in PR 2c (#112, 2026-12-06)
 
 Checked against the local database after `supabase db reset` with every
-migration through `20261206030000` applied.
+migration through `20261206020000` applied.
 
 - **`insert_effective_record`** (`20261206010000_d63_insert_effective_record_rbp.sql`)
   asks `rbp_user_ids(tenant, caller, key, 'edit')` for the subject:
@@ -9800,20 +9804,28 @@ migration through `20261206030000` applied.
   the person exists. The column checks, the close and the insert are as
   before. EXECUTE: `authenticated` only.
 - **The six RESTRICTIVE policies** (`20261206020000_d63_ec_tenants_policies_rbp.sql`)
-  ask the same keys through `rbp_visible_user_ids(key, 'edit')` and the same
-  self rule. INSERT and the WITH CHECK of UPDATE also ask `end_date IS NULL`:
-  only the function closes a record, and it inserts the successor in the same
-  call, so a direct write can neither close the current record nor invent a
-  closed one in the past. That is what keeps a writer scoped to direct reports
+  ask the same keys through `rbp_visible_user_ids(key, 'edit')`; the four of
+  `ec_compensation` and `ec_job_information` also the same self rule (the two
+  of `ec_personal_information` have none, as in the function). INSERT and
+  both sides of UPDATE also ask `end_date IS NULL`: only the function closes
+  a record, and it inserts the successor in the same call, so a direct write
+  can neither close the current record, nor edit or reopen a closed one, nor
+  invent a closed one in the past. That is what keeps a writer scoped to direct reports
   to the function, as the safeguard above says. `tenants_owner_update` asks
   `admin.manage_tenant` (edit). No policy and no function asks `app_role`
   any more; the only one that reads it is `custom_access_token_hook`, which
   writes the claim.
-- **The three keys** (`20261206030000_d63_rbp_keys_and_aal2_claim.sql`):
-  `ec.manage_compensation` (edit), `admin.view_user_permissions` (view) and
-  `admin.manage_permission_groups` (edit) are added to the Owner and HR
-  Administrator roles of every existing tenant, to `create-tenant.ts` and to
-  `seed.sql`; Owner keeps `admin.manage_tenant` (edit).
+- **The three keys** (`20261206000500_d63_rbp_keys_and_aal2_claim.sql`,
+  ordered before the two above, which ask them, so no tenant is without
+  them in between): `ec.manage_compensation` (edit),
+  `admin.view_user_permissions` (view) and `admin.manage_permission_groups`
+  (edit) are added to the Owner and HR Administrator roles of every existing
+  tenant, only where the role is `is_admin_role` (a custom role someone
+  named «Owner» gets nothing), to `create-tenant.ts` and to `seed.sql`; Owner
+  keeps `admin.manage_tenant` (edit). A tenant without an admin role named
+  Owner is listed in a WARNING. `rbp-key-backfill.test.ts` runs that block
+  of the migration against tenants that lack the keys. The hook's EXECUTE is
+  revoked from `service_role` too (CREATE OR REPLACE kept the default grant).
 - **AAL2 by RBP (G4).** `rbp_holds_admin_permission(tenant, user)` (SECURITY
   DEFINER, `search_path=''`, EXECUTE revoked from PUBLIC, `anon`,
   `authenticated` and `service_role`) says whether the person holds any
@@ -9828,18 +9840,29 @@ migration through `20261206030000` applied.
   (`rbpAdminFromClaims` in `mfa-policy.ts`) and forces enrollment everywhere
   when it is true. A token issued before this migration has no `rbp_admin`;
   for it the middleware falls back to `app_role` owner or hr_admin, as
-  before, until the token is refreshed (at most `jwt_expiry`, 900 s). A
-  revocation reaches the claim at the next token, and every Server Action
-  already asks AAL2 of everyone, so the claim only decides where enrollment
-  is forced.
+  before, until the token is refreshed (at most `jwt_expiry`, 900 s). The
+  hook always writes a boolean: a person with no grant, or with no `users`
+  row in the tenant (so no RBP at all), gets `false`, whatever the
+  `app_role`, as G4 decides. A grant or a revocation reaches the claim at the
+  next token; until then the claim can be stale by up to 900 s, so the EC
+  write actions ask AAL2 themselves (below).
 - **Server Actions:** `createCompensationChange` asks
-  `can(…, 'ec.manage_compensation', 'edit', subject)`.
+  `can(…, 'ec.manage_compensation', 'edit', subject)`. `createJobChange`,
+  `createCompensationChange` and `createPersonalInfoChange` refuse a session
+  below AAL2 before the permission check. The keys they ask are
+  administrator-category, so their holders are already at AAL2; this covers
+  a key granted minutes ago, which the token's claim does not show yet.
 - **Tests against the local database:** `rbp-ec-writes.test.ts` (custom role
   with and without the key, trimmed hr_admin, pay apart, self pay and self
-  job refused through the function and directly, direct-reports writer only
-  through the function, two tenants, revocation at the next call);
+  job refused through the function and directly (INSERT and UPDATE),
+  direct-reports writer only through the function, no closed record edited
+  or reopened, two tenants, revocation at the next call);
+  `rbp-key-backfill.test.ts` (the migration's backfill);
   `tenants-policies.test.ts` (by key, not by `app_role`); `mfa-flow.test.ts`
-  (`rbp_admin` follows RBP and drops at the next token after a revocation);
+  (`rbp_admin` follows RBP, is false with no `users` row, and drops at the
+  next token after a revocation); `rls-isolation.test.ts` (the hook runs
+  only for `supabase_auth_admin`, not `service_role`);
+  `personal-info-action.test.ts` (AAL1 is refused before the permission);
   `web-cluster.test.ts` (a revoked permission stops at the next request in
   both web processes of D36, in `rbp_context` and in the write).
 - **Left for PR 2a and PR 2b:** the `all_reports` and `group` populations,
