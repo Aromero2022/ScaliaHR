@@ -39,6 +39,14 @@ export async function expectNoWcagViolations(page: Page, scan: string): Promise<
   // navigation the <title> arrives a moment after the content. A page that
   // never gets one still fails here, by timeout.
   await page.waitForFunction(() => document.title.trim() !== "", undefined, { timeout: 10_000 });
+  // A CSS transition still running is a frame between two states, not a state
+  // of the page: a button enabled a moment ago fades from opacity 50 % to 100 %
+  // (D43), and axe would measure the blend. The scan waits for the transitions
+  // under way to end (each lasts milliseconds; animations, such as a spinner's,
+  // are not waited for, and a state that stays low in contrast still fails).
+  await page.evaluate(() =>
+    Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished.catch(() => undefined))),
+  );
   const results = await new AxeBuilder({ page }).withTags([...WCAG_TAGS, "best-practice"]).analyze();
   const failing = results.violations.filter((v) => isWcag(v.tags));
   const bestPractice = results.violations.filter((v) => !isWcag(v.tags));
