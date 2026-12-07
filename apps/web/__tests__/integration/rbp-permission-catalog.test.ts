@@ -97,9 +97,9 @@ const USER = [
   "tih.job_requirements:view",
   "tih.ontology:view",
 ];
-/** PR 2b's tools, not in the registry yet. */
-/** D64 (PR 3a): «Módulos activos» comes to the hub in PR 3b; its key is in the catalog first. */
-const PENDING_HUB_KEYS = ["admin.manage_modules:edit", "admin.manage_modules:view"];
+/** The pairs a hub tool opens: its permission and, for a tool that takes the key's edit level too (D64), that level. */
+const toolPairs = (permission: (typeof ADMIN_TOOLS)[number]["permission"]) =>
+  permission.orEdit ? [pair(permission), pair({ key: permission.key, action: "edit" })] : [pair(permission)];
 
 describe("the RBP permission catalog (D63, PR 2a)", () => {
   it("lists D63's 34 pairs and D64's 2 with their category and sensitivity, none deprecated", async () => {
@@ -161,7 +161,7 @@ describe("the RBP permission catalog (D63, PR 2a)", () => {
 
   it("marks as requiring the Admin Center exactly the hub tools' permissions", async () => {
     const hub = (await catalog()).filter((row) => row.requires_admin_center).map(pair).sort();
-    const tools = [...new Set([...ADMIN_TOOLS.map((tool) => pair(tool.permission)), ...PENDING_HUB_KEYS])];
+    const tools = [...new Set(ADMIN_TOOLS.flatMap((tool) => toolPairs(tool.permission)))];
     expect(hub).toEqual(tools.sort());
     expect(hub).not.toContain("admin_center.access:view");
   });

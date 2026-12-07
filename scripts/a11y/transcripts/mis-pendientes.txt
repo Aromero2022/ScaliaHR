@@ -39,7 +39,7 @@
 » siguiente elemento
   rowgroup
 » siguiente elemento
-  row, [e2e] Ausencia con lector Sobre Mónica Salazar Te toca aprobar Pendiente 5 dic 2026, 12:45 a.m. Abrir: [e2e] Ausencia con lector, sobre Mónica Salazar
+  row, [e2e] Ausencia con lector Sobre Mónica Salazar Te toca aprobar Pendiente 6 dic 2026, 7:31 p.m. Abrir: [e2e] Ausencia con lector, sobre Mónica Salazar
 » siguiente elemento
   cell, [e2e] Ausencia con lector Sobre Mónica Salazar
 » siguiente elemento
@@ -69,11 +69,11 @@
 » siguiente elemento
   end of cell, Pendiente
 » siguiente elemento
-  cell, 5 dic 2026, 12:45 a.m.
+  cell, 6 dic 2026, 7:31 p.m.
 » siguiente elemento
-  5 dic 2026, 12:45 a.m.
+  6 dic 2026, 7:31 p.m.
 » siguiente elemento
-  end of cell, 5 dic 2026, 12:45 a.m.
+  end of cell, 6 dic 2026, 7:31 p.m.
 » siguiente elemento
   cell, Abrir: [e2e] Ausencia con lector, sobre Mónica Salazar
 » siguiente elemento
@@ -85,9 +85,9 @@
 » siguiente elemento
   end of cell, Abrir: [e2e] Ausencia con lector, sobre Mónica Salazar
 » siguiente elemento
-  end of row, [e2e] Ausencia con lector Sobre Mónica Salazar Te toca aprobar Pendiente 5 dic 2026, 12:45 a.m. Abrir: [e2e] Ausencia con lector, sobre Mónica Salazar
+  end of row, [e2e] Ausencia con lector Sobre Mónica Salazar Te toca aprobar Pendiente 6 dic 2026, 7:31 p.m. Abrir: [e2e] Ausencia con lector, sobre Mónica Salazar
 » siguiente elemento
-  row, [e2e] Revisión con lector Sobre José Ramírez Te toca aprobar Pendiente 5 dic 2026, 12:45 a.m. Abrir: [e2e] Revisión con lector, sobre José Ramírez
+  row, [e2e] Revisión con lector Sobre José Ramírez Te toca aprobar Pendiente 6 dic 2026, 7:31 p.m. Abrir: [e2e] Revisión con lector, sobre José Ramírez
 » siguiente elemento
   cell, [e2e] Revisión con lector Sobre José Ramírez
 » siguiente elemento
@@ -117,11 +117,11 @@
 » siguiente elemento
   end of cell, Pendiente
 » siguiente elemento
-  cell, 5 dic 2026, 12:45 a.m.
+  cell, 6 dic 2026, 7:31 p.m.
 » siguiente elemento
-  5 dic 2026, 12:45 a.m.
+  6 dic 2026, 7:31 p.m.
 » siguiente elemento
-  end of cell, 5 dic 2026, 12:45 a.m.
+  end of cell, 6 dic 2026, 7:31 p.m.
 » siguiente elemento
   cell, Abrir: [e2e] Revisión con lector, sobre José Ramírez
 » siguiente elemento
@@ -133,9 +133,9 @@
 » siguiente elemento
   end of cell, Abrir: [e2e] Revisión con lector, sobre José Ramírez
 » siguiente elemento
-  end of row, [e2e] Revisión con lector Sobre José Ramírez Te toca aprobar Pendiente 5 dic 2026, 12:45 a.m. Abrir: [e2e] Revisión con lector, sobre José Ramírez
+  end of row, [e2e] Revisión con lector Sobre José Ramírez Te toca aprobar Pendiente 6 dic 2026, 7:31 p.m. Abrir: [e2e] Revisión con lector, sobre José Ramírez
 » siguiente elemento
-  row, [e2e] Revisión con lector Sobre Andrea Silva Te toca aprobar Pendiente 5 dic 2026, 12:45 a.m. Abrir: [e2e] Revisión con lector, sobre Andrea Silva
+  row, [e2e] Revisión con lector Sobre Andrea Silva Te toca aprobar Pendiente 6 dic 2026, 7:31 p.m. Abrir: [e2e] Revisión con lector, sobre Andrea Silva
 » siguiente elemento
   cell, [e2e] Revisión con lector Sobre Andrea Silva
 » siguiente elemento
@@ -165,11 +165,11 @@
 » siguiente elemento
   end of cell, Pendiente
 » siguiente elemento
-  cell, 5 dic 2026, 12:45 a.m.
+  cell, 6 dic 2026, 7:31 p.m.
 » siguiente elemento
-  5 dic 2026, 12:45 a.m.
+  6 dic 2026, 7:31 p.m.
 » siguiente elemento
-  end of cell, 5 dic 2026, 12:45 a.m.
+  end of cell, 6 dic 2026, 7:31 p.m.
 » siguiente elemento
   cell, Abrir: [e2e] Revisión con lector, sobre Andrea Silva
 » siguiente elemento
@@ -256,7 +256,7 @@
 » siguiente elemento
   rowgroup
 » siguiente elemento
-  row, [e2e] Ausencia con lector Sobre Mónica Salazar Te toca aprobar Pendiente 5 dic 2026, 12:45 a.m. Abrir: [e2e] Ausencia con lector, sobre Mónica Salazar
+  row, [e2e] Ausencia con lector Sobre Mónica Salazar Te toca aprobar Pendiente 6 dic 2026, 7:31 p.m. Abrir: [e2e] Ausencia con lector, sobre Mónica Salazar
 » siguiente elemento
   cell, [e2e] Ausencia con lector Sobre Mónica Salazar
 » siguiente elemento
@@ -286,11 +286,11 @@
 » siguiente elemento
   end of cell, Pendiente
 » siguiente elemento
-  cell, 5 dic 2026, 12:45 a.m.
+  cell, 6 dic 2026, 7:31 p.m.
 » siguiente elemento
-  5 dic 2026, 12:45 a.m.
+  6 dic 2026, 7:31 p.m.
 » siguiente elemento
-  end of cell, 5 dic 2026, 12:45 a.m.
+  end of cell, 6 dic 2026, 7:31 p.m.
 » siguiente elemento
   cell, Abrir: [e2e] Ausencia con lector, sobre Mónica Salazar
 » siguiente elemento
@@ -302,9 +302,9 @@
 » siguiente elemento
   end of cell, Abrir: [e2e] Ausencia con lector, sobre Mónica Salazar
 » siguiente elemento
-  end of row, [e2e] Ausencia con lector Sobre Mónica Salazar Te toca aprobar Pendiente 5 dic 2026, 12:45 a.m. Abrir: [e2e] Ausencia con lector, sobre Mónica Salazar
+  end of row, [e2e] Ausencia con lector Sobre Mónica Salazar Te toca aprobar Pendiente 6 dic 2026, 7:31 p.m. Abrir: [e2e] Ausencia con lector, sobre Mónica Salazar
 » siguiente elemento
-  row, [e2e] Revisión con lector Sobre José Ramírez Te toca aprobar Pendiente 5 dic 2026, 12:45 a.m. Abrir: [e2e] Revisión con lector, sobre José Ramírez
+  row, [e2e] Revisión con lector Sobre José Ramírez Te toca aprobar Pendiente 6 dic 2026, 7:31 p.m. Abrir: [e2e] Revisión con lector, sobre José Ramírez
 » siguiente elemento
   cell, [e2e] Revisión con lector Sobre José Ramírez
 » siguiente elemento
@@ -334,11 +334,11 @@
 » siguiente elemento
   end of cell, Pendiente
 » siguiente elemento
-  cell, 5 dic 2026, 12:45 a.m.
+  cell, 6 dic 2026, 7:31 p.m.
 » siguiente elemento
-  5 dic 2026, 12:45 a.m.
+  6 dic 2026, 7:31 p.m.
 » siguiente elemento
-  end of cell, 5 dic 2026, 12:45 a.m.
+  end of cell, 6 dic 2026, 7:31 p.m.
 » siguiente elemento
   cell, Abrir: [e2e] Revisión con lector, sobre José Ramírez
 » siguiente elemento

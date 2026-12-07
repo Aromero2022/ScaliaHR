@@ -56,15 +56,44 @@ export function modulesFromFlags(columns: readonly string[], on: (column: string
 /**
  * Writes `tenants.is_ec_active` past D64's guard, for tests of the readers of
  * the flag (can(), rbp_module_active, RLS) in the one state the database
- * otherwise never reaches: EC off (decision 2). The guard is off only for this
- * statement and back on before it returns; `true` puts the flag back where
- * tenant_modules has it.
+ * otherwise never reaches: EC off (decision 2). It runs in a transaction with
+ * SET LOCAL session_replication_role = replica, so no trigger fires for this
+ * one UPDATE and only in this session: other sessions keep the guard (an
+ * ALTER TABLE … DISABLE TRIGGER would turn it off for everyone). Inside a
+ * caller's transaction it uses a savepoint and puts the role back right after
+ * the UPDATE, so the caller's later statements keep their triggers. `true`
+ * puts the flag back where tenant_modules has it.
  */
 export async function forceEcFlag(db: pg.Client | pg.PoolClient, tenantId: string, on: boolean): Promise<void> {
-  await db.query("ALTER TABLE public.tenants DISABLE TRIGGER tenants_module_flags_guard");
-  try {
+  const write = async () => {
+    await db.query("SET LOCAL session_replication_role = replica");
     await db.query("UPDATE public.tenants SET is_ec_active = $2 WHERE id = $1", [tenantId, on]);
-  } finally {
-    await db.query("ALTER TABLE public.tenants ENABLE TRIGGER tenants_module_flags_guard");
+    await db.query("SET LOCAL session_replication_role = origin");
+  };
+  let inTransaction = true;
+  try {
+    await db.query("SAVEPOINT force_ec_flag");
+  } catch (error) {
+    // 25P01: no transaction in progress (a savepoint needs one).
+    if ((error as { code?: string }).code !== "25P01") throw error;
+    inTransaction = false;
+  }
+  if (inTransaction) {
+    try {
+      await write();
+      await db.query("RELEASE SAVEPOINT force_ec_flag");
+    } catch (error) {
+      await db.query("ROLLBACK TO SAVEPOINT force_ec_flag");
+      throw error;
+    }
+    return;
+  }
+  await db.query("BEGIN");
+  try {
+    await write();
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK");
+    throw error;
   }
 }

@@ -1,0 +1,82 @@
+# Transcripción del lector de pantalla virtual: modulos-activos
+
+» lector iniciado en /admin-center/modules
+  document
+» siguiente región: principal
+  main
+» siguiente título
+  heading, Módulos activos, level 1
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Enciende o apaga los módulos que tu empresa tiene licenciados. Apagar un módulo no borra sus datos.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  list, Módulos
+» siguiente elemento
+  listitem, level 1, position 1, set size 12
+» siguiente elemento
+  heading, Employee Central, level 2
+» siguiente elemento
+  Activo
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Módulo base: siempre activo.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  end of listitem, level 1, position 1, set size 12
+» siguiente elemento
+  listitem, level 1, position 2, set size 12
+» siguiente elemento
+  heading, Desempeño y metas, level 2
+» siguiente elemento
+  Activo
+» siguiente elemento
+  button, Desactivar Desempeño y metas
+» siguiente elemento
+  end of listitem, level 1, position 2, set size 12
+» siguiente elemento
+  listitem, level 1, position 3, set size 12
+» siguiente elemento
+  heading, Sucesión y desarrollo, level 2
+» siguiente elemento
+  Activo
+» siguiente elemento
+  button, Desactivar Sucesión y desarrollo
+» siguiente elemento
+  end of listitem, level 1, position 3, set size 12
+» siguiente elemento
+  listitem, level 1, position 4, set size 12
+» siguiente elemento
+  heading, Reclutamiento, level 2
+» siguiente elemento
+  Sin licencia
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Contacta a tu proveedor para licenciarlo.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  end of listitem, level 1, position 4, set size 12
+» siguiente elemento
+  listitem, level 1, position 5, set size 12
+» siguiente elemento
+  heading, Aprendizaje, level 2
+» siguiente elemento
+  Sin licencia
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Contacta a tu proveedor para licenciarlo.
+» Enter
+  button, Desactivar Desempeño y metas
+  dialog, Desactivar Desempeño y metas
+  button, Cerrar
+» confirmación
+  (nada)
+» Escape
+  button, Desactivar Desempeño y metas

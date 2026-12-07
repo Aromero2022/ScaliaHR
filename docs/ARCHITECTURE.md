@@ -647,7 +647,7 @@ remain the effective value that `can()`, `rbp_module_active()` and
 dependencies, in the same transaction, and the guard on `tenants` refuses any
 other write, from the app, migrations or the seed alike (`module.flags_derived`).
 The platform licenses through `scripts/platform-license.mjs` and
-`createTenant`; the tenant's switch comes in PR 3b. See D64.
+`createTenant`; the tenant's switch comes in PR 3b. It came as «Módulos activos» (2026-12-07). See D64.
 
 **`PERMISSION_MODULE_MAP`:**
 
@@ -10420,6 +10420,8 @@ ROADMAP under PR 3 without renumbering anything:
   stays written down.
 - The split into PR 3a, 3b and 3c.
 
+All five were decided on 2026-12-06: see the accepted decisions below.
+
 ### Decisiones aceptadas por el usuario el 2026-12-06
 
 1. **The key** is `admin.manage_modules`, with levels `view` and `edit`,
@@ -10522,6 +10524,71 @@ What PR 3a built in the database, against the local stack:
   changes nothing says why (`already_licensed`, `not_licensed`) and writes no
   audit entry.
 - Reading the modules without the cache between requests is PR 3c.
+
+### Implementation (Phase 11 PR 3b, 2026-12-07)
+
+What PR 3b built on top of PR 3a: the tenant's tool for its switch.
+
+- **«Módulos activos»** at `/admin-center/modules`, in the hub's registry and
+  in ⌘K under «Plataforma» (tool id `modules`). The page asks `can()` on the
+  server for `admin.manage_modules`, view or edit, and answers 404 with
+  neither (D62); without edit it shows the list read-only. The seeded
+  administrator roles hold edit only, and the key's levels are separate
+  grants, so the registry's permission carries `orEdit`: the tool is listed
+  and opens with view or with edit (`usableAdminTools`), and the tests of the
+  registry, the hub and ⌘K prove both.
+- **What it shows.** The twelve modules, by their `tenant_module` labels
+  (D42), each with one state in words: «Activo», «Inactivo» (licensed,
+  switched off, or switched on with a requirement off) or «Sin licencia»
+  (shown, with no switch and «Contacta a tu proveedor»). EC is the base
+  module: «Módulo base: siempre activo.», no switch. The state is computed
+  from the rows the page reads under RLS with the trigger's own rule
+  (`lib/tenant/modules-view.ts`), not from `getModuleFlags`, whose copy may be
+  up to 60 s old until PR 3c. Where a dependency stands in the way, the row
+  says which module to change first, with the same text the action gives for
+  the guard's code, and offers no switch.
+- **Turning a module off** asks in the D43 `Dialog`, which lists the menu
+  entries of the module (from `NAV_ITEMS`), says that its screens, menu and
+  permissions stop being visible for everyone, and that its data stays.
+  Turning one on needs no confirmation.
+- **The Server Action** (`setModuleAction`): `limitWrite`, zod (`SetModule`,
+  strict: a switchable module and a boolean; EC is not in the enum), AAL2,
+  `can()` with `admin.manage_modules` edit, then `setModule`
+  (`lib/tenant/modules-admin.ts`) through `prisma_app` with the session's
+  claims: the per-tenant lock (6301), the UPDATE of `enabled` and
+  `write_audit_log` (`MODULE_ACTIVATED` or `MODULE_DEACTIVATED`, entity
+  `tenant_module`, with the module, before and after, and the modules whose
+  effective value moved with it in `switched_with`) in one transaction.
+  The guard's codes (`module.not_licensed`, `module.requires_inactive`,
+  `module.required_by_active`) reach the person in Spanish with the modules
+  of their DETAIL by name, and every unexpected failure carries the request id
+  (`safeError`). A switch already as asked changes and audits nothing; an
+  UPDATE that writes no row is an error, never a silent no-op. No
+  `adminPrisma` (static test) and no revalidation: the action returns the
+  modules as saved (rule of PR 103).
+- **`activeAdminModules`** is no longer a stub: each hub module follows the
+  flag named for it in `MODULE_FLAG` (`lib/admin-center/access.ts`) and is
+  listed only while that flag is on. Today `platform`, `workflows` and
+  `notifications` follow none and are always there, as D64 says; a module of
+  the twelve that gets Admin Center tools adds its flag there.
+- **The menu and the routes.** The menu filters by `getModuleFlags`' copy
+  (60 s) and by the person's permissions; the permissions, which `can()`
+  reads in every request, already drop a switched-off module's entry on the
+  next page; its guarded route answers `AccessDenied` through
+  `can()` at once and redirects once `getModuleFlags`' copy expires (60 s,
+  until PR 3c).
+- **Tests.** `module-actions.test.ts` against the local database (with and
+  without permission, view without edit, AAL1, no license, a test
+  dependency list, the audit entry in the switch's transaction, two
+  tenants); `modules-view.test.ts` (the trigger's rule, the guard's codes,
+  zod); `admin-modules.spec.ts` (keyboard, axe, the menu and the route going
+  and coming back, «Sin licencia», captures at 360, 768 and 1280 px, light and
+  dark) and the virtual reader's walk
+  (`scripts/a11y/transcripts/modulos-activos.txt`). `forceEcFlag` now writes
+  in a transaction with `SET LOCAL session_replication_role = replica`
+  (a savepoint inside a caller's transaction), so the guard is off for its
+  session only. `scripts/platform-license.mjs` takes a discriminated union
+  of `grant` and `revoke` (`--cascade` only on a revoke).
 
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 

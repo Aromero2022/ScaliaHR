@@ -26,19 +26,26 @@ import { assertLocalDbUrl } from "./set-local-role-passwords.mjs";
 
 export const MODULES = ["ec", "pmgm", "sdm", "rcm", "lms", "onb", "comp", "wfa", "wfp", "tme", "tih", "pos_mgmt"];
 
-export const argsSchema = z
-  .object({
-    tenant: z.guid(),
-    module: z.enum(MODULES),
-    grant: z.boolean(),
-    revoke: z.boolean(),
-    note: z.string().trim().min(1).max(500).optional(),
-    cascade: z.boolean(),
-  })
-  .strict()
-  .refine((a) => a.grant !== a.revoke, { message: "pass exactly one of --grant and --revoke" })
-  .refine((a) => !(a.revoke && a.module === "ec"), { message: "EC is the base module: its license is a condition of having a tenant" })
-  .refine((a) => !(a.cascade && a.grant), { message: "--cascade goes only with --revoke" });
+const base = {
+  tenant: z.guid(),
+  note: z.string().trim().min(1).max(500).optional(),
+};
+
+/**
+ * One action per command, each with only its own options (D64, PR 3b): a grant
+ * takes no --cascade, and EC is never revoked (decision 2).
+ */
+export const argsSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("grant"), module: z.enum(MODULES), ...base }).strict(),
+  z
+    .object({
+      action: z.literal("revoke"),
+      module: z.enum(MODULES).refine((m) => m !== "ec", { message: "EC is the base module: its license is a condition of having a tenant" }),
+      cascade: z.boolean(),
+      ...base,
+    })
+    .strict(),
+]);
 
 /**
  * Applies one license change in one transaction.
@@ -56,7 +63,7 @@ export async function applyLicense(prisma, args) {
       WHERE tenant_id = ${args.tenant}::uuid AND module = ${args.module}::public.tenant_module`;
     const before = rows[0] ?? null;
 
-    if (args.grant) {
+    if (args.action === "grant") {
       if (before?.licensed) return { changed: false, switchedOff: [], reason: "already_licensed" };
       if (before) {
         one(await tx.$executeRaw`
@@ -156,7 +163,10 @@ export function parseLicenseArgs(argv) {
     strict: true,
     allowPositionals: false,
   });
-  return argsSchema.parse({ ...values });
+  const { grant, revoke, cascade, ...rest } = values;
+  if (grant === revoke) throw new Error("pass exactly one of --grant and --revoke");
+  // --cascade is passed on only when given, so a grant with it is refused by the grant's own schema.
+  return argsSchema.parse(grant ? { action: "grant", ...rest, ...(cascade ? { cascade } : {}) } : { action: "revoke", ...rest, cascade });
 }
 
 async function main() {

@@ -377,6 +377,43 @@ test.describe("lector virtual: administración", () => {
     });
   });
 
+  test("/admin-center/modules: los estados de cada módulo y la confirmación de apagar uno (D64, PR 3b)", async ({ page }) => {
+    const main = page.getByRole("main");
+    await walk(page, "modulos-activos", "/admin-center/modules", 1280, async (reader) => {
+      expect(await reader.perform("moveToNextMain", "siguiente región: principal")).toEqual(["main"]);
+      expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Módulos activos, level 1"]);
+      expect(await reader.nextUntil(/^list, Módulos/)).toBe("list, Módulos");
+
+      // Each module: its name as a heading, then its state in words; EC says it is the base, and has no switch.
+      expect(await reader.nextUntil(/^heading, Employee Central/)).toBe("heading, Employee Central, level 2");
+      const ec = reader.mark();
+      await reader.nextUntil(/Módulo base: siempre activo\./);
+      expect(reader.saidSince(ec).join(" | ")).toMatch(/Activo/);
+      expect(controls(reader.saidSince(ec))).toEqual([]);
+
+      // A licensed module: its state, then its switch, named with the module.
+      expect(await reader.nextUntil(/^heading, Desempeño y metas/)).toBe("heading, Desempeño y metas, level 2");
+      expect(await reader.nextUntil(/^button, Desactivar Desempeño y metas/)).toBe("button, Desactivar Desempeño y metas");
+
+      // A module without license: said so, with whom to contact, and no switch before the next module.
+      expect(await reader.nextUntil(/^heading, Aprendizaje/)).toBe("heading, Aprendizaje, level 2");
+      const lms = reader.mark();
+      await reader.nextUntil(/Contacta a tu proveedor/);
+      expect(reader.saidSince(lms).join(" | ")).toMatch(/Sin licencia/);
+      expect(controls(reader.saidSince(lms))).toEqual([]);
+
+      // Turning one off asks first: the dialog is said with its title and what it hides and keeps; Esc goes back to the switch.
+      const off = main.getByRole("button", { name: "Desactivar Desempeño y metas" });
+      await off.focus();
+      const opened = await reader.press("Enter");
+      await expect(page.getByRole("dialog", { name: "Desactivar Desempeño y metas" })).toBeVisible();
+      expect([...opened, ...(await reader.take("confirmación"))].join(" | ")).toMatch(/dialog, Desactivar Desempeño y metas/);
+      await shot(page, "modulos-activos-confirmacion");
+      expect(await reader.press("Escape")).toContain("button, Desactivar Desempeño y metas");
+      await expect(off).toBeFocused();
+    });
+  });
+
   test("/admin-center/user-permissions: elegir a una persona y oír sus permisos (D63, PR 2b)", async ({ page }) => {
     const main = page.getByRole("main");
     await walk(page, "ver-permisos-usuario", "/admin-center/user-permissions", 1280, async (reader) => {
