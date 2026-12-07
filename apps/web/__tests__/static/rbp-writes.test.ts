@@ -36,6 +36,10 @@ describe("RBP writes (D63, PR 2a)", () => {
           rel === ACTIONS ||
           rel.startsWith("app/(protected)/admin-center/manage-groups/") ||
           rel.startsWith("app/(protected)/admin-center/user-permissions/") ||
+          rel.startsWith("app/(protected)/admin-center/modules/") ||
+          rel === "lib/tenant/modules-admin.ts" ||
+          rel === "lib/tenant/modules-view.ts" ||
+          rel === "components/module-manager.tsx" ||
           /^components\/(role|group)-(manager|editor)\.tsx$/.test(rel) ||
           rel === "components/user-permissions-viewer.tsx",
       )
@@ -86,6 +90,29 @@ describe("RBP writes (D63, PR 2a)", () => {
     expect(file("lib/rbp/user-permissions.ts")).toMatch(
       /asSession\(scope, async \(tx\) => \{[\s\S]*rbp_user_permissions[\s\S]*'USER_PERMISSIONS_VIEWED'[\s\S]*\}\);/,
     );
+  });
+
+  it("of «Módulos activos» (D64, PR 3b) are imported only by its action, and run in write() with their audit entry", () => {
+    const importers = files
+      .filter(({ source }) => /from\s+["']@\/lib\/tenant\/modules-admin["']/.test(source))
+      .filter(({ source }) => /\bsetModule\b/.test(source))
+      .map(({ rel }) => rel);
+    expect(importers).toEqual(["app/(protected)/admin-center/modules/actions.ts"]);
+    const source = file("lib/tenant/modules-admin.ts");
+    const [setModule] = moduleExports(source).functions.filter((f) => f.name === "setModule");
+    expect(setModule?.body).toMatch(/\bwrite\(/);
+    expect(setModule?.body).toMatch(/\baudit\(tx, enabled \? "MODULE_ACTIVATED" : "MODULE_DEACTIVATED"/);
+    expect(source).toMatch(/asSession\(scope, async \(tx\) => \{\s*await lockTenant\(tx, scope\);/);
+    // No revalidation of the mounted page (rule of PR 103): the action returns the modules as saved.
+    expect(file("app/(protected)/admin-center/modules/actions.ts")).not.toMatch(/\brevalidate(Path|Tag)\b/);
+  });
+
+  it("of «Módulos activos» have a Spanish text for each guard code the tenant's switch can meet, and the guard raises each one", () => {
+    const sql = fs.readFileSync(path.resolve(__dirname, "../../../../supabase/migrations/20261209000200_d64_tenant_modules.sql"), "utf8");
+    for (const code of ["module.not_licensed", "module.requires_inactive", "module.required_by_active"] as const) {
+      expect(sql).toContain(`MESSAGE = '${code}'`);
+      expect(messages.modulesPage.errors[code]).toBeTruthy();
+    }
   });
 
   it("have a Spanish text for every rbp.* code a migration raises, and no other", () => {

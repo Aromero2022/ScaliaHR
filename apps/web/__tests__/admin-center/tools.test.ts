@@ -34,6 +34,13 @@ vi.mock("@/lib/authz/can", () => ({
       new Map(keys.map((key) => [key, { allowed: state.perms.has(grantKey(key, action)) }])),
   ),
 }));
+// D64: every module on, so the hub's modules are all active.
+vi.mock("@/lib/tenant/get-module-flags", async () => {
+  const { MODULE_FLAG_KEYS, toModuleFlags } = await import("@/lib/tenant/module-flags");
+  return { getModuleFlags: vi.fn(async () => toModuleFlags(Object.fromEntries(MODULE_FLAG_KEYS.map((k) => [k, true])))) };
+});
+vi.mock("@/lib/tenant/modules-view", () => ({ loadModulesView: vi.fn(async () => ({ modules: [], error: null })) }));
+vi.mock("@/components/module-manager", () => ({ default: () => null }));
 // Any query resolves to one row: the guards must refuse before the data matters.
 const query: unknown = new Proxy(() => query, {
   get: (_t, prop) =>
@@ -58,6 +65,7 @@ const PROTECTED = path.resolve(__dirname, "../../src/app/(protected)");
 const PAGES: Record<string, () => Promise<{ default: unknown }>> = {
   "rate-limits": () => import("@/app/(protected)/admin-center/rate-limits/page"),
   "system-configuration": () => import("@/app/(protected)/admin-center/system-configuration/page"),
+  modules: () => import("@/app/(protected)/admin-center/modules/page"),
   "manage-roles": () => import("@/app/(protected)/admin-center/manage-roles/page"),
   "manage-groups": () => import("@/app/(protected)/admin-center/manage-groups/page"),
   "user-permissions": () => import("@/app/(protected)/admin-center/user-permissions/page"),
@@ -157,6 +165,15 @@ describe("usableAdminTools (D62)", () => {
     const ids = (await usableAdminTools("user-1", "tenant-1")).map((tool) => tool.id);
     expect(ids).not.toContain("manage-roles");
     expect(ids).toContain("audit-log");
+  });
+
+  it("D64: opens «Módulos activos» with the key's edit level alone, which its seeded roles hold", async () => {
+    state.perms = new Set([grantKey("admin_center.access", "view"), grantKey("admin.manage_modules", "edit")]);
+    expect((await usableAdminTools("user-1", "tenant-1")).map((tool) => tool.id)).toEqual(["modules"]);
+    expect(await open("modules")).toBe("rendered");
+    state.perms.delete(grantKey("admin.manage_modules", "edit"));
+    expect(await usableAdminTools("user-1", "tenant-1")).toEqual([]);
+    expect(await open("modules")).toMatch(/^blocked/);
   });
 
   it("lists only ARCO for a person with only arco.manage", async () => {

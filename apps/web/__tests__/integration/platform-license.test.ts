@@ -55,10 +55,12 @@ async function audit(): Promise<{ action: string; entity_id: string; actor_kind:
 }
 
 type LicenseArgs = Parameters<typeof applyLicense>[1];
-const args = (extra: Partial<LicenseArgs> & Pick<LicenseArgs, "module">): LicenseArgs => ({
+type Module = LicenseArgs["module"];
+const grant = (module: Module, extra: { note?: string; tenant?: string } = {}): LicenseArgs => ({ action: "grant", tenant: tenant.id, module, ...extra });
+const revoke = (module: Module, extra: { note?: string; cascade?: boolean } = {}): LicenseArgs => ({
+  action: "revoke",
   tenant: tenant.id,
-  grant: false,
-  revoke: false,
+  module,
   cascade: false,
   ...extra,
 });
@@ -67,12 +69,12 @@ describe("platform-license arguments (zod)", () => {
   const id = "11111111-1111-4111-8111-111111111111";
 
   it("accepts a grant or a revoke, with a note and --cascade on a revoke", () => {
-    expect(parseLicenseArgs(["--tenant", id, "--module", "rcm", "--grant"])).toEqual({ tenant: id, module: "rcm", grant: true, revoke: false, cascade: false });
+    expect(parseLicenseArgs(["--tenant", id, "--module", "rcm", "--grant"])).toEqual({ action: "grant", tenant: id, module: "rcm" });
+    expect(parseLicenseArgs(["--tenant", id, "--module", "rcm", "--revoke"])).toEqual({ action: "revoke", tenant: id, module: "rcm", cascade: false });
     expect(parseLicenseArgs(["--tenant", id, "--module", "rcm", "--revoke", "--cascade", "--note", " contrato 42 "])).toEqual({
+      action: "revoke",
       tenant: id,
       module: "rcm",
-      grant: false,
-      revoke: true,
       cascade: true,
       note: "contrato 42",
     });
@@ -97,7 +99,7 @@ describe("platform-license arguments (zod)", () => {
 describe("applyLicense (D64)", () => {
   it("a first license inserts the row on, derives the flag and writes LICENSE_CHANGED by the platform", async () => {
     expect(await row("rcm")).toBeNull();
-    expect(await applyLicense(platform, args({ module: "rcm", grant: true, note: "contrato" }))).toEqual({ changed: true, switchedOff: [] });
+    expect(await applyLicense(platform, grant("rcm", { note: "contrato" }))).toEqual({ changed: true, switchedOff: [] });
     expect(await row("rcm")).toEqual({ licensed: true, enabled: true, license_note: "contrato" });
     expect(await flag("rcm")).toBe(true);
     expect(await audit()).toEqual([
@@ -112,7 +114,7 @@ describe("applyLicense (D64)", () => {
   });
 
   it("a license already held changes nothing and writes nothing", async () => {
-    expect(await applyLicense(platform, args({ module: "rcm", grant: true, note: "otra" }))).toEqual({
+    expect(await applyLicense(platform, grant("rcm", { note: "otra" }))).toEqual({
       changed: false,
       switchedOff: [],
       reason: "already_licensed",
@@ -123,12 +125,12 @@ describe("applyLicense (D64)", () => {
 
   it("a license taken away and given back keeps the tenant's last choice", async () => {
     await db.query("UPDATE public.tenant_modules SET enabled = false WHERE tenant_id = $1 AND module = 'rcm'", [tenant.id]);
-    expect(await applyLicense(platform, args({ module: "rcm", revoke: true }))).toEqual({ changed: true, switchedOff: [] });
+    expect(await applyLicense(platform, revoke("rcm"))).toEqual({ changed: true, switchedOff: [] });
     // A revoke without a note keeps the row's note.
     expect(await row("rcm")).toEqual({ licensed: false, enabled: false, license_note: "contrato" });
-    expect(await applyLicense(platform, args({ module: "rcm", revoke: true }))).toEqual({ changed: false, switchedOff: [], reason: "not_licensed" });
-    expect(await applyLicense(platform, args({ module: "wfa", revoke: true }))).toEqual({ changed: false, switchedOff: [], reason: "not_licensed" });
-    expect(await applyLicense(platform, args({ module: "rcm", grant: true }))).toEqual({ changed: true, switchedOff: [] });
+    expect(await applyLicense(platform, revoke("rcm"))).toEqual({ changed: false, switchedOff: [], reason: "not_licensed" });
+    expect(await applyLicense(platform, revoke("wfa"))).toEqual({ changed: false, switchedOff: [], reason: "not_licensed" });
+    expect(await applyLicense(platform, grant("rcm"))).toEqual({ changed: true, switchedOff: [] });
     expect(await row("rcm")).toMatchObject({ licensed: true, enabled: false });
     expect(await flag("rcm")).toBe(false);
     const entries = await audit();
@@ -150,15 +152,15 @@ describe("applyLicense (D64)", () => {
     // A test list: onb requires rcm (committed, removed in afterAll; the files run one at a time).
     await db.query("INSERT INTO public.tenant_module_dependencies (module, requires) VALUES ('onb', 'rcm')");
     try {
-      expect(await applyLicense(platform, args({ module: "onb", grant: true }))).toEqual({ changed: true, switchedOff: [] });
+      expect(await applyLicense(platform, grant("onb"))).toEqual({ changed: true, switchedOff: [] });
       expect(await flag("onb")).toBe(true);
       const before = (await audit()).length;
 
-      await expect(applyLicense(platform, args({ module: "rcm", revoke: true }))).rejects.toThrow(/module\.required_by_active/);
+      await expect(applyLicense(platform, revoke("rcm"))).rejects.toThrow(/module\.required_by_active/);
       expect(await row("rcm")).toMatchObject({ licensed: true, enabled: true });
       expect(await audit()).toHaveLength(before);
 
-      expect(await applyLicense(platform, args({ module: "rcm", revoke: true, cascade: true }))).toEqual({ changed: true, switchedOff: ["onb"] });
+      expect(await applyLicense(platform, revoke("rcm", { cascade: true }))).toEqual({ changed: true, switchedOff: ["onb"] });
       expect(await row("onb")).toMatchObject({ licensed: true, enabled: false });
       expect(await row("rcm")).toMatchObject({ licensed: false });
       expect([await flag("onb"), await flag("rcm")]).toEqual([false, false]);
@@ -176,7 +178,7 @@ describe("applyLicense (D64)", () => {
   });
 
   it("refuses a tenant that does not exist", async () => {
-    await expect(applyLicense(platform, args({ tenant: "11111111-1111-4111-8111-111111111111", module: "rcm", grant: true }))).rejects.toThrow(
+    await expect(applyLicense(platform, grant("rcm", { tenant: "11111111-1111-4111-8111-111111111111" }))).rejects.toThrow(
       /not found/,
     );
   });

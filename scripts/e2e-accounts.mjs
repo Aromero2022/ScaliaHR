@@ -286,6 +286,26 @@ async function cleanupGroups(db) {
   return { groups: removed };
 }
 
+/**
+ * D64 (PR 3b): «Módulos activos» e2e turns a licensed module off and on again.
+ * Every module seed.sql licenses for the demo tenant is on, so a run that
+ * stopped half way is undone by switching each licensed module back on. Runs
+ * as postgres: the guard still checks the license and the dependencies. Its
+ * audit entries stay, as every audit entry does.
+ */
+async function cleanupModules(db) {
+  const { rowCount } = await db.query(
+    "UPDATE public.tenant_modules SET enabled = true WHERE tenant_id = $1 AND licensed AND NOT enabled",
+    [DEMO_TENANT],
+  );
+  const { rows: left } = await db.query(
+    "SELECT count(*)::int AS n FROM public.tenant_modules WHERE tenant_id = $1 AND licensed AND NOT enabled",
+    [DEMO_TENANT],
+  );
+  if (left[0].n > 0) throw new Error(`the modules cleanup left ${left[0].n} licensed module(s) off`);
+  return { modules: rowCount ?? 0 };
+}
+
 /** Undoes the inbox and Home e2e: their requests with their log, assignments and notices, then their workflows. Runs as postgres. */
 async function cleanupInbox(db) {
   let removed = 0;
@@ -538,6 +558,7 @@ async function cleanup(db) {
     ...(await cleanupNotifications(db)),
     ...(await cleanupRoles(db)),
     ...(await cleanupGroups(db)),
+    ...(await cleanupModules(db)),
   };
   const { rows } = await db.query("SELECT id FROM auth.users WHERE email LIKE $1", [`%@${E2E_EMAIL_DOMAIN}`]);
   const ids = rows.map((r) => r.id);
