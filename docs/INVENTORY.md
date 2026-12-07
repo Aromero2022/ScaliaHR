@@ -106,9 +106,10 @@ Sin tests dedicados (cubierto por authz-matrix.test.ts).
 
 | Ruta | Proteccion auth | `can()` | Module flag |
 |------|----------------|---------|-------------|
-| `/admin-center` | `requireAuth()` | Hub (D62): lista `usableAdminTools` (`canMany` por herramienta y acción); 404 sin herramientas | Ninguno (punto de extensión de módulos activos, PR 3) |
+| `/admin-center` | `requireAuth()` | Hub (D62): lista `usableAdminTools` (`canMany` por herramienta y acción); 404 sin herramientas | Ninguno (punto de extensión de módulos activos, PR 3) — desde el PR 3b, `activeAdminModules` lee `getModuleFlags`: los módulos del hub con flag se muestran solo si están activos; platform, workflows y notifications siempre (PR 3b, 2026-12-07, D64) |
 | `/admin-center/rate-limits` | `requireAuth()` | `admin.manage_config:edit` | Ninguno |
 | `/admin-center/system-configuration` | `requireAuth()` | `admin.manage_config:edit` | Ninguno |
+| `/admin-center/modules` | `requireAuth()` | `admin.manage_modules:view` o `:edit` — «Módulos activos»: los 12 módulos con «Activo», «Inactivo» y «Sin licencia»; EC como base, sin interruptor; edit para encender y apagar; 404 sin permiso (PR 3b, 2026-12-07, D64) | Ninguno |
 | `/admin-center/audit-log` | `requireAuth()` | `admin.view_audit_logs:view` | Ninguno |
 | `/admin-center/manage-roles` | `requireAuth()` | `admin.manage_roles:edit` — desde el PR 2a con el CRUD real: crear, editar, copiar y desactivar roles y sus concesiones (PR 2a, #113, 2026-12-06, D63) | Ninguno |
 | `/admin-center/manage-groups` | `requireAuth()` | `admin.manage_permission_groups:edit` — «Gestionar grupos»: crear, editar, copiar y desactivar grupos estáticos y dinámicos con vista previa del número de miembros; 404 sin permiso (PR 2b, #114, 2026-12-06, D63) | Ninguno |
@@ -139,6 +140,12 @@ Layout de admin-center verifica `admin_center.access:view` y AAL2. Las herramien
 | `previewGroupAction` | `admin.manage_permission_groups:edit` | limitWrite, zod, AAL2; `rbp_group_preview_count`, «Menos de 5» bajo 5 (PR 2b, #114, 2026-12-06, D63) |
 | `viewUserPermissionsAction` | `admin.view_user_permissions:view` | limitWrite, zod, AAL2; `rbp_user_permissions` y `USER_PERMISSIONS_VIEWED` en una transacción (PR 2b, #114, 2026-12-06, D63) |
 
+### Server Actions (`admin-center/modules/actions.ts`)
+
+| Action | `can()` | Notas |
+|--------|---------|-------|
+| `setModuleAction` | `admin.manage_modules:edit` | limitWrite, zod (módulo encendible y booleano), AAL2; una transacción de `prisma_app` con el candado del tenant, el UPDATE de `enabled` y `MODULE_ACTIVATED` o `MODULE_DEACTIVATED`; los códigos de la guarda en es-MX; devuelve la lista guardada, sin revalidar (PR 3b, 2026-12-07, D64) |
+
 ### Permisos RBP (seeded)
 
 | permission_key | Uso en codigo |
@@ -151,7 +158,7 @@ Layout de admin-center verifica `admin_center.access:view` y AAL2. Las herramien
 | `admin.manage_tenant` | Seeded, sin uso en codigo — desde el PR 2c lo pide `tenants_owner_update` (PR 2c, #112, 2026-12-06, D63) |
 | `admin.view_user_permissions` | Seeded a Owner y HR Administrator; su herramienta llega en el PR 2b (PR 2c, #112, 2026-12-06, D63) — desde el PR 2b: `can()` en user-permissions/page, su Server Action y `rbp_user_permissions`; `usableAdminTools` (PR 2b, #114, 2026-12-06, D63) |
 | `admin.manage_permission_groups` | Seeded a Owner y HR Administrator; su herramienta llega en el PR 2b (PR 2c, #112, 2026-12-06, D63) — desde el PR 2b: `can()` en manage-groups/page, sus cinco Server Actions, las políticas de `permission_groups`, `permission_group_criteria` y `group_members`, y `rbp_group_preview_count`; `usableAdminTools` (PR 2b, #114, 2026-12-06, D63) |
-| `admin.manage_modules` | Seeded (edit) a Owner y HR Administrator; lo piden las políticas de `tenant_modules` (view o edit para leer, edit para cambiar `enabled`); su herramienta «Módulos activos» llega en el PR 3b (PR 3a, #115, 2026-12-06, D64) |
+| `admin.manage_modules` | Seeded (edit) a Owner y HR Administrator; lo piden las políticas de `tenant_modules` (view o edit para leer, edit para cambiar `enabled`); su herramienta «Módulos activos» llega en el PR 3b (PR 3a, #115, 2026-12-06, D64) — desde el PR 3b: `can()` en modules/page (view o edit) y en `setModuleAction` (edit); `usableAdminTools` con `orEdit` (PR 3b, 2026-12-07, D64) |
 
 ### Tests
 
