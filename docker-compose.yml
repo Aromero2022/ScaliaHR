@@ -40,6 +40,9 @@ services:
       SCALIA_DEMO_LOGIN_HINT: ${SCALIA_DEMO_LOGIN_HINT:-}
       # D36: processes of the web server (apps/web/runtime/cluster.cjs); empty means its default, 2.
       WEB_PROCESSES: ${WEB_PROCESSES:-}
+      # D64 (PR 3c): "1" only in the CI's Docker job, for the two-process e2e
+      # (lib/log/process-header.ts); empty, so no header, everywhere else.
+      SCALIA_TEST_WEB_PROCESS_HEADER: ${SCALIA_TEST_WEB_PROCESS_HEADER:-}
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:3000"
     networks:

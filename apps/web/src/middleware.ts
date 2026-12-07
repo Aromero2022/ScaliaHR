@@ -2,6 +2,7 @@ import { type NextRequest } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
 import { REQUEST_ID_HEADER, TENANT_ID_HEADER } from "@/lib/log/request-context";
 import { NONCE_HEADER, contentSecurityPolicy, createNonce } from "@/lib/security/csp";
+import { WEB_PROCESS_HEADER, webProcessHeader } from "@/lib/log/process-header";
 
 export async function middleware(request: NextRequest) {
   // D27: every request gets a fresh id; whatever the client sent is replaced.
@@ -18,6 +19,9 @@ export async function middleware(request: NextRequest) {
   const response = await updateSession(request);
   response.headers.set(REQUEST_ID_HEADER, requestId);
   response.headers.set("Content-Security-Policy", csp);
+  // D64 (PR 3c): only with the CI's test variable on a local stack; never in production.
+  const processId = webProcessHeader();
+  if (processId) response.headers.set(WEB_PROCESS_HEADER, processId);
   return response;
 }
 

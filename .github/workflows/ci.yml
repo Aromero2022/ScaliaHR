@@ -355,6 +355,10 @@ jobs:
 
       - name: Build images and start the local stack (npm run local:up)
         run: npm run local:up
+        # D64 (PR 3c): the web says which process answered, for the e2e
+        # two-processes.spec.ts; only this stack, never production.
+        env:
+          SCALIA_TEST_WEB_PROCESS_HEADER: "1"
 
       # D54: when the web container turned healthy, for the D36 diagnostics.
       # Read now: Docker keeps only the last five probes in State.Health.Log
