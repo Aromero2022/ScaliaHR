@@ -5,18 +5,35 @@
 // that each page asks for the registry's permission.
 import "server-only";
 import { canMany } from "@/lib/authz/can";
+import { getModuleFlags } from "@/lib/tenant/get-module-flags";
+import type { ModuleFlagKey } from "@/lib/tenant/module-flags";
 import { ADMIN_TOOLS, type AdminModule, type AdminTool } from "./tools";
 
-const ALL_MODULES: ReadonlySet<AdminModule> = new Set<AdminModule>(["platform", "workflows", "notifications"]);
+/**
+ * D64 (PR 3b): the tenant's flag each hub module follows, or null for a module
+ * that is always there. Today none follows one: platform, workflows and
+ * notifications are no module the tenant switches. A module of the twelve that
+ * gets Admin Center tools adds its flag here.
+ */
+const MODULE_FLAG: Readonly<Record<AdminModule, ModuleFlagKey | null>> = {
+  platform: null,
+  workflows: null,
+  notifications: null,
+};
 
 /**
- * The extension point for the tenant's active modules (D61, PR 3). Until PR 3
- * every module counts as active; PR 3 reads the tenant's effective value here
- * (license and switch, the same that can() and RLS read). The platform's tools
- * are always active.
+ * The hub modules active for the tenant (D61, D64): each one that follows a
+ * flag only while the tenant's effective value is on (license and switch, the
+ * value can() and RLS read); the others always.
  */
-export async function activeAdminModules(_tenantId: string): Promise<ReadonlySet<AdminModule>> {
-  return ALL_MODULES;
+export async function activeAdminModules(tenantId: string): Promise<ReadonlySet<AdminModule>> {
+  const flags = await getModuleFlags(tenantId);
+  return new Set(
+    (Object.keys(MODULE_FLAG) as AdminModule[]).filter((m) => {
+      const flag = MODULE_FLAG[m];
+      return flag === null || flags[flag];
+    }),
+  );
 }
 
 /**
@@ -27,7 +44,11 @@ export async function activeAdminModules(_tenantId: string): Promise<ReadonlySet
  */
 export async function usableAdminTools(userId: string, tenantId: string): Promise<AdminTool[]> {
   const keysFor = (action: "view" | "edit") => [
-    ...new Set(ADMIN_TOOLS.filter((tool) => tool.permission.action === action).map((tool) => tool.permission.key)),
+    ...new Set(
+      ADMIN_TOOLS.filter((tool) => tool.permission.action === action || (action === "edit" && tool.permission.orEdit)).map(
+        (tool) => tool.permission.key,
+      ),
+    ),
   ];
   const [view, edit, modules] = await Promise.all([
     canMany(userId, ["admin_center.access", ...keysFor("view")], "view"),
@@ -36,7 +57,8 @@ export async function usableAdminTools(userId: string, tenantId: string): Promis
   ]);
   if (!view.get("admin_center.access")?.allowed) return [];
   return ADMIN_TOOLS.filter((tool) => {
-    const granted = (tool.permission.action === "view" ? view : edit).get(tool.permission.key)?.allowed === true;
+    const { key, action, orEdit } = tool.permission;
+    const granted = (action === "view" ? view : edit).get(key)?.allowed === true || (orEdit === true && edit.get(key)?.allowed === true);
     return granted && modules.has(tool.module);
   });
 }
