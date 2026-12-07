@@ -197,8 +197,8 @@ Layout de admin-center verifica `admin_center.access:view` y AAL2. Las herramien
 
 | Tabla | RLS | Politicas | Notas |
 |-------|-----|-----------|-------|
-| `performance_goals` | ENABLE+FORCE | CRUD tenant isolation; RESTRICTIVE `goals_user_visibility` (own + `pmgm.manage_team_goals` + `pmgm.manage_goal_plans`, D47), `goals_user_insert` (own), `goals_user_update` (own+admin); `no_hard_delete_authenticated` | FK compuesto a user |
-| `continuous_feedbacks` | ENABLE+FORCE | CRUD tenant isolation; RESTRICTIVE `feedback_participant_visibility` (autor + sujeto + `pmgm.view_team_feedback` si no es PRIVATE, D47), `feedback_author_insert` (own), `feedback_author_update` (own+admin); `no_hard_delete_authenticated` | FKs a author y subject |
+| `performance_goals` | ENABLE+FORCE | CRUD tenant isolation; RESTRICTIVE `goals_user_visibility` (own + `pmgm.manage_team_goals` + `pmgm.manage_goal_plans`, D47), `goals_user_insert` (own), `goals_user_update` (own+admin); `no_hard_delete_authenticated` | FK compuesto a user — RESTRICTIVE `performance_goals_module_active_insert` y `_update` con `rbp_module_write_active('pmgm')`: con el módulo apagado no se escribe, ni por PostgREST (PR 3c, 2026-12-07, D64) |
+| `continuous_feedbacks` | ENABLE+FORCE | CRUD tenant isolation; RESTRICTIVE `feedback_participant_visibility` (autor + sujeto + `pmgm.view_team_feedback` si no es PRIVATE, D47), `feedback_author_insert` (own), `feedback_author_update` (own+admin); `no_hard_delete_authenticated` | FKs a author y subject — RESTRICTIVE `continuous_feedbacks_module_active_insert` y `_update` con `rbp_module_write_active('pmgm')`: con el módulo apagado no se escribe, ni por PostgREST (PR 3c, 2026-12-07, D64) |
 
 ### Rutas
 
@@ -237,9 +237,9 @@ Layout de admin-center verifica `admin_center.access:view` y AAL2. Las herramien
 
 | Tabla | RLS | Politicas | Notas |
 |-------|-----|-----------|-------|
-| `skill_ontology` | ENABLE+FORCE | SELECT (all tenant), INSERT/UPDATE (admin-only); `no_hard_delete_authenticated` | CHECK en status y category |
-| `job_role_skills` | ENABLE+FORCE | SELECT (all tenant), INSERT/UPDATE (admin-only); `no_hard_delete_authenticated` | PK compuesto (tenant, job_role, skill) |
-| `employee_skills` | ENABLE+FORCE | SELECT (own + `tih.employee_skills`, D47), INSERT (own, sin campos manager), UPDATE (own, column-level GRANT restringe manager_assessed_*); `no_hard_delete_authenticated` | PK compuesto (tenant, user, skill); funciones SECURITY DEFINER para manager assessment |
+| `skill_ontology` | ENABLE+FORCE | SELECT (all tenant), INSERT/UPDATE (admin-only); `no_hard_delete_authenticated` | CHECK en status y category — RESTRICTIVE `skill_ontology_module_active_insert` y `_update` con `rbp_module_write_active('tih')`: con el módulo apagado no se escribe, ni por PostgREST (PR 3c, 2026-12-07, D64) |
+| `job_role_skills` | ENABLE+FORCE | SELECT (all tenant), INSERT/UPDATE (admin-only); `no_hard_delete_authenticated` | PK compuesto (tenant, job_role, skill) — RESTRICTIVE `job_role_skills_module_active_insert` y `_update` con `rbp_module_write_active('tih')`: con el módulo apagado no se escribe, ni por PostgREST (PR 3c, 2026-12-07, D64) |
+| `employee_skills` | ENABLE+FORCE | SELECT (own + `tih.employee_skills`, D47), INSERT (own, sin campos manager), UPDATE (own, column-level GRANT restringe manager_assessed_*); `no_hard_delete_authenticated` | PK compuesto (tenant, user, skill); funciones SECURITY DEFINER para manager assessment — RESTRICTIVE `employee_skills_module_active_insert` y `_update` con `rbp_module_write_active('tih')`: con el módulo apagado no se escribe, ni por PostgREST (PR 3c, 2026-12-07, D64); `upsert_self_assessment` y `set_manager_assessment` revisan tih (`module.inactive`) |
 
 ### Rutas
 
@@ -289,8 +289,8 @@ Layout de admin-center verifica `admin_center.access:view` y AAL2. Las herramien
 
 | Tabla | RLS | Politicas | Notas |
 |-------|-----|-----------|-------|
-| `lms_tenant_map` | ENABLE+FORCE | SELECT/INSERT/UPDATE (tenant isolation via `requesting_tenant_id()`); sin DELETE | Mapeo tenant Scalia ↔ Moodle |
-| `lms_user_map` | ENABLE+FORCE | SELECT (own + `admin.manage_roles`, D47), INSERT/UPDATE (tenant isolation via `requesting_tenant_id()`); sin DELETE | Mapeo usuario Scalia ↔ Moodle |
+| `lms_tenant_map` | ENABLE+FORCE | SELECT/INSERT/UPDATE (tenant isolation via `requesting_tenant_id()`); sin DELETE | Mapeo tenant Scalia ↔ Moodle — RESTRICTIVE `lms_tenant_map_module_active_insert` y `_update` con `rbp_module_write_active('lms')`: con el módulo apagado no se escribe, ni por PostgREST (PR 3c, 2026-12-07, D64) |
+| `lms_user_map` | ENABLE+FORCE | SELECT (own + `admin.manage_roles`, D47), INSERT/UPDATE (tenant isolation via `requesting_tenant_id()`); sin DELETE | Mapeo usuario Scalia ↔ Moodle — RESTRICTIVE `lms_user_map_module_active_insert` y `_update` con `rbp_module_write_active('lms')`: con el módulo apagado no se escribe, ni por PostgREST (PR 3c, 2026-12-07, D64) |
 
 ### Rutas
 
@@ -362,10 +362,10 @@ Desde D62 (Fase 11, PR 1) `/admin/arco` redirige aquí y las acciones piden AAL2
 
 | Tabla | RLS | Politicas | Notas |
 |-------|-----|-----------|-------|
-| `talent_pools` | ENABLE+FORCE | CRUD tenant isolation; RESTRICTIVE `no_hard_delete_authenticated` | |
-| `talent_pool_entries` | ENABLE+FORCE | Tenant isolation via parent join (EXISTS on talent_pools); RESTRICTIVE `no_hard_delete_authenticated`; RESTRICTIVE `talent_pool_entries_closed` (`false` para anon y authenticated hasta la Fase 18a, D47) | |
-| `succession_plans` | ENABLE+FORCE | CRUD tenant isolation; RESTRICTIVE `no_hard_delete_authenticated` | |
-| `succession_nominees` | ENABLE+FORCE | Tenant isolation via parent join (EXISTS on succession_plans); RESTRICTIVE `no_hard_delete_authenticated`; RESTRICTIVE `succession_nominees_closed` (`false` para anon y authenticated hasta la Fase 18a, D47) | |
+| `talent_pools` | ENABLE+FORCE | CRUD tenant isolation; RESTRICTIVE `no_hard_delete_authenticated` | — RESTRICTIVE `talent_pools_module_active_insert` y `_update` con `rbp_module_write_active('sdm')`: con el módulo apagado no se escribe, ni por PostgREST (PR 3c, 2026-12-07, D64) |
+| `talent_pool_entries` | ENABLE+FORCE | Tenant isolation via parent join (EXISTS on talent_pools); RESTRICTIVE `no_hard_delete_authenticated`; RESTRICTIVE `talent_pool_entries_closed` (`false` para anon y authenticated hasta la Fase 18a, D47) | — RESTRICTIVE `talent_pool_entries_module_active_insert` y `_update` con `rbp_module_write_active('sdm')`: con el módulo apagado no se escribe, ni por PostgREST (PR 3c, 2026-12-07, D64) |
+| `succession_plans` | ENABLE+FORCE | CRUD tenant isolation; RESTRICTIVE `no_hard_delete_authenticated` | — RESTRICTIVE `succession_plans_module_active_insert` y `_update` con `rbp_module_write_active('sdm')`: con el módulo apagado no se escribe, ni por PostgREST (PR 3c, 2026-12-07, D64) |
+| `succession_nominees` | ENABLE+FORCE | Tenant isolation via parent join (EXISTS on succession_plans); RESTRICTIVE `no_hard_delete_authenticated`; RESTRICTIVE `succession_nominees_closed` (`false` para anon y authenticated hasta la Fase 18a, D47) | — RESTRICTIVE `succession_nominees_module_active_insert` y `_update` con `rbp_module_write_active('sdm')`: con el módulo apagado no se escribe, ni por PostgREST (PR 3c, 2026-12-07, D64) |
 
 ### Rutas
 
@@ -396,6 +396,7 @@ Sin tests dedicados.
 | `user_tenant_memberships` | ENABLE+FORCE | SELECT (own rows via `auth.uid()`); sin INSERT/UPDATE/DELETE para authenticated | CHECK: app_role IN (owner, hr_admin, manager, employee) |
 | `user_settings` | ENABLE+FORCE | SELECT/INSERT/UPDATE (own, con validacion de membership activa) | active_tenant_id |
 | `rate_limits` | Sin politicas user-facing | Solo service_role | Funciones SECURITY DEFINER |
+| `workflow_object_type_modules` | ENABLE+FORCE | SELECT para authenticated, `prisma_app` y `service_role`; solo migraciones o la plataforma escriben; EC no se permite (CHECK) | Vacía: a qué módulo pertenece un tipo de objeto de workflow; con su módulo apagado, sus solicitudes quedan congeladas (PR 3c, 2026-12-07, D64, D61) |
 
 ### Rutas
 
@@ -431,6 +432,9 @@ Sin tests dedicados.
 | `rbp_module_active`, `rbp_population_user_ids`, `rbp_user_ids` | ninguno (internas) | D47: módulo activo por prefijo de llave y población, definida una sola vez |
 | `tenant_modules_effective`, `tenant_modules_apply` y los triggers de D64 | ninguno (internas) | Valor efectivo de los módulos y su escritura en `tenants.is_*_active` (PR 3a, #115, 2026-12-06, D64) |
 | `platform_write_audit_log(...)` | solo su dueño (la plataforma) | Fila de bitácora con la plataforma como actor (PR 3a, #115, 2026-12-06, D64) |
+| `rbp_module_write_active(tenant_module)` | authenticated, prisma_app | Si el módulo está activo en el tenant de la sesión; lo llaman las políticas de escritura de las tablas de un solo módulo (PR 3c, 2026-12-07, D64) |
+| `workflow_object_type_active(uuid, text)` | ninguno (interna) | Si el módulo del tipo de objeto está activo; la usan `workflow_my_request_ids`, `workflow_lock_request`, `workflow_start` y el outbox (PR 3c, 2026-12-07, D64) |
+| `notification_outbox_freeze(uuid)` | worker_app | Libera una fila del outbox de un módulo apagado sin enviarla ni contar reintento; el siguiente relay usa un job id nuevo (`relay_generation`) (PR 3c, 2026-12-07, D64) |
 
 ### Module Flags
 
@@ -457,6 +461,11 @@ Sin tests dedicados.
 | MFA policy | Unit | `__tests__/auth/mfa-policy.test.ts` |
 | MFA enroll | Unit | `__tests__/auth/mfa-enroll.test.ts` |
 | Middleware | Unit | `__tests__/auth/middleware.test.ts` |
+| Sin caché entre peticiones (módulos y suspensión) | Unit + Integration | `__tests__/tenant-access-cache.test.ts`, `__tests__/integration/tenant-module-flags-cache.test.ts` (PR 3c, 2026-12-07, D64) |
+| Cabecera del proceso web solo en pruebas | Unit | `__tests__/headers/web-process-header.test.ts` (PR 3c, 2026-12-07, D64) |
+| La siguiente petición en los 2 procesos | E2E | `__tests__/e2e/two-processes.spec.ts` (job de Docker, PR 3c, 2026-12-07, D64) |
+| Escrituras con el módulo apagado | Integration | `__tests__/integration/module-write-policies.test.ts` (PR 3c, 2026-12-07, D64) |
+| Trabajo en curso congelado | Integration | `__tests__/integration/workflow-frozen-work.test.ts`, `apps/worker/__tests__/integration/frozen-outbox.test.ts` (PR 3c, 2026-12-07, D64) |
 | Middleware location | Unit | `__tests__/middleware-location.test.ts` |
 | Forbidden name | Unit | `__tests__/forbidden-name.test.ts` |
 | Security headers | Unit | `__tests__/headers/security-headers.test.ts` |
