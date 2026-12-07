@@ -24,3 +24,18 @@ export const MODULE_FLAGS_SELECT = MODULE_FLAG_KEYS.join(", ");
 export function toModuleFlags(row: Partial<Record<string, unknown>> | null | undefined): ModuleFlags {
   return Object.fromEntries(MODULE_FLAG_KEYS.map((key) => [key, row?.[key] === true])) as ModuleFlags;
 }
+
+/**
+ * D64: the twelve modules of public.tenant_module, in the enum's order. Each
+ * one's effective value is tenants.is_<module>_active (a unit test checks the
+ * two lists agree; an integration test checks this one against the enum).
+ */
+export const TENANT_MODULES = ["ec", "pmgm", "sdm", "rcm", "lms", "onb", "comp", "wfa", "wfp", "tme", "tih", "pos_mgmt"] as const;
+export type TenantModule = (typeof TENANT_MODULES)[number];
+
+/** The base module (D64, decision 2): always licensed and on; the tenant has no switch for it. */
+export const BASE_MODULE = "ec" satisfies TenantModule;
+
+export function moduleFlagKey(module: TenantModule): ModuleFlagKey {
+  return `is_${module}_active`;
+}

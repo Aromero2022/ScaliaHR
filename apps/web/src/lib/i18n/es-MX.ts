@@ -473,6 +473,44 @@ export const messages = {
     heading: "Grupos de permiso",
     subheading: "Quién forma cada grupo: personas elegidas o criterios que se actualizan solos.",
   },
+  // D64 (Phase 11, PR 3b): «Módulos activos», as SuccessFactors' Provisioning splits it: the
+  // provider licenses a module, the company turns on or off what it has licensed.
+  modulesPage: {
+    breadcrumb: "Ruta",
+    current: "Módulos activos",
+    heading: "Módulos activos",
+    subheading: "Enciende o apaga los módulos que tu empresa tiene licenciados. Apagar un módulo no borra sus datos.",
+    listLabel: "Módulos",
+    states: { active: "Activo", inactive: "Inactivo", unlicensed: "Sin licencia" },
+    base: "Módulo base: siempre activo.",
+    contactProvider: "Contacta a tu proveedor para licenciarlo.",
+    viewOnly: "Puedes ver los módulos, pero no encenderlos ni apagarlos.",
+    activate: (module: string) => `Activar ${module}`,
+    deactivate: (module: string) => `Desactivar ${module}`,
+    namesJoin: ", ",
+    activated: (module: string) => `Activamos ${module}.`,
+    deactivated: (module: string) => `Desactivamos ${module}.`,
+    deactivateDialog: {
+      title: (module: string) => `Desactivar ${module}`,
+      hides: "Deja de verse para todas las personas de tu empresa:",
+      hidesGeneric: "sus pantallas, su menú y sus permisos.",
+      keeps: "Sus datos se conservan: no se borra nada. Al activarlo de nuevo, todo vuelve como estaba.",
+      submit: "Desactivar módulo",
+    },
+    errors: {
+      needsMfa: "Verifica tu identidad con MFA para encender o apagar módulos.",
+      noPermission: "No tienes permiso para encender o apagar módulos.",
+      noSession: "Tu sesión no es válida. Vuelve a iniciar sesión.",
+      invalidInput: "Elige un módulo válido.",
+      saveError: "No se pudo cambiar el módulo.",
+      loadError: "No se pudieron cargar los módulos.",
+      viewStale: "Guardamos el cambio, pero no se pudo mostrar la lista actualizada. Recarga la página.",
+      // The guard's codes (D64), with the modules it names in its DETAIL.
+      "module.not_licensed": "Tu empresa no tiene licencia de este módulo. Contacta a tu proveedor.",
+      "module.requires_inactive": (names: string) => `Para activarlo, primero activa: ${names}.`,
+      "module.required_by_active": (names: string) => `Para desactivarlo, primero desactiva: ${names}.`,
+    },
+  },
   // D63 (Phase 11, PR 2b): «Ver permisos de usuario», as SuccessFactors' View User Permission.
   userPermissions: {
     breadcrumb: "Ruta",
@@ -604,6 +642,11 @@ export const messages = {
         name: "Configuración del sistema",
         description: "Los parámetros de la plataforma para tu empresa.",
         synonyms: ["parámetros", "ajustes", "zona horaria", "idioma", "plataforma"],
+      },
+      modules: {
+        name: "Módulos activos",
+        description: "Qué módulos de tu licencia están encendidos para tu empresa.",
+        synonyms: ["módulos", "activar módulo", "desactivar módulo", "licencias", "funciones", "aplicaciones"],
       },
       "manage-roles": {
         name: "Gestionar roles",
