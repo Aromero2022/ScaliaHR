@@ -10718,6 +10718,14 @@ the database, and work in progress frozen.
     `prisma_app`) and the worker's `frozen-outbox.test.ts` (pg-boss and
     Mailpit: two days old and still not expired, the queued job ends without
     sending, and one email under the new job id once the module is on).
+- **D56 (option A measured).** CI on 4f87277, attempt 1: r = 1.1290 within
+  the 1.20 limit (main 72.27 and 70.36 ms, PR 82.66 and 78.41 ms p95 steady,
+  0 failed requests). Option A stays; option B (`modules_version`) is not
+  needed. The extra cost is the per-request tenant read in the middleware and
+  the flags read in the layout (the stage-3 performance review); the per-row
+  `workflow_object_type_active()` call in `workflow_my_request_ids()` costs
+  nothing today (the registry is empty) and is an observation for the phase
+  that maps the first type.
 
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 
