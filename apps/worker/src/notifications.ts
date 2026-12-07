@@ -17,8 +17,9 @@ import { errorFields, log } from "./log.js";
  * D59: delivery of one notification_outbox row. The relay hands each pending
  * row to the notification.deliver queue with the row's id as the job id;
  * this module delivers it. The worker reads the outbox only through
- * public.notification_delivery and closes a row only through
- * public.notification_outbox_mark (both for worker_app only).
+ * public.notification_delivery, releases a frozen row only through
+ * public.notification_outbox_freeze (D64) and closes a row only through
+ * public.notification_outbox_mark (all for worker_app only).
  *
  * Delivery is at least once: if the process dies after the SMTP server
  * accepted the message and before the row is marked, the retry sends it
@@ -28,7 +29,7 @@ import { errorFields, log } from "./log.js";
  * again.
  *
  * D59 (PR 4): a row the person turned off (preference.off), or an assignment
- * notice whose assignment is no longer live (request.closed), is closed as
+ * or contributor notice whose assignment is no longer live (request.closed), is closed as
  * suppressed and not sent. The critical notice, workflow.assigned, is never
  * turned off.
  */
@@ -180,7 +181,7 @@ export function tenantUrl(appBaseUrl: string, slug: string, path: TenantPath = "
 }
 
 const DeliveryRowSchema = z.object({
-  outcome: z.enum(["deliver", "skip", "tenant.suspended", "recipient.inactive"]),
+  outcome: z.enum(["deliver", "skip", "tenant.suspended", "recipient.inactive", "module.inactive"]),
   tenant_id: z.guid(),
   tenant_slug: z.string(),
   channel: z.enum(["email", "push"]),
@@ -208,7 +209,7 @@ export async function markOutbox(
   return (rows[0] as { marked: boolean } | undefined)?.marked === true;
 }
 
-export type DeliveryOutcome = "sent" | "skipped" | "missing" | `failed:${DeliveryFailure}` | `suppressed:${SuppressCode}`;
+export type DeliveryOutcome = "sent" | "skipped" | "frozen" | "missing" | `failed:${DeliveryFailure}` | `suppressed:${SuppressCode}`;
 
 /** The Message-ID of a row's email: its id, at the sender's domain (stable across retries). */
 export function messageIdFor(outboxId: string, from: string): string {
@@ -234,7 +235,8 @@ function unsubscribeLinks(deps: NotificationDeps, row: DeliveryRow & { event_typ
  * notice whose assignment ended, closes as suppressed without being sent.
  * Permanent failures (tenant.suspended, recipient.inactive, recipient.missing,
  * event.unknown) close the row as failed at once; any other error is thrown
- * as a DeliveryError so the queue retries it.
+ * as a DeliveryError so the queue retries it. A row of a module that is off
+ * (D64, PR 3c) is neither sent nor closed: it is released, frozen.
  */
 export async function deliverNotification(outboxId: string, deps: NotificationDeps): Promise<DeliveryOutcome> {
   let found: unknown;
@@ -249,6 +251,20 @@ export async function deliverNotification(outboxId: string, deps: NotificationDe
   if (!parsedRow.success) throw new DeliveryError("db.error", { cause: parsedRow.error });
   const row: DeliveryRow = parsedRow.data;
   if (row.outcome === "skip") return "skipped";
+  // D64 (PR 3c): its module is off. Not sent and not closed: the row is released and its job ends
+  // here, so no retry is counted; the claim relays it again, with a new job id, once the module is on.
+  // A row that is no longer pending was closed elsewhere: nothing is left to release.
+  if (row.outcome === "module.inactive") {
+    let released: unknown;
+    try {
+      const { rows } = await deps.db.executeSql("SELECT public.notification_outbox_freeze($1) AS released", [outboxId]);
+      released = (rows[0] as { released?: unknown } | undefined)?.released;
+    } catch (error) {
+      throw new DeliveryError("db.error", { cause: error });
+    }
+    if (typeof released !== "boolean") throw new DeliveryError("db.error");
+    return released ? "frozen" : "skipped";
+  }
   if (row.outcome !== "deliver") {
     await markOutbox(deps.db, outboxId, "failed", row.outcome);
     return `failed:${row.outcome}`;

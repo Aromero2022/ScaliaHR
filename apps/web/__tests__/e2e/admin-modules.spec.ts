@@ -98,11 +98,9 @@ test.describe.serial("Módulos activos (D64, PR 3b)", () => {
       await expect(page.getByRole("button", { name: "Desactivar Desempeño y metas" })).toBeFocused();
       await page.reload();
       await expect(menuLink(page, "Desempeño")).toBeVisible();
-      // The route reads the flags through a cache of up to 60 s until PR 3c (D64, option A): it comes back within it.
-      await expect(async () => {
-        await openProtected(page, PERFORMANCE);
-        await expect(page.getByRole("heading", { level: 1, name: "Desempeño y Objetivos" })).toBeVisible({ timeout: 2_000 });
-      }).toPass({ timeout: 90_000, intervals: [2_000, 5_000] });
+      // D64 (PR 3c, option A): the route reads the flags in every request, so the very next one shows the page.
+      await openProtected(page, PERFORMANCE);
+      await expect(page.getByRole("heading", { level: 1, name: "Desempeño y Objetivos" })).toBeVisible();
 
       expect(admin.problems()).toEqual([]);
     } finally {

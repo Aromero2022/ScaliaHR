@@ -23,14 +23,15 @@ export interface Relay {
   stop(): Promise<void>;
 }
 
-const ClaimedRows = z.array(z.object({ id: z.guid(), expired: z.boolean() }));
+// D64 (PR 3c): job_id is the row's id until a frozen row is released; then a new one (notification_outbox_freeze).
+const ClaimedRows = z.array(z.object({ id: z.guid(), expired: z.boolean(), job_id: z.guid() }));
 
 export function startOutboxRelay(boss: PgBoss, { intervalMs = 5_000, batchSize = 50 }: RelayOptions = {}): Relay {
   let running: Promise<number> | null = null;
   let stopped = false;
 
   const pass = async (): Promise<number> => {
-    const { rows } = await boss.getDb().executeSql("SELECT id, expired FROM public.notification_outbox_claim($1)", [batchSize]);
+    const { rows } = await boss.getDb().executeSql("SELECT id, expired, job_id FROM public.notification_outbox_claim($1)", [batchSize]);
     const claimed = ClaimedRows.parse(rows);
     const expired = claimed.filter((row) => row.expired).length;
     if (expired > 0) log("warn", "outbox.expired", { count: expired });
@@ -38,11 +39,11 @@ export function startOutboxRelay(boss: PgBoss, { intervalMs = 5_000, batchSize =
     let sent = 0;
     let existing = 0;
     let failed = 0;
-    for (const { id } of claimed.filter((row) => !row.expired)) {
+    for (const { id, job_id: jobIdOfRow } of claimed.filter((row) => !row.expired)) {
       // A row left unsent here keeps its lease and is claimed again after it.
       if (stopped) break;
       try {
-        const jobId = await boss.send(QUEUES.notification, { outboxId: id }, { id });
+        const jobId = await boss.send(QUEUES.notification, { outboxId: id }, { id: jobIdOfRow });
         if (jobId === null) existing += 1;
         else sent += 1;
       } catch (error) {

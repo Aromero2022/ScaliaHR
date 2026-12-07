@@ -19,6 +19,8 @@ export const WORKFLOW_ERROR_MESSAGES = {
   "workflow.not_initiator": messages.workflowErrors.notInitiator,
   "workflow.invalid_delegate": messages.workflowErrors.invalidDelegate,
   "workflow.comment_required": messages.workflowErrors.commentRequired,
+  // D64 (PR 3c): the request's module is off; it waits, frozen, until the module is on again.
+  "workflow.module_inactive": messages.workflowErrors.moduleInactive,
   // PR 6: workflow_new_version() and workflow_publish(), and the guards that keep a published route fixed.
   "workflow.not_allowed": messages.workflowErrors.notAllowed,
   "workflow.not_draft": messages.workflowErrors.notDraft,

@@ -40,7 +40,7 @@ vi.mock("next/headers", () => ({
   // The protected layout reads the sidebar's cookie.
   cookies: async () => ({ get: () => undefined }),
 }));
-// The protected layout reads the module flags through unstable_cache, which needs Next's incremental cache.
+// unstable_cache needs Next's incremental cache; the tenant time zone still reads through it (the module flags no longer do, D64 PR 3c).
 vi.mock("next/cache", async () => {
   const actual = await vi.importActual<typeof import("next/cache")>("next/cache");
   return { ...actual, unstable_cache: (fn: () => unknown) => fn };

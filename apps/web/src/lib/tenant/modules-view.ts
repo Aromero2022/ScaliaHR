@@ -6,7 +6,8 @@
 //
 // The effective value is computed here with the rule of the database's
 // trigger (licensed, enabled and every requirement effective), from the rows
-// just read: getModuleFlags may hold a copy up to 60 s old until PR 3c.
+// just read, as the page shows them; getModuleFlags reads the flags once per
+// request (PR 3c), so the next request agrees with this list.
 import "server-only";
 import { queryErrorMessage } from "@/lib/errors/query-error";
 import { enumLabel, messages } from "@/lib/i18n/es-MX";

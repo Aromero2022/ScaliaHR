@@ -1,20 +1,12 @@
 import { cache } from "react";
-import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/db/tenant-client";
 import { toModuleFlags, type ModuleFlags } from "./module-flags";
 
-// D35: module flags change only when the platform turns a module on or off,
-// and every page reads them. They are cached per tenant for
-// MODULE_FLAGS_REVALIDATE_SECONDS, under a tag that a change can revalidate at
-// once (revalidateTag(moduleFlagsTag(id))) in the web process that runs it; the
-// other processes (D36) may keep the old flags up to the 60 s. Callers pass the tenant id of the
-// verified token; public.tenant_module_flags() is for prisma_app only.
-
-export const MODULE_FLAGS_REVALIDATE_SECONDS = 60;
-
-export function moduleFlagsTag(tenantId: string): string {
-  return `tenant:${tenantId}:modules`;
-}
+// D35, D64 (PR 3c, option A): the module flags are read once per request
+// (React's cache(): the layout, the page and the guards of one request share
+// the read) and never kept across requests, so a module switched off or on is
+// seen by the next request in every web process (D36). Callers pass the tenant
+// id of the verified token; public.tenant_module_flags() is for prisma_app only.
 
 async function readModuleFlags(tenantId: string): Promise<ModuleFlags> {
   const rows = await prisma.$queryRaw<Record<string, unknown>[]>`
@@ -22,11 +14,5 @@ async function readModuleFlags(tenantId: string): Promise<ModuleFlags> {
   return toModuleFlags(rows[0] ?? null);
 }
 
-/** One read per request (layout and page share it), and one per tenant per minute across requests. */
-export const getModuleFlags = cache(
-  (tenantId: string): Promise<ModuleFlags> =>
-    unstable_cache(() => readModuleFlags(tenantId), ["module-flags", tenantId], {
-      tags: [moduleFlagsTag(tenantId)],
-      revalidate: MODULE_FLAGS_REVALIDATE_SECONDS,
-    })(),
-);
+/** One read per request, shared by the layout, the page and the guards; none across requests. */
+export const getModuleFlags = cache((tenantId: string): Promise<ModuleFlags> => readModuleFlags(tenantId));

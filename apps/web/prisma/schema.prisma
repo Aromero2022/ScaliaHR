@@ -1558,6 +1558,7 @@ model notification_outbox {
   created_at          DateTime                   @default(now()) @db.Timestamptz(6)
   processed_at        DateTime?                  @db.Timestamptz(6)
   relayed_at          DateTime?                  @db.Timestamptz(6)
+  relay_generation    Int                        @default(0)
   users               User                       @relation(fields: [tenant_id, recipient_user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "notification_outbox_recipient_fkey")
   workflow_requests   workflow_requests?         @relation(fields: [tenant_id, workflow_request_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "notification_outbox_request_fkey")
   tenants             Tenant                     @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
@@ -1849,6 +1850,17 @@ model tenant_modules {
 
   @@id([tenant_id, module])
   @@index([tenant_id, updated_by], map: "idx_tenant_modules_updated_by")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model workflow_object_type_modules {
+  object_type String        @id
+  module      tenant_module
+  created_at  DateTime      @default(now()) @db.Timestamptz(6)
+
   @@schema("public")
 }
 

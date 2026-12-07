@@ -6,22 +6,26 @@ import { startOutboxRelay } from "../src/relay.js";
 /**
  * D59: the relay's pass without a database. A failed send does not stop the
  * batch, a row whose job already exists is counted apart, expired rows are
- * reported, and stop() waits for a pass in progress.
+ * reported, and stop() waits for a pass in progress. The job's id is the
+ * claim's job_id (D64, PR 3c): the row's id, or a new one once a frozen row
+ * was released.
  */
 
-type Claimed = { id: string; expired: boolean };
+type Claimed = { id: string; expired: boolean; job_id?: string };
 
 function fakeBoss(claimed: Claimed[], send: (id: string) => Promise<string | null>) {
   const sent: string[] = [];
+  const payloads: unknown[] = [];
   const boss = {
-    getDb: () => ({ executeSql: async () => ({ rows: claimed }) }),
-    send: async (_queue: string, _data: unknown, options: { id: string }) => {
+    getDb: () => ({ executeSql: async () => ({ rows: claimed.map((row) => ({ job_id: row.id, ...row })) }) }),
+    send: async (_queue: string, data: unknown, options: { id: string }) => {
       sent.push(options.id);
+      payloads.push(data);
       return send(options.id);
     },
     on: () => boss,
   };
-  return { boss: boss as unknown as PgBoss, sent };
+  return { boss: boss as unknown as PgBoss, sent, payloads };
 }
 
 function events(spy: ReturnType<typeof vi.spyOn>): Record<string, unknown>[] {
@@ -106,6 +110,23 @@ describe("tenantUrl (D20, D21)", () => {
   it("refuses a slug that is not one DNS label", () => {
     for (const slug of ["", "evil.example/", "a/b", "a?b", "a#b", "a.b", "-a", "A", "a_b", "x".repeat(64)]) {
       expect(() => tenantUrl("https://scaliahr.example", slug), slug).toThrow();
+    }
+  });
+});
+
+describe("outbox relay job id (D64, PR 3c)", () => {
+  it("sends a released row under the claim's new job id, with the row's id in the payload (D64, PR 3c)", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const row = "00000000-0000-4000-8000-00000000000a";
+    const released = "9d5ed678-fe57-bcca-6101-40957afab571";
+    const { boss, sent, payloads } = fakeBoss([{ id: row, expired: false, job_id: released }], async (id) => id);
+    const relay = startOutboxRelay(boss, { intervalMs: 60_000 });
+    try {
+      expect(await relay.tick()).toBe(1);
+      expect(sent).toEqual([released]);
+      expect(payloads).toEqual([{ outboxId: row }]);
+    } finally {
+      await relay.stop();
     }
   });
 });

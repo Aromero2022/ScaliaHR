@@ -23,7 +23,6 @@ vi.mock("@supabase/ssr", () => ({
 }));
 
 import { updateSession } from "@/lib/supabase/middleware";
-import { memoryTenantAccessCache, setTenantAccessCache } from "@/lib/tenant/access-cache";
 
 function session(claims: Record<string, unknown> | null, nextLevel: "aal1" | "aal2" = "aal1") {
   auth.getUser.mockResolvedValue({
@@ -47,7 +46,6 @@ const base = { sub: "u1", tenant_id: "t1", app_role: "employee", aal: "aal1" };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  setTenantAccessCache(memoryTenantAccessCache());
   tenantLookup.row = { id: "t1", suspended_at: null };
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://localhost:54321");
 });
@@ -174,15 +172,18 @@ describe("middleware tenant check (D21)", () => {
     expect(from).not.toHaveBeenCalled();
   });
 
-  it("remembers an allowed tenant for a few seconds, but never a refusal (D35)", async () => {
+  it("looks the tenant up in every request: a suspension refuses the very next one (D64, PR 3c)", async () => {
     session(base);
     expect((await visitHost("acme-corp.localhost:3000", "/dashboard")).status).toBe(200);
     expect((await visitHost("acme-corp.localhost:3000", "/employees")).status).toBe(200);
-    expect(tenantLookup.eq).toHaveBeenCalledTimes(1);
+    expect(tenantLookup.eq).toHaveBeenCalledTimes(2);
 
-    tenantLookup.row = null;
-    expect((await visitHost("other.localhost:3000", "/dashboard")).status).toBe(404);
-    expect((await visitHost("other.localhost:3000", "/dashboard")).status).toBe(404);
-    expect(tenantLookup.eq).toHaveBeenCalledTimes(3);
+    // Suspended between two requests: nothing remembered the earlier answer.
+    tenantLookup.row = { id: "t1", suspended_at: "2026-12-07T00:00:00Z" };
+    expect((await visitHost("acme-corp.localhost:3000", "/employees")).status).toBe(404);
+    // And back, at once.
+    tenantLookup.row = { id: "t1", suspended_at: null };
+    expect((await visitHost("acme-corp.localhost:3000", "/employees")).status).toBe(200);
+    expect(tenantLookup.eq).toHaveBeenCalledTimes(4);
   });
 });

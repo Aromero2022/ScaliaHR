@@ -1927,6 +1927,10 @@ cached only within one request. Phase 9b, PR 5.
   - **Pending for Phase 12:** nothing calls `invalidate` yet. The platform
     console calls `tenantAccessCache().invalidate(tenantId)` when it suspends
     a tenant (roadmap, Phase 12).
+  - **Update (2026-12-07, Phase 11 PR 3c, D64 option A):** the cache is
+    gone. The middleware looks the tenant up in every request, by primary
+    key or slug, so a suspension is refused by the next request in every web
+    process; nothing is left to invalidate.
 - **Module flags.** `getModuleFlags` uses `unstable_cache` per tenant (tag
   `tenant:<id>:modules`, 60 s).
   - It reads through `public.tenant_module_flags(uuid)`, a SECURITY DEFINER
@@ -1938,6 +1942,10 @@ cached only within one request. Phase 9b, PR 5.
     console calls `revalidateTag(moduleFlagsTag(tenantId))` when it turns a
     module on or off (roadmap, Phase 12). Until then a module turned off stays
     visible for up to 60 s.
+  - **Update (2026-12-07, Phase 11 PR 3c, D64 option A):** `unstable_cache`
+    and `moduleFlagsTag` are gone. `getModuleFlags` keeps only React's
+    `cache()`, one read per request, so a module turned off is gone on the
+    next request in every web process; there is no tag to revalidate.
 - **RBP stays out of any cross-request cache.** D14 and the roadmap require
   that a revoked permission stops working at once. That needs an invalidation
   this design does not have, so the permission context is still read on every
@@ -1958,6 +1966,9 @@ cached only within one request. Phase 9b, PR 5.
 - unit: cache TTL, keys and invalidation; the middleware remembers an allowed
   tenant but not a refusal; `getClaims()` instead of `getUser()`; one
   transaction for six `can()` calls;
+  Update (2026-12-07, PR 3c): the cache tests were rewritten to prove there is
+  no cache across requests (`__tests__/tenant-access-cache.test.ts`,
+  `__tests__/integration/tenant-module-flags-cache.test.ts`).
 - integration: `tenant_module_flags()` for `prisma_app` only, the same flags
   as the table, no row for an unknown tenant, refused from the Data API.
 
@@ -3229,6 +3240,12 @@ machine):**
               up to the TTL to show there (an observation for Phases 11 and
               12; the shared store is Phase 23). D60's patch runs in each
               process (`register()` runs once per process).
+            - Update (2026-12-07, Phase 11 PR 3c, D64 option A): the
+              tenant access cache and the module flags' `unstable_cache`
+              are gone; both are read in every request, and
+              `two-processes.spec.ts` shows the first request to each
+              process after a module goes off, or the tenant is suspended,
+              already refused. The tenant's time zone keeps its 60 s cache.
             - Reading the run's table: the CPU column is the container's
               (both processes and the primary) in % of one core, so it can
               pass 100 %; CPU per request is what compares. Memory is the
@@ -8948,6 +8965,10 @@ no pull request, for the user to decide.
   other process (Phase 10's pending item for module rental, 2026-12-05),
   and no code calls `revalidateTag(moduleFlagsTag(tenantId))` yet (a
   pending item of Phase 12, D35).
+  - Closed (2026-12-07, Phase 11 PR 3c): option A of D64 reads the modules
+    and the tenant's suspension in every request, with no cache between
+    requests and no tag; `two-processes.spec.ts` proves it in both web
+    processes of the Docker job.
 - **The framework's model (PR 5).** Its tables follow CLAUDE.md's rules
   for every new table (ENABLE + FORCE RLS, no DELETE for authenticated, zod
   at every external entry), and what it holds is configuration in D58's
@@ -8974,6 +8995,8 @@ request takes with it, read against the records they touch:
   before it signs in to Moodle and creates the Moodle account. PR 3 either
   reads the flags without the cache wherever they gate an action (as
   `rbp_context` already does) or accepts the 60 s in writing.
+  Closed (2026-12-07, PR 3c): option A, no cache across requests; `/lms/launch`
+  reads the current flags; `two-processes.spec.ts` checks both processes.
 - **The framework and D59's tables (PR 5).** Workflows and the notification
   defaults already have typed tables whose rules live in the database
   (guard triggers, the SECURITY DEFINER publish, the CHECK that keeps the
@@ -9645,6 +9668,7 @@ enforces, so no other path gets around it.
    `app_role` lives in the JWT until it is refreshed (until PR 2c, for
    `insert_effective_record` and `tenants`), and the module flags the menu
    shows are cached 60 s per process (D35, D36), while `can()` reads them fresh.
+   Update (2026-12-07, PR 3c): no longer cached; read once per request (D64 option A).
 7. **Deactivating a role or group in use** is refused while an active grant
    names it (a role as `role_id`; a group as `granted_group_id` or
    `target_group_id`), a workflow step or
@@ -10205,14 +10229,21 @@ Center. A tenant never reaches past its license.
   of `lib/tenant/module-guards.ts` (`/employees`, `/org-chart`,
   `/performance`, `/skills-hub`, `/lms`) and `/lms/launch`, which signs in to
   Moodle and creates the Moodle account after reading them (D61).
+  - Since PR 3c (2026-12-07): no `unstable_cache` and no `moduleFlagsTag`;
+    only React `cache()` within a request, so `/lms/launch` reads the current
+    value before it acts.
 - **`tenantAccessCache`** (`lib/tenant/access-cache.ts`): 5 s, in memory per
   process, keyed by requested and token tenant, holding only «allowed». It
   caches the tenant's suspension check of D21 in the middleware, not the
   flags. Its `invalidate(tenantId)` is never called.
+  - Removed in PR 3c (2026-12-07): the middleware looks the tenant up in
+    every request.
 - **Why the window is 60 s.** The web image runs `node:cluster` with 2
   workers (D36, `apps/web/runtime/cluster.cjs`). `unstable_cache` and the
   access cache live in each process, and `revalidateTag` reaches only the
   process that calls it.
+  Update (2026-12-07, PR 3c): there is no window since option A; neither
+  cache is left.
 - **`can()`** (`lib/authz/can.ts`) does not read the cache: the flags come in
   `rbp_context()`'s `tenant` object, read in every request, and
   `PERMISSION_MODULE_MAP` (twelve prefixes) answers `module_inactive` before
@@ -10296,6 +10327,8 @@ Center. A tenant never reaches past its license.
   `rbp_module_active` to the write policies of the modules' tables, so a
   direct write through PostgREST is refused as well; where a table belongs to
   no single module (users, the RBP tables, audit) nothing changes.
+  - Done in PR 3c (2026-12-07): the tables and their modules are listed in
+    «Implementation (Phase 11 PR 3c)» below.
 - **The license removed.** The same: the effective flag goes off, the data
   stays, and `enabled` keeps the tenant's last choice, so a license given
   back restores the module exactly as the tenant had it (on or off).
@@ -10306,6 +10339,8 @@ Center. A tenant never reaches past its license.
   no retry counted) while the module is off. Today no workflow object type
   belongs to a module that can be turned off (EC is not switchable, see 4),
   so PR 3 adds the rule with its test and nothing changes for current data.
+  - Done in PR 3c (2026-12-07), with a test type of tih in the local
+    database; how, in «Implementation (Phase 11 PR 3c)» below.
 
 **4. Dependencies between modules.**
 
@@ -10410,6 +10445,8 @@ ROADMAP under PR 3 without renumbering anything:
   `tenantAccessCache` as the user decides, the test with the 2 web
   processes, write policies with `rbp_module_active`, frozen work in
   progress and D56.
+  - Built in PR 3c (2026-12-07) with option A; see «Implementation (Phase 11
+    PR 3c)» below.
 
 ### For the user to decide
 
@@ -10524,6 +10561,7 @@ What PR 3a built in the database, against the local stack:
   changes nothing says why (`already_licensed`, `not_licensed`) and writes no
   audit entry.
 - Reading the modules without the cache between requests is PR 3c.
+  - Done in PR 3c (2026-12-07).
 
 ### Implementation (Phase 11 PR 3b, 2026-12-07)
 
@@ -10577,6 +10615,8 @@ What PR 3b built on top of PR 3a: the tenant's tool for its switch.
   next page; its guarded route answers `AccessDenied` through
   `can()` at once and redirects once `getModuleFlags`' copy expires (60 s,
   until PR 3c).
+  - Since PR 3c (2026-12-07) there is no copy: the route redirects on the
+    next request, and the menu drops the entry on the next page.
 - **Tests.** `module-actions.test.ts` against the local database (with and
   without permission, view without edit, AAL1, no license, a test
   dependency list, the audit entry in the switch's transaction, two
@@ -10589,6 +10629,103 @@ What PR 3b built on top of PR 3a: the tenant's tool for its switch.
   (a savepoint inside a caller's transaction), so the guard is off for its
   session only. `scripts/platform-license.mjs` takes a discriminated union
   of `grant` and `revoke` (`--cascade` only on a revoke).
+
+### Implementation (Phase 11 PR 3c, 2026-12-07)
+
+What PR 3c built: the next request in both web processes, writes refused by
+the database, and work in progress frozen.
+
+- **Option A (decision 4).** `getModuleFlags` keeps only React `cache()`, one
+  read per request through `tenant_module_flags()`; `unstable_cache`,
+  `moduleFlagsTag` and `MODULE_FLAGS_REVALIDATE_SECONDS` are gone.
+  `lib/tenant/access-cache.ts` is gone: the middleware calls
+  `tenantAccessAllowed` in every request, the same lookup by primary key or
+  slug. `/lms/launch` calls `getModuleFlags`, so it reads the current value
+  before it acts. The tests that proved the caches now prove there is none:
+  the middleware looks the tenant up once per request and the request after a
+  suspension is a 404 (`auth/middleware.test.ts`); `getModuleFlags` against the
+  local database returns the new value on the next read
+  (`tenant-module-flags-cache.test.ts`); and a static test finds no
+  `unstable_cache`, tag or cache file (`tenant-access-cache.test.ts`).
+- **The test with the 2 processes.** `lib/log/process-header.ts` puts
+  `WEB_PROCESS_ID` in `x-scalia-web-process` only when
+  `SCALIA_TEST_WEB_PROCESS_HEADER` is `1` and `APP_BASE_URL` is local; only
+  the CI Docker job's `npm run local:up` sets it, and
+  `headers/web-process-header.test.ts` checks that the image, the example
+  environment and compose do not. `two-processes.spec.ts` (in that job's e2e)
+  opens a new connection per request, so the cluster's primary hands them to
+  both processes. It warms both on `/performance`, turns «Desempeño y metas»
+  off with the administrator's action, and asks until both ids answered:
+  every answer is refused and the test notes where the first request to each
+  process fell. Because `(protected)/loading.tsx` streams the shell first,
+  the page's `redirect()` arrives as a 200 carrying Next's refresh to
+  `/dashboard` (`<meta id="__next-page-redirect">`), not a 307; the test
+  accepts either, and never the page's heading. The same for a suspended
+  tenant: every answer is a 404.
+- **Writes refused by the database.** A RESTRICTIVE policy for INSERT and
+  one for UPDATE, for authenticated (`prisma_app` inherits it), on each
+  table of a single module:
+
+  | Module | Tables |
+  | --- | --- |
+  | `pmgm` | `performance_goals`, `continuous_feedbacks` |
+  | `sdm` | `talent_pools`, `talent_pool_entries`, `succession_plans`, `succession_nominees` |
+  | `tih` | `skill_ontology`, `job_role_skills`, `employee_skills` |
+  | `lms` | `lms_tenant_map`, `lms_user_map` |
+
+  EC's tables are left out (EC is never off). `users`, the RBP tables,
+  `audit_logs`, `tenants`, the workflow tables and the outbox are shared and
+  keep their policies. The policies call `rbp_module_write_active(module)`
+  (SECURITY DEFINER, empty `search_path`, EXECUTE for authenticated and
+  `prisma_app`), which asks `rbp_module_active` about the caller's own tenant
+  only and takes the module as the `tenant_module` enum, so a misspelled
+  module fails at migration time; `rbp_module_active` itself stays closed
+  (it takes any tenant). `upsert_self_assessment` and `set_manager_assessment`
+  write `employee_skills` as SECURITY DEFINER and are callable through
+  PostgREST, so each checks tih itself (`module.inactive`, 42501). There is
+  no DELETE policy to add (D46). `module-write-policies.test.ts` writes
+  through PostgREST with the module off (refused) and on (allowed), and the
+  rows written before stay as they were.
+- **Work in progress frozen (D61).** `workflow_object_type_modules` says
+  which module an object type belongs to: global, readable by the app,
+  written only by migrations or the platform, EC not allowed, and empty
+  today. `workflow_object_type_active(tenant, type)` is true unless the
+  type's module is off. With the module off:
+  - `workflow_my_request_ids()` leaves the request out, so «Mis
+    pendientes», «Tomar acción», ⌘K and the request's page, which all read
+    `workflow_requests` through RLS, no longer show it.
+  - `workflow_lock_request()`, which every action on a request goes
+    through, and `workflow_start()` raise `workflow.module_inactive`
+    («Esta solicitud está en pausa porque su módulo está desactivado.»).
+  - The outbox claim neither relays nor expires its rows, and counts their
+    day from the later of the row's creation and the module's last change,
+    so a notice frozen for days goes out when the module is on again instead
+    of expiring. A job already in the queue gets `module.inactive` from
+    `notification_delivery()`; the worker calls `notification_outbox_freeze()`
+    (EXECUTE only for `worker_app`), which releases the row and moves its
+    `relay_generation`, and returns `frozen`: nothing is sent, nothing is
+    closed and no retry is counted. The relay now sends with the claim's
+    `job_id`, which is the row's id until a release and a new one after it,
+    because pg-boss keeps the finished job's id for a day. The release does
+    not ask the module again: if it came back on between the delivery and
+    the release, the row is still released and the next claim sends it under
+    the new id (found in the stage-3 review; with the old id the notice would
+    have waited for its day to expire). A row no longer pending is not
+    released and the job ends as `skipped`.
+  - With the module on again everything is as it was. Tested with a tih test
+    type: `workflow-frozen-work.test.ts` (the three lists through each
+    person's session, PostgREST, the Server Actions and the engine as
+    `prisma_app`) and the worker's `frozen-outbox.test.ts` (pg-boss and
+    Mailpit: two days old and still not expired, the queued job ends without
+    sending, and one email under the new job id once the module is on).
+- **D56 (option A measured).** CI on 4f87277, attempt 1: r = 1.1290 within
+  the 1.20 limit (main 72.27 and 70.36 ms, PR 82.66 and 78.41 ms p95 steady,
+  0 failed requests). Option A stays; option B (`modules_version`) is not
+  needed. The extra cost is the per-request tenant read in the middleware and
+  the flags read in the layout (the stage-3 performance review); the per-row
+  `workflow_object_type_active()` call in `workflow_my_request_ids()` costs
+  nothing today (the registry is empty) and is an observation for the phase
+  that maps the first type.
 
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 
