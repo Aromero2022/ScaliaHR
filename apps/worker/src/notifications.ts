@@ -180,7 +180,7 @@ export function tenantUrl(appBaseUrl: string, slug: string, path: TenantPath = "
 }
 
 const DeliveryRowSchema = z.object({
-  outcome: z.enum(["deliver", "skip", "tenant.suspended", "recipient.inactive"]),
+  outcome: z.enum(["deliver", "skip", "tenant.suspended", "recipient.inactive", "module.inactive"]),
   tenant_id: z.guid(),
   tenant_slug: z.string(),
   channel: z.enum(["email", "push"]),
@@ -208,7 +208,7 @@ export async function markOutbox(
   return (rows[0] as { marked: boolean } | undefined)?.marked === true;
 }
 
-export type DeliveryOutcome = "sent" | "skipped" | "missing" | `failed:${DeliveryFailure}` | `suppressed:${SuppressCode}`;
+export type DeliveryOutcome = "sent" | "skipped" | "frozen" | "missing" | `failed:${DeliveryFailure}` | `suppressed:${SuppressCode}`;
 
 /** The Message-ID of a row's email: its id, at the sender's domain (stable across retries). */
 export function messageIdFor(outboxId: string, from: string): string {
@@ -234,7 +234,8 @@ function unsubscribeLinks(deps: NotificationDeps, row: DeliveryRow & { event_typ
  * notice whose assignment ended, closes as suppressed without being sent.
  * Permanent failures (tenant.suspended, recipient.inactive, recipient.missing,
  * event.unknown) close the row as failed at once; any other error is thrown
- * as a DeliveryError so the queue retries it.
+ * as a DeliveryError so the queue retries it. A row of a module that is off
+ * (D64, PR 3c) is neither sent nor closed: it is released, frozen.
  */
 export async function deliverNotification(outboxId: string, deps: NotificationDeps): Promise<DeliveryOutcome> {
   let found: unknown;
@@ -249,6 +250,16 @@ export async function deliverNotification(outboxId: string, deps: NotificationDe
   if (!parsedRow.success) throw new DeliveryError("db.error", { cause: parsedRow.error });
   const row: DeliveryRow = parsedRow.data;
   if (row.outcome === "skip") return "skipped";
+  // D64 (PR 3c): its module is off. Not sent and not closed: the row is released and its job ends
+  // here, so no retry is counted; the claim relays it again, with a new job id, once the module is on.
+  if (row.outcome === "module.inactive") {
+    try {
+      await deps.db.executeSql("SELECT public.notification_outbox_freeze($1)", [outboxId]);
+    } catch (error) {
+      throw new DeliveryError("db.error", { cause: error });
+    }
+    return "frozen";
+  }
   if (row.outcome !== "deliver") {
     await markOutbox(deps.db, outboxId, "failed", row.outcome);
     return `failed:${row.outcome}`;

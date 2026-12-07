@@ -819,6 +819,7 @@ export const messages = {
     notInitiator: "Solo quien inició la solicitud puede hacer esto.",
     invalidDelegate: "No se puede delegar a esa persona.",
     commentRequired: "Escribe un comentario.",
+    moduleInactive: "Esta solicitud está en pausa porque su módulo está desactivado.",
     invalidInput: "Revisa los datos de la solicitud.",
     // PR 6: configuring a workflow in Admin Center.
     notAllowed: "No tienes permiso para configurar workflows.",
