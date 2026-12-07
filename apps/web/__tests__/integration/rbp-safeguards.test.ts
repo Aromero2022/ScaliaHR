@@ -557,7 +557,8 @@ describe("safeguard 4: a hub tool's permission needs admin_center.access (D63, D
     const { rows } = await db.query<{ key: string; action: string; requires_admin_center: boolean }>(
       "SELECT key, action::text AS action, requires_admin_center FROM public.rbp_permission_catalog WHERE key <> 'admin_center.access' ORDER BY 1, 2",
     );
-    expect(rows.filter((row) => row.requires_admin_center)).toHaveLength(6);
+    // D63's six hub pairs and D64's two (admin.manage_modules view and edit).
+    expect(rows.filter((row) => row.requires_admin_center)).toHaveLength(8);
     // A role with that one key, written by the platform (not guarded) so the rule is read alone.
     await db.query("BEGIN");
     try {

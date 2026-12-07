@@ -19,8 +19,8 @@ let employeeUserId: string;
 beforeAll(async () => {
   tid = randomUUID();
   await db.query(
-    `INSERT INTO public.tenants (id, name, slug, is_ec_active)
-     VALUES ($1, 'RLS IER Test', $2, true)`,
+    `INSERT INTO public.tenants (id, name, slug)
+     VALUES ($1, 'RLS IER Test', $2)`,
     [tid, `it-ier-${tid.slice(0, 8)}`],
   );
 

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld, type TestTenant } from "./helpers/world";
+import { forceEcFlag, modulesFromFlags, setModules } from "./helpers/modules";
 import { messages } from "@/lib/i18n/es-MX";
 import { PERMISSION_MODULE_MAP } from "@/lib/authz/can";
 import { ADMIN_TOOLS } from "@/lib/admin-center/tools";
@@ -58,6 +59,8 @@ const ADMIN = [
   "admin_center.access:view",
   "admin.manage_billing:edit",
   "admin.manage_config:edit",
+  "admin.manage_modules:edit",
+  "admin.manage_modules:view",
   "admin.manage_permission_groups:edit",
   "admin.manage_roles:edit",
   "admin.manage_tenant:edit",
@@ -95,11 +98,13 @@ const USER = [
   "tih.ontology:view",
 ];
 /** PR 2b's tools, not in the registry yet. */
+/** D64 (PR 3a): «Módulos activos» comes to the hub in PR 3b; its key is in the catalog first. */
+const PENDING_HUB_KEYS = ["admin.manage_modules:edit", "admin.manage_modules:view"];
 
 describe("the RBP permission catalog (D63, PR 2a)", () => {
-  it("lists D63's 34 pairs with their category and sensitivity, none deprecated", async () => {
+  it("lists D63's 34 pairs and D64's 2 with their category and sensitivity, none deprecated", async () => {
     const rows = await catalog();
-    expect(rows).toHaveLength(34);
+    expect(rows).toHaveLength(36);
     const by = (filter: (row: CatalogRow) => boolean) => rows.filter(filter).map(pair).sort();
     expect(by((row) => row.category === "admin")).toEqual([...ADMIN].sort());
     expect(by((row) => row.category === "user" && row.sensitive)).toEqual([...USER_SENSITIVE].sort());
@@ -134,8 +139,9 @@ describe("the RBP permission catalog (D63, PR 2a)", () => {
     await db.query("BEGIN");
     try {
       // Every rented module off: only the platform's keys stay on.
-      const off = Object.values(PERMISSION_MODULE_MAP).map((column) => `${column} = false`).join(", ");
-      await db.query(`UPDATE public.tenants SET ${off} WHERE id = $1`, [tenant.id]);
+      const switchable = Object.values(PERMISSION_MODULE_MAP).filter((c) => c !== "is_ec_active");
+      await setModules(db, tenant.id, modulesFromFlags(switchable, () => false));
+      await forceEcFlag(db, tenant.id, false); // D64: EC never goes off; forced for this reader test, rolled back.
       for (const row of rows) {
         const prefix = row.key.split(".")[0];
         const { rows: active } = await db.query<{ on: boolean }>("SELECT public.rbp_module_active($1, $2) AS on", [tenant.id, row.key]);
@@ -155,7 +161,7 @@ describe("the RBP permission catalog (D63, PR 2a)", () => {
 
   it("marks as requiring the Admin Center exactly the hub tools' permissions", async () => {
     const hub = (await catalog()).filter((row) => row.requires_admin_center).map(pair).sort();
-    const tools = [...new Set(ADMIN_TOOLS.map((tool) => pair(tool.permission)))];
+    const tools = [...new Set([...ADMIN_TOOLS.map((tool) => pair(tool.permission)), ...PENDING_HUB_KEYS])];
     expect(hub).toEqual(tools.sort());
     expect(hub).not.toContain("admin_center.access:view");
   });
@@ -193,7 +199,7 @@ describe("the RBP permission catalog (D63, PR 2a)", () => {
     expect(anon.error?.code).toBe("42501");
     const read = await tenant.employee.client.from("rbp_permission_catalog").select("key, action");
     expect(read.error).toBeNull();
-    expect(read.data).toHaveLength(34);
+    expect(read.data).toHaveLength(36);
     const write = await tenant.admin.client
       .from("rbp_permission_catalog")
       .insert({ key: "admin.everything", action: "edit", module: "platform", category: "admin" });

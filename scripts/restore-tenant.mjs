@@ -4,7 +4,7 @@
 //
 // In one transaction: replaces every row of the tenant in the tables the export
 // covers with the exported ones, keeps the audit entries written after the
-// export whose user still exists, and refuses to commit if any foreign key is
+// export whose user still exists or that the platform wrote (D64), and refuses to commit if any foreign key is
 // left dangling or a count does not match. Audit entries that cannot be kept
 // go to a report file next to the export, so nothing disappears silently.
 import { createHash } from "node:crypto";
@@ -140,13 +140,14 @@ export async function restoreTenant(client, tenantId, data) {
       }
     }
 
-    // Audit entries written after the export stay when their user still exists.
+    // Audit entries written after the export stay when their user still exists
+    // or when the platform wrote them (no user, D64).
     let kept = [];
     if (newer.length > 0) {
       const res = await client.query(
         `INSERT INTO public.audit_logs
          SELECT r.* FROM jsonb_populate_recordset(NULL::public.audit_logs, $1::jsonb) r
-         WHERE EXISTS (SELECT 1 FROM public.users u WHERE u.tenant_id = r.tenant_id AND u.id = r.user_id)
+         WHERE r.actor_kind = 'platform' OR EXISTS (SELECT 1 FROM public.users u WHERE u.tenant_id = r.tenant_id AND u.id = r.user_id)
          RETURNING id`,
         [`[${newer.map((n) => n.r).join(",")}]`],
       );

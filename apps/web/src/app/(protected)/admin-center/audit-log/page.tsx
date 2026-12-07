@@ -27,6 +27,7 @@ interface AuditRow {
   entity_id: string | null;
   diff: Record<string, unknown> | null;
   details_json: Record<string, unknown> | null;
+  actor_kind: string;
   user: { first_name: string; last_name: string }[] | { first_name: string; last_name: string } | null;
 }
 
@@ -43,7 +44,7 @@ export default async function AuditLogPage() {
     getTenantTimeZone(claims.tenantId),
     supabase
       .from("audit_logs")
-      .select("action, created_at, entity, entity_id, diff, details_json, user:users(first_name, last_name)")
+      .select("action, created_at, entity, entity_id, diff, details_json, actor_kind, user:users(first_name, last_name)")
       .order("created_at", { ascending: false })
       .limit(5),
   ]);
@@ -72,7 +73,7 @@ export default async function AuditLogPage() {
                     <span className="text-xs text-fg-subtle">{formatInstant(a.created_at, timeZone)}</span>
                   </div>
                   <p className="mt-1 text-sm text-fg-muted">
-                    {usr ? `${usr.first_name} ${usr.last_name}` : t.system}
+                    {a.actor_kind === "platform" ? t.platform : usr ? `${usr.first_name} ${usr.last_name}` : t.system}
                     {a.entity ? ` — ${a.entity}` : ""}
                     {a.entity_id ? ` (${a.entity_id})` : ""}
                     {a.details_json && typeof a.details_json === "object" && "description" in a.details_json

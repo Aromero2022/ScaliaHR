@@ -97,8 +97,8 @@ Sin tests dedicados (cubierto por authz-matrix.test.ts).
 | `group_members` | ENABLE+FORCE | SELECT (own + `admin.manage_roles`, D47), INSERT/UPDATE (admin-only); RESTRICTIVE `no_hard_delete_authenticated` — desde el PR 2a: privilegios por columna, borrado lógico y salvaguardas 1 y 3; su pantalla llega en el PR 2b (PR 2a, #113, 2026-12-06, D63) — desde el PR 2b: SELECT también para `admin.manage_permission_groups` (edit); `source` (`manual`, `criteria`) sin GRANT de columna, escrito solo por la base; los miembros de un grupo dinámico solo los escribe el refresco marcado (PR 2b, #114, 2026-12-06, D63) | FKs compuestos a group y user |
 | `role_grants` | ENABLE+FORCE | SELECT (grants de los grupos propios + `admin.manage_roles`, D47), INSERT/UPDATE (admin-only); RESTRICTIVE `no_hard_delete_authenticated` — desde el PR 2a: escritura por `admin.manage_roles` (edit), población `all_reports`, privilegios por columna, borrado lógico, salvaguardas 1, 2 y 3 (PR 2a, #113, 2026-12-06, D63) — desde el PR 2b: población `group` con `target_group_id` (FK compuesta, índice y CHECK); un grupo objetivo desactivado es una población vacía (PR 2b, #114, 2026-12-06, D63) | FKs a role y granted_group |
 | `permission_group_criteria` | ENABLE+FORCE | SELECT y escritura por `admin.manage_permission_groups` (edit) dentro del tenant; sin DELETE (borrado lógico); privilegios por columna solo para `prisma_app`; un criterio por fila (CHECK) con FK compuesta e índice por criterio e índice único parcial entre los vivos; escribirlo dispara el refresco (PR 2b, #114, 2026-12-06, D63) | Departamento, ubicación, puesto, entidad legal o «Tiene reportes directos» |
-| `rbp_permission_catalog` | ENABLE+FORCE | SELECT para authenticated y `prisma_app`; ningún rol de la app escribe (solo migraciones) (PR 2a, #113, 2026-12-06, D63) | 34 parejas (key, action) con módulo, categoría, `requires_admin_center` y `sensitive`; igual a `lib/rbp/catalog.ts` |
-| `audit_logs` | ENABLE+FORCE | SELECT (`admin.view_audit_logs`, D47); INSERT revocado a authenticated (via `write_audit_log()` SECURITY DEFINER); RESTRICTIVE `no_update`/`no_delete` | Inmutable una vez escrito |
+| `rbp_permission_catalog` | ENABLE+FORCE | SELECT para authenticated y `prisma_app`; ningún rol de la app escribe (solo migraciones) (PR 2a, #113, 2026-12-06, D63) | 34 parejas (key, action) con módulo, categoría, `requires_admin_center` y `sensitive`; igual a `lib/rbp/catalog.ts` — 36 desde el PR 3a, con `admin.manage_modules` view y edit (PR 3a, #115, 2026-12-06, D64) |
+| `audit_logs` | ENABLE+FORCE | SELECT (`admin.view_audit_logs`, D47); INSERT revocado a authenticated (via `write_audit_log()` SECURITY DEFINER); RESTRICTIVE `no_update`/`no_delete` — desde el PR 3a: `actor_kind` (`user` con `user_id`, `platform` sin él; CHECK), solo la plataforma escribe filas `platform`, con `platform_write_audit_log()` (PR 3a, #115, 2026-12-06, D64) | Inmutable una vez escrito |
 | `system_configurations` | ENABLE+FORCE | SELECT (admin-only), INSERT/UPDATE (admin-only); RESTRICTIVE `no_hard_delete_authenticated` | |
 | `admin_tool_favorites` | ENABLE+FORCE | SELECT/INSERT/UPDATE solo las filas propias (tenant y `current_app_user_id()`); RESTRICTIVE `no_delete`; INSERT `(tenant_id, user_id, tool_id)`, UPDATE solo `deleted_at` | D62 (Fase 11, PR 1): favoritos de cada persona; desmarcar es `deleted_at` |
 
@@ -151,6 +151,7 @@ Layout de admin-center verifica `admin_center.access:view` y AAL2. Las herramien
 | `admin.manage_tenant` | Seeded, sin uso en codigo — desde el PR 2c lo pide `tenants_owner_update` (PR 2c, #112, 2026-12-06, D63) |
 | `admin.view_user_permissions` | Seeded a Owner y HR Administrator; su herramienta llega en el PR 2b (PR 2c, #112, 2026-12-06, D63) — desde el PR 2b: `can()` en user-permissions/page, su Server Action y `rbp_user_permissions`; `usableAdminTools` (PR 2b, #114, 2026-12-06, D63) |
 | `admin.manage_permission_groups` | Seeded a Owner y HR Administrator; su herramienta llega en el PR 2b (PR 2c, #112, 2026-12-06, D63) — desde el PR 2b: `can()` en manage-groups/page, sus cinco Server Actions, las políticas de `permission_groups`, `permission_group_criteria` y `group_members`, y `rbp_group_preview_count`; `usableAdminTools` (PR 2b, #114, 2026-12-06, D63) |
+| `admin.manage_modules` | Seeded (edit) a Owner y HR Administrator; lo piden las políticas de `tenant_modules` (view o edit para leer, edit para cambiar `enabled`); su herramienta «Módulos activos» llega en el PR 3b (PR 3a, #115, 2026-12-06, D64) |
 
 ### Tests
 
@@ -177,6 +178,9 @@ Layout de admin-center verifica `admin_center.access:view` y AAL2. Las herramien
 | Server Actions de «Gestionar grupos» y «Ver permisos de usuario» con su bitácora (D63, PR 2b) | Integration | `__tests__/integration/rbp-group-actions.test.ts` |
 | «Gestionar grupos» y «Ver permisos de usuario» con teclado, axe y capturas (D63, PR 2b) | E2E | `__tests__/e2e/admin-groups.spec.ts`; lector virtual en `__tests__/e2e/a11y-lector-virtual.spec.ts` (`scripts/a11y/transcripts/gestionar-grupos.txt`, `ver-permisos-usuario.txt`) |
 | Module flags | Unit + Integration | `__tests__/tenant-module-flags.test.ts`, `__tests__/integration/module-flags.test.ts` |
+| Licencia e interruptor de módulos en la base: guardas, derivación, dependencias, dos tenants, mismo valor en `can()`, `rbp_module_active()` y `tenant_module_flags()`, `actor_kind` (D64, PR 3a) | Integration | `__tests__/integration/tenant-modules.test.ts` |
+| Backfills de D64 sin cambios efectivos | Integration | `__tests__/integration/tenant-modules-backfill.test.ts` |
+| `scripts/platform-license.mjs` (D64, PR 3a) | Integration | `__tests__/integration/platform-license.test.ts` |
 
 ---
 
@@ -379,7 +383,9 @@ Sin tests dedicados.
 
 | Tabla | RLS | Politicas | Notas |
 |-------|-----|-----------|-------|
-| `tenants` | ENABLE+FORCE | SELECT (own tenant), UPDATE (owner-only via `has_app_role('owner')`); sin INSERT/DELETE para authenticated — desde el PR 2c el UPDATE pide `admin.manage_tenant` (edit) por RBP (PR 2c, #112, 2026-12-06, D63) | Module flags como columnas booleanas |
+| `tenants` | ENABLE+FORCE | SELECT (own tenant), UPDATE (owner-only via `has_app_role('owner')`); sin INSERT/DELETE para authenticated — desde el PR 2c el UPDATE pide `admin.manage_tenant` (edit) por RBP (PR 2c, #112, 2026-12-06, D63) | Module flags como columnas booleanas — desde el PR 3a, `is_*_active` son el valor efectivo de `tenant_modules` y solo los escribe su trigger; cualquier otra escritura se rechaza (`module.flags_derived`) (PR 3a, #115, 2026-12-06, D64) |
+| `tenant_modules` | ENABLE+FORCE | SELECT con `admin.manage_modules` (view o edit) en su tenant; UPDATE solo de `enabled` para `prisma_app` con edit; sin INSERT ni DELETE para ningún rol de la app; `service_role` solo lee; guarda en la base (solo la plataforma licencia, sin licencia no se enciende, EC siempre encendido, dependencias) (PR 3a, #115, 2026-12-06, D64) | Licencia de la plataforma e interruptor del tenant; sin fila = nunca licenciado |
+| `tenant_module_dependencies` | ENABLE+FORCE | SELECT para authenticated, `prisma_app` y `service_role`; solo migraciones escriben (PR 3a, #115, 2026-12-06, D64) | Vacía; una dependencia entra en la fase cuyo código lee otro módulo |
 | `user_tenant_memberships` | ENABLE+FORCE | SELECT (own rows via `auth.uid()`); sin INSERT/UPDATE/DELETE para authenticated | CHECK: app_role IN (owner, hr_admin, manager, employee) |
 | `user_settings` | ENABLE+FORCE | SELECT/INSERT/UPDATE (own, con validacion de membership activa) | active_tenant_id |
 | `rate_limits` | Sin politicas user-facing | Solo service_role | Funciones SECURITY DEFINER |
@@ -416,6 +422,8 @@ Sin tests dedicados.
 | `directory_entries(uuid[])` | authenticated | D47: nombre, puesto y departamento vigentes del tenant, con `ec.view_org_chart` (42501 sin ella) |
 | `rbp_holds_admin_permission(uuid, uuid)` | ninguno (la llama el hook) | Si la persona tiene un permiso de categoría admin, para el claim `rbp_admin` (PR 2c, #112, 2026-12-06, D63) |
 | `rbp_module_active`, `rbp_population_user_ids`, `rbp_user_ids` | ninguno (internas) | D47: módulo activo por prefijo de llave y población, definida una sola vez |
+| `tenant_modules_effective`, `tenant_modules_apply` y los triggers de D64 | ninguno (internas) | Valor efectivo de los módulos y su escritura en `tenants.is_*_active` (PR 3a, #115, 2026-12-06, D64) |
+| `platform_write_audit_log(...)` | solo su dueño (la plataforma) | Fila de bitácora con la plataforma como actor (PR 3a, #115, 2026-12-06, D64) |
 
 ### Module Flags
 

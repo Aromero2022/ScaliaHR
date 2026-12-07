@@ -5,6 +5,7 @@ import { TestWorld, claimsOf } from "./helpers/world";
 import { MODULE_FLAG_KEYS, toModuleFlags } from "@/lib/tenant/module-flags";
 import { isModuleRouteBlocked, MODULE_ROUTE_GUARDS } from "@/lib/tenant/module-guards";
 import { NAV_ITEMS, filterNavByFlags } from "@/lib/navigation/nav-config";
+import { setModules } from "./helpers/modules";
 
 const env = integrationEnv();
 const db = new pg.Client({ connectionString: env.dbUrl });
@@ -32,10 +33,7 @@ describe("module flags", () => {
   it("flags disabled in the DB yield false via toModuleFlags", async () => {
     const tenant = await world.createTenant();
     // Disable LMS and TIH flags for this tenant
-    await db.query(
-      "UPDATE public.tenants SET is_lms_active = false, is_tih_active = false WHERE id = $1",
-      [tenant.id],
-    );
+    await setModules(db, tenant.id, { lms: false, tih: false });
     const { rows } = await db.query(
       `SELECT ${MODULE_FLAG_KEYS.join(", ")} FROM public.tenants WHERE id = $1`,
       [tenant.id],
@@ -51,10 +49,7 @@ describe("module flags", () => {
   it("flags enabled in the DB yield true via toModuleFlags", async () => {
     const tenant = await world.createTenant();
     // Enable LMS flag
-    await db.query(
-      "UPDATE public.tenants SET is_lms_active = true WHERE id = $1",
-      [tenant.id],
-    );
+    await setModules(db, tenant.id, { lms: true });
     const { rows } = await db.query(
       `SELECT ${MODULE_FLAG_KEYS.join(", ")} FROM public.tenants WHERE id = $1`,
       [tenant.id],
@@ -67,11 +62,8 @@ describe("module flags", () => {
     const tenantA = await world.createTenant();
     const tenantB = await world.createTenant();
 
-    // Disable a flag on tenant B to make it distinguishable
-    await db.query(
-      "UPDATE public.tenants SET is_ec_active = false WHERE id = $1",
-      [tenantB.id],
-    );
+    // Disable a flag on tenant B to make it distinguishable (D64: EC never goes off).
+    await setModules(db, tenantB.id, { tih: false });
 
     // Tenant A's admin reads tenants: should see only their own tenant
     const { data: rowsA, error: errA } = await tenantA.admin.client
@@ -120,10 +112,7 @@ describe("module flags", () => {
 
   it("route guard blocks /skills-hub when is_tih_active is false", async () => {
     const tenant = await world.createTenant();
-    await db.query(
-      "UPDATE public.tenants SET is_tih_active = false WHERE id = $1",
-      [tenant.id],
-    );
+    await setModules(db, tenant.id, { tih: false });
     const { rows } = await db.query(
       `SELECT ${MODULE_FLAG_KEYS.join(", ")} FROM public.tenants WHERE id = $1`,
       [tenant.id],
@@ -147,10 +136,7 @@ describe("module flags", () => {
 
   it("route guard allows guarded routes when their flags are true", async () => {
     const tenant = await world.createTenant();
-    await db.query(
-      "UPDATE public.tenants SET is_tih_active = true, is_lms_active = true WHERE id = $1",
-      [tenant.id],
-    );
+    await setModules(db, tenant.id, { tih: true, lms: true });
     const { rows } = await db.query(
       `SELECT ${MODULE_FLAG_KEYS.join(", ")} FROM public.tenants WHERE id = $1`,
       [tenant.id],
@@ -163,15 +149,13 @@ describe("module flags", () => {
 
   it("route guard allows unguarded routes regardless of flags", async () => {
     const tenant = await world.createTenant();
-    await db.query(
-      "UPDATE public.tenants SET is_ec_active = false, is_pmgm_active = false WHERE id = $1",
-      [tenant.id],
-    );
+    await setModules(db, tenant.id, { pmgm: false });
     const { rows } = await db.query(
       `SELECT ${MODULE_FLAG_KEYS.join(", ")} FROM public.tenants WHERE id = $1`,
       [tenant.id],
     );
-    const flags = toModuleFlags(rows[0] as Record<string, unknown>);
+    // D64: the database never has EC off; the guard still gets every flag off here.
+    const flags = { ...toModuleFlags(rows[0] as Record<string, unknown>), is_ec_active: false };
     expect(isModuleRouteBlocked("/dashboard", flags)).toBe(false);
     expect(isModuleRouteBlocked("/profile", flags)).toBe(false);
     expect(isModuleRouteBlocked("/admin-center", flags)).toBe(false);
@@ -179,15 +163,13 @@ describe("module flags", () => {
 
   it("sidebar excludes module items when their flags are false", async () => {
     const tenant = await world.createTenant();
-    await db.query(
-      "UPDATE public.tenants SET is_lms_active = false, is_tih_active = false, is_ec_active = false WHERE id = $1",
-      [tenant.id],
-    );
+    await setModules(db, tenant.id, { lms: false, tih: false });
     const { rows } = await db.query(
       `SELECT ${MODULE_FLAG_KEYS.join(", ")} FROM public.tenants WHERE id = $1`,
       [tenant.id],
     );
-    const flags = toModuleFlags(rows[0] as Record<string, unknown>);
+    // D64: the database never has EC off; the menu still hides EC's items when its flag is false.
+    const flags = { ...toModuleFlags(rows[0] as Record<string, unknown>), is_ec_active: false };
     const perms = new Set(["admin_center.access", "arco.manage"]);
     const visible = filterNavByFlags(NAV_ITEMS, flags, perms);
     const hrefs = visible.map((i) => i.href);
@@ -206,10 +188,7 @@ describe("module flags", () => {
 
   it("sidebar includes all module items when their flags are true", async () => {
     const tenant = await world.createTenant();
-    await db.query(
-      "UPDATE public.tenants SET is_lms_active = true, is_tih_active = true, is_ec_active = true, is_pmgm_active = true WHERE id = $1",
-      [tenant.id],
-    );
+    await setModules(db, tenant.id, { lms: true, tih: true, ec: true, pmgm: true });
     const { rows } = await db.query(
       `SELECT ${MODULE_FLAG_KEYS.join(", ")} FROM public.tenants WHERE id = $1`,
       [tenant.id],

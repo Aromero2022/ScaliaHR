@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
+import { forceEcFlag, modulesFromFlags, setModules } from "./helpers/modules";
 
 /**
  * D47 — what a person reads equals what can() allows. For every table the
@@ -194,8 +195,10 @@ async function feedback(tenantId: string, author: string, subject: string, visib
   );
 }
 
-async function setModules(on: boolean) {
-  await db.query("UPDATE public.tenants SET is_ec_active = $2, is_pmgm_active = $2, is_tih_active = $2 WHERE id = $1", [tenant.id, on]);
+// D64: EC never goes off in tenant_modules; its flag is forced for this test of the readers.
+async function toggleModules(on: boolean) {
+  await setModules(db, tenant.id, { pmgm: on, tih: on });
+  await forceEcFlag(db, tenant.id, on);
 }
 
 beforeAll(async () => {
@@ -258,10 +261,10 @@ afterAll(async () => {
 for (const modulesOn of [true, false]) {
   describe(`reads equal own ∪ can() (D47), modules ${modulesOn ? "on" : "off (ec, pmgm, tih)"}`, () => {
     beforeAll(async () => {
-      await setModules(modulesOn);
+      await toggleModules(modulesOn);
     });
     afterAll(async () => {
-      await setModules(true);
+      await toggleModules(true);
     });
 
     for (const { table, userColumn, rule, extra, idColumn } of TABLES) {
@@ -369,8 +372,9 @@ describe("rbp_module_active() reads the same flag per prefix as can() (PERMISSIO
     await db.query("BEGIN");
     try {
       for (const [prefix, column] of Object.entries(PERMISSION_MODULE_MAP)) {
-        const sets = Object.values(PERMISSION_MODULE_MAP).map((c) => `${c} = ${c === column ? "false" : "true"}`).join(", ");
-        await db.query(`UPDATE public.tenants SET ${sets} WHERE id = $1`, [tenant.id]);
+        const switchable = Object.values(PERMISSION_MODULE_MAP).filter((c) => c !== "is_ec_active");
+        await setModules(db, tenant.id, modulesFromFlags(switchable, (c) => c !== column));
+        await forceEcFlag(db, tenant.id, column !== "is_ec_active");
         const { rows } = await db.query<{ prefix: string; active: boolean }>(
           "SELECT p AS prefix, public.rbp_module_active($1, p || '.key') AS active FROM unnest($2::text[]) AS p",
           [tenant.id, [...prefixes, "admin", "arco", "employee_profile"]],

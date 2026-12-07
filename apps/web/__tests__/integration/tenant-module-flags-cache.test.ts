@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld, type TestTenant } from "./helpers/world";
 import { MODULE_FLAG_KEYS } from "@/lib/tenant/module-flags";
+import { setModules } from "./helpers/modules";
 
 /**
  * D35: the per-tenant module flags cache is filled through
@@ -24,7 +25,7 @@ let tenant: TestTenant;
 
 beforeAll(async () => {
   tenant = await world.createTenant();
-  await db.query("UPDATE public.tenants SET is_lms_active = false, is_tih_active = true WHERE id = $1", [tenant.id]);
+  await setModules(db, tenant.id, { lms: false, tih: true });
 });
 
 afterAll(async () => {

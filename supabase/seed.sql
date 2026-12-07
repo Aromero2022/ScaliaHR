@@ -22,30 +22,26 @@
 BEGIN;
 
 -- ── Tenant ──────────────────────────────────────────────────────────────
--- Module flags (tenants.is_*_active, the single source of truth) are
--- re-applied on every run, so a tenant created earlier ends up with the demo
--- modules on. LMS stays off: it needs a Moodle instance (MOODLE_* variables).
-INSERT INTO public.tenants (id, name, slug, domain,
-  is_ec_active, is_pmgm_active, is_sdm_active, is_tih_active, is_pos_mgmt_active,
-  is_rcm_active, is_lms_active, is_onb_active, is_comp_active, is_wfa_active,
-  is_wfp_active, is_tme_active)
-VALUES ('a0000000-0000-0000-0000-000000000001', 'Acme Corp', 'acme-corp', 'acme.dev',
-  true, true, true, true, true,
-  false, false, false, false, false,
-  false, false)
-ON CONFLICT (id) DO UPDATE SET
-  is_ec_active       = EXCLUDED.is_ec_active,
-  is_pmgm_active     = EXCLUDED.is_pmgm_active,
-  is_sdm_active      = EXCLUDED.is_sdm_active,
-  is_tih_active      = EXCLUDED.is_tih_active,
-  is_pos_mgmt_active = EXCLUDED.is_pos_mgmt_active,
-  is_rcm_active      = EXCLUDED.is_rcm_active,
-  is_lms_active      = EXCLUDED.is_lms_active,
-  is_onb_active      = EXCLUDED.is_onb_active,
-  is_comp_active     = EXCLUDED.is_comp_active,
-  is_wfa_active      = EXCLUDED.is_wfa_active,
-  is_wfp_active      = EXCLUDED.is_wfp_active,
-  is_tme_active      = EXCLUDED.is_tme_active;
+-- Modules (D64): the platform's license and the tenant's switch live in
+-- tenant_modules; tenants.is_*_active is derived from it and nobody writes it.
+-- The seed runs as the platform and re-applies the demo licenses on every run,
+-- so a tenant created earlier ends up with the demo modules on. LMS stays off:
+-- it needs a Moodle instance (MOODLE_* variables). Creating the tenant gives it
+-- EC (the base module).
+INSERT INTO public.tenants (id, name, slug, domain)
+VALUES ('a0000000-0000-0000-0000-000000000001', 'Acme Corp', 'acme-corp', 'acme.dev')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.tenant_modules (tenant_id, module)
+SELECT 'a0000000-0000-0000-0000-000000000001', m::public.tenant_module
+FROM unnest(ARRAY['ec', 'pmgm', 'sdm', 'tih', 'pos_mgmt']) AS m
+ON CONFLICT (tenant_id, module) DO UPDATE SET licensed = true, enabled = true
+  WHERE NOT (public.tenant_modules.licensed AND public.tenant_modules.enabled);
+
+UPDATE public.tenant_modules SET licensed = false
+WHERE tenant_id = 'a0000000-0000-0000-0000-000000000001'
+  AND module IN ('rcm', 'lms', 'onb', 'comp', 'wfa', 'wfp', 'tme')
+  AND licensed;
 
 -- ── Foundation objects ──────────────────────────────────────────────────
 INSERT INTO public.legal_entities (id, tenant_id, code, name, country, rfc)
@@ -325,7 +321,7 @@ FROM (
     ('admin.manage_roles', 'edit'), ('admin.manage_config', 'edit'), ('admin.view_audit_logs', 'view'),
     ('ec.manage_employees', 'view'), ('ec.manage_employees', 'edit'), ('ec.view_compensation', 'view'),
     ('ec.manage_compensation', 'edit'), ('admin.view_user_permissions', 'view'),
-    ('admin.manage_permission_groups', 'edit'),
+    ('admin.manage_permission_groups', 'edit'), ('admin.manage_modules', 'edit'),
     ('ec.manage_positions', 'edit'), ('ec.manage_org_structure', 'edit'),
     ('pmgm.manage_goal_plans', 'edit'), ('sdm.manage_succession', 'edit'),
     ('tih.ontology', 'view'), ('tih.ontology', 'edit'),

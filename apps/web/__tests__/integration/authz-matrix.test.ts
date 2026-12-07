@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld } from "./helpers/world";
+import { forceEcFlag, setModules } from "./helpers/modules";
 
 const env = integrationEnv();
 
@@ -48,10 +49,10 @@ function claimsFor(tenantId: string) {
 async function setupFullTenant(): Promise<FullTestTenant> {
   const tid = randomUUID();
   await db.query(
-    `INSERT INTO public.tenants (id, name, slug, is_ec_active, is_pmgm_active, is_tih_active, is_lms_active)
-     VALUES ($1, $2, $3, true, true, true, true)`,
+    `INSERT INTO public.tenants (id, name, slug) VALUES ($1, $2, $3)`,
     [tid, `Matrix Test`, `it-matrix-${tid.slice(0, 8)}`],
   );
+  await setModules(db, tid, { pmgm: true, tih: true, lms: true });
 
   const mkUser = async (name: string, appRole: string) => {
     const { authId, email } = await world.createAuthUser();
@@ -340,68 +341,68 @@ describe("Employee — self-service only", () => {
 
 describe("Module flag → can() returns module_inactive (D12)", () => {
   it("admin DENIED tih.ontology:view when is_tih_active is false", async () => {
-    await db.query("UPDATE public.tenants SET is_tih_active = false WHERE id = $1", [tenant.id]);
+    await setModules(db, tenant.id, { tih: false });
     try {
       const result = await can(tenant.admin.userId, "tih.ontology", "view");
       expect(result).toEqual({ allowed: false, reason: "module_inactive" });
     } finally {
-      await db.query("UPDATE public.tenants SET is_tih_active = true WHERE id = $1", [tenant.id]);
+      await setModules(db, tenant.id, { tih: true });
     }
   });
 
   it("employee DENIED lms.access:view when is_lms_active is false", async () => {
-    await db.query("UPDATE public.tenants SET is_lms_active = false WHERE id = $1", [tenant.id]);
+    await setModules(db, tenant.id, { lms: false });
     try {
       const result = await can(tenant.employee.userId, "lms.access", "view");
       expect(result).toEqual({ allowed: false, reason: "module_inactive" });
     } finally {
-      await db.query("UPDATE public.tenants SET is_lms_active = true WHERE id = $1", [tenant.id]);
+      await setModules(db, tenant.id, { lms: true });
     }
   });
 
   it("manager DENIED ec.view_team_profiles:view when is_ec_active is false", async () => {
-    await db.query("UPDATE public.tenants SET is_ec_active = false WHERE id = $1", [tenant.id]);
+    // D64: EC never goes off in tenant_modules; the flag is forced to test can() alone.
+    await forceEcFlag(db, tenant.id, false);
     try {
       const result = await can(tenant.manager.userId, "ec.view_team_profiles", "view", tenant.employee.userId);
       expect(result).toEqual({ allowed: false, reason: "module_inactive" });
     } finally {
-      await db.query("UPDATE public.tenants SET is_ec_active = true WHERE id = $1", [tenant.id]);
+      await forceEcFlag(db, tenant.id, true);
     }
   });
 
+  it("D64: the database refuses EC off, by license or by switch", async () => {
+    for (const sql of [
+      "UPDATE public.tenant_modules SET licensed = false WHERE tenant_id = $1 AND module = 'ec'",
+      "UPDATE public.tenant_modules SET enabled = false WHERE tenant_id = $1 AND module = 'ec'",
+    ]) {
+      await expect(db.query(sql, [tenant.id])).rejects.toMatchObject({ code: "23514" });
+    }
+    const { rows } = await db.query("SELECT is_ec_active FROM public.tenants WHERE id = $1", [tenant.id]);
+    expect(rows).toEqual([{ is_ec_active: true }]);
+  });
+
   it("admin_center.access:view is allowed even with all module flags off", async () => {
-    await db.query(
-      `UPDATE public.tenants SET is_ec_active = false, is_pmgm_active = false,
-       is_tih_active = false, is_lms_active = false WHERE id = $1`,
-      [tenant.id],
-    );
+    await setModules(db, tenant.id, { pmgm: false, tih: false, lms: false });
+    await forceEcFlag(db, tenant.id, false); // D64: EC never goes off; forced for this test of can().
     try {
       const result = await can(tenant.admin.userId, "admin_center.access", "view");
       expect(result).toEqual({ allowed: true });
     } finally {
-      await db.query(
-        `UPDATE public.tenants SET is_ec_active = true, is_pmgm_active = true,
-         is_tih_active = true, is_lms_active = true WHERE id = $1`,
-        [tenant.id],
-      );
+      await forceEcFlag(db, tenant.id, true);
+      await setModules(db, tenant.id, { pmgm: true, tih: true, lms: true });
     }
   });
 
   it("arco.manage:view is allowed even with all module flags off", async () => {
-    await db.query(
-      `UPDATE public.tenants SET is_ec_active = false, is_pmgm_active = false,
-       is_tih_active = false, is_lms_active = false WHERE id = $1`,
-      [tenant.id],
-    );
+    await setModules(db, tenant.id, { pmgm: false, tih: false, lms: false });
+    await forceEcFlag(db, tenant.id, false); // D64: EC never goes off; forced for this test of can().
     try {
       const result = await can(tenant.admin.userId, "arco.manage", "view");
       expect(result).toEqual({ allowed: true });
     } finally {
-      await db.query(
-        `UPDATE public.tenants SET is_ec_active = true, is_pmgm_active = true,
-         is_tih_active = true, is_lms_active = true WHERE id = $1`,
-        [tenant.id],
-      );
+      await forceEcFlag(db, tenant.id, true);
+      await setModules(db, tenant.id, { pmgm: true, tih: true, lms: true });
     }
   });
 });
