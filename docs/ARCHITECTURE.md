@@ -10727,6 +10727,288 @@ the database, and work in progress frozen.
   nothing today (the registry is empty) and is an observation for the phase
   that maps the first type.
 
+## D65 — The Picklist Center: the Tenant's Lists of Values by External Code (SuccessFactors Style)
+
+**Status:** proposed (2026-12-07) in Phase 11's PR 4, for the user's review
+before any code. Nothing in this record is built yet.
+
+**Frame.** In SuccessFactors the Picklist Center holds the lists a field
+offers (marital status, country, event reason…). Each value has an external
+code that never changes and a label per language; the record stores the
+code. A value can be deactivated, which hides it from new choices while the
+records that use it still show it. A picklist can depend on another (a
+child value belongs to a parent value). Some lists come with the system and
+cannot be deleted; others the customer creates. Here the same model lives
+per tenant, edited from the Admin Center (D61, D62), under RBP (D63).
+
+### What exists today (main at `db0ccfc`)
+
+No list of values is editable by a tenant today. Every list is one of the
+following, and every stored row holds a code or free text, never a label
+looked up from a table:
+
+**1. Postgres enums (global by nature; the code branches on most of them).**
+
+| Enum | Values | Stored in | Read by | Code depends on values |
+|---|---|---|---|---|
+| `EmployeeStatus` | ACTIVE, INACTIVE, ON_LEAVE, TERMINATED | `users.status` | badges, employee list, RBP groups, notifications | Yes: SQL `status = 'ACTIVE'` in the group refresh, the last-admin guard, notification preferences, the partial employee-list index; anonymization sets TERMINATED |
+| `GoalStatus` | NOT_STARTED, ON_TRACK, AT_RISK, COMPLETED, CANCELLED | `performance_goals.status` | dashboard, badges | Yes (`performance-dashboard.tsx`) |
+| `FeedbackVisibility` | PRIVATE, MANAGER_ONLY, PUBLIC | `continuous_feedbacks.visibility` | form, zod | Yes: the RLS policies of PMGM |
+| `FeedbackCategory` | GENERAL, RECOGNITION, COACHING, DEVELOPMENT | `continuous_feedbacks.category` | form, zod, badge | No |
+| `TalentPoolType` | LEADERSHIP, HIGH_POTENTIAL, CRITICAL_ROLE, EMERGING_TALENT, CUSTOM | `talent_pools.type` | labels only (no UI) | No |
+| `ReadinessLevel` | READY_NOW, READY_1_YEAR, READY_2_YEARS, NOT_READY | `succession_nominees` | labels only | No |
+| `PlanCriticality` | LOW, MEDIUM, HIGH, CRITICAL | `succession_plans` | labels only | No |
+| `PlanStatus` | DRAFT, ACTIVE, ARCHIVED | `succession_plans.status` | labels only | A lifecycle |
+| `pay_frequency` | monthly, biweekly, weekly, annual | `ec_compensation.frequency` | job modal options, zod | Pay arithmetic will |
+| `arco_request_type`, `arco_request_status` | LFPDPPP's four rights; pending…rejected | `arco_requests` | ARCO panel | Yes (`cancelacion` in SQL and TS) |
+| workflow enums (5), notification enums (2), `rbp_action`, `target_population_type`, `rbp_group_kind`, `rbp_member_source`, `tenant_module` | — | their tables | engines | Yes, all |
+
+**2. CHECK constraints over text.** `skill_ontology.category` (technical,
+soft, language; per-tenant rows, global values; zod in `skills-hub/actions.ts`,
+labels in `skillsHub.categories`; no branching), and lists the code relies
+on: `user_tenant_memberships.app_role`, `tenant_rate_limits.action`,
+`notification_*.event_type`, `rbp_permission_catalog.module`/`.category`,
+`audit_logs.actor_kind`.
+
+**3. Free text with no list at all (EC, effective dated).**
+
+| Column | Today | Stored data |
+|---|---|---|
+| `ec_personal_information.gender`, `.marital_status`, `.nationality` | `z.string()` | free text (`seed.sql`: `'Mexicana'`) |
+| `ec_personal_information.country` | text, default `'MX'` | ISO-like codes |
+| `ec_compensation.currency` | text default `'MXN'`; zod `["MXN","USD"]`; options hard-coded in `action-modal.tsx` | codes |
+| `ec_compensation.pay_group` | text | free text |
+| `event_reason` on the three EC tables | required text | free text (`seed.sql`: `'Hire'`) |
+
+**4. Per-tenant catalog tables** (`departments`, `locations`,
+`legal_entities`, `business_units`, `job_families`/`job_roles`/
+`job_classifications`, `positions`, `skill_ontology`): each its own `code`
+and `name`, read by the job modal, RBP group criteria and populations,
+stored by uuid FK. In SuccessFactors these are Foundation Objects, not
+picklists; they stay where they are (PR 5's framework is their place).
+
+**5. TypeScript mirrors and labels.** Option arrays mirror the enums
+(`lib/workflows/config.ts`, `lib/tenant/module-flags.ts`,
+`lib/rbp/rules.ts`, `packages/email/src/notification-events.ts`), and
+`ENUM_LABELS` in `es-MX.ts` labels every enum (`enumLabel()` shows an
+unknown code as-is). Labels are i18n strings in code, not data.
+
+**6. Other facts the design leans on.** The tenant locale (D42) is seeded as
+`platform.locale = "es"` and read only by `email_branding()` for the worker;
+the web is es-MX. Effective dating exists only for the three EC tables
+(`insert_effective_record`). There is no CSV code anywhere. Audit actions are
+plain text with a local union per module (`ROLE_CREATED`,
+`MODULE_ACTIVATED`…). Nothing mentions picklists in code; the ROADMAP names
+the Picklist Center (Phase 11 PR 4), «unstable_cache con tags por tenant para
+picklists» (Caching) and picklists in the transport package (D58).
+
+### The model
+
+Three tables, all with `tenant_id`:
+
+- **`picklists`**: `code` (unique per tenant, `^[a-z][a-z0-9_]{1,62}$`,
+  immutable), `name` (es-MX required, other locales optional),
+  `status` (`active` | `inactive`), `is_system`, `parent_picklist_id`
+  (nullable; the picklist its values depend on), timestamps.
+- **`picklist_values`**: `picklist_id`, `external_code` (unique per
+  picklist, immutable once written), `sort_order`, `status`
+  (`active` | `inactive`), `effective_start date NOT NULL`,
+  `effective_end date NULL` (validity of the value; a value is offered on
+  date *d* when it is active and *d* is inside the range),
+  `parent_value_id` (required exactly when the picklist has a parent; the
+  parent value must belong to the parent picklist, same tenant), `is_locked`
+  (system values the code relies on: code and status cannot change).
+- **`picklist_value_labels`**: `value_id`, `locale` (`es-MX` required for
+  every value; `en-US` optional; a CHECK on the allowed locales), `label`.
+  Picklist names use the same shape (`picklist_labels`) or a jsonb with a
+  CHECK; decision 3.
+
+**Rules.**
+
+- Records store the **external code**, never the label. A value is never
+  deleted: it is deactivated or its validity ends. Choosing offers only
+  active values valid on the record's effective date (the EC record's
+  `start_date`, or today); showing a stored code resolves its label whatever
+  its status, and an unknown code shows as-is (like `enumLabel()`).
+- Labels fall back to es-MX when the tenant locale has none. D42's `"es"`
+  maps to es-MX.
+- **System picklists** (`is_system`) are created for every tenant by
+  migration and by `createTenant`; the tenant can relabel, reorder, add
+  values and deactivate unlocked values, but cannot deactivate the list,
+  change any code, or touch a locked value. Customer picklists can be
+  deactivated (never deleted).
+- Effective dating is the value's validity window, not a history of labels
+  (a label change is audited with its old and new text). Full
+  effective-dated rows like EC's are not proposed: decision 4.
+- **Cascade.** A child picklist names its parent; each child value names a
+  parent value. The form offers only the children of the chosen parent;
+  changing the parent clears the child. No current field needs a cascade:
+  it is built in the model and tested with a test picklist (country →
+  state is the first real use, when an address field asks for it).
+- **The write path checks the code.** A consuming column cannot carry an FK
+  (the code is unique per picklist, not per table), so a `BEFORE INSERT OR
+  UPDATE` trigger on each consuming table checks a new or changed code
+  against the field's picklist (active and valid on the record's date). An
+  unchanged code is never re-checked, so a deactivated value already stored
+  stays valid.
+
+### Which lists move, and which stay enums
+
+**Stay enums (the code branches on their values):** `EmployeeStatus`,
+`GoalStatus`, `FeedbackVisibility`, `PlanStatus`, `pay_frequency`, the ARCO,
+workflow, notification, RBP and module enums, and every CHECK list in group
+2 except `skill_ontology.category`. Their labels stay in `es-MX.ts`.
+
+**Move to the Picklist Center (system picklists):**
+
+| Picklist code | Field(s) | Migration without changing stored data |
+|---|---|---|
+| `gender` | `ec_personal_information.gender` | Seed the system values; every distinct stored text per tenant that is not a code becomes an **inactive** value whose external code *and* es-MX label are that exact text. Rows are not touched. |
+| `marital_status` | `.marital_status` | Same. |
+| `nationality` | `.nationality` | Same (`'Mexicana'` becomes an inactive value labelled «Mexicana»). |
+| `country` | `ec_personal_information.country` (later `locations.country`, `legal_entities.country`) | ISO 3166-1 alpha-2 seed (locked codes); stored codes are already ISO. |
+| `currency` | `ec_compensation.currency` | ISO 4217 seed with MXN and USD active, locked; the zod enum and hard-coded options go. |
+| `pay_group` | `ec_compensation.pay_group` | Customer-shaped: legacy texts as above. |
+| `event_reason` | `event_reason` on the three EC tables | Seed (HIRE, PROMOTION, TRANSFER, DATA_CHANGE…); legacy texts (`'Hire'`) as above. |
+| `skill_category` | `skill_ontology.category` | Seed technical, soft, language (locked, they are the stored codes); the CHECK goes after the trigger is in place. |
+
+Candidates that are enums today with no branching (`FeedbackCategory`,
+`TalentPoolType`, `ReadinessLevel`, `PlanCriticality`): moving them changes
+the column type (`ALTER … TYPE text USING col::text` keeps the same strings)
+and the Prisma types; proposed as a later PR, decision 6.
+
+Legacy values keep the strict code format out of the database CHECK: the
+CHECK only bounds length (1–128) and forbids control characters; the strict
+format (`^[A-Z0-9][A-Z0-9_\-]{0,63}$`) is zod's, for new values.
+
+### Who edits them
+
+- **RBP key:** `admin.manage_picklists` (view, edit), category `admin`,
+  module `platform`, `requires_admin_center = true`, `sensitive = false`,
+  seeded with edit for Owner and HR Administrator, the same way as
+  `admin.manage_modules` (D64). Reading labels needs no key: every member of
+  the tenant reads them (they show on records).
+- **The tool:** `picklists` in `ADMIN_TOOLS`, section `plataforma`, at
+  `/admin-center/picklists`, with name, description and synonyms
+  («listas de valores», «picklist», «catálogos») so the hub and ⌘K find it.
+  The screen: the list of picklists (system and customer, filter by status),
+  and one picklist's values with label per locale, order, status, validity
+  and parent.
+- **Audit (`audit_logs.action`):** `PICKLIST_CREATED`, `PICKLIST_UPDATED`
+  (name or status), `PICKLIST_VALUE_CREATED`, `PICKLIST_VALUE_UPDATED`
+  (labels, order, validity or parent, with old and new), 
+  `PICKLIST_VALUE_ACTIVATED`, `PICKLIST_VALUE_DEACTIVATED`,
+  `PICKLIST_IMPORTED` (one entry per import: file hash, row count, created
+  and updated codes) and `PICKLIST_EXPORTED`.
+
+### Import and export in CSV
+
+- **Format (one file per picklist or for several):** `picklist_code,
+  external_code, label_es-MX, label_en-US, sort_order, status,
+  effective_start, effective_end, parent_external_code`. UTF-8, a header
+  row, RFC 4180 quoting.
+- **Import** is a Server Action: size limit 1 MB and 5,000 rows, rate limited
+  (decision 8), each row parsed with zod, then **all or nothing** in one
+  transaction. Any error rejects the whole file and returns a report per row
+  (line, column, message), downloadable as CSV. An import creates and
+  updates; it never deletes and never changes an external code. A row for a
+  locked value may only change its labels and order.
+- **Export** writes the same columns. Cells that start with `=`, `+`, `-`,
+  `@`, tab or carriage return are prefixed with `'` (formula injection).
+- **Parser:** a small in-house RFC 4180 parser with its own tests, or a
+  dependency; decision 9.
+
+### Transport between environments (D58)
+
+Picklists travel by `code`, values by `(picklist code, external_code)`,
+parents by their codes; ids never travel. Comparing against the target:
+
+- **New in the source:** created.
+- **Same code, other label, order, status or validity:** shown as «cambia»
+  with both texts; applying writes the source's (DEV → TEST → PRD is the
+  direction of truth). Proposed; decision 10 is the alternative of asking
+  per value.
+- **Only in the target:** left as it is, shown as «solo en destino». A
+  transport never deletes or deactivates.
+- **A locked system value:** only labels and order travel.
+
+The transport itself is Phase 12's (D58); D65 only fixes what it relies on.
+
+### Reading them, and D56
+
+The ROADMAP's «unstable_cache con tags por tenant para picklists» is not
+proposed: D64 showed `revalidateTag` does not reach the other web process.
+
+- **Proposed (as D64's option A):** read per request with React `cache()`.
+  A form asks once for the picklists it shows (by tenant and codes, active
+  values valid on its date, labels in the locale), one indexed query; a
+  page that shows stored codes resolves their labels in the same query that
+  reads the record or in one batch per request.
+- **Fallback (as D64's option B):** a `picklists_version bigint` on
+  `tenants`, bumped by a trigger on the three tables, returned in the row
+  the layout already reads every request (`tenant_module_flags()`), and a
+  per-process cache keyed by `(tenant, version)`. No extra round trip.
+- **Measuring:** D56 is at r = 1.1290 of 1.20 (#117). The k6 scenarios that
+  open employee pages will pay the label lookup; PR 4b (the first fields)
+  measures it. Within the limit, A stays; outside, B is built in the same PR
+  and measured again. The limit is never raised.
+
+### Security
+
+- `tenant_id NOT NULL` on the three tables, with composite FKs
+  `(tenant_id, id)` so a value, label or parent can never point into another
+  tenant.
+- ENABLE + FORCE RLS. SELECT for `authenticated` within the tenant. INSERT
+  and UPDATE only with `admin.manage_picklists` edit (through
+  `rbp_has_permission`), and AAL2 like the rest of the Admin Center's
+  writes. **No DELETE policy** for `authenticated` (deactivate, never
+  delete).
+- Column privileges: UPDATE is granted on the editable columns only; `code`,
+  `external_code`, `tenant_id`, `picklist_id`, `is_system` and `is_locked`
+  have no UPDATE grant, and a guard trigger repeats it for `prisma_app`.
+- Labels are plain text (zod: 1–200 characters, no control characters).
+  They are rendered only as React text: never through
+  `dangerouslySetInnerHTML`, never into an HTML string without escaping
+  (emails use the worker's escaping), and CSV exports guard formulas.
+- Every Server Action: zod on input, the rate limiter, `safeError` with the
+  request id.
+
+### Split (added to the ROADMAP under PR 4, without renumbering)
+
+- **PR 4a — The Picklist Center:** the three tables, RLS, privileges and
+  guards, the RBP key, the tool in the hub and ⌘K, editing values (labels,
+  order, status, validity, parent), the audit, the read functions, and a
+  test picklist with a cascade. No existing field moves.
+- **PR 4b — The first fields:** the system picklists of the table above,
+  the legacy values, the write-time triggers, the forms and the profile
+  showing labels, and D56.
+- **PR 4c — CSV import and export.**
+- **PR 4d (if decision 6 says so):** the four enums with no branching.
+
+### Decisions for the user
+
+1. The split 4a / 4b / 4c (/ 4d).
+2. The key `admin.manage_picklists` (view, edit; admin; `platform`;
+   `requires_admin_center`), seeded for Owner and HR Administrator.
+3. Labels in a `picklist_value_labels` table (proposed) or a jsonb per
+   value with a CHECK on locales.
+4. Effective dating as a validity window per value (proposed), not
+   versioned label history.
+5. The list of fields that move (the table above) and the ones that stay
+   enums.
+6. Whether `FeedbackCategory`, `TalentPoolType`, `ReadinessLevel` and
+   `PlanCriticality` move later (4d) or stay enums.
+7. Legacy free text becomes inactive values with the same text as code and
+   label (proposed), so nothing stored changes and the admin reactivates or
+   replaces them.
+8. Import's rate limit: counted on the `write` policy, or a new `import`
+   policy (a migration of `tenant_rate_limits.action`'s CHECK).
+9. An in-house CSV parser with tests, or a dependency.
+10. Transport conflicts: the source wins after the comparison (proposed),
+    or the target admin chooses per value.
+11. Reading per request (proposed) with option B as the fallback measured by
+    D56.
+
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 
 **Status:** Accepted (temporary). Registered 2026-11-02.
