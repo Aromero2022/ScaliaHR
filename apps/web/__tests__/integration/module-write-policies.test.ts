@@ -37,6 +37,12 @@ const MODULE_TABLES: Record<string, TenantModule> = {
 
 const RLS_REFUSED = "42501";
 
+/** An UPDATE the module's policy filters out: no error and no row (USING hides the row). */
+function noRowUpdated(result: { data: unknown[] | null; error: unknown }): void {
+  expect(result.error).toBeNull();
+  expect(result.data).toEqual([]);
+}
+
 async function rowCount(table: string, id: string): Promise<number> {
   const { rows } = await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM public.${table} WHERE id = $1`, [id]);
   return rows[0].n;
@@ -98,8 +104,7 @@ describe("write policies of the modules' tables (D64, PR 3c)", () => {
       await setModules(db, tenant.id, { pmgm: false });
       const refused = await tenant.employee.client.from("performance_goals").insert(goal("apagado"));
       expect(refused.error?.code).toBe(RLS_REFUSED);
-      const update = await tenant.employee.client.from("performance_goals").update({ title: "cambiado" }).eq("id", kept!.id).select("id");
-      expect(update.data ?? []).toEqual([]);
+      noRowUpdated(await tenant.employee.client.from("performance_goals").update({ title: "cambiado" }).eq("id", kept!.id).select("id"));
       const { rows: [row] } = await db.query<{ title: string }>("SELECT title FROM public.performance_goals WHERE id = $1", [kept!.id]);
       expect(row.title).toBe("antes");
 
@@ -110,6 +115,19 @@ describe("write policies of the modules' tables (D64, PR 3c)", () => {
       expect(updated.error).toBeNull();
       expect(updated.data).toEqual([{ id: kept!.id, title: "cambiado" }]);
       expect(await rowCount("performance_goals", kept!.id)).toBe(1);
+    });
+
+    it("asks only about the caller's own tenant: another tenant with the module on writes while this one has it off", async () => {
+      const other = await world.createTenant();
+      await setModules(db, tenant.id, { pmgm: false });
+      try {
+        const goal = { tenant_id: other.id, user_id: other.employee.userId, title: "otro", period_start: "2026-01-01T00:00:00Z", period_end: "2026-12-31T00:00:00Z" };
+        expect((await other.employee.client.from("performance_goals").insert(goal)).error).toBeNull();
+        const mine = { ...goal, tenant_id: tenant.id, user_id: tenant.employee.userId, title: "mío" };
+        expect((await tenant.employee.client.from("performance_goals").insert(mine)).error?.code).toBe(RLS_REFUSED);
+      } finally {
+        await setModules(db, tenant.id, { pmgm: true });
+      }
     });
 
     it("tih: the admin's skill and the employee's self-assessment (the RPC) are refused with the module off; on again they go through", async () => {
@@ -124,8 +142,7 @@ describe("write policies of the modules' tables (D64, PR 3c)", () => {
       await setModules(db, tenant.id, { tih: false });
       const refused = await tenant.admin.client.from("skill_ontology").insert({ tenant_id: tenant.id, code: "d64-apagado", name: "Apagado" });
       expect(refused.error?.code).toBe(RLS_REFUSED);
-      const renamed = await tenant.admin.client.from("skill_ontology").update({ name: "Cambiado" }).eq("id", skill!.id).select("id");
-      expect(renamed.data ?? []).toEqual([]);
+      noRowUpdated(await tenant.admin.client.from("skill_ontology").update({ name: "Cambiado" }).eq("id", skill!.id).select("id"));
       const self = await tenant.employee.client.rpc("upsert_self_assessment", { p_skill_id: skill!.id, p_level: 4 });
       expect(self.error?.code).toBe(RLS_REFUSED);
       expect(self.error?.message).toBe("module.inactive");
@@ -156,8 +173,9 @@ describe("write policies of the modules' tables (D64, PR 3c)", () => {
       expect(error).toBeNull();
       await setModules(db, tenant.id, { sdm: false });
       expect((await tenant.admin.client.from("talent_pools").insert({ tenant_id: tenant.id, name: "Apagado" })).error?.code).toBe(RLS_REFUSED);
-      expect((await tenant.admin.client.from("talent_pools").update({ name: "Cambiado" }).eq("id", pool!.id).select("id")).data ?? []).toEqual([]);
-      expect(await rowCount("talent_pools", pool!.id)).toBe(1);
+      noRowUpdated(await tenant.admin.client.from("talent_pools").update({ name: "Cambiado" }).eq("id", pool!.id).select("id"));
+      const { rows: [kept] } = await db.query<{ name: string }>("SELECT name FROM public.talent_pools WHERE id = $1", [pool!.id]);
+      expect(kept.name).toBe("Antes");
       await setModules(db, tenant.id, { sdm: true });
       expect((await tenant.admin.client.from("talent_pools").insert({ tenant_id: tenant.id, name: "Encendido" })).error).toBeNull();
       expect((await tenant.admin.client.from("talent_pools").update({ name: "Cambiado" }).eq("id", pool!.id).select("id")).data).toEqual([{ id: pool!.id }]);
@@ -172,10 +190,11 @@ describe("write policies of the modules' tables (D64, PR 3c)", () => {
         .single();
       expect(error).toBeNull();
       await setModules(db, tenant.id, { lms: false });
-      expect((await tenant.admin.client.from("lms_tenant_map").update({ moodle_cohort_id: 2 }).eq("id", map!.id).select("id")).data ?? []).toEqual([]);
+      noRowUpdated(await tenant.admin.client.from("lms_tenant_map").update({ moodle_cohort_id: 2 }).eq("id", map!.id).select("id"));
       // RLS checks the new row before the unique index, so the refusal is the module's, not a duplicate.
       expect((await tenant.admin.client.from("lms_tenant_map").insert({ tenant_id: tenant.id, moodle_category_id: 1, moodle_cohort_id: 1 })).error?.code).toBe(RLS_REFUSED);
-      expect(await rowCount("lms_tenant_map", map!.id)).toBe(1);
+      const { rows: [kept] } = await db.query<{ cohort: number }>("SELECT moodle_cohort_id AS cohort FROM public.lms_tenant_map WHERE id = $1", [map!.id]);
+      expect(kept.cohort).toBe(1);
       await setModules(db, tenant.id, { lms: true });
       expect((await tenant.admin.client.from("lms_tenant_map").update({ moodle_cohort_id: 2 }).eq("id", map!.id).select("moodle_cohort_id")).data).toEqual([{ moodle_cohort_id: 2 }]);
     });

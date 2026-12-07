@@ -3,8 +3,9 @@
 --
 --   1. workflow_object_type_modules: which module an object type belongs to.
 --      Global, read-only for the app, written only by migrations or the
---      platform (postgres). It starts empty: today every type is EC's, and EC
---      is never off (D64 decision 2), so nothing changes for current data.
+--      platform (postgres). It starts empty: today no type has a row, so none
+--      is frozen (a type with no row belongs to no module that can go off; EC
+--      is never off, D64 decision 2), and nothing changes for current data.
 --   2. workflow_object_type_active(tenant, type): true unless the type
 --      belongs to a module that is off in the tenant. Closed to every app role.
 --   3. Hidden: workflow_my_request_ids() leaves out the requests of a module
@@ -299,8 +300,13 @@ AS $function$
   ) d;
 $function$;
 
--- Releases a pending row of a module that is off: no send, no retry counted;
--- the claim relays it again, with a new job id, once the module is on.
+-- Releases a pending row whose delivery answered module.inactive: no send, no
+-- retry counted; the claim relays it again, with a new job id, once the module
+-- is on. The module is not asked again here: if it came back on between the
+-- delivery and this call, the row is released all the same and the next claim
+-- relays it at once under the new id (with the old id, pg-boss would keep the
+-- completed job and the notice would wait for its day to expire). False only
+-- when the row is no longer pending.
 CREATE FUNCTION public.notification_outbox_freeze(p_outbox_id uuid)
 RETURNS boolean
 LANGUAGE plpgsql
@@ -310,10 +316,7 @@ AS $$
 BEGIN
   UPDATE public.notification_outbox o
   SET relayed_at = NULL, relay_generation = o.relay_generation + 1
-  FROM public.workflow_requests r
-  WHERE o.id = p_outbox_id AND o.status = 'pending'
-    AND r.tenant_id = o.tenant_id AND r.id = o.workflow_request_id
-    AND NOT public.workflow_object_type_active(o.tenant_id, r.object_type);
+  WHERE o.id = p_outbox_id AND o.status = 'pending';
   RETURN FOUND;
 END;
 $$;

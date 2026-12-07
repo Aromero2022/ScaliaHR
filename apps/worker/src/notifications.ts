@@ -17,8 +17,9 @@ import { errorFields, log } from "./log.js";
  * D59: delivery of one notification_outbox row. The relay hands each pending
  * row to the notification.deliver queue with the row's id as the job id;
  * this module delivers it. The worker reads the outbox only through
- * public.notification_delivery and closes a row only through
- * public.notification_outbox_mark (both for worker_app only).
+ * public.notification_delivery, releases a frozen row only through
+ * public.notification_outbox_freeze (D64) and closes a row only through
+ * public.notification_outbox_mark (all for worker_app only).
  *
  * Delivery is at least once: if the process dies after the SMTP server
  * accepted the message and before the row is marked, the retry sends it
@@ -28,7 +29,7 @@ import { errorFields, log } from "./log.js";
  * again.
  *
  * D59 (PR 4): a row the person turned off (preference.off), or an assignment
- * notice whose assignment is no longer live (request.closed), is closed as
+ * or contributor notice whose assignment is no longer live (request.closed), is closed as
  * suppressed and not sent. The critical notice, workflow.assigned, is never
  * turned off.
  */
@@ -252,13 +253,17 @@ export async function deliverNotification(outboxId: string, deps: NotificationDe
   if (row.outcome === "skip") return "skipped";
   // D64 (PR 3c): its module is off. Not sent and not closed: the row is released and its job ends
   // here, so no retry is counted; the claim relays it again, with a new job id, once the module is on.
+  // A row that is no longer pending was closed elsewhere: nothing is left to release.
   if (row.outcome === "module.inactive") {
+    let released: unknown;
     try {
-      await deps.db.executeSql("SELECT public.notification_outbox_freeze($1)", [outboxId]);
+      const { rows } = await deps.db.executeSql("SELECT public.notification_outbox_freeze($1) AS released", [outboxId]);
+      released = (rows[0] as { released?: unknown } | undefined)?.released;
     } catch (error) {
       throw new DeliveryError("db.error", { cause: error });
     }
-    return "frozen";
+    if (typeof released !== "boolean") throw new DeliveryError("db.error");
+    return released ? "frozen" : "skipped";
   }
   if (row.outcome !== "deliver") {
     await markOutbox(deps.db, outboxId, "failed", row.outcome);

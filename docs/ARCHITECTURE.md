@@ -1966,6 +1966,9 @@ cached only within one request. Phase 9b, PR 5.
 - unit: cache TTL, keys and invalidation; the middleware remembers an allowed
   tenant but not a refusal; `getClaims()` instead of `getUser()`; one
   transaction for six `can()` calls;
+  Update (2026-12-07, PR 3c): the cache tests were rewritten to prove there is
+  no cache across requests (`__tests__/tenant-access-cache.test.ts`,
+  `__tests__/integration/tenant-module-flags-cache.test.ts`).
 - integration: `tenant_module_flags()` for `prisma_app` only, the same flags
   as the table, no row for an unknown tenant, refused from the Data API.
 
@@ -8992,6 +8995,8 @@ request takes with it, read against the records they touch:
   before it signs in to Moodle and creates the Moodle account. PR 3 either
   reads the flags without the cache wherever they gate an action (as
   `rbp_context` already does) or accepts the 60 s in writing.
+  Closed (2026-12-07, PR 3c): option A, no cache across requests; `/lms/launch`
+  reads the current flags; `two-processes.spec.ts` checks both processes.
 - **The framework and D59's tables (PR 5).** Workflows and the notification
   defaults already have typed tables whose rules live in the database
   (guard triggers, the SECURITY DEFINER publish, the CHECK that keeps the
@@ -9663,6 +9668,7 @@ enforces, so no other path gets around it.
    `app_role` lives in the JWT until it is refreshed (until PR 2c, for
    `insert_effective_record` and `tenants`), and the module flags the menu
    shows are cached 60 s per process (D35, D36), while `can()` reads them fresh.
+   Update (2026-12-07, PR 3c): no longer cached; read once per request (D64 option A).
 7. **Deactivating a role or group in use** is refused while an active grant
    names it (a role as `role_id`; a group as `granted_group_id` or
    `target_group_id`), a workflow step or
@@ -10236,6 +10242,8 @@ Center. A tenant never reaches past its license.
   workers (D36, `apps/web/runtime/cluster.cjs`). `unstable_cache` and the
   access cache live in each process, and `revalidateTag` reaches only the
   process that calls it.
+  Update (2026-12-07, PR 3c): there is no window since option A; neither
+  cache is left.
 - **`can()`** (`lib/authz/can.ts`) does not read the cache: the flags come in
   `rbp_context()`'s `tenant` object, read in every request, and
   `PERMISSION_MODULE_MAP` (twelve prefixes) answers `module_inactive` before
@@ -10698,7 +10706,12 @@ the database, and work in progress frozen.
     `relay_generation`, and returns `frozen`: nothing is sent, nothing is
     closed and no retry is counted. The relay now sends with the claim's
     `job_id`, which is the row's id until a release and a new one after it,
-    because pg-boss keeps the finished job's id for a day.
+    because pg-boss keeps the finished job's id for a day. The release does
+    not ask the module again: if it came back on between the delivery and
+    the release, the row is still released and the next claim sends it under
+    the new id (found in the stage-3 review; with the old id the notice would
+    have waited for its day to expire). A row no longer pending is not
+    released and the job ends as `skipped`.
   - With the module on again everything is as it was. Tested with a tih test
     type: `workflow-frozen-work.test.ts` (the three lists through each
     person's session, PostgREST, the Server Actions and the engine as

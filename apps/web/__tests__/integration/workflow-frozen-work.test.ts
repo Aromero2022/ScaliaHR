@@ -89,7 +89,10 @@ async function seen(user: TestUser) {
   };
 }
 
-const setTih = (enabled: boolean) => db.query("UPDATE public.tenant_modules SET enabled = $2 WHERE tenant_id = $1 AND module = 'tih'", [a.id, enabled]);
+async function setTih(enabled: boolean): Promise<void> {
+  const { rowCount } = await db.query("UPDATE public.tenant_modules SET enabled = $2 WHERE tenant_id = $1 AND module = 'tih'", [a.id, enabled]);
+  if (rowCount !== 1) throw new Error(`tenant_modules: expected 1 row for tih, updated ${rowCount}`);
+}
 const inactive = { success: false, error: `${messages.workflowErrors.moduleInactive} Código: req-frozen` };
 
 beforeAll(async () => {
@@ -101,8 +104,11 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await setTih(true).catch(() => {});
-  await world.cleanup();
+  try {
+    if (a) await setTih(true);
+  } finally {
+    await world.cleanup();
+  }
   await db.query("DELETE FROM public.workflow_object_type_modules WHERE object_type = $1", [objectType]);
   await Promise.all([db.end(), app.end(), prisma.$disconnect()]);
 });

@@ -47,7 +47,28 @@ async function messagesTo(address: string): Promise<{ ID: string }[]> {
   return ((await res.json()) as { messages: { ID: string }[] }).messages;
 }
 
-const setTih = (enabled: boolean) => admin.query("UPDATE public.tenant_modules SET enabled = $2 WHERE tenant_id = $1 AND module = 'tih'", [tenantId, enabled]);
+async function setTih(enabled: boolean): Promise<void> {
+  const { rowCount } = await admin.query("UPDATE public.tenant_modules SET enabled = $2 WHERE tenant_id = $1 AND module = 'tih'", [tenantId, enabled]);
+  if (rowCount !== 1) throw new Error(`tenant_modules: expected 1 row for tih, updated ${rowCount}`);
+}
+
+/** Runs `statements` as postgres with the foreign keys' triggers off, rolling back if one fails. */
+async function withoutForeignKeys(statements: () => Promise<void>): Promise<void> {
+  await admin.query("BEGIN");
+  try {
+    await admin.query("SET LOCAL session_replication_role = replica");
+    await statements();
+    await admin.query("COMMIT");
+  } catch (error) {
+    await admin.query("ROLLBACK");
+    throw error;
+  }
+}
+
+async function freeze(id: string): Promise<boolean> {
+  const { rows } = await worker.getDb().executeSql("SELECT public.notification_outbox_freeze($1) AS released", [id]);
+  return rows[0].released as boolean;
+}
 
 async function row(id: string) {
   const { rows } = await admin.query<{ status: string; relayed: boolean; generation: number }>(
@@ -77,14 +98,13 @@ beforeAll(async () => {
   );
   await admin.query("INSERT INTO public.workflow_object_type_modules (object_type, module) VALUES ($1, 'tih')", [objectType]);
   // The request's own definition and people are not needed by the outbox: its foreign keys are bypassed here only.
-  await admin.query("BEGIN");
-  await admin.query("SET LOCAL session_replication_role = replica");
-  await admin.query(
-    `INSERT INTO public.workflow_requests (id, tenant_id, definition_id, object_type, object_id, initiator_user_id, subject_user_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $6)`,
-    [requestId, tenantId, randomUUID(), objectType, randomUUID(), recipient.id],
-  );
-  await admin.query("COMMIT");
+  await withoutForeignKeys(async () => {
+    await admin.query(
+      `INSERT INTO public.workflow_requests (id, tenant_id, definition_id, object_type, object_id, initiator_user_id, subject_user_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $6)`,
+      [requestId, tenantId, randomUUID(), objectType, randomUUID(), recipient.id],
+    );
+  });
 
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -113,17 +133,16 @@ afterAll(async () => {
     await worker?.stop({ graceful: true, timeout: 5_000 });
     await deps?.transport.close();
     vi.restoreAllMocks();
-    const ids = (await messagesTo(recipient.email).catch(() => [])).map((m) => m.ID);
+    const ids = (await messagesTo(recipient.email)).map((m) => m.ID);
     if (ids.length > 0) {
       await fetch(`${mailpitUrl}/api/v1/messages`, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ IDs: ids }) });
     }
   } finally {
     try {
       await admin.query("DELETE FROM public.notification_outbox WHERE tenant_id = $1", [tenantId]);
-      await admin.query("BEGIN");
-      await admin.query("SET LOCAL session_replication_role = replica");
-      await admin.query("DELETE FROM public.workflow_requests WHERE tenant_id = $1", [tenantId]);
-      await admin.query("COMMIT");
+      await withoutForeignKeys(async () => {
+        await admin.query("DELETE FROM public.workflow_requests WHERE tenant_id = $1", [tenantId]);
+      });
       await admin.query("DELETE FROM public.workflow_object_type_modules WHERE object_type = $1", [objectType]);
       await admin.query("DELETE FROM public.users WHERE tenant_id = $1", [tenantId]);
       await admin.query("DELETE FROM public.tenant_modules WHERE tenant_id = $1", [tenantId]);
@@ -163,5 +182,25 @@ describe("a frozen notice (D64, PR 3c)", () => {
     expect(await finalState(job)).toBe("completed");
     expect(await row(id)).toMatchObject({ status: "sent", generation: 1 });
     expect(await messagesTo(recipient.email)).toHaveLength(1);
+  });
+
+  it("is released even if the module came back on before the worker released it, and goes out at the next claim under a new job id", async () => {
+    // The race: the delivery answered module.inactive, then the module went on, then the worker released the row.
+    const { rows: [{ id }] } = await admin.query<{ id: string }>(
+      `INSERT INTO public.notification_outbox (tenant_id, recipient_user_id, channel, event_type, workflow_request_id, relayed_at)
+       VALUES ($1, $2, 'email', 'workflow.approved', $3, now()) RETURNING id`,
+      [tenantId, recipient.id, requestId],
+    );
+    const before = (await messagesTo(recipient.email)).length;
+    expect(await freeze(id)).toBe(true);
+    expect(await row(id)).toEqual({ status: "pending", relayed: false, generation: 1 });
+    const { rows: [{ job }] } = await admin.query<{ job: string }>("SELECT md5($1 || ':1')::uuid::text AS job", [id]);
+    expect(await relay.tick()).toBeGreaterThanOrEqual(1);
+    expect(await finalState(job)).toBe("completed");
+    expect(await row(id)).toMatchObject({ status: "sent", generation: 1 });
+    expect(await messagesTo(recipient.email)).toHaveLength(before + 1);
+    // A row that is no longer pending is not released: the worker ends its job as skipped.
+    expect(await freeze(id)).toBe(false);
+    expect(await row(id)).toMatchObject({ status: "sent", relayed: true, generation: 1 });
   });
 });
