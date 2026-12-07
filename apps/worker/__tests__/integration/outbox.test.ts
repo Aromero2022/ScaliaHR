@@ -557,12 +557,13 @@ describe("outbox relay and notification.deliver (D59)", () => {
            WHERE x.grantee = 0 AND x.privilege_type = 'EXECUTE')
        ORDER BY 1`,
     );
-    // D23's backup functions, D20's branding and D59's three; nothing in any other schema.
+    // D23's backup functions, D20's branding, D59's three and D64's freeze (PR 3c); nothing in any other schema.
     expect(functions.rows.map((r) => r.name)).toEqual([
       "public.backup_schema_version",
       "public.email_branding",
       "public.notification_delivery",
       "public.notification_outbox_claim",
+      "public.notification_outbox_freeze",
       "public.notification_outbox_mark",
       "public.tenant_backup_tables",
       "public.tenant_export_rows",
