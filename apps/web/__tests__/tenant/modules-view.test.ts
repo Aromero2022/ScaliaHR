@@ -71,7 +71,9 @@ describe("the guard's codes in a Prisma error (D64)", () => {
   });
 
   it("recognizes nothing else", () => {
-    for (const error of [null, "module.not_licensed", new Error("module.not_licensed"), p2010("ERROR: rbp.not_held"), p2010("ERROR: module.flags_derived")]) {
+    const otherState = { code: "P2010", meta: { code: "42501", message: "ERROR: module.not_licensed" } };
+    const notRaw = { code: "P2002", meta: { code: "P0001", message: "ERROR: module.not_licensed" } };
+    for (const error of [null, "module.not_licensed", new Error("module.not_licensed"), p2010("ERROR: rbp.not_held"), p2010("ERROR: module.flags_derived"), otherState, notRaw]) {
       expect(moduleGuardRefusal(error)).toBeNull();
     }
   });

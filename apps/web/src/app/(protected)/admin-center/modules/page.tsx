@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { requireAuth } from "@/lib/supabase/claims";
 import { redirect, notFound } from "next/navigation";
 import { can } from "@/lib/authz/can";
@@ -12,6 +13,8 @@ import { TENANT_MODULES, moduleFlagKey, type TenantModule } from "@/lib/tenant/m
 // D64 (Phase 11, PR 3b): «Módulos activos». The page is its own guard (D41):
 // admin.manage_modules, view to see the list and edit to switch, asked on the
 // server, or a 404 (D62).
+export const metadata: Metadata = { title: `${messages.adminCenter.tools.modules.name} · ${messages.app.name}` };
+
 export default async function ModulesPage() {
   const claims = await requireAuth();
   if (!claims.tenantId) redirect("/login");

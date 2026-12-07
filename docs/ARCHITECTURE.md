@@ -647,7 +647,7 @@ remain the effective value that `can()`, `rbp_module_active()` and
 dependencies, in the same transaction, and the guard on `tenants` refuses any
 other write, from the app, migrations or the seed alike (`module.flags_derived`).
 The platform licenses through `scripts/platform-license.mjs` and
-`createTenant`; the tenant's switch comes in PR 3b. See D64.
+`createTenant`; the tenant's switch comes in PR 3b. It came as «Módulos activos» (2026-12-07). See D64.
 
 **`PERMISSION_MODULE_MAP`:**
 
@@ -10420,6 +10420,8 @@ ROADMAP under PR 3 without renumbering anything:
   stays written down.
 - The split into PR 3a, 3b and 3c.
 
+All five were decided on 2026-12-06: see the accepted decisions below.
+
 ### Decisiones aceptadas por el usuario el 2026-12-06
 
 1. **The key** is `admin.manage_modules`, with levels `view` and `edit`,
@@ -10559,7 +10561,7 @@ What PR 3b built on top of PR 3a: the tenant's tool for its switch.
   effective value moved with it in `switched_with`) in one transaction.
   The guard's codes (`module.not_licensed`, `module.requires_inactive`,
   `module.required_by_active`) reach the person in Spanish with the modules
-  of their DETAIL by name, and every failure carries the request id
+  of their DETAIL by name, and every unexpected failure carries the request id
   (`safeError`). A switch already as asked changes and audits nothing; an
   UPDATE that writes no row is an error, never a silent no-op. No
   `adminPrisma` (static test) and no revalidation: the action returns the
@@ -10569,9 +10571,10 @@ What PR 3b built on top of PR 3a: the tenant's tool for its switch.
   listed only while that flag is on. Today `platform`, `workflows` and
   `notifications` follow none and are always there, as D64 says; a module of
   the twelve that gets Admin Center tools adds its flag there.
-- **The menu and the routes.** The menu filters by the person's
-  permissions, which `can()` reads in every request, so a module's entry
-  goes on the next page; its guarded route answers `AccessDenied` through
+- **The menu and the routes.** The menu filters by `getModuleFlags`' copy
+  (60 s) and by the person's permissions; the permissions, which `can()`
+  reads in every request, already drop a switched-off module's entry on the
+  next page; its guarded route answers `AccessDenied` through
   `can()` at once and redirects once `getModuleFlags`' copy expires (60 s,
   until PR 3c).
 - **Tests.** `module-actions.test.ts` against the local database (with and

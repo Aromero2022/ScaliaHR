@@ -27,9 +27,12 @@ const MODULE_FLAG: Readonly<Record<AdminModule, ModuleFlagKey | null>> = {
  * value can() and RLS read); the others always.
  */
 export async function activeAdminModules(tenantId: string): Promise<ReadonlySet<AdminModule>> {
+  const modules = Object.keys(MODULE_FLAG) as AdminModule[];
+  // The flags are read only when a hub module follows one (none does today).
+  if (modules.every((m) => MODULE_FLAG[m] === null)) return new Set(modules);
   const flags = await getModuleFlags(tenantId);
   return new Set(
-    (Object.keys(MODULE_FLAG) as AdminModule[]).filter((m) => {
+    modules.filter((m) => {
       const flag = MODULE_FLAG[m];
       return flag === null || flags[flag];
     }),

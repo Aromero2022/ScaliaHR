@@ -32,6 +32,7 @@ vi.mock("react", async () => {
 });
 
 const { setModuleAction } = await import("@/app/(protected)/admin-center/modules/actions");
+const { setModule } = await import("@/lib/tenant/modules-admin");
 const { loadModulesView } = await import("@/lib/tenant/modules-view");
 const { can } = await import("@/lib/authz/can");
 const { messages } = await import("@/lib/i18n/es-MX");
@@ -184,6 +185,43 @@ describe("Módulos activos: the switch (D64, PR 3b)", () => {
     signIn(a, a.manager);
     expect(await setModuleAction({ module: "tih", enabled: false })).toEqual({ success: false, error: t.noPermission });
     expect(await moduleRow(a.id, "tih")).toMatchObject({ licensed: true, enabled: true });
+    expect(await moduleAudits(a.id)).toHaveLength(before);
+  });
+
+  it("answers can() for each level: edit for the admin, view alone for the manager, neither for the employee", async () => {
+    // What the page asks (D62): view or edit to see the list, edit to switch; neither is a 404.
+    expect(await can(a.admin.userId, "admin.manage_modules", "edit")).toEqual({ allowed: true });
+    expect((await can(a.manager.userId, "admin.manage_modules", "view")).allowed).toBe(true);
+    expect((await can(a.manager.userId, "admin.manage_modules", "edit")).allowed).toBe(false);
+    expect((await can(a.employee.userId, "admin.manage_modules", "view")).allowed).toBe(false);
+    expect((await can(a.employee.userId, "admin.manage_modules", "edit")).allowed).toBe(false);
+  });
+
+  it("refuses the write itself to a view-only session that got past the app's check: the policy hides the row from the UPDATE", async () => {
+    // setModule straight, as if can() had said yes: RLS asks edit for the UPDATE, zero rows is noPermission, never a no-op.
+    signIn(a, a.manager);
+    const before = (await moduleAudits(a.id)).length;
+    expect(await setModule({ userId: a.manager.authId, tenantId: a.id }, { module: "tih", enabled: false })).toEqual(refused(t.noPermission));
+    expect(await moduleRow(a.id, "tih")).toMatchObject({ licensed: true, enabled: true });
+    expect(await moduleAudits(a.id)).toHaveLength(before);
+  });
+
+  it("rolls the switch back when its audit entry cannot be written: both or neither", async () => {
+    signIn(a, a.admin);
+    const before = (await moduleAudits(a.id)).length;
+    // A test trigger refuses the module's audit entry; dropped in finally (the files run one at a time).
+    await db.query(`CREATE FUNCTION public.test_refuse_module_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN IF NEW.entity = 'tenant_module' THEN RAISE EXCEPTION 'test: audit refused'; END IF; RETURN NEW; END $$`);
+    await db.query(`CREATE TRIGGER test_refuse_module_audit BEFORE INSERT ON public.audit_logs
+      FOR EACH ROW EXECUTE FUNCTION public.test_refuse_module_audit()`);
+    try {
+      expect(await setModuleAction({ module: "tih", enabled: false })).toEqual(refused(t.saveError));
+    } finally {
+      await db.query("DROP TRIGGER IF EXISTS test_refuse_module_audit ON public.audit_logs");
+      await db.query("DROP FUNCTION IF EXISTS public.test_refuse_module_audit()");
+    }
+    expect(await moduleRow(a.id, "tih")).toMatchObject({ licensed: true, enabled: true });
+    expect(await flag(a.id, "tih")).toBe(true);
     expect(await moduleAudits(a.id)).toHaveLength(before);
   });
 

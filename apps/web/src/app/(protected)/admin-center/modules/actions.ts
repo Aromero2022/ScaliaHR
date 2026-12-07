@@ -14,7 +14,8 @@ import type { SessionScope } from "@/lib/workflows/engine";
 // (D28), zod (D31), a session of the tenant with AAL2, can() for
 // admin.manage_modules (edit), then lib/tenant/modules-admin.ts takes the
 // per-tenant lock and writes the switch and its audit entry in one
-// transaction; failures carry the request id (D27).
+// transaction; an unexpected failure carries the request id (D27), a refusal
+// (session, AAL2, permission, input) its own text.
 //
 // No action revalidates a path (rule of PR 103, D59): the switch returns the
 // modules as saved (`modules`) and the page shows that.
@@ -57,7 +58,12 @@ export async function setModuleAction(input: unknown): Promise<ModuleActionResul
   if (limited) return { success: false, error: limited };
   const parsed = SetModule.safeParse(input);
   if (!parsed.success) return { success: false, error: moduleInputError(parsed.error) };
-  const auth = await authorize();
+  let auth: Awaited<ReturnType<typeof authorize>>;
+  try {
+    auth = await authorize();
+  } catch (error) {
+    return { success: false, error: await safeError("modules.authorize", error, t.saveError) };
+  }
   if (auth.error !== undefined) return { success: false, error: auth.error };
   const written = await setModule(auth.ok, parsed.data);
   if (!written.success) return written;

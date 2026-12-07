@@ -25,6 +25,7 @@ const TONES: Record<ModuleState, BadgeTone> = { active: "success", inactive: "ne
 
 const switchId = (module: TenantModule) => `module-switch-${module}`;
 const rowId = (module: TenantModule) => `module-${module}`;
+const CONFIRM_ID = "module-deactivate-confirm";
 
 interface Props {
   initialModules: ModuleView[];
@@ -60,6 +61,7 @@ export default function ModuleManager({ initialModules, loadError, canEdit, scre
   }, [deactivating, busy, modules, stale]);
 
   function applySaved(result: Extract<ModuleActionResult, { success: true }>, module: ModuleView, enabled: boolean) {
+    setError(null);
     if (result.data.modules) {
       setModules(result.data.modules);
       setStale(false);
@@ -74,8 +76,19 @@ export default function ModuleManager({ initialModules, loadError, canEdit, scre
     if (busy) return;
     setBusy(module.module);
     setError(null);
-    const result = await setModuleAction({ module: module.module, enabled: true });
-    setBusy(null);
+    // Whatever the answer, the focus goes back to the module's switch (or its row).
+    focusAfter.current = module.module;
+    let result: ModuleActionResult;
+    try {
+      result = await setModuleAction({ module: module.module, enabled: true });
+    } catch {
+      // The action did not answer (network, a new deployment): whether it saved is unknown.
+      setStale(true);
+      setError(e.saveError);
+      return;
+    } finally {
+      setBusy(null);
+    }
     if (!result.success) {
       setError(result.error);
       return;
@@ -111,7 +124,7 @@ export default function ModuleManager({ initialModules, loadError, canEdit, scre
               </div>
               <ModuleNote module={module} modules={modules} />
             </div>
-            {canEdit && <ModuleSwitch module={module} busy={busy} onActivate={activate} onDeactivate={setDeactivating} />}
+            {canEdit && !stale && <ModuleSwitch module={module} busy={busy} onActivate={activate} onDeactivate={setDeactivating} />}
           </li>
         ))}
       </ul>
@@ -127,6 +140,11 @@ export default function ModuleManager({ initialModules, loadError, canEdit, scre
           setDeactivating(null);
           applySaved(result, module, false);
         }}
+        onUnknown={() => {
+          setDeactivating(null);
+          setStale(true);
+          setError(e.saveError);
+        }}
       />
     </div>
   );
@@ -137,7 +155,7 @@ function ModuleNote({ module, modules }: { module: ModuleView; modules: ModuleVi
   let text: string | null = null;
   if (module.base) text = p.base;
   else if (!module.licensed) text = p.contactProvider;
-  else if (!module.enabled && module.blockedBy.length > 0) text = e["module.requires_inactive"](names(modules, module.blockedBy));
+  else if (module.blockedBy.length > 0) text = e["module.requires_inactive"](names(modules, module.blockedBy));
   else if (module.enabled && module.neededBy.length > 0) text = e["module.required_by_active"](names(modules, module.neededBy));
   return text ? <p className="text-sm text-fg-muted">{text}</p> : null;
 }
@@ -182,24 +200,38 @@ function DeactivateModuleDialog({
   screens,
   onClose,
   onDeactivated,
+  onUnknown,
 }: {
   module: ModuleView | null;
   screens: string[];
   onClose: () => void;
   onDeactivated: (result: Extract<ModuleActionResult, { success: true }>, module: ModuleView) => void;
+  /** The action did not answer: whether it saved is unknown. */
+  onUnknown: () => void;
 }) {
   const d = p.deactivateDialog;
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => setError(null), [module]);
+  // A refused switch: the focus goes back to «Desactivar módulo», enabled again, next to the alert.
+  useEffect(() => {
+    if (error) document.getElementById(CONFIRM_ID)?.focus();
+  }, [error]);
 
   async function confirm() {
     if (!module || saving) return;
     setSaving(true);
     setError(null);
-    const result = await setModuleAction({ module: module.module, enabled: false });
-    setSaving(false);
+    let result: ModuleActionResult;
+    try {
+      result = await setModuleAction({ module: module.module, enabled: false });
+    } catch {
+      onUnknown();
+      return;
+    } finally {
+      setSaving(false);
+    }
     if (!result.success) {
       setError(result.error);
       return;
@@ -226,7 +258,7 @@ function DeactivateModuleDialog({
           </p>
         )}
         <div className="flex flex-wrap gap-3 pt-1">
-          <Button variant="danger" className="flex-1" loading={saving} onClick={confirm}>
+          <Button id={CONFIRM_ID} variant="danger" className="flex-1" loading={saving} onClick={confirm}>
             {d.submit}
           </Button>
           <Button variant="secondary" onClick={onClose} disabled={saving}>

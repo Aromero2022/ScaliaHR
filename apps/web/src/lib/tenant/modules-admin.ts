@@ -5,7 +5,7 @@
 // without license (module.not_licensed) and the dependencies
 // (module.requires_inactive, module.required_by_active). The switch, the
 // effective flags the trigger derives and the audit entry share one
-// transaction, under the per-tenant lock of the admin writes (6301).
+// transaction, under the per-tenant lock of the RBP writes (6301, lib/rbp/session-write.ts).
 import "server-only";
 import { z } from "zod";
 import { safeError } from "@/lib/errors/safe-error";
@@ -59,8 +59,10 @@ function moduleNames(detail: string): string {
  */
 export function moduleGuardRefusal(error: unknown): { code: GuardCode; names: string } | null {
   if (typeof error !== "object" || error === null) return null;
-  const meta = (error as { meta?: { message?: unknown } }).meta;
-  const text = typeof meta?.message === "string" ? meta.message : "";
+  // Only the guard's own RAISE: a raw query's error (P2010) with SQLSTATE P0001.
+  const { code: prismaCode, meta } = error as { code?: unknown; meta?: { code?: unknown; message?: unknown } };
+  if (prismaCode !== "P2010" || meta?.code !== "P0001") return null;
+  const text = typeof meta.message === "string" ? meta.message : "";
   const code = /\b(module\.(?:not_licensed|requires_inactive|required_by_active))\b/.exec(text)?.[1] as GuardCode | undefined;
   if (!code) return null;
   return { code, names: moduleNames(/^DETAIL:\s*(.*)$/m.exec(text)?.[1] ?? "") };
@@ -83,7 +85,7 @@ async function moduleError(event: string, error: unknown): Promise<string> {
 
 type AuditAction = "MODULE_ACTIVATED" | "MODULE_DEACTIVATED";
 
-/** The audit entry of a switch, in its own transaction: write_audit_log() takes the tenant and the actor from the claims. */
+/** The audit entry of a switch, in the switch's own transaction (tx): write_audit_log() takes the tenant and the actor from the claims. */
 async function audit(tx: Tx, action: AuditAction, module: TenantModule, diff: Record<string, unknown>): Promise<void> {
   const { ip, userAgent } = await auditContext();
   await tx.$queryRaw`
@@ -105,10 +107,12 @@ async function write<T>(event: string, scope: SessionScope, fn: (tx: Tx) => Prom
   }
 }
 
-/** The tenant's effective modules, as the trigger derived them (tenants.is_*_active), read inside the write's transaction. */
+/** The tenant's effective modules, as the trigger derived them (public.tenant_module_flags()), read inside the write's transaction. */
 async function effective(tx: Tx, tenantId: string): Promise<TenantModule[]> {
   const rows = await tx.$queryRaw<Record<string, unknown>[]>`SELECT * FROM public.tenant_module_flags(${tenantId}::uuid)`;
-  const flags = toModuleFlags(rows[0] ?? null);
+  // No row would read as every module off and leave a wrong audit entry: an error, never a guess.
+  if (!rows[0]) throw new Error("tenant_module_flags returned no row");
+  const flags = toModuleFlags(rows[0]);
   return TENANT_MODULES.filter((m) => flags[moduleFlagKey(m)]);
 }
 
@@ -124,7 +128,8 @@ export async function setModule(scope: SessionScope, input: SetModuleInput): Pro
       SELECT licensed, enabled FROM public.tenant_modules
       WHERE tenant_id = ${scope.tenantId}::uuid AND module = ${module}::public.tenant_module`;
     const row = rows[0];
-    // No row: the platform never licensed it (D64). RLS would also hide a row of another tenant.
+    // No row: the platform never licensed it (D64). RLS also hides a row of another tenant, and every row
+    // from a session that lost admin.manage_modules after authorize() (a narrow window).
     if (!row) throw new ModuleRefusal(t["module.not_licensed"]);
     if (row.enabled === enabled) return { changed: false };
 
