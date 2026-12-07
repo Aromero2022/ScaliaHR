@@ -3,7 +3,6 @@ import { NextResponse, type NextRequest } from "next/server";
 import { rbpAdminFromClaims, aalFromClaims, mfaStepFor, requiresAal2 } from "@/lib/auth/mfa-policy";
 import { COMPANY_CODE_COOKIE, requestedTenant, tenantAccessAllowed, tenantNotFound } from "@/lib/tenant/host";
 import { REQUEST_ID_HEADER, TENANT_ID_HEADER } from "@/lib/log/request-context";
-import { tenantAccessCache, tenantAccessKey } from "@/lib/tenant/access-cache";
 import { supabaseServerTarget } from "./server-url";
 
 // D59 (PR 4): /unsubscribe is an email's link, opened without a session; its token authorizes it.
@@ -73,18 +72,13 @@ export async function updateSession(request: NextRequest) {
         request.cookies.get(COMPANY_CODE_COOKIE)?.value,
       );
       const tokenTenant = typeof claims?.tenant_id === "string" ? claims.tenant_id : "";
-      // D35: an allowed pair is remembered for a few seconds; refusals (and a
-      // failed lookup) are never cached, so they are checked again each time.
-      const cache = tenantAccessCache();
-      const key = tenantAccessKey(requested, tokenTenant);
-      let allowed = cache.get(key) === true;
-      if (!allowed) {
-        allowed = await tenantAccessAllowed(supabase, requested, tokenTenant, {
-          requestId: request.headers.get(REQUEST_ID_HEADER) ?? undefined,
-          tenantId: tokenTenant || undefined,
-        });
-        if (allowed) cache.set(key, true);
-      }
+      // D64 (PR 3c, option A): looked up in every request, by primary key or
+      // slug, so a tenant suspended is refused by the next request in every
+      // web process (D36); nothing is remembered across requests.
+      const allowed = await tenantAccessAllowed(supabase, requested, tokenTenant, {
+        requestId: request.headers.get(REQUEST_ID_HEADER) ?? undefined,
+        tenantId: tokenTenant || undefined,
+      });
       if (!allowed) {
         const refused = tenantNotFound();
         // Keep a refreshed session: dropping its cookies would reuse a rotated refresh token.

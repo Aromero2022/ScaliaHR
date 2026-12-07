@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import pg from "pg";
 import { createClient } from "@supabase/supabase-js";
 import { integrationEnv } from "./helpers/env";
@@ -7,12 +7,18 @@ import { MODULE_FLAG_KEYS } from "@/lib/tenant/module-flags";
 import { setModules } from "./helpers/modules";
 
 /**
- * D35: the per-tenant module flags cache is filled through
- * public.tenant_module_flags(), which only the server's prisma_app runs.
- * D38: the employee list has its ordering index.
+ * D35: the module flags are read through public.tenant_module_flags(), which
+ * only the server's prisma_app runs. D64 (PR 3c, option A): getModuleFlags
+ * keeps them for one request only, so the next read sees a module switched
+ * off or on, with no copy across requests (across the 2 web processes: the
+ * Docker job). D38: the employee list has its ordering index.
  */
 
 const env = integrationEnv();
+process.env.DATABASE_URL = env.prismaAppDbUrl;
+vi.mock("server-only", () => ({}));
+const { getModuleFlags } = await import("@/lib/tenant/get-module-flags");
+const { prisma } = await import("@/lib/db/tenant-client");
 const prismaAppUrl = process.env.PRISMA_APP_TEST_DB_URL;
 if (!prismaAppUrl) throw new Error("PRISMA_APP_TEST_DB_URL is not set: source scripts/supabase-test-env.sh");
 
@@ -34,6 +40,7 @@ afterAll(async () => {
   } finally {
     await app.end();
     await db.end();
+    await prisma.$disconnect();
   }
 });
 
@@ -44,6 +51,14 @@ describe("tenant_module_flags (D35)", () => {
     const { rows: expected } = await db.query(`SELECT ${MODULE_FLAG_KEYS.join(", ")} FROM public.tenants WHERE id = $1`, [tenant.id]);
     expect(rows).toEqual(expected);
     expect(rows[0]).toMatchObject({ is_lms_active: false, is_tih_active: true });
+  });
+
+  it("is not kept across requests: each read after a switch sees it (D64, PR 3c)", async () => {
+    expect((await getModuleFlags(tenant.id)).is_tih_active).toBe(true);
+    await setModules(db, tenant.id, { tih: false });
+    expect((await getModuleFlags(tenant.id)).is_tih_active).toBe(false);
+    await setModules(db, tenant.id, { tih: true });
+    expect((await getModuleFlags(tenant.id)).is_tih_active).toBe(true);
   });
 
   it("returns no row for an unknown tenant", async () => {

@@ -1,36 +1,30 @@
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { TENANT_ACCESS_TTL_MS, memoryTenantAccessCache, tenantAccessKey } from "@/lib/tenant/access-cache";
 
-/** D35: the middleware's tenant check, remembered for a few seconds per (requested, token) pair. */
-describe("memoryTenantAccessCache (D35)", () => {
-  it("answers for TTL and then forgets", () => {
-    let now = 1_000;
-    const cache = memoryTenantAccessCache(TENANT_ACCESS_TTL_MS, () => now);
-    const key = tenantAccessKey("acme-corp", "t1");
-    cache.set(key, true);
-    expect(cache.get(key)).toBe(true);
-    now += TENANT_ACCESS_TTL_MS - 1;
-    expect(cache.get(key)).toBe(true);
-    now += 1;
-    expect(cache.get(key)).toBeUndefined();
+/**
+ * D64 (Phase 11, PR 3c, option A): nothing keeps the tenant check (D21) or the
+ * module flags (D35) across requests, so a suspension or a module switched off
+ * is seen by the next request in each of the 2 web processes (D36). This file
+ * replaces the test of the 5 s tenant access cache; the behaviour is in
+ * __tests__/auth/middleware.test.ts (a suspension refuses the very next
+ * request) and __tests__/integration/tenant-module-flags-cache.test.ts (the
+ * next read sees a switch), and across the 2 processes in the Docker job.
+ */
+const src = path.join(__dirname, "../src");
+const read = (file: string) => readFileSync(path.join(src, file), "utf8");
+
+describe("no cache across requests (D64, PR 3c)", () => {
+  it("has no tenant access cache: the middleware looks the tenant up in every request", () => {
+    expect(existsSync(path.join(src, "lib/tenant/access-cache.ts"))).toBe(false);
+    const middleware = read("lib/supabase/middleware.ts");
+    expect(middleware).not.toMatch(/access-cache|tenantAccessCache/);
+    expect(middleware).toMatch(/const allowed = await tenantAccessAllowed\(/);
   });
 
-  it("keys by requested tenant and token tenant, so one never answers for another", () => {
-    const cache = memoryTenantAccessCache();
-    cache.set(tenantAccessKey("acme-corp", "t1"), true);
-    expect(cache.get(tenantAccessKey("acme-corp", "t2"))).toBeUndefined();
-    expect(cache.get(tenantAccessKey("other", "t1"))).toBeUndefined();
-    expect(cache.get(tenantAccessKey(null, "t1"))).toBeUndefined();
-  });
-
-  it("invalidate drops every entry of that tenant and nothing else", () => {
-    const cache = memoryTenantAccessCache();
-    cache.set(tenantAccessKey("acme-corp", "t1"), true);
-    cache.set(tenantAccessKey(null, "t1"), true);
-    cache.set(tenantAccessKey("beta", "t2"), true);
-    cache.invalidate("t1");
-    expect(cache.get(tenantAccessKey("acme-corp", "t1"))).toBeUndefined();
-    expect(cache.get(tenantAccessKey(null, "t1"))).toBeUndefined();
-    expect(cache.get(tenantAccessKey("beta", "t2"))).toBe(true);
+  it("keeps the module flags for one request only: React's cache(), no unstable_cache, no tag", () => {
+    const flags = read("lib/tenant/get-module-flags.ts");
+    expect(flags).not.toMatch(/unstable_cache|next\/cache|revalidate|moduleFlagsTag/);
+    expect(flags).toMatch(/export const getModuleFlags = cache\(/);
   });
 });
