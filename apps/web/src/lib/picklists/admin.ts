@@ -66,16 +66,18 @@ export function picklistGuardCode(error: unknown): GuardCode | null {
   return GUARD_CODES.find((code) => new RegExp(`\\b${code.replace(".", "\\.")}\\b`).test(text)) ?? null;
 }
 
-/** What the person reads for a failed write; every failure is logged with the request id (D27). */
-async function picklistError(event: string, error: unknown): Promise<string> {
+/**
+ * What the person reads for a failed write; every failure is logged with the
+ * request id (D27). `duplicate` is the text of a unique violation, which the
+ * write knows (a picklist's code, or a value's within its picklist).
+ */
+async function picklistError(event: string, error: unknown, duplicate: string): Promise<string> {
   if (error instanceof PicklistRefusal) return safeError(event, error, error.userMessage);
   const guard = picklistGuardCode(error);
   if (guard) return safeError(`${event}.${guard}`, error, t[guard]);
   const state = sqlState(error);
   const text = errorText(error);
-  if (state === "23505") {
-    return safeError(event, error, /picklists_tenant_code_key/.test(text) ? t.duplicatePicklist : t.duplicateValue);
-  }
+  if (state === "23505") return safeError(event, error, duplicate);
   if (state === "23514" && /picklists_system_active/.test(text)) return safeError(event, error, t["picklist.system_active"]);
   if (state === "23503") return safeError(event, error, t.notFound);
   // The policy refused (admin.manage_picklists or AAL2 lost), or a frozen column.
@@ -97,7 +99,12 @@ async function audit(tx: Tx, action: PicklistAuditAction, entityType: "picklist"
       ${JSON.stringify(diff)}::jsonb, ${ip}::inet, ${userAgent}::text)::text AS id`;
 }
 
-async function write<T>(event: string, scope: SessionScope, fn: (tx: Tx) => Promise<T>): Promise<PicklistResult<T>> {
+async function write<T>(
+  event: string,
+  scope: SessionScope,
+  fn: (tx: Tx) => Promise<T>,
+  duplicate: string = t.saveError,
+): Promise<PicklistResult<T>> {
   try {
     return {
       success: true,
@@ -107,7 +114,7 @@ async function write<T>(event: string, scope: SessionScope, fn: (tx: Tx) => Prom
       }),
     };
   } catch (error) {
-    return { success: false, error: await picklistError(event, error) };
+    return { success: false, error: await picklistError(event, error, duplicate) };
   }
 }
 
@@ -175,7 +182,7 @@ export function createPicklist(scope: SessionScope, input: CreatePicklistInput):
     const labels = await writeLabels(tx, "picklist_labels", scope.tenantId, id, {}, input.labels);
     await audit(tx, "PICKLIST_CREATED", "picklist", id, { code: input.code, parentPicklistId: input.parentPicklistId, labels });
     return { id, code: input.code };
-  });
+  }, t.duplicatePicklist);
 }
 
 /** Changes a picklist's name or status; nothing is written, or audited, when nothing changes. */
@@ -226,7 +233,7 @@ export function createValue(scope: SessionScope, input: CreateValueInput): Promi
       labels,
     });
     return { id };
-  });
+  }, t.duplicateValue);
 }
 
 interface ValueState {

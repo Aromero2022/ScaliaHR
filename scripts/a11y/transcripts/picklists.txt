@@ -1,0 +1,589 @@
+# Transcripción del lector de pantalla virtual: picklists
+
+» lector iniciado en /admin-center/picklists
+  document
+» siguiente región: principal
+  main
+» siguiente título
+  heading, Picklist Center, level 1
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Las listas de valores que ofrecen los campos. Los registros guardan el código del valor, nunca su etiqueta; un valor no se borra: se desactiva o termina su vigencia.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  Estado
+» siguiente elemento
+  combobox, Estado, all, has popup listbox, not expanded
+» siguiente elemento
+  option, Todas, all, selected, position 1, set size 3
+» siguiente elemento
+  option, Activa, active, not selected, position 2, set size 3
+» siguiente elemento
+  option, Inactiva, inactive, not selected, position 3, set size 3
+» siguiente elemento
+  end of combobox, Estado, all, has popup listbox, not expanded
+» siguiente elemento
+  button, Crear picklist
+» siguiente elemento
+  table, Picklists
+» siguiente elemento
+  rowgroup
+» siguiente elemento
+  row, Nombre Código Tipo Estado Depende de Valores
+» siguiente elemento
+  columnheader, Nombre
+» siguiente elemento
+  columnheader, Código
+» siguiente elemento
+  columnheader, Tipo
+» siguiente elemento
+  columnheader, Estado
+» siguiente elemento
+  columnheader, Depende de
+» siguiente elemento
+  columnheader, Valores
+» siguiente elemento
+  end of row, Nombre Código Tipo Estado Depende de Valores
+» siguiente elemento
+  end of rowgroup
+» siguiente elemento
+  rowgroup
+» siguiente elemento
+  row, Abrir Estado de prueba test_state Del cliente Activa País de prueba 3 valores
+» siguiente elemento
+  cell, Abrir Estado de prueba
+» siguiente elemento
+  link, Abrir Estado de prueba
+» siguiente elemento
+  Estado de prueba
+» siguiente elemento
+  end of link, Abrir Estado de prueba
+» siguiente elemento
+  end of cell, Abrir Estado de prueba
+» siguiente elemento
+  cell, test_state
+» siguiente elemento
+  code
+» siguiente elemento
+  test_state
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, test_state
+» siguiente elemento
+  cell, Del cliente
+» siguiente elemento
+  Del cliente
+» siguiente elemento
+  end of cell, Del cliente
+» siguiente elemento
+  cell, Activa
+» siguiente elemento
+  Activa
+» siguiente elemento
+  end of cell, Activa
+» siguiente elemento
+  cell, País de prueba
+» siguiente elemento
+  País de prueba
+» siguiente elemento
+  end of cell, País de prueba
+» siguiente elemento
+  cell, 3 valores
+» siguiente elemento
+  3 valores
+» siguiente elemento
+  end of cell, 3 valores
+» siguiente elemento
+  end of row, Abrir Estado de prueba test_state Del cliente Activa País de prueba 3 valores
+» siguiente elemento
+  row, Abrir Lista e2e MXEPQNYF e2e_mxepqnyf Del cliente Activa — 0 valores
+» siguiente elemento
+  cell, Abrir Lista e2e MXEPQNYF
+» siguiente elemento
+  link, Abrir Lista e2e MXEPQNYF
+» siguiente elemento
+  Lista e2e MXEPQNYF
+» siguiente elemento
+  end of link, Abrir Lista e2e MXEPQNYF
+» siguiente elemento
+  end of cell, Abrir Lista e2e MXEPQNYF
+» siguiente elemento
+  cell, e2e_mxepqnyf
+» siguiente elemento
+  code
+» siguiente elemento
+  e2e_mxepqnyf
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, e2e_mxepqnyf
+» siguiente elemento
+  cell, Del cliente
+» siguiente elemento
+  Del cliente
+» siguiente elemento
+  end of cell, Del cliente
+» siguiente elemento
+  cell, Activa
+» siguiente elemento
+  Activa
+» siguiente elemento
+  end of cell, Activa
+» siguiente elemento
+  cell, —
+» siguiente elemento
+  —
+» siguiente elemento
+  end of cell, —
+» siguiente elemento
+  cell, 0 valores
+» siguiente elemento
+  0 valores
+» siguiente elemento
+  end of cell, 0 valores
+» siguiente elemento
+  end of row, Abrir Lista e2e MXEPQNYF e2e_mxepqnyf Del cliente Activa — 0 valores
+» siguiente elemento
+  row, Abrir Lista e2e MXEPRTD5 e2e_mxeprtd5 Del cliente Activa — 0 valores
+» siguiente elemento
+  cell, Abrir Lista e2e MXEPRTD5
+» siguiente elemento
+  link, Abrir Lista e2e MXEPRTD5
+» siguiente elemento
+  Lista e2e MXEPRTD5
+» siguiente elemento
+  end of link, Abrir Lista e2e MXEPRTD5
+» siguiente elemento
+  end of cell, Abrir Lista e2e MXEPRTD5
+» siguiente elemento
+  cell, e2e_mxeprtd5
+» siguiente elemento
+  code
+» siguiente elemento
+  e2e_mxeprtd5
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, e2e_mxeprtd5
+» siguiente elemento
+  cell, Del cliente
+» siguiente elemento
+  Del cliente
+» siguiente elemento
+  end of cell, Del cliente
+» siguiente elemento
+  cell, Activa
+» siguiente elemento
+  Activa
+» siguiente elemento
+  end of cell, Activa
+» siguiente elemento
+  cell, —
+» siguiente elemento
+  —
+» siguiente elemento
+  end of cell, —
+» siguiente elemento
+  cell, 0 valores
+» siguiente elemento
+  0 valores
+» siguiente elemento
+  end of cell, 0 valores
+» siguiente elemento
+  end of row, Abrir Lista e2e MXEPRTD5 e2e_mxeprtd5 Del cliente Activa — 0 valores
+» siguiente elemento
+  row, Abrir País de prueba test_country Del cliente Activa — 5 valores
+» siguiente elemento
+  cell, Abrir País de prueba
+» siguiente elemento
+  link, Abrir País de prueba
+» siguiente elemento
+  País de prueba
+» siguiente elemento
+  end of link, Abrir País de prueba
+» siguiente elemento
+  end of cell, Abrir País de prueba
+» siguiente elemento
+  cell, test_country
+» siguiente elemento
+  code
+» siguiente elemento
+  test_country
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, test_country
+» siguiente elemento
+  cell, Del cliente
+» siguiente elemento
+  Del cliente
+» siguiente elemento
+  end of cell, Del cliente
+» siguiente elemento
+  cell, Activa
+» siguiente elemento
+  Activa
+» siguiente elemento
+  end of cell, Activa
+» siguiente elemento
+  cell, —
+» siguiente elemento
+  —
+» siguiente elemento
+  end of cell, —
+» siguiente elemento
+  cell, 5 valores
+» siguiente elemento
+  5 valores
+» siguiente elemento
+  end of cell, 5 valores
+» siguiente elemento
+  end of row, Abrir País de prueba test_country Del cliente Activa — 5 valores
+» siguiente elemento
+  end of rowgroup
+» siguiente elemento
+  end of table, Picklists
+» siguiente elemento
+  end of main
+» siguiente elemento
+  status
+» siguiente elemento
+  end of document
+» siguiente elemento
+  document
+» siguiente elemento
+  link, Saltar al contenido
+» siguiente elemento
+  banner
+» siguiente elemento
+  Scalia HR
+» siguiente elemento
+  button, Buscar, key shortcuts Control+K Meta+K
+» siguiente elemento
+  Buscar
+» siguiente elemento
+  end of button, Buscar, key shortcuts Control+K Meta+K
+» siguiente elemento
+  end of banner
+» siguiente elemento
+  navigation, Principal
+» siguiente elemento
+  button, Contraer menú, 1 control, expanded
+» siguiente elemento
+  list
+» siguiente elemento
+  listitem, level 1, position 1, set size 8
+» siguiente elemento
+  link, Inicio
+» siguiente elemento
+  Inicio
+» siguiente elemento
+  end of link, Inicio
+» siguiente elemento
+  end of listitem, level 1, position 1, set size 8
+» siguiente elemento
+  listitem, level 1, position 2, set size 8
+» siguiente elemento
+  link, Mis pendientes
+» siguiente elemento
+  Mis pendientes
+» siguiente elemento
+  end of link, Mis pendientes
+» siguiente elemento
+  end of listitem, level 1, position 2, set size 8
+» siguiente elemento
+  listitem, level 1, position 3, set size 8
+» siguiente elemento
+  link, Empleados
+» siguiente elemento
+  Empleados
+» siguiente elemento
+  end of link, Empleados
+» siguiente elemento
+  end of listitem, level 1, position 3, set size 8
+» siguiente elemento
+  listitem, level 1, position 4, set size 8
+» siguiente elemento
+  link, Mi perfil
+» siguiente elemento
+  Mi perfil
+» siguiente elemento
+  end of link, Mi perfil
+» siguiente elemento
+  end of listitem, level 1, position 4, set size 8
+» siguiente elemento
+  listitem, level 1, position 5, set size 8
+» siguiente elemento
+  link, Organigrama
+» siguiente elemento
+  Organigrama
+» siguiente elemento
+  end of link, Organigrama
+» siguiente elemento
+  end of listitem, level 1, position 5, set size 8
+» siguiente elemento
+  listitem, level 1, position 6, set size 8
+» siguiente elemento
+  link, Desempeño
+» siguiente elemento
+  Desempeño
+» siguiente elemento
+  end of link, Desempeño
+» siguiente elemento
+  end of listitem, level 1, position 6, set size 8
+» siguiente elemento
+  listitem, level 1, position 7, set size 8
+» siguiente elemento
+  link, Habilidades
+» siguiente elemento
+  Habilidades
+» siguiente elemento
+  end of link, Habilidades
+» siguiente elemento
+  end of listitem, level 1, position 7, set size 8
+» siguiente elemento
+  listitem, level 1, position 8, set size 8
+» siguiente elemento
+  link, Administración, current page
+» siguiente elemento
+  Administración
+» siguiente elemento
+  end of link, Administración, current page
+» siguiente elemento
+  end of listitem, level 1, position 8, set size 8
+» siguiente elemento
+  end of list
+» siguiente elemento
+  button, Cerrar sesión
+» siguiente elemento
+  end of navigation, Principal
+» siguiente elemento
+  main
+» siguiente elemento
+  navigation, Ruta
+» siguiente elemento
+  link, Administración
+» siguiente elemento
+  current page
+» siguiente elemento
+  Picklist Center
+» siguiente elemento
+  end, current page
+» siguiente elemento
+  end of navigation, Ruta
+» siguiente elemento
+  heading, Picklist Center, level 1
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Las listas de valores que ofrecen los campos. Los registros guardan el código del valor, nunca su etiqueta; un valor no se borra: se desactiva o termina su vigencia.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  Estado
+» siguiente elemento
+  combobox, Estado, all, has popup listbox, not expanded
+» siguiente elemento
+  option, Todas, all, selected, position 1, set size 3
+» siguiente elemento
+  option, Activa, active, not selected, position 2, set size 3
+» siguiente elemento
+  option, Inactiva, inactive, not selected, position 3, set size 3
+» siguiente elemento
+  end of combobox, Estado, all, has popup listbox, not expanded
+» siguiente elemento
+  button, Crear picklist
+» siguiente elemento
+  table, Picklists
+» siguiente elemento
+  rowgroup
+» siguiente elemento
+  row, Nombre Código Tipo Estado Depende de Valores
+» siguiente elemento
+  columnheader, Nombre
+» siguiente elemento
+  columnheader, Código
+» siguiente elemento
+  columnheader, Tipo
+» siguiente elemento
+  columnheader, Estado
+» siguiente elemento
+  columnheader, Depende de
+» siguiente elemento
+  columnheader, Valores
+» siguiente elemento
+  end of row, Nombre Código Tipo Estado Depende de Valores
+» siguiente elemento
+  end of rowgroup
+» siguiente elemento
+  rowgroup
+» siguiente elemento
+  row, Abrir Estado de prueba test_state Del cliente Activa País de prueba 3 valores
+» siguiente elemento
+  cell, Abrir Estado de prueba
+» siguiente elemento
+  link, Abrir Estado de prueba
+» activar (carga una página nueva)
+  (nada)
+» lector iniciado en /admin-center/picklists/test_state
+  document
+» siguiente región: principal
+  main
+» siguiente título
+  heading, Estado de prueba, level 1
+» siguiente elemento
+  term
+» siguiente elemento
+  Código
+» siguiente elemento
+  end of term
+» siguiente elemento
+  definition
+» siguiente elemento
+  test_state
+» siguiente elemento
+  end of definition
+» siguiente elemento
+  term
+» siguiente elemento
+  Tipo
+» siguiente elemento
+  end of term
+» siguiente elemento
+  definition
+» siguiente elemento
+  Del cliente
+» siguiente elemento
+  end of definition
+» siguiente elemento
+  term
+» siguiente elemento
+  Estado
+» siguiente elemento
+  end of term
+» siguiente elemento
+  definition
+» siguiente elemento
+  Activa
+» siguiente elemento
+  end of definition
+» siguiente elemento
+  term
+» siguiente elemento
+  Depende de
+» siguiente elemento
+  end of term
+» siguiente elemento
+  definition
+» siguiente elemento
+  País de prueba
+» siguiente elemento
+  end of definition
+» siguiente elemento
+  button, Editar picklist
+» siguiente elemento
+  region, Valores
+» siguiente elemento
+  heading, Valores, level 2
+» siguiente elemento
+  button, Agregar valor
+» siguiente elemento
+  table, Valores de Estado de prueba
+» siguiente elemento
+  rowgroup
+» siguiente elemento
+  row, Etiqueta (es-MX) Etiqueta (en-US) Código Orden Estado Vigencia Valor padre Acciones
+» siguiente elemento
+  columnheader, Etiqueta (es-MX)
+» siguiente elemento
+  columnheader, Etiqueta (en-US)
+» siguiente elemento
+  columnheader, Código
+» siguiente elemento
+  columnheader, Orden
+» siguiente elemento
+  columnheader, Estado
+» siguiente elemento
+  columnheader, Vigencia
+» siguiente elemento
+  columnheader, Valor padre
+» siguiente elemento
+  columnheader, Acciones
+» siguiente elemento
+  Acciones
+» siguiente elemento
+  end of columnheader, Acciones
+» siguiente elemento
+  end of row, Etiqueta (es-MX) Etiqueta (en-US) Código Orden Estado Vigencia Valor padre Acciones
+» siguiente elemento
+  end of rowgroup
+» siguiente elemento
+  rowgroup
+» siguiente elemento
+  row, Norte de A — PA-NORTE 10 Activo 2020-01-01 – Sin fin País A Editar Desactivar
+» siguiente elemento
+  cell, Norte de A
+» siguiente elemento
+  Norte de A
+» siguiente elemento
+  end of cell, Norte de A
+» siguiente elemento
+  cell, —
+» siguiente elemento
+  —
+» siguiente elemento
+  end of cell, —
+» siguiente elemento
+  cell, PA-NORTE
+» siguiente elemento
+  code
+» siguiente elemento
+  PA-NORTE
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, PA-NORTE
+» siguiente elemento
+  cell, 10
+» siguiente elemento
+  10
+» siguiente elemento
+  end of cell, 10
+» siguiente elemento
+  cell, Activo
+» siguiente elemento
+  Activo
+» siguiente elemento
+  end of cell, Activo
+» siguiente elemento
+  cell, 2020-01-01 – Sin fin
+» siguiente elemento
+  2020-01-01 – Sin fin
+» siguiente elemento
+  end of cell, 2020-01-01 – Sin fin
+» siguiente elemento
+  cell, País A
+» siguiente elemento
+  País A
+» siguiente elemento
+  end of cell, País A
+» siguiente elemento
+  cell, Editar Desactivar
+» siguiente elemento
+  button, Editar Norte de A
+» siguiente elemento
+  Editar
+» siguiente elemento
+  end of button, Editar Norte de A
+» siguiente elemento
+  button, Desactivar Norte de A
+» Enter
+  dialog, Desactivar Norte de A
+  button, Cerrar
+» confirmación
+  (nada)
+» Escape
+  button, Desactivar Norte de A

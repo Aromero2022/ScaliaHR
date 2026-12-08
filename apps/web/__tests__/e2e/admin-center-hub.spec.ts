@@ -72,7 +72,7 @@ test.describe("Administración como hub (D62)", () => {
       await page.keyboard.press("ArrowDown");
       await expect(search(page)).toHaveAttribute("aria-expanded", "true");
       const options = listbox(page).getByRole("option");
-      await expect(options).toHaveCount(10);
+      await expect(options).toHaveCount(11);
       const active = async () => page.locator(`#${await search(page).getAttribute("aria-activedescendant")}`).innerText();
       expect(await active()).toContain("Límites de solicitudes");
       await page.keyboard.press("End");

@@ -4,16 +4,12 @@
 // admin.ts writes.
 import { z } from "zod";
 import { messages } from "@/lib/i18n/es-MX";
+import { FALLBACK_LOCALE, PICKLIST_LOCALES, labelIn, type Labels, type PicklistLocale } from "./labels";
 
-export const PICKLIST_LOCALES = ["es-MX", "en-US"] as const;
-export type PicklistLocale = (typeof PICKLIST_LOCALES)[number];
-/** es-MX is required for every picklist and value, and every label falls back to it. */
-export const FALLBACK_LOCALE: PicklistLocale = "es-MX";
+export { FALLBACK_LOCALE, PICKLIST_LOCALES, labelIn, type Labels, type PicklistLocale };
 
 export const PICKLIST_STATUSES = ["active", "inactive"] as const;
 export type PicklistStatus = (typeof PICKLIST_STATUSES)[number];
-
-export type Labels = Partial<Record<PicklistLocale, string>>;
 
 export interface PicklistValueRow {
   id: string;
@@ -54,11 +50,6 @@ export function toPicklistLocale(locale: string | null | undefined): PicklistLoc
   return (PICKLIST_LOCALES as readonly string[]).includes(locale ?? "") ? (locale as PicklistLocale) : FALLBACK_LOCALE;
 }
 
-/** The label in the locale, else es-MX, else the code itself (never empty). */
-export function labelIn(labels: Labels, locale: PicklistLocale, fallback: string): string {
-  return labels[locale] ?? labels[FALLBACK_LOCALE] ?? fallback;
-}
-
 /** A value is offered on `date` when it is active and the date is inside its validity window. */
 export function isOfferedOn(value: Pick<PicklistValueRow, "status" | "effectiveStart" | "effectiveEnd">, date: string): boolean {
   return value.status === "active" && value.effectiveStart <= date && (value.effectiveEnd === null || date <= value.effectiveEnd);
@@ -88,7 +79,8 @@ export function labelOf(picklist: PicklistRow | undefined, code: string, locale:
 
 const t = messages.picklistsPage.errors;
 
-const uuid = z.string().uuid({ message: t.invalidInput });
+// z.guid(): any 8-4-4-4-12 hex id, as Postgres takes it (the seed's fixed ids carry no RFC version).
+const uuid = z.guid({ message: t.invalidInput });
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: t.invalidDate }).refine((s) => !Number.isNaN(Date.parse(`${s}T00:00:00Z`)), { message: t.invalidDate });
 // A label is plain text: 1–200 characters, no control characters (the database's CHECK too).
 const label = z.string().trim().min(1, { message: t.labelRequired }).max(200, { message: t.labelTooLong }).regex(/^[^\u0000-\u001f\u007f]*$/, { message: t.labelInvalid });

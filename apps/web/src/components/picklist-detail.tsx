@@ -8,7 +8,8 @@ import { Dialog } from "@/components/ui/dialog";
 import { InputField, SelectField } from "@/components/ui/field";
 import { Table, type Column } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
-import { labelIn, type PicklistRow, type PicklistStatus, type PicklistValueRow } from "@/lib/picklists/model";
+import { labelIn } from "@/lib/picklists/labels";
+import type { PicklistRow, PicklistStatus, PicklistValueRow } from "@/lib/picklists/model";
 import {
   createValueAction,
   setValueStatusAction,
@@ -231,10 +232,8 @@ export default function PicklistDetail({ initialPicklist, initialParent, canEdit
       <DeactivateValueDialog
         value={deactivating}
         code={picklist.code}
-        onClose={() => {
-          if (deactivating) focusAfter.current = rowActionId(deactivating);
-          setDeactivating(null);
-        }}
+        // Cancelled: the Dialog gives the focus back to the Desactivar button that opened it.
+        onClose={() => setDeactivating(null)}
         onSaved={(result, value) => {
           focusAfter.current = rowActionId(value);
           setDeactivating(null);
