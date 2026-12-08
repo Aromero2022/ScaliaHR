@@ -493,6 +493,10 @@ ON CONFLICT DO NOTHING;
 -- currency, event reason…), created by the same function the migration and
 -- createTenant use. The demo tenant only exists once this file inserts it.
 SELECT public.picklists_seed_system('a0000000-0000-0000-0000-000000000001');
+-- The texts the seed stored before these lists existed ('Mexicana', 'Hire',
+-- 'Contratación'…) become inactive values with that same text as code and
+-- label (decision 7), so the profile still shows them; no row changes.
+SELECT public.picklists_absorb_legacy('a0000000-0000-0000-0000-000000000001');
 
 -- ── Membership for Elena's auth user, only if it exists ────────────────
 DO $$
