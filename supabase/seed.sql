@@ -451,6 +451,38 @@ FROM (VALUES
 ) AS v(user_n, skill_n, self_level, mgr_level, mgr_n)
 ON CONFLICT DO NOTHING;
 
+-- ── Picklist Center (D65, PR 4a) ────────────────────────────────────────
+-- A test picklist with a cascade (país de prueba → estado de prueba) to try the
+-- model; no existing field uses it. Customer picklists (is_system false), with
+-- their es-MX labels in this same transaction (the database checks them at
+-- COMMIT). PB is inactive and PC's validity has ended: neither is offered,
+-- and both still show their label on a record that holds them.
+INSERT INTO public.picklists (id, tenant_id, code, parent_picklist_id) VALUES
+  ('c6500000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', 'test_country', NULL),
+  ('c6500000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000001', 'test_state', 'c6500000-0000-0000-0000-000000000001');
+INSERT INTO public.picklist_labels (tenant_id, picklist_id, locale, label) VALUES
+  ('a0000000-0000-0000-0000-000000000001', 'c6500000-0000-0000-0000-000000000001', 'es-MX', 'País de prueba'),
+  ('a0000000-0000-0000-0000-000000000001', 'c6500000-0000-0000-0000-000000000001', 'en-US', 'Test country'),
+  ('a0000000-0000-0000-0000-000000000001', 'c6500000-0000-0000-0000-000000000002', 'es-MX', 'Estado de prueba');
+INSERT INTO public.picklist_values
+  (id, tenant_id, picklist_id, external_code, sort_order, status, effective_start, effective_end, parent_value_id) VALUES
+  ('c6510000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', 'c6500000-0000-0000-0000-000000000001', 'PA', 10, 'active',   '2020-01-01', NULL, NULL),
+  ('c6510000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000001', 'c6500000-0000-0000-0000-000000000001', 'PB', 20, 'inactive', '2020-01-01', NULL, NULL),
+  ('c6510000-0000-0000-0000-000000000003', 'a0000000-0000-0000-0000-000000000001', 'c6500000-0000-0000-0000-000000000001', 'PC', 30, 'active',   '2020-01-01', '2024-12-31', NULL);
+INSERT INTO public.picklist_values
+  (id, tenant_id, picklist_id, external_code, sort_order, status, effective_start, effective_end, parent_value_id) VALUES
+  ('c6510000-0000-0000-0000-000000000011', 'a0000000-0000-0000-0000-000000000001', 'c6500000-0000-0000-0000-000000000002', 'PA-NORTE', 10, 'active', '2020-01-01', NULL, 'c6510000-0000-0000-0000-000000000001'),
+  ('c6510000-0000-0000-0000-000000000012', 'a0000000-0000-0000-0000-000000000001', 'c6500000-0000-0000-0000-000000000002', 'PA-SUR',   20, 'active', '2020-01-01', NULL, 'c6510000-0000-0000-0000-000000000001'),
+  ('c6510000-0000-0000-0000-000000000013', 'a0000000-0000-0000-0000-000000000001', 'c6500000-0000-0000-0000-000000000002', 'PB-CENTRO', 10, 'active', '2020-01-01', NULL, 'c6510000-0000-0000-0000-000000000002');
+INSERT INTO public.picklist_value_labels (tenant_id, value_id, locale, label) VALUES
+  ('a0000000-0000-0000-0000-000000000001', 'c6510000-0000-0000-0000-000000000001', 'es-MX', 'País A'),
+  ('a0000000-0000-0000-0000-000000000001', 'c6510000-0000-0000-0000-000000000001', 'en-US', 'Country A'),
+  ('a0000000-0000-0000-0000-000000000001', 'c6510000-0000-0000-0000-000000000002', 'es-MX', 'País B'),
+  ('a0000000-0000-0000-0000-000000000001', 'c6510000-0000-0000-0000-000000000003', 'es-MX', 'País C'),
+  ('a0000000-0000-0000-0000-000000000001', 'c6510000-0000-0000-0000-000000000011', 'es-MX', 'Norte de A'),
+  ('a0000000-0000-0000-0000-000000000001', 'c6510000-0000-0000-0000-000000000012', 'es-MX', 'Sur de A'),
+  ('a0000000-0000-0000-0000-000000000001', 'c6510000-0000-0000-0000-000000000013', 'es-MX', 'Centro de B');
+
 -- ── Membership for Elena's auth user, only if it exists ────────────────
 DO $$
 BEGIN
