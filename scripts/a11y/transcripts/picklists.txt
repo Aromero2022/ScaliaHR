@@ -27,6 +27,8 @@
 » siguiente elemento
   button, Crear picklist
 » siguiente elemento
+  status
+» siguiente elemento
   table, Picklists
 » siguiente elemento
   rowgroup
@@ -99,103 +101,7 @@
 » siguiente elemento
   end of row, Abrir Estado de prueba test_state Del cliente Activa País de prueba 3 valores
 » siguiente elemento
-  row, Abrir Lista e2e MXEPQNYF e2e_mxepqnyf Del cliente Activa — 0 valores
-» siguiente elemento
-  cell, Abrir Lista e2e MXEPQNYF
-» siguiente elemento
-  link, Abrir Lista e2e MXEPQNYF
-» siguiente elemento
-  Lista e2e MXEPQNYF
-» siguiente elemento
-  end of link, Abrir Lista e2e MXEPQNYF
-» siguiente elemento
-  end of cell, Abrir Lista e2e MXEPQNYF
-» siguiente elemento
-  cell, e2e_mxepqnyf
-» siguiente elemento
-  code
-» siguiente elemento
-  e2e_mxepqnyf
-» siguiente elemento
-  end of code
-» siguiente elemento
-  end of cell, e2e_mxepqnyf
-» siguiente elemento
-  cell, Del cliente
-» siguiente elemento
-  Del cliente
-» siguiente elemento
-  end of cell, Del cliente
-» siguiente elemento
-  cell, Activa
-» siguiente elemento
-  Activa
-» siguiente elemento
-  end of cell, Activa
-» siguiente elemento
-  cell, —
-» siguiente elemento
-  —
-» siguiente elemento
-  end of cell, —
-» siguiente elemento
-  cell, 0 valores
-» siguiente elemento
-  0 valores
-» siguiente elemento
-  end of cell, 0 valores
-» siguiente elemento
-  end of row, Abrir Lista e2e MXEPQNYF e2e_mxepqnyf Del cliente Activa — 0 valores
-» siguiente elemento
-  row, Abrir Lista e2e MXEPRTD5 e2e_mxeprtd5 Del cliente Activa — 0 valores
-» siguiente elemento
-  cell, Abrir Lista e2e MXEPRTD5
-» siguiente elemento
-  link, Abrir Lista e2e MXEPRTD5
-» siguiente elemento
-  Lista e2e MXEPRTD5
-» siguiente elemento
-  end of link, Abrir Lista e2e MXEPRTD5
-» siguiente elemento
-  end of cell, Abrir Lista e2e MXEPRTD5
-» siguiente elemento
-  cell, e2e_mxeprtd5
-» siguiente elemento
-  code
-» siguiente elemento
-  e2e_mxeprtd5
-» siguiente elemento
-  end of code
-» siguiente elemento
-  end of cell, e2e_mxeprtd5
-» siguiente elemento
-  cell, Del cliente
-» siguiente elemento
-  Del cliente
-» siguiente elemento
-  end of cell, Del cliente
-» siguiente elemento
-  cell, Activa
-» siguiente elemento
-  Activa
-» siguiente elemento
-  end of cell, Activa
-» siguiente elemento
-  cell, —
-» siguiente elemento
-  —
-» siguiente elemento
-  end of cell, —
-» siguiente elemento
-  cell, 0 valores
-» siguiente elemento
-  0 valores
-» siguiente elemento
-  end of cell, 0 valores
-» siguiente elemento
-  end of row, Abrir Lista e2e MXEPRTD5 e2e_mxeprtd5 Del cliente Activa — 0 valores
-» siguiente elemento
-  row, Abrir País de prueba test_country Del cliente Activa — 5 valores
+  row, Abrir País de prueba test_country Del cliente Activa — 3 valores
 » siguiente elemento
   cell, Abrir País de prueba
 » siguiente elemento
@@ -235,13 +141,13 @@
 » siguiente elemento
   end of cell, —
 » siguiente elemento
-  cell, 5 valores
+  cell, 3 valores
 » siguiente elemento
-  5 valores
+  3 valores
 » siguiente elemento
-  end of cell, 5 valores
+  end of cell, 3 valores
 » siguiente elemento
-  end of row, Abrir País de prueba test_country Del cliente Activa — 5 valores
+  end of row, Abrir País de prueba test_country Del cliente Activa — 3 valores
 » siguiente elemento
   end of rowgroup
 » siguiente elemento
@@ -397,6 +303,8 @@
 » siguiente elemento
   button, Crear picklist
 » siguiente elemento
+  status
+» siguiente elemento
   table, Picklists
 » siguiente elemento
   rowgroup
@@ -495,11 +403,11 @@
 » siguiente elemento
   rowgroup
 » siguiente elemento
-  row, Etiqueta (es-MX) Etiqueta (en-US) Código Orden Estado Vigencia Valor padre Acciones
+  row, Etiqueta en español (México) Etiqueta en inglés (EE. UU.) Código Orden Estado Vigencia Valor padre Acciones
 » siguiente elemento
-  columnheader, Etiqueta (es-MX)
+  columnheader, Etiqueta en español (México)
 » siguiente elemento
-  columnheader, Etiqueta (en-US)
+  columnheader, Etiqueta en inglés (EE. UU.)
 » siguiente elemento
   columnheader, Código
 » siguiente elemento
@@ -517,13 +425,13 @@
 » siguiente elemento
   end of columnheader, Acciones
 » siguiente elemento
-  end of row, Etiqueta (es-MX) Etiqueta (en-US) Código Orden Estado Vigencia Valor padre Acciones
+  end of row, Etiqueta en español (México) Etiqueta en inglés (EE. UU.) Código Orden Estado Vigencia Valor padre Acciones
 » siguiente elemento
   end of rowgroup
 » siguiente elemento
   rowgroup
 » siguiente elemento
-  row, Norte de A — PA-NORTE 10 Activo 2020-01-01 – Sin fin País A Editar Desactivar
+  row, Norte de A Sin etiqueta en inglés PA-NORTE 10 Activo 2020-01-01 – Sin fin País A Editar Desactivar
 » siguiente elemento
   cell, Norte de A
 » siguiente elemento
@@ -531,11 +439,11 @@
 » siguiente elemento
   end of cell, Norte de A
 » siguiente elemento
-  cell, —
+  cell, Sin etiqueta en inglés
 » siguiente elemento
-  —
+  Sin etiqueta en inglés
 » siguiente elemento
-  end of cell, —
+  end of cell, Sin etiqueta en inglés
 » siguiente elemento
   cell, PA-NORTE
 » siguiente elemento
