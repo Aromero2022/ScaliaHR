@@ -39,6 +39,8 @@ interface Props {
 
 const es = (value: PicklistValueRow) => labelIn(value.labels, "es-MX", value.externalCode);
 const rowActionId = (value: PicklistValueRow) => `picklist-value-${value.id}`;
+/** The row's Desactivar (or Activar) button, where a cancelled deactivation returns the focus. */
+const statusActionId = (value: PicklistValueRow) => `picklist-value-status-${value.id}`;
 const byOrder = (a: PicklistValueRow, b: PicklistValueRow) => a.sortOrder - b.sortOrder || a.externalCode.localeCompare(b.externalCode);
 
 type Editing = { kind: "picklist" } | { kind: "new-value" } | { kind: "value"; value: PicklistValueRow } | null;
@@ -136,11 +138,11 @@ export default function PicklistDetail({ initialPicklist, initialParent, canEdit
                 </Button>
                 {!v.isLocked &&
                   (v.status === "active" ? (
-                    <Button variant="ghost" aria-label={d.deactivateValue(es(v))} disabled={busy !== null} onClick={() => setDeactivating(v)}>
+                    <Button id={statusActionId(v)} variant="ghost" aria-label={d.deactivateValue(es(v))} disabled={busy !== null} onClick={() => setDeactivating(v)}>
                       {d.deactivate}
                     </Button>
                   ) : (
-                    <Button variant="ghost" aria-label={d.activateValue(es(v))} loading={busy === v.id} disabled={busy !== null && busy !== v.id} onClick={() => activate(v)}>
+                    <Button id={statusActionId(v)} variant="ghost" aria-label={d.activateValue(es(v))} loading={busy === v.id} disabled={busy !== null && busy !== v.id} onClick={() => activate(v)}>
                       {d.activate}
                     </Button>
                   ))}
@@ -245,8 +247,14 @@ export default function PicklistDetail({ initialPicklist, initialParent, canEdit
       />
       <DeactivateValueDialog
         value={deactivating}
-        // Cancelled: the Dialog gives the focus back to the Desactivar button that opened it.
-        onClose={() => setDeactivating(null)}
+        // Cancelled: the focus goes back to the Desactivar button that opened it, set here rather than left to
+        // the native dialog, which loses it when the page re-renders first. Idempotent: the native close event
+        // calls this again once the Dialog closed.
+        onClose={() => {
+          if (!deactivating) return;
+          focusAfter.current = statusActionId(deactivating);
+          setDeactivating(null);
+        }}
         onSaved={(result, value) => {
           focusAfter.current = rowActionId(value);
           setDeactivating(null);
