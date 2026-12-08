@@ -243,6 +243,9 @@ test.describe("Administración como hub (D62)", () => {
   // (measured: 2 to 9 of 12 tries held for 75 s and more; D62). Each tool's page, freshly loaded, and back to the
   // hub with a link, twice per tool: every try reaches the hub.
   test("«Volver a Administración» llega al hub desde cada herramienta, cada vez", async ({ browser }) => {
+    // Two rounds through every tool and back (22 page loads with 11 tools): the default 30 s is a
+    // budget for one flow, not for this. Each step keeps its own wait (5 s back to the hub).
+    test.setTimeout(120_000);
     const admin = await signedIn(browser, "admin");
     const { page } = admin;
     try {
