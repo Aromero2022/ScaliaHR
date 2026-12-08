@@ -25,17 +25,28 @@ import { messages } from "@/lib/i18n/es-MX";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const t = messages.personalInfoForm;
+const v = (code: string, label: string, start = "1900-01-01", end: string | null = null) => ({ code, label, start, end });
+// D65 (PR 4b): the picklists the server sends; a value outside its validity is not offered.
+const PICKLISTS = {
+  event_reason: [v("DATA_CHANGE", "Cambio de datos"), v("PROMOTION", "Promoción"), v("PAY_CHANGE", "Ajuste salarial"), v("OLD", "Ya no vigente", "1900-01-01", "2020-12-31")],
+  country: [v("MX", "México"), v("US", "Estados Unidos")],
+  currency: [v("MXN", "Peso mexicano"), v("USD", "Dólar estadounidense")],
+  pay_group: [v("BIWEEKLY", "Nómina quincenal")],
+  gender: [v("F", "Femenino")],
+  marital_status: [v("SINGLE", "Soltero(a)")],
+};
 
 let container: HTMLElement;
 let root: Root;
 
 async function renderSteps(current: { firstName: string; lastName: string } | null = { firstName: "Ana", lastName: "López" }) {
   await act(async () =>
-    root.render(createElement(PersonalInfoSteps, { employeeId: "e1", today: "2026-11-27", current, blocked: false })),
+    root.render(createElement(PersonalInfoSteps, { employeeId: "e1", today: "2026-11-27", current, blocked: false, picklists: PICKLISTS, currentCodes: {} })),
   );
 }
 const visibleStep = () => container.querySelector<HTMLElement>("[data-step]:not([hidden])")!;
 const input = (name: string) => container.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
+const select = (name: string) => container.querySelector<HTMLSelectElement>(`select[name="${name}"]`)!;
 const submit = async () => act(async () => container.querySelector("form")!.requestSubmit());
 const primaryButtons = () =>
   [...container.querySelectorAll("button")].filter((b) => b.className.includes("bg-accent") && b.className.includes("text-on-accent"));
@@ -99,11 +110,11 @@ describe("PersonalInfoSteps (9c PR 6d)", () => {
     await submit();
     input("personalEmail").value = "a@b";
     await submit();
-    input("eventReason").value = "Cambio de domicilio";
+    select("eventReason").value = "DATA_CHANGE";
     expect(primaryButtons().map((b) => b.textContent)).toEqual([t.save]);
     await submit();
     expect(mockSave).toHaveBeenCalledTimes(1);
-    expect(mockSave.mock.calls[0][0]).toMatchObject({ userId: "e1", firstName: "Ana", lastName: "López", personalEmail: "a@b", eventReason: "Cambio de domicilio", country: "MX" });
+    expect(mockSave.mock.calls[0][0]).toMatchObject({ userId: "e1", firstName: "Ana", lastName: "López", personalEmail: "a@b", eventReason: "DATA_CHANGE", country: "MX" });
     expect(visibleStep().dataset.step).toBe("contacto");
     expect(document.activeElement).toBe(visibleStep().querySelector("h3"));
     expect(container.querySelector('[role="alert"]')!.textContent).toBe(t.fixFields);
@@ -116,7 +127,7 @@ describe("PersonalInfoSteps (9c PR 6d)", () => {
     await renderSteps();
     await submit();
     await submit();
-    input("eventReason").value = "Cambio de domicilio";
+    select("eventReason").value = "DATA_CHANGE";
     await submit();
     const failure = () => container.querySelectorAll('[role="alert"]')[1]!.textContent;
     expect(failure()).toBe("Demasiadas solicitudes.");
@@ -133,7 +144,7 @@ describe("PersonalInfoSteps (9c PR 6d)", () => {
     await renderSteps();
     await submit();
     await submit();
-    input("eventReason").value = "Cambio de domicilio";
+    select("eventReason").value = "DATA_CHANGE";
     await submit();
     await submit();
     expect(mockSave).toHaveBeenCalledTimes(1);
@@ -156,7 +167,7 @@ describe("PersonalInfoSteps (9c PR 6d)", () => {
     await renderSteps();
     await submit();
     await submit();
-    input("eventReason").value = "Cambio de domicilio";
+    select("eventReason").value = "DATA_CHANGE";
     await submit();
     expect(container.querySelector('[role="status"]')!.textContent).toBe(t.saved);
     // D59 (PR 7): no timer to outlive the dialog; the notice goes with the reload (fullReload, ReloadNotice).

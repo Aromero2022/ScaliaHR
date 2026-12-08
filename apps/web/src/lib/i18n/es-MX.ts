@@ -224,6 +224,15 @@ export const messages = {
     stepErrors: (count: number) => (count === 1 ? "Revisa 1 campo de este paso." : `Revisa ${count} campos de este paso.`),
     fixFields: "Revisa los campos marcados.",
   },
+  // D65 (PR 4b): the EC fields that read a picklist.
+  picklistFields: {
+    choose: "— Seleccionar —",
+    previousValue: (label: string) => `${label} (valor anterior)`,
+    // The database refused a code (picklist.code_not_offered): it is not an active value valid on the record's date.
+    notOffered: "Ese valor no está disponible en la fecha efectiva. Elige otro de la lista.",
+    notOfferedIn: (field: string) => `${field}: ese valor no está disponible en la fecha efectiva. Elige otro de la lista.`,
+    invalidCode: "Elige un valor de la lista.",
+  },
   history: {
     show: (subject: string, count: number) => `Ver historial de ${subject} (${count} registros)`,
     current: "Vigente",

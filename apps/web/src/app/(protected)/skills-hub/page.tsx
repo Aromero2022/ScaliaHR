@@ -8,6 +8,7 @@ import AccessDenied from "@/components/access-denied";
 import SkillsHubDashboard from "@/components/skills-hub-dashboard";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { firstError, queryErrorMessage } from "@/lib/errors/query-error";
+import { getPicklistLabelMap } from "@/lib/picklists/read";
 
 interface SkillOntologyRow {
   id: string;
@@ -84,7 +85,7 @@ export default async function SkillsHubPage() {
   const canViewTeam = await can(bizUser.id, "tih.employee_skills", "view", "check-any");
   const isManager = canViewTeam.allowed;
 
-  const [ontologyRes, mySkillsRes, roleSkillsRes] = await Promise.all([
+  const [ontologyRes, mySkillsRes, roleSkillsRes, categories] = await Promise.all([
     supabase
       .from("skill_ontology")
       .select("id, code, name, description, category, is_active")
@@ -105,6 +106,9 @@ export default async function SkillsHubPage() {
           )
           .eq("job_role_id", jobRoleId)
       : Promise.resolve({ data: [] as JobRoleSkillRow[], error: null }),
+    // D65 (PR 4b): the categories' labels, from the skill_category picklist (the tenant can relabel them). If they
+    // cannot be read, the built-in labels of the three codes show instead (the read logged it with its request id).
+    getPicklistLabelMap("skill_category"),
   ]);
 
   const ontology: SkillOntologyRow[] = (ontologyRes.data ?? []).map((s) => ({
@@ -228,6 +232,7 @@ export default async function SkillsHubPage() {
         teamMembers={teamMembers}
         isManager={isManager}
         errors={{ radar: radarError, catalog: catalogError, team: teamError }}
+        categoryLabels={categories.labels}
       />
     </div>
   );

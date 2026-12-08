@@ -11,6 +11,9 @@ export const PERSONAL_INFO_FIELDS = [
   "firstName",
   "middleName",
   "lastName",
+  "gender",
+  "maritalStatus",
+  "nationality",
   "phone",
   "personalEmail",
   "emergencyContactName",
@@ -35,7 +38,7 @@ export interface PersonalInfoStep {
 const t = messages.personalInfoForm;
 
 export const PERSONAL_INFO_STEPS: readonly PersonalInfoStep[] = [
-  { id: "nombre", title: t.steps.name, fields: ["startDate", "firstName", "middleName", "lastName"] },
+  { id: "nombre", title: t.steps.name, fields: ["startDate", "firstName", "middleName", "lastName", "gender", "maritalStatus", "nationality"] },
   { id: "contacto", title: t.steps.contact, fields: ["phone", "personalEmail", "emergencyContactName", "emergencyContactPhone"] },
   { id: "domicilio", title: t.steps.address, fields: ["addressLine1", "city", "state", "postalCode", "country", "eventReason"] },
 ];
