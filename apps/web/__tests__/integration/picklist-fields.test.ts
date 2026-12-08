@@ -1,0 +1,330 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import pg from "pg";
+import { integrationEnv } from "./helpers/env";
+import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
+
+/**
+ * D65, Phase 11 PR 4b: the first fields with picklists, against the local
+ * database. The field trigger (picklist_codes_check) on the four consuming
+ * tables: an invalid, inactive or out-of-validity code is refused, an
+ * unchanged one is never checked again. The legacy texts become inactive
+ * values without touching a row. A value a current record uses is not
+ * deactivated (decision 12). Two tenants: nothing crosses.
+ */
+
+const env = integrationEnv();
+
+const db = new pg.Client({ connectionString: env.dbUrl });
+await db.connect();
+const app = new pg.Client({ connectionString: env.prismaAppDbUrl });
+await app.connect();
+const world = new TestWorld(env, db);
+
+let a: TestTenant;
+let b: TestTenant;
+
+type Table = "ec_job_information" | "ec_compensation" | "ec_personal_information";
+
+function claimsOf(user: TestUser): string {
+  const claims = JSON.parse(Buffer.from(user.token.split(".")[1], "base64url").toString()) as Record<string, unknown>;
+  return JSON.stringify({ ...claims, aal: "aal2" });
+}
+
+/** Runs `fn` as prisma_app (the Server Actions' role) with the user's claims, rolled back. */
+async function asApp<T>(user: TestUser, fn: () => Promise<T>): Promise<T> {
+  await app.query("BEGIN");
+  try {
+    await app.query("SELECT set_config('request.jwt.claims', $1, true)", [claimsOf(user)]);
+    return await fn();
+  } finally {
+    await app.query("ROLLBACK");
+  }
+}
+
+type Failure = { code?: string; message: string } | null;
+async function failure(client: pg.Client, sql: string, params: unknown[] = []): Promise<Failure> {
+  await client.query("SAVEPOINT s");
+  try {
+    await client.query(sql, params);
+    await client.query("RELEASE SAVEPOINT s");
+    return null;
+  } catch (error) {
+    await client.query("ROLLBACK TO SAVEPOINT s");
+    const e = error as { code?: string; message: string };
+    return { code: e.code, message: e.message };
+  }
+}
+
+let day = 0;
+/** A distinct start date per call (in 2028), so successive records never collide. */
+function nextStart(): string {
+  day += 1;
+  return new Date(Date.UTC(2028, 0, 1) + day * 86_400_000).toISOString().slice(0, 10);
+}
+
+function write(user: TestUser, table: Table, subject: string, data: Record<string, unknown>, start = nextStart()) {
+  return user.client.rpc("insert_effective_record", { p_table: table, p_user_id: subject, p_data: data, p_start: start });
+}
+
+async function valueId(tenantId: string, picklist: string, code: string): Promise<string> {
+  const { rows } = await db.query<{ id: string }>(
+    `SELECT v.id FROM public.picklist_values v JOIN public.picklists p ON p.id = v.picklist_id
+      WHERE p.tenant_id = $1 AND p.code = $2 AND v.external_code = $3`,
+    [tenantId, picklist, code],
+  );
+  return rows[0].id;
+}
+
+const REFUSED = { code: "23514", message: "picklist.code_not_offered" };
+
+beforeAll(async () => {
+  a = await world.createTenant();
+  b = await world.createTenant();
+});
+
+afterAll(async () => {
+  await world.cleanup();
+  await app.end();
+  await db.end();
+});
+
+describe("picklist_codes_check: the field trigger (D65, PR 4b)", () => {
+  it("is SECURITY DEFINER with an empty search_path, on the four tables; skill_ontology's CHECK is gone", async () => {
+    const { rows: fn } = await db.query<{ secdef: boolean; config: string[] }>(
+      "SELECT prosecdef AS secdef, proconfig AS config FROM pg_proc WHERE oid = 'public.picklist_codes_check()'::regprocedure",
+    );
+    expect(fn).toEqual([{ secdef: true, config: ['search_path=""'] }]);
+    const { rows: triggers } = await db.query<{ table: string }>(
+      `SELECT c.relname AS table FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+        WHERE t.tgname = 'picklist_codes_check' AND NOT t.tgisinternal ORDER BY 1`,
+    );
+    expect(triggers.map((t) => t.table)).toEqual(["ec_compensation", "ec_job_information", "ec_personal_information", "skill_ontology"]);
+    const { rows: checks } = await db.query("SELECT 1 FROM pg_constraint WHERE conname = 'skill_ontology_category_chk'");
+    expect(checks).toEqual([]);
+  });
+
+  it("an active code is written; an unknown code is refused with the column and the picklist", async () => {
+    expect((await write(a.admin, "ec_job_information", a.employee.userId, { job_title: "Analista", event_reason: "PROMOTION" })).error).toBeNull();
+    const { error } = await write(a.admin, "ec_job_information", a.employee.userId, { job_title: "Analista", event_reason: "NOPE" });
+    expect(error).toMatchObject({ ...REFUSED, details: "event_reason", hint: "event_reason" });
+    const pay = await write(a.admin, "ec_compensation", a.employee.userId, { base_salary: 1000, currency: "EUR", event_reason: "PAY_CHANGE" });
+    expect(pay.error).toMatchObject({ ...REFUSED, details: "currency", hint: "currency" });
+    const personal = await write(a.admin, "ec_personal_information", a.employee.userId, {
+      first_name: "Ana",
+      last_name: "Prueba",
+      nationality: "Chilena",
+    });
+    expect(personal.error).toMatchObject({ ...REFUSED, details: "nationality", hint: "country" });
+  });
+
+  it("an inactive value is refused in its tenant only", async () => {
+    await db.query("UPDATE public.picklist_values SET status = 'inactive' WHERE id = $1", [await valueId(a.id, "event_reason", "TRANSFER")]);
+    const data = { job_title: "Analista", event_reason: "TRANSFER" };
+    expect((await write(a.admin, "ec_job_information", a.employee.userId, data)).error).toMatchObject(REFUSED);
+    expect((await write(b.admin, "ec_job_information", b.employee.userId, data)).error).toBeNull();
+  });
+
+  it("a value is offered only within its validity, on the record's start date (end inclusive)", async () => {
+    await db.query("UPDATE public.picklist_values SET effective_end = '2029-06-30' WHERE id = $1", [await valueId(a.id, "event_reason", "REHIRE")]);
+    const data = { job_title: "Analista", event_reason: "REHIRE" };
+    expect((await write(a.admin, "ec_job_information", a.manager.userId, data, "2029-06-30")).error).toBeNull();
+    // The same person's next record keeps REHIRE unchanged: not checked again, so it is written after the end.
+    expect((await write(a.admin, "ec_job_information", a.manager.userId, data, "2029-07-01")).error).toBeNull();
+    // Chosen anew past its end, for someone whose record did not hold it: refused.
+    expect((await write(a.admin, "ec_job_information", a.admin.userId, data, "2029-07-01")).error).toMatchObject(REFUSED);
+  });
+
+  it("an unchanged code is never checked again: a legacy text is kept, and choosing another is checked", async () => {
+    // The platform stored «Mexicana» before PR 4b, as seed.sql did.
+    await db.query(
+      `INSERT INTO public.ec_personal_information (tenant_id, user_id, start_date, first_name, last_name, nationality)
+       VALUES ($1, $2, '2025-01-01', 'Ana', 'Legado', 'Mexicana')`,
+      [a.id, a.manager.userId],
+    );
+    const keep = await write(a.admin, "ec_personal_information", a.manager.userId, { first_name: "Ana", last_name: "Legado", nationality: "Mexicana" });
+    expect(keep.error).toBeNull();
+    const other = await write(a.admin, "ec_personal_information", a.manager.userId, { first_name: "Ana", last_name: "Legado", nationality: "Chilena" });
+    expect(other.error).toMatchObject({ ...REFUSED, details: "nationality" });
+    const code = await write(a.admin, "ec_personal_information", a.manager.userId, { first_name: "Ana", last_name: "Legado", nationality: "CL" });
+    expect(code.error).toBeNull();
+  });
+
+  it("skill_ontology: an UPDATE that keeps a legacy category goes through; a new category is checked", async () => {
+    const { rows } = await db.query<{ id: string }>(
+      "INSERT INTO public.skill_ontology (tenant_id, code, name, category) VALUES ($1, 'IT_LEGACY', 'Legado', 'Blandas') RETURNING id",
+      [a.id],
+    );
+    const id = rows[0].id;
+    expect((await a.admin.client.from("skill_ontology").update({ name: "Legado 2" }).eq("id", id)).error).toBeNull();
+    expect((await a.admin.client.from("skill_ontology").update({ category: "bogus" }).eq("id", id)).error).toMatchObject({
+      ...REFUSED,
+      details: "category",
+      hint: "skill_category",
+    });
+    expect((await a.admin.client.from("skill_ontology").update({ category: "soft" }).eq("id", id)).error).toBeNull();
+    const created = await a.admin.client.from("skill_ontology").insert({ tenant_id: a.id, code: "IT_NEW", name: "Nueva", category: "INVALID" });
+    expect(created.error).toMatchObject(REFUSED);
+  });
+
+  it("a row for another tenant is left to RLS: 42501, saying nothing of that tenant's picklists", async () => {
+    for (const nationality of ["MX", "XX"]) {
+      const direct = await b.admin.client
+        .from("ec_personal_information")
+        .insert({ tenant_id: a.id, user_id: a.employee.userId, start_date: nextStart(), first_name: "X", last_name: "Y", nationality });
+      expect(direct.error?.code, nationality).toBe("42501");
+    }
+  });
+});
+
+describe("the legacy texts become inactive values without touching a row (D65, decision 7)", () => {
+  const TABLES = ["ec_personal_information", "ec_job_information", "ec_compensation", "skill_ontology"] as const;
+
+  /** Every row of the tenant in the four tables, as JSON, in a stable order. */
+  async function rowsOf(tenantId: string): Promise<string[]> {
+    const out: string[] = [];
+    for (const table of TABLES) {
+      const { rows } = await db.query<{ row: string }>(`SELECT to_jsonb(r)::text AS row FROM public."${table}" r WHERE r.tenant_id = $1 ORDER BY r.id`, [
+        tenantId,
+      ]);
+      out.push(...rows.map((r) => `${table}:${r.row}`));
+    }
+    return out;
+  }
+
+  it("rows identical before and after; one inactive value per distinct text, code and label the text; again, nothing more", async () => {
+    const t = await world.createTenant();
+    await db.query(
+      `INSERT INTO public.ec_personal_information (tenant_id, user_id, start_date, end_date, first_name, last_name, nationality, gender, marital_status, country)
+       VALUES ($1, $2, '2010-01-01', '2010-12-31', 'Ana', 'Legado', 'Chilena', 'Mujer', 'Casada', 'MX'),
+              ($1, $3, '2010-01-01', '2010-12-31', 'Luis', 'Legado', 'Chilena', 'F', '  ', 'México')`,
+      [t.id, t.employee.userId, t.manager.userId],
+    );
+    await db.query(
+      "INSERT INTO public.ec_job_information (tenant_id, user_id, start_date, end_date, job_title, event_reason) VALUES ($1, $2, '2010-01-01', '2010-12-31', 'Analista', 'Alta inicial')",
+      [t.id, t.employee.userId],
+    );
+    await db.query(
+      `INSERT INTO public.ec_compensation (tenant_id, user_id, start_date, end_date, base_salary, currency, pay_group)
+       VALUES ($1, $2, '2010-01-01', '2010-12-31', 1000, 'Pesos', 'Quincenal')`,
+      [t.id, t.employee.userId],
+    );
+    await db.query("INSERT INTO public.skill_ontology (tenant_id, code, name, category) VALUES ($1, 'IT_SOFT', 'Blanda', 'Blandas')", [t.id]);
+
+    const before = await rowsOf(t.id);
+    await db.query("SELECT public.picklists_absorb_legacy($1)", [t.id]);
+    await db.query("SELECT public.picklists_seed_system($1)", [t.id]);
+    expect(await rowsOf(t.id)).toEqual(before);
+
+    const legacy = async () =>
+      (
+        await db.query<{ picklist: string; code: string; status: string; label: string }>(
+          `SELECT p.code AS picklist, v.external_code AS code, v.status, l.label
+             FROM public.picklist_values v
+             JOIN public.picklists p ON p.id = v.picklist_id
+             JOIN public.picklist_value_labels l ON l.value_id = v.id AND l.locale = 'es-MX'
+            WHERE v.tenant_id = $1 AND v.sort_order = 100000
+            ORDER BY 1, 2`,
+          [t.id],
+        )
+      ).rows;
+    const absorbed = await legacy();
+    expect(absorbed).toEqual([
+      { picklist: "country", code: "México", status: "inactive", label: "México" },
+      { picklist: "currency", code: "Pesos", status: "inactive", label: "Pesos" },
+      { picklist: "event_reason", code: "Alta inicial", status: "inactive", label: "Alta inicial" },
+      { picklist: "gender", code: "Mujer", status: "inactive", label: "Mujer" },
+      { picklist: "marital_status", code: "Casada", status: "inactive", label: "Casada" },
+      { picklist: "nationality_legacy", code: "Chilena", status: "inactive", label: "Chilena" },
+      { picklist: "pay_group", code: "Quincenal", status: "inactive", label: "Quincenal" },
+      { picklist: "skill_category", code: "Blandas", status: "inactive", label: "Blandas" },
+    ]);
+
+    await db.query("SELECT public.picklists_absorb_legacy($1)", [t.id]);
+    expect(await legacy()).toEqual(absorbed);
+    expect(await rowsOf(t.id)).toEqual(before);
+  });
+
+  it("the demo tenant: «Mexicana» stays on its rows and lives in nationality_legacy, inactive", async () => {
+    const demo = "a0000000-0000-0000-0000-000000000001";
+    const { rows } = await db.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM public.ec_personal_information WHERE tenant_id = $1 AND nationality = 'Mexicana'",
+      [demo],
+    );
+    expect(rows[0].n).toBeGreaterThan(0);
+    const { rows: value } = await db.query<{ status: string; label: string }>(
+      `SELECT v.status, l.label FROM public.picklist_values v
+         JOIN public.picklists p ON p.id = v.picklist_id
+         JOIN public.picklist_value_labels l ON l.value_id = v.id AND l.locale = 'es-MX'
+        WHERE p.tenant_id = $1 AND p.code = 'nationality_legacy' AND v.external_code = 'Mexicana'`,
+      [demo],
+    );
+    expect(value).toEqual([{ status: "inactive", label: "Mexicana" }]);
+  });
+});
+
+describe("a value a current record uses is not deactivated, only its validity ended (D65, decision 12)", () => {
+  let genderF: string;
+  let genderM: string;
+  let genderX: string;
+
+  beforeAll(async () => {
+    // A current record with F (written through the app), and an ended one with M (stored by the platform).
+    const current = await write(a.admin, "ec_personal_information", a.employee.userId, { first_name: "Ana", last_name: "Uso", gender: "F" });
+    expect(current.error).toBeNull();
+    await db.query(
+      `INSERT INTO public.ec_personal_information (tenant_id, user_id, start_date, end_date, first_name, last_name, gender)
+       VALUES ($1, $2, '2019-01-01', '2020-01-01', 'Ana', 'Terminado', 'M')`,
+      [a.id, a.admin.userId],
+    );
+    [genderF, genderM, genderX] = await Promise.all(["F", "M", "X"].map((c) => valueId(a.id, "gender", c)));
+  });
+
+  it("the administrator: F (in use) is refused, its validity can be ended; M (only an ended record) and X deactivate", async () => {
+    await asApp(a.admin, async () => {
+      expect(await failure(app, "UPDATE public.picklist_values SET status = 'inactive' WHERE id = $1", [genderF])).toMatchObject({
+        code: "23514",
+        message: expect.stringContaining("picklist.value_in_use"),
+      });
+      expect(await failure(app, "UPDATE public.picklist_values SET effective_end = current_date WHERE id = $1", [genderF])).toBeNull();
+      expect(await failure(app, "UPDATE public.picklist_values SET status = 'inactive' WHERE id = $1", [genderM])).toBeNull();
+      expect(await failure(app, "UPDATE public.picklist_values SET status = 'inactive' WHERE id = $1", [genderX])).toBeNull();
+    });
+  });
+
+  it("holds for the platform too", async () => {
+    await db.query("BEGIN");
+    try {
+      expect(await failure(db, "UPDATE public.picklist_values SET status = 'inactive' WHERE id = $1", [genderF])).toMatchObject({ code: "23514" });
+    } finally {
+      await db.query("ROLLBACK");
+    }
+  });
+
+  it("per tenant: the other tenant's F, used by no record there, deactivates", async () => {
+    const bF = await valueId(b.id, "gender", "F");
+    await asApp(b.admin, async () => {
+      expect(await failure(app, "UPDATE public.picklist_values SET status = 'inactive' WHERE id = $1", [bF])).toBeNull();
+    });
+  });
+
+  it("picklist_values_in_use(): the in-use ids for the administrator, nothing of another tenant, refused without the key", async () => {
+    const { rows } = await db.query<{ id: string }>("SELECT id FROM public.picklists WHERE tenant_id = $1 AND code = 'gender'", [a.id]);
+    const gender = rows[0].id;
+    const inUse = "SELECT public.picklist_values_in_use($1) AS id";
+    await asApp(a.admin, async () => {
+      expect((await app.query<{ id: string }>(inUse, [gender])).rows).toEqual([{ id: genderF }]);
+    });
+    // Another tenant's administrator, with that id: nothing (the session's tenant is the one read).
+    await asApp(b.admin, async () => {
+      expect((await app.query(inUse, [gender])).rows).toEqual([]);
+    });
+    await asApp(a.employee, async () => {
+      expect(await failure(app, inUse, [gender])).toMatchObject({ code: "42501", message: "picklist.in_use_forbidden" });
+    });
+    // Through the Data API, as the page reads it: the same ids; and the employee is refused there too.
+    const page = await a.admin.client.rpc("picklist_values_in_use", { p_picklist_id: gender });
+    expect(page).toMatchObject({ error: null, data: [genderF] });
+    const refused = await a.employee.client.rpc("picklist_values_in_use", { p_picklist_id: gender });
+    expect(refused.error).toMatchObject({ code: "42501", message: "picklist.in_use_forbidden" });
+  });
+});

@@ -207,6 +207,49 @@ describe("createTenant() produces same structure as seed.sql demo tenant", () =>
     expect(await getTenantTimeZone(createdTenantId)).toEqual({ timeZone: "America/Mexico_City", isFallback: false });
   });
 
+  it("D65 (PR 4b): seeds the system picklists, es-MX labels, MXN and USD the only active currencies; seeding again changes nothing", async () => {
+    const snapshot = async () =>
+      (
+        await db.query<{ picklist: string; code: string; status: string; locked: boolean; label: string }>(
+          `SELECT p.code AS picklist, v.external_code AS code, v.status, v.is_locked AS locked, l.label
+             FROM public.picklists p
+             JOIN public.picklist_values v ON v.tenant_id = p.tenant_id AND v.picklist_id = p.id
+             JOIN public.picklist_value_labels l ON l.tenant_id = v.tenant_id AND l.value_id = v.id AND l.locale = 'es-MX'
+            WHERE p.tenant_id = $1
+            ORDER BY 1, 2`,
+          [createdTenantId],
+        )
+      ).rows;
+    const seeded = await snapshot();
+    const { rows: expected } = await db.query<{ picklist: string; code: string; status: string; locked: boolean; label: string }>(
+      `SELECT picklist_code AS picklist, external_code AS code, CASE WHEN active THEN 'active' ELSE 'inactive' END AS status,
+              locked, label
+         FROM public.picklists_system_values() ORDER BY 1, 2`,
+    );
+    expect(seeded).toEqual(expected);
+    const { rows: lists } = await db.query<{ code: string; is_system: boolean; status: string }>(
+      `SELECT code, is_system, status FROM public.picklists WHERE tenant_id = $1 ORDER BY code`,
+      [createdTenantId],
+    );
+    expect(lists).toEqual(
+      ["country", "currency", "event_reason", "gender", "marital_status", "nationality_legacy", "pay_group", "skill_category"].map(
+        (code) => ({ code, is_system: true, status: "active" }),
+      ),
+    );
+    expect(seeded.filter((v) => v.picklist === "currency" && v.status === "active").map((v) => v.code)).toEqual(["MXN", "USD"]);
+    expect(seeded.filter((v) => v.picklist === "country")).toHaveLength(249);
+    expect(seeded.find((v) => v.picklist === "country" && v.code === "MX")?.label).toBe("México");
+    expect(seeded.filter((v) => v.picklist === "skill_category").map((v) => [v.code, v.locked])).toEqual([
+      ["language", true], ["soft", true], ["technical", true],
+    ]);
+    expect(seeded.filter((v) => v.picklist === "event_reason").map((v) => v.code)).toEqual(
+      expect.arrayContaining(["HIRE", "PROMOTION", "TRANSFER", "DATA_CHANGE"]),
+    );
+
+    await db.query(`SELECT public.picklists_seed_system($1)`, [createdTenantId]);
+    expect(await snapshot()).toEqual(seeded);
+  });
+
   it("Owner + HR Admin share same admin permissions as seed.sql", async () => {
     if (!createdTenantId) throw new Error("createTenant did not produce a tenant");
 
