@@ -20,7 +20,9 @@
 -- The platform (migrations, seed.sql, the superuser connection: the same
 -- rbp_writer_is_platform() as the 4a guards) is not checked: it writes the
 -- seed's legacy data and the test fixtures, and could switch triggers off
--- anyway. Every app path (the Data API as authenticated, prisma_app) is.
+-- anyway. Every app path (the Data API as authenticated, prisma_app) is,
+-- for the session's own tenant: a row for another tenant is left to RLS, so
+-- the refusal stays 42501 and says nothing of that tenant's picklists.
 --
 -- skill_ontology.category's CHECK goes once the trigger is in place, below.
 
@@ -38,6 +40,13 @@ DECLARE
   b      record;
 BEGIN
   IF public.rbp_writer_is_platform() THEN
+    RETURN NEW;
+  END IF;
+
+  -- A row for another tenant than the session's is not checked here: RLS
+  -- refuses it (42501) after this trigger, and checking first would answer
+  -- 23514 instead, telling the writer whether a code exists in that tenant.
+  IF NEW.tenant_id IS DISTINCT FROM public.requesting_tenant_id() THEN
     RETURN NEW;
   END IF;
 

@@ -71,7 +71,7 @@ const server = http.createServer(async (req, res) => {
         body: JSON.stringify({
           p_table: "ec_personal_information",
           p_user_id: url.searchParams.get("subject"),
-          p_data: { first_name: "Ana", last_name: "Cluster", event_reason: "d36" },
+          p_data: { first_name: "Ana", last_name: "Cluster", event_reason: "DATA_CHANGE" },
           p_start: url.searchParams.get("start"),
         }),
       });
