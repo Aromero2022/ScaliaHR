@@ -81,6 +81,11 @@ async function toCtx(t: TestTenant): Promise<TenantCtx> {
  */
 const FIXTURE_OVERRIDES: Record<string, Row> = {
   permission_group_criteria: { has_direct_reports: true },
+  // D65 (PR 4a): the picklist tables' CHECKs on code, status, locale and order.
+  picklists: { code: "fixture_list", status: "active", parent_picklist_id: null },
+  picklist_labels: { locale: "es-MX", label: "Lista de prueba" },
+  picklist_values: { external_code: "FIXTURE", status: "active", sort_order: 0, parent_value_id: null, effective_end: null },
+  picklist_value_labels: { locale: "es-MX", label: "Valor de prueba" },
 };
 
 /**

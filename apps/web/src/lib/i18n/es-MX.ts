@@ -736,6 +736,7 @@ export const messages = {
       "admin.manage_billing": { edit: "Administrar la facturación" },
       "admin.manage_config": { edit: "Administrar la configuración del sistema" },
       "admin.manage_modules": { view: "Ver los módulos activos", edit: "Activar y desactivar módulos" },
+      "admin.manage_picklists": { view: "Ver las picklists", edit: "Editar las picklists y sus valores" },
       "admin.manage_permission_groups": { edit: "Gestionar grupos de permisos" },
       "admin.manage_roles": { edit: "Gestionar roles de permisos" },
       "admin.manage_tenant": { edit: "Administrar los datos de la empresa" },

@@ -322,6 +322,7 @@ FROM (
     ('ec.manage_employees', 'view'), ('ec.manage_employees', 'edit'), ('ec.view_compensation', 'view'),
     ('ec.manage_compensation', 'edit'), ('admin.view_user_permissions', 'view'),
     ('admin.manage_permission_groups', 'edit'), ('admin.manage_modules', 'edit'),
+    ('admin.manage_picklists', 'edit'),
     ('ec.manage_positions', 'edit'), ('ec.manage_org_structure', 'edit'),
     ('pmgm.manage_goal_plans', 'edit'), ('sdm.manage_succession', 'edit'),
     ('tih.ontology', 'view'), ('tih.ontology', 'edit'),

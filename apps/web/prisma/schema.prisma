@@ -58,6 +58,7 @@ model Tenant {
   permission_group_criteria  permission_group_criteria[]
   permission_groups          PermissionGroup[]
   permission_roles           PermissionRole[]
+  picklists                  picklists[]
   positions                  Position[]
   role_grants                role_grants[]
   role_permissions           RolePermission[]
@@ -121,6 +122,10 @@ model User {
   permission_group_criteria                                                                     permission_group_criteria[]
   permission_groups                                                                             PermissionGroup[]
   permission_roles                                                                              PermissionRole[]
+  picklist_labels                                                                               picklist_labels[]
+  picklist_value_labels                                                                         picklist_value_labels[]
+  picklist_values                                                                               picklist_values[]
+  picklists                                                                                     picklists[]
   role_grants                                                                                   role_grants[]
   role_permissions                                                                              RolePermission[]
   succession_nominees                                                                           SuccessionNominee[]
@@ -1861,6 +1866,100 @@ model workflow_object_type_modules {
   module      tenant_module
   created_at  DateTime      @default(now()) @db.Timestamptz(6)
 
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model picklist_labels {
+  tenant_id   String    @db.Uuid
+  picklist_id String    @db.Uuid
+  locale      String
+  label       String
+  updated_at  DateTime  @default(now()) @db.Timestamptz(6)
+  updated_by  String?   @db.Uuid
+  picklists   picklists @relation(fields: [tenant_id, picklist_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "picklist_labels_picklist_fkey")
+  users       User?     @relation(fields: [tenant_id, updated_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "picklist_labels_updated_by_fkey")
+
+  @@id([tenant_id, picklist_id, locale])
+  @@index([tenant_id, updated_by], map: "idx_picklist_labels_updated_by")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model picklist_value_labels {
+  tenant_id       String          @db.Uuid
+  value_id        String          @db.Uuid
+  locale          String
+  label           String
+  updated_at      DateTime        @default(now()) @db.Timestamptz(6)
+  updated_by      String?         @db.Uuid
+  users           User?           @relation(fields: [tenant_id, updated_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "picklist_value_labels_updated_by_fkey")
+  picklist_values picklist_values @relation(fields: [tenant_id, value_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "picklist_value_labels_value_fkey")
+
+  @@id([tenant_id, value_id, locale])
+  @@index([tenant_id, updated_by], map: "idx_picklist_value_labels_updated_by")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model picklist_values {
+  id                    String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id             String                  @db.Uuid
+  picklist_id           String                  @db.Uuid
+  external_code         String
+  sort_order            Int                     @default(0)
+  status                String                  @default("active")
+  effective_start       DateTime                @default(dbgenerated("CURRENT_DATE")) @db.Date
+  effective_end         DateTime?               @db.Date
+  parent_value_id       String?                 @db.Uuid
+  is_locked             Boolean                 @default(false)
+  created_at            DateTime                @default(now()) @db.Timestamptz(6)
+  updated_at            DateTime                @default(now()) @db.Timestamptz(6)
+  updated_by            String?                 @db.Uuid
+  picklist_value_labels picklist_value_labels[]
+  picklist_values       picklist_values?        @relation("picklist_valuesTopicklist_values", fields: [tenant_id, parent_value_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "picklist_values_parent_fkey")
+  other_picklist_values picklist_values[]       @relation("picklist_valuesTopicklist_values")
+  picklists             picklists               @relation(fields: [tenant_id, picklist_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "picklist_values_picklist_fkey")
+  users                 User?                   @relation(fields: [tenant_id, updated_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "picklist_values_updated_by_fkey")
+
+  @@unique([tenant_id, picklist_id, external_code], map: "picklist_values_code_key")
+  @@unique([tenant_id, id])
+  @@index([tenant_id, picklist_id, sort_order], map: "idx_picklist_values_order")
+  @@index([tenant_id, parent_value_id], map: "idx_picklist_values_parent")
+  @@index([tenant_id, updated_by], map: "idx_picklist_values_updated_by")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model picklists {
+  id                 String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id          String            @db.Uuid
+  code               String
+  status             String            @default("active")
+  is_system          Boolean           @default(false)
+  parent_picklist_id String?           @db.Uuid
+  created_at         DateTime          @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime          @default(now()) @db.Timestamptz(6)
+  updated_by         String?           @db.Uuid
+  picklist_labels    picklist_labels[]
+  picklist_values    picklist_values[]
+  picklists          picklists?        @relation("picklistsTopicklists", fields: [tenant_id, parent_picklist_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "picklists_parent_fkey")
+  other_picklists    picklists[]       @relation("picklistsTopicklists")
+  tenants            Tenant            @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users              User?             @relation(fields: [tenant_id, updated_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "picklists_updated_by_fkey")
+
+  @@unique([tenant_id, code], map: "picklists_tenant_code_key")
+  @@unique([tenant_id, id])
+  @@index([tenant_id, parent_picklist_id], map: "idx_picklists_parent")
+  @@index([tenant_id, updated_by], map: "idx_picklists_updated_by")
   @@schema("public")
 }
 

@@ -61,6 +61,8 @@ const ADMIN = [
   "admin.manage_config:edit",
   "admin.manage_modules:edit",
   "admin.manage_modules:view",
+  "admin.manage_picklists:edit",
+  "admin.manage_picklists:view",
   "admin.manage_permission_groups:edit",
   "admin.manage_roles:edit",
   "admin.manage_tenant:edit",
@@ -104,7 +106,7 @@ const toolPairs = (permission: (typeof ADMIN_TOOLS)[number]["permission"]) =>
 describe("the RBP permission catalog (D63, PR 2a)", () => {
   it("lists D63's 34 pairs and D64's 2 with their category and sensitivity, none deprecated", async () => {
     const rows = await catalog();
-    expect(rows).toHaveLength(36);
+    expect(rows).toHaveLength(38);
     const by = (filter: (row: CatalogRow) => boolean) => rows.filter(filter).map(pair).sort();
     expect(by((row) => row.category === "admin")).toEqual([...ADMIN].sort());
     expect(by((row) => row.category === "user" && row.sensitive)).toEqual([...USER_SENSITIVE].sort());
@@ -199,7 +201,7 @@ describe("the RBP permission catalog (D63, PR 2a)", () => {
     expect(anon.error?.code).toBe("42501");
     const read = await tenant.employee.client.from("rbp_permission_catalog").select("key, action");
     expect(read.error).toBeNull();
-    expect(read.data).toHaveLength(36);
+    expect(read.data).toHaveLength(38);
     const write = await tenant.admin.client
       .from("rbp_permission_catalog")
       .insert({ key: "admin.everything", action: "edit", module: "platform", category: "admin" });
