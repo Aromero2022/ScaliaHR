@@ -162,6 +162,13 @@ describe("PicklistDetail: the focus after each action (D65, Value toggle focus)"
     expect(document.activeElement).toBe(alert);
   });
 
+  it("a button that is gone after the action (the value was locked meanwhile) leaves the focus on the values' heading", async () => {
+    setValueStatusAction.mockResolvedValue(saved([value(1), value(2, { isLocked: true })]));
+    await press("Activar Valor 2");
+    expect(container.querySelector(`#picklist-value-status-${value(2).id}`)).toBeNull();
+    expect(document.activeElement).toBe(container.querySelector("#picklist-values-heading"));
+  });
+
   it("an edited value, saved or cancelled, gives the focus back to its «Editar»", async () => {
     await press("Editar Valor 1");
     await escape();

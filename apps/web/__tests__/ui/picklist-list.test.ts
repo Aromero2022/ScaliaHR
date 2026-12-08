@@ -6,7 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 /**
  * D65 (PR 4a), «Value toggle focus», on the list: a cancelled «Crear picklist»
  * gives the focus back to its button, set by the component (the native dialog
- * below, like the one of the CI run of cda842a, does not give it back).
+ * below does not give it back, as on the detail page in the CI run of cda842a).
  */
 
 vi.mock("@/app/(protected)/admin-center/picklists/actions", () => ({ createPicklistAction: vi.fn() }));

@@ -298,7 +298,10 @@ async function cleanupPicklists(db) {
   await db.query("BEGIN");
   let removed = 0;
   try {
-    await db.query("DELETE FROM public.picklist_values WHERE tenant_id = $1 AND external_code LIKE 'E2E-%'", [DEMO_TENANT]);
+    await db.query(
+      "DELETE FROM public.picklist_values WHERE tenant_id = $1 AND external_code LIKE 'E2E-%' AND picklist_id = (SELECT id FROM public.picklists WHERE tenant_id = $1 AND code = 'test_country')",
+      [DEMO_TENANT],
+    );
     removed = (await db.query("DELETE FROM public.picklists WHERE tenant_id = $1 AND code LIKE 'e2e\\_%'", [DEMO_TENANT])).rowCount;
     await db.query("COMMIT");
   } catch (error) {
@@ -306,7 +309,7 @@ async function cleanupPicklists(db) {
     throw error;
   }
   const { rows: left } = await db.query(
-    "SELECT (SELECT count(*) FROM public.picklists WHERE tenant_id = $1 AND code LIKE 'e2e\\_%') + (SELECT count(*) FROM public.picklist_values WHERE tenant_id = $1 AND external_code LIKE 'E2E-%') AS n",
+    "SELECT (SELECT count(*) FROM public.picklists WHERE tenant_id = $1 AND code LIKE 'e2e\\_%') + (SELECT count(*) FROM public.picklist_values v JOIN public.picklists p ON p.tenant_id = v.tenant_id AND p.id = v.picklist_id WHERE v.tenant_id = $1 AND p.code = 'test_country' AND v.external_code LIKE 'E2E-%') AS n",
     [DEMO_TENANT],
   );
   if (Number(left[0].n) > 0) throw new Error(`the picklists cleanup left ${left[0].n} row(s) behind`);
