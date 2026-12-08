@@ -11203,8 +11203,11 @@ consumes a picklist yet (4b).
   with its new name («Activar» or «Desactivar»); saving a value, to its
   «Editar»; adding one, to «Agregar valor»; a refusal, to its field. The
   tests are `__tests__/ui/picklist-detail.test.ts` and
-  `picklist-list.test.ts` (they fail with cda842a's components) and the
-  e2e's focus checks after each action, at 360, 768 and 1280 px.
+  `picklist-list.test.ts` (with cda842a's components, three of the detail
+  tests and the list's fail; the rest guard paths that already worked) and
+  the e2e's focus checks after each action, at 360, 768 and 1280 px. A
+  refused activation moves the focus to its message, and a control that is
+  gone leaves it on the values' heading, never on the body.
 
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 

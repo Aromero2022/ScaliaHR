@@ -62,7 +62,8 @@ export default function PicklistDetail({ initialPicklist, initialParent, canEdit
     const target = focusAfter.current;
     focusAfter.current = null;
     // A stale view hides the actions: the focus goes to the notice that says so, never to the page's body.
-    (document.getElementById(target) ?? document.getElementById("picklist-stale"))?.focus();
+    // A control that is gone (a value locked meanwhile) leaves it on the values' heading.
+    (document.getElementById(target) ?? document.getElementById("picklist-stale") ?? document.getElementById("picklist-values-heading"))?.focus();
   }, [editing, deactivating, busy, picklist, stale]);
 
   /** Shows the picklist as saved, or marks the view stale when it could not be read again. */
@@ -86,8 +87,11 @@ export default function PicklistDetail({ initialPicklist, initialParent, canEdit
     focusAfter.current = statusActionId(value);
     try {
       const result = await setValueStatusAction({ valueId: value.id, status: "active" });
-      if (!result.success) setError(result.error);
-      else applySaved(result, p.valueActivated(es(value)));
+      if (!result.success) {
+        // A refusal: the focus goes to the message that says why, not back to the button.
+        focusAfter.current = "picklist-error";
+        setError(result.error);
+      } else applySaved(result, p.valueActivated(es(value)));
     } catch {
       setStale(true);
       setError(p.errors.saveError);
@@ -163,7 +167,7 @@ export default function PicklistDetail({ initialPicklist, initialParent, canEdit
         </p>
       )}
       {error && (
-        <p role="alert" className="rounded-lg border border-danger-line bg-danger-subtle px-4 py-2 text-sm text-danger-fg">
+        <p id="picklist-error" tabIndex={-1} role="alert" className="rounded-lg border border-danger-line bg-danger-subtle px-4 py-2 text-sm text-danger-fg">
           {error}
         </p>
       )}
@@ -197,7 +201,7 @@ export default function PicklistDetail({ initialPicklist, initialParent, canEdit
 
       <section aria-labelledby="picklist-values-heading" className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 id="picklist-values-heading" className="text-lg font-semibold text-fg">
+          <h2 id="picklist-values-heading" tabIndex={-1} className="text-lg font-semibold text-fg">
             {d.valuesHeading}
           </h2>
           {canEdit && !stale && (

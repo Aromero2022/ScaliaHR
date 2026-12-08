@@ -154,6 +154,14 @@ describe("PicklistDetail: the focus after each action (D65, Value toggle focus)"
     expect(document.activeElement).toBe(button("Desactivar Valor 2"));
   });
 
+  it("a refused activation moves the focus to the message that says why", async () => {
+    setValueStatusAction.mockResolvedValue({ success: false, error: "No pudimos activar el valor." });
+    await press("Activar Valor 2");
+    const alert = container.querySelector("#picklist-error");
+    expect(alert?.textContent).toBe("No pudimos activar el valor.");
+    expect(document.activeElement).toBe(alert);
+  });
+
   it("an edited value, saved or cancelled, gives the focus back to its «Editar»", async () => {
     await press("Editar Valor 1");
     await escape();
