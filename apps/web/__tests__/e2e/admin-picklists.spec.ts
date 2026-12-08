@@ -103,12 +103,16 @@ test.describe.serial("Picklist Center (D65, PR 4a)", () => {
       await expect(valueRow(page, label)).toContainText(code);
       await expect(page.getByRole("button", { name: "Agregar valor", exact: true })).toBeFocused();
 
-      // A code that exists already: the error stays in the dialog.
+      // A code that exists already: the error stays in the dialog, under its field (aria-invalid,
+      // described by the message), and the focus goes to that field.
       await press(page, "Agregar valor");
       await fill(page, add, "Código externo", "PA");
       await fill(page, add, "Etiqueta en español", "Repetido");
       await add.getByRole("button", { name: "Agregar valor" }).click();
-      await expect(add.getByRole("alert")).toContainText("Ya hay un valor con ese código en esta picklist.");
+      const codeField = add.getByLabel("Código externo");
+      await expect(codeField).toHaveAttribute("aria-invalid", "true");
+      await expect(codeField).toHaveAccessibleDescription(/Ya hay un valor con ese código en esta picklist\./);
+      await expect(codeField).toBeFocused();
       await page.keyboard.press("Escape");
       await expect(add).toHaveCount(0);
 
