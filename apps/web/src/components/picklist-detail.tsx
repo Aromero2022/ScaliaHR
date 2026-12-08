@@ -35,6 +35,8 @@ interface Props {
   canEdit: boolean;
   /** Today in the tenant's time zone (YYYY-MM-DD), from the server (D42): a new value's default start. */
   today: string;
+  /** Ids of the values a current record uses (D65, decision 12); null when they could not be read. */
+  inUseIds: string[] | null;
 }
 
 const es = (value: PicklistValueRow) => labelIn(value.labels, "es-MX", value.externalCode);
@@ -45,7 +47,7 @@ const byOrder = (a: PicklistValueRow, b: PicklistValueRow) => a.sortOrder - b.so
 
 type Editing = { kind: "picklist" } | { kind: "new-value" } | { kind: "value"; value: PicklistValueRow } | null;
 
-export default function PicklistDetail({ initialPicklist, initialParent, canEdit, today }: Props) {
+export default function PicklistDetail({ initialPicklist, initialParent, canEdit, today, inUseIds }: Props) {
   const [picklist, setPicklist] = useState(initialPicklist);
   const [parent, setParent] = useState(initialParent);
   const [stale, setStale] = useState(false);
@@ -252,6 +254,7 @@ export default function PicklistDetail({ initialPicklist, initialParent, canEdit
       />
       <DeactivateValueDialog
         value={deactivating}
+        inUse={deactivating && inUseIds ? inUseIds.includes(deactivating.id) : null}
         // Cancelled: the focus goes back to the Desactivar button that opened it, set here rather than left to
         // the native dialog: when its restore does not happen the focus falls to the body (D65, «Value toggle
         // focus»). Idempotent: the native close event calls this again once the Dialog closed.
@@ -499,11 +502,14 @@ function ValueDialog({
 
 function DeactivateValueDialog({
   value,
+  inUse,
   onClose,
   onSaved,
   onLost,
 }: {
   value: PicklistValueRow | null;
+  /** true: a current record uses it, so it is not deactivated; null: unknown, the database decides. */
+  inUse: boolean | null;
   onClose: () => void;
   onSaved: (result: Extract<PicklistActionResult, { success: true }>, value: PicklistValueRow) => void;
   onLost: () => void;
@@ -515,12 +521,19 @@ function DeactivateValueDialog({
     <Dialog open={value !== null} onClose={onClose} title={value ? dd.title(es(value)) : dd.submit} busy={saving}>
       <div ref={formRef} className="space-y-5">
         <p className="text-sm text-fg-muted">{dd.body}</p>
+        {inUse !== false && (
+          <p id="picklist-value-in-use" className="text-sm text-fg">
+            {inUse ? dd.inUse : dd.inUseUnknown}
+          </p>
+        )}
         <FormError failure={failure} />
         <div className="flex flex-wrap gap-3 pt-1">
           <Button
             variant="danger"
             className="flex-1"
             loading={saving}
+            disabled={inUse === true}
+            aria-describedby={inUse ? "picklist-value-in-use" : undefined}
             onClick={() => value && void run(() => setValueStatusAction({ valueId: value.id, status: "inactive" }), (r) => onSaved(r, value))}
           >
             {dd.submit}

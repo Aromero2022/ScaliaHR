@@ -26,6 +26,7 @@ vi.mock("@/components/ui/toast", () => ({
 }));
 
 import PicklistDetail from "@/components/picklist-detail";
+import { messages } from "@/lib/i18n/es-MX";
 import type { PicklistRow, PicklistValueRow } from "@/lib/picklists/model";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -112,10 +113,25 @@ beforeEach(async () => {
         initialParent: null,
         canEdit: true,
         today: "2026-12-08",
+        inUseIds: [],
       }),
     ),
   );
 });
+
+async function renderWithInUse(inUseIds: string[] | null) {
+  await act(() =>
+    root.render(
+      createElement(PicklistDetail, {
+        initialPicklist: picklist([value(1), value(2, { status: "inactive" })]),
+        initialParent: null,
+        canEdit: true,
+        today: "2026-12-08",
+        inUseIds,
+      }),
+    ),
+  );
+}
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
@@ -208,5 +224,34 @@ describe("PicklistDetail: the focus after each action (D65, Value toggle focus)"
     await settle();
     expect(openDialog()).toBeNull();
     expect(document.activeElement).toBe(button("Agregar valor"));
+  });
+});
+
+describe("PicklistDetail: a value in use is not deactivated (D65, decision 12)", () => {
+  const dd = messages.picklistsPage.deactivateDialog;
+  const dialogText = () => openDialog()?.textContent ?? "";
+
+  it("a value no current record uses: no warning, and «Desactivar valor» is enabled", async () => {
+    await press("Desactivar Valor 1");
+    expect(dialogText()).not.toContain(dd.inUse);
+    expect(dialogText()).not.toContain(dd.inUseUnknown);
+    expect(button("Desactivar valor").disabled).toBe(false);
+  });
+
+  it("a value in use: says so before saving, describes the disabled button with it and sends nothing", async () => {
+    await renderWithInUse([value(1).id]);
+    await press("Desactivar Valor 1");
+    const confirm = button("Desactivar valor");
+    expect(confirm.disabled).toBe(true);
+    expect(document.getElementById(confirm.getAttribute("aria-describedby")!)!.textContent).toBe(dd.inUse);
+    await act(async () => confirm.click());
+    expect(setValueStatusAction).not.toHaveBeenCalled();
+  });
+
+  it("when the use could not be read: says so and leaves the decision to the database", async () => {
+    await renderWithInUse(null);
+    await press("Desactivar Valor 1");
+    expect(dialogText()).toContain(dd.inUseUnknown);
+    expect(button("Desactivar valor").disabled).toBe(false);
   });
 });

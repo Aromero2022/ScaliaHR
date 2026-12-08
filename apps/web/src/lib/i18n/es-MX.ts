@@ -608,6 +608,9 @@ export const messages = {
       title: (label: string) => `Desactivar ${label}`,
       body: "Deja de ofrecerse al elegir. Los registros que ya lo usan lo siguen mostrando con su etiqueta. Puedes activarlo de nuevo cuando quieras.",
       submit: "Desactivar valor",
+      // D65, decision 12: a value a current record uses is not deactivated; its validity is ended instead.
+      inUse: "Un registro vigente usa este valor, así que no se puede desactivar. Para dejar de ofrecerlo, edítalo y pon la fecha en que termina su vigencia.",
+      inUseUnknown: "No se pudo comprobar si algún registro vigente usa este valor. Si lo usa, no se desactivará.",
     },
     errors: {
       needsMfa: "Verifica tu identidad con MFA para editar picklists.",
@@ -634,6 +637,7 @@ export const messages = {
       "picklist.parent_not_allowed": "Esta picklist no depende de otra: el valor no lleva padre.",
       "picklist.parent_wrong_picklist": "El valor padre debe ser de la picklist padre.",
       "picklist.value_locked": "Este valor está bloqueado: el sistema usa su código.",
+      "picklist.value_in_use": "Un registro vigente usa este valor: no se puede desactivar. Termina su vigencia en su lugar.",
       "picklist.system_active": "Una picklist del sistema no se desactiva.",
     },
   },
