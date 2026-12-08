@@ -31,7 +31,11 @@ test.describe("guardar con datos demo (admin)", () => {
     const dialog = page.getByRole("dialog", { name: /^Cambio de puesto — / });
     await dialog.getByLabel("Título del Puesto").fill(title);
     await dialog.getByLabel("Departamento").selectOption({ label: department });
-    await dialog.getByLabel("Motivo").fill(demo.reason);
+    // D65 (PR 4b): «Motivo» is a list of the tenant's event reasons now, its options the es-MX labels.
+    const reason = dialog.getByRole("combobox", { name: "Motivo" });
+    await expect(reason).toHaveJSProperty("required", true);
+    await expect(reason.getByRole("option", { name: demo.reason, exact: true })).toHaveAttribute("value", demo.reasonCode);
+    await reason.selectOption({ label: demo.reason });
     // D59 (PR 7): once saved, the profile loads in full at once; after the load the focus is on the page's content and
     // the toast says what was saved (fullReload, ReloadNotice).
     await Promise.all([page.waitForEvent("load"), dialog.getByRole("button", { name: "Registrar Cambio" }).click()]);
@@ -39,7 +43,9 @@ test.describe("guardar con datos demo (admin)", () => {
     await expect(page.locator("#contenido")).toBeFocused();
 
     await openProtected(page, detail);
+    // The profile shows the value's label, never its code.
     await expect(fieldValue(job, "Motivo")).toHaveText(demo.reason);
+    await expect(fieldValue(job, "Motivo")).not.toContainText(demo.reasonCode);
     await expect(fieldValue(job, "Puesto")).toHaveText(title);
     await expect(fieldValue(job, "Departamento")).toHaveText(department);
     expect(problems()).toEqual([]);
