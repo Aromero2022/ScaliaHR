@@ -24,7 +24,7 @@ beforeAll(async () => {
     [tid, `it-ier-${tid.slice(0, 8)}`],
   );
   // D65 (PR 4b): the system picklists, as createTenant seeds them.
-  await world.db.query(`SELECT public.picklists_seed_system($1)`, [tid]);
+  await db.query(`SELECT public.picklists_seed_system($1)`, [tid]);
 
   const mkMember = async (name: string, appRole: string) => {
     const { authId, email } = await world.createAuthUser();

@@ -151,7 +151,7 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
           city: value(form, "city"),
           state: value(form, "state"),
           postalCode: value(form, "postalCode"),
-          country: value(form, "country"),
+          country: value(form, "country") ?? "",
           emergencyContactName: value(form, "emergencyContactName"),
           emergencyContactPhone: value(form, "emergencyContactPhone"),
           eventReason: value(form, "eventReason") ?? "",
