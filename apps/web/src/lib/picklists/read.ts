@@ -14,6 +14,7 @@ import { z } from "zod";
 import { queryErrorMessage } from "@/lib/errors/query-error";
 import { createClient } from "@/lib/supabase/server";
 import {
+  PICKLIST_CODE,
   PICKLIST_LOCALES,
   PICKLIST_STATUSES,
   labelOf,
@@ -43,8 +44,9 @@ const valueRow = z.object({
   external_code: z.string(),
   sort_order: z.number(),
   status: z.enum(PICKLIST_STATUSES),
-  effective_start: z.string(),
-  effective_end: z.string().nullable(),
+  // A date column as PostgREST sends it: isOfferedOn compares these as YYYY-MM-DD strings.
+  effective_start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  effective_end: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
   parent_value_id: z.string().nullable(),
   is_locked: z.boolean(),
   picklist_value_labels: z.array(labelRow),
@@ -122,9 +124,13 @@ const readByKey = cache(async (key: string): Promise<PicklistsRead> => {
   return { picklists: new Map(rows.map((r) => [r.code, r])), error: null };
 });
 
-/** The picklists with these codes, read once per request. */
+/**
+ * The picklists with these codes, read once per request. A code outside the
+ * picklist format (it could not exist) is left out, so the key's commas and
+ * the PostgREST filter only ever carry valid codes.
+ */
 export function readPicklists(codes: readonly string[]): Promise<PicklistsRead> {
-  return readByKey([...new Set(codes)].sort().join(","));
+  return readByKey([...new Set(codes.filter((code) => PICKLIST_CODE.test(code)))].sort().join(","));
 }
 
 export interface PicklistOptionsRead {

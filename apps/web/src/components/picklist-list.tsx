@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { messages } from "@/lib/i18n/es-MX";
 import { Button } from "@/components/ui/button";
 import { BADGE_TONES } from "@/components/ui/badge";
@@ -12,7 +12,7 @@ import { LoadError } from "@/components/ui/load-error";
 import { Table, type Column } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
 import type { PicklistSummary } from "@/lib/picklists/admin-view";
-import type { PicklistStatus } from "@/lib/picklists/model";
+import type { PicklistField, PicklistStatus } from "@/lib/picklists/model";
 import { createPicklistAction } from "@/app/(protected)/admin-center/picklists/actions";
 
 // D65 (Phase 11, PR 4a): the list of the tenant's picklists, the system's and
@@ -34,6 +34,8 @@ interface Props {
 
 export default function PicklistList({ picklists, loadError, canEdit }: Props) {
   const [filter, setFilter] = useState<Filter>("all");
+  // Said once the filter changed, not on load (WCAG 4.1.3): how many picklists the table now shows.
+  const [announced, setAnnounced] = useState("");
   const [creating, setCreating] = useState(false);
 
   if (loadError) return <LoadError message={loadError} />;
@@ -74,7 +76,15 @@ export default function PicklistList({ picklists, loadError, canEdit }: Props) {
       {!canEdit && <p className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{p.viewOnly}</p>}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="w-full max-w-xs">
-          <SelectField label={p.filterLabel} value={filter} onChange={(e) => setFilter(e.target.value as Filter)}>
+          <SelectField
+            label={p.filterLabel}
+            value={filter}
+            onChange={(e) => {
+              const next = e.target.value as Filter;
+              setFilter(next);
+              setAnnounced(p.listCount(next === "all" ? picklists.length : picklists.filter((pl) => pl.status === next).length));
+            }}
+          >
             <option value="all">{p.filterAll}</option>
             <option value="active">{p.statuses.active}</option>
             <option value="inactive">{p.statuses.inactive}</option>
@@ -82,6 +92,9 @@ export default function PicklistList({ picklists, loadError, canEdit }: Props) {
         </div>
         {canEdit && <Button onClick={() => setCreating(true)}>{p.create}</Button>}
       </div>
+      <p role="status" className="sr-only">
+        {announced}
+      </p>
       <section className="rounded-xl border border-line bg-surface">
         <Table caption={p.listLabel} columns={columns} rows={rows} rowKey={(pl) => pl.id} empty={p.empty} />
       </section>
@@ -94,12 +107,21 @@ function CreatePicklistDialog({ open, onClose, parents }: { open: boolean; onClo
   const f = p.form;
   const router = useRouter();
   const toast = useToast();
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ error: string; field?: PicklistField } | null>(null);
   const [saving, setSaving] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
-    if (open) setError(null);
+    if (open) setFailure(null);
   }, [open]);
+  // A refusal: the focus goes to its field, or to the message (WCAG 3.3.1).
+  useEffect(() => {
+    if (!failure || saving) return;
+    const form = formRef.current;
+    const field = failure.field ? form?.querySelector<HTMLElement>(`[name="${failure.field}"]`) : null;
+    (field ?? form?.querySelector<HTMLElement>("[data-form-error]"))?.focus();
+  }, [failure, saving]);
+  const fieldError = (field: PicklistField) => (failure?.field === field ? failure.error : undefined);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -107,33 +129,35 @@ function CreatePicklistDialog({ open, onClose, parents }: { open: boolean; onClo
     const data = new FormData(event.currentTarget);
     const labelEs = String(data.get("labelEs") ?? "");
     setSaving(true);
-    setError(null);
+    setFailure(null);
     try {
       const result = await createPicklistAction({
         code: String(data.get("code") ?? ""),
         labels: { "es-MX": labelEs, "en-US": String(data.get("labelEn") ?? "") },
-        parentPicklistId: String(data.get("parent") ?? "") || null,
+        parentPicklistId: String(data.get("parentPicklistId") ?? "") || null,
       });
       if (!result.success) {
-        setError(result.error);
+        setFailure(result.field ? { error: result.error, field: result.field } : { error: result.error });
+        setSaving(false);
         return;
       }
       toast.success(p.created(labelEs.trim()));
+      // The Dialog stays busy until the new page replaces this one: a second submit is not possible.
       router.push(`/admin-center/picklists/${result.data.code}`);
     } catch {
-      setError(p.errors.saveError);
-    } finally {
+      // No answer: the picklist may exist already; reloading the list says.
+      setFailure({ error: p.errors.viewStale });
       setSaving(false);
     }
   }
 
   return (
     <Dialog open={open} onClose={onClose} title={p.create} busy={saving}>
-      <form onSubmit={submit} className="space-y-5" noValidate>
-        <InputField name="code" label={f.code} hint={f.codeHint} required autoComplete="off" spellCheck={false} />
-        <InputField name="labelEs" label={f.labelEs} required maxLength={200} />
-        <InputField name="labelEn" label={f.labelEn} maxLength={200} />
-        <SelectField name="parent" label={f.parent} hint={f.parentHint} defaultValue="">
+      <form ref={formRef} onSubmit={submit} className="space-y-5" noValidate>
+        <InputField name="code" label={f.code} hint={f.codeHint} required autoComplete="off" spellCheck={false} error={fieldError("code")} />
+        <InputField name="labelEs" label={f.labelEs} required maxLength={200} error={fieldError("labelEs")} />
+        <InputField name="labelEn" label={f.labelEn} lang="en-US" maxLength={200} error={fieldError("labelEn")} />
+        <SelectField name="parentPicklistId" label={f.parent} hint={f.parentHint} defaultValue="" error={fieldError("parentPicklistId")}>
           <option value="">{f.parentNone}</option>
           {parents.map((pl) => (
             <option key={pl.id} value={pl.id}>
@@ -141,9 +165,9 @@ function CreatePicklistDialog({ open, onClose, parents }: { open: boolean; onClo
             </option>
           ))}
         </SelectField>
-        {error && (
-          <p role="alert" className="rounded-lg border border-danger-line bg-danger-subtle px-4 py-2 text-sm text-danger-fg">
-            {error}
+        {failure && !failure.field && (
+          <p data-form-error tabIndex={-1} role="alert" className="rounded-lg border border-danger-line bg-danger-subtle px-4 py-2 text-sm text-danger-fg">
+            {failure.error}
           </p>
         )}
         <div className="flex flex-wrap gap-3 pt-1">

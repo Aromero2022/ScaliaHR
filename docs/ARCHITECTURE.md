@@ -10981,7 +10981,8 @@ proposed: D64 showed `revalidateTag` does not reach the other web process.
 - **PR 4a — The Picklist Center:** the three tables, RLS, privileges and
   guards, the RBP key, the tool in the hub and ⌘K, editing values (labels,
   order, status, validity, parent), the audit, the read functions, and a
-  test picklist with a cascade. No existing field moves.
+  test picklist with a cascade. No existing field moves. (The tables are
+  four: decision 3 added `picklist_labels`.)
 - **PR 4b — The first fields:** the system picklists of the table above,
   the legacy values, the write-time triggers, the forms and the profile
   showing labels, and D56.
@@ -11078,7 +11079,9 @@ What PR 4a built: the model, its reading and the tool. No existing field
 consumes a picklist yet (4b).
 
 - **Schema** (`20261211000100_d65_picklists.sql`). The four tables of
-  decision 3, each with `tenant_id NOT NULL`, `UNIQUE (tenant_id, id)` and
+  decision 3, each with `tenant_id NOT NULL`, `UNIQUE (tenant_id, id)` (the
+  two label tables have no `id`: their primary key is `(tenant_id,
+  picklist_id, locale)` or `(tenant_id, value_id, locale)`) and
   composite FKs `(tenant_id, …)` to its parent, to the parent picklist, to
   the parent value and to `users` (`updated_by`), so no row can point into
   another tenant. `picklists.code` follows `^[a-z][a-z0-9_]{1,62}$`;
@@ -11140,7 +11143,10 @@ consumes a picklist yet (4b).
   label, `PICKLIST_VALUE_ACTIVATED`, `PICKLIST_VALUE_DEACTIVATED`) in one
   transaction. Guard codes, duplicates (one message for a picklist code,
   another for a value code), missing rows and refusals reach the person in
-  Spanish; the rest carries the request id (`safeError`). An existing label
+  Spanish; the rest carries the request id (`safeError`). Of the guard
+  codes, those the app never provokes (a frozen column, a platform-only row)
+  read as a failed save, logged with their code; the others name their
+  form field. An existing label
   cannot be cleared, only replaced. No `adminPrisma` and no revalidation:
   each action returns the picklist as saved.
 - **Test data.** `seed.sql` gives the demo tenant `test_country` (PA, PB
@@ -11155,6 +11161,23 @@ consumes a picklist yet (4b).
   (keyboard, axe, captures at 360, 768 and 1280 px, light and dark, the
   employee kept out) and the virtual reader's walk
   (`scripts/a11y/transcripts/picklists.txt`).
+- **Review fixes (Paso 8).** The library's writes take a `PicklistScope`
+  whose type requires `aal: "aal2"`, so no caller reaches RLS's AAL2
+  without having checked it; `requesting_aal2()` reads an empty claims
+  setting as no claims (`NULLIF`), not a JSON error. A refusal carries the
+  form field it belongs to (`field`), and the dialog shows it under that
+  field and moves the focus there. The COMMIT's deferred es-MX refusal is
+  read from the engine's unknown-request error too, so it reaches the
+  person as «Escribe la etiqueta.» and the write and its audit entry roll
+  back together. Each Server Action calls `limitWrite` and zod in its own
+  body (D28, D31). A new value's default start is the tenant's day,
+  computed by the server (D42). The list counts values by embedding their
+  ids: PostgREST's `count` embed needs table-wide SELECT, which the column
+  grants deliberately do not give. Tests added: the label tables refused
+  to an employee and to AAL1, the Data API's isolation of values and
+  labels, anon and `updated_by` unreadable, the atomicity of a write and
+  its audit entry, and a scope without the key or without AAL2 refused by
+  the database with nothing written.
 
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 

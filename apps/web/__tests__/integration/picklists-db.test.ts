@@ -240,6 +240,31 @@ describe("reading (D65): every member of the tenant, nobody else", () => {
   });
 });
 
+describe("reading (D65): the Data API, value by value and label by label", () => {
+  it("tenant A reads no value and no value label of tenant B, even by id", async () => {
+    const values = await a.employee.client.from("picklist_values").select("id").in("id", [sb.pa, sb.paNorth]);
+    expect(values.error).toBeNull();
+    expect(values.data).toEqual([]);
+    const labels = await a.employee.client.from("picklist_value_labels").select("value_id").in("value_id", [sb.pa, sb.paNorth]);
+    expect(labels.error).toBeNull();
+    expect(labels.data).toEqual([]);
+    const lists = await a.employee.client.from("picklist_labels").select("picklist_id").eq("picklist_id", sb.country);
+    expect(lists.error).toBeNull();
+    expect(lists.data).toEqual([]);
+  });
+
+  it("anon reads nothing, and authenticated cannot select updated_by", async () => {
+    for (const table of TABLES) {
+      const res = await world.anon.from(table).select("tenant_id").limit(1);
+      expect(res.error?.code, table).toBe("42501");
+    }
+    for (const table of ["picklists", "picklist_values"] as const) {
+      const res = await a.admin.client.from(table).select("updated_by").limit(1);
+      expect(res.error?.code, table).toBe("42501");
+    }
+  });
+});
+
 describe("writing (D65): admin.manage_picklists edit and AAL2, through prisma_app only", () => {
   const insertList = "INSERT INTO public.picklists (tenant_id, code) VALUES ($1, 'it_new')";
 
@@ -265,6 +290,39 @@ describe("writing (D65): admin.manage_picklists edit and AAL2, through prisma_ap
       const { rowCount } = await app.query("UPDATE public.picklist_values SET status = 'inactive' WHERE id = $1", [sa.pa]);
       expect(rowCount).toBe(0);
     });
+  });
+
+  it("the label tables: an employee is refused, and the admin with AAL1 is refused", async () => {
+    const insertListLabel = "INSERT INTO public.picklist_labels (tenant_id, picklist_id, locale, label) VALUES ($1, $2, 'en-US', 'List')";
+    const insertValueLabel = "INSERT INTO public.picklist_value_labels (tenant_id, value_id, locale, label) VALUES ($1, $2, 'en-US', 'Value')";
+    const updateListLabel = "UPDATE public.picklist_labels SET label = 'Otra' WHERE picklist_id = $1 AND locale = 'es-MX'";
+    const updateValueLabel = "UPDATE public.picklist_value_labels SET label = 'Otro' WHERE value_id = $1 AND locale = 'es-MX'";
+    const refusedBy = async () => {
+      expect(await failure(app, insertListLabel, [a.id, sa.country])).toMatchObject({ code: "42501" });
+      expect(await failure(app, insertValueLabel, [a.id, sa.pa])).toMatchObject({ code: "42501" });
+      expect((await app.query(updateListLabel, [sa.country])).rowCount).toBe(0);
+      expect((await app.query(updateValueLabel, [sa.pa])).rowCount).toBe(0);
+    };
+    await asApp(a.employee, refusedBy);
+    await asApp(a.admin, refusedBy, "aal1");
+    // The same statements pass for the admin with AAL2: the refusal above is the key and AAL, not the SQL.
+    await asApp(a.admin, async () => {
+      expect(await failure(app, insertListLabel, [a.id, sa.country])).toBeNull();
+      expect(await failure(app, insertValueLabel, [a.id, sa.pa])).toBeNull();
+      expect((await app.query(updateListLabel, [sa.country])).rowCount).toBe(1);
+      expect((await app.query(updateValueLabel, [sa.pa])).rowCount).toBe(1);
+    });
+  });
+
+  it("requesting_aal2() is false, not an error, when the claims setting is empty", async () => {
+    await app.query("BEGIN");
+    try {
+      await app.query("SELECT set_config('request.jwt.claims', '', true)");
+      const { rows } = await app.query<{ ok: boolean }>("SELECT public.requesting_aal2() AS ok");
+      expect(rows[0].ok).toBe(false);
+    } finally {
+      await app.query("ROLLBACK");
+    }
   });
 
   it("the admin of tenant A cannot write into tenant B, by tenant_id or by id", async () => {

@@ -7,7 +7,8 @@ import "server-only";
 import { queryErrorMessage } from "@/lib/errors/query-error";
 import { messages } from "@/lib/i18n/es-MX";
 import { createClient } from "@/lib/supabase/server";
-import { labelIn, type PicklistRow } from "./model";
+import { z } from "zod";
+import { PICKLIST_STATUSES, labelIn, type PicklistRow } from "./model";
 import { PICKLIST_SELECT, toPicklistRows } from "./read";
 
 const t = messages.picklistsPage.errors;
@@ -27,27 +28,49 @@ export interface PicklistListRead {
   error: string | null;
 }
 
+/**
+ * The list's columns: the picklist and its names, and of its values only their
+ * ids, to count them. PostgREST's `count` embed needs table-wide SELECT, which
+ * the column grants of D47 deliberately do not give.
+ */
+const LIST_SELECT =
+  "id, code, status, is_system, parent_picklist_id, picklist_labels(locale, label), picklist_values!picklist_values_picklist_fkey(id)";
+
+const listRow = z.object({
+  id: z.string(),
+  code: z.string(),
+  status: z.enum(PICKLIST_STATUSES),
+  is_system: z.boolean(),
+  parent_picklist_id: z.string().nullable(),
+  picklist_labels: z.array(z.object({ locale: z.string(), label: z.string() })),
+  picklist_values: z.array(z.object({ id: z.string() })),
+});
+
 /** Every picklist of the tenant, by name, with its parent's name and its number of values. */
 export async function loadPicklistList(): Promise<PicklistListRead> {
   const supabase = await createClient();
-  const { data, error } = await supabase.from("picklists").select(PICKLIST_SELECT).order("code");
+  const { data, error } = await supabase.from("picklists").select(LIST_SELECT).order("code");
   if (error) return { picklists: [], error: await queryErrorMessage("picklists.list", error, t.loadError) };
-  let rows: PicklistRow[];
-  try {
-    rows = toPicklistRows(data);
-  } catch (parseError) {
-    return { picklists: [], error: await queryErrorMessage("picklists.list_shape", parseError, t.loadError) };
+  const parsed = z.array(listRow).safeParse(data);
+  if (!parsed.success) return { picklists: [], error: await queryErrorMessage("picklists.list_shape", parsed.error, t.loadError) };
+  const rows = parsed.data;
+  const nameOf = new Map(
+    rows.map((r) => [r.id, labelIn(Object.fromEntries(r.picklist_labels.map((l) => [l.locale, l.label])), "es-MX", r.code)]),
+  );
+  const missingParent = rows.find((r) => r.parent_picklist_id && !nameOf.has(r.parent_picklist_id));
+  if (missingParent) {
+    // Every picklist of the tenant is read: a parent that is not among them is not a «no parent».
+    return { picklists: [], error: await queryErrorMessage("picklists.list_parent", new Error(`parent of ${missingParent.code} not read`), t.loadError) };
   }
-  const nameOf = new Map(rows.map((r) => [r.id, labelIn(r.labels, "es-MX", r.code)]));
   const picklists = rows
     .map((r) => ({
       id: r.id,
       code: r.code,
       name: nameOf.get(r.id) ?? r.code,
       status: r.status,
-      isSystem: r.isSystem,
-      parentName: r.parentPicklistId ? (nameOf.get(r.parentPicklistId) ?? null) : null,
-      valueCount: r.values.length,
+      isSystem: r.is_system,
+      parentName: r.parent_picklist_id ? (nameOf.get(r.parent_picklist_id) ?? null) : null,
+      valueCount: r.picklist_values.length,
     }))
     .sort((a, b) => a.name.localeCompare(b.name, "es-MX"));
   return { picklists, error: null };
@@ -80,8 +103,12 @@ export async function loadPicklistDetail(code: string): Promise<PicklistDetailRe
   }
   try {
     const parent = toPicklistRows(parentRead.data)[0] ?? null;
+    if (!parent) {
+      // The picklist names a parent the session cannot read: shown as an error, never as «no parent».
+      return { picklist, parent: null, error: await queryErrorMessage("picklists.detail_parent_missing", new Error(`parent of ${code} not read`), t.loadError) };
+    }
     // Read again with the parent's values, so each child value carries its parent's code.
-    return { picklist: toPicklistRows(data, parent ? [parent] : [])[0] ?? picklist, parent, error: null };
+    return { picklist: toPicklistRows(data, [parent])[0] ?? picklist, parent, error: null };
   } catch (parseError) {
     return { picklist, parent: null, error: await queryErrorMessage("picklists.detail_parent_shape", parseError, t.loadError) };
   }

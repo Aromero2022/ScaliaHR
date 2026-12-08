@@ -9,7 +9,7 @@ import { InputField, SelectField } from "@/components/ui/field";
 import { Table, type Column } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
 import { labelIn } from "@/lib/picklists/labels";
-import type { PicklistRow, PicklistStatus, PicklistValueRow } from "@/lib/picklists/model";
+import type { PicklistField, PicklistRow, PicklistStatus, PicklistValueRow } from "@/lib/picklists/model";
 import {
   createValueAction,
   setValueStatusAction,
@@ -33,6 +33,8 @@ interface Props {
   initialParent: PicklistRow | null;
   /** admin.manage_picklists (edit): without it the picklist is read-only. */
   canEdit: boolean;
+  /** Today in the tenant's time zone (YYYY-MM-DD), from the server (D42): a new value's default start. */
+  today: string;
 }
 
 const es = (value: PicklistValueRow) => labelIn(value.labels, "es-MX", value.externalCode);
@@ -41,7 +43,7 @@ const byOrder = (a: PicklistValueRow, b: PicklistValueRow) => a.sortOrder - b.so
 
 type Editing = { kind: "picklist" } | { kind: "new-value" } | { kind: "value"; value: PicklistValueRow } | null;
 
-export default function PicklistDetail({ initialPicklist, initialParent, canEdit }: Props) {
+export default function PicklistDetail({ initialPicklist, initialParent, canEdit, today }: Props) {
   const [picklist, setPicklist] = useState(initialPicklist);
   const [parent, setParent] = useState(initialParent);
   const [stale, setStale] = useState(false);
@@ -57,7 +59,8 @@ export default function PicklistDetail({ initialPicklist, initialParent, canEdit
     if (editing || deactivating || busy || !focusAfter.current) return;
     const target = focusAfter.current;
     focusAfter.current = null;
-    document.getElementById(target)?.focus();
+    // A stale view hides the actions: the focus goes to the notice that says so, never to the page's body.
+    (document.getElementById(target) ?? document.getElementById("picklist-stale"))?.focus();
   }, [editing, deactivating, busy, picklist, stale]);
 
   /** Shows the picklist as saved, or marks the view stale when it could not be read again. */
@@ -79,7 +82,7 @@ export default function PicklistDetail({ initialPicklist, initialParent, canEdit
     setError(null);
     focusAfter.current = rowActionId(value);
     try {
-      const result = await setValueStatusAction({ valueId: value.id, status: "active" }, picklist.code);
+      const result = await setValueStatusAction({ valueId: value.id, status: "active" });
       if (!result.success) setError(result.error);
       else applySaved(result, p.valueActivated(es(value)));
     } catch {
@@ -98,7 +101,11 @@ export default function PicklistDetail({ initialPicklist, initialParent, canEdit
 
   const columns: Column<PicklistValueRow>[] = [
     { key: "label", header: d.columns.label, className: "px-6 py-4 font-medium text-fg", cell: (v) => es(v) },
-    { key: "labelEn", header: d.columns.labelEn, cell: (v) => v.labels["en-US"] ?? p.noParent },
+    {
+      key: "labelEn",
+      header: d.columns.labelEn,
+      cell: (v) => (v.labels["en-US"] !== undefined ? <span lang="en-US">{v.labels["en-US"]}</span> : d.noLabelEn),
+    },
     { key: "code", header: d.columns.code, cell: (v) => <code className="font-mono text-xs">{v.externalCode}</code> },
     { key: "order", header: d.columns.order, cell: (v) => v.sortOrder },
     {
@@ -148,7 +155,7 @@ export default function PicklistDetail({ initialPicklist, initialParent, canEdit
     <div className="space-y-6">
       {!canEdit && <p className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{p.viewOnly}</p>}
       {stale && (
-        <p role="alert" className="rounded-lg border border-warning-line bg-warning-subtle px-4 py-2 text-sm text-warning-fg">
+        <p id="picklist-stale" tabIndex={-1} role="alert" className="rounded-lg border border-warning-line bg-warning-subtle px-4 py-2 text-sm text-warning-fg">
           {p.errors.viewStale}
         </p>
       )}
@@ -205,22 +212,28 @@ export default function PicklistDetail({ initialPicklist, initialParent, canEdit
         open={editing?.kind === "picklist"}
         picklist={picklist}
         onClose={() => {
+          // The native close event calls this again once the Dialog closed: only the first call counts.
+          if (editing?.kind !== "picklist") return;
           focusAfter.current = "picklist-edit";
           setEditing(null);
         }}
-        onSaved={(result) => {
+        onSaved={(result, savedName) => {
           focusAfter.current = "picklist-edit";
           setEditing(null);
-          applySaved(result, p.updated(name));
+          applySaved(result, p.updated(savedName));
         }}
+        onLost={() => setStale(true)}
       />
       <ValueDialog
         editing={editing?.kind === "value" ? editing.value : editing?.kind === "new-value" ? "new" : null}
         picklist={picklist}
         parent={parent}
+        today={today}
         onClose={() => {
+          // The native close event calls this again once the Dialog closed: only the first call counts.
           if (editing?.kind === "value") focusAfter.current = rowActionId(editing.value);
-          else focusAfter.current = "picklist-add-value";
+          else if (editing?.kind === "new-value") focusAfter.current = "picklist-add-value";
+          else return;
           setEditing(null);
         }}
         onSaved={(result, label, created) => {
@@ -228,10 +241,10 @@ export default function PicklistDetail({ initialPicklist, initialParent, canEdit
           setEditing(null);
           applySaved(result, created ? p.valueCreated(label) : p.valueUpdated(label));
         }}
+        onLost={() => setStale(true)}
       />
       <DeactivateValueDialog
         value={deactivating}
-        code={picklist.code}
         // Cancelled: the Dialog gives the focus back to the Desactivar button that opened it.
         onClose={() => setDeactivating(null)}
         onSaved={(result, value) => {
@@ -239,55 +252,62 @@ export default function PicklistDetail({ initialPicklist, initialParent, canEdit
           setDeactivating(null);
           applySaved(result, p.valueDeactivated(es(value)));
         }}
+        onLost={() => setStale(true)}
       />
     </div>
   );
 }
 
-function FormError({ error }: { error: string | null }) {
-  if (!error) return null;
+/** A refusal that belongs to no field; one that does is shown under its field instead. */
+function FormError({ failure }: { failure: Failure | null }) {
+  if (!failure || failure.field) return null;
   return (
-    <p role="alert" className="rounded-lg border border-danger-line bg-danger-subtle px-4 py-2 text-sm text-danger-fg">
-      {error}
+    <p data-form-error tabIndex={-1} role="alert" className="rounded-lg border border-danger-line bg-danger-subtle px-4 py-2 text-sm text-danger-fg">
+      {failure.error}
     </p>
   );
 }
 
-function DialogButtons({ saving, submit, onClose }: { saving: boolean; submit: string; onClose: () => void }) {
-  return (
-    <div className="flex flex-wrap gap-3 pt-1">
-      <Button type="submit" className="flex-1" loading={saving}>
-        {submit}
-      </Button>
-      <Button variant="secondary" onClick={onClose} disabled={saving}>
-        {messages.common.cancel}
-      </Button>
-    </div>
-  );
-}
+/** The message for one field, when the refusal is that field's. */
+const fieldError = (failure: Failure | null, field: PicklistField) => (failure?.field === field ? failure.error : undefined);
 
-/** Runs an action from a Dialog: its error stays in the Dialog, an unanswered call reads as an error too. */
-function useDialogAction(open: boolean) {
-  const [error, setError] = useState<string | null>(null);
+type Failure = { error: string; field?: PicklistField };
+
+/**
+ * Runs an action from a Dialog. A refusal stays in the Dialog, under its field
+ * when it has one, and the focus goes to that field (or to the message), so a
+ * keyboard or screen reader user lands on what to fix (WCAG 3.3.1). A call
+ * that does not answer may have saved: the view is marked stale (`onLost`).
+ */
+function useDialogAction(open: boolean, onLost: () => void) {
+  const [failure, setFailure] = useState<Failure | null>(null);
   const [saving, setSaving] = useState(false);
+  const formRef = useRef<HTMLFormElement & HTMLDivElement>(null);
   useEffect(() => {
-    if (open) setError(null);
+    if (open) setFailure(null);
   }, [open]);
+  useEffect(() => {
+    if (!failure || saving) return;
+    const form = formRef.current;
+    const field = failure.field ? form?.querySelector<HTMLElement>(`[name="${failure.field}"]`) : null;
+    (field ?? form?.querySelector<HTMLElement>("[data-form-error]"))?.focus();
+  }, [failure, saving]);
   async function run(call: () => Promise<PicklistActionResult>, onSaved: (result: Extract<PicklistActionResult, { success: true }>) => void) {
     if (saving) return;
     setSaving(true);
-    setError(null);
+    setFailure(null);
     try {
       const result = await call();
-      if (!result.success) setError(result.error);
+      if (!result.success) setFailure(result.field ? { error: result.error, field: result.field } : { error: result.error });
       else onSaved(result);
     } catch {
-      setError(p.errors.saveError);
+      onLost();
+      setFailure({ error: p.errors.viewStale });
     } finally {
       setSaving(false);
     }
   }
-  return { error, saving, run };
+  return { failure, saving, run, formRef };
 }
 
 function PicklistDialog({
@@ -295,44 +315,51 @@ function PicklistDialog({
   picklist,
   onClose,
   onSaved,
+  onLost,
 }: {
   open: boolean;
   picklist: PicklistRow;
   onClose: () => void;
-  onSaved: (result: Extract<PicklistActionResult, { success: true }>) => void;
+  onSaved: (result: Extract<PicklistActionResult, { success: true }>, name: string) => void;
+  onLost: () => void;
 }) {
-  const { error, saving, run } = useDialogAction(open);
+  const { failure, saving, run, formRef } = useDialogAction(open, onLost);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
+    const labelEs = String(data.get("labelEs") ?? "");
     void run(
       () =>
-        updatePicklistAction(
-          {
-            picklistId: picklist.id,
-            labels: { "es-MX": String(data.get("labelEs") ?? ""), "en-US": String(data.get("labelEn") ?? "") },
-            status: (data.get("status") as PicklistStatus | null) ?? picklist.status,
-          },
-          picklist.code,
-        ),
-      onSaved,
+        updatePicklistAction({
+          picklistId: picklist.id,
+          labels: { "es-MX": labelEs, "en-US": String(data.get("labelEn") ?? "") },
+          status: (data.get("status") as PicklistStatus | null) ?? picklist.status,
+        }),
+      (result) => onSaved(result, labelEs.trim()),
     );
   }
 
   return (
     <Dialog open={open} onClose={onClose} title={d.edit} busy={saving}>
-      <form onSubmit={submit} className="space-y-5" noValidate>
-        <InputField name="labelEs" label={f.labelEs} required maxLength={200} defaultValue={picklist.labels["es-MX"] ?? ""} />
-        <InputField name="labelEn" label={f.labelEn} maxLength={200} defaultValue={picklist.labels["en-US"] ?? ""} />
+      <form ref={formRef} onSubmit={submit} className="space-y-5" noValidate>
+        <InputField name="labelEs" label={f.labelEs} required maxLength={200} defaultValue={picklist.labels["es-MX"] ?? ""} error={fieldError(failure, "labelEs")} />
+        <InputField name="labelEn" label={f.labelEn} lang="en-US" maxLength={200} defaultValue={picklist.labels["en-US"] ?? ""} error={fieldError(failure, "labelEn")} />
         {!picklist.isSystem && (
           <SelectField name="status" label={f.status} defaultValue={picklist.status}>
             <option value="active">{p.statuses.active}</option>
             <option value="inactive">{p.statuses.inactive}</option>
           </SelectField>
         )}
-        <FormError error={error} />
-        <DialogButtons saving={saving} submit={f.save} onClose={onClose} />
+        <FormError failure={failure} />
+        <div className="flex flex-wrap gap-3 pt-1">
+          <Button type="submit" className="flex-1" loading={saving}>
+            {f.save}
+          </Button>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>
+            {messages.common.cancel}
+          </Button>
+        </div>
       </form>
     </Dialog>
   );
@@ -342,21 +369,24 @@ function ValueDialog({
   editing,
   picklist,
   parent,
+  today,
   onClose,
   onSaved,
+  onLost,
 }: {
   editing: PicklistValueRow | "new" | null;
   picklist: PicklistRow;
   parent: PicklistRow | null;
+  today: string;
   onClose: () => void;
   onSaved: (result: Extract<PicklistActionResult, { success: true }>, label: string, created: boolean) => void;
+  onLost: () => void;
 }) {
   const open = editing !== null;
   const value = editing === "new" ? null : editing;
-  const { error, saving, run } = useDialogAction(open);
+  const { failure, saving, run, formRef } = useDialogAction(open, onLost);
   const locked = value?.isLocked === true;
   const nextOrder = picklist.values.reduce((max, v) => Math.max(max, v.sortOrder), 0) + 10;
-  const today = new Date().toISOString().slice(0, 10);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -364,7 +394,8 @@ function ValueDialog({
     const labelEs = String(data.get("labelEs") ?? "");
     const fields = {
       labels: { "es-MX": labelEs, "en-US": String(data.get("labelEn") ?? "") },
-      sortOrder: Number(data.get("sortOrder")),
+      // A blank order is NaN, which zod refuses; Number("") would be 0.
+      sortOrder: String(data.get("sortOrder") ?? "").trim() === "" ? Number.NaN : Number(data.get("sortOrder")),
       effectiveStart: String(data.get("effectiveStart") ?? ""),
       effectiveEnd: String(data.get("effectiveEnd") ?? "") || null,
       parentValueId: picklist.parentPicklistId ? String(data.get("parentValueId") ?? "") || null : null,
@@ -372,22 +403,43 @@ function ValueDialog({
     void run(
       () =>
         value
-          ? updateValueAction({ valueId: value.id, ...fields }, picklist.code)
-          : createValueAction({ picklistId: picklist.id, externalCode: String(data.get("externalCode") ?? ""), ...fields }, picklist.code),
+          ? updateValueAction({ valueId: value.id, ...fields })
+          : createValueAction({ picklistId: picklist.id, externalCode: String(data.get("externalCode") ?? ""), ...fields }),
       (result) => onSaved(result, labelEs.trim(), value === null),
     );
   }
 
   return (
     <Dialog open={open} onClose={onClose} title={value ? d.editValue(es(value)) : d.addValue} busy={saving}>
-      <form onSubmit={submit} className="space-y-5" noValidate>
+      <form ref={formRef} onSubmit={submit} className="space-y-5" noValidate>
         {locked && <p className="text-sm text-fg-muted">{f.lockedHint}</p>}
-        {!value && <InputField name="externalCode" label={f.valueCode} hint={f.valueCodeHint} required autoComplete="off" spellCheck={false} />}
-        <InputField name="labelEs" label={f.valueLabelEs} required maxLength={200} defaultValue={value?.labels["es-MX"] ?? ""} />
-        <InputField name="labelEn" label={f.valueLabelEn} maxLength={200} defaultValue={value?.labels["en-US"] ?? ""} />
-        <InputField name="sortOrder" label={f.order} type="number" inputMode="numeric" min={0} max={100000} step={1} required defaultValue={value?.sortOrder ?? nextOrder} />
+        {!value && (
+          <InputField
+            name="externalCode"
+            label={f.valueCode}
+            hint={f.valueCodeHint}
+            required
+            autoComplete="off"
+            spellCheck={false}
+            error={fieldError(failure, "externalCode")}
+          />
+        )}
+        <InputField name="labelEs" label={f.valueLabelEs} required maxLength={200} defaultValue={value?.labels["es-MX"] ?? ""} error={fieldError(failure, "labelEs")} />
+        <InputField name="labelEn" label={f.valueLabelEn} lang="en-US" maxLength={200} defaultValue={value?.labels["en-US"] ?? ""} error={fieldError(failure, "labelEn")} />
+        <InputField
+          name="sortOrder"
+          label={f.order}
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={100000}
+          step={1}
+          required
+          defaultValue={value?.sortOrder ?? nextOrder}
+          error={fieldError(failure, "sortOrder")}
+        />
         {picklist.parentPicklistId && (
-          <SelectField name="parentValueId" label={f.parentValue} required defaultValue={value?.parentValueId ?? ""}>
+          <SelectField name="parentValueId" label={f.parentValue} required defaultValue={value?.parentValueId ?? ""} error={fieldError(failure, "parentValueId")}>
             <option value="">{f.parentValueChoose}</option>
             {[...(parent?.values ?? [])]
               .sort((a, b) => a.sortOrder - b.sortOrder)
@@ -399,10 +451,33 @@ function ValueDialog({
           </SelectField>
         )}
         {/* A locked value's validity is the system's: it is sent as it is and shown read-only. */}
-        <InputField name="effectiveStart" label={f.start} type="date" required readOnly={locked} defaultValue={value?.effectiveStart ?? today} />
-        <InputField name="effectiveEnd" label={f.end} hint={f.endHint} type="date" readOnly={locked} defaultValue={value?.effectiveEnd ?? ""} />
-        <FormError error={error} />
-        <DialogButtons saving={saving} submit={value ? f.save : f.addSubmit} onClose={onClose} />
+        <InputField
+          name="effectiveStart"
+          label={f.start}
+          type="date"
+          required
+          readOnly={locked}
+          defaultValue={value?.effectiveStart ?? today}
+          error={fieldError(failure, "effectiveStart")}
+        />
+        <InputField
+          name="effectiveEnd"
+          label={f.end}
+          hint={f.endHint}
+          type="date"
+          readOnly={locked}
+          defaultValue={value?.effectiveEnd ?? ""}
+          error={fieldError(failure, "effectiveEnd")}
+        />
+        <FormError failure={failure} />
+        <div className="flex flex-wrap gap-3 pt-1">
+          <Button type="submit" className="flex-1" loading={saving}>
+            {value ? f.save : f.addSubmit}
+          </Button>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>
+            {messages.common.cancel}
+          </Button>
+        </div>
       </form>
     </Dialog>
   );
@@ -410,29 +485,29 @@ function ValueDialog({
 
 function DeactivateValueDialog({
   value,
-  code,
   onClose,
   onSaved,
+  onLost,
 }: {
   value: PicklistValueRow | null;
-  code: string;
   onClose: () => void;
   onSaved: (result: Extract<PicklistActionResult, { success: true }>, value: PicklistValueRow) => void;
+  onLost: () => void;
 }) {
   const dd = p.deactivateDialog;
-  const { error, saving, run } = useDialogAction(value !== null);
+  const { failure, saving, run, formRef } = useDialogAction(value !== null, onLost);
 
   return (
     <Dialog open={value !== null} onClose={onClose} title={value ? dd.title(es(value)) : dd.submit} busy={saving}>
-      <div className="space-y-5">
+      <div ref={formRef} className="space-y-5">
         <p className="text-sm text-fg-muted">{dd.body}</p>
-        <FormError error={error} />
+        <FormError failure={failure} />
         <div className="flex flex-wrap gap-3 pt-1">
           <Button
             variant="danger"
             className="flex-1"
             loading={saving}
-            onClick={() => value && void run(() => setValueStatusAction({ valueId: value.id, status: "inactive" }, code), (r) => onSaved(r, value))}
+            onClick={() => value && void run(() => setValueStatusAction({ valueId: value.id, status: "inactive" }), (r) => onSaved(r, value))}
           >
             {dd.submit}
           </Button>

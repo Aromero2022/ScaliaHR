@@ -5,10 +5,12 @@ import PicklistDetail from "@/components/picklist-detail";
 import { LoadError } from "@/components/ui/load-error";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { can } from "@/lib/authz/can";
+import { calendarDateIn } from "@/lib/format/dates";
 import { messages } from "@/lib/i18n/es-MX";
 import { loadPicklistDetail } from "@/lib/picklists/admin-view";
 import { PICKLIST_CODE, labelIn } from "@/lib/picklists/model";
 import { requireAuth } from "@/lib/supabase/claims";
+import { getTenantTimeZone } from "@/lib/tenant/get-tenant-time-zone";
 
 // D65 (Phase 11, PR 4a): one picklist and its values. Same guard as the list:
 // admin.manage_picklists, view or edit, or a 404; an unknown code is a 404 too.
@@ -28,7 +30,9 @@ export default async function PicklistDetailPage({ params }: { params: Promise<{
 
   const { code } = await params;
   if (!PICKLIST_CODE.test(code)) notFound();
-  const { picklist, parent, error } = await loadPicklistDetail(code);
+  const [{ picklist, parent, error }, { timeZone }] = await Promise.all([loadPicklistDetail(code), getTenantTimeZone(claims.tenantId)]);
+  // A new value starts today by default: the tenant's day, not the browser's nor UTC's (D42).
+  const today = calendarDateIn(timeZone);
   if (!error && !picklist) notFound();
   const p = messages.picklistsPage;
   const name = picklist ? labelIn(picklist.labels, "es-MX", picklist.code) : p.current;
@@ -52,7 +56,7 @@ export default async function PicklistDetailPage({ params }: { params: Promise<{
       {error || !picklist ? (
         <LoadError message={error ?? p.errors.loadError} />
       ) : (
-        <PicklistDetail initialPicklist={picklist} initialParent={parent} canEdit={edit.allowed} />
+        <PicklistDetail key={picklist.code} initialPicklist={picklist} initialParent={parent} canEdit={edit.allowed} today={today} />
       )}
     </div>
   );

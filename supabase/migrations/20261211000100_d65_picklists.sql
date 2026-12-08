@@ -38,7 +38,9 @@ LANGUAGE sql
 STABLE
 SET search_path = ''
 AS $$
-  SELECT coalesce(current_setting('request.jwt.claims', true)::json ->> 'aal', '') = 'aal2';
+  -- NULLIF: a pooled connection can hold the setting as '' after a transaction
+  -- that set it; '' is no claims (false), not a JSON error.
+  SELECT coalesce(nullif(current_setting('request.jwt.claims', true), '')::json ->> 'aal', '') = 'aal2';
 $$;
 
 REVOKE ALL ON FUNCTION public.requesting_aal2() FROM PUBLIC, anon, authenticated, service_role, prisma_app;

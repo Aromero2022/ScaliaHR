@@ -530,6 +530,8 @@ export const messages = {
     open: (name: string) => `Abrir ${name}`,
     noParent: "—",
     valuesCount: (n: number) => (n === 1 ? "1 valor" : `${n} valores`),
+    /** Said by the status region when the filter changes the list. */
+    listCount: (n: number) => (n === 0 ? "Ninguna picklist con este estado." : n === 1 ? "1 picklist." : `${n} picklists.`),
     locales: { "es-MX": "Español (México)", "en-US": "Inglés (EE. UU.)" },
     detail: {
       code: "Código",
@@ -549,9 +551,10 @@ export const messages = {
       deactivateValue: (label: string) => `Desactivar ${label}`,
       locked: "Bloqueado: el sistema usa este código.",
       openEnded: "Sin fin",
+      noLabelEn: "Sin etiqueta en inglés",
       columns: {
-        label: "Etiqueta (es-MX)",
-        labelEn: "Etiqueta (en-US)",
+        label: "Etiqueta en español (México)",
+        labelEn: "Etiqueta en inglés (EE. UU.)",
         code: "Código",
         order: "Orden",
         status: "Estado",

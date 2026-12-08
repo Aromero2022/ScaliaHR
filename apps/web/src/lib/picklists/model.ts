@@ -84,13 +84,14 @@ const uuid = z.guid({ message: t.invalidInput });
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: t.invalidDate }).refine((s) => !Number.isNaN(Date.parse(`${s}T00:00:00Z`)), { message: t.invalidDate });
 // A label is plain text: 1–200 characters, no control characters (the database's CHECK too).
 const label = z.string().trim().min(1, { message: t.labelRequired }).max(200, { message: t.labelTooLong }).regex(/^[^\u0000-\u001f\u007f]*$/, { message: t.labelInvalid });
-const optionalLabel = z.union([label, z.literal("").transform(() => undefined)]).optional();
+// An empty or blank optional label is no label; anything else is checked as a label, with its own message.
+const optionalLabel = z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? undefined : v), label.optional());
 
 export const PICKLIST_CODE = /^[a-z][a-z0-9_]{1,62}$/;
 /** The strict format of a new external code (legacy codes of 4b may differ; the database only bounds them). */
 export const VALUE_CODE = /^[A-Z0-9][A-Z0-9_-]{0,63}$/;
 
-const labelsInput = z.object({ "es-MX": label, "en-US": optionalLabel }).strict();
+const labelsInput = z.object({ "es-MX": label, "en-US": optionalLabel } satisfies Record<PicklistLocale, z.ZodType>).strict();
 
 export const CreatePicklist = z
   .object({
@@ -132,7 +133,36 @@ export type CreateValueInput = z.infer<typeof CreateValue>;
 export type UpdateValueInput = z.infer<typeof UpdateValue>;
 export type SetValueStatusInput = z.infer<typeof SetValueStatus>;
 
-/** The first message of a failed parse, for the person. */
-export function picklistInputError(error: z.ZodError): string {
-  return error.issues[0]?.message ?? t.invalidInput;
+/** The form field a refusal belongs to, so the Dialog ties its message to that field (WCAG 3.3.1). */
+export type PicklistField =
+  | "code"
+  | "externalCode"
+  | "labelEs"
+  | "labelEn"
+  | "sortOrder"
+  | "effectiveStart"
+  | "effectiveEnd"
+  | "parentValueId"
+  | "parentPicklistId";
+
+const FIELD_BY_PATH: Record<string, PicklistField> = {
+  code: "code",
+  externalCode: "externalCode",
+  "labels.es-MX": "labelEs",
+  "labels.en-US": "labelEn",
+  sortOrder: "sortOrder",
+  effectiveStart: "effectiveStart",
+  effectiveEnd: "effectiveEnd",
+  parentValueId: "parentValueId",
+  parentPicklistId: "parentPicklistId",
+};
+
+/** The first message of a failed parse, for the person, with the field it belongs to when there is one. */
+export function picklistInputError(error: z.ZodError): { error: string; field?: PicklistField } {
+  const issue = error.issues[0];
+  if (!issue) return { error: t.invalidInput };
+  const field = FIELD_BY_PATH[issue.path.join(".")];
+  // Zod's messages here are this module's own texts (t.*), never a library's.
+  const text: string = issue.message;
+  return field ? { error: text, field } : { error: text };
 }

@@ -37,7 +37,8 @@ const { messages } = await import("@/lib/i18n/es-MX");
 const { prisma } = await import("@/lib/db/tenant-client");
 
 const t = messages.picklistsPage.errors;
-const refused = (text: string) => ({ success: false, error: `${text} Código: req-picklists` });
+/** A refusal as the action answers it: the text with the request id, and the form field it belongs to when there is one. */
+const refused = (text: string, field?: string) => ({ success: false, error: `${text} Código: req-picklists`, ...(field ? { field } : {}) });
 
 const db = new pg.Client({ connectionString: env.dbUrl });
 await db.connect();
@@ -141,15 +142,15 @@ describe("Picklist Center: the writes (D65, PR 4a)", () => {
 
   it("adds values, a child's under its parent, and returns the picklist as saved", async () => {
     signIn(a, a.admin);
-    const red = await actions.createValueAction(value(country, "RED", "Rojo"), "colors");
+    const red = await actions.createValueAction(value(country, "RED", "Rojo"));
     expect(red.success).toBe(true);
-    const blue = await actions.createValueAction(value(country, "BLUE", "Azul", { sortOrder: 20 }), "colors");
+    const blue = await actions.createValueAction(value(country, "BLUE", "Azul", { sortOrder: 20 }));
     expect(blue.success).toBe(true);
     if (!blue.success) return;
     expect(blue.data.detail?.picklist.values.map((v) => v.externalCode).sort()).toEqual(["BLUE", "RED"]);
 
     const redId = await valueId(a.id, "RED");
-    const dark = await actions.createValueAction(value(state, "DARK-RED", "Rojo oscuro", { parentValueId: redId }), "shades");
+    const dark = await actions.createValueAction(value(state, "DARK-RED", "Rojo oscuro", { parentValueId: redId }));
     expect(dark.success).toBe(true);
     if (!dark.success) return;
     expect(dark.data.detail?.picklist.values[0]).toMatchObject({ externalCode: "DARK-RED", parentValueId: redId, parentCode: "RED" });
@@ -158,22 +159,36 @@ describe("Picklist Center: the writes (D65, PR 4a)", () => {
 
   it("answers the cascade's guard in Spanish: a child value needs its parent", async () => {
     signIn(a, a.admin);
-    expect(await actions.createValueAction(value(state, "LIGHT", "Claro"), "shades")).toEqual(refused(t["picklist.parent_required"]));
-    expect(await actions.createValueAction(value(country, "RED", "Otro rojo"), "colors")).toEqual(refused(t.duplicateValue));
-    expect(await actions.createPicklistAction({ code: "colors", labels: labels("Otra"), parentPicklistId: null })).toEqual(refused(t.duplicatePicklist));
+    expect(await actions.createValueAction(value(state, "LIGHT", "Claro"))).toEqual(refused(t["picklist.parent_required"], "parentValueId"));
+    expect(await actions.createValueAction(value(country, "RED", "Otro rojo"))).toEqual(refused(t.duplicateValue, "externalCode"));
+    expect(await actions.createPicklistAction({ code: "colors", labels: labels("Otra"), parentPicklistId: null })).toEqual(refused(t.duplicatePicklist, "code"));
   });
 
   it("refuses an invalid input with zod before anything else", async () => {
     signIn(a, a.admin);
-    expect(await actions.createValueAction(value(country, "lower", "x"), "colors")).toEqual({ success: false, error: t.invalidValueCode });
-    expect(await actions.createValueAction(value(country, "OK", "x", { effectiveEnd: "2019-01-01" }), "colors")).toEqual({
+    expect(await actions.createValueAction(value(country, "lower", "x"))).toEqual({ success: false, error: t.invalidValueCode, field: "externalCode" });
+    expect(await actions.createValueAction(value(country, "OK", "x", { effectiveEnd: "2019-01-01" }))).toEqual({
       success: false,
       error: t.invalidWindow,
+      field: "effectiveEnd",
     });
-    expect(await actions.createValueAction(value(country, "OK", "a\u0007b"), "colors")).toEqual({ success: false, error: t.labelInvalid });
+    expect(await actions.createValueAction(value(country, "OK", "a\u0007b"))).toEqual({ success: false, error: t.labelInvalid, field: "labelEs" });
+    // An optional label is checked as a label too, with its own message: blank is no label, too long is refused.
+    expect(await actions.createValueAction(value(country, "OK", "x", { labels: { "es-MX": "x", "en-US": "y".repeat(201) } }))).toEqual({
+      success: false,
+      error: t.labelTooLong,
+      field: "labelEn",
+    });
+    // A blank order is refused, not saved as 0.
+    expect(await actions.createValueAction(value(country, "OK", "x", { sortOrder: Number.NaN }))).toEqual({
+      success: false,
+      error: t.invalidSortOrder,
+      field: "sortOrder",
+    });
     expect(await actions.createPicklistAction({ code: "Bad Code", labels: labels("x"), parentPicklistId: null })).toEqual({
       success: false,
       error: t.invalidPicklistCode,
+      field: "code",
     });
   });
 
@@ -182,7 +197,6 @@ describe("Picklist Center: the writes (D65, PR 4a)", () => {
     const redId = await valueId(a.id, "RED");
     const updated = await actions.updateValueAction(
       { valueId: redId, labels: labels("Rojo vivo", "Bright red"), sortOrder: 5, effectiveStart: "2020-01-01", effectiveEnd: "2030-12-31", parentValueId: null },
-      "colors",
     );
     expect(updated).toMatchObject({ success: true, data: { changed: true } });
     const entry = (await audits(a.id)).filter((e) => e.action === "PICKLIST_VALUE_UPDATED").at(-1);
@@ -198,7 +212,6 @@ describe("Picklist Center: the writes (D65, PR 4a)", () => {
     const before = (await audits(a.id)).length;
     const same = await actions.updateValueAction(
       { valueId: redId, labels: labels("Rojo vivo", "Bright red"), sortOrder: 5, effectiveStart: "2020-01-01", effectiveEnd: "2030-12-31", parentValueId: null },
-      "colors",
     );
     expect(same).toMatchObject({ success: true, data: { changed: false } });
     expect(await audits(a.id)).toHaveLength(before);
@@ -206,16 +219,15 @@ describe("Picklist Center: the writes (D65, PR 4a)", () => {
     expect(
       await actions.updateValueAction(
         { valueId: redId, labels: labels("Rojo vivo"), sortOrder: 5, effectiveStart: "2020-01-01", effectiveEnd: "2030-12-31", parentValueId: null },
-        "colors",
       ),
-    ).toEqual(refused(t.labelCannotClear));
+    ).toEqual(refused(t.labelCannotClear, "labelEn"));
   });
 
   it("deactivates and activates a value, each with its own audit entry", async () => {
     signIn(a, a.admin);
     const blueId = await valueId(a.id, "BLUE");
-    expect(await actions.setValueStatusAction({ valueId: blueId, status: "inactive" }, "colors")).toMatchObject({ success: true, data: { changed: true } });
-    expect(await actions.setValueStatusAction({ valueId: blueId, status: "active" }, "colors")).toMatchObject({ success: true, data: { changed: true } });
+    expect(await actions.setValueStatusAction({ valueId: blueId, status: "inactive" })).toMatchObject({ success: true, data: { changed: true } });
+    expect(await actions.setValueStatusAction({ valueId: blueId, status: "active" })).toMatchObject({ success: true, data: { changed: true } });
     const entries = (await audits(a.id)).filter((e) => e.entity_id === blueId).map((e) => [e.action, e.diff.status]);
     expect(entries.slice(-2)).toEqual([
       ["PICKLIST_VALUE_DEACTIVATED", { old: "active", new: "inactive" }],
@@ -225,7 +237,7 @@ describe("Picklist Center: the writes (D65, PR 4a)", () => {
 
   it("renames and deactivates a customer picklist, audited; a system picklist is never deactivated", async () => {
     signIn(a, a.admin);
-    const result = await actions.updatePicklistAction({ picklistId: state, labels: labels("Tonalidades"), status: "inactive" }, "shades");
+    const result = await actions.updatePicklistAction({ picklistId: state, labels: labels("Tonalidades"), status: "inactive" });
     expect(result).toMatchObject({ success: true, data: { changed: true } });
     const entry = (await audits(a.id)).filter((e) => e.action === "PICKLIST_UPDATED").at(-1);
     expect(entry?.diff).toEqual({
@@ -240,11 +252,11 @@ describe("Picklist Center: the writes (D65, PR 4a)", () => {
     ).rows[0].id;
     await db.query("INSERT INTO public.picklist_labels (tenant_id, picklist_id, locale, label) VALUES ($1, $2, 'es-MX', 'Del sistema')", [a.id, sys]);
     await db.query("COMMIT");
-    expect(await actions.updatePicklistAction({ picklistId: sys, labels: labels("Del sistema"), status: "inactive" }, "it_system")).toEqual(
+    expect(await actions.updatePicklistAction({ picklistId: sys, labels: labels("Del sistema"), status: "inactive" })).toEqual(
       refused(t["picklist.system_active"]),
     );
     // Its name, though, the tenant can change.
-    expect(await actions.updatePicklistAction({ picklistId: sys, labels: labels("Sistema"), status: "active" }, "it_system")).toMatchObject({ success: true });
+    expect(await actions.updatePicklistAction({ picklistId: sys, labels: labels("Sistema"), status: "active" })).toMatchObject({ success: true });
   });
 
   it("refuses a locked value's status (decision 12) with the guard's text", async () => {
@@ -258,7 +270,7 @@ describe("Picklist Center: the writes (D65, PR 4a)", () => {
     ).rows[0].id;
     await db.query("INSERT INTO public.picklist_value_labels (tenant_id, value_id, locale, label) VALUES ($1, $2, 'es-MX', 'Bloqueado')", [a.id, locked]);
     await db.query("COMMIT");
-    expect(await actions.setValueStatusAction({ valueId: locked, status: "inactive" }, "colors")).toEqual(refused(t["picklist.value_locked"]));
+    expect(await actions.setValueStatusAction({ valueId: locked, status: "inactive" })).toEqual(refused(t["picklist.value_locked"]));
     const { rows } = await db.query("SELECT status FROM public.picklist_values WHERE id = $1", [locked]);
     expect(rows[0].status).toBe("active");
   });
@@ -267,9 +279,9 @@ describe("Picklist Center: the writes (D65, PR 4a)", () => {
     const before = (await audits(a.id)).length;
     const redId = await valueId(a.id, "RED");
     signIn(a, a.admin, "aal1");
-    expect(await actions.setValueStatusAction({ valueId: redId, status: "inactive" }, "colors")).toEqual({ success: false, error: t.needsMfa });
+    expect(await actions.setValueStatusAction({ valueId: redId, status: "inactive" })).toEqual({ success: false, error: t.needsMfa });
     signIn(a, a.employee);
-    expect(await actions.setValueStatusAction({ valueId: redId, status: "inactive" }, "colors")).toEqual({ success: false, error: t.noPermission });
+    expect(await actions.setValueStatusAction({ valueId: redId, status: "inactive" })).toEqual({ success: false, error: t.noPermission });
     signIn(a, a.manager);
     expect(await actions.createPicklistAction({ code: "manager_list", labels: labels("x"), parentPicklistId: null })).toEqual({
       success: false,
@@ -283,11 +295,10 @@ describe("Picklist Center: the writes (D65, PR 4a)", () => {
   it("the admin of another tenant cannot reach this tenant's values: not found, nothing changed, nothing audited", async () => {
     signIn(b, b.admin);
     const redId = await valueId(a.id, "RED");
-    expect(await actions.setValueStatusAction({ valueId: redId, status: "inactive" }, "colors")).toEqual(refused(t.notFound));
+    expect(await actions.setValueStatusAction({ valueId: redId, status: "inactive" })).toEqual(refused(t.notFound));
     expect(
       await actions.updateValueAction(
         { valueId: redId, labels: labels("Robado"), sortOrder: 1, effectiveStart: "2020-01-01", effectiveEnd: null, parentValueId: null },
-        "colors",
       ),
     ).toEqual(refused(t.notFound));
     // A child value of b under a's parent: the composite key refuses it.
@@ -304,7 +315,7 @@ describe("Picklist Center: the reads (D65, PR 4a)", () => {
     signIn(a, a.employee);
     const blueId = await valueId(a.id, "BLUE");
     signIn(a, a.admin);
-    await actions.setValueStatusAction({ valueId: blueId, status: "inactive" }, "colors");
+    await actions.setValueStatusAction({ valueId: blueId, status: "inactive" });
     signIn(a, a.employee);
 
     const today = await getPicklistOptions(["colors", "shades", "missing"], "2026-12-07");
@@ -347,5 +358,53 @@ describe("Picklist Center: the reads (D65, PR 4a)", () => {
     expect(list.error).toBeNull();
     expect(list.picklists.find((p) => p.code === "shades")).toMatchObject({ name: "Tonalidades", parentName: "Colores", valueCount: 1, status: "inactive" });
     expect(list.picklists.find((p) => p.code === "colors")).toMatchObject({ isSystem: false, valueCount: 3, status: "active" });
+  });
+});
+
+describe("Picklist Center: the library's own guarantees, called without the action (D65, PR 4a)", () => {
+  const lib = () => import("@/lib/picklists/admin");
+  const scopeOf = (tenant: TestTenant, user: TestUser) => ({ userId: user.authId, tenantId: tenant.id, aal: "aal2" as const });
+
+  it("a write and its audit entry commit together: a value without es-MX leaves neither", async () => {
+    const { createValue } = await lib();
+    const before = (await audits(a.id)).length;
+    const result = await createValue(scopeOf(a, a.admin), {
+      picklistId: country,
+      externalCode: "NO-ES",
+      // Past the type on purpose: the database's deferred es-MX check is what is tried here.
+      labels: { "en-US": "No Spanish" } as unknown as { "es-MX": string },
+      sortOrder: 1,
+      effectiveStart: "2020-01-01",
+      effectiveEnd: null,
+      parentValueId: null,
+    });
+    expect(result).toEqual(refused(t.labelRequired, "labelEs"));
+    const { rows } = await db.query("SELECT 1 FROM public.picklist_values WHERE tenant_id = $1 AND external_code = 'NO-ES'", [a.id]);
+    expect(rows).toEqual([]);
+    expect(await audits(a.id)).toHaveLength(before);
+  });
+
+  it("the database refuses a scope without the key, or without AAL2, and nothing is written or audited", async () => {
+    const { createValue, updateValue, setValueStatus } = await lib();
+    const redId = await valueId(a.id, "RED");
+    const { rows: before } = await db.query("SELECT sort_order, status FROM public.picklist_values WHERE id = $1", [redId]);
+    const auditsBefore = (await audits(a.id)).length;
+    const lost = [
+      scopeOf(a, a.employee),
+      // A caller that lies about AAL2 in the type: RLS reads the claims asSession sets, not the type.
+      { ...scopeOf(a, a.admin), aal: "aal1" } as unknown as ReturnType<typeof scopeOf>,
+    ];
+    for (const scope of lost) {
+      // The value is readable (every member reads the tenant's picklists); the UPDATE's policy hides it: no permission.
+      expect(await setValueStatus(scope, { valueId: redId, status: "inactive" })).toEqual(refused(t.noPermission));
+      expect(
+        await updateValue(scope, { valueId: redId, labels: labels("Rojo vivo", "Bright red"), sortOrder: 99, effectiveStart: "2020-01-01", effectiveEnd: "2030-12-31", parentValueId: null }),
+      ).toEqual(refused(t.noPermission));
+      expect(await createValue(scope, value(country, "LOST", "Perdido"))).toEqual(refused(t.noPermission));
+    }
+    const { rows: after } = await db.query("SELECT sort_order, status FROM public.picklist_values WHERE id = $1", [redId]);
+    expect(after).toEqual(before);
+    expect(await db.query("SELECT 1 FROM public.picklist_values WHERE tenant_id = $1 AND external_code = 'LOST'", [a.id]).then((r) => r.rows)).toEqual([]);
+    expect(await audits(a.id)).toHaveLength(auditsBefore);
   });
 });
