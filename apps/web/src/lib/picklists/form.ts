@@ -43,15 +43,30 @@ export const EC_PICKLIST_CODES = [
  * record's current code first when it is not among them (a value since
  * deactivated, or a legacy text), labelled as the earlier value, so saving
  * it unchanged keeps it (the database never re-checks an unchanged code).
+ *
+ * `chosen`, the code the person picked, stays listed when a new date leaves it
+ * out, marked as not valid then: the select keeps it instead of falling back
+ * to blank without a word, and saving it gets the database's refusal on that
+ * field.
  */
-export function choicesOn(values: readonly FormPicklistValue[] | undefined, date: string, current?: CurrentCode | null): FormChoice[] {
+export function choicesOn(
+  values: readonly FormPicklistValue[] | undefined,
+  date: string,
+  current?: CurrentCode | null,
+  chosen?: string,
+): FormChoice[] {
   const offered = (values ?? [])
     .filter((v) => v.start <= date && (v.end === null || date <= v.end))
     .map((v) => ({ code: v.code, label: v.label }));
+  const kept: FormChoice[] = [];
   if (current && !offered.some((o) => o.code === current.code)) {
-    return [{ code: current.code, label: messages.picklistFields.previousValue(current.label) }, ...offered];
+    kept.push({ code: current.code, label: messages.picklistFields.previousValue(current.label) });
   }
-  return offered;
+  if (chosen && chosen !== current?.code && !offered.some((o) => o.code === chosen)) {
+    const value = values?.find((v) => v.code === chosen);
+    if (value) kept.push({ code: chosen, label: messages.picklistFields.notValidOnDate(value.label) });
+  }
+  return [...kept, ...offered];
 }
 
 /**

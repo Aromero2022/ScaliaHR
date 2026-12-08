@@ -95,13 +95,16 @@ function ActionForm({
   const onDate = (value: string) => {
     if (/^\d{4}-\d{2}-\d{2}$/.test(value)) setDate(value);
   };
+  // What the person picked in each list, kept listed if a new date leaves it out (choicesOn).
+  const [chosen, setChosen] = useState<Record<string, string>>({});
   const list = (name: string, label: string, picklist: string, selected?: CurrentCode, extra: { required?: boolean; defaultCode?: string } = {}) => (
     <PicklistSelect
       name={name}
       label={label}
-      choices={choicesOn(picklists[picklist], date, selected)}
+      choices={choicesOn(picklists[picklist], date, selected, chosen[name])}
       required={extra.required}
       defaultValue={selected?.code ?? extra.defaultCode}
+      onChange={(code) => setChosen((prev) => ({ ...prev, [name]: code }))}
     />
   );
   const [feedback, setFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
@@ -309,23 +312,32 @@ function PicklistSelect({
   choices,
   required,
   defaultValue,
+  onChange,
 }: {
   name: string;
   label: string;
   choices: { code: string; label: string }[];
   required?: boolean;
   defaultValue?: string;
+  onChange: (code: string) => void;
 }) {
   return (
     <label className="block">
       <span className="mb-1 block text-xs font-medium uppercase tracking-wider text-fg-subtle">
         {label}
-        {required && <span className="text-danger-fg"> *</span>}
+        {/* The select's «required» already says it to a screen reader. */}
+        {required && (
+          <span aria-hidden="true" className="text-danger-fg">
+            {" "}
+            *
+          </span>
+        )}
       </span>
       <select
         name={name}
         required={required}
         defaultValue={defaultValue ?? ""}
+        onChange={(e) => onChange(e.target.value)}
         className="w-full rounded-lg border border-control bg-surface-raised px-3 py-2 text-sm text-fg focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus"
       >
         <option value="">{messages.picklistFields.choose}</option>

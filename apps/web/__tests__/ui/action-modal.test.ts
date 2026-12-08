@@ -129,3 +129,31 @@ describe("the profile's changes load the page in full once saved (D59, PR 7)", (
     expect(submitButton().disabled).toBe(false);
   });
 });
+
+describe("a value picked, then left out by a new effective date (D65, PR 4b)", () => {
+  // React listens to the native value setter and the input event, as a person typing does.
+  const setValue = async (el: HTMLInputElement | HTMLSelectElement, value: string) => {
+    const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, value);
+      el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
+    });
+  };
+  const options = () => [...select("eventReason").options].map((o) => `${o.value}=${o.textContent}`);
+
+  it("stays picked and listed as not valid on that date, never blank without a word", async () => {
+    await show("job");
+    expect(options()).not.toContain("OLD=Ya no vigente");
+    await setValue(field("startDate"), "2019-06-01");
+    expect(options()).toContain("OLD=Ya no vigente");
+    await setValue(select("eventReason"), "OLD");
+
+    await setValue(field("startDate"), "2026-12-02");
+    expect(select("eventReason").value).toBe("OLD");
+    expect(options()).toContain("OLD=Ya no vigente (no vigente en la fecha efectiva)");
+    // The others are offered as before, and choosing one of them drops the mark.
+    await setValue(select("eventReason"), "PROMOTION");
+    expect(options()).not.toContain("OLD=Ya no vigente (no vigente en la fecha efectiva)");
+    expect(options().filter((o) => o.startsWith("OLD="))).toEqual([]);
+  });
+});

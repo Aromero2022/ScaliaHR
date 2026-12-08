@@ -228,6 +228,7 @@ export const messages = {
   picklistFields: {
     choose: "— Seleccionar —",
     previousValue: (label: string) => `${label} (valor anterior)`,
+    notValidOnDate: (label: string) => `${label} (no vigente en la fecha efectiva)`,
     // The database refused a code (picklist.code_not_offered): it is not an active value valid on the record's date.
     notOffered: "Ese valor no está disponible en la fecha efectiva. Elige otro de la lista.",
     notOfferedIn: (field: string) => `${field}: ese valor no está disponible en la fecha efectiva. Elige otro de la lista.`,

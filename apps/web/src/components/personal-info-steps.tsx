@@ -88,6 +88,8 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
   const [isPending, startTransition] = useTransition();
   // The effective date the lists offer their values on (step 1's date).
   const [date, setDate] = useState(today);
+  // What the person picked in each list, kept listed if a new date leaves it out (choicesOn).
+  const [chosen, setChosen] = useState<Partial<Record<PersonalInfoField, string>>>({});
   const motionOn = useMotionOn();
 
   useEffect(() => {
@@ -190,9 +192,20 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
 
   // A list of the Picklist Center, offering the values valid on the effective date. Labels are React text only.
   const list = (name: PersonalInfoField, label: string, picklist: string, selected: CurrentCode | undefined, extra: { required?: boolean; defaultCode?: string } = {}) => (
-    <SelectField key={name} name={name} label={label} error={errors[name]} required={extra.required} defaultValue={selected?.code ?? extra.defaultCode ?? ""}>
+    <SelectField
+      key={name}
+      name={name}
+      label={label}
+      error={errors[name]}
+      required={extra.required}
+      defaultValue={selected?.code ?? extra.defaultCode ?? ""}
+      onChange={(e) => {
+        const code = e.target.value;
+        setChosen((prev) => ({ ...prev, [name]: code }));
+      }}
+    >
       <option value="">{pf.choose}</option>
-      {choicesOn(picklists[picklist], date, selected).map((choice) => (
+      {choicesOn(picklists[picklist], date, selected, chosen[name]).map((choice) => (
         <option key={choice.code} value={choice.code}>
           {choice.label}
         </option>
@@ -230,7 +243,7 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
     city: () => field("city", f.city, { defaultValue: current?.city }),
     state: () => field("state", f.state, { defaultValue: current?.state }),
     postalCode: () => field("postalCode", f.postalCode, { defaultValue: current?.postalCode }),
-    country: () => list("country", f.country, "country", currentCodes.country, { defaultCode: "MX" }),
+    country: () => list("country", f.country, "country", currentCodes.country, { required: true, defaultCode: "MX" }),
     eventReason: () => list("eventReason", f.reason, "event_reason", undefined, { required: true }),
   };
 

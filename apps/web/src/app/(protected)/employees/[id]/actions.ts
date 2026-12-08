@@ -25,7 +25,8 @@ const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Formato YYYY-MM-DD r
 // that it is an active value valid on the record's date (picklist_codes_check).
 const pf = messages.picklistFields;
 const picklistCode = (required: string = pf.invalidCode) =>
-  z.string().trim().min(1, required).max(128, pf.invalidCode).regex(/^[^\u0000-\u001f\u007f]*$/, pf.invalidCode);
+  // No trim: a legacy text is its own code, byte for byte, and saving it unchanged must keep it.
+  z.string().min(1, required).max(128, pf.invalidCode).regex(/^[^\u0000-\u001f\u007f]*$/, pf.invalidCode);
 
 /** The EC columns that store a picklist code, by the form field that sends them. */
 const PICKLIST_FIELD_OF_COLUMN = {
@@ -45,7 +46,10 @@ type PicklistFormField = (typeof PICKLIST_FIELD_OF_COLUMN)[keyof typeof PICKLIST
  */
 function refusedPicklistField(error: { message?: string; details?: string | null }): PicklistFormField | null {
   if (error.message !== "picklist.code_not_offered") return null;
-  return PICKLIST_FIELD_OF_COLUMN[error.details as keyof typeof PICKLIST_FIELD_OF_COLUMN] ?? null;
+  const column = error.details;
+  return column && Object.hasOwn(PICKLIST_FIELD_OF_COLUMN, column)
+    ? PICKLIST_FIELD_OF_COLUMN[column as keyof typeof PICKLIST_FIELD_OF_COLUMN]
+    : null;
 }
 
 const PICKLIST_FIELD_LABEL: Record<PicklistFormField, string> = {
@@ -351,7 +355,8 @@ const personalInfoSchema = z.object({
   city: z.string().optional(),
   state: z.string().optional(),
   postalCode: z.string().optional(),
-  country: picklistCode().optional(),
+  // NOT NULL in the table with a default: left out, a record would get «MX» whatever it held.
+  country: picklistCode(),
   emergencyContactName: z.string().optional(),
   emergencyContactPhone: z.string().optional(),
   eventReason: picklistCode("Motivo requerido"),
