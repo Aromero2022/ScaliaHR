@@ -53,6 +53,102 @@
 » siguiente elemento
   rowgroup
 » siguiente elemento
+  row, Abrir Categoría de habilidad skill_category Del sistema Activa — 3 valores
+» siguiente elemento
+  cell, Abrir Categoría de habilidad
+» siguiente elemento
+  link, Abrir Categoría de habilidad
+» siguiente elemento
+  Categoría de habilidad
+» siguiente elemento
+  end of link, Abrir Categoría de habilidad
+» siguiente elemento
+  end of cell, Abrir Categoría de habilidad
+» siguiente elemento
+  cell, skill_category
+» siguiente elemento
+  code
+» siguiente elemento
+  skill_category
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, skill_category
+» siguiente elemento
+  cell, Del sistema
+» siguiente elemento
+  Del sistema
+» siguiente elemento
+  end of cell, Del sistema
+» siguiente elemento
+  cell, Activa
+» siguiente elemento
+  Activa
+» siguiente elemento
+  end of cell, Activa
+» siguiente elemento
+  cell, —
+» siguiente elemento
+  —
+» siguiente elemento
+  end of cell, —
+» siguiente elemento
+  cell, 3 valores
+» siguiente elemento
+  3 valores
+» siguiente elemento
+  end of cell, 3 valores
+» siguiente elemento
+  end of row, Abrir Categoría de habilidad skill_category Del sistema Activa — 3 valores
+» siguiente elemento
+  row, Abrir Estado civil marital_status Del sistema Activa — 6 valores
+» siguiente elemento
+  cell, Abrir Estado civil
+» siguiente elemento
+  link, Abrir Estado civil
+» siguiente elemento
+  Estado civil
+» siguiente elemento
+  end of link, Abrir Estado civil
+» siguiente elemento
+  end of cell, Abrir Estado civil
+» siguiente elemento
+  cell, marital_status
+» siguiente elemento
+  code
+» siguiente elemento
+  marital_status
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, marital_status
+» siguiente elemento
+  cell, Del sistema
+» siguiente elemento
+  Del sistema
+» siguiente elemento
+  end of cell, Del sistema
+» siguiente elemento
+  cell, Activa
+» siguiente elemento
+  Activa
+» siguiente elemento
+  end of cell, Activa
+» siguiente elemento
+  cell, —
+» siguiente elemento
+  —
+» siguiente elemento
+  end of cell, —
+» siguiente elemento
+  cell, 6 valores
+» siguiente elemento
+  6 valores
+» siguiente elemento
+  end of cell, 6 valores
+» siguiente elemento
+  end of row, Abrir Estado civil marital_status Del sistema Activa — 6 valores
+» siguiente elemento
   row, Abrir Estado de prueba test_state Del cliente Activa País de prueba 3 valores
 » siguiente elemento
   cell, Abrir Estado de prueba
@@ -100,6 +196,294 @@
   end of cell, 3 valores
 » siguiente elemento
   end of row, Abrir Estado de prueba test_state Del cliente Activa País de prueba 3 valores
+» siguiente elemento
+  row, Abrir Género gender Del sistema Activa — 4 valores
+» siguiente elemento
+  cell, Abrir Género
+» siguiente elemento
+  link, Abrir Género
+» siguiente elemento
+  Género
+» siguiente elemento
+  end of link, Abrir Género
+» siguiente elemento
+  end of cell, Abrir Género
+» siguiente elemento
+  cell, gender
+» siguiente elemento
+  code
+» siguiente elemento
+  gender
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, gender
+» siguiente elemento
+  cell, Del sistema
+» siguiente elemento
+  Del sistema
+» siguiente elemento
+  end of cell, Del sistema
+» siguiente elemento
+  cell, Activa
+» siguiente elemento
+  Activa
+» siguiente elemento
+  end of cell, Activa
+» siguiente elemento
+  cell, —
+» siguiente elemento
+  —
+» siguiente elemento
+  end of cell, —
+» siguiente elemento
+  cell, 4 valores
+» siguiente elemento
+  4 valores
+» siguiente elemento
+  end of cell, 4 valores
+» siguiente elemento
+  end of row, Abrir Género gender Del sistema Activa — 4 valores
+» siguiente elemento
+  row, Abrir Grupo de pago pay_group Del sistema Activa — 3 valores
+» siguiente elemento
+  cell, Abrir Grupo de pago
+» siguiente elemento
+  link, Abrir Grupo de pago
+» siguiente elemento
+  Grupo de pago
+» siguiente elemento
+  end of link, Abrir Grupo de pago
+» siguiente elemento
+  end of cell, Abrir Grupo de pago
+» siguiente elemento
+  cell, pay_group
+» siguiente elemento
+  code
+» siguiente elemento
+  pay_group
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, pay_group
+» siguiente elemento
+  cell, Del sistema
+» siguiente elemento
+  Del sistema
+» siguiente elemento
+  end of cell, Del sistema
+» siguiente elemento
+  cell, Activa
+» siguiente elemento
+  Activa
+» siguiente elemento
+  end of cell, Activa
+» siguiente elemento
+  cell, —
+» siguiente elemento
+  —
+» siguiente elemento
+  end of cell, —
+» siguiente elemento
+  cell, 3 valores
+» siguiente elemento
+  3 valores
+» siguiente elemento
+  end of cell, 3 valores
+» siguiente elemento
+  end of row, Abrir Grupo de pago pay_group Del sistema Activa — 3 valores
+» siguiente elemento
+  row, Abrir Moneda currency Del sistema Activa — 155 valores
+» siguiente elemento
+  cell, Abrir Moneda
+» siguiente elemento
+  link, Abrir Moneda
+» siguiente elemento
+  Moneda
+» siguiente elemento
+  end of link, Abrir Moneda
+» siguiente elemento
+  end of cell, Abrir Moneda
+» siguiente elemento
+  cell, currency
+» siguiente elemento
+  code
+» siguiente elemento
+  currency
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, currency
+» siguiente elemento
+  cell, Del sistema
+» siguiente elemento
+  Del sistema
+» siguiente elemento
+  end of cell, Del sistema
+» siguiente elemento
+  cell, Activa
+» siguiente elemento
+  Activa
+» siguiente elemento
+  end of cell, Activa
+» siguiente elemento
+  cell, —
+» siguiente elemento
+  —
+» siguiente elemento
+  end of cell, —
+» siguiente elemento
+  cell, 155 valores
+» siguiente elemento
+  155 valores
+» siguiente elemento
+  end of cell, 155 valores
+» siguiente elemento
+  end of row, Abrir Moneda currency Del sistema Activa — 155 valores
+» siguiente elemento
+  row, Abrir Motivo del evento event_reason Del sistema Activa — 15 valores
+» siguiente elemento
+  cell, Abrir Motivo del evento
+» siguiente elemento
+  link, Abrir Motivo del evento
+» siguiente elemento
+  Motivo del evento
+» siguiente elemento
+  end of link, Abrir Motivo del evento
+» siguiente elemento
+  end of cell, Abrir Motivo del evento
+» siguiente elemento
+  cell, event_reason
+» siguiente elemento
+  code
+» siguiente elemento
+  event_reason
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, event_reason
+» siguiente elemento
+  cell, Del sistema
+» siguiente elemento
+  Del sistema
+» siguiente elemento
+  end of cell, Del sistema
+» siguiente elemento
+  cell, Activa
+» siguiente elemento
+  Activa
+» siguiente elemento
+  end of cell, Activa
+» siguiente elemento
+  cell, —
+» siguiente elemento
+  —
+» siguiente elemento
+  end of cell, —
+» siguiente elemento
+  cell, 15 valores
+» siguiente elemento
+  15 valores
+» siguiente elemento
+  end of cell, 15 valores
+» siguiente elemento
+  end of row, Abrir Motivo del evento event_reason Del sistema Activa — 15 valores
+» siguiente elemento
+  row, Abrir Nacionalidad (valores anteriores) nationality_legacy Del sistema Activa — 1 valor
+» siguiente elemento
+  cell, Abrir Nacionalidad (valores anteriores)
+» siguiente elemento
+  link, Abrir Nacionalidad (valores anteriores)
+» siguiente elemento
+  Nacionalidad (valores anteriores)
+» siguiente elemento
+  end of link, Abrir Nacionalidad (valores anteriores)
+» siguiente elemento
+  end of cell, Abrir Nacionalidad (valores anteriores)
+» siguiente elemento
+  cell, nationality_legacy
+» siguiente elemento
+  code
+» siguiente elemento
+  nationality_legacy
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, nationality_legacy
+» siguiente elemento
+  cell, Del sistema
+» siguiente elemento
+  Del sistema
+» siguiente elemento
+  end of cell, Del sistema
+» siguiente elemento
+  cell, Activa
+» siguiente elemento
+  Activa
+» siguiente elemento
+  end of cell, Activa
+» siguiente elemento
+  cell, —
+» siguiente elemento
+  —
+» siguiente elemento
+  end of cell, —
+» siguiente elemento
+  cell, 1 valor
+» siguiente elemento
+  1 valor
+» siguiente elemento
+  end of cell, 1 valor
+» siguiente elemento
+  end of row, Abrir Nacionalidad (valores anteriores) nationality_legacy Del sistema Activa — 1 valor
+» siguiente elemento
+  row, Abrir País country Del sistema Activa — 249 valores
+» siguiente elemento
+  cell, Abrir País
+» siguiente elemento
+  link, Abrir País
+» siguiente elemento
+  País
+» siguiente elemento
+  end of link, Abrir País
+» siguiente elemento
+  end of cell, Abrir País
+» siguiente elemento
+  cell, country
+» siguiente elemento
+  code
+» siguiente elemento
+  country
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, country
+» siguiente elemento
+  cell, Del sistema
+» siguiente elemento
+  Del sistema
+» siguiente elemento
+  end of cell, Del sistema
+» siguiente elemento
+  cell, Activa
+» siguiente elemento
+  Activa
+» siguiente elemento
+  end of cell, Activa
+» siguiente elemento
+  cell, —
+» siguiente elemento
+  —
+» siguiente elemento
+  end of cell, —
+» siguiente elemento
+  cell, 249 valores
+» siguiente elemento
+  249 valores
+» siguiente elemento
+  end of cell, 249 valores
+» siguiente elemento
+  end of row, Abrir País country Del sistema Activa — 249 valores
 » siguiente elemento
   row, Abrir País de prueba test_country Del cliente Activa — 3 valores
 » siguiente elemento
@@ -328,6 +712,102 @@
   end of rowgroup
 » siguiente elemento
   rowgroup
+» siguiente elemento
+  row, Abrir Categoría de habilidad skill_category Del sistema Activa — 3 valores
+» siguiente elemento
+  cell, Abrir Categoría de habilidad
+» siguiente elemento
+  link, Abrir Categoría de habilidad
+» siguiente elemento
+  Categoría de habilidad
+» siguiente elemento
+  end of link, Abrir Categoría de habilidad
+» siguiente elemento
+  end of cell, Abrir Categoría de habilidad
+» siguiente elemento
+  cell, skill_category
+» siguiente elemento
+  code
+» siguiente elemento
+  skill_category
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, skill_category
+» siguiente elemento
+  cell, Del sistema
+» siguiente elemento
+  Del sistema
+» siguiente elemento
+  end of cell, Del sistema
+» siguiente elemento
+  cell, Activa
+» siguiente elemento
+  Activa
+» siguiente elemento
+  end of cell, Activa
+» siguiente elemento
+  cell, —
+» siguiente elemento
+  —
+» siguiente elemento
+  end of cell, —
+» siguiente elemento
+  cell, 3 valores
+» siguiente elemento
+  3 valores
+» siguiente elemento
+  end of cell, 3 valores
+» siguiente elemento
+  end of row, Abrir Categoría de habilidad skill_category Del sistema Activa — 3 valores
+» siguiente elemento
+  row, Abrir Estado civil marital_status Del sistema Activa — 6 valores
+» siguiente elemento
+  cell, Abrir Estado civil
+» siguiente elemento
+  link, Abrir Estado civil
+» siguiente elemento
+  Estado civil
+» siguiente elemento
+  end of link, Abrir Estado civil
+» siguiente elemento
+  end of cell, Abrir Estado civil
+» siguiente elemento
+  cell, marital_status
+» siguiente elemento
+  code
+» siguiente elemento
+  marital_status
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, marital_status
+» siguiente elemento
+  cell, Del sistema
+» siguiente elemento
+  Del sistema
+» siguiente elemento
+  end of cell, Del sistema
+» siguiente elemento
+  cell, Activa
+» siguiente elemento
+  Activa
+» siguiente elemento
+  end of cell, Activa
+» siguiente elemento
+  cell, —
+» siguiente elemento
+  —
+» siguiente elemento
+  end of cell, —
+» siguiente elemento
+  cell, 6 valores
+» siguiente elemento
+  6 valores
+» siguiente elemento
+  end of cell, 6 valores
+» siguiente elemento
+  end of row, Abrir Estado civil marital_status Del sistema Activa — 6 valores
 » siguiente elemento
   row, Abrir Estado de prueba test_state Del cliente Activa País de prueba 3 valores
 » siguiente elemento

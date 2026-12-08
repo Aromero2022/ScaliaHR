@@ -11320,7 +11320,9 @@ changes.
   `close` event that follows a closing the parent already heard of, or
   that arrives with the dialog open again, is ignored.
   `picklist-detail.test.ts` reproduces the race and `components.test.ts`
-  counts one `onClose` per Esc, held back or not.
+  counts one `onClose` per Esc, held back or not. The contract: a parent's `onClose`
+  must set `open` to false (every caller does); the modal is already shut
+  when it runs.
 - **Tests.** `picklist-fields.test.ts` against the local database (each
   trigger case: invalid, inactive, out of validity and unchanged; the
   legacy rows identical; the in-use rule for the app and the platform;
