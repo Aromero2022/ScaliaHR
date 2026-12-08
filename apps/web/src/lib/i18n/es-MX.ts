@@ -224,6 +224,16 @@ export const messages = {
     stepErrors: (count: number) => (count === 1 ? "Revisa 1 campo de este paso." : `Revisa ${count} campos de este paso.`),
     fixFields: "Revisa los campos marcados.",
   },
+  // D65 (PR 4b): the EC fields that read a picklist.
+  picklistFields: {
+    choose: "— Seleccionar —",
+    previousValue: (label: string) => `${label} (valor anterior)`,
+    notValidOnDate: (label: string) => `${label} (no vigente en la fecha efectiva)`,
+    // The database refused a code (picklist.code_not_offered): it is not an active value valid on the record's date.
+    notOffered: "Ese valor no está disponible en la fecha efectiva. Elige otro de la lista.",
+    notOfferedIn: (field: string) => `${field}: ese valor no está disponible en la fecha efectiva. Elige otro de la lista.`,
+    invalidCode: "Elige un valor de la lista.",
+  },
   history: {
     show: (subject: string, count: number) => `Ver historial de ${subject} (${count} registros)`,
     current: "Vigente",
@@ -599,6 +609,9 @@ export const messages = {
       title: (label: string) => `Desactivar ${label}`,
       body: "Deja de ofrecerse al elegir. Los registros que ya lo usan lo siguen mostrando con su etiqueta. Puedes activarlo de nuevo cuando quieras.",
       submit: "Desactivar valor",
+      // D65, decision 12: a value a current record uses is not deactivated; its validity is ended instead.
+      inUse: "Un registro vigente usa este valor, así que no se puede desactivar. Para dejar de ofrecerlo, edítalo y pon la fecha en que termina su vigencia.",
+      inUseUnknown: "No se pudo comprobar si algún registro vigente usa este valor. Si lo usa, no se desactivará.",
     },
     errors: {
       needsMfa: "Verifica tu identidad con MFA para editar picklists.",
@@ -625,6 +638,7 @@ export const messages = {
       "picklist.parent_not_allowed": "Esta picklist no depende de otra: el valor no lleva padre.",
       "picklist.parent_wrong_picklist": "El valor padre debe ser de la picklist padre.",
       "picklist.value_locked": "Este valor está bloqueado: el sistema usa su código.",
+      "picklist.value_in_use": "Un registro vigente usa este valor: no se puede desactivar. Termina su vigencia en su lugar.",
       "picklist.system_active": "Una picklist del sistema no se desactiva.",
     },
   },

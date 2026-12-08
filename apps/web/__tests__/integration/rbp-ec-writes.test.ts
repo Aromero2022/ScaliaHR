@@ -28,9 +28,9 @@ let fullWriter: TestUser; // ec.manage_employees + ec.manage_compensation (edit)
 type Table = "ec_job_information" | "ec_compensation" | "ec_personal_information";
 
 const DATA: Record<Table, Record<string, unknown>> = {
-  ec_job_information: { job_title: "Changed", event_reason: "it" },
-  ec_compensation: { base_salary: 1000, currency: "MXN", frequency: "monthly", event_reason: "it" },
-  ec_personal_information: { first_name: "Ana", last_name: "Prueba", nationality: "MX", event_reason: "it" },
+  ec_job_information: { job_title: "Changed", event_reason: "PROMOTION" },
+  ec_compensation: { base_salary: 1000, currency: "MXN", frequency: "monthly", event_reason: "PAY_CHANGE" },
+  ec_personal_information: { first_name: "Ana", last_name: "Prueba", nationality: "MX", event_reason: "DATA_CHANGE" },
 };
 
 let day = 0;

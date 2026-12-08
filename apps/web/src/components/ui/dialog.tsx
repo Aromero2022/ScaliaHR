@@ -48,11 +48,31 @@ export function Dialog({
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
+  // Set when the parent already heard of this closing (Esc, the X, or the parent closed it): the «close»
+  // event that follows tells it nothing new, so onClose runs once per closing.
+  const closingHandled = useRef(false);
+
+  // Esc and the X: the modal closes first, then the parent hears it at once. Closed first, so the focus
+  // the parent gives back in onClose lands (the page is inert while the modal is open); at once, so its
+  // button opens the dialog again without waiting for the late «close» event.
+  const closeNow = () => {
+    if (busy) return;
+    closingHandled.current = true;
+    if (ref.current?.open) ref.current.close();
+    onClose();
+  };
+
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
+    if (open && !dialog.open) {
+      closingHandled.current = false;
+      dialog.showModal();
+    }
+    if (!open && dialog.open) {
+      closingHandled.current = true;
+      dialog.close();
+    }
   }, [open]);
 
   return (
@@ -60,9 +80,19 @@ export function Dialog({
       ref={ref}
       aria-labelledby={titleId}
       aria-busy={busy || undefined}
-      onClose={onClose}
+      // The native «close» event comes as a task after close(): if the dialog opened again meanwhile
+      // (Esc, then its button at once), that late event belongs to the earlier closing and is ignored.
+      onClose={() => {
+        if (closingHandled.current) {
+          closingHandled.current = false;
+          return;
+        }
+        if (ref.current?.open) return;
+        onClose();
+      }}
       onCancel={(e) => {
-        if (busy) e.preventDefault();
+        e.preventDefault();
+        closeNow();
       }}
       // Also on the key itself: with the focused button disabled while busy, a second Esc may not be cancelable.
       onKeyDown={(e) => {
@@ -89,7 +119,7 @@ export function Dialog({
             </h2>
             <button
               type="button"
-              onClick={() => ref.current?.close()}
+              onClick={closeNow}
               disabled={busy}
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-fg-muted transition hover:bg-surface-hover hover:text-fg disabled:cursor-not-allowed disabled:opacity-50"
             >

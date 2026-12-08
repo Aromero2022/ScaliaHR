@@ -99,8 +99,16 @@ test.describe("formulario por pasos (9c PR 6d)", () => {
 
       await expect(stepTitle(dialog, 3, "Domicilio y motivo")).toBeFocused();
       await axeAndCapture(page, dialog, `pasos 3 ${width}px`, `paso-3-${width}`);
-      await field(dialog, "Motivo").fill("Prueba e2e de pasos");
-      await field(dialog, "Motivo").press("Enter");
+      // D65 (PR 4b): «Motivo» is a required list of the event reasons; chosen with the keyboard.
+      const reason = dialog.getByRole("combobox", { name: "Motivo" });
+      await expect(reason).toHaveJSProperty("required", true);
+      await expect(reason).toHaveValue("");
+      await reason.focus();
+      await reason.selectOption({ label: "Cambio de datos" });
+      await expect(reason).toHaveValue("DATA_CHANGE");
+      // Enter on a select sends no form: the step is sent from its button, still with the keyboard.
+      await dialog.getByRole("button", { name: "Guardar cambios", exact: true }).focus();
+      await page.keyboard.press("Enter");
 
       // The server validates the whole object and sends the form back to the step of its error. Nothing is saved.
       await expect(stepTitle(dialog, 2, "Contacto")).toBeFocused();

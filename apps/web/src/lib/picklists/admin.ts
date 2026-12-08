@@ -63,6 +63,7 @@ const GUARD_CODES = [
   "picklist.parent_not_allowed",
   "picklist.parent_wrong_picklist",
   "picklist.value_locked",
+  "picklist.value_in_use",
   "picklist.es_mx_required",
   // A frozen column or a platform-only row: the app never sends these, so they
   // mean a bug or a forged call. They read as a failed save, logged with the code.
@@ -80,6 +81,7 @@ const GUARD_TEXT: Record<GuardCode, { text: string; field?: PicklistField }> = {
   "picklist.parent_not_allowed": { text: t["picklist.parent_not_allowed"], field: "parentValueId" },
   "picklist.parent_wrong_picklist": { text: t["picklist.parent_wrong_picklist"], field: "parentValueId" },
   "picklist.value_locked": { text: t["picklist.value_locked"] },
+  "picklist.value_in_use": { text: t["picklist.value_in_use"] },
   "picklist.es_mx_required": { text: t.labelRequired, field: "labelEs" },
   "picklist.identity_frozen": { text: t.saveError },
   "picklist.value_identity_frozen": { text: t.saveError },

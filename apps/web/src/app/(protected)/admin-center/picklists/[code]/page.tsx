@@ -7,7 +7,7 @@ import { getCurrentUser } from "@/lib/auth/current-user";
 import { can } from "@/lib/authz/can";
 import { calendarDateIn } from "@/lib/format/dates";
 import { messages } from "@/lib/i18n/es-MX";
-import { loadPicklistDetail } from "@/lib/picklists/admin-view";
+import { loadPicklistDetail, loadPicklistValuesInUse } from "@/lib/picklists/admin-view";
 import { PICKLIST_CODE, labelIn } from "@/lib/picklists/model";
 import { requireAuth } from "@/lib/supabase/claims";
 import { getTenantTimeZone } from "@/lib/tenant/get-tenant-time-zone";
@@ -34,6 +34,8 @@ export default async function PicklistDetailPage({ params }: { params: Promise<{
   // A new value starts today by default: the tenant's day, not the browser's nor UTC's (D42).
   const today = calendarDateIn(timeZone);
   if (!error && !picklist) notFound();
+  // Which values a current record uses (D65, decision 12): a failed read only loses the early warning.
+  const inUse = picklist ? await loadPicklistValuesInUse(picklist.id) : { ids: null, error: null };
   const p = messages.picklistsPage;
   const name = picklist ? labelIn(picklist.labels, "es-MX", picklist.code) : p.current;
 
@@ -56,7 +58,7 @@ export default async function PicklistDetailPage({ params }: { params: Promise<{
       {error || !picklist ? (
         <LoadError message={error ?? p.errors.loadError} />
       ) : (
-        <PicklistDetail key={picklist.code} initialPicklist={picklist} initialParent={parent} canEdit={edit.allowed} today={today} />
+        <PicklistDetail key={picklist.code} initialPicklist={picklist} initialParent={parent} canEdit={edit.allowed} today={today} inUseIds={inUse.ids} />
       )}
     </div>
   );

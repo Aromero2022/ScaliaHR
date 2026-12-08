@@ -25,6 +25,17 @@ import ActionModal, { type ActionKind } from "@/components/action-modal";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+const v = (code: string, label: string, start = "1900-01-01", end: string | null = null) => ({ code, label, start, end });
+// D65 (PR 4b): the picklists the server sends; a value outside its validity is not offered.
+const PICKLISTS = {
+  event_reason: [v("DATA_CHANGE", "Cambio de datos"), v("PROMOTION", "Promoción"), v("PAY_CHANGE", "Ajuste salarial"), v("OLD", "Ya no vigente", "1900-01-01", "2020-12-31")],
+  country: [v("MX", "México"), v("US", "Estados Unidos")],
+  currency: [v("MXN", "Peso mexicano"), v("USD", "Dólar estadounidense")],
+  pay_group: [v("BIWEEKLY", "Nómina quincenal")],
+  gender: [v("F", "Femenino")],
+  marital_status: [v("SINGLE", "Soltero(a)")],
+};
+
 let container: HTMLElement;
 let root: Root;
 
@@ -43,11 +54,14 @@ async function show(action: ActionKind) {
         managers: [],
         locations: [],
         currentPersonal: null,
+        picklists: PICKLISTS,
+        currentCodes: {},
       }),
     ),
   );
 }
 const field = (name: string) => container.querySelector<HTMLInputElement>(`[name='${name}']`)!;
+const select = (name: string) => container.querySelector<HTMLSelectElement>(`select[name='${name}']`)!;
 const submitButton = () => container.querySelector<HTMLButtonElement>("button[type='submit']")!;
 const region = (role: "alert" | "status") => container.querySelector(`dialog [role='${role}']`)?.textContent ?? null;
 
@@ -84,9 +98,9 @@ describe("the profile's changes load the page in full once saved (D59, PR 7)", (
     expect(region("alert")).toBe("");
     expect(region("status")).toBe("");
     field("jobTitle").value = "Líder técnica";
-    field("eventReason").value = "Promoción";
+    select("eventReason").value = "PROMOTION";
     await send();
-    expect(createJobChange).toHaveBeenCalledWith(expect.objectContaining({ userId: "e0000000-0000-0000-0000-000000000013", jobTitle: "Líder técnica" }));
+    expect(createJobChange).toHaveBeenCalledWith(expect.objectContaining({ userId: "e0000000-0000-0000-0000-000000000013", jobTitle: "Líder técnica", eventReason: "PROMOTION" }));
     expect(region("status")).toBe("Cambio de puesto registrado");
     expect(fullReload).toHaveBeenCalledTimes(1);
     expect(fullReload).toHaveBeenCalledWith("Cambio de puesto registrado");
@@ -97,7 +111,7 @@ describe("the profile's changes load the page in full once saved (D59, PR 7)", (
     createCompensationChange.mockResolvedValue({ success: true, data: { id: "rec-2" } });
     await show("compensation");
     field("baseSalary").value = "50000";
-    field("eventReason").value = "Ajuste anual";
+    select("eventReason").value = "PAY_CHANGE";
     await send();
     expect(fullReload).toHaveBeenCalledWith("Cambio de compensación registrado");
     expect(submitButton().disabled).toBe(true);
@@ -107,11 +121,39 @@ describe("the profile's changes load the page in full once saved (D59, PR 7)", (
     createCompensationChange.mockResolvedValue({ success: false, error: "No se pudo registrar el cambio. Código: req-2" });
     await show("compensation");
     field("baseSalary").value = "50000";
-    field("eventReason").value = "Ajuste anual";
+    select("eventReason").value = "PAY_CHANGE";
     await send();
     expect(region("alert")).toBe("No se pudo registrar el cambio. Código: req-2");
     expect(region("status")).toBe("");
     expect(fullReload).not.toHaveBeenCalled();
     expect(submitButton().disabled).toBe(false);
+  });
+});
+
+describe("a value picked, then left out by a new effective date (D65, PR 4b)", () => {
+  // React listens to the native value setter and the input event, as a person typing does.
+  const setValue = async (el: HTMLInputElement | HTMLSelectElement, value: string) => {
+    const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, value);
+      el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
+    });
+  };
+  const options = () => [...select("eventReason").options].map((o) => `${o.value}=${o.textContent}`);
+
+  it("stays picked and listed as not valid on that date, never blank without a word", async () => {
+    await show("job");
+    expect(options()).not.toContain("OLD=Ya no vigente");
+    await setValue(field("startDate"), "2019-06-01");
+    expect(options()).toContain("OLD=Ya no vigente");
+    await setValue(select("eventReason"), "OLD");
+
+    await setValue(field("startDate"), "2026-12-02");
+    expect(select("eventReason").value).toBe("OLD");
+    expect(options()).toContain("OLD=Ya no vigente (no vigente en la fecha efectiva)");
+    // The others are offered as before, and choosing one of them drops the mark.
+    await setValue(select("eventReason"), "PROMOTION");
+    expect(options()).not.toContain("OLD=Ya no vigente (no vigente en la fecha efectiva)");
+    expect(options().filter((o) => o.startsWith("OLD="))).toEqual([]);
   });
 });

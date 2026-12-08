@@ -8,7 +8,8 @@ import type { Locator, Page } from "@playwright/test";
 export type AccountKey = "empleada" | "admin" | "adminSinFactor" | "aprobador" | "delegada" | "jefe";
 type Account = { email: string; userId: string; totp?: { secret: string } };
 /** D46: what the e2e saves on demo data (scripts/e2e-accounts.mjs undoes it after the run). */
-type DemoWrites = { jobChangeEmployeeId: string; reason: string; skillName: string };
+/** reason: the e2e event_reason value's es-MX label; reasonCode: its code (D65, PR 4b). */
+type DemoWrites = { jobChangeEmployeeId: string; reason: string; reasonCode: string; skillName: string };
 /** D59 (PR 3): the requests the setup starts for the inbox e2e, by letter; E and F are ⌘K's (PR 5). */
 type InboxRequests = { a: string; b: string; c: string; d: string; e: string; f: string };
 /** D59 (PR 4): the signed unsubscribe link of the employee's sent notice (a secret of the run). */

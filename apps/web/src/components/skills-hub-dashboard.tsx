@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { createContext, useContext, useState, useTransition } from "react";
 import { clsx } from "clsx";
 import {
   updateSelfAssessment,
@@ -59,6 +59,8 @@ interface Props {
   isManager?: boolean;
   /** D45: the request id message of each tab whose data could not be read; that tab shows it. */
   errors?: { radar?: string | null; catalog?: string | null; team?: string | null };
+  /** D65 (PR 4b): the skill categories' labels by code, from the skill_category picklist. */
+  categoryLabels?: Record<string, string>;
 }
 
 const CATEGORY_CONFIG: Record<string, { label: string; color: string; bg: string }> = {
@@ -66,6 +68,14 @@ const CATEGORY_CONFIG: Record<string, { label: string; color: string; bg: string
   soft: { label: t.categories.soft, color: "text-category-2-fg", bg: "bg-category-2-subtle border-category-2-line" },
   language: { label: t.categories.language, color: "text-category-3-fg", bg: "bg-category-3-subtle border-category-3-line" },
 };
+
+// D65 (PR 4b): the categories are the skill_category picklist; their labels are the tenant's (the page reads them),
+// with the colours still keyed by the three locked codes. A code with no label shows as it is.
+const CategoryLabels = createContext<Record<string, string>>({});
+function useCategoryLabel(): (code: string) => string {
+  const labels = useContext(CategoryLabels);
+  return (code) => labels[code] ?? CATEGORY_CONFIG[code]?.label ?? code;
+}
 
 
 type TabKey = "radar" | "catalog" | "team";
@@ -77,6 +87,7 @@ export default function SkillsHubDashboard({
   teamMembers = [],
   isManager = false,
   errors = {},
+  categoryLabels = {},
 }: Props) {
   const [activeTab, setActiveTab] = useState<TabKey>("radar");
   // D59 (PR 7): a saved self-assessment goes into this state (the action renders the page again no more), so the
@@ -125,6 +136,7 @@ export default function SkillsHubDashboard({
   }
 
   return (
+    <CategoryLabels.Provider value={categoryLabels}>
     <div className="space-y-6">
       {/* Stats: each one only when the data it counts was read (D45). */}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-4">
@@ -168,6 +180,7 @@ export default function SkillsHubDashboard({
         <SkillCatalog ontology={ontology} mySkills={mySkills} onSaved={selfAssessed} />
       )}
     </div>
+    </CategoryLabels.Provider>
   );
 }
 
@@ -209,6 +222,7 @@ function SkillRadar({
   roleSkills: RoleSkill[];
   onSaved: (skillId: string, level: number) => void;
 }) {
+  const categoryLabel = useCategoryLabel();
   const [editingSkill, setEditingSkill] = useState<string | null>(null);
 
   const merged = roleSkills.map((rs) => {
@@ -339,7 +353,7 @@ function SkillRadar({
                       CATEGORY_CONFIG[ms.skill_category]?.color ?? "text-fg-muted"
                     )}
                   >
-                    {CATEGORY_CONFIG[ms.skill_category]?.label ?? ms.skill_category}
+                    {categoryLabel(ms.skill_category)}
                   </span>
                 </div>
                 <div className="flex items-center gap-1">
@@ -432,6 +446,7 @@ function SkillCatalog({
   mySkills: MySkill[];
   onSaved: (skillId: string, level: number) => void;
 }) {
+  const categoryLabel = useCategoryLabel();
   const [filter, setFilter] = useState<string>("ALL");
   const [search, setSearch] = useState("");
 
@@ -487,7 +502,7 @@ function SkillCatalog({
                   : "bg-surface-raised text-fg-muted hover:text-fg"
               )}
             >
-              {CATEGORY_CONFIG[cat]?.label ?? cat}
+              {categoryLabel(cat)}
             </button>
           ))}
         </div>
@@ -502,7 +517,7 @@ function SkillCatalog({
               CATEGORY_CONFIG[cat]?.color ?? "text-fg-muted"
             )}
           >
-            {CATEGORY_CONFIG[cat]?.label ?? cat} ({skills.length})
+            {categoryLabel(cat)} ({skills.length})
           </h2>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {skills.map((skill) => {
@@ -535,6 +550,7 @@ function SkillCard({
   myLevel?: number;
   onSaved: (level: number) => void;
 }) {
+  const categoryLabel = useCategoryLabel();
   const [showAssess, setShowAssess] = useState(false);
   const catConf = CATEGORY_CONFIG[skill.category];
 
@@ -549,7 +565,7 @@ function SkillCard({
         <div>
           <h3 className="text-sm font-semibold text-fg">{skill.name}</h3>
           <span className={clsx("text-xs", catConf?.color ?? "text-fg-muted")}>
-            {catConf?.label ?? skill.category}
+            {categoryLabel(skill.category)}
           </span>
         </div>
         {myLevel !== undefined && (
@@ -694,6 +710,7 @@ function TeamSkillRow({
   userId: string;
   skill: TeamMemberSkill;
 }) {
+  const categoryLabel = useCategoryLabel();
   const [showAssess, setShowAssess] = useState(false);
   // D59 (PR 7): the manager's saved level shows at once; the action renders the page again no more. A new payload
   // from the server says again what it is.
@@ -713,7 +730,7 @@ function TeamSkillRow({
             {skill.skill_name}
           </span>
           <span className={clsx("text-xs", catConf?.color ?? "text-fg-muted")}>
-            {catConf?.label ?? skill.skill_category}
+            {categoryLabel(skill.skill_category)}
           </span>
         </div>
         <button

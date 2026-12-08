@@ -1,6 +1,7 @@
 "use server";
 
 import { z } from "zod";
+import { messages } from "@/lib/i18n/es-MX";
 import { createClient } from "@/lib/supabase/server";
 import { getClaims } from "@/lib/supabase/claims";
 import { can } from "@/lib/authz/can";
@@ -31,18 +32,26 @@ const ManagerAssessmentSchema = z.object({
   level: z.coerce.number().int().min(1).max(5),
 });
 
+const skillCategory = z.string().trim().min(1).max(128).regex(/^[^\u0000-\u001f\u007f]*$/);
+
+/** D65 (PR 4b): the database refused the category (not an active value of skill_category): said in Spanish, not logged. */
+function categoryRefused(error: { message?: string }): string | null {
+  return error.message === "picklist.code_not_offered" ? messages.picklistFields.invalidCode : null;
+}
+
 const CreateSkillSchema = z.object({
   code: z.string().min(1).max(50),
   name: z.string().min(1).max(200),
   description: z.string().max(1000).optional(),
-  category: z.enum(["technical", "soft", "language"]),
+  // D65 (PR 4b): a code of the skill_category picklist; zod checks its shape, the database that it is an active value.
+  category: skillCategory,
 });
 
 const UpdateSkillSchema = z.object({
   skillId: z.guid(),
   name: z.string().min(1).max(200).optional(),
   description: z.string().max(1000).optional(),
-  category: z.enum(["technical", "soft", "language"]).optional(),
+  category: skillCategory.optional(),
   isActive: z.boolean().optional(),
 });
 
@@ -148,7 +157,7 @@ export async function createSkill(input: unknown): Promise<ActionResult> {
     .select("id")
     .single();
 
-  if (error) return { error: await safeError("skills.createSkill", error) };
+  if (error) return { error: categoryRefused(error) ?? (await safeError("skills.createSkill", error)) };
 
   await writeAuditLog({
     tenantId: tenantId,
@@ -204,7 +213,7 @@ export async function updateSkill(input: unknown): Promise<ActionResult> {
     .eq("id", skillId)
     .eq("tenant_id", tenantId);
 
-  if (error) return { error: await safeError("skills.updateSkill", error) };
+  if (error) return { error: categoryRefused(error) ?? (await safeError("skills.updateSkill", error)) };
 
   const diff: Record<string, unknown> = {};
   for (const [key, val] of Object.entries(payload)) {

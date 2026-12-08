@@ -160,6 +160,8 @@ export class TestWorld {
     );
     // D64: EC comes with the tenant; the platform licenses the rest.
     await setModules(this.db, id, { pmgm: true, tih: true });
+    // D65 (PR 4b): the system picklists, as createTenant seeds them.
+    await this.db.query(`SELECT public.picklists_seed_system($1)`, [id]);
 
     const users = {} as Record<Role, Omit<TestUser, "token" | "client">>;
     for (const role of ["admin", "manager", "employee"] as const) {

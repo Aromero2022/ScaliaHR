@@ -97,7 +97,7 @@ describe("every EC write asks AAL2 before the permission (D63, G4)", () => {
   const MFA = "Verifica tu identidad con MFA para cambiar datos de empleados";
   const writes = {
     job: () => createJobChange({ userId: USER_ID, startDate: "2026-11-27", jobTitle: "Analista", eventReason: "Promoción" }),
-    pay: () => createCompensationChange({ userId: USER_ID, startDate: "2026-11-27", baseSalary: 1000, eventReason: "Ajuste" }),
+    pay: () => createCompensationChange({ userId: USER_ID, startDate: "2026-11-27", baseSalary: 1000, currency: "MXN", eventReason: "Ajuste" }),
     personal: () => createPersonalInfoChange(valid),
   };
 

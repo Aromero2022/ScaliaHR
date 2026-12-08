@@ -11,11 +11,56 @@ import { firstError } from "@/lib/errors/query-error";
 import { messages } from "@/lib/i18n/es-MX";
 import { isPersonalInfoField, type PersonalInfoFieldErrors } from "@/lib/personal-info-steps";
 import { toFieldErrors } from "@/lib/validations/field-errors";
+import { getFormPicklists } from "@/lib/picklists/read";
+import { EC_PICKLIST_CODES, nationalityLabel, type CurrentCode, type FormPicklists } from "@/lib/picklists/form";
 
 // D46: guid, not uuid. The seed's ids (e0000000-…, 5c000000-…, aa100000-…) are
 // not RFC 4122, and z.uuid() refused them, so nothing could be saved on demo data.
 const idSchema = z.guid();
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Formato YYYY-MM-DD requerido");
+
+// D65 (PR 4b): a picklist field carries an external code. zod checks its shape
+// (the database's bounds: 1–128 characters, no control characters, so an
+// unchanged legacy text like «Mexicana» still passes); the database checks
+// that it is an active value valid on the record's date (picklist_codes_check).
+const pf = messages.picklistFields;
+const picklistCode = (required: string = pf.invalidCode) =>
+  // No trim: a legacy text is its own code, byte for byte, and saving it unchanged must keep it.
+  z.string().min(1, required).max(128, pf.invalidCode).regex(/^[^\u0000-\u001f\u007f]*$/, pf.invalidCode);
+
+/** The EC columns that store a picklist code, by the form field that sends them. */
+const PICKLIST_FIELD_OF_COLUMN = {
+  gender: "gender",
+  marital_status: "maritalStatus",
+  nationality: "nationality",
+  country: "country",
+  event_reason: "eventReason",
+  currency: "currency",
+  pay_group: "payGroup",
+} as const;
+type PicklistFormField = (typeof PICKLIST_FIELD_OF_COLUMN)[keyof typeof PICKLIST_FIELD_OF_COLUMN];
+
+/**
+ * The form field whose code the database refused (picklist.code_not_offered,
+ * the column in the error's details), or null for any other error.
+ */
+function refusedPicklistField(error: { message?: string; details?: string | null }): PicklistFormField | null {
+  if (error.message !== "picklist.code_not_offered") return null;
+  const column = error.details;
+  return column && Object.hasOwn(PICKLIST_FIELD_OF_COLUMN, column)
+    ? PICKLIST_FIELD_OF_COLUMN[column as keyof typeof PICKLIST_FIELD_OF_COLUMN]
+    : null;
+}
+
+const PICKLIST_FIELD_LABEL: Record<PicklistFormField, string> = {
+  gender: messages.fields.gender,
+  maritalStatus: messages.fields.maritalStatus,
+  nationality: messages.fields.nationality,
+  country: messages.fields.country,
+  eventReason: messages.fields.reason,
+  currency: messages.fields.currency,
+  payGroup: messages.fields.payGroup,
+};
 
 type ActionResult<T = unknown> =
   | { success: true; data: T }
@@ -64,7 +109,13 @@ export type ActionOptions = {
   managers: SelectOption[];
   locations: SelectOption[];
   employeeName: string;
+  /** D65 (PR 4b): the EC picklists' active values with their validity, read once for every form. */
+  picklists: FormPicklists;
+  /** The current records' picklist codes with their labels, so a form shows them as they are (decision 5). */
+  current: EcCurrentCodes;
 };
+
+export type EcCurrentCodes = Partial<Record<"gender" | "maritalStatus" | "nationality" | "country" | "currency" | "payGroup", CurrentCode>>;
 
 const actionOptionsSchema = z.object({ employeeId: idSchema });
 
@@ -88,19 +139,40 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
   if (!allowed) return { success: false, error: "Sin permiso para gestionar empleados" };
 
   const { supabase } = ctx;
-  const [posRes, deptRes, jcRes, mgrRes, locRes, empRes] = await Promise.all([
+  const employeeId = parsed.data.employeeId;
+  const [posRes, deptRes, jcRes, mgrRes, locRes, empRes, personalRes, compRes, picklists] = await Promise.all([
     supabase.from("positions").select("id, title, position_code").order("title"),
     supabase.from("departments").select("id, name").order("name"),
     supabase.from("job_classifications").select("id, title").order("title"),
     supabase.from("users").select("id, first_name, last_name").eq("status", "ACTIVE").is("deleted_at", null).order("last_name"),
     supabase.from("locations").select("id, name").order("name"),
     // maybeSingle: an employee the caller cannot see is "not found", not a failure.
-    supabase.from("users").select("first_name, last_name").eq("id", parsed.data.employeeId).maybeSingle(),
+    supabase.from("users").select("first_name, last_name").eq("id", employeeId).maybeSingle(),
+    // D65 (PR 4b): the current records' picklist codes (RLS may hide them: then the forms start empty, as before).
+    supabase.from("ec_personal_information").select("gender, marital_status, nationality, country").eq("user_id", employeeId).is("end_date", null).maybeSingle(),
+    supabase.from("ec_compensation").select("currency, pay_group").eq("user_id", employeeId).is("end_date", null).maybeSingle(),
+    getFormPicklists(EC_PICKLIST_CODES),
   ]);
 
-  const error = firstError(posRes.error, deptRes.error, jcRes.error, mgrRes.error, locRes.error, empRes.error);
+  const error = firstError(posRes.error, deptRes.error, jcRes.error, mgrRes.error, locRes.error, empRes.error, personalRes.error, compRes.error);
   if (error) return { success: false, error: await safeError("ec.action_options", error, messages.common.sectionLoadError) };
+  // getFormPicklists already logged it and carries the request id (D45).
+  if (picklists.error) return { success: false, error: picklists.error };
   if (!empRes.data) return { success: false, error: "Empleado no encontrado" };
+
+  const { label } = picklists;
+  const code = (picklist: string, value: string | null | undefined): CurrentCode | undefined =>
+    value ? { code: value, label: label(picklist, value) } : undefined;
+  const personal = personalRes.data;
+  const comp = compRes.data;
+  const current: EcCurrentCodes = {
+    gender: code("gender", personal?.gender),
+    maritalStatus: code("marital_status", personal?.marital_status),
+    nationality: personal?.nationality ? { code: personal.nationality, label: nationalityLabel(label, personal.nationality) } : undefined,
+    country: code("country", personal?.country),
+    currency: code("currency", comp?.currency),
+    payGroup: code("pay_group", comp?.pay_group),
+  };
 
   return {
     success: true,
@@ -111,6 +183,8 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
       managers: (mgrRes.data ?? []).map((m) => ({ id: m.id, label: `${m.first_name} ${m.last_name}` })),
       locations: (locRes.data ?? []).map((l) => ({ id: l.id, label: l.name })),
       employeeName: `${empRes.data.first_name} ${empRes.data.last_name}`,
+      picklists: picklists.values,
+      current,
     },
   };
 }
@@ -126,7 +200,7 @@ const jobChangeSchema = z.object({
   jobClassificationId: idSchema.optional(),
   managerId: idSchema.optional(),
   locationId: idSchema.optional(),
-  eventReason: z.string().min(1, "Motivo requerido"),
+  eventReason: picklistCode("Motivo requerido"),
 });
 
 // D59 (PR 7): no change revalidates the profile's path. Rendering the
@@ -171,6 +245,8 @@ export async function createJobChange(
   });
 
   if (error) {
+    const field = refusedPicklistField(error);
+    if (field) return { success: false, error: pf.notOfferedIn(PICKLIST_FIELD_LABEL[field]) };
     return { success: false, error: await safeError("ec.job_change", error) };
   }
 
@@ -192,11 +268,11 @@ const compensationSchema = z.object({
   userId: idSchema,
   startDate: dateSchema,
   baseSalary: z.number().positive("Salario debe ser positivo"),
-  currency: z.enum(["MXN", "USD"]).default("MXN"),
+  currency: picklistCode(),
   payFrequency: z.enum(["monthly", "biweekly", "weekly", "annual"]).default("monthly"),
   bonusTargetPct: z.number().min(0).max(100).optional(),
-  payGroup: z.string().optional(),
-  eventReason: z.string().min(1, "Motivo requerido"),
+  payGroup: picklistCode().optional(),
+  eventReason: picklistCode("Motivo requerido"),
 });
 
 export async function createCompensationChange(
@@ -238,6 +314,8 @@ export async function createCompensationChange(
   });
 
   if (error) {
+    const field = refusedPicklistField(error);
+    if (field) return { success: false, error: pf.notOfferedIn(PICKLIST_FIELD_LABEL[field]) };
     return { success: false, error: await safeError("ec.comp_change", error) };
   }
 
@@ -247,7 +325,7 @@ export async function createCompensationChange(
     action: "ec.comp_change",
     entity: "ec_compensation",
     entityId: data as string,
-    diff: { userId, startDate, baseSalary, currency, payFrequency, bonusTargetPct, eventReason },
+    diff: { userId, startDate, baseSalary, currency, payFrequency, bonusTargetPct, payGroup, eventReason },
   });
 
   return { success: true, data: { id: data as string } };
@@ -265,9 +343,9 @@ const personalInfoSchema = z.object({
   lastName: z.string().min(1, personalForm.required),
   middleName: z.string().optional(),
   dateOfBirth: dateSchema.optional(),
-  gender: z.string().optional(),
-  maritalStatus: z.string().optional(),
-  nationality: z.string().optional(),
+  gender: picklistCode().optional(),
+  maritalStatus: picklistCode().optional(),
+  nationality: picklistCode().optional(),
   nationalId: z.string().optional(),
   taxId: z.string().optional(),
   phone: z.string().optional(),
@@ -277,10 +355,11 @@ const personalInfoSchema = z.object({
   city: z.string().optional(),
   state: z.string().optional(),
   postalCode: z.string().optional(),
-  country: z.string().default("MX"),
+  // NOT NULL in the table with a default: left out, a record would get «MX» whatever it held.
+  country: picklistCode(),
   emergencyContactName: z.string().optional(),
   emergencyContactPhone: z.string().optional(),
-  eventReason: z.string().min(1, "Motivo requerido"),
+  eventReason: picklistCode("Motivo requerido"),
 });
 
 /** 9c PR 6d: a failed validation also says which fields failed, so the form can show them. */
@@ -356,6 +435,9 @@ export async function createPersonalInfoChange(
   });
 
   if (error) {
+    // D65 (PR 4b): a code the database refused goes back to its field, like zod's errors.
+    const field = refusedPicklistField(error);
+    if (field && isPersonalInfoField(field)) return { success: false, error: personalForm.fixFields, fieldErrors: { [field]: pf.notOffered } };
     return { success: false, error: await safeError("ec.personal_change", error) };
   }
 

@@ -16,6 +16,8 @@ import { getCurrentUser } from "@/lib/auth/current-user";
 import { safeError } from "@/lib/errors/safe-error";
 import { firstError, queryErrorMessage } from "@/lib/errors/query-error";
 import { JOB_INFORMATION_SELECT, jobOrganization } from "@/lib/employees/job-information";
+import { getPicklistLabeler } from "@/lib/picklists/read";
+import { EC_PICKLIST_CODES, nationalityLabel } from "@/lib/picklists/form";
 import { z } from "zod";
 
 const t = messages.employeeDetail;
@@ -24,11 +26,16 @@ const empty = messages.common.empty;
 
 function fmtMoney(n: number | null | undefined, currency = "MXN"): string {
   if (n == null) return empty;
-  return new Intl.NumberFormat("es-MX", {
-    style: "currency",
-    currency,
-    minimumFractionDigits: 0,
-  }).format(n);
+  try {
+    return new Intl.NumberFormat("es-MX", {
+      style: "currency",
+      currency,
+      minimumFractionDigits: 0,
+    }).format(n);
+  } catch {
+    // D65 (PR 4b): a legacy currency text (not an ISO 4217 code) is not a currency Intl knows; the amount and the code.
+    return `${new Intl.NumberFormat("es-MX", { minimumFractionDigits: 0 }).format(n)} ${currency}`;
+  }
 }
 
 /** D42: the history shows calendar dates (start_date and end_date are `date`), formatted here on the server. */
@@ -92,6 +99,7 @@ export default async function EmployeeDetailPage({
     { data: jobHistory, error: jobHistoryError },
     { data: compCurrent, error: compCurrentError },
     { data: compHistory, error: compHistoryError },
+    picklists,
   ] = await Promise.all([
     supabase
       .from("ec_personal_information")
@@ -126,7 +134,14 @@ export default async function EmployeeDetailPage({
       .select("*")
       .eq("user_id", id)
       .order("start_date", { ascending: false }),
+    // D65 (PR 4b): the labels of the stored codes, one read for every picklist field of the page.
+    getPicklistLabeler(EC_PICKLIST_CODES),
   ]);
+
+  // A stored code shows its label whatever its status; an unknown code (or one the read could not label) as it is.
+  const label = picklists.label;
+  const coded = (picklist: string, code: string | null | undefined): string => (code ? label(picklist, code) : empty);
+  const nationality = (code: string | null | undefined): string => (code ? nationalityLabel(label, code) : empty);
 
   let managerName: string = empty;
   let managerError: unknown = null;
@@ -162,15 +177,15 @@ export default async function EmployeeDetailPage({
   const personalHistoryRecords = (personalHistory ?? []).map((r) => ({
     id: r.id as string,
     ...historyPeriod(r.start_date as string, r.end_date as string | null),
-    eventReason: r.event_reason as string | null,
+    eventReason: r.event_reason ? label("event_reason", r.event_reason as string) : null,
     fields: [
       { label: fields.firstName, value: `${r.first_name} ${r.last_name}` },
       { label: fields.phone, value: r.phone ?? empty },
       { label: fields.personalEmail, value: r.personal_email ?? empty },
-      { label: fields.nationality, value: r.nationality ?? empty },
+      { label: fields.nationality, value: nationality(r.nationality) },
       { label: fields.birth, value: formatDateOnly(r.date_of_birth) },
-      { label: fields.gender, value: r.gender ?? empty },
-      { label: fields.maritalStatus, value: r.marital_status ?? empty },
+      { label: fields.gender, value: coded("gender", r.gender) },
+      { label: fields.maritalStatus, value: coded("marital_status", r.marital_status) },
     ],
   }));
 
@@ -179,7 +194,7 @@ export default async function EmployeeDetailPage({
     return {
       id: r.id as string,
       ...historyPeriod(r.start_date as string, r.end_date as string | null),
-      eventReason: r.event_reason as string | null,
+      eventReason: r.event_reason ? label("event_reason", r.event_reason as string) : null,
       fields: [
         { label: fields.jobTitle, value: r.job_title ?? empty },
         { label: fields.position, value: rel(r.positions)?.title ?? empty },
@@ -196,10 +211,10 @@ export default async function EmployeeDetailPage({
   const compHistoryRecords = (compHistory ?? []).map((r) => ({
     id: r.id as string,
     ...historyPeriod(r.start_date as string, r.end_date as string | null),
-    eventReason: r.event_reason as string | null,
+    eventReason: r.event_reason ? label("event_reason", r.event_reason as string) : null,
     fields: [
       { label: fields.baseSalary, value: fmtMoney(r.base_salary, r.currency) },
-      { label: fields.currency, value: r.currency ?? "MXN" },
+      { label: fields.currency, value: coded("currency", r.currency ?? "MXN") },
       { label: fields.frequency, value: enumLabel("pay_frequency", r.frequency) },
       { label: fields.bonusTarget, value: r.bonus_target != null ? `${r.bonus_target}%` : empty },
     ],
@@ -233,6 +248,9 @@ export default async function EmployeeDetailPage({
         {adminView.allowed && <ActionMenu employeeId={id} today={today} />}
       </div>
 
+      {/* D45: the labels could not be read; the fields show their stored codes. */}
+      {picklists.error && <LoadError message={picklists.error} />}
+
       <section className="rounded-xl border border-line bg-surface p-6">
         <h2 className="mb-4 text-lg font-semibold text-fg">
           {t.personalInformation}
@@ -247,10 +265,10 @@ export default async function EmployeeDetailPage({
               <Field label={fields.email} value={employee.email as string} />
               <Field label={fields.phone} value={personalCurrent.phone ?? empty} />
               <Field label={fields.personalEmail} value={personalCurrent.personal_email ?? empty} />
-              <Field label={fields.nationality} value={personalCurrent.nationality ?? empty} />
+              <Field label={fields.nationality} value={nationality(personalCurrent.nationality)} />
               <Field label={fields.birthDate} value={formatDateOnly(personalCurrent.date_of_birth)} />
-              <Field label={fields.gender} value={personalCurrent.gender ?? empty} />
-              <Field label={fields.maritalStatus} value={personalCurrent.marital_status ?? empty} />
+              <Field label={fields.gender} value={coded("gender", personalCurrent.gender)} />
+              <Field label={fields.maritalStatus} value={coded("marital_status", personalCurrent.marital_status)} />
               <Field label={fields.nationalId} value={personalCurrent.national_id ?? empty} />
               <Field label={fields.taxId} value={personalCurrent.tax_id ?? empty} />
               <Field label={fields.imss} value={personalCurrent.imss_number ?? empty} />
@@ -266,7 +284,7 @@ export default async function EmployeeDetailPage({
                   <Field label={fields.city} value={personalCurrent.city ?? empty} />
                   <Field label={fields.state} value={personalCurrent.state ?? empty} />
                   <Field label={fields.postalCode} value={personalCurrent.postal_code ?? empty} />
-                  <Field label={fields.country} value={personalCurrent.country ?? empty} />
+                  <Field label={fields.country} value={coded("country", personalCurrent.country)} />
                 </dl>
               </div>
             )}
@@ -318,7 +336,7 @@ export default async function EmployeeDetailPage({
               <Field label={fields.businessUnit} value={jobCurrentOrg?.businessUnit ?? empty} />
               <Field label={fields.legalEntity} value={jobCurrentOrg?.legalEntity ?? empty} />
               <Field label={fields.effectiveDate} value={formatDateOnly(jobCurrent.start_date)} />
-              <Field label={fields.reason} value={jobCurrent.event_reason ?? empty} />
+              <Field label={fields.reason} value={coded("event_reason", jobCurrent.event_reason)} />
             </dl>
             <EmployeeHistory
               records={jobHistoryRecords}
@@ -346,7 +364,7 @@ export default async function EmployeeDetailPage({
                   label={fields.baseSalary}
                   value={fmtMoney(compCurrent.base_salary, compCurrent.currency)}
                 />
-                <Field label={fields.currency} value={compCurrent.currency ?? "MXN"} />
+                <Field label={fields.currency} value={coded("currency", compCurrent.currency ?? "MXN")} />
                 <Field
                   label={fields.payFrequency}
                   value={enumLabel("pay_frequency", compCurrent.frequency)}
@@ -355,9 +373,9 @@ export default async function EmployeeDetailPage({
                   label={fields.bonusTarget}
                   value={compCurrent.bonus_target != null ? `${compCurrent.bonus_target}%` : empty}
                 />
-                <Field label={fields.payGroup} value={compCurrent.pay_group ?? empty} />
+                <Field label={fields.payGroup} value={coded("pay_group", compCurrent.pay_group)} />
                 <Field label={fields.effectiveDate} value={formatDateOnly(compCurrent.start_date)} />
-                <Field label={fields.reason} value={compCurrent.event_reason ?? empty} />
+                <Field label={fields.reason} value={coded("event_reason", compCurrent.event_reason)} />
               </dl>
               <EmployeeHistory
                 records={compHistoryRecords}

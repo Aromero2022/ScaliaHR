@@ -17,6 +17,7 @@ import {
   PICKLIST_CODE,
   PICKLIST_LOCALES,
   PICKLIST_STATUSES,
+  labelIn,
   labelOf,
   optionsOn,
   toPicklistLocale,
@@ -24,6 +25,7 @@ import {
   type PicklistOption,
   type PicklistRow,
 } from "./model";
+import type { FormPicklists } from "./form";
 
 /**
  * The columns of one read: a picklist, its name, its values with their
@@ -163,4 +165,47 @@ export async function getPicklistLabeler(
   const { picklists, error } = await readPicklists(codes);
   const loc = toPicklistLocale(locale);
   return { label: (picklistCode, code) => labelOf(picklists.get(picklistCode), code, loc), error };
+}
+
+export interface FormPicklistsRead {
+  /** By picklist code: its active values with their validity, in order (FormPicklistValue). */
+  values: FormPicklists;
+  /** The label of any stored code of these picklists, from the same read. */
+  label: (picklistCode: string, code: string) => string;
+  error: string | null;
+}
+
+/**
+ * D65 (PR 4b): what a form reads, in one query. The form's date can change
+ * while it is open, so the server sends every active value with its validity
+ * and the form offers those valid on the chosen date (choicesOn); the labels
+ * of the record's current codes come from the same read.
+ */
+export async function getFormPicklists(codes: readonly string[], locale?: string | null): Promise<FormPicklistsRead> {
+  const { picklists, error } = await readPicklists(codes);
+  const loc = toPicklistLocale(locale);
+  const values: FormPicklists = {};
+  for (const code of codes) {
+    const picklist = picklists.get(code);
+    values[code] = picklist
+      ? [...picklist.values]
+          .filter((v) => v.status === "active")
+          .sort((a, b) => a.sortOrder - b.sortOrder || a.externalCode.localeCompare(b.externalCode))
+          .map((v) => ({ code: v.externalCode, label: labelIn(v.labels, loc, v.externalCode), start: v.effectiveStart, end: v.effectiveEnd }))
+      : [];
+  }
+  return { values, label: (picklistCode, code) => labelOf(picklists.get(picklistCode), code, loc), error };
+}
+
+/**
+ * D65 (PR 4b): one picklist's labels by code (every value, whatever its
+ * status), for a client component that labels codes itself. A picklist that
+ * could not be read gives {} and its error (already logged).
+ */
+export async function getPicklistLabelMap(code: string, locale?: string | null): Promise<{ labels: Record<string, string>; error: string | null }> {
+  const { picklists, error } = await readPicklists([code]);
+  const loc = toPicklistLocale(locale);
+  const labels: Record<string, string> = {};
+  for (const v of picklists.get(code)?.values ?? []) labels[v.externalCode] = labelIn(v.labels, loc, v.externalCode);
+  return { labels, error };
 }

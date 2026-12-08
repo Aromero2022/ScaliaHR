@@ -2,12 +2,13 @@
 
 import * as m from "motion/react-m";
 import { useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
-import { createPersonalInfoChange, type PersonalInfoResult } from "@/app/(protected)/employees/[id]/actions";
+import { createPersonalInfoChange, type EcCurrentCodes, type PersonalInfoResult } from "@/app/(protected)/employees/[id]/actions";
 import { Button } from "@/components/ui/button";
-import { InputField } from "@/components/ui/field";
+import { InputField, SelectField } from "@/components/ui/field";
 import { useMotionOn } from "@/components/ui/motion";
 import { messages } from "@/lib/i18n/es-MX";
 import { fullReload } from "@/lib/navigation/full-reload";
+import { choicesOn, type CurrentCode, type FormPicklists } from "@/lib/picklists/form";
 import {
   PERSONAL_INFO_STEPS,
   firstStepWithError,
@@ -25,6 +26,10 @@ import {
 // The step that appears slides in with motion/react. With
 // prefers-reduced-motion, or before the animation features load, it has no
 // start state at all, so it is painted where it ends, in its first frame.
+// D65 (PR 4b): gender, marital status, nationality, country and the reason are
+// lists from the Picklist Center: each offers the values valid on the
+// effective date chosen in step 1, and the record's current code (even one no
+// longer offered, like a legacy «Mexicana») is selected as it is.
 
 export interface PersonalInfoValues {
   firstName: string;
@@ -48,22 +53,29 @@ interface PersonalInfoStepsProps {
   current: PersonalInfoValues | null;
   /** D45: the dialog's lists could not be loaded; nothing can be sent. */
   blocked: boolean;
+  /** D65 (PR 4b): the EC picklists' active values with their validity. */
+  picklists: FormPicklists;
+  /** The current record's picklist codes and labels. */
+  currentCodes: EcCurrentCodes;
 }
 
 const t = messages.personalInfoForm;
 const f = messages.fields;
+const pf = messages.picklistFields;
 const LAST = PERSONAL_INFO_STEPS.length - 1;
 const STEP_VARIANTS = { shown: { opacity: 1, y: 0 }, away: { opacity: 0, y: 8 } };
 const DANGER_NOTE = "rounded-lg border border-danger-line bg-danger-subtle px-4 py-2 text-sm text-danger-fg";
 
+type Control = HTMLInputElement | HTMLSelectElement;
+
 /** The browser's verdict on one control, in the form's words. */
-function controlError(control: HTMLInputElement): string | null {
+function controlError(control: Control): string | null {
   if (control.validity.valueMissing) return t.required;
   if (control.validity.typeMismatch) return t.invalidEmail;
   return null;
 }
 
-export function PersonalInfoSteps({ employeeId, today, current, blocked }: PersonalInfoStepsProps) {
+export function PersonalInfoSteps({ employeeId, today, current, blocked, picklists, currentCodes }: PersonalInfoStepsProps) {
   const formRef = useRef<HTMLFormElement>(null);
   const titleRefs = useRef<(HTMLHeadingElement | null)[]>([]);
   const [step, setStep] = useState(0);
@@ -74,6 +86,10 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked }: Perso
   const [saved, setSaved] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  // The effective date the lists offer their values on (step 1's date).
+  const [date, setDate] = useState(today);
+  // What the person picked in each list, kept listed if a new date leaves it out (choicesOn).
+  const [chosen, setChosen] = useState<Partial<Record<PersonalInfoField, string>>>({});
   const motionOn = useMotionOn();
 
   useEffect(() => {
@@ -85,9 +101,9 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked }: Perso
     setFocusRequest((n) => n + 1);
   }
 
-  function control(field: PersonalInfoField): HTMLInputElement | null {
+  function control(field: PersonalInfoField): Control | null {
     const element = formRef.current?.elements.namedItem(field);
-    return element instanceof HTMLInputElement ? element : null;
+    return element instanceof HTMLInputElement || element instanceof HTMLSelectElement ? element : null;
   }
 
   /** Checks one step's fields with the browser's validity; true when the step can go on. */
@@ -126,13 +142,16 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked }: Perso
           firstName: value(form, "firstName") ?? "",
           lastName: value(form, "lastName") ?? "",
           middleName: value(form, "middleName"),
+          gender: value(form, "gender"),
+          maritalStatus: value(form, "maritalStatus"),
+          nationality: value(form, "nationality"),
           phone: value(form, "phone"),
           personalEmail: value(form, "personalEmail"),
           addressLine1: value(form, "addressLine1"),
           city: value(form, "city"),
           state: value(form, "state"),
           postalCode: value(form, "postalCode"),
-          country: value(form, "country") ?? "MX",
+          country: value(form, "country") ?? "",
           emergencyContactName: value(form, "emergencyContactName"),
           emergencyContactPhone: value(form, "emergencyContactPhone"),
           eventReason: value(form, "eventReason") ?? "",
@@ -171,11 +190,51 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked }: Perso
     <InputField key={name} name={name} label={label} error={errors[name]} type={extra.type ?? "text"} required={extra.required} defaultValue={extra.defaultValue} />
   );
 
+  // A list of the Picklist Center, offering the values valid on the effective date. Labels are React text only.
+  const list = (name: PersonalInfoField, label: string, picklist: string, selected: CurrentCode | undefined, extra: { required?: boolean; defaultCode?: string } = {}) => (
+    <SelectField
+      key={name}
+      name={name}
+      label={label}
+      error={errors[name]}
+      required={extra.required}
+      defaultValue={selected?.code ?? extra.defaultCode ?? ""}
+      onChange={(e) => {
+        const code = e.target.value;
+        setChosen((prev) => ({ ...prev, [name]: code }));
+      }}
+    >
+      <option value="">{pf.choose}</option>
+      {choicesOn(picklists[picklist], date, selected, chosen[name]).map((choice) => (
+        <option key={choice.code} value={choice.code}>
+          {choice.label}
+        </option>
+      ))}
+    </SelectField>
+  );
+
   const fields: Record<PersonalInfoField, () => ReactNode> = {
-    startDate: () => field("startDate", f.effectiveDate, { type: "date", required: true, defaultValue: today }),
+    startDate: () => (
+      <InputField
+        key="startDate"
+        name="startDate"
+        label={f.effectiveDate}
+        error={errors.startDate}
+        type="date"
+        required
+        defaultValue={today}
+        onChange={(e) => {
+          if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) setDate(e.target.value);
+        }}
+      />
+    ),
     firstName: () => field("firstName", f.firstName, { required: true, defaultValue: current?.firstName }),
     middleName: () => field("middleName", t.middleName, { defaultValue: current?.middleName }),
     lastName: () => field("lastName", f.lastName, { required: true, defaultValue: current?.lastName }),
+    gender: () => list("gender", f.gender, "gender", currentCodes.gender),
+    maritalStatus: () => list("maritalStatus", f.maritalStatus, "marital_status", currentCodes.maritalStatus),
+    // Decision 5: a nationality is a country; a legacy text shows as the earlier value.
+    nationality: () => list("nationality", f.nationality, "country", currentCodes.nationality),
     phone: () => field("phone", f.phone, { type: "tel", defaultValue: current?.phone }),
     personalEmail: () => field("personalEmail", f.personalEmail, { type: "email", defaultValue: current?.personalEmail }),
     emergencyContactName: () => field("emergencyContactName", t.emergencyContactName, { defaultValue: current?.emergencyContactName }),
@@ -184,8 +243,8 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked }: Perso
     city: () => field("city", f.city, { defaultValue: current?.city }),
     state: () => field("state", f.state, { defaultValue: current?.state }),
     postalCode: () => field("postalCode", f.postalCode, { defaultValue: current?.postalCode }),
-    country: () => field("country", f.country, { defaultValue: current?.country ?? "MX" }),
-    eventReason: () => field("eventReason", f.reason, { required: true }),
+    country: () => list("country", f.country, "country", currentCodes.country, { required: true, defaultCode: "MX" }),
+    eventReason: () => list("eventReason", f.reason, "event_reason", undefined, { required: true }),
   };
 
   return (

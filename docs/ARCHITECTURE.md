@@ -11221,6 +11221,122 @@ consumes a picklist yet (4b).
   refused activation moves the focus to its message, and a control that is
   gone leaves it on the values' heading, never on the body.
 
+### Implementation (Phase 11 PR 4b, 2026-12-08)
+
+What PR 4b built: the first fields that read a picklist. No stored row
+changes.
+
+- **System picklists** (`20261212000100_d65_system_picklists.sql`).
+  `picklists_seed_system(tenant)` gives a tenant the system picklists and
+  their es-MX labels, with `ON CONFLICT DO NOTHING` (idempotent), every
+  value valid from 1900-01-01: `gender` (F Femenino, M Masculino, X No
+  binario, U Prefiere no decirlo), `marital_status` (SINGLE, MARRIED,
+  COMMON_LAW, SEPARATED, DIVORCED, WIDOWED), `pay_group` (WEEKLY, BIWEEKLY,
+  MONTHLY), `event_reason` (HIRE, REHIRE, PROMOTION, TRANSFER, PAY_CHANGE,
+  ANNUAL_REVIEW, DATA_CHANGE), `skill_category` (technical Técnica, soft
+  Interpersonal, language Idioma, locked: decision 12), `country` (the 249
+  ISO 3166-1 alpha-2 codes, active, ordered by their Spanish name),
+  `currency` (155 ISO 4217 codes, MXN and USD active and first, the rest
+  inactive) and `nationality_legacy` (no seed values). Nationality stores a
+  `country` code (decision 5). The migration runs it for every tenant;
+  `create-tenant.ts` runs it in its transaction; a customer picklist that
+  already holds a system code stops it (`picklist.system_code_taken`).
+- **Legacy** (`20261212000200_d65_picklist_legacy.sql`, decision 7).
+  `picklist_field_bindings()` names each consuming column and its picklist
+  (nationality → `country`, its legacy texts in `nationality_legacy`).
+  `picklists_absorb_legacy(tenant)` turns every distinct non-blank stored
+  text that is not a code of the field's picklist into an **inactive**
+  value with that text as code and es-MX label (sort order 100000). It
+  reads rows and never writes them; `picklist-fields.test.ts` compares the
+  four tables' rows before and after it, identical. The demo tenant's
+  «Mexicana» is an inactive value of `nationality_legacy`, and the profile
+  shows it as stored.
+- **The field trigger** (`20261212000300_d65_picklist_field_checks.sql`).
+  `picklist_codes_check()`, BEFORE INSERT OR UPDATE on
+  `ec_personal_information`, `ec_job_information`, `ec_compensation` and
+  `skill_ontology` (SECURITY DEFINER, `search_path = ''`): only a new or
+  changed code is checked, against an active value of the field's active
+  picklist valid on the record's date (`start_date`, or today for skills).
+  "Unchanged" is equal to OLD on an UPDATE, and on an EC INSERT equal to
+  the same person's record in effect on the new start date
+  (`insert_effective_record` writes each change as a new row): a kept
+  legacy text, or a value deactivated since, is never checked again. The
+  check takes the value `FOR SHARE`: a deactivation waits for the write to
+  commit and its in-use check then sees the record, and a deactivation
+  under way makes the write find the value inactive. The refusal is 23514
+  `picklist.code_not_offered` with the column in DETAIL and the picklist in
+  HINT. The platform (`rbp_writer_is_platform()`) is not checked, as in the
+  4a guards. A row for another tenant than the session's is not checked
+  either: the trigger runs before RLS's WITH CHECK, so checking it would
+  answer 23514 instead of RLS's 42501 and tell the writer whether a code
+  exists in that tenant. `skill_ontology_category_chk` is dropped after
+  the trigger is in place.
+- **The in-use rule** (`20261212000400_d65_picklist_value_in_use.sql`,
+  decision 12). `picklist_values_in_use_guard`, BEFORE UPDATE OF status,
+  refuses active → inactive (23514 `picklist.value_in_use`, every writer)
+  while a current record holds the code: an EC record not yet ended
+  (`end_date` NULL or after today, a future-dated one included) or an
+  active skill, through the field's picklist or `nationality_legacy`. Its
+  validity can still end (`effective_end`). `picklist_values_in_use(id)`
+  gives the Picklist Center the in-use ids of one picklist of the caller's
+  tenant (one query per consuming field for the codes its current records
+  hold, not one per value: `country` has 249 values and two fields), for `admin.manage_picklists` view or edit (42501
+  `picklist.in_use_forbidden` otherwise; `rbp_has_permission` matches the
+  action exactly, so both are asked). The deactivation dialog says so
+  before saving and disables its button, described by the warning; if the
+  read fails it says that it could not check, and the database decides.
+- **Forms** (`lib/picklists/form.ts`, client-safe). `loadActionOptions`
+  reads the EC picklists in one query (`getFormPicklists`), with each active
+  value's validity, and the current personal and pay codes. The dialogs
+  (personal data in steps, job, compensation) offer the values valid on the
+  date chosen in the form (`choicesOn`); a current code no longer offered
+  comes first as «(valor anterior)», so saving it unchanged keeps it. A
+  value the person picked and a new date leaves out stays listed and
+  picked, marked «(no vigente en la fecha efectiva)», instead of the select
+  falling back to blank without a word; saving it gets the refusal on that
+  field. País is required (the column is NOT NULL with a default, so a
+  blank would become «MX»). Only
+  the picklist fields are prefilled: the personal form still opens empty.
+  `currency` leaves its zod enum and the fixed options: zod checks the
+  shape (1–128 characters, no control characters) and the database the
+  code; a refusal names its field («Elige un valor de la lista.»).
+  `skill_ontology.category` goes the same way in the Skills Hub's actions.
+- **Profile and Skills Hub.** `getPicklistLabeler` labels gender, marital
+  status, nationality (country, then `nationality_legacy`), country,
+  currency, pay group and event reason, current and history; an unknown code
+  shows as-is, and labels are only React text. If the read fails the
+  profile says so and shows the codes. The Skills Hub labels categories
+  from `skill_category` (`getPicklistLabelMap`), falling back to its
+  built-in names.
+- **Dialog.** The main CI run of d2f3f92 failed at
+  `admin-picklists.spec.ts` («Crear picklist» opened again right after Esc,
+  and the dialog closed by itself). The native `close` event comes as a task
+  after the dialog closes; the parent learnt of Esc only then, so its button
+  set an `open` that was already true and the late event closed it. Esc
+  (`cancel`, held back) and the close button now close the modal and then
+  call `onClose` once, at once: closed first, because the page is inert
+  while the modal is open and the focus the parent gives back in `onClose`
+  would not land (`dialogs.spec.ts` caught it on «Tomar Acción»). The
+  `close` event that follows a closing the parent already heard of, or
+  that arrives with the dialog open again, is ignored.
+  `picklist-detail.test.ts` reproduces the race and `components.test.ts`
+  counts one `onClose` per Esc, held back or not. The contract: a parent's `onClose`
+  must set `open` to false (every caller does); the modal is already shut
+  when it runs.
+- **Tests.** `picklist-fields.test.ts` against the local database (each
+  trigger case: invalid, inactive, out of validity and unchanged; the
+  legacy rows identical; the in-use rule for the app and the platform;
+  two tenants; the cross-tenant 42501; every bound field refuses an unknown
+  code with its column and picklist; a deactivation waits on a write's
+  `FOR SHARE`; the in-use read for `country` and `currency`); `create-tenant.test.ts` (the system
+  picklists equal to `picklists_system_values()`, seeding again changes
+  nothing); the existing integration tests write codes, and their tenants
+  get the system picklists as `createTenant` gives them;
+  `picklist-fields.spec.ts` (keyboard, axe, captures at 360, 768 and 1280
+  px, light and dark); `save-demo-data.spec.ts` and
+  `steps-and-motion.spec.ts` choose «Motivo» from the list and assert the
+  label, not the code.
+
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 
 **Status:** Accepted (temporary). Registered 2026-11-02.

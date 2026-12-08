@@ -7,7 +7,10 @@ import { PersonalInfoSteps } from "@/components/personal-info-steps";
 import {
   createJobChange,
   createCompensationChange,
+  type EcCurrentCodes,
 } from "@/app/(protected)/employees/[id]/actions";
+import { messages } from "@/lib/i18n/es-MX";
+import { choicesOn, type CurrentCode, type FormPicklists } from "@/lib/picklists/form";
 
 type SelectOption = { id: string; label: string };
 
@@ -37,6 +40,10 @@ type ActionModalProps = {
   } | null;
   /** D45: the lists could not be loaded; the dialog shows this and no form can be sent. */
   loadError?: string | null;
+  /** D65 (PR 4b): the EC picklists' active values with their validity (reason, currency, pay group…). */
+  picklists: FormPicklists;
+  /** The current records' picklist codes and labels. */
+  currentCodes: EcCurrentCodes;
 };
 
 export type ActionKind = "job" | "compensation" | "personal";
@@ -79,8 +86,27 @@ function ActionForm({
   locations,
   currentPersonal,
   loadError = null,
+  picklists,
+  currentCodes,
 }: Omit<ActionModalProps, "employeeName"> & { action: ActionKind }) {
   const [isPending, startTransition] = useTransition();
+  // D65 (PR 4b): the effective date the lists offer their values on.
+  const [date, setDate] = useState(today);
+  const onDate = (value: string) => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) setDate(value);
+  };
+  // What the person picked in each list, kept listed if a new date leaves it out (choicesOn).
+  const [chosen, setChosen] = useState<Record<string, string>>({});
+  const list = (name: string, label: string, picklist: string, selected?: CurrentCode, extra: { required?: boolean; defaultCode?: string } = {}) => (
+    <PicklistSelect
+      name={name}
+      label={label}
+      choices={choicesOn(picklists[picklist], date, selected, chosen[name])}
+      required={extra.required}
+      defaultValue={selected?.code ?? extra.defaultCode}
+      onChange={(code) => setChosen((prev) => ({ ...prev, [name]: code }))}
+    />
+  );
   const [feedback, setFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
 
   async function handleJobSubmit(form: FormData) {
@@ -117,9 +143,10 @@ function ActionForm({
         userId: employeeId,
         startDate: form.get("startDate") as string,
         baseSalary: Number(form.get("baseSalary")),
-        currency: (form.get("currency") as "MXN" | "USD") || "MXN",
+        currency: form.get("currency") as string,
         payFrequency: (form.get("payFrequency") as "monthly" | "biweekly" | "weekly" | "annual") || "monthly",
         bonusTargetPct: form.get("bonusTargetPct") ? Number(form.get("bonusTargetPct")) : undefined,
+        payGroup: (form.get("payGroup") as string) || undefined,
         eventReason: form.get("eventReason") as string,
       });
       if (result.success) {
@@ -156,32 +183,24 @@ function ActionForm({
 
       {action === "job" && (
         <form action={handleJobSubmit} className="space-y-4">
-          <InputField name="startDate" label="Fecha Efectiva" type="date" defaultValue={today} required />
+          <InputField name="startDate" label="Fecha Efectiva" type="date" defaultValue={today} required onChange={onDate} />
           <InputField name="jobTitle" label="Título del Puesto" required />
           <SelectField name="positionId" label="Posición" options={positions} />
           <SelectField name="departmentId" label="Departamento" options={departments} />
           <SelectField name="jobClassificationId" label="Clasificación" options={jobClassifications} />
           <SelectField name="managerId" label="Manager" options={managers} />
           <SelectField name="locationId" label="Ubicación" options={locations} />
-          <InputField name="eventReason" label="Motivo" required />
+          {list("eventReason", "Motivo", "event_reason", undefined, { required: true })}
           <SubmitButton pending={isPending} blocked={!!loadError || !!feedback?.ok} label="Registrar Cambio" />
         </form>
       )}
 
       {action === "compensation" && (
         <form action={handleCompSubmit} className="space-y-4">
-          <InputField name="startDate" label="Fecha Efectiva" type="date" defaultValue={today} required />
+          <InputField name="startDate" label="Fecha Efectiva" type="date" defaultValue={today} required onChange={onDate} />
           <InputField name="baseSalary" label="Salario Base" type="number" required />
           <div className="grid grid-cols-2 gap-3">
-            <SelectField
-              name="currency"
-              label="Moneda"
-              options={[
-                { id: "MXN", label: "MXN" },
-                { id: "USD", label: "USD" },
-              ]}
-              defaultValue="MXN"
-            />
+            {list("currency", "Moneda", "currency", currentCodes.currency, { required: true, defaultCode: "MXN" })}
             <SelectField
               name="payFrequency"
               label="Frecuencia"
@@ -195,14 +214,22 @@ function ActionForm({
             />
           </div>
           <InputField name="bonusTargetPct" label="Bono Objetivo (%)" type="number" />
-          <InputField name="eventReason" label="Motivo" required />
+          {list("payGroup", "Grupo de pago", "pay_group", currentCodes.payGroup)}
+          {list("eventReason", "Motivo", "event_reason", undefined, { required: true })}
           <SubmitButton pending={isPending} blocked={!!loadError || !!feedback?.ok} label="Registrar Cambio" />
         </form>
       )}
 
       {action === "personal" && (
         // 9c PR 6d: a long form, in steps (D51).
-        <PersonalInfoSteps employeeId={employeeId} today={today} current={currentPersonal} blocked={!!loadError} />
+        <PersonalInfoSteps
+          employeeId={employeeId}
+          today={today}
+          current={currentPersonal}
+          blocked={!!loadError}
+          picklists={picklists}
+          currentCodes={currentCodes}
+        />
       )}
     </>
   );
@@ -214,12 +241,14 @@ function InputField({
   type = "text",
   required,
   defaultValue,
+  onChange,
 }: {
   name: string;
   label: string;
   type?: string;
   required?: boolean;
   defaultValue?: string;
+  onChange?: (value: string) => void;
 }) {
   return (
     <label className="block">
@@ -232,6 +261,7 @@ function InputField({
         type={type}
         required={required}
         defaultValue={defaultValue}
+        onChange={onChange ? (e) => onChange(e.target.value) : undefined}
         step={type === "number" ? "0.01" : undefined}
         className="w-full rounded-lg border border-control bg-surface-raised px-3 py-2 text-sm text-fg placeholder:text-fg-subtle focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus"
       />
@@ -264,6 +294,56 @@ function SelectField({
         {options.map((o) => (
           <option key={o.id} value={o.id}>
             {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/**
+ * D65 (PR 4b): a list of the Picklist Center. The choices are the values valid
+ * on the form's date, with the record's current code first when it is no
+ * longer offered (choicesOn). Labels are React text only.
+ */
+function PicklistSelect({
+  name,
+  label,
+  choices,
+  required,
+  defaultValue,
+  onChange,
+}: {
+  name: string;
+  label: string;
+  choices: { code: string; label: string }[];
+  required?: boolean;
+  defaultValue?: string;
+  onChange: (code: string) => void;
+}) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-xs font-medium uppercase tracking-wider text-fg-subtle">
+        {label}
+        {/* The select's «required» already says it to a screen reader. */}
+        {required && (
+          <span aria-hidden="true" className="text-danger-fg">
+            {" "}
+            *
+          </span>
+        )}
+      </span>
+      <select
+        name={name}
+        required={required}
+        defaultValue={defaultValue ?? ""}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full rounded-lg border border-control bg-surface-raised px-3 py-2 text-sm text-fg focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus"
+      >
+        <option value="">{messages.picklistFields.choose}</option>
+        {choices.map((c) => (
+          <option key={c.code} value={c.code}>
+            {c.label}
           </option>
         ))}
       </select>

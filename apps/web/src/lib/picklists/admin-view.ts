@@ -113,3 +113,23 @@ export async function loadPicklistDetail(code: string): Promise<PicklistDetailRe
     return { picklist, parent: null, error: await queryErrorMessage("picklists.detail_parent_shape", parseError, t.loadError) };
   }
 }
+
+export interface PicklistValuesInUseRead {
+  /** Ids of the picklist's values a current record uses; null when the read failed. */
+  ids: string[] | null;
+  error: string | null;
+}
+
+/**
+ * D65 (PR 4b, decision 12): the values of one picklist a current record uses,
+ * so the screen warns before deactivating one. The database refuses the
+ * deactivation anyway (picklist.value_in_use); this only says so beforehand.
+ */
+export async function loadPicklistValuesInUse(picklistId: string): Promise<PicklistValuesInUseRead> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("picklist_values_in_use", { p_picklist_id: picklistId });
+  if (error) return { ids: null, error: await queryErrorMessage("picklists.values_in_use", error, t.loadError) };
+  const parsed = z.array(z.guid()).safeParse(data);
+  if (!parsed.success) return { ids: null, error: await queryErrorMessage("picklists.values_in_use_shape", parsed.error, t.loadError) };
+  return { ids: parsed.data, error: null };
+}

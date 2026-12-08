@@ -23,6 +23,8 @@ beforeAll(async () => {
      VALUES ($1, 'RLS IER Test', $2)`,
     [tid, `it-ier-${tid.slice(0, 8)}`],
   );
+  // D65 (PR 4b): the system picklists, as createTenant seeds them.
+  await db.query(`SELECT public.picklists_seed_system($1)`, [tid]);
 
   const mkMember = async (name: string, appRole: string) => {
     const { authId, email } = await world.createAuthUser();
@@ -107,7 +109,7 @@ describe("insert_effective_record with RESTRICTIVE admin policy", () => {
     const { data, error } = await client.rpc("insert_effective_record", {
       p_table: "ec_job_information",
       p_user_id: employeeUserId,
-      p_data: { job_title: "Test Job", event_reason: "Test" },
+      p_data: { job_title: "Test Job", event_reason: "PROMOTION" },
       p_start: "2026-06-01",
     });
     expect(error).toBeNull();
@@ -119,7 +121,7 @@ describe("insert_effective_record with RESTRICTIVE admin policy", () => {
     const { data, error } = await client.rpc("insert_effective_record", {
       p_table: "ec_job_information",
       p_user_id: employeeUserId,
-      p_data: { job_title: "Hack Job", event_reason: "Should fail" },
+      p_data: { job_title: "Hack Job", event_reason: "PROMOTION" },
       p_start: "2026-07-01",
     });
     expect(error).toBeTruthy();
@@ -131,7 +133,7 @@ describe("insert_effective_record with RESTRICTIVE admin policy", () => {
     const { data, error } = await client.rpc("insert_effective_record", {
       p_table: "ec_compensation",
       p_user_id: employeeUserId,
-      p_data: { base_salary: 50000, currency: "MXN", frequency: "monthly", event_reason: "Hire" },
+      p_data: { base_salary: 50000, currency: "MXN", frequency: "monthly", event_reason: "HIRE" },
       p_start: "2026-06-01",
     });
     expect(error).toBeNull();
@@ -148,7 +150,7 @@ describe("direct INSERT on ec_job_information (RESTRICTIVE policy, no RPC)", () 
       start_date: "2026-08-01",
       sequence: 1,
       job_title: "Direct Hack",
-      event_reason: "Should be blocked by RESTRICTIVE policy",
+      event_reason: "PROMOTION",
     });
     expect(error).toBeTruthy();
     expect(error!.code).toBe("42501");
@@ -162,7 +164,7 @@ describe("direct INSERT on ec_job_information (RESTRICTIVE policy, no RPC)", () 
       start_date: "2026-09-01",
       sequence: 1,
       job_title: "Direct by Admin",
-      event_reason: "Admin direct insert",
+      event_reason: "PROMOTION",
     });
     expect(error).toBeNull();
   });
@@ -177,7 +179,7 @@ describe("direct INSERT on ec_job_information (RESTRICTIVE policy, no RPC)", () 
       base_salary: 99999,
       currency: "MXN",
       frequency: "monthly",
-      event_reason: "Should be blocked",
+      event_reason: "PAY_CHANGE",
     });
     expect(error).toBeTruthy();
   });

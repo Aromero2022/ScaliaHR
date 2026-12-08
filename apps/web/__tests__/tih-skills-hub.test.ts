@@ -329,9 +329,21 @@ describe("Zod validation", () => {
     expect(res).toHaveProperty("error");
   });
 
-  it("createSkill rejects invalid category", async () => {
+  it("createSkill rejects a malformed category before the database (empty or a control character)", async () => {
+    const { supabase } = mockSupabase();
+    mockCan.mockResolvedValue({ allowed: true });
+    for (const category of ["", "   ", "tech\u0000nical"]) {
+      const res = await createSkill({ code: "TEST", name: "Test Skill", category });
+      expect(res).toHaveProperty("error");
+    }
+    expect(supabase.from).not.toHaveBeenCalledWith("skill_ontology");
+  });
+
+  it("createSkill: a category the database refuses (D65, picklist.code_not_offered) reads «Elige un valor de la lista.»", async () => {
+    mockSupabase({ chainOverrides: { insertResult: { data: null, error: { message: "picklist.code_not_offered", code: "23514" } } } });
+    mockCan.mockResolvedValue({ allowed: true });
     const res = await createSkill({ code: "TEST", name: "Test Skill", category: "INVALID" });
-    expect(res).toHaveProperty("error");
+    expect(res).toEqual({ error: "Elige un valor de la lista." });
   });
 
   it("updateJobRoleSkill rejects level 0", async () => {
