@@ -85,6 +85,9 @@ AS $$
 DECLARE
   v_tenant uuid := public.requesting_tenant_id();
   v_list   text;
+  b        record;
+  v_part   text[];
+  v_used   text[] := '{}';
 BEGIN
   -- The page's own guard: view or edit (rbp_has_permission matches the action exactly).
   IF v_tenant IS NULL
@@ -96,11 +99,27 @@ BEGIN
   IF v_list IS NULL THEN
     RETURN;
   END IF;
+  -- One query per consuming field (the codes its current records hold), not one per value:
+  -- country has 249 values and two fields. Same "current" as picklist_value_in_use.
+  FOR b IN
+    SELECT f.table_name, f.column_name
+    FROM public.picklist_field_bindings() f
+    WHERE v_list IN (f.picklist_code, f.legacy_picklist_code)
+  LOOP
+    EXECUTE format(
+      'SELECT array_agg(DISTINCT r.%I) FROM public.%I r WHERE r.tenant_id = $1 AND r.%I IS NOT NULL AND %s',
+      b.column_name, b.table_name, b.column_name,
+      CASE WHEN b.table_name = 'skill_ontology' THEN 'r.is_active'
+           ELSE '(r.end_date IS NULL OR r.end_date > current_date)' END)
+    INTO v_part
+    USING v_tenant;
+    v_used := v_used || coalesce(v_part, '{}');
+  END LOOP;
   RETURN QUERY
     SELECT v.id
     FROM public.picklist_values v
     WHERE v.tenant_id = v_tenant AND v.picklist_id = p_picklist_id AND v.status = 'active'
-      AND public.picklist_value_in_use(v_tenant, v_list, v.external_code);
+      AND v.external_code = ANY (v_used);
 END;
 $$;
 
@@ -108,4 +127,4 @@ REVOKE ALL ON FUNCTION public.picklist_values_in_use(uuid) FROM PUBLIC, anon, au
 GRANT EXECUTE ON FUNCTION public.picklist_values_in_use(uuid) TO authenticated, prisma_app;
 
 COMMENT ON FUNCTION public.picklist_values_in_use(uuid) IS
-  'D65 (PR 4b, decision 12): the active values of a picklist of the caller''s tenant that a current record uses; admin.manage_picklists (view) only.';
+  'D65 (PR 4b, decision 12): the active values of a picklist of the caller''s tenant that a current record uses; admin.manage_picklists (view or edit) only.';

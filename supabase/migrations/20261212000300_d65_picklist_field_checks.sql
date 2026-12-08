@@ -8,8 +8,9 @@
 --   value deactivated (or a legacy text) already stored stays valid. On an
 --   UPDATE "unchanged" means equal to OLD; on an INSERT into an EC table
 --   (insert_effective_record writes each change as a new row) it means equal
---   to the employee's record just before this one, so saving a record that
---   keeps «Mexicana» is valid, and choosing another value is checked;
+--   to the employee's record in effect on its start date (the latest one
+--   starting on or before it), so saving a record that keeps «Mexicana» is
+--   valid, and choosing another value is checked;
 -- * a code is valid when it is a value of the field's picklist, active and
 --   valid on the record's date: start_date for EC, today for skill_ontology;
 -- * NULL is no value and is not checked; a blank text is checked (and
@@ -78,18 +79,21 @@ BEGIN
     CONTINUE WHEN v_code IS NULL;
     CONTINUE WHEN v_prev IS NOT NULL AND (v_prev ->> b.column_name) IS NOT DISTINCT FROM v_code;
 
-    IF NOT EXISTS (
-      SELECT 1
-      FROM public.picklists p
-      JOIN public.picklist_values v ON v.tenant_id = p.tenant_id AND v.picklist_id = p.id
-      WHERE p.tenant_id = NEW.tenant_id
-        AND p.code = b.picklist_code
-        AND p.status = 'active'
-        AND v.external_code = v_code
-        AND v.status = 'active'
-        AND v.effective_start <= v_date
-        AND (v.effective_end IS NULL OR v_date <= v.effective_end)
-    ) THEN
+    -- FOR SHARE: a deactivation of this value waits for this write to commit, and its in-use
+    -- check (picklist_values_in_use_guard) then sees the record; a deactivation already under
+    -- way makes this one wait and find the value inactive. Neither commits around the other.
+    PERFORM 1
+    FROM public.picklists p
+    JOIN public.picklist_values v ON v.tenant_id = p.tenant_id AND v.picklist_id = p.id
+    WHERE p.tenant_id = NEW.tenant_id
+      AND p.code = b.picklist_code
+      AND p.status = 'active'
+      AND v.external_code = v_code
+      AND v.status = 'active'
+      AND v.effective_start <= v_date
+      AND (v.effective_end IS NULL OR v_date <= v.effective_end)
+    FOR SHARE OF v;
+    IF NOT FOUND THEN
       RAISE EXCEPTION USING
         ERRCODE = '23514',
         MESSAGE = 'picklist.code_not_offered',

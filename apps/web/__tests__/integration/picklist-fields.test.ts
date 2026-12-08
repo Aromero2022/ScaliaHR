@@ -166,6 +166,52 @@ describe("picklist_codes_check: the field trigger (D65, PR 4b)", () => {
     expect(created.error).toMatchObject(REFUSED);
   });
 
+  it("every field bound to a picklist refuses an unknown code, naming its column and picklist", async () => {
+    const { rows: bindings } = await db.query<{ table_name: string; column_name: string; picklist_code: string }>(
+      "SELECT table_name, column_name, picklist_code FROM public.picklist_field_bindings() ORDER BY 1, 2",
+    );
+    // The fields each table needs besides the one under test, all valid.
+    const base: Record<string, Record<string, unknown>> = {
+      ec_job_information: { job_title: "Analista", event_reason: "PROMOTION" },
+      ec_compensation: { base_salary: 1000, currency: "MXN", event_reason: "PAY_CHANGE" },
+      ec_personal_information: { first_name: "Ana", last_name: "Campo" },
+    };
+    expect(bindings.length).toBe(10);
+    for (const b of bindings) {
+      const label = `${b.table_name}.${b.column_name}`;
+      if (b.table_name === "skill_ontology") {
+        const created = await a.admin.client
+          .from("skill_ontology")
+          .insert({ tenant_id: a.id, code: `IT_${b.column_name}`, name: "Campo", [b.column_name]: "ZZ_NOPE" });
+        expect(created.error, label).toMatchObject({ ...REFUSED, details: b.column_name, hint: b.picklist_code });
+        continue;
+      }
+      const { error } = await write(a.admin, b.table_name as Table, a.employee.userId, { ...base[b.table_name], [b.column_name]: "ZZ_NOPE" });
+      expect(error, label).toMatchObject({ ...REFUSED, details: b.column_name, hint: b.picklist_code });
+    }
+  });
+
+  it("a write holds its code's value (FOR SHARE): a deactivation waits for it, so neither commits around the other", async () => {
+    const usd = await valueId(a.id, "currency", "USD");
+    await app.query("BEGIN");
+    try {
+      await app.query("SELECT set_config('request.jwt.claims', $1, true)", [claimsOf(a.admin)]);
+      await app.query("SELECT public.insert_effective_record('ec_compensation', $1, $2::jsonb, '2030-03-01')", [
+        a.admin.userId,
+        JSON.stringify({ base_salary: 1000, currency: "USD", event_reason: "PAY_CHANGE" }),
+      ]);
+      await db.query("BEGIN");
+      try {
+        await db.query("SET LOCAL lock_timeout = '300ms'");
+        expect(await failure(db, "UPDATE public.picklist_values SET status = 'inactive' WHERE id = $1", [usd])).toMatchObject({ code: "55P03" });
+      } finally {
+        await db.query("ROLLBACK");
+      }
+    } finally {
+      await app.query("ROLLBACK");
+    }
+  });
+
   it("a row for another tenant is left to RLS: 42501, saying nothing of that tenant's picklists", async () => {
     for (const nationality of ["MX", "XX"]) {
       const direct = await b.admin.client
@@ -326,5 +372,27 @@ describe("a value a current record uses is not deactivated, only its validity en
     expect(page).toMatchObject({ error: null, data: [genderF] });
     const refused = await a.employee.client.rpc("picklist_values_in_use", { p_picklist_id: gender });
     expect(refused.error).toMatchObject({ code: "42501", message: "picklist.in_use_forbidden" });
+  });
+
+  it("picklist_values_in_use(): a list bound to two fields (country: nationality and country) and currency", async () => {
+    const listId = async (code: string) =>
+      (await db.query<{ id: string }>("SELECT id FROM public.picklists WHERE tenant_id = $1 AND code = $2", [a.id, code])).rows[0].id;
+    const inUse = async (code: string) => (await a.admin.client.rpc("picklist_values_in_use", { p_picklist_id: await listId(code) })).data as string[];
+    // CL as a current nationality (written earlier in this file) and MX as every record's country.
+    const country = await inUse("country");
+    expect(country).toEqual(expect.arrayContaining([await valueId(a.id, "country", "CL"), await valueId(a.id, "country", "MX")]));
+    expect(country).not.toContain(await valueId(a.id, "country", "US"));
+    const pay = await write(a.admin, "ec_compensation", a.employee.userId, { base_salary: 1000, currency: "MXN", event_reason: "PAY_CHANGE" });
+    expect(pay.error).toBeNull();
+    const currency = await inUse("currency");
+    expect(currency).toContain(await valueId(a.id, "currency", "MXN"));
+    expect(currency).not.toContain(await valueId(a.id, "currency", "USD"));
+    // The guard agrees with the list: MXN is refused, USD (no current record) is not, rolled back.
+    await asApp(a.admin, async () => {
+      expect(await failure(app, "UPDATE public.picklist_values SET status = 'inactive' WHERE id = $1", [await valueId(a.id, "currency", "MXN")])).toMatchObject({
+        code: "23514",
+      });
+      expect(await failure(app, "UPDATE public.picklist_values SET status = 'inactive' WHERE id = $1", [await valueId(a.id, "currency", "USD")])).toBeNull();
+    });
   });
 });
