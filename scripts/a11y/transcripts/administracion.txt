@@ -103,7 +103,7 @@
 » siguiente elemento
   list
 » siguiente elemento
-  listitem, level 1, position 1, set size 3
+  listitem, level 1, position 1, set size 4
 » siguiente elemento
   link, Límites de solicitudes
 » siguiente elemento
@@ -115,9 +115,9 @@
 » siguiente elemento
   button, Favorito: Límites de solicitudes, not pressed
 » siguiente elemento
-  end of listitem, level 1, position 1, set size 3
+  end of listitem, level 1, position 1, set size 4
 » siguiente elemento
-  listitem, level 1, position 2, set size 3
+  listitem, level 1, position 2, set size 4
 » siguiente elemento
   link, Configuración del sistema
 » siguiente elemento
@@ -129,9 +129,9 @@
 » siguiente elemento
   button, Favorito: Configuración del sistema, not pressed
 » siguiente elemento
-  end of listitem, level 1, position 2, set size 3
+  end of listitem, level 1, position 2, set size 4
 » siguiente elemento
-  listitem, level 1, position 3, set size 3
+  listitem, level 1, position 3, set size 4
 » siguiente elemento
   link, Módulos activos
 » siguiente elemento
@@ -143,7 +143,21 @@
 » siguiente elemento
   button, Favorito: Módulos activos, not pressed
 » siguiente elemento
-  end of listitem, level 1, position 3, set size 3
+  end of listitem, level 1, position 3, set size 4
+» siguiente elemento
+  listitem, level 1, position 4, set size 4
+» siguiente elemento
+  link, Picklist Center
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Las listas de valores que ofrecen los campos: etiquetas, orden, vigencia y cascada.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  button, Favorito: Picklist Center, not pressed
+» siguiente elemento
+  end of listitem, level 1, position 4, set size 4
 » siguiente elemento
   end of list
 » siguiente elemento

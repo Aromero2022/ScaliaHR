@@ -48,7 +48,12 @@ const actionSchemas = {
 
 const actionName = z.enum(WORKFLOW_ACTIONS);
 
-export type SessionScope = { userId: string; tenantId: string };
+export type SessionScope = {
+  userId: string;
+  tenantId: string;
+  /** D65: the session's assurance level as getClaims() verified it, for the policies that ask AAL2 (requesting_aal2()). */
+  aal?: "aal2";
+};
 
 /**
  * Runs fn in one transaction whose claims are the session's: the engine's
@@ -56,7 +61,12 @@ export type SessionScope = { userId: string; tenantId: string };
  * (config.ts, PR 6).
  */
 export async function asSession<T>(scope: SessionScope, fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-  const claims = JSON.stringify({ sub: scope.userId, tenant_id: scope.tenantId, role: "authenticated" });
+  const claims = JSON.stringify({
+    sub: scope.userId,
+    tenant_id: scope.tenantId,
+    role: "authenticated",
+    ...(scope.aal ? { aal: scope.aal } : {}),
+  });
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT set_config('request.jwt.claims', ${claims}, true)`;
     return fn(tx);

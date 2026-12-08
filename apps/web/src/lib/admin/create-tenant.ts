@@ -132,6 +132,7 @@ export async function createTenant(input: CreateTenantInput) {
           ('admin.view_user_permissions',    'view'),
           ('admin.manage_permission_groups', 'edit'),
           ('admin.manage_modules',           'edit'),
+          ('admin.manage_picklists',         'edit'),
           ('ec.manage_positions',    'edit'),
           ('ec.manage_org_structure','edit'),
           ('pmgm.manage_goal_plans', 'edit'),

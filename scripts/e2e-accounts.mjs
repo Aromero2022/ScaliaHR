@@ -287,6 +287,36 @@ async function cleanupGroups(db) {
 }
 
 /**
+ * D65 (PR 4a): what the Picklist Center e2e creates: the values it adds to
+ * test_country (codes «E2E-…») and the customer picklists it creates (codes
+ * «e2e_…»), with their labels (they cascade). Nothing in the product deletes
+ * them; the harness does, so repeated local runs do not pile them up in the
+ * list the virtual reader walks. Runs as postgres. Their audit entries stay,
+ * as every audit entry does.
+ */
+async function cleanupPicklists(db) {
+  await db.query("BEGIN");
+  let removed = 0;
+  try {
+    await db.query(
+      "DELETE FROM public.picklist_values WHERE tenant_id = $1 AND external_code LIKE 'E2E-%' AND picklist_id = (SELECT id FROM public.picklists WHERE tenant_id = $1 AND code = 'test_country')",
+      [DEMO_TENANT],
+    );
+    removed = (await db.query("DELETE FROM public.picklists WHERE tenant_id = $1 AND code LIKE 'e2e\\_%'", [DEMO_TENANT])).rowCount;
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
+  }
+  const { rows: left } = await db.query(
+    "SELECT (SELECT count(*) FROM public.picklists WHERE tenant_id = $1 AND code LIKE 'e2e\\_%') + (SELECT count(*) FROM public.picklist_values v JOIN public.picklists p ON p.tenant_id = v.tenant_id AND p.id = v.picklist_id WHERE v.tenant_id = $1 AND p.code = 'test_country' AND v.external_code LIKE 'E2E-%') AS n",
+    [DEMO_TENANT],
+  );
+  if (Number(left[0].n) > 0) throw new Error(`the picklists cleanup left ${left[0].n} row(s) behind`);
+  return { picklists: removed };
+}
+
+/**
  * D64 (PR 3b): «Módulos activos» e2e turns a licensed module off and on again.
  * Every module seed.sql licenses for the demo tenant is on, so a run that
  * stopped half way is undone by switching each licensed module back on. Runs
@@ -559,6 +589,7 @@ async function cleanup(db) {
     ...(await cleanupRoles(db)),
     ...(await cleanupGroups(db)),
     ...(await cleanupModules(db)),
+    ...(await cleanupPicklists(db)),
   };
   const { rows } = await db.query("SELECT id FROM auth.users WHERE email LIKE $1", [`%@${E2E_EMAIL_DOMAIN}`]);
   const ids = rows.map((r) => r.id);
@@ -790,7 +821,7 @@ async function main() {
     try {
       const done = await cleanup(db);
       console.log(
-        `e2e cleanup: deleted ${done.accounts} accounts and ${done.factors} MFA factors; undid ${done.jobChanges} job changes and ${done.assessments} assessments on demo data; removed ${done.inboxWorkflows} inbox workflow(s), ${done.configWorkflows} Admin Center workflow version(s), ${done.noticeRows} e2e notice(s), ${done.preferenceRows} notice preference(s), ${done.adminMemberships} admin group membership(s) and ${done.roles} e2e role(s)`,
+        `e2e cleanup: deleted ${done.accounts} accounts and ${done.factors} MFA factors; undid ${done.jobChanges} job changes and ${done.assessments} assessments on demo data; removed ${done.inboxWorkflows} inbox workflow(s), ${done.configWorkflows} Admin Center workflow version(s), ${done.noticeRows} e2e notice(s), ${done.preferenceRows} notice preference(s), ${done.adminMemberships} admin group membership(s), ${done.roles} e2e role(s) and ${done.picklists} e2e picklist(s)`,
       );
     } finally {
       await db.end();

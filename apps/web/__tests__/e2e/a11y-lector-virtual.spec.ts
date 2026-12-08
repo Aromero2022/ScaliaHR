@@ -414,6 +414,48 @@ test.describe("lector virtual: administración", () => {
     });
   });
 
+  test("/admin-center/picklists: la lista, los valores de una picklist con cascada y desactivar uno (D65, PR 4a)", async ({ page }) => {
+    const main = page.getByRole("main");
+    await walk(page, "picklists", "/admin-center/picklists", 1280, async (reader) => {
+      expect(await reader.perform("moveToNextMain", "siguiente región: principal")).toEqual(["main"]);
+      expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Picklist Center, level 1"]);
+      // The filter, named by its label, then the table named «Picklists», each picklist's link named with its name.
+      expect(await reader.nextUntil(/^combobox, Estado/)).toMatch(/^combobox, Estado/);
+      expect(await reader.nextUntil(/^table, Picklists/)).toMatch(/^table, Picklists/);
+      expect(await reader.nextUntil(/^link, Abrir País de prueba/)).toBe("link, Abrir País de prueba");
+      const row = reader.mark();
+      await reader.nextUntil(/^link, Abrir Estado de prueba/);
+      // A customer picklist's row says so in words.
+      expect(reader.saidSince(row).join(" | ")).toMatch(/Del cliente/);
+
+      // The child picklist, followed from its link: each value with its label, its code, its state in words and its
+      // parent's label (the cascade); the actions named with the value.
+      await reader.follow(async () => {
+        await expect(page).toHaveURL(/\/admin-center\/picklists\/test_state$/);
+        await expect(page.locator("main h1")).toHaveText("Estado de prueba");
+      });
+      await reader.start("/admin-center/picklists/test_state");
+      expect(await reader.perform("moveToNextMain", "siguiente región: principal")).toEqual(["main"]);
+      expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Estado de prueba, level 1"]);
+      expect(await reader.nextUntil(/^heading, Valores/)).toBe("heading, Valores, level 2");
+      expect(await reader.nextUntil(/^table, Valores de Estado de prueba/)).toMatch(/^table, Valores de Estado de prueba/);
+      const norte = reader.mark();
+      expect(await reader.nextUntil(/^button, Editar Norte de A/)).toBe("button, Editar Norte de A");
+      expect(reader.saidSince(norte).join(" | ")).toMatch(/PA-NORTE.*Activo.*País A/);
+      expect(await reader.nextUntil(/^button, Desactivar Norte de A/)).toBe("button, Desactivar Norte de A");
+
+      // Deactivating one asks first: the dialog is said with its title; Esc goes back to the button.
+      const off = main.getByRole("button", { name: "Desactivar Norte de A" });
+      await off.focus();
+      const opened = await reader.press("Enter");
+      await expect(page.getByRole("dialog", { name: "Desactivar Norte de A" })).toBeVisible();
+      expect([...opened, ...(await reader.take("confirmación"))].join(" | ")).toMatch(/dialog, Desactivar Norte de A/);
+      await shot(page, "picklists-confirmacion");
+      expect(await reader.press("Escape")).toContain("button, Desactivar Norte de A");
+      await expect(off).toBeFocused();
+    });
+  });
+
   test("/admin-center/user-permissions: elegir a una persona y oír sus permisos (D63, PR 2b)", async ({ page }) => {
     const main = page.getByRole("main");
     await walk(page, "ver-permisos-usuario", "/admin-center/user-permissions", 1280, async (reader) => {
