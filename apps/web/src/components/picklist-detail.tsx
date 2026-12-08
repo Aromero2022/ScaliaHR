@@ -39,7 +39,7 @@ interface Props {
 
 const es = (value: PicklistValueRow) => labelIn(value.labels, "es-MX", value.externalCode);
 const rowActionId = (value: PicklistValueRow) => `picklist-value-${value.id}`;
-/** The row's Desactivar (or Activar) button, where a cancelled deactivation returns the focus. */
+/** The row's Desactivar or Activar button (one node, renamed): where the focus goes after either, or a cancelled deactivation. */
 const statusActionId = (value: PicklistValueRow) => `picklist-value-status-${value.id}`;
 const byOrder = (a: PicklistValueRow, b: PicklistValueRow) => a.sortOrder - b.sortOrder || a.externalCode.localeCompare(b.externalCode);
 
@@ -82,7 +82,8 @@ export default function PicklistDetail({ initialPicklist, initialParent, canEdit
     if (busy) return;
     setBusy(value.id);
     setError(null);
-    focusAfter.current = rowActionId(value);
+    // The same button, now «Desactivar» (the row keeps its key, the value's id).
+    focusAfter.current = statusActionId(value);
     try {
       const result = await setValueStatusAction({ valueId: value.id, status: "active" });
       if (!result.success) setError(result.error);
@@ -248,15 +249,16 @@ export default function PicklistDetail({ initialPicklist, initialParent, canEdit
       <DeactivateValueDialog
         value={deactivating}
         // Cancelled: the focus goes back to the Desactivar button that opened it, set here rather than left to
-        // the native dialog, which loses it when the page re-renders first. Idempotent: the native close event
-        // calls this again once the Dialog closed.
+        // the native dialog: when its restore does not happen the focus falls to the body (D65, «Value toggle
+        // focus»). Idempotent: the native close event calls this again once the Dialog closed.
         onClose={() => {
           if (!deactivating) return;
           focusAfter.current = statusActionId(deactivating);
           setDeactivating(null);
         }}
         onSaved={(result, value) => {
-          focusAfter.current = rowActionId(value);
+          // The same button, now «Activar».
+          focusAfter.current = statusActionId(value);
           setDeactivating(null);
           applySaved(result, p.valueDeactivated(es(value)));
         }}

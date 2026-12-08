@@ -129,12 +129,14 @@ test.describe.serial("Picklist Center (D65, PR 4a)", () => {
       await page.keyboard.press("Enter");
       await toast(page, `Desactivamos ${label}.`);
       await expect(valueRow(page, label)).toContainText("Inactivo");
-      await expect(page.getByRole("button", { name: `Editar ${label}` })).toBeFocused();
+      // D65, «Value toggle focus»: the same button, now named «Activar».
+      await expect(page.getByRole("button", { name: `Activar ${label}` })).toBeFocused();
 
-      // And active again.
+      // And active again: the focus stays on that button, named «Desactivar» again.
       await press(page, `Activar ${label}`);
       await toast(page, `Activamos ${label}.`);
       await expect(valueRow(page, label)).toContainText("Activo");
+      await expect(page.getByRole("button", { name: `Desactivar ${label}` })).toBeFocused();
 
       // Edit its order and English label.
       await press(page, `Editar ${label}`);
@@ -144,6 +146,7 @@ test.describe.serial("Picklist Center (D65, PR 4a)", () => {
       await page.keyboard.press("Enter");
       await toast(page, `Guardamos ${label}.`);
       await expect(valueRow(page, label)).toContainText(`E2E value ${RUN}`);
+      await expect(page.getByRole("button", { name: `Editar ${label}` })).toBeFocused();
 
       // The child picklist: each value names its parent value.
       await openProtected(page, STATE);
@@ -155,6 +158,11 @@ test.describe.serial("Picklist Center (D65, PR 4a)", () => {
       await openProtected(page, LIST);
       await press(page, "Crear picklist");
       const create = page.getByRole("dialog", { name: "Crear picklist" });
+      await expect(create).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(create).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Crear picklist", exact: true })).toBeFocused();
+      await press(page, "Crear picklist");
       await fill(page, create, "Código", `e2e_${RUN.toLowerCase()}`);
       await fill(page, create, "Nombre en español", `Lista e2e ${RUN}`);
       await create.getByRole("button", { name: "Crear picklist" }).focus();
@@ -180,6 +188,11 @@ test.describe.serial("Picklist Center (D65, PR 4a)", () => {
         await openProtected(page, LIST);
         await expect(page.getByRole("link", { name: "Abrir País de prueba" })).toBeVisible();
         expect((await layoutProblems(page)).horizontalScroll, `lista: horizontal scroll at ${width} px`).toBe(0);
+        // D65, «Value toggle focus», at every width: a cancelled dialog gives the focus back to what opened it.
+        await press(page, "Crear picklist");
+        await expect(page.getByRole("dialog", { name: "Crear picklist" })).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("button", { name: "Crear picklist", exact: true })).toBeFocused();
         for (const theme of THEMES) {
           await setTheme(page, theme);
           await expectNoWcagViolations(page, `picklists lista ${width}px (${theme})`);
@@ -190,6 +203,10 @@ test.describe.serial("Picklist Center (D65, PR 4a)", () => {
         await openProtected(page, STATE);
         await expect(valueRow(page, "Norte de A")).toBeVisible();
         expect((await layoutProblems(page)).horizontalScroll, `valores: horizontal scroll at ${width} px`).toBe(0);
+        await press(page, "Desactivar Norte de A");
+        await expect(page.getByRole("dialog", { name: "Desactivar Norte de A" })).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("button", { name: "Desactivar Norte de A", exact: true })).toBeFocused();
         for (const theme of THEMES) {
           await setTheme(page, theme);
           await expectNoWcagViolations(page, `picklists valores ${width}px (${theme})`);
@@ -206,6 +223,7 @@ test.describe.serial("Picklist Center (D65, PR 4a)", () => {
           await captureFullPage(page, capture("editar-valor", width, theme));
         }
         await page.keyboard.press("Escape");
+        await expect(page.getByRole("button", { name: "Editar Norte de A", exact: true })).toBeFocused();
       }
       expect(admin.problems()).toEqual([]);
     } finally {

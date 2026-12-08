@@ -37,6 +37,14 @@ export default function PicklistList({ picklists, loadError, canEdit }: Props) {
   // Said once the filter changed, not on load (WCAG 4.1.3): how many picklists the table now shows.
   const [announced, setAnnounced] = useState("");
   const [creating, setCreating] = useState(false);
+  // D65, «Value toggle focus»: a cancelled Dialog gives the focus back to «Crear picklist» itself, as the
+  // detail page does, not trusting the native dialog to restore it.
+  const focusCreate = useRef(false);
+  useEffect(() => {
+    if (creating || !focusCreate.current) return;
+    focusCreate.current = false;
+    document.getElementById("picklist-create")?.focus();
+  }, [creating]);
 
   if (loadError) return <LoadError message={loadError} />;
 
@@ -90,7 +98,11 @@ export default function PicklistList({ picklists, loadError, canEdit }: Props) {
             <option value="inactive">{p.statuses.inactive}</option>
           </SelectField>
         </div>
-        {canEdit && <Button onClick={() => setCreating(true)}>{p.create}</Button>}
+        {canEdit && (
+          <Button id="picklist-create" onClick={() => setCreating(true)}>
+            {p.create}
+          </Button>
+        )}
       </div>
       <p role="status" className="sr-only">
         {announced}
@@ -98,7 +110,16 @@ export default function PicklistList({ picklists, loadError, canEdit }: Props) {
       <section className="rounded-xl border border-line bg-surface">
         <Table caption={p.listLabel} columns={columns} rows={rows} rowKey={(pl) => pl.id} empty={p.empty} />
       </section>
-      <CreatePicklistDialog open={creating} onClose={() => setCreating(false)} parents={picklists.filter((pl) => pl.status === "active")} />
+      <CreatePicklistDialog
+        open={creating}
+        onClose={() => {
+          // The native close event calls this again once the Dialog closed: only the first call counts.
+          if (!creating) return;
+          focusCreate.current = true;
+          setCreating(false);
+        }}
+        parents={picklists.filter((pl) => pl.status === "active")}
+      />
     </div>
   );
 }

@@ -11196,6 +11196,15 @@ consumes a picklist yet (4b).
   body after Esc, and after deactivating or activating a value it lands on
   «Editar», not on the button the person pressed. The list's «Crear
   picklist» relied on the same restore.
+  The fix moves the focus itself everywhere, with one pattern (the target's
+  id, set when the dialog closes or the action ends, focused by an effect
+  once nothing is open or busy): a cancelled dialog returns it to the
+  control that opened it; activating or deactivating, to the same button
+  with its new name («Activar» or «Desactivar»); saving a value, to its
+  «Editar»; adding one, to «Agregar valor»; a refusal, to its field. The
+  tests are `__tests__/ui/picklist-detail.test.ts` and
+  `picklist-list.test.ts` (they fail with cda842a's components) and the
+  e2e's focus checks after each action, at 360, 768 and 1280 px.
 
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 

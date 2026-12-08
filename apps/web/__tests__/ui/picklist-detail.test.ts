@@ -1,0 +1,197 @@
+// @vitest-environment jsdom
+import { createElement, act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * D65 (PR 4a), «Value toggle focus»: after every action on a value the focus
+ * lands on the equivalent control of the same row (the same button, with its
+ * new name), on «Agregar valor» after a new value, or on the field with the
+ * error; a cancelled dialog gives it back to the control that opened it. The
+ * component moves the focus itself: the native dialog below never gives it
+ * back, as in the CI run of cda842a, where it was lost after Esc.
+ */
+
+const setValueStatusAction = vi.fn();
+const createValueAction = vi.fn();
+const updateValueAction = vi.fn();
+vi.mock("@/app/(protected)/admin-center/picklists/actions", () => ({
+  setValueStatusAction: (...a: unknown[]) => setValueStatusAction(...a),
+  createValueAction: (...a: unknown[]) => createValueAction(...a),
+  updateValueAction: (...a: unknown[]) => updateValueAction(...a),
+  updatePicklistAction: vi.fn(),
+}));
+vi.mock("@/components/ui/toast", () => ({
+  useToast: () => ({ success: vi.fn() }),
+}));
+
+import PicklistDetail from "@/components/picklist-detail";
+import type { PicklistRow, PicklistValueRow } from "@/lib/picklists/model";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const value = (n: number, overrides: Partial<PicklistValueRow> = {}): PicklistValueRow => ({
+  id: `bb100000-0000-4000-8000-0000000000${String(n).padStart(2, "0")}`,
+  externalCode: `V${n}`,
+  sortOrder: n * 10,
+  status: "active",
+  effectiveStart: "2026-01-01",
+  effectiveEnd: null,
+  parentValueId: null,
+  parentCode: null,
+  isLocked: false,
+  labels: { "es-MX": `Valor ${n}` },
+  ...overrides,
+});
+const picklist = (values: PicklistValueRow[]): PicklistRow => ({
+  id: "bb000000-0000-4000-8000-000000000001",
+  code: "test_country",
+  status: "active",
+  isSystem: false,
+  parentPicklistId: null,
+  labels: { "es-MX": "País de prueba" },
+  values,
+});
+const saved = (values: PicklistValueRow[]) => ({
+  success: true,
+  data: { changed: true, detail: { picklist: picklist(values), parent: null } },
+});
+
+let container: HTMLElement;
+let root: Root;
+const button = (name: string) => {
+  const found = [...container.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name);
+  if (!found) throw new Error(`no button «${name}»`);
+  return found;
+};
+const openDialog = () => container.querySelector<HTMLDialogElement>("dialog[open]");
+/** Lets the action, React's renders and the native close event (a task) run. */
+const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 10)));
+async function press(name: string) {
+  const control = button(name);
+  control.focus();
+  await act(async () => control.click());
+  await settle();
+}
+/** Esc on a native modal: it closes, fires «close» as a task, and here gives no focus back. */
+async function escape() {
+  const dialog = openDialog();
+  if (!dialog) throw new Error("no open dialog");
+  await act(async () => dialog.close());
+  await settle();
+}
+
+beforeAll(() => {
+  const proto = HTMLDialogElement.prototype as HTMLDialogElement & {
+    showModal: () => void;
+    close: () => void;
+  };
+  proto.showModal = function (this: HTMLDialogElement) {
+    this.setAttribute("open", "");
+    // As the browser does: the focus moves into the modal, to its first control.
+    this.querySelector<HTMLElement>("button, input, select, textarea")?.focus();
+  };
+  proto.close = function (this: HTMLDialogElement) {
+    if (!this.hasAttribute("open")) return;
+    this.removeAttribute("open");
+    setTimeout(() => this.dispatchEvent(new Event("close")), 0);
+  };
+});
+
+beforeEach(async () => {
+  setValueStatusAction.mockReset();
+  createValueAction.mockReset();
+  updateValueAction.mockReset();
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await act(() =>
+    root.render(
+      createElement(PicklistDetail, {
+        initialPicklist: picklist([value(1), value(2, { status: "inactive" })]),
+        initialParent: null,
+        canEdit: true,
+        today: "2026-12-08",
+      }),
+    ),
+  );
+});
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+});
+
+describe("PicklistDetail: the focus after each action (D65, Value toggle focus)", () => {
+  it("Esc on Desactivar's dialog gives the focus back to «Desactivar»", async () => {
+    await press("Desactivar Valor 1");
+    expect(openDialog()).not.toBeNull();
+    await escape();
+    expect(openDialog()).toBeNull();
+    expect(document.activeElement).toBe(button("Desactivar Valor 1"));
+  });
+
+  it("a deactivated value keeps its row and the focus moves to the same button, now «Activar»", async () => {
+    const before = button("Desactivar Valor 1");
+    const edit = button("Editar Valor 1");
+    setValueStatusAction.mockResolvedValue(saved([value(1, { status: "inactive" }), value(2, { status: "inactive" })]));
+    await press("Desactivar Valor 1");
+    await press("Desactivar valor");
+    expect(openDialog()).toBeNull();
+    const after = button("Activar Valor 1");
+    expect(document.activeElement).toBe(after);
+    // Stable row keys (the value's id): the row and its buttons are the same nodes.
+    expect(after).toBe(before);
+    expect(button("Editar Valor 1")).toBe(edit);
+  });
+
+  it("an activated value moves the focus to the same button, now «Desactivar»", async () => {
+    setValueStatusAction.mockResolvedValue(saved([value(1), value(2)]));
+    await press("Activar Valor 2");
+    expect(setValueStatusAction).toHaveBeenCalledWith({
+      valueId: value(2).id,
+      status: "active",
+    });
+    expect(document.activeElement).toBe(button("Desactivar Valor 2"));
+  });
+
+  it("an edited value, saved or cancelled, gives the focus back to its «Editar»", async () => {
+    await press("Editar Valor 1");
+    await escape();
+    expect(document.activeElement).toBe(button("Editar Valor 1"));
+
+    updateValueAction.mockResolvedValue(saved([value(1, { sortOrder: 5 }), value(2, { status: "inactive" })]));
+    await press("Editar Valor 1");
+    await press("Guardar");
+    expect(openDialog()).toBeNull();
+    expect(document.activeElement).toBe(button("Editar Valor 1"));
+  });
+
+  it("a new value, added or cancelled, gives the focus back to «Agregar valor»; a refusal focuses its field", async () => {
+    await press("Agregar valor");
+    await escape();
+    expect(document.activeElement).toBe(button("Agregar valor"));
+
+    createValueAction.mockResolvedValueOnce({
+      success: false,
+      error: "Ya hay un valor con ese código en esta picklist.",
+      field: "externalCode",
+    });
+    await press("Agregar valor");
+    const submit = [...openDialog()!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Agregar valor")!;
+    submit.focus();
+    await act(async () => submit.click());
+    await settle();
+    expect(document.activeElement).toBe(openDialog()!.querySelector("[name=externalCode]"));
+    await escape();
+    expect(document.activeElement).toBe(button("Agregar valor"));
+
+    createValueAction.mockResolvedValueOnce(saved([value(1), value(2, { status: "inactive" }), value(3)]));
+    await press("Agregar valor");
+    const add = [...openDialog()!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Agregar valor")!;
+    add.focus();
+    await act(async () => add.click());
+    await settle();
+    expect(openDialog()).toBeNull();
+    expect(document.activeElement).toBe(button("Agregar valor"));
+  });
+});
