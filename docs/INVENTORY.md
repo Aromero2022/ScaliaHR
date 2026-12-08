@@ -20,9 +20,9 @@
 | `job_roles` | ENABLE+FORCE | CRUD tenant isolation; RESTRICTIVE `no_hard_delete_authenticated` | FK compuesto a job_family |
 | `job_classifications` | ENABLE+FORCE | CRUD tenant isolation; RESTRICTIVE `no_hard_delete_authenticated` | FK compuesto a job_role |
 | `positions` | ENABLE+FORCE | CRUD tenant isolation; RESTRICTIVE `no_hard_delete_authenticated` | FKs a department, classification, parent_position |
-| `ec_job_information` | ENABLE+FORCE | SELECT/INSERT/UPDATE tenant isolation; RESTRICTIVE `ec_job_info_rbp_select` (own + `ec.view_team_profiles` + `ec.manage_employees`, D47); RESTRICTIVE `no_hard_delete_authenticated`; RESTRICTIVE admin-only INSERT/UPDATE (`is_tenant_admin()`) — desde el PR 2c esa RESTRICTIVE pide `ec.manage_employees` (edit) con la persona en la población, `end_date IS NULL` y, para el propio registro, `is_tenant_admin()` (PR 2c, #112, 2026-12-06, D63) | Effective-dated con EXCLUDE btree_gist |
-| `ec_compensation` | ENABLE+FORCE | SELECT (own + `ec.view_compensation`, D47), INSERT/UPDATE (admin-only); RESTRICTIVE `no_hard_delete_authenticated` — desde el PR 2c, INSERT/UPDATE con `ec.manage_compensation` (edit) y la persona en la población, `end_date IS NULL` y, para el propio sueldo, `is_tenant_admin()` (PR 2c, #112, 2026-12-06, D63) | Effective-dated; PII policy RESTRICTIVE |
-| `ec_personal_information` | ENABLE+FORCE | SELECT (own + `ec.view_team_profiles` + `ec.manage_employees`, D47), INSERT/UPDATE (admin-only); RESTRICTIVE `no_hard_delete_authenticated` — desde el PR 2c, INSERT/UPDATE con `ec.manage_employees` (edit), la persona en la población y `end_date IS NULL` (PR 2c, #112, 2026-12-06, D63) | Effective-dated; PII policy RESTRICTIVE |
+| `ec_job_information` | ENABLE+FORCE | SELECT/INSERT/UPDATE tenant isolation; RESTRICTIVE `ec_job_info_rbp_select` (own + `ec.view_team_profiles` + `ec.manage_employees`, D47); RESTRICTIVE `no_hard_delete_authenticated`; RESTRICTIVE admin-only INSERT/UPDATE (`is_tenant_admin()`) — desde el PR 2c esa RESTRICTIVE pide `ec.manage_employees` (edit) con la persona en la población, `end_date IS NULL` y, para el propio registro, `is_tenant_admin()` (PR 2c, #112, 2026-12-06, D63) | Effective-dated con EXCLUDE btree_gist — desde el PR 4b, `picklist_codes_check` (BEFORE INSERT OR UPDATE, SECURITY DEFINER, `search_path` vacío) revisa cada código nuevo o cambiado de sus campos de picklist contra un valor activo y vigente en `start_date` (23514 `picklist.code_not_offered`); un código sin cambio no se vuelve a revisar y una fila de otro tenant queda para RLS (PR 4b, 2026-12-08, D65) |
+| `ec_compensation` | ENABLE+FORCE | SELECT (own + `ec.view_compensation`, D47), INSERT/UPDATE (admin-only); RESTRICTIVE `no_hard_delete_authenticated` — desde el PR 2c, INSERT/UPDATE con `ec.manage_compensation` (edit) y la persona en la población, `end_date IS NULL` y, para el propio sueldo, `is_tenant_admin()` (PR 2c, #112, 2026-12-06, D63) | Effective-dated; PII policy RESTRICTIVE — desde el PR 4b, `picklist_codes_check` (BEFORE INSERT OR UPDATE, SECURITY DEFINER, `search_path` vacío) revisa cada código nuevo o cambiado de sus campos de picklist contra un valor activo y vigente en `start_date` (23514 `picklist.code_not_offered`); un código sin cambio no se vuelve a revisar y una fila de otro tenant queda para RLS (PR 4b, 2026-12-08, D65) |
+| `ec_personal_information` | ENABLE+FORCE | SELECT (own + `ec.view_team_profiles` + `ec.manage_employees`, D47), INSERT/UPDATE (admin-only); RESTRICTIVE `no_hard_delete_authenticated` — desde el PR 2c, INSERT/UPDATE con `ec.manage_employees` (edit), la persona en la población y `end_date IS NULL` (PR 2c, #112, 2026-12-06, D63) | Effective-dated; PII policy RESTRICTIVE — desde el PR 4b, `picklist_codes_check` (BEFORE INSERT OR UPDATE, SECURITY DEFINER, `search_path` vacío) revisa cada código nuevo o cambiado de sus campos de picklist contra un valor activo y vigente en `start_date` (23514 `picklist.code_not_offered`); un código sin cambio no se vuelve a revisar y una fila de otro tenant queda para RLS (PR 4b, 2026-12-08, D65) |
 | `object_definitions` | ENABLE+FORCE | CRUD tenant isolation; RESTRICTIVE `no_hard_delete_authenticated` | Metadata de objetos |
 | `business_rules` | ENABLE+FORCE | CRUD tenant isolation; RESTRICTIVE `no_hard_delete_authenticated` | Reglas de negocio |
 
@@ -37,9 +37,9 @@
 
 | Action | `can()` | Notas |
 |--------|---------|-------|
-| `createJobChange` | `ec.manage_employees:edit` | Con targetUserId — desde el PR 2c pide AAL2 antes del permiso (PR 2c, #112, 2026-12-06, D63) |
-| `createCompensationChange` | `ec.manage_employees:edit` | Con targetUserId — desde el PR 2c, `ec.manage_compensation:edit` y AAL2 antes del permiso (PR 2c, #112, 2026-12-06, D63) |
-| `createPersonalInfoChange` | `ec.manage_employees:edit` | Con targetUserId — desde el PR 2c pide AAL2 antes del permiso (PR 2c, #112, 2026-12-06, D63) |
+| `createJobChange` | `ec.manage_employees:edit` | Con targetUserId — desde el PR 2c pide AAL2 antes del permiso (PR 2c, #112, 2026-12-06, D63) — desde el PR 4b, sus campos de picklist llegan como códigos y la base los revisa; el formulario ofrece solo los valores activos y vigentes en su fecha, leídos en una consulta (PR 4b, 2026-12-08, D65) |
+| `createCompensationChange` | `ec.manage_employees:edit` | Con targetUserId — desde el PR 2c, `ec.manage_compensation:edit` y AAL2 antes del permiso (PR 2c, #112, 2026-12-06, D63) — desde el PR 4b, `currency`, `payGroup` y `eventReason` son códigos de picklist: zod revisa la forma y la base el código; un código rechazado nombra su campo (PR 4b, 2026-12-08, D65) |
+| `createPersonalInfoChange` | `ec.manage_employees:edit` | Con targetUserId — desde el PR 2c pide AAL2 antes del permiso (PR 2c, #112, 2026-12-06, D63) — desde el PR 4b, sus campos de picklist llegan como códigos y la base los revisa; el formulario ofrece solo los valores activos y vigentes en su fecha, leídos en una consulta (PR 4b, 2026-12-08, D65) |
 
 ### Permisos RBP (seeded)
 
@@ -64,6 +64,8 @@
 | Escrituras de EC por RBP (D63) | Integration | `__tests__/integration/rbp-ec-writes.test.ts` |
 | Claves de D63 para tenants existentes | Integration | `__tests__/integration/rbp-key-backfill.test.ts` |
 | createTenant() parity | Integration | `__tests__/integration/create-tenant.test.ts` |
+| Campos con picklists: el trigger (inválido, inactivo, fuera de vigencia, sin cambio), el legado con las filas idénticas, la regla de uso y dos tenants (D65, PR 4b) | Integration | `__tests__/integration/picklist-fields.test.ts` |
+| Ficha con etiquetas, modal de EC con listas, aviso de valor en uso: teclado, axe y capturas (D65, PR 4b) | E2E | `__tests__/e2e/picklist-fields.spec.ts` |
 
 ---
 
@@ -103,7 +105,7 @@ Sin tests dedicados (cubierto por authz-matrix.test.ts).
 | `admin_tool_favorites` | ENABLE+FORCE | SELECT/INSERT/UPDATE solo las filas propias (tenant y `current_app_user_id()`); RESTRICTIVE `no_delete`; INSERT `(tenant_id, user_id, tool_id)`, UPDATE solo `deleted_at` | D62 (Fase 11, PR 1): favoritos de cada persona; desmarcar es `deleted_at` |
 | `picklists` | ENABLE+FORCE | SELECT dentro del tenant (authenticated y `prisma_app`); INSERT y UPDATE solo `prisma_app` con `admin.manage_picklists:edit` y AAL2 (`requesting_aal2()`); UPDATE por columna (solo `status`); RESTRICTIVE `no_hard_delete_authenticated` | Código `^[a-z][a-z0-9_]{1,62}$` único por tenant; FK compuestas al padre y a `updated_by`; `picklists_guard` (del sistema solo la plataforma; código, `is_system` y padre congelados); del sistema siempre activa (CHECK) (PR 4a, #118, 2026-12-08, D65) |
 | `picklist_labels` | ENABLE+FORCE | Igual que `picklists`; UPDATE solo de `label` | PK (tenant, picklist, locale); es-MX obligatorio al COMMIT; `es-MX` o `en-US`; 1–200 caracteres sin control (PR 4a, #118, 2026-12-08, D65) |
-| `picklist_values` | ENABLE+FORCE | Igual que `picklists`; UPDATE por columna sin `external_code`, `picklist_id`, `tenant_id` ni `is_locked` | `external_code` único por picklist; FK compuesta al valor padre; `picklist_values_guard` (código congelado, estado y vigencia de un valor bloqueado solo la plataforma, cascada con el picklist padre) (PR 4a, #118, 2026-12-08, D65) |
+| `picklist_values` | ENABLE+FORCE | Igual que `picklists`; UPDATE por columna sin `external_code`, `picklist_id`, `tenant_id` ni `is_locked` | `external_code` único por picklist; FK compuesta al valor padre; `picklist_values_guard` (código congelado, estado y vigencia de un valor bloqueado solo la plataforma, cascada con el picklist padre) (PR 4a, #118, 2026-12-08, D65) — desde el PR 4b, `picklist_values_in_use_guard`: un valor que usa un registro vigente no se desactiva (23514 `picklist.value_in_use`, para todo escritor), solo termina su vigencia; `picklist_values_in_use(picklist)` da sus ids al Picklist Center con `admin.manage_picklists` view o edit (PR 4b, 2026-12-08, D65) |
 | `picklist_value_labels` | ENABLE+FORCE | Igual que `picklist_labels` | PK (tenant, value, locale); es-MX obligatorio al COMMIT (PR 4a, #118, 2026-12-08, D65) |
 
 ### Rutas
@@ -254,7 +256,7 @@ Layout de admin-center verifica `admin_center.access:view` y AAL2. Las herramien
 
 | Tabla | RLS | Politicas | Notas |
 |-------|-----|-----------|-------|
-| `skill_ontology` | ENABLE+FORCE | SELECT (all tenant), INSERT/UPDATE (admin-only); `no_hard_delete_authenticated` | CHECK en status y category — RESTRICTIVE `skill_ontology_module_active_insert` y `_update` con `rbp_module_write_active('tih')`: con el módulo apagado no se escribe, ni por PostgREST (PR 3c, 2026-12-07, D64) |
+| `skill_ontology` | ENABLE+FORCE | SELECT (all tenant), INSERT/UPDATE (admin-only); `no_hard_delete_authenticated` | CHECK en status y category — RESTRICTIVE `skill_ontology_module_active_insert` y `_update` con `rbp_module_write_active('tih')`: con el módulo apagado no se escribe, ni por PostgREST (PR 3c, 2026-12-07, D64) — desde el PR 4b, sin el CHECK de `category`: la categoría es un código de la picklist `skill_category` y la revisa `picklist_codes_check` con la fecha de hoy (PR 4b, 2026-12-08, D65) |
 | `job_role_skills` | ENABLE+FORCE | SELECT (all tenant), INSERT/UPDATE (admin-only); `no_hard_delete_authenticated` | PK compuesto (tenant, job_role, skill) — RESTRICTIVE `job_role_skills_module_active_insert` y `_update` con `rbp_module_write_active('tih')`: con el módulo apagado no se escribe, ni por PostgREST (PR 3c, 2026-12-07, D64) |
 | `employee_skills` | ENABLE+FORCE | SELECT (own + `tih.employee_skills`, D47), INSERT (own, sin campos manager), UPDATE (own, column-level GRANT restringe manager_assessed_*); `no_hard_delete_authenticated` | PK compuesto (tenant, user, skill); funciones SECURITY DEFINER para manager assessment — RESTRICTIVE `employee_skills_module_active_insert` y `_update` con `rbp_module_write_active('tih')`: con el módulo apagado no se escribe, ni por PostgREST (PR 3c, 2026-12-07, D64); `upsert_self_assessment` y `set_manager_assessment` revisan tih (`module.inactive`) |
 
@@ -270,8 +272,8 @@ Layout de admin-center verifica `admin_center.access:view` y AAL2. Las herramien
 |--------|---------|-------|
 | `updateSelfAssessment` | `tih.employee_skills:edit` | |
 | `setManagerAssessment` | `tih.manager_assessment:edit` | Con targetUserId |
-| `createSkill` | `tih.ontology:edit` | |
-| `updateSkill` | `tih.ontology:edit` | |
+| `createSkill` | `tih.ontology:edit` | desde el PR 4b, `category` es un código de `skill_category` revisado por la base (PR 4b, 2026-12-08, D65) |
+| `updateSkill` | `tih.ontology:edit` | desde el PR 4b, `category` es un código de `skill_category` revisado por la base (PR 4b, 2026-12-08, D65) |
 | `updateJobRoleSkill` | `tih.job_requirements:edit` | |
 
 ### Permisos RBP
@@ -603,7 +605,7 @@ createTenant() solo usan formato v2.
 | Tablas con ENABLE+FORCE RLS | 29/29 |
 | Tablas con RESTRICTIVE no_hard_delete | 22 |
 | Tablas con RESTRICTIVE admin-only INSERT/UPDATE | 3 (`ec_personal_information`, `ec_compensation`, `ec_job_information`) |
-| Funciones SECURITY DEFINER | 17 — cifra anterior; hoy son 56 en `public`, contadas contra la base local el 2026-12-06 con `rbp_holds_admin_permission` del PR 2c |
+| Funciones SECURITY DEFINER | 17 — cifra anterior; hoy son 56 en `public`, contadas contra la base local el 2026-12-06 con `rbp_holds_admin_permission` del PR 2c — 94 el 2026-12-08, contadas contra la base local con las migraciones del PR 4b (D65) |
 | Rutas protegidas | 13 |
 | Rutas con `can()` | 10 de 13 (excepto profile, mfa/enroll, mfa/verify) |
 | Server Actions | 11 |
