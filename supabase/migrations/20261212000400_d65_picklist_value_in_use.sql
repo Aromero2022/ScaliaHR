@@ -86,7 +86,10 @@ DECLARE
   v_tenant uuid := public.requesting_tenant_id();
   v_list   text;
 BEGIN
-  IF v_tenant IS NULL OR NOT public.rbp_has_permission('admin.manage_picklists', 'view') THEN
+  -- The page's own guard: view or edit (rbp_has_permission matches the action exactly).
+  IF v_tenant IS NULL
+     OR NOT (public.rbp_has_permission('admin.manage_picklists', 'view')
+             OR public.rbp_has_permission('admin.manage_picklists', 'edit')) THEN
     RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'picklist.in_use_forbidden';
   END IF;
   SELECT p.code INTO v_list FROM public.picklists p WHERE p.tenant_id = v_tenant AND p.id = p_picklist_id;
