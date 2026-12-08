@@ -10189,6 +10189,18 @@ migration through `20261208000700` applied. Completed as the PR goes.
   lock (safeguard 3). The guard on dynamic groups without criteria reads the
   group before its members, one probe per row instead of a scan. What stays as
   an observation, with its phase, is in #114's verification table.
+- **Results focus, fixed in Phase 11 PR 4a (#118).** «Ver permisos» is
+  disabled while it loads, so the focus is on the body until the answer
+  arrives; the viewer then moved it to the results' heading in the next
+  frame (`requestAnimationFrame`), and a frame can come before React draws
+  the answer: the CI run of 3354322 (at 768 px) and the full local e2e (at
+  1280 px) failed at `admin-groups.spec.ts` with the heading drawn and not
+  focused, while it passed alone (2 runs of the spec and 7 instrumented
+  runs, the frame always after the heading). An effect on the answer
+  moves the focus once the heading exists
+  (`components/user-permissions-viewer.tsx`);
+  `__tests__/ui/user-permissions-viewer.test.ts`, with a frame that comes
+  first, fails without it.
 
 ## D64 — Active Modules: the Platform's License as the Ceiling and the Tenant's Switch Within It (SuccessFactors Provisioning Style)
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { messages } from "@/lib/i18n/es-MX";
 import { Button } from "@/components/ui/button";
 import { Table, type Column } from "@/components/ui/table";
@@ -49,6 +49,11 @@ export default function UserPermissionsViewer() {
   const [result, setResult] = useState<{ name: string; rows: UserPermissionRow[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  // Each answer moves the focus to its heading once it is drawn («Ver permisos» was disabled while it loaded,
+  // so the focus was on the body). An effect, not the next frame: a frame can come before React draws the answer.
+  useEffect(() => {
+    if (result) resultsRef.current?.focus();
+  }, [result]);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -69,7 +74,6 @@ export default function UserPermissionsViewer() {
       return;
     }
     setResult({ name, rows: answer.data });
-    requestAnimationFrame(() => resultsRef.current?.focus());
   }
 
   return (
