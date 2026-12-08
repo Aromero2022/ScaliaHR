@@ -97,10 +97,14 @@ Sin tests dedicados (cubierto por authz-matrix.test.ts).
 | `group_members` | ENABLE+FORCE | SELECT (own + `admin.manage_roles`, D47), INSERT/UPDATE (admin-only); RESTRICTIVE `no_hard_delete_authenticated` — desde el PR 2a: privilegios por columna, borrado lógico y salvaguardas 1 y 3; su pantalla llega en el PR 2b (PR 2a, #113, 2026-12-06, D63) — desde el PR 2b: SELECT también para `admin.manage_permission_groups` (edit); `source` (`manual`, `criteria`) sin GRANT de columna, escrito solo por la base; los miembros de un grupo dinámico solo los escribe el refresco marcado (PR 2b, #114, 2026-12-06, D63) | FKs compuestos a group y user |
 | `role_grants` | ENABLE+FORCE | SELECT (grants de los grupos propios + `admin.manage_roles`, D47), INSERT/UPDATE (admin-only); RESTRICTIVE `no_hard_delete_authenticated` — desde el PR 2a: escritura por `admin.manage_roles` (edit), población `all_reports`, privilegios por columna, borrado lógico, salvaguardas 1, 2 y 3 (PR 2a, #113, 2026-12-06, D63) — desde el PR 2b: población `group` con `target_group_id` (FK compuesta, índice y CHECK); un grupo objetivo desactivado es una población vacía (PR 2b, #114, 2026-12-06, D63) | FKs a role y granted_group |
 | `permission_group_criteria` | ENABLE+FORCE | SELECT y escritura por `admin.manage_permission_groups` (edit) dentro del tenant; sin DELETE (borrado lógico); privilegios por columna solo para `prisma_app`; un criterio por fila (CHECK) con FK compuesta e índice por criterio e índice único parcial entre los vivos; escribirlo dispara el refresco (PR 2b, #114, 2026-12-06, D63) | Departamento, ubicación, puesto, entidad legal o «Tiene reportes directos» |
-| `rbp_permission_catalog` | ENABLE+FORCE | SELECT para authenticated y `prisma_app`; ningún rol de la app escribe (solo migraciones) (PR 2a, #113, 2026-12-06, D63) | 34 parejas (key, action) con módulo, categoría, `requires_admin_center` y `sensitive`; igual a `lib/rbp/catalog.ts` — 36 desde el PR 3a, con `admin.manage_modules` view y edit (PR 3a, #115, 2026-12-06, D64) |
+| `rbp_permission_catalog` | ENABLE+FORCE | SELECT para authenticated y `prisma_app`; ningún rol de la app escribe (solo migraciones) (PR 2a, #113, 2026-12-06, D63) | 34 parejas (key, action) con módulo, categoría, `requires_admin_center` y `sensitive`; igual a `lib/rbp/catalog.ts` — 36 desde el PR 3a, con `admin.manage_modules` view y edit (PR 3a, #115, 2026-12-06, D64) — 38 desde el PR 4a, con `admin.manage_picklists` view y edit (PR 4a, #118, 2026-12-08, D65) |
 | `audit_logs` | ENABLE+FORCE | SELECT (`admin.view_audit_logs`, D47); INSERT revocado a authenticated (via `write_audit_log()` SECURITY DEFINER); RESTRICTIVE `no_update`/`no_delete` — desde el PR 3a: `actor_kind` (`user` con `user_id`, `platform` sin él; CHECK), solo la plataforma escribe filas `platform`, con `platform_write_audit_log()` (PR 3a, #115, 2026-12-06, D64) | Inmutable una vez escrito |
 | `system_configurations` | ENABLE+FORCE | SELECT (admin-only), INSERT/UPDATE (admin-only); RESTRICTIVE `no_hard_delete_authenticated` | |
 | `admin_tool_favorites` | ENABLE+FORCE | SELECT/INSERT/UPDATE solo las filas propias (tenant y `current_app_user_id()`); RESTRICTIVE `no_delete`; INSERT `(tenant_id, user_id, tool_id)`, UPDATE solo `deleted_at` | D62 (Fase 11, PR 1): favoritos de cada persona; desmarcar es `deleted_at` |
+| `picklists` | ENABLE+FORCE | SELECT dentro del tenant (authenticated y `prisma_app`); INSERT y UPDATE solo `prisma_app` con `admin.manage_picklists:edit` y AAL2 (`requesting_aal2()`); UPDATE por columna (solo `status`); RESTRICTIVE `no_hard_delete_authenticated` | Código `^[a-z][a-z0-9_]{1,62}$` único por tenant; FK compuestas al padre y a `updated_by`; `picklists_guard` (del sistema solo la plataforma; código, `is_system` y padre congelados); del sistema siempre activa (CHECK) (PR 4a, #118, 2026-12-08, D65) |
+| `picklist_labels` | ENABLE+FORCE | Igual que `picklists`; UPDATE solo de `label` | PK (tenant, picklist, locale); es-MX obligatorio al COMMIT; `es-MX` o `en-US`; 1–200 caracteres sin control (PR 4a, #118, 2026-12-08, D65) |
+| `picklist_values` | ENABLE+FORCE | Igual que `picklists`; UPDATE por columna sin `external_code`, `picklist_id`, `tenant_id` ni `is_locked` | `external_code` único por picklist; FK compuesta al valor padre; `picklist_values_guard` (código congelado, estado y vigencia de un valor bloqueado solo la plataforma, cascada con el picklist padre) (PR 4a, #118, 2026-12-08, D65) |
+| `picklist_value_labels` | ENABLE+FORCE | Igual que `picklist_labels` | PK (tenant, value, locale); es-MX obligatorio al COMMIT (PR 4a, #118, 2026-12-08, D65) |
 
 ### Rutas
 
@@ -110,6 +114,8 @@ Sin tests dedicados (cubierto por authz-matrix.test.ts).
 | `/admin-center/rate-limits` | `requireAuth()` | `admin.manage_config:edit` | Ninguno |
 | `/admin-center/system-configuration` | `requireAuth()` | `admin.manage_config:edit` | Ninguno |
 | `/admin-center/modules` | `requireAuth()` | `admin.manage_modules:view` o `:edit` — «Módulos activos»: los 12 módulos con «Activo», «Inactivo» y «Sin licencia»; EC como base, sin interruptor; edit para encender y apagar; 404 sin permiso (PR 3b, 2026-12-07, D64) | Ninguno |
+| `/admin-center/picklists` | `requireAuth()` | `admin.manage_picklists:view` o `:edit` — «Picklist Center»: las picklists del sistema y del cliente con filtro por estado; crear con edit; 404 sin permiso (PR 4a, #118, 2026-12-08, D65) | Ninguno |
+| `/admin-center/picklists/[code]` | `requireAuth()` | `admin.manage_picklists:view` o `:edit` — los valores de una picklist con etiqueta por idioma, código, orden, estado, vigencia y padre; editar, activar y desactivar con edit; 404 sin permiso o con un código desconocido (PR 4a, #118, 2026-12-08, D65) | Ninguno |
 | `/admin-center/audit-log` | `requireAuth()` | `admin.view_audit_logs:view` | Ninguno |
 | `/admin-center/manage-roles` | `requireAuth()` | `admin.manage_roles:edit` — desde el PR 2a con el CRUD real: crear, editar, copiar y desactivar roles y sus concesiones (PR 2a, #113, 2026-12-06, D63) | Ninguno |
 | `/admin-center/manage-groups` | `requireAuth()` | `admin.manage_permission_groups:edit` — «Gestionar grupos»: crear, editar, copiar y desactivar grupos estáticos y dinámicos con vista previa del número de miembros; 404 sin permiso (PR 2b, #114, 2026-12-06, D63) | Ninguno |
@@ -146,6 +152,13 @@ Layout de admin-center verifica `admin_center.access:view` y AAL2. Las herramien
 |--------|---------|-------|
 | `setModuleAction` | `admin.manage_modules:edit` | limitWrite, zod (módulo encendible y booleano), AAL2; una transacción de `prisma_app` con el candado del tenant, el UPDATE de `enabled` y `MODULE_ACTIVATED` o `MODULE_DEACTIVATED`; los códigos de la guarda en es-MX; devuelve la lista guardada, sin revalidar (PR 3b, 2026-12-07, D64) |
 
+### Server Actions (`admin-center/picklists/actions.ts`)
+
+| Action | `can()` | Notas |
+|--------|---------|-------|
+| `createPicklistAction`, `updatePicklistAction` | `admin.manage_picklists:edit` | limitWrite, zod estricto, AAL2; una transacción de `prisma_app` (con `aal2`) con el candado del tenant (6505), la escritura y `PICKLIST_CREATED` o `PICKLIST_UPDATED`; códigos de las guardas y duplicados en es-MX; safeError; sin adminPrisma ni revalidar (PR 4a, #118, 2026-12-08, D65) |
+| `createValueAction`, `updateValueAction`, `setValueStatusAction` | `admin.manage_picklists:edit` | Igual; `PICKLIST_VALUE_CREATED`, `PICKLIST_VALUE_UPDATED` (con la etiqueta vieja y la nueva), `PICKLIST_VALUE_ACTIVATED` y `PICKLIST_VALUE_DEACTIVATED`; devuelven la picklist guardada (PR 4a, #118, 2026-12-08, D65) |
+
 ### Permisos RBP (seeded)
 
 | permission_key | Uso en codigo |
@@ -159,6 +172,7 @@ Layout de admin-center verifica `admin_center.access:view` y AAL2. Las herramien
 | `admin.view_user_permissions` | Seeded a Owner y HR Administrator; su herramienta llega en el PR 2b (PR 2c, #112, 2026-12-06, D63) — desde el PR 2b: `can()` en user-permissions/page, su Server Action y `rbp_user_permissions`; `usableAdminTools` (PR 2b, #114, 2026-12-06, D63) |
 | `admin.manage_permission_groups` | Seeded a Owner y HR Administrator; su herramienta llega en el PR 2b (PR 2c, #112, 2026-12-06, D63) — desde el PR 2b: `can()` en manage-groups/page, sus cinco Server Actions, las políticas de `permission_groups`, `permission_group_criteria` y `group_members`, y `rbp_group_preview_count`; `usableAdminTools` (PR 2b, #114, 2026-12-06, D63) |
 | `admin.manage_modules` | Seeded (edit) a Owner y HR Administrator; lo piden las políticas de `tenant_modules` (view o edit para leer, edit para cambiar `enabled`); su herramienta «Módulos activos» llega en el PR 3b (PR 3a, #115, 2026-12-06, D64) — desde el PR 3b: `can()` en modules/page (view o edit) y en `setModuleAction` (edit); `usableAdminTools` con `orEdit` (PR 3b, 2026-12-07, D64) |
+| `admin.manage_picklists` | Seeded (edit) a Owner y HR Administrator; lo piden las políticas de escritura de las cuatro tablas de picklists, `can()` en picklists/page y [code]/page (view o edit) y en sus cinco Server Actions (edit); `usableAdminTools` con `orEdit` (PR 4a, #118, 2026-12-08, D65) |
 
 ### Tests
 
@@ -188,6 +202,9 @@ Layout de admin-center verifica `admin_center.access:view` y AAL2. Las herramien
 | Licencia e interruptor de módulos en la base: guardas, derivación, dependencias, dos tenants, mismo valor en `can()`, `rbp_module_active()` y `tenant_module_flags()`, `actor_kind` (D64, PR 3a) | Integration | `__tests__/integration/tenant-modules.test.ts` |
 | Backfills de D64 sin cambios efectivos | Integration | `__tests__/integration/tenant-modules-backfill.test.ts` |
 | `scripts/platform-license.mjs` (D64, PR 3a) | Integration | `__tests__/integration/platform-license.test.ts` |
+| Picklists en la base: RLS y FORCE, privilegios por columna con una sesión real de `prisma_app`, sin DELETE, dos tenants, AAL1 contra AAL2, cada guarda, FK compuestas, cascada, es-MX al COMMIT y vigencia (D65, PR 4a) | Integration | `__tests__/integration/picklists-db.test.ts` |
+| Server Actions del Picklist Center con su bitácora, zod, rechazos y lectura por fecha e idioma (D65, PR 4a) | Integration | `__tests__/integration/picklists-actions.test.ts` |
+| «Picklist Center» con teclado, axe y capturas (D65, PR 4a) | E2E | `__tests__/e2e/admin-picklists.spec.ts`; lector virtual en `__tests__/e2e/a11y-lector-virtual.spec.ts` (`scripts/a11y/transcripts/picklists.txt`) |
 
 ---
 

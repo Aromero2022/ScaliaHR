@@ -11072,6 +11072,90 @@ proposed: D64 showed `revalidateTag` does not reach the other web process.
     the in-use check lands in 4b with the consuming fields; 4a builds the
     lock (`is_locked` blocks status changes) and the immutable codes.
 
+### Implementation (Phase 11 PR 4a, #118, 2026-12-08)
+
+What PR 4a built: the model, its reading and the tool. No existing field
+consumes a picklist yet (4b).
+
+- **Schema** (`20261211000100_d65_picklists.sql`). The four tables of
+  decision 3, each with `tenant_id NOT NULL`, `UNIQUE (tenant_id, id)` and
+  composite FKs `(tenant_id, …)` to its parent, to the parent picklist, to
+  the parent value and to `users` (`updated_by`), so no row can point into
+  another tenant. `picklists.code` follows `^[a-z][a-z0-9_]{1,62}$`;
+  `picklist_values.external_code` is 1–128 characters and unique per
+  picklist; `sort_order` 0–100000; labels are 1–200 characters, not blank and
+  without control characters, in `es-MX` or `en-US`. A system picklist is
+  always active (CHECK).
+- **Privileges and RLS.** ENABLE + FORCE on the four. `authenticated` reads
+  the listed columns of its tenant and writes nothing: writes go through
+  `prisma_app` with the session's claims (as in D64), whose INSERT and
+  UPDATE policies ask `rbp_has_permission('admin.manage_picklists', 'edit')`
+  and `requesting_aal2()`, a new function that reads `aal` from the claims.
+  UPDATE is granted by column and leaves out `code`, `external_code`,
+  `tenant_id`, `picklist_id`, `is_system` and `is_locked`; a RESTRICTIVE
+  policy `USING (false)` refuses every DELETE.
+- **Guards** (SECURITY DEFINER, `search_path = ''`, EXECUTE revoked; they
+  stamp `updated_by`). `picklists_guard`: a system picklist is the
+  platform's (`picklist.system_platform_only`), and code, `is_system` and
+  `parent_picklist_id` never change, not even for the platform
+  (`picklist.identity_frozen`). `picklist_values_guard`: a locked value is
+  the platform's to create, its code never changes
+  (`picklist.value_identity_frozen`), its status **and its validity** are
+  the platform's (`picklist.value_locked`), and the cascade holds: a value
+  has a parent exactly when its picklist has one, and the parent belongs to
+  the parent picklist (`picklist.parent_not_allowed`,
+  `picklist.parent_required`, `picklist.parent_wrong_picklist`).
+  `picklist_labels_guard` freezes a label's keys. A deferred constraint
+  trigger refuses at COMMIT a picklist or value without its es-MX label
+  (`picklist.es_mx_required`).
+- **The key** (`20261211000200_d65_manage_picklists_key.sql`):
+  `admin.manage_picklists` view and edit in the catalog, edit backfilled to
+  Owner and HR Administrator, and seeded by `create-tenant.ts` and
+  `seed.sql`.
+- **Reading** (`lib/picklists/read.ts`): one PostgREST query per set of
+  codes, the picklists with their labels, values and value labels embedded,
+  cached per request with React `cache()` (decision 11, option A).
+  `getPicklistOptions(codes, date, locale)` gives the active values valid on
+  the date, in order, with the label in the locale (es-MX fallback);
+  `getPicklistLabeler(codes, locale)` gives the label of any stored code
+  whatever its status, and an unknown code as-is. The self-referencing
+  composite FK embeds only toward the children, so a value's parent code is
+  resolved in TypeScript from the same read (or from the parent picklist's
+  rows). The client-safe helpers (`labelIn`, the locales) live in
+  `lib/picklists/labels.ts`, without zod: zod v4 runs `new Function` when it
+  builds an object schema, which the CSP refuses in the browser.
+- **The tool** `/admin-center/picklists` (tool id `picklists`, «Plataforma»,
+  in the hub and ⌘K, listed with view or edit, 404 with neither): the list
+  of system and customer picklists with a status filter, and a page per
+  picklist with its values (label per locale, code, order, status in words,
+  validity, parent value). The dialogs are D43's `Dialog`; cancelling
+  returns the focus to the button that opened it, and saving to the row's
+  «Editar». Labels are rendered only as React text.
+- **Server Actions** (`admin-center/picklists/actions.ts`): `limitWrite`,
+  zod (strict schemas; ids with `z.guid()`, as Postgres takes them),
+  AAL2, `can()` with edit, then `lib/picklists/admin.ts` through
+  `prisma_app` with the claims and `aal2`: the per-tenant lock (6505), the
+  write and `write_audit_log` (`PICKLIST_CREATED`, `PICKLIST_UPDATED`,
+  `PICKLIST_VALUE_CREATED`, `PICKLIST_VALUE_UPDATED` with the old and new
+  label, `PICKLIST_VALUE_ACTIVATED`, `PICKLIST_VALUE_DEACTIVATED`) in one
+  transaction. Guard codes, duplicates (one message for a picklist code,
+  another for a value code), missing rows and refusals reach the person in
+  Spanish; the rest carries the request id (`safeError`). An existing label
+  cannot be cleared, only replaced. No `adminPrisma` and no revalidation:
+  each action returns the picklist as saved.
+- **Test data.** `seed.sql` gives the demo tenant `test_country` (PA, PB
+  inactive, PC valid 2020–2024) and its child `test_state` (PA-NORTE,
+  PA-SUR, PB-CENTRO), to prove the model and the cascade.
+- **Tests.** `picklists-db.test.ts` against the local database (RLS and
+  FORCE, privileges by column with a real `prisma_app` session, no DELETE,
+  two tenants, AAL1 versus AAL2, each guard, composite FKs, the cascade,
+  es-MX at COMMIT, validity, the functions' configuration);
+  `picklists-actions.test.ts` (the actions with their audit entries, zod,
+  refusals, reading by date and locale); `admin-picklists.spec.ts`
+  (keyboard, axe, captures at 360, 768 and 1280 px, light and dark, the
+  employee kept out) and the virtual reader's walk
+  (`scripts/a11y/transcripts/picklists.txt`).
+
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 
 **Status:** Accepted (temporary). Registered 2026-11-02.
