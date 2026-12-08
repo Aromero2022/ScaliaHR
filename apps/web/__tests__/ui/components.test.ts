@@ -164,6 +164,31 @@ describe("Dialog (D43)", () => {
     expect(dialog.querySelector("input")).toBeNull();
   });
 
+  it("Esc tells the parent once: the native closing is held back, or its late close event is ignored", async () => {
+    const onClose = vi.fn();
+    await render(createElement(Harness, { onClose }));
+    const dialog = container.querySelector("dialog")!;
+    const esc = async (cancelable: boolean) => {
+      await act(async () => {
+        // The browser: «cancel» first; if it was not held back, the modal closes and «close» follows.
+        if (dialog.dispatchEvent(new Event("cancel", { cancelable })) || !cancelable) dialog.close();
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0));
+      });
+    };
+
+    await act(async () => container.querySelector<HTMLButtonElement>("#opener")!.click());
+    await esc(true);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(dialog.hasAttribute("open")).toBe(false);
+
+    await act(async () => container.querySelector<HTMLButtonElement>("#opener")!.click());
+    await esc(false); // a second Esc with no user activation in between cannot be held back
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(dialog.hasAttribute("open")).toBe(false);
+  });
+
   /**
    * D63 (PR 2a), «Copy dialog focus»: a native modal <dialog> sends Tab past
    * its last control to the browser's own interface. In a dialog of four
