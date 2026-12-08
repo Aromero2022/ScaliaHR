@@ -227,6 +227,23 @@ describe("PicklistDetail: the focus after each action (D65, Value toggle focus)"
   });
 });
 
+describe("Dialog: a close event that arrives after the dialog opened again (main CI, 2026-12-08)", () => {
+  it("Esc, then «Desactivar» again before the native close event: the dialog stays open", async () => {
+    await press("Desactivar Valor 1");
+    const dialog = openDialog()!;
+    // Esc as the browser does it: «cancel» now, then the modal closes and fires «close» later, as a task.
+    await act(async () => {
+      if (dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) dialog.close();
+    });
+    const again = button("Desactivar Valor 1");
+    again.focus();
+    await act(async () => again.click());
+    expect(openDialog()).not.toBeNull();
+    await settle();
+    expect(openDialog()).not.toBeNull();
+  });
+});
+
 describe("PicklistDetail: a value in use is not deactivated (D65, decision 12)", () => {
   const dd = messages.picklistsPage.deactivateDialog;
   const dialogText = () => openDialog()?.textContent ?? "";

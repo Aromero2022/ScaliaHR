@@ -48,11 +48,17 @@ export function Dialog({
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
+  // Set when the parent closed it (open → false): the «close» event that follows tells it nothing new.
+  const closedByParent = useRef(false);
+
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
     if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
+    if (!open && dialog.open) {
+      closedByParent.current = true;
+      dialog.close();
+    }
   }, [open]);
 
   return (
@@ -60,9 +66,20 @@ export function Dialog({
       ref={ref}
       aria-labelledby={titleId}
       aria-busy={busy || undefined}
-      onClose={onClose}
+      // The native «close» event comes as a task after close(): if the dialog opened again meanwhile
+      // (Esc, then its button at once), that late event belongs to the earlier closing and is ignored.
+      onClose={() => {
+        if (closedByParent.current) {
+          closedByParent.current = false;
+          return;
+        }
+        if (ref.current?.open) return;
+        onClose();
+      }}
       onCancel={(e) => {
         if (busy) e.preventDefault();
+        // Esc: the parent hears it now, not when the late «close» event comes, so its button opens it again at once.
+        else onClose();
       }}
       // Also on the key itself: with the focused button disabled while busy, a second Esc may not be cancelable.
       onKeyDown={(e) => {
@@ -89,7 +106,7 @@ export function Dialog({
             </h2>
             <button
               type="button"
-              onClick={() => ref.current?.close()}
+              onClick={onClose}
               disabled={busy}
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-fg-muted transition hover:bg-surface-hover hover:text-fg disabled:cursor-not-allowed disabled:opacity-50"
             >
