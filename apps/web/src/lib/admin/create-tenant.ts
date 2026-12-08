@@ -219,6 +219,10 @@ export async function createTenant(input: CreateTenantInput) {
           AND pg.tenant_id = ${tid}::uuid AND pg.name = 'All Managers'
       `);
 
+      // D65 (PR 4b): the system picklists (gender, country, currency, event reason…), in this same transaction so their
+      // es-MX labels are there at COMMIT. The superuser connection is the platform, the only writer of system lists.
+      await tx.$executeRaw(Prisma.sql`SELECT public.picklists_seed_system(${tid}::uuid)`);
+
       const ownerEmail = user.email ?? `${user.id}@placeholder.local`;
       // D57: stored as lower(btrim(email)), the same expression as the CHECK users_email_normalized.
       const newUser = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
