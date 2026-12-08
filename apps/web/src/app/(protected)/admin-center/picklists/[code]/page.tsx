@@ -1,0 +1,59 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+import PicklistDetail from "@/components/picklist-detail";
+import { LoadError } from "@/components/ui/load-error";
+import { getCurrentUser } from "@/lib/auth/current-user";
+import { can } from "@/lib/authz/can";
+import { messages } from "@/lib/i18n/es-MX";
+import { loadPicklistDetail } from "@/lib/picklists/admin-view";
+import { PICKLIST_CODE, labelIn } from "@/lib/picklists/model";
+import { requireAuth } from "@/lib/supabase/claims";
+
+// D65 (Phase 11, PR 4a): one picklist and its values. Same guard as the list:
+// admin.manage_picklists, view or edit, or a 404; an unknown code is a 404 too.
+export const metadata: Metadata = { title: `${messages.adminCenter.tools.picklists.name} · ${messages.app.name}` };
+
+export default async function PicklistDetailPage({ params }: { params: Promise<{ code: string }> }) {
+  const claims = await requireAuth();
+  if (!claims.tenantId) redirect("/login");
+  const bizUser = await getCurrentUser();
+  if (!bizUser) redirect("/login");
+
+  const [view, edit] = await Promise.all([
+    can(bizUser.id, "admin.manage_picklists", "view"),
+    can(bizUser.id, "admin.manage_picklists", "edit"),
+  ]);
+  if (!view.allowed && !edit.allowed) notFound();
+
+  const { code } = await params;
+  if (!PICKLIST_CODE.test(code)) notFound();
+  const { picklist, parent, error } = await loadPicklistDetail(code);
+  if (!error && !picklist) notFound();
+  const p = messages.picklistsPage;
+  const name = picklist ? labelIn(picklist.labels, "es-MX", picklist.code) : p.current;
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <nav aria-label={p.breadcrumb} className="flex flex-wrap items-center gap-2">
+          <Link href="/admin-center" className="inline-flex min-h-11 items-center text-sm text-fg-muted transition hover:text-fg">
+            {messages.adminCenter.heading}
+          </Link>
+          <span aria-hidden="true" className="text-fg-subtle">/</span>
+          <Link href="/admin-center/picklists" className="inline-flex min-h-11 items-center text-sm text-fg-muted transition hover:text-fg">
+            {p.current}
+          </Link>
+          <span aria-hidden="true" className="text-fg-subtle">/</span>
+          <span aria-current="page" className="text-sm text-fg-muted">{name}</span>
+        </nav>
+        <h1 className="mt-2 text-2xl font-bold text-fg">{name}</h1>
+      </div>
+      {error || !picklist ? (
+        <LoadError message={error ?? p.errors.loadError} />
+      ) : (
+        <PicklistDetail initialPicklist={picklist} initialParent={parent} canEdit={edit.allowed} />
+      )}
+    </div>
+  );
+}

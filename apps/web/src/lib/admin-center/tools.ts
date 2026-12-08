@@ -26,6 +26,7 @@ export const ADMIN_TOOL_IDS = [
   "rate-limits",
   "system-configuration",
   "modules",
+  "picklists",
   "manage-roles",
   "manage-groups",
   "user-permissions",
@@ -78,6 +79,7 @@ export const ADMIN_TOOLS: readonly AdminTool[] = [
   tool("rate-limits", "plataforma", "platform", "/admin-center/rate-limits", CONFIG),
   tool("system-configuration", "plataforma", "platform", "/admin-center/system-configuration", CONFIG),
   tool("modules", "plataforma", "platform", "/admin-center/modules", { key: "admin.manage_modules", action: "view", orEdit: true }),
+  tool("picklists", "plataforma", "platform", "/admin-center/picklists", { key: "admin.manage_picklists", action: "view", orEdit: true }),
   tool("manage-roles", "seguridad", "platform", "/admin-center/manage-roles", { key: "admin.manage_roles", action: "edit" }),
   tool("manage-groups", "seguridad", "platform", "/admin-center/manage-groups", { key: "admin.manage_permission_groups", action: "edit" }),
   tool("user-permissions", "seguridad", "platform", "/admin-center/user-permissions", {
