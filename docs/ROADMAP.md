@@ -41,9 +41,9 @@
 | 13 | API pública e integraciones | API REST versionada, API keys, OAuth2, webhooks salientes, documentación OpenAPI. Integraciones con terceros por adaptador (local/prueba). |
 | 14 | Onboarding y Offboarding | Alta y preboarding, captura de datos fiscales, firma electrónica por adaptador (local/prueba), tareas por responsable, offboarding con revocación de accesos. |
 | 15 | JPB + realineación de TIH | Job Profile Builder: biblioteca de atributos, escalas, tags, Growth Portfolio. Realineación de TIH como capa de skills. |
-| 16 | PMGM v2 | Plantillas de formulario, rating scales, route maps, metas de desempeño. |
+| 16 | PMGM v2 | Plantillas de formulario, rating scales, route maps, metas de desempeño. Actualizado el 2026-12-07 (D65, decisión del usuario): al construir la pantalla del feedback, `FeedbackCategory` pasa de enum a picklist del sistema del Picklist Center. |
 | 17 | 360 Multi-Rater | Evaluaciones multi-evaluador con formularios configurables y anonimato parcial. |
-| 18a | Calibración y Sucesión | Calibración, performance vs. potencial, 9-box, talent pools, sucesión y organigrama de sucesión. Al abrir sus pantallas: políticas de lectura por población de RBP para `succession_nominees`, `talent_pool_entries` y `job_informations` (cerradas con RESTRICTIVE `false` desde D47) y una llave propia para las calificaciones de desempeño y potencial (hasta entonces, `ec.manage_employees`, D47). |
+| 18a | Calibración y Sucesión | Calibración, performance vs. potencial, 9-box, talent pools, sucesión y organigrama de sucesión. Al abrir sus pantallas: políticas de lectura por población de RBP para `succession_nominees`, `talent_pool_entries` y `job_informations` (cerradas con RESTRICTIVE `false` desde D47) y una llave propia para las calificaciones de desempeño y potencial (hasta entonces, `ec.manage_employees`, D47). Actualizado el 2026-12-07 (D65, decisión del usuario): al construir sus pantallas, `TalentPoolType`, `ReadinessLevel` y `PlanCriticality` pasan de enum a picklists del sistema del Picklist Center. |
 | 18b | Career Development y mentoring | Metas de desarrollo, Career Worksheet, rol objetivo, mentoring. |
 | 19 | CPM y Feedback Continuo | Continuous Performance Management: check-ins periódicos y feedback continuo. Definir quién de RH ve el feedback no privado: desde D47, HR Administrator y Owner no tienen `pmgm.view_team_feedback` (mínimo privilegio); cuando el Admin Center deje editar RBP (Fase 11), cada cliente decide si se lo da. |
 | 20 | Retención y Bloqueo (DRTM) + autoservicio ARCO | Data Retention & Transparency Module, incluido el autoservicio ARCO. |
@@ -133,7 +133,7 @@ Todo se prueba en local, contra el stack en Docker y Supabase local.
 
 ### Caching
 
-- unstable_cache con tags por tenant para picklists, configuración de empresa, tema y catálogos de TIH/JPB; invalidar al guardar desde Admin Center. Actualizado el 2026-12-07 (D65, propuesta): las picklists no usan `unstable_cache`, porque `revalidateTag` no llega al otro proceso web (D64); se leen por petición, con una versión por tenant como respaldo medido con D56.
+- unstable_cache con tags por tenant para picklists, configuración de empresa, tema y catálogos de TIH/JPB; invalidar al guardar desde Admin Center. Actualizado el 2026-12-07 (D65, propuesta): las picklists no usan `unstable_cache`, porque `revalidateTag` no llega al otro proceso web (D64); se leen por petición, con una versión por tenant como respaldo medido con D56. Actualizado el 2026-12-07: aceptado por el usuario (D65, decisión 11).
 - Caché de RBP entre peticiones: hoy no existe (D14: contexto de permisos solo por petición). Si algún día se agrega, la llave debe incluir tenant_id y debe invalidarse en cada cambio de role_grants, group_members o permisos, con un test que demuestre que un permiso revocado deja de valer de inmediato.
 - Interfaz de caché lista para cambiar a Redis.
 - Cachear unos segundos la consulta de tenant del middleware (D21), invalidando al suspender un tenant.
@@ -444,6 +444,7 @@ Desglose decidido por el usuario el 2026-12-04:
   - **PR 4b — Los primeros campos:** las picklists del sistema de D65 (género, estado civil, nacionalidad, país, moneda, grupo de pago, motivo del evento y categoría de habilidad), los valores heredados sin cambiar lo guardado, la validación al escribir, los formularios y el perfil con etiquetas, y D56.
   - **PR 4c — Importar y exportar en CSV.**
   - **PR 4d (si el usuario lo decide):** los cuatro enums sin lógica que dependa de sus valores.
+  - Decisiones aceptadas por el usuario el 2026-12-07 (D65, accepted): la división en PR 4a, 4b y 4c, cada uno en su propio PR (#118 es el PR 4a); no hay PR 4d en la Fase 11: `FeedbackCategory` pasa a picklist del sistema en la Fase 16 (PMGM) y `TalentPoolType`, `ReadinessLevel` y `PlanCriticality` en la Fase 18a (SDM), al construir la pantalla de su módulo; la clave `admin.manage_picklists` (view y edit, categoría admin, módulo platform, `requires_admin_center`), sembrada para Owner y HR Administrator; las etiquetas en `picklist_value_labels` y los nombres de picklist en `picklist_labels`, con la misma forma y sin jsonb; la vigencia es una ventana por valor y cada cambio de etiqueta va a la bitácora con el texto viejo y el nuevo; los campos de la tabla de D65, salvo que la nacionalidad usa los códigos ISO de la picklist `country` y los textos heredados («Mexicana») quedan como valores inactivos de `nationality_legacy`, sin tocar lo guardado; el texto libre heredado pasa a valores inactivos con el mismo texto como código y etiqueta; el import con su propia política de rate limit, `import`, más estricta que `write`; el parser CSV es `csv-parse`, fijado en el lockfile; en el transporte gana el origen después de la comparación; se lee por petición (opción A) con la opción B como respaldo medido por D56, sin subir nunca el límite; e `is_locked` solo bloquea el estado de las tres categorías de skills, y los códigos ISO de país y moneda se pueden activar o desactivar salvo que un registro vigente los use, y entonces solo se termina su vigencia.
 - **PR 5 — Configuración de módulos:** el marco común tipo MDF y la configuración completa de Workflows, Employee Central y Notificaciones.
 - **PR 6 — Configuración de empresa.**
 - **PR 7 — Theme Manager** (D18; la sección de abajo).
@@ -632,6 +633,7 @@ Depende de: Workflows (10), Admin Center (11), worker y lib/email (9a), API (13)
 
 Plantillas de formulario, rating scales, route maps y metas de desempeño.
 
+- Desde D65 (decisión del usuario del 2026-12-07): `continuous_feedbacks.category` (`FeedbackCategory`) pasa de enum a picklist del sistema del Picklist Center al construir la pantalla del feedback, con `ALTER … TYPE text` que conserva los mismos códigos.
 - Convertir `period_start`, `period_end` y `due_date` de `performance_goals` de `timestamptz` a `date` con expand/contract (D22). Hoy guardan la medianoche UTC y se muestran con `formatDateOnly()`, que depende de que la sesión de Postgres esté en UTC (D42).
 
 ---

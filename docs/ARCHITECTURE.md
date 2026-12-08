@@ -10729,8 +10729,11 @@ the database, and work in progress frozen.
 
 ## D65 — The Picklist Center: the Tenant's Lists of Values by External Code (SuccessFactors Style)
 
-**Status:** proposed (2026-12-07) in Phase 11's PR 4, for the user's review
-before any code. Nothing in this record is built yet.
+**Status:** accepted (2026-12-07). Proposed (2026-12-07) in Phase 11's PR 4,
+for the user's review before any code; the user's decisions are in
+«Decisiones aceptadas por el usuario el 2026-12-07» at the end of this
+record, and where they differ from the proposal above, they win. PR 4a
+(#118) builds the Picklist Center; PR 4b and 4c follow, each in its own PR.
 
 **Frame.** In SuccessFactors the Picklist Center holds the lists a field
 offers (marital status, country, event reason…). Each value has an external
@@ -11008,6 +11011,66 @@ proposed: D64 showed `revalidateTag` does not reach the other web process.
     or the target admin chooses per value.
 11. Reading per request (proposed) with option B as the fallback measured by
     D56.
+
+### Decisiones aceptadas por el usuario el 2026-12-07
+
+1. **Split.** 4a, 4b and 4c, as proposed, each in its own PR (#118 is 4a).
+   There is no 4d in Phase 11: `FeedbackCategory`, `TalentPoolType`,
+   `ReadinessLevel` and `PlanCriticality` become **system picklists** in the
+   phase that builds their module's screen (PMGM: Phase 16 for
+   `FeedbackCategory`; SDM: Phase 18a for the other three). Until then they
+   stay enums with their labels in `es-MX.ts`.
+2. **The key** is `admin.manage_picklists` (view, edit; category `admin`;
+   module `platform`; `requires_admin_center`), seeded with edit for Owner
+   and HR Administrator.
+3. **Labels are rows, not jsonb.** Value labels live in
+   `picklist_value_labels (value_id, locale, label)`, and picklist names in
+   `picklist_labels (picklist_id, locale, label)` with the same shape: es-MX
+   required, a CHECK on the allowed locales. `picklists` keeps no `name`
+   column; its name is its es-MX label. So the model has four tables:
+   `picklists`, `picklist_labels`, `picklist_values`,
+   `picklist_value_labels`.
+4. **Validity is a window per value** (`effective_start`, `effective_end`),
+   not a history of labels. Every label change is written to the audit log
+   with the old and the new text (`PICKLIST_VALUE_UPDATED`, and
+   `PICKLIST_UPDATED` for a picklist name).
+5. **The fields that move** are those of the table above, with one change:
+   `nationality` has no picklist of its own. Like SuccessFactors, where a
+   nationality is a country, `ec_personal_information.nationality` stores an
+   ISO 3166-1 alpha-2 code from the `country` picklist. The legacy texts
+   (`'Mexicana'`) become **inactive** values of a system picklist
+   `nationality_legacy` (code and es-MX label = the stored text), which no
+   form ever offers; the stored rows are not touched. **How they show:** a
+   stored nationality resolves first in `country`, then in
+   `nationality_legacy`, and an unknown code shows as-is; so `MX` shows
+   «México» and `'Mexicana'` keeps showing «Mexicana». The edit form offers
+   only the active, valid `country` values; a record that still holds a
+   legacy text shows it as its current value, labelled «Mexicana (valor
+   anterior)», and saving it unchanged is valid (an unchanged code is never
+   re-checked); choosing a country replaces it. Built in 4b.
+6. See decision 1.
+7. **Legacy free text** becomes inactive values with the same text as code
+   and label, as proposed.
+8. **Import has its own rate-limit policy, `import`**, stricter than
+   `write`, with the migration of `tenant_rate_limits.action`'s CHECK
+   (built in 4c with the import).
+9. **The CSV parser is the `csv-parse` package** (no dependencies of its
+   own), pinned in the lockfile, instead of an in-house parser; tested with
+   a BOM, CRLF, escaped quotes and cells with line breaks (4c).
+10. **Transport:** the source wins after the comparison, as proposed (the
+    Configuration Center of SuccessFactors does the same).
+11. **Reading:** per request (option A), with option B as the fallback
+    measured by D56. The limit is never raised.
+12. **`is_locked` is narrowed.** It locks the status only of the values
+    whose code the system really uses: the three skill categories
+    (`technical`, `soft`, `language`). ISO codes of `country` and
+    `currency` never change, like every external code, but they are not
+    locked: the tenant can deactivate or reactivate them (for example, turn
+    USD off), **unless the value is in use by a current record**; then only
+    its validity can be ended (`effective_end`), so the records that hold it
+    stay valid until that date. In 4a no field consumes a picklist yet, so
+    the in-use check lands in 4b with the consuming fields; 4a builds the
+    lock (`is_locked` blocks status changes) and the immutable codes.
 
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 
