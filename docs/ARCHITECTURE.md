@@ -11178,6 +11178,24 @@ consumes a picklist yet (4b).
   labels, anon and `updated_by` unreadable, the atomicity of a write and
   its audit entry, and a scope without the key or without AAL2 refused by
   the database with nothing written.
+- **Value toggle focus.** The CI run of cda842a (job «Docker images»,
+  attempt 1) failed at `admin-picklists.spec.ts:126`: after Esc on the
+  deactivation dialog the focus was not on «Desactivar {valor}». Measured:
+  Playwright resolved the locator to the same button node all 14 times, so
+  the row was not mounted again (its key is the value's id) and the button
+  did not change node; no element of the page's snapshot was focused, so
+  the focus was on the body. On the local stack, with that same component,
+  the test passed 4 times of 4 idle and 5 of 6 under CPU load (the one
+  failure a page load at another line): the CI failure does not reproduce
+  from outside. The cause is in `picklist-detail.tsx`: each dialog's close
+  set where the focus goes, except the cancelled deactivation, which relied
+  on the native dialog to give it back; the dialog's content unmounts once
+  it closes, so when that restore does not happen the focus falls to the
+  body. A component test (jsdom) whose modal takes the focus and never
+  gives it back shows it: with cda842a's component the focus ends on the
+  body after Esc, and after deactivating or activating a value it lands on
+  «Editar», not on the button the person pressed. The list's «Crear
+  picklist» relied on the same restore.
 
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 
