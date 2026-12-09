@@ -12799,6 +12799,13 @@ evento» (`scripts/a11y/transcripts/motivos-del-evento.txt`).
   index on the three `event_reason` columns are measured with the
   phase's performance pass (D56); the reasons' code length (128 against
   5b's 64) is intentional, as above.
+- Stage 3 review, round 2 (2026-12-09), on the fixes: the event guard
+  holds for the platform too (it protects stored records, unlike the
+  write-time check, which skips the platform), and it counts a future
+  record as current, the conservative side; the reasons' read fails at
+  1,000 rows, so a tenant that reaches it needs paging (Phase 14, with the
+  forms of HIRE, REHIRE and TERMINATION); a failed read of the labels
+  shows the stored codes next to the error.
 
 ## Known Risk — `users` and the Foundation Catalogs Writable by Any Member of the Tenant
 

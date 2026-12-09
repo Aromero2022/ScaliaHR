@@ -339,6 +339,10 @@ describe("the migration (D66, PR 5c, decision 20)", () => {
 
     // On the admin: a fresh tenant gives the admin no EC row, so nothing overlaps.
     const before = await ecRows(t.id);
+    // Another tenant's reasons and EC rows, which one tenant's migration never touches.
+    const otherReasons = async () =>
+      (await db.query("SELECT to_jsonb(r)::text AS row FROM public.event_reasons r WHERE r.tenant_id = $1 ORDER BY r.id", [a.id])).rows;
+    const otherBefore = [await otherReasons(), await ecRows(a.id)];
     await db.query("SELECT public.event_reasons_migrate_tenant($1)", [t.id]);
     expect(await ecRows(t.id)).toEqual(before);
 
@@ -384,10 +388,13 @@ describe("the migration (D66, PR 5c, decision 20)", () => {
       },
     ]);
 
-    // Again: nothing more.
+    // Again: nothing more, and no second entry.
     await db.query("SELECT public.event_reasons_migrate_tenant($1)", [t.id]);
     expect(await reasons()).toEqual(migrated);
     expect(await ecRows(t.id)).toEqual(before);
+    const { rows: audits } = await db.query("SELECT count(*)::int AS n FROM public.audit_logs WHERE tenant_id = $1 AND action = 'EVENT_REASONS_MIGRATED'", [t.id]);
+    expect(audits[0].n).toBe(1);
+    expect([await otherReasons(), await ecRows(a.id)]).toEqual(otherBefore);
   });
 
   it("is the platform's only: no app role executes the migration's functions nor the event tables", async () => {

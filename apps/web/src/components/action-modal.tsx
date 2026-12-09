@@ -115,7 +115,11 @@ function ActionForm({
         choices={choices}
         required={extra.required}
         defaultValue={selected?.code ?? extra.defaultCode}
-        onChange={(code) => setChosen((prev) => ({ ...prev, [name]: code }))}
+        onChange={(code) => {
+          setChosen((prev) => ({ ...prev, [name]: code }));
+          // A refused reason's error goes once another is picked, as in the personal data form.
+          if (reason) setFeedback((prev) => (prev?.field === "eventReason" ? null : prev));
+        }}
         // An empty reason list cannot be sent: the field says why (D66, PR 5c).
         hint={reason && choices.length === 0 ? messages.eventReasons.noneOffered : undefined}
         error={reason && feedback?.field === "eventReason" ? feedback.msg : undefined}
@@ -344,9 +348,10 @@ function PicklistSelect({
 }) {
   const id = useId();
   const describedBy = [hint ? `${id}-hint` : null, error ? `${id}-error` : null].filter(Boolean).join(" ") || undefined;
+  // The hint and the error are the select's description, not its name: they sit outside the <label>.
   return (
-    <label className="block">
-      <span className="mb-1 block text-xs font-medium uppercase tracking-wider text-fg-subtle">
+    <div>
+      <label htmlFor={id} className="mb-1 block text-xs font-medium uppercase tracking-wider text-fg-subtle">
         {label}
         {/* The select's «required» already says it to a screen reader. */}
         {required && (
@@ -355,8 +360,9 @@ function PicklistSelect({
             *
           </span>
         )}
-      </span>
+      </label>
       <select
+        id={id}
         ref={selectRef}
         name={name}
         required={required}
@@ -383,7 +389,7 @@ function PicklistSelect({
           {error}
         </span>
       )}
-    </label>
+    </div>
   );
 }
 

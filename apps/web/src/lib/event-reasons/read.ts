@@ -26,6 +26,9 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const reasonRow = z.object({
   code: z.string(),
   name: z.string(),
+  // ec_event's values are closed and the database checks a reason's event against them (picklist_codes_check);
+  // one outside EC_EVENTS means the platform added an event the app does not know (the integration test ties the
+  // two lists): the read fails with the request id, it does not drop the reason silently.
   event: z.enum(EC_EVENTS).nullable(),
   status: z.enum(["active", "inactive"]),
   effective_start: z.string().regex(DATE),
@@ -48,7 +51,10 @@ interface ReasonsRead {
   error: string | null;
 }
 
-/** PostgREST's max_rows (supabase/config.toml, [api]; 1000 by default). */
+/**
+ * PostgREST's max_rows: supabase/config.toml ([api]) does not set it, so it is
+ * PostgREST's default, 1000. A deployment that lowers it must lower this too.
+ */
 const ROW_CAP = 1000;
 
 /** The events some form offers: the offered read asks for these only. */

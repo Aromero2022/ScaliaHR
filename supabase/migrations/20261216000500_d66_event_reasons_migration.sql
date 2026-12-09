@@ -103,6 +103,12 @@ DECLARE
   v_demoted  jsonb;
   v_sys_off  jsonb;
 BEGIN
+  -- Once per tenant: a tenant already migrated has its entry, and a second
+  -- run changes nothing and writes nothing.
+  IF EXISTS (SELECT 1 FROM public.audit_logs WHERE tenant_id = p_tenant_id AND action = 'EVENT_REASONS_MIGRATED') THEN
+    RETURN;
+  END IF;
+
   -- What the audit names: the tenant's active values that come over inactive
   -- (not system values), and the system values the tenant had turned off.
   SELECT coalesce(jsonb_agg(v.external_code ORDER BY v.external_code) FILTER (WHERE s.code IS NULL), '[]'::jsonb),
@@ -159,7 +165,7 @@ COMMENT ON FUNCTION public.event_reasons_seed_system(uuid) IS
 COMMENT ON FUNCTION public.event_reasons_absorb_legacy(uuid) IS
   'D66 (PR 5c): each distinct event_reason code an EC record stores that is not a reason becomes an inactive reason without an event (name = the code); stored rows are not touched; idempotent; platform only.';
 COMMENT ON FUNCTION public.event_reasons_migrate_tenant(uuid) IS
-  'D66 (PR 5c): moves a tenant''s event_reason picklist values to the object event_reason, adds the system reasons and absorbs stored codes, and writes one platform audit entry (with the codes that came over inactive); runs once per tenant (a second run writes a second entry, which the migration''s check refuses); platform only.';
+  'D66 (PR 5c): moves a tenant''s event_reason picklist values to the object event_reason, adds the system reasons and absorbs stored codes, and writes one platform audit entry (with the codes that came over inactive); once per tenant: a tenant that already has its entry is left as it is; platform only.';
 
 -- ─── 3. Every tenant, then the picklist turns off ───────────────────────────
 

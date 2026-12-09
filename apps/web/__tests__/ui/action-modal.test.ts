@@ -194,6 +194,15 @@ describe("the reason field (D66, PR 5c)", () => {
     expect(describedBy(select("eventReason"))).toEqual(["Ese motivo no corresponde a este cambio. Elige otro de la lista."]);
     expect(document.activeElement).toBe(select("eventReason"));
     expect(fullReload).not.toHaveBeenCalled();
+    // The error is the field's description, not part of its name: the <label> holds the label only.
+    expect(select("eventReason").labels?.[0]?.textContent).toBe("Motivo *");
+    // Picking another reason clears the error, as in the personal data form.
+    select("eventReason").value = "TRANSFER";
+    await act(async () => {
+      select("eventReason").dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(select("eventReason").hasAttribute("aria-invalid")).toBe(false);
+    expect(select("eventReason").hasAttribute("aria-describedby")).toBe(false);
   });
 
   it("an error of no field stays in the alert, and the reason is not marked", async () => {
