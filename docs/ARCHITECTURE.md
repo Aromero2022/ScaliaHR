@@ -11698,8 +11698,8 @@ D61, «What the framework never does»).
 
 - `id uuid`, `tenant_id NOT NULL`, `code` (the external code: unique per
   tenant, immutable, no UPDATE grant and a guard trigger), `status`
-  (`active` | `inactive`), `effective_start date NOT NULL`,
-  `effective_end date NULL` when the object is effective dated (a validity
+  (`active` | `inactive`), and when the object is effective dated
+  `effective_start date NOT NULL` and `effective_end date NULL` (a validity
   window, as D65's values; question 4), `updated_at`, `updated_by`.
 - Translatable names in a `<object>_labels` table (`tenant_id`, record,
   `locale` in es-MX and en-US, `label`), es-MX required, the shape of D65's
@@ -12041,8 +12041,7 @@ CLAUDE.md:
 - **PR 5a — Close the Known Risk below, first.** `users`: no app code
   writes it as `authenticated` or `prisma_app` today (the writers are
   `createTenant` through the platform's client, the seed and scripts as
-  the platform, and SECURITY DEFINER functions such as the anonymization
-  and the workflow engine), so INSERT and UPDATE are revoked from `anon`,
+  the platform, and the SECURITY DEFINER function `anonymize_user`), so INSERT and UPDATE are revoked from `anon`,
   `authenticated` and `prisma_app` and the two tenant-only policies are
   dropped; later writers (Import Employee Data, PR 10; Phase 14) get a
   function of their own. The catalogs: INSERT and UPDATE only for
@@ -12064,7 +12063,7 @@ CLAUDE.md:
   `object_definitions` and `business_rules` dropped. Closes D61's «The
   framework's model» and «The framework and D59's tables».
 - **PR 5c — Event reasons.** Section (c): the object, `ec_event`, the
-  rebinding, the forms by event, the inactive picklist, and D56.
+  rebinding, the forms by event, the inactive picklist, the key, and D56.
 - **PR 5d — Job structures.** Job family, job role and job classification
   on the framework, with their own key.
 - **PR 5e — «Configurar objetos» and «Configurar Employee Central».**
@@ -12110,11 +12109,12 @@ CLAUDE.md:
    5a's policy), `ec.manage_event_reasons` (new),
    `admin.manage_object_config` (new; «Configurar objetos» and
    «Configurar Employee Central»), and `admin.manage_config` split into
-   `admin.manage_workflows` and `admin.manage_notifications`, each seeded
-   to the roles that hold `admin.manage_config` today, which keeps
+   `admin.manage_workflows` and `admin.manage_notifications`, which
+   `admin.manage_config` hands over to the roles that hold it today
+   (custom roles included); `admin.manage_config` keeps
    «Límites de solicitudes» and «Configuración del sistema». The new keys
-   with view and edit; the existing ones keep edit only. Seeded with edit
-   for Owner and HR Administrator, in the migration for existing tenants
+   with view and edit; the existing ones keep edit only. The other new
+   keys are seeded with edit for Owner and HR Administrator, in the migration for existing tenants
    and in `createTenant`, before any policy asks for them, so no one who
    needs a key loses it. *Recommended.* Or keep
    the single `admin.manage_config` for all configuration.
@@ -12210,7 +12210,9 @@ RESTRICTIVE write policy (queried from `pg_policies`):
   writes on «the existing write policies» for Phase 11; no record named
   these.
 - `authenticated`, `anon` and `prisma_app` hold INSERT and UPDATE through
-  the default privileges of `20261023030300_app_roles.sql`. An `anon`
+  default privileges: Supabase's own for `anon` and `authenticated`
+  (`arw` in `pg_default_acl` after D25 and D46 removed the rest), and
+  `20261023030300_app_roles.sql` for `prisma_app`. An `anon`
   write fails today only because `anon` cannot execute
   `requesting_tenant_id()` (`20261023030200_rls_policies_v2.sql`), not
   because of a grant.
