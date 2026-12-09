@@ -197,6 +197,54 @@
 » siguiente elemento
   end of row, Abrir Estado de prueba test_state Del cliente Activa País de prueba 3 valores
 » siguiente elemento
+  row, Abrir Evento ec_event Del sistema Activa — 8 valores
+» siguiente elemento
+  cell, Abrir Evento
+» siguiente elemento
+  link, Abrir Evento
+» siguiente elemento
+  Evento
+» siguiente elemento
+  end of link, Abrir Evento
+» siguiente elemento
+  end of cell, Abrir Evento
+» siguiente elemento
+  cell, ec_event
+» siguiente elemento
+  code
+» siguiente elemento
+  ec_event
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, ec_event
+» siguiente elemento
+  cell, Del sistema
+» siguiente elemento
+  Del sistema
+» siguiente elemento
+  end of cell, Del sistema
+» siguiente elemento
+  cell, Activa
+» siguiente elemento
+  Activa
+» siguiente elemento
+  end of cell, Activa
+» siguiente elemento
+  cell, —
+» siguiente elemento
+  —
+» siguiente elemento
+  end of cell, —
+» siguiente elemento
+  cell, 8 valores
+» siguiente elemento
+  8 valores
+» siguiente elemento
+  end of cell, 8 valores
+» siguiente elemento
+  end of row, Abrir Evento ec_event Del sistema Activa — 8 valores
+» siguiente elemento
   row, Abrir Género gender Del sistema Activa — 4 valores
 » siguiente elemento
   cell, Abrir Género
@@ -340,54 +388,6 @@
   end of cell, 155 valores
 » siguiente elemento
   end of row, Abrir Moneda currency Del sistema Activa — 155 valores
-» siguiente elemento
-  row, Abrir Motivo del evento event_reason Del sistema Activa — 15 valores
-» siguiente elemento
-  cell, Abrir Motivo del evento
-» siguiente elemento
-  link, Abrir Motivo del evento
-» siguiente elemento
-  Motivo del evento
-» siguiente elemento
-  end of link, Abrir Motivo del evento
-» siguiente elemento
-  end of cell, Abrir Motivo del evento
-» siguiente elemento
-  cell, event_reason
-» siguiente elemento
-  code
-» siguiente elemento
-  event_reason
-» siguiente elemento
-  end of code
-» siguiente elemento
-  end of cell, event_reason
-» siguiente elemento
-  cell, Del sistema
-» siguiente elemento
-  Del sistema
-» siguiente elemento
-  end of cell, Del sistema
-» siguiente elemento
-  cell, Activa
-» siguiente elemento
-  Activa
-» siguiente elemento
-  end of cell, Activa
-» siguiente elemento
-  cell, —
-» siguiente elemento
-  —
-» siguiente elemento
-  end of cell, —
-» siguiente elemento
-  cell, 15 valores
-» siguiente elemento
-  15 valores
-» siguiente elemento
-  end of cell, 15 valores
-» siguiente elemento
-  end of row, Abrir Motivo del evento event_reason Del sistema Activa — 15 valores
 » siguiente elemento
   row, Abrir Nacionalidad (valores anteriores) nationality_legacy Del sistema Activa — 1 valor
 » siguiente elemento

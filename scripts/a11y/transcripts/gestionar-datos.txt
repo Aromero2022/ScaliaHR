@@ -9,13 +9,13 @@
 » siguiente elemento
   paragraph
 » siguiente elemento
-  Los registros de la estructura de la organización: entidades legales, unidades de negocio, ubicaciones y departamentos. Un registro no se borra: se desactiva o termina su vigencia. Su código no cambia.
+  Los registros de la estructura de la organización: entidades legales, unidades de negocio, ubicaciones y departamentos, y los motivos del evento de los cambios de un empleado. Un registro no se borra: se desactiva o termina su vigencia. Su código no cambia.
 » siguiente elemento
   end of paragraph
 » siguiente elemento
   list, Objetos
 » siguiente elemento
-  listitem, level 1, position 1, set size 4
+  listitem, level 1, position 1, set size 5
 » siguiente elemento
   link, Entidades legales 1 registro
 » siguiente elemento
@@ -25,9 +25,9 @@
 » siguiente elemento
   end of link, Entidades legales 1 registro
 » siguiente elemento
-  end of listitem, level 1, position 1, set size 4
+  end of listitem, level 1, position 1, set size 5
 » siguiente elemento
-  listitem, level 1, position 2, set size 4
+  listitem, level 1, position 2, set size 5
 » siguiente elemento
   link, Unidades de negocio 3 registros
 » siguiente elemento
@@ -37,9 +37,9 @@
 » siguiente elemento
   end of link, Unidades de negocio 3 registros
 » siguiente elemento
-  end of listitem, level 1, position 2, set size 4
+  end of listitem, level 1, position 2, set size 5
 » siguiente elemento
-  listitem, level 1, position 3, set size 4
+  listitem, level 1, position 3, set size 5
 » siguiente elemento
   link, Ubicaciones 3 registros
 » siguiente elemento
@@ -49,9 +49,9 @@
 » siguiente elemento
   end of link, Ubicaciones 3 registros
 » siguiente elemento
-  end of listitem, level 1, position 3, set size 4
+  end of listitem, level 1, position 3, set size 5
 » siguiente elemento
-  listitem, level 1, position 4, set size 4
+  listitem, level 1, position 4, set size 5
 » siguiente elemento
   link, Departamentos 6 registros
 » activar (carga una página nueva)

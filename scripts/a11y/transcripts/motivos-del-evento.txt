@@ -1,0 +1,436 @@
+# Transcripción del lector de pantalla virtual: motivos-del-evento
+
+» lector iniciado en /admin-center/manage-data/event_reason
+  document
+» siguiente región: principal
+  main
+» siguiente título
+  heading, Motivos del evento, level 1
+» siguiente elemento
+  Buscar por código o nombre
+» siguiente elemento
+  searchbox, Buscar por código o nombre
+» siguiente elemento
+  Estado
+» siguiente elemento
+  combobox, Estado, all, has popup listbox, not expanded
+» siguiente elemento
+  option, Todos, all, selected, position 1, set size 4
+» siguiente elemento
+  option, Activos y vigentes, current, not selected, position 2, set size 4
+» siguiente elemento
+  option, Activo, active, not selected, position 3, set size 4
+» siguiente elemento
+  option, Inactivo, inactive, not selected, position 4, set size 4
+» siguiente elemento
+  end of combobox, Estado, all, has popup listbox, not expanded
+» siguiente elemento
+  button, Crear motivo del evento
+» siguiente elemento
+  status
+» siguiente elemento
+  table, Motivos del evento
+» siguiente elemento
+  rowgroup
+» siguiente elemento
+  row, Nombre Código Estado Vigencia
+» siguiente elemento
+  columnheader, Nombre
+» siguiente elemento
+  columnheader, Código
+» siguiente elemento
+  columnheader, Estado
+» siguiente elemento
+  columnheader, Vigencia
+» siguiente elemento
+  end of row, Nombre Código Estado Vigencia
+» siguiente elemento
+  end of rowgroup
+» siguiente elemento
+  rowgroup
+» siguiente elemento
+  row, Abrir [e2e] Prueba de guardado con datos demo E2E_GUARDADO Activo 1900-01-01 – Sin fin
+» siguiente elemento
+  cell, Abrir [e2e] Prueba de guardado con datos demo
+» siguiente elemento
+  link, Abrir [e2e] Prueba de guardado con datos demo
+» siguiente elemento
+  [e2e] Prueba de guardado con datos demo
+» siguiente elemento
+  end of link, Abrir [e2e] Prueba de guardado con datos demo
+» siguiente elemento
+  end of cell, Abrir [e2e] Prueba de guardado con datos demo
+» siguiente elemento
+  cell, E2E_GUARDADO
+» siguiente elemento
+  code
+» siguiente elemento
+  E2E_GUARDADO
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, E2E_GUARDADO
+» siguiente elemento
+  cell, Activo
+» siguiente elemento
+  Activo
+» siguiente elemento
+  end of cell, Activo
+» siguiente elemento
+  cell, 1900-01-01 – Sin fin
+» siguiente elemento
+  1900-01-01 – Sin fin
+» siguiente elemento
+  end of cell, 1900-01-01 – Sin fin
+» siguiente elemento
+  end of row, Abrir [e2e] Prueba de guardado con datos demo E2E_GUARDADO Activo 1900-01-01 – Sin fin
+» siguiente elemento
+  row, Abrir Ajuste por transferencia Ajuste por transferencia Inactivo 1900-01-01 – Sin fin
+» siguiente elemento
+  cell, Abrir Ajuste por transferencia
+» siguiente elemento
+  link, Abrir Ajuste por transferencia
+» siguiente elemento
+  Ajuste por transferencia
+» siguiente elemento
+  end of link, Abrir Ajuste por transferencia
+» siguiente elemento
+  end of cell, Abrir Ajuste por transferencia
+» siguiente elemento
+  cell, Ajuste por transferencia
+» siguiente elemento
+  code
+» siguiente elemento
+  Ajuste por transferencia
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, Ajuste por transferencia
+» siguiente elemento
+  cell, Inactivo
+» siguiente elemento
+  Inactivo
+» siguiente elemento
+  end of cell, Inactivo
+» siguiente elemento
+  cell, 1900-01-01 – Sin fin
+» siguiente elemento
+  1900-01-01 – Sin fin
+» siguiente elemento
+  end of cell, 1900-01-01 – Sin fin
+» siguiente elemento
+  end of row, Abrir Ajuste por transferencia Ajuste por transferencia Inactivo 1900-01-01 – Sin fin
+» siguiente elemento
+  row, Abrir Ajuste salarial PAY_CHANGE Activo 1900-01-01 – Sin fin
+» siguiente elemento
+  cell, Abrir Ajuste salarial
+» siguiente elemento
+  link, Abrir Ajuste salarial
+» siguiente elemento
+  Ajuste salarial
+» siguiente elemento
+  end of link, Abrir Ajuste salarial
+» siguiente elemento
+  end of cell, Abrir Ajuste salarial
+» siguiente elemento
+  cell, PAY_CHANGE
+» siguiente elemento
+  code
+» siguiente elemento
+  PAY_CHANGE
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, PAY_CHANGE
+» siguiente elemento
+  cell, Activo
+» siguiente elemento
+  Activo
+» siguiente elemento
+  end of cell, Activo
+» siguiente elemento
+  cell, 1900-01-01 – Sin fin
+» siguiente elemento
+  1900-01-01 – Sin fin
+» siguiente elemento
+  end of cell, 1900-01-01 – Sin fin
+» siguiente elemento
+  end of row, Abrir Ajuste salarial PAY_CHANGE Activo 1900-01-01 – Sin fin
+» siguiente elemento
+  row, Abrir Annual Review Annual Review Inactivo 1900-01-01 – Sin fin
+» siguiente elemento
+  cell, Abrir Annual Review
+» siguiente elemento
+  link, Abrir Annual Review
+» siguiente elemento
+  Annual Review
+» siguiente elemento
+  end of link, Abrir Annual Review
+» siguiente elemento
+  end of cell, Abrir Annual Review
+» siguiente elemento
+  cell, Annual Review
+» siguiente elemento
+  code
+» siguiente elemento
+  Annual Review
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, Annual Review
+» siguiente elemento
+  cell, Inactivo
+» siguiente elemento
+  Inactivo
+» siguiente elemento
+  end of cell, Inactivo
+» siguiente elemento
+  cell, 1900-01-01 – Sin fin
+» siguiente elemento
+  1900-01-01 – Sin fin
+» siguiente elemento
+  end of cell, 1900-01-01 – Sin fin
+» siguiente elemento
+  end of row, Abrir Annual Review Annual Review Inactivo 1900-01-01 – Sin fin
+» siguiente elemento
+  row, Abrir Cambio de datos DATA_CHANGE Activo 1900-01-01 – Sin fin
+» siguiente elemento
+  cell, Abrir Cambio de datos
+» siguiente elemento
+  link, Abrir Cambio de datos
+» siguiente elemento
+  Cambio de datos
+» siguiente elemento
+  end of link, Abrir Cambio de datos
+» siguiente elemento
+  end of cell, Abrir Cambio de datos
+» siguiente elemento
+  cell, DATA_CHANGE
+» siguiente elemento
+  code
+» siguiente elemento
+  DATA_CHANGE
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, DATA_CHANGE
+» siguiente elemento
+  cell, Activo
+» siguiente elemento
+  Activo
+» siguiente elemento
+  end of cell, Activo
+» siguiente elemento
+  cell, 1900-01-01 – Sin fin
+» siguiente elemento
+  1900-01-01 – Sin fin
+» siguiente elemento
+  end of cell, 1900-01-01 – Sin fin
+» siguiente elemento
+  end of row, Abrir Cambio de datos DATA_CHANGE Activo 1900-01-01 – Sin fin
+» siguiente elemento
+  row, Abrir Contratación Contratación Inactivo 1900-01-01 – Sin fin
+» siguiente elemento
+  cell, Abrir Contratación
+» siguiente elemento
+  link, Abrir Contratación
+» siguiente elemento
+  Contratación
+» siguiente elemento
+  end of link, Abrir Contratación
+» siguiente elemento
+  end of cell, Abrir Contratación
+» siguiente elemento
+  cell, Contratación
+» siguiente elemento
+  code
+» siguiente elemento
+  Contratación
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, Contratación
+» siguiente elemento
+  cell, Inactivo
+» siguiente elemento
+  Inactivo
+» siguiente elemento
+  end of cell, Inactivo
+» siguiente elemento
+  cell, 1900-01-01 – Sin fin
+» siguiente elemento
+  1900-01-01 – Sin fin
+» siguiente elemento
+  end of cell, 1900-01-01 – Sin fin
+» siguiente elemento
+  end of row, Abrir Contratación Contratación Inactivo 1900-01-01 – Sin fin
+» siguiente elemento
+  row, Abrir Contratación HIRE Activo 1900-01-01 – Sin fin
+» siguiente elemento
+  cell, Abrir Contratación
+» siguiente elemento
+  link, Abrir Contratación
+» siguiente elemento
+  Contratación
+» siguiente elemento
+  end of link, Abrir Contratación
+» siguiente elemento
+  end of cell, Abrir Contratación
+» siguiente elemento
+  cell, HIRE
+» siguiente elemento
+  code
+» siguiente elemento
+  HIRE
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, HIRE
+» siguiente elemento
+  cell, Activo
+» siguiente elemento
+  Activo
+» siguiente elemento
+  end of cell, Activo
+» siguiente elemento
+  cell, 1900-01-01 – Sin fin
+» siguiente elemento
+  1900-01-01 – Sin fin
+» siguiente elemento
+  end of cell, 1900-01-01 – Sin fin
+» siguiente elemento
+  end of row, Abrir Contratación HIRE Activo 1900-01-01 – Sin fin
+» siguiente elemento
+  row, Abrir Hire Hire Inactivo 1900-01-01 – Sin fin
+» siguiente elemento
+  cell, Abrir Hire
+» siguiente elemento
+  link, Abrir Hire
+» siguiente elemento
+  Hire
+» siguiente elemento
+  end of link, Abrir Hire
+» siguiente elemento
+  end of cell, Abrir Hire
+» siguiente elemento
+  cell, Hire
+» siguiente elemento
+  code
+» siguiente elemento
+  Hire
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, Hire
+» siguiente elemento
+  cell, Inactivo
+» siguiente elemento
+  Inactivo
+» siguiente elemento
+  end of cell, Inactivo
+» siguiente elemento
+  cell, 1900-01-01 – Sin fin
+» siguiente elemento
+  1900-01-01 – Sin fin
+» siguiente elemento
+  end of cell, 1900-01-01 – Sin fin
+» siguiente elemento
+  end of row, Abrir Hire Hire Inactivo 1900-01-01 – Sin fin
+» siguiente elemento
+  row, Abrir Promoción Promoción Inactivo 1900-01-01 – Sin fin
+» siguiente elemento
+  cell, Abrir Promoción
+» siguiente elemento
+  link, Abrir Promoción
+» lector iniciado en /admin-center/manage-data/event_reason
+  document
+» foco en Abrir Revisión anual
+  link, Abrir Revisión anual
+» activar (carga una página nueva)
+  (nada)
+» lector iniciado en /admin-center/manage-data/event_reason/04217bab-eaca-49f4-aa27-672ef5372b6a
+  document
+» siguiente región: principal
+  main
+» siguiente título
+  heading, Revisión anual, level 1
+» siguiente título
+  heading, Datos del registro, level 2
+» siguiente elemento
+  term
+» siguiente elemento
+  Código
+» siguiente elemento
+  end of term
+» siguiente elemento
+  definition
+» siguiente elemento
+  ANNUAL_REVIEW
+» siguiente elemento
+  end of definition
+» siguiente elemento
+  term
+» siguiente elemento
+  Estado
+» siguiente elemento
+  end of term
+» siguiente elemento
+  definition
+» siguiente elemento
+  Activo
+» siguiente elemento
+  end of definition
+» siguiente elemento
+  term
+» siguiente elemento
+  Vigencia
+» siguiente elemento
+  end of term
+» siguiente elemento
+  definition
+» siguiente elemento
+  1900-01-01 – Sin fin
+» siguiente elemento
+  end of definition
+» siguiente elemento
+  term
+» siguiente elemento
+  Nombre en español (México)
+» siguiente elemento
+  end of term
+» siguiente elemento
+  definition
+» siguiente elemento
+  Revisión anual
+» siguiente elemento
+  end of definition
+» siguiente elemento
+  term
+» siguiente elemento
+  Nombre en inglés (EE. UU.), opcional
+» siguiente elemento
+  end of term
+» siguiente elemento
+  definition
+» siguiente elemento
+  —
+» siguiente elemento
+  end of definition
+» siguiente elemento
+  term
+» siguiente elemento
+  Evento
+» siguiente elemento
+  end of term
+» siguiente elemento
+  definition
+» siguiente elemento
+  Cambio de sueldo
+» siguiente elemento
+  end of definition
+» siguiente elemento
+  button, Editar
+» siguiente elemento
+  button, Terminar vigencia
+» siguiente elemento
+  button, Desactivar
