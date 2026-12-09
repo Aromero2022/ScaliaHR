@@ -76,6 +76,14 @@ async function valueId(tenantId: string, picklist: string, code: string): Promis
 }
 
 const REFUSED = { code: "23514", message: "picklist.code_not_offered" };
+/** D66 (PR 5c): event_reason is bound to the object «Motivo del evento»: a code that is no active, valid reason. */
+const NOT_A_REASON = { code: "23514", message: "mdf.reference_not_valid", details: "event_reason", hint: "event_reason" };
+
+/** D66 (PR 5c): one event reason's id in a tenant. */
+async function reasonId(tenantId: string, code: string): Promise<string> {
+  const { rows } = await db.query<{ id: string }>("SELECT id FROM public.event_reasons WHERE tenant_id = $1 AND code = $2", [tenantId, code]);
+  return rows[0].id;
+}
 
 beforeAll(async () => {
   a = await world.createTenant();
@@ -113,6 +121,8 @@ describe("picklist_codes_check: the field trigger (D65, PR 4b)", () => {
       "ec_compensation",
       "ec_job_information",
       "ec_personal_information",
+      // D66 (PR 5c): the event of an event reason (the closed picklist ec_event).
+      "event_reasons",
       // D66 (PR 5b): the country of a legal entity and of a location.
       "legal_entities",
       "locations",
@@ -125,7 +135,8 @@ describe("picklist_codes_check: the field trigger (D65, PR 4b)", () => {
   it("an active code is written; an unknown code is refused with the column and the picklist", async () => {
     expect((await write(a.admin, "ec_job_information", a.employee.userId, { job_title: "Analista", event_reason: "PROMOTION" })).error).toBeNull();
     const { error } = await write(a.admin, "ec_job_information", a.employee.userId, { job_title: "Analista", event_reason: "NOPE" });
-    expect(error).toMatchObject({ ...REFUSED, details: "event_reason", hint: "event_reason" });
+    // D66 (PR 5c): the reason is a record of «Motivo del evento» now, refused as a reference (mdf_reference_valid's semantics).
+    expect(error).toMatchObject(NOT_A_REASON);
     const pay = await write(a.admin, "ec_compensation", a.employee.userId, { base_salary: 1000, currency: "EUR", event_reason: "PAY_CHANGE" });
     expect(pay.error).toMatchObject({ ...REFUSED, details: "currency", hint: "currency" });
     const personal = await write(a.admin, "ec_personal_information", a.employee.userId, {
@@ -136,21 +147,39 @@ describe("picklist_codes_check: the field trigger (D65, PR 4b)", () => {
     expect(personal.error).toMatchObject({ ...REFUSED, details: "nationality", hint: "country" });
   });
 
+  // D66 (PR 5c): event_reason moved to the object; the picklist case uses pay_group, the object case the reason.
   it("an inactive value is refused in its tenant only", async () => {
-    await db.query("UPDATE public.picklist_values SET status = 'inactive' WHERE id = $1", [await valueId(a.id, "event_reason", "TRANSFER")]);
+    await db.query("UPDATE public.picklist_values SET status = 'inactive' WHERE id = $1", [await valueId(a.id, "pay_group", "WEEKLY")]);
+    const pay = { base_salary: 1000, currency: "MXN", event_reason: "PAY_CHANGE", pay_group: "WEEKLY" };
+    expect((await write(a.admin, "ec_compensation", a.employee.userId, pay)).error).toMatchObject({ ...REFUSED, details: "pay_group" });
+    expect((await write(b.admin, "ec_compensation", b.employee.userId, pay)).error).toBeNull();
+  });
+
+  it("an inactive event reason is refused in its tenant only", async () => {
+    await db.query("UPDATE public.event_reasons SET status = 'inactive' WHERE id = $1", [await reasonId(a.id, "TRANSFER")]);
     const data = { job_title: "Analista", event_reason: "TRANSFER" };
-    expect((await write(a.admin, "ec_job_information", a.employee.userId, data)).error).toMatchObject(REFUSED);
+    expect((await write(a.admin, "ec_job_information", a.employee.userId, data)).error).toMatchObject(NOT_A_REASON);
     expect((await write(b.admin, "ec_job_information", b.employee.userId, data)).error).toBeNull();
   });
 
   it("a value is offered only within its validity, on the record's start date (end inclusive)", async () => {
-    await db.query("UPDATE public.picklist_values SET effective_end = '2029-06-30' WHERE id = $1", [await valueId(a.id, "event_reason", "REHIRE")]);
+    await db.query("UPDATE public.picklist_values SET effective_end = '2029-06-30' WHERE id = $1", [await valueId(a.id, "pay_group", "MONTHLY")]);
+    const data = { base_salary: 1000, currency: "MXN", event_reason: "PAY_CHANGE", pay_group: "MONTHLY" };
+    expect((await write(a.admin, "ec_compensation", a.manager.userId, data, "2029-06-30")).error).toBeNull();
+    // The same person's next record keeps MONTHLY unchanged: not checked again, so it is written after the end.
+    expect((await write(a.admin, "ec_compensation", a.manager.userId, data, "2029-07-01")).error).toBeNull();
+    // Chosen anew past its end, for someone whose record did not hold it: refused.
+    expect((await write(a.admin, "ec_compensation", a.admin.userId, data, "2029-07-01")).error).toMatchObject({ ...REFUSED, details: "pay_group" });
+  });
+
+  it("an event reason is offered only within its validity, on the record's start date (end inclusive)", async () => {
+    await db.query("UPDATE public.event_reasons SET effective_end = '2029-06-30' WHERE id = $1", [await reasonId(a.id, "REHIRE")]);
     const data = { job_title: "Analista", event_reason: "REHIRE" };
     expect((await write(a.admin, "ec_job_information", a.manager.userId, data, "2029-06-30")).error).toBeNull();
     // The same person's next record keeps REHIRE unchanged: not checked again, so it is written after the end.
     expect((await write(a.admin, "ec_job_information", a.manager.userId, data, "2029-07-01")).error).toBeNull();
     // Chosen anew past its end, for someone whose record did not hold it: refused.
-    expect((await write(a.admin, "ec_job_information", a.admin.userId, data, "2029-07-01")).error).toMatchObject(REFUSED);
+    expect((await write(a.admin, "ec_job_information", a.admin.userId, data, "2029-07-01")).error).toMatchObject(NOT_A_REASON);
   });
 
   it("an unchanged code is never checked again: a legacy text is kept, and choosing another is checked", async () => {
@@ -186,8 +215,8 @@ describe("picklist_codes_check: the field trigger (D65, PR 4b)", () => {
   });
 
   it("every field bound to a picklist refuses an unknown code, naming its column and picklist", async () => {
-    const { rows: bindings } = await db.query<{ table_name: string; column_name: string; picklist_code: string }>(
-      "SELECT table_name, column_name, picklist_code FROM public.picklist_field_bindings() ORDER BY 1, 2",
+    const { rows: bindings } = await db.query<{ table_name: string; column_name: string; target_kind: string; picklist_code: string | null; object_code: string | null }>(
+      "SELECT table_name, column_name, target_kind, picklist_code, object_code FROM public.picklist_field_bindings() ORDER BY 1, 2",
     );
     // The fields each table needs besides the one under test, all valid.
     const base: Record<string, Record<string, unknown>> = {
@@ -195,11 +224,24 @@ describe("picklist_codes_check: the field trigger (D65, PR 4b)", () => {
       ec_compensation: { base_salary: 1000, currency: "MXN", event_reason: "PAY_CHANGE" },
       ec_personal_information: { first_name: "Ana", last_name: "Campo" },
     };
-    expect(bindings.length).toBe(12);
+    // D66 (PR 5c): 13, with event_reasons.event; the three event_reason columns name the object, not a picklist.
+    expect(bindings.length).toBe(13);
+    expect(bindings.filter((b) => b.target_kind === "object").map((b) => [b.table_name, b.column_name, b.object_code, b.picklist_code])).toEqual([
+      ["ec_compensation", "event_reason", "event_reason", null],
+      ["ec_job_information", "event_reason", "event_reason", null],
+      ["ec_personal_information", "event_reason", "event_reason", null],
+    ]);
+    /** What a binding's refusal says: the picklist's code_not_offered, or the object's reference_not_valid. */
+    const refusalOf = (b: (typeof bindings)[number]) =>
+      b.target_kind === "object"
+        ? { code: "23514", message: "mdf.reference_not_valid", details: b.column_name, hint: b.object_code }
+        : { ...REFUSED, details: b.column_name, hint: b.picklist_code };
     // D66 (PR 5b): the foundation tables are written by prisma_app with ec.manage_org_structure and AAL2.
     const foundation: Record<string, string> = {
       legal_entities: "INSERT INTO public.legal_entities (tenant_id, code, name, country) VALUES ($1, 'IT-PL', 'Campo', $2)",
       locations: "INSERT INTO public.locations (tenant_id, code, name, country) VALUES ($1, 'IT-PL', 'Campo', $2)",
+      // D66 (PR 5c): written by prisma_app with ec.manage_event_reasons and AAL2.
+      event_reasons: "INSERT INTO public.event_reasons (tenant_id, code, name, event) VALUES ($1, 'IT-PL', 'Campo', $2)",
     };
     for (const b of bindings) {
       const label = `${b.table_name}.${b.column_name}`;
@@ -215,18 +257,18 @@ describe("picklist_codes_check: the field trigger (D65, PR 4b)", () => {
             return { code: e.code, message: e.message, details: e.detail, hint: e.hint };
           }
         });
-        expect(refused, label).toMatchObject({ ...REFUSED, details: b.column_name, hint: b.picklist_code });
+        expect(refused, label).toMatchObject(refusalOf(b));
         continue;
       }
       if (b.table_name === "skill_ontology") {
         const created = await a.admin.client
           .from("skill_ontology")
           .insert({ tenant_id: a.id, code: `IT_${b.column_name}`, name: "Campo", [b.column_name]: "ZZ_NOPE" });
-        expect(created.error, label).toMatchObject({ ...REFUSED, details: b.column_name, hint: b.picklist_code });
+        expect(created.error, label).toMatchObject(refusalOf(b));
         continue;
       }
       const { error } = await write(a.admin, b.table_name as Table, a.employee.userId, { ...base[b.table_name], [b.column_name]: "ZZ_NOPE" });
-      expect(error, label).toMatchObject({ ...REFUSED, details: b.column_name, hint: b.picklist_code });
+      expect(error, label).toMatchObject(refusalOf(b));
     }
   });
 
@@ -298,7 +340,17 @@ describe("the legacy texts become inactive values without touching a row (D65, d
     const before = await rowsOf(t.id);
     await db.query("SELECT public.picklists_absorb_legacy($1)", [t.id]);
     await db.query("SELECT public.picklists_seed_system($1)", [t.id]);
+    // D66 (PR 5c): a reason's legacy text becomes an inactive reason without an event, not a picklist value.
+    await db.query("SELECT public.event_reasons_absorb_legacy($1)", [t.id]);
     expect(await rowsOf(t.id)).toEqual(before);
+    const legacyReasons = async () =>
+      (
+        await db.query(
+          "SELECT code, name, event, status, effective_start::text AS start FROM public.event_reasons WHERE tenant_id = $1 AND event IS NULL ORDER BY code",
+          [t.id],
+        )
+      ).rows;
+    expect(await legacyReasons()).toEqual([{ code: "Alta inicial", name: "Alta inicial", event: null, status: "inactive", start: "1900-01-01" }]);
 
     const legacy = async () =>
       (
@@ -316,7 +368,6 @@ describe("the legacy texts become inactive values without touching a row (D65, d
     expect(absorbed).toEqual([
       { picklist: "country", code: "México", status: "inactive", label: "México" },
       { picklist: "currency", code: "Pesos", status: "inactive", label: "Pesos" },
-      { picklist: "event_reason", code: "Alta inicial", status: "inactive", label: "Alta inicial" },
       { picklist: "gender", code: "Mujer", status: "inactive", label: "Mujer" },
       { picklist: "marital_status", code: "Casada", status: "inactive", label: "Casada" },
       { picklist: "nationality_legacy", code: "Chilena", status: "inactive", label: "Chilena" },
@@ -325,7 +376,9 @@ describe("the legacy texts become inactive values without touching a row (D65, d
     ]);
 
     await db.query("SELECT public.picklists_absorb_legacy($1)", [t.id]);
+    await db.query("SELECT public.event_reasons_absorb_legacy($1)", [t.id]);
     expect(await legacy()).toEqual(absorbed);
+    expect(await legacyReasons()).toHaveLength(1);
     expect(await rowsOf(t.id)).toEqual(before);
   });
 

@@ -232,9 +232,20 @@ describe("createTenant() produces same structure as seed.sql demo tenant", () =>
       [createdTenantId],
     );
     expect(lists).toEqual(
-      ["country", "currency", "event_reason", "gender", "marital_status", "nationality_legacy", "pay_group", "skill_category"].map(
+      // D66 (PR 5c): ec_event replaces event_reason among the system lists; a new tenant gets its reasons as records.
+      ["country", "currency", "ec_event", "gender", "marital_status", "nationality_legacy", "pay_group", "skill_category"].map(
         (code) => ({ code, is_system: true, status: "active" }),
       ),
+    );
+    const { rows: reasons } = await db.query<{ code: string; event: string; status: string }>(
+      "SELECT code, event, status FROM public.event_reasons WHERE tenant_id = $1 ORDER BY code",
+      [createdTenantId],
+    );
+    expect(reasons).toEqual(
+      [
+        ["ANNUAL_REVIEW", "PAY_CHANGE"], ["DATA_CHANGE", "DATA_CHANGE"], ["HIRE", "HIRE"], ["PAY_CHANGE", "PAY_CHANGE"],
+        ["PROMOTION", "PROMOTION"], ["REHIRE", "REHIRE"], ["TRANSFER", "TRANSFER"],
+      ].map(([code, event]) => ({ code, event, status: "active" })),
     );
     expect(seeded.filter((v) => v.picklist === "currency" && v.status === "active").map((v) => v.code)).toEqual(["MXN", "USD"]);
     expect(seeded.filter((v) => v.picklist === "country")).toHaveLength(249);
@@ -242,8 +253,10 @@ describe("createTenant() produces same structure as seed.sql demo tenant", () =>
     expect(seeded.filter((v) => v.picklist === "skill_category").map((v) => [v.code, v.locked])).toEqual([
       ["language", true], ["soft", true], ["technical", true],
     ]);
-    expect(seeded.filter((v) => v.picklist === "event_reason").map((v) => v.code)).toEqual(
-      expect.arrayContaining(["HIRE", "PROMOTION", "TRANSFER", "DATA_CHANGE"]),
+    // D66 (PR 5c): the reasons are records now (above); the system list is ec_event, closed, its eight values locked.
+    expect(seeded.filter((v) => v.picklist === "event_reason")).toEqual([]);
+    expect(seeded.filter((v) => v.picklist === "ec_event").map((v) => [v.code, v.locked, v.status])).toEqual(
+      ["DATA_CHANGE", "HIRE", "JOB_CHANGE", "PAY_CHANGE", "PROMOTION", "REHIRE", "TERMINATION", "TRANSFER"].map((code) => [code, true, "active"]),
     );
 
     await db.query(`SELECT public.picklists_seed_system($1)`, [createdTenantId]);

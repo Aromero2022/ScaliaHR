@@ -86,6 +86,9 @@ const FIXTURE_OVERRIDES: Record<string, Row> = {
   picklist_labels: { locale: "es-MX", label: "Lista de prueba" },
   picklist_values: { external_code: "FIXTURE", status: "active", sort_order: 0, parent_value_id: null, effective_end: null },
   picklist_value_labels: { locale: "es-MX", label: "Valor de prueba" },
+  // D66 (PR 5c): an active reason names its event (event_reasons_event_required).
+  event_reasons: { code: "FIXTURE_REASON", status: "inactive", event: null },
+  event_reason_labels: { locale: "es-MX", label: "Motivo de prueba" },
 };
 
 /**

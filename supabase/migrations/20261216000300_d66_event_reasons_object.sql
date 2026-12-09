@@ -39,7 +39,7 @@ VALUES
 
 CREATE TABLE public.event_reasons (
   id              uuid        NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
-  tenant_id       uuid        NOT NULL REFERENCES public.tenants(id),
+  tenant_id       uuid        NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
   code            text        NOT NULL,
   name            text        NOT NULL,
   event           text,

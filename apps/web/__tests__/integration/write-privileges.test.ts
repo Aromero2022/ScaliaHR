@@ -96,7 +96,10 @@ const RBP_WRITES = [
 const PRISMA_APP_WRITES = [
   "admin_tool_favorites", "arco_requests", "business_unit_labels", "business_units", "continuous_feedbacks",
   "department_labels", "departments",
-  "ec_compensation", "ec_job_information", "ec_personal_information", "employee_skills", "group_members",
+  "ec_compensation", "ec_job_information", "ec_personal_information", "employee_skills",
+  // D66 (PR 5c, 20261216000300_d66_event_reasons_object.sql): the event reasons, by column, with ec.manage_event_reasons.
+  "event_reason_labels", "event_reasons",
+  "group_members",
   "job_classifications", "job_families", "job_informations", "job_role_skills", "job_roles",
   "legal_entities", "legal_entity_labels", "location_labels", "locations", "notification_preferences",
   "performance_goals", "permission_group_criteria",

@@ -6,7 +6,7 @@ import { TestWorld, type TestTenant } from "./helpers/world";
 import { forceEcFlag, modulesFromFlags, setModules } from "./helpers/modules";
 import { messages } from "@/lib/i18n/es-MX";
 import { PERMISSION_MODULE_MAP } from "@/lib/authz/can";
-import { ADMIN_TOOLS } from "@/lib/admin-center/tools";
+import { ADMIN_TOOLS, toolPermissions } from "@/lib/admin-center/tools";
 import { RBP_CATALOG } from "@/lib/rbp/catalog";
 
 /**
@@ -72,6 +72,9 @@ const ADMIN = [
   "ec.manage_compensation:edit",
   "ec.manage_employees:edit",
   "ec.manage_employees:view",
+  // D66 (PR 5c): the event reasons' own key.
+  "ec.manage_event_reasons:edit",
+  "ec.manage_event_reasons:view",
   "ec.manage_org_structure:edit",
   "ec.manage_positions:edit",
   "pmgm.manage_goal_plans:edit",
@@ -99,14 +102,18 @@ const USER = [
   "tih.job_requirements:view",
   "tih.ontology:view",
 ];
-/** The pairs a hub tool opens: its permission and, for a tool that takes the key's edit level too (D64), that level. */
+/**
+ * The pairs a hub tool opens: its permission and, for a tool that takes the key's edit level too (D64), that level;
+ * D66 (PR 5c): its alternative permissions as well («Gestionar datos» opens with ec.manage_event_reasons).
+ */
 const toolPairs = (permission: (typeof ADMIN_TOOLS)[number]["permission"]) =>
-  permission.orEdit ? [pair(permission), pair({ key: permission.key, action: "edit" })] : [pair(permission)];
+  toolPermissions(permission).flatMap((p) => (p.orEdit ? [pair(p), pair({ key: p.key, action: "edit" })] : [pair(p)]));
 
 describe("the RBP permission catalog (D63, PR 2a)", () => {
   it("lists D63's 34 pairs and D64's 2 with their category and sensitivity, none deprecated", async () => {
     const rows = await catalog();
-    expect(rows).toHaveLength(38);
+    // 38 until D66's PR 5c added ec.manage_event_reasons (view and edit).
+    expect(rows).toHaveLength(40);
     const by = (filter: (row: CatalogRow) => boolean) => rows.filter(filter).map(pair).sort();
     expect(by((row) => row.category === "admin")).toEqual([...ADMIN].sort());
     expect(by((row) => row.category === "user" && row.sensitive)).toEqual([...USER_SENSITIVE].sort());
@@ -201,7 +208,7 @@ describe("the RBP permission catalog (D63, PR 2a)", () => {
     expect(anon.error?.code).toBe("42501");
     const read = await tenant.employee.client.from("rbp_permission_catalog").select("key, action");
     expect(read.error).toBeNull();
-    expect(read.data).toHaveLength(38);
+    expect(read.data).toHaveLength(40);
     const write = await tenant.admin.client
       .from("rbp_permission_catalog")
       .insert({ key: "admin.everything", action: "edit", module: "platform", category: "admin" });

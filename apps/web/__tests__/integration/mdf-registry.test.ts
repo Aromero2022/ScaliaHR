@@ -119,6 +119,8 @@ describe("the framework's registry: one source (D66, PR 5b)", () => {
       ["business_unit", "foundation", "business_units", "ec.manage_org_structure", "edit", "ec"],
       ["location", "foundation", "locations", "ec.manage_org_structure", "edit", "ec"],
       ["department", "foundation", "departments", "ec.manage_org_structure", "edit", "ec"],
+      // D66 (PR 5c): the event reasons, under their own key.
+      ["event_reason", "foundation", "event_reasons", "ec.manage_event_reasons", "edit", "ec"],
     ]);
   });
 

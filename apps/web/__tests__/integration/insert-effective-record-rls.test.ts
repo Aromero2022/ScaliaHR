@@ -25,6 +25,8 @@ beforeAll(async () => {
   );
   // D65 (PR 4b): the system picklists, as createTenant seeds them.
   await db.query(`SELECT public.picklists_seed_system($1)`, [tid]);
+  // D66 (PR 5c): the event reasons are records of «Motivo del evento» now, as createTenant seeds them.
+  await db.query(`SELECT public.event_reasons_seed_system($1)`, [tid]);
 
   const mkMember = async (name: string, appRole: string) => {
     const { authId, email } = await world.createAuthUser();

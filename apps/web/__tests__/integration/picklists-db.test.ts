@@ -401,11 +401,79 @@ describe("frozen columns (D65): column privileges, and the guard for every role"
     });
   });
 
-  it("a system picklist cannot be deactivated", async () => {
+  // D66 (PR 5c): the guard replaced the CHECK picklists_system_active. A system picklist's status is the platform's,
+  // either way: the tenant cannot deactivate one (nor reactivate the retired event_reason); the platform retires one.
+  it("a system picklist cannot be deactivated by the tenant; its status is the platform's", async () => {
+    const { rows } = await db.query<{ id: string }>("SELECT id FROM public.picklists WHERE tenant_id = $1 AND code = 'gender' AND is_system", [a.id]);
+    await asApp(a.admin, async () => {
+      expect(await failure(app, "UPDATE public.picklists SET status = 'inactive' WHERE id = $1", [rows[0].id])).toMatchObject({
+        code: "42501",
+        message: "picklist.system_status_platform_only",
+      });
+    });
     await asPlatform(async () => {
+      expect(await failure(db, "UPDATE public.picklists SET status = 'inactive' WHERE id = $1", [rows[0].id])).toBeNull();
       expect(
         await failure(db, "INSERT INTO public.picklists (tenant_id, code, is_system, status) VALUES ($1, 'it_sys2', true, 'inactive')", [a.id]),
-      ).toMatchObject({ code: "23514" });
+      ).toBeNull();
+    });
+  });
+
+  it("an inactive system picklist (the retired event_reason) is read-only for the tenant: no value, label or status change", async () => {
+    // Committed in one transaction (the es-MX label is checked at commit), so the prisma_app session sees it; removed at the end.
+    await db.query("BEGIN");
+    const { rows: [list] } = await db.query<{ id: string }>(
+      "INSERT INTO public.picklists (tenant_id, code, is_system, status) VALUES ($1, 'it_retired', true, 'inactive') RETURNING id",
+      [a.id],
+    );
+    await db.query("INSERT INTO public.picklist_labels (tenant_id, picklist_id, locale, label) VALUES ($1, $2, 'es-MX', 'Retirada')", [a.id, list.id]);
+    const { rows: [value] } = await db.query<{ id: string }>(
+      "INSERT INTO public.picklist_values (tenant_id, picklist_id, external_code) VALUES ($1, $2, 'OLD') RETURNING id",
+      [a.id, list.id],
+    );
+    await db.query("INSERT INTO public.picklist_value_labels (tenant_id, value_id, locale, label) VALUES ($1, $2, 'es-MX', 'Viejo')", [a.id, value.id]);
+    await db.query("COMMIT");
+    try {
+      await asApp(a.admin, async () => {
+        const refused = { code: "42501", message: "picklist.system_inactive" };
+        expect(await failure(app, "INSERT INTO public.picklist_values (tenant_id, picklist_id, external_code) VALUES ($1, $2, 'NEW')", [a.id, list.id])).toMatchObject(refused);
+        expect(await failure(app, "UPDATE public.picklist_values SET sort_order = 5 WHERE id = $1", [value.id])).toMatchObject(refused);
+        expect(await failure(app, "UPDATE public.picklist_value_labels SET label = 'Otro' WHERE value_id = $1", [value.id])).toMatchObject(refused);
+        expect(await failure(app, "UPDATE public.picklist_labels SET label = 'Otra' WHERE picklist_id = $1", [list.id])).toMatchObject(refused);
+        expect(await failure(app, "UPDATE public.picklists SET status = 'active' WHERE id = $1", [list.id])).toMatchObject({
+          code: "42501",
+          message: "picklist.system_status_platform_only",
+        });
+      });
+    } finally {
+      await db.query("DELETE FROM public.picklists WHERE id = $1", [list.id]);
+    }
+  });
+
+  it("the closed system picklist ec_event takes no value from the tenant; its labels change; only the platform closes a list", async () => {
+    const { rows: [list] } = await db.query<{ id: string; values_closed: boolean; value_id: string }>(
+      `SELECT p.id, p.values_closed, (SELECT v.id FROM public.picklist_values v WHERE v.picklist_id = p.id AND v.external_code = 'PAY_CHANGE') AS value_id
+         FROM public.picklists p WHERE p.tenant_id = $1 AND p.code = 'ec_event'`,
+      [a.id],
+    );
+    expect(list.values_closed).toBe(true);
+    await asApp(a.admin, async () => {
+      expect(await failure(app, "INSERT INTO public.picklist_values (tenant_id, picklist_id, external_code) VALUES ($1, $2, 'BONUS')", [a.id, list.id])).toMatchObject({
+        code: "42501",
+        message: "picklist.values_closed",
+      });
+      expect(await failure(app, "UPDATE public.picklist_value_labels SET label = 'Cambio salarial' WHERE value_id = $1 AND locale = 'es-MX'", [list.value_id])).toBeNull();
+      expect(await failure(app, "UPDATE public.picklist_values SET status = 'inactive' WHERE id = $1", [list.value_id])).toMatchObject({
+        message: "picklist.value_locked",
+      });
+      // No INSERT grant on values_closed, and no UPDATE of it for anyone.
+      expect(await failure(app, "INSERT INTO public.picklists (tenant_id, code, values_closed) VALUES ($1, 'it_closed', true)", [a.id])).toMatchObject({ code: "42501" });
+    });
+    await asPlatform(async () => {
+      expect(await failure(db, "UPDATE public.picklists SET values_closed = false WHERE id = $1", [list.id])).toMatchObject({
+        code: "42501",
+        message: "picklist.identity_frozen",
+      });
     });
   });
 
