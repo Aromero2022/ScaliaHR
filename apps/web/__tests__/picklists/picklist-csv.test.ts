@@ -139,6 +139,20 @@ describe("parsePicklistCsv", () => {
     });
   });
 
+  it("an unclosed quote is reported on the line where it opens, past quoted line breaks and blank lines", () => {
+    const text = [
+      PICKLIST_CSV_COLUMNS.join(","),
+      'test_country,AA,"Uno ""dos""",,1,active,2026-01-01,,',
+      "",
+      'test_country,BB,"Sin cerrar,,1,active,2026-01-01,,',
+      "test_country,CC,c,,1,active,2026-01-01,,",
+      "",
+    ].join("\r\n");
+    expect(parsePicklistCsv(new TextEncoder().encode(text))).toEqual({ ok: false, issues: [{ line: 4, column: "", message: c.unclosedQuote }] });
+    const lf = ["h", 'a,"b', "c", 'd"', 'e,"f'].join("\n");
+    expect(parsePicklistCsv(new TextEncoder().encode(lf))).toMatchObject({ ok: false, issues: [{ line: 5, message: c.unclosedQuote }] });
+  });
+
   it("reports every problem of every row, with its line and column, in Spanish", () => {
     const read = parsePicklistCsv(
       file(

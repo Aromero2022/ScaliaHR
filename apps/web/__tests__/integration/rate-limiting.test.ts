@@ -184,6 +184,21 @@ describe("tenant_rate_limits (D28)", () => {
     const { rows } = await db.query("SELECT max_tokens FROM public.tenant_rate_limits WHERE tenant_id = $1", [tenant.id]);
     expect(rows).toEqual([{ max_tokens: 50 }]);
   });
+
+  it("D65 (PR 4c): the CSV import's bucket, «import», takes the tenant's own limit within the same bounds", async () => {
+    const set = await tenant.admin.client
+      .from("tenant_rate_limits")
+      .upsert({ tenant_id: tenant.id, action: "import", max_tokens: 2, window_seconds: 3600 }, { onConflict: "tenant_id,action" });
+    expect(set.error).toBeNull();
+    const tooHigh = await tenant.admin.client.from("tenant_rate_limits").update({ max_tokens: 601 }).eq("tenant_id", tenant.id).eq("action", "import");
+    expect(tooHigh.error?.code).toBe("23514");
+    const key = randomUUID();
+    expect(await consume(key, 10, 3600, tenant.id, "import")).toBe(0);
+    expect(await consume(key, 10, 3600, tenant.id, "import")).toBe(0);
+    expect(await consume(key, 10, 3600, tenant.id, "import")).toBeGreaterThan(0);
+    await db.query("DELETE FROM public.tenant_rate_limits WHERE tenant_id = $1 AND action = 'import'", [tenant.id]);
+    await db.query("DELETE FROM public.rate_limits WHERE action = 'import' AND key = $1", [key]);
+  });
 });
 
 describe("login Server Action (D28)", () => {

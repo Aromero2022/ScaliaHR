@@ -83,6 +83,37 @@ function startLine(endLine: number, record: readonly string[]): number {
   return endLine - breaks;
 }
 
+const isBreak = (text: string, i: number) => text[i] === "\n" || (text[i] === "\r" && text[i + 1] !== "\n");
+
+/**
+ * The line where the quoted cell still open at the end of the file begins
+ * (csv-parse names the line the file ends on, which can be a blank one). RFC
+ * 4180: a quote opens a cell only at its start, and "" inside a quoted cell
+ * is a quote.
+ */
+function openQuoteLine(text: string): number {
+  let line = 1;
+  let opened = 1;
+  let quoted = false;
+  let cellStart = true;
+  for (let i = 0; i < text.length; i++) {
+    if (quoted) {
+      if (text[i] === '"') {
+        if (text[i + 1] === '"') i++;
+        else quoted = false;
+      } else if (isBreak(text, i)) line++;
+      continue;
+    }
+    if (text[i] === '"' && cellStart) {
+      quoted = true;
+      opened = line;
+    }
+    cellStart = text[i] === "," || text[i] === "\r" || text[i] === "\n";
+    if (isBreak(text, i)) line++;
+  }
+  return opened;
+}
+
 const sameHeader = (header: readonly string[]) =>
   header.length === PICKLIST_CSV_COLUMNS.length && header.every((name, i) => name === PICKLIST_CSV_COLUMNS[i]);
 
@@ -119,7 +150,8 @@ export function parsePicklistCsv(bytes: Uint8Array): PicklistCsvParse {
     }) as unknown as { record: string[]; info: { lines: number } }[];
   } catch (error) {
     if (error instanceof CsvError) {
-      const line = typeof error.lines === "number" && error.lines > 0 ? error.lines : null;
+      const line =
+        error.code === "CSV_QUOTE_NOT_CLOSED" ? openQuoteLine(text) : typeof error.lines === "number" && error.lines > 0 ? error.lines : null;
       return { ok: false, issues: [{ line, column: "", message: parserMessage(error) }] };
     }
     throw error;
