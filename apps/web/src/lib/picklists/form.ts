@@ -4,6 +4,7 @@
 // offers the ones valid on the date the person chose, and the database checks
 // the code again on save (picklist_codes_check).
 import { messages } from "@/lib/i18n/es-MX";
+import { legacyPicklistOf, picklistOf } from "./bindings";
 
 /** An active value and its validity window (YYYY-MM-DD, end inclusive or null). */
 export interface FormPicklistValue {
@@ -27,16 +28,11 @@ export interface FormChoice {
   label: string;
 }
 
-/** The picklists the EC forms read (one query for all of them) and the profile labels with. */
-export const EC_PICKLIST_CODES = [
-  "gender",
-  "marital_status",
-  "country",
-  "nationality_legacy",
-  "currency",
-  "pay_group",
-  "event_reason",
-] as const;
+/**
+ * The picklists the EC forms read (one query for all of them) and the profile
+ * labels with: PR 4c derives them from the bindings (lib/picklists/bindings.ts).
+ */
+export { EC_PICKLIST_CODES } from "./bindings";
 
 /**
  * What a select offers on `date`: the values valid then, in order; and the
@@ -76,6 +72,6 @@ export function choicesOn(
  * legacy list, and an unknown code shows as it is.
  */
 export function nationalityLabel(label: (picklistCode: string, code: string) => string, code: string): string {
-  const asCountry = label("country", code);
-  return asCountry !== code ? asCountry : label("nationality_legacy", code);
+  const asCountry = label(picklistOf("ec_personal_information", "nationality"), code);
+  return asCountry !== code ? asCountry : label(legacyPicklistOf("ec_personal_information", "nationality"), code);
 }

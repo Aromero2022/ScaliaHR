@@ -4,7 +4,7 @@ import { useState } from "react";
 import { updateTenantRateLimit } from "@/app/(protected)/admin-center/actions";
 
 export interface RateLimitSetting {
-  action: "write" | "api";
+  action: "write" | "api" | "import";
   label: string;
   maxTokens: number;
   windowSeconds: number;

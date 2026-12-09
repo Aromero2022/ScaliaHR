@@ -18,6 +18,7 @@ import { firstError, queryErrorMessage } from "@/lib/errors/query-error";
 import { JOB_INFORMATION_SELECT, jobOrganization } from "@/lib/employees/job-information";
 import { getPicklistLabeler } from "@/lib/picklists/read";
 import { EC_PICKLIST_CODES, nationalityLabel } from "@/lib/picklists/form";
+import { picklistOf, type BoundColumn, type BoundTable } from "@/lib/picklists/bindings";
 import { z } from "zod";
 
 const t = messages.employeeDetail;
@@ -140,7 +141,9 @@ export default async function EmployeeDetailPage({
 
   // A stored code shows its label whatever its status; an unknown code (or one the read could not label) as it is.
   const label = picklists.label;
-  const coded = (picklist: string, code: string | null | undefined): string => (code ? label(picklist, code) : empty);
+  // D65 (PR 4c): the picklist of each field is the bindings' (generated from picklist_field_bindings()).
+  const coded = <T extends BoundTable>(table: T, column: BoundColumn<T>, code: string | null | undefined): string =>
+    code ? label(picklistOf(table, column), code) : empty;
   const nationality = (code: string | null | undefined): string => (code ? nationalityLabel(label, code) : empty);
 
   let managerName: string = empty;
@@ -184,8 +187,8 @@ export default async function EmployeeDetailPage({
       { label: fields.personalEmail, value: r.personal_email ?? empty },
       { label: fields.nationality, value: nationality(r.nationality) },
       { label: fields.birth, value: formatDateOnly(r.date_of_birth) },
-      { label: fields.gender, value: coded("gender", r.gender) },
-      { label: fields.maritalStatus, value: coded("marital_status", r.marital_status) },
+      { label: fields.gender, value: coded("ec_personal_information", "gender", r.gender) },
+      { label: fields.maritalStatus, value: coded("ec_personal_information", "marital_status", r.marital_status) },
     ],
   }));
 
@@ -214,7 +217,7 @@ export default async function EmployeeDetailPage({
     eventReason: r.event_reason ? label("event_reason", r.event_reason as string) : null,
     fields: [
       { label: fields.baseSalary, value: fmtMoney(r.base_salary, r.currency) },
-      { label: fields.currency, value: coded("currency", r.currency ?? "MXN") },
+      { label: fields.currency, value: coded("ec_compensation", "currency", r.currency ?? "MXN") },
       { label: fields.frequency, value: enumLabel("pay_frequency", r.frequency) },
       { label: fields.bonusTarget, value: r.bonus_target != null ? `${r.bonus_target}%` : empty },
     ],
@@ -267,8 +270,8 @@ export default async function EmployeeDetailPage({
               <Field label={fields.personalEmail} value={personalCurrent.personal_email ?? empty} />
               <Field label={fields.nationality} value={nationality(personalCurrent.nationality)} />
               <Field label={fields.birthDate} value={formatDateOnly(personalCurrent.date_of_birth)} />
-              <Field label={fields.gender} value={coded("gender", personalCurrent.gender)} />
-              <Field label={fields.maritalStatus} value={coded("marital_status", personalCurrent.marital_status)} />
+              <Field label={fields.gender} value={coded("ec_personal_information", "gender", personalCurrent.gender)} />
+              <Field label={fields.maritalStatus} value={coded("ec_personal_information", "marital_status", personalCurrent.marital_status)} />
               <Field label={fields.nationalId} value={personalCurrent.national_id ?? empty} />
               <Field label={fields.taxId} value={personalCurrent.tax_id ?? empty} />
               <Field label={fields.imss} value={personalCurrent.imss_number ?? empty} />
@@ -284,7 +287,7 @@ export default async function EmployeeDetailPage({
                   <Field label={fields.city} value={personalCurrent.city ?? empty} />
                   <Field label={fields.state} value={personalCurrent.state ?? empty} />
                   <Field label={fields.postalCode} value={personalCurrent.postal_code ?? empty} />
-                  <Field label={fields.country} value={coded("country", personalCurrent.country)} />
+                  <Field label={fields.country} value={coded("ec_personal_information", "country", personalCurrent.country)} />
                 </dl>
               </div>
             )}
@@ -336,7 +339,7 @@ export default async function EmployeeDetailPage({
               <Field label={fields.businessUnit} value={jobCurrentOrg?.businessUnit ?? empty} />
               <Field label={fields.legalEntity} value={jobCurrentOrg?.legalEntity ?? empty} />
               <Field label={fields.effectiveDate} value={formatDateOnly(jobCurrent.start_date)} />
-              <Field label={fields.reason} value={coded("event_reason", jobCurrent.event_reason)} />
+              <Field label={fields.reason} value={coded("ec_job_information", "event_reason", jobCurrent.event_reason)} />
             </dl>
             <EmployeeHistory
               records={jobHistoryRecords}
@@ -364,7 +367,7 @@ export default async function EmployeeDetailPage({
                   label={fields.baseSalary}
                   value={fmtMoney(compCurrent.base_salary, compCurrent.currency)}
                 />
-                <Field label={fields.currency} value={coded("currency", compCurrent.currency ?? "MXN")} />
+                <Field label={fields.currency} value={coded("ec_compensation", "currency", compCurrent.currency ?? "MXN")} />
                 <Field
                   label={fields.payFrequency}
                   value={enumLabel("pay_frequency", compCurrent.frequency)}
@@ -373,9 +376,9 @@ export default async function EmployeeDetailPage({
                   label={fields.bonusTarget}
                   value={compCurrent.bonus_target != null ? `${compCurrent.bonus_target}%` : empty}
                 />
-                <Field label={fields.payGroup} value={coded("pay_group", compCurrent.pay_group)} />
+                <Field label={fields.payGroup} value={coded("ec_compensation", "pay_group", compCurrent.pay_group)} />
                 <Field label={fields.effectiveDate} value={formatDateOnly(compCurrent.start_date)} />
-                <Field label={fields.reason} value={coded("event_reason", compCurrent.event_reason)} />
+                <Field label={fields.reason} value={coded("ec_compensation", "event_reason", compCurrent.event_reason)} />
               </dl>
               <EmployeeHistory
                 records={compHistoryRecords}

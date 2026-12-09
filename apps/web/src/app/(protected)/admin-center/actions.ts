@@ -16,7 +16,7 @@ import { adminToolIdSchema } from "@/lib/admin-center/tools";
 
 // Same bounds as the CHECK constraints of public.tenant_rate_limits (D28).
 const TenantRateLimit = z.object({
-  action: z.enum(["write", "api"], "Límite desconocido"),
+  action: z.enum(["write", "api", "import"], "Límite desconocido"),
   maxTokens: z.coerce.number().int("Usa un número entero").min(1, "Mínimo 1 solicitud").max(600, "Máximo 600 solicitudes"),
   windowSeconds: z.coerce
     .number()
@@ -25,7 +25,7 @@ const TenantRateLimit = z.object({
     .max(3600, "La ventana máxima es de 3600 segundos"),
 });
 
-/** D28: a tenant admin changes the write or API limit of their own tenant. */
+/** D28: a tenant admin changes the write, API or CSV import (D65, PR 4c) limit of their own tenant. */
 export async function updateTenantRateLimit(input: unknown): Promise<{ error?: string }> {
   const limited = await limitWrite();
   if (limited) return { error: limited };

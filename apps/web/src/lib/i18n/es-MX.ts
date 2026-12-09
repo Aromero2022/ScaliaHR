@@ -613,6 +613,53 @@ export const messages = {
       inUse: "Un registro vigente usa este valor, así que no se puede desactivar. Para dejar de ofrecerlo, edítalo y pon la fecha en que termina su vigencia.",
       inUseUnknown: "No se pudo comprobar si algún registro vigente usa este valor. Si lo usa, no se desactivará.",
     },
+    // D65 (PR 4c): import and export in CSV.
+    csv: {
+      heading: "Importar y exportar en CSV",
+      // Where the person can only export (a picklist's page, or no edit permission).
+      exportHeading: "Exportar en CSV",
+      importHint:
+        "Un archivo CSV en UTF-8 con estas columnas, en este orden: picklist_code, external_code, label_es-MX, label_en-US, sort_order, status, effective_start, effective_end, parent_external_code. Hasta 1 MB y 5,000 filas. Crea y actualiza valores de picklists que ya existen; no borra nada. Si una fila tiene un error, no se guarda ninguna.",
+      fileLabel: "Archivo CSV",
+      importSubmit: "Importar CSV",
+      importing: "Importando…",
+      exportAll: "Exportar todas a CSV",
+      exportOne: (name: string) => `Exportar ${name} a CSV`,
+      imported: (created: number, updated: number, unchanged: number) =>
+        `Importamos el archivo: ${created === 1 ? "1 valor creado" : `${created} valores creados`}, ${updated === 1 ? "1 actualizado" : `${updated} actualizados`} y ${unchanged === 1 ? "1 sin cambios" : `${unchanged} sin cambios`}.`,
+      rejected: (n: number) => (n === 1 ? "No se importó nada: el archivo tiene 1 error." : `No se importó nada: el archivo tiene ${n} errores.`),
+      issuesLabel: "Errores del archivo",
+      issueAt: (line: number | null, column: string) =>
+        line === null ? "Archivo" : column === "" ? `Línea ${line}` : `Línea ${line}, columna ${column}`,
+      issuesShown: (shown: number, total: number) => `Se muestran ${shown} de ${total} errores; el reporte los tiene todos.`,
+      downloadReport: "Descargar el reporte de errores (CSV)",
+      reportFileName: "reporte-importacion-picklists.csv",
+      noFile: "Elige un archivo CSV.",
+      tooLarge: "El archivo pesa más de 1 MB (1,048,576 bytes): divídelo en varios.",
+      notUtf8: "El archivo no está en UTF-8. Guárdalo como «CSV UTF-8» e inténtalo de nuevo.",
+      empty: "El archivo está vacío.",
+      noRows: "El archivo solo tiene el encabezado: no hay filas que importar.",
+      badHeader:
+        "El encabezado debe ser exactamente: picklist_code, external_code, label_es-MX, label_en-US, sort_order, status, effective_start, effective_end, parent_external_code.",
+      tooManyRows: "El archivo tiene más de 5,000 filas: divídelo en varios.",
+      columnCount: (n: number) => `La fila tiene ${n} ${n === 1 ? "columna" : "columnas"}; deben ser 9.`,
+      badQuotes:
+        "Unas comillas no cierran bien: una celda entre comillas termina con comillas seguidas de coma o de fin de línea, y las comillas de adentro van dobles.",
+      unclosedQuote: "Unas comillas abren una celda que no se cierra antes del fin del archivo.",
+      unreadable: "Esta línea no se pudo leer como CSV (RFC 4180).",
+      codeRequired: "Escribe el código externo.",
+      codeInvalid: "El código mide de 1 a 128 caracteres, sin saltos de línea ni caracteres de control.",
+      invalidStatus: "El estado es active o inactive.",
+      duplicateInFile: (line: number) => `Este valor ya viene en la línea ${line} del archivo.`,
+      unknownPicklist: (code: string) => `No hay una picklist con el código ${code}. El CSV no crea picklists: créala primero en el Picklist Center.`,
+      lockedField: "Este valor está bloqueado: el CSV solo cambia sus etiquetas y su orden.",
+      inUse:
+        "Un registro vigente usa este valor: no se desactiva desde el CSV. Deja status en active y pon en effective_end la fecha en que termina su vigencia.",
+      parentRequired: (picklist: string) => `Esta picklist depende de ${picklist}: escribe el código del valor padre.`,
+      parentNotAllowed: "Esta picklist no depende de otra: deja vacío parent_external_code.",
+      parentUnknown: (code: string, picklist: string) => `No hay un valor ${code} en la picklist ${picklist}.`,
+      saveFailed: "No se pudo importar el archivo.",
+    },
     errors: {
       needsMfa: "Verifica tu identidad con MFA para editar picklists.",
       noPermission: "No tienes permiso para editar picklists.",
@@ -639,6 +686,8 @@ export const messages = {
       "picklist.parent_wrong_picklist": "El valor padre debe ser de la picklist padre.",
       "picklist.value_locked": "Este valor está bloqueado: el sistema usa su código.",
       "picklist.value_in_use": "Un registro vigente usa este valor: no se puede desactivar. Termina su vigencia en su lugar.",
+      // D65 (PR 4c): the same rule for a whole picklist (picklists_in_use_guard).
+      picklistInUse: "Un registro vigente usa un valor de esta picklist: no se puede desactivar. Termina la vigencia de ese valor en su lugar.",
       "picklist.system_active": "Una picklist del sistema no se desactiva.",
     },
   },
@@ -730,7 +779,7 @@ export const messages = {
     subheading: "Panel de administración — permisos por rol y configuración de la plataforma",
     stats: { roles: "Roles de Permiso", groups: "Grupos de Permiso", permissions: "Permisos Técnicos", users: "Usuarios Activos" },
     noConfig: "Sin configuraciones registradas.",
-    rateLimits: { write: "Acciones de escritura", api: "Rutas HTTP" },
+    rateLimits: { write: "Acciones de escritura", api: "Rutas HTTP", import: "Importaciones de CSV" },
     auditHeading: "Registro de Auditoría (Reciente)",
     system: "Sistema",
     // D64: a row whose actor is the platform (actor_kind = platform).

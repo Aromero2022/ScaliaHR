@@ -81,17 +81,24 @@ const t = messages.picklistsPage.errors;
 
 // z.guid(): any 8-4-4-4-12 hex id, as Postgres takes it (the seed's fixed ids carry no RFC version).
 const uuid = z.guid({ message: t.invalidInput });
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: t.invalidDate }).refine((s) => !Number.isNaN(Date.parse(`${s}T00:00:00Z`)), { message: t.invalidDate });
+// A real calendar day: Date.parse rolls 2026-02-31 over to March 3, so the date must read back as itself.
+export const dateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, { message: t.invalidDate })
+  .refine((s) => {
+    const time = Date.parse(`${s}T00:00:00Z`);
+    return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === s;
+  }, { message: t.invalidDate });
 // A label is plain text: 1–200 characters, no control characters (the database's CHECK too).
-const label = z.string().trim().min(1, { message: t.labelRequired }).max(200, { message: t.labelTooLong }).regex(/^[^\u0000-\u001f\u007f]*$/, { message: t.labelInvalid });
+export const labelSchema = z.string().trim().min(1, { message: t.labelRequired }).max(200, { message: t.labelTooLong }).regex(/^[^\u0000-\u001f\u007f]*$/, { message: t.labelInvalid });
 // An empty or blank optional label is no label; anything else is checked as a label, with its own message.
-const optionalLabel = z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? undefined : v), label.optional());
+export const optionalLabelSchema = z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? undefined : v), labelSchema.optional());
 
 export const PICKLIST_CODE = /^[a-z][a-z0-9_]{1,62}$/;
 /** The strict format of a new external code (legacy codes of 4b may differ; the database only bounds them). */
 export const VALUE_CODE = /^[A-Z0-9][A-Z0-9_-]{0,63}$/;
 
-const labelsInput = z.object({ "es-MX": label, "en-US": optionalLabel } satisfies Record<PicklistLocale, z.ZodType>).strict();
+const labelsInput = z.object({ "es-MX": labelSchema, "en-US": optionalLabelSchema } satisfies Record<PicklistLocale, z.ZodType>).strict();
 
 export const CreatePicklist = z
   .object({
@@ -108,8 +115,8 @@ export const UpdatePicklist = z
 const valueFields = {
   labels: labelsInput,
   sortOrder: z.number({ message: t.invalidSortOrder }).int({ message: t.invalidSortOrder }).min(0, { message: t.invalidSortOrder }).max(100000, { message: t.invalidSortOrder }),
-  effectiveStart: date,
-  effectiveEnd: date.nullable(),
+  effectiveStart: dateSchema,
+  effectiveEnd: dateSchema.nullable(),
   parentValueId: uuid.nullable(),
 };
 

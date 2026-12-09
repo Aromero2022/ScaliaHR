@@ -12,6 +12,14 @@ const nextConfig: NextConfig = {
   // D29: no source maps in the browser build; stack traces stay on the server.
   productionBrowserSourceMaps: false,
 
+  // D65 (Phase 11, PR 4c): a Server Action's body may reach 2 MB (Next's default is 1 MB), so the
+  // Picklist Center's CSV import, limited to 1 MB (1,048,576 bytes) of file plus the form's own bytes,
+  // answers a file just over its limit with its own message instead of Next's. Every other action
+  // still bounds its own input with zod.
+  experimental: {
+    serverActions: { bodySizeLimit: "2mb" },
+  },
+
   // tsconfig.json points some @scaliahr/email subpaths at their sources, which
   // import their siblings as ".js" (NodeNext): resolve those to the ".ts" file.
   webpack(config) {

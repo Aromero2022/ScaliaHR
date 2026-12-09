@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { PicklistCsv } from "@/components/picklist-csv";
 import PicklistList from "@/components/picklist-list";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { can } from "@/lib/authz/can";
@@ -42,6 +43,8 @@ export default async function PicklistsPage() {
         <p className="mt-1 text-sm text-fg-muted">{p.subheading}</p>
       </div>
       <PicklistList picklists={picklists} loadError={error} canEdit={edit.allowed} />
+      {/* D65 (PR 4c): export for view or edit; import for edit only. */}
+      {!error && <PicklistCsv canEdit={edit.allowed} />}
     </div>
   );
 }

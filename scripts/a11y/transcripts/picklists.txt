@@ -537,6 +537,32 @@
 » siguiente elemento
   end of table, Picklists
 » siguiente elemento
+  region, Importar y exportar en CSV
+» siguiente elemento
+  heading, Importar y exportar en CSV, level 2
+» siguiente elemento
+  link, Exportar todas a CSV
+» siguiente elemento
+  form
+» siguiente elemento
+  Archivo CSV
+» siguiente elemento
+  Archivo CSV, Un archivo CSV en UTF-8 con estas columnas, en este orden: picklist_code, external_code, label_es-MX, label_en-US, sort_order, status, effective_start, effective_end, parent_external_code. Hasta 1 MB y 5,000 filas. Crea y actualiza valores de picklists que ya existen; no borra nada. Si una fila tiene un error, no se guarda ninguna.
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Un archivo CSV en UTF-8 con estas columnas, en este orden: picklist_code, external_code, label_es-MX, label_en-US, sort_order, status, effective_start, effective_end, parent_external_code. Hasta 1 MB y 5,000 filas. Crea y actualiza valores de picklists que ya existen; no borra nada. Si una fila tiene un error, no se guarda ninguna.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  button, Importar CSV
+» siguiente elemento
+  status
+» siguiente elemento
+  end of form
+» siguiente elemento
+  end of region, Importar y exportar en CSV
+» siguiente elemento
   end of main
 » siguiente elemento
   status

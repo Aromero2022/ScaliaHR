@@ -13,6 +13,7 @@ import { isPersonalInfoField, type PersonalInfoFieldErrors } from "@/lib/persona
 import { toFieldErrors } from "@/lib/validations/field-errors";
 import { getFormPicklists } from "@/lib/picklists/read";
 import { EC_PICKLIST_CODES, nationalityLabel, type CurrentCode, type FormPicklists } from "@/lib/picklists/form";
+import { ecFieldOfColumn, picklistOf, type BoundColumn, type EcPicklistField } from "@/lib/picklists/bindings";
 
 // D46: guid, not uuid. The seed's ids (e0000000-…, 5c000000-…, aa100000-…) are
 // not RFC 4122, and z.uuid() refused them, so nothing could be saved on demo data.
@@ -28,31 +29,19 @@ const picklistCode = (required: string = pf.invalidCode) =>
   // No trim: a legacy text is its own code, byte for byte, and saving it unchanged must keep it.
   z.string().min(1, required).max(128, pf.invalidCode).regex(/^[^\u0000-\u001f\u007f]*$/, pf.invalidCode);
 
-/** The EC columns that store a picklist code, by the form field that sends them. */
-const PICKLIST_FIELD_OF_COLUMN = {
-  gender: "gender",
-  marital_status: "maritalStatus",
-  nationality: "nationality",
-  country: "country",
-  event_reason: "eventReason",
-  currency: "currency",
-  pay_group: "payGroup",
-} as const;
-type PicklistFormField = (typeof PICKLIST_FIELD_OF_COLUMN)[keyof typeof PICKLIST_FIELD_OF_COLUMN];
-
 /**
  * The form field whose code the database refused (picklist.code_not_offered,
- * the column in the error's details), or null for any other error.
+ * the column in the error's details), or null for any other error. The column
+ * → field mapping is the bindings' (D65 PR 4c: generated from the database's
+ * picklist_field_bindings(), no list of its own here).
  */
-function refusedPicklistField(error: { message?: string; details?: string | null }): PicklistFormField | null {
+function refusedPicklistField(error: { message?: string; details?: string | null }): EcPicklistField | null {
   if (error.message !== "picklist.code_not_offered") return null;
-  const column = error.details;
-  return column && Object.hasOwn(PICKLIST_FIELD_OF_COLUMN, column)
-    ? PICKLIST_FIELD_OF_COLUMN[column as keyof typeof PICKLIST_FIELD_OF_COLUMN]
-    : null;
+  return error.details ? ecFieldOfColumn(error.details) : null;
 }
 
-const PICKLIST_FIELD_LABEL: Record<PicklistFormField, string> = {
+// Typed by the bindings: a column bound in a migration (and generated) does not compile until it has its label here.
+const PICKLIST_FIELD_LABEL: Record<EcPicklistField, string> = {
   gender: messages.fields.gender,
   maritalStatus: messages.fields.maritalStatus,
   nationality: messages.fields.nationality,
@@ -163,15 +152,17 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
   const { label } = picklists;
   const code = (picklist: string, value: string | null | undefined): CurrentCode | undefined =>
     value ? { code: value, label: label(picklist, value) } : undefined;
+  const pi = (column: BoundColumn<"ec_personal_information">) => picklistOf("ec_personal_information", column);
+  const co = (column: BoundColumn<"ec_compensation">) => picklistOf("ec_compensation", column);
   const personal = personalRes.data;
   const comp = compRes.data;
   const current: EcCurrentCodes = {
-    gender: code("gender", personal?.gender),
-    maritalStatus: code("marital_status", personal?.marital_status),
+    gender: code(pi("gender"), personal?.gender),
+    maritalStatus: code(pi("marital_status"), personal?.marital_status),
     nationality: personal?.nationality ? { code: personal.nationality, label: nationalityLabel(label, personal.nationality) } : undefined,
-    country: code("country", personal?.country),
-    currency: code("currency", comp?.currency),
-    payGroup: code("pay_group", comp?.pay_group),
+    country: code(pi("country"), personal?.country),
+    currency: code(co("currency"), comp?.currency),
+    payGroup: code(co("pay_group"), comp?.pay_group),
   };
 
   return {

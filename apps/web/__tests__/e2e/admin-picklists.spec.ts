@@ -7,7 +7,10 @@
 // parent. axe runs on the list, the values and the dialogs; the screenshots
 // go to captures/picklists at 360, 768 and 1280 px, light and dark. The
 // employee does not reach the page. The tests are serial; what they create
-// carries the run's own code (nothing is ever deleted).
+// carries the run's own code (nothing is ever deleted). PR 4c: the CSV block,
+// with the keyboard: both exports, a refused file (its report, its focus, axe)
+// and an accepted one.
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { expectNoWcagViolations } from "./support/axe";
@@ -169,6 +172,80 @@ test.describe.serial("Picklist Center (D65, PR 4a)", () => {
       await page.keyboard.press("Enter");
       await expect(page.getByRole("heading", { level: 1, name: `Lista e2e ${RUN}` })).toBeVisible({ timeout: 15_000 });
       await expect(page.getByText("Esta picklist todavía no tiene valores.")).toBeVisible();
+
+      expect(admin.problems()).toEqual([]);
+    } finally {
+      await admin.done();
+    }
+  });
+
+  test("exporta e importa en CSV con el teclado: el reporte de errores, axe y los archivos (D65, PR 4c)", async ({ browser }) => {
+    test.setTimeout(180_000);
+    const admin = await signedIn(browser);
+    const { page } = admin;
+    try {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await openProtected(page, LIST);
+      const csv = page.getByRole("region", { name: "Importar y exportar en CSV" });
+      await expect(csv).toBeVisible();
+
+      // Every picklist, from the list: a CSV with a BOM and the import's header.
+      await csv.getByRole("link", { name: "Exportar todas a CSV" }).focus();
+      const [all] = await Promise.all([page.waitForEvent("download"), page.keyboard.press("Enter")]);
+      expect(all.suggestedFilename()).toBe("picklists.csv");
+      const allText = await readFile(await all.path(), "utf-8");
+      expect(allText.startsWith("\uFEFFpicklist_code,external_code,label_es-MX,label_en-US,sort_order,status,effective_start,effective_end,parent_external_code\r\n")).toBe(true);
+      expect(allText).toContain("\r\ntest_state,PA-NORTE,Norte de A,");
+
+      // A refused file: chosen with the keyboard (Space opens the file dialog), nothing imported, the summary takes the focus.
+      const input = csv.getByLabel("Archivo CSV");
+      const choose = async (name: string, rows: string[]) => {
+        await input.focus();
+        const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.keyboard.press("Space")]);
+        await chooser.setFiles({ name, mimeType: "text/csv", buffer: Buffer.from([allText.split("\r\n")[0].slice(1), ...rows, ""].join("\r\n")) });
+      };
+      await choose("errores.csv", ["nope,X,Equis,,10,active,2020-01-01,,", "test_state,NUEVO,Nuevo,,10,active,2020-01-01,,"]);
+      await press(page, "Importar CSV");
+      const alert = csv.getByRole("alert");
+      await expect(alert).toHaveText("No se importó nada: el archivo tiene 2 errores.", { timeout: 15_000 });
+      await expect(alert).toBeFocused();
+      await expect(csv.getByRole("list", { name: "Errores del archivo" }).getByRole("listitem")).toHaveText([
+        "Línea 2, columna picklist_code: No hay una picklist con el código nope. El CSV no crea picklists: créala primero en el Picklist Center.",
+        "Línea 3, columna parent_external_code: Esta picklist depende de test_country: escribe el código del valor padre.",
+      ]);
+      for (const theme of THEMES) {
+        await setTheme(page, theme);
+        await expectNoWcagViolations(page, `picklists importar con errores (${theme})`);
+        await captureFullPage(page, capture("importar-errores", 1280, theme));
+      }
+      await setTheme(page, "light");
+      await page.getByRole("button", { name: "Descargar el reporte de errores (CSV)" }).focus();
+      const [report] = await Promise.all([page.waitForEvent("download"), page.keyboard.press("Enter")]);
+      expect(report.suggestedFilename()).toBe("reporte-importacion-picklists.csv");
+      const reportText = await readFile(await report.path(), "utf-8");
+      expect(reportText.split("\r\n")[0]).toBe("\uFEFFlinea,columna,mensaje");
+      expect(reportText).toContain("\r\n3,parent_external_code,Esta picklist depende de test_country: escribe el código del valor padre.\r\n");
+
+      // An accepted file: the toast says what changed, and the value is there.
+      const code = `CSV-${RUN}`;
+      const label = `Valor CSV ${RUN}`;
+      await choose("valores.csv", [`test_country,${code},${label},CSV value ${RUN},90,active,2020-01-01,,`]);
+      await press(page, "Importar CSV");
+      await toast(page, "Importamos el archivo: 1 valor creado, 0 actualizados y 0 sin cambios.");
+      await expect(csv.getByRole("alert")).toHaveCount(0);
+
+      // One picklist, from its page: its file only.
+      await openProtected(page, COUNTRY);
+      await expect(valueRow(page, label)).toContainText(code);
+      // Only the export here, and the block says so.
+      const one = page.getByRole("region", { name: "Exportar en CSV" });
+      await expect(one.getByLabel("Archivo CSV")).toHaveCount(0);
+      await one.getByRole("link", { name: "Exportar País de prueba a CSV" }).focus();
+      const [single] = await Promise.all([page.waitForEvent("download"), page.keyboard.press("Enter")]);
+      expect(single.suggestedFilename()).toBe("picklist-test_country.csv");
+      const singleText = await readFile(await single.path(), "utf-8");
+      expect(singleText).toContain(`\r\ntest_country,${code},${label},CSV value ${RUN},90,active,2020-01-01,,\r\n`);
+      expect(singleText).not.toContain("test_state,");
 
       expect(admin.problems()).toEqual([]);
     } finally {
