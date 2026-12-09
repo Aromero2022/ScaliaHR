@@ -11503,6 +11503,567 @@ stored row changes.
   one, with the keyboard; axe and captures of the refused file, light and
   dark) and the virtual reader's walk `picklists-csv`.
 
+## D66 — Module Configuration on One Framework (MDF Style): Object Definitions, Foundation Objects, Event Reasons and the Configuration of Workflows, Employee Central and Notifications
+
+**Status:** proposed (2026-12-09) in Phase 11's PR 5, for the user's review
+before any code. This PR changes only this record, one Known Risk below it
+and the ROADMAP. Like D63, D64 and D65, the scope does not fit one
+reviewable pull request, so it is split (see «Split»). The numbered
+questions at the end are the user's to decide; where the user's decisions
+differ from this proposal, they win.
+
+**Frame (SuccessFactors).** SuccessFactors configures its modules on the
+Metadata Framework (MDF) and a few tools around it:
+
+- **Configure Object Definitions.** An object is a definition: a code, its
+  fields with a type (text, number, date, boolean, picklist, a reference to
+  another object, a user), whether each one is required and visible, a
+  status, and its effective dating (none, or dated records). Customers
+  label fields, require them and hide them; the platform's objects keep
+  their codes.
+- **Manage Data.** One generic screen creates and edits the records of any
+  object from its definition.
+- **Foundation Objects.** The company's structures: Legal Entity, Business
+  Unit, Division, Department, Location, Job Classification, Job Function,
+  Pay Grade, Pay Group, Pay Component… and Event Reason. They are records
+  with an external code that never changes, translatable names, a status and
+  effective dates; employee records point to them. They are edited in
+  Manage Data or in «Manage Organization, Pay and Job Structures».
+- **Event Reason.** A Foundation Object: external code, translatable name,
+  status, effective date and an «Event» chosen from a system picklist
+  (Hire, Rehire, Termination, Data Change, Job Change, Pay Rate Change…).
+  Each change on an employee record carries an event and an event reason;
+  the forms offer only the reasons of the event, and business rules derive
+  the event reason, the employee status and the workflow from them.
+- **Configure Business Rules.** IF/THEN rules on objects (defaults,
+  derivations, validations), used among other things to choose the
+  workflow of a change.
+- **Manage Business Configuration.** The Employee Central data model: for
+  each element (job information, compensation, personal information) its
+  fields, labels, required and visible flags and which picklist each field
+  uses.
+
+Here the same ideas live per tenant, edited from the Admin Center (D61,
+D62), under RBP (D63), with the rules CLAUDE.md sets for every table and
+the transport by code of D58.
+
+### What exists today (main at `0feb01c`)
+
+**1. Typed configuration whose rules live in the database.** Each has its
+own tables, guard triggers and Server Actions:
+
+- **Workflows (D59).** `workflow_definitions` (`code`, `version`, `name`,
+  `object_type`, `status` draft/published/retired), `workflow_steps`
+  (`assignee_type`: direct manager, second manager, RBP role, dynamic
+  group, person), `workflow_step_participants` (contributor, CC).
+  Only a draft is edited; `workflow_publish()` (SECURITY DEFINER, empty
+  `search_path`, `prisma_app` only) publishes it and retires the previous
+  version in one transaction; `workflow_new_version()` copies the
+  published one. `/admin-center/workflows` with `admin.manage_config`
+  (edit), `limitWrite`, zod `.strict()`, AAL2, `safeError` and the audit
+  actions `WORKFLOW_CREATED`, `WORKFLOW_DRAFT_UPDATED`,
+  `WORKFLOW_DRAFT_DELETED`, `WORKFLOW_DRAFT_CREATED` and
+  `WORKFLOW_PUBLISHED`. `object_type` is free text checked by a regex
+  (D59 left the closed list to the user); `workflow_start()` takes a
+  workflow `code`, and **no EC change starts a workflow**:
+  `insert_effective_record` writes directly. `workflow_object_type_modules`
+  (D64) is global and empty.
+- **Notifications (D59).** Eight events (`workflow.assigned` …
+  `workflow.commented`) and two channels (email, push), fixed in
+  `packages/email/src/notification-events.ts` and in two CHECKs.
+  `notification_preferences` holds the company default (`user_id` NULL,
+  `admin.manage_config` edit, «Avisos de la empresa»,
+  `NOTIFICATION_DEFAULTS_UPDATED`) and each person's choice
+  (`/profile/notifications`); a CHECK keeps `workflow.assigned` on. The
+  texts are a map by locale and event in `apps/worker/src/notifications.ts`
+  and one React Email template in `packages/email`; no tenant edits them.
+- **Picklists (D65).** Four tables, `admin.manage_picklists`, CSV import
+  and export. `picklist_field_bindings()` (an IMMUTABLE SQL function) maps
+  each EC column to its picklist; `picklist_codes_check()` checks new or
+  changed codes on the three EC tables and `skill_ontology`.
+- **RBP (D63)** and **active modules (D64)**: security and licensing, with
+  their own tools.
+
+**2. Employee Central today.** Three effective-dated tables
+(`ec_job_information`, `ec_compensation`, `ec_personal_information`),
+written only through `insert_effective_record` (`ec.manage_employees`, or
+`ec.manage_compensation` for pay). «Tomar Acción» has three actions: job
+change, compensation change and personal information; there is no hire,
+rehire or termination action (Phase 14, Onboarding and Offboarding).
+Hard-coded today: field labels (`es-MX.ts`), required fields (zod and
+`NOT NULL`), each form's fields and steps, and the field → picklist map.
+`event_reason` is nullable `text` on the three tables (required only by
+zod), and **every reason is offered in every form**: the system picklist
+`event_reason` (HIRE Contratación, REHIRE Recontratación, PROMOTION
+Promoción, TRANSFER Transferencia, PAY_CHANGE Ajuste salarial,
+ANNUAL_REVIEW Revisión anual, DATA_CHANGE Cambio de datos) has no parent
+and no link to an action. The seed's legacy texts (`'Hire'`,
+`'Promotion'`, `'Annual Review'`) are inactive values of the same picklist
+(D65, decision 7).
+
+**3. The per-tenant catalogs** (D65, item 4 of «What exists today»): each
+with a `uuid` id, `tenant_id`, a code and a single `name` or `title`; none
+has translatable labels, a status (except `skill_ontology.is_active`),
+validity dates or an editor in the Admin Center.
+
+| Table | Code column | Hierarchy | Writes allowed today (RLS) | Referenced by | Editor | Prisma |
+|---|---|---|---|---|---|---|
+| `legal_entities` | `code` | — | tenant **and** `is_tenant_admin()` | `business_units` (NOT NULL, CASCADE), `departments`, `permission_group_criteria` | none (seed) | no model |
+| `business_units` | `code` | legal entity | tenant and `is_tenant_admin()` | `departments` | none | no model |
+| `departments` | `code` (nullable) | `parent_id`; legal entity, business unit, location | **tenant only** | `users`, `positions`, `ec_job_information`, `permission_group_criteria` | none | `Department` |
+| `locations` | `code` | — | tenant and `is_tenant_admin()` | `departments`, `ec_job_information`, `permission_group_criteria` | none | no model |
+| `job_families` | `family_code` | — | **tenant only** | `job_roles` | none | `JobFamily` |
+| `job_roles` | `role_code` | family (NOT NULL, CASCADE) | **tenant only** | `job_classifications`, `job_role_skills` | none | `JobRole` |
+| `job_classifications` | `job_code` | role (NOT NULL, CASCADE); `pay_grade` free text | **tenant only** | `positions`, `ec_job_information` | none | `JobClassification` |
+| `positions` | `position_code` | `parent_position_id`; department, classification | **tenant only** | `users`, `ec_job_information`, `permission_group_criteria` | none | `Position` |
+| `skill_ontology` | `code` | — | tenant and `is_tenant_admin()`, module `tih` on (D64) | `job_role_skills`, `employee_skills` | Skills Hub (`tih.ontology`, audited) | `SkillOntology` |
+
+`ec.manage_org_structure` and `ec.manage_positions` are in the RBP catalog
+but no code asks for them. Two tables from the first schema,
+`object_definitions` (`code`, `label`, `schema_json jsonb`) and
+`business_rules` (`base_object`, `trigger_event`,
+`conditions_actions_json`), have no reader and no writer in the app.
+
+**4. A risk found while reading (checked on 2026-12-09 against the local
+database).** The policies of `departments`, `job_families`, `job_roles`,
+`job_classifications`, `positions`, `object_definitions` and
+`business_rules` check only the tenant
+(`tenant_id = requesting_tenant_id()`) for INSERT and UPDATE, and
+`authenticated` holds INSERT and UPDATE on them. In a transaction that was
+rolled back, a session with an employee's claims (`is_tenant_admin()`
+false) inserted a department and updated the nine job classifications of
+the demo tenant through the role `authenticated`; the same session was
+refused on `locations`. So any member of a tenant can, through the Data
+API, rename or create departments, job structures and positions, which
+feed the job modal, RBP group criteria and populations (D47, D63). Written
+down as «Known Risk — Foundation Catalogs Writable by Any Member of the
+Tenant» below; question 1 proposes closing it first.
+
+### The framework (a)
+
+**Shape: a contract and a registry over typed tables, not a generic
+store.** Each framework object keeps its own table, made by a migration
+that follows one contract; a registry describes it so one set of screens,
+Server Actions, CSV, audit and transport serves every object. A generic
+store (one table of records with a `jsonb` of values, like the unused
+`object_definitions.schema_json`) is not proposed: it gives up the foreign
+keys into the catalogs, the CHECKs and guard triggers, the column grants of
+D47, Prisma's types and the per-column classification that D58's refresh
+needs, and it would be a second schema outside `supabase/migrations`.
+The platform adds objects with migrations; the tenant configures them and
+edits their records. The app never creates tables or columns (CLAUDE.md;
+D61, «What the framework never does»).
+
+**The registry (global, written only by migrations).**
+
+- `mdf_objects`: `code` (`^[a-z][a-z0-9_]{1,62}$`, e.g. `legal_entity`,
+  `event_reason`), the table it describes, its `module` (`tenant_module`,
+  D64), its RBP key, its effective dating (`none` or `window`), whether it
+  is transportable, and its label key.
+- `mdf_fields`: `object_code`, `field_code`, the column, the type (`text`,
+  `integer`, `decimal`, `boolean`, `date`, `picklist`, `object`,
+  `translatable`), `base_required` (what the column itself requires), the
+  picklist code (type `picklist`), the referenced object code (type
+  `object`), length bounds, whether it may change after the record is
+  created, whether it is sensitive, and the order.
+- No `tenant_id`; ENABLE + FORCE RLS with SELECT for `authenticated` and
+  `prisma_app`, no write grant for any app role (as
+  `workflow_object_type_modules`, D64).
+
+**The contract of an object's table** (checked for every row of
+`mdf_objects` by a catalog test, as D23's export checks its tables):
+
+- `id uuid`, `tenant_id NOT NULL`, `code` (the external code: unique per
+  tenant, immutable, no UPDATE grant and a guard trigger), `status`
+  (`active` | `inactive`), `effective_start date NOT NULL`,
+  `effective_end date NULL` when the object is effective dated (a validity
+  window, as D65's values; question 4), `updated_at`, `updated_by`.
+- Translatable names in a `<object>_labels` table (`tenant_id`, record,
+  `locale` in es-MX and en-US, `label`), es-MX required, the shape of D65's
+  decision 3.
+- References to other objects are `uuid` columns with composite FKs
+  `(tenant_id, x) → (tenant_id, id)`, so nothing points into another
+  tenant; a reference must be active and valid on the record's date
+  (trigger). Picklist fields store the external code and go through
+  `picklist_codes_check()`.
+- ENABLE + FORCE RLS; SELECT within the tenant; INSERT and UPDATE only for
+  `prisma_app`, with the object's key (edit, `rbp_has_permission`) and
+  `requesting_aal2()`; a RESTRICTIVE `USING (false)` DELETE policy and no
+  DELETE grant: a record is deactivated or its validity ends, never
+  deleted. Guard functions `SECURITY DEFINER` with an empty `search_path`.
+- Deactivating a record that a current employee record or another active
+  record uses is refused (as D65's in-use rule), and its validity can
+  still end.
+
+**Versions.** Records are not versioned: each change goes to the audit log
+with its old and new values, and the validity window says when a record
+applies. What is versioned is the tenant's **field configuration** of an
+object (labels, required, visible, order): a draft is edited and
+published as a whole, like a D59 workflow version (`mdf_config_versions`
+draft/published/retired, a SECURITY DEFINER publish that retires the
+previous version in the same transaction, a published version never
+changes). The registry's own shape changes only by migration.
+
+**Writes.** One family of Server Actions serves every object from the
+registry, in the order every Admin Center write already uses:
+`limitWrite()` (`limitImport()` for CSV), zod `.strict()` built from the
+registry and the published configuration (code format, lengths, required
+fields, picklist codes, references given by code and resolved to ids
+inside the tenant), AAL2, `can(user, objectKey, "edit")`, then the change
+and its audit entry in one transaction as `prisma_app` with the session's
+claims, and `safeError()` with the request id. The database repeats every
+rule that matters (RLS, grants, guards, the picklist and reference
+triggers), so a write that skips the app is refused the same way.
+
+**Screens.** Two tools in the hub and ⌘K: «Gestionar datos» (Manage Data:
+pick an object, list its records with filters by status, create, edit,
+activate and deactivate, labels per locale) and «Configurar objetos»
+(Configure Object Definitions: the field configuration of each object,
+draft and publish). Both are built on D43's components, with the keyboard,
+axe and the virtual reader, like every Admin Center tool.
+
+**Audit (`audit_logs.action`).** `MDF_RECORD_CREATED`,
+`MDF_RECORD_UPDATED` (old and new values), `MDF_RECORD_ACTIVATED`,
+`MDF_RECORD_DEACTIVATED`, `MDF_CONFIG_DRAFT_CREATED`,
+`MDF_CONFIG_DRAFT_UPDATED`, `MDF_CONFIG_PUBLISHED`, `MDF_IMPORTED` (file
+hash, row count, codes created and updated) and `MDF_EXPORTED`; the
+`entity_type` is the object's code and the `entity_id` the record's id.
+
+**CSV.** The engine of D65's PR 4c, generalized: the columns are `code`,
+the labels per locale, `status`, the validity, and each field by its
+`field_code`, with references and picklists by code. The same limits (1
+MB, 5,000 rows), all or nothing with a report per row, formula guard on
+export, and the `import` rate-limit policy.
+
+**Transport (D58).** Objects by `code`, records by `(object code, code)`,
+references by the referenced record's code, labels by locale, the field
+configuration by `(object, field)` and only its published version; ids
+and version numbers never travel. As D65's decision 10, the source wins
+after the comparison, a transport never deletes or deactivates, and a
+reference whose code does not exist in the target fails the simulation.
+The registry is global and does not travel. The framework holds
+configuration only, never an employee's values (D61), so the package
+carries no personal data.
+
+**Reading.** Per request with React `cache()` (D64's option A, as D65),
+one indexed query per form for the objects it offers; D56 measures it in
+the PR that first moves a read path, and the limit is never raised (option
+B of D65 as the fallback).
+
+**Business rules.** No general rules engine is proposed. The derivations
+this phase needs are fields of specific objects (an event reason's event;
+question 11's workflow per event reason), checked in the database like
+any other field. The unused `business_rules` table is not the place
+(question 3). A general engine waits until a later phase shows a rule that
+a field cannot hold (question 14).
+
+**What the framework does not do in Phase 11:** custom objects or custom
+fields defined by the tenant (question 13), country-specific field sets,
+employee data of any kind, and the picklists' own tables (they stay D65's
+and are the framework's `picklist` field type).
+
+### Which objects move to the framework, and which do not (b)
+
+| Today | Moves? | As | Migration risk |
+|---|---|---|---|
+| `legal_entities` | Yes | «Entidad legal» (`legal_entity`) | Low. Add `status`, validity and labels (backfill: active, valid from 1900-01-01, es-MX label = `name`); `is_tenant_admin()` policies become the object's RBP key; `country` becomes a `country` picklist code (stored values are ISO). `business_units`' `ON DELETE CASCADE` stays unused (no DELETE). |
+| `business_units` | Yes | «Unidad de negocio» | Low: no reader in the app today. |
+| `locations` | Yes | «Ubicación» | Low. Same as legal entity; `timezone` checked against the IANA list. |
+| `departments` | Yes | «Departamento» | Medium. `code` is nullable: rows without one get a generated code before the column becomes NOT NULL (question 7); the self-parent needs a cycle guard; D45 reads its business unit and legal entity from the department and its readers keep working (ids do not change). |
+| `job_families`, `job_roles`, `job_classifications` | Yes | «Familia de puestos», «Rol de puesto», «Clasificación de puesto» | Medium. The code columns keep their names (`family_code`, `role_code`, `job_code`); the registry maps them, so Prisma and the readers do not change. `pay_grade` stays free text until a Pay Grade object exists. |
+| event reasons (the `event_reason` picklist) | Yes | «Motivo del evento» (`event_reason`), section (c) | Medium; the stored codes do not change. |
+| `positions` | No (only its RLS, question 1) | — | High if moved now: Position Management has incumbents, a reporting hierarchy, vacancy and its own license flag (`is_pos_mgmt_active`), and in SuccessFactors it is effective dated with history. No phase holds it yet (question 7). |
+| `skill_ontology` | No | — | Has its own editor, audit and module guard (TIH); Phase 15 (JPB and TIH's realignment) decides. |
+| picklists (D65) | No | the `picklist` field type | — |
+| workflows (D59) | No: registry entries and the transport contract, the tables and their rules stay | section (d) | — |
+| notification preferences (D59) | No: same | section (d) | — |
+| RBP (D63), modules (D64) | No | security and licensing | — |
+| `ec_*` records | Never | employee data; only their field configuration (section d) | — |
+| `object_definitions`, `business_rules` | Retired (question 3) | — | None: no reader or writer. |
+
+### Event reasons (c)
+
+**Proposed, as the user recommended:** `event_reason` becomes a framework
+object, and «Event» a system picklist.
+
+- **The object** (`event_reasons` and `event_reason_labels`): `code` (the
+  external code), translatable name, `status`, validity window, and
+  `event`, the code of a value of the system picklist `ec_event`
+  (required for an active reason). Fields that Phase 14 will add: the
+  employee status a reason sets (SuccessFactors' «Employee Status», for
+  termination) and question 11's workflow.
+- **`ec_event`, the system picklist:** HIRE «Contratación», REHIRE
+  «Recontratación», JOB_CHANGE «Cambio de puesto», DATA_CHANGE «Cambio de
+  datos», PAY_CHANGE «Cambio de sueldo», TERMINATION «Baja». The code will
+  branch on these values (which form, which table, later the employee
+  status), so every value is locked and the tenant cannot add values;
+  it can relabel them and add en-US labels. D65 keeps lists the code
+  branches on as enums; a system picklist with a closed set of values
+  needs one new flag on `picklists` (`values_closed`: only the platform
+  inserts values), question 9.
+- **The stored codes do not change.** The migration creates one record per
+  value of the tenant's `event_reason` picklist with the same code, labels
+  (es-MX and en-US), order, status and validity. The seven system values
+  get their event: HIRE → HIRE, REHIRE → REHIRE, PROMOTION → JOB_CHANGE,
+  TRANSFER → JOB_CHANGE, PAY_CHANGE → PAY_CHANGE, ANNUAL_REVIEW →
+  PAY_CHANGE, DATA_CHANGE → DATA_CHANGE. Legacy texts (`'Hire'`,
+  `'Promotion'`, `'Annual Review'`) and any value a tenant added arrive
+  **inactive and without an event**; the administrator gives them one
+  before reactivating them (a CHECK: `status = 'inactive' OR event IS NOT
+  NULL`). No row of the three EC tables is written.
+- **`picklist_codes_check()` and `picklist_field_bindings()` point to the
+  object.** The binding gains a target kind (`picklist` or `object`); the
+  three `event_reason` columns bind to the object `event_reason`. The
+  trigger checks a new or changed code against an active reason valid on
+  the record's `start_date` **whose event is allowed for that table**
+  (`ec_job_information`: HIRE, REHIRE, JOB_CHANGE, TERMINATION;
+  `ec_compensation`: HIRE, REHIRE, PAY_CHANGE; `ec_personal_information`:
+  HIRE, REHIRE, DATA_CHANGE; question 10). An unchanged code is never
+  re-checked, as today, so legacy codes stay valid. The in-use rule moves
+  with it: a reason a current record holds cannot be deactivated.
+  `bindings.generated.ts` is generated again from the function.
+- **Each action's form offers only the reasons of its event:** job change
+  → JOB_CHANGE, compensation → PAY_CHANGE, personal information →
+  DATA_CHANGE; HIRE, REHIRE and TERMINATION arrive with Phase 14's
+  actions. The Server Action's zod checks the same list, and the database
+  checks the table's list.
+- **The `event_reason` picklist stays, inactive, and nothing is deleted.**
+  A system picklist cannot be inactive today (`NOT is_system OR status =
+  'active'`), so the same migration, as the platform and after the
+  rebinding (once no field reads it, D65's in-use guard lets it go), sets
+  `is_system = false` and `status = 'inactive'`. Its values stay as they
+  are, the profile's history resolves codes through the object, and
+  `picklists_seed_system()` stops creating it for new tenants
+  (`createTenant` seeds the object instead).
+
+**What it costs, and the alternative.** The reasons against are real but
+not, in this proposal, enough to keep the picklist:
+
+- It moves a list that PR 4b moved on 2026-12-08: the trigger, the
+  bindings, the generator, the forms, the profile's labels and the CSV
+  change again (PR 5c, below), and filtering by event waits until the
+  framework exists (PR 5b).
+- **Alternative with no new table:** D65's cascade. `ec_event` becomes the
+  parent picklist of `event_reason` and each reason names its event as its
+  parent value; the forms already offer only the children of a parent.
+  Its costs: `parent_picklist_id` is immutable, so a platform migration
+  sets it; D65 requires a parent for every value of a child picklist,
+  legacy ones included, which have no true event; and a picklist value
+  cannot carry more fields, while Phase 14 needs the employee status a
+  reason sets and question 11 needs its workflow. That last point is why
+  the object is recommended.
+
+### The complete configuration of Workflows, Employee Central and Notifications (d)
+
+**Workflows.**
+
+- Exists: definitions with versions, steps with five approver types,
+  contributors and CC, draft and publish, the editor in the Admin Center
+  (D59, PR 6).
+- Missing, and how it lands on the framework:
+  - **The closed list of object types** (D59's open decision): a registry
+    row per type that can start a workflow (`ec_job_information`,
+    `ec_compensation`, `ec_personal_information` first), with its module,
+    which also fills `workflow_object_type_modules` (D64). The editor's
+    free text becomes a choice from that list; stored types do not change.
+  - **Which workflow a change starts** (SuccessFactors' derivation by
+    business rule): a `workflow_code` field on the event reason (question
+    11), so «Promoción» can route to one approval and «Cambio de datos» to
+    none. The reference travels by the workflow's `code`.
+  - **A change that waits for approval** (D59's «where a proposed change
+    lives until approval, and the function that applies it»): without it,
+    the derivation above has no effect, because `insert_effective_record`
+    writes at once. Question 12 decides whether Phase 11 builds it.
+  - **An administrator reassigns a step** whose approvers can no longer
+    act (moved to Phase 11 by D59).
+  - **Its own RBP key** instead of the shared `admin.manage_config`
+    (question 6).
+  - Later, not in Phase 11: a «dynamic role» approver resolved from a
+    Foundation Object (the HR partner of a department), and skipping a
+    step whose approver is the initiator (D59 leaves it for later).
+
+**Employee Central** («Configurar Employee Central», the Manage Business
+Configuration of the three elements):
+
+- Exists: the three effective-dated tables, three actions, the picklist
+  fields and their database check (D65), the Foundation Objects as
+  read-only lists.
+- Missing, and how it lands on the framework:
+  - The three elements as registry entries (`ec_job_information`,
+    `ec_compensation`, `ec_personal_information`), whose **field
+    configuration** the tenant publishes: label per locale, required,
+    visible, order. The tenant can only tighten: a field the column or the
+    platform requires stays required, and a required field cannot be
+    hidden. Visible is display, not security (security stays RBP and D47).
+    A required field the tenant adds is checked by zod and by a trigger
+    that reads the published configuration, because the RPC takes `jsonb`
+    from any caller (question 12).
+  - **The field → picklist map as data:** `picklist_field_bindings()`
+    becomes the registry's `mdf_fields.picklist_code`; a tenant may point
+    a picklist field to one of its own picklists only where the platform
+    marks the field as rebindable (none at first: every current field's
+    picklist is a system one).
+  - **Event reasons by event**, section (c).
+  - **The Foundation Objects editable**, section (b).
+  - Later, not in Phase 11: hire, rehire and termination (Phase 14),
+    moving business unit and legal entity into the job record (D45, Phase
+    14), country-specific fields, custom fields.
+
+**Notifications.**
+
+- Exists: eight events, two channels, the company default and each
+  person's choice, the critical notice always on (D59).
+- Missing, and how it lands on the framework:
+  - **Templates the tenant edits** (SuccessFactors' «E-Mail Notification
+    Templates Settings»): per event and locale, a subject and a body in
+    plain text with a fixed set of placeholders (the link to the request,
+    the workflow's name, the company), escaped by the worker, previewed
+    before saving, with an es-MX default from the platform and «volver al
+    texto de la plataforma». The rule of D59 stays: a message carries the
+    event and a link, never data of the change. A typed table
+    (`notification_templates`, `tenant_id`, `event_type`, `locale`) with the
+    framework's contract (RLS, no DELETE, audit with old and new text,
+    transport by `(event_type, locale)`), registered for the screens and
+    the transport.
+  - **Its own RBP key** (question 6).
+  - Later, not in Phase 11: an in-app channel, new events (each arrives
+    with the flow that raises it, Phase 14 first), one link to stop every
+    email (D59).
+
+### Split (added to the ROADMAP under PR 5, without renumbering) (e)
+
+In this order; each in its own pull request, with its own tests against
+the local database, D56 where it moves a read path, and the agents of
+CLAUDE.md:
+
+- **PR 5a — Catalog writes by RBP.** Closes the Known Risk below:
+  INSERT and UPDATE on `departments`, `job_families`, `job_roles`,
+  `job_classifications` and `positions` only for `prisma_app` with
+  `ec.manage_org_structure` (or `ec.manage_positions` for positions) and
+  AAL2; `legal_entities`, `business_units` and `locations` from
+  `is_tenant_admin()` to the same key; no grant on `object_definitions`
+  and `business_rules`. No screen. The seed writes as the platform and
+  does not change; no app code writes these tables today.
+- **PR 5b — The framework and the organization's objects.** The registry,
+  the contract and its catalog test, field configuration versions,
+  «Gestionar datos» and «Configurar objetos», the Server Actions, the
+  audit, CSV and reading; the first objects: legal entity, business unit,
+  location and department (status, validity and labels added with their
+  backfill). Closes D61's «The framework's model» and «The framework and
+  D59's tables».
+- **PR 5c — Event reasons.** Section (c): the object, `ec_event`, the
+  rebinding, the forms by event, the inactive picklist, and D56.
+- **PR 5d — Job structures.** Job family, job role and job classification
+  on the framework.
+- **PR 5e — «Configurar Employee Central».** Field configuration of the
+  three elements and the field → picklist map as data.
+- **PR 5f — Workflow configuration.** The closed list of object types,
+  the workflow per event reason, the administrator's reassignment and the
+  key; and, if question 12 says so, the change that waits for approval
+  (then 5f splits into 5f and 5g, and Notifications becomes 5h).
+- **PR 5g — Notification configuration.** Templates per event and locale,
+  and the key.
+
+### Questions for the user (f)
+
+1. **The catalog write risk.** Close it first in its own PR (5a), before
+   the framework: it is a live hole and small to fix. *Recommended: 5a,
+   first.* The alternative is to close it inside 5b and 5d, which leaves
+   it open until then.
+2. **The framework's shape.** A contract and registry over typed tables
+   (each object its own table by migration). *Recommended.* The
+   alternative, one generic store with `jsonb` values, loses FKs, CHECKs,
+   column grants, Prisma types and D58's per-column classification.
+3. **`object_definitions` and `business_rules`.** No grant in 5a, and
+   dropped in 5b (no data the app wrote, no reader; Prisma's models go
+   with `npm run db:sync`). *Recommended.* Or keep them without grants.
+4. **Effective dating of Foundation Objects.** A validity window per
+   record plus the audit log, as D65. *Recommended.* The alternative,
+   dated history rows like SuccessFactors («a record per change»), is what
+   an org-history report would need (Phase 22b); D45 already shows today's
+   department values on past job records.
+5. **Versions.** The tenant's field configuration is versioned (draft and
+   publish, like D59); records are not versioned (audit and validity).
+   *Recommended.*
+6. **RBP keys.** One per family: `ec.manage_org_structure` (exists;
+   legal entity, business unit, location, department),
+   `ec.manage_job_structure` (new), `ec.manage_positions` (exists; only
+   5a's policy), `ec.manage_event_reasons` (new),
+   `admin.manage_object_config` (new; «Configurar objetos» and
+   «Configurar Employee Central»), and `admin.manage_config` split into
+   `admin.manage_workflows` and `admin.manage_notifications`, each seeded
+   to the roles that hold `admin.manage_config` today. All view and edit,
+   seeded with edit for Owner and HR Administrator. *Recommended.* Or keep
+   the single `admin.manage_config` for all configuration.
+7. **The objects that move** (the table in (b)): positions and skills stay
+   out; departments without a code get `D-0001`, `D-0002`… in name order
+   before `code` becomes NOT NULL. *Recommended.* Also: which phase takes
+   Position Management (none holds it today).
+8. **Event reasons as an object** (section c). *Recommended, as the user
+   proposed.* The alternative is D65's cascade, with the costs listed
+   there.
+9. **`ec_event` as a system picklist with closed values** (locked, no new
+   values, relabel allowed), its six values and the mapping of the seven
+   current reasons; legacy and tenant-added reasons arrive inactive
+   without an event. *Recommended.* The alternative is an enum, as D65
+   does for lists the code branches on, with its labels in `es-MX.ts`.
+10. **Events allowed per EC table**, checked in the database (the lists in
+    section c). *Recommended.*
+11. **The workflow of a change** comes from a `workflow_code` field on the
+    event reason (none means no approval). *Recommended.* The alternative
+    is a separate derivation table (object type, event, reason →
+    workflow) for rules a single field cannot express.
+12. **The change that waits for approval.** Phase 11 builds it, so the
+    workflow configuration has an effect (5f splits in two). *Recommended.*
+    The alternative is Phase 14, with hire and termination; until then the
+    workflow per reason is stored and shown with «sin efecto hasta la
+    Fase 14». Related: a tenant-required EC field is also checked by a
+    database trigger (*recommended*), not only by zod.
+13. **Custom objects and custom fields** are not in Phase 11. *Recommended.*
+    If a customer asks later, a typed `custom_values jsonb` per object,
+    validated against the registry by zod and a trigger.
+14. **No general business rules engine** in Phase 11; derivations are
+    fields. *Recommended.*
+15. **Notification templates** per event and locale, plain text with fixed
+    placeholders, never data of the change, the critical notice always on,
+    audited with old and new text, no versions. *Recommended.*
+16. **CSV for framework objects** in 5b, on 4c's engine and the `import`
+    policy. *Recommended.*
+17. **Transport conflicts:** the source wins after the comparison, as D65's
+    decision 10. *Recommended.*
+18. **Reading** per request (option A) with D65's option B as the fallback
+    measured by D56, never raising the limit. *Recommended.*
+19. **The split** 5a to 5g (5h if question 12 is accepted), in that order.
+    *Recommended.*
+
+## Known Risk — Foundation Catalogs Writable by Any Member of the Tenant
+
+**Found:** 2026-12-09, while writing D66 (Phase 11 PR 5's proposal).
+**Checked against the local database** in a transaction that was rolled
+back: a session with the role `authenticated` and an employee's claims
+(`is_tenant_admin()` false) inserted a department and updated the job
+classifications of the demo tenant; the same session was refused on
+`locations`.
+
+- **Where:** the INSERT and UPDATE policies of `departments`
+  (`20261021210459_init_full_suite_rls.sql`), `job_families`, `job_roles`,
+  `job_classifications`, `positions`, `object_definitions` and
+  `business_rules` (`20261021234500_ec_position_and_foundation.sql`;
+  rewritten without changing their meaning in
+  `20261028020000_rls_policies_initplan.sql`) check only
+  `tenant_id = requesting_tenant_id()`, and `authenticated` holds INSERT
+  and UPDATE on those tables. D46 removed DELETE; nothing narrowed the
+  writes.
+- **Impact:** inside one tenant only (RLS still isolates tenants), any
+  member can create or rename departments, job structures and positions
+  through the Data API. These rows feed the job modal, the RBP group
+  criteria and populations (D47, D63) and the org chart.
+- **Also:** `legal_entities`, `business_units` and `locations` authorize by
+  `is_tenant_admin()` (`app_role`), not RBP, the same family as «Dual Admin
+  Truth».
+- **Plan:** D66 proposes closing it in PR 5a, first, for the user's
+  decision (D66, question 1).
+
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 
 **Status:** Accepted (temporary). Registered 2026-11-02.
