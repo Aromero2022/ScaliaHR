@@ -355,6 +355,7 @@ export const messages = {
       referenceUnknown: (code: string, object: string) => `No hay ${object.toLowerCase()} con el código ${code} (ni en el archivo).`,
       inUse: "Algo vigente usa este registro: no se desactiva desde el CSV. Deja status en active y pon en effective_end la fecha en que termina su vigencia.",
       saveFailed: "No se pudo importar el archivo.",
+      unconfirmed: "No pudimos confirmar si se importó el archivo. Recarga la página y revisa los registros antes de enviarlo de nuevo.",
     },
     errors: {
       needsMfa: "Verifica tu identidad con MFA para editar estos registros.",
@@ -381,6 +382,7 @@ export const messages = {
       saveError: "No se pudo guardar.",
       loadError: "No se pudieron cargar los registros.",
       viewStale: "Guardamos el cambio, pero no se pudo mostrar la versión actualizada. Recarga la página.",
+      unconfirmed: "No pudimos confirmar si se guardó el cambio. Recarga la página y revísalo antes de intentarlo de nuevo.",
       // The database's codes (D66).
       "mdf.record_in_use":
         "Algo vigente usa este registro: no se puede desactivar. Termina su vigencia en su lugar.",

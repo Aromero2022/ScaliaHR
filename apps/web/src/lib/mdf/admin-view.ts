@@ -14,7 +14,7 @@ import { getFormPicklists } from "@/lib/picklists/read";
 import type { FormPicklists } from "@/lib/picklists/form";
 import { createClient } from "@/lib/supabase/server";
 import { isCurrent, mdfToday } from "./current";
-import { MDF_STATUSES, mdfFields, mdfObject, type MdfLabels, type MdfObjectCode, type MdfStatus } from "./registry";
+import { MDF_STATUSES, mdfFields, mdfObject, refObject, type MdfLabels, type MdfObjectCode, type MdfStatus } from "./registry";
 import type { FieldValues } from "./schema";
 
 const t = messages.mdf.errors;
@@ -101,11 +101,17 @@ export const loadMdfList = cache(async (object: MdfObjectCode): Promise<MdfListR
   }
 });
 
-/** The number of records of each object, for the tool's first page. */
+/** The number of records of each object, for the tool's first page: counted by the database, no rows read. */
 export async function loadMdfCounts(objects: readonly MdfObjectCode[]): Promise<{ counts: Partial<Record<MdfObjectCode, number>>; error: string | null }> {
-  const reads = await Promise.all(objects.map((o) => loadMdfList(o)));
-  const error = reads.find((r) => r.error)?.error ?? null;
-  return { counts: Object.fromEntries(objects.map((o, i) => [o, reads[i]?.records.length ?? 0])), error };
+  const supabase = await createClient();
+  const countOf = async (object: MdfObjectCode) => {
+    const { count, error } = await supabase.from(mdfObject(object).table).select("id", { count: "exact", head: true });
+    return { object, count, error: error ?? (count === null ? new Error(`no count for ${object}`) : null) };
+  };
+  const reads = await Promise.all(objects.map(countOf));
+  const failed = reads.find((r) => r.error !== null);
+  if (failed) return { counts: {}, error: await queryErrorMessage(`mdf.counts.${failed.object}`, failed.error, t.loadError) };
+  return { counts: Object.fromEntries(reads.map((r) => [r.object, r.count ?? 0])), error: null };
 }
 
 export interface MdfRecordRead {
@@ -130,7 +136,7 @@ export const loadMdfForm = cache(async (object: MdfObjectCode): Promise<MdfFormR
   const refs = fields.filter((f) => f.type === "object");
   const picklistCodes = [...new Set(fields.flatMap((f) => (f.type === "picklist" && f.picklist ? [f.picklist] : [])))];
   const [lists, picklists] = await Promise.all([
-    Promise.all(refs.map((f) => loadMdfList(f.refObject as MdfObjectCode))),
+    Promise.all(refs.map((f) => loadMdfList(refObject(f)))),
     picklistCodes.length > 0 ? getFormPicklists(picklistCodes) : Promise.resolve({ values: {} as FormPicklists, error: null }),
   ]);
   const references: MdfReferenceOptions = {};
@@ -160,12 +166,20 @@ export const loadMdfRecord = cache(async (object: MdfObjectCode, id: string): Pr
   // A reference is stored by id and shown and sent by code: the referenced records' ids, read once per object.
   const refFields = fields.filter((f) => f.type === "object");
   const codeOf = new Map<string, string>();
-  for (const target of new Set(refFields.map((f) => f.refObject as MdfObjectCode))) {
-    const ids = refFields.filter((f) => f.refObject === target).map((f) => row[f.column]).filter((v): v is string => typeof v === "string");
-    if (ids.length === 0) continue;
-    const read = await supabase.from(mdfObject(target).table).select(`id, code:${mdfObject(target).codeColumn}`).in("id", ids);
+  const targets = [...new Set(refFields.map(refObject))].flatMap((target) => {
+    const ids = refFields.filter((f) => refObject(f) === target).map((f) => row[f.column]).filter((v): v is string => typeof v === "string");
+    return ids.length > 0 ? [{ target, ids }] : [];
+  });
+  const codesOf = async ({ target, ids }: { target: MdfObjectCode; ids: string[] }) => {
+    const { data: rows, error: readError } = await supabase.from(mdfObject(target).table).select(`id, code:${mdfObject(target).codeColumn}`).in("id", ids);
+    return { rows, error: readError };
+  };
+  const reads = await Promise.all(targets.map(codesOf));
+  for (const read of reads) {
     if (read.error) return { record: null, error: await queryErrorMessage(`mdf.record_refs.${object}`, read.error, t.loadError) };
-    for (const r of z.array(z.object({ id: z.string(), code: z.string() })).parse(read.data)) codeOf.set(r.id, r.code);
+    const pairs = z.array(z.object({ id: z.string(), code: z.string() })).safeParse(read.rows);
+    if (!pairs.success) return { record: null, error: await queryErrorMessage(`mdf.record_refs_shape.${object}`, pairs.error, t.loadError) };
+    for (const r of pairs.data) codeOf.set(r.id, r.code);
   }
   const values: FieldValues = {};
   for (const f of fields) {

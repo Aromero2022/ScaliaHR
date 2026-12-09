@@ -21,7 +21,7 @@ import type { CsvIssue } from "@/lib/csv/read";
 import { auditContext, errorText, sqlState, type Tx } from "@/lib/rbp/session-write";
 import { asSession, type SessionScope } from "@/lib/workflows/engine";
 import { mdfCsvColumns } from "./csv";
-import { mdfFields, mdfObject, type MdfField, type MdfLabels, type MdfObjectCode, type MdfStatus } from "./registry";
+import { mdfFields, mdfObject, refObject, type MdfField, type MdfLabels, type MdfObjectCode, type MdfStatus } from "./registry";
 import type { CreateRecordInput, EndRecordValidityInput, FieldValues, SetRecordStatusInput, UpdateRecordInput } from "./schema";
 import { RECORD_CODE } from "./schema";
 import { toPortable, portableToCsvRow, type PortableRecord } from "./portable";
@@ -58,12 +58,6 @@ function table(object: MdfObjectCode): Prisma.Sql {
 
 function labelsTable(object: MdfObjectCode): Prisma.Sql {
   return Prisma.sql`public.${ident(mdfObject(object).labelsTable)}`;
-}
-
-/** The object a reference field points at (the registry pairs `object` with `ref_object`). */
-function refObject(field: MdfField): MdfObjectCode {
-  if (field.type !== "object" || !field.refObject) throw new Error(`mdf field ${field.object}.${field.code} is not a reference`);
-  return field.refObject;
 }
 
 // ─── Errors ────────────────────────────────────────────────────────────────
@@ -255,8 +249,17 @@ async function lockedRecord(tx: Tx, object: MdfObjectCode, recordId: string, upd
   return record;
 }
 
+/** The ids of referenced records already read, by object and code: an import reads each referenced object once. */
+type ReferenceIds = Map<MdfObjectCode, Map<string, string>>;
+
 /** The ids of the referenced records, by code, in the tenant; an unknown code refuses the write on its field. */
-async function resolveReferences(tx: Tx, scope: MdfScope, object: MdfObjectCode, values: FieldValues): Promise<Map<string, string | null>> {
+async function resolveReferences(
+  tx: Tx,
+  scope: MdfScope,
+  object: MdfObjectCode,
+  values: FieldValues,
+  known?: ReferenceIds,
+): Promise<Map<string, string | null>> {
   const ids = new Map<string, string | null>();
   for (const field of mdfFields(object)) {
     if (field.type !== "object") continue;
@@ -265,7 +268,13 @@ async function resolveReferences(tx: Tx, scope: MdfScope, object: MdfObjectCode,
       ids.set(field.code, null);
       continue;
     }
-    const ref = mdfObject(refObject(field));
+    const target = refObject(field);
+    const knownId = known?.get(target)?.get(code);
+    if (knownId !== undefined) {
+      ids.set(field.code, knownId);
+      continue;
+    }
+    const ref = mdfObject(target);
     const [row] = await tx.$queryRaw<{ id: string }[]>`
       SELECT id::text AS id FROM public.${ident(ref.table)}
       WHERE tenant_id = ${scope.tenantId}::uuid AND ${ident(ref.codeColumn)} = ${code}`;
@@ -313,10 +322,16 @@ interface NewRecord {
 }
 
 /** Inserts a record and its labels; returns its id and what the audit says. */
-async function insertRecord(tx: Tx, scope: MdfScope, object: MdfObjectCode, record: NewRecord): Promise<{ id: string; values: Changes }> {
+async function insertRecord(
+  tx: Tx,
+  scope: MdfScope,
+  object: MdfObjectCode,
+  record: NewRecord,
+  known?: ReferenceIds,
+): Promise<{ id: string; values: Changes }> {
   const o = mdfObject(object);
   const fields = mdfFields(object);
-  const refs = await resolveReferences(tx, scope, object, record.fields);
+  const refs = await resolveReferences(tx, scope, object, record.fields, known);
   const columns = Prisma.join([
     Prisma.sql`tenant_id`,
     ident(o.codeColumn),
@@ -358,13 +373,14 @@ async function updateRecordRow(
   object: MdfObjectCode,
   current: MdfRecord,
   next: Omit<NewRecord, "code">,
+  known?: ReferenceIds,
 ): Promise<Changes> {
   const fields = mdfFields(object);
   const changes: Changes = {};
   const sets: Prisma.Sql[] = [];
   const changedFields = fields.filter((f) => (current.fields[f.code] ?? null) !== (next.fields[f.code] ?? null));
   if (changedFields.length > 0) {
-    const refs = await resolveReferences(tx, scope, object, next.fields);
+    const refs = await resolveReferences(tx, scope, object, next.fields, known);
     for (const f of changedFields) {
       sets.push(Prisma.sql`${ident(f.column)} = ${columnValue(f, next.fields, refs)}`);
       changes[f.code] = change(f, current.fields[f.code] ?? null, next.fields[f.code] ?? null);
@@ -547,16 +563,18 @@ export async function importRecords(
         const existing = new Map((await readRecords(tx, object, "all")).map((r) => [r.code, r]));
         const fileCodes = new Set(file.rows.map((r) => r.code));
 
-        // The codes each reference may name: the referenced object's records, and this file's own for a reference to itself.
-        const known = new Map<MdfObjectCode, Set<string>>();
+        // The codes each reference may name, with their ids, read once per referenced object (the rows
+        // then resolve their references here, not one query each): the referenced object's records, and
+        // this file's own for a reference to itself, added as they are created.
+        const known: ReferenceIds = new Map();
         for (const f of mdfFields(object)) {
           if (f.type !== "object") continue;
           const target = refObject(f);
           if (known.has(target)) continue;
           const ref = mdfObject(target);
-          const codes = await tx.$queryRaw<{ code: string }[]>`
-            SELECT ${ident(ref.codeColumn)} AS code FROM public.${ident(ref.table)} WHERE tenant_id = ${scope.tenantId}::uuid`;
-          known.set(target, new Set(codes.map((c) => c.code)));
+          const rows = await tx.$queryRaw<{ code: string; id: string }[]>`
+            SELECT ${ident(ref.codeColumn)} AS code, id::text AS id FROM public.${ident(ref.table)} WHERE tenant_id = ${scope.tenantId}::uuid`;
+          known.set(target, new Map(rows.map((r) => [r.code, r.id])));
         }
 
         // Which records are in use matters only where the file deactivates an active one.
@@ -596,11 +614,12 @@ export async function importRecords(
           try {
             const current = existing.get(row.code);
             if (!current) {
-              await insertRecord(tx, scope, object, row);
+              const { id } = await insertRecord(tx, scope, object, row, known);
+              known.get(object)?.set(row.code, id);
               created.push(row.code);
               continue;
             }
-            const changes = await updateRecordRow(tx, scope, object, current, row);
+            const changes = await updateRecordRow(tx, scope, object, current, row, known);
             if (Object.keys(changes).length > 0) updated.push({ code: row.code, changes });
             else unchanged++;
           } catch (error) {

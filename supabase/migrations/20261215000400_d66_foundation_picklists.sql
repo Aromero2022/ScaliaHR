@@ -108,8 +108,8 @@ BEGIN
   IF v_list IS NULL THEN
     RETURN;
   END IF;
-  -- One query per consuming field (the codes its current records hold), not one per value:
-  -- country has 249 values and four fields. Same "current" as picklist_value_in_use.
+  -- One query per consuming field (the codes its current records hold), not one per value.
+  -- Same "current" as picklist_value_in_use.
   FOR b IN
     SELECT f.table_name, f.column_name
     FROM public.picklist_field_bindings() f

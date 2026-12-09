@@ -309,3 +309,48 @@ describe("CSV export (D66, PR 5b)", () => {
     expect(await response.text()).not.toContain("CSV-");
   });
 });
+
+describe("CSV across tenants and the limits (D66, PR 5b)", () => {
+  it("a code that only another tenant has is not a reference here, and importing it creates this tenant's own record", async () => {
+    await db.query("INSERT INTO public.departments (tenant_id, code, name, effective_start) VALUES ($1, 'CSV-B-ONLY', 'Solo de B', DATE '2020-01-01')", [b.id]);
+    signIn(a, editorA);
+    const before = await snapshot(a.id);
+    expect(await upload("department", csvText([dept("CSV-AB", "Hija", { parent: "CSV-B-ONLY" })]))).toEqual({
+      success: false,
+      error: c.rejected(1),
+      issues: [{ line: 2, column: "parent", message: c.referenceUnknown("CSV-B-ONLY", "Departamento") }],
+    });
+    expect(await snapshot(a.id)).toBe(before);
+
+    const bBefore = await snapshot(b.id);
+    expect(await upload("department", csvText([dept("CSV-B-ONLY", "De A")]))).toEqual({ success: true, data: { created: 1, updated: 0, unchanged: 0 } });
+    expect((await departments(a.id)).find((d) => d.code === "CSV-B-ONLY")?.name).toBe("De A");
+    expect(await snapshot(b.id)).toBe(bBefore);
+  });
+
+  it("the import bucket and the api bucket: the tenant's limit refuses the next one, which writes and exports nothing", async () => {
+    const limited = await world.createTenant();
+    const role = await world.createCustomRole(limited.id, [["ec.manage_org_structure", "edit"], ["admin_center.access", "view"]], "all");
+    await world.grantRoleTo(limited.id, role, limited.manager.userId);
+    await db.query(
+      `INSERT INTO public.tenant_rate_limits (tenant_id, action, max_tokens, window_seconds)
+       VALUES ($1, 'write', 600, 60), ($1, 'import', 1, 3600), ($1, 'api', 1, 3600)
+       ON CONFLICT (tenant_id, action) DO UPDATE SET max_tokens = EXCLUDED.max_tokens, window_seconds = EXCLUDED.window_seconds`,
+      [limited.id],
+    );
+    signIn(limited, limited.manager);
+    expect(await upload("department", csvText([dept("CSV-L1", "Primera")]))).toMatchObject({ success: true });
+    const second = await upload("department", csvText([dept("CSV-L2", "Segunda")]));
+    expect(second.success).toBe(false);
+    // A window of an hour: the wait is said in seconds or in minutes, and either is accepted.
+    if (!second.success) expect(second.error).toMatch(/^Demasiados intentos\. Intenta de nuevo en \d+ (segundos|minutos)\.$/);
+    expect((await departments(limited.id)).map((d) => d.code)).toEqual(["CSV-L1"]);
+    expect(await audits(limited.id, "MDF_IMPORTED")).toHaveLength(1);
+
+    expect((await download("?object=department")).status).toBe(200);
+    const refused = await download("?object=department");
+    expect(refused.status).toBe(429);
+    expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(await audits(limited.id, "MDF_EXPORTED")).toHaveLength(1);
+  });
+});

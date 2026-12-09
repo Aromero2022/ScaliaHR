@@ -2087,6 +2087,7 @@ model mdf_objects {
   mdf_fields_mdf_fields_ref_object_codeTomdf_objects mdf_fields[]            @relation("mdf_fields_ref_object_codeTomdf_objects")
   rbp_permission_catalog                             rbp_permission_catalog? @relation(fields: [rbp_key, rbp_action], references: [key, action], onDelete: NoAction, onUpdate: NoAction, map: "mdf_objects_rbp_fkey")
 
+  @@index([rbp_key, rbp_action], map: "idx_mdf_objects_rbp")
   @@schema("public")
 }
 

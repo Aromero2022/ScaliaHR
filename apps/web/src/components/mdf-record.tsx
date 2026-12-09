@@ -79,8 +79,9 @@ export default function MdfRecord({ object, initialRecord, canEdit, inUse, optio
         setError(result.error);
       } else applySaved(result, m.activated(name));
     } catch {
+      // No answer: the change may or may not have been saved.
       setStale(true);
-      setError(m.errors.saveError);
+      setError(m.errors.unconfirmed);
     } finally {
       setActivating(false);
     }

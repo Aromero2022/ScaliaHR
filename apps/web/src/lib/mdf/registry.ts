@@ -34,6 +34,12 @@ export function mdfObject(code: MdfObjectCode): MdfObject {
   return object;
 }
 
+/** The object a reference field points at (the registry pairs `object` with `ref_object`). */
+export function refObject(field: MdfField): MdfObjectCode {
+  if (field.type !== "object" || !field.refObject) throw new Error(`mdf field ${field.object}.${field.code} is not a reference`);
+  return field.refObject;
+}
+
 /** An object's fields in the registry's order. */
 export function mdfFields(code: MdfObjectCode): readonly MdfField[] {
   return MDF_FIELDS.filter((f) => f.object === code).sort((a, b) => a.sortOrder - b.sortOrder);

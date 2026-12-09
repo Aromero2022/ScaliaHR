@@ -245,6 +245,9 @@ $$;
 -- changes). A changed es-MX label changes name; a changed name (the
 -- platform's: prisma_app holds no UPDATE on name) changes the label. Each
 -- side writes only when the other differs, so the pair settles in one step.
+-- A new or changed label in another locale touches the record, so its
+-- updated_at (the version an editor saw) moves with every label: an edit made
+-- on an older version is refused, whichever label changed since.
 CREATE FUNCTION public.mdf_name_to_label()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -276,10 +279,18 @@ AS $$
 DECLARE
   v_base text;
 BEGIN
-  IF NEW.locale = 'es-MX' AND (TG_OP = 'INSERT' OR NEW.label IS DISTINCT FROM OLD.label) THEN
-    SELECT o.table_name INTO v_base FROM public.mdf_objects o WHERE o.labels_table = TG_TABLE_NAME;
+  IF TG_OP = 'UPDATE' AND NEW.label IS NOT DISTINCT FROM OLD.label THEN
+    RETURN NULL;
+  END IF;
+  SELECT o.table_name INTO v_base FROM public.mdf_objects o WHERE o.labels_table = TG_TABLE_NAME;
+  IF NEW.locale = 'es-MX' THEN
+    -- A name that already matches means the change came from the name, which already touched the record.
     EXECUTE format('UPDATE public.%I SET name = $3 WHERE tenant_id = $1 AND id = $2 AND name IS DISTINCT FROM $3', v_base)
       USING NEW.tenant_id, NEW.record_id, NEW.label;
+  ELSE
+    -- No column changes: mdf_foundation_guard sets updated_at and updated_by.
+    EXECUTE format('UPDATE public.%I SET updated_at = now() WHERE tenant_id = $1 AND id = $2', v_base)
+      USING NEW.tenant_id, NEW.record_id;
   END IF;
   RETURN NULL;
 END;
@@ -318,7 +329,7 @@ END;
 $$;
 
 -- A location's time zone is an IANA name the database knows (a CHECK cannot
--- read pg_timezone_names: it is not immutable). Checked when new or changed.
+-- hold a subquery, and pg_timezone_names is a view). Checked when new or changed.
 CREATE FUNCTION public.mdf_timezone_check()
 RETURNS trigger
 LANGUAGE plpgsql

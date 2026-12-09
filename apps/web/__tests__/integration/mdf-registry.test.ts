@@ -5,6 +5,7 @@ import pg from "pg";
 import { integrationEnv } from "./helpers/env";
 import { readRegistry, renderRegistry } from "../../../../scripts/gen-mdf-registry.mjs";
 import { MDF_FIELDS, MDF_OBJECTS } from "@/lib/mdf/mdf.generated";
+import { MDF_CSV_FIXED_COLUMNS } from "@/lib/mdf/csv";
 
 /**
  * D66 (Phase 11, PR 5b): the framework's registry has one source, the
@@ -119,6 +120,11 @@ describe("the framework's registry: one source (D66, PR 5b)", () => {
       ["location", "foundation", "locations", "ec.manage_org_structure", "edit", "ec"],
       ["department", "foundation", "departments", "ec.manage_org_structure", "edit", "ec"],
     ]);
+  });
+
+  it("no field takes a contract column's or a fixed CSV column's name: a row's code, status or validity cannot be overwritten by a field", () => {
+    const reserved = new Set([...CONTRACT, ...MDF_CSV_FIXED_COLUMNS, "labels", "fields"]);
+    expect(MDF_FIELDS.filter((f) => reserved.has(f.code) || reserved.has(f.column)).map((f) => `${f.object}.${f.code}`)).toEqual([]);
   });
 });
 

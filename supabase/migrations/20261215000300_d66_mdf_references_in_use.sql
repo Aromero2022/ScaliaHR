@@ -9,7 +9,8 @@
 --      effective_start and today on UPDATE;
 --    - from an EC record (ec_job_information.department_id and location_id):
 --      mdf_ec_reference_check(), with the record's start_date, only when the
---      reference differs from the person's record in effect on that date, as
+--      reference differs from the person's record in effect on that date (on
+--      INSERT) or from the row's previous value (on UPDATE), as
 --      picklist_codes_check does for codes (D65);
 --    - from an RBP criterion (permission_group_criteria): mdf_criteria_reference_check()
 --      on INSERT (criteria are never edited, only soft-deleted), on today's date.
@@ -128,6 +129,10 @@ $$;
 
 REVOKE ALL ON FUNCTION public.mdf_record_in_use(text, uuid, uuid) FROM PUBLIC, anon, authenticated, service_role, prisma_app;
 
+-- The guard stays VOLATILE (the default): its in-use query then takes a new
+-- snapshot after the UPDATE waited for a writer's FOR SHARE lock, and sees
+-- the row that writer committed (READ COMMITTED). A STABLE guard, or a
+-- REPEATABLE READ transaction, would read the older snapshot instead.
 CREATE FUNCTION public.mdf_records_in_use_guard()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -139,6 +144,10 @@ DECLARE
 BEGIN
   IF OLD.status = 'active' AND NEW.status = 'inactive' THEN
     SELECT o.code INTO v_object FROM public.mdf_objects o WHERE o.table_name = TG_TABLE_NAME;
+    -- A table the registry does not list has no consumers to read: refused, never let through.
+    IF v_object IS NULL THEN
+      RAISE EXCEPTION 'mdf_records_in_use_guard: % is not in mdf_objects', TG_TABLE_NAME;
+    END IF;
     IF public.mdf_record_in_use(v_object, NEW.tenant_id, NEW.id) THEN
       RAISE EXCEPTION USING ERRCODE = '23514', MESSAGE = 'mdf.record_in_use';
     END IF;

@@ -70,7 +70,8 @@ export function MdfCsv({ object, canEdit }: { object: MdfObjectCode; canEdit: bo
       // The form stays disabled until it does, so the same file cannot be sent twice meanwhile.
       fullReload(mc.imported(result.data.created, result.data.updated, result.data.unchanged));
     } catch {
-      setRefusal({ error: mc.saveFailed, issues: [] });
+      // No answer: the import may or may not have been written; the message says to look before sending it again.
+      setRefusal({ error: mc.unconfirmed, issues: [] });
       setImporting(false);
       setFinished((n) => n + 1);
     }

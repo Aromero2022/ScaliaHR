@@ -47,6 +47,9 @@ export function FormError({ failure }: { failure: Failure | null }) {
   );
 }
 
+/** How long a held dialog waits for the next page before it can be closed again. */
+const HOLD_MS = 10_000;
+
 const fieldError = (failure: Failure | null, name: string) => (failure?.field === name ? failure.error : undefined);
 
 /**
@@ -58,13 +61,21 @@ export function useDialogAction(open: boolean, onLost: () => void) {
   const [failure, setFailure] = useState<Failure | null>(null);
   const [saving, setSaving] = useState(false);
   const formRef = useRef<HTMLFormElement & HTMLDivElement>(null);
-  useEffect(() => {
+  // A new opening starts clean, from its first render: an earlier refusal is never shown (or read) again.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
     if (open) setFailure(null);
-  }, [open]);
+  }
   useEffect(() => {
     if (!failure || saving) return;
     const form = formRef.current;
     const field = failure.field ? form?.querySelector<HTMLElement>(`[name="${CSS.escape(failure.field)}"]`) : null;
+    // A refusal on a field this form has no control for is shown as the form's own message.
+    if (failure.field && form && !field) {
+      setFailure({ error: failure.error });
+      return;
+    }
     (field ?? form?.querySelector<HTMLElement>("[data-form-error]"))?.focus();
   }, [failure, saving]);
   async function run(call: () => Promise<MdfActionResult>, onSaved: (result: MdfSaved) => void) {
@@ -76,8 +87,9 @@ export function useDialogAction(open: boolean, onLost: () => void) {
       if (!result.success) setFailure(result.field ? { error: result.error, field: result.field } : { error: result.error });
       else onSaved(result);
     } catch {
+      // No answer: the change may or may not have been saved, so the view is marked stale and the message says so.
       onLost();
-      setFailure({ error: m.errors.viewStale });
+      setFailure({ error: m.errors.unconfirmed });
     } finally {
       setSaving(false);
     }
@@ -190,6 +202,12 @@ export function RecordDialog({
     setStart(record?.effectiveStart ?? today);
     setHeld(false);
   }, [open, record, today]);
+  // A save that is not followed by the next page within a while gives the dialog back (Cancel, Escape).
+  useEffect(() => {
+    if (!held) return;
+    const release = window.setTimeout(() => setHeld(false), HOLD_MS);
+    return () => window.clearTimeout(release);
+  }, [held]);
   const busy = saving || held;
   const fields = mdfFields(object);
   const name = mdfObjectName(object).one;

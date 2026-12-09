@@ -284,6 +284,82 @@ describe("create and edit (D66, PR 5b)", () => {
     });
     expect((await stored("legal_entities", a.id, "MX-01"))?.name).toBe("Scalia México SA");
   });
+
+  it("an English label changed since moves the record's version: an edit made on the older one is refused, not lost", async () => {
+    signIn(a, editorA);
+    const seen = await stored("legal_entities", a.id, "MX-01");
+    const edit = {
+      object: "legal_entity",
+      recordId: seen!.id,
+      updatedAt: seen!.updated_at,
+      labels: { "es-MX": "Scalia México SA", "en-US": "Scalia Mexico" },
+      ...WINDOW,
+      fields: { country: "MX", rfc: "SME010101AB2" },
+    };
+    // One editor changes only the English label: the record's version moves with it.
+    expect(await actions.updateMdfRecordAction({ ...edit, labels: { ...edit.labels, "en-US": "Scalia Mexico Inc" } })).toMatchObject({
+      success: true,
+      data: { changed: true },
+    });
+    const after = await stored("legal_entities", a.id, "MX-01");
+    expect(after?.updated_at).not.toBe(seen?.updated_at);
+    // Another, still on the version before, saves another field with the old English label: refused.
+    expect(await actions.updateMdfRecordAction({ ...edit, fields: { country: "MX", rfc: "SME010101AB3" } })).toEqual({ success: false, error: withId(t.changed) });
+    const { rows } = await db.query<{ label: string }>("SELECT label FROM public.legal_entity_labels WHERE record_id = $1 AND locale = 'en-US'", [seen!.id]);
+    expect(rows).toEqual([{ label: "Scalia Mexico Inc" }]);
+    expect((await stored("legal_entities", a.id, "MX-01"))?.updated_at).toBe(after?.updated_at);
+  });
+});
+
+describe("one transaction and the limit (D66, PR 5b)", () => {
+  it("writes the record and its MDF_* entry together: when the entry cannot be written, neither is", async () => {
+    signIn(a, editorA);
+    const row = await stored("legal_entities", a.id, "MX-01");
+    // A test trigger refuses this tenant's MDF entries; dropped in finally (the files run one at a time).
+    await db.query(`CREATE FUNCTION public.test_refuse_mdf_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN IF NEW.action LIKE 'MDF_%' AND NEW.tenant_id = '${a.id}'::uuid THEN RAISE EXCEPTION 'test: audit refused'; END IF; RETURN NEW; END $$`);
+    await db.query(`CREATE TRIGGER test_refuse_mdf_audit BEFORE INSERT ON public.audit_logs
+      FOR EACH ROW EXECUTE FUNCTION public.test_refuse_mdf_audit()`);
+    try {
+      expect(await actions.createMdfRecordAction(legalEntity("MX-NOAUDIT", "Sin bitácora"))).toEqual({ success: false, error: withId(t.saveError) });
+      const edit = {
+        object: "legal_entity",
+        recordId: row!.id,
+        updatedAt: row!.updated_at,
+        labels: { "es-MX": "Scalia México SA", "en-US": "Scalia Mexico Inc" },
+        ...WINDOW,
+        fields: { country: "MX", rfc: "SME010101AB9" },
+      };
+      expect(await actions.updateMdfRecordAction(edit)).toEqual({ success: false, error: withId(t.saveError) });
+    } finally {
+      await db.query("DROP TRIGGER IF EXISTS test_refuse_mdf_audit ON public.audit_logs");
+      await db.query("DROP FUNCTION IF EXISTS public.test_refuse_mdf_audit()");
+    }
+    expect(await stored("legal_entities", a.id, "MX-NOAUDIT")).toBeUndefined();
+    expect(await stored("legal_entities", a.id, "MX-01")).toEqual(row);
+  });
+
+  it("the write bucket: the tenant's limit refuses the next write with the wait, and nothing is written", async () => {
+    const limited = await world.createTenant();
+    const role = await world.createCustomRole(limited.id, [["ec.manage_org_structure", "edit"]], "all");
+    await world.grantRoleTo(limited.id, role, limited.manager.userId);
+    await db.query(
+      `INSERT INTO public.tenant_rate_limits (tenant_id, action, max_tokens, window_seconds) VALUES ($1, 'write', 1, 3600)
+       ON CONFLICT (tenant_id, action) DO UPDATE SET max_tokens = 1, window_seconds = 3600`,
+      [limited.id],
+    );
+    signIn(limited, limited.manager);
+    expect(await actions.createMdfRecordAction(legalEntity("LIM-01", "Primera"))).toMatchObject({ success: true });
+    const first = await stored("legal_entities", limited.id, "LIM-01");
+    const refusedCreate = await actions.createMdfRecordAction(legalEntity("LIM-02", "Segunda"));
+    const refusedStatus = await actions.setMdfRecordStatusAction({ object: "legal_entity", recordId: first!.id, updatedAt: first!.updated_at, status: "inactive" });
+    for (const result of [refusedCreate, refusedStatus]) {
+      expect(result.success).toBe(false);
+      if (!result.success) expect(result.error).toMatch(/^Demasiados intentos\. Intenta de nuevo en \d+ (segundos|minutos)\.$/);
+    }
+    expect(await stored("legal_entities", limited.id, "LIM-02")).toBeUndefined();
+    expect(await stored("legal_entities", limited.id, "LIM-01")).toEqual(first);
+  });
 });
 
 describe("who may write (D66, PR 5b)", () => {
@@ -299,11 +375,18 @@ describe("who may write (D66, PR 5b)", () => {
   });
 
   it("the key decides, not the role: an administrator whose role loses it is refused", async () => {
+    // The administrator's role is given the key, and writes…
+    await db.query(
+      "INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action) VALUES ($1, $2, 'ec.manage_org_structure', 'edit')",
+      [a.id, a.adminRoleId],
+    );
+    signIn(a, a.admin);
+    expect(await actions.createMdfRecordAction(legalEntity("MX-ADMIN-KEY", "Admin con clave"))).toMatchObject({ success: true });
+    // …then loses it: the same administrator is refused at the next request.
     await db.query(
       "DELETE FROM public.role_permissions WHERE tenant_id = $1 AND role_id = $2 AND permission_key = 'ec.manage_org_structure'",
       [a.id, a.adminRoleId],
     );
-    signIn(a, a.admin);
     expect(await actions.createMdfRecordAction(legalEntity("MX-ADMIN", "Admin"))).toEqual({ success: false, error: t.noPermission });
     expect(await stored("legal_entities", a.id, "MX-ADMIN")).toBeUndefined();
   });
