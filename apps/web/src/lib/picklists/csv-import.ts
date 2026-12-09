@@ -107,6 +107,7 @@ export function parsePicklistCsv(bytes: Uint8Array): PicklistCsvParse {
 
   let records: { record: string[]; info: { lines: number } }[];
   try {
+    // With info: true, csv-parse returns { record, info } per record; its typings do not follow the option.
     records = parse(text, {
       bom: true,
       info: true,
@@ -115,7 +116,7 @@ export function parsePicklistCsv(bytes: Uint8Array): PicklistCsvParse {
       skip_empty_lines: true,
       // Each row's own count is checked below, so every short or long row is reported, not only the first.
       relax_column_count: true,
-    });
+    }) as unknown as { record: string[]; info: { lines: number } }[];
   } catch (error) {
     if (error instanceof CsvError) {
       const line = typeof error.lines === "number" && error.lines > 0 ? error.lines : null;
