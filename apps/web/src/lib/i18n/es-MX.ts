@@ -266,7 +266,7 @@ export const messages = {
       current: "Gestionar datos",
       heading: "Gestionar datos",
       subheading:
-        "Los registros de la estructura de la organización: entidades legales, unidades de negocio, ubicaciones y departamentos. Un registro no se borra: se desactiva o termina su vigencia. Su código no cambia.",
+        "Los registros de la estructura de la organización: entidades legales, unidades de negocio, ubicaciones y departamentos, y los motivos del evento de los cambios de un empleado. Un registro no se borra: se desactiva o termina su vigencia. Su código no cambia.",
       objectsLabel: "Objetos",
       recordsCount: (n: number) => (n === 1 ? "1 registro" : `${n} registros`),
       open: (name: string) => `Abrir ${name}`,
@@ -751,6 +751,9 @@ export const messages = {
       },
       validity: (start: string, end: string) => `${start} – ${end}`,
       systemNote: "Picklist del sistema: no se desactiva ni cambia su código, pero puedes cambiar etiquetas, orden y valores.",
+      // D66 (PR 5c): the closed list (ec_event) and the retired one (event_reason).
+      closedNote: "Picklist del sistema cerrada: sus valores los define el sistema. Puedes cambiar sus etiquetas, pero no agregar valores ni cambiar códigos.",
+      retiredNote: "Picklist del sistema inactiva: sus valores pasaron al objeto «Motivo del evento» de Gestionar datos. Se conserva solo para consulta.",
     },
     form: {
       code: "Código",
@@ -866,6 +869,9 @@ export const messages = {
       // D65 (PR 4c): the same rule for a whole picklist (picklists_in_use_guard).
       picklistInUse: "Un registro vigente usa un valor de esta picklist: no se puede desactivar. Termina la vigencia de ese valor en su lugar.",
       "picklist.system_active": "Una picklist del sistema no se desactiva.",
+      // D66 (PR 5c): the guards that replaced the CHECK picklists_system_active.
+      "picklist.system_inactive": "Esta picklist del sistema está inactiva: se conserva solo para consulta y no se edita.",
+      "picklist.values_closed": "Esta picklist es cerrada: sus valores los define el sistema.",
     },
   },
   // D63 (Phase 11, PR 2b): «Ver permisos de usuario», as SuccessFactors' View User Permission.

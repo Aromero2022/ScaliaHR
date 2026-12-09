@@ -19,8 +19,9 @@ import { getClaims } from "@/lib/supabase/claims";
 // A route handler gets no layout, so it asks for itself what the Admin
 // Center's layout and «Gestionar datos»'s page ask: the limiter (the api
 // bucket, the one limitRead spends), a session of a tenant with AAL2,
-// admin_center.access (view), the object's key (the registry's) and the
-// tool's module active. Every authorization refusal is a 404, as the page's
+// admin_center.access (view), the object's key (the registry's; PR 5c: at
+// view or edit, as the page that lists the records) and the tool's module
+// active. Every authorization refusal is a 404, as the page's
 // (D62). The limiter answers 429, and an unexpected error 500 (logged with
 // the request id). The file is read under the session's RLS and written to
 // audit_logs (MDF_EXPORTED: the object and the row count, never the values)
@@ -61,12 +62,13 @@ export async function GET(request: Request): Promise<Response> {
     if (!me || !TOOL) return NOT_FOUND();
 
     const o = mdfObject(object);
-    const [access, key, modules] = await Promise.all([
+    const [access, view, edit, modules] = await Promise.all([
       can(me.id, "admin_center.access", "view"),
+      can(me.id, o.rbpKey, "view"),
       can(me.id, o.rbpKey, o.rbpAction),
       activeAdminModules(claims.tenantId),
     ]);
-    if (!access.allowed || !key.allowed || !modules.has(TOOL.module)) return NOT_FOUND();
+    if (!access.allowed || !(view.allowed || edit.allowed) || !modules.has(TOOL.module)) return NOT_FOUND();
 
     const exported = await exportRecords({ userId: claims.userId, tenantId: claims.tenantId }, object);
     return new Response(exported.csv, {

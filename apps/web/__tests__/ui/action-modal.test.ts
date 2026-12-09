@@ -28,7 +28,10 @@ import ActionModal, { type ActionKind } from "@/components/action-modal";
 const v = (code: string, label: string, start = "1900-01-01", end: string | null = null) => ({ code, label, start, end });
 // D65 (PR 4b): the picklists the server sends; a value outside its validity is not offered.
 const PICKLISTS = {
-  event_reason: [v("DATA_CHANGE", "Cambio de datos"), v("PROMOTION", "Promoción"), v("PAY_CHANGE", "Ajuste salarial"), v("OLD", "Ya no vigente", "1900-01-01", "2020-12-31")],
+  // D66 (PR 5c): each form's reasons travel under their own key, those of the form's events only (getEventReasons).
+  "event_reason:job": [v("DATA_CHANGE", "Cambio de datos"), v("PROMOTION", "Promoción"), v("OLD", "Ya no vigente", "1900-01-01", "2020-12-31")],
+  "event_reason:compensation": [v("DATA_CHANGE", "Cambio de datos"), v("PROMOTION", "Promoción"), v("PAY_CHANGE", "Ajuste salarial")],
+  "event_reason:personal": [v("DATA_CHANGE", "Cambio de datos")],
   country: [v("MX", "México"), v("US", "Estados Unidos")],
   currency: [v("MXN", "Peso mexicano"), v("USD", "Dólar estadounidense")],
   pay_group: [v("BIWEEKLY", "Nómina quincenal")],
@@ -127,6 +130,21 @@ describe("the profile's changes load the page in full once saved (D59, PR 7)", (
     expect(region("status")).toBe("");
     expect(fullReload).not.toHaveBeenCalled();
     expect(submitButton().disabled).toBe(false);
+  });
+});
+
+describe("each form offers the reasons of its events (D66, PR 5c)", () => {
+  const codes = () => [...select("eventReason").options].map((o) => o.value).filter(Boolean);
+
+  it("the job change offers the job form's reasons, never the pay form's", async () => {
+    await show("job");
+    expect(codes()).toEqual(["DATA_CHANGE", "PROMOTION"]);
+    expect(codes()).not.toContain("PAY_CHANGE");
+  });
+
+  it("the compensation change offers the pay form's reasons", async () => {
+    await show("compensation");
+    expect(codes()).toEqual(["DATA_CHANGE", "PROMOTION", "PAY_CHANGE"]);
   });
 });
 

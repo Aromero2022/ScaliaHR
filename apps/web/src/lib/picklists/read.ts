@@ -34,7 +34,7 @@ import type { FormPicklists } from "./form";
  * parent and the child together: it shows both fields).
  */
 export const PICKLIST_SELECT =
-  "id, code, status, is_system, parent_picklist_id, " +
+  "id, code, status, is_system, values_closed, parent_picklist_id, " +
   "picklist_labels(locale, label), " +
   "picklist_values!picklist_values_picklist_fkey(id, external_code, sort_order, status, effective_start, effective_end, " +
   "parent_value_id, is_locked, picklist_value_labels(locale, label))";
@@ -59,6 +59,7 @@ const picklistRow = z.object({
   code: z.string(),
   status: z.enum(PICKLIST_STATUSES),
   is_system: z.boolean(),
+  values_closed: z.boolean(),
   parent_picklist_id: z.string().nullable(),
   picklist_labels: z.array(labelRow),
   picklist_values: z.array(valueRow),
@@ -87,6 +88,7 @@ export function toPicklistRows(data: unknown, parents: readonly PicklistRow[] = 
     code: p.code,
     status: p.status,
     isSystem: p.is_system,
+    valuesClosed: p.values_closed,
     parentPicklistId: p.parent_picklist_id,
     labels: toLabels(p.picklist_labels),
     values: p.picklist_values.map((v) => ({

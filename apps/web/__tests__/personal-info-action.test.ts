@@ -37,16 +37,18 @@ const valid = {
   eventReason: "Cambio de domicilio",
 };
 
+/** One row read with .select().eq().maybeSingle(). */
+const single = (data: unknown, error: unknown = null) => ({
+  select: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ maybeSingle: vi.fn().mockResolvedValue({ data, error }) }) }),
+});
+// D66 (PR 5c): the event of the chosen reason, read by the action under RLS.
+let reasonRead: ReturnType<typeof single>;
+
 beforeEach(() => {
   vi.clearAllMocks();
   mockGetUser.mockResolvedValue({ data: { user: { id: "auth-1" } } });
-  mockFrom.mockReturnValue({
-    select: vi.fn().mockReturnValue({
-      eq: vi.fn().mockReturnValue({
-        maybeSingle: vi.fn().mockResolvedValue({ data: { id: "actor-1", tenant_id: "t1" }, error: null }),
-      }),
-    }),
-  });
+  reasonRead = single({ event: "DATA_CHANGE" });
+  mockFrom.mockImplementation((table: string) => (table === "event_reasons" ? reasonRead : single({ id: "actor-1", tenant_id: "t1" })));
   mockCan.mockResolvedValue({ allowed: true });
   mockGetClaims.mockResolvedValue({ userId: "auth-1", tenantId: "t1", aal: "aal2" });
   mockRpc.mockResolvedValue({ data: "rec-1", error: null });
@@ -111,4 +113,51 @@ describe("every EC write asks AAL2 before the permission (D63, G4)", () => {
       expect(mockRpc).not.toHaveBeenCalled();
     });
   }
+});
+
+describe("each form takes the reasons of its events only (D66, PR 5c, decision 10)", () => {
+  const job = () => createJobChange({ userId: USER_ID, startDate: "2026-11-27", jobTitle: "Analista", eventReason: "ANNUAL_REVIEW" });
+  const pay = () => createCompensationChange({ userId: USER_ID, startDate: "2026-11-27", baseSalary: 1000, currency: "MXN", eventReason: "TRANSFER" });
+
+  it("a job change with a pay reason, and a pay change with a transfer reason, are refused before the RPC", async () => {
+    reasonRead = single({ event: "PAY_CHANGE" });
+    expect(await job()).toEqual({ success: false, error: messages.eventReasons.notForThisChange });
+    reasonRead = single({ event: "TRANSFER" });
+    expect(await pay()).toEqual({ success: false, error: messages.eventReasons.notForThisChange });
+    expect(mockRpc).not.toHaveBeenCalled();
+  });
+
+  it("personal data takes DATA_CHANGE only; another event goes back to the reason's field", async () => {
+    reasonRead = single({ event: "PROMOTION" });
+    expect(await createPersonalInfoChange(valid)).toEqual({
+      success: false,
+      error: t.fixFields,
+      fieldErrors: { eventReason: messages.eventReasons.notForThisChange },
+    });
+    expect(mockRpc).not.toHaveBeenCalled();
+  });
+
+  it("a reason without an event (legacy) and a code that is no reason are refused", async () => {
+    reasonRead = single({ event: null });
+    expect(await job()).toEqual({ success: false, error: messages.eventReasons.notForThisChange });
+    reasonRead = single(null);
+    expect(await job()).toEqual({ success: false, error: messages.eventReasons.notCurrent });
+    expect(mockRpc).not.toHaveBeenCalled();
+  });
+
+  it("a reason that cannot be read is a failure with the request id, never the field's text, and nothing is written", async () => {
+    reasonRead = single(null, { message: "boom", code: "XX000" });
+    const result = await createPersonalInfoChange(valid);
+    expect(result.success).toBe(false);
+    expect(result).not.toHaveProperty("fieldErrors");
+    expect(mockRpc).not.toHaveBeenCalled();
+  });
+
+  it("the database's refusals read as the reason's: another event (ec.event_not_allowed), not active or valid (mdf.reference_not_valid)", async () => {
+    reasonRead = single({ event: "JOB_CHANGE" });
+    mockRpc.mockResolvedValueOnce({ data: null, error: { code: "23514", message: "ec.event_not_allowed", details: "event_reason", hint: "PAY_CHANGE" } });
+    expect(await job()).toEqual({ success: false, error: messages.eventReasons.notForThisChange });
+    mockRpc.mockResolvedValueOnce({ data: null, error: { code: "23514", message: "mdf.reference_not_valid", details: "event_reason", hint: "event_reason" } });
+    expect(await job()).toEqual({ success: false, error: messages.eventReasons.notCurrent });
+  });
 });

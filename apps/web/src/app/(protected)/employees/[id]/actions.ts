@@ -61,17 +61,22 @@ function refusedReason(error: { message?: string; details?: string | null }): st
  * PROMOTION, JOB_CHANGE, DATA_CHANGE; personal data: DATA_CHANGE), and the
  * action refuses any other, read under the caller's RLS: the database only
  * knows each table's events, which are more (HIRE, REHIRE, TERMINATION).
- * Null when the reason fits; otherwise what the person reads.
+ * Null when the reason fits; `refused` when it does not (the field's text: a
+ * code that is no reason, or a reason of another event); `failed` when it
+ * could not be read (logged, with the request id; never shown as the field's).
+ * Whether it is active and valid on the date is the database's check
+ * (mdf.reference_not_valid, refusedReason).
  */
-async function reasonRefusal(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  form: EventReasonForm,
-  code: string,
-): Promise<string | null> {
+type ReasonCheck = null | { refused: string; failed?: never } | { failed: string; refused?: never };
+const ReasonRow = z.object({ event: z.string().nullable() }).nullable();
+
+async function reasonRefusal(supabase: Awaited<ReturnType<typeof createClient>>, form: EventReasonForm, code: string): Promise<ReasonCheck> {
   const { data, error } = await supabase.from("event_reasons").select("event").eq("code", code).maybeSingle();
-  if (error) return await safeError(`ec.${form}.reason`, error);
-  const event = (data as { event: string | null } | null)?.event ?? null;
-  return eventFitsForm(form, event) ? null : messages.eventReasons.notForThisChange;
+  if (error) return { failed: await safeError(`ec.${form}.reason`, error) };
+  const row = ReasonRow.safeParse(data);
+  if (!row.success) return { failed: await safeError(`ec.${form}.reason_shape`, row.error) };
+  if (!row.data) return { refused: messages.eventReasons.notCurrent };
+  return eventFitsForm(form, row.data.event) ? null : { refused: messages.eventReasons.notForThisChange };
 }
 
 // Typed by the bindings: a column bound in a migration (and generated) does not compile until it has its label here.
@@ -261,8 +266,8 @@ export async function createJobChange(
   if (!allowed) return { success: false, error: "Sin permiso para gestionar empleados" };
 
   const { userId, startDate, eventReason, jobTitle, ...optionalFields } = parsed.data;
-  const reasonError = await reasonRefusal(ctx.supabase, "job", eventReason);
-  if (reasonError) return { success: false, error: reasonError };
+  const reasonCheck = await reasonRefusal(ctx.supabase, "job", eventReason);
+  if (reasonCheck) return { success: false, error: reasonCheck.refused ?? reasonCheck.failed };
 
   const recordData: Record<string, unknown> = { job_title: jobTitle, event_reason: eventReason };
   if (optionalFields.positionId) recordData.position_id = optionalFields.positionId;
@@ -333,8 +338,8 @@ export async function createCompensationChange(
   if (!allowed) return { success: false, error: "Sin permiso para gestionar sueldos" };
 
   const { userId, startDate, baseSalary, currency, payFrequency, bonusTargetPct, payGroup, eventReason } = parsed.data;
-  const reasonError = await reasonRefusal(ctx.supabase, "compensation", eventReason);
-  if (reasonError) return { success: false, error: reasonError };
+  const reasonCheck = await reasonRefusal(ctx.supabase, "compensation", eventReason);
+  if (reasonCheck) return { success: false, error: reasonCheck.refused ?? reasonCheck.failed };
 
   const recordData: Record<string, unknown> = {
     base_salary: baseSalary,
@@ -434,8 +439,9 @@ export async function createPersonalInfoChange(
   if (!allowed) return { success: false, error: "Sin permiso para gestionar empleados" };
 
   const { userId, startDate, eventReason, ...fields } = parsed.data;
-  const reasonError = await reasonRefusal(ctx.supabase, "personal", eventReason);
-  if (reasonError) return { success: false, error: personalForm.fixFields, fieldErrors: { eventReason: reasonError } };
+  const reasonCheck = await reasonRefusal(ctx.supabase, "personal", eventReason);
+  if (reasonCheck?.failed) return { success: false, error: reasonCheck.failed };
+  if (reasonCheck) return { success: false, error: personalForm.fixFields, fieldErrors: { eventReason: reasonCheck.refused } };
 
   const recordData: Record<string, unknown> = {
     first_name: fields.firstName,

@@ -51,7 +51,8 @@ export const E2E_DEMO = {
   // Patricia Castro (e13), QA Engineer: not in the closing screenshots.
   jobChangeEmployeeId: employee(13),
   // D65 (PR 4b): «Motivo» is a picklist now; the setup adds this active event_reason value and the cleanup
-  // removes it with the records that use it.
+  // removes it with the records that use it. D66 (PR 5c): the value is a record of the object «Motivo del
+  // evento» (event_reasons), with the event JOB_CHANGE, which the job change form offers.
   reason: { code: "E2E_GUARDADO", label: `${E2E_MARK} Prueba de guardado con datos demo` },
   skill: { id: "5c000000-0000-0000-0000-00000000e2e0", code: "E2E_PRUEBA", name: "Prueba e2e de autoevaluación" },
 };
@@ -553,16 +554,15 @@ async function cleanupDemoWrites(db) {
     }
     const skills = await db.query("DELETE FROM public.employee_skills WHERE tenant_id = $1 AND skill_id = $2", [DEMO_TENANT, E2E_DEMO.skill.id]);
     await db.query("DELETE FROM public.skill_ontology WHERE tenant_id = $1 AND id = $2", [DEMO_TENANT, E2E_DEMO.skill.id]);
-    const reasonValue = `SELECT v.id FROM public.picklist_values v JOIN public.picklists p ON p.tenant_id = v.tenant_id AND p.id = v.picklist_id
-                          WHERE v.tenant_id = $1 AND p.code = 'event_reason' AND v.external_code = $2`;
-    await db.query(`DELETE FROM public.picklist_value_labels WHERE tenant_id = $1 AND value_id IN (${reasonValue})`, [DEMO_TENANT, E2E_DEMO.reason.code]);
-    await db.query(`DELETE FROM public.picklist_values WHERE tenant_id = $1 AND id IN (${reasonValue})`, [DEMO_TENANT, E2E_DEMO.reason.code]);
+    const reasonRecord = "SELECT r.id FROM public.event_reasons r WHERE r.tenant_id = $1 AND r.code = $2";
+    await db.query(`DELETE FROM public.event_reason_labels WHERE tenant_id = $1 AND record_id IN (${reasonRecord})`, [DEMO_TENANT, E2E_DEMO.reason.code]);
+    await db.query(`DELETE FROM public.event_reasons WHERE tenant_id = $1 AND id IN (${reasonRecord})`, [DEMO_TENANT, E2E_DEMO.reason.code]);
     await db.query("COMMIT");
     const { rows: left } = await db.query(
       `SELECT (SELECT count(*) FROM public.ec_job_information WHERE tenant_id = $1 AND (event_reason = $5 OR event_reason LIKE $2))::int AS jobs,
               (SELECT count(*) FROM public.skill_ontology WHERE id = $3)::int AS skills,
               (SELECT count(*) FROM public.ec_job_information j WHERE j.tenant_id = $1 AND j.user_id = $4 AND j.end_date IS NULL)::int AS current,
-              (SELECT count(*) FROM public.picklist_values WHERE tenant_id = $1 AND external_code = $5)::int AS reasons`,
+              (SELECT count(*) FROM public.event_reasons WHERE tenant_id = $1 AND code = $5)::int AS reasons`,
       [DEMO_TENANT, `${E2E_MARK}%`, E2E_DEMO.skill.id, E2E_DEMO.jobChangeEmployeeId, E2E_DEMO.reason.code],
     );
     if (left[0].jobs + left[0].skills + left[0].reasons > 0 || left[0].current !== 1) {
@@ -740,15 +740,16 @@ async function setup([dbUrl, supabaseUrl, serviceKey, anonKey]) {
       [E2E_DEMO.skill.id, DEMO_TENANT, E2E_DEMO.skill.code, E2E_DEMO.skill.name],
     );
     // D65 (PR 4b): the event_reason value the job change chooses (active, valid from 1900), with its es-MX label.
+    // D66 (PR 5c): a record of «Motivo del evento» with the event JOB_CHANGE, which the job change form offers.
     await db.query("BEGIN");
     try {
       const { rows: [reason] } = await db.query(
-        `INSERT INTO public.picklist_values (tenant_id, picklist_id, external_code, sort_order, effective_start)
-         SELECT $1, p.id, $2, 99000, DATE '1900-01-01' FROM public.picklists p WHERE p.tenant_id = $1 AND p.code = 'event_reason'
+        `INSERT INTO public.event_reasons (tenant_id, code, name, event, effective_start)
+         VALUES ($1, $2, $3, 'JOB_CHANGE', DATE '1900-01-01')
          RETURNING id`,
-        [DEMO_TENANT, E2E_DEMO.reason.code],
+        [DEMO_TENANT, E2E_DEMO.reason.code, E2E_DEMO.reason.label],
       );
-      await db.query("INSERT INTO public.picklist_value_labels (tenant_id, value_id, locale, label) VALUES ($1, $2, 'es-MX', $3)", [
+      await db.query("INSERT INTO public.event_reason_labels (tenant_id, record_id, locale, label) VALUES ($1, $2, 'es-MX', $3)", [
         DEMO_TENANT,
         reason.id,
         E2E_DEMO.reason.label,

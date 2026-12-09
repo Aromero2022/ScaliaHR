@@ -31,10 +31,11 @@ export default async function ManageDataRecordPage({ params }: { params: Promise
   if (!claims.tenantId) redirect("/login");
   const bizUser = await getCurrentUser();
   if (!bizUser) redirect("/login");
-  const { allowed } = await can(bizUser.id, o.rbpKey, o.rbpAction);
-  if (!allowed) notFound();
+  // D66 (PR 5c): the object's key at view or edit reads its records; at edit (the registry's action) writes them.
+  const [view, edit] = await Promise.all([can(bizUser.id, o.rbpKey, "view"), can(bizUser.id, o.rbpKey, o.rbpAction)]);
+  if (!view.allowed && !edit.allowed) notFound();
   // Any session of the tenant reads the records (RLS); writing asks the key and AAL2 again, in the action and in RLS.
-  const canWrite = claims.aal === "aal2";
+  const canWrite = edit.allowed && claims.aal === "aal2";
   // A new record starts today by default: the tenant's day, not the browser's nor UTC's (D42).
   const today = calendarDateIn((await getTenantTimeZone(claims.tenantId)).timeZone);
   const p = messages.mdf.page;

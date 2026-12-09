@@ -2,13 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { LoadError } from "@/components/ui/load-error";
-import { ADMIN_TOOLS } from "@/lib/admin-center/tools";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { can } from "@/lib/authz/can";
 import { messages } from "@/lib/i18n/es-MX";
 import { loadMdfCounts } from "@/lib/mdf/admin-view";
 import { mdfObjectName } from "@/lib/mdf/labels";
-import { MDF_OBJECT_CODES } from "@/lib/mdf/registry";
+import { MDF_OBJECT_CODES, mdfObject } from "@/lib/mdf/registry";
 import { limitRead } from "@/lib/rate-limit";
 import { requireAuth } from "@/lib/supabase/claims";
 
@@ -16,20 +15,28 @@ import { requireAuth } from "@/lib/supabase/claims";
 // registry with how many records each has. The page is its own guard (D41):
 // the tool's permission (ec.manage_org_structure, edit), asked on the server,
 // or a 404 (D62). Read per request (D64's option A), behind a read token.
+// PR 5c: each object has its own key (the registry's rbp_key), read at view or
+// edit; the page lists the objects the person can read, and is a 404 when
+// there is none.
 export const metadata: Metadata = { title: `${messages.adminCenter.tools["manage-data"].name} · ${messages.app.name}` };
-
-const TOOL = ADMIN_TOOLS.find((tool) => tool.id === "manage-data")!;
 
 export default async function ManageDataPage() {
   const claims = await requireAuth();
   if (!claims.tenantId) redirect("/login");
   const bizUser = await getCurrentUser();
   if (!bizUser) redirect("/login");
-  const { allowed } = await can(bizUser.id, TOOL.permission.key, TOOL.permission.action);
-  if (!allowed) notFound();
+  const readable = await Promise.all(
+    MDF_OBJECT_CODES.map(async (object) => {
+      const o = mdfObject(object);
+      const [view, edit] = await Promise.all([can(bizUser.id, o.rbpKey, "view"), can(bizUser.id, o.rbpKey, o.rbpAction)]);
+      return view.allowed || edit.allowed;
+    }),
+  );
+  const objects = MDF_OBJECT_CODES.filter((_, i) => readable[i]);
+  if (objects.length === 0) notFound();
   const p = messages.mdf.page;
   const limited = await limitRead();
-  const { counts, error } = limited ? { counts: {}, error: limited } : await loadMdfCounts(MDF_OBJECT_CODES);
+  const { counts, error } = limited ? { counts: {}, error: limited } : await loadMdfCounts(objects);
 
   return (
     <div className="space-y-6">
@@ -48,7 +55,7 @@ export default async function ManageDataPage() {
         <LoadError message={error} />
       ) : (
         <ul aria-label={p.objectsLabel} className="grid gap-4 sm:grid-cols-2">
-          {MDF_OBJECT_CODES.map((object) => {
+          {objects.map((object) => {
             const name = mdfObjectName(object).many;
             return (
               <li key={object}>

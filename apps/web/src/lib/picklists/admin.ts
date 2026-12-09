@@ -69,6 +69,10 @@ const GUARD_CODES = [
   "picklist.value_locked",
   "picklist.value_in_use",
   "picklist.es_mx_required",
+  // D66 (PR 5c): the guards that replaced the CHECK picklists_system_active, and the closed list's.
+  "picklist.system_status_platform_only",
+  "picklist.system_inactive",
+  "picklist.values_closed",
   // A frozen column or a platform-only row: the app never sends these, so they
   // mean a bug or a forged call. They read as a failed save, logged with the code.
   "picklist.identity_frozen",
@@ -76,6 +80,7 @@ const GUARD_CODES = [
   "picklist.label_identity_frozen",
   "picklist.system_platform_only",
   "picklist.locked_platform_only",
+  "picklist.closed_platform_only",
 ] as const;
 type GuardCode = (typeof GUARD_CODES)[number];
 
@@ -87,11 +92,15 @@ const GUARD_TEXT: Record<GuardCode, { text: string; field?: PicklistField }> = {
   "picklist.value_locked": { text: t["picklist.value_locked"] },
   "picklist.value_in_use": { text: t["picklist.value_in_use"] },
   "picklist.es_mx_required": { text: t.labelRequired, field: "labelEs" },
+  "picklist.system_status_platform_only": { text: t["picklist.system_active"] },
+  "picklist.system_inactive": { text: t["picklist.system_inactive"] },
+  "picklist.values_closed": { text: t["picklist.values_closed"] },
   "picklist.identity_frozen": { text: t.saveError },
   "picklist.value_identity_frozen": { text: t.saveError },
   "picklist.label_identity_frozen": { text: t.saveError },
   "picklist.system_platform_only": { text: t.saveError },
   "picklist.locked_platform_only": { text: t.saveError },
+  "picklist.closed_platform_only": { text: t.saveError },
 };
 
 /** The guard's own code in a raw query's error, or null. */
@@ -124,9 +133,7 @@ async function picklistError(event: string, error: unknown, duplicate: Duplicate
   if (guard === "picklist.value_in_use" && duplicate.inUse) return refused(`${event}.${guard}`, duplicate.inUse);
   if (guard) return refused(`${event}.${guard}`, GUARD_TEXT[guard].text, GUARD_TEXT[guard].field);
   const state = sqlState(error);
-  const text = errorText(error);
   if (state === "23505") return refused(`${event}.${state}`, duplicate.text, duplicate.field);
-  if (state === "23514" && /picklists_system_active/.test(text)) return refused(`${event}.${state}`, t["picklist.system_active"]);
   // A parent or value that is not there (a stale page, or another tenant's id).
   if (state === "23503") return refused(`${event}.${state}`, t.notFound);
   // The policy refused: admin.manage_picklists or AAL2 lost since the action checked them.
@@ -247,7 +254,8 @@ export function updatePicklist(scope: PicklistScope, input: UpdatePicklistInput)
       SELECT code, status, is_system FROM public.picklists WHERE id = ${input.picklistId}::uuid`;
     const row = current[0];
     if (!row) throw new PicklistRefusal(t.notFound);
-    if (row.is_system && input.status !== "active") throw new PicklistRefusal(t["picklist.system_active"]);
+    // D66 (PR 5c): a system picklist's status is the platform's, either way (picklist.system_status_platform_only).
+    if (row.is_system && input.status !== row.status) throw new PicklistRefusal(t["picklist.system_active"]);
     const before = await readLabels(tx, "picklist_labels", input.picklistId);
     const labels = await writeLabels(tx, "picklist_labels", scope.tenantId, input.picklistId, before, input.labels);
     let status: { old: PicklistStatus; new: PicklistStatus } | undefined;
