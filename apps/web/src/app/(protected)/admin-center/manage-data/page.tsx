@@ -3,11 +3,11 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { LoadError } from "@/components/ui/load-error";
 import { getCurrentUser } from "@/lib/auth/current-user";
-import { can } from "@/lib/authz/can";
 import { messages } from "@/lib/i18n/es-MX";
+import { mdfObjectsAccess } from "@/lib/mdf/access";
 import { loadMdfCounts } from "@/lib/mdf/admin-view";
 import { mdfObjectName } from "@/lib/mdf/labels";
-import { MDF_OBJECT_CODES, mdfObject } from "@/lib/mdf/registry";
+import { MDF_OBJECT_CODES } from "@/lib/mdf/registry";
 import { limitRead } from "@/lib/rate-limit";
 import { requireAuth } from "@/lib/supabase/claims";
 
@@ -25,14 +25,8 @@ export default async function ManageDataPage() {
   if (!claims.tenantId) redirect("/login");
   const bizUser = await getCurrentUser();
   if (!bizUser) redirect("/login");
-  const readable = await Promise.all(
-    MDF_OBJECT_CODES.map(async (object) => {
-      const o = mdfObject(object);
-      const [view, edit] = await Promise.all([can(bizUser.id, o.rbpKey, "view"), can(bizUser.id, o.rbpKey, o.rbpAction)]);
-      return view.allowed || edit.allowed;
-    }),
-  );
-  const objects = MDF_OBJECT_CODES.filter((_, i) => readable[i]);
+  const access = await mdfObjectsAccess(bizUser.id, MDF_OBJECT_CODES);
+  const objects = MDF_OBJECT_CODES.filter((object) => access.get(object)?.read);
   if (objects.length === 0) notFound();
   const p = messages.mdf.page;
   const limited = await limitRead();

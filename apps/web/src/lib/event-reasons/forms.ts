@@ -5,8 +5,8 @@
 // The database accepts in each EC table the reasons of more events than a
 // form offers (ec_event_reason_events(): HIRE, REHIRE and TERMINATION arrive
 // with Phase 14's forms); the Server Actions refuse a reason outside the
-// form's events (reasonRefusal, in the employee profile's actions), and the database refuses one outside the
-// table's (ec.event_not_allowed).
+// form's events (reasonRefusal, in the employee profile's actions), and the
+// database refuses one outside the table's (ec.event_not_allowed).
 
 /** The eight events, the closed values of ec_event. */
 export const EC_EVENTS = ["HIRE", "REHIRE", "JOB_CHANGE", "PROMOTION", "TRANSFER", "DATA_CHANGE", "PAY_CHANGE", "TERMINATION"] as const;
@@ -33,6 +33,6 @@ export function reasonsKey(form: EventReasonForm): `event_reason:${EventReasonFo
 }
 
 /** Whether a reason of `event` belongs in `form`. */
-export function eventFitsForm(form: EventReasonForm, event: string | null): boolean {
-  return event !== null && (EVENT_REASON_FORMS[form] as readonly string[]).includes(event);
+export function eventFitsForm(form: EventReasonForm, event: EcEvent | null): boolean {
+  return event !== null && (EVENT_REASON_FORMS[form] as readonly EcEvent[]).includes(event);
 }

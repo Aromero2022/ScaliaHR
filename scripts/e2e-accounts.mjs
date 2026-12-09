@@ -557,6 +557,25 @@ async function cleanupDemoWrites(db) {
         [DEMO_TENANT, userId, starts],
       );
     }
+    // D66 (PR 5c): the pay changes the reasons' e2e saves with its reason «E2E-…», undone the same way.
+    const { rows: pays } = await db.query(
+      `DELETE FROM public.ec_compensation WHERE tenant_id = $1 AND event_reason LIKE 'E2E-%'
+       RETURNING user_id, start_date::text AS start_date`,
+      [DEMO_TENANT],
+    );
+    const payByUser = new Map();
+    for (const pay of pays) payByUser.set(pay.user_id, [...(payByUser.get(pay.user_id) ?? []), pay.start_date]);
+    for (const [userId, starts] of payByUser) {
+      await db.query(
+        `UPDATE public.ec_compensation SET end_date = NULL
+         WHERE id = (SELECT id FROM public.ec_compensation
+                     WHERE tenant_id = $1 AND user_id = $2 AND end_date = ANY($3::date[])
+                     ORDER BY start_date DESC LIMIT 1)
+           AND NOT EXISTS (SELECT 1 FROM public.ec_compensation
+                           WHERE tenant_id = $1 AND user_id = $2 AND end_date IS NULL)`,
+        [DEMO_TENANT, userId, starts],
+      );
+    }
     const skills = await db.query("DELETE FROM public.employee_skills WHERE tenant_id = $1 AND skill_id = $2", [DEMO_TENANT, E2E_DEMO.skill.id]);
     await db.query("DELETE FROM public.skill_ontology WHERE tenant_id = $1 AND id = $2", [DEMO_TENANT, E2E_DEMO.skill.id]);
     const reasonRecord = "SELECT r.id FROM public.event_reasons r WHERE r.tenant_id = $1 AND r.code = $2";
@@ -567,13 +586,16 @@ async function cleanupDemoWrites(db) {
       `SELECT (SELECT count(*) FROM public.ec_job_information WHERE tenant_id = $1 AND (event_reason = $5 OR event_reason LIKE $2))::int AS jobs,
               (SELECT count(*) FROM public.skill_ontology WHERE id = $3)::int AS skills,
               (SELECT count(*) FROM public.ec_job_information j WHERE j.tenant_id = $1 AND j.user_id = $4 AND j.end_date IS NULL)::int AS current,
-              (SELECT count(*) FROM public.event_reasons WHERE tenant_id = $1 AND code = $5)::int AS reasons`,
-      [DEMO_TENANT, `${E2E_MARK}%`, E2E_DEMO.skill.id, E2E_DEMO.jobChangeEmployeeId, E2E_DEMO.reason.code],
+              (SELECT count(*) FROM public.event_reasons WHERE tenant_id = $1 AND code = $5)::int AS reasons,
+              (SELECT count(*) FROM public.ec_compensation WHERE tenant_id = $1 AND event_reason LIKE 'E2E-%')::int AS pays,
+              (SELECT count(*) FROM (SELECT DISTINCT c.user_id FROM public.ec_compensation c WHERE c.tenant_id = $1 AND c.user_id = ANY($6::uuid[])) u
+                WHERE NOT EXISTS (SELECT 1 FROM public.ec_compensation c WHERE c.tenant_id = $1 AND c.user_id = u.user_id AND c.end_date IS NULL))::int AS paysOpen`,
+      [DEMO_TENANT, `${E2E_MARK}%`, E2E_DEMO.skill.id, E2E_DEMO.jobChangeEmployeeId, E2E_DEMO.reason.code, [...payByUser.keys()]],
     );
-    if (left[0].jobs + left[0].skills + left[0].reasons > 0 || left[0].current !== 1) {
+    if (left[0].jobs + left[0].skills + left[0].reasons + left[0].pays + left[0].paysopen > 0 || left[0].current !== 1) {
       throw new Error(`demo-data cleanup left the data changed: ${JSON.stringify(left[0])}`);
     }
-    return { jobChanges: jobs.length, assessments: skills.rowCount };
+    return { jobChanges: jobs.length, payChanges: pays.length, assessments: skills.rowCount };
   } catch (error) {
     await db.query("ROLLBACK").catch(() => {});
     throw error;
@@ -745,25 +767,13 @@ async function setup([dbUrl, supabaseUrl, serviceKey, anonKey]) {
       [E2E_DEMO.skill.id, DEMO_TENANT, E2E_DEMO.skill.code, E2E_DEMO.skill.name],
     );
     // D65 (PR 4b): the event_reason value the job change chooses (active, valid from 1900), with its es-MX label.
-    // D66 (PR 5c): a record of «Motivo del evento» with the event JOB_CHANGE, which the job change form offers.
-    await db.query("BEGIN");
-    try {
-      const { rows: [reason] } = await db.query(
-        `INSERT INTO public.event_reasons (tenant_id, code, name, event, effective_start)
-         VALUES ($1, $2, $3, 'JOB_CHANGE', DATE '1900-01-01')
-         RETURNING id`,
-        [DEMO_TENANT, E2E_DEMO.reason.code, E2E_DEMO.reason.label],
-      );
-      await db.query("INSERT INTO public.event_reason_labels (tenant_id, record_id, locale, label) VALUES ($1, $2, 'es-MX', $3)", [
-        DEMO_TENANT,
-        reason.id,
-        E2E_DEMO.reason.label,
-      ]);
-      await db.query("COMMIT");
-    } catch (error) {
-      await db.query("ROLLBACK");
-      throw error;
-    }
+    // D66 (PR 5c): a record of «Motivo del evento» with the event JOB_CHANGE, which the job change form offers;
+    // the foundation contract's name trigger writes its es-MX label from name.
+    await db.query(
+      `INSERT INTO public.event_reasons (tenant_id, code, name, event, effective_start)
+       VALUES ($1, $2, $3, 'JOB_CHANGE', DATE '1900-01-01')`,
+      [DEMO_TENANT, E2E_DEMO.reason.code, E2E_DEMO.reason.label],
+    );
     const demo = {
       jobChangeEmployeeId: E2E_DEMO.jobChangeEmployeeId,
       reason: E2E_DEMO.reason.label,
@@ -885,7 +895,7 @@ async function main() {
     try {
       const done = await cleanup(db);
       console.log(
-        `e2e cleanup: deleted ${done.accounts} accounts and ${done.factors} MFA factors; undid ${done.jobChanges} job changes and ${done.assessments} assessments on demo data; removed ${done.inboxWorkflows} inbox workflow(s), ${done.configWorkflows} Admin Center workflow version(s), ${done.noticeRows} e2e notice(s), ${done.preferenceRows} notice preference(s), ${done.adminMemberships} admin group membership(s), ${done.roles} e2e role(s), ${done.picklists} e2e picklist(s) and ${done.orgRecords} e2e organization record(s)`,
+        `e2e cleanup: deleted ${done.accounts} accounts and ${done.factors} MFA factors; undid ${done.jobChanges} job changes, ${done.payChanges} pay changes and ${done.assessments} assessments on demo data; removed ${done.inboxWorkflows} inbox workflow(s), ${done.configWorkflows} Admin Center workflow version(s), ${done.noticeRows} e2e notice(s), ${done.preferenceRows} notice preference(s), ${done.adminMemberships} admin group membership(s), ${done.roles} e2e role(s), ${done.picklists} e2e picklist(s) and ${done.orgRecords} e2e organization record(s)`,
       );
     } finally {
       await db.end();

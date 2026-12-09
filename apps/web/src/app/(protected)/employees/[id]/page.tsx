@@ -17,7 +17,7 @@ import { safeError } from "@/lib/errors/safe-error";
 import { firstError, queryErrorMessage } from "@/lib/errors/query-error";
 import { JOB_INFORMATION_SELECT, jobOrganization } from "@/lib/employees/job-information";
 import { getPicklistLabeler } from "@/lib/picklists/read";
-import { getEventReasons } from "@/lib/event-reasons/read";
+import { getEventReasonLabeler } from "@/lib/event-reasons/read";
 import { EC_PICKLIST_CODES, nationalityLabel } from "@/lib/picklists/form";
 import { picklistOf, type BoundColumn, type BoundTable } from "@/lib/picklists/bindings";
 import { z } from "zod";
@@ -140,7 +140,7 @@ export default async function EmployeeDetailPage({
     // D65 (PR 4b): the labels of the stored codes, one read for every picklist field of the page.
     getPicklistLabeler(EC_PICKLIST_CODES),
     // D66 (PR 5c): the reasons' labels (object «Motivo del evento»), whatever their status.
-    getEventReasons(),
+    getEventReasonLabeler(),
   ]);
 
   // A stored code shows its label whatever its status; an unknown code (or one the read could not label) as it is.

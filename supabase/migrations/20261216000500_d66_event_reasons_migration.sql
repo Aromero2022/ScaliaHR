@@ -100,7 +100,20 @@ DECLARE
   v_active   integer;
   v_seeded   integer;
   v_absorbed integer;
+  v_demoted  jsonb;
+  v_sys_off  jsonb;
 BEGIN
+  -- What the audit names: the tenant's active values that come over inactive
+  -- (not system values), and the system values the tenant had turned off.
+  SELECT coalesce(jsonb_agg(v.external_code ORDER BY v.external_code) FILTER (WHERE s.code IS NULL), '[]'::jsonb),
+         coalesce(jsonb_agg(v.external_code ORDER BY v.external_code) FILTER (WHERE s.code IS NOT NULL), '[]'::jsonb)
+  INTO v_demoted, v_sys_off
+  FROM public.picklists p
+  JOIN public.picklist_values v ON v.tenant_id = p.tenant_id AND v.picklist_id = p.id
+  LEFT JOIN public.event_reasons_system() s ON s.code = v.external_code
+  WHERE p.tenant_id = p_tenant_id AND p.code = 'event_reason'
+    AND ((s.code IS NULL AND v.status = 'active') OR (s.code IS NOT NULL AND v.status <> 'active'));
+
   INSERT INTO public.event_reasons (tenant_id, code, name, event, status, effective_start, effective_end)
   SELECT v.tenant_id, v.external_code, coalesce(es.label, v.external_code), s.event,
          CASE WHEN s.code IS NULL THEN 'inactive' ELSE v.status END,
@@ -130,7 +143,9 @@ BEGIN
   PERFORM public.platform_write_audit_log(
     p_tenant_id, 'EVENT_REASONS_MIGRATED', 'event_reasons', NULL,
     jsonb_build_object('from_picklist', v_copied, 'system_added', v_seeded,
-                       'absorbed_from_records', v_absorbed, 'active', v_active));
+                       'absorbed_from_records', v_absorbed, 'active', v_active,
+                       'deactivated', jsonb_array_length(v_demoted), 'deactivated_codes', v_demoted,
+                       'system_inactive_codes', v_sys_off));
 END;
 $$;
 
@@ -144,7 +159,7 @@ COMMENT ON FUNCTION public.event_reasons_seed_system(uuid) IS
 COMMENT ON FUNCTION public.event_reasons_absorb_legacy(uuid) IS
   'D66 (PR 5c): each distinct event_reason code an EC record stores that is not a reason becomes an inactive reason without an event (name = the code); stored rows are not touched; idempotent; platform only.';
 COMMENT ON FUNCTION public.event_reasons_migrate_tenant(uuid) IS
-  'D66 (PR 5c): moves a tenant''s event_reason picklist values to the object event_reason, adds the system reasons and absorbs stored codes, and writes one platform audit entry; platform only.';
+  'D66 (PR 5c): moves a tenant''s event_reason picklist values to the object event_reason, adds the system reasons and absorbs stored codes, and writes one platform audit entry (with the codes that came over inactive); runs once per tenant (a second run writes a second entry, which the migration''s check refuses); platform only.';
 
 -- ─── 3. Every tenant, then the picklist turns off ───────────────────────────
 
@@ -199,6 +214,10 @@ BEGIN
   WHERE (SELECT count(*) FROM public.event_reasons r
           JOIN public.event_reasons_system() s ON s.code = r.code
          WHERE r.tenant_id = t.id) <> 7
+     -- A system reason has its event; its status is the tenant's (kept from the picklist).
+     OR EXISTS (SELECT 1 FROM public.event_reasons r
+                JOIN public.event_reasons_system() s ON s.code = r.code
+                WHERE r.tenant_id = t.id AND r.event IS DISTINCT FROM s.event)
      OR EXISTS (SELECT 1 FROM public.picklists p
                 WHERE p.tenant_id = t.id AND p.code = 'event_reason' AND p.status <> 'inactive')
      OR (SELECT count(*) FROM public.audit_logs a

@@ -4,6 +4,7 @@ import { ADMIN_TOOLS } from "@/lib/admin-center/tools";
 import { CurrentUserUnavailable, getCurrentUser } from "@/lib/auth/current-user";
 import { can } from "@/lib/authz/can";
 import { safeError } from "@/lib/errors/safe-error";
+import { mdfObjectAccess } from "@/lib/mdf/access";
 import { exportRecords } from "@/lib/mdf/admin";
 import { MDF_OBJECT_CODES, mdfObject } from "@/lib/mdf/registry";
 import { limitApi } from "@/lib/rate-limit";
@@ -62,13 +63,12 @@ export async function GET(request: Request): Promise<Response> {
     if (!me || !TOOL) return NOT_FOUND();
 
     const o = mdfObject(object);
-    const [access, view, edit, modules] = await Promise.all([
+    const [access, records, modules] = await Promise.all([
       can(me.id, "admin_center.access", "view"),
-      can(me.id, o.rbpKey, "view"),
-      can(me.id, o.rbpKey, o.rbpAction),
+      mdfObjectAccess(me.id, object),
       activeAdminModules(claims.tenantId),
     ]);
-    if (!access.allowed || !(view.allowed || edit.allowed) || !modules.has(TOOL.module)) return NOT_FOUND();
+    if (!access.allowed || !records.read || !modules.has(TOOL.module)) return NOT_FOUND();
 
     const exported = await exportRecords({ userId: claims.userId, tenantId: claims.tenantId }, object);
     return new Response(exported.csv, {

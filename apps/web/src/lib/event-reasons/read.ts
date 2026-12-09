@@ -1,13 +1,17 @@
 // D66 (Phase 11 PR 5c): reading the tenant's event reasons (object
 // «Motivo del evento»), per request (D64's option A): no cache between
 // requests, React's cache() within one. Every member of the tenant reads them
-// (RLS); one PostgREST request and one indexed query.
+// (RLS); one PostgREST request and one indexed query per read.
 //
-// Two answers from the same read, as the picklists' (lib/picklists/read.ts):
-// what each EC form offers (the active reasons of the form's events, with
-// their validity, so the form offers those valid on the date the person
-// chose) and the label of a stored code whatever its status (an unknown code
-// as it is).
+// Two reads, as the picklists' two answers (lib/picklists/read.ts):
+// - what each EC form offers (getOfferedEventReasons): only the active
+//   reasons of the forms' events, with their validity, so the form offers
+//   those valid on the date the person chose;
+// - the label of a stored code whatever its status (getEventReasonLabeler),
+//   for the profile; an unknown code as it is.
+// PostgREST returns at most ROW_CAP rows (max_rows): a read that fills it may
+// have lost rows, so it is an error (logged, with the request id), never a
+// silently shorter list.
 import "server-only";
 import { cache } from "react";
 import { z } from "zod";
@@ -15,14 +19,14 @@ import { queryErrorMessage } from "@/lib/errors/query-error";
 import { labelIn, PICKLIST_LOCALES, toPicklistLocale, type Labels } from "@/lib/picklists/model";
 import type { FormPicklists } from "@/lib/picklists/form";
 import { createClient } from "@/lib/supabase/server";
-import { EVENT_REASON_FORMS, eventFitsForm, reasonsKey, type EventReasonForm } from "./forms";
+import { EC_EVENTS, EVENT_REASON_FORMS, eventFitsForm, reasonsKey, type EcEvent, type EventReasonForm } from "./forms";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const reasonRow = z.object({
   code: z.string(),
   name: z.string(),
-  event: z.string().nullable(),
+  event: z.enum(EC_EVENTS).nullable(),
   status: z.enum(["active", "inactive"]),
   effective_start: z.string().regex(DATE),
   effective_end: z.string().regex(DATE).nullable(),
@@ -31,7 +35,7 @@ const reasonRow = z.object({
 
 export interface EventReason {
   code: string;
-  event: string | null;
+  event: EcEvent | null;
   status: "active" | "inactive";
   effectiveStart: string;
   effectiveEnd: string | null;
@@ -44,18 +48,31 @@ interface ReasonsRead {
   error: string | null;
 }
 
-const readReasons = cache(async (): Promise<ReasonsRead> => {
+/** PostgREST's max_rows (supabase/config.toml, [api]; 1000 by default). */
+const ROW_CAP = 1000;
+
+/** The events some form offers: the offered read asks for these only. */
+const FORM_EVENTS: EcEvent[] = [...new Set(Object.values(EVENT_REASON_FORMS).flat())];
+
+type ReasonsScope = "offered" | "all";
+
+const readReasons = cache(async (scope: ReasonsScope): Promise<ReasonsRead> => {
   const supabase = await createClient();
-  const { data, error } = await supabase
+  let query = supabase
     .from("event_reasons")
-    .select("code, name, event, status, effective_start, effective_end, event_reason_labels(locale, label)")
-    .order("code");
-  if (error) return { reasons: [], error: await queryErrorMessage("event_reasons.read", error) };
+    .select("code, name, event, status, effective_start, effective_end, event_reason_labels(locale, label)");
+  if (scope === "offered") query = query.eq("status", "active").in("event", FORM_EVENTS);
+  const { data, error } = await query.order("code");
+  if (error) return { reasons: [], error: await queryErrorMessage(`event_reasons.read_${scope}`, error) };
+  if ((data?.length ?? 0) >= ROW_CAP) {
+    const truncated = new Error(`${data?.length} rows: the cap may have cut the list`);
+    return { reasons: [], error: await queryErrorMessage(`event_reasons.read_${scope}_truncated`, truncated) };
+  }
   let rows: z.infer<typeof reasonRow>[];
   try {
     rows = z.array(reasonRow).parse(data);
   } catch (parseError) {
-    return { reasons: [], error: await queryErrorMessage("event_reasons.read_shape", parseError) };
+    return { reasons: [], error: await queryErrorMessage(`event_reasons.read_${scope}_shape`, parseError) };
   }
   return {
     reasons: rows.map((r) => {
@@ -71,18 +88,15 @@ const readReasons = cache(async (): Promise<ReasonsRead> => {
   };
 });
 
-export interface EventReasonsRead {
+export interface OfferedEventReasons {
   /** By reasonsKey(form): the active reasons of the form's events, with their validity, by label. */
   values: FormPicklists;
-  /** The label of any stored reason code, whatever its status; an unknown code as it is. */
-  label: (code: string) => string;
   error: string | null;
 }
 
-export async function getEventReasons(locale?: string | null): Promise<EventReasonsRead> {
-  const { reasons, error } = await readReasons();
+export async function getOfferedEventReasons(locale?: string | null): Promise<OfferedEventReasons> {
+  const { reasons, error } = await readReasons("offered");
   const loc = toPicklistLocale(locale);
-  const byCode = new Map(reasons.map((r) => [r.code, r]));
   const values: FormPicklists = {};
   for (const form of Object.keys(EVENT_REASON_FORMS) as EventReasonForm[]) {
     values[reasonsKey(form)] = reasons
@@ -90,9 +104,22 @@ export async function getEventReasons(locale?: string | null): Promise<EventReas
       .map((r) => ({ code: r.code, label: labelIn(r.labels, loc, r.code), start: r.effectiveStart, end: r.effectiveEnd }))
       .sort((a, b) => a.label.localeCompare(b.label, "es-MX") || a.code.localeCompare(b.code));
   }
+  return { values, error };
+}
+
+export interface EventReasonLabeler {
+  /** The label of any stored reason code, whatever its status; an unknown code as it is. */
+  label: (code: string) => string;
+  error: string | null;
+}
+
+export async function getEventReasonLabeler(locale?: string | null): Promise<EventReasonLabeler> {
+  const { reasons, error } = await readReasons("all");
+  const loc = toPicklistLocale(locale);
+  const byCode = new Map(reasons.map((r) => [r.code, r]));
   const label = (code: string) => {
     const reason = byCode.get(code);
     return reason ? labelIn(reason.labels, loc, code) : code;
   };
-  return { values, label, error };
+  return { label, error };
 }

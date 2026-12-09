@@ -79,6 +79,8 @@ const GUARD_CODES = [
   "mdf.parent_cycle",
   "mdf.timezone_invalid",
   "picklist.code_not_offered",
+  // D66 (PR 5c): a reason that a current EC record stores keeps an event that record's table records.
+  "ec.event_in_use",
   // A frozen code or label key: the app never sends these, so they mean a bug or a forged call (a failed save, logged with the code).
   "mdf.identity_frozen",
   "mdf.label_identity_frozen",
@@ -124,6 +126,8 @@ async function mdfError(event: string, object: MdfObjectCode, error: unknown): P
         return refused(logged, t["mdf.parent_cycle"], "fields.parent");
       case "mdf.timezone_invalid":
         return refused(logged, t["mdf.timezone_invalid"], fieldOf(object, guard.detail || "timezone"));
+      case "ec.event_in_use":
+        return refused(logged, t["ec.event_in_use"], fieldOf(object, "event"));
       default:
         return refused(logged, t.saveError);
     }

@@ -15,8 +15,8 @@ import { toFieldErrors } from "@/lib/validations/field-errors";
 import { getFormPicklists } from "@/lib/picklists/read";
 import { EC_PICKLIST_CODES, nationalityLabel, type CurrentCode, type FormPicklists } from "@/lib/picklists/form";
 import { ecFieldOfColumn, picklistOf, type BoundColumn, type EcPicklistField } from "@/lib/picklists/bindings";
-import { eventFitsForm, type EventReasonForm } from "@/lib/event-reasons/forms";
-import { getEventReasons } from "@/lib/event-reasons/read";
+import { EC_EVENTS, eventFitsForm, type EventReasonForm } from "@/lib/event-reasons/forms";
+import { getOfferedEventReasons } from "@/lib/event-reasons/read";
 
 // D46: guid, not uuid. The seed's ids (e0000000-…, 5c000000-…, aa100000-…) are
 // not RFC 4122, and z.uuid() refused them, so nothing could be saved on demo data.
@@ -49,9 +49,10 @@ function refusedPicklistField(error: { message?: string; details?: string | null
  * not active or valid on the record's date (mdf.reference_not_valid on
  * event_reason). Null for any other error.
  */
-function refusedReason(error: { message?: string; details?: string | null }): string | null {
+function refusedReason(error: { message?: string; hint?: string | null }): string | null {
   if (error.message === "ec.event_not_allowed") return messages.eventReasons.notForThisChange;
-  if (error.message === "mdf.reference_not_valid" && error.details === "event_reason") return messages.eventReasons.notCurrent;
+  // HINT names the object the code points at (DETAIL the column).
+  if (error.message === "mdf.reference_not_valid" && error.hint === "event_reason") return messages.eventReasons.notCurrent;
   return null;
 }
 
@@ -67,16 +68,16 @@ function refusedReason(error: { message?: string; details?: string | null }): st
  * Whether it is active and valid on the date is the database's check
  * (mdf.reference_not_valid, refusedReason).
  */
-type ReasonCheck = null | { refused: string; failed?: never } | { failed: string; refused?: never };
-const ReasonRow = z.object({ event: z.string().nullable() }).nullable();
+type ReasonCheck = null | { kind: "refused"; message: string } | { kind: "failed"; message: string };
+const ReasonRow = z.object({ event: z.enum(EC_EVENTS).nullable() }).nullable();
 
 async function reasonRefusal(supabase: Awaited<ReturnType<typeof createClient>>, form: EventReasonForm, code: string): Promise<ReasonCheck> {
   const { data, error } = await supabase.from("event_reasons").select("event").eq("code", code).maybeSingle();
-  if (error) return { failed: await safeError(`ec.${form}.reason`, error) };
+  if (error) return { kind: "failed", message: await safeError(`ec.${form}.reason`, error) };
   const row = ReasonRow.safeParse(data);
-  if (!row.success) return { failed: await safeError(`ec.${form}.reason_shape`, row.error) };
-  if (!row.data) return { refused: messages.eventReasons.notCurrent };
-  return eventFitsForm(form, row.data.event) ? null : { refused: messages.eventReasons.notForThisChange };
+  if (!row.success) return { kind: "failed", message: await safeError(`ec.${form}.reason_shape`, row.error) };
+  if (!row.data) return { kind: "refused", message: messages.eventReasons.notCurrent };
+  return eventFitsForm(form, row.data.event) ? null : { kind: "refused", message: messages.eventReasons.notForThisChange };
 }
 
 // Typed by the bindings: a column bound in a migration (and generated) does not compile until it has its label here.
@@ -92,7 +93,8 @@ const PICKLIST_FIELD_LABEL: Record<EcPicklistField, string> = {
 
 type ActionResult<T = unknown> =
   | { success: true; data: T }
-  | { success: false; error: string };
+  // D66 (PR 5c): field names the form field the refusal belongs to (the reason).
+  | { success: false; error: string; field?: "eventReason" };
 
 /** The actor of the action, or the message to return (D45: a failed read is not "No autenticado"). */
 async function getActorContext() {
@@ -185,7 +187,7 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
     supabase.from("ec_personal_information").select("gender, marital_status, nationality, country").eq("user_id", employeeId).is("end_date", null).maybeSingle(),
     supabase.from("ec_compensation").select("currency, pay_group").eq("user_id", employeeId).is("end_date", null).maybeSingle(),
     getFormPicklists(EC_PICKLIST_CODES),
-    getEventReasons(),
+    getOfferedEventReasons(),
   ]);
 
   const error = firstError(posRes.error, deptRes.error, jcRes.error, mgrRes.error, locRes.error, empRes.error, personalRes.error, compRes.error);
@@ -267,7 +269,8 @@ export async function createJobChange(
 
   const { userId, startDate, eventReason, jobTitle, ...optionalFields } = parsed.data;
   const reasonCheck = await reasonRefusal(ctx.supabase, "job", eventReason);
-  if (reasonCheck) return { success: false, error: reasonCheck.refused ?? reasonCheck.failed };
+  if (reasonCheck?.kind === "failed") return { success: false, error: reasonCheck.message };
+  if (reasonCheck) return { success: false, error: reasonCheck.message, field: "eventReason" };
 
   const recordData: Record<string, unknown> = { job_title: jobTitle, event_reason: eventReason };
   if (optionalFields.positionId) recordData.position_id = optionalFields.positionId;
@@ -285,7 +288,7 @@ export async function createJobChange(
 
   if (error) {
     const reason = refusedReason(error);
-    if (reason) return { success: false, error: reason };
+    if (reason) return { success: false, error: reason, field: "eventReason" };
     const field = refusedPicklistField(error);
     if (field) return { success: false, error: pf.notOfferedIn(PICKLIST_FIELD_LABEL[field]) };
     if (isReferenceRefusal(error)) return { success: false, error: await safeError("ec.job_change.reference", error, messages.mdf.referenceNotCurrent) };
@@ -339,7 +342,8 @@ export async function createCompensationChange(
 
   const { userId, startDate, baseSalary, currency, payFrequency, bonusTargetPct, payGroup, eventReason } = parsed.data;
   const reasonCheck = await reasonRefusal(ctx.supabase, "compensation", eventReason);
-  if (reasonCheck) return { success: false, error: reasonCheck.refused ?? reasonCheck.failed };
+  if (reasonCheck?.kind === "failed") return { success: false, error: reasonCheck.message };
+  if (reasonCheck) return { success: false, error: reasonCheck.message, field: "eventReason" };
 
   const recordData: Record<string, unknown> = {
     base_salary: baseSalary,
@@ -359,7 +363,7 @@ export async function createCompensationChange(
 
   if (error) {
     const reason = refusedReason(error);
-    if (reason) return { success: false, error: reason };
+    if (reason) return { success: false, error: reason, field: "eventReason" };
     const field = refusedPicklistField(error);
     if (field) return { success: false, error: pf.notOfferedIn(PICKLIST_FIELD_LABEL[field]) };
     return { success: false, error: await safeError("ec.comp_change", error) };
@@ -440,8 +444,8 @@ export async function createPersonalInfoChange(
 
   const { userId, startDate, eventReason, ...fields } = parsed.data;
   const reasonCheck = await reasonRefusal(ctx.supabase, "personal", eventReason);
-  if (reasonCheck?.failed) return { success: false, error: reasonCheck.failed };
-  if (reasonCheck) return { success: false, error: personalForm.fixFields, fieldErrors: { eventReason: reasonCheck.refused } };
+  if (reasonCheck?.kind === "failed") return { success: false, error: reasonCheck.message };
+  if (reasonCheck) return { success: false, error: personalForm.fixFields, fieldErrors: { eventReason: reasonCheck.message } };
 
   const recordData: Record<string, unknown> = {
     first_name: fields.firstName,

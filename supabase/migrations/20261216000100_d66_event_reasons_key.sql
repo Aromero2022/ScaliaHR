@@ -1,7 +1,7 @@
 -- D66 (Phase 11 PR 5c, decision 9 of section (c)): the key
 -- ec.manage_event_reasons («Motivos del evento»), levels view and edit,
 -- category admin, module ec and requires_admin_center. Writing the reasons asks
--- edit (20261216000400's policies); listing which are in use asks view or
+-- edit (the rbp_insert and rbp_update policies of event_reasons); listing which are in use asks view or
 -- edit. The key counts in RBP safeguard 4 (requires_admin_center).
 --
 -- Nobody loses access: until now the reasons were the values of the system

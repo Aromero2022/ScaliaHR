@@ -1,7 +1,7 @@
 "use client";
 
 import { fullReload } from "@/lib/navigation/full-reload";
-import { useState, useTransition } from "react";
+import { useEffect, useId, useRef, useState, useTransition, type Ref } from "react";
 import { Dialog } from "@/components/ui/dialog";
 import { PersonalInfoSteps } from "@/components/personal-info-steps";
 import {
@@ -99,17 +99,30 @@ function ActionForm({
   };
   // What the person picked in each list, kept listed if a new date leaves it out (choicesOn).
   const [chosen, setChosen] = useState<Record<string, string>>({});
-  const list = (name: string, label: string, picklist: string, selected?: CurrentCode, extra: { required?: boolean; defaultCode?: string } = {}) => (
-    <PicklistSelect
-      name={name}
-      label={label}
-      choices={choicesOn(picklists[picklist], date, selected, chosen[name])}
-      required={extra.required}
-      defaultValue={selected?.code ?? extra.defaultCode}
-      onChange={(code) => setChosen((prev) => ({ ...prev, [name]: code }))}
-    />
-  );
-  const [feedback, setFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ ok: boolean; msg: string; field?: "eventReason" } | null>(null);
+  // D66 (PR 5c): a refused reason is the field's error; the field takes the focus, the alert says to check it.
+  const reasonRef = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    if (feedback?.field === "eventReason") reasonRef.current?.focus();
+  }, [feedback]);
+  const list = (name: string, label: string, picklist: string, selected?: CurrentCode, extra: { required?: boolean; defaultCode?: string } = {}) => {
+    const reason = name === "eventReason";
+    const choices = choicesOn(picklists[picklist], date, selected, chosen[name]);
+    return (
+      <PicklistSelect
+        name={name}
+        label={label}
+        choices={choices}
+        required={extra.required}
+        defaultValue={selected?.code ?? extra.defaultCode}
+        onChange={(code) => setChosen((prev) => ({ ...prev, [name]: code }))}
+        // An empty reason list cannot be sent: the field says why (D66, PR 5c).
+        hint={reason && choices.length === 0 ? messages.eventReasons.noneOffered : undefined}
+        error={reason && feedback?.field === "eventReason" ? feedback.msg : undefined}
+        selectRef={reason ? reasonRef : undefined}
+      />
+    );
+  };
 
   async function handleJobSubmit(form: FormData) {
     if (loadError) return;
@@ -132,7 +145,7 @@ function ActionForm({
         // message is said once it has loaded (fullReload), not torn down by the reload.
         fullReload("Cambio de puesto registrado");
       } else {
-        setFeedback({ ok: false, msg: result.error });
+        setFeedback({ ok: false, msg: result.error, field: result.field });
       }
     });
   }
@@ -157,7 +170,7 @@ function ActionForm({
         // message is said once it has loaded (fullReload), not torn down by the reload.
         fullReload("Cambio de compensación registrado");
       } else {
-        setFeedback({ ok: false, msg: result.error });
+        setFeedback({ ok: false, msg: result.error, field: result.field });
       }
     });
   }
@@ -175,7 +188,7 @@ function ActionForm({
       {action !== "personal" && (
         <>
           <div role="alert" className={feedback && !feedback.ok ? "mb-4 rounded-lg border border-danger-line bg-danger-subtle px-4 py-2 text-sm text-danger-fg" : undefined}>
-            {feedback && !feedback.ok ? feedback.msg : null}
+            {feedback && !feedback.ok ? (feedback.field ? messages.personalInfoForm.fixFields : feedback.msg) : null}
           </div>
           <div role="status" className={feedback?.ok ? "mb-4 rounded-lg border border-success-line bg-success-subtle px-4 py-2 text-sm text-success-fg" : undefined}>
             {feedback?.ok ? feedback.msg : null}
@@ -315,6 +328,9 @@ function PicklistSelect({
   required,
   defaultValue,
   onChange,
+  hint,
+  error,
+  selectRef,
 }: {
   name: string;
   label: string;
@@ -322,7 +338,12 @@ function PicklistSelect({
   required?: boolean;
   defaultValue?: string;
   onChange: (code: string) => void;
+  hint?: string;
+  error?: string;
+  selectRef?: Ref<HTMLSelectElement>;
 }) {
+  const id = useId();
+  const describedBy = [hint ? `${id}-hint` : null, error ? `${id}-error` : null].filter(Boolean).join(" ") || undefined;
   return (
     <label className="block">
       <span className="mb-1 block text-xs font-medium uppercase tracking-wider text-fg-subtle">
@@ -336,11 +357,14 @@ function PicklistSelect({
         )}
       </span>
       <select
+        ref={selectRef}
         name={name}
         required={required}
         defaultValue={defaultValue ?? ""}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded-lg border border-control bg-surface-raised px-3 py-2 text-sm text-fg focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus"
+        aria-describedby={describedBy}
+        aria-invalid={error ? true : undefined}
+        className="w-full rounded-lg border border-control bg-surface-raised px-3 py-2 text-sm text-fg focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus aria-invalid:border-danger"
       >
         <option value="">{messages.picklistFields.choose}</option>
         {choices.map((c) => (
@@ -349,6 +373,16 @@ function PicklistSelect({
           </option>
         ))}
       </select>
+      {hint && (
+        <span id={`${id}-hint`} className="mt-1 block text-xs text-fg-subtle">
+          {hint}
+        </span>
+      )}
+      {error && (
+        <span id={`${id}-error`} className="mt-1 block text-xs text-danger-fg">
+          {error}
+        </span>
+      )}
     </label>
   );
 }

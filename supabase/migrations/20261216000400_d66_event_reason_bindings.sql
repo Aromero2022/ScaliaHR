@@ -89,8 +89,8 @@ AS $$
     ('ec_personal_information', 'DATA_CHANGE')
 $$;
 
+-- Only the SECURITY DEFINER triggers below read it; no role calls it.
 REVOKE ALL ON FUNCTION public.ec_event_reason_events() FROM PUBLIC, anon, authenticated, service_role, prisma_app;
-GRANT EXECUTE ON FUNCTION public.ec_event_reason_events() TO authenticated, prisma_app;
 
 COMMENT ON FUNCTION public.ec_event_reason_events() IS
   'D66 (PR 5c, decision 10): the ec_event values whose reasons each EC table accepts in event_reason.';
@@ -286,6 +286,10 @@ BEGIN
                    v_obj.code_column, v_obj.table_name)
     INTO v_code
     USING p_tenant_id, p_id;
+    -- No such record in the tenant: nothing can store its code.
+    IF v_code IS NULL THEN
+      RETURN false;
+    END IF;
     FOR c IN
       SELECT f.table_name, f.column_name
       FROM public.picklist_field_bindings() f
@@ -364,3 +368,56 @@ GRANT EXECUTE ON FUNCTION public.mdf_records_in_use(text) TO authenticated, pris
 
 COMMENT ON FUNCTION public.mdf_records_in_use(text) IS
   'D66 (PR 5b, 5c): the active records of a foundation object of the caller''s tenant that are in use (by id or by code); holders of the object''s key at view or edit only.';
+
+-- ─── 4. The event of a reason in use ────────────────────────────────────────
+-- Decision 10 holds for the stored data too: a reason that a current EC
+-- record stores keeps an event that record's table records. Changing it to
+-- one the table does not record is refused (23514 ec.event_in_use, DETAIL the
+-- table, HINT the new event); a superseded record does not block. The EC
+-- writer's FOR SHARE on the reason (picklist_codes_check) and this update's
+-- row lock serialize the two.
+CREATE FUNCTION public.event_reasons_event_guard()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  c     record;
+  v_hit boolean;
+BEGIN
+  IF NEW.event IS NOT DISTINCT FROM OLD.event THEN
+    RETURN NEW;
+  END IF;
+  FOR c IN
+    SELECT f.table_name, f.column_name
+    FROM public.picklist_field_bindings() f
+    WHERE f.target_kind = 'object' AND f.object_code = 'event_reason'
+      AND NOT EXISTS (SELECT 1 FROM public.ec_event_reason_events() e
+                      WHERE e.table_name = f.table_name AND e.event = NEW.event)
+  LOOP
+    EXECUTE format(
+      'SELECT EXISTS (SELECT 1 FROM public.%I r WHERE r.tenant_id = $1 AND r.%I = $2 AND %s)',
+      c.table_name, c.column_name, public.picklist_binding_current_sql(c.table_name))
+    INTO v_hit
+    USING NEW.tenant_id, NEW.code;
+    IF v_hit THEN
+      RAISE EXCEPTION USING
+        ERRCODE = '23514',
+        MESSAGE = 'ec.event_in_use',
+        DETAIL  = c.table_name,
+        HINT    = coalesce(NEW.event, '');
+    END IF;
+  END LOOP;
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.event_reasons_event_guard() FROM PUBLIC, anon, authenticated, service_role, prisma_app;
+
+COMMENT ON FUNCTION public.event_reasons_event_guard() IS
+  'D66 (PR 5c, decision 10): refuses changing the event of a reason that a current EC record stores to one that record''s table does not record (23514 ec.event_in_use).';
+
+CREATE TRIGGER event_reasons_event_guard
+  BEFORE UPDATE OF event ON public.event_reasons
+  FOR EACH ROW EXECUTE FUNCTION public.event_reasons_event_guard();

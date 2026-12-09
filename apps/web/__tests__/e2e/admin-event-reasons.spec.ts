@@ -1,9 +1,10 @@
 // D66 (Phase 11, PR 5c): «Motivo del evento», end to end, with the keyboard.
 // The administrator opens the object in «Gestionar datos», sees the system's
-// reasons (one in use cannot be deactivated: the Dialog says why and its
-// button is off), creates a reason of the event «Cambio de sueldo», and the
-// employee's forms offer it where its event belongs: the pay change, never the
-// job change nor the personal data. The export is the object's CSV. The
+// reasons and the seed's legacy texts inactive, creates a reason of the event
+// «Cambio de sueldo», and the employee's forms offer it where its event
+// belongs: the pay change, never the job change nor the personal data. A pay
+// change with it puts it in use, and then it cannot be deactivated (the
+// Dialog says why and its button is off). The export is the object's CSV. The
 // employee, who has no key, does not reach the page. axe on every state;
 // screenshots in captures/motivos-del-evento at 360, 768 and 1280 px, light
 // and dark. What the test creates carries the run's code «E2E-…», which
@@ -19,6 +20,8 @@ const HUB = "/admin-center/manage-data";
 const REASONS = "/admin-center/manage-data/event_reason";
 // Carmen Reyes (e17): her forms are opened and closed, nothing is saved.
 const PROFILE = "/employees/e0000000-0000-0000-0000-000000000017";
+// e24, whom no other spec reads: a pay change with the run's reason puts it in use; scripts/e2e-accounts.mjs undoes it.
+const PAY_PROFILE = "/employees/e0000000-0000-0000-0000-000000000024";
 const RUN = Date.now().toString(36).toUpperCase();
 const CODE = `E2E-${RUN}`;
 const NAME = `Motivo e2e ${RUN}`;
@@ -37,11 +40,17 @@ async function press(page: Page, name: string) {
 }
 
 const table = (page: Page) => page.getByRole("table", { name: "Motivos del evento" });
-const row = (page: Page, name: string) => table(page).getByRole("row").filter({ has: page.getByRole("link", { name: `Abrir ${name}`, exact: true }) });
+// By name and code: a legacy text absorbed inactive may carry a system reason's name (decision 9).
+const row = (page: Page, name: string, code: string) =>
+  table(page)
+    .getByRole("row")
+    .filter({ has: page.getByRole("link", { name: `Abrir ${name}`, exact: true }) })
+    .filter({ hasText: code });
 const options = (select: Locator) => select.locator("option").evaluateAll((all) => all.map((o) => (o as HTMLOptionElement).label));
 
 /** Opens a «Tomar Acción» form with the keyboard and returns the Motivo list's options; the form is closed with Esc. */
-async function reasonsOffered(page: Page, item: string, dialogName: RegExp): Promise<string[]> {
+/** Opens a «Tomar Acción» form with the keyboard. */
+async function openAction(page: Page, item: string) {
   const trigger = page.getByRole("button", { name: "Tomar Acción" });
   await trigger.focus();
   await page.keyboard.press("Enter");
@@ -49,6 +58,10 @@ async function reasonsOffered(page: Page, item: string, dialogName: RegExp): Pro
   await expect(page.getByRole("menuitem").first()).toBeFocused();
   while (!(await menuItem.evaluate((el) => el === document.activeElement))) await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
+}
+
+async function reasonsOffered(page: Page, item: string, dialogName: RegExp): Promise<string[]> {
+  await openAction(page, item);
   const dialog = page.getByRole("dialog", { name: dialogName });
   await expect(dialog).toBeVisible();
   const offered = await options(dialog.getByRole("combobox", { name: "Motivo" }));
@@ -61,7 +74,7 @@ const capture = (name: string, width: number, theme: string) =>
   path.join(artifactsDir(), "captures", "motivos-del-evento", `${name}-${width}-${theme === "light" ? "claro" : "oscuro"}.png`);
 
 test.describe.serial("Motivo del evento (D66, PR 5c)", () => {
-  test("el admin abre los motivos, uno en uso no se desactiva y crea uno de «Cambio de sueldo», con el teclado", async ({ browser }) => {
+  test("el admin abre los motivos, crea uno de «Cambio de sueldo», lo usa en un cambio de sueldo y ya no se desactiva, con el teclado", async ({ browser }) => {
     test.setTimeout(240_000);
     const admin = await signedIn(browser);
     const { page } = admin;
@@ -76,23 +89,24 @@ test.describe.serial("Motivo del evento (D66, PR 5c)", () => {
       await expectNoWcagViolations(page, "motivos del evento: lista");
 
       // The system's reasons; the seed's legacy texts were absorbed inactive (decision 9).
-      for (const name of ["Contratación", "Promoción", "Transferencia", "Ajuste salarial", "Revisión anual", "Cambio de datos"]) {
-        await expect(row(page, name)).toContainText("Activo");
-      }
-      // Contratación is in use by current records: the list says so, and so does its deactivation.
-      await expect(row(page, "Contratación")).toContainText("En uso");
-      await row(page, "Contratación").getByRole("link").focus();
+      const system = [
+        ["Contratación", "HIRE"],
+        ["Promoción", "PROMOTION"],
+        ["Transferencia", "TRANSFER"],
+        ["Ajuste salarial", "PAY_CHANGE"],
+        ["Revisión anual", "ANNUAL_REVIEW"],
+        ["Cambio de datos", "DATA_CHANGE"],
+      ] as const;
+      for (const [name, code] of system) await expect(row(page, name, code)).toContainText("Activo");
+      // The seed's legacy text «Contratación» came over as its own reason, inactive and without an event.
+      await expect(table(page).getByRole("row").filter({ has: page.getByRole("link", { name: "Abrir Contratación", exact: true }) })).toHaveCount(2);
+      await expect(row(page, "Contratación", "Inactivo")).toHaveCount(1);
+      // A system reason's record shows its event by code.
+      await row(page, "Contratación", "HIRE").getByRole("link").focus();
       await page.keyboard.press("Enter");
       await expect(page.getByRole("heading", { level: 1, name: "Contratación" })).toBeVisible({ timeout: 15_000 });
       const details = page.getByRole("region", { name: "Datos del registro" });
       await expect(details).toContainText("HIRE");
-      await press(page, "Desactivar");
-      const inUse = page.getByRole("dialog", { name: "Desactivar Contratación" });
-      await expect(inUse).toContainText("así que no se puede desactivar");
-      await expect(inUse.getByRole("button", { name: "Desactivar registro" })).toBeDisabled();
-      await expectNoWcagViolations(page, "motivos del evento: en uso");
-      await page.keyboard.press("Escape");
-      await expect(page.getByRole("button", { name: "Desactivar", exact: true })).toBeFocused();
 
       // Create a reason of «Cambio de sueldo»: the event is a list of the closed picklist ec_event.
       await openProtected(page, REASONS);
@@ -124,6 +138,31 @@ test.describe.serial("Motivo del evento (D66, PR 5c)", () => {
       expect(job).not.toContain(NAME);
       expect(job).not.toContain("Ajuste salarial");
       expect(job).toEqual(expect.arrayContaining(["Promoción", "Transferencia", "Cambio de datos"]));
+
+      // A pay change with it puts it in use: the list says so, and its deactivation is refused (rule of use).
+      await openProtected(page, PAY_PROFILE);
+      await openAction(page, "Cambio de compensación");
+      const pay = page.getByRole("dialog", { name: /^Cambio de compensación — / });
+      await pay.getByLabel("Salario Base").focus();
+      await pay.getByLabel("Salario Base").fill("45000");
+      const reason = pay.getByRole("combobox", { name: "Motivo" });
+      await reason.focus();
+      await reason.selectOption({ label: NAME });
+      await pay.getByRole("button", { name: "Registrar Cambio" }).focus();
+      await Promise.all([page.waitForEvent("load"), page.keyboard.press("Enter")]);
+      await expect(page.getByRole("status").filter({ hasText: "Cambio de compensación registrado" })).toBeVisible({ timeout: 15_000 });
+      await openProtected(page, REASONS);
+      await expect(row(page, NAME, CODE)).toContainText("En uso");
+      await row(page, NAME, CODE).getByRole("link").focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("heading", { level: 1, name: NAME })).toBeVisible({ timeout: 15_000 });
+      await press(page, "Desactivar");
+      const inUse = page.getByRole("dialog", { name: `Desactivar ${NAME}` });
+      await expect(inUse).toContainText("así que no se puede desactivar");
+      await expect(inUse.getByRole("button", { name: "Desactivar registro" })).toBeDisabled();
+      await expectNoWcagViolations(page, "motivos del evento: en uso");
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("button", { name: "Desactivar", exact: true })).toBeFocused();
 
       expect(admin.problems()).toEqual([]);
     } finally {

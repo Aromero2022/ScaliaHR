@@ -2,9 +2,9 @@
 -- picklist of the events a reason belongs to, with closed values.
 --
 -- The eight events are the platform's: HIRE, REHIRE, JOB_CHANGE, PROMOTION,
--- TRANSFER, DATA_CHANGE, PAY_CHANGE and TERMINATION. The code reads them (the
--- events each EC table allows, 20261216000500), so a tenant may relabel them
--- but not add one, delete one or change a code:
+-- TRANSFER, DATA_CHANGE, PAY_CHANGE and TERMINATION. The code reads them
+-- (the events each EC table allows, ec_event_reason_events()), so a tenant
+-- may relabel them but not add one, delete one or change a code:
 --   * picklists.values_closed marks a list whose values only the platform
 --     adds (picklist_values_guard); only the platform sets it, and it never
 --     changes;
@@ -13,10 +13,10 @@
 --     (picklist.value_identity_frozen); nothing is ever deleted.
 --
 -- The event_reason picklist leaves the system lists: its values move to the
--- object «Motivo del evento» (20261216000400 and 20261216000500), which
--- deactivates it. The CHECK picklists_system_active (a system picklist is
--- always active) gives way to a guard: only the platform changes the status
--- of a system picklist, and nobody but the platform writes the values or
+-- object «Motivo del evento» (20261216000400 rebinds the columns,
+-- 20261216000500 moves the values), which deactivates it. The CHECK
+-- picklists_system_active (a system picklist is always active) gives way to a
+-- guard: only the platform changes the status of a system picklist, and nobody but the platform writes the values or
 -- labels of a system picklist the platform turned off, so it stays as the
 -- platform left it. The application already refuses deactivating a system
 -- picklist (lib/picklists/admin.ts); this is the database's line.

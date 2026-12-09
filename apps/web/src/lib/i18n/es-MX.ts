@@ -392,6 +392,8 @@ export const messages = {
       "mdf.parent_cycle": "Un departamento no puede depender de sí mismo ni de uno de sus subordinados.",
       "mdf.timezone_invalid": "No es una zona horaria IANA (por ejemplo America/Mexico_City).",
       "picklist.code_not_offered": "Ese valor no está activo o no es vigente en la fecha del registro.",
+      "ec.event_in_use":
+        "Un registro vigente usa este motivo y no admite ese evento: no se puede cambiar. Crea otro motivo con el evento nuevo.",
     },
   },
   // D65 (PR 4b): the EC fields that read a picklist.
@@ -410,6 +412,8 @@ export const messages = {
     notForThisChange: "Ese motivo no corresponde a este cambio. Elige otro de la lista.",
     // mdf.reference_not_valid on event_reason: inactive, or not valid on the record's date.
     notCurrent: "Ese motivo no está activo o vigente en la fecha efectiva. Elige otro de la lista.",
+    // The form's list is empty: no active reason of its events is valid on the chosen date.
+    noneOffered: "No hay motivos activos para este cambio en la fecha efectiva. Pide a quien administra los motivos del evento que active uno.",
   },
   history: {
     show: (subject: string, count: number) => `Ver historial de ${subject} (${count} registros)`,

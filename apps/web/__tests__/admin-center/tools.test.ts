@@ -29,10 +29,10 @@ vi.mock("@/lib/authz/can", () => ({
     state.asked.push(grantKey(key, action));
     return { allowed: state.perms.has(grantKey(key, action)) };
   }),
-  canMany: vi.fn(
-    async (_user: string, keys: string[], action: string) =>
-      new Map(keys.map((key) => [key, { allowed: state.perms.has(grantKey(key, action)) }])),
-  ),
+  canMany: vi.fn(async (_user: string, keys: string[], action: string) => {
+    state.asked.push(...keys.map((key) => grantKey(key, action)));
+    return new Map(keys.map((key) => [key, { allowed: state.perms.has(grantKey(key, action)) }]));
+  }),
 }));
 // D64: every module on, so the hub's modules are all active.
 vi.mock("@/lib/tenant/get-module-flags", async () => {
