@@ -237,7 +237,8 @@ test.describe.serial("Picklist Center (D65, PR 4a)", () => {
       // One picklist, from its page: its file only.
       await openProtected(page, COUNTRY);
       await expect(valueRow(page, label)).toContainText(code);
-      const one = page.getByRole("region", { name: "Importar y exportar en CSV" });
+      // Only the export here, and the block says so.
+      const one = page.getByRole("region", { name: "Exportar en CSV" });
       await expect(one.getByLabel("Archivo CSV")).toHaveCount(0);
       await one.getByRole("link", { name: "Exportar País de prueba a CSV" }).focus();
       const [single] = await Promise.all([page.waitForEvent("download"), page.keyboard.press("Enter")]);

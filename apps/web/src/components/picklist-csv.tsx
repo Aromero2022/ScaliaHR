@@ -5,7 +5,7 @@ import { messages } from "@/lib/i18n/es-MX";
 import { Button, buttonClassName } from "@/components/ui/button";
 import { InputField } from "@/components/ui/field";
 import { fullReload } from "@/lib/navigation/full-reload";
-import { issuesToCsv, type PicklistCsvIssue } from "@/lib/picklists/csv";
+import { PICKLIST_CSV_MAX_BYTES, issuesToCsv, type PicklistCsvIssue } from "@/lib/picklists/csv";
 import { importPicklistsCsvAction } from "@/app/(protected)/admin-center/picklists/actions";
 
 // D65 (Phase 11, PR 4c): import and export in CSV, on the Picklist Center's
@@ -35,6 +35,7 @@ export function PicklistCsv({ canEdit, picklist }: Props) {
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const summaryRef = useRef<HTMLParagraphElement>(null);
   const summaryId = useId();
+  const headingId = useId();
 
   // A refused file: the focus goes to what it says, so it is read at once (WCAG 3.3.1, 4.1.3).
   useEffect(() => {
@@ -53,18 +54,24 @@ export function PicklistCsv({ canEdit, picklist }: Props) {
       setRefusal({ error: c.noFile, issues: [] });
       return;
     }
+    // The server refuses it too; here a file over the limit is not sent at all (and one over the request's own limit would only fail).
+    if (file.size > PICKLIST_CSV_MAX_BYTES) {
+      setRefusal({ error: c.tooLarge, issues: [] });
+      return;
+    }
     setImporting(true);
     try {
       const result = await importPicklistsCsvAction(form);
       if (!result.success) {
         setRefusal({ error: result.error, issues: result.issues ?? [] });
+        setImporting(false);
         return;
       }
       // The counts and values on the page are read again: the page loads in full and then says what changed.
+      // The form stays disabled until it does, so the same file cannot be sent twice meanwhile.
       fullReload(c.imported(result.data.created, result.data.updated, result.data.unchanged));
     } catch {
       setRefusal({ error: c.saveFailed, issues: [] });
-    } finally {
       setImporting(false);
     }
   }
@@ -77,13 +84,14 @@ export function PicklistCsv({ canEdit, picklist }: Props) {
     document.body.append(link);
     link.click();
     link.remove();
-    URL.revokeObjectURL(url);
+    // A browser may start the download after click() returns: the URL is released a moment later.
+    setTimeout(() => URL.revokeObjectURL(url), 1_000);
   }
 
   return (
-    <section aria-labelledby="picklist-csv-heading" className="space-y-4 rounded-xl border border-line bg-surface p-6">
-      <h2 id="picklist-csv-heading" className="text-base font-semibold text-fg">
-        {c.heading}
+    <section aria-labelledby={headingId} className="space-y-4 rounded-xl border border-line bg-surface p-6">
+      <h2 id={headingId} className="text-base font-semibold text-fg">
+        {canEdit ? c.heading : c.exportHeading}
       </h2>
       <a href={exportHref} download className={buttonClassName("secondary")}>
         {picklist ? c.exportOne(picklist.name) : c.exportAll}
@@ -94,6 +102,10 @@ export function PicklistCsv({ canEdit, picklist }: Props) {
           <Button type="submit" variant="secondary" loading={importing}>
             {importing ? c.importing : c.importSubmit}
           </Button>
+          {/* The button is disabled while the file is read, so its text is not heard: the import says it here. */}
+          <p role="status" className="sr-only">
+            {importing ? c.importing : ""}
+          </p>
         </form>
       )}
       {refusal && (

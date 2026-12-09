@@ -82,6 +82,17 @@ describe("PicklistCsv (D65, PR 4c)", () => {
     expect(link.getAttribute("href")).toBe("/api/picklists/export?picklist=test_country");
     expect(link.textContent).toBe(c.exportOne("País de prueba"));
     expect(container.querySelector("form")).toBeNull();
+    // Only the export here: the block's name says so.
+    expect(container.querySelector("h2")!.textContent).toBe(c.exportHeading);
+  });
+
+  it("a file over 1 MB: refused here, before it is sent", async () => {
+    await render({ canEdit: true });
+    await submitFile("x".repeat(1_048_577));
+    const alert = container.querySelector('[role="alert"]')!;
+    expect(alert.textContent).toBe(c.tooLarge);
+    expect(document.activeElement).toBe(alert);
+    expect(importAction).not.toHaveBeenCalled();
   });
 
   it("no file chosen: says so without calling the server", async () => {
@@ -103,8 +114,12 @@ describe("PicklistCsv (D65, PR 4c)", () => {
     });
     URL.revokeObjectURL = vi.fn();
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
     await render({ canEdit: true });
     await submitFile("picklist_code\n");
+    // The form is usable again, and the status region is quiet.
+    expect(container.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(false);
+    expect(container.querySelector('[role="status"]')!.textContent).toBe("");
     expect(importAction).toHaveBeenCalledTimes(1);
     expect((importAction.mock.calls[0][0] as FormData).get("file")).toBeInstanceOf(File);
     const alert = container.querySelector('[role="alert"]')!;
@@ -119,6 +134,11 @@ describe("PicklistCsv (D65, PR 4c)", () => {
     const report = [...container.querySelectorAll("button")].find((b) => b.textContent === c.downloadReport)!;
     await act(async () => report.click());
     expect(click).toHaveBeenCalledTimes(1);
+    // The report's URL is released after the download has begun, not at once.
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(1_000));
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:report");
+    vi.useRealTimers();
     const text = await created[0].text();
     expect(text.split("\r\n").filter(Boolean)).toHaveLength(52);
     expect(reload).not.toHaveBeenCalled();
@@ -131,6 +151,10 @@ describe("PicklistCsv (D65, PR 4c)", () => {
     await submitFile("x");
     expect(reload).toHaveBeenCalledWith(c.imported(2, 1, 0));
     expect(container.querySelector('[role="alert"]')).toBeNull();
+    // Until the page loads again, the form stays disabled (no second send) and the status says why.
+    expect(container.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true);
+    expect(fileInput()!.disabled).toBe(true);
+    expect(container.querySelector('[role="status"]')!.textContent).toBe(c.importing);
   });
 
   it("a failed call is a refusal, not a silence", async () => {

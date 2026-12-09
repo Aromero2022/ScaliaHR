@@ -153,6 +153,36 @@ describe("parsePicklistCsv", () => {
     expect(parsePicklistCsv(new TextEncoder().encode(lf))).toMatchObject({ ok: false, issues: [{ line: 5, message: c.unclosedQuote }] });
   });
 
+  it("counts a CRLF inside a quoted cell as one line, so the rows after it keep their lines", () => {
+    // Line 2 holds a label that spans lines 2 and 3 (refused: a label has no line breaks); the next row starts on line 4.
+    const read = parsePicklistCsv(file(row({ "label_es-MX": '"Uno\r\ndos"' }), row({ external_code: "BB", sort_order: "x" })));
+    expect(read).toEqual({
+      ok: false,
+      issues: [
+        { line: 2, column: "label_es-MX", message: t.labelInvalid },
+        { line: 4, column: "sort_order", message: t.invalidSortOrder },
+      ],
+    });
+  });
+
+  it("refuses a day the calendar does not have, which Date.parse would roll over", () => {
+    const read = parsePicklistCsv(
+      file(
+        row({ external_code: "A1", effective_start: "2026-02-31" }),
+        row({ external_code: "A2", effective_start: "2025-02-29" }),
+        row({ external_code: "A3", effective_start: "2024-02-29", effective_end: "2026-04-31" }),
+      ),
+    );
+    expect(read).toEqual({
+      ok: false,
+      issues: [
+        { line: 2, column: "effective_start", message: t.invalidDate },
+        { line: 3, column: "effective_start", message: t.invalidDate },
+        { line: 4, column: "effective_end", message: t.invalidDate },
+      ],
+    });
+  });
+
   it("reports every problem of every row, with its line and column, in Spanish", () => {
     const read = parsePicklistCsv(
       file(

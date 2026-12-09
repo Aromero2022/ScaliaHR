@@ -616,6 +616,8 @@ export const messages = {
     // D65 (PR 4c): import and export in CSV.
     csv: {
       heading: "Importar y exportar en CSV",
+      // Where the person can only export (a picklist's page, or no edit permission).
+      exportHeading: "Exportar en CSV",
       importHint:
         "Un archivo CSV en UTF-8 con estas columnas, en este orden: picklist_code, external_code, label_es-MX, label_en-US, sort_order, status, effective_start, effective_end, parent_external_code. Hasta 1 MB y 5,000 filas. Crea y actualiza valores de picklists que ya existen; no borra nada. Si una fila tiene un error, no se guarda ninguna.",
       fileLabel: "Archivo CSV",

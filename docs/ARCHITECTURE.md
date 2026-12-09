@@ -11340,8 +11340,9 @@ changes.
 ### Implementation (Phase 11 PR 4c, 2026-12-09)
 
 What PR 4c built: the CSV import and export of the section «Import and
-export in CSV», and the three database observations of #120 (points 4a, 4b
-and 4c below). No stored row changes.
+export in CSV», and the three observations of #120 (points 4a, 4b and 4c
+below: 4a and 4b in the database, 4c the one source of the field map). No
+stored row changes.
 
 - **The file.** The nine columns of the format, in that order, as the
   header (exactly; anything else is line 1's error). UTF-8: the bytes are
@@ -11353,7 +11354,9 @@ and 4c below). No stored row changes.
   (server only) reads with it and `lib/picklists/csv.ts` (pure) writes. A
   row's line is the line it starts on (a quoted cell may hold a line break,
   and then the row is refused: labels hold no control characters); an
-  unclosed quote is reported on the line where it opens.
+  unclosed quote is reported on the line where it opens. Line breaks are
+  made one kind (LF) before the parse: csv-parse counts a CRLF inside a
+  quoted cell as two lines, which would move every later row's line.
 - **Limits.** 1 MB is 1,048,576 bytes. The Server Action refuses a larger
   file with zod on the `File` before reading it, and the parser checks the
   bytes again. Next 15 limits a Server Action's body to 1 MB by default, and
@@ -11362,7 +11365,9 @@ and 4c below). No stored row changes.
   stays 1,048,576. The parse stops after 5,000 data rows plus one (`to`):
   a longer file is refused without reading the rest.
 - **Each row** goes through zod (the 4a schemas: labels, dates, validity
-  window, sort order 0–100000, status). An `external_code` is taken as
+  window, sort order 0–100000, status). A date must be a day the calendar
+  has: `Date.parse` rolls 2026-02-31 over to March 3, so the date must read
+  back as itself (the forms' schema too). An `external_code` is taken as
   written: never trimmed or upper-cased, so ` RED` or `red` is another code,
   and a new code must match `VALUE_CODE`. A cell the export guarded (`'`
   before `=`, `+`, `-`, `@`, tab or carriage return) loses that one `'`, so
@@ -11372,7 +11377,8 @@ and 4c below). No stored row changes.
   `asSession` transaction (60 s, the import's own timeout; 5 s for every
   other write) under the tenant's picklist lock (6505). It reads the file's
   picklists and their parents, their values and labels, and which values
-  are in use (`picklist_values_in_use`), checks **every** row, and writes
+  are in use (`picklist_values_in_use`, asked only for the picklists where
+  the file deactivates an active value), checks **every** row, and writes
   nothing while any row is wrong: the answer is the whole report. A
   picklist the tenant does not have is an error (the CSV carries no
   picklist name, so it never creates one); a child picklist's row needs a
@@ -11387,14 +11393,22 @@ and 4c below). No stored row changes.
   an error with the same rule as the database's (`picklist.value_in_use`,
   translated: end its validity instead). A refusal of the database after
   the checks (another writer in between, or a guard) rolls the import back
-  and is reported on its row with the forms' text.
+  and is reported on its row with the forms' text. Only a refusal of the
+  row's data is reported on its line (a guard, the policy, or SQLSTATE
+  classes 22, 23 and 42); a timeout or a lost connection is the whole
+  file's, with no line.
 - **The report.** Line, column (one of the nine, or empty for the whole
   line or file) and the Spanish message. The page lists the first 50 and
   a button downloads all of them as a CSV (`linea,columna,mensaje`, the
   same formula guard). The summary is a `role="alert"` that takes the
   focus. An accepted file loads the page again in full (D59: no
   `router.refresh`), and the reload's notice says what was created,
-  updated and left unchanged. «Importar CSV» is a secondary button: the
+  updated and left unchanged; until then the form stays disabled, so the
+  same file is not sent twice. While the file is read, a status region
+  says «Importando…» (the disabled button's text is not heard). A file over
+  1 MB is refused in the browser too, before it is sent. Where only the
+  export is offered (a picklist's page, or no edit permission), the block
+  is named «Exportar en CSV». «Importar CSV» is a secondary button: the
   list's primary stays «Crear picklist» (D43).
 - **Server Action** (`importPicklistsCsvAction`): `limitImport()` first
   (the `import` bucket, decision 8: 10 imports an hour per person, fail
@@ -11409,14 +11423,19 @@ and 4c below). No stored row changes.
   guarded against formulas. D28/22b sends report exports to the worker (a
   job, a file in storage, a link). This one is an exception, answered in
   the request: it is the tenant's configuration (codes, labels, order,
-  validity: what its forms offer), with no personal data, and small (a few
-  thousand rows). Because a route handler gets no layout, it asks for
+  validity: what its forms offer), with no personal data, and expected to
+  be small (a few thousand rows). Nothing bounds that size: if a tenant's
+  picklists reach tens of thousands of rows, the export moves to the worker
+  or streams. Because a route handler gets no layout, it asks for
   itself what the Admin Center's layout and the page ask: the `api` bucket,
   a session of a tenant with AAL2, `admin_center.access` (view),
   `admin.manage_picklists` (view or edit) and the tool's module active;
-  every refusal is a 404 (D62). `Sec-Fetch-Site` must be `same-origin` or
-  `none`, so another site cannot start a download, and an audit entry, with
-  the person's cookies. It reads under the session's RLS and the response is
+  every authorization refusal is a 404 (D62); the limiter answers 429 and
+  an unexpected error 500, logged with the request id. `Sec-Fetch-Site`,
+  when the request carries it (current browsers always do), must be
+  `same-origin` or `none`, so another site cannot start a download, and an
+  audit entry, with the person's cookies; a request without it (an older
+  browser) is not refused. It reads under the session's RLS and the response is
   `private, no-store` and `nosniff`.
 - **Audit.** `PICKLIST_IMPORTED`, one entry per import, in its
   transaction: the file's SHA-256 (also the entity id), the rows, the

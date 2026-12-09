@@ -81,7 +81,14 @@ const t = messages.picklistsPage.errors;
 
 // z.guid(): any 8-4-4-4-12 hex id, as Postgres takes it (the seed's fixed ids carry no RFC version).
 const uuid = z.guid({ message: t.invalidInput });
-export const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: t.invalidDate }).refine((s) => !Number.isNaN(Date.parse(`${s}T00:00:00Z`)), { message: t.invalidDate });
+// A real calendar day: Date.parse rolls 2026-02-31 over to March 3, so the date must read back as itself.
+export const dateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, { message: t.invalidDate })
+  .refine((s) => {
+    const time = Date.parse(`${s}T00:00:00Z`);
+    return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === s;
+  }, { message: t.invalidDate });
 // A label is plain text: 1–200 characters, no control characters (the database's CHECK too).
 export const labelSchema = z.string().trim().min(1, { message: t.labelRequired }).max(200, { message: t.labelTooLong }).regex(/^[^\u0000-\u001f\u007f]*$/, { message: t.labelInvalid });
 // An empty or blank optional label is no label; anything else is checked as a label, with its own message.

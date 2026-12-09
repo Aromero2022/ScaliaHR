@@ -445,7 +445,7 @@ describe("CSV import: who may import, and two tenants (D65, PR 4c)", () => {
     expect(await upload(file)).toMatchObject({ success: true });
     const second = await upload(csvText([row("gender", "N2", "Neutro 2", { sort: "60" })]));
     expect(second.success).toBe(false);
-    // A window of an hour: the wait is in minutes.
+    // A window of an hour: the wait is said in seconds or in minutes, and either is accepted.
     if (!second.success) expect(second.error).toMatch(/^Demasiados intentos\. Intenta de nuevo en \d+ (segundos|minutos)\.$/);
     expect((await valuesOf(limits.id, "gender")).map((v) => v.code)).not.toContain("N2");
   });

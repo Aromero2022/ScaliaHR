@@ -26,7 +26,7 @@ const t = messages.picklistsPage.errors;
 export interface PicklistCsvRow {
   line: number;
   picklistCode: string;
-  /** Byte for byte: a legacy code is its own code, so it is never trimmed. */
+  /** Not trimmed (a legacy code is its own code); only the export's formula guard (one leading ') is removed, see unguardFormula. */
   externalCode: string;
   labels: Labels & { "es-MX": string };
   sortOrder: number;
@@ -40,7 +40,8 @@ export type PicklistCsvParse =
   | { ok: true; rows: PicklistCsvRow[]; sha256: string }
   | { ok: false; issues: PicklistCsvIssue[] };
 
-// A stored code, as the database bounds it: 1–128 characters, no control characters (legacy codes included).
+// A stored code, mirroring the database's bound: 1–128 characters, no C0 control characters (legacy codes
+// included). The database has the last word (a blank code, C1 controls): such a row fails on its line when written.
 const storedCode = z
   .string()
   .min(1, { message: c.codeRequired })
@@ -135,6 +136,10 @@ export function parsePicklistCsv(bytes: Uint8Array): PicklistCsvParse {
     return file(c.notUtf8);
   }
   if (text.trim() === "") return file(c.empty);
+  // One kind of line break: csv-parse counts a CRLF inside a quoted cell as two lines, and every later
+  // row's line would drift. No valid cell holds a line break (labels and codes refuse control
+  // characters), so this changes no value a row can carry.
+  text = text.replace(/\r\n?/g, "\n");
 
   let records: { record: string[]; info: { lines: number } }[];
   try {

@@ -172,7 +172,8 @@ const ImportForm = z.object({
  * size before it is read), the session with AAL2 and admin.manage_picklists
  * (edit), then the file is parsed and checked whole, and written all or
  * nothing (lib/picklists/admin.ts). A refused file returns its report, row by
- * row; nothing is revalidated (the page reads the picklists again).
+ * row. The action does not revalidate the page: the client loads it again in
+ * full (D59).
  */
 export async function importPicklistsCsvAction(form: FormData): Promise<PicklistImportResult> {
   const limited = await limitImport();

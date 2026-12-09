@@ -423,25 +423,36 @@ describe("picklist_codes_check: a write with no tenant is refused (D65, PR 4c, p
     expect(rows[0].name).not.toBe("Legado 3");
   });
 
-  it("prisma_app without claims, and with claims that carry no tenant: 42501, even with every code null", async () => {
+  it("prisma_app without claims, and with claims that carry no tenant: 42501 on the four tables, even with every code null", async () => {
     // A connection of its own: request.jwt.claims never set, as a job that forgot its session would write.
     const fresh = new pg.Client({ connectionString: env.prismaAppDbUrl });
     await fresh.connect();
+    const writes: [string, string, unknown[]][] = [
+      // No code at all: the tenant is checked before a null code is skipped.
+      ["ec_job_information", "INSERT INTO public.ec_job_information (tenant_id, user_id, start_date, job_title) VALUES ($1, $2, $3, 'Analista')", [a.id, a.employee.userId]],
+      [
+        "ec_compensation",
+        "INSERT INTO public.ec_compensation (tenant_id, user_id, start_date, base_salary, currency, event_reason) VALUES ($1, $2, $3, 1, 'MXN', 'PAY_CHANGE')",
+        [a.id, a.employee.userId],
+      ],
+      [
+        "ec_personal_information",
+        "INSERT INTO public.ec_personal_information (tenant_id, user_id, start_date, first_name, last_name, gender) VALUES ($1, $2, $3, 'Sin', 'Tenant', 'F')",
+        [a.id, a.employee.userId],
+      ],
+      ["skill_ontology", "INSERT INTO public.skill_ontology (tenant_id, code, name, category) VALUES ($1, 'IT_NO_TENANT_APP', 'Sin tenant', 'soft')", [a.id]],
+    ];
     try {
       for (const claims of [null, JSON.stringify({ sub: a.admin.authId, role: "authenticated", aal: "aal2" })]) {
-        await fresh.query("BEGIN");
-        try {
-          if (claims) await fresh.query("SELECT set_config('request.jwt.claims', $1, true)", [claims]);
-          expect(
-            await failure(fresh, "INSERT INTO public.ec_job_information (tenant_id, user_id, start_date, job_title) VALUES ($1, $2, $3, 'Analista')", [
-              a.id,
-              a.employee.userId,
-              nextStart(),
-            ]),
-            claims ?? "no claims",
-          ).toMatchObject(NO_TENANT);
-        } finally {
-          await fresh.query("ROLLBACK");
+        for (const [table, sql, params] of writes) {
+          await fresh.query("BEGIN");
+          try {
+            if (claims) await fresh.query("SELECT set_config('request.jwt.claims', $1, true)", [claims]);
+            const args = table === "skill_ontology" ? params : [...params, nextStart()];
+            expect(await failure(fresh, sql, args), `${table}, ${claims ? "claims without a tenant" : "no claims"}`).toMatchObject(NO_TENANT);
+          } finally {
+            await fresh.query("ROLLBACK");
+          }
         }
       }
     } finally {

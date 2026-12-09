@@ -11,7 +11,7 @@
 --    session's tenant, and the seed, migrations, scripts and tests that write
 --    without a tenant connect as postgres.
 -- 2. FOR SHARE OF p, v: the picklist row is locked too, so a deactivation of
---    the whole picklist (picklists_in_use_guard, next migration) waits for an
+--    the whole picklist (picklists_in_use_guard, 20261213000200) waits for an
 --    EC write that is choosing one of its values, as a value's does.
 
 CREATE OR REPLACE FUNCTION public.picklist_codes_check()
@@ -34,8 +34,9 @@ BEGIN
   -- PR 4c (D65, point 4a): a writer that is not the platform and carries no
   -- tenant is refused. Before, such a row (service_role through PostgREST, or
   -- prisma_app without claims) skipped every check below, and service_role
-  -- does not go through RLS either. No such writer exists today (the inventory
-  -- of the four tables' writers is in D65, PR 4c).
+  -- does not go through RLS either. No such writer existed when this was
+  -- written (the inventory of the four tables' writers: docs/ARCHITECTURE.md,
+  -- D65, Implementation (Phase 11 PR 4c), point 4a).
   IF public.requesting_tenant_id() IS NULL THEN
     RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'picklist.no_tenant';
   END IF;

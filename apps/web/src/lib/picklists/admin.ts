@@ -480,10 +480,15 @@ export async function importPicklists(
         const key = (picklistId: string, code: string) => `${picklistId}\u0000${code}`;
         const existing = new Map(values.map((v) => [key(v.picklist_id, v.external_code), v]));
         const codeOfValue = new Map(values.map((v) => [v.id, v.external_code]));
+        // Which values are in use matters only where the file deactivates an active value: only those picklists are asked.
+        const deactivating = new Set<CsvPicklist>();
+        for (const row of file.rows) {
+          const picklist = byCode.get(row.picklistCode);
+          const current = picklist ? existing.get(key(picklist.id, row.externalCode)) : undefined;
+          if (picklist && current?.status === "active" && row.status === "inactive") deactivating.add(picklist);
+        }
         const inUse = new Set<string>();
-        for (const code of codes) {
-          const picklist = byCode.get(code);
-          if (!picklist) continue;
+        for (const picklist of deactivating) {
           const used = await tx.$queryRaw<{ id: string }[]>`SELECT id::text AS id FROM public.picklist_values_in_use(${picklist.id}::uuid) AS id`;
           for (const u of used) inUse.add(u.id);
         }
@@ -593,7 +598,14 @@ export async function importPicklists(
             if (Object.keys(changes).length > 0) updated.push({ picklist: picklist.code, code: row.externalCode, changes });
             else unchanged++;
           } catch (error) {
-            throw new CsvRowFailure(row.line, "", error);
+            // Only a refusal of this row's data is reported on its line: a guard, the policy, or a data,
+            // constraint or privilege error (SQLSTATE classes 22, 23 and 42). A timeout or a lost
+            // connection is the whole import's, reported with no line.
+            const state = sqlState(error);
+            if (error instanceof PicklistRefusal || picklistGuardCode(error) !== null || (state !== null && /^(22|23|42)/.test(state))) {
+              throw new CsvRowFailure(row.line, "", error);
+            }
+            throw error;
           }
         }
 
