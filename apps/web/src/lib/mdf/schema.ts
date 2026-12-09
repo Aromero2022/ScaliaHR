@@ -41,8 +41,8 @@ export const dateSchema = z
     return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === s;
   }, { message: t.invalidDate });
 
-const labelSchema = z.string().trim().min(1, { message: t.labelRequired }).max(200, { message: t.labelTooLong }).regex(NO_CONTROL, { message: t.labelInvalid });
-const optionalLabel = z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? undefined : v), labelSchema.optional());
+export const labelSchema = z.string().trim().min(1, { message: t.labelRequired }).max(200, { message: t.labelTooLong }).regex(NO_CONTROL, { message: t.labelInvalid });
+export const optionalLabel = z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? undefined : v), labelSchema.optional());
 export const labelsSchema = z.object({ "es-MX": labelSchema, "en-US": optionalLabel }).strict();
 
 const emptyAsNull = (v: unknown) => (typeof v === "string" && v.trim() === "" ? null : v);
@@ -62,7 +62,7 @@ function isIanaTimeZone(zone: string): boolean {
 }
 
 /** One field's value: text as typed, a picklist value or a referenced record by its code; null when empty. */
-function fieldSchema(field: MdfField): z.ZodType<string | null> {
+export function fieldSchema(field: MdfField): z.ZodType<string | null> {
   let value: z.ZodType<string>;
   switch (field.type) {
     case "text": {
