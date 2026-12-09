@@ -44,16 +44,15 @@ const FINDINGS = `
 
 type Finding = { kind: string; relation: string; detail: string };
 
-// The fifteen tables whose PERMISSIVE DELETE policy D46 removed.
+// The tables whose PERMISSIVE DELETE policy D46 removed (fifteen; D66's PR 5b dropped
+// object_definitions and business_rules, so thirteen remain).
 const UNLOCKED_BEFORE_D46 = [
-  "business_rules",
   "continuous_feedbacks",
   "departments",
   "job_classifications",
   "job_families",
   "job_informations",
   "job_roles",
-  "object_definitions",
   "performance_goals",
   "positions",
   "succession_nominees",

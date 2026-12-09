@@ -33,7 +33,6 @@ model Tenant {
   admin_tool_favorites       admin_tool_favorites[]
   arco_requests              arco_requests[]
   audit_logs                 AuditLog[]
-  business_rules             BusinessRule[]
   business_units             business_units[]
   continuous_feedbacks       ContinuousFeedback[]
   departments                Department[]
@@ -53,7 +52,6 @@ model Tenant {
   locations                  locations[]
   notification_outbox        notification_outbox[]
   notification_preferences   notification_preferences[]
-  object_definitions         ObjectDefinition[]
   performance_goals          PerformanceGoal[]
   permission_group_criteria  permission_group_criteria[]
   permission_groups          PermissionGroup[]
@@ -105,8 +103,12 @@ model User {
   arco_requests_arco_requests_tenant_id_requester_idTousers                                     arco_requests[]              @relation("arco_requests_tenant_id_requester_idTousers")
   arco_requests_arco_requests_tenant_id_subject_idTousers                                       arco_requests[]              @relation("arco_requests_tenant_id_subject_idTousers")
   audit_logs                                                                                    AuditLog[]
+  business_unit_labels                                                                          business_unit_labels[]
+  business_units                                                                                business_units[]
   continuous_feedbacks_continuous_feedbacks_tenant_id_author_idTousers                          ContinuousFeedback[]         @relation("continuous_feedbacks_tenant_id_author_idTousers")
   continuous_feedbacks_continuous_feedbacks_tenant_id_subject_idTousers                         ContinuousFeedback[]         @relation("continuous_feedbacks_tenant_id_subject_idTousers")
+  department_labels                                                                             department_labels[]
+  departments_departments_tenant_id_updated_byTousers                                           Department[]                 @relation("departments_tenant_id_updated_byTousers")
   ec_compensation                                                                               ec_compensation[]
   ec_job_information_ec_job_information_tenant_id_manager_idTousers                             ec_job_information[]         @relation("ec_job_information_tenant_id_manager_idTousers")
   ec_job_information_ec_job_information_tenant_id_user_idTousers                                ec_job_information[]         @relation("ec_job_information_tenant_id_user_idTousers")
@@ -115,7 +117,11 @@ model User {
   employee_skills_employee_skills_tenant_id_user_idTousers                                      EmployeeSkill[]              @relation("employee_skills_tenant_id_user_idTousers")
   group_members_group_members_tenant_id_deleted_byTousers                                       group_members[]              @relation("group_members_tenant_id_deleted_byTousers")
   group_members                                                                                 group_members[]
+  legal_entities                                                                                legal_entities[]
+  legal_entity_labels                                                                           legal_entity_labels[]
   lms_user_map                                                                                  lms_user_map?
+  location_labels                                                                               location_labels[]
+  locations                                                                                     locations[]
   notification_outbox                                                                           notification_outbox[]
   notification_preferences                                                                      notification_preferences[]
   performance_goals                                                                             PerformanceGoal[]
@@ -157,27 +163,33 @@ model User {
 }
 
 model Department {
-  id                        String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenant_id                 String                      @db.Uuid
-  name                      String
-  code                      String?
-  parent_id                 String?                     @db.Uuid
-  cost_center               String?
-  created_at                DateTime                    @default(now()) @db.Timestamptz(6)
-  updated_at                DateTime                    @default(now()) @updatedAt @db.Timestamptz(6)
-  legal_entity_id           String?                     @db.Uuid
-  business_unit_id          String?                     @db.Uuid
-  location_id               String?                     @db.Uuid
-  business_units            business_units?             @relation(fields: [tenant_id, business_unit_id], references: [tenant_id, id], onDelete: SetNull, onUpdate: NoAction, map: "departments_business_unit_id_fkey")
-  legal_entities            legal_entities?             @relation(fields: [tenant_id, legal_entity_id], references: [tenant_id, id], onDelete: SetNull, onUpdate: NoAction, map: "departments_legal_entity_id_fkey")
-  locations                 locations?                  @relation(fields: [tenant_id, location_id], references: [tenant_id, id], onDelete: SetNull, onUpdate: NoAction, map: "departments_location_id_fkey")
-  departments               Department?                 @relation("departmentsTodepartments", fields: [tenant_id, parent_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "departments_parent_id_fkey")
-  other_departments         Department[]                @relation("departmentsTodepartments")
-  tenant                    Tenant                      @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  ec_job_information        ec_job_information[]
-  permission_group_criteria permission_group_criteria[]
-  positions                 Position[]
-  users                     User[]
+  id                                            String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id                                     String                      @db.Uuid
+  name                                          String
+  code                                          String
+  parent_id                                     String?                     @db.Uuid
+  cost_center                                   String?
+  created_at                                    DateTime                    @default(now()) @db.Timestamptz(6)
+  updated_at                                    DateTime                    @default(now()) @updatedAt @db.Timestamptz(6)
+  legal_entity_id                               String?                     @db.Uuid
+  business_unit_id                              String?                     @db.Uuid
+  location_id                                   String?                     @db.Uuid
+  status                                        String                      @default("active")
+  effective_start                               DateTime                    @default(dbgenerated("CURRENT_DATE")) @db.Date
+  effective_end                                 DateTime?                   @db.Date
+  updated_by                                    String?                     @db.Uuid
+  department_labels                             department_labels[]
+  business_units                                business_units?             @relation(fields: [tenant_id, business_unit_id], references: [tenant_id, id], onDelete: SetNull, onUpdate: NoAction, map: "departments_business_unit_id_fkey")
+  legal_entities                                legal_entities?             @relation(fields: [tenant_id, legal_entity_id], references: [tenant_id, id], onDelete: SetNull, onUpdate: NoAction, map: "departments_legal_entity_id_fkey")
+  locations                                     locations?                  @relation(fields: [tenant_id, location_id], references: [tenant_id, id], onDelete: SetNull, onUpdate: NoAction, map: "departments_location_id_fkey")
+  departments                                   Department?                 @relation("departmentsTodepartments", fields: [tenant_id, parent_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "departments_parent_id_fkey")
+  other_departments                             Department[]                @relation("departmentsTodepartments")
+  tenant                                        Tenant                      @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users_departments_tenant_id_updated_byTousers User?                       @relation("departments_tenant_id_updated_byTousers", fields: [tenant_id, updated_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "departments_updated_by_fkey")
+  ec_job_information                            ec_job_information[]
+  permission_group_criteria                     permission_group_criteria[]
+  positions                                     Position[]
+  users                                         User[]
 
   @@unique([tenant_id, code])
   @@unique([tenant_id, id])
@@ -189,6 +201,7 @@ model Department {
   @@index([tenant_id, legal_entity_id], map: "idx_departments_tenant_id_legal_entity_id_fk")
   @@index([tenant_id, location_id], map: "idx_departments_tenant_id_location_id_fk")
   @@index([tenant_id, parent_id], map: "idx_departments_tenant_id_parent_id_fk")
+  @@index([tenant_id, updated_by], map: "idx_departments_updated_by")
   @@map("departments")
   @@schema("public")
 }
@@ -314,41 +327,6 @@ model JobInformation {
   @@index([tenant_id, job_classification_id], map: "idx_job_informations_tenant_id_job_classification_id_fk")
   @@index([tenant_id, position_id], map: "idx_job_informations_tenant_id_position_id_fk")
   @@map("job_informations")
-  @@schema("public")
-}
-
-model ObjectDefinition {
-  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenant_id   String   @db.Uuid
-  code        String
-  label       String
-  schema_json Json     @default("{}")
-  created_at  DateTime @default(now()) @db.Timestamptz(6)
-  updated_at  DateTime @default(now()) @updatedAt @db.Timestamptz(6)
-  tenant      Tenant   @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-
-  @@unique([tenant_id, code])
-  @@index([tenant_id], map: "idx_object_definitions_tenant")
-  @@map("object_definitions")
-  @@schema("public")
-}
-
-model BusinessRule {
-  id                      String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenant_id               String   @db.Uuid
-  rule_id                 String
-  base_object             String
-  trigger_event           String
-  conditions_actions_json Json     @default("{}")
-  status                  Boolean  @default(true)
-  created_at              DateTime @default(now()) @db.Timestamptz(6)
-  updated_at              DateTime @default(now()) @updatedAt @db.Timestamptz(6)
-  tenant                  Tenant   @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-
-  @@unique([tenant_id, rule_id])
-  @@index([base_object], map: "idx_business_rules_base_object")
-  @@index([tenant_id], map: "idx_business_rules_tenant")
-  @@map("business_rules")
   @@schema("public")
 }
 
@@ -671,31 +649,33 @@ model audit_log_entries {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model custom_oauth_providers {
-  id                      String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  provider_type           String
-  identifier              String    @unique
-  name                    String
-  client_id               String
-  client_secret           String
-  acceptable_client_ids   String[]  @default([])
-  scopes                  String[]  @default([])
-  pkce_enabled            Boolean   @default(true)
-  attribute_mapping       Json      @default("{}")
-  authorization_params    Json      @default("{}")
-  enabled                 Boolean   @default(true)
-  email_optional          Boolean   @default(false)
-  issuer                  String?
-  discovery_url           String?
-  skip_nonce_check        Boolean   @default(false)
-  cached_discovery        Json?
-  discovery_cached_at     DateTime? @db.Timestamptz(6)
-  authorization_url       String?
-  token_url               String?
-  userinfo_url            String?
-  jwks_uri                String?
-  created_at              DateTime  @default(now()) @db.Timestamptz(6)
-  updated_at              DateTime  @default(now()) @db.Timestamptz(6)
-  custom_claims_allowlist String[]  @default([])
+  id                        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider_type             String
+  identifier                String    @unique
+  name                      String
+  client_id                 String
+  client_secret             String
+  acceptable_client_ids     String[]  @default([])
+  scopes                    String[]  @default([])
+  pkce_enabled              Boolean   @default(true)
+  attribute_mapping         Json      @default("{}")
+  authorization_params      Json      @default("{}")
+  enabled                   Boolean   @default(true)
+  email_optional            Boolean   @default(false)
+  issuer                    String?
+  discovery_url             String?
+  skip_nonce_check          Boolean   @default(false)
+  cached_discovery          Json?
+  discovery_cached_at       DateTime? @db.Timestamptz(6)
+  authorization_url         String?
+  token_url                 String?
+  userinfo_url              String?
+  jwks_uri                  String?
+  created_at                DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at                DateTime  @default(now()) @db.Timestamptz(6)
+  custom_claims_allowlist   String[]  @default([])
+  client_auth_method        String    @default("client_secret")
+  client_assertion_audience String?
 
   @@index([created_at])
   @@index([enabled])
@@ -926,19 +906,21 @@ model oauth_consents {
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model one_time_tokens {
-  id         String              @id @db.Uuid
-  user_id    String              @db.Uuid
-  token_type one_time_token_type
-  token_hash String
-  relates_to String
-  created_at DateTime            @default(now()) @db.Timestamp(6)
-  updated_at DateTime            @default(now()) @db.Timestamp(6)
-  expires_at DateTime?           @db.Timestamptz(6)
-  users      users               @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  id              String              @id @db.Uuid
+  user_id         String              @db.Uuid
+  token_type      one_time_token_type
+  token_hash      String
+  relates_to      String
+  created_at      DateTime            @default(now()) @db.Timestamp(6)
+  updated_at      DateTime            @default(now()) @db.Timestamp(6)
+  expires_at      DateTime?           @db.Timestamptz(6)
+  link_token_hash String?
+  users           users               @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@unique([user_id, token_type])
   @@index([relates_to], map: "one_time_tokens_relates_to_hash_idx", type: Hash)
   @@index([token_hash], map: "one_time_tokens_token_hash_hash_idx", type: Hash)
+  @@index([link_token_hash], map: "one_time_tokens_link_token_hash_hash_idx", type: Hash)
   @@schema("auth")
 }
 
@@ -977,6 +959,7 @@ model saml_providers {
   created_at        DateTime?     @db.Timestamptz(6)
   updated_at        DateTime?     @db.Timestamptz(6)
   name_id_format    String?
+  dedicated_scope   Boolean?
   sso_providers     sso_providers @relation(fields: [sso_provider_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([sso_provider_id])
@@ -1240,22 +1223,29 @@ model arco_requests {
 
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model business_units {
-  id              String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenant_id       String         @db.Uuid
-  code            String
-  name            String
-  legal_entity_id String         @db.Uuid
-  created_at      DateTime       @default(now()) @db.Timestamptz(6)
-  updated_at      DateTime       @default(now()) @db.Timestamptz(6)
-  legal_entities  legal_entities @relation(fields: [tenant_id, legal_entity_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "business_units_legal_entity_id_fkey")
-  tenants         Tenant         @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  departments     Department[]
+  id                   String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id            String                 @db.Uuid
+  code                 String
+  name                 String
+  legal_entity_id      String                 @db.Uuid
+  created_at           DateTime               @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime               @default(now()) @db.Timestamptz(6)
+  status               String                 @default("active")
+  effective_start      DateTime               @default(dbgenerated("CURRENT_DATE")) @db.Date
+  effective_end        DateTime?              @db.Date
+  updated_by           String?                @db.Uuid
+  business_unit_labels business_unit_labels[]
+  legal_entities       legal_entities         @relation(fields: [tenant_id, legal_entity_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "business_units_legal_entity_id_fkey")
+  tenants              Tenant                 @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                User?                  @relation(fields: [tenant_id, updated_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "business_units_updated_by_fkey")
+  departments          Department[]
 
   @@unique([tenant_id, code])
   @@unique([tenant_id, id])
   @@index([legal_entity_id], map: "idx_business_units_legal_entity")
   @@index([tenant_id], map: "idx_business_units_tenant")
   @@index([tenant_id, legal_entity_id], map: "idx_business_units_tenant_id_legal_entity_id_fk")
+  @@index([tenant_id, updated_by], map: "idx_business_units_updated_by")
   @@schema("public")
 }
 
@@ -1397,14 +1387,21 @@ model legal_entities {
   rfc                       String?
   created_at                DateTime                    @default(now()) @db.Timestamptz(6)
   updated_at                DateTime                    @default(now()) @db.Timestamptz(6)
+  status                    String                      @default("active")
+  effective_start           DateTime                    @default(dbgenerated("CURRENT_DATE")) @db.Date
+  effective_end             DateTime?                   @db.Date
+  updated_by                String?                     @db.Uuid
   business_units            business_units[]
   departments               Department[]
   tenants                   Tenant                      @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                     User?                       @relation(fields: [tenant_id, updated_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "legal_entities_updated_by_fkey")
+  legal_entity_labels       legal_entity_labels[]
   permission_group_criteria permission_group_criteria[]
 
   @@unique([tenant_id, code])
   @@unique([tenant_id, id])
   @@index([tenant_id], map: "idx_legal_entities_tenant")
+  @@index([tenant_id, updated_by], map: "idx_legal_entities_updated_by")
   @@schema("public")
 }
 
@@ -1452,14 +1449,21 @@ model locations {
   timezone                  String                      @default("America/Mexico_City")
   created_at                DateTime                    @default(now()) @db.Timestamptz(6)
   updated_at                DateTime                    @default(now()) @db.Timestamptz(6)
+  status                    String                      @default("active")
+  effective_start           DateTime                    @default(dbgenerated("CURRENT_DATE")) @db.Date
+  effective_end             DateTime?                   @db.Date
+  updated_by                String?                     @db.Uuid
   departments               Department[]
   ec_job_information        ec_job_information[]
+  location_labels           location_labels[]
   tenants                   Tenant                      @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                     User?                       @relation(fields: [tenant_id, updated_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "locations_updated_by_fkey")
   permission_group_criteria permission_group_criteria[]
 
   @@unique([tenant_id, code])
   @@unique([tenant_id, id])
   @@index([tenant_id], map: "idx_locations_tenant")
+  @@index([tenant_id, updated_by], map: "idx_locations_updated_by")
   @@schema("public")
 }
 
@@ -1788,6 +1792,7 @@ model rbp_permission_catalog {
   requires_admin_center Boolean          @default(false)
   sensitive             Boolean          @default(false)
   deprecated            Boolean          @default(false)
+  mdf_objects           mdf_objects[]
   role_permissions      RolePermission[]
 
   @@id([key, action])
@@ -1960,6 +1965,128 @@ model picklists {
   @@unique([tenant_id, id])
   @@index([tenant_id, parent_picklist_id], map: "idx_picklists_parent")
   @@index([tenant_id, updated_by], map: "idx_picklists_updated_by")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model business_unit_labels {
+  tenant_id      String         @db.Uuid
+  record_id      String         @db.Uuid
+  locale         String
+  label          String
+  updated_at     DateTime       @default(now()) @db.Timestamptz(6)
+  updated_by     String?        @db.Uuid
+  business_units business_units @relation(fields: [tenant_id, record_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "business_unit_labels_record_fkey")
+  users          User?          @relation(fields: [tenant_id, updated_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "business_unit_labels_updated_by_fkey")
+
+  @@id([tenant_id, record_id, locale])
+  @@index([tenant_id, updated_by], map: "idx_business_unit_labels_updated_by")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model department_labels {
+  tenant_id   String     @db.Uuid
+  record_id   String     @db.Uuid
+  locale      String
+  label       String
+  updated_at  DateTime   @default(now()) @db.Timestamptz(6)
+  updated_by  String?    @db.Uuid
+  departments Department @relation(fields: [tenant_id, record_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "department_labels_record_fkey")
+  users       User?      @relation(fields: [tenant_id, updated_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "department_labels_updated_by_fkey")
+
+  @@id([tenant_id, record_id, locale])
+  @@index([tenant_id, updated_by], map: "idx_department_labels_updated_by")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model legal_entity_labels {
+  tenant_id      String         @db.Uuid
+  record_id      String         @db.Uuid
+  locale         String
+  label          String
+  updated_at     DateTime       @default(now()) @db.Timestamptz(6)
+  updated_by     String?        @db.Uuid
+  legal_entities legal_entities @relation(fields: [tenant_id, record_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "legal_entity_labels_record_fkey")
+  users          User?          @relation(fields: [tenant_id, updated_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "legal_entity_labels_updated_by_fkey")
+
+  @@id([tenant_id, record_id, locale])
+  @@index([tenant_id, updated_by], map: "idx_legal_entity_labels_updated_by")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model location_labels {
+  tenant_id  String    @db.Uuid
+  record_id  String    @db.Uuid
+  locale     String
+  label      String
+  updated_at DateTime  @default(now()) @db.Timestamptz(6)
+  updated_by String?   @db.Uuid
+  locations  locations @relation(fields: [tenant_id, record_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "location_labels_record_fkey")
+  users      User?     @relation(fields: [tenant_id, updated_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "location_labels_updated_by_fkey")
+
+  @@id([tenant_id, record_id, locale])
+  @@index([tenant_id, updated_by], map: "idx_location_labels_updated_by")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model mdf_fields {
+  object_code                                         String
+  field_code                                          String
+  column_name                                         String
+  data_type                                           String
+  base_required                                       Boolean
+  updatable                                           Boolean
+  sensitive                                           Boolean      @default(false)
+  picklist_code                                       String?
+  ref_object_code                                     String?
+  min_length                                          Int?
+  max_length                                          Int?
+  text_format                                         String?
+  sort_order                                          Int
+  mdf_objects_mdf_fields_object_codeTomdf_objects     mdf_objects  @relation("mdf_fields_object_codeTomdf_objects", fields: [object_code], references: [code], onDelete: NoAction, onUpdate: NoAction)
+  mdf_objects_mdf_fields_ref_object_codeTomdf_objects mdf_objects? @relation("mdf_fields_ref_object_codeTomdf_objects", fields: [ref_object_code], references: [code], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([object_code, field_code])
+  @@unique([object_code, column_name], map: "mdf_fields_column_key")
+  @@index([ref_object_code], map: "idx_mdf_fields_ref_object")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model mdf_objects {
+  code                                               String                  @id
+  kind                                               String
+  table_name                                         String                  @unique
+  labels_table                                       String?                 @unique
+  code_column                                        String?
+  name_column                                        String?
+  module                                             tenant_module
+  rbp_key                                            String?
+  rbp_action                                         rbp_action?
+  effective_dating                                   String?
+  transportable                                      Boolean                 @default(false)
+  label_key                                          String
+  sort_order                                         Int
+  mdf_fields_mdf_fields_object_codeTomdf_objects     mdf_fields[]            @relation("mdf_fields_object_codeTomdf_objects")
+  mdf_fields_mdf_fields_ref_object_codeTomdf_objects mdf_fields[]            @relation("mdf_fields_ref_object_codeTomdf_objects")
+  rbp_permission_catalog                             rbp_permission_catalog? @relation(fields: [rbp_key, rbp_action], references: [key, action], onDelete: NoAction, onUpdate: NoAction, map: "mdf_objects_rbp_fkey")
+
   @@schema("public")
 }
 

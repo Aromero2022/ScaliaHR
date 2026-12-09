@@ -86,6 +86,11 @@ beforeAll(async () => {
     "INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action) VALUES ($1, $2, 'tih.ontology', 'edit')",
     [a.id, a.adminRoleId],
   );
+  // D66 (PR 5b): legal entities and locations are written with ec.manage_org_structure (edit).
+  await db.query(
+    "INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action) VALUES ($1, $2, 'ec.manage_org_structure', 'edit')",
+    [a.id, a.adminRoleId],
+  );
 });
 
 afterAll(async () => {
@@ -95,7 +100,7 @@ afterAll(async () => {
 });
 
 describe("picklist_codes_check: the field trigger (D65, PR 4b)", () => {
-  it("is SECURITY DEFINER with an empty search_path, on the four tables; skill_ontology's CHECK is gone", async () => {
+  it("is SECURITY DEFINER with an empty search_path, on the four tables and D66's two foundation tables; skill_ontology's CHECK is gone", async () => {
     const { rows: fn } = await db.query<{ secdef: boolean; config: string[] }>(
       "SELECT prosecdef AS secdef, proconfig AS config FROM pg_proc WHERE oid = 'public.picklist_codes_check()'::regprocedure",
     );
@@ -104,7 +109,15 @@ describe("picklist_codes_check: the field trigger (D65, PR 4b)", () => {
       `SELECT c.relname AS table FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
         WHERE t.tgname = 'picklist_codes_check' AND NOT t.tgisinternal ORDER BY 1`,
     );
-    expect(triggers.map((t) => t.table)).toEqual(["ec_compensation", "ec_job_information", "ec_personal_information", "skill_ontology"]);
+    expect(triggers.map((t) => t.table)).toEqual([
+      "ec_compensation",
+      "ec_job_information",
+      "ec_personal_information",
+      // D66 (PR 5b): the country of a legal entity and of a location.
+      "legal_entities",
+      "locations",
+      "skill_ontology",
+    ]);
     const { rows: checks } = await db.query("SELECT 1 FROM pg_constraint WHERE conname = 'skill_ontology_category_chk'");
     expect(checks).toEqual([]);
   });
@@ -182,9 +195,29 @@ describe("picklist_codes_check: the field trigger (D65, PR 4b)", () => {
       ec_compensation: { base_salary: 1000, currency: "MXN", event_reason: "PAY_CHANGE" },
       ec_personal_information: { first_name: "Ana", last_name: "Campo" },
     };
-    expect(bindings.length).toBe(10);
+    expect(bindings.length).toBe(12);
+    // D66 (PR 5b): the foundation tables are written by prisma_app with ec.manage_org_structure and AAL2.
+    const foundation: Record<string, string> = {
+      legal_entities: "INSERT INTO public.legal_entities (tenant_id, code, name, country) VALUES ($1, 'IT-PL', 'Campo', $2)",
+      locations: "INSERT INTO public.locations (tenant_id, code, name, country) VALUES ($1, 'IT-PL', 'Campo', $2)",
+    };
     for (const b of bindings) {
       const label = `${b.table_name}.${b.column_name}`;
+      if (b.table_name in foundation) {
+        const refused = await asApp(a.admin, async () => {
+          await app.query("SAVEPOINT f");
+          try {
+            await app.query(foundation[b.table_name], [a.id, "ZZ_NOPE"]);
+            return null;
+          } catch (error) {
+            await app.query("ROLLBACK TO SAVEPOINT f");
+            const e = error as { code?: string; message: string; detail?: string; hint?: string };
+            return { code: e.code, message: e.message, details: e.detail, hint: e.hint };
+          }
+        });
+        expect(refused, label).toMatchObject({ ...REFUSED, details: b.column_name, hint: b.picklist_code });
+        continue;
+      }
       if (b.table_name === "skill_ontology") {
         const created = await a.admin.client
           .from("skill_ontology")
