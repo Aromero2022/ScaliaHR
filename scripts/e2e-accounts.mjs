@@ -319,6 +319,31 @@ async function cleanupPicklists(db) {
 }
 
 /**
+ * D66 (PR 5b): what the «Gestionar datos» e2e creates in the demo tenant:
+ * a department «E2E-…» and, from its CSV, a parent «CSV-P-…» with its child
+ * «CSV-H-…», with their labels (they cascade). Nothing in the product
+ * deletes a record (D46); the harness does, children first, so repeated
+ * local runs do not pile them up in the list the virtual reader walks. Runs
+ * as postgres. Their audit entries stay, as every audit entry does.
+ */
+async function cleanupOrgData(db) {
+  const e2e = "tenant_id = $1 AND (code LIKE 'E2E-%' OR code LIKE 'CSV-H-%' OR code LIKE 'CSV-P-%')";
+  await db.query("BEGIN");
+  let removed = 0;
+  try {
+    removed += (await db.query("DELETE FROM public.departments WHERE tenant_id = $1 AND (code LIKE 'E2E-%' OR code LIKE 'CSV-H-%')", [DEMO_TENANT])).rowCount;
+    removed += (await db.query("DELETE FROM public.departments WHERE tenant_id = $1 AND code LIKE 'CSV-P-%'", [DEMO_TENANT])).rowCount;
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
+  }
+  const { rows: left } = await db.query(`SELECT count(*)::int AS n FROM public.departments WHERE ${e2e}`, [DEMO_TENANT]);
+  if (left[0].n > 0) throw new Error(`the «Gestionar datos» cleanup left ${left[0].n} row(s) behind`);
+  return { orgRecords: removed };
+}
+
+/**
  * D64 (PR 3b): «Módulos activos» e2e turns a licensed module off and on again.
  * Every module seed.sql licenses for the demo tenant is on, so a run that
  * stopped half way is undone by switching each licensed module back on. Runs
@@ -598,6 +623,7 @@ async function cleanup(db) {
     ...(await cleanupGroups(db)),
     ...(await cleanupModules(db)),
     ...(await cleanupPicklists(db)),
+    ...(await cleanupOrgData(db)),
   };
   const { rows } = await db.query("SELECT id FROM auth.users WHERE email LIKE $1", [`%@${E2E_EMAIL_DOMAIN}`]);
   const ids = rows.map((r) => r.id);
@@ -853,7 +879,7 @@ async function main() {
     try {
       const done = await cleanup(db);
       console.log(
-        `e2e cleanup: deleted ${done.accounts} accounts and ${done.factors} MFA factors; undid ${done.jobChanges} job changes and ${done.assessments} assessments on demo data; removed ${done.inboxWorkflows} inbox workflow(s), ${done.configWorkflows} Admin Center workflow version(s), ${done.noticeRows} e2e notice(s), ${done.preferenceRows} notice preference(s), ${done.adminMemberships} admin group membership(s), ${done.roles} e2e role(s) and ${done.picklists} e2e picklist(s)`,
+        `e2e cleanup: deleted ${done.accounts} accounts and ${done.factors} MFA factors; undid ${done.jobChanges} job changes and ${done.assessments} assessments on demo data; removed ${done.inboxWorkflows} inbox workflow(s), ${done.configWorkflows} Admin Center workflow version(s), ${done.noticeRows} e2e notice(s), ${done.preferenceRows} notice preference(s), ${done.adminMemberships} admin group membership(s), ${done.roles} e2e role(s), ${done.picklists} e2e picklist(s) and ${done.orgRecords} e2e organization record(s)`,
       );
     } finally {
       await db.end();
