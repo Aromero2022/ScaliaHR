@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import pg from "pg";
+import { EC_EVENTS, EVENT_REASON_FORMS, EVENT_REASON_FORM_TABLE, type EventReasonForm } from "@/lib/event-reasons/forms";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
 
@@ -87,6 +88,7 @@ beforeAll(async () => {
     await db.query(INSERT, [t.id, "IT_TERM", "Baja de prueba", "TERMINATION"]);
     await db.query(INSERT, [t.id, "IT_USE", "Motivo en uso", "JOB_CHANGE"]);
   }
+  await db.query(INSERT, [a.id, "IT_NOT_USED", "Sin uso", "DATA_CHANGE"]);
 }, 120_000);
 
 afterAll(async () => {
@@ -196,21 +198,95 @@ describe("each EC table takes the reasons of its events (D66, PR 5c, decision 9)
 });
 
 describe("the in-use rule (D66, PR 5c, decision 11)", () => {
-  it("a reason a current EC record uses is not deactivated; its validity may end; one not in use deactivates", async () => {
-    const { rows } = await db.query<{ today: string }>("SELECT current_date::text AS today");
-    expect((await write(a.admin, "ec_job_information", a.manager.userId, { job_title: "Analista", event_reason: "IT_USE" }, rows[0].today)).error).toBeNull();
+  const today = async () => (await db.query<{ today: string }>("SELECT current_date::text AS today")).rows[0].today;
+  const status = async (tenantId: string, code: string) =>
+    (await app.query<{ status: string }>("SELECT status FROM public.event_reasons WHERE tenant_id = $1 AND code = $2", [tenantId, code])).rows[0]?.status;
+
+  it("a reason a current record of any EC table uses is not deactivated; its validity may end; one not in use deactivates", async () => {
+    const day = await today();
+    await db.query(INSERT, [a.id, "IT_USE_PAY", "Sueldo en uso", "PAY_CHANGE"]);
+    await db.query(INSERT, [a.id, "IT_USE_PER", "Datos en uso", "DATA_CHANGE"]);
+    expect((await write(a.admin, "ec_job_information", a.manager.userId, { job_title: "Analista", event_reason: "IT_USE" }, day)).error).toBeNull();
+    expect((await write(a.admin, "ec_compensation", a.admin.userId, { base_salary: 1000, currency: "MXN", event_reason: "IT_USE_PAY" }, day)).error).toBeNull();
+    expect(
+      (await write(a.admin, "ec_personal_information", a.admin.userId, { first_name: "Ana", last_name: "Prueba", event_reason: "IT_USE_PER" }, day)).error,
+    ).toBeNull();
     await asApp(a.admin, async () => {
-      expect(await failure(app, "UPDATE public.event_reasons SET status = 'inactive' WHERE tenant_id = $1 AND code = 'IT_USE'", [a.id])).toMatchObject({
-        code: "23514",
-        message: "mdf.record_in_use",
-      });
-      expect(await failure(app, "UPDATE public.event_reasons SET effective_end = '2099-12-31' WHERE tenant_id = $1 AND code = 'IT_USE'", [a.id])).toBeNull();
-      expect(await failure(app, "UPDATE public.event_reasons SET status = 'inactive' WHERE tenant_id = $1 AND code = 'IT_NOT_USED'", [a.id])).toBeNull();
+      for (const code of ["IT_USE", "IT_USE_PAY", "IT_USE_PER"]) {
+        expect(await failure(app, "UPDATE public.event_reasons SET status = 'inactive' WHERE tenant_id = $1 AND code = $2", [a.id, code]), code).toMatchObject({
+          code: "23514",
+          message: "mdf.record_in_use",
+        });
+        expect(await failure(app, "UPDATE public.event_reasons SET effective_end = '2099-12-31' WHERE tenant_id = $1 AND code = $2", [a.id, code]), code).toBeNull();
+      }
+      const { rowCount } = await app.query("UPDATE public.event_reasons SET status = 'inactive' WHERE tenant_id = $1 AND code = 'IT_NOT_USED'", [a.id]);
+      expect(rowCount).toBe(1);
+      expect(await status(a.id, "IT_NOT_USED")).toBe("inactive");
     });
     // The same code in the other tenant is not in use there.
     await asApp(b.admin, async () => {
-      expect(await failure(app, "UPDATE public.event_reasons SET status = 'inactive' WHERE tenant_id = $1 AND code = 'IT_USE'", [b.id])).toBeNull();
+      const { rowCount } = await app.query("UPDATE public.event_reasons SET status = 'inactive' WHERE tenant_id = $1 AND code = 'IT_USE'", [b.id]);
+      expect(rowCount).toBe(1);
+      expect(await status(b.id, "IT_USE")).toBe("inactive");
     });
+  });
+
+  it("a superseded record does not hold a reason: it deactivates", async () => {
+    await db.query(INSERT, [a.id, "IT_OLD_PAY", "Sueldo superado", "PAY_CHANGE"]);
+    await db.query(
+      "INSERT INTO public.ec_compensation (tenant_id, user_id, start_date, end_date, base_salary, currency, event_reason) VALUES ($1, $2, '2020-01-01', '2020-12-31', 900, 'MXN', 'IT_OLD_PAY')",
+      [a.id, a.employee.userId],
+    );
+    await asApp(a.admin, async () => {
+      const { rowCount } = await app.query("UPDATE public.event_reasons SET status = 'inactive' WHERE tenant_id = $1 AND code = 'IT_OLD_PAY'", [a.id]);
+      expect(rowCount).toBe(1);
+      expect(await status(a.id, "IT_OLD_PAY")).toBe("inactive");
+    });
+  });
+
+  it("the event of a reason in use changes only to one its records' tables record (23514 ec.event_in_use)", async () => {
+    await asApp(a.admin, async () => {
+      // IT_USE is on a current job record: the job does not record PAY_CHANGE, it does record PROMOTION.
+      expect(await failure(app, "UPDATE public.event_reasons SET event = 'PAY_CHANGE' WHERE tenant_id = $1 AND code = 'IT_USE'", [a.id])).toMatchObject({
+        code: "23514",
+        message: "ec.event_in_use",
+        detail: "ec_job_information",
+        hint: "PAY_CHANGE",
+      });
+      expect(await failure(app, "UPDATE public.event_reasons SET event = 'PROMOTION' WHERE tenant_id = $1 AND code = 'IT_USE'", [a.id])).toBeNull();
+      // IT_USE_PAY is on a current pay record: DATA_CHANGE yes, TRANSFER no.
+      expect(await failure(app, "UPDATE public.event_reasons SET event = 'TRANSFER' WHERE tenant_id = $1 AND code = 'IT_USE_PAY'", [a.id])).toMatchObject({
+        message: "ec.event_in_use",
+        detail: "ec_compensation",
+        hint: "TRANSFER",
+      });
+      expect(await failure(app, "UPDATE public.event_reasons SET event = 'DATA_CHANGE' WHERE tenant_id = $1 AND code = 'IT_USE_PAY'", [a.id])).toBeNull();
+      // A superseded record holds nothing; another tenant's records hold nothing here.
+      expect(await failure(app, "UPDATE public.event_reasons SET event = 'TRANSFER' WHERE tenant_id = $1 AND code = 'IT_OLD_PAY'", [a.id])).toBeNull();
+    });
+    await asApp(b.admin, async () => {
+      expect(await failure(app, "UPDATE public.event_reasons SET event = 'PAY_CHANGE' WHERE tenant_id = $1 AND code = 'IT_USE'", [b.id])).toBeNull();
+    });
+  });
+});
+
+describe("the app's event lists match the database (D66, PR 5c, decisions 8 and 10)", () => {
+  it("EC_EVENTS are the closed values of ec_event", async () => {
+    const { rows } = await db.query<{ code: string }>(
+      `SELECT v.external_code AS code FROM public.picklist_values v JOIN public.picklists p ON p.tenant_id = v.tenant_id AND p.id = v.picklist_id
+        WHERE p.tenant_id = $1 AND p.code = 'ec_event' AND p.values_closed ORDER BY v.external_code`,
+      [a.id],
+    );
+    expect(rows.map((r) => r.code)).toEqual([...EC_EVENTS].sort());
+  });
+
+  it("each form offers only events its table records", async () => {
+    const { rows } = await db.query<{ table_name: string; event: string }>("SELECT table_name, event FROM public.ec_event_reason_events()");
+    for (const form of Object.keys(EVENT_REASON_FORMS) as EventReasonForm[]) {
+      const recorded = rows.filter((r) => r.table_name === EVENT_REASON_FORM_TABLE[form]).map((r) => r.event);
+      expect(recorded.length, form).toBeGreaterThan(0);
+      for (const event of EVENT_REASON_FORMS[form]) expect(recorded, `${form} ${event}`).toContain(event);
+    }
   });
 });
 
@@ -292,7 +368,20 @@ describe("the migration (D66, PR 5c, decision 20)", () => {
       [t.id],
     );
     expect(audit).toEqual([
-      { actor_kind: "platform", entity: "event_reasons", diff: { from_picklist: 3, system_added: 5, absorbed_from_records: 1, active: 6 } },
+      {
+        actor_kind: "platform",
+        entity: "event_reasons",
+        diff: {
+          from_picklist: 3,
+          system_added: 5,
+          absorbed_from_records: 1,
+          active: 6,
+          // What came over inactive from an active value, and the system values the tenant had turned off.
+          deactivated: 1,
+          deactivated_codes: ["CUSTOM_X"],
+          system_inactive_codes: ["ANNUAL_REVIEW"],
+        },
+      },
     ]);
 
     // Again: nothing more.
@@ -301,8 +390,15 @@ describe("the migration (D66, PR 5c, decision 20)", () => {
     expect(await ecRows(t.id)).toEqual(before);
   });
 
-  it("is the platform's only: no app role executes the migration's functions", async () => {
-    for (const fn of ["event_reasons_migrate_tenant(uuid)", "event_reasons_seed_system(uuid)", "event_reasons_absorb_legacy(uuid)"]) {
+  it("is the platform's only: no app role executes the migration's functions nor the event tables", async () => {
+    // ec_event_reason_events() and the event guard too: only SECURITY DEFINER triggers read them.
+    for (const fn of [
+      "event_reasons_migrate_tenant(uuid)",
+      "event_reasons_seed_system(uuid)",
+      "event_reasons_absorb_legacy(uuid)",
+      "ec_event_reason_events()",
+      "event_reasons_event_guard()",
+    ]) {
       for (const role of ["anon", "authenticated", "service_role", "prisma_app"]) {
         const { rows } = await db.query<{ ok: boolean }>("SELECT has_function_privilege($1, $2, 'EXECUTE') AS ok", [role, `public.${fn}`]);
         expect(rows[0].ok, `${role} ${fn}`).toBe(false);
