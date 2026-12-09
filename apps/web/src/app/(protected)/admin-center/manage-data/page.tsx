@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { LoadError } from "@/components/ui/load-error";
 import { getCurrentUser } from "@/lib/auth/current-user";
+import { can } from "@/lib/authz/can";
 import { messages } from "@/lib/i18n/es-MX";
 import { mdfObjectsAccess } from "@/lib/mdf/access";
 import { loadMdfCounts } from "@/lib/mdf/admin-view";
@@ -25,8 +26,9 @@ export default async function ManageDataPage() {
   if (!claims.tenantId) redirect("/login");
   const bizUser = await getCurrentUser();
   if (!bizUser) redirect("/login");
-  const access = await mdfObjectsAccess(bizUser.id, MDF_OBJECT_CODES);
-  const objects = MDF_OBJECT_CODES.filter((object) => access.get(object)?.read);
+  // The Admin Center too, as the export route asks (every key of «Gestionar datos» requires it, safeguard 4).
+  const [center, access] = await Promise.all([can(bizUser.id, "admin_center.access", "view"), mdfObjectsAccess(bizUser.id, MDF_OBJECT_CODES)]);
+  const objects = center.allowed ? MDF_OBJECT_CODES.filter((object) => access.get(object)?.read) : [];
   if (objects.length === 0) notFound();
   const p = messages.mdf.page;
   const limited = await limitRead();

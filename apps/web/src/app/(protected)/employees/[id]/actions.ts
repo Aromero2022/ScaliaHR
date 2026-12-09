@@ -68,16 +68,17 @@ function refusedReason(error: { message?: string; hint?: string | null }): strin
  * Whether it is active and valid on the date is the database's check
  * (mdf.reference_not_valid, refusedReason).
  */
-type ReasonCheck = null | { kind: "refused"; message: string } | { kind: "failed"; message: string };
+/** Our own text for the person (a message of es-MX or safeError's), never a raw error. */
+type ReasonCheck = null | { kind: "refused"; userMessage: string } | { kind: "failed"; userMessage: string };
 const ReasonRow = z.object({ event: z.enum(EC_EVENTS).nullable() }).nullable();
 
 async function reasonRefusal(supabase: Awaited<ReturnType<typeof createClient>>, form: EventReasonForm, code: string): Promise<ReasonCheck> {
   const { data, error } = await supabase.from("event_reasons").select("event").eq("code", code).maybeSingle();
-  if (error) return { kind: "failed", message: await safeError(`ec.${form}.reason`, error) };
+  if (error) return { kind: "failed", userMessage: await safeError(`ec.${form}.reason`, error) };
   const row = ReasonRow.safeParse(data);
-  if (!row.success) return { kind: "failed", message: await safeError(`ec.${form}.reason_shape`, row.error) };
-  if (!row.data) return { kind: "refused", message: messages.eventReasons.notCurrent };
-  return eventFitsForm(form, row.data.event) ? null : { kind: "refused", message: messages.eventReasons.notForThisChange };
+  if (!row.success) return { kind: "failed", userMessage: await safeError(`ec.${form}.reason_shape`, row.error) };
+  if (!row.data) return { kind: "refused", userMessage: messages.eventReasons.notCurrent };
+  return eventFitsForm(form, row.data.event) ? null : { kind: "refused", userMessage: messages.eventReasons.notForThisChange };
 }
 
 // Typed by the bindings: a column bound in a migration (and generated) does not compile until it has its label here.
@@ -269,8 +270,8 @@ export async function createJobChange(
 
   const { userId, startDate, eventReason, jobTitle, ...optionalFields } = parsed.data;
   const reasonCheck = await reasonRefusal(ctx.supabase, "job", eventReason);
-  if (reasonCheck?.kind === "failed") return { success: false, error: reasonCheck.message };
-  if (reasonCheck) return { success: false, error: reasonCheck.message, field: "eventReason" };
+  if (reasonCheck?.kind === "failed") return { success: false, error: reasonCheck.userMessage };
+  if (reasonCheck) return { success: false, error: reasonCheck.userMessage, field: "eventReason" };
 
   const recordData: Record<string, unknown> = { job_title: jobTitle, event_reason: eventReason };
   if (optionalFields.positionId) recordData.position_id = optionalFields.positionId;
@@ -342,8 +343,8 @@ export async function createCompensationChange(
 
   const { userId, startDate, baseSalary, currency, payFrequency, bonusTargetPct, payGroup, eventReason } = parsed.data;
   const reasonCheck = await reasonRefusal(ctx.supabase, "compensation", eventReason);
-  if (reasonCheck?.kind === "failed") return { success: false, error: reasonCheck.message };
-  if (reasonCheck) return { success: false, error: reasonCheck.message, field: "eventReason" };
+  if (reasonCheck?.kind === "failed") return { success: false, error: reasonCheck.userMessage };
+  if (reasonCheck) return { success: false, error: reasonCheck.userMessage, field: "eventReason" };
 
   const recordData: Record<string, unknown> = {
     base_salary: baseSalary,
@@ -444,8 +445,8 @@ export async function createPersonalInfoChange(
 
   const { userId, startDate, eventReason, ...fields } = parsed.data;
   const reasonCheck = await reasonRefusal(ctx.supabase, "personal", eventReason);
-  if (reasonCheck?.kind === "failed") return { success: false, error: reasonCheck.message };
-  if (reasonCheck) return { success: false, error: personalForm.fixFields, fieldErrors: { eventReason: reasonCheck.message } };
+  if (reasonCheck?.kind === "failed") return { success: false, error: reasonCheck.userMessage };
+  if (reasonCheck) return { success: false, error: personalForm.fixFields, fieldErrors: { eventReason: reasonCheck.userMessage } };
 
   const recordData: Record<string, unknown> = {
     first_name: fields.firstName,

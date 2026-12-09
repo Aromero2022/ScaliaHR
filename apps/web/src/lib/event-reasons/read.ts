@@ -60,9 +60,10 @@ const readReasons = cache(async (scope: ReasonsScope): Promise<ReasonsRead> => {
   const supabase = await createClient();
   let query = supabase
     .from("event_reasons")
-    .select("code, name, event, status, effective_start, effective_end, event_reason_labels(locale, label)");
+    .select("code, name, event, status, effective_start, effective_end, event_reason_labels(locale, label)")
+    .order("code");
   if (scope === "offered") query = query.eq("status", "active").in("event", FORM_EVENTS);
-  const { data, error } = await query.order("code");
+  const { data, error } = await query;
   if (error) return { reasons: [], error: await queryErrorMessage(`event_reasons.read_${scope}`, error) };
   if ((data?.length ?? 0) >= ROW_CAP) {
     const truncated = new Error(`${data?.length} rows: the cap may have cut the list`);

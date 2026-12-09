@@ -12743,8 +12743,8 @@ is the proposal and stays as it was written; where it differs, decisions
   validity, activate and deactivate (the in-use Dialog), the CSV (the
   `event` column by code) and the export. The hub tool opens for
   `ec.manage_event_reasons` too (an alternative permission of the tool),
-  and then lists that object only: each page and the export ask the
-  object's own key (`lib/mdf/access.ts`). A holder at view reads and is
+  and then lists that object only: each page and the export ask
+  `admin_center.access` and the object's own key (`lib/mdf/access.ts`). A holder at view reads and is
   told so; the actions ask edit and AAL2.
 - The Picklist Center shows the inactive `event_reason` picklist as read
   only, saying its values moved to the object. `createTenant` seeds the

@@ -5,6 +5,7 @@ import { z } from "zod";
 import MdfRecord from "@/components/mdf-record";
 import { LoadError } from "@/components/ui/load-error";
 import { getCurrentUser } from "@/lib/auth/current-user";
+import { can } from "@/lib/authz/can";
 import { calendarDateIn } from "@/lib/format/dates";
 import { messages } from "@/lib/i18n/es-MX";
 import { mdfObjectAccess } from "@/lib/mdf/access";
@@ -31,8 +32,9 @@ export default async function ManageDataRecordPage({ params }: { params: Promise
   const bizUser = await getCurrentUser();
   if (!bizUser) redirect("/login");
   // D66 (PR 5c): the object's key at view or edit reads its records; at edit (the registry's action) writes them.
-  const access = await mdfObjectAccess(bizUser.id, object);
-  if (!access.read) notFound();
+  // The Admin Center too, as the export route asks (every key of «Gestionar datos» requires it, safeguard 4).
+  const [center, access] = await Promise.all([can(bizUser.id, "admin_center.access", "view"), mdfObjectAccess(bizUser.id, object)]);
+  if (!center.allowed || !access.read) notFound();
   // Any session of the tenant reads the records (RLS); writing asks the key and AAL2 again, in the action and in RLS.
   const canWrite = access.write && claims.aal === "aal2";
   // A new record starts today by default: the tenant's day, not the browser's nor UTC's (D42).

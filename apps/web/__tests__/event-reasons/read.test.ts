@@ -18,7 +18,9 @@ vi.mock("@/lib/supabase/server", () => ({
       const query = {
         eq: (column: string, value: unknown) => (filters.push(`${column}=${String(value)}`), query),
         in: (column: string, values: unknown[]) => (filters.push(`${column} in ${values.join(",")}`), query),
-        order: async () => ({ data: rows, error: readError }),
+        order: () => query,
+        // The read awaits the builder itself, after its filters.
+        then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: rows, error: readError }).then(resolve),
       };
       return { select: () => query };
     },

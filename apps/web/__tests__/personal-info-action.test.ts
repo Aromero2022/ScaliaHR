@@ -121,9 +121,9 @@ describe("each form takes the reasons of its events only (D66, PR 5c, decision 1
 
   it("a job change with a pay reason, and a pay change with a transfer reason, are refused before the RPC", async () => {
     reasonRead = single({ event: "PAY_CHANGE" });
-    expect(await job()).toEqual({ success: false, error: messages.eventReasons.notForThisChange });
+    expect(await job()).toEqual({ success: false, error: messages.eventReasons.notForThisChange, field: "eventReason" });
     reasonRead = single({ event: "TRANSFER" });
-    expect(await pay()).toEqual({ success: false, error: messages.eventReasons.notForThisChange });
+    expect(await pay()).toEqual({ success: false, error: messages.eventReasons.notForThisChange, field: "eventReason" });
     expect(mockRpc).not.toHaveBeenCalled();
   });
 
@@ -139,9 +139,9 @@ describe("each form takes the reasons of its events only (D66, PR 5c, decision 1
 
   it("a reason without an event (legacy) and a code that is no reason are refused", async () => {
     reasonRead = single({ event: null });
-    expect(await job()).toEqual({ success: false, error: messages.eventReasons.notForThisChange });
+    expect(await job()).toEqual({ success: false, error: messages.eventReasons.notForThisChange, field: "eventReason" });
     reasonRead = single(null);
-    expect(await job()).toEqual({ success: false, error: messages.eventReasons.notCurrent });
+    expect(await job()).toEqual({ success: false, error: messages.eventReasons.notCurrent, field: "eventReason" });
     expect(mockRpc).not.toHaveBeenCalled();
   });
 
@@ -150,14 +150,17 @@ describe("each form takes the reasons of its events only (D66, PR 5c, decision 1
     const result = await createPersonalInfoChange(valid);
     expect(result.success).toBe(false);
     expect(result).not.toHaveProperty("fieldErrors");
+    // The job change too: a failed read names no field.
+    reasonRead = single(null, { message: "boom", code: "XX000" });
+    expect(await job()).not.toHaveProperty("field");
     expect(mockRpc).not.toHaveBeenCalled();
   });
 
   it("the database's refusals read as the reason's: another event (ec.event_not_allowed), not active or valid (mdf.reference_not_valid)", async () => {
     reasonRead = single({ event: "JOB_CHANGE" });
     mockRpc.mockResolvedValueOnce({ data: null, error: { code: "23514", message: "ec.event_not_allowed", details: "event_reason", hint: "PAY_CHANGE" } });
-    expect(await job()).toEqual({ success: false, error: messages.eventReasons.notForThisChange });
+    expect(await job()).toEqual({ success: false, error: messages.eventReasons.notForThisChange, field: "eventReason" });
     mockRpc.mockResolvedValueOnce({ data: null, error: { code: "23514", message: "mdf.reference_not_valid", details: "event_reason", hint: "event_reason" } });
-    expect(await job()).toEqual({ success: false, error: messages.eventReasons.notCurrent });
+    expect(await job()).toEqual({ success: false, error: messages.eventReasons.notCurrent, field: "eventReason" });
   });
 });
