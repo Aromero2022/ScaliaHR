@@ -116,10 +116,12 @@ describe("PicklistCsv (D65, PR 4c)", () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     vi.useFakeTimers({ toFake: ["setTimeout"] });
     await render({ canEdit: true });
+    const statusBefore = container.querySelector('[role="status"]');
     await submitFile("picklist_code\n");
-    // The form is usable again, and the status region is quiet.
+    // The form is usable again, and the status region is a new, quiet one: emptied in place, it would announce nothing.
     expect(container.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(false);
     expect(container.querySelector('[role="status"]')!.textContent).toBe("");
+    expect(container.querySelector('[role="status"]')).not.toBe(statusBefore);
     expect(importAction).toHaveBeenCalledTimes(1);
     expect((importAction.mock.calls[0][0] as FormData).get("file")).toBeInstanceOf(File);
     const alert = container.querySelector('[role="alert"]')!;

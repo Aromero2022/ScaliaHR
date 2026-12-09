@@ -33,6 +33,8 @@ type Refusal = { error: string; issues: PicklistCsvIssue[] };
 export function PicklistCsv({ canEdit, picklist }: Props) {
   const [importing, setImporting] = useState(false);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
+  // Each import that comes back gets a new status region: emptied in place, a live region would announce nothing.
+  const [finished, setFinished] = useState(0);
   const summaryRef = useRef<HTMLParagraphElement>(null);
   const summaryId = useId();
   const headingId = useId();
@@ -65,6 +67,7 @@ export function PicklistCsv({ canEdit, picklist }: Props) {
       if (!result.success) {
         setRefusal({ error: result.error, issues: result.issues ?? [] });
         setImporting(false);
+        setFinished((n) => n + 1);
         return;
       }
       // The counts and values on the page are read again: the page loads in full and then says what changed.
@@ -73,6 +76,7 @@ export function PicklistCsv({ canEdit, picklist }: Props) {
     } catch {
       setRefusal({ error: c.saveFailed, issues: [] });
       setImporting(false);
+      setFinished((n) => n + 1);
     }
   }
 
@@ -103,7 +107,7 @@ export function PicklistCsv({ canEdit, picklist }: Props) {
             {importing ? c.importing : c.importSubmit}
           </Button>
           {/* The button is disabled while the file is read, so its text is not heard: the import says it here. */}
-          <p role="status" className="sr-only">
+          <p key={finished} role="status" className="sr-only">
             {importing ? c.importing : ""}
           </p>
         </form>
