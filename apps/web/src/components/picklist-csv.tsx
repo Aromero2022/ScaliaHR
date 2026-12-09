@@ -1,11 +1,10 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { messages } from "@/lib/i18n/es-MX";
 import { Button, buttonClassName } from "@/components/ui/button";
 import { InputField } from "@/components/ui/field";
-import { useToast } from "@/components/ui/toast";
+import { fullReload } from "@/lib/navigation/full-reload";
 import { issuesToCsv, type PicklistCsvIssue } from "@/lib/picklists/csv";
 import { importPicklistsCsvAction } from "@/app/(protected)/admin-center/picklists/actions";
 
@@ -13,7 +12,10 @@ import { importPicklistsCsvAction } from "@/app/(protected)/admin-center/picklis
 // list (all picklists) and on a picklist's page (that one). The export is a
 // link to the session route (/api/picklists/export); the import, for those
 // who may edit, a form whose file goes to the Server Action. A refused file
-// shows what is wrong, row by row, and offers the whole report as a CSV.
+// shows what is wrong, row by row, and offers the whole report as a CSV; an
+// accepted one loads the page again in full (D59: no router.refresh), and
+// the reload says what changed (fullReload's notice). The import button is a
+// secondary one: the page's primary is «Crear picklist» (D43).
 
 const c = messages.picklistsPage.csv;
 /** The rows of the report shown on the page; the downloaded report has all of them. */
@@ -29,12 +31,9 @@ interface Props {
 type Refusal = { error: string; issues: PicklistCsvIssue[] };
 
 export function PicklistCsv({ canEdit, picklist }: Props) {
-  const router = useRouter();
-  const toast = useToast();
   const [importing, setImporting] = useState(false);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const summaryRef = useRef<HTMLParagraphElement>(null);
-  const formRef = useRef<HTMLFormElement>(null);
 
   // A refused file: the focus goes to what it says, so it is read at once (WCAG 3.3.1, 4.1.3).
   useEffect(() => {
@@ -60,10 +59,8 @@ export function PicklistCsv({ canEdit, picklist }: Props) {
         setRefusal({ error: result.error, issues: result.issues ?? [] });
         return;
       }
-      formRef.current?.reset();
-      toast.success(c.imported(result.data.created, result.data.updated, result.data.unchanged));
-      // The counts and values on the page are read again from the server (no path is revalidated).
-      router.refresh();
+      // The counts and values on the page are read again: the page loads in full and then says what changed.
+      fullReload(c.imported(result.data.created, result.data.updated, result.data.unchanged));
     } catch {
       setRefusal({ error: c.saveFailed, issues: [] });
     } finally {
@@ -91,9 +88,9 @@ export function PicklistCsv({ canEdit, picklist }: Props) {
         {picklist ? c.exportOne(picklist.name) : c.exportAll}
       </a>
       {canEdit && (
-        <form ref={formRef} onSubmit={submit} className="space-y-4" noValidate>
+        <form onSubmit={submit} className="space-y-4" noValidate>
           <InputField name="file" type="file" accept=".csv,text/csv" label={c.fileLabel} hint={c.importHint} required disabled={importing} />
-          <Button type="submit" loading={importing}>
+          <Button type="submit" variant="secondary" loading={importing}>
             {importing ? c.importing : c.importSubmit}
           </Button>
         </form>
@@ -107,9 +104,8 @@ export function PicklistCsv({ canEdit, picklist }: Props) {
             <>
               <ul aria-label={c.issuesLabel} className="list-disc space-y-1 pl-5">
                 {refusal.issues.slice(0, SHOWN).map((issue, i) => (
-                  <li key={i}>
-                    {c.issueAt(issue.line, issue.column)}: {issue.message}
-                  </li>
+                  // Our own Spanish texts (the import's checks), never a database or parser message.
+                  <li key={i}>{`${c.issueAt(issue.line, issue.column)}: ${issue.message}`}</li>
                 ))}
               </ul>
               {refusal.issues.length > SHOWN && <p>{c.issuesShown(SHOWN, refusal.issues.length)}</p>}

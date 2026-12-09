@@ -11337,6 +11337,153 @@ changes.
   `steps-and-motion.spec.ts` choose «Motivo» from the list and assert the
   label, not the code.
 
+### Implementation (Phase 11 PR 4c, 2026-12-09)
+
+What PR 4c built: the CSV import and export of the section «Import and
+export in CSV», and the three database observations of #120 (points 4a, 4b
+and 4c below). No stored row changes.
+
+- **The file.** The nine columns of the format, in that order, as the
+  header (exactly; anything else is line 1's error). UTF-8: the bytes are
+  decoded with `TextDecoder("utf-8", { fatal: true })`, so a file that is
+  not UTF-8 is refused instead of becoming U+FFFD, and a BOM is dropped.
+  RFC 4180 quoting, CRLF or LF. One file may carry one picklist or several.
+  The parser is `csv-parse` 7.0.3 (decision 9), pinned in `package.json`
+  without a range (no dependencies of its own); `lib/picklists/csv-import.ts`
+  (server only) reads with it and `lib/picklists/csv.ts` (pure) writes. A
+  row's line is the line it starts on (a quoted cell may hold a line break,
+  and then the row is refused: labels hold no control characters); an
+  unclosed quote is reported on the line where it opens.
+- **Limits.** 1 MB is 1,048,576 bytes. The Server Action refuses a larger
+  file with zod on the `File` before reading it, and the parser checks the
+  bytes again. Next 15 limits a Server Action's body to 1 MB by default, and
+  the multipart envelope makes a file of exactly 1 MB a little larger, so
+  `next.config.ts` raises the body limit to 2 MB; the action's own limit
+  stays 1,048,576. The parse stops after 5,000 data rows plus one (`to`):
+  a longer file is refused without reading the rest.
+- **Each row** goes through zod (the 4a schemas: labels, dates, validity
+  window, sort order 0–100000, status). An `external_code` is taken as
+  written: never trimmed or upper-cased, so ` RED` or `red` is another code,
+  and a new code must match `VALUE_CODE`. A cell the export guarded (`'`
+  before `=`, `+`, `-`, `@`, tab or carriage return) loses that one `'`, so
+  an exported file imports back unchanged. The same (picklist, code) twice
+  in one file is an error on the second line.
+- **All or nothing** (`importPicklists`, `lib/picklists/admin.ts`). One
+  `asSession` transaction (60 s, the import's own timeout; 5 s for every
+  other write) under the tenant's picklist lock (6505). It reads the file's
+  picklists and their parents, their values and labels, and which values
+  are in use (`picklist_values_in_use`), checks **every** row, and writes
+  nothing while any row is wrong: the answer is the whole report. A
+  picklist the tenant does not have is an error (the CSV carries no
+  picklist name, so it never creates one); a child picklist's row needs a
+  parent code that exists or that a row of the same file creates (parents
+  are written first, whatever the order in the file); a picklist with no
+  parent takes none. Only creates and updates: nothing is deleted, and a
+  row whose code is not there is a new value. A locked value changes its
+  labels and order only (status, dates and parent are errors on their
+  columns; the database's guard allows the parent, the import is stricter).
+  System picklists take new values and edits as in the UI. A value a
+  current record uses is not deactivated from a file: the row's status is
+  an error with the same rule as the database's (`picklist.value_in_use`,
+  translated: end its validity instead). A refusal of the database after
+  the checks (another writer in between, or a guard) rolls the import back
+  and is reported on its row with the forms' text.
+- **The report.** Line, column (one of the nine, or empty for the whole
+  line or file) and the Spanish message. The page lists the first 50 and
+  a button downloads all of them as a CSV (`linea,columna,mensaje`, the
+  same formula guard). The summary is a `role="alert"` that takes the
+  focus. An accepted file loads the page again in full (D59: no
+  `router.refresh`), and the reload's notice says what was created,
+  updated and left unchanged. «Importar CSV» is a secondary button: the
+  list's primary stays «Crear picklist» (D43).
+- **Server Action** (`importPicklistsCsvAction`): `limitImport()` first
+  (the `import` bucket, decision 8: 10 imports an hour per person, fail
+  closed, and a tenant may set its own limit within the usual bounds;
+  `20261213000300_d65_import_rate_limit.sql` lets `tenant_rate_limits`
+  hold it and Admin Center shows it), then zod on the form, then
+  `admin.manage_picklists` edit with AAL2 (`authorizeSafely`), then the
+  parse and the import; anything unexpected goes through `safeError` with
+  the request id.
+- **Export** (`GET /api/picklists/export[?picklist=code]`). The same nine
+  columns, a BOM (spreadsheets read the file as UTF-8), CRLF, every cell
+  guarded against formulas. D28/22b sends report exports to the worker (a
+  job, a file in storage, a link). This one is an exception, answered in
+  the request: it is the tenant's configuration (codes, labels, order,
+  validity: what its forms offer), with no personal data, and small (a few
+  thousand rows). Because a route handler gets no layout, it asks for
+  itself what the Admin Center's layout and the page ask: the `api` bucket,
+  a session of a tenant with AAL2, `admin_center.access` (view),
+  `admin.manage_picklists` (view or edit) and the tool's module active;
+  every refusal is a 404 (D62). `Sec-Fetch-Site` must be `same-origin` or
+  `none`, so another site cannot start a download, and an audit entry, with
+  the person's cookies. It reads under the session's RLS and the response is
+  `private, no-store` and `nosniff`.
+- **Audit.** `PICKLIST_IMPORTED`, one entry per import, in its
+  transaction: the file's SHA-256 (also the entity id), the rows, the
+  picklists, each created value with its fields and each updated value with
+  its changes, old and new (decision 4), and the count of unchanged rows. A
+  refused file writes no entry. `PICKLIST_EXPORTED`: the picklists and the
+  row count, never a value (entity id: the code, or `all`), in the same
+  transaction as the read: no file leaves without its entry.
+- **4a, a write with no tenant** (`20261213000100_d65_picklist_codes_no_tenant.sql`).
+  Before the change, every writer of the four consuming tables was listed
+  with its role: the app (`insert_effective_record`, the Skills Hub and
+  `anonymize_user`, all as `authenticated` with the tenant in the JWT), the
+  worker, mobile and the packages (no writes), Prisma (none), `seed.sql`,
+  the migrations and `scripts/e2e-accounts.mjs` (as `postgres`), and the
+  integration tests (as `postgres` or `authenticated` with a tenant;
+  `world.svc`, the service role, touches none of the four). None writes as
+  `service_role` or without a tenant other than `postgres`. So
+  `picklist_codes_check()` now refuses, right after the platform's pass, a
+  writer that is not the platform when `requesting_tenant_id()` is NULL:
+  42501 `picklist.no_tenant`, before any code is skipped as unchanged.
+  Before, such a row skipped the check, and `service_role` does not go
+  through RLS. The value's row and its picklist's are now taken
+  `FOR SHARE OF p, v`.
+- **4b, a whole picklist in use** (`20261213000200_d65_picklists_in_use_guard.sql`).
+  `picklists_in_use_guard`, BEFORE UPDATE OF status on `picklists`
+  (SECURITY DEFINER, `search_path = ''`): active → inactive is refused
+  while one of its active values is in use by a current record, with the
+  same rule and the same error as for a value (23514
+  `picklist.value_in_use`, every writer). It reads the fields from
+  `picklist_field_bindings()`, the picklist as a field's own or as its
+  legacy list. System picklists are always active (their CHECK), so the
+  guard returns for them. The picklist's form answers it with its own
+  text (`errors.picklistInUse`).
+- **4c, one source for the field → picklist map.**
+  `scripts/gen-picklist-bindings.mjs` writes
+  `lib/picklists/bindings.generated.ts` from `picklist_field_bindings()`;
+  `lib/picklists/bindings.ts` derives from it what the app needs (a
+  column's picklist and legacy picklist, the EC lists the forms load, the
+  form field of a refused column), and the lists that repeated it in
+  TypeScript (the employee actions' column → field map, the forms' and the
+  profile's codes) are gone. `picklist-bindings.test.ts` fails when the
+  constant and the database's function differ, or when the file is not
+  what the script writes today.
+- **Tests.** Against the local database: `picklists-csv.test.ts` (a valid
+  file with several picklists and a BOM, children before parents; the same
+  file again; updates with their audit; another code is another value; a
+  system picklist; a file with errors rolled back whole with its report and
+  no entry; the parser's errors; 1 MB + 1, 5,001 rows, 5,000 rows in one
+  transaction, not UTF-8, empty; a locked value; a value in use; AAL1, a
+  view-only manager and an employee; two tenants; the `import` bucket with
+  the tenant's limit; the export with its guarded cells, its headers and
+  its entry without values, all picklists, the gate and its 404s, the
+  `api` bucket's 429, and the export imported back unchanged);
+  `picklist-fields.test.ts` (4a as `service_role` through the Data API on
+  the four tables and on an UPDATE that changes no code, as `prisma_app`
+  without claims and with claims without a tenant, and the platform still
+  writing; 4b for the administrator and the platform, per tenant, and a
+  write's `FOR SHARE` holding the picklist's deactivation);
+  `picklist-bindings.test.ts`; `rate-limiting.test.ts` (the tenant's
+  `import` limit). Unit: the parser and writer (`picklist-csv.test.ts`),
+  `limitImport`, the Admin Center's limit form, the static check that every
+  Server Action spends a token (it now knows `limitImport`) and the
+  component (`ui/picklist-csv.test.ts`). End to end:
+  `admin-picklists.spec.ts` (both exports, a refused file and an accepted
+  one, with the keyboard; axe and captures of the refused file, light and
+  dark) and the virtual reader's walk `picklists-csv`.
+
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 
 **Status:** Accepted (temporary). Registered 2026-11-02.

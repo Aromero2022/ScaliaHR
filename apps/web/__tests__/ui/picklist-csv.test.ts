@@ -7,16 +7,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * D65 (PR 4c): the Picklist Center's CSV block. The export is a link to the
  * session route (all picklists, or the page's one); the import form is there
  * only for who may edit. A refused file moves the focus to what it says, lists
- * the rows (50 at most) and offers the whole report; an accepted one says what
- * changed and reads the page again.
+ * the rows (50 at most) and offers the whole report; an accepted one loads the
+ * page again in full (D59), which then says what changed.
  */
 
 const importAction = vi.fn();
-const success = vi.fn();
-const refresh = vi.fn();
+const reload = vi.fn();
 vi.mock("@/app/(protected)/admin-center/picklists/actions", () => ({ importPicklistsCsvAction: (form: FormData) => importAction(form) }));
-vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ success }) }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+vi.mock("@/lib/navigation/full-reload", () => ({ fullReload: (notice?: string) => reload(notice) }));
 
 import { PicklistCsv } from "@/components/picklist-csv";
 import { messages } from "@/lib/i18n/es-MX";
@@ -121,16 +119,15 @@ describe("PicklistCsv (D65, PR 4c)", () => {
     expect(click).toHaveBeenCalledTimes(1);
     const text = await created[0].text();
     expect(text.split("\r\n").filter(Boolean)).toHaveLength(52);
-    expect(success).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
     click.mockRestore();
   });
 
-  it("an accepted file: the toast says what changed, the page is read again, the form is cleared", async () => {
+  it("an accepted file: the page loads again in full and then says what changed", async () => {
     importAction.mockResolvedValue({ success: true, data: { created: 2, updated: 1, unchanged: 0 } });
     await render({ canEdit: true });
     await submitFile("x");
-    expect(success).toHaveBeenCalledWith(c.imported(2, 1, 0));
-    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(reload).toHaveBeenCalledWith(c.imported(2, 1, 0));
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
@@ -139,6 +136,6 @@ describe("PicklistCsv (D65, PR 4c)", () => {
     await render({ canEdit: true });
     await submitFile("x");
     expect(container.querySelector('[role="alert"]')!.textContent).toBe(c.saveFailed);
-    expect(refresh).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
   });
 });

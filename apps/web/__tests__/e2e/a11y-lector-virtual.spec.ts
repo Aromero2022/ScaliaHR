@@ -456,6 +456,45 @@ test.describe("lector virtual: administración", () => {
     });
   });
 
+  test("/admin-center/picklists: importar y exportar en CSV, y un archivo con errores (D65, PR 4c)", async ({ page }) => {
+    const main = page.getByRole("main");
+    await walk(page, "picklists-csv", "/admin-center/picklists", 1280, async (reader) => {
+      expect(await reader.perform("moveToNextMain", "siguiente región: principal")).toEqual(["main"]);
+      expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Picklist Center, level 1"]);
+      // The block's own heading, after the table: the export link, the file field named by its label with the hint, the button.
+      expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Importar y exportar en CSV, level 2"]);
+      expect(await reader.nextUntil(/^link, Exportar todas a CSV/)).toBe("link, Exportar todas a CSV");
+      const field = reader.mark();
+      expect(await reader.nextUntil(/^button, Importar CSV/)).toBe("button, Importar CSV");
+      expect(reader.saidSince(field).join(" | ")).toMatch(/Archivo CSV.*5,000 filas/);
+
+      // A refused file: the summary is said at once (an alert that takes the focus), then each row with its line and column.
+      await main.getByLabel("Archivo CSV").setInputFiles({
+        name: "errores.csv",
+        mimeType: "text/csv",
+        buffer: Buffer.from(
+          [
+            "picklist_code,external_code,label_es-MX,label_en-US,sort_order,status,effective_start,effective_end,parent_external_code",
+            "nope,X,Equis,,10,active,2020-01-01,,",
+            "test_state,NUEVO,Nuevo,,10,active,2020-01-01,,",
+            "",
+          ].join("\r\n"),
+        ),
+      });
+      await main.getByRole("button", { name: "Importar CSV" }).focus();
+      await reader.take("foco en Importar CSV");
+      await reader.press("Enter");
+      await expect(main.getByRole("alert")).toBeFocused({ timeout: 15_000 });
+      const refused = await reader.take("el archivo vuelve con errores");
+      expect(refused.join(" | ")).toMatch(/No se importó nada: el archivo tiene 2 errores\./);
+      await shot(page, "picklists-csv-errores");
+      expect(await reader.nextUntil(/^list, Errores del archivo/)).toMatch(/^list, Errores del archivo/);
+      const rows = reader.mark();
+      expect(await reader.nextUntil(/^button, Descargar el reporte de errores \(CSV\)/)).toBe("button, Descargar el reporte de errores (CSV)");
+      expect(reader.saidSince(rows).join(" | ")).toMatch(/Línea 2, columna picklist_code: No hay una picklist con el código nope.*Línea 3, columna parent_external_code/);
+    });
+  });
+
   test("/admin-center/user-permissions: elegir a una persona y oír sus permisos (D63, PR 2b)", async ({ page }) => {
     const main = page.getByRole("main");
     await walk(page, "ver-permisos-usuario", "/admin-center/user-permissions", 1280, async (reader) => {
