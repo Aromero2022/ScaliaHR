@@ -72,11 +72,15 @@ test.describe("campos con picklists (D65, PR 4b)", () => {
     await expect(currency).toHaveValue("MXN");
     expect(await options(currency)).toEqual(["— Seleccionar —", "Peso mexicano", "Dólar estadounidense"]);
     // Motivo: required, empty until chosen; the seed's legacy texts (inactive) are not offered.
+    // D66 (PR 5c): the reasons of the pay form's events only (PAY_CHANGE, PROMOTION, JOB_CHANGE, DATA_CHANGE):
+    // «Revisión anual» (ANNUAL_REVIEW → PAY_CHANGE) is offered; «Contratación» and «Transferencia» are not.
     const reason = dialog.getByRole("combobox", { name: "Motivo" });
     await expect(reason).toHaveJSProperty("required", true);
     await expect(reason).toHaveValue("");
     const reasons = await options(reason);
-    expect(reasons).toEqual(expect.arrayContaining(["Contratación", "Promoción", "Ajuste salarial", "Cambio de datos"]));
+    expect(reasons).toEqual(expect.arrayContaining(["Promoción", "Ajuste salarial", "Revisión anual", "Cambio de datos"]));
+    expect(reasons).not.toContain("Contratación");
+    expect(reasons).not.toContain("Transferencia");
     expect(reasons).not.toContain("Hire");
     expect(reasons).not.toContain("Annual Review");
     // Grupo de pago: optional, the three seeds.

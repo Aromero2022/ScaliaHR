@@ -69,9 +69,10 @@ test.describe.serial("Gestionar datos (D66, PR 5b)", () => {
       await page.waitForURL((u) => u.pathname === HUB, { timeout: 15_000 });
       await expect(page.getByRole("heading", { level: 1, name: "Gestionar datos" })).toBeVisible();
 
-      // The four objects, each with its count; open the departments with the keyboard.
+      // The five objects (PR 5c: «Motivos del evento» too), each with its count; open the departments with the keyboard.
       const objects = page.getByRole("list", { name: "Objetos" }).getByRole("link");
-      await expect(objects).toHaveCount(4);
+      await expect(objects).toHaveCount(5);
+      await expect(objects.filter({ hasText: "Motivos del evento" })).toContainText(/\d+ registros?/);
       await expect(objects.filter({ hasText: "Entidades legales" })).toContainText(/\d+ registros?/);
       await objects.filter({ hasText: "Departamentos" }).focus();
       await page.keyboard.press("Enter");
