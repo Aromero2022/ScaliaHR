@@ -1,0 +1,40 @@
+// D66 (Phase 11, PR 5b): typed access to the framework's registry, as
+// scripts/gen-mdf-registry.mjs generated it from mdf_objects and mdf_fields.
+// No zod and no I/O, so a client component can import it (zod v4 builds its
+// object schemas with `new Function`, which the CSP refuses). Every table and
+// column name the framework writes comes from here, never from input.
+import { MDF_FIELDS, MDF_OBJECTS } from "./mdf.generated";
+
+export type MdfObject = (typeof MDF_OBJECTS)[number];
+export type MdfField = (typeof MDF_FIELDS)[number];
+export type MdfObjectCode = MdfObject["code"];
+export type MdfFieldType = MdfField["type"];
+
+/** The foundation objects, in the registry's order: the ones «Gestionar datos» edits. */
+export const MDF_FOUNDATION_OBJECTS: readonly MdfObject[] = MDF_OBJECTS.filter((o) => o.kind === "foundation").sort(
+  (a, b) => a.sortOrder - b.sortOrder,
+);
+
+export const MDF_OBJECT_CODES = MDF_FOUNDATION_OBJECTS.map((o) => o.code) as [MdfObjectCode, ...MdfObjectCode[]];
+
+export const MDF_LOCALES = ["es-MX", "en-US"] as const;
+export type MdfLocale = (typeof MDF_LOCALES)[number];
+export type MdfLabels = { "es-MX": string; "en-US"?: string };
+
+export const MDF_STATUSES = ["active", "inactive"] as const;
+export type MdfStatus = (typeof MDF_STATUSES)[number];
+
+export function isMdfObjectCode(code: string): code is MdfObjectCode {
+  return (MDF_OBJECT_CODES as readonly string[]).includes(code);
+}
+
+export function mdfObject(code: MdfObjectCode): MdfObject {
+  const object = MDF_FOUNDATION_OBJECTS.find((o) => o.code === code);
+  if (!object) throw new Error(`mdf object ${code} is not in the registry`);
+  return object;
+}
+
+/** An object's fields in the registry's order. */
+export function mdfFields(code: MdfObjectCode): readonly MdfField[] {
+  return MDF_FIELDS.filter((f) => f.object === code).sort((a, b) => a.sortOrder - b.sortOrder);
+}

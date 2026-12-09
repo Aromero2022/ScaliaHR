@@ -27,6 +27,7 @@ export const ADMIN_TOOL_IDS = [
   "system-configuration",
   "modules",
   "picklists",
+  "manage-data",
   "manage-roles",
   "manage-groups",
   "user-permissions",
@@ -80,6 +81,9 @@ export const ADMIN_TOOLS: readonly AdminTool[] = [
   tool("system-configuration", "plataforma", "platform", "/admin-center/system-configuration", CONFIG),
   tool("modules", "plataforma", "platform", "/admin-center/modules", { key: "admin.manage_modules", action: "view", orEdit: true }),
   tool("picklists", "plataforma", "platform", "/admin-center/picklists", { key: "admin.manage_picklists", action: "view", orEdit: true }),
+  // D66 (PR 5b): the organization's foundation objects. The tool is the platform's (its configuration stays editable with
+  // the EC module off, D66 question 21); the database refuses writes to the records while the module is off.
+  tool("manage-data", "plataforma", "platform", "/admin-center/manage-data", { key: "ec.manage_org_structure", action: "edit" }),
   tool("manage-roles", "seguridad", "platform", "/admin-center/manage-roles", { key: "admin.manage_roles", action: "edit" }),
   tool("manage-groups", "seguridad", "platform", "/admin-center/manage-groups", { key: "admin.manage_permission_groups", action: "edit" }),
   tool("user-permissions", "seguridad", "platform", "/admin-center/user-permissions", {
