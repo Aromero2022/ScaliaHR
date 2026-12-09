@@ -11505,8 +11505,10 @@ stored row changes.
 
 ## D66 — Module Configuration on One Framework (MDF Style): Object Definitions, Foundation Objects, Event Reasons and the Configuration of Workflows, Employee Central and Notifications
 
-**Status:** proposed (2026-12-09) in Phase 11's PR 5, for the user's review
-before any code. This PR changes only this record, one Known Risk below it
+**Status:** accepted (2026-12-09). Proposed (2026-12-09) in Phase 11's PR 5,
+for the user's review before any code; the user's decisions are in
+«Accepted by the user on 2026-12-09» at the end of this record, and where
+they differ from the proposal, they win. This PR changes only this record, one Known Risk below it
 and the ROADMAP. Like D63, D64 and D65, the scope does not fit one
 reviewable pull request, so it is split (see «Split»). The numbered
 questions at the end are the user's to decide; where the user's decisions
@@ -12175,6 +12177,148 @@ CLAUDE.md:
     module in the hub»); EC's objects are never gated, since EC cannot be
     turned off. *Recommended.*
 
+### Accepted by the user on 2026-12-09
+
+The user answered the 21 questions on #123 on 2026-12-09. Where an answer
+differs from the proposal above, the answer wins, and the split at the end
+of this section replaces «Split (e)».
+
+1. **The Known Risk first, in PR 5a, on its own.** 5a is opened as soon as
+   #123 merges, before anything else of D66. Its scope is the one in
+   «Split (e)», plus:
+   - `lms_tenant_map` and `lms_user_map` (today their RESTRICTIVE
+     policies check only the module) are closed in the same PR.
+   - Where the app writes through Server Actions (`prisma_app`), INSERT and
+     UPDATE are revoked from `authenticated` (and `anon`) explicitly, table
+     by table, not left to the policies.
+   - Where the Data API does write as `authenticated`, each write carries a
+     RESTRICTIVE policy that asks the RBP permission for that write.
+   - The default privileges that caused it are closed: Supabase's `arw`
+     for `anon` and `authenticated` loses INSERT and UPDATE
+     (`ALTER DEFAULT PRIVILEGES` for the roles that create tables in
+     `public`), and `prisma_app`'s default INSERT and UPDATE from
+     `20261023030300_app_roles.sql` go too, so every new table names its
+     writers in its own migration.
+   - A regression test against the local database walks
+     `information_schema` (table and column privileges) for every table
+     of `public` and fails when `authenticated` or `anon` holds INSERT or
+     UPDATE on a table that has no RESTRICTIVE policy for that command
+     (`pg_policies`) and is not on a justified list kept in the test, one
+     reason per entry.
+   - An employee with no permissions, with their own session through the
+     Data API, cannot change the `email`, the `auth_uid` or the `status`
+     of any user, theirs included, nor write any catalog (every table of
+     the Known Risk and of the list above); tested against the local
+     database. The app keeps working: the full e2e suite runs in the
+     Docker job.
+2. **Contract and registry over typed tables**, as proposed.
+3. **`object_definitions` and `business_rules`:** no privileges in 5a;
+   dropped in 5b (no reader, no data).
+4. **Validity window plus the audit log**, as D65. The organization's
+   history by date (reports «as of» a date) stays open for the reporting
+   phase (Phase 22b), not closed here; the ROADMAP lists it there.
+5. **Versions on the field configuration**; records are not versioned.
+6. **The keys, as proposed, with one condition.** The migration that
+   splits `admin.manage_config` gives `admin.manage_workflows` and
+   `admin.manage_notifications` to every role that holds
+   `admin.manage_config` (custom roles included, with the same view and
+   edit), in the same transaction, so no one loses access. Both keys are
+   created in that one migration, in PR 5f; PR 5g uses
+   `admin.manage_notifications`. A test against the local database checks,
+   for every role of every tenant, that a role with `admin.manage_config`
+   before the migration holds both keys after it, and that one of its
+   users still reaches the workflow configuration.
+7. **Positions and skills stay out.** Departments without a code get
+   `D-0001`, `D-0002`… Position Management (part of Employee Central and
+   an MDF object in SuccessFactors) is noted in the ROADMAP under Phase 14
+   (Onboarding), without renumbering.
+8. **Event reasons become a framework object** (section c).
+9. **`ec_event` with two more values, to follow SuccessFactors:**
+   HIRE «Contratación», REHIRE «Recontratación», JOB_CHANGE «Cambio de
+   puesto», PROMOTION «Promoción», TRANSFER «Transferencia», DATA_CHANGE
+   «Cambio de datos», PAY_CHANGE «Cambio de sueldo» and TERMINATION
+   «Baja». The seven system reasons map to their own event where one
+   exists: HIRE → HIRE, REHIRE → REHIRE, PROMOTION → PROMOTION, TRANSFER →
+   TRANSFER, PAY_CHANGE → PAY_CHANGE, DATA_CHANGE → DATA_CHANGE, and
+   ANNUAL_REVIEW → PAY_CHANGE. The rest of question 9 (closed values,
+   relabel allowed, legacy and tenant reasons inactive without an event)
+   stands. Leaves of absence and the return from one enter with Time
+   Tracking (Phase 21), as new platform values of `ec_event`.
+10. **Events allowed per EC table**, checked in the database:
+    - `ec_job_information`: HIRE, REHIRE, JOB_CHANGE, PROMOTION, TRANSFER,
+      DATA_CHANGE and TERMINATION;
+    - `ec_compensation`: HIRE, REHIRE, PAY_CHANGE, PROMOTION, JOB_CHANGE
+      and DATA_CHANGE (in SuccessFactors a pay change can come with the
+      job change);
+    - `ec_personal_information`: HIRE, REHIRE and DATA_CHANGE.
+
+    Each action's form offers the reasons of its table's events except
+    HIRE, REHIRE and TERMINATION, which arrive with Phase 14's actions:
+    job change → JOB_CHANGE, PROMOTION, TRANSFER and DATA_CHANGE;
+    compensation → PAY_CHANGE, PROMOTION, JOB_CHANGE and DATA_CHANGE;
+    personal information → DATA_CHANGE.
+11. **`workflow_code` on the event reason**, the equivalent of the onSave
+    rule that assigns the workflow by event reason in SuccessFactors.
+12. **PR 5h in Phase 11:** the change that waits for approval and is
+    applied on the final approval (pending data, as in SuccessFactors).
+    The tenant-required EC field is also checked by a database trigger.
+13. **Custom objects and custom fields are not in Phase 11**, but they are
+    not «never»: Principle 4 asks for them. The ROADMAP notes them under
+    Phase 13 (public API and integrations), as a proposal: the versioned
+    API and the integrations are the first outside consumers that need a
+    stable shape for a customer's fields, and they come before Phase 14's
+    data capture. The design stays the one in question 13 (a typed
+    extension per object, validated against the registry by zod and a
+    trigger), to be decided in that phase.
+14. **No general business rules engine in Phase 11**, also not «never».
+    The ROADMAP notes it under Phase 14 (Onboarding and Offboarding), as a
+    proposal: hire, rehire and termination are where SuccessFactors leans
+    on rules beyond a single field (the employee status a reason sets,
+    defaults on hire, onboarding tasks by rule).
+15. **Notification templates are versioned** (draft, publish and discard,
+    like D59 and the field configuration), because all configuration is
+    versioned and transportable (Principle 5); the published version is
+    the one sent. Plain text, fixed placeholders, never data of the
+    change, and the critical notice always on, as proposed.
+16. CSV for framework objects in 5b, on 4c's engine and the `import`
+    policy, as proposed.
+17. Transport conflicts: the source wins after the comparison, as D65's
+    decision 10.
+18. Reading per request (option A), with D65's option B as the fallback
+    measured by D56, never raising the limit.
+19. **The split 5a to 5g and 5h, in that order, one PR at a time.**
+20. The `event_reason` picklist stays a system picklist and inactive; 5c
+    replaces the CHECK `picklists_system_active` with the guard, as
+    proposed.
+21. With an object's module off, writes are refused, reads keep working
+    and its configuration stays editable; EC's objects are never gated, as
+    proposed.
+
+**The split, as accepted** (each in its own PR, one at a time, with its
+tests against the local database, D56 where it moves a read path, and the
+agents of CLAUDE.md):
+
+- **PR 5a — Close the Known Risk.** «Split (e)»'s 5a plus decision 1:
+  `lms_tenant_map` and `lms_user_map`, the explicit REVOKEs, the
+  RESTRICTIVE policies by RBP permission where the Data API writes, the
+  default privileges closed, the `information_schema` regression test,
+  the employee without permissions against the local database and the
+  full e2e suite.
+- **PR 5b — The framework and the organization's objects**, as proposed,
+  with the CSV (decision 16) and `object_definitions` and
+  `business_rules` dropped.
+- **PR 5c — Event reasons**, with the eight values of decision 9, the
+  lists of decision 10 and the forms by event.
+- **PR 5d — Job structures**, as proposed.
+- **PR 5e — «Configurar objetos» and «Configurar Employee Central»**, with
+  versions, as proposed.
+- **PR 5f — Workflow configuration**, with `workflow_code` on the reason
+  (decision 11) and the migration that splits `admin.manage_config` into
+  both keys, with its test (decision 6).
+- **PR 5g — Notification configuration**, with versioned templates
+  (decision 15).
+- **PR 5h — The change that waits for approval** (decision 12).
+
 ## Known Risk — `users` and the Foundation Catalogs Writable by Any Member of the Tenant
 
 **Severity: critical** (`users`), **high** (the catalogs). **Found:**
@@ -12239,6 +12383,12 @@ group criteria and the org chart.
 local database, for the user's decision (D66, question 1). No code
 changes in the PR that found it, which is docs only by the user's
 instruction.
+Accepted by the user on 2026-12-09 (D66, decision 1): PR 5a closes it
+first, on its own, as soon as #123 merges, with `lms_tenant_map` and
+`lms_user_map` included, explicit REVOKEs, RESTRICTIVE policies by RBP
+permission where the Data API writes, the default privileges closed, a
+regression test over `information_schema`, and an employee without
+permissions tested against the local database with the full e2e suite.
 
 ## Known Risk — `insert_effective_record` Authorizes by `app_role`, Not RBP
 
