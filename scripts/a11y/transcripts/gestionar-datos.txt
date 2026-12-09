@@ -1,0 +1,347 @@
+# Transcripción del lector de pantalla virtual: gestionar-datos
+
+» lector iniciado en /admin-center/manage-data
+  document
+» siguiente región: principal
+  main
+» siguiente título
+  heading, Gestionar datos, level 1
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Los registros de la estructura de la organización: entidades legales, unidades de negocio, ubicaciones y departamentos. Un registro no se borra: se desactiva o termina su vigencia. Su código no cambia.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  list, Objetos
+» siguiente elemento
+  listitem, level 1, position 1, set size 4
+» siguiente elemento
+  link, Entidades legales 1 registro
+» siguiente elemento
+  Entidades legales
+» siguiente elemento
+  1 registro
+» siguiente elemento
+  end of link, Entidades legales 1 registro
+» siguiente elemento
+  end of listitem, level 1, position 1, set size 4
+» siguiente elemento
+  listitem, level 1, position 2, set size 4
+» siguiente elemento
+  link, Unidades de negocio 3 registros
+» siguiente elemento
+  Unidades de negocio
+» siguiente elemento
+  3 registros
+» siguiente elemento
+  end of link, Unidades de negocio 3 registros
+» siguiente elemento
+  end of listitem, level 1, position 2, set size 4
+» siguiente elemento
+  listitem, level 1, position 3, set size 4
+» siguiente elemento
+  link, Ubicaciones 3 registros
+» siguiente elemento
+  Ubicaciones
+» siguiente elemento
+  3 registros
+» siguiente elemento
+  end of link, Ubicaciones 3 registros
+» siguiente elemento
+  end of listitem, level 1, position 3, set size 4
+» siguiente elemento
+  listitem, level 1, position 4, set size 4
+» siguiente elemento
+  link, Departamentos 6 registros
+» activar (carga una página nueva)
+  (nada)
+» lector iniciado en /admin-center/manage-data/department
+  document
+» siguiente región: principal
+  main
+» siguiente título
+  heading, Departamentos, level 1
+» siguiente elemento
+  Buscar por código o nombre
+» siguiente elemento
+  searchbox, Buscar por código o nombre
+» siguiente elemento
+  Estado
+» siguiente elemento
+  combobox, Estado, all, has popup listbox, not expanded
+» siguiente elemento
+  option, Todos, all, not selected, position 1, set size 4
+» siguiente elemento
+  option, Activos y vigentes, current, not selected, position 2, set size 4
+» siguiente elemento
+  option, Activo, active, not selected, position 3, set size 4
+» siguiente elemento
+  option, Inactivo, inactive, not selected, position 4, set size 4
+» siguiente elemento
+  end of combobox, Estado, all, has popup listbox, not expanded
+» siguiente elemento
+  button, Crear departamento
+» siguiente elemento
+  status
+» siguiente elemento
+  table, Departamentos
+» siguiente elemento
+  rowgroup
+» siguiente elemento
+  row, Nombre Código Estado Vigencia
+» siguiente elemento
+  columnheader, Nombre
+» siguiente elemento
+  columnheader, Código
+» siguiente elemento
+  columnheader, Estado
+» siguiente elemento
+  columnheader, Vigencia
+» siguiente elemento
+  end of row, Nombre Código Estado Vigencia
+» siguiente elemento
+  end of rowgroup
+» siguiente elemento
+  rowgroup
+» siguiente elemento
+  row, Abrir Backend BE Activo En uso 2000-01-01 – Sin fin
+» siguiente elemento
+  cell, Abrir Backend
+» siguiente elemento
+  link, Abrir Backend
+» siguiente elemento
+  Backend
+» siguiente elemento
+  end of link, Abrir Backend
+» siguiente elemento
+  end of cell, Abrir Backend
+» siguiente elemento
+  cell, BE
+» siguiente elemento
+  code
+» siguiente elemento
+  BE
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, BE
+» siguiente elemento
+  cell, Activo En uso
+» siguiente elemento
+  Activo
+» siguiente elemento
+  En uso
+» siguiente elemento
+  end of cell, Activo En uso
+» siguiente elemento
+  cell, 2000-01-01 – Sin fin
+» siguiente elemento
+  2000-01-01 – Sin fin
+» siguiente elemento
+  end of cell, 2000-01-01 – Sin fin
+» siguiente elemento
+  end of row, Abrir Backend BE Activo En uso 2000-01-01 – Sin fin
+» siguiente elemento
+  row, Abrir Engineering ENG Activo En uso 2000-01-01 – Sin fin
+» siguiente elemento
+  cell, Abrir Engineering
+» siguiente elemento
+  link, Abrir Engineering
+» siguiente elemento
+  Engineering
+» siguiente elemento
+  end of link, Abrir Engineering
+» siguiente elemento
+  end of cell, Abrir Engineering
+» siguiente elemento
+  cell, ENG
+» siguiente elemento
+  code
+» siguiente elemento
+  ENG
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, ENG
+» siguiente elemento
+  cell, Activo En uso
+» siguiente elemento
+  Activo
+» siguiente elemento
+  En uso
+» siguiente elemento
+  end of cell, Activo En uso
+» siguiente elemento
+  cell, 2000-01-01 – Sin fin
+» siguiente elemento
+  2000-01-01 – Sin fin
+» siguiente elemento
+  end of cell, 2000-01-01 – Sin fin
+» siguiente elemento
+  end of row, Abrir Engineering ENG Activo En uso 2000-01-01 – Sin fin
+» siguiente elemento
+  row, Abrir Executive EXEC Activo En uso 2000-01-01 – Sin fin
+» siguiente elemento
+  cell, Abrir Executive
+» siguiente elemento
+  link, Abrir Executive
+» lector iniciado en /admin-center/manage-data/department
+  document
+» foco en Abrir Engineering
+  link, Abrir Engineering
+» activar (carga una página nueva)
+  (nada)
+» lector iniciado en /admin-center/manage-data/department/d0000000-0000-0000-0000-000000000002
+  document
+» siguiente región: principal
+  main
+» siguiente título
+  heading, Engineering, level 1
+» siguiente título
+  heading, Datos del registro, level 2
+» siguiente elemento
+  term
+» siguiente elemento
+  Código
+» siguiente elemento
+  end of term
+» siguiente elemento
+  definition
+» siguiente elemento
+  ENG
+» siguiente elemento
+  end of definition
+» siguiente elemento
+  term
+» siguiente elemento
+  Estado
+» siguiente elemento
+  end of term
+» siguiente elemento
+  definition
+» siguiente elemento
+  Activo
+» siguiente elemento
+  En uso
+» siguiente elemento
+  end of definition
+» siguiente elemento
+  term
+» siguiente elemento
+  Vigencia
+» siguiente elemento
+  end of term
+» siguiente elemento
+  definition
+» siguiente elemento
+  2000-01-01 – Sin fin
+» siguiente elemento
+  end of definition
+» siguiente elemento
+  term
+» siguiente elemento
+  Nombre en español (México)
+» siguiente elemento
+  end of term
+» siguiente elemento
+  definition
+» siguiente elemento
+  Engineering
+» siguiente elemento
+  end of definition
+» siguiente elemento
+  term
+» siguiente elemento
+  Nombre en inglés (EE. UU.), opcional
+» siguiente elemento
+  end of term
+» siguiente elemento
+  definition
+» siguiente elemento
+  —
+» siguiente elemento
+  end of definition
+» siguiente elemento
+  term
+» siguiente elemento
+  Departamento superior
+» siguiente elemento
+  end of term
+» siguiente elemento
+  definition
+» siguiente elemento
+  Executive (EXEC)
+» siguiente elemento
+  end of definition
+» siguiente elemento
+  term
+» siguiente elemento
+  Entidad legal
+» siguiente elemento
+  end of term
+» siguiente elemento
+  definition
+» siguiente elemento
+  Acme Corp México S.A. de C.V. (LE-ACME-MX)
+» siguiente elemento
+  end of definition
+» siguiente elemento
+  term
+» siguiente elemento
+  Unidad de negocio
+» siguiente elemento
+  end of term
+» siguiente elemento
+  definition
+» siguiente elemento
+  Technology Division (BU-TECH)
+» siguiente elemento
+  end of definition
+» siguiente elemento
+  term
+» siguiente elemento
+  Ubicación
+» siguiente elemento
+  end of term
+» siguiente elemento
+  definition
+» siguiente elemento
+  CDMX Headquarters (LOC-CDMX-HQ)
+» siguiente elemento
+  end of definition
+» siguiente elemento
+  term
+» siguiente elemento
+  Centro de costos
+» siguiente elemento
+  end of term
+» siguiente elemento
+  definition
+» siguiente elemento
+  —
+» siguiente elemento
+  end of definition
+» siguiente elemento
+  button, Editar
+» siguiente elemento
+  button, Terminar vigencia
+» siguiente elemento
+  button, Desactivar
+» Enter
+  dialog, Desactivar Engineering
+  button, Cerrar
+» diálogo
+  (nada)
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Deja de ofrecerse al elegir. Los registros que ya lo usan lo siguen mostrando. Puedes activarlo de nuevo cuando quieras.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Un registro vigente de Employee Central, un criterio de grupo dinámico, un registro de esta estructura o un empleado activo usa este registro, así que no se puede desactivar. Para dejar de ofrecerlo, termina su vigencia.
+» Escape
+  button, Desactivar
