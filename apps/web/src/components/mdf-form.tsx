@@ -1,0 +1,270 @@
+"use client";
+
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { messages } from "@/lib/i18n/es-MX";
+import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
+import { InputField, SelectField } from "@/components/ui/field";
+import { mdfFieldLabel, mdfObjectName } from "@/lib/mdf/labels";
+import { mdfFields, type MdfField, type MdfObjectCode } from "@/lib/mdf/registry";
+import { choicesOn, type FormPicklists } from "@/lib/picklists/form";
+import {
+  createMdfRecordAction,
+  updateMdfRecordAction,
+  type MdfActionResult,
+} from "@/app/(protected)/admin-center/manage-data/actions";
+import type { MdfOption, MdfRecordView, MdfReferenceOptions } from "@/lib/mdf/admin-view";
+
+// D66 (Phase 11, PR 5b): the form of one record of «Gestionar datos», built
+// from the registry (one control per field, in its order), in the Dialog of
+// D43. Each control's name is the path the server's zod refusal names
+// («code», «labels.es-MX», «effectiveEnd», «fields.<field_code>»), so a
+// refusal lands under its own field and the focus goes there (WCAG 3.3.1).
+// A reference is chosen by the referenced record's code (D58); a select
+// offers the records that are active and valid today, plus the one the
+// record already has. Values are plain text: React renders them as text.
+
+const m = messages.mdf;
+const f = m.form;
+
+export type MdfSaved = Extract<MdfActionResult, { success: true }>;
+
+type Failure = { error: string; field?: string };
+
+/** What the forms offer: the referenced objects' records and the picklists' values (loadMdfForm). */
+export interface MdfFormOptions {
+  references: MdfReferenceOptions;
+  picklists: FormPicklists;
+}
+
+/** A refusal that belongs to no field; one that does is shown under its field instead. */
+export function FormError({ failure }: { failure: Failure | null }) {
+  if (!failure || failure.field) return null;
+  return (
+    <p data-form-error tabIndex={-1} role="alert" className="rounded-lg border border-danger-line bg-danger-subtle px-4 py-2 text-sm text-danger-fg">
+      {failure.error}
+    </p>
+  );
+}
+
+const fieldError = (failure: Failure | null, name: string) => (failure?.field === name ? failure.error : undefined);
+
+/**
+ * Runs an action from a Dialog. A refusal stays in the Dialog, under its field
+ * when it has one, and the focus goes to that field (or to the message). A
+ * call that does not answer may have saved: the view is marked stale (`onLost`).
+ */
+export function useDialogAction(open: boolean, onLost: () => void) {
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const [saving, setSaving] = useState(false);
+  const formRef = useRef<HTMLFormElement & HTMLDivElement>(null);
+  useEffect(() => {
+    if (open) setFailure(null);
+  }, [open]);
+  useEffect(() => {
+    if (!failure || saving) return;
+    const form = formRef.current;
+    const field = failure.field ? form?.querySelector<HTMLElement>(`[name="${CSS.escape(failure.field)}"]`) : null;
+    (field ?? form?.querySelector<HTMLElement>("[data-form-error]"))?.focus();
+  }, [failure, saving]);
+  async function run(call: () => Promise<MdfActionResult>, onSaved: (result: MdfSaved) => void) {
+    if (saving) return;
+    setSaving(true);
+    setFailure(null);
+    try {
+      const result = await call();
+      if (!result.success) setFailure(result.field ? { error: result.error, field: result.field } : { error: result.error });
+      else onSaved(result);
+    } catch {
+      onLost();
+      setFailure({ error: m.errors.viewStale });
+    } finally {
+      setSaving(false);
+    }
+  }
+  return { failure, saving, run, formRef };
+}
+
+/** A reference's options: the current records and the one already chosen (marked when it is not current); never the record itself. */
+function referenceChoices(options: readonly MdfOption[], saved: string | null, self: string | null): MdfOption[] {
+  return options.filter((o) => o.code !== self && (o.current || o.code === saved));
+}
+
+function FieldControl({
+  field,
+  object,
+  record,
+  options,
+  date,
+  failure,
+}: {
+  field: MdfField;
+  object: MdfObjectCode;
+  record: MdfRecordView | null;
+  options: MdfFormOptions;
+  /** The record's start date: a picklist offers the values valid then. */
+  date: string;
+  failure: Failure | null;
+}) {
+  const name = `fields.${field.code}`;
+  const label = mdfFieldLabel(object, field.code);
+  const saved = record?.fields[field.code] ?? null;
+  const error = fieldError(failure, name);
+  const [chosen, setChosen] = useState(saved ?? "");
+
+  if (field.type === "object") {
+    const choices = referenceChoices(options.references[field.code] ?? [], saved, field.refObject === object ? (record?.code ?? null) : null);
+    return (
+      <SelectField name={name} label={label} required={field.baseRequired} defaultValue={saved ?? ""} error={error}>
+        <option value="">{field.baseRequired ? f.chooseRequired : f.choose}</option>
+        {choices.map((o) => (
+          <option key={o.code} value={o.code}>
+            {`${o.name} (${o.code})${o.current ? "" : m.notCurrentSuffix}`}
+          </option>
+        ))}
+      </SelectField>
+    );
+  }
+  if (field.type === "picklist") {
+    const values = field.picklist ? options.picklists[field.picklist] : undefined;
+    const current = saved ? { code: saved, label: values?.find((v) => v.code === saved)?.label ?? saved } : null;
+    return (
+      <SelectField name={name} label={label} required={field.baseRequired} value={chosen} onChange={(e) => setChosen(e.target.value)} error={error}>
+        <option value="">{field.baseRequired ? f.chooseRequired : f.choose}</option>
+        {choicesOn(values, date, current, chosen).map((c) => (
+          <option key={c.code} value={c.code}>
+            {c.label}
+          </option>
+        ))}
+      </SelectField>
+    );
+  }
+  const hint = field.textFormat === "iana_timezone" ? m.fieldHints.timezone : field.code === "rfc" ? m.fieldHints.rfc : undefined;
+  return (
+    <InputField
+      name={name}
+      label={label}
+      hint={hint}
+      required={field.baseRequired}
+      maxLength={field.maxLength ?? undefined}
+      autoComplete="off"
+      spellCheck={false}
+      defaultValue={saved ?? ""}
+      error={error}
+    />
+  );
+}
+
+/**
+ * Creates a record (`record` null) or edits one. The code is typed once, on
+ * creation, and shown afterwards: it never changes (D66).
+ */
+export function RecordDialog({
+  open,
+  object,
+  record,
+  options,
+  today,
+  onClose,
+  onSaved,
+  onLost,
+  holdAfterSave = false,
+}: {
+  open: boolean;
+  object: MdfObjectCode;
+  record: MdfRecordView | null;
+  options: MdfFormOptions;
+  /** Today in the tenant's time zone (YYYY-MM-DD, D42): a new record's default start. */
+  today: string;
+  onClose: () => void;
+  onSaved: (result: MdfSaved, name: string) => void;
+  onLost: () => void;
+  /** Stays busy after a save, until the page that follows replaces this one (a new record opens its page). */
+  holdAfterSave?: boolean;
+}) {
+  const { failure, saving, run, formRef } = useDialogAction(open, onLost);
+  const [start, setStart] = useState(record?.effectiveStart ?? today);
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    setStart(record?.effectiveStart ?? today);
+    setHeld(false);
+  }, [open, record, today]);
+  const busy = saving || held;
+  const fields = mdfFields(object);
+  const name = mdfObjectName(object).one;
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (held) return;
+    const data = new FormData(event.currentTarget);
+    const text = (key: string) => String(data.get(key) ?? "");
+    const labelEs = text("labels.es-MX");
+    const common = {
+      object,
+      labels: { "es-MX": labelEs, "en-US": text("labels.en-US") },
+      effectiveStart: text("effectiveStart"),
+      effectiveEnd: text("effectiveEnd") || null,
+      fields: Object.fromEntries(fields.map((field) => [field.code, text(`fields.${field.code}`) || null])),
+    };
+    void run(
+      () =>
+        record
+          ? updateMdfRecordAction({ ...common, recordId: record.id, updatedAt: record.updatedAt })
+          : createMdfRecordAction({ ...common, code: text("code") }),
+      (result) => {
+        if (holdAfterSave) setHeld(true);
+        onSaved(result, labelEs.trim());
+      },
+    );
+  }
+
+  return (
+    <Dialog open={open} onClose={onClose} title={record ? f.editTitle(record.labels["es-MX"]) : f.newTitle(name)} busy={busy}>
+      {/* Mounted per opening (key), so every control starts from the record as it is now. */}
+      {open && (
+        <form key={record?.updatedAt ?? "new"} ref={formRef} onSubmit={submit} className="space-y-5" noValidate>
+          {record ? (
+            <p className="text-sm text-fg-muted">
+              {`${f.code}: `}
+              <code className="font-mono text-fg">{record.code}</code>
+            </p>
+          ) : (
+            <InputField name="code" label={f.code} hint={f.codeHint} required autoComplete="off" spellCheck={false} maxLength={64} error={fieldError(failure, "code")} />
+          )}
+          <InputField name="labels.es-MX" label={f.labelEs} required maxLength={200} defaultValue={record?.labels["es-MX"] ?? ""} error={fieldError(failure, "labels.es-MX")} />
+          <InputField
+            name="labels.en-US"
+            label={f.labelEn}
+            lang="en-US"
+            maxLength={200}
+            defaultValue={record?.labels["en-US"] ?? ""}
+            error={fieldError(failure, "labels.en-US")}
+          />
+          <InputField
+            name="effectiveStart"
+            label={f.start}
+            type="date"
+            required
+            value={start}
+            onChange={(e) => setStart(e.target.value)}
+            error={fieldError(failure, "effectiveStart")}
+          />
+          <InputField name="effectiveEnd" label={f.end} hint={f.endHint} type="date" defaultValue={record?.effectiveEnd ?? ""} error={fieldError(failure, "effectiveEnd")} />
+          {fields.map((field) => (
+            <FieldControl key={field.code} field={field} object={object} record={record} options={options} date={start || today} failure={failure} />
+          ))}
+          <FormError failure={failure} />
+          <div className="flex flex-wrap gap-3 pt-1">
+            <Button type="submit" className="flex-1" loading={busy}>
+              {record ? f.save : f.createSubmit}
+            </Button>
+            <Button variant="secondary" onClick={onClose} disabled={busy}>
+              {f.cancel}
+            </Button>
+          </div>
+        </form>
+      )}
+    </Dialog>
+  );
+}

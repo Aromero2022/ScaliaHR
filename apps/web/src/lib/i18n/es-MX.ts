@@ -287,6 +287,7 @@ export const messages = {
     notCurrentBadge: "No vigente",
     inUseBadge: "En uso",
     detail: {
+      heading: "Datos del registro",
       code: "Código",
       status: "Estado",
       validity: "Vigencia",
