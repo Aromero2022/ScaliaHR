@@ -13,6 +13,7 @@ import {
   clientIp,
   consumeRateLimit,
   limitApi,
+  limitImport,
   limitWrite,
   rateLimitKey,
   rateLimitMessage,
@@ -130,5 +131,24 @@ describe("limitWrite / limitApi", () => {
     await expect(limitWrite()).resolves.toBe("Demasiados intentos. Intenta de nuevo en 5 segundos.");
     const response = await limitApi();
     expect(response?.status).toBe(429);
+  });
+});
+
+describe("limitImport (D65, PR 4c)", () => {
+  it("spends the import bucket of the signed-in user, with the tenant's own limit, and fails closed", async () => {
+    expect(RATE_LIMITS.import).toEqual({ maxTokens: 10, windowSeconds: 3600, failClosed: true });
+    getClaims.mockResolvedValue({ userId: "u1", tenantId: "t1" });
+    queryRaw.mockResolvedValue([{ retry_after: 0 }]);
+    await expect(limitImport()).resolves.toBeNull();
+    const [key, action, max, window, tenant] = lastCallValues();
+    expect([key, action, max, window, tenant]).toEqual([rateLimitKey("import", ["t1", "u1"]), "import", 10, 3600, "t1"]);
+  });
+
+  it("answers with the wait when refused, and refuses when the limiter cannot answer", async () => {
+    getClaims.mockResolvedValue({ userId: "u1", tenantId: "t1" });
+    queryRaw.mockResolvedValue([{ retry_after: 600 }]);
+    await expect(limitImport()).resolves.toBe("Demasiados intentos. Intenta de nuevo en 10 minutos.");
+    queryRaw.mockRejectedValue(new Error("down"));
+    await expect(limitImport()).resolves.toBe(rateLimitMessage({ allowed: false, retryAfter: 30, reason: "unavailable" }));
   });
 });

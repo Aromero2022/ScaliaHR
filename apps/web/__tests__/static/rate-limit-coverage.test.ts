@@ -11,7 +11,8 @@ import { isServerActionFile, moduleExports, sourceFiles } from "./source-exports
  */
 
 // limitUnsubscribe: the per-IP bucket of the unsubscribe link, which has no session (D59, PR 4).
-const LIMITER = /\b(?:limitWrite|limitRead|limitApi|limitUnsubscribe|consumeRateLimit)\(/;
+// limitImport: the Picklist Center's CSV import, its own bucket (D65, PR 4c).
+const LIMITER = /\b(?:limitWrite|limitRead|limitApi|limitUnsubscribe|limitImport|consumeRateLimit)\(/;
 const ROUTE_LIMITER = /\b(?:limitApi|limitUnsubscribe)\(/;
 
 // Healthchecks: limiting them would cost the same database round trip as the check itself.

@@ -43,6 +43,14 @@ describe("updateTenantRateLimit (D28)", () => {
     );
   });
 
+  it("D65 (PR 4c): the CSV import's limit is one a tenant sets, within the same bounds", async () => {
+    await expect(updateTenantRateLimit({ action: "import", maxTokens: "3", windowSeconds: "3600" })).resolves.toEqual({});
+    expect(upsert).toHaveBeenCalledWith(expect.objectContaining({ tenant_id: "t-1", action: "import", max_tokens: 3, window_seconds: 3600 }), {
+      onConflict: "tenant_id,action",
+    });
+    await expect(updateTenantRateLimit({ action: "import", maxTokens: 601, windowSeconds: 3600 })).resolves.toEqual({ error: "Máximo 600 solicitudes" });
+  });
+
   it.each([
     [{ action: "login", maxTokens: 5, windowSeconds: 60 }, "Límite desconocido"],
     [{ action: "write", maxTokens: 0, windowSeconds: 60 }, "Mínimo 1 solicitud"],
