@@ -42,6 +42,8 @@ export const RBP_CATALOG: readonly CatalogEntry[] = [
   { key: "ec.manage_compensation", action: "edit", module: "ec", category: "admin", requiresAdminCenter: false, sensitive: false },
   { key: "ec.manage_employees", action: "view", module: "ec", category: "admin", requiresAdminCenter: false, sensitive: false },
   { key: "ec.manage_employees", action: "edit", module: "ec", category: "admin", requiresAdminCenter: false, sensitive: false },
+  { key: "ec.manage_event_reasons", action: "view", module: "ec", category: "admin", requiresAdminCenter: true, sensitive: false },
+  { key: "ec.manage_event_reasons", action: "edit", module: "ec", category: "admin", requiresAdminCenter: true, sensitive: false },
   { key: "ec.manage_org_structure", action: "edit", module: "ec", category: "admin", requiresAdminCenter: true, sensitive: false },
   { key: "ec.manage_positions", action: "edit", module: "ec", category: "admin", requiresAdminCenter: false, sensitive: false },
   { key: "ec.view_compensation", action: "view", module: "ec", category: "user", requiresAdminCenter: false, sensitive: true },

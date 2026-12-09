@@ -8,6 +8,7 @@ export const MDF_OBJECTS = [
   { code: "business_unit", kind: "foundation", table: "business_units", labelsTable: "business_unit_labels", codeColumn: "code", nameColumn: "name", module: "ec", rbpKey: "ec.manage_org_structure", rbpAction: "edit", effectiveDating: "window", transportable: true, labelKey: "business_unit", sortOrder: 20 },
   { code: "location", kind: "foundation", table: "locations", labelsTable: "location_labels", codeColumn: "code", nameColumn: "name", module: "ec", rbpKey: "ec.manage_org_structure", rbpAction: "edit", effectiveDating: "window", transportable: true, labelKey: "location", sortOrder: 30 },
   { code: "department", kind: "foundation", table: "departments", labelsTable: "department_labels", codeColumn: "code", nameColumn: "name", module: "ec", rbpKey: "ec.manage_org_structure", rbpAction: "edit", effectiveDating: "window", transportable: true, labelKey: "department", sortOrder: 40 },
+  { code: "event_reason", kind: "foundation", table: "event_reasons", labelsTable: "event_reason_labels", codeColumn: "code", nameColumn: "name", module: "ec", rbpKey: "ec.manage_event_reasons", rbpAction: "edit", effectiveDating: "window", transportable: true, labelKey: "event_reason", sortOrder: 50 },
 ] as const;
 
 /** The fields of each object: every column of its table outside the contract (D66). */
@@ -18,6 +19,7 @@ export const MDF_FIELDS = [
   { object: "department", code: "business_unit", column: "business_unit_id", type: "object", baseRequired: false, updatable: true, sensitive: false, picklist: null, refObject: "business_unit", minLength: null, maxLength: null, textFormat: null, sortOrder: 30 },
   { object: "department", code: "location", column: "location_id", type: "object", baseRequired: false, updatable: true, sensitive: false, picklist: null, refObject: "location", minLength: null, maxLength: null, textFormat: null, sortOrder: 40 },
   { object: "department", code: "cost_center", column: "cost_center", type: "text", baseRequired: false, updatable: true, sensitive: false, picklist: null, refObject: null, minLength: null, maxLength: 64, textFormat: null, sortOrder: 50 },
+  { object: "event_reason", code: "event", column: "event", type: "picklist", baseRequired: false, updatable: true, sensitive: false, picklist: "ec_event", refObject: null, minLength: null, maxLength: null, textFormat: null, sortOrder: 10 },
   { object: "legal_entity", code: "country", column: "country", type: "picklist", baseRequired: true, updatable: true, sensitive: false, picklist: "country", refObject: null, minLength: null, maxLength: null, textFormat: null, sortOrder: 10 },
   { object: "legal_entity", code: "rfc", column: "rfc", type: "text", baseRequired: false, updatable: true, sensitive: false, picklist: null, refObject: null, minLength: 12, maxLength: 13, textFormat: null, sortOrder: 20 },
   { object: "location", code: "address", column: "address", type: "text", baseRequired: false, updatable: true, sensitive: false, picklist: null, refObject: null, minLength: null, maxLength: 300, textFormat: null, sortOrder: 10 },

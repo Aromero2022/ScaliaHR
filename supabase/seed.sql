@@ -330,7 +330,7 @@ FROM (
     ('ec.manage_employees', 'view'), ('ec.manage_employees', 'edit'), ('ec.view_compensation', 'view'),
     ('ec.manage_compensation', 'edit'), ('admin.view_user_permissions', 'view'),
     ('admin.manage_permission_groups', 'edit'), ('admin.manage_modules', 'edit'),
-    ('admin.manage_picklists', 'edit'),
+    ('admin.manage_picklists', 'edit'), ('ec.manage_event_reasons', 'edit'),
     ('ec.manage_positions', 'edit'), ('ec.manage_org_structure', 'edit'),
     ('pmgm.manage_goal_plans', 'edit'), ('sdm.manage_succession', 'edit'),
     ('tih.ontology', 'view'), ('tih.ontology', 'edit'),
@@ -498,13 +498,21 @@ ON CONFLICT DO NOTHING;
 
 -- ── System picklists (D65, PR 4b) ───────────────────────────────────────
 -- The lists the EC fields and the skill category read (gender, country,
--- currency, event reason…), created by the same function the migration and
+-- currency, the events of the reasons…), created by the same function the migration and
 -- createTenant use. The demo tenant only exists once this file inserts it.
 SELECT public.picklists_seed_system('a0000000-0000-0000-0000-000000000001');
 -- The texts the seed stored before these lists existed ('Mexicana', 'Hire',
 -- 'Contratación'…) become inactive values with that same text as code and
 -- label (decision 7), so the profile still shows them; no row changes.
 SELECT public.picklists_absorb_legacy('a0000000-0000-0000-0000-000000000001');
+
+-- ── Event reasons (D66, PR 5c) ──────────────────────────────────────────
+-- The system reasons («Contratación», «Promoción»…, each with its event), as
+-- the migration and createTenant add them; the texts the demo records stored
+-- that are not one ('Hire', 'Transferencia a GDL'…) become inactive reasons
+-- without an event, so the profile still shows them; no row changes.
+SELECT public.event_reasons_seed_system('a0000000-0000-0000-0000-000000000001');
+SELECT public.event_reasons_absorb_legacy('a0000000-0000-0000-0000-000000000001');
 
 -- ── Membership for Elena's auth user, only if it exists ────────────────
 DO $$

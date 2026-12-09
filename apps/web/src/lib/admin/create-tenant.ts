@@ -133,6 +133,7 @@ export async function createTenant(input: CreateTenantInput) {
           ('admin.manage_permission_groups', 'edit'),
           ('admin.manage_modules',           'edit'),
           ('admin.manage_picklists',         'edit'),
+          ('ec.manage_event_reasons',        'edit'),
           ('ec.manage_positions',    'edit'),
           ('ec.manage_org_structure','edit'),
           ('pmgm.manage_goal_plans', 'edit'),
@@ -219,9 +220,11 @@ export async function createTenant(input: CreateTenantInput) {
           AND pg.tenant_id = ${tid}::uuid AND pg.name = 'All Managers'
       `);
 
-      // D65 (PR 4b): the system picklists (gender, country, currency, event reason…), in this same transaction so their
+      // D65 (PR 4b): the system picklists (gender, country, currency, the events of the reasons…), in this same transaction so their
       // es-MX labels are there at COMMIT. The superuser connection is the platform, the only writer of system lists.
       await tx.$executeRaw(Prisma.sql`SELECT public.picklists_seed_system(${tid}::uuid)`);
+      // D66 (PR 5c): the system reasons of the events («Contratación», «Promoción»…), each with its event.
+      await tx.$executeRaw(Prisma.sql`SELECT public.event_reasons_seed_system(${tid}::uuid)`);
 
       const ownerEmail = user.email ?? `${user.id}@placeholder.local`;
       // D57: stored as lower(btrim(email)), the same expression as the CHECK users_email_normalized.

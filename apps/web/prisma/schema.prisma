@@ -40,6 +40,7 @@ model Tenant {
   ec_job_information         ec_job_information[]
   ec_personal_information    ec_personal_information[]
   employee_skills            EmployeeSkill[]
+  event_reasons              event_reasons[]
   group_members              group_members[]
   job_classifications        JobClassification[]
   job_families               JobFamily[]
@@ -115,6 +116,8 @@ model User {
   ec_personal_information                                                                       ec_personal_information[]
   employee_skills_employee_skills_tenant_id_manager_assessed_byTousers                          EmployeeSkill[]              @relation("employee_skills_tenant_id_manager_assessed_byTousers")
   employee_skills_employee_skills_tenant_id_user_idTousers                                      EmployeeSkill[]              @relation("employee_skills_tenant_id_user_idTousers")
+  event_reason_labels                                                                           event_reason_labels[]
+  event_reasons                                                                                 event_reasons[]
   group_members_group_members_tenant_id_deleted_byTousers                                       group_members[]              @relation("group_members_tenant_id_deleted_byTousers")
   group_members                                                                                 group_members[]
   legal_entities                                                                                legal_entities[]
@@ -1949,6 +1952,7 @@ model picklists {
   created_at         DateTime          @default(now()) @db.Timestamptz(6)
   updated_at         DateTime          @default(now()) @db.Timestamptz(6)
   updated_by         String?           @db.Uuid
+  values_closed      Boolean           @default(false)
   picklist_labels    picklist_labels[]
   picklist_values    picklist_values[]
   picklists          picklists?        @relation("picklistsTopicklists", fields: [tenant_id, parent_picklist_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "picklists_parent_fkey")
@@ -2083,6 +2087,49 @@ model mdf_objects {
   rbp_permission_catalog                             rbp_permission_catalog? @relation(fields: [rbp_key, rbp_action], references: [key, action], onDelete: NoAction, onUpdate: NoAction, map: "mdf_objects_rbp_fkey")
 
   @@index([rbp_key, rbp_action], map: "idx_mdf_objects_rbp")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model event_reason_labels {
+  tenant_id     String        @db.Uuid
+  record_id     String        @db.Uuid
+  locale        String
+  label         String
+  updated_at    DateTime      @default(now()) @db.Timestamptz(6)
+  updated_by    String?       @db.Uuid
+  event_reasons event_reasons @relation(fields: [tenant_id, record_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "event_reason_labels_record_fkey")
+  users         User?         @relation(fields: [tenant_id, updated_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "event_reason_labels_updated_by_fkey")
+
+  @@id([tenant_id, record_id, locale])
+  @@index([tenant_id, updated_by], map: "idx_event_reason_labels_updated_by")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model event_reasons {
+  id                  String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id           String                @db.Uuid
+  code                String
+  name                String
+  event               String?
+  status              String                @default("active")
+  effective_start     DateTime              @default(dbgenerated("CURRENT_DATE")) @db.Date
+  effective_end       DateTime?             @db.Date
+  created_at          DateTime              @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime              @default(now()) @db.Timestamptz(6)
+  updated_by          String?               @db.Uuid
+  event_reason_labels event_reason_labels[]
+  tenants             Tenant                @relation(fields: [tenant_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users               User?                 @relation(fields: [tenant_id, updated_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "event_reasons_updated_by_fkey")
+
+  @@unique([tenant_id, code], map: "event_reasons_tenant_code_key")
+  @@unique([tenant_id, id])
+  @@index([tenant_id, updated_by], map: "idx_event_reasons_updated_by")
   @@schema("public")
 }
 

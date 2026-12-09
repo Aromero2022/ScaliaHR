@@ -234,6 +234,7 @@ export const messages = {
       business_unit: { one: "Unidad de negocio", many: "Unidades de negocio" },
       location: { one: "Ubicación", many: "Ubicaciones" },
       department: { one: "Departamento", many: "Departamentos" },
+      event_reason: { one: "Motivo del evento", many: "Motivos del evento" },
     },
     // (object code, field code) → the field's label; typed by the registry, so a new field does not compile without one.
     fields: {
@@ -254,6 +255,7 @@ export const messages = {
         location: "Ubicación",
         cost_center: "Centro de costos",
       },
+      event_reason: { event: "Evento" },
     },
     fieldHints: {
       timezone: "Nombre IANA, por ejemplo America/Mexico_City.",
@@ -401,6 +403,13 @@ export const messages = {
     notOffered: "Ese valor no está disponible en la fecha efectiva. Elige otro de la lista.",
     notOfferedIn: (field: string) => `${field}: ese valor no está disponible en la fecha efectiva. Elige otro de la lista.`,
     invalidCode: "Elige un valor de la lista.",
+  },
+  // D66 (PR 5c): the reason of an EC change (object «Motivo del evento»), by the event of each form.
+  eventReasons: {
+    // The reason exists, but its event is not one this change records (another form's, or Phase 14's).
+    notForThisChange: "Ese motivo no corresponde a este cambio. Elige otro de la lista.",
+    // mdf.reference_not_valid on event_reason: inactive, or not valid on the record's date.
+    notCurrent: "Ese motivo no está activo o vigente en la fecha efectiva. Elige otro de la lista.",
   },
   history: {
     show: (subject: string, count: number) => `Ver historial de ${subject} (${count} registros)`,
@@ -1103,6 +1112,7 @@ export const messages = {
       "arco.manage": { view: "Atender solicitudes ARCO" },
       "ec.manage_compensation": { edit: "Editar la compensación" },
       "ec.manage_employees": { view: "Ver expedientes de empleados", edit: "Editar expedientes de empleados" },
+      "ec.manage_event_reasons": { view: "Ver los motivos del evento", edit: "Editar los motivos del evento" },
       "ec.manage_org_structure": { edit: "Administrar la estructura organizacional" },
       "ec.manage_positions": { edit: "Administrar puestos" },
       "ec.view_compensation": { view: "Ver la compensación" },

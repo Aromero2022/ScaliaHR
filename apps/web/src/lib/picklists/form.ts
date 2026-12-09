@@ -73,5 +73,6 @@ export function choicesOn(
  */
 export function nationalityLabel(label: (picklistCode: string, code: string) => string, code: string): string {
   const asCountry = label(picklistOf("ec_personal_information", "nationality"), code);
-  return asCountry !== code ? asCountry : label(legacyPicklistOf("ec_personal_information", "nationality"), code);
+  const legacy = legacyPicklistOf("ec_personal_information", "nationality");
+  return asCountry !== code || legacy === null ? asCountry : label(legacy, code);
 }
