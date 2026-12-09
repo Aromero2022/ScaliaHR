@@ -11,6 +11,7 @@ import {
 } from "@/app/(protected)/employees/[id]/actions";
 import { messages } from "@/lib/i18n/es-MX";
 import { picklistOf } from "@/lib/picklists/bindings";
+import { reasonsKey } from "@/lib/event-reasons/forms";
 import { choicesOn, type CurrentCode, type FormPicklists } from "@/lib/picklists/form";
 
 type SelectOption = { id: string; label: string };
@@ -191,7 +192,7 @@ function ActionForm({
           <SelectField name="jobClassificationId" label="Clasificación" options={jobClassifications} />
           <SelectField name="managerId" label="Manager" options={managers} />
           <SelectField name="locationId" label="Ubicación" options={locations} />
-          {list("eventReason", "Motivo", picklistOf("ec_job_information", "event_reason"), undefined, { required: true })}
+          {list("eventReason", "Motivo", reasonsKey("job"), undefined, { required: true })}
           <SubmitButton pending={isPending} blocked={!!loadError || !!feedback?.ok} label="Registrar Cambio" />
         </form>
       )}
@@ -216,7 +217,7 @@ function ActionForm({
           </div>
           <InputField name="bonusTargetPct" label="Bono Objetivo (%)" type="number" />
           {list("payGroup", "Grupo de pago", picklistOf("ec_compensation", "pay_group"), currentCodes.payGroup)}
-          {list("eventReason", "Motivo", picklistOf("ec_compensation", "event_reason"), undefined, { required: true })}
+          {list("eventReason", "Motivo", reasonsKey("compensation"), undefined, { required: true })}
           <SubmitButton pending={isPending} blocked={!!loadError || !!feedback?.ok} label="Registrar Cambio" />
         </form>
       )}

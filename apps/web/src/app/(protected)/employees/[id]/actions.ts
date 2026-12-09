@@ -15,6 +15,8 @@ import { toFieldErrors } from "@/lib/validations/field-errors";
 import { getFormPicklists } from "@/lib/picklists/read";
 import { EC_PICKLIST_CODES, nationalityLabel, type CurrentCode, type FormPicklists } from "@/lib/picklists/form";
 import { ecFieldOfColumn, picklistOf, type BoundColumn, type EcPicklistField } from "@/lib/picklists/bindings";
+import { eventFitsForm, type EventReasonForm } from "@/lib/event-reasons/forms";
+import { getEventReasons } from "@/lib/event-reasons/read";
 
 // D46: guid, not uuid. The seed's ids (e0000000-…, 5c000000-…, aa100000-…) are
 // not RFC 4122, and z.uuid() refused them, so nothing could be saved on demo data.
@@ -39,6 +41,37 @@ const picklistCode = (required: string = pf.invalidCode) =>
 function refusedPicklistField(error: { message?: string; details?: string | null }): EcPicklistField | null {
   if (error.message !== "picklist.code_not_offered") return null;
   return error.details ? ecFieldOfColumn(error.details) : null;
+}
+
+/**
+ * D66 (PR 5c): what the person reads when the database refused the reason: an
+ * event the table does not record (ec.event_not_allowed), or a reason that is
+ * not active or valid on the record's date (mdf.reference_not_valid on
+ * event_reason). Null for any other error.
+ */
+function refusedReason(error: { message?: string; details?: string | null }): string | null {
+  if (error.message === "ec.event_not_allowed") return messages.eventReasons.notForThisChange;
+  if (error.message === "mdf.reference_not_valid" && error.details === "event_reason") return messages.eventReasons.notCurrent;
+  return null;
+}
+
+/**
+ * D66 (PR 5c, decision 10): a form offers only the reasons of its events (job
+ * change: JOB_CHANGE, PROMOTION, TRANSFER, DATA_CHANGE; pay: PAY_CHANGE,
+ * PROMOTION, JOB_CHANGE, DATA_CHANGE; personal data: DATA_CHANGE), and the
+ * action refuses any other, read under the caller's RLS: the database only
+ * knows each table's events, which are more (HIRE, REHIRE, TERMINATION).
+ * Null when the reason fits; otherwise what the person reads.
+ */
+async function reasonRefusal(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  form: EventReasonForm,
+  code: string,
+): Promise<string | null> {
+  const { data, error } = await supabase.from("event_reasons").select("event").eq("code", code).maybeSingle();
+  if (error) return await safeError(`ec.${form}.reason`, error);
+  const event = (data as { event: string | null } | null)?.event ?? null;
+  return eventFitsForm(form, event) ? null : messages.eventReasons.notForThisChange;
 }
 
 // Typed by the bindings: a column bound in a migration (and generated) does not compile until it has its label here.
@@ -99,7 +132,10 @@ export type ActionOptions = {
   managers: SelectOption[];
   locations: SelectOption[];
   employeeName: string;
-  /** D65 (PR 4b): the EC picklists' active values with their validity, read once for every form. */
+  /**
+   * D65 (PR 4b): the EC picklists' active values with their validity, read once for every form; D66 (PR 5c): and,
+   * under reasonsKey(form), the active reasons of each form's events.
+   */
   picklists: FormPicklists;
   /** The current records' picklist codes with their labels, so a form shows them as they are (decision 5). */
   current: EcCurrentCodes;
@@ -132,7 +168,7 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
   const employeeId = parsed.data.employeeId;
   // D66 (PR 5b): only the departments and locations current today are offered.
   const today = mdfToday();
-  const [posRes, deptRes, jcRes, mgrRes, locRes, empRes, personalRes, compRes, picklists] = await Promise.all([
+  const [posRes, deptRes, jcRes, mgrRes, locRes, empRes, personalRes, compRes, picklists, reasons] = await Promise.all([
     supabase.from("positions").select("id, title, position_code").order("title"),
     supabase.from("departments").select("id, name").eq("status", "active").lte("effective_start", today).or(validityEndsOnOrAfter(today)).order("name"),
     supabase.from("job_classifications").select("id, title").order("title"),
@@ -144,12 +180,14 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
     supabase.from("ec_personal_information").select("gender, marital_status, nationality, country").eq("user_id", employeeId).is("end_date", null).maybeSingle(),
     supabase.from("ec_compensation").select("currency, pay_group").eq("user_id", employeeId).is("end_date", null).maybeSingle(),
     getFormPicklists(EC_PICKLIST_CODES),
+    getEventReasons(),
   ]);
 
   const error = firstError(posRes.error, deptRes.error, jcRes.error, mgrRes.error, locRes.error, empRes.error, personalRes.error, compRes.error);
   if (error) return { success: false, error: await safeError("ec.action_options", error, messages.common.sectionLoadError) };
   // getFormPicklists already logged it and carries the request id (D45).
   if (picklists.error) return { success: false, error: picklists.error };
+  if (reasons.error) return { success: false, error: reasons.error };
   if (!empRes.data) return { success: false, error: "Empleado no encontrado" };
 
   const { label } = picklists;
@@ -177,7 +215,7 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
       managers: (mgrRes.data ?? []).map((m) => ({ id: m.id, label: `${m.first_name} ${m.last_name}` })),
       locations: (locRes.data ?? []).map((l) => ({ id: l.id, label: l.name })),
       employeeName: `${empRes.data.first_name} ${empRes.data.last_name}`,
-      picklists: picklists.values,
+      picklists: { ...picklists.values, ...reasons.values },
       current,
     },
   };
@@ -223,6 +261,8 @@ export async function createJobChange(
   if (!allowed) return { success: false, error: "Sin permiso para gestionar empleados" };
 
   const { userId, startDate, eventReason, jobTitle, ...optionalFields } = parsed.data;
+  const reasonError = await reasonRefusal(ctx.supabase, "job", eventReason);
+  if (reasonError) return { success: false, error: reasonError };
 
   const recordData: Record<string, unknown> = { job_title: jobTitle, event_reason: eventReason };
   if (optionalFields.positionId) recordData.position_id = optionalFields.positionId;
@@ -239,6 +279,8 @@ export async function createJobChange(
   });
 
   if (error) {
+    const reason = refusedReason(error);
+    if (reason) return { success: false, error: reason };
     const field = refusedPicklistField(error);
     if (field) return { success: false, error: pf.notOfferedIn(PICKLIST_FIELD_LABEL[field]) };
     if (isReferenceRefusal(error)) return { success: false, error: await safeError("ec.job_change.reference", error, messages.mdf.referenceNotCurrent) };
@@ -291,6 +333,8 @@ export async function createCompensationChange(
   if (!allowed) return { success: false, error: "Sin permiso para gestionar sueldos" };
 
   const { userId, startDate, baseSalary, currency, payFrequency, bonusTargetPct, payGroup, eventReason } = parsed.data;
+  const reasonError = await reasonRefusal(ctx.supabase, "compensation", eventReason);
+  if (reasonError) return { success: false, error: reasonError };
 
   const recordData: Record<string, unknown> = {
     base_salary: baseSalary,
@@ -309,6 +353,8 @@ export async function createCompensationChange(
   });
 
   if (error) {
+    const reason = refusedReason(error);
+    if (reason) return { success: false, error: reason };
     const field = refusedPicklistField(error);
     if (field) return { success: false, error: pf.notOfferedIn(PICKLIST_FIELD_LABEL[field]) };
     return { success: false, error: await safeError("ec.comp_change", error) };
@@ -388,6 +434,8 @@ export async function createPersonalInfoChange(
   if (!allowed) return { success: false, error: "Sin permiso para gestionar empleados" };
 
   const { userId, startDate, eventReason, ...fields } = parsed.data;
+  const reasonError = await reasonRefusal(ctx.supabase, "personal", eventReason);
+  if (reasonError) return { success: false, error: personalForm.fixFields, fieldErrors: { eventReason: reasonError } };
 
   const recordData: Record<string, unknown> = {
     first_name: fields.firstName,
@@ -431,6 +479,8 @@ export async function createPersonalInfoChange(
 
   if (error) {
     // D65 (PR 4b): a code the database refused goes back to its field, like zod's errors.
+    const reason = refusedReason(error);
+    if (reason) return { success: false, error: personalForm.fixFields, fieldErrors: { eventReason: reason } };
     const field = refusedPicklistField(error);
     if (field && isPersonalInfoField(field)) return { success: false, error: personalForm.fixFields, fieldErrors: { [field]: pf.notOffered } };
     return { success: false, error: await safeError("ec.personal_change", error) };

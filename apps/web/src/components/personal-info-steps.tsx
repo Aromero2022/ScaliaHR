@@ -9,6 +9,7 @@ import { useMotionOn } from "@/components/ui/motion";
 import { messages } from "@/lib/i18n/es-MX";
 import { fullReload } from "@/lib/navigation/full-reload";
 import { picklistOf } from "@/lib/picklists/bindings";
+import { reasonsKey } from "@/lib/event-reasons/forms";
 import { choicesOn, type CurrentCode, type FormPicklists } from "@/lib/picklists/form";
 import {
   PERSONAL_INFO_STEPS,
@@ -245,7 +246,7 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
     state: () => field("state", f.state, { defaultValue: current?.state }),
     postalCode: () => field("postalCode", f.postalCode, { defaultValue: current?.postalCode }),
     country: () => list("country", f.country, picklistOf("ec_personal_information", "country"), currentCodes.country, { required: true, defaultCode: "MX" }),
-    eventReason: () => list("eventReason", f.reason, picklistOf("ec_personal_information", "event_reason"), undefined, { required: true }),
+    eventReason: () => list("eventReason", f.reason, reasonsKey("personal"), undefined, { required: true }),
   };
 
   return (
