@@ -872,7 +872,7 @@ export const messages = {
       "picklist.value_in_use": "Un registro vigente usa este valor: no se puede desactivar. Termina su vigencia en su lugar.",
       // D65 (PR 4c): the same rule for a whole picklist (picklists_in_use_guard).
       picklistInUse: "Un registro vigente usa un valor de esta picklist: no se puede desactivar. Termina la vigencia de ese valor en su lugar.",
-      "picklist.system_active": "Una picklist del sistema no se desactiva.",
+      "picklist.system_active": "El estado de una picklist del sistema lo define la plataforma: no se activa ni se desactiva.",
       // D66 (PR 5c): the guards that replaced the CHECK picklists_system_active.
       "picklist.system_inactive": "Esta picklist del sistema está inactiva: se conserva solo para consulta y no se edita.",
       "picklist.values_closed": "Esta picklist es cerrada: sus valores los define el sistema.",
