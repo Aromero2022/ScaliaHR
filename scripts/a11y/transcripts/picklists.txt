@@ -557,6 +557,8 @@
 » siguiente elemento
   button, Importar CSV
 » siguiente elemento
+  status
+» siguiente elemento
   end of form
 » siguiente elemento
   end of region, Importar y exportar en CSV
