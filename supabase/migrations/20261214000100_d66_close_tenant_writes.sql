@@ -13,7 +13,8 @@
 --     RESTRICTIVE policy that asks who may write (an RBP permission, or the
 --     person's own row), not only the module gate of D64.
 --   * The catalogs and notification_preferences, written by Server Actions
---     through Prisma, are written by `prisma_app` alone. Elsewhere `prisma_app`
+--     through Prisma, are written by `prisma_app` alone. Tables no app path
+--     writes lose `prisma_app` too (section 5). Elsewhere `prisma_app`
 --     keeps the table grants earlier migrations gave it: it is a server-only
 --     role that always carries the user's claims, and its writes are still
 --     decided by RLS, including the RESTRICTIVE policies TO authenticated
@@ -119,14 +120,16 @@ DROP POLICY IF EXISTS lms_user_map_update ON public.lms_user_map;
 REVOKE INSERT, UPDATE ON public.lms_tenant_map FROM anon, authenticated, prisma_app;
 REVOKE INSERT, UPDATE ON public.lms_user_map FROM anon, authenticated, prisma_app;
 
--- 5. Tables no app path writes through the Data API: system_configurations
---    (createTenant writes it as the platform), succession_plans and
---    talent_pools (Phase 18a builds their screens), and
---    user_tenant_memberships (no policy ever let authenticated write it).
-REVOKE INSERT, UPDATE ON public.system_configurations FROM anon, authenticated;
-REVOKE INSERT, UPDATE ON public.succession_plans FROM anon, authenticated;
-REVOKE INSERT, UPDATE ON public.talent_pools FROM anon, authenticated;
-REVOKE INSERT, UPDATE ON public.user_tenant_memberships FROM anon, authenticated;
+-- 5. Tables no app path writes, neither through the Data API nor through
+--    Prisma: system_configurations and user_tenant_memberships (createTenant
+--    writes them as the platform; no policy ever let authenticated write the
+--    memberships), succession_plans and talent_pools (Phase 18a builds their
+--    screens and grants their writer with its RBP key). Their policies asked
+--    only for the tenant (and D64's module gate), so prisma_app loses them too.
+REVOKE INSERT, UPDATE ON public.system_configurations FROM anon, authenticated, prisma_app;
+REVOKE INSERT, UPDATE ON public.succession_plans FROM anon, authenticated, prisma_app;
+REVOKE INSERT, UPDATE ON public.talent_pools FROM anon, authenticated, prisma_app;
+REVOKE INSERT, UPDATE ON public.user_tenant_memberships FROM anon, authenticated, prisma_app;
 
 -- 6. notification_preferences is written by its Server Actions through Prisma
 --    (lib/notifications/preferences.ts). D59's column grants move from

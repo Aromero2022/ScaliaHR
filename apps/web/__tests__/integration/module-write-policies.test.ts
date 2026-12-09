@@ -202,23 +202,17 @@ describe("write policies of the modules' tables (D64, PR 3c)", () => {
       expect(after).toEqual({ self: 4, mgr: 3 });
     });
 
-    it("sdm: a talent pool is refused with the module off and goes through on again (prisma_app; the Data API writes none since D66)", async () => {
-      // D66 (PR 5a): no screen writes the SDM tables yet, so the Data API holds no INSERT or UPDATE.
-      expect((await tenant.admin.client.from("talent_pools").insert({ tenant_id: tenant.id, name: "Directo" })).error?.code).toBe(RLS_REFUSED);
-      const insertPool = "INSERT INTO public.talent_pools (tenant_id, name) VALUES ($1, $2) RETURNING id";
-      const renamePool = "UPDATE public.talent_pools SET name = $2 WHERE id = $1 RETURNING id";
-      await setModules(db, tenant.id, { sdm: true });
-      const first = await asApp(tenant, tenant.admin.authId, insertPool, [tenant.id, "Antes"]);
-      expect(first.code).toBeUndefined();
-      const poolId = first.rows[0].id;
-      await setModules(db, tenant.id, { sdm: false });
-      expect((await asApp(tenant, tenant.admin.authId, insertPool, [tenant.id, "Apagado"])).code).toBe(RLS_REFUSED);
-      expect(await asApp(tenant, tenant.admin.authId, renamePool, [poolId, "Cambiado"])).toEqual({ rows: [] });
-      const { rows: [kept] } = await db.query<{ name: string }>("SELECT name FROM public.talent_pools WHERE id = $1", [poolId]);
-      expect(kept.name).toBe("Antes");
-      await setModules(db, tenant.id, { sdm: true });
-      expect((await asApp(tenant, tenant.admin.authId, insertPool, [tenant.id, "Encendido"])).code).toBeUndefined();
-      expect(await asApp(tenant, tenant.admin.authId, renamePool, [poolId, "Cambiado"])).toEqual({ rows: [{ id: poolId }] });
+    it("sdm: talent pools are closed to the Data API and to prisma_app, whatever the module (D66, PR 5a)", async () => {
+      // No app path writes the SDM tables yet: Phase 18a grants their writer with its RBP key.
+      // D64's module policy stays, checked by the catalog test of this file.
+      for (const sdm of [true, false]) {
+        await setModules(db, tenant.id, { sdm });
+        expect((await tenant.admin.client.from("talent_pools").insert({ tenant_id: tenant.id, name: "Directo" })).error?.code).toBe(RLS_REFUSED);
+        const viaApp = await asApp(tenant, tenant.admin.authId, "INSERT INTO public.talent_pools (tenant_id, name) VALUES ($1, $2) RETURNING id", [tenant.id, "App"]);
+        expect(viaApp.code).toBe(RLS_REFUSED);
+      }
+      const { rows: [count] } = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM public.talent_pools WHERE tenant_id = $1", [tenant.id]);
+      expect(count.n).toBe(0);
     });
 
     it("lms: the tenant's Moodle map is closed to the Data API and to prisma_app, whatever the module (D66, PR 5a)", async () => {

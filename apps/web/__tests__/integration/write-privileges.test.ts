@@ -12,7 +12,7 @@ import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
  * - where authenticated holds INSERT or UPDATE (table or column), that command
  *   has a RESTRICTIVE policy that says who may write: it asks an RBP
  *   permission (rbp_has_permission, rbp_visible_user_ids), pins the person's
- *   own row (auth.uid()) or is `false`. D64's module gate alone, `true` or a
+ *   own row (`= (SELECT auth.uid())`) or is `false`. D64's module gate alone, `true` or a
  *   tenant check do not count. A table may skip this only from JUSTIFIED below,
  *   with its reason;
  * - the RESTRICTIVE policies of the migration ask the key and action their
@@ -25,7 +25,7 @@ import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
  */
 
 /** What makes a RESTRICTIVE write policy say who writes (see the header). */
-const SAYS_WHO = String.raw`rbp_has_permission\(|rbp_visible_user_ids\(|auth\.uid\(\)`;
+const SAYS_WHO = String.raw`rbp_has_permission\(|rbp_visible_user_ids\(|= \( SELECT auth\.uid\(\)`;
 
 const FINDINGS = `
   WITH grants AS (
@@ -100,9 +100,8 @@ const PRISMA_APP_WRITES = [
   "legal_entities", "locations", "notification_preferences", "performance_goals", "permission_group_criteria",
   "permission_groups", "permission_roles", "picklist_labels", "picklist_value_labels", "picklist_values",
   "picklists", "positions", "role_grants", "role_permissions", "skill_ontology", "succession_nominees",
-  "succession_plans", "system_configurations", "talent_pool_entries", "talent_pools", "tenant_modules",
-  "tenant_rate_limits", "tenants", "user_settings", "user_tenant_memberships", "workflow_definitions",
-  "workflow_step_participants", "workflow_steps",
+  "talent_pool_entries", "tenant_modules", "tenant_rate_limits", "tenants", "user_settings",
+  "workflow_definitions", "workflow_step_participants", "workflow_steps",
 ];
 
 /** The tables of the Known Risk, plus D66's decision 1. */
@@ -257,12 +256,19 @@ describe("writes in public are closed to whoever the RBP does not allow (D66, PR
       await db.query(
         "CREATE POLICY d66_probe_ok_who ON public.d66_probe_ok AS RESTRICTIVE FOR UPDATE TO authenticated USING ((SELECT public.rbp_has_permission('admin.manage_config', 'edit'))) WITH CHECK (true)",
       );
+      // Mentioning auth.uid() is not pinning the own row.
+      await db.query("CREATE TABLE public.d66_probe_uid (id int)");
+      await db.query("GRANT INSERT ON public.d66_probe_uid TO authenticated");
+      await db.query(
+        "CREATE POLICY d66_probe_uid_any ON public.d66_probe_uid AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK ((SELECT auth.uid()) IS NOT NULL)",
+      );
       await db.query("ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT UPDATE ON TABLES TO prisma_app");
       const { rows } = await db.query<Finding>(FINDINGS, [SAYS_WHO]);
       expect(rows.filter((r) => r.relation.startsWith("d66_probe"))).toEqual([
         { relation: "d66_probe", role: "anon", command: "INSERT" },
         { relation: "d66_probe", role: "authenticated", command: "INSERT" },
         { relation: "d66_probe", role: "authenticated", command: "UPDATE" },
+        { relation: "d66_probe_uid", role: "authenticated", command: "INSERT" },
       ]);
       expect((await db.query(DEFAULT_WRITES)).rows).toEqual([{ role: "prisma_app", privilege: "UPDATE" }]);
     } finally {
@@ -455,23 +461,31 @@ describe("the catalogs through prisma_app ask the RBP key and AAL2 (D66, PR 5a)"
     }
   });
 
-  it("the organization's key does not open positions", async () => {
-    const role = await world.createCustomRole(tenant.id, [[ORG, "edit"]], "all");
-    await world.grantRoleTo(tenant.id, role, tenant.manager.userId);
-    try {
-      await asApp(tenant.manager, async () => {
-        await expect(
-          app.query("INSERT INTO public.positions (tenant_id, position_code, title) VALUES ($1, 'P-ORG', 'No')", [tenant.id]),
-        ).rejects.toMatchObject({ code: PERMISSION_DENIED });
-      });
-    } finally {
-      await db.query("DELETE FROM public.group_members WHERE group_id = $1", [role.groupId]);
+  it("each key opens only its own tables, and only with edit", async () => {
+    const insertPosition = "INSERT INTO public.positions (tenant_id, position_code, title) VALUES ($1, 'P-X', 'No')";
+    const insertDepartment = "INSERT INTO public.departments (tenant_id, name) VALUES ($1, 'No')";
+    for (const [permissions, refused] of [
+      [[[ORG, "edit"]], insertPosition],
+      [[["ec.manage_positions", "edit"]], insertDepartment],
+      [[[ORG, "view"]], insertDepartment],
+      [[["ec.manage_positions", "view"]], insertPosition],
+    ] as const) {
+      const role = await world.createCustomRole(tenant.id, permissions, "all");
+      await world.grantRoleTo(tenant.id, role, tenant.manager.userId);
+      try {
+        await asApp(tenant.manager, async () => {
+          await expect(app.query(refused, [tenant.id])).rejects.toMatchObject({ code: PERMISSION_DENIED });
+        });
+      } finally {
+        await db.query("DELETE FROM public.group_members WHERE group_id = $1", [role.groupId]);
+      }
     }
   });
 
-  it("users, object_definitions, business_rules and the LMS maps have no writer among authenticated and prisma_app", async () => {
+  it("users, object_definitions, business_rules, the LMS maps and the tables no app path writes have no writer among authenticated and prisma_app", async () => {
     const { rows } = await db.query<{ t: string }>(
-      `SELECT t FROM unnest(ARRAY['users', 'object_definitions', 'business_rules', 'lms_tenant_map', 'lms_user_map']) t
+      `SELECT t FROM unnest(ARRAY['users', 'object_definitions', 'business_rules', 'lms_tenant_map', 'lms_user_map',
+                                  'system_configurations', 'user_tenant_memberships', 'succession_plans', 'talent_pools']) t
        WHERE has_table_privilege('prisma_app', 'public.' || t, 'INSERT')
           OR has_table_privilege('prisma_app', 'public.' || t, 'UPDATE')
           OR EXISTS (SELECT 1 FROM information_schema.column_privileges cp
