@@ -110,6 +110,8 @@ describe("PicklistCsv (D65, PR 4c)", () => {
     const alert = container.querySelector('[role="alert"]')!;
     expect(alert.textContent).toBe(c.rejected(51));
     expect(document.activeElement).toBe(alert);
+    // An alert is named only by its author: its own text, so a reader says it on focus.
+    expect(document.getElementById(alert.getAttribute("aria-labelledby")!)).toBe(alert);
     const list = container.querySelector(`ul[aria-label="${c.issuesLabel}"]`)!;
     expect(list.querySelectorAll("li")).toHaveLength(50);
     expect(list.querySelector("li")!.textContent).toBe(`${c.issueAt(2, "status")}: ${c.inUse}`);

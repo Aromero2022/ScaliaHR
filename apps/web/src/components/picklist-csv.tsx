@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { messages } from "@/lib/i18n/es-MX";
 import { Button, buttonClassName } from "@/components/ui/button";
 import { InputField } from "@/components/ui/field";
@@ -34,6 +34,7 @@ export function PicklistCsv({ canEdit, picklist }: Props) {
   const [importing, setImporting] = useState(false);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const summaryRef = useRef<HTMLParagraphElement>(null);
+  const summaryId = useId();
 
   // A refused file: the focus goes to what it says, so it is read at once (WCAG 3.3.1, 4.1.3).
   useEffect(() => {
@@ -97,7 +98,8 @@ export function PicklistCsv({ canEdit, picklist }: Props) {
       )}
       {refusal && (
         <div className="space-y-3 rounded-lg border border-danger-line bg-danger-subtle px-4 py-3 text-sm text-danger-fg">
-          <p ref={summaryRef} tabIndex={-1} role="alert" className="font-medium">
+          {/* An alert takes its name only from the author: named by its own text, the reader says it when it takes the focus. */}
+          <p ref={summaryRef} id={summaryId} tabIndex={-1} role="alert" aria-labelledby={summaryId} className="font-medium">
             {refusal.error}
           </p>
           {refusal.issues.length > 0 && (
