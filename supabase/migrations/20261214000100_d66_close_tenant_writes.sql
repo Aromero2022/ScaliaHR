@@ -12,8 +12,12 @@
 --     through the Data API with the user's session, and every such write has a
 --     RESTRICTIVE policy that asks who may write (an RBP permission, or the
 --     person's own row), not only the module gate of D64.
---   * Tables written by Server Actions through Prisma are written by
---     `prisma_app` alone.
+--   * The catalogs and notification_preferences, written by Server Actions
+--     through Prisma, are written by `prisma_app` alone. Elsewhere `prisma_app`
+--     keeps the table grants earlier migrations gave it: it is a server-only
+--     role that always carries the user's claims, and its writes are still
+--     decided by RLS, including the RESTRICTIVE policies TO authenticated
+--     (it is a member). The test pins the list of tables it can write.
 --   * New tables give no INSERT or UPDATE to anyone by default: each migration
 --     names its writers.
 --
@@ -38,7 +42,8 @@ DROP POLICY IF EXISTS users_tenant_update ON public.users;
 REVOKE INSERT, UPDATE ON public.users FROM anon, authenticated, prisma_app;
 
 -- 2. The foundation catalogs: written only by prisma_app, with the RBP key of
---    their family (D66, «Split (e)», PR 5a). The tenant-only policies go.
+--    their family and an AAL2 session, as picklists ask (D65) (D66, «Split
+--    (e)», PR 5a). The tenant-only policies go.
 DROP POLICY IF EXISTS departments_tenant_insert ON public.departments;
 DROP POLICY IF EXISTS departments_tenant_update ON public.departments;
 DROP POLICY IF EXISTS job_families_tenant_insert ON public.job_families;
@@ -79,14 +84,17 @@ BEGIN
     EXECUTE format(
       'CREATE POLICY %I ON public.%I FOR INSERT TO prisma_app
          WITH CHECK (tenant_id = (SELECT public.requesting_tenant_id())
-           AND (SELECT public.rbp_has_permission(%L, ''edit'')))',
+           AND (SELECT public.rbp_has_permission(%L, ''edit''))
+           AND (SELECT public.requesting_aal2()))',
       r.tbl || '_rbp_insert', r.tbl, r.perm);
     EXECUTE format(
       'CREATE POLICY %I ON public.%I FOR UPDATE TO prisma_app
          USING (tenant_id = (SELECT public.requesting_tenant_id())
-           AND (SELECT public.rbp_has_permission(%L, ''edit'')))
+           AND (SELECT public.rbp_has_permission(%L, ''edit''))
+           AND (SELECT public.requesting_aal2()))
          WITH CHECK (tenant_id = (SELECT public.requesting_tenant_id())
-           AND (SELECT public.rbp_has_permission(%L, ''edit'')))',
+           AND (SELECT public.rbp_has_permission(%L, ''edit''))
+           AND (SELECT public.requesting_aal2()))',
       r.tbl || '_rbp_update', r.tbl, r.perm, r.perm);
   END LOOP;
 END $$;
@@ -131,7 +139,12 @@ GRANT INSERT (tenant_id, user_id, event_type, channel, enabled), UPDATE (enabled
 
 -- 7. Writes the Data API does make with the user's session: a RESTRICTIVE
 --    policy with the RBP permission its Server Action asks, so a direct
---    PostgREST call cannot do more than the action.
+--    PostgREST call cannot do more than the action. arco.manage and
+--    admin_center.access exist only with the view action in the catalog, and
+--    their Server Actions (admin-center/arco/actions.ts,
+--    lib/admin-center/favorites.ts) ask exactly that, so view is the write
+--    gate there. employee_skills has no UPDATE grant for authenticated today;
+--    its UPDATE policy guards a future grant.
 DO $$
 DECLARE
   r record;

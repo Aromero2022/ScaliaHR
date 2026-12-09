@@ -460,10 +460,13 @@ describe("safeguard 3: the tenant keeps an administrator (D63)", () => {
     const { t, second } = await twoAdmins();
     const client = await appClient();
     await begin(client, t.admin, t.id);
-    await expect(client.query("UPDATE public.users SET status = 'INACTIVE' WHERE id = $1", [second.userId])).rejects.toMatchObject({
-      code: "42501",
-    });
-    await client.query("ROLLBACK");
+    try {
+      await expect(client.query("UPDATE public.users SET status = 'INACTIVE' WHERE id = $1", [second.userId])).rejects.toMatchObject({
+        code: "42501",
+      });
+    } finally {
+      await client.query("ROLLBACK");
+    }
     expect(await adminCount(t.id)).toBe(2);
   });
 
