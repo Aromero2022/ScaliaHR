@@ -48,7 +48,7 @@
 |----------------|---------------|
 | `ec.manage_employees` | `can()` en employees/[id], actions, dashboard (KPIs) |
 | `ec.manage_compensation` | `can()` en createCompensationChange; `insert_effective_record` y las políticas de `ec_compensation` (PR 2c, #112, 2026-12-06, D63) |
-| `ec.manage_org_structure` | Seeded, sin uso directo en `can()` — desde el PR 5b: `can()` en las tres páginas de «Gestionar datos», sus Server Actions y `/api/mdf/export`; lo piden las políticas de escritura de las cuatro tablas de la organización y de sus etiquetas, y `mdf_records_in_use()` (PR 5b, 2026-12-09, D66) |
+| `ec.manage_org_structure` | Seeded, sin uso directo en `can()` — desde el PR 5b: `can()` en las tres páginas de «Gestionar datos», sus Server Actions y `/api/mdf/export`; lo piden las políticas de escritura de las cuatro tablas de la organización y de sus etiquetas, y `mdf_records_in_use()` (PR 5b, 2026-12-09, D66); su nivel edit lleva `requires_admin_center` desde `20261215000600`, porque «Gestionar datos» es una herramienta del hub: un rol que la tiene tiene también `admin_center.access` (D63, salvaguarda 4) |
 | `ec.manage_positions` | Seeded, sin uso directo en `can()` |
 | `ec.view_org_chart` | `can()` en employees/page, org-chart/page, sidebar |
 | `ec.view_own_profile` | `can()` en employees/[id] (self) |
@@ -564,7 +564,7 @@ allowlist: profile, MFA).
 
 | permission_key | Modulo | Nota |
 |----------------|--------|------|
-| `ec.manage_org_structure` | EC | Seeded, sin ruta que lo consuma |
+| `ec.manage_org_structure` | EC | Seeded, sin ruta que lo consuma — desde el PR 5b la consumen «Gestionar datos» y `/api/mdf/export`, con `requires_admin_center` (D66) |
 | `ec.manage_positions` | EC | Seeded, sin ruta que lo consuma |
 | `pmgm.manage_goal_plans` | PMGM | Seeded, sin UI de admin goals |
 | `pmgm.manage_team_goals` | PMGM | Seeded, sin UI de team goals |

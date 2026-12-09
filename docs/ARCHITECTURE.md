@@ -12459,6 +12459,11 @@ CSV and export, and drops `object_definitions` and `business_rules`.
 - `20261215000500_d66_drop_object_definitions_business_rules.sql`: the two
   tables, with no reader, no data the app wrote and no privileges since
   5a. Prisma's models went with `npm run db:sync`.
+- `20261215000600_d66_manage_data_hub_key.sql`: «Gestionar datos» is a hub
+  tool, so `ec.manage_org_structure` (edit) gets `requires_admin_center`
+  (D63, safeguard 4): a role that holds it holds `admin_center.access` too.
+  The migration checks every live role first and fails if one does not
+  comply (the seeded Owner and HR Administrator hold both).
 
 **App:**
 

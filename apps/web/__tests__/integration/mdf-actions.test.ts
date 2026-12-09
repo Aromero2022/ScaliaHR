@@ -125,11 +125,12 @@ beforeAll(async () => {
       [tenant.id],
     );
   }
-  // The editors are managers given a role with the key: an HR task, not an administrator's.
-  const roleA = await world.createCustomRole(a.id, [["ec.manage_org_structure", "edit"]], "all");
+  // The editors are managers given a role with the key: an HR task, not an administrator's. «Gestionar datos»
+  // is a hub tool, so the role holds admin_center.access too (D63, safeguard 4).
+  const roleA = await world.createCustomRole(a.id, [["ec.manage_org_structure", "edit"], ["admin_center.access", "view"]], "all");
   await world.grantRoleTo(a.id, roleA, a.manager.userId);
   editorA = a.manager;
-  const roleB = await world.createCustomRole(b.id, [["ec.manage_org_structure", "edit"]], "all");
+  const roleB = await world.createCustomRole(b.id, [["ec.manage_org_structure", "edit"], ["admin_center.access", "view"]], "all");
   await world.grantRoleTo(b.id, roleB, b.manager.userId);
   editorB = b.manager;
 }, 180_000);
@@ -341,7 +342,7 @@ describe("one transaction and the limit (D66, PR 5b)", () => {
 
   it("the write bucket: the tenant's limit refuses the next write with the wait, and nothing is written", async () => {
     const limited = await world.createTenant();
-    const role = await world.createCustomRole(limited.id, [["ec.manage_org_structure", "edit"]], "all");
+    const role = await world.createCustomRole(limited.id, [["ec.manage_org_structure", "edit"], ["admin_center.access", "view"]], "all");
     await world.grantRoleTo(limited.id, role, limited.manager.userId);
     await db.query(
       `INSERT INTO public.tenant_rate_limits (tenant_id, action, max_tokens, window_seconds) VALUES ($1, 'write', 1, 3600)

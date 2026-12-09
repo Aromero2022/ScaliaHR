@@ -59,7 +59,7 @@ async function failure(client: pg.Client, sql: string, params: unknown[] = []): 
 beforeAll(async () => {
   a = await world.createTenant();
   b = await world.createTenant();
-  const role = await world.createCustomRole(a.id, [["ec.manage_org_structure", "edit"]], "all");
+  const role = await world.createCustomRole(a.id, [["ec.manage_org_structure", "edit"], ["admin_center.access", "view"]], "all");
   editor = a.manager;
   await world.grantRoleTo(a.id, role, editor.userId);
   const { rows } = await db.query<Foundation>(
