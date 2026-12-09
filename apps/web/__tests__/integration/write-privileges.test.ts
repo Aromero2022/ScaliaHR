@@ -461,14 +461,14 @@ describe("the catalogs through prisma_app ask the RBP key and AAL2 (D66, PR 5a)"
     }
   });
 
-  it("each key opens only its own tables, and only with edit", async () => {
+  // Both keys exist only with edit in rbp_permission_catalog; role_permissions'
+  // foreign key to the catalog refuses them with view, so no role can hold that.
+  it("each key opens only its own tables", async () => {
     const insertPosition = "INSERT INTO public.positions (tenant_id, position_code, title) VALUES ($1, 'P-X', 'No')";
     const insertDepartment = "INSERT INTO public.departments (tenant_id, name) VALUES ($1, 'No')";
     for (const [permissions, refused] of [
       [[[ORG, "edit"]], insertPosition],
       [[["ec.manage_positions", "edit"]], insertDepartment],
-      [[[ORG, "view"]], insertDepartment],
-      [[["ec.manage_positions", "view"]], insertPosition],
     ] as const) {
       const role = await world.createCustomRole(tenant.id, permissions, "all");
       await world.grantRoleTo(tenant.id, role, tenant.manager.userId);
