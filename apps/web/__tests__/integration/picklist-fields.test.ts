@@ -80,6 +80,12 @@ const REFUSED = { code: "23514", message: "picklist.code_not_offered" };
 beforeAll(async () => {
   a = await world.createTenant();
   b = await world.createTenant();
+  // D66 (PR 5a): a direct write of the skill ontology asks tih.ontology (edit), as the
+  // Skills Hub's Server Action does; createTenant and the seed give it to the administrators.
+  await db.query(
+    "INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action) VALUES ($1, $2, 'tih.ontology', 'edit')",
+    [a.id, a.adminRoleId],
+  );
 });
 
 afterAll(async () => {

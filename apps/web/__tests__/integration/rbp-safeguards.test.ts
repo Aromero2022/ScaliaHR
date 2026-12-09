@@ -437,10 +437,6 @@ describe("safeguard 3: the tenant keeps an administrator (D63)", () => {
       const { rowCount } = await client.query("UPDATE public.permission_groups SET deleted_at = now() WHERE id = $1", [victim.groupId]);
       expect(rowCount).toBe(1);
     },
-    users: async (client, victim) => {
-      const { rowCount } = await client.query("UPDATE public.users SET status = 'INACTIVE' WHERE id = $1", [victim.userId]);
-      expect(rowCount).toBe(1);
-    },
   };
 
   for (const [table, remove] of Object.entries(REMOVALS)) {
@@ -460,6 +456,17 @@ describe("safeguard 3: the tenant keeps an administrator (D63)", () => {
     }, 20_000);
   }
 
+  it("D66 (PR 5a): no app session changes a user's status, an administrator's included; only the platform and SECURITY DEFINER functions write users", async () => {
+    const { t, second } = await twoAdmins();
+    const client = await appClient();
+    await begin(client, t.admin, t.id);
+    await expect(client.query("UPDATE public.users SET status = 'INACTIVE' WHERE id = $1", [second.userId])).rejects.toMatchObject({
+      code: "42501",
+    });
+    await client.query("ROLLBACK");
+    expect(await adminCount(t.id)).toBe(2);
+  });
+
   it("raises outside READ COMMITTED, where the count could miss another administrator's commit", async () => {
     const { t, second } = await twoAdmins();
     const client = await appClient();
@@ -470,20 +477,22 @@ describe("safeguard 3: the tenant keeps an administrator (D63)", () => {
   });
 
   it("skips the lock for a row that cannot change who administers, and waits for one that can", async () => {
-    const { t, second } = await twoAdmins();
+    const { t, secondRole } = await twoAdmins();
     const client = await appClient();
     await db.query("SELECT pg_advisory_lock(6301, hashtext($1))", [t.id]);
     try {
-      // An HR write on someone who holds none of the three keys, and a key other than the three.
+      // A key other than the three.
       await begin(client, t.admin, t.id);
       await client.query("SET LOCAL lock_timeout = '500ms'");
-      await client.query("UPDATE public.users SET status = 'ON_LEAVE' WHERE id = $1", [t.employee.userId]);
       await client.query("UPDATE public.role_permissions SET deleted_at = now() WHERE role_id = $1", [t.employeeRoleId]);
       expect(await commitError(client)).toBeNull();
-      // An administrator's status waits for the lock.
+      // One of the three keys on an administrator's role waits for the lock. (Until D66's
+      // PR 5a this used an administrator's status in users, which no app session writes now.)
       await begin(client, t.admin, t.id);
       await client.query("SET LOCAL lock_timeout = '500ms'");
-      await client.query("UPDATE public.users SET status = 'ON_LEAVE' WHERE id = $1", [second.userId]);
+      await client.query("UPDATE public.role_permissions SET deleted_at = now() WHERE role_id = $1 AND permission_key = 'admin.manage_roles'", [
+        secondRole.roleId,
+      ]);
       expect(await commitError(client)).toMatchObject({ code: "55P03" });
     } finally {
       await db.query("SELECT pg_advisory_unlock(6301, hashtext($1))", [t.id]);
