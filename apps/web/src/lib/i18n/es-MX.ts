@@ -224,6 +224,11 @@ export const messages = {
     stepErrors: (count: number) => (count === 1 ? "Revisa 1 campo de este paso." : `Revisa ${count} campos de este paso.`),
     fixFields: "Revisa los campos marcados.",
   },
+  // D66 (PR 5b): foundation objects (Gestionar datos and the forms that point at them).
+  mdf: {
+    referenceNotCurrent: "Una opción elegida ya no está activa o vigente en esa fecha. Elige otra.",
+    notCurrentSuffix: " (no vigente)",
+  },
   // D65 (PR 4b): the EC fields that read a picklist.
   picklistFields: {
     choose: "— Seleccionar —",

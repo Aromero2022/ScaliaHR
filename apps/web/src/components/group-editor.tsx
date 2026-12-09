@@ -45,16 +45,20 @@ type Preview = { state: "idle" } | { state: "loading" } | { state: "done"; count
 
 function CriterionPicker({
   label,
-  options,
+  options: all,
+  saved,
   selected,
   onToggle,
 }: {
   label: string;
   options: CriteriaOption[];
+  /** The group's criteria as saved: a record no longer current stays listed while the group holds it (D66, PR 5b). */
+  saved: string[];
   selected: string[];
   onToggle: (id: string) => void;
 }) {
   const baseId = useId();
+  const options = all.filter((o) => o.current || saved.includes(o.id));
   if (options.length === 0) return null;
   return (
     <fieldset className="rounded-lg border border-line p-4">
@@ -72,7 +76,10 @@ function CriterionPicker({
                   onChange={() => onToggle(option.id)}
                   className="h-4 w-4 shrink-0 rounded-sm border-control bg-surface-raised text-accent-fg focus:ring-focus"
                 />
-                <span className="min-w-0 wrap-anywhere">{option.name}</span>
+                <span className="min-w-0 wrap-anywhere">
+                  {option.name}
+                  {option.current ? null : messages.mdf.notCurrentSuffix}
+                </span>
               </label>
             </li>
           );
@@ -268,6 +275,7 @@ export default function GroupEditor({
                   key={l.key}
                   label={l.label}
                   options={options[l.option]}
+                  saved={(group?.criteria ?? EMPTY)[l.key]}
                   selected={criteria[l.key]}
                   onToggle={(id) => toggle(l.key, id)}
                 />

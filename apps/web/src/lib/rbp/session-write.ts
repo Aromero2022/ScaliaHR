@@ -23,6 +23,18 @@ export async function lockTenant(tx: Tx, scope: SessionScope): Promise<void> {
 }
 
 /** The SQLSTATE of a raw query's error (P2010), or null. */
+/**
+ * The database's error text, or "": a raw query's (P2010's meta.message), or
+ * the COMMIT's (a deferred check, which the engine reports as an unknown
+ * request error carrying the database's message).
+ */
+export function errorText(error: unknown): string {
+  if (error instanceof Prisma.PrismaClientUnknownRequestError) return error.message;
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return "";
+  const meta = error.meta as { message?: unknown } | undefined;
+  return typeof meta?.message === "string" ? meta.message : "";
+}
+
 export function sqlState(error: unknown): string | null {
   if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2010") return null;
   const code = (error.meta as { code?: unknown } | undefined)?.code;

@@ -8,10 +8,9 @@
 // transaction. Nothing is deleted: a value is deactivated or its validity
 // ends; no role holds DELETE.
 import "server-only";
-import { Prisma } from "@/lib/db/tenant-client";
 import { safeError } from "@/lib/errors/safe-error";
 import { messages } from "@/lib/i18n/es-MX";
-import { auditContext, sqlState, type Tx } from "@/lib/rbp/session-write";
+import { auditContext, errorText, sqlState, type Tx } from "@/lib/rbp/session-write";
 import { asSession, type SessionScope } from "@/lib/workflows/engine";
 import { PICKLIST_CSV_COLUMNS, toCsv, type PicklistCsvIssue } from "./csv";
 import type { PicklistCsvRow } from "./csv-import";
@@ -94,18 +93,6 @@ const GUARD_TEXT: Record<GuardCode, { text: string; field?: PicklistField }> = {
   "picklist.system_platform_only": { text: t.saveError },
   "picklist.locked_platform_only": { text: t.saveError },
 };
-
-/**
- * The database's error text, or "": a raw query's (P2010's meta.message), or
- * the COMMIT's (a deferred check, which the engine reports as an unknown
- * request error carrying the database's message).
- */
-function errorText(error: unknown): string {
-  if (error instanceof Prisma.PrismaClientUnknownRequestError) return error.message;
-  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return "";
-  const meta = error.meta as { message?: unknown } | undefined;
-  return typeof meta?.message === "string" ? meta.message : "";
-}
 
 /** The guard's own code in a raw query's error, or null. */
 export function picklistGuardCode(error: unknown): GuardCode | null {
