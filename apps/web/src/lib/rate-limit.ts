@@ -29,6 +29,9 @@ export const RATE_LIMITS = {
   // Per signed-in user; each tenant can change these from Admin Center.
   write: { maxTokens: 30, windowSeconds: 60, failClosed: false },
   api: { maxTokens: 30, windowSeconds: 60, failClosed: false },
+  // D65 (PR 4c, decision 8): the Picklist Center's CSV import, per signed-in user. Its own bucket, so an
+  // import does not spend the person's writes; fail closed, as one import writes up to 5,000 rows.
+  import: { maxTokens: 10, windowSeconds: 3600, failClosed: true },
 } as const satisfies Record<string, Policy>;
 
 export type RateLimitAction = keyof typeof RATE_LIMITS;
@@ -97,7 +100,7 @@ export function tooManyRequests(result: Refused): Response {
 }
 
 /** The caller's bucket: the signed-in user in their tenant, or the client IP. */
-async function consumeForCaller(action: "write" | "api"): Promise<RateLimitResult> {
+async function consumeForCaller(action: "write" | "api" | "import"): Promise<RateLimitResult> {
   const claims: SessionClaims | null = await getClaims();
   if (!claims) return consumeRateLimit(action, ["ip", await clientIp()]);
   return consumeRateLimit(action, [claims.tenantId ?? "", claims.userId], claims.tenantId);
@@ -116,6 +119,16 @@ export async function limitWrite(): Promise<string | null> {
  */
 export async function limitRead(): Promise<string | null> {
   const result = await consumeForCaller("api");
+  return result.allowed ? null : rateLimitMessage(result);
+}
+
+/**
+ * D65 (PR 4c): first line of the CSV import's Server Action: a token of the
+ * import bucket (the tenant's own limit when it set one). The message to
+ * return, or null to go on.
+ */
+export async function limitImport(): Promise<string | null> {
+  const result = await consumeForCaller("import");
   return result.allowed ? null : rateLimitMessage(result);
 }
 

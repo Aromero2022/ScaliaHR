@@ -8,6 +8,7 @@ import { InputField, SelectField } from "@/components/ui/field";
 import { useMotionOn } from "@/components/ui/motion";
 import { messages } from "@/lib/i18n/es-MX";
 import { fullReload } from "@/lib/navigation/full-reload";
+import { picklistOf } from "@/lib/picklists/bindings";
 import { choicesOn, type CurrentCode, type FormPicklists } from "@/lib/picklists/form";
 import {
   PERSONAL_INFO_STEPS,
@@ -231,10 +232,10 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
     firstName: () => field("firstName", f.firstName, { required: true, defaultValue: current?.firstName }),
     middleName: () => field("middleName", t.middleName, { defaultValue: current?.middleName }),
     lastName: () => field("lastName", f.lastName, { required: true, defaultValue: current?.lastName }),
-    gender: () => list("gender", f.gender, "gender", currentCodes.gender),
-    maritalStatus: () => list("maritalStatus", f.maritalStatus, "marital_status", currentCodes.maritalStatus),
+    gender: () => list("gender", f.gender, picklistOf("ec_personal_information", "gender"), currentCodes.gender),
+    maritalStatus: () => list("maritalStatus", f.maritalStatus, picklistOf("ec_personal_information", "marital_status"), currentCodes.maritalStatus),
     // Decision 5: a nationality is a country; a legacy text shows as the earlier value.
-    nationality: () => list("nationality", f.nationality, "country", currentCodes.nationality),
+    nationality: () => list("nationality", f.nationality, picklistOf("ec_personal_information", "nationality"), currentCodes.nationality),
     phone: () => field("phone", f.phone, { type: "tel", defaultValue: current?.phone }),
     personalEmail: () => field("personalEmail", f.personalEmail, { type: "email", defaultValue: current?.personalEmail }),
     emergencyContactName: () => field("emergencyContactName", t.emergencyContactName, { defaultValue: current?.emergencyContactName }),
@@ -243,8 +244,8 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
     city: () => field("city", f.city, { defaultValue: current?.city }),
     state: () => field("state", f.state, { defaultValue: current?.state }),
     postalCode: () => field("postalCode", f.postalCode, { defaultValue: current?.postalCode }),
-    country: () => list("country", f.country, "country", currentCodes.country, { required: true, defaultCode: "MX" }),
-    eventReason: () => list("eventReason", f.reason, "event_reason", undefined, { required: true }),
+    country: () => list("country", f.country, picklistOf("ec_personal_information", "country"), currentCodes.country, { required: true, defaultCode: "MX" }),
+    eventReason: () => list("eventReason", f.reason, picklistOf("ec_personal_information", "event_reason"), undefined, { required: true }),
   };
 
   return (

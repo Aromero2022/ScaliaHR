@@ -10,6 +10,7 @@ import {
   type EcCurrentCodes,
 } from "@/app/(protected)/employees/[id]/actions";
 import { messages } from "@/lib/i18n/es-MX";
+import { picklistOf } from "@/lib/picklists/bindings";
 import { choicesOn, type CurrentCode, type FormPicklists } from "@/lib/picklists/form";
 
 type SelectOption = { id: string; label: string };
@@ -190,7 +191,7 @@ function ActionForm({
           <SelectField name="jobClassificationId" label="Clasificación" options={jobClassifications} />
           <SelectField name="managerId" label="Manager" options={managers} />
           <SelectField name="locationId" label="Ubicación" options={locations} />
-          {list("eventReason", "Motivo", "event_reason", undefined, { required: true })}
+          {list("eventReason", "Motivo", picklistOf("ec_job_information", "event_reason"), undefined, { required: true })}
           <SubmitButton pending={isPending} blocked={!!loadError || !!feedback?.ok} label="Registrar Cambio" />
         </form>
       )}
@@ -200,7 +201,7 @@ function ActionForm({
           <InputField name="startDate" label="Fecha Efectiva" type="date" defaultValue={today} required onChange={onDate} />
           <InputField name="baseSalary" label="Salario Base" type="number" required />
           <div className="grid grid-cols-2 gap-3">
-            {list("currency", "Moneda", "currency", currentCodes.currency, { required: true, defaultCode: "MXN" })}
+            {list("currency", "Moneda", picklistOf("ec_compensation", "currency"), currentCodes.currency, { required: true, defaultCode: "MXN" })}
             <SelectField
               name="payFrequency"
               label="Frecuencia"
@@ -214,8 +215,8 @@ function ActionForm({
             />
           </div>
           <InputField name="bonusTargetPct" label="Bono Objetivo (%)" type="number" />
-          {list("payGroup", "Grupo de pago", "pay_group", currentCodes.payGroup)}
-          {list("eventReason", "Motivo", "event_reason", undefined, { required: true })}
+          {list("payGroup", "Grupo de pago", picklistOf("ec_compensation", "pay_group"), currentCodes.payGroup)}
+          {list("eventReason", "Motivo", picklistOf("ec_compensation", "event_reason"), undefined, { required: true })}
           <SubmitButton pending={isPending} blocked={!!loadError || !!feedback?.ok} label="Registrar Cambio" />
         </form>
       )}

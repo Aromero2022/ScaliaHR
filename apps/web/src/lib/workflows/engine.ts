@@ -58,9 +58,15 @@ export type SessionScope = {
 /**
  * Runs fn in one transaction whose claims are the session's: the engine's
  * functions read them, and so do the policies of the configuration's drafts
- * (config.ts, PR 6).
+ * (config.ts, PR 6). `options` lets a long write (D65 PR 4c: a CSV import of
+ * up to 5,000 rows) raise Prisma's transaction timeout; the others keep its
+ * defaults.
  */
-export async function asSession<T>(scope: SessionScope, fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+export async function asSession<T>(
+  scope: SessionScope,
+  fn: (tx: Prisma.TransactionClient) => Promise<T>,
+  options?: { timeout?: number; maxWait?: number },
+): Promise<T> {
   const claims = JSON.stringify({
     sub: scope.userId,
     tenant_id: scope.tenantId,
@@ -70,7 +76,7 @@ export async function asSession<T>(scope: SessionScope, fn: (tx: Prisma.Transact
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT set_config('request.jwt.claims', ${claims}, true)`;
     return fn(tx);
-  });
+  }, options);
 }
 
 async function sessionScope(): Promise<SessionScope | null> {

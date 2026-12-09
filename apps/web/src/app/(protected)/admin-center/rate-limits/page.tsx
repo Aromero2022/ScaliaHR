@@ -11,7 +11,7 @@ import { RATE_LIMITS } from "@/lib/rate-limit";
 import { createClient } from "@/lib/supabase/server";
 import { requireAuth } from "@/lib/supabase/claims";
 
-// D28 and D62: the tenant's write and API limits, a tool of its own
+// D28 and D62: the tenant's write, API and CSV import (D65, PR 4c) limits, a tool of its own
 // since the Admin Center became a hub. The layout asks for AAL2 and
 // admin_center.access; this page needs admin.manage_config (edit), as before.
 const t = messages.adminCenter;
@@ -35,6 +35,7 @@ export default async function RateLimitsPage() {
     [
       ["write", t.rateLimits.write],
       ["api", t.rateLimits.api],
+      ["import", t.rateLimits.import],
     ] as const
   ).map(([action, label]) => {
     const own = (limitsRes.data ?? []).find((row) => row.action === action);

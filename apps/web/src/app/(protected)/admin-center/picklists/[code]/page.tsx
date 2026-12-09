@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { PicklistCsv } from "@/components/picklist-csv";
 import PicklistDetail from "@/components/picklist-detail";
 import { LoadError } from "@/components/ui/load-error";
 import { getCurrentUser } from "@/lib/auth/current-user";
@@ -58,7 +59,11 @@ export default async function PicklistDetailPage({ params }: { params: Promise<{
       {error || !picklist ? (
         <LoadError message={error ?? p.errors.loadError} />
       ) : (
-        <PicklistDetail key={picklist.code} initialPicklist={picklist} initialParent={parent} canEdit={edit.allowed} today={today} inUseIds={inUse.ids} />
+        <>
+          <PicklistDetail key={picklist.code} initialPicklist={picklist} initialParent={parent} canEdit={edit.allowed} today={today} inUseIds={inUse.ids} />
+          {/* D65 (PR 4c): this picklist's export; the import (any picklists) is on the list. */}
+          <PicklistCsv canEdit={false} picklist={{ code: picklist.code, name }} />
+        </>
       )}
     </div>
   );

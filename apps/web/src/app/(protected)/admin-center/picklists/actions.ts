@@ -4,11 +4,13 @@ import { currentUserOrError } from "@/lib/auth/current-user";
 import { can } from "@/lib/authz/can";
 import { safeError } from "@/lib/errors/safe-error";
 import { messages } from "@/lib/i18n/es-MX";
-import { limitWrite } from "@/lib/rate-limit";
+import { limitImport, limitWrite } from "@/lib/rate-limit";
 import { getClaims } from "@/lib/supabase/claims";
 import {
   createPicklist,
   createValue,
+  importPicklists,
+  type PicklistImportResult,
   setValueStatus,
   updatePicklist,
   updateValue,
@@ -16,6 +18,8 @@ import {
   type PicklistScope,
 } from "@/lib/picklists/admin";
 import { loadPicklistDetail } from "@/lib/picklists/admin-view";
+import { PICKLIST_CSV_MAX_BYTES } from "@/lib/picklists/csv";
+import { parsePicklistCsv } from "@/lib/picklists/csv-import";
 import { z } from "zod";
 import {
   CreatePicklist,
@@ -147,4 +151,42 @@ export async function setValueStatusAction(input: unknown): Promise<PicklistActi
   const written = await setValueStatus(auth.ok, parsed.data);
   if (!written.success) return written;
   return { success: true, data: { changed: written.data.changed, detail: await saved(written.data.code) } };
+}
+
+// ─── CSV import (PR 4c) ────────────────────────────────────────────────────
+
+const csv = messages.picklistsPage.csv;
+
+// The FormData's one field: a file, bounded before a byte of it is read (D65: 1 MB = 1,048,576 bytes).
+// next.config.ts lets a Server Action's body reach 2 MB, so this message, not Next's, answers a file just over the limit.
+const ImportForm = z.object({
+  file: z
+    .instanceof(File, { message: csv.noFile })
+    .refine((f) => f.size > 0, { message: csv.empty })
+    .refine((f) => f.size <= PICKLIST_CSV_MAX_BYTES, { message: csv.tooLarge }),
+});
+
+/**
+ * D65 (PR 4c): imports a CSV of picklist values. In the actions' order: a
+ * token of the import bucket (D28, decision 8), zod over the form (the file's
+ * size before it is read), the session with AAL2 and admin.manage_picklists
+ * (edit), then the file is parsed and checked whole, and written all or
+ * nothing (lib/picklists/admin.ts). A refused file returns its report, row by
+ * row; nothing is revalidated (the page reads the picklists again).
+ */
+export async function importPicklistsCsvAction(form: FormData): Promise<PicklistImportResult> {
+  const limited = await limitImport();
+  if (limited) return { success: false, error: limited };
+  const parsed = ImportForm.safeParse({ file: form instanceof FormData ? form.get("file") : null });
+  if (!parsed.success) return { success: false, error: parsed.error.issues[0]?.message ?? csv.noFile };
+  const auth = await authorizeSafely();
+  if (auth.error !== undefined) return { success: false, error: auth.error };
+  try {
+    const bytes = new Uint8Array(await parsed.data.file.arrayBuffer());
+    const read = parsePicklistCsv(bytes);
+    if (!read.ok) return { success: false, error: csv.rejected(read.issues.length), issues: read.issues };
+    return await importPicklists(auth.ok, { sha256: read.sha256, rows: read.rows });
+  } catch (error) {
+    return { success: false, error: await safeError("picklists.csv_import", error, csv.saveFailed) };
+  }
 }
