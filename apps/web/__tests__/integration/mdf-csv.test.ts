@@ -354,3 +354,45 @@ describe("CSV across tenants and the limits (D66, PR 5b)", () => {
     expect(await audits(limited.id, "MDF_EXPORTED")).toHaveLength(1);
   });
 });
+
+describe("CSV of the event reasons (D66, PR 5c)", () => {
+  const REASON_COLUMNS = ["code", "label_es-MX", "label_en-US", "status", "effective_start", "effective_end", "event"];
+  const reason = (code: string, es: string, event: string, status = "active") => [code, es, "", status, "2020-01-01", "", event];
+
+  it("exports the system reasons with their event, imports a reason by its event's code, and refuses an event that is no value of ec_event", async () => {
+    expect(mdfCsvColumns("event_reason")).toEqual(REASON_COLUMNS);
+    // The tenant's admin role holds ec.manage_event_reasons (edit); the org editor does not.
+    signIn(a, editorA);
+    expect((await download("?object=event_reason")).status).toBe(404);
+    expect(await upload("event_reason", csvText([reason("CSV-R1", "Motivo CSV", "PAY_CHANGE")], REASON_COLUMNS))).toEqual({
+      success: false,
+      error: t.noPermission,
+    });
+
+    signIn(a, a.admin);
+    const response = await download("?object=event_reason");
+    expect(response.status).toBe(200);
+    const lines = (await response.text()).replace(/^﻿/, "").split("\r\n");
+    expect(lines[0]).toBe(REASON_COLUMNS.join(","));
+    expect(lines.find((l) => l.startsWith("ANNUAL_REVIEW,"))).toMatch(/,PAY_CHANGE$/);
+
+    expect(await upload("event_reason", csvText([reason("CSV-R1", "Motivo CSV", "PAY_CHANGE")], REASON_COLUMNS))).toEqual({
+      success: true,
+      data: { created: 1, updated: 0, unchanged: 0 },
+    });
+    const { rows } = await db.query("SELECT code, name, event, status FROM public.event_reasons WHERE tenant_id = $1 AND code LIKE 'CSV-%'", [a.id]);
+    expect(rows).toEqual([{ code: "CSV-R1", name: "Motivo CSV", event: "PAY_CHANGE", status: "active" }]);
+
+    const bad = await upload("event_reason", csvText([reason("CSV-R2", "Evento raro", "BONUS")], REASON_COLUMNS));
+    expect(bad).toMatchObject({ success: false, issues: [{ line: 2, column: "event" }] });
+    const { rows: after } = await db.query("SELECT code FROM public.event_reasons WHERE tenant_id = $1 AND code LIKE 'CSV-%'", [a.id]);
+    expect(after).toEqual([{ code: "CSV-R1" }]);
+    // Tenant b's export knows nothing of tenant a's reason.
+    const roleB = await world.createCustomRole(b.id, [["ec.manage_event_reasons", "edit"], ["admin_center.access", "view"]], "all");
+    await world.grantRoleTo(b.id, roleB, b.employee.userId);
+    signIn(b, b.employee);
+    const exportB = await download("?object=event_reason");
+    expect(exportB.status).toBe(200);
+    expect(await exportB.text()).not.toContain("CSV-R1");
+  });
+});
