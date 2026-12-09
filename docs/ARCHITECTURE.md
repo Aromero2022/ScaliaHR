@@ -12319,7 +12319,84 @@ agents of CLAUDE.md):
   (decision 15).
 - **PR 5h — The change that waits for approval** (decision 12).
 
+### Implementation (Phase 11 PR 5a, 2026-12-09)
+
+PR 5a closes the Known Risk «`users` and the Foundation Catalogs Writable by
+Any Member of the Tenant» with one migration,
+`20261214000100_d66_close_tenant_writes.sql`, and no app code change: no
+app path wrote these tables as `authenticated`, and the one that writes
+`users` (`createTenant`) runs as the platform.
+
+**The rule it leaves, checked by `write-privileges.test.ts`:**
+
+- `anon` holds no INSERT or UPDATE on any table of `public`.
+- `authenticated` holds INSERT or UPDATE only where the app writes through
+  the Data API with the user's session. Each such command has a RESTRICTIVE
+  policy that says who may write: it asks an RBP permission
+  (`rbp_has_permission`, `rbp_visible_user_ids`), pins the person's own row
+  (`= (SELECT auth.uid())`) or is `false`. D64's module gate alone, `true` or a
+  tenant check do not count. The test keeps a list for justified
+  exceptions, one reason each; it is empty.
+- The RESTRICTIVE policies of section 7 ask the key and action of their
+  Server Action, compared one by one with the test's own list.
+- `prisma_app` writes only the 39 tables the test pins. Outside the
+  catalogs, `notification_preferences` and the tables no app path writes
+  (which lose it), it keeps the table grants earlier migrations gave it:
+  it is server-only and always carries the
+  user's claims, and RLS, including the RESTRICTIVE policies `TO
+  authenticated` (it is a member), still decides each write. A new grant
+  to it fails the test until the list names it.
+- The default privileges of `postgres` give INSERT and UPDATE on new tables
+  to none of `anon`, `authenticated` and `prisma_app`; SELECT stays. Each
+  migration names its writers from now on.
+
+**Per table:**
+
+| Table | Before | After |
+|---|---|---|
+| `users` | INSERT and UPDATE for any member (18 columns), tenant-only policies | No INSERT or UPDATE for `anon`, `authenticated` or `prisma_app`; the policies dropped. Writers: the platform (`createTenant`, the seed, the scripts) and `anonymize_user()` (SECURITY DEFINER). |
+| `departments`, `legal_entities`, `business_units`, `locations`, `job_families`, `job_roles`, `job_classifications`, `positions` | Any member (or `is_tenant_admin()` for three of them) | Only `prisma_app`, with `ec.manage_org_structure` (edit), or `ec.manage_positions` (edit) for `positions`, in the caller's tenant and with an AAL2 session, as picklists ask (D65). No screen writes them yet (5b, 5d). |
+| `object_definitions`, `business_rules` | Any member | No SELECT, INSERT or UPDATE for anyone but the platform; 5b drops them. |
+| `lms_tenant_map`, `lms_user_map` | Any member with `lms` on | Closed to the Data API and to `prisma_app`; their writers in the code (`provisionTenantLms`, `syncLmsUsers`) have no caller. D64's module policies stay. |
+| `system_configurations`, `succession_plans`, `talent_pools`, `user_tenant_memberships` | INSERT and UPDATE for `anon`, `authenticated` and `prisma_app` (policies by tenant and D64's module gate) | Revoked from all three: no app path writes them, through the Data API or through Prisma. `createTenant` writes the first two as the platform; Phase 18a grants the SDM writer with its RBP key. |
+| `notification_preferences` | D59's column grants for `authenticated` and `prisma_app` | The same columns for `prisma_app` only: its Server Actions write through Prisma; the policies still apply. |
+| `tenant_rate_limits`, `arco_requests`, `skill_ontology`, `job_role_skills`, `employee_skills`, `performance_goals`, `continuous_feedbacks`, `admin_tool_favorites`, `tenants` | Permissive policies by tenant, `is_tenant_admin()` or own row | Plus a RESTRICTIVE policy with the RBP permission the Server Action asks: `admin.manage_config` (edit), `arco.manage` (view), `tih.ontology` (edit), `tih.job_requirements` (edit), `tih.employee_skills` (edit), `pmgm.view_own_goals` (edit), `pmgm.give_feedback` (edit), `admin_center.access` (view), `admin.manage_tenant` (edit). `arco.manage` and `admin_center.access` exist only with view in the catalog, and their Server Actions ask view. |
+| `user_settings` | Own row (permissive) | Plus a RESTRICTIVE policy that pins the write to the own row; no RBP key applies to personal settings. |
+
+**Tests against the local database.**
+
+- `write-privileges.test.ts`:
+  - the catalog rule above, with a negative control: a grant, a module-only gate, a `true` or tenant-only RESTRICTIVE policy and a default privilege added in a rolled-back transaction are all reported, and a policy that asks an RBP key is not;
+  - the key and action of every RESTRICTIVE RBP policy, and the list of tables `prisma_app` writes;
+  - a new table starts without writers;
+  - an employee without permissions, with their own session, cannot change the `email`, the `auth_uid`, the `status` or the name of a coworker or of themselves, and cannot create a user; the row is read back unchanged;
+  - an administrator cannot write `users` through the Data API either;
+  - the employee cannot insert into or update any of the twelve tables, and each table keeps its one row;
+  - the employee writes only their own `user_settings` row, and writes their own goal only once a role gives them `pmgm.view_own_goals` (edit);
+  - `anon` writes none of them;
+  - through `prisma_app`, each of the eight catalogs refuses a session without the key (its UPDATE sees no row), refuses the key without AAL2, accepts the key with AAL2, and refuses another tenant's id on INSERT and on UPDATE; the organization's key does not open `positions`.
+- Suites that relied on the open writes now follow the closed path:
+  - `notification-preferences` and `module-write-policies` (SDM through `prisma_app`; LMS closed whatever the module);
+  - `rate-limiting` (plus: a tenant administrator without `admin.manage_config` changes nothing);
+  - `rbp-safeguards`: no app session changes a user's status. The lock test now uses one of the three keys on an administrator's role.
+  - The test roles of `dates-utc-session`, `picklist-fields` and `rate-limiting` get the keys `createTenant` and the seed already give.
+
+**Observations, out of this PR's scope:**
+
+- `revokeMembership` (`lib/tenant/actions.ts`) has no caller. Its UPDATE of `user_tenant_memberships` never matched a row (no policy let `authenticated` write it), and it now fails with 42501. It is left for the phase that gives a person a way to leave a tenant.
+- `provisionTenantLms` and `syncLmsUsers` write through the user's session and have no caller. The LMS integration needs a server-side writer and its own key.
+- `users_guard_last_admin` stays for the functions that will write `users` (Import Employee Data, PR 10; Phase 14). Its concurrency test returns with them.
+- `supabase_admin`'s own default privileges still grant everything to `anon` and `authenticated`. They apply only to objects `supabase_admin` creates, which no migration of ours does. The catalog check covers them anyway. The test role `prisma_test` (`scripts/supabase-test-env.sh`) keeps its own grants; it exists only in the test environment.
+- `prisma_app`'s table grants on tables no Server Action writes through Prisma but whose policies ask more than the tenant (the `ec_*` tables, `job_informations`, the module tables with RESTRICTIVE RBP policies and others in the pinned list) stay for now. Each module that gets its Server Actions on the framework narrows them (PR 5b onwards for EC; Phase 18a for SDM).
+- `audit_logs` (UPDATE) and `job_informations`, `succession_nominees` and `talent_pool_entries` (INSERT and UPDATE) are closed to `authenticated` by a single RESTRICTIVE `false` policy over a grant. A column revoke would add a second layer; it goes with the module of each table.
+- Updates that do not read back the row count: `processArcoRequest` (after `anonymize_user()` on approval), `updateSkill` and the unmark of `setFavorite`. They check `can()` with the same key the new policy asks, so a zero-row update needs the permission to change between the two checks. To be fixed in the next PR that touches each (ARCO: Phase 20; skills and favorites: their next change).
+- `provisionTenantLms` creates the Moodle category and cohort before its insert; whoever wires it must write the map first or undo on failure.
+- `anonymize_user()` asks `is_tenant_admin()`, not an RBP key or AAL2 (Phase 20, ARCO).
+
 ## Known Risk — `users` and the Foundation Catalogs Writable by Any Member of the Tenant
+
+**Status:** resolved by Phase 11 PR 5a (2026-12-09; D66, «Implementation
+(Phase 11 PR 5a)»). The text below is the finding as it was registered.
 
 **Severity: critical** (`users`), **high** (the catalogs). **Found:**
 2026-12-09, while writing D66 (Phase 11 PR 5's proposal), and widened by

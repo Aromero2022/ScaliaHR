@@ -28,6 +28,12 @@ let tenant: TestTenant;
 
 beforeAll(async () => {
   tenant = await world.createTenant();
+  // D66 (PR 5a): a goal written through the Data API asks the key the goals'
+  // Server Action asks, as every employee role of createTenant and the seed holds it.
+  await db.query(
+    "INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action) VALUES ($1, $2, 'pmgm.view_own_goals', 'edit')",
+    [tenant.id, tenant.employeeRoleId],
+  );
 });
 
 afterAll(async () => {

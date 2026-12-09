@@ -55,6 +55,14 @@ const LIMITED = /^Demasiados intentos\. Intenta de nuevo en \d+ segundos\.$/;
 beforeAll(async () => {
   tenant = await world.createTenant();
   other = await world.createTenant();
+  // D66 (PR 5a): a direct write asks admin.manage_config (edit), as «Límites de
+  // solicitudes» does; createTenant and the seed give it to the administrators.
+  for (const t of [tenant, other]) {
+    await db.query(
+      "INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action) VALUES ($1, $2, 'admin.manage_config', 'edit')",
+      [t.id, t.adminRoleId],
+    );
+  }
 });
 
 afterAll(async () => {
@@ -158,6 +166,24 @@ describe("tenant_rate_limits (D28)", () => {
       .from("tenant_rate_limits")
       .insert({ tenant_id: tenant.id, action: "login", max_tokens: 100, window_seconds: 60 });
     expect(login.error?.code).toBe("23514");
+  });
+
+  it("D66 (PR 5a): a tenant administrator without admin.manage_config (edit) changes nothing through the Data API", async () => {
+    // A tenant whose administrator role was never given the key (is_tenant_admin() alone).
+    const bare = await world.createTenant();
+    await db.query(
+      "INSERT INTO public.tenant_rate_limits (tenant_id, action, max_tokens, window_seconds) VALUES ($1, 'write', 40, 10)",
+      [bare.id],
+    );
+    const insert = await bare.admin.client
+      .from("tenant_rate_limits")
+      .insert({ tenant_id: bare.id, action: "read", max_tokens: 600, window_seconds: 10 });
+    expect(insert.error?.code).toBe("42501");
+    const update = await bare.admin.client.from("tenant_rate_limits").update({ max_tokens: 99 }).eq("tenant_id", bare.id).select("action");
+    expect(update.error).toBeNull();
+    expect(update.data).toEqual([]);
+    const { rows } = await db.query("SELECT action, max_tokens FROM public.tenant_rate_limits WHERE tenant_id = $1", [bare.id]);
+    expect(rows).toEqual([{ action: "write", max_tokens: 40 }]);
   });
 
   it("nobody else reads or changes it, and nobody deletes it", async () => {

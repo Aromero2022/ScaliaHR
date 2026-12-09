@@ -149,6 +149,9 @@ describe("admin_tool_favorites: schema and privileges (D62)", () => {
     expect(policies).toEqual([
       { policyname: "admin_tool_favorites_insert", cmd: "INSERT", permissive: "PERMISSIVE", roles: ["authenticated"] },
       { policyname: "admin_tool_favorites_no_delete", cmd: "DELETE", permissive: "RESTRICTIVE", roles: ["public"] },
+      // D66 (PR 5a): a direct write asks the hub's permission, as the Server Action does.
+      { policyname: "admin_tool_favorites_rbp_write_insert", cmd: "INSERT", permissive: "RESTRICTIVE", roles: ["authenticated"] },
+      { policyname: "admin_tool_favorites_rbp_write_update", cmd: "UPDATE", permissive: "RESTRICTIVE", roles: ["authenticated"] },
       { policyname: "admin_tool_favorites_select", cmd: "SELECT", permissive: "PERMISSIVE", roles: ["authenticated"] },
       { policyname: "admin_tool_favorites_update", cmd: "UPDATE", permissive: "PERMISSIVE", roles: ["authenticated"] },
     ]);

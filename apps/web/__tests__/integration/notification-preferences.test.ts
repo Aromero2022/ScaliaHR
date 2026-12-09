@@ -39,6 +39,9 @@ const { messages } = await import("@/lib/i18n/es-MX");
 
 const db = new pg.Client({ connectionString: env.dbUrl });
 await db.connect();
+// prisma_app, as savePreferences writes: since D66's PR 5a only it writes the table.
+const app = new pg.Client({ connectionString: env.prismaAppDbUrl });
+await app.connect();
 const world = new TestWorld(env, db);
 
 let a: TestTenant;
@@ -49,6 +52,25 @@ function signIn(t: TestTenant, user: TestUser, aal: "aal1" | "aal2" = "aal1") {
   session.client = user.client;
   mockGetClaims.mockResolvedValue({ userId: user.authId, email: user.email, tenantId: t.id, appRole: null, aal });
 }
+
+/** Runs one statement as prisma_app under the person's claims, as savePreferences does, and commits it. */
+async function asApp(t: TestTenant, user: TestUser, sql: string, params: unknown[]): Promise<{ rowCount: number | null; code?: string }> {
+  await app.query("BEGIN");
+  try {
+    await app.query("SELECT set_config('request.jwt.claims', $1, true)", [
+      JSON.stringify({ sub: user.authId, tenant_id: t.id, role: "authenticated" }),
+    ]);
+    const result = await app.query(sql, params);
+    await app.query("COMMIT");
+    return { rowCount: result.rowCount };
+  } catch (error) {
+    await app.query("ROLLBACK");
+    return { rowCount: null, code: (error as { code?: string }).code };
+  }
+}
+
+const INSERT_PREFERENCE =
+  "INSERT INTO public.notification_preferences (tenant_id, user_id, event_type, channel, enabled) VALUES ($1, $2, $3, $4, $5)";
 
 async function rows(tenantId: string): Promise<{ user_id: string | null; event_type: string; channel: string; enabled: boolean | null }[]> {
   const { rows: found } = await db.query(
@@ -85,6 +107,7 @@ afterAll(async () => {
     await world.cleanup();
   } finally {
     await prisma.$disconnect();
+    await app.end();
     await db.end();
   }
 });
@@ -133,7 +156,8 @@ describe("notification_preferences: schema and privileges (D59, PR 4)", () => {
       DELETE: false,
       TRUNCATE: false,
     };
-    expect(await privileges("authenticated")).toEqual(app);
+    // D66 (PR 5a): the Data API reads; only prisma_app, for the Server Actions, writes.
+    expect(await privileges("authenticated")).toEqual({ ...app, INSERT: [], UPDATE: [] });
     expect(await privileges("prisma_app")).toEqual(app);
     for (const role of ["anon", "worker_app", "email_enqueuer"]) {
       expect(await privileges(role), role).toEqual({ SELECT: [], INSERT: [], UPDATE: [], DELETE: false, TRUNCATE: false });
@@ -161,10 +185,8 @@ describe("notification_preferences: schema and privileges (D59, PR 4)", () => {
         ).rejects.toMatchObject({ code: "23514" });
       }
     }
-    const { error } = await a.employee.client
-      .from("notification_preferences")
-      .insert({ tenant_id: a.id, user_id: a.employee.userId, event_type: "workflow.assigned", channel: "email", enabled: false });
-    expect(error?.code).toBe("23514");
+    const asPerson = await asApp(a, a.employee, INSERT_PREFERENCE, [a.id, a.employee.userId, "workflow.assigned", "email", false]);
+    expect(asPerson.code).toBe("23514");
   });
 
   it("keeps a person in their own tenant (foreign key) and each event and channel once per person", async () => {
@@ -196,37 +218,36 @@ describe("notification_preferences: who reads and writes what (D59, PR 4)", () =
   });
 
   it("lets a person write only their own rows, and only an administrator the company's", async () => {
-    const own = await a.employee.client
+    // D66 (PR 5a): the Data API writes nothing here; the Server Actions write through prisma_app.
+    const direct = await a.employee.client
       .from("notification_preferences")
       .insert({ tenant_id: a.id, user_id: a.employee.userId, event_type: "workflow.rejected", channel: "email", enabled: false });
-    expect(own.error).toBeNull();
-    const forOther = await a.employee.client
-      .from("notification_preferences")
-      .insert({ tenant_id: a.id, user_id: other.userId, event_type: "workflow.rejected", channel: "email", enabled: false });
-    expect(forOther.error?.code).toBe("42501");
-    const asCompany = await a.employee.client
-      .from("notification_preferences")
-      .insert({ tenant_id: a.id, user_id: null, event_type: "workflow.rejected", channel: "email", enabled: false });
-    expect(asCompany.error?.code).toBe("42501");
-    const intoB = await a.employee.client
-      .from("notification_preferences")
-      .insert({ tenant_id: b.id, user_id: a.employee.userId, event_type: "workflow.rejected", channel: "push", enabled: false });
-    expect(intoB.error?.code).toBe("42501");
-    const byAdmin = await a.admin.client
-      .from("notification_preferences")
-      .insert({ tenant_id: a.id, user_id: null, event_type: "workflow.rejected", channel: "email", enabled: false });
-    expect(byAdmin.error).toBeNull();
+    expect(direct.error?.code).toBe("42501");
+
+    const own = await asApp(a, a.employee, INSERT_PREFERENCE, [a.id, a.employee.userId, "workflow.rejected", "email", false]);
+    expect(own).toEqual({ rowCount: 1 });
+    const forOther = await asApp(a, a.employee, INSERT_PREFERENCE, [a.id, other.userId, "workflow.rejected", "email", false]);
+    expect(forOther.code).toBe("42501");
+    const asCompany = await asApp(a, a.employee, INSERT_PREFERENCE, [a.id, null, "workflow.rejected", "email", false]);
+    expect(asCompany.code).toBe("42501");
+    const intoB = await asApp(a, a.employee, INSERT_PREFERENCE, [b.id, a.employee.userId, "workflow.rejected", "push", false]);
+    expect(intoB.code).toBe("42501");
+    const byAdmin = await asApp(a, a.admin, INSERT_PREFERENCE, [a.id, null, "workflow.rejected", "email", false]);
+    expect(byAdmin).toEqual({ rowCount: 1 });
 
     // Another person's row: invisible, so an update reaches nothing.
-    await a.employee.client.from("notification_preferences").update({ enabled: true }).eq("user_id", other.userId);
+    const reachOther = await asApp(a, a.employee, "UPDATE public.notification_preferences SET enabled = true WHERE user_id = $1", [other.userId]);
+    expect(reachOther).toEqual({ rowCount: 0 });
     expect((await rows(a.id)).find((r) => r.user_id === other.userId)).toMatchObject({ enabled: false });
     // Only enabled may change, and nobody deletes.
-    const moveVersion = await a.employee.client.from("notification_preferences").update({ unsubscribe_version: 9 }).eq("user_id", a.employee.userId);
-    expect(moveVersion.error?.code).toBe("42501");
-    const moveOwner = await a.employee.client.from("notification_preferences").update({ user_id: other.userId }).eq("user_id", a.employee.userId);
-    expect(moveOwner.error?.code).toBe("42501");
-    const removed = await a.employee.client.from("notification_preferences").delete().eq("user_id", a.employee.userId);
-    expect(removed.error?.code).toBe("42501");
+    const moveVersion = await asApp(a, a.employee, "UPDATE public.notification_preferences SET unsubscribe_version = 9 WHERE user_id = $1", [a.employee.userId]);
+    expect(moveVersion.code).toBe("42501");
+    const moveOwner = await asApp(a, a.employee, "UPDATE public.notification_preferences SET user_id = $1 WHERE user_id = $2", [other.userId, a.employee.userId]);
+    expect(moveOwner.code).toBe("42501");
+    const removed = await asApp(a, a.employee, "DELETE FROM public.notification_preferences WHERE user_id = $1", [a.employee.userId]);
+    expect(removed.code).toBe("42501");
+    const removedDirect = await a.employee.client.from("notification_preferences").delete().eq("user_id", a.employee.userId);
+    expect(removedDirect.error?.code).toBe("42501");
   });
 
   it("deletes nothing even with a DELETE grant: the restrictive policy stands", async () => {
