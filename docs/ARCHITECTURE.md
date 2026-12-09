@@ -12437,7 +12437,8 @@ CSV and export, and drops `object_definitions` and `business_rules`.
   reference must name a record active and valid on its date: between
   objects (the record's start on INSERT, the later of its start and today
   on UPDATE), from `ec_job_information` (its `start_date`, only when the
-  reference differs from the record in effect then, as
+  reference differs from the record in effect then on INSERT, or from the
+  row's previous value on UPDATE, as
   `picklist_codes_check`) and from a dynamic-group criterion (today, on
   INSERT). `mdf.reference_not_valid` (23514) names the field in its
   DETAIL. Every check locks the referenced row `FOR SHARE`, so a
@@ -12570,11 +12571,18 @@ CSV and export, and drops `object_definitions` and `business_rules`.
 - `mdf-actions.test.ts`: the Server Actions end to end: create, edit
   (audit diff, nothing changed, a stale version), refusals by field, two
   tenants, an employee without the key, a session without AAL2, the
-  module, the in-use rule, the cycle and an inactive reference.
+  module, the in-use rule, the cycle and an inactive reference; an
+  administrator's role that gains and then loses the key; an English label
+  that moves the record's version (an edit on the older one is refused, not
+  lost); the record and its `MDF_*` entry in one transaction (a refused
+  entry leaves no record); the write bucket.
 - `mdf-csv.test.ts`: a valid file (a child before its parent, a BOM),
   updates and unchanged rows, each phase of the report, a rollback from
   the database on its line, the export (references by code, formulas, the
-  audit, a round trip unchanged) and the route's 404s and tenant.
+  audit, a round trip unchanged) and the route's 404s and tenant; a code
+  only another tenant has (not a reference here, and importing it creates
+  this tenant's own record); the import and api buckets (429 with
+  `Retry-After`).
 - The 5a rule and its `information_schema` test stay green with no new
   exception: `write-privileges.test.ts` lists no new writer.
 
@@ -12594,6 +12602,19 @@ tools.
 - The EC forms read the four objects' `name` (the es-MX mirror); English
   names show once the app reads labels by locale (D65's same note).
 - «Configurar objetos» (the field configuration with versions) is PR 5e.
+- Stage 3 review (2026-12-09), kept as observations, none of them blocking:
+  the list and the reference selects read every record of the object, with
+  no paging (PostgREST's default `max_rows` of 1,000 would cut a longer
+  list): paging or a server-side search goes in its own Phase 11 PR before
+  the phase closes; a file that deactivates a department and all of its
+  children is refused (the parent is in use by its children before the
+  import), so the children go first, in their own file; `users.department_id`
+  has no reference check, since no app role may write it today (only the
+  platform), and it gets one with the first app writer; the picklist
+  dialogs still say «Guardamos el cambio» when the server does not answer
+  (D65's tools, their own PR); the page title is «Gestionar datos» on every
+  page of the tool, and the heading keeps the old name after a rename
+  until the page is read again.
 
 ## Known Risk — `users` and the Foundation Catalogs Writable by Any Member of the Tenant
 

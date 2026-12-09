@@ -3,7 +3,7 @@
 // it again on save (mdf_reference_check, mdf_ec_reference_check and
 // mdf_criteria_reference_check, the record locked FOR SHARE).
 
-/** Today as the database's current_date (the sessions run in UTC). */
+/** Today as the database's current_date: its TimeZone is UTC (Supabase's default); the database checks again on save. */
 export function mdfToday(): string {
   return new Date().toISOString().slice(0, 10);
 }

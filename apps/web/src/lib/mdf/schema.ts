@@ -32,7 +32,7 @@ export const storedCode = z
 
 export const newCode = z.string().regex(RECORD_CODE, { message: t.codeInvalid });
 
-// A real calendar day: Date.parse rolls 2026-02-31 over to March 3, so the date must read back as itself.
+// A real calendar day: an engine may roll 2026-02-31 over to March 3 (V8 does) or refuse it, so the date must read back as itself.
 export const dateSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, { message: t.invalidDate })
