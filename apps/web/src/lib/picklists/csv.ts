@@ -66,8 +66,8 @@ export function toCsv(header: readonly string[], rows: readonly (readonly string
   return `\uFEFF${[line(header), ...rows.map(line)].join("\r\n")}\r\n`;
 }
 
-/** The error report of a refused import, as a CSV file (line, column, message). */
-export function issuesToCsv(issues: readonly PicklistCsvIssue[]): string {
+/** The error report of a refused import, as a CSV file (line, column, message); D66's objects (PR 5b) use it too. */
+export function issuesToCsv(issues: readonly { line: number | null; column: string; message: string }[]): string {
   return toCsv(
     PICKLIST_CSV_REPORT_COLUMNS,
     issues.map((issue) => [issue.line === null ? "" : String(issue.line), issue.column, issue.message]),

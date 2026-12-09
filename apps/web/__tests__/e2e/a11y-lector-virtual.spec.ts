@@ -495,6 +495,63 @@ test.describe("lector virtual: administración", () => {
     });
   });
 
+  test("/admin-center/manage-data: los objetos, los departamentos, uno en uso y su diálogo (D66, PR 5b)", async ({ page }) => {
+    const main = page.getByRole("main");
+    await walk(page, "gestionar-datos", "/admin-center/manage-data", 1280, async (reader) => {
+      expect(await reader.perform("moveToNextMain", "siguiente región: principal")).toEqual(["main"]);
+      expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Gestionar datos, level 1"]);
+      // The objects, a list named «Objetos»: each link says the object and how many records it has.
+      expect(await reader.nextUntil(/^list, Objetos/)).toMatch(/^list, Objetos/);
+      const objects = reader.mark();
+      expect(await reader.nextUntil(/^link, Departamentos/)).toMatch(/^link, Departamentos \d+ registros?/);
+      expect(reader.saidSince(objects).join(" | ")).toMatch(/link, Entidades legales \d+ registros?/);
+
+      // The departments, followed from the link: the search and the filter named by their labels, then the table.
+      await reader.follow(async () => {
+        await expect(page).toHaveURL(/\/admin-center\/manage-data\/department$/);
+        await expect(page.locator("main h1")).toHaveText("Departamentos");
+      });
+      await reader.start("/admin-center/manage-data/department");
+      expect(await reader.perform("moveToNextMain", "siguiente región: principal")).toEqual(["main"]);
+      expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Departamentos, level 1"]);
+      expect(await reader.nextUntil(/^searchbox, Buscar por código o nombre/)).toMatch(/^searchbox, Buscar por código o nombre/);
+      expect(await reader.nextUntil(/^combobox, Estado/)).toMatch(/^combobox, Estado/);
+      expect(await reader.nextUntil(/^button, Crear departamento/)).toBe("button, Crear departamento");
+      expect(await reader.nextUntil(/^table, Departamentos/)).toMatch(/^table, Departamentos/);
+      // A record in use says so in words, after its code and its state.
+      expect(await reader.nextUntil(/^link, Abrir Engineering/)).toBe("link, Abrir Engineering");
+      const engineering = reader.mark();
+      await reader.nextUntil(/^link, Abrir Executive/);
+      expect(reader.saidSince(engineering).join(" | ")).toMatch(/ENG.*Activo.*En uso/);
+
+      // The record, then its deactivation: the dialog is said with its title and why it cannot be done; Esc goes back.
+      await reader.start("/admin-center/manage-data/department");
+      await main.getByRole("link", { name: "Abrir Engineering" }).focus();
+      await reader.take("foco en Abrir Engineering");
+      await reader.follow(async () => {
+        await expect(page.locator("main h1")).toHaveText("Engineering");
+      });
+      await reader.start(new URL(page.url()).pathname);
+      expect(await reader.perform("moveToNextMain", "siguiente región: principal")).toEqual(["main"]);
+      expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Engineering, level 1"]);
+      expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Datos del registro, level 2"]);
+      const data = reader.mark();
+      expect(await reader.nextUntil(/^button, Editar/)).toBe("button, Editar");
+      expect(reader.saidSince(data).join(" | ")).toMatch(/Código.*ENG.*Estado.*Activo.*En uso.*Departamento superior.*Executive \(EXEC\)/);
+      expect(await reader.nextUntil(/^button, Terminar vigencia/)).toBe("button, Terminar vigencia");
+      expect(await reader.nextUntil(/^button, Desactivar/)).toBe("button, Desactivar");
+      const off = main.getByRole("button", { name: "Desactivar", exact: true });
+      await off.focus();
+      const opened = await reader.press("Enter");
+      await expect(page.getByRole("dialog", { name: "Desactivar Engineering" })).toBeVisible();
+      expect([...opened, ...(await reader.take("diálogo"))].join(" | ")).toMatch(/dialog, Desactivar Engineering/);
+      expect(await reader.nextUntil(/no se puede desactivar/)).toMatch(/así que no se puede desactivar/);
+      await shot(page, "gestionar-datos-en-uso");
+      expect(await reader.press("Escape")).toContain("button, Desactivar");
+      await expect(off).toBeFocused();
+    });
+  });
+
   test("/admin-center/user-permissions: elegir a una persona y oír sus permisos (D63, PR 2b)", async ({ page }) => {
     const main = page.getByRole("main");
     await walk(page, "ver-permisos-usuario", "/admin-center/user-permissions", 1280, async (reader) => {

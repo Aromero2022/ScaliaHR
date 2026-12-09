@@ -70,6 +70,14 @@ INSERT INTO public.departments (id, tenant_id, name, code, parent_id, legal_enti
   ('d0000000-0000-0000-0000-000000000006', 'a0000000-0000-0000-0000-000000000001', 'Backend',         'BE',    'd0000000-0000-0000-0000-000000000002', 'ae100000-0000-0000-0000-000000000001', 'be100000-0000-0000-0000-000000000001', 'ce100000-0000-0000-0000-000000000001')
 ON CONFLICT DO NOTHING;
 
+-- D66 (PR 5b): a new record's validity starts on the day it is created; the
+-- demo's organization was there before the job records the seed dates in
+-- the past, so its validity starts long before them (as the backfill does).
+UPDATE public.legal_entities SET effective_start = DATE '2000-01-01' WHERE tenant_id = 'a0000000-0000-0000-0000-000000000001';
+UPDATE public.business_units SET effective_start = DATE '2000-01-01' WHERE tenant_id = 'a0000000-0000-0000-0000-000000000001';
+UPDATE public.locations SET effective_start = DATE '2000-01-01' WHERE tenant_id = 'a0000000-0000-0000-0000-000000000001';
+UPDATE public.departments SET effective_start = DATE '2000-01-01' WHERE tenant_id = 'a0000000-0000-0000-0000-000000000001';
+
 INSERT INTO public.job_families (id, tenant_id, family_code, name) VALUES
   ('f1000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', 'EXEC',  'Executive Leadership'),
   ('f1000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000001', 'ENG',   'Engineering'),

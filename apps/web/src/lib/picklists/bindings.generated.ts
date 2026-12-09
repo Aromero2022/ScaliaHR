@@ -13,5 +13,7 @@ export const PICKLIST_FIELD_BINDINGS = [
   { table: "ec_personal_information", column: "gender", picklist: "gender", legacyPicklist: "gender" },
   { table: "ec_personal_information", column: "marital_status", picklist: "marital_status", legacyPicklist: "marital_status" },
   { table: "ec_personal_information", column: "nationality", picklist: "country", legacyPicklist: "nationality_legacy" },
+  { table: "legal_entities", column: "country", picklist: "country", legacyPicklist: "country" },
+  { table: "locations", column: "country", picklist: "country", legacyPicklist: "country" },
   { table: "skill_ontology", column: "category", picklist: "skill_category", legacyPicklist: "skill_category" },
 ] as const;

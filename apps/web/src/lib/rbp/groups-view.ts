@@ -9,6 +9,7 @@
 import "server-only";
 import { firstError, queryErrorMessage } from "@/lib/errors/query-error";
 import { createClient } from "@/lib/supabase/server";
+import { isCurrent, mdfToday, type FoundationWindow } from "@/lib/mdf/current";
 import type { GroupCriteria } from "./groups";
 
 export interface GroupMemberView {
@@ -34,6 +35,8 @@ export interface ManagedGroupView {
 export interface CriteriaOption {
   id: string;
   name: string;
+  /** D66 (PR 5b): active and valid today. A record that is not stays listed, to name a criterion that holds it, and is not offered. */
+  current: boolean;
 }
 
 export interface CriteriaOptions {
@@ -87,8 +90,16 @@ function chunks<T>(items: T[]): T[][] {
   return out;
 }
 
+const FOUNDATION_OPTION = "id, name, status, effective_start, effective_end";
+type FoundationOptionRow = FoundationWindow & { id: string; name: string };
+
+function foundationOptions(rows: FoundationOptionRow[] | null, today: string): CriteriaOption[] {
+  return (rows ?? []).map((r) => ({ id: r.id, name: r.name, current: isCurrent(r, today) }));
+}
+
 export async function loadGroupsView(): Promise<GroupsViewRead> {
   const supabase = await createClient();
+  const today = mdfToday();
   const [groups, criteria, departments, locations, positions, legalEntities] = await Promise.all([
     supabase
       .from("permission_groups")
@@ -105,10 +116,10 @@ export async function loadGroupsView(): Promise<GroupsViewRead> {
         .returns<CriterionRow[]>();
       return { data, error };
     }),
-    supabase.from("departments").select("id, name").order("name"),
-    supabase.from("locations").select("id, name").order("name"),
+    supabase.from("departments").select(FOUNDATION_OPTION).order("name").returns<FoundationOptionRow[]>(),
+    supabase.from("locations").select(FOUNDATION_OPTION).order("name").returns<FoundationOptionRow[]>(),
     supabase.from("positions").select("id, name:title").order("title"),
-    supabase.from("legal_entities").select("id, name").order("name"),
+    supabase.from("legal_entities").select(FOUNDATION_OPTION).order("name").returns<FoundationOptionRow[]>(),
   ]);
 
   // A static group's people are listed (at most MAX_MEMBERS each); a dynamic
@@ -201,10 +212,11 @@ export async function loadGroupsView(): Promise<GroupsViewRead> {
     view: {
       groups: groupList,
       options: {
-        departments: departments.data ?? [],
-        locations: locations.data ?? [],
-        positions: positions.data ?? [],
-        legalEntities: legalEntities.data ?? [],
+        departments: foundationOptions(departments.data, today),
+        locations: foundationOptions(locations.data, today),
+        // Positions are not a foundation object yet (Phase 14): all of them are offered, as before.
+        positions: (positions.data ?? []).map((p) => ({ ...p, current: true })),
+        legalEntities: foundationOptions(legalEntities.data, today),
       },
     },
     groupsError,

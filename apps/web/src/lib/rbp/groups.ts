@@ -20,7 +20,7 @@ import { safeError } from "@/lib/errors/safe-error";
 import { messages } from "@/lib/i18n/es-MX";
 import { asSession, type SessionScope } from "@/lib/workflows/engine";
 import { RBP_ERROR_MESSAGES, rbpErrorCode } from "./roles";
-import { auditContext, lockTenant, sqlState, type Tx } from "./session-write";
+import { auditContext, errorText, lockTenant, sqlState, type Tx } from "./session-write";
 
 const t = messages.groups.errors;
 
@@ -99,6 +99,8 @@ async function groupError(event: string, error: unknown): Promise<string> {
   if (state === "23505") return safeError(event, error, t.nameTaken);
   // A person, department, location, position or legal entity of another tenant, or one that is gone.
   if (state === "23503") return safeError(event, error, t.unavailable);
+  // D66 (PR 5b): a department, location or legal entity not active or not valid today (mdf_criteria_reference_check).
+  if (state === "23514" && /\bmdf\.reference_not_valid\b/.test(errorText(error))) return safeError(event, error, t.unavailable);
   // The policies refused: the session lost admin.manage_permission_groups (edit).
   if (state === "42501" && !rbpErrorCode(error)) return safeError(event, error, t.noPermission);
   const code = rbpErrorCode(error);

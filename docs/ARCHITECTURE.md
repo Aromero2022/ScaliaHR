@@ -12393,6 +12393,234 @@ app path wrote these tables as `authenticated`, and the one that writes
 - `provisionTenantLms` creates the Moodle category and cohort before its insert; whoever wires it must write the map first or undo on failure.
 - `anonymize_user()` asks `is_tenant_admin()`, not an RBP key or AAL2 (Phase 20, ARCO).
 
+### Implementation (Phase 11 PR 5b, 2026-12-09)
+
+PR 5b builds the framework's registry and the `foundation` contract, puts
+the organization's four objects on it (legal entity, business unit,
+location and department), adds «Gestionar datos» with its Server Actions,
+CSV and export, and drops `object_definitions` and `business_rules`.
+
+**Migrations** (each passes `supabase db reset`):
+
+- `20261215000100_d66_mdf_registry.sql`: `mdf_objects` and `mdf_fields`,
+  global, ENABLE + FORCE RLS, SELECT only for `authenticated` and
+  `prisma_app`, no writer but the migrations. A CHECK refuses a
+  `foundation` row without its contract (code column, labels table,
+  window dating). The four objects are `foundation`, module `ec`, key
+  `ec.manage_org_structure` (edit); `element` and `registered` rows come
+  with PR 5e, 5f and 5g.
+- `20261215000200_d66_org_contract.sql`: the contract on the four tables.
+  The existing values are checked first against the new rules and the
+  migration stops naming the rows instead of changing data. Departments
+  without a code get `D-0001`, `D-0002`… per tenant in name order
+  (`created_at` and `id` break ties), skipping codes already taken; then
+  `code` is NOT NULL on the four. `status`, `effective_start` (existing
+  rows: 1900-01-01; a new row: today unless it says otherwise),
+  `effective_end` and `updated_by`; `<object>_labels` with the es-MX label
+  backfilled from `name`. `name` stays as a mirror of the es-MX label, so
+  every reader of `name` keeps working: an insert creates its es-MX label
+  from `name`, a changed es-MX label changes `name`, and `prisma_app`
+  never updates `name` itself. Guards (SECURITY DEFINER, empty
+  `search_path`): the code, id, tenant and `created_at` never change, not
+  even for the platform (`mdf.identity_frozen`, 42501); `updated_at` and
+  `updated_by` come from the session; a department cannot be its own
+  ancestor (`mdf.parent_cycle`, under the advisory lock 6601); a
+  location's time zone is a name of `pg_timezone_names`
+  (`mdf.timezone_invalid`). 5a's table-level INSERT and UPDATE of
+  `prisma_app` become column lists (no UPDATE of `id`, `tenant_id`,
+  `code`, `name`, the timestamps or `updated_by`); `anon` and
+  `authenticated` keep SELECT only; a RESTRICTIVE `USING (false)` DELETE
+  policy and no DELETE grant. 5a's policies (the key and AAL2) stay and
+  are copied to the labels tables. The uuid FKs from EC, `positions`,
+  `users` and RBP do not change.
+- `20261215000300_d66_mdf_references_in_use.sql`: a new or changed
+  reference must name a record active and valid on its date: between
+  objects (the record's start on INSERT, the later of its start and today
+  on UPDATE), from `ec_job_information` (its `start_date`, only when the
+  reference differs from the record in effect then on INSERT, or from the
+  row's previous value on UPDATE, as
+  `picklist_codes_check`) and from a dynamic-group criterion (today, on
+  INSERT). `mdf.reference_not_valid` (23514) names the field in its
+  DETAIL. Every check locks the referenced row `FOR SHARE`, so a
+  deactivation and a write that picks the record never commit around each
+  other. The in-use rule: an active record used by a current EC record,
+  a live criterion, an active and valid record of another object or an
+  active user (D47's `users.department_id`) is not deactivated
+  (`mdf.record_in_use`, every writer); its validity can still end.
+  `mdf_records_in_use(object)` lists them for holders of the key, so the
+  screen warns before saving. The platform (migrations, the seed, the
+  scripts) is not checked; a writer without a tenant is refused (42501).
+- `20261215000400_d66_foundation_picklists.sql`: the country of a legal
+  entity and of a location is a code of the `country` picklist; both join
+  `picklist_field_bindings()`, so D65's write check and in-use rule hold
+  for them (a current foundation record is an active one whose validity
+  has not ended). A stored country that is not a value became an inactive
+  legacy value; no row changed.
+- `20261215000500_d66_drop_object_definitions_business_rules.sql`: the two
+  tables, with no reader, no data the app wrote and no privileges since
+  5a. Prisma's models went with `npm run db:sync`.
+- `20261215000600_d66_manage_data_hub_key.sql`: «Gestionar datos» is a hub
+  tool, so `ec.manage_org_structure` (edit) gets `requires_admin_center`
+  (D63, safeguard 4): a role that holds it holds `admin_center.access` too.
+  The migration checks every live role first and fails if one does not
+  comply (the seeded Owner and HR Administrator hold both).
+
+**App:**
+
+- The registry reaches the app as `lib/mdf/mdf.generated.ts`
+  (`scripts/gen-mdf-registry.mjs`), read through `lib/mdf/registry.ts`;
+  the field labels are typed by it (`messages.mdf.fields`), so a new field
+  does not compile without its label.
+- `lib/mdf/schema.ts`: one zod `.strict()` schema per object, chosen by
+  `object` (`discriminatedUnion`): an object the registry does not list
+  or a field the object does not have is refused before a table is named.
+  A new code is `^[A-Z0-9][A-Z0-9_-]{0,63}$`; an edit carries no code.
+  Labels, real calendar days, the window, and each field by its type
+  (text bounds from the registry, IANA zones, picklist codes, references
+  by code).
+- `lib/mdf/admin.ts` (server-only): the writes, as `prisma_app` with the
+  session's claims in one transaction: the advisory lock 6602 per tenant
+  (one write of «Gestionar datos» at a time), the version the editor saw
+  (`updated_at` to the microsecond: `changed` when someone saved first),
+  the references resolved by code inside the tenant, the record, its
+  labels and its `MDF_*` audit entry (fields marked sensitive appear as
+  `{changed: true}`). Table and column names come only from the registry
+  and are quoted by `ident()`. The database's codes map to the field they
+  name and to our own text.
+- `app/(protected)/admin-center/manage-data/actions.ts`: create, edit,
+  end validity, activate or deactivate, each `limitWrite()` → zod →
+  claims with AAL2 → `can()` for the object's key → `lib/mdf/admin.ts`,
+  with `safeError()`. A write returns the record as saved, read again by
+  its id (no revalidation, rule of PR 103). `importMdfCsvAction`:
+  `limitImport()`, zod over the object and the file (1 MB before it is
+  read), the same authorization, then the file.
+- CSV on 4c's engine, extracted to `lib/csv/read.ts` (the picklists'
+  import uses it unchanged). The columns are `code`, `label_es-MX`,
+  `label_en-US`, `status`, `effective_start`, `effective_end`, then each
+  field by its `field_code`, references and countries by code. The report
+  comes in two phases, as 4c's: the file's own problems (header, columns,
+  each row against the same zod as the forms, a code twice), and only
+  for a clean file the tenant's (a new code's shape, a reference to a
+  code that exists neither in the tenant nor in the file, a deactivation
+  the in-use rule would refuse, an English name cleared). The rows are
+  written in the order of their self-references (a department after its
+  parent), all or nothing; a row the database refuses rolls back the
+  file and is reported on its line and column. One `MDF_IMPORTED` entry
+  with the file's SHA-256, the rows and the codes created and updated.
+- `app/api/mdf/export/route.ts`: the session's export of one object,
+  `limitApi()` (the `api` bucket `limitRead()` spends; the route-limiter
+  test asks routes for `limitApi`), zod over `object`, `Sec-Fetch-Site`,
+  AAL2, `admin_center.access` and the object's key; every refusal is a
+  404. A BOM, formulas guarded, `MDF_EXPORTED` (`entity_id` `all`, the
+  row count) in the same transaction.
+- `lib/mdf/portable.ts`: the record's portable form (D58): the codes, the
+  labels by locale, status, validity and each field by code; ids and
+  `tenant_id` never travel, and `MdfPackage` refuses a package that
+  carries them. Simulating and applying a package is Phase 12's.
+- Readers of the four tables offer only current records: the job change's
+  departments and locations (`employees/[id]/actions.ts`), the group
+  editor's criteria (a saved non-current one stays, marked «no vigente»),
+  and `mdf.reference_not_valid` reaches the person as our own text.
+- «Gestionar datos» (`/admin-center/manage-data`), in the hub's
+  «Plataforma» section and in ⌘K by the registry's synonyms: the objects
+  with their counts; an object's records with a search by code or name,
+  a filter (all, active and valid, active, inactive), the badges «No
+  vigente» and «En uso», «Crear» in D43's Dialog and the CSV block; a
+  record's page with «Editar», «Terminar vigencia» (a date) and
+  «Desactivar» / «Activar» (the Dialog says when something current uses
+  it, and then its button is off). Each page calls `can()` for the
+  registry's key (or a 404) and reads per request behind `limitRead()`. A
+  session without AAL2 reads the records and is told to verify itself; it
+  gets no actions. A refusal lands under its field and takes the focus;
+  every Dialog gives the focus back to what opened it.
+- The seed's demo organization is valid from 2000-01-01, before the job
+  records the seed dates in the past (a new row starts today).
+
+**Against D66's text:**
+
+- The import is not a SECURITY DEFINER function: it runs as `prisma_app`
+  with the session's claims, so RLS asks the key and AAL2 on every row it
+  writes, and no new function holds more than the session.
+- The module (question 21): EC is the base module and can never be off
+  (`tenant_modules_ec_enabled`), so the four objects are always writable
+  for the key's holders. The tests check that the objects and their key
+  belong to `ec`, that the constraint refuses switching it off, and that
+  a write passes; the refusal with a module off applies to the first
+  object outside EC.
+- D58's refresh allow-list does not exist yet (Phase 12). Its
+  classification of the new columns, recorded here: on the four tables
+  and their labels, `code`, `name`, `status`, `effective_start`,
+  `effective_end`, the labels and every field travel (configuration;
+  `legal_entities.rfc` is a company's tax ID, not a person's);
+  references travel as the referenced record's code; `id`, `tenant_id`,
+  `created_at`, `updated_at` and `updated_by` never travel.
+
+**Tests against the local database:**
+
+- `mdf-registry.test.ts`: the generated file equals the registry and what
+  the script writes today; the registry and `information_schema` agree in
+  both directions (every column a contract column or a field, with type,
+  nullability and privileges), with a negative control; picklist fields
+  bound in `picklist_field_bindings()`; every FK into a foundation table
+  known; the registry has no writer.
+- `mdf-contract.test.ts` (the catalog test): for every foundation object,
+  code NOT NULL and unique per tenant, the window, the labels table,
+  ENABLE + FORCE RLS, no DELETE, writes by column for `prisma_app` only,
+  the guards; the immutable code (not even for the platform), the name
+  mirror, the window, the time zone and the country, the RFC's length,
+  the cycle; the key, AAL2 and the tenant on each write; two tenants
+  reading their own; the departments' backfill.
+- `mdf-in-use.test.ts`: the in-use rule for each consumer, per tenant;
+  references between objects, from EC and from criteria; `FOR SHARE` in
+  both orders with two connections.
+- `mdf-actions.test.ts`: the Server Actions end to end: create, edit
+  (audit diff, nothing changed, a stale version), refusals by field, two
+  tenants, an employee without the key, a session without AAL2, the
+  module, the in-use rule, the cycle and an inactive reference; an
+  administrator's role that gains and then loses the key; an English label
+  that moves the record's version (an edit on the older one is refused, not
+  lost); the record and its `MDF_*` entry in one transaction (a refused
+  entry leaves no record); the write bucket.
+- `mdf-csv.test.ts`: a valid file (a child before its parent, a BOM),
+  updates and unchanged rows, each phase of the report, a rollback from
+  the database on its line, the export (references by code, formulas, the
+  audit, a round trip unchanged) and the route's 404s and tenant; a code
+  only another tenant has (not a reference here, and importing it creates
+  this tenant's own record); the import and api buckets (429 with
+  `Retry-After`).
+- The 5a rule and its `information_schema` test stay green with no new
+  exception: `write-privileges.test.ts` lists no new writer.
+
+**Unit and e2e:** `__tests__/mdf/mdf-input.test.ts` (the zod per object,
+the CSV parser and the portable form); `admin-org-data.spec.ts` (⌘K, the
+search and filter, create with a refused duplicate code, edit, end the
+validity, deactivate and activate, an in-use department, the CSV export,
+a refused file and an accepted one, axe and the screenshots at 360, 768
+and 1280 px in light and dark, the employee kept out). The hub counts 12
+tools.
+
+**Observations, out of this PR's scope:**
+
+- `positions` references departments and locations by uuid and has no
+  status yet: it is not a consumer of the in-use rule until Position
+  Management (Phase 14).
+- The EC forms read the four objects' `name` (the es-MX mirror); English
+  names show once the app reads labels by locale (D65's same note).
+- «Configurar objetos» (the field configuration with versions) is PR 5e.
+- Stage 3 review (2026-12-09), kept as observations, none of them blocking:
+  the list and the reference selects read every record of the object, with
+  no paging (PostgREST's default `max_rows` of 1,000 would cut a longer
+  list): paging or a server-side search goes in its own Phase 11 PR before
+  the phase closes; a file that deactivates a department and all of its
+  children is refused (the parent is in use by its children before the
+  import), so the children go first, in their own file; `users.department_id`
+  has no reference check, since no app role may write it today (only the
+  platform), and it gets one with the first app writer; the picklist
+  dialogs still say «Guardamos el cambio» when the server does not answer
+  (D65's tools, their own PR); the page title is «Gestionar datos» on every
+  page of the tool, and the heading keeps the old name after a rename
+  until the page is read again.
+
 ## Known Risk — `users` and the Foundation Catalogs Writable by Any Member of the Tenant
 
 **Status:** resolved by Phase 11 PR 5a (2026-12-09; D66, «Implementation

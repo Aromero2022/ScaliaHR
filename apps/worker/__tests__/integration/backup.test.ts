@@ -202,7 +202,17 @@ describe("what a tenant export covers (D23)", () => {
     // rbp_permission_catalog (D63) is global, written only by migrations: every database has it, no tenant owns a row.
     // tenant_module_dependencies (D64) is global too, written only by migrations; tenant_modules has tenant_id and is exported.
     // workflow_object_type_modules (D64, PR 3c) is global too: object type to module, written only by migrations or the platform.
-    const notExported = ["rate_limits", "user_settings", "rbp_permission_catalog", "tenant_module_dependencies", "workflow_object_type_modules"];
+    // mdf_objects and mdf_fields (D66, PR 5b) are the global MDF registry, written only by migrations; each tenant's records
+    // and their *_labels rows have tenant_id and are exported.
+    const notExported = [
+      "rate_limits",
+      "user_settings",
+      "rbp_permission_catalog",
+      "tenant_module_dependencies",
+      "workflow_object_type_modules",
+      "mdf_objects",
+      "mdf_fields",
+    ];
     const unclassified = all
       .map((r) => r.relname)
       .filter((t) => !covered.some((c) => c.table_name === t) && !notExported.includes(t));

@@ -214,7 +214,7 @@ beforeAll(async () => {
   await db.query("INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action) VALUES ($1, $2, 'ec.view_org_chart', 'view')", [tenant.id, tenant.employeeRoleId]);
 
   // same_department: the viewer and the peer share a department.
-  const { rows: dept } = await db.query<{ id: string }>("INSERT INTO public.departments (tenant_id, name) VALUES ($1, 'D47') RETURNING id", [tenant.id]);
+  const { rows: dept } = await db.query<{ id: string }>("INSERT INTO public.departments (tenant_id, code, name) VALUES ($1, 'D47', 'D47') RETURNING id", [tenant.id]);
   await db.query("UPDATE public.users SET department_id = $1 WHERE id = ANY($2::uuid[])", [dept[0].id, [peer.userId, deptViewer.userId]]);
   await addToGroup(tenant.id, await roleFor(tenant.id, "Department viewers", false, "same_department", [["ec.view_team_profiles", "view"]]), deptViewer.userId);
 

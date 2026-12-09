@@ -1,0 +1,69 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+import { LoadError } from "@/components/ui/load-error";
+import { ADMIN_TOOLS } from "@/lib/admin-center/tools";
+import { getCurrentUser } from "@/lib/auth/current-user";
+import { can } from "@/lib/authz/can";
+import { messages } from "@/lib/i18n/es-MX";
+import { loadMdfCounts } from "@/lib/mdf/admin-view";
+import { mdfObjectName } from "@/lib/mdf/labels";
+import { MDF_OBJECT_CODES } from "@/lib/mdf/registry";
+import { limitRead } from "@/lib/rate-limit";
+import { requireAuth } from "@/lib/supabase/claims";
+
+// D66 (Phase 11, PR 5b): «Gestionar datos», the foundation objects of the
+// registry with how many records each has. The page is its own guard (D41):
+// the tool's permission (ec.manage_org_structure, edit), asked on the server,
+// or a 404 (D62). Read per request (D64's option A), behind a read token.
+export const metadata: Metadata = { title: `${messages.adminCenter.tools["manage-data"].name} · ${messages.app.name}` };
+
+const TOOL = ADMIN_TOOLS.find((tool) => tool.id === "manage-data")!;
+
+export default async function ManageDataPage() {
+  const claims = await requireAuth();
+  if (!claims.tenantId) redirect("/login");
+  const bizUser = await getCurrentUser();
+  if (!bizUser) redirect("/login");
+  const { allowed } = await can(bizUser.id, TOOL.permission.key, TOOL.permission.action);
+  if (!allowed) notFound();
+  const p = messages.mdf.page;
+  const limited = await limitRead();
+  const { counts, error } = limited ? { counts: {}, error: limited } : await loadMdfCounts(MDF_OBJECT_CODES);
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <nav aria-label={p.breadcrumb} className="flex items-center gap-2">
+          <Link href="/admin-center" className="inline-flex min-h-11 items-center text-sm text-fg-muted transition hover:text-fg">
+            {messages.adminCenter.heading}
+          </Link>
+          <span aria-hidden="true" className="text-fg-subtle">/</span>
+          <span aria-current="page" className="text-sm text-fg-muted">{p.current}</span>
+        </nav>
+        <h1 className="mt-2 text-2xl font-bold text-fg">{p.heading}</h1>
+        <p className="mt-1 text-sm text-fg-muted">{p.subheading}</p>
+      </div>
+      {error ? (
+        <LoadError message={error} />
+      ) : (
+        <ul aria-label={p.objectsLabel} className="grid gap-4 sm:grid-cols-2">
+          {MDF_OBJECT_CODES.map((object) => {
+            const name = mdfObjectName(object).many;
+            return (
+              <li key={object}>
+                <Link
+                  href={`/admin-center/manage-data/${object}`}
+                  className="flex min-h-11 flex-col gap-1 rounded-xl border border-line bg-surface p-4 transition hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                >
+                  <span className="font-medium text-accent-fg">{name}</span>
+                  <span className="text-sm text-fg-muted">{p.recordsCount(counts[object] ?? 0)}</span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}

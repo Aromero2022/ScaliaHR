@@ -6,6 +6,7 @@ import { getClaims } from "@/lib/supabase/claims";
 import { writeAuditLog } from "@/lib/audit/log";
 import { can } from "@/lib/authz/can";
 import { safeError } from "@/lib/errors/safe-error";
+import { isReferenceRefusal, mdfToday, validityEndsOnOrAfter } from "@/lib/mdf/current";
 import { limitRead, limitWrite } from "@/lib/rate-limit";
 import { firstError } from "@/lib/errors/query-error";
 import { messages } from "@/lib/i18n/es-MX";
@@ -129,12 +130,14 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
 
   const { supabase } = ctx;
   const employeeId = parsed.data.employeeId;
+  // D66 (PR 5b): only the departments and locations current today are offered.
+  const today = mdfToday();
   const [posRes, deptRes, jcRes, mgrRes, locRes, empRes, personalRes, compRes, picklists] = await Promise.all([
     supabase.from("positions").select("id, title, position_code").order("title"),
-    supabase.from("departments").select("id, name").order("name"),
+    supabase.from("departments").select("id, name").eq("status", "active").lte("effective_start", today).or(validityEndsOnOrAfter(today)).order("name"),
     supabase.from("job_classifications").select("id, title").order("title"),
     supabase.from("users").select("id, first_name, last_name").eq("status", "ACTIVE").is("deleted_at", null).order("last_name"),
-    supabase.from("locations").select("id, name").order("name"),
+    supabase.from("locations").select("id, name").eq("status", "active").lte("effective_start", today).or(validityEndsOnOrAfter(today)).order("name"),
     // maybeSingle: an employee the caller cannot see is "not found", not a failure.
     supabase.from("users").select("first_name, last_name").eq("id", employeeId).maybeSingle(),
     // D65 (PR 4b): the current records' picklist codes (RLS may hide them: then the forms start empty, as before).
@@ -238,6 +241,7 @@ export async function createJobChange(
   if (error) {
     const field = refusedPicklistField(error);
     if (field) return { success: false, error: pf.notOfferedIn(PICKLIST_FIELD_LABEL[field]) };
+    if (isReferenceRefusal(error)) return { success: false, error: await safeError("ec.job_change.reference", error, messages.mdf.referenceNotCurrent) };
     return { success: false, error: await safeError("ec.job_change", error) };
   }
 

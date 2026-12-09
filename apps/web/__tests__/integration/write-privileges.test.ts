@@ -94,17 +94,22 @@ const RBP_WRITES = [
  * decides each write; PR 5a only closed its default privileges.
  */
 const PRISMA_APP_WRITES = [
-  "admin_tool_favorites", "arco_requests", "business_units", "continuous_feedbacks", "departments",
+  "admin_tool_favorites", "arco_requests", "business_unit_labels", "business_units", "continuous_feedbacks",
+  "department_labels", "departments",
   "ec_compensation", "ec_job_information", "ec_personal_information", "employee_skills", "group_members",
   "job_classifications", "job_families", "job_informations", "job_role_skills", "job_roles",
-  "legal_entities", "locations", "notification_preferences", "performance_goals", "permission_group_criteria",
+  "legal_entities", "legal_entity_labels", "location_labels", "locations", "notification_preferences",
+  "performance_goals", "permission_group_criteria",
   "permission_groups", "permission_roles", "picklist_labels", "picklist_value_labels", "picklist_values",
   "picklists", "positions", "role_grants", "role_permissions", "skill_ontology", "succession_nominees",
   "talent_pool_entries", "tenant_modules", "tenant_rate_limits", "tenants", "user_settings",
   "workflow_definitions", "workflow_step_participants", "workflow_steps",
 ];
 
-/** The tables of the Known Risk, plus D66's decision 1. */
+/**
+ * The tables of the Known Risk, plus D66's decision 1. object_definitions and
+ * business_rules were on it until PR 5b dropped them (asserted below).
+ */
 const CATALOGS = [
   "departments",
   "job_families",
@@ -114,8 +119,6 @@ const CATALOGS = [
   "legal_entities",
   "business_units",
   "locations",
-  "object_definitions",
-  "business_rules",
   "lms_tenant_map",
   "lms_user_map",
 ] as const;
@@ -152,13 +155,11 @@ beforeAll(async () => {
   await insert("legal_entities", "INSERT INTO public.legal_entities (id, tenant_id, code, name) VALUES ($1, $2, 'LE-5A', 'Entidad')", []);
   await insert("business_units", "INSERT INTO public.business_units (id, tenant_id, code, name, legal_entity_id) VALUES ($1, $2, 'BU-5A', 'Unidad', $3)", [rowIds.get("legal_entities")]);
   await insert("locations", "INSERT INTO public.locations (id, tenant_id, code, name) VALUES ($1, $2, 'LOC-5A', 'Ubicación')", []);
-  await insert("departments", "INSERT INTO public.departments (id, tenant_id, name) VALUES ($1, $2, 'Depto 5a')", []);
+  await insert("departments", "INSERT INTO public.departments (id, tenant_id, code, name) VALUES ($1, $2, 'DEP-5A', 'Depto 5a')", []);
   await insert("job_families", "INSERT INTO public.job_families (id, tenant_id, family_code, name) VALUES ($1, $2, 'JF-5A', 'Familia')", []);
   await insert("job_roles", "INSERT INTO public.job_roles (id, tenant_id, role_code, name, job_family_id) VALUES ($1, $2, 'JR-5A', 'Rol', $3)", [rowIds.get("job_families")]);
   await insert("job_classifications", "INSERT INTO public.job_classifications (id, tenant_id, job_code, title, job_role_id) VALUES ($1, $2, 'JC-5A', 'Clasificación', $3)", [rowIds.get("job_roles")]);
   await insert("positions", "INSERT INTO public.positions (id, tenant_id, position_code, title) VALUES ($1, $2, 'POS-5A', 'Posición')", []);
-  await insert("object_definitions", "INSERT INTO public.object_definitions (id, tenant_id, code, label) VALUES ($1, $2, 'OD-5A', 'Objeto')", []);
-  await insert("business_rules", "INSERT INTO public.business_rules (id, tenant_id, rule_id, base_object, trigger_event) VALUES ($1, $2, 'BR-5A', 'x', 'onSave')", []);
   await insert("lms_tenant_map", "INSERT INTO public.lms_tenant_map (id, tenant_id, moodle_category_id, moodle_cohort_id) VALUES ($1, $2, 1, 1)", []);
   await insert("lms_user_map", "INSERT INTO public.lms_user_map (id, tenant_id, user_id, moodle_user_id) VALUES ($1, $2, $3, 1)", [tenant.employee.userId]);
 });
@@ -411,20 +412,27 @@ describe("an employee without permissions, with their own session (D66, PR 5a)",
 describe("the catalogs through prisma_app ask the RBP key and AAL2 (D66, PR 5a)", () => {
   const ORG = "ec.manage_org_structure";
   const cases = [
-    { table: "departments", key: ORG, values: "(tenant_id, name) VALUES ($1, 'Nuevo')", fk: null },
-    { table: "legal_entities", key: ORG, values: "(tenant_id, code, name) VALUES ($1, 'LE-NEW', 'Nueva')", fk: null },
-    { table: "business_units", key: ORG, values: "(tenant_id, code, name, legal_entity_id) VALUES ($1, 'BU-NEW', 'Nueva', $2)", fk: "legal_entities" },
-    { table: "locations", key: ORG, values: "(tenant_id, code, name) VALUES ($1, 'L-NEW', 'Nueva')", fk: null },
-    { table: "job_families", key: ORG, values: "(tenant_id, family_code, name) VALUES ($1, 'JF-NEW', 'Nueva')", fk: null },
-    { table: "job_roles", key: ORG, values: "(tenant_id, role_code, name, job_family_id) VALUES ($1, 'JR-NEW', 'Nuevo', $2)", fk: "job_families" },
-    { table: "job_classifications", key: ORG, values: "(tenant_id, job_code, title, job_role_id) VALUES ($1, 'JC-NEW', 'Nueva', $2)", fk: "job_roles" },
-    { table: "positions", key: "ec.manage_positions", values: "(tenant_id, position_code, title) VALUES ($1, 'P-NEW', 'Nueva')", fk: null },
+    // D66 (PR 5b): the four foundation tables are updated by column; the touch sets a column prisma_app may update.
+    { table: "departments", key: ORG, values: "(tenant_id, code, name) VALUES ($1, 'DEP-NEW', 'Nuevo')", fk: null, column: "effective_end" },
+    { table: "legal_entities", key: ORG, values: "(tenant_id, code, name) VALUES ($1, 'LE-NEW', 'Nueva')", fk: null, column: "effective_end" },
+    {
+      table: "business_units",
+      key: ORG,
+      values: "(tenant_id, code, name, legal_entity_id) VALUES ($1, 'BU-NEW', 'Nueva', $2)",
+      fk: "legal_entities",
+      column: "effective_end",
+    },
+    { table: "locations", key: ORG, values: "(tenant_id, code, name) VALUES ($1, 'L-NEW', 'Nueva')", fk: null, column: "effective_end" },
+    { table: "job_families", key: ORG, values: "(tenant_id, family_code, name) VALUES ($1, 'JF-NEW', 'Nueva')", fk: null, column: "tenant_id" },
+    { table: "job_roles", key: ORG, values: "(tenant_id, role_code, name, job_family_id) VALUES ($1, 'JR-NEW', 'Nuevo', $2)", fk: "job_families", column: "tenant_id" },
+    { table: "job_classifications", key: ORG, values: "(tenant_id, job_code, title, job_role_id) VALUES ($1, 'JC-NEW', 'Nueva', $2)", fk: "job_roles", column: "tenant_id" },
+    { table: "positions", key: "ec.manage_positions", values: "(tenant_id, position_code, title) VALUES ($1, 'P-NEW', 'Nueva')", fk: null, column: "tenant_id" },
   ] as const;
 
-  it.each(cases)("$table: refused without $key or without AAL2, written with both, never in another tenant", async ({ table, key, values, fk }) => {
+  it.each(cases)("$table: refused without $key or without AAL2, written with both, never in another tenant", async ({ table, key, values, fk, column }) => {
     const insertSql = `INSERT INTO public.${table} ${values}`;
     const params = (tenantId: string) => (fk ? [tenantId, rowIdOf(fk)] : [tenantId]);
-    const touch = `UPDATE public.${table} SET tenant_id = tenant_id WHERE id = $1`;
+    const touch = `UPDATE public.${table} SET ${column} = ${column} WHERE id = $1`;
 
     // The employee holds no key: the UPDATE sees no row and the INSERT is refused.
     await asApp(tenant.employee, async () => {
@@ -465,7 +473,7 @@ describe("the catalogs through prisma_app ask the RBP key and AAL2 (D66, PR 5a)"
   // foreign key to the catalog refuses them with view, so no role can hold that.
   it("each key opens only its own tables", async () => {
     const insertPosition = "INSERT INTO public.positions (tenant_id, position_code, title) VALUES ($1, 'P-X', 'No')";
-    const insertDepartment = "INSERT INTO public.departments (tenant_id, name) VALUES ($1, 'No')";
+    const insertDepartment = "INSERT INTO public.departments (tenant_id, code, name) VALUES ($1, 'DEP-X', 'No')";
     for (const [permissions, refused] of [
       [[[ORG, "edit"]], insertPosition],
       [[["ec.manage_positions", "edit"]], insertDepartment],
@@ -482,9 +490,16 @@ describe("the catalogs through prisma_app ask the RBP key and AAL2 (D66, PR 5a)"
     }
   });
 
-  it("users, object_definitions, business_rules, the LMS maps and the tables no app path writes have no writer among authenticated and prisma_app", async () => {
+  it("object_definitions and business_rules are gone (D66, PR 5b, question 3)", async () => {
+    const { rows } = await db.query<{ od: string | null; br: string | null }>(
+      "SELECT to_regclass('public.object_definitions')::text AS od, to_regclass('public.business_rules')::text AS br",
+    );
+    expect(rows).toEqual([{ od: null, br: null }]);
+  });
+
+  it("users, the LMS maps and the tables no app path writes have no writer among authenticated and prisma_app", async () => {
     const { rows } = await db.query<{ t: string }>(
-      `SELECT t FROM unnest(ARRAY['users', 'object_definitions', 'business_rules', 'lms_tenant_map', 'lms_user_map',
+      `SELECT t FROM unnest(ARRAY['users', 'lms_tenant_map', 'lms_user_map',
                                   'system_configurations', 'user_tenant_memberships', 'succession_plans', 'talent_pools']) t
        WHERE has_table_privilege('prisma_app', 'public.' || t, 'INSERT')
           OR has_table_privilege('prisma_app', 'public.' || t, 'UPDATE')

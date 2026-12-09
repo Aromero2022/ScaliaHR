@@ -82,7 +82,7 @@ export default async function EmployeeDetailPage({
   const { data: employee, error: employeeError } = await supabase
     .from("users")
     // D47: explicit columns; the talent scores are not readable by authenticated.
-    .select("id, first_name, last_name, email, status, departments(name)")
+    .select("id, first_name, last_name, email, status, departments!users_department_id_fkey(name)")
     .eq("id", id)
     .maybeSingle();
 

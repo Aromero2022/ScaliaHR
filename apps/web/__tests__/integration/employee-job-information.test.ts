@@ -77,7 +77,7 @@ beforeAll(async () => {
     ORG.businessUnit,
     legalEntity,
   ]);
-  await db.query("INSERT INTO public.departments (id, tenant_id, name, business_unit_id, legal_entity_id) VALUES ($1, $2, $3, $4, $5)", [
+  await db.query("INSERT INTO public.departments (id, tenant_id, code, name, business_unit_id, legal_entity_id) VALUES ($1, $2, 'DEP-IT', $3, $4, $5)", [
     department,
     tenant.id,
     ORG.department,

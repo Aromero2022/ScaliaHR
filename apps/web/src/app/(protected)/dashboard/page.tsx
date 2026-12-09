@@ -30,7 +30,7 @@ export default async function DashboardPage() {
   const { data: profile, error: profileError } = await supabase
     .from("users")
     // D47: explicit columns; the talent scores come from talent_scores().
-    .select("id, first_name, last_name, email, employee_id, status, hire_date, ec_job_information!ec_job_information_user_id_fkey(job_title, end_date), departments(name)")
+    .select("id, first_name, last_name, email, employee_id, status, hire_date, ec_job_information!ec_job_information_user_id_fkey(job_title, end_date), departments!users_department_id_fkey(name)")
     .eq("auth_uid", claims.userId)
     .maybeSingle();
 
