@@ -136,6 +136,10 @@ async function mdfError(event: string, object: MdfObjectCode, error: unknown): P
   // The code is unique in the tenant (<table>_tenant_code_key).
   if (state === "23505") return refused(`${event}.${state}`, t.duplicateCode, "code");
   if (state === "23514" && /_validity_check/.test(errorText(error))) return refused(`${event}.${state}`, t.invalidWindow, "effectiveEnd");
+  // D66 (PR 5c): an active reason names its event (event_reasons_event_required); the form leaves the event optional,
+  // since an inactive reason may have none (the legacy ones), so the database says so, on the event field.
+  if (state === "23514" && /event_reasons_event_required/.test(errorText(error)))
+    return refused(`${event}.${state}`, t["event_reason.event_required"], fieldOf(object, "event"));
   // Another CHECK (a length, a name): zod checks the same bounds, so this is a bug or a forged call.
   if (state === "23514") return refused(`${event}.${state}`, t.invalidInput);
   // A referenced record that is not there (another tenant's id, or gone).

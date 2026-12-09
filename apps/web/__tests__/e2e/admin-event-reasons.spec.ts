@@ -48,7 +48,6 @@ const row = (page: Page, name: string, code: string) =>
     .filter({ hasText: code });
 const options = (select: Locator) => select.locator("option").evaluateAll((all) => all.map((o) => (o as HTMLOptionElement).label));
 
-/** Opens a «Tomar Acción» form with the keyboard and returns the Motivo list's options; the form is closed with Esc. */
 /** Opens a «Tomar Acción» form with the keyboard. */
 async function openAction(page: Page, item: string) {
   const trigger = page.getByRole("button", { name: "Tomar Acción" });
@@ -60,6 +59,7 @@ async function openAction(page: Page, item: string) {
   await page.keyboard.press("Enter");
 }
 
+/** Opens a «Tomar Acción» form and returns the Motivo list's options; the form is closed with Esc. */
 async function reasonsOffered(page: Page, item: string, dialogName: RegExp): Promise<string[]> {
   await openAction(page, item);
   const dialog = page.getByRole("dialog", { name: dialogName });

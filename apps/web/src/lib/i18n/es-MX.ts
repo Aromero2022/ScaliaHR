@@ -394,6 +394,7 @@ export const messages = {
       "picklist.code_not_offered": "Ese valor no está activo o no es vigente en la fecha del registro.",
       "ec.event_in_use":
         "Un registro vigente usa este motivo y no admite ese evento: no se puede cambiar. Crea otro motivo con el evento nuevo.",
+      "event_reason.event_required": "Un motivo activo necesita su evento. Edítalo, elige el evento y después actívalo.",
     },
   },
   // D65 (PR 4b): the EC fields that read a picklist.

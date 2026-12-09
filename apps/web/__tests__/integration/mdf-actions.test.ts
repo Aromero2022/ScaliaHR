@@ -483,6 +483,21 @@ describe("status and validity: the rule of use (D66, as D65's decision 12)", () 
     expect(await actions.updateMdfRecordAction({ ...edit, fields: { event: "PROMOTION" } })).toMatchObject({ success: true, data: { changed: true } });
   });
 
+  it("D66 (PR 5c): an active reason without an event is refused on the event field, when created and when a legacy one is activated", async () => {
+    signIn(a, editorA);
+    expect(
+      await actions.createMdfRecordAction({ object: "event_reason", code: "R-NOEVENT", labels: { "es-MX": "Sin evento" }, ...WINDOW, fields: { event: null } }),
+    ).toEqual({ success: false, error: withId(t["event_reason.event_required"]), field: "fields.event" });
+    expect(await stored("event_reasons", a.id, "R-NOEVENT")).toBeUndefined();
+    // A legacy reason, as the migration left it: inactive and without an event.
+    await db.query("INSERT INTO public.event_reasons (tenant_id, code, name, status) VALUES ($1, 'R-LEGACY', 'Legado', 'inactive')", [a.id]);
+    const legacy = await stored("event_reasons", a.id, "R-LEGACY");
+    expect(
+      await actions.setMdfRecordStatusAction({ object: "event_reason", recordId: legacy!.id, updatedAt: legacy!.updated_at, status: "active" }),
+    ).toEqual({ success: false, error: withId(t["event_reason.event_required"]), field: "fields.event" });
+    expect((await db.query("SELECT status FROM public.event_reasons WHERE id = $1", [legacy!.id])).rows[0].status).toBe("inactive");
+  });
+
   it("refuses a reference to an inactive record, on its field (the reference trigger)", async () => {
     signIn(a, editorA);
     expect(await actions.createMdfRecordAction(legalEntity("MX-OLD", "Antigua"))).toMatchObject({ success: true });

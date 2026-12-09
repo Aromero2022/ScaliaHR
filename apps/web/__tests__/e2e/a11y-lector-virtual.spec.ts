@@ -552,6 +552,41 @@ test.describe("lector virtual: administración", () => {
     });
   });
 
+  test("/admin-center/manage-data/event_reason: los motivos, uno de legado inactivo y uno del sistema con su evento (D66, PR 5c)", async ({ page }) => {
+    const main = page.getByRole("main");
+    await walk(page, "motivos-del-evento", "/admin-center/manage-data/event_reason", 1280, async (reader) => {
+      expect(await reader.perform("moveToNextMain", "siguiente región: principal")).toEqual(["main"]);
+      expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Motivos del evento, level 1"]);
+      expect(await reader.nextUntil(/^searchbox, Buscar por código o nombre/)).toMatch(/^searchbox, Buscar por código o nombre/);
+      expect(await reader.nextUntil(/^combobox, Estado/)).toMatch(/^combobox, Estado/);
+      expect(await reader.nextUntil(/^button, Crear motivo del evento/)).toBe("button, Crear motivo del evento");
+      expect(await reader.nextUntil(/^table, Motivos del evento/)).toMatch(/^table, Motivos del evento/);
+      // A legacy text came over inactive (decision 9): its code and its state, in words.
+      expect(await reader.nextUntil(/^link, Abrir Hire$/)).toBe("link, Abrir Hire");
+      const legacy = reader.mark();
+      await reader.nextUntil(/^link, Abrir /);
+      expect(reader.saidSince(legacy).join(" | ")).toMatch(/Hire.*Inactivo/);
+
+      // A system reason: its record says its code, its state and its event (decision 8: ANNUAL_REVIEW → «Cambio de sueldo»).
+      await reader.start("/admin-center/manage-data/event_reason");
+      await main.getByRole("link", { name: "Abrir Revisión anual" }).focus();
+      await reader.take("foco en Abrir Revisión anual");
+      await reader.follow(async () => {
+        await expect(page.locator("main h1")).toHaveText("Revisión anual");
+      });
+      await reader.start(new URL(page.url()).pathname);
+      expect(await reader.perform("moveToNextMain", "siguiente región: principal")).toEqual(["main"]);
+      expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Revisión anual, level 1"]);
+      expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Datos del registro, level 2"]);
+      const data = reader.mark();
+      expect(await reader.nextUntil(/^button, Editar/)).toBe("button, Editar");
+      expect(reader.saidSince(data).join(" | ")).toMatch(/Código.*ANNUAL_REVIEW.*Estado.*Activo.*Evento.*Cambio de sueldo/);
+      expect(await reader.nextUntil(/^button, Terminar vigencia/)).toBe("button, Terminar vigencia");
+      expect(await reader.nextUntil(/^button, Desactivar/)).toBe("button, Desactivar");
+      await shot(page, "motivos-del-evento-registro");
+    });
+  });
+
   test("/admin-center/user-permissions: elegir a una persona y oír sus permisos (D63, PR 2b)", async ({ page }) => {
     const main = page.getByRole("main");
     await walk(page, "ver-permisos-usuario", "/admin-center/user-permissions", 1280, async (reader) => {
