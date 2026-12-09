@@ -27,7 +27,7 @@
 » foco en Importar CSV
   (nada)
 » Enter
-  (nada)
+  polite: Importando…
 » el archivo vuelve con errores
   alert, No se importó nada: el archivo tiene 2 errores.
 » siguiente elemento
