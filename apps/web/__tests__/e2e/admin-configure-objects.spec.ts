@@ -162,14 +162,15 @@ test.describe.serial("Configurar objetos (D66, PR 5e)", () => {
       await press(main(page), "button", "Crear ubicación");
       const form = page.getByRole("dialog", { name: "Nuevo registro: Ubicación" });
       await expect(form).toBeVisible();
-      const municipio = form.getByLabel("Municipio", { exact: true });
+      // By accessible name: the required mark beside a label is hidden from assistive technology.
+      const municipio = form.getByRole("textbox", { name: "Municipio", exact: true });
       await expect(municipio).toBeVisible();
       await expect(municipio).toHaveAttribute("required", "");
-      await expect(form.getByLabel("Ciudad", { exact: true })).toHaveCount(0);
-      await form.getByLabel("Código", { exact: true }).fill(`E2E-L-${RUN}`);
-      await form.getByLabel("Nombre en español", { exact: true }).fill(`Ubicación e2e ${RUN}`);
-      await form.getByLabel("País", { exact: true }).selectOption({ label: "México" });
-      await form.getByLabel("Zona horaria", { exact: true }).fill("America/Mexico_City");
+      await expect(form.getByRole("textbox", { name: "Ciudad", exact: true })).toHaveCount(0);
+      await form.getByRole("textbox", { name: "Código", exact: true }).fill(`E2E-L-${RUN}`);
+      await form.getByRole("textbox", { name: "Nombre en español (México)", exact: true }).fill(`Ubicación e2e ${RUN}`);
+      await form.getByRole("combobox", { name: "País", exact: true }).selectOption({ label: "México" });
+      await form.getByRole("textbox", { name: "Zona horaria", exact: true }).fill("America/Mexico_City");
       await press(form, "button", "Crear registro");
       await expect(municipio).toHaveAttribute("aria-invalid", "true", { timeout: 15_000 });
       await expect(municipio).toHaveAccessibleDescription("Municipio: este campo es obligatorio.");
