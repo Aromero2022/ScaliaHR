@@ -1,4 +1,4 @@
-// e2e accounts (D44), LOCAL stack only. Ten accounts linked to employees of
+// e2e accounts (D44), LOCAL stack only. Eleven accounts linked to employees of
 // the demo tenant of supabase/seed.sql, created before the Playwright run and
 // deleted after it (with their sessions and MFA factors), so the run repeats
 // without `supabase db reset`.
@@ -45,6 +45,7 @@ export const E2E_ACCOUNTS = {
   adminDatosOrg: { email: `admin-datos-org@${E2E_EMAIL_DOMAIN}`, userId: employee(10), appRole: "hr_admin", totp: true, adminGroup: true },
   adminPicklists: { email: `admin-picklists@${E2E_EMAIL_DOMAIN}`, userId: employee(12), appRole: "hr_admin", totp: true, adminGroup: true },
   adminLector: { email: `admin-lector@${E2E_EMAIL_DOMAIN}`, userId: employee(3), appRole: "hr_admin", totp: true, adminGroup: true },
+  adminCamposPicklist: { email: `admin-campos-picklist@${E2E_EMAIL_DOMAIN}`, userId: employee(2), appRole: "hr_admin", totp: true, adminGroup: true },
 };
 
 /**
@@ -56,6 +57,7 @@ export const E2E_SUITE_ADMINS = {
   "admin-org-data.spec.ts": "adminDatosOrg",
   "admin-picklists.spec.ts": "adminPicklists",
   "a11y-lector-virtual.spec.ts": "adminLector",
+  "picklist-fields.spec.ts": "adminCamposPicklist",
 };
 
 /**
@@ -638,6 +640,8 @@ const adminMembershipId = (userId) => `e2e0ad00-0000-4000-8000-${userId.slice(-1
 async function cleanupAdminMemberships(db) {
   const ids = Object.values(E2E_ACCOUNTS).filter((a) => a.adminGroup).map((a) => adminMembershipId(a.userId));
   const removed = (await db.query("DELETE FROM public.group_members WHERE id = ANY($1::uuid[])", [ids])).rowCount;
+  const { rows: left } = await db.query("SELECT count(*)::int AS n FROM public.group_members WHERE id = ANY($1::uuid[])", [ids]);
+  if (left[0].n > 0) throw new Error(`the admin memberships cleanup left ${left[0].n} rows behind`);
   return { adminMemberships: removed };
 }
 

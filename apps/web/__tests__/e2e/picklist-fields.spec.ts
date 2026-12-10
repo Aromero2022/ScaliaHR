@@ -38,7 +38,9 @@ async function openAction(page: Page, item: string) {
 }
 
 test.describe("campos con picklists (D65, PR 4b)", () => {
-  test.use({ storageState: async ({}, provide) => provide(storageStatePath("admin")) });
+  // D66 (PR 5c): this suite's own administrator (E2E_SUITE_ADMINS in scripts/e2e-accounts.mjs), so its reads of
+  // the Picklist Center never spend another suite's «api» bucket.
+  test.use({ storageState: async ({}, provide) => provide(storageStatePath("adminCamposPicklist")) });
 
   test("la ficha muestra las etiquetas, nunca los códigos", async ({ page }) => {
     const problems = watchPage(page);

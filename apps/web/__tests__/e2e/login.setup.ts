@@ -56,6 +56,7 @@ test("login de admin con MFA: verifica el código TOTP y entra a Administración
 
 // D66 (PR 5c): the administrator of each suite that reads «Gestionar datos» or the Picklist Center, with the
 // same TOTP verification as the admin's; their own sessions keep each suite out of another's «api» bucket.
+// axe and the themes of /mfa/verify run once, in the admin's login: the page is the same.
 for (const key of SUITE_ADMIN_KEYS) {
   test(`login de ${key} con MFA: verifica el código TOTP y entra a Administración`, async ({ page }) => {
     const problems = watchPage(page);

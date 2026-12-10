@@ -21,7 +21,7 @@ const RUN = Date.now().toString(36).toUpperCase();
 const HEADER = "code,label_es-MX,label_en-US,status,effective_start,effective_end,parent,legal_entity,business_unit,location,cost_center";
 
 // D66 (PR 5c): this suite's own administrator (E2E_SUITE_ADMINS in scripts/e2e-accounts.mjs), so its reads of
-// «Gestionar datos» and the Picklist Center never spend another suite's «api» bucket.
+// «Gestionar datos» (the organization's objects) never spend another suite's «api» bucket.
 async function signedIn(browser: Browser, account: "adminDatosOrg" | "empleada" = "adminDatosOrg") {
   const context = await browser.newContext({ storageState: storageStatePath(account) });
   const page = await context.newPage();

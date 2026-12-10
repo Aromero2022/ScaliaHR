@@ -23,7 +23,7 @@ const STATE = "/admin-center/picklists/test_state";
 const RUN = Date.now().toString(36).toUpperCase();
 
 // D66 (PR 5c): this suite's own administrator (E2E_SUITE_ADMINS in scripts/e2e-accounts.mjs), so its reads of
-// «Gestionar datos» and the Picklist Center never spend another suite's «api» bucket.
+// the Picklist Center never spend another suite's «api» bucket.
 async function signedIn(browser: Browser, account: "adminPicklists" | "empleada" = "adminPicklists") {
   const context = await browser.newContext({ storageState: storageStatePath(account) });
   const page = await context.newPage();
