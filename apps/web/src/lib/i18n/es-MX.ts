@@ -241,7 +241,6 @@ export const messages = {
       publishedVersion: (n: number) => `Versión ${n}`,
       noDraft: "Sin borrador",
       draftVersion: (n: number) => `Borrador ${n}`,
-      open: (name: string) => `Configurar ${name}`,
       viewOnly: "Puedes ver la configuración, pero no cambiarla.",
     },
     editor: {

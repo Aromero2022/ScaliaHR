@@ -84,7 +84,6 @@ function ObjectLink({ object, state }: { object: MdfConfigurable; state: { publi
     <li>
       <Link
         href={`/admin-center/configure-objects/${object.code}`}
-        aria-label={p.open(name)}
         className="flex min-h-11 flex-col gap-1 rounded-xl border border-line bg-surface p-4 transition hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
       >
         <span className="font-medium text-accent-fg">{name}</span>

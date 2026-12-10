@@ -16,8 +16,8 @@ import { SUITE_ADMIN_KEYS } from "../e2e/support/env";
  */
 
 const E2E_DIR = path.resolve(__dirname, "../e2e");
-/** Pages that spend the «api» bucket on every render (limitRead). */
-const SPENDING_PAGES = /\/admin-center\/(manage-data|picklists)\b/;
+/** Pages that spend the «api» bucket on every render (limitRead); «Configurar objetos» since PR 5e. */
+const SPENDING_PAGES = /\/admin-center\/(manage-data|picklists|configure-objects)\b/;
 /** Files that name every account by design: the list itself and the logins. */
 const LISTS = new Set(["support/env.ts", "login.setup.ts"]);
 
@@ -64,7 +64,7 @@ function violations(sources: Record<string, string>, suites: Record<string, stri
       for (const key of admins) if (key !== own) problems.push(`${file} signs in with ${key}, not its own ${own}`);
       if (!admins.includes(own)) problems.push(`${file} never signs in with its own ${own}`);
     } else {
-      if (SPENDING_PAGES.test(code(source))) problems.push(`${file} opens «Gestionar datos» or the Picklist Center without an administrator of its own`);
+      if (SPENDING_PAGES.test(code(source))) problems.push(`${file} opens «Gestionar datos», «Configurar objetos» or the Picklist Center without an administrator of its own`);
       for (const key of admins) if (owners.has(key)) problems.push(`${file} uses ${key}, the administrator of ${owners.get(key)?.join(", ")}`);
     }
   }
@@ -135,7 +135,12 @@ describe("e2e: one administrator per suite of «Gestionar datos» and the Pickli
 
     it("a spec that opens those pages without an administrator of its own", () => {
       const sources = { "a.spec.ts": own, "b.spec.ts": lector, "c.spec.ts": 'const GENDER = "/admin-center/picklists/gender";' };
-      expect(violations(sources, map)).toEqual(["c.spec.ts opens «Gestionar datos» or the Picklist Center without an administrator of its own"]);
+      expect(violations(sources, map)).toEqual(["c.spec.ts opens «Gestionar datos», «Configurar objetos» or the Picklist Center without an administrator of its own"]);
+    });
+
+    it("a spec that opens «Configurar objetos» without an administrator of its own (PR 5e)", () => {
+      const sources = { "a.spec.ts": own, "b.spec.ts": lector, "c.spec.ts": 'await page.goto("/admin-center/configure-objects/location");' };
+      expect(violations(sources, map)).toEqual(["c.spec.ts opens «Gestionar datos», «Configurar objetos» or the Picklist Center without an administrator of its own"]);
     });
 
     it("ignores comments, so a mention neither counts nor hides a use", () => {

@@ -48,6 +48,8 @@ export const E2E_ACCOUNTS = {
   adminCamposPicklist: { email: `admin-campos-picklist@${E2E_EMAIL_DOMAIN}`, userId: employee(2), appRole: "hr_admin", totp: true, adminGroup: true },
   // D66 (PR 5d): the job structures' suite. Luis Ortiz (e24) is no other suite's account.
   adminPuestos: { email: `admin-puestos@${E2E_EMAIL_DOMAIN}`, userId: employee(24), appRole: "hr_admin", totp: true, adminGroup: true },
+  // D66 (PR 5e): «Configurar objetos». Diego Herrera (e09) is no other suite's account.
+  adminConfigurar: { email: `admin-configurar@${E2E_EMAIL_DOMAIN}`, userId: employee(9), appRole: "hr_admin", totp: true, adminGroup: true },
 };
 
 /**
@@ -61,6 +63,7 @@ export const E2E_SUITE_ADMINS = {
   "a11y-lector-virtual.spec.ts": "adminLector",
   "picklist-fields.spec.ts": "adminCamposPicklist",
   "admin-job-structures.spec.ts": "adminPuestos",
+  "admin-configure-objects.spec.ts": "adminConfigurar",
 };
 
 /**
