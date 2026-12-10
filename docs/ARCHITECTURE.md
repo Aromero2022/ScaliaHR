@@ -13008,7 +13008,8 @@ and TIH off: no requirement is written and the role stays in use); the
 codes frozen even for the
 platform; the name ↔ label mirror; the pay grade's length; the Data API
 reads and never writes; DELETE refused; references to an inactive or
-out-of-window record; the in-use rule on EC, with a superseded record
+out-of-window record; a title-only job change that carries
+(PR 127) a classification whose validity ended keeps it; the in-use rule on EC, with a superseded record
 that does not count and the other tenant free, and on `job_role_skills`;
 the `FOR SHARE` race in both orders; the key's migration, its idempotence
 and its check); `mdf-csv.test.ts` (the three objects' columns, an import
