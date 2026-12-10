@@ -13279,6 +13279,30 @@ in a microtask: with the page directly under `<main>` it fails, and with
 `PageSlot`, it fails); `admin-tool-favorites` checks, for an employee and an
 administrator, that the tree the layout returns holds only components.
 
+What differs between server and client is no text and no value, only
+where React looks. React's development message for the old shell reads
+«Hydration failed because the server rendered HTML didn't match the
+client» with the diff `+ <div className="min-h-dvh bg-canvas">` /
+`- <a href="#contenido">`: on the replay the client claims the shell's
+own `<div>` again while its cursor is already on that `<div>`'s first
+child, the skip link. A breakpoint at the production build's throw site
+showed the same element and node in each of six mismatches. `next dev`
+did not reproduce it in 30 slow loads of the employee's page as an
+administrator, although its Flight server defers rows at the same size:
+its JavaScript arrives after the HTML stream ends, so the later row is
+there when hydration starts. In development it shows only React's known
+warning about the inline script's `nonce` attribute, which browsers hide
+once the page is parsed (React compares attributes only in development).
+This PR's dialogs, its configuration editor and `lib/ec/form-config.ts`
+and `lib/mdf/config-read.ts` render nothing that differs between server
+and client: the dialogs render only once opened, on the client, and the
+profile's action menu only gains a constant. Main's CI passed because the
+failure depends on whether hydration starts before that row arrives. With
+500c351's layout, `admin-tool-favorites` fails 3 of its 21 tests (the
+layout returns HTML elements and no `ProtectedShell`), and
+`shell-hydration`'s second test fails with the old shell's markup; with
+the fix both pass.
+
 **Observations, out of this PR's scope:**
 
 - The employee profile shows the platform's labels and the fields it
