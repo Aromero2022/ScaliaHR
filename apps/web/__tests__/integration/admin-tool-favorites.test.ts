@@ -338,11 +338,19 @@ function layoutElements(node: unknown): TreeElement[] {
 describe("the protected layout's own output (D41, PR 5e)", () => {
   // React Flight sends any element past about 3,200 characters of a row in a later row; under an
   // HTML element, the bundled React's replay of that element fails its hydration (see ProtectedShell).
-  it("holds only components, no HTML element, for an employee and for an administrator with ⌘K tools", async () => {
-    for (const person of [a.employee, a.admin]) {
+  it("holds only components, no HTML element, and hands the page to ProtectedShell, for an employee and for an administrator with ⌘K tools", async () => {
+    const page = createElement(function Page() {
+      return null;
+    });
+    for (const [person, hasTools] of [[a.employee, false], [a.admin, true]] as const) {
       signIn(a, person);
-      const elements = layoutElements(await ProtectedLayout({ children: null }));
-      expect(elements.map((element) => element.type)).toContain(ProtectedShell);
+      const elements = layoutElements(await ProtectedLayout({ children: page }));
+      const shells = elements.filter((element) => element.type === ProtectedShell);
+      expect(shells).toHaveLength(1);
+      // The page is ProtectedShell's own child: no element of the layout sits between them.
+      expect(shells[0].props.children).toBe(page);
+      // The administrator's tools are what makes the layout's row long enough to be split.
+      expect((shells[0].props.tools as unknown[]).length > 0).toBe(hasTools);
       expect(elements.filter((element) => typeof element.type === "string").map((element) => element.type)).toEqual([]);
     }
   });

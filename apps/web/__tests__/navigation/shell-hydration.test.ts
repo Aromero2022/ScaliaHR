@@ -119,6 +119,7 @@ async function hydrateWithLatePage(shell: (children: ReactNode) => ReactElement)
   container.innerHTML = renderToString(shell(createElement(Page, { onCommitted })));
   document.body.appendChild(container);
   const serverHeading = container.querySelector("main h1");
+  expect(serverHeading).not.toBeNull();
   const late = latePage(createElement(Page, { onCommitted }));
   const errors: string[] = [];
   const report = (error: unknown) => errors.push(error instanceof Error ? error.message : String(error));
@@ -126,6 +127,8 @@ async function hydrateWithLatePage(shell: (children: ReactNode) => ReactElement)
     root = hydrateRoot(container!, shell(late.node), { onRecoverableError: report, onCaughtError: report, onUncaughtError: report });
   });
   for (let i = 0; i < 200 && !committed; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  // A little longer, so an error React reports after the commit is counted too.
+  await new Promise((resolve) => setTimeout(resolve, 50));
   return {
     committed,
     errors,
