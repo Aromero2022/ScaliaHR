@@ -1722,7 +1722,7 @@ export const messages = {
         since: "Esperando desde",
         actions: "Acciones",
       },
-      stepLabel: (position: number) => `Paso ${position}`,
+      stepLabel: (n: number) => `Paso ${n}`,
       reassign: "Reasignar",
       reassignFor: (workflow: string, subject: string) => `Reasignar ${workflow} de ${subject}`,
       dialog: {

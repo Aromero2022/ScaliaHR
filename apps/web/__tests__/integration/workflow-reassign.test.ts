@@ -289,7 +289,7 @@ describe("the stalled requests (D66, PR 5f)", () => {
       workflowName: "Cambio reasignar-permiso",
       objectType: "it_reassign_a",
       subjectName: `${subject[0].first_name} ${subject[0].last_name}`.trim(),
-      stepPosition: 10,
+      stepNumber: 1,
       approvers: [`${rows[0].first_name} ${rows[0].last_name}`.trim()],
     });
     expect(Number.isNaN(Date.parse(row?.waitingSince ?? ""))).toBe(false);
@@ -403,5 +403,16 @@ describe("a reassignment (D66, PR 5f)", () => {
   it("is refused once the step is no longer stalled", async () => {
     signIn(a, a.admin);
     expect(await reassignWorkflowStep({ requestId: requests.leave, toUserId: active.userId })).toEqual(refused(messages.workflowErrors.notStalled));
+  });
+
+  it("names a step by its place in the route: stalled again on its second step (position 20), it says 2", async () => {
+    await db.query("UPDATE public.users SET status = 'ON_LEAVE' WHERE id = $1", [second.userId]);
+    const { rows } = await db.query<{ first_name: string; last_name: string }>("SELECT first_name, last_name FROM public.users WHERE id = $1", [second.userId]);
+    signIn(a, a.admin);
+    const read = await loadStalledRequests("America/Mexico_City");
+    expect(read.data?.find((r) => r.requestId === requests.leave)).toMatchObject({
+      stepNumber: 2,
+      approvers: [`${rows[0].first_name} ${rows[0].last_name}`.trim()],
+    });
   });
 });

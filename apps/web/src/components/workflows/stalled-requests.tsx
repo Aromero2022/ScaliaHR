@@ -56,7 +56,7 @@ export function StalledRequests({
       ),
     },
     { key: "subject", header: c.subject, cell: (row) => row.subjectName },
-    { key: "step", header: c.step, cell: (row) => t.stepLabel(row.stepPosition) },
+    { key: "step", header: c.step, cell: (row) => t.stepLabel(row.stepNumber) },
     { key: "approvers", header: c.approvers, cell: (row) => row.approvers.join(", ") },
     {
       key: "since",
@@ -84,15 +84,26 @@ export function StalledRequests({
     });
   }
 
+  // Set when a reassignment is done, until the dialog has closed: while the modal is open the page is inert, so
+  // the heading takes the focus only then.
+  const settled = useRef(false);
+
+  // The Dialog's own effect closes it first (a child's effects run first), so the focus set here stays.
+  useEffect(() => {
+    if (!settled.current || target !== null) return;
+    settled.current = false;
+    document.getElementById(headingId)?.focus();
+    toast.success(t.done);
+  }, [target, headingId, toast]);
+
   function reassigned(stalled: StalledRequest[] | null) {
     if (stalled === null) setStale(true);
     else {
       setRows(stalled);
       setStale(false);
     }
+    settled.current = true;
     setTarget(null);
-    document.getElementById(headingId)?.focus();
-    toast.success(t.done);
   }
 
   return (

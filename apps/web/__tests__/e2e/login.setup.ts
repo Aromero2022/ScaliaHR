@@ -78,8 +78,9 @@ for (const key of SUITE_ADMIN_KEYS) {
   });
 }
 
-// D59 (PR 3): the approver and the delegate of the inbox e2e, employees without MFA; PR 6b: the manager of the Home's «Tomar acción».
-for (const key of ["aprobador", "delegada", "jefe"] as const) {
+// D59 (PR 3): the approver and the delegate of the inbox e2e, employees without MFA; PR 6b: the manager of the Home's «Tomar acción»;
+// D66 (PR 5f): the person a stalled step is reassigned to.
+for (const key of ["aprobador", "delegada", "jefe", "reasignada"] as const) {
   test(`login de ${key}: llega al inicio sin MFA`, async ({ page }) => {
     const problems = watchPage(page);
     await page.goto("/login");

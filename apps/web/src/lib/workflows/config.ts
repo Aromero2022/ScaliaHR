@@ -569,7 +569,8 @@ export interface StalledRequest {
   objectType: string;
   subjectName: string;
   initiatorName: string;
-  stepPosition: number;
+  /** The current step's place in its route (1, 2, …). */
+  stepNumber: number;
   /** Since the step's approvers were named, and that instant in the tenant's time zone (formatted on the server). */
   waitingSince: string;
   waitingLabel: string;
@@ -584,7 +585,7 @@ const StalledDb = z.object({
   object_type: z.string(),
   subject_name: z.string(),
   initiator_name: z.string(),
-  step_position: z.number().int(),
+  step_number: z.number().int().positive(),
   waiting_since: z.string(),
   approvers: z.array(z.string()),
 });
@@ -608,7 +609,7 @@ export async function loadStalledRequests(timeZone: string): Promise<Load<Stalle
       objectType: row.object_type,
       subjectName: row.subject_name,
       initiatorName: row.initiator_name,
-      stepPosition: row.step_position,
+      stepNumber: row.step_number,
       waitingSince: row.waiting_since,
       waitingLabel: formatInstant(row.waiting_since, timeZone),
       approvers: row.approvers,

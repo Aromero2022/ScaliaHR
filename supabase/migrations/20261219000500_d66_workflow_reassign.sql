@@ -37,7 +37,7 @@ CREATE FUNCTION public.workflow_stalled_requests()
    object_type text,
    subject_name text,
    initiator_name text,
-   step_position integer,
+   step_number integer,
    waiting_since timestamp with time zone,
    approvers text[])
  LANGUAGE sql
@@ -51,7 +51,10 @@ AS $function$
          r.object_type,
          btrim(s.first_name || ' ' || s.last_name),
          btrim(i.first_name || ' ' || i.last_name),
-         r.current_step_position,
+         -- The step's place in its route (1, 2, …), as «Tomar acción» shows it, not its position (10, 20, …).
+         (SELECT count(*)::integer FROM public.workflow_steps s
+          WHERE s.tenant_id = r.tenant_id AND s.definition_id = r.definition_id AND s.deleted_at IS NULL
+            AND s.position <= r.current_step_position),
          -- Since the step's approvers were named (entering the step, or a later delegation or reassignment).
          coalesce((SELECT max(a.created_at) FROM public.workflow_request_assignees a
                    WHERE a.tenant_id = r.tenant_id AND a.request_id = r.id AND a.step_position = r.current_step_position
