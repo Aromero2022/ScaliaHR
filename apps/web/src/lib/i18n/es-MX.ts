@@ -398,6 +398,13 @@ export const messages = {
     },
   },
   // D65 (PR 4b): the EC fields that read a picklist.
+  /** PR 127 (D63): fields of an EC record the person may not write. */
+  ecFields: {
+    notPermitted: (fields: readonly string[]) =>
+      `No tienes permiso sobre ${fields.map((field) => `«${field}»`).join(", ")}. El cambio no se registró: el registro nuevo tendría que escribir ese dato o perderlo. Pide el cambio a quien tenga ese permiso.`,
+    currentNotListed: "Valor vigente (sin acceso a su nombre)",
+    startsBeforeARecord: "Ya hay un registro que empieza después de esta fecha. Elige una fecha igual o posterior a la de su registro más reciente.",
+  },
   picklistFields: {
     choose: "— Seleccionar —",
     previousValue: (label: string) => `${label} (valor anterior)`,

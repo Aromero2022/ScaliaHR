@@ -2,6 +2,7 @@ import { cache } from "react";
 import { Prisma, prisma } from "@/lib/db/tenant-client";
 import type { PrismaClient } from "@/lib/db/tenant-client";
 import { getClaims } from "@/lib/supabase/claims";
+import type { UserId } from "@/lib/authz/user-id";
 
 type RbpAction = "view" | "edit";
 
@@ -102,7 +103,8 @@ function evaluateFromContext(
     (p) =>
       p.permission_key === permissionKey &&
       p.action === action &&
-      (fieldKey ? p.field_key === fieldKey : true),
+      // PR 127: a row with no field_key covers every field of its key (as rbp_person_holds reads it).
+      (fieldKey ? p.field_key === null || p.field_key === fieldKey : true),
   );
 
   if (matchingPerms.length === 0) {
@@ -138,7 +140,8 @@ async function evaluateTargetPopulation(
     (p) =>
       p.permission_key === permissionKey &&
       p.action === action &&
-      (fieldKey ? p.field_key === fieldKey : true),
+      // PR 127: a row with no field_key covers every field of its key (as rbp_person_holds reads it).
+      (fieldKey ? p.field_key === null || p.field_key === fieldKey : true),
   );
 
   if (matchingPerms.length === 0) {
@@ -179,11 +182,17 @@ async function evaluateTargetPopulation(
 
 // --- Public API ---
 
+/**
+ * userId is the subject, from the session; the target, when given, is a UserId (see user-id.ts).
+ * fieldKey (PR 127) asks for one field of the key: a permission row with no field_key covers every
+ * field, one with a field_key covers that field only, as rbp_person_holds() reads it in the database.
+ * Without fieldKey any row of the key answers, field-scoped ones included.
+ */
 export async function can(
   userId: string,
   permissionKey: string,
   action: RbpAction,
-  targetUserId?: string,
+  targetUserId?: UserId,
   fieldKey?: string,
 ): Promise<CanResult> {
   const claims = await getClaims();
@@ -208,6 +217,46 @@ export async function can(
   );
 }
 
+/**
+ * Whether the user holds the permission over someone other than themselves.
+ * userId is the subject from the session (bizUser.id), never a target. It
+ * first asks what can() asks without a target (the module is active and one of
+ * the user's grants carries the permission), then whether one of those grants
+ * has a population other than «self»: all, direct_reports, all_reports,
+ * same_department, or group with its group set. It does not ask whether that
+ * population has anyone in it today; the rows the page then reads still come
+ * through RLS, so an empty population shows an empty list. It takes no
+ * fieldKey: it answers for the permission as a whole. /skills-hub asks it to
+ * decide whether to show the team.
+ */
+export async function canAny(
+  userId: string,
+  permissionKey: string,
+  action: RbpAction,
+): Promise<CanResult> {
+  const claims = await getClaims();
+  if (!claims?.tenantId) {
+    return { allowed: false, reason: "no_tenant" };
+  }
+
+  const ctx = await loadPermissionContextCached(userId, claims.tenantId);
+  const own = evaluateFromContext(ctx, userId, permissionKey, action);
+  if (!own.allowed) return own;
+
+  const permittedRoleIds = new Set(
+    ctx.permissions.filter((p) => p.permission_key === permissionKey && p.action === action).map((p) => p.role_id),
+  );
+  // A «group» grant without its group reaches no one, as in can(); the CHECK
+  // on role_grants keeps one from being stored.
+  const reachesOthers = ctx.grants.some(
+    (g) =>
+      permittedRoleIds.has(g.role_id) &&
+      g.target_population !== "self" &&
+      (g.target_population !== "group" || Boolean(g.target_group_id)),
+  );
+  return reachesOthers ? { allowed: true } : { allowed: false, reason: "self_only" };
+}
+
 export async function canMany(
   userId: string,
   keys: string[],
@@ -230,4 +279,43 @@ export async function canMany(
   }
 
   return results;
+}
+
+/**
+ * PR 127: which of fieldKeys the user may act on over the target, each as can() with that fieldKey
+ * answers it. Fields whose matching rows come from the same roles share one answer, so the
+ * population is asked once per set of roles, not once per field.
+ */
+export async function canFields(
+  userId: string,
+  permissionKey: string,
+  action: RbpAction,
+  targetUserId: UserId,
+  fieldKeys: readonly string[],
+): Promise<Set<string>> {
+  const allowed = new Set<string>();
+  const claims = await getClaims();
+  if (!claims?.tenantId) return allowed;
+  const tenantId = claims.tenantId;
+
+  const ctx = await loadPermissionContextCached(userId, tenantId);
+  const byRoles = new Map<string, Promise<CanResult>>();
+  const answers = fieldKeys.map((fieldKey) => {
+    const roles = ctx.permissions
+      .filter((p) => p.permission_key === permissionKey && p.action === action && (p.field_key === null || p.field_key === fieldKey))
+      .map((p) => p.role_id)
+      .sort()
+      .join(",");
+    let answer = byRoles.get(roles);
+    if (!answer) {
+      answer =
+        targetUserId === userId
+          ? Promise.resolve(evaluateFromContext(ctx, userId, permissionKey, action, fieldKey))
+          : evaluateTargetPopulation(ctx, userId, tenantId, permissionKey, action, targetUserId, fieldKey);
+      byRoles.set(roles, answer);
+    }
+    return answer.then((result) => ({ fieldKey, result }));
+  });
+  for (const { fieldKey, result } of await Promise.all(answers)) if (result.allowed) allowed.add(fieldKey);
+  return allowed;
 }

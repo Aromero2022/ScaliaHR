@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
+import { userIdSchema, type UserId } from "@/lib/authz/user-id";
 
 /**
  * D63, Phase 11 PR 2a: the target population «Todos los reportes»
@@ -34,15 +35,15 @@ const world = new TestWorld(env, db);
 let tenant: TestTenant;
 let head: TestUser;
 /** chain[0] reports to head, chain[i] to chain[i - 1]: chain[i] is (i + 1) levels below head. */
-const chain: string[] = [];
+const chain: UserId[] = [];
 let cycleA: string;
 let cycleB: string;
 let selfManaged: string;
 let selfManagedReport: string;
-let outsider: string;
+let outsider: UserId;
 
-async function person(name: string, managerId: string | null): Promise<string> {
-  const id = randomUUID();
+async function person(name: string, managerId: string | null): Promise<UserId> {
+  const id = userIdSchema.parse(randomUUID());
   await db.query(
     "INSERT INTO public.users (id, tenant_id, email, first_name, last_name) VALUES ($1, $2, $3, $4, 'Línea')",
     [id, tenant.id, `linea-${id}@example.test`, name],

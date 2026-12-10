@@ -4,6 +4,7 @@ import { getModuleFlags } from "@/lib/tenant/get-module-flags";
 import { isModuleRouteBlocked } from "@/lib/tenant/module-guards";
 import { redirect, notFound } from "next/navigation";
 import { can } from "@/lib/authz/can";
+import { toUserId } from "@/lib/authz/user-id";
 import AccessDenied from "@/components/access-denied";
 import EmployeeHistory from "@/components/employee-history";
 import ActionMenu from "./action-menu";
@@ -20,7 +21,6 @@ import { getPicklistLabeler } from "@/lib/picklists/read";
 import { getEventReasonLabeler } from "@/lib/event-reasons/read";
 import { EC_PICKLIST_CODES, nationalityLabel } from "@/lib/picklists/form";
 import { picklistOf, type BoundColumn, type BoundTable } from "@/lib/picklists/bindings";
-import { z } from "zod";
 
 const t = messages.employeeDetail;
 const fields = messages.fields;
@@ -62,15 +62,16 @@ export default async function EmployeeDetailPage({
 
   // D45: the URL's id is external input; one that is not a uuid is not an
   // employee. guid, not uuid: the seed's ids (e0000000-…) are not RFC 4122.
-  if (!z.guid().safeParse(id).success) notFound();
+  const targetId = toUserId(id);
+  if (!targetId) notFound();
 
   const currentUser = await getCurrentUser();
   if (!currentUser) redirect("/login");
 
   const [ownProfile, teamView, adminView] = await Promise.all([
-    can(currentUser.id, "ec.view_own_profile", "view", id),
-    can(currentUser.id, "ec.view_team_profiles", "view", id),
-    can(currentUser.id, "ec.manage_employees", "view", id),
+    can(currentUser.id, "ec.view_own_profile", "view", targetId),
+    can(currentUser.id, "ec.view_team_profiles", "view", targetId),
+    can(currentUser.id, "ec.manage_employees", "view", targetId),
   ]);
 
   if (!ownProfile.allowed && !teamView.allowed && !adminView.allowed) {
@@ -173,7 +174,7 @@ export default async function EmployeeDetailPage({
 
   // D47: compensation has its own permission (Owner and HR Administrator for
   // everyone, Manager for direct reports), the same one its RLS policy reads.
-  const canViewComp = (await can(currentUser.id, "ec.view_compensation", "view", id)).allowed;
+  const canViewComp = (await can(currentUser.id, "ec.view_compensation", "view", targetId)).allowed;
   const today = calendarDateIn((await getTenantTimeZone(claims.tenantId)).timeZone);
 
   function rel(obj: unknown): Record<string, string> | null {
