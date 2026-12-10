@@ -570,8 +570,9 @@ describe("safeguard 4: a hub tool's permission needs admin_center.access (D63, D
       "SELECT key, action::text AS action, requires_admin_center FROM public.rbp_permission_catalog WHERE key <> 'admin_center.access' ORDER BY 1, 2",
     );
     // D63's six hub pairs, D64's two (admin.manage_modules view and edit), D65's two (admin.manage_picklists)
-    // and D66's one (ec.manage_org_structure edit, Manage Data).
-    expect(rows.filter((row) => row.requires_admin_center)).toHaveLength(11);
+    // and D66's one (ec.manage_org_structure edit, Manage Data); PR 5c's two (ec.manage_event_reasons view and edit,
+    // which open Manage Data too).
+    expect(rows.filter((row) => row.requires_admin_center)).toHaveLength(13);
     // A role with that one key, written by the platform (not guarded) so the rule is read alone.
     await db.query("BEGIN");
     try {

@@ -58,6 +58,10 @@ export default function PicklistDetail({ initialPicklist, initialParent, canEdit
   const focusAfter = useRef<string | null>(null);
   const toast = useToast();
   const name = labelIn(picklist.labels, "es-MX", picklist.code);
+  // D66 (PR 5c): an inactive system picklist (event_reason, whose values moved to «Motivo del evento») is read-only,
+  // as the database keeps it (picklist.system_inactive); a closed one (ec_event) takes no new values (picklist.values_closed).
+  const retired = picklist.isSystem && picklist.status === "inactive";
+  const editable = canEdit && !retired;
 
   useEffect(() => {
     if (editing || deactivating || busy || !focusAfter.current) return;
@@ -131,7 +135,7 @@ export default function PicklistDetail({ initialPicklist, initialParent, canEdit
     },
     { key: "validity", header: d.columns.validity, cell: (v) => d.validity(v.effectiveStart, v.effectiveEnd ?? d.openEnded) },
     ...(picklist.parentPicklistId ? [{ key: "parent", header: d.columns.parent, cell: parentLabel }] : []),
-    ...(canEdit && !stale
+    ...(editable && !stale
       ? [
           {
             key: "actions",
@@ -193,8 +197,8 @@ export default function PicklistDetail({ initialPicklist, initialParent, canEdit
             <dd className="mt-1 text-fg">{parent ? labelIn(parent.labels, "es-MX", parent.code) : p.noParent}</dd>
           </div>
         </dl>
-        {picklist.isSystem && <p className="text-sm text-fg-muted">{d.systemNote}</p>}
-        {canEdit && !stale && (
+        {picklist.isSystem && <p className="text-sm text-fg-muted">{retired ? d.retiredNote : picklist.valuesClosed ? d.closedNote : d.systemNote}</p>}
+        {editable && !stale && (
           <Button id="picklist-edit" variant="secondary" onClick={() => setEditing({ kind: "picklist" })}>
             {d.edit}
           </Button>
@@ -206,7 +210,7 @@ export default function PicklistDetail({ initialPicklist, initialParent, canEdit
           <h2 id="picklist-values-heading" tabIndex={-1} className="text-lg font-semibold text-fg">
             {d.valuesHeading}
           </h2>
-          {canEdit && !stale && (
+          {editable && !stale && !picklist.valuesClosed && (
             <Button id="picklist-add-value" onClick={() => setEditing({ kind: "new-value" })}>
               {d.addValue}
             </Button>

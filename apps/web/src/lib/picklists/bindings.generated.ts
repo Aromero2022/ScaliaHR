@@ -2,18 +2,19 @@
 // change the function in a migration, then run the script against the local stack.
 // __tests__/integration/picklist-bindings.test.ts fails while the two differ.
 
-/** Which column of which table stores a code of which picklist (D65), as the database's function lists it. */
+/** Which column of which table stores a code of which picklist (D65) or of which object's records (D66), as the database's function lists it. */
 export const PICKLIST_FIELD_BINDINGS = [
-  { table: "ec_compensation", column: "currency", picklist: "currency", legacyPicklist: "currency" },
-  { table: "ec_compensation", column: "event_reason", picklist: "event_reason", legacyPicklist: "event_reason" },
-  { table: "ec_compensation", column: "pay_group", picklist: "pay_group", legacyPicklist: "pay_group" },
-  { table: "ec_job_information", column: "event_reason", picklist: "event_reason", legacyPicklist: "event_reason" },
-  { table: "ec_personal_information", column: "country", picklist: "country", legacyPicklist: "country" },
-  { table: "ec_personal_information", column: "event_reason", picklist: "event_reason", legacyPicklist: "event_reason" },
-  { table: "ec_personal_information", column: "gender", picklist: "gender", legacyPicklist: "gender" },
-  { table: "ec_personal_information", column: "marital_status", picklist: "marital_status", legacyPicklist: "marital_status" },
-  { table: "ec_personal_information", column: "nationality", picklist: "country", legacyPicklist: "nationality_legacy" },
-  { table: "legal_entities", column: "country", picklist: "country", legacyPicklist: "country" },
-  { table: "locations", column: "country", picklist: "country", legacyPicklist: "country" },
-  { table: "skill_ontology", column: "category", picklist: "skill_category", legacyPicklist: "skill_category" },
+  { table: "ec_compensation", column: "currency", kind: "picklist", picklist: "currency", legacyPicklist: "currency" },
+  { table: "ec_compensation", column: "event_reason", kind: "object", object: "event_reason" },
+  { table: "ec_compensation", column: "pay_group", kind: "picklist", picklist: "pay_group", legacyPicklist: "pay_group" },
+  { table: "ec_job_information", column: "event_reason", kind: "object", object: "event_reason" },
+  { table: "ec_personal_information", column: "country", kind: "picklist", picklist: "country", legacyPicklist: "country" },
+  { table: "ec_personal_information", column: "event_reason", kind: "object", object: "event_reason" },
+  { table: "ec_personal_information", column: "gender", kind: "picklist", picklist: "gender", legacyPicklist: "gender" },
+  { table: "ec_personal_information", column: "marital_status", kind: "picklist", picklist: "marital_status", legacyPicklist: "marital_status" },
+  { table: "ec_personal_information", column: "nationality", kind: "picklist", picklist: "country", legacyPicklist: "nationality_legacy" },
+  { table: "event_reasons", column: "event", kind: "picklist", picklist: "ec_event", legacyPicklist: null },
+  { table: "legal_entities", column: "country", kind: "picklist", picklist: "country", legacyPicklist: "country" },
+  { table: "locations", column: "country", kind: "picklist", picklist: "country", legacyPicklist: "country" },
+  { table: "skill_ontology", column: "category", kind: "picklist", picklist: "skill_category", legacyPicklist: "skill_category" },
 ] as const;

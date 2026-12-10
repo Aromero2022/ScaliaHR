@@ -127,7 +127,12 @@ beforeAll(async () => {
   }
   // The editors are managers given a role with the key: an HR task, not an administrator's. «Gestionar datos»
   // is a hub tool, so the role holds admin_center.access too (D63, safeguard 4).
-  const roleA = await world.createCustomRole(a.id, [["ec.manage_org_structure", "edit"], ["admin_center.access", "view"]], "all");
+  // PR 5c: and the reasons' key, for the event of a reason in use.
+  const roleA = await world.createCustomRole(
+    a.id,
+    [["ec.manage_org_structure", "edit"], ["ec.manage_event_reasons", "edit"], ["admin_center.access", "view"]],
+    "all",
+  );
   await world.grantRoleTo(a.id, roleA, a.manager.userId);
   editorA = a.manager;
   const roleB = await world.createCustomRole(b.id, [["ec.manage_org_structure", "edit"], ["admin_center.access", "view"]], "all");
@@ -453,6 +458,44 @@ describe("status and validity: the rule of use (D66, as D65's decision 12)", () 
       fields: { parent: "D-SUB", legal_entity: null, business_unit: null, location: null, cost_center: null },
     });
     expect(result).toEqual({ success: false, error: withId(t["mdf.parent_cycle"]), field: "fields.parent" });
+  });
+
+  it("D66 (PR 5c): refuses changing the event of a reason in use to one its record's table does not record, on the event field", async () => {
+    signIn(a, editorA);
+    expect(
+      await actions.createMdfRecordAction({ object: "event_reason", code: "R-USED", labels: { "es-MX": "Motivo usado" }, ...WINDOW, fields: { event: "JOB_CHANGE" } }),
+    ).toMatchObject({ success: true });
+    const reason = await stored("event_reasons", a.id, "R-USED");
+    const person = await world.addMember(a.id, "employee");
+    // A current job record with the reason, as the platform writes it.
+    await db.query("INSERT INTO public.ec_job_information (tenant_id, user_id, start_date, job_title, event_reason) VALUES ($1, $2, '2024-01-01', 'Analista', 'R-USED')", [
+      a.id,
+      person.userId,
+    ]);
+    const edit = { object: "event_reason", recordId: reason!.id, updatedAt: reason!.updated_at, labels: { "es-MX": "Motivo usado" }, ...WINDOW };
+    expect(await actions.updateMdfRecordAction({ ...edit, fields: { event: "PAY_CHANGE" } })).toEqual({
+      success: false,
+      error: withId(t["ec.event_in_use"]),
+      field: "fields.event",
+    });
+    expect((await db.query("SELECT event FROM public.event_reasons WHERE id = $1", [reason!.id])).rows[0].event).toBe("JOB_CHANGE");
+    // An event the job records is fine.
+    expect(await actions.updateMdfRecordAction({ ...edit, fields: { event: "PROMOTION" } })).toMatchObject({ success: true, data: { changed: true } });
+  });
+
+  it("D66 (PR 5c): an active reason without an event is refused on the event field, when created and when a legacy one is activated", async () => {
+    signIn(a, editorA);
+    expect(
+      await actions.createMdfRecordAction({ object: "event_reason", code: "R-NOEVENT", labels: { "es-MX": "Sin evento" }, ...WINDOW, fields: { event: null } }),
+    ).toEqual({ success: false, error: withId(t["event_reason.event_required"]), field: "fields.event" });
+    expect(await stored("event_reasons", a.id, "R-NOEVENT")).toBeUndefined();
+    // A legacy reason, as the migration left it: inactive and without an event.
+    await db.query("INSERT INTO public.event_reasons (tenant_id, code, name, status) VALUES ($1, 'R-LEGACY', 'Legado', 'inactive')", [a.id]);
+    const legacy = await stored("event_reasons", a.id, "R-LEGACY");
+    expect(
+      await actions.setMdfRecordStatusAction({ object: "event_reason", recordId: legacy!.id, updatedAt: legacy!.updated_at, status: "active" }),
+    ).toEqual({ success: false, error: withId(t["event_reason.event_required"]), field: "fields.event" });
+    expect((await db.query("SELECT status FROM public.event_reasons WHERE id = $1", [legacy!.id])).rows[0].status).toBe("inactive");
   });
 
   it("refuses a reference to an inactive record, on its field (the reference trigger)", async () => {

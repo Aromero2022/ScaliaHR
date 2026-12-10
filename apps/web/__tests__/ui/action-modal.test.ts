@@ -28,7 +28,10 @@ import ActionModal, { type ActionKind } from "@/components/action-modal";
 const v = (code: string, label: string, start = "1900-01-01", end: string | null = null) => ({ code, label, start, end });
 // D65 (PR 4b): the picklists the server sends; a value outside its validity is not offered.
 const PICKLISTS = {
-  event_reason: [v("DATA_CHANGE", "Cambio de datos"), v("PROMOTION", "Promoción"), v("PAY_CHANGE", "Ajuste salarial"), v("OLD", "Ya no vigente", "1900-01-01", "2020-12-31")],
+  // D66 (PR 5c): each form's reasons travel under their own key, those of the form's events only (getOfferedEventReasons).
+  "event_reason:job": [v("DATA_CHANGE", "Cambio de datos"), v("PROMOTION", "Promoción"), v("OLD", "Ya no vigente", "1900-01-01", "2020-12-31")],
+  "event_reason:compensation": [v("DATA_CHANGE", "Cambio de datos"), v("PROMOTION", "Promoción"), v("PAY_CHANGE", "Ajuste salarial")],
+  "event_reason:personal": [v("DATA_CHANGE", "Cambio de datos")],
   country: [v("MX", "México"), v("US", "Estados Unidos")],
   currency: [v("MXN", "Peso mexicano"), v("USD", "Dólar estadounidense")],
   pay_group: [v("BIWEEKLY", "Nómina quincenal")],
@@ -39,7 +42,7 @@ const PICKLISTS = {
 let container: HTMLElement;
 let root: Root;
 
-async function show(action: ActionKind) {
+async function show(action: ActionKind, picklists: Record<string, ReturnType<typeof v>[]> = PICKLISTS) {
   await act(() =>
     root.render(
       createElement(ActionModal, {
@@ -54,7 +57,7 @@ async function show(action: ActionKind) {
         managers: [],
         locations: [],
         currentPersonal: null,
-        picklists: PICKLISTS,
+        picklists,
         currentCodes: {},
       }),
     ),
@@ -130,6 +133,21 @@ describe("the profile's changes load the page in full once saved (D59, PR 7)", (
   });
 });
 
+describe("each form offers the reasons of its events (D66, PR 5c)", () => {
+  const codes = () => [...select("eventReason").options].map((o) => o.value).filter(Boolean);
+
+  it("the job change offers the job form's reasons, never the pay form's", async () => {
+    await show("job");
+    expect(codes()).toEqual(["DATA_CHANGE", "PROMOTION"]);
+    expect(codes()).not.toContain("PAY_CHANGE");
+  });
+
+  it("the compensation change offers the pay form's reasons", async () => {
+    await show("compensation");
+    expect(codes()).toEqual(["DATA_CHANGE", "PROMOTION", "PAY_CHANGE"]);
+  });
+});
+
 describe("a value picked, then left out by a new effective date (D65, PR 4b)", () => {
   // React listens to the native value setter and the input event, as a person typing does.
   const setValue = async (el: HTMLInputElement | HTMLSelectElement, value: string) => {
@@ -155,5 +173,55 @@ describe("a value picked, then left out by a new effective date (D65, PR 4b)", (
     await setValue(select("eventReason"), "PROMOTION");
     expect(options()).not.toContain("OLD=Ya no vigente (no vigente en la fecha efectiva)");
     expect(options().filter((o) => o.startsWith("OLD="))).toEqual([]);
+  });
+});
+
+describe("the reason field (D66, PR 5c)", () => {
+  const describedBy = (el: Element) =>
+    (el.getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .filter(Boolean)
+      .map((id) => document.getElementById(id)?.textContent);
+
+  it("a refused reason is the field's error: marked invalid, described, focused; the alert says to check the fields", async () => {
+    createCompensationChange.mockResolvedValue({ success: false, error: "Ese motivo no corresponde a este cambio. Elige otro de la lista.", field: "eventReason" });
+    await show("compensation");
+    field("baseSalary").value = "50000";
+    select("eventReason").value = "PROMOTION";
+    await send();
+    expect(region("alert")).toBe("Revisa los campos marcados.");
+    expect(select("eventReason").getAttribute("aria-invalid")).toBe("true");
+    expect(describedBy(select("eventReason"))).toEqual(["Ese motivo no corresponde a este cambio. Elige otro de la lista."]);
+    expect(document.activeElement).toBe(select("eventReason"));
+    expect(fullReload).not.toHaveBeenCalled();
+    // The error is the field's description, not part of its name: the <label> holds the label only.
+    expect(select("eventReason").labels?.[0]?.textContent).toBe("Motivo *");
+    // Picking another reason clears the error, as in the personal data form.
+    select("eventReason").value = "TRANSFER";
+    await act(async () => {
+      select("eventReason").dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(select("eventReason").hasAttribute("aria-invalid")).toBe(false);
+    expect(select("eventReason").hasAttribute("aria-describedby")).toBe(false);
+  });
+
+  it("an error of no field stays in the alert, and the reason is not marked", async () => {
+    createJobChange.mockResolvedValue({ success: false, error: "No se pudo guardar. Código: req-1" });
+    await show("job");
+    field("jobTitle").value = "Líder técnica";
+    select("eventReason").value = "PROMOTION";
+    await send();
+    expect(region("alert")).toBe("No se pudo guardar. Código: req-1");
+    expect(select("eventReason").hasAttribute("aria-invalid")).toBe(false);
+  });
+
+  it("an empty reason list says why, tied to the field; a list with reasons says nothing", async () => {
+    await show("job", { ...PICKLISTS, "event_reason:job": [] });
+    expect(select("eventReason").options).toHaveLength(1);
+    expect(describedBy(select("eventReason"))).toEqual([
+      "No hay motivos activos para este cambio en la fecha efectiva. Pide a quien administra los motivos del evento que active uno.",
+    ]);
+    await show("compensation");
+    expect(select("eventReason").hasAttribute("aria-describedby")).toBe(false);
   });
 });

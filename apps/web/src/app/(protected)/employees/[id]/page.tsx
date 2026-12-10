@@ -17,6 +17,7 @@ import { safeError } from "@/lib/errors/safe-error";
 import { firstError, queryErrorMessage } from "@/lib/errors/query-error";
 import { JOB_INFORMATION_SELECT, jobOrganization } from "@/lib/employees/job-information";
 import { getPicklistLabeler } from "@/lib/picklists/read";
+import { getEventReasonLabeler } from "@/lib/event-reasons/read";
 import { EC_PICKLIST_CODES, nationalityLabel } from "@/lib/picklists/form";
 import { picklistOf, type BoundColumn, type BoundTable } from "@/lib/picklists/bindings";
 import { z } from "zod";
@@ -101,6 +102,7 @@ export default async function EmployeeDetailPage({
     { data: compCurrent, error: compCurrentError },
     { data: compHistory, error: compHistoryError },
     picklists,
+    reasons,
   ] = await Promise.all([
     supabase
       .from("ec_personal_information")
@@ -137,6 +139,8 @@ export default async function EmployeeDetailPage({
       .order("start_date", { ascending: false }),
     // D65 (PR 4b): the labels of the stored codes, one read for every picklist field of the page.
     getPicklistLabeler(EC_PICKLIST_CODES),
+    // D66 (PR 5c): the reasons' labels (object «Motivo del evento»), whatever their status.
+    getEventReasonLabeler(),
   ]);
 
   // A stored code shows its label whatever its status; an unknown code (or one the read could not label) as it is.
@@ -145,6 +149,7 @@ export default async function EmployeeDetailPage({
   const coded = <T extends BoundTable>(table: T, column: BoundColumn<T>, code: string | null | undefined): string =>
     code ? label(picklistOf(table, column), code) : empty;
   const nationality = (code: string | null | undefined): string => (code ? nationalityLabel(label, code) : empty);
+  const reason = (code: string | null | undefined): string => (code ? reasons.label(code) : empty);
 
   let managerName: string = empty;
   let managerError: unknown = null;
@@ -180,7 +185,7 @@ export default async function EmployeeDetailPage({
   const personalHistoryRecords = (personalHistory ?? []).map((r) => ({
     id: r.id as string,
     ...historyPeriod(r.start_date as string, r.end_date as string | null),
-    eventReason: r.event_reason ? label("event_reason", r.event_reason as string) : null,
+    eventReason: r.event_reason ? reasons.label(r.event_reason as string) : null,
     fields: [
       { label: fields.firstName, value: `${r.first_name} ${r.last_name}` },
       { label: fields.phone, value: r.phone ?? empty },
@@ -197,7 +202,7 @@ export default async function EmployeeDetailPage({
     return {
       id: r.id as string,
       ...historyPeriod(r.start_date as string, r.end_date as string | null),
-      eventReason: r.event_reason ? label("event_reason", r.event_reason as string) : null,
+      eventReason: r.event_reason ? reasons.label(r.event_reason as string) : null,
       fields: [
         { label: fields.jobTitle, value: r.job_title ?? empty },
         { label: fields.position, value: rel(r.positions)?.title ?? empty },
@@ -214,7 +219,7 @@ export default async function EmployeeDetailPage({
   const compHistoryRecords = (compHistory ?? []).map((r) => ({
     id: r.id as string,
     ...historyPeriod(r.start_date as string, r.end_date as string | null),
-    eventReason: r.event_reason ? label("event_reason", r.event_reason as string) : null,
+    eventReason: r.event_reason ? reasons.label(r.event_reason as string) : null,
     fields: [
       { label: fields.baseSalary, value: fmtMoney(r.base_salary, r.currency) },
       { label: fields.currency, value: coded("ec_compensation", "currency", r.currency ?? "MXN") },
@@ -253,6 +258,7 @@ export default async function EmployeeDetailPage({
 
       {/* D45: the labels could not be read; the fields show their stored codes. */}
       {picklists.error && <LoadError message={picklists.error} />}
+      {reasons.error && <LoadError message={reasons.error} />}
 
       <section className="rounded-xl border border-line bg-surface p-6">
         <h2 className="mb-4 text-lg font-semibold text-fg">
@@ -339,7 +345,7 @@ export default async function EmployeeDetailPage({
               <Field label={fields.businessUnit} value={jobCurrentOrg?.businessUnit ?? empty} />
               <Field label={fields.legalEntity} value={jobCurrentOrg?.legalEntity ?? empty} />
               <Field label={fields.effectiveDate} value={formatDateOnly(jobCurrent.start_date)} />
-              <Field label={fields.reason} value={coded("ec_job_information", "event_reason", jobCurrent.event_reason)} />
+              <Field label={fields.reason} value={reason(jobCurrent.event_reason)} />
             </dl>
             <EmployeeHistory
               records={jobHistoryRecords}
@@ -378,7 +384,7 @@ export default async function EmployeeDetailPage({
                 />
                 <Field label={fields.payGroup} value={coded("ec_compensation", "pay_group", compCurrent.pay_group)} />
                 <Field label={fields.effectiveDate} value={formatDateOnly(compCurrent.start_date)} />
-                <Field label={fields.reason} value={coded("ec_compensation", "event_reason", compCurrent.event_reason)} />
+                <Field label={fields.reason} value={reason(compCurrent.event_reason)} />
               </dl>
               <EmployeeHistory
                 records={compHistoryRecords}

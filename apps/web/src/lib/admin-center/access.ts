@@ -7,7 +7,7 @@ import "server-only";
 import { canMany } from "@/lib/authz/can";
 import { getModuleFlags } from "@/lib/tenant/get-module-flags";
 import type { ModuleFlagKey } from "@/lib/tenant/module-flags";
-import { ADMIN_TOOLS, type AdminModule, type AdminTool } from "./tools";
+import { ADMIN_TOOLS, toolPermissions, type AdminModule, type AdminTool } from "./tools";
 
 /**
  * D64 (PR 3b): the tenant's flag each hub module follows, or null for a module
@@ -46,12 +46,9 @@ export async function activeAdminModules(tenantId: string): Promise<ReadonlySet<
  * action at a time; both calls read the same per-request permission context.
  */
 export async function usableAdminTools(userId: string, tenantId: string): Promise<AdminTool[]> {
+  const permissions = ADMIN_TOOLS.flatMap((tool) => toolPermissions(tool.permission));
   const keysFor = (action: "view" | "edit") => [
-    ...new Set(
-      ADMIN_TOOLS.filter((tool) => tool.permission.action === action || (action === "edit" && tool.permission.orEdit)).map(
-        (tool) => tool.permission.key,
-      ),
-    ),
+    ...new Set(permissions.filter((p) => p.action === action || (action === "edit" && p.orEdit)).map((p) => p.key)),
   ];
   const [view, edit, modules] = await Promise.all([
     canMany(userId, ["admin_center.access", ...keysFor("view")], "view"),
@@ -60,8 +57,11 @@ export async function usableAdminTools(userId: string, tenantId: string): Promis
   ]);
   if (!view.get("admin_center.access")?.allowed) return [];
   return ADMIN_TOOLS.filter((tool) => {
-    const { key, action, orEdit } = tool.permission;
-    const granted = (action === "view" ? view : edit).get(key)?.allowed === true || (orEdit === true && edit.get(key)?.allowed === true);
+    // D66 (PR 5c): any of the tool's permissions opens it.
+    const granted = toolPermissions(tool.permission).some(
+      ({ key, action, orEdit }) =>
+        (action === "view" ? view : edit).get(key)?.allowed === true || (orEdit === true && edit.get(key)?.allowed === true),
+    );
     return granted && modules.has(tool.module);
   });
 }

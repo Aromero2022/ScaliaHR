@@ -8,9 +8,10 @@ import { getCurrentUser } from "@/lib/auth/current-user";
 import { can } from "@/lib/authz/can";
 import { calendarDateIn } from "@/lib/format/dates";
 import { messages } from "@/lib/i18n/es-MX";
+import { mdfObjectAccess } from "@/lib/mdf/access";
 import { loadMdfForm, loadMdfInUse, loadMdfRecord } from "@/lib/mdf/admin-view";
 import { mdfObjectName } from "@/lib/mdf/labels";
-import { isMdfObjectCode, mdfObject } from "@/lib/mdf/registry";
+import { isMdfObjectCode } from "@/lib/mdf/registry";
 import { limitRead } from "@/lib/rate-limit";
 import { requireAuth } from "@/lib/supabase/claims";
 import { getTenantTimeZone } from "@/lib/tenant/get-tenant-time-zone";
@@ -25,16 +26,17 @@ const RecordId = z.guid();
 export default async function ManageDataRecordPage({ params }: { params: Promise<{ object: string; id: string }> }) {
   const { object, id } = await params;
   if (!isMdfObjectCode(object) || !RecordId.safeParse(id).success) notFound();
-  const o = mdfObject(object);
   // Its own guard (D41): the object's key from the registry, asked on the server, or a 404 (D62).
   const claims = await requireAuth();
   if (!claims.tenantId) redirect("/login");
   const bizUser = await getCurrentUser();
   if (!bizUser) redirect("/login");
-  const { allowed } = await can(bizUser.id, o.rbpKey, o.rbpAction);
-  if (!allowed) notFound();
+  // D66 (PR 5c): the object's key at view or edit reads its records; at edit (the registry's action) writes them.
+  // The Admin Center too, as the export route asks (every key of «Gestionar datos» requires it, safeguard 4).
+  const [center, access] = await Promise.all([can(bizUser.id, "admin_center.access", "view"), mdfObjectAccess(bizUser.id, object)]);
+  if (!center.allowed || !access.read) notFound();
   // Any session of the tenant reads the records (RLS); writing asks the key and AAL2 again, in the action and in RLS.
-  const canWrite = claims.aal === "aal2";
+  const canWrite = access.write && claims.aal === "aal2";
   // A new record starts today by default: the tenant's day, not the browser's nor UTC's (D42).
   const today = calendarDateIn((await getTenantTimeZone(claims.tenantId)).timeZone);
   const p = messages.mdf.page;
@@ -70,7 +72,12 @@ export default async function ManageDataRecordPage({ params }: { params: Promise
         <h1 className="mt-2 text-2xl font-bold text-fg">{name}</h1>
         <p className="mt-1 text-sm text-fg-muted">{mdfObjectName(object).one}</p>
       </div>
-      {!canWrite && <p className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{messages.mdf.errors.needsMfa}</p>}
+      {!canWrite && (
+        // The key at view only: MFA would not help, so the page says it is read-only (D66, PR 5c).
+        <p className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">
+          {access.write ? messages.mdf.errors.needsMfa : messages.mdf.page.viewOnly}
+        </p>
+      )}
       {error || !record || !form ? (
         <LoadError message={error ?? messages.mdf.errors.loadError} />
       ) : (

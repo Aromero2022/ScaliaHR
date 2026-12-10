@@ -20,7 +20,9 @@ const DEPARTMENTS = "/admin-center/manage-data/department";
 const RUN = Date.now().toString(36).toUpperCase();
 const HEADER = "code,label_es-MX,label_en-US,status,effective_start,effective_end,parent,legal_entity,business_unit,location,cost_center";
 
-async function signedIn(browser: Browser, account: "admin" | "empleada" = "admin") {
+// D66 (PR 5c): this suite's own administrator (E2E_SUITE_ADMINS in scripts/e2e-accounts.mjs), so its reads of
+// «Gestionar datos» (the organization's objects) never spend another suite's «api» bucket.
+async function signedIn(browser: Browser, account: "adminDatosOrg" | "empleada" = "adminDatosOrg") {
   const context = await browser.newContext({ storageState: storageStatePath(account) });
   const page = await context.newPage();
   const problems = watchPage(page);
@@ -69,9 +71,10 @@ test.describe.serial("Gestionar datos (D66, PR 5b)", () => {
       await page.waitForURL((u) => u.pathname === HUB, { timeout: 15_000 });
       await expect(page.getByRole("heading", { level: 1, name: "Gestionar datos" })).toBeVisible();
 
-      // The four objects, each with its count; open the departments with the keyboard.
+      // The five objects (PR 5c: «Motivos del evento» too), each with its count; open the departments with the keyboard.
       const objects = page.getByRole("list", { name: "Objetos" }).getByRole("link");
-      await expect(objects).toHaveCount(4);
+      await expect(objects).toHaveCount(5);
+      await expect(objects.filter({ hasText: "Motivos del evento" })).toContainText(/\d+ registros?/);
       await expect(objects.filter({ hasText: "Entidades legales" })).toContainText(/\d+ registros?/);
       await objects.filter({ hasText: "Departamentos" }).focus();
       await page.keyboard.press("Enter");

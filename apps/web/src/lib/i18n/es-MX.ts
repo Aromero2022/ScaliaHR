@@ -234,6 +234,7 @@ export const messages = {
       business_unit: { one: "Unidad de negocio", many: "Unidades de negocio" },
       location: { one: "Ubicación", many: "Ubicaciones" },
       department: { one: "Departamento", many: "Departamentos" },
+      event_reason: { one: "Motivo del evento", many: "Motivos del evento" },
     },
     // (object code, field code) → the field's label; typed by the registry, so a new field does not compile without one.
     fields: {
@@ -254,6 +255,7 @@ export const messages = {
         location: "Ubicación",
         cost_center: "Centro de costos",
       },
+      event_reason: { event: "Evento" },
     },
     fieldHints: {
       timezone: "Nombre IANA, por ejemplo America/Mexico_City.",
@@ -264,7 +266,7 @@ export const messages = {
       current: "Gestionar datos",
       heading: "Gestionar datos",
       subheading:
-        "Los registros de la estructura de la organización: entidades legales, unidades de negocio, ubicaciones y departamentos. Un registro no se borra: se desactiva o termina su vigencia. Su código no cambia.",
+        "Los registros de la estructura de la organización: entidades legales, unidades de negocio, ubicaciones y departamentos, y los motivos del evento de los cambios de un empleado. Un registro no se borra: se desactiva o termina su vigencia. Su código no cambia.",
       objectsLabel: "Objetos",
       recordsCount: (n: number) => (n === 1 ? "1 registro" : `${n} registros`),
       open: (name: string) => `Abrir ${name}`,
@@ -390,6 +392,9 @@ export const messages = {
       "mdf.parent_cycle": "Un departamento no puede depender de sí mismo ni de uno de sus subordinados.",
       "mdf.timezone_invalid": "No es una zona horaria IANA (por ejemplo America/Mexico_City).",
       "picklist.code_not_offered": "Ese valor no está activo o no es vigente en la fecha del registro.",
+      "ec.event_in_use":
+        "Un registro vigente usa este motivo y no admite ese evento: no se puede cambiar. Crea otro motivo con el evento nuevo.",
+      "event_reason.event_required": "Un motivo activo necesita su evento. Edítalo, elige el evento y después actívalo.",
     },
   },
   // D65 (PR 4b): the EC fields that read a picklist.
@@ -401,6 +406,15 @@ export const messages = {
     notOffered: "Ese valor no está disponible en la fecha efectiva. Elige otro de la lista.",
     notOfferedIn: (field: string) => `${field}: ese valor no está disponible en la fecha efectiva. Elige otro de la lista.`,
     invalidCode: "Elige un valor de la lista.",
+  },
+  // D66 (PR 5c): the reason of an EC change (object «Motivo del evento»), by the event of each form.
+  eventReasons: {
+    // The reason exists, but its event is not one this change records (another form's, or Phase 14's).
+    notForThisChange: "Ese motivo no corresponde a este cambio. Elige otro de la lista.",
+    // mdf.reference_not_valid on event_reason: inactive, or not valid on the record's date.
+    notCurrent: "Ese motivo no está activo o vigente en la fecha efectiva. Elige otro de la lista.",
+    // The form's list is empty: no active reason of its events is valid on the chosen date.
+    noneOffered: "No hay motivos activos para este cambio en la fecha efectiva. Pide a quien administra los motivos del evento que active uno.",
   },
   history: {
     show: (subject: string, count: number) => `Ver historial de ${subject} (${count} registros)`,
@@ -742,6 +756,9 @@ export const messages = {
       },
       validity: (start: string, end: string) => `${start} – ${end}`,
       systemNote: "Picklist del sistema: no se desactiva ni cambia su código, pero puedes cambiar etiquetas, orden y valores.",
+      // D66 (PR 5c): the closed list (ec_event) and the retired one (event_reason).
+      closedNote: "Picklist del sistema cerrada: sus valores los define el sistema. Puedes cambiar sus etiquetas, pero no agregar valores ni cambiar códigos.",
+      retiredNote: "Picklist del sistema inactiva: sus valores pasaron al objeto «Motivo del evento» de Gestionar datos. Se conserva solo para consulta.",
     },
     form: {
       code: "Código",
@@ -856,7 +873,10 @@ export const messages = {
       "picklist.value_in_use": "Un registro vigente usa este valor: no se puede desactivar. Termina su vigencia en su lugar.",
       // D65 (PR 4c): the same rule for a whole picklist (picklists_in_use_guard).
       picklistInUse: "Un registro vigente usa un valor de esta picklist: no se puede desactivar. Termina la vigencia de ese valor en su lugar.",
-      "picklist.system_active": "Una picklist del sistema no se desactiva.",
+      "picklist.system_active": "El estado de una picklist del sistema lo define la plataforma: no se activa ni se desactiva.",
+      // D66 (PR 5c): the guards that replaced the CHECK picklists_system_active.
+      "picklist.system_inactive": "Esta picklist del sistema está inactiva: se conserva solo para consulta y no se edita.",
+      "picklist.values_closed": "Esta picklist es cerrada: sus valores los define el sistema.",
     },
   },
   // D63 (Phase 11, PR 2b): «Ver permisos de usuario», as SuccessFactors' View User Permission.
@@ -1103,6 +1123,7 @@ export const messages = {
       "arco.manage": { view: "Atender solicitudes ARCO" },
       "ec.manage_compensation": { edit: "Editar la compensación" },
       "ec.manage_employees": { view: "Ver expedientes de empleados", edit: "Editar expedientes de empleados" },
+      "ec.manage_event_reasons": { view: "Ver los motivos del evento", edit: "Editar los motivos del evento" },
       "ec.manage_org_structure": { edit: "Administrar la estructura organizacional" },
       "ec.manage_positions": { edit: "Administrar puestos" },
       "ec.view_compensation": { view: "Ver la compensación" },

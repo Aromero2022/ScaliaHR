@@ -5,7 +5,21 @@ import { appendFileSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 
-export type AccountKey = "empleada" | "admin" | "adminSinFactor" | "aprobador" | "delegada" | "jefe";
+export type AccountKey =
+  | "empleada"
+  | "admin"
+  | "adminSinFactor"
+  | "aprobador"
+  | "delegada"
+  | "jefe"
+  | SuiteAdminKey;
+/**
+ * D66 (PR 5c): the administrator of each suite that reads «Gestionar datos» or the Picklist Center, as
+ * E2E_SUITE_ADMINS in scripts/e2e-accounts.mjs names them (__tests__/scripts/e2e-suite-admins.test.ts checks
+ * that both lists agree). login.setup.ts signs each one in.
+ */
+export const SUITE_ADMIN_KEYS = ["adminMotivos", "adminDatosOrg", "adminPicklists", "adminLector", "adminCamposPicklist"] as const;
+export type SuiteAdminKey = (typeof SUITE_ADMIN_KEYS)[number];
 type Account = { email: string; userId: string; totp?: { secret: string } };
 /** D46: what the e2e saves on demo data (scripts/e2e-accounts.mjs undoes it after the run). */
 /** reason: the e2e event_reason value's es-MX label; reasonCode: its code (D65, PR 4b). */

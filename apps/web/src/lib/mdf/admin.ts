@@ -79,6 +79,8 @@ const GUARD_CODES = [
   "mdf.parent_cycle",
   "mdf.timezone_invalid",
   "picklist.code_not_offered",
+  // D66 (PR 5c): a reason that a current EC record stores keeps an event that record's table records.
+  "ec.event_in_use",
   // A frozen code or label key: the app never sends these, so they mean a bug or a forged call (a failed save, logged with the code).
   "mdf.identity_frozen",
   "mdf.label_identity_frozen",
@@ -124,6 +126,8 @@ async function mdfError(event: string, object: MdfObjectCode, error: unknown): P
         return refused(logged, t["mdf.parent_cycle"], "fields.parent");
       case "mdf.timezone_invalid":
         return refused(logged, t["mdf.timezone_invalid"], fieldOf(object, guard.detail || "timezone"));
+      case "ec.event_in_use":
+        return refused(logged, t["ec.event_in_use"], fieldOf(object, "event"));
       default:
         return refused(logged, t.saveError);
     }
@@ -132,6 +136,10 @@ async function mdfError(event: string, object: MdfObjectCode, error: unknown): P
   // The code is unique in the tenant (<table>_tenant_code_key).
   if (state === "23505") return refused(`${event}.${state}`, t.duplicateCode, "code");
   if (state === "23514" && /_validity_check/.test(errorText(error))) return refused(`${event}.${state}`, t.invalidWindow, "effectiveEnd");
+  // D66 (PR 5c): an active reason names its event (event_reasons_event_required); the form leaves the event optional,
+  // since an inactive reason may have none (the legacy ones), so the database says so, on the event field.
+  if (state === "23514" && /event_reasons_event_required/.test(errorText(error)))
+    return refused(`${event}.${state}`, t["event_reason.event_required"], fieldOf(object, "event"));
   // Another CHECK (a length, a name): zod checks the same bounds, so this is a bug or a forged call.
   if (state === "23514") return refused(`${event}.${state}`, t.invalidInput);
   // A referenced record that is not there (another tenant's id, or gone).

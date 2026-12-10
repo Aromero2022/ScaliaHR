@@ -29,10 +29,10 @@ vi.mock("@/lib/authz/can", () => ({
     state.asked.push(grantKey(key, action));
     return { allowed: state.perms.has(grantKey(key, action)) };
   }),
-  canMany: vi.fn(
-    async (_user: string, keys: string[], action: string) =>
-      new Map(keys.map((key) => [key, { allowed: state.perms.has(grantKey(key, action)) }])),
-  ),
+  canMany: vi.fn(async (_user: string, keys: string[], action: string) => {
+    state.asked.push(...keys.map((key) => grantKey(key, action)));
+    return new Map(keys.map((key) => [key, { allowed: state.perms.has(grantKey(key, action)) }]));
+  }),
 }));
 // D64: every module on, so the hub's modules are all active.
 vi.mock("@/lib/tenant/get-module-flags", async () => {
@@ -180,6 +180,27 @@ describe("usableAdminTools (D62)", () => {
     state.perms.delete(grantKey("admin.manage_modules", "edit"));
     expect(await usableAdminTools("user-1", "tenant-1")).toEqual([]);
     expect(await open("modules")).toMatch(/^blocked/);
+  });
+
+  it("D66 (PR 5c): opens «Gestionar datos» with ec.manage_event_reasons alone, at view or edit, and lists that object only", async () => {
+    for (const action of ["view", "edit"]) {
+      state.perms = new Set([grantKey("admin_center.access", "view"), grantKey("ec.manage_event_reasons", action)]);
+      expect((await usableAdminTools("user-1", "tenant-1")).map((tool) => tool.id)).toEqual(["manage-data"]);
+      const Page = (await PAGES["manage-data"]()).default as Guarded;
+      const html = renderToStaticMarkup((await Page({})) as React.ReactElement);
+      expect(html).toContain('href="/admin-center/manage-data/event_reason"');
+      expect(html).not.toContain('href="/admin-center/manage-data/department"');
+    }
+    // The organization's key alone lists the four organization objects, never the reasons.
+    state.perms = new Set([grantKey("admin_center.access", "view"), grantKey("ec.manage_org_structure", "edit")]);
+    const Page = (await PAGES["manage-data"]()).default as Guarded;
+    const html = renderToStaticMarkup((await Page({})) as React.ReactElement);
+    expect(html).toContain('href="/admin-center/manage-data/department"');
+    expect(html).not.toContain('href="/admin-center/manage-data/event_reason"');
+    // Neither key: no tool and no page.
+    state.perms = new Set([grantKey("admin_center.access", "view")]);
+    expect(await usableAdminTools("user-1", "tenant-1")).toEqual([]);
+    expect(await open("manage-data")).toMatch(/^blocked/);
   });
 
   it("lists only ARCO for a person with only arco.manage", async () => {

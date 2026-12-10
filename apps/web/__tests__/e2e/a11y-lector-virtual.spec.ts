@@ -18,6 +18,9 @@ import { artifactsDir, storageStatePath } from "./support/env";
 import { openProtected, watchPage } from "./support/pages";
 import { installVirtualReader, VirtualReader, watchOrder } from "./support/virtual-reader";
 
+// D66 (PR 5c): this walk's own administrator (E2E_SUITE_ADMINS in scripts/e2e-accounts.mjs), so its reads of
+// «Gestionar datos» and the Picklist Center never spend another suite's «api» bucket.
+const SUITE_ADMIN = "adminLector";
 const APPROVED = "Aprobaste la solicitud.";
 const REJECTED = "Rechazaste la solicitud.";
 /** A capture of what the walk reached, for the pull request's before and after (Phase 11, PR 0). */
@@ -173,7 +176,7 @@ test.describe("lector virtual: navegación única", () => {
 });
 
 test.describe("lector virtual: empleados", () => {
-  test.use({ storageState: async ({}, provide) => provide(storageStatePath("admin")) });
+  test.use({ storageState: async ({}, provide) => provide(storageStatePath(SUITE_ADMIN)) });
 
   test("/employees: tabla, paginación y búsqueda", async ({ page }) => {
     await walk(page, "empleados", "/employees", 1280, async (reader) => {
@@ -223,7 +226,7 @@ test.describe("lector virtual: empleados", () => {
 
 // Phase 11, PR 1 (D62): the Admin Center's hub and its «Buscar herramientas», an ARIA 1.2 combobox.
 test.describe("lector virtual: administración", () => {
-  test.use({ storageState: async ({}, provide) => provide(storageStatePath("admin")) });
+  test.use({ storageState: async ({}, provide) => provide(storageStatePath(SUITE_ADMIN)) });
 
   test("/admin-center: el hub, su buscador y sus botones de favorito", async ({ page }) => {
     const search = page.getByRole("main").getByRole("combobox", { name: "Buscar herramientas" });
@@ -549,6 +552,43 @@ test.describe("lector virtual: administración", () => {
       await shot(page, "gestionar-datos-en-uso");
       expect(await reader.press("Escape")).toContain("button, Desactivar");
       await expect(off).toBeFocused();
+    });
+  });
+
+  test("/admin-center/manage-data/event_reason: los motivos, uno de legado inactivo y uno del sistema con su evento (D66, PR 5c)", async ({ page }) => {
+    const main = page.getByRole("main");
+    await walk(page, "motivos-del-evento", "/admin-center/manage-data/event_reason", 1280, async (reader) => {
+      expect(await reader.perform("moveToNextMain", "siguiente región: principal")).toEqual(["main"]);
+      expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Motivos del evento, level 1"]);
+      expect(await reader.nextUntil(/^searchbox, Buscar por código o nombre/)).toMatch(/^searchbox, Buscar por código o nombre/);
+      expect(await reader.nextUntil(/^combobox, Estado/)).toMatch(/^combobox, Estado/);
+      expect(await reader.nextUntil(/^button, Crear motivo del evento/)).toBe("button, Crear motivo del evento");
+      expect(await reader.nextUntil(/^table, Motivos del evento/)).toMatch(/^table, Motivos del evento/);
+      // A legacy text came over inactive (decision 9): its code and its state, in words.
+      expect(await reader.nextUntil(/^link, Abrir Hire$/)).toBe("link, Abrir Hire");
+      const legacy = reader.mark();
+      await reader.nextUntil(/^link, Abrir /);
+      expect(reader.saidSince(legacy).join(" | ")).toMatch(/Hire.*Inactivo/);
+
+      // A system reason: its record says its code, its state and its event (decision 8: ANNUAL_REVIEW → «Cambio de sueldo»).
+      await reader.start("/admin-center/manage-data/event_reason");
+      await main.getByRole("link", { name: "Abrir Revisión anual" }).focus();
+      await reader.take("foco en Abrir Revisión anual");
+      await reader.follow(async () => {
+        await expect(page.locator("main h1")).toHaveText("Revisión anual");
+      });
+      // The reason's id comes from the migration, so it changes with every reset: the transcript names the record by its code.
+      expect(new URL(page.url()).pathname).toMatch(/^\/admin-center\/manage-data\/event_reason\/[0-9a-f-]{36}$/);
+      await reader.start("/admin-center/manage-data/event_reason/<id de ANNUAL_REVIEW>");
+      expect(await reader.perform("moveToNextMain", "siguiente región: principal")).toEqual(["main"]);
+      expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Revisión anual, level 1"]);
+      expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Datos del registro, level 2"]);
+      const data = reader.mark();
+      expect(await reader.nextUntil(/^button, Editar/)).toBe("button, Editar");
+      expect(reader.saidSince(data).join(" | ")).toMatch(/Código.*ANNUAL_REVIEW.*Estado.*Activo.*Evento.*Cambio de sueldo/);
+      expect(await reader.nextUntil(/^button, Terminar vigencia/)).toBe("button, Terminar vigencia");
+      expect(await reader.nextUntil(/^button, Desactivar/)).toBe("button, Desactivar");
+      await shot(page, "motivos-del-evento-registro");
     });
   });
 

@@ -49,6 +49,7 @@ const picklist = (values: PicklistValueRow[]): PicklistRow => ({
   code: "test_country",
   status: "active",
   isSystem: false,
+  valuesClosed: false,
   parentPicklistId: null,
   labels: { "es-MX": "País de prueba" },
   values,
@@ -270,5 +271,40 @@ describe("PicklistDetail: a value in use is not deactivated (D65, decision 12)",
     await press("Desactivar Valor 1");
     expect(dialogText()).toContain(dd.inUseUnknown);
     expect(button("Desactivar valor").disabled).toBe(false);
+  });
+});
+
+describe("a closed or retired system picklist (D66, PR 5c)", () => {
+  const texts = () => [...container.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim());
+  async function renderWith(overrides: Partial<PicklistRow>) {
+    // A new root: the component keeps the picklist it was first given in its state.
+    act(() => root.unmount());
+    root = createRoot(container);
+    await act(() =>
+      root.render(
+        createElement(PicklistDetail, {
+          initialPicklist: { ...picklist([value(1, { isLocked: true })]), isSystem: true, ...overrides },
+          initialParent: null,
+          canEdit: true,
+          today: "2026-12-08",
+          inUseIds: [],
+        }),
+      ),
+    );
+  }
+
+  it("a closed list (ec_event) takes no new value, says why, and its labels stay editable", async () => {
+    await renderWith({ code: "ec_event", valuesClosed: true });
+    expect(texts()).not.toContain(messages.picklistsPage.detail.addValue);
+    expect(texts()).toContain(messages.picklistsPage.detail.edit);
+    expect(container.textContent).toContain(messages.picklistsPage.detail.closedNote);
+  });
+
+  it("an inactive system list (event_reason) is read-only and points to «Motivo del evento»", async () => {
+    await renderWith({ code: "event_reason", status: "inactive" });
+    expect(texts()).not.toContain(messages.picklistsPage.detail.addValue);
+    expect(texts()).not.toContain(messages.picklistsPage.detail.edit);
+    expect(container.querySelector("#picklist-value-status-" + value(1).id)).toBeNull();
+    expect(container.textContent).toContain(messages.picklistsPage.detail.retiredNote);
   });
 });

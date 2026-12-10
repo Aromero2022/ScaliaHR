@@ -78,8 +78,8 @@ afterAll(async () => {
 });
 
 describe("the foundation contract, for every foundation object (D66, PR 5b; the catalog test)", () => {
-  it("lists the four organization objects", () => {
-    expect(objects.map((o) => o.code)).toEqual(["legal_entity", "business_unit", "location", "department"]);
+  it("lists the four organization objects and, from PR 5c, the event reasons", () => {
+    expect(objects.map((o) => o.code)).toEqual(["legal_entity", "business_unit", "location", "department", "event_reason"]);
   });
 
   it("the record table: code NOT NULL and unique per tenant, UNIQUE (tenant_id, id), status, a validity window", async () => {

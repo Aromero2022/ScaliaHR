@@ -32,6 +32,8 @@ export interface PicklistRow {
   code: string;
   status: PicklistStatus;
   isSystem: boolean;
+  /** D66 (PR 5c): a closed list's values are the platform's (ec_event): the tenant relabels them, never adds one. */
+  valuesClosed: boolean;
   parentPicklistId: string | null;
   labels: Labels;
   values: PicklistValueRow[];

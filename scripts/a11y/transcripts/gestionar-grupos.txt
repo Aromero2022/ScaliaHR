@@ -21,7 +21,7 @@
 » siguiente elemento
   listitem, level 1, position 1, set size 3
 » siguiente elemento
-  button, All Administrators Estático Users with HR admin access 3 miembros, not expanded
+  button, All Administrators Estático Users with HR admin access 8 miembros, not expanded
 » siguiente elemento
   All Administrators
 » siguiente elemento
@@ -29,9 +29,9 @@
 » siguiente elemento
   Users with HR admin access
 » siguiente elemento
-  3 miembros
+  8 miembros
 » siguiente elemento
-  end of button, All Administrators Estático Users with HR admin access 3 miembros, not expanded
+  end of button, All Administrators Estático Users with HR admin access 8 miembros, not expanded
 » siguiente elemento
   end of listitem, level 1, position 1, set size 3
 » siguiente elemento

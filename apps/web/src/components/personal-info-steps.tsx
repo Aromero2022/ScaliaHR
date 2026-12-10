@@ -9,6 +9,7 @@ import { useMotionOn } from "@/components/ui/motion";
 import { messages } from "@/lib/i18n/es-MX";
 import { fullReload } from "@/lib/navigation/full-reload";
 import { picklistOf } from "@/lib/picklists/bindings";
+import { reasonsKey } from "@/lib/event-reasons/forms";
 import { choicesOn, type CurrentCode, type FormPicklists } from "@/lib/picklists/form";
 import {
   PERSONAL_INFO_STEPS,
@@ -192,27 +193,32 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
   );
 
   // A list of the Picklist Center, offering the values valid on the effective date. Labels are React text only.
-  const list = (name: PersonalInfoField, label: string, picklist: string, selected: CurrentCode | undefined, extra: { required?: boolean; defaultCode?: string } = {}) => (
-    <SelectField
-      key={name}
-      name={name}
-      label={label}
-      error={errors[name]}
-      required={extra.required}
-      defaultValue={selected?.code ?? extra.defaultCode ?? ""}
-      onChange={(e) => {
-        const code = e.target.value;
-        setChosen((prev) => ({ ...prev, [name]: code }));
-      }}
-    >
-      <option value="">{pf.choose}</option>
-      {choicesOn(picklists[picklist], date, selected, chosen[name]).map((choice) => (
-        <option key={choice.code} value={choice.code}>
-          {choice.label}
-        </option>
-      ))}
-    </SelectField>
-  );
+  const list = (name: PersonalInfoField, label: string, picklist: string, selected: CurrentCode | undefined, extra: { required?: boolean; defaultCode?: string } = {}) => {
+    const choices = choicesOn(picklists[picklist], date, selected, chosen[name]);
+    return (
+      <SelectField
+        key={name}
+        name={name}
+        label={label}
+        // D66 (PR 5c): an empty reason list cannot be sent; the field says why.
+        hint={name === "eventReason" && choices.length === 0 ? messages.eventReasons.noneOffered : undefined}
+        error={errors[name]}
+        required={extra.required}
+        defaultValue={selected?.code ?? extra.defaultCode ?? ""}
+        onChange={(e) => {
+          const code = e.target.value;
+          setChosen((prev) => ({ ...prev, [name]: code }));
+        }}
+      >
+        <option value="">{pf.choose}</option>
+        {choices.map((choice) => (
+          <option key={choice.code} value={choice.code}>
+            {choice.label}
+          </option>
+        ))}
+      </SelectField>
+    );
+  };
 
   const fields: Record<PersonalInfoField, () => ReactNode> = {
     startDate: () => (
@@ -245,7 +251,7 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
     state: () => field("state", f.state, { defaultValue: current?.state }),
     postalCode: () => field("postalCode", f.postalCode, { defaultValue: current?.postalCode }),
     country: () => list("country", f.country, picklistOf("ec_personal_information", "country"), currentCodes.country, { required: true, defaultCode: "MX" }),
-    eventReason: () => list("eventReason", f.reason, picklistOf("ec_personal_information", "event_reason"), undefined, { required: true }),
+    eventReason: () => list("eventReason", f.reason, reasonsKey("personal"), undefined, { required: true }),
   };
 
   return (

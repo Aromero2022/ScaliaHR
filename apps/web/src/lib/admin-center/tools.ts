@@ -47,6 +47,18 @@ export interface AdminToolPermission {
    * it), for a key whose seeded roles hold edit only (admin.manage_modules).
    */
   orEdit?: true;
+  /**
+   * D66 (PR 5c): other permissions that open the tool as well, each on its
+   * own (any one is enough): «Gestionar datos» lists each object to whoever
+   * holds that object's key.
+   */
+  alternatives?: readonly Omit<AdminToolPermission, "alternatives">[];
+}
+
+/** Every permission that opens a tool: its own, then its alternatives (D66, PR 5c). */
+export function toolPermissions(permission: AdminToolPermission): Omit<AdminToolPermission, "alternatives">[] {
+  const { alternatives = [], ...own } = permission;
+  return [own, ...alternatives];
 }
 
 export interface AdminTool {
@@ -83,7 +95,12 @@ export const ADMIN_TOOLS: readonly AdminTool[] = [
   tool("picklists", "plataforma", "platform", "/admin-center/picklists", { key: "admin.manage_picklists", action: "view", orEdit: true }),
   // D66 (PR 5b): the organization's foundation objects. The tool is the platform's (its configuration stays editable with
   // the EC module off, D66 question 21); the database refuses writes to the records while the module is off.
-  tool("manage-data", "plataforma", "platform", "/admin-center/manage-data", { key: "ec.manage_org_structure", action: "edit" }),
+  // PR 5c: the event reasons have their own key; it opens the tool too, which then lists that object only.
+  tool("manage-data", "plataforma", "platform", "/admin-center/manage-data", {
+    key: "ec.manage_org_structure",
+    action: "edit",
+    alternatives: [{ key: "ec.manage_event_reasons", action: "view", orEdit: true }],
+  }),
   tool("manage-roles", "seguridad", "platform", "/admin-center/manage-roles", { key: "admin.manage_roles", action: "edit" }),
   tool("manage-groups", "seguridad", "platform", "/admin-center/manage-groups", { key: "admin.manage_permission_groups", action: "edit" }),
   tool("user-permissions", "seguridad", "platform", "/admin-center/user-permissions", {

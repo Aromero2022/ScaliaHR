@@ -12621,6 +12621,192 @@ tools.
   page of the tool, and the heading keeps the old name after a rename
   until the page is read again.
 
+### Implementation (Phase 11 PR 5c, 2026-12-09)
+
+PR 5c moves the reasons of EC's changes from the system picklist
+`event_reason` to the foundation object «Motivo del evento»
+(`event_reason`), on 5b's contract, with «Evento» (`ec_event`) as a system
+picklist with closed values, the events each EC table accepts checked in
+the database, and the forms that offer the reasons by event. No code an
+EC record stores changes, and nothing is deleted.
+
+**What the accepted decisions changed in section (c).** Section (c) above
+is the proposal and stays as it was written; where it differs, decisions
+8 to 11 and 20 («Accepted by the user on 2026-12-09») are what was built:
+
+- `ec_event` has eight values, not six: PROMOTION «Promoción» and TRANSFER
+  «Transferencia» are their own events (decision 9). The system reasons
+  PROMOTION and TRANSFER map to them, not to JOB_CHANGE; ANNUAL_REVIEW is
+  a PAY_CHANGE.
+- The events per table are decision 10's lists (`ec_job_information`:
+  HIRE, REHIRE, JOB_CHANGE, PROMOTION, TRANSFER, DATA_CHANGE and
+  TERMINATION; `ec_compensation`: HIRE, REHIRE, PAY_CHANGE, PROMOTION,
+  JOB_CHANGE and DATA_CHANGE; `ec_personal_information`: HIRE, REHIRE and
+  DATA_CHANGE), and so are the forms' (job change: JOB_CHANGE, PROMOTION,
+  TRANSFER and DATA_CHANGE; pay: PAY_CHANGE, PROMOTION, JOB_CHANGE and
+  DATA_CHANGE; personal data: DATA_CHANGE).
+- `workflow_code` is not on the reason: it arrives with 5f (decision 11).
+- The reasons keep no display order: the object lists them by code, as
+  every foundation object. The order of the picklist's values stays on
+  the inactive picklist.
+
+**Migrations** (each passes `supabase db reset`):
+
+- `20261216000100_d66_event_reasons_key.sql`: the key
+  `ec.manage_event_reasons` (view and edit, category admin, module `ec`,
+  `requires_admin_center`, so it counts in RBP's safeguard 4). Writing a
+  reason asks edit (the `rbp_insert` and `rbp_update` policies); listing
+  the reasons in use asks view or edit. Nobody loses access: every live
+  role that holds `admin.manage_picklists`, who wrote the reasons until
+  now, receives the new key at the same level in the same migration, and
+  `createTenant` and `seed.sql` seed it the same way. Those roles already
+  hold `admin_center.access`; the migration's last check proves it.
+- `20261216000200_d66_ec_event_picklist.sql`: `picklists.values_closed`,
+  set only by the platform and never changed: only the platform adds a
+  value to such a list (`picklist_values_guard`). `ec_event` is a system
+  picklist with the eight values, each locked (`is_locked`: its status
+  and validity are the platform's) and with a code that never changes
+  (`picklist.value_identity_frozen`): the tenant relabels them, and
+  cannot add, delete or recode one. The CHECK `picklists_system_active`
+  gives way to a guard: only the platform changes a system picklist's
+  status (`picklist.system_status_platform_only`, 42501), and nobody but
+  the platform writes the values or labels of a system picklist the
+  platform turned off. `picklists_system_lists()` and
+  `picklists_seed_system()` include `ec_event` and no longer create
+  `event_reason` for a new tenant.
+- `20261216000300_d66_event_reasons_object.sql`: `event_reasons` and
+  `event_reason_labels` on 5b's contract: an immutable code, the es-MX
+  name mirrored in `name` and an optional en-US label, `event` (a value of
+  `ec_event`, bound in `picklist_field_bindings()`), `status` and the
+  validity window. An active reason names its event
+  (`event_reasons_event_required`); an inactive one may have none. The
+  code keeps the rule of a picklist value's code (1 to 128 characters,
+  not blank, no control characters), not 5b's 64, because the codes EC
+  already stores came from the picklist; a reason created in the app
+  follows 5b's zod format. ENABLE + FORCE RLS on both tables; every member
+  of the tenant reads them (the profile's history needs the labels);
+  INSERT and UPDATE by column only for `prisma_app` (UPDATE of `event`,
+  `status` and the window; of `label` in the labels), with the key at
+  edit and AAL2; no DELETE for any role (RESTRICTIVE `USING (false)`).
+  The registry lists the object (`ec`, `ec.manage_event_reasons` edit,
+  transportable).
+- `20261216000400_d66_event_reason_bindings.sql`: a binding of
+  `picklist_field_bindings()` now names its target: a picklist
+  (`target_kind` `picklist`) or the records of a foundation object
+  (`object`). The three `event_reason` columns of EC bind to the object,
+  with no legacy picklist. `picklist_codes_check()` checks a new or
+  changed reason against a reason of the tenant active and valid on the
+  record's `start_date`, read `FOR SHARE` as `mdf_reference_valid`
+  (23514 `mdf.reference_not_valid`, DETAIL the column, HINT the object),
+  whose event the table records (`ec_event_reason_events()`; 23514
+  `ec.event_not_allowed`, HINT the event). An unchanged code is never
+  checked again, as D65 decided. The in-use rule follows the binding: a
+  reason a current EC record stores is not deactivated
+  (`mdf.record_in_use`); its validity can still end. Beyond section (c):
+  the event of a reason in use cannot change to one that a table where
+  it is in use does not record (`event_reasons_event_guard`, 23514
+  `ec.event_in_use`, DETAIL the table, HINT the new event), since that
+  would leave a current record with a reason its table refuses; a change
+  between events the table records passes. `ec_event_reason_events()`
+  and the guard have no EXECUTE for any role: only the SECURITY DEFINER
+  triggers read them.
+- `20261216000500_d66_event_reasons_migration.sql`, once per tenant
+  (`event_reasons_migrate_tenant`, the platform's): every value of the
+  `event_reason` picklist becomes a reason with the same code, labels
+  and validity; the seven system values take their event and keep their
+  status; legacy texts and the tenant's own values come over inactive and
+  without an event; the system reasons the tenant lacks are added; any
+  code an EC record stores that is still not a reason becomes an inactive
+  reason named by its code. One platform entry in `audit_logs` per tenant
+  lists what moved, the values that were active and came over inactive
+  (`deactivated_codes`) and the system values that were not active
+  (`system_inactive_codes`). Then the picklist turns off, as a system
+  picklist (decision 20). The migration ends by checking that every
+  stored EC code is a reason and that every system reason has its event.
+
+**App:**
+
+- `lib/event-reasons/forms.ts`: the eight events and the events each form
+  offers; `lib/event-reasons/read.ts`: per request, as every reader of
+  configuration (D64's option A), one read of the reasons the forms offer
+  (active, of a form's event; each form keeps those valid on its
+  effective date) and one of every reason's label for the profile's
+  history, which keeps showing a reason that is no longer offered. A read
+  that reaches 1,000 rows is an error, never a silent cut.
+- `employees/[id]/actions.ts`: the job, pay and personal data changes
+  refuse a reason outside the form's events before writing (the
+  database checks the table's events); a refusal lands on the «Motivo»
+  field, which takes the focus. An empty list says why and who can fix
+  it.
+- «Gestionar datos» lists «Motivos del evento» from the registry, with no
+  screen code of its own: the list, the record, create, edit, end
+  validity, activate and deactivate (the in-use Dialog), the CSV (the
+  `event` column by code) and the export. The hub tool opens for
+  `ec.manage_event_reasons` too (an alternative permission of the tool),
+  and then lists that object only: each page and the export ask
+  `admin_center.access` and the object's own key (`lib/mdf/access.ts`). A holder at view reads and is
+  told so; the actions ask edit and AAL2.
+- The Picklist Center shows the inactive `event_reason` picklist as read
+  only, saying its values moved to the object. `createTenant` seeds the
+  system reasons (`event_reasons_seed_system`) in its transaction.
+
+**Tests against the local database:** `event-reasons.test.ts` (two
+tenants; an employee without the key; a session without AAL2; a reason
+whose event the table does not record, on each table, only when the code
+is new or changed; the stored EC rows identical before and after; legacy
+and tenant reasons inactive and without an event; `ec_event` closed; the
+in-use rule on the three tables, per tenant, with a superseded record
+that does not count; the event guard; the key's backfill, with nobody
+losing access; the migration's audit; the TypeScript lists against
+`ec_event` and `ec_event_reason_events()`; the platform-only functions);
+`mdf-actions.test.ts` with the reasons (the event guard, and an active
+reason without an event, both on the «Evento» field); `mdf-csv.test.ts`
+(the `event` column, the export with each system reason's event, an
+event that is no value of `ec_event`, two tenants, a role without the
+key); `picklist-fields`,
+`picklist-bindings`, `picklists-db`, `rbp-permission-catalog`,
+`rbp-safeguards` and `create-tenant` updated. The 5a test of
+`information_schema` stays green with no new exception for
+`authenticated` or `anon`.
+
+**Unit and e2e:** `__tests__/event-reasons/read.test.ts`, the action
+modal's and the personal data steps' reason field; `admin-event-reasons
+.spec.ts` (the administrator opens the object, sees the system reasons
+and the legacy ones inactive, creates a reason of «Cambio de sueldo»,
+the forms offer it only in the pay change, a pay change puts it in use
+and its Dialog then refuses the deactivation, the CSV export, the
+employee kept out; with the keyboard, axe and the screenshots at 360, 768
+and 1280 px in light and dark); the virtual reader's walk of «Motivos del
+evento» (`scripts/a11y/transcripts/motivos-del-evento.txt`).
+
+**Observations, out of this PR's scope:**
+
+- The forms' event lists are the app's; the database checks each table's
+  wider list, so a direct writer with the key could store a HIRE reason
+  in a job record today. Phase 14 brings HIRE, REHIRE and TERMINATION's
+  forms, and the lists stay as decision 10 wrote them.
+- The Server Actions read a reason before writing it to say which field
+  is wrong; that read is not atomic with the write, and the database's
+  check (`FOR SHARE`) remains the guard.
+- «Gestionar datos» does not yet mark the inactive reasons without an
+  event, which section (c) proposed: their status says «Inactivo», and
+  activating one without an event is refused with its own text
+  (`event_reasons_event_required` → «Un motivo activo necesita su
+  evento…», on the «Evento» field of the form, or in the record's alert
+  when activated). The mark goes with «Configurar objetos» (5e).
+- Stage 3 review (2026-12-09), kept as observations: the guard's dynamic
+  EXECUTE per binding, `FOR SHARE` under bulk writes and the lack of an
+  index on the three `event_reason` columns are measured with the
+  phase's performance pass (D56); the reasons' code length (128 against
+  5b's 64) is intentional, as above.
+- Stage 3 review, round 2 (2026-12-09), on the fixes: the event guard
+  holds for the platform too (it protects stored records, unlike the
+  write-time check, which skips the platform), and it counts a future
+  record as current, the conservative side; the reasons' read fails at
+  1,000 rows, so a tenant that reaches it needs paging (Phase 14, with the
+  forms of HIRE, REHIRE and TERMINATION); a failed read of the labels
+  shows the stored codes next to the error.
+
 ## Known Risk — `users` and the Foundation Catalogs Writable by Any Member of the Tenant
 
 **Status:** resolved by Phase 11 PR 5a (2026-12-09; D66, «Implementation

@@ -162,6 +162,8 @@ export class TestWorld {
     await setModules(this.db, id, { pmgm: true, tih: true });
     // D65 (PR 4b): the system picklists, as createTenant seeds them.
     await this.db.query(`SELECT public.picklists_seed_system($1)`, [id]);
+    // D66 (PR 5c): the system event reasons, as createTenant seeds them.
+    await this.db.query(`SELECT public.event_reasons_seed_system($1)`, [id]);
 
     const users = {} as Record<Role, Omit<TestUser, "token" | "client">>;
     for (const role of ["admin", "manager", "employee"] as const) {
@@ -227,6 +229,7 @@ export class TestWorld {
               ($1, $2, 'admin.manage_tenant', 'edit'),
               ($1, $2, 'admin.manage_modules', 'edit'),
               ($1, $2, 'admin.manage_picklists', 'edit'),
+              ($1, $2, 'ec.manage_event_reasons', 'edit'),
               ($1, $2, 'ec.manage_employees', 'view'),
               ($1, $2, 'ec.manage_employees', 'edit'),
               ($1, $2, 'ec.view_compensation', 'view'),

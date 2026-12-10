@@ -5,7 +5,7 @@ import pg from "pg";
 import { integrationEnv } from "./helpers/env";
 import { readBindings, renderBindings } from "../../../../scripts/gen-picklist-bindings.mjs";
 import { PICKLIST_FIELD_BINDINGS } from "@/lib/picklists/bindings.generated";
-import { EC_PICKLIST_CODES, ecFieldOfColumn, legacyPicklistOf, picklistOf } from "@/lib/picklists/bindings";
+import { EC_PICKLIST_CODES, ecFieldOfColumn, legacyPicklistOf, objectOf, picklistOf } from "@/lib/picklists/bindings";
 
 /**
  * D65 (Phase 11, PR 4c, point 4c): the field → picklist mapping has one
@@ -42,9 +42,22 @@ describe("picklist field bindings: one source (D65, PR 4c)", () => {
     expect(ecFieldOfColumn("marital_status")).toBe("maritalStatus");
     expect(ecFieldOfColumn("job_title")).toBeNull();
     // Every list the EC forms load is a picklist (or the legacy list) of some EC column, and the other way round, once each.
-    const ec = PICKLIST_FIELD_BINDINGS.filter((b) => b.table.startsWith("ec_")).flatMap((b) => [b.picklist, b.legacyPicklist]);
+    const ec = PICKLIST_FIELD_BINDINGS.filter((b) => b.table.startsWith("ec_")).flatMap((b) =>
+      b.kind === "picklist" ? [b.picklist, b.legacyPicklist] : [],
+    );
     expect(new Set(EC_PICKLIST_CODES)).toEqual(new Set(ec));
     expect(EC_PICKLIST_CODES).toHaveLength(new Set(ec).size);
     expect(EC_PICKLIST_CODES).toContain("nationality_legacy");
+  });
+
+  it("the three event_reason columns point at the object «Motivo del evento», not at a picklist (D66, PR 5c)", () => {
+    expect(objectOf("ec_job_information", "event_reason")).toBe("event_reason");
+    expect(objectOf("ec_compensation", "event_reason")).toBe("event_reason");
+    expect(objectOf("ec_personal_information", "event_reason")).toBe("event_reason");
+    expect(EC_PICKLIST_CODES).not.toContain("event_reason");
+    expect(ecFieldOfColumn("event_reason")).toBe("eventReason");
+    // A reason's event is a code of the closed system picklist ec_event, with no legacy list.
+    expect(picklistOf("event_reasons", "event")).toBe("ec_event");
+    expect(legacyPicklistOf("event_reasons", "event")).toBeNull();
   });
 });
