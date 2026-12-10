@@ -230,7 +230,7 @@ describe("the EC changes with fields the published configuration requires (D66, 
     expect(options.data.configs.compensation.fields.bonus_target).toMatchObject({ required: true, visible: true, labelEs: "Bono anual (%)" });
     expect(options.data.configs.personal.fields.tax_id).toMatchObject({ required: true, visible: true });
     expect(options.data.configs.personal.fields.date_of_birth).toMatchObject({ required: false, visible: false });
-    expect(options.data.configs.job.version).toBeNull();
+    expect(options.data.configs.job.fields.location).toMatchObject({ required: true, visible: true, labelEs: "Sede" });
   });
 
   it("a pay change without the field is refused with its label, also a back-dated one, and nothing is written", async () => {
@@ -253,7 +253,7 @@ describe("the EC changes with fields the published configuration requires (D66, 
 
   it("a job change without the field is refused with its label, also a back-dated one, and nothing is written", async () => {
     signIn(a, a.admin);
-    const job = { userId: employee.userId, jobTitle: "Analista", eventReason: "JOB_CHANGE" };
+    const job = { userId: employee.userId, jobTitle: "Analista", eventReason: "PROMOTION" };
     const sede = messages.mdfConfig.fieldRequired("Sede");
     expect(await ec.createJobChange({ ...job, startDate: "2027-03-01" })).toEqual({ success: false, error: sede });
     expect(await ec.createJobChange({ ...job, startDate: "2019-03-01" })).toEqual({ success: false, error: sede });
