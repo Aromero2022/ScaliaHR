@@ -26,7 +26,7 @@ const d = m.detail;
 interface Props {
   object: MdfObjectCode;
   initialRecord: MdfRecordView;
-  /** May write: ec.manage_org_structure (edit) and an AAL2 session. */
+  /** May write: the object's key from the registry (edit) and an AAL2 session. */
   canEdit: boolean;
   /** true: something current uses the record; null: unknown (the read failed), the database decides. */
   inUse: boolean | null;

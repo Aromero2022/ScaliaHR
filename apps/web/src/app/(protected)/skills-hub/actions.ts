@@ -7,6 +7,7 @@ import { getClaims } from "@/lib/supabase/claims";
 import { can } from "@/lib/authz/can";
 import { writeAuditLog } from "@/lib/audit/log";
 import { safeError } from "@/lib/errors/safe-error";
+import { isReferenceRefusal } from "@/lib/mdf/current";
 import { limitWrite } from "@/lib/rate-limit";
 import { currentUserOrError } from "@/lib/auth/current-user";
 
@@ -269,16 +270,29 @@ export async function updateJobRoleSkill(
 
   const oldLevel = existing?.required_proficiency_level ?? null;
 
-  const { error } = await supabase.from("job_role_skills").upsert(
-    {
+  // D66 (PR 5d): a new requirement names an active job role valid today (job_role_skills_mdf_references).
+  // An existing one changes only its level, which is not checked again (as D65): an upsert would fire the
+  // INSERT check even when it ends in an update, so the two writes stay apart.
+  let error: { code?: string; message: string } | null;
+  if (existing) {
+    const updated = await supabase
+      .from("job_role_skills")
+      .update({ required_proficiency_level: requiredProficiencyLevel })
+      .eq("tenant_id", tenantId)
+      .eq("job_role_id", jobRoleId)
+      .eq("skill_id", skillId);
+    error = updated.error;
+  } else {
+    const inserted = await supabase.from("job_role_skills").insert({
       tenant_id: tenantId,
       job_role_id: jobRoleId,
       skill_id: skillId,
       required_proficiency_level: requiredProficiencyLevel,
-    },
-    { onConflict: "tenant_id,job_role_id,skill_id" }
-  );
+    });
+    error = inserted.error;
+  }
 
+  if (isReferenceRefusal(error)) return { error: await safeError("skills.updateJobRoleSkill.reference", error, messages.mdf.referenceNotCurrent) };
   if (error) return { error: await safeError("skills.updateJobRoleSkill", error) };
 
   await writeAuditLog({

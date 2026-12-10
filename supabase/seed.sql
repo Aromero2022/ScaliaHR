@@ -109,6 +109,12 @@ INSERT INTO public.job_classifications (id, tenant_id, job_code, title, pay_grad
   ('cc100000-0000-0000-0000-000000000009', 'a0000000-0000-0000-0000-000000000001', 'HR-SPEC-L1',   'HR Specialist',     'IC-2', 'aa100000-0000-0000-0000-000000000009')
 ON CONFLICT DO NOTHING;
 
+-- D66 (PR 5d): the job structures, like the organization above, were there
+-- before the job records the seed dates in the past.
+UPDATE public.job_families SET effective_start = DATE '2000-01-01' WHERE tenant_id = 'a0000000-0000-0000-0000-000000000001';
+UPDATE public.job_roles SET effective_start = DATE '2000-01-01' WHERE tenant_id = 'a0000000-0000-0000-0000-000000000001';
+UPDATE public.job_classifications SET effective_start = DATE '2000-01-01' WHERE tenant_id = 'a0000000-0000-0000-0000-000000000001';
+
 INSERT INTO public.positions (id, tenant_id, position_code, title, fte, is_vacant, department_id, job_classification_id, parent_position_id) VALUES
   ('b0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', 'POS-001', 'CEO',                      1.0, false, 'd0000000-0000-0000-0000-000000000001', 'cc100000-0000-0000-0000-000000000001', NULL),
   ('b0000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000001', 'POS-002', 'CTO',                      1.0, false, 'd0000000-0000-0000-0000-000000000002', 'cc100000-0000-0000-0000-000000000002', 'b0000000-0000-0000-0000-000000000001'),
@@ -332,6 +338,7 @@ FROM (
     ('admin.manage_permission_groups', 'edit'), ('admin.manage_modules', 'edit'),
     ('admin.manage_picklists', 'edit'), ('ec.manage_event_reasons', 'edit'),
     ('ec.manage_positions', 'edit'), ('ec.manage_org_structure', 'edit'),
+    ('ec.manage_job_structure', 'edit'),
     ('pmgm.manage_goal_plans', 'edit'), ('sdm.manage_succession', 'edit'),
     ('tih.ontology', 'view'), ('tih.ontology', 'edit'),
     ('tih.job_requirements', 'view'), ('tih.job_requirements', 'edit'),

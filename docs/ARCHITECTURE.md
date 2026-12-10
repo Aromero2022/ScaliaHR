@@ -12807,6 +12807,132 @@ evento» (`scripts/a11y/transcripts/motivos-del-evento.txt`).
   forms of HIRE, REHIRE and TERMINATION); a failed read of the labels
   shows the stored codes next to the error.
 
+### Implementation (Phase 11 PR 5d, 2026-12-10)
+
+PR 5d puts the job structures, job family (`job_families`), job role
+(`job_roles`) and job classification (`job_classifications`), on 5b's
+foundation contract, with their own key, the in-use rule and «Gestionar
+datos». The code and name columns keep their names (`family_code`,
+`role_code`, `job_code`; `title` on the classification), as section (b)
+says, so Prisma, D45's embeds and every reader stay as they are. The uuid
+foreign keys do not change. `positions` stays out (Phase 14).
+
+**Migrations** (each passes `supabase db reset`):
+
+- `20261217000100_d66_job_structure_key.sql`: the key
+  `ec.manage_job_structure` («Estructura de puestos»; view and edit,
+  category admin, module `ec`, `requires_admin_center`, so it counts in
+  RBP's safeguard 4). Writing a record asks edit; listing the records in
+  use asks view or edit. Nobody loses access: since 5a the three tables
+  were written by whoever held `ec.manage_org_structure`, and every live
+  role that holds it receives the new key at the same level in the same
+  migration (an `INSERT` of what each role lacks, `WHERE NOT EXISTS`,
+  between the markers `backfill:begin` and `backfill:end`, so running it
+  again changes no row). The migration fails if a live role holds `ec.manage_org_structure`
+  and not `ec.manage_job_structure` at its level. `createTenant` and
+  `seed.sql` seed the key the same way.
+- `20261217000200_d66_mdf_guards_by_column.sql`: the foundation guards
+  (`mdf_foundation_guard`, `mdf_name_to_label`, `mdf_label_to_name`) read
+  the record's code and name through the column their trigger names as its
+  argument; a trigger created without one (the five objects of 5b and 5c)
+  keeps reading `code` and `name` with no extra work per row. Same
+  functions, same SECURITY DEFINER and empty `search_path`, same REVOKEs.
+- `20261217000300_d66_job_structures_contract.sql`: the existing values
+  are checked first against the new rules (code, name, pay grade), and the
+  migration stops naming the rows rather than changing data. Then
+  `status`, the validity window (existing rows active and valid from
+  1900-01-01; a new row from the day it is created) and `updated_by`; the
+  labels per locale in `job_family_labels`, `job_role_labels` and
+  `job_classification_labels`, backfilled with the es-MX label from the
+  current name, which stays on the table as its mirror; `pay_grade` stays
+  free text, at most 64 characters, until a Pay Grade object exists. The
+  registry lists the three objects (`ec`, `ec.manage_job_structure` edit,
+  transportable) and their fields: the role names its family, the
+  classification its role and its pay grade. The contract's triggers: the
+  code never changes, not even for the platform; name ↔ es-MX label; the
+  in-use rule; a role names an active family and a classification an
+  active role, valid on the date the record applies. ENABLE + FORCE RLS on
+  the six tables; `anon` and `authenticated` keep only SELECT; 5a's
+  table-level INSERT and UPDATE of `prisma_app` become column lists (never
+  UPDATE on the id, the tenant, the code, the name, the timestamps or
+  `updated_by`); a RESTRICTIVE `USING (false)` DELETE policy for every
+  writer; 5a's `rbp_insert` and `rbp_update` policies ask the registry's
+  key, on the records and on their labels.
+- `20261217000400_d66_job_structures_in_use.sql`: «used», for an active
+  record that therefore cannot be deactivated (23514
+  `mdf.record_in_use`; only its validity can end): a family by an active,
+  valid role; a role by an active, valid classification; a classification
+  by a current EC record (`ec_job_information.job_classification_id`,
+  `end_date` empty or after today); a role by its requirements in
+  `job_role_skills` (TIH/JPB). A requirement has no status, validity or
+  soft delete, so every row counts. A dynamic-group criterion counts too,
+  but `permission_group_criteria` has no column that names a job
+  structure today; `mdf-registry.test.ts` fails when a foreign key into a
+  foundation table is not a consumer the rule knows, so a criterion on a
+  job structure cannot arrive without its line here. A new or changed
+  reference must name an active record valid on the date it applies, read
+  `FOR SHARE` (`mdf_reference_valid`), so a deactivation that runs at the
+  same time waits and then sees the new row, or the writer waits and finds
+  the record inactive: `ec_job_information.job_classification_id` on the
+  record's `start_date`, only when it differs from the record in effect;
+  `job_role_skills.job_role_id` on today's date, on INSERT and when it
+  changes (TIH writes requirements as `authenticated` through the Data
+  API; the platform, as the seed, is not checked).
+
+**App:**
+
+- «Gestionar datos» lists the three objects from the registry, with no
+  screen code of their own: the list, the record, create, edit, end
+  validity, activate and deactivate (the in-use Dialog), the CSV and the
+  export of 4c's engine, the references by code (D58: a role's family and
+  a classification's role travel as their codes). The hub tool opens for
+  `ec.manage_job_structure` too, and then lists those three objects only;
+  `ec.manage_org_structure` no longer lists the job family.
+- The job change form offers only the classifications active and valid
+  today. `/skills-hub` maps a requirement on an inactive role to the
+  shared text of a reference no longer current (`mdf.reference_not_valid`
+  → `messages.mdf.referenceNotCurrent`), and changes an existing
+  requirement's level with an update, which does not check the role
+  again (an upsert would fire the INSERT check).
+- The e2e harness gives the new suite its own administrator
+  (`adminPuestos`) in `E2E_SUITE_ADMINS`; `cleanupOrgData` removes the
+  suite's `E2E-` and `CSV-J-` records and checks that none is left.
+
+**Tests against the local database:** `job-structures.test.ts` (two
+tenants; a session without AAL2; an employee; a role with only
+`ec.manage_org_structure`; the module (EC, which no tenant switches off,
+and TIH off: no requirement is written and the role stays in use); the
+codes frozen even for the
+platform; the name ↔ label mirror; the pay grade's length; the Data API
+reads and never writes; DELETE refused; references to an inactive or
+out-of-window record; the in-use rule on EC, with a superseded record
+that does not count and the other tenant free, and on `job_role_skills`;
+the `FOR SHARE` race in both orders; the key's migration, its idempotence
+and its check); `mdf-csv.test.ts` (the three objects' columns, an import
+by code with its audit, the export, a duplicate code, a pay grade too
+long, an unknown role, the deactivation of a role in use, two tenants);
+`mdf-registry`, `mdf-contract`, `write-privileges`, `rbp-safeguards`,
+`rbp-permission-catalog` and `admin-center/tools` updated. The 5a test of
+`information_schema` stays green with no new exception for
+`authenticated` or `anon`.
+
+**Unit and e2e:** `tih-skills-hub.test.ts` (the inactive role's text);
+`admin-job-structures.spec.ts` (⌘K to the hub; a family, a role and a
+classification created, edited, ended and deactivated; a duplicate code
+refused; the in-use Dialog of a role and of a classification; the CSV
+export and an import with errors and without; the employee kept out;
+with the keyboard, axe and the screenshots at 360, 768 and 1280 px in
+light and dark); `admin-org-data.spec.ts` with the hub's eight objects;
+the virtual reader's walk of «Clasificaciones de puesto»
+(`scripts/a11y/transcripts/clasificaciones-de-puesto.txt`).
+
+**Observations, out of this PR's scope:**
+
+- `positions.job_classification_id` is not a consumer of the in-use rule:
+  `positions` has no status yet (Position Management, Phase 14).
+- `pay_grade` stays free text until a Pay Grade object exists
+  (Phase 14, with compensation's structures).
+
 ## Known Risk — `users` and the Foundation Catalogs Writable by Any Member of the Tenant
 
 **Status:** resolved by Phase 11 PR 5a (2026-12-09; D66, «Implementation

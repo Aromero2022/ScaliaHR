@@ -9,7 +9,7 @@
 » siguiente elemento
   paragraph
 » siguiente elemento
-  Los registros de la estructura de la organización: entidades legales, unidades de negocio, ubicaciones y departamentos, y los motivos del evento de los cambios de un empleado. Un registro no se borra: se desactiva o termina su vigencia. Su código no cambia.
+  Los registros de la estructura de la organización: entidades legales, unidades de negocio, ubicaciones y departamentos; de la estructura de puestos: familias, roles y clasificaciones de puesto; y los motivos del evento de los cambios de un empleado. Un registro no se borra: se desactiva o termina su vigencia. Su código no cambia.
 » siguiente elemento
   end of paragraph
 » siguiente elemento
@@ -342,6 +342,6 @@
 » siguiente elemento
   paragraph
 » siguiente elemento
-  Un registro vigente de Employee Central, un criterio de grupo dinámico, un registro de esta estructura o un empleado activo usa este registro, así que no se puede desactivar. Para dejar de ofrecerlo, termina su vigencia.
+  Un registro vigente de Employee Central, un requisito de un rol de puesto, un criterio de grupo dinámico, un registro de esta estructura o un empleado activo usa este registro, así que no se puede desactivar. Para dejar de ofrecerlo, termina su vigencia.
 » Escape
   button, Desactivar

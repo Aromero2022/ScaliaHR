@@ -27,7 +27,8 @@ import { getClaims } from "@/lib/supabase/claims";
 // (D28), zod built from the registry (D31; .strict(), so an object or field
 // the registry does not list is refused before any table is named), a
 // session of the tenant with AAL2, can() for the object's key (the
-// registry's: ec.manage_org_structure, edit), then lib/mdf/admin.ts takes the
+// registry's, at edit: ec.manage_org_structure, ec.manage_event_reasons or,
+// since PR 5d, ec.manage_job_structure), then lib/mdf/admin.ts takes the
 // per-tenant lock and writes the record and its audit entry in one
 // transaction (RLS asks the same key, AAL2 and the module again); an
 // unexpected failure carries the request id (D27), a refusal its own text.

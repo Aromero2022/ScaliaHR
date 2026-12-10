@@ -100,7 +100,9 @@ const PRISMA_APP_WRITES = [
   // D66 (PR 5c, 20261216000300_d66_event_reasons_object.sql): the event reasons, by column, with ec.manage_event_reasons.
   "event_reason_labels", "event_reasons",
   "group_members",
-  "job_classifications", "job_families", "job_informations", "job_role_skills", "job_roles",
+  // D66 (PR 5d, 20261217000300_d66_job_structures_contract.sql): the job structures' labels, by column, with ec.manage_job_structure.
+  "job_classification_labels", "job_classifications", "job_families", "job_family_labels", "job_informations", "job_role_labels",
+  "job_role_skills", "job_roles",
   "legal_entities", "legal_entity_labels", "location_labels", "locations", "notification_preferences",
   "performance_goals", "permission_group_criteria",
   "permission_groups", "permission_roles", "picklist_labels", "picklist_value_labels", "picklist_values",
@@ -414,6 +416,8 @@ describe("an employee without permissions, with their own session (D66, PR 5a)",
 
 describe("the catalogs through prisma_app ask the RBP key and AAL2 (D66, PR 5a)", () => {
   const ORG = "ec.manage_org_structure";
+  /** D66 (PR 5d): the job structures leave ec.manage_org_structure for their own key. */
+  const JOB = "ec.manage_job_structure";
   const cases = [
     // D66 (PR 5b): the four foundation tables are updated by column; the touch sets a column prisma_app may update.
     { table: "departments", key: ORG, values: "(tenant_id, code, name) VALUES ($1, 'DEP-NEW', 'Nuevo')", fk: null, column: "effective_end" },
@@ -426,9 +430,10 @@ describe("the catalogs through prisma_app ask the RBP key and AAL2 (D66, PR 5a)"
       column: "effective_end",
     },
     { table: "locations", key: ORG, values: "(tenant_id, code, name) VALUES ($1, 'L-NEW', 'Nueva')", fk: null, column: "effective_end" },
-    { table: "job_families", key: ORG, values: "(tenant_id, family_code, name) VALUES ($1, 'JF-NEW', 'Nueva')", fk: null, column: "tenant_id" },
-    { table: "job_roles", key: ORG, values: "(tenant_id, role_code, name, job_family_id) VALUES ($1, 'JR-NEW', 'Nuevo', $2)", fk: "job_families", column: "tenant_id" },
-    { table: "job_classifications", key: ORG, values: "(tenant_id, job_code, title, job_role_id) VALUES ($1, 'JC-NEW', 'Nueva', $2)", fk: "job_roles", column: "tenant_id" },
+    // D66 (PR 5d): the job structures are updated by column too.
+    { table: "job_families", key: JOB, values: "(tenant_id, family_code, name) VALUES ($1, 'JF-NEW', 'Nueva')", fk: null, column: "effective_end" },
+    { table: "job_roles", key: JOB, values: "(tenant_id, role_code, name, job_family_id) VALUES ($1, 'JR-NEW', 'Nuevo', $2)", fk: "job_families", column: "effective_end" },
+    { table: "job_classifications", key: JOB, values: "(tenant_id, job_code, title, job_role_id) VALUES ($1, 'JC-NEW', 'Nueva', $2)", fk: "job_roles", column: "effective_end" },
     { table: "positions", key: "ec.manage_positions", values: "(tenant_id, position_code, title) VALUES ($1, 'P-NEW', 'Nueva')", fk: null, column: "tenant_id" },
   ] as const;
 
@@ -472,14 +477,19 @@ describe("the catalogs through prisma_app ask the RBP key and AAL2 (D66, PR 5a)"
     }
   });
 
-  // Both keys exist only with edit in rbp_permission_catalog; role_permissions'
+  // ec.manage_org_structure and ec.manage_positions exist only with edit in rbp_permission_catalog; role_permissions'
   // foreign key to the catalog refuses them with view, so no role can hold that.
   it("each key opens only its own tables", async () => {
     const insertPosition = "INSERT INTO public.positions (tenant_id, position_code, title) VALUES ($1, 'P-X', 'No')";
     const insertDepartment = "INSERT INTO public.departments (tenant_id, code, name) VALUES ($1, 'DEP-X', 'No')";
+    const insertFamily = "INSERT INTO public.job_families (tenant_id, family_code, name) VALUES ($1, 'JF-X', 'No')";
     for (const [permissions, refused] of [
       [[[ORG, "edit"]], insertPosition],
       [[["ec.manage_positions", "edit"]], insertDepartment],
+      // D66 (PR 5d): each structure key opens only its own objects.
+      [[[ORG, "edit"]], insertFamily],
+      [[[JOB, "edit"]], insertDepartment],
+      [[[JOB, "edit"]], insertPosition],
     ] as const) {
       const role = await world.createCustomRole(tenant.id, permissions, "all");
       await world.grantRoleTo(tenant.id, role, tenant.manager.userId);

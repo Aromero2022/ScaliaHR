@@ -174,12 +174,12 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
 
   const { supabase } = ctx;
   const employeeId = parsed.data.employeeId;
-  // D66 (PR 5b): only the departments and locations current today are offered.
+  // D66 (PR 5b): only the departments and locations current today are offered; PR 5d: the job classifications too.
   const today = mdfToday();
   const [posRes, deptRes, jcRes, mgrRes, locRes, empRes, personalRes, compRes, picklists, reasons] = await Promise.all([
     supabase.from("positions").select("id, title, position_code").order("title"),
     supabase.from("departments").select("id, name").eq("status", "active").lte("effective_start", today).or(validityEndsOnOrAfter(today)).order("name"),
-    supabase.from("job_classifications").select("id, title").order("title"),
+    supabase.from("job_classifications").select("id, title").eq("status", "active").lte("effective_start", today).or(validityEndsOnOrAfter(today)).order("title"),
     supabase.from("users").select("id, first_name, last_name").eq("status", "ACTIVE").is("deleted_at", null).order("last_name"),
     supabase.from("locations").select("id, name").eq("status", "active").lte("effective_start", today).or(validityEndsOnOrAfter(today)).order("name"),
     // maybeSingle: an employee the caller cannot see is "not found", not a failure.

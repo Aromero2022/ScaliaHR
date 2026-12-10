@@ -230,6 +230,7 @@ export class TestWorld {
               ($1, $2, 'admin.manage_modules', 'edit'),
               ($1, $2, 'admin.manage_picklists', 'edit'),
               ($1, $2, 'ec.manage_event_reasons', 'edit'),
+              ($1, $2, 'ec.manage_job_structure', 'edit'),
               ($1, $2, 'ec.manage_employees', 'view'),
               ($1, $2, 'ec.manage_employees', 'edit'),
               ($1, $2, 'ec.view_compensation', 'view'),

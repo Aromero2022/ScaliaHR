@@ -203,6 +203,26 @@ describe("usableAdminTools (D62)", () => {
     expect(await open("manage-data")).toMatch(/^blocked/);
   });
 
+  it("D66 (PR 5d): opens «Gestionar datos» with ec.manage_job_structure alone, at view or edit, and lists the three job structures only", async () => {
+    for (const action of ["view", "edit"]) {
+      state.perms = new Set([grantKey("admin_center.access", "view"), grantKey("ec.manage_job_structure", action)]);
+      expect((await usableAdminTools("user-1", "tenant-1")).map((tool) => tool.id)).toEqual(["manage-data"]);
+      const Page = (await PAGES["manage-data"]()).default as Guarded;
+      const html = renderToStaticMarkup((await Page({})) as React.ReactElement);
+      for (const object of ["job_family", "job_role", "job_classification"]) {
+        expect(html).toContain(`href="/admin-center/manage-data/${object}"`);
+      }
+      expect(html).not.toContain('href="/admin-center/manage-data/department"');
+      expect(html).not.toContain('href="/admin-center/manage-data/event_reason"');
+    }
+    // The organization's key no longer lists the job structures.
+    state.perms = new Set([grantKey("admin_center.access", "view"), grantKey("ec.manage_org_structure", "edit")]);
+    const Page = (await PAGES["manage-data"]()).default as Guarded;
+    const html = renderToStaticMarkup((await Page({})) as React.ReactElement);
+    expect(html).toContain('href="/admin-center/manage-data/department"');
+    expect(html).not.toContain('href="/admin-center/manage-data/job_family"');
+  });
+
   it("lists only ARCO for a person with only arco.manage", async () => {
     state.perms = new Set([grantKey("admin_center.access", "view"), grantKey("arco.manage", "view")]);
     expect((await usableAdminTools("user-1", "tenant-1")).map((tool) => tool.id)).toEqual(["arco"]);
