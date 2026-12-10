@@ -85,7 +85,7 @@
 » siguiente elemento
   end of row, Abrir [e2e] Prueba de guardado con datos demo E2E_GUARDADO Activo 1900-01-01 – Sin fin
 » siguiente elemento
-  row, Abrir Ajuste por transferencia Ajuste por transferencia Inactivo 1900-01-01 – Sin fin
+  row, Abrir Ajuste por transferencia Ajuste por transferencia Inactivo Sin evento 1900-01-01 – Sin fin
 » siguiente elemento
   cell, Abrir Ajuste por transferencia
 » siguiente elemento
@@ -107,11 +107,13 @@
 » siguiente elemento
   end of cell, Ajuste por transferencia
 » siguiente elemento
-  cell, Inactivo
+  cell, Inactivo Sin evento
 » siguiente elemento
   Inactivo
 » siguiente elemento
-  end of cell, Inactivo
+  Sin evento
+» siguiente elemento
+  end of cell, Inactivo Sin evento
 » siguiente elemento
   cell, 1900-01-01 – Sin fin
 » siguiente elemento
@@ -119,7 +121,7 @@
 » siguiente elemento
   end of cell, 1900-01-01 – Sin fin
 » siguiente elemento
-  end of row, Abrir Ajuste por transferencia Ajuste por transferencia Inactivo 1900-01-01 – Sin fin
+  end of row, Abrir Ajuste por transferencia Ajuste por transferencia Inactivo Sin evento 1900-01-01 – Sin fin
 » siguiente elemento
   row, Abrir Ajuste salarial PAY_CHANGE Activo 1900-01-01 – Sin fin
 » siguiente elemento
@@ -157,7 +159,7 @@
 » siguiente elemento
   end of row, Abrir Ajuste salarial PAY_CHANGE Activo 1900-01-01 – Sin fin
 » siguiente elemento
-  row, Abrir Annual Review Annual Review Inactivo 1900-01-01 – Sin fin
+  row, Abrir Annual Review Annual Review Inactivo Sin evento 1900-01-01 – Sin fin
 » siguiente elemento
   cell, Abrir Annual Review
 » siguiente elemento
@@ -179,11 +181,13 @@
 » siguiente elemento
   end of cell, Annual Review
 » siguiente elemento
-  cell, Inactivo
+  cell, Inactivo Sin evento
 » siguiente elemento
   Inactivo
 » siguiente elemento
-  end of cell, Inactivo
+  Sin evento
+» siguiente elemento
+  end of cell, Inactivo Sin evento
 » siguiente elemento
   cell, 1900-01-01 – Sin fin
 » siguiente elemento
@@ -191,7 +195,7 @@
 » siguiente elemento
   end of cell, 1900-01-01 – Sin fin
 » siguiente elemento
-  end of row, Abrir Annual Review Annual Review Inactivo 1900-01-01 – Sin fin
+  end of row, Abrir Annual Review Annual Review Inactivo Sin evento 1900-01-01 – Sin fin
 » siguiente elemento
   row, Abrir Cambio de datos DATA_CHANGE Activo 1900-01-01 – Sin fin
 » siguiente elemento
@@ -229,7 +233,7 @@
 » siguiente elemento
   end of row, Abrir Cambio de datos DATA_CHANGE Activo 1900-01-01 – Sin fin
 » siguiente elemento
-  row, Abrir Contratación Contratación Inactivo 1900-01-01 – Sin fin
+  row, Abrir Contratación Contratación Inactivo Sin evento 1900-01-01 – Sin fin
 » siguiente elemento
   cell, Abrir Contratación
 » siguiente elemento
@@ -251,11 +255,13 @@
 » siguiente elemento
   end of cell, Contratación
 » siguiente elemento
-  cell, Inactivo
+  cell, Inactivo Sin evento
 » siguiente elemento
   Inactivo
 » siguiente elemento
-  end of cell, Inactivo
+  Sin evento
+» siguiente elemento
+  end of cell, Inactivo Sin evento
 » siguiente elemento
   cell, 1900-01-01 – Sin fin
 » siguiente elemento
@@ -263,7 +269,7 @@
 » siguiente elemento
   end of cell, 1900-01-01 – Sin fin
 » siguiente elemento
-  end of row, Abrir Contratación Contratación Inactivo 1900-01-01 – Sin fin
+  end of row, Abrir Contratación Contratación Inactivo Sin evento 1900-01-01 – Sin fin
 » siguiente elemento
   row, Abrir Contratación HIRE Activo 1900-01-01 – Sin fin
 » siguiente elemento
@@ -301,7 +307,7 @@
 » siguiente elemento
   end of row, Abrir Contratación HIRE Activo 1900-01-01 – Sin fin
 » siguiente elemento
-  row, Abrir Hire Hire Inactivo 1900-01-01 – Sin fin
+  row, Abrir Hire Hire Inactivo Sin evento 1900-01-01 – Sin fin
 » siguiente elemento
   cell, Abrir Hire
 » siguiente elemento
@@ -323,11 +329,13 @@
 » siguiente elemento
   end of cell, Hire
 » siguiente elemento
-  cell, Inactivo
+  cell, Inactivo Sin evento
 » siguiente elemento
   Inactivo
 » siguiente elemento
-  end of cell, Inactivo
+  Sin evento
+» siguiente elemento
+  end of cell, Inactivo Sin evento
 » siguiente elemento
   cell, 1900-01-01 – Sin fin
 » siguiente elemento
@@ -335,9 +343,9 @@
 » siguiente elemento
   end of cell, 1900-01-01 – Sin fin
 » siguiente elemento
-  end of row, Abrir Hire Hire Inactivo 1900-01-01 – Sin fin
+  end of row, Abrir Hire Hire Inactivo Sin evento 1900-01-01 – Sin fin
 » siguiente elemento
-  row, Abrir Promoción Promoción Inactivo 1900-01-01 – Sin fin
+  row, Abrir Promoción Promoción Inactivo Sin evento 1900-01-01 – Sin fin
 » siguiente elemento
   cell, Abrir Promoción
 » siguiente elemento

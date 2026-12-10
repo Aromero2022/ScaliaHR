@@ -103,7 +103,7 @@
 » siguiente elemento
   list
 » siguiente elemento
-  listitem, level 1, position 1, set size 5
+  listitem, level 1, position 1, set size 6
 » siguiente elemento
   link, Límites de solicitudes
 » siguiente elemento
@@ -115,9 +115,9 @@
 » siguiente elemento
   button, Favorito: Límites de solicitudes, not pressed
 » siguiente elemento
-  end of listitem, level 1, position 1, set size 5
+  end of listitem, level 1, position 1, set size 6
 » siguiente elemento
-  listitem, level 1, position 2, set size 5
+  listitem, level 1, position 2, set size 6
 » siguiente elemento
   link, Configuración del sistema
 » siguiente elemento
@@ -129,9 +129,9 @@
 » siguiente elemento
   button, Favorito: Configuración del sistema, not pressed
 » siguiente elemento
-  end of listitem, level 1, position 2, set size 5
+  end of listitem, level 1, position 2, set size 6
 » siguiente elemento
-  listitem, level 1, position 3, set size 5
+  listitem, level 1, position 3, set size 6
 » siguiente elemento
   link, Módulos activos
 » siguiente elemento
@@ -143,9 +143,9 @@
 » siguiente elemento
   button, Favorito: Módulos activos, not pressed
 » siguiente elemento
-  end of listitem, level 1, position 3, set size 5
+  end of listitem, level 1, position 3, set size 6
 » siguiente elemento
-  listitem, level 1, position 4, set size 5
+  listitem, level 1, position 4, set size 6
 » siguiente elemento
   link, Picklist Center
 » siguiente elemento
@@ -157,9 +157,9 @@
 » siguiente elemento
   button, Favorito: Picklist Center, not pressed
 » siguiente elemento
-  end of listitem, level 1, position 4, set size 5
+  end of listitem, level 1, position 4, set size 6
 » siguiente elemento
-  listitem, level 1, position 5, set size 5
+  listitem, level 1, position 5, set size 6
 » siguiente elemento
   link, Gestionar datos
 » siguiente elemento
@@ -171,7 +171,21 @@
 » siguiente elemento
   button, Favorito: Gestionar datos, not pressed
 » siguiente elemento
-  end of listitem, level 1, position 5, set size 5
+  end of listitem, level 1, position 5, set size 6
+» siguiente elemento
+  listitem, level 1, position 6, set size 6
+» siguiente elemento
+  link, Configurar objetos
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Etiquetas, campos requeridos, visibles y su orden en los objetos de fundación y en Employee Central, con borrador y publicación.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  button, Favorito: Configurar objetos, not pressed
+» siguiente elemento
+  end of listitem, level 1, position 6, set size 6
 » siguiente elemento
   end of list
 » siguiente elemento
