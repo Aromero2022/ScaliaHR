@@ -23,7 +23,7 @@ let a: TestTenant;
 let b: TestTenant;
 let editor: TestUser;
 
-type Foundation = { code: string; table_name: string; labels_table: string };
+type Foundation = { code: string; table_name: string; labels_table: string; code_column: string; name_column: string };
 let objects: Foundation[] = [];
 
 function claimsOf(user: TestUser, aal: "aal1" | "aal2"): string {
@@ -63,7 +63,7 @@ beforeAll(async () => {
   editor = a.manager;
   await world.grantRoleTo(a.id, role, editor.userId);
   const { rows } = await db.query<Foundation>(
-    "SELECT code, table_name, labels_table FROM public.mdf_objects WHERE kind = 'foundation' ORDER BY sort_order",
+    "SELECT code, table_name, labels_table, code_column, name_column FROM public.mdf_objects WHERE kind = 'foundation' ORDER BY sort_order",
   );
   objects = rows;
 });
@@ -78,8 +78,27 @@ afterAll(async () => {
 });
 
 describe("the foundation contract, for every foundation object (D66, PR 5b; the catalog test)", () => {
-  it("lists the four organization objects and, from PR 5c, the event reasons", () => {
-    expect(objects.map((o) => o.code)).toEqual(["legal_entity", "business_unit", "location", "department", "event_reason"]);
+  it("lists the four organization objects, from PR 5c the event reasons and from PR 5d the job structures", () => {
+    expect(objects.map((o) => o.code)).toEqual([
+      "legal_entity",
+      "business_unit",
+      "location",
+      "department",
+      "event_reason",
+      "job_family",
+      "job_role",
+      "job_classification",
+    ]);
+  });
+
+  it("the job structures keep their code and name columns (D66 (b)); every other object uses code and name", () => {
+    const columns = Object.fromEntries(objects.map((o) => [o.code, [o.code_column, o.name_column]]));
+    expect(columns).toMatchObject({
+      job_family: ["family_code", "name"],
+      job_role: ["role_code", "name"],
+      job_classification: ["job_code", "title"],
+    });
+    for (const o of objects.filter((x) => !x.code.startsWith("job_"))) expect([o.code_column, o.name_column], o.code).toEqual(["code", "name"]);
   });
 
   it("the record table: code NOT NULL and unique per tenant, UNIQUE (tenant_id, id), status, a validity window", async () => {
@@ -87,23 +106,24 @@ describe("the foundation contract, for every foundation object (D66, PR 5b; the 
       const { rows: cols } = await db.query<{ column_name: string; is_nullable: string; data_type: string }>(
         `SELECT column_name, is_nullable, data_type FROM information_schema.columns
           WHERE table_schema = 'public' AND table_name = $1
-            AND column_name IN ('code', 'name', 'status', 'effective_start', 'effective_end', 'updated_by') ORDER BY 1`,
-        [o.table_name],
+            AND column_name IN ($2, $3, 'status', 'effective_start', 'effective_end', 'updated_by')`,
+        [o.table_name, o.code_column, o.name_column],
       );
-      expect(cols, o.table_name).toEqual([
-        { column_name: "code", is_nullable: "NO", data_type: "text" },
-        { column_name: "effective_end", is_nullable: "YES", data_type: "date" },
-        { column_name: "effective_start", is_nullable: "NO", data_type: "date" },
-        { column_name: "name", is_nullable: "NO", data_type: "text" },
-        { column_name: "status", is_nullable: "NO", data_type: "text" },
-        { column_name: "updated_by", is_nullable: "YES", data_type: "uuid" },
-      ]);
+      const byName = Object.fromEntries(cols.map((c) => [c.column_name, c]));
+      expect(byName, o.table_name).toEqual({
+        [o.code_column]: { column_name: o.code_column, is_nullable: "NO", data_type: "text" },
+        effective_end: { column_name: "effective_end", is_nullable: "YES", data_type: "date" },
+        effective_start: { column_name: "effective_start", is_nullable: "NO", data_type: "date" },
+        [o.name_column]: { column_name: o.name_column, is_nullable: "NO", data_type: "text" },
+        status: { column_name: "status", is_nullable: "NO", data_type: "text" },
+        updated_by: { column_name: "updated_by", is_nullable: "YES", data_type: "uuid" },
+      });
       const { rows: uniques } = await db.query<{ def: string }>(
         `SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint
           WHERE conrelid = ('public.' || $1)::regclass AND contype = 'u' ORDER BY 1`,
         [o.table_name],
       );
-      expect(uniques.map((u) => u.def), o.table_name).toEqual(["UNIQUE (tenant_id, code)", "UNIQUE (tenant_id, id)"]);
+      expect(uniques.map((u) => u.def), o.table_name).toEqual([`UNIQUE (tenant_id, ${o.code_column})`, "UNIQUE (tenant_id, id)"].sort());
       const { rows: checks } = await db.query<{ def: string }>(
         `SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = ('public.' || $1)::regclass AND contype = 'c'`,
         [o.table_name],
@@ -180,8 +200,8 @@ describe("the foundation contract, for every foundation object (D66, PR 5b; the 
       const { rows: frozen } = await db.query<{ column_name: string }>(
         `SELECT column_name FROM information_schema.column_privileges
           WHERE table_schema = 'public' AND table_name = $1 AND grantee = 'prisma_app' AND privilege_type = 'UPDATE'
-            AND column_name IN ('id', 'tenant_id', 'code', 'name', 'created_at', 'updated_at', 'updated_by')`,
-        [o.table_name],
+            AND column_name IN ('id', 'tenant_id', $2, $3, 'created_at', 'updated_at', 'updated_by')`,
+        [o.table_name, o.code_column, o.name_column],
       );
       expect(frozen, o.table_name).toEqual([]);
     }
@@ -204,6 +224,28 @@ describe("the foundation contract, for every foundation object (D66, PR 5b; the 
       );
       const names = rows.map((r) => r.tgname);
       for (const suffix of ["mdf_guard", "mdf_name", "mdf_in_use"]) expect(names, o.table_name).toContain(`${o.table_name}_${suffix}`);
+    }
+  });
+
+  it("PR 5d: each guard reads the registry's code and name columns, through its trigger's argument (none: code and name)", async () => {
+    const triggerOf = async (table: string, name: string) => {
+      const { rows } = await db.query<{ args: string; def: string }>(
+        `SELECT encode(tgargs, 'escape') AS args, pg_get_triggerdef(oid) AS def FROM pg_trigger
+          WHERE tgrelid = ('public.' || $1)::regclass AND tgname = $2`,
+        [table, name],
+      );
+      expect(rows, `${table}.${name}`).toHaveLength(1);
+      // tgargs: each argument followed by a NUL, shown as \000.
+      return { args: rows[0].args.split("\\000").filter(Boolean), def: rows[0].def };
+    };
+    for (const o of objects) {
+      const guard = await triggerOf(o.table_name, `${o.table_name}_mdf_guard`);
+      expect(guard.args, o.table_name).toEqual(o.code_column === "code" ? [] : [o.code_column]);
+      const name = await triggerOf(o.table_name, `${o.table_name}_mdf_name`);
+      expect(name.args, o.table_name).toEqual(o.name_column === "name" ? [] : [o.name_column]);
+      expect(name.def, o.table_name).toContain(`AFTER INSERT OR UPDATE OF ${o.name_column} ON public.${o.table_name}`);
+      const label = await triggerOf(o.labels_table, `${o.labels_table}_mdf_name`);
+      expect(label.args, o.labels_table).toEqual(o.name_column === "name" ? [] : [o.name_column]);
     }
   });
 });

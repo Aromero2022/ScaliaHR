@@ -295,8 +295,8 @@ describe("usableAdminTools and the pages, with the real can() (D62)", () => {
 
   it("lists to an administrator the tools of their permissions only; a tool's page without its permission answers 404", async () => {
     signIn(a, a.admin);
-    // D66 (PR 5c): «Gestionar datos» through ec.manage_event_reasons (edit), which the world's admin role holds;
-    // the role has no ec.manage_org_structure.
+    // D66 (PR 5c): «Gestionar datos» through ec.manage_event_reasons (edit), which the world's admin role holds
+    // (PR 5d: and ec.manage_job_structure); the role has no ec.manage_org_structure.
     expect((await usableAdminTools(a.admin.userId, a.id)).map((tool) => tool.id)).toEqual([
       "modules", "picklists", "manage-data", "manage-roles", "manage-groups", "user-permissions", "audit-log", "arco",
     ]);

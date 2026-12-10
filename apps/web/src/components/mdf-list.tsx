@@ -31,7 +31,7 @@ interface Props {
   records: MdfRecordSummary[];
   /** Ids of the records something current uses (D66); null when they could not be read. */
   inUseIds: string[] | null;
-  /** May write: ec.manage_org_structure (edit) and an AAL2 session. */
+  /** May write: the object's key from the registry (edit) and an AAL2 session. */
   canEdit: boolean;
   options: MdfFormOptions;
   today: string;

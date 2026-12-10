@@ -592,6 +592,51 @@ test.describe("lector virtual: administración", () => {
     });
   });
 
+  test("/admin-center/manage-data/job_classification: las clasificaciones, una en uso con su rol y su grado, y su diálogo (D66, PR 5d)", async ({ page }) => {
+    const main = page.getByRole("main");
+    await walk(page, "clasificaciones-de-puesto", "/admin-center/manage-data/job_classification", 1280, async (reader) => {
+      expect(await reader.perform("moveToNextMain", "siguiente región: principal")).toEqual(["main"]);
+      expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Clasificaciones de puesto, level 1"]);
+      expect(await reader.nextUntil(/^searchbox, Buscar por código o nombre/)).toMatch(/^searchbox, Buscar por código o nombre/);
+      expect(await reader.nextUntil(/^combobox, Estado/)).toMatch(/^combobox, Estado/);
+      expect(await reader.nextUntil(/^button, Crear clasificación de puesto/)).toBe("button, Crear clasificación de puesto");
+      expect(await reader.nextUntil(/^table, Clasificaciones de puesto/)).toMatch(/^table, Clasificaciones de puesto/);
+      // A classification active employees hold says so in words, after its code and its state.
+      expect(await reader.nextUntil(/^link, Abrir Software Engineer$/)).toBe("link, Abrir Software Engineer");
+      const swe = reader.mark();
+      await reader.nextUntil(/^(link, Abrir |end of table)/);
+      expect(reader.saidSince(swe).join(" | ")).toMatch(/SWE-L1.*Activo.*En uso/);
+
+      // Its record: the code, the state, its role by name and code, and its pay grade; then the deactivation's dialog.
+      await reader.start("/admin-center/manage-data/job_classification");
+      await main.getByRole("link", { name: "Abrir Software Engineer" }).focus();
+      await reader.take("foco en Abrir Software Engineer");
+      await reader.follow(async () => {
+        await expect(page.locator("main h1")).toHaveText("Software Engineer");
+      });
+      // The seed's ids are fixed, but the transcript names the record by its code, as the reasons' walk does.
+      expect(new URL(page.url()).pathname).toMatch(/^\/admin-center\/manage-data\/job_classification\/[0-9a-f-]{36}$/);
+      await reader.start("/admin-center/manage-data/job_classification/<id de SWE-L1>");
+      expect(await reader.perform("moveToNextMain", "siguiente región: principal")).toEqual(["main"]);
+      expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Software Engineer, level 1"]);
+      expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Datos del registro, level 2"]);
+      const data = reader.mark();
+      expect(await reader.nextUntil(/^button, Editar/)).toBe("button, Editar");
+      expect(reader.saidSince(data).join(" | ")).toMatch(/Código.*SWE-L1.*Estado.*Activo.*En uso.*Rol de puesto.*Software Engineer \(SWE\).*Grado salarial.*IC-3/);
+      expect(await reader.nextUntil(/^button, Terminar vigencia/)).toBe("button, Terminar vigencia");
+      expect(await reader.nextUntil(/^button, Desactivar/)).toBe("button, Desactivar");
+      const off = main.getByRole("button", { name: "Desactivar", exact: true });
+      await off.focus();
+      const opened = await reader.press("Enter");
+      await expect(page.getByRole("dialog", { name: "Desactivar Software Engineer" })).toBeVisible();
+      expect([...opened, ...(await reader.take("diálogo"))].join(" | ")).toMatch(/dialog, Desactivar Software Engineer/);
+      expect(await reader.nextUntil(/no se puede desactivar/)).toMatch(/así que no se puede desactivar/);
+      await shot(page, "clasificaciones-de-puesto-en-uso");
+      expect(await reader.press("Escape")).toContain("button, Desactivar");
+      await expect(off).toBeFocused();
+    });
+  });
+
   test("/admin-center/user-permissions: elegir a una persona y oír sus permisos (D63, PR 2b)", async ({ page }) => {
     const main = page.getByRole("main");
     await walk(page, "ver-permisos-usuario", "/admin-center/user-permissions", 1280, async (reader) => {

@@ -195,12 +195,12 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
 
   const { supabase } = ctx;
   const employeeId = parsed.data.employeeId;
-  // D66 (PR 5b): only the departments and locations current today are offered.
+  // D66 (PR 5b): only the departments and locations current today are offered; PR 5d: the job classifications too.
   const today = mdfToday();
   const [posRes, deptRes, jcRes, mgrRes, locRes, empRes, personalRes, compRes, jobRes, picklists, reasons] = await Promise.all([
     supabase.from("positions").select("id, title, position_code").order("title"),
     supabase.from("departments").select("id, name").eq("status", "active").lte("effective_start", today).or(validityEndsOnOrAfter(today)).order("name"),
-    supabase.from("job_classifications").select("id, title").order("title"),
+    supabase.from("job_classifications").select("id, title").eq("status", "active").lte("effective_start", today).or(validityEndsOnOrAfter(today)).order("title"),
     supabase.from("users").select("id, first_name, last_name").eq("status", "ACTIVE").is("deleted_at", null).order("last_name"),
     supabase.from("locations").select("id, name").eq("status", "active").lte("effective_start", today).or(validityEndsOnOrAfter(today)).order("name"),
     // maybeSingle: an employee the caller cannot see is "not found", not a failure.
@@ -253,21 +253,25 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
   const departments = (deptRes.data ?? []).map((d) => ({ id: d.id, label: d.name }));
   const locations = (locRes.data ?? []).map((l) => ({ id: l.id, label: l.name }));
   const managers = (mgrRes.data ?? []).map((m) => ({ id: m.id, label: `${m.first_name} ${m.last_name}` }));
+  const jobClassifications = (jcRes.data ?? []).map((j) => ({ id: j.id, label: j.title }));
   // PR 127: a value in force that the lists leave out (a department or location no longer current, a manager no
-  // longer active) is still offered, so the prefilled form keeps it rather than clearing it.
+  // longer active; PR 5d: a job classification no longer current) is still offered, so the prefilled form keeps it rather than clearing it.
   const missing = (options: SelectOption[], id: string | null | undefined): id is string => !!id && !options.some((o) => o.id === id);
-  const [deptNow, locNow, mgrNow] = await Promise.all([
+  const [deptNow, locNow, mgrNow, jcNow] = await Promise.all([
     missing(departments, job?.department_id) ? supabase.from("departments").select("id, name").eq("id", job.department_id).maybeSingle() : null,
     missing(locations, job?.location_id) ? supabase.from("locations").select("id, name").eq("id", job.location_id).maybeSingle() : null,
     missing(managers, job?.manager_id) ? supabase.from("users").select("id, first_name, last_name").eq("id", job.manager_id).maybeSingle() : null,
+    missing(jobClassifications, job?.job_classification_id)
+      ? supabase.from("job_classifications").select("id, title").eq("id", job.job_classification_id).maybeSingle()
+      : null,
   ]);
-  const nowError = firstError(deptNow?.error, locNow?.error, mgrNow?.error);
+  const nowError = firstError(deptNow?.error, locNow?.error, mgrNow?.error, jcNow?.error);
   if (nowError) return { success: false, error: await safeError("ec.action_options.current", nowError, messages.common.sectionLoadError) };
   if (deptNow?.data) departments.unshift({ id: deptNow.data.id, label: deptNow.data.name });
   if (locNow?.data) locations.unshift({ id: locNow.data.id, label: locNow.data.name });
   if (mgrNow?.data) managers.unshift({ id: mgrNow.data.id, label: `${mgrNow.data.first_name} ${mgrNow.data.last_name}` });
+  if (jcNow?.data) jobClassifications.unshift({ id: jcNow.data.id, label: jcNow.data.title });
   const positions = (posRes.data ?? []).map((p) => ({ id: p.id, label: `${p.title} (${p.position_code})` }));
-  const jobClassifications = (jcRes.data ?? []).map((j) => ({ id: j.id, label: j.title }));
   // A value in force the caller cannot read at all (RLS hides it) is still offered, by a label of
   // its own: an option missing from a select would send it empty and clear the field.
   const keep = (options: SelectOption[], id: string | null | undefined) => {

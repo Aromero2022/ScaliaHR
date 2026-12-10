@@ -9,13 +9,13 @@
 » siguiente elemento
   paragraph
 » siguiente elemento
-  Los registros de la estructura de la organización: entidades legales, unidades de negocio, ubicaciones y departamentos, y los motivos del evento de los cambios de un empleado. Un registro no se borra: se desactiva o termina su vigencia. Su código no cambia.
+  Los registros de la estructura de la organización: entidades legales, unidades de negocio, ubicaciones y departamentos; de la estructura de puestos: familias, roles y clasificaciones de puesto; y los motivos del evento de los cambios de un empleado. Un registro no se borra: se desactiva o termina su vigencia. Su código no cambia.
 » siguiente elemento
   end of paragraph
 » siguiente elemento
   list, Objetos
 » siguiente elemento
-  listitem, level 1, position 1, set size 5
+  listitem, level 1, position 1, set size 8
 » siguiente elemento
   link, Entidades legales 1 registro
 » siguiente elemento
@@ -25,9 +25,9 @@
 » siguiente elemento
   end of link, Entidades legales 1 registro
 » siguiente elemento
-  end of listitem, level 1, position 1, set size 5
+  end of listitem, level 1, position 1, set size 8
 » siguiente elemento
-  listitem, level 1, position 2, set size 5
+  listitem, level 1, position 2, set size 8
 » siguiente elemento
   link, Unidades de negocio 3 registros
 » siguiente elemento
@@ -37,9 +37,9 @@
 » siguiente elemento
   end of link, Unidades de negocio 3 registros
 » siguiente elemento
-  end of listitem, level 1, position 2, set size 5
+  end of listitem, level 1, position 2, set size 8
 » siguiente elemento
-  listitem, level 1, position 3, set size 5
+  listitem, level 1, position 3, set size 8
 » siguiente elemento
   link, Ubicaciones 3 registros
 » siguiente elemento
@@ -49,9 +49,9 @@
 » siguiente elemento
   end of link, Ubicaciones 3 registros
 » siguiente elemento
-  end of listitem, level 1, position 3, set size 5
+  end of listitem, level 1, position 3, set size 8
 » siguiente elemento
-  listitem, level 1, position 4, set size 5
+  listitem, level 1, position 4, set size 8
 » siguiente elemento
   link, Departamentos 6 registros
 » activar (carga una página nueva)
@@ -342,6 +342,6 @@
 » siguiente elemento
   paragraph
 » siguiente elemento
-  Un registro vigente de Employee Central, un criterio de grupo dinámico, un registro de esta estructura o un empleado activo usa este registro, así que no se puede desactivar. Para dejar de ofrecerlo, termina su vigencia.
+  Un registro vigente de Employee Central, un requisito de un rol de puesto, un criterio de grupo dinámico, un registro de esta estructura o un empleado activo usa este registro, así que no se puede desactivar. Para dejar de ofrecerlo, termina su vigencia.
 » Escape
   button, Desactivar

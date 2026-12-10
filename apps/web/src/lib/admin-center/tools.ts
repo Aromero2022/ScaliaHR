@@ -96,10 +96,14 @@ export const ADMIN_TOOLS: readonly AdminTool[] = [
   // D66 (PR 5b): the organization's foundation objects. The tool is the platform's (its configuration stays editable with
   // the EC module off, D66 question 21); the database refuses writes to the records while the module is off.
   // PR 5c: the event reasons have their own key; it opens the tool too, which then lists that object only.
+  // PR 5d: so does the job structures' key, for the job family, job role and job classification.
   tool("manage-data", "plataforma", "platform", "/admin-center/manage-data", {
     key: "ec.manage_org_structure",
     action: "edit",
-    alternatives: [{ key: "ec.manage_event_reasons", action: "view", orEdit: true }],
+    alternatives: [
+      { key: "ec.manage_event_reasons", action: "view", orEdit: true },
+      { key: "ec.manage_job_structure", action: "view", orEdit: true },
+    ],
   }),
   tool("manage-roles", "seguridad", "platform", "/admin-center/manage-roles", { key: "admin.manage_roles", action: "edit" }),
   tool("manage-groups", "seguridad", "platform", "/admin-center/manage-groups", { key: "admin.manage_permission_groups", action: "edit" }),

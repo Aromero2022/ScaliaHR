@@ -88,7 +88,7 @@ function summaryOf(object: MdfObjectCode, row: z.infer<typeof baseRow> & Record<
 /** Every record of the object in the tenant, by name. */
 export const loadMdfList = cache(async (object: MdfObjectCode): Promise<MdfListRead> => {
   const supabase = await createClient();
-  const { data, error } = await supabase.from(mdfObject(object).table).select(baseSelect(object)).order("code");
+  const { data, error } = await supabase.from(mdfObject(object).table).select(baseSelect(object)).order(mdfObject(object).codeColumn);
   if (error) return { records: [], error: await queryErrorMessage(`mdf.list.${object}`, error, t.loadError) };
   const parsed = z.array(baseRow.passthrough()).safeParse(data);
   if (!parsed.success) return { records: [], error: await queryErrorMessage(`mdf.list_shape.${object}`, parsed.error, t.loadError) };

@@ -120,6 +120,12 @@ model User {
   event_reasons                                                                                 event_reasons[]
   group_members_group_members_tenant_id_deleted_byTousers                                       group_members[]              @relation("group_members_tenant_id_deleted_byTousers")
   group_members                                                                                 group_members[]
+  job_classification_labels                                                                     job_classification_labels[]
+  job_classifications                                                                           JobClassification[]
+  job_families                                                                                  JobFamily[]
+  job_family_labels                                                                             job_family_labels[]
+  job_role_labels                                                                               job_role_labels[]
+  job_roles                                                                                     JobRole[]
   legal_entities                                                                                legal_entities[]
   legal_entity_labels                                                                           legal_entity_labels[]
   lms_user_map                                                                                  lms_user_map?
@@ -210,18 +216,25 @@ model Department {
 }
 
 model JobFamily {
-  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenant_id   String    @db.Uuid
-  family_code String
-  name        String
-  created_at  DateTime  @default(now()) @db.Timestamptz(6)
-  updated_at  DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
-  tenant      Tenant    @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  job_roles   JobRole[]
+  id                String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id         String              @db.Uuid
+  family_code       String
+  name              String
+  created_at        DateTime            @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime            @default(now()) @updatedAt @db.Timestamptz(6)
+  status            String              @default("active")
+  effective_start   DateTime            @default(dbgenerated("CURRENT_DATE")) @db.Date
+  effective_end     DateTime?           @db.Date
+  updated_by        String?             @db.Uuid
+  tenant            Tenant              @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users             User?               @relation(fields: [tenant_id, updated_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "job_families_updated_by_fkey")
+  job_family_labels job_family_labels[]
+  job_roles         JobRole[]
 
   @@unique([tenant_id, family_code])
   @@unique([tenant_id, id])
   @@index([tenant_id], map: "idx_job_families_tenant")
+  @@index([tenant_id, updated_by], map: "idx_job_families_updated_by")
   @@map("job_families")
   @@schema("public")
 }
@@ -234,40 +247,54 @@ model JobRole {
   job_family_id       String              @db.Uuid
   created_at          DateTime            @default(now()) @db.Timestamptz(6)
   updated_at          DateTime            @default(now()) @updatedAt @db.Timestamptz(6)
+  status              String              @default("active")
+  effective_start     DateTime            @default(dbgenerated("CURRENT_DATE")) @db.Date
+  effective_end       DateTime?           @db.Date
+  updated_by          String?             @db.Uuid
   job_classifications JobClassification[]
+  job_role_labels     job_role_labels[]
   job_role_skills     JobRoleSkill[]
   job_families        JobFamily           @relation(fields: [tenant_id, job_family_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "job_roles_job_family_id_fkey")
   tenant              Tenant              @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users               User?               @relation(fields: [tenant_id, updated_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "job_roles_updated_by_fkey")
 
   @@unique([tenant_id, role_code])
   @@unique([tenant_id, id], map: "job_roles_tenant_id_uniq")
   @@index([job_family_id], map: "idx_job_roles_family")
   @@index([tenant_id], map: "idx_job_roles_tenant")
   @@index([tenant_id, job_family_id], map: "idx_job_roles_tenant_id_job_family_id_fk")
+  @@index([tenant_id, updated_by], map: "idx_job_roles_updated_by")
   @@map("job_roles")
   @@schema("public")
 }
 
 model JobClassification {
-  id                 String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenant_id          String               @db.Uuid
-  job_code           String
-  title              String
-  pay_grade          String?
-  job_role_id        String               @db.Uuid
-  created_at         DateTime             @default(now()) @db.Timestamptz(6)
-  updated_at         DateTime             @default(now()) @updatedAt @db.Timestamptz(6)
-  ec_job_information ec_job_information[]
-  job_roles          JobRole              @relation(fields: [tenant_id, job_role_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "job_classifications_job_role_id_fkey")
-  tenant             Tenant               @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  job_informations   JobInformation[]
-  positions          Position[]
+  id                        String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id                 String                      @db.Uuid
+  job_code                  String
+  title                     String
+  pay_grade                 String?
+  job_role_id               String                      @db.Uuid
+  created_at                DateTime                    @default(now()) @db.Timestamptz(6)
+  updated_at                DateTime                    @default(now()) @updatedAt @db.Timestamptz(6)
+  status                    String                      @default("active")
+  effective_start           DateTime                    @default(dbgenerated("CURRENT_DATE")) @db.Date
+  effective_end             DateTime?                   @db.Date
+  updated_by                String?                     @db.Uuid
+  ec_job_information        ec_job_information[]
+  job_classification_labels job_classification_labels[]
+  job_roles                 JobRole                     @relation(fields: [tenant_id, job_role_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "job_classifications_job_role_id_fkey")
+  tenant                    Tenant                      @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                     User?                       @relation(fields: [tenant_id, updated_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "job_classifications_updated_by_fkey")
+  job_informations          JobInformation[]
+  positions                 Position[]
 
   @@unique([tenant_id, job_code])
   @@unique([tenant_id, id])
   @@index([job_role_id], map: "idx_job_classifications_role")
   @@index([tenant_id], map: "idx_job_classifications_tenant")
   @@index([tenant_id, job_role_id], map: "idx_job_classifications_tenant_id_job_role_id_fk")
+  @@index([tenant_id, updated_by], map: "idx_job_classifications_updated_by")
   @@map("job_classifications")
   @@schema("public")
 }
@@ -2130,6 +2157,60 @@ model event_reasons {
   @@unique([tenant_id, code], map: "event_reasons_tenant_code_key")
   @@unique([tenant_id, id])
   @@index([tenant_id, updated_by], map: "idx_event_reasons_updated_by")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model job_classification_labels {
+  tenant_id           String            @db.Uuid
+  record_id           String            @db.Uuid
+  locale              String
+  label               String
+  updated_at          DateTime          @default(now()) @db.Timestamptz(6)
+  updated_by          String?           @db.Uuid
+  job_classifications JobClassification @relation(fields: [tenant_id, record_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "job_classification_labels_record_fkey")
+  users               User?             @relation(fields: [tenant_id, updated_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "job_classification_labels_updated_by_fkey")
+
+  @@id([tenant_id, record_id, locale])
+  @@index([tenant_id, updated_by], map: "idx_job_classification_labels_updated_by")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model job_family_labels {
+  tenant_id    String    @db.Uuid
+  record_id    String    @db.Uuid
+  locale       String
+  label        String
+  updated_at   DateTime  @default(now()) @db.Timestamptz(6)
+  updated_by   String?   @db.Uuid
+  job_families JobFamily @relation(fields: [tenant_id, record_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "job_family_labels_record_fkey")
+  users        User?     @relation(fields: [tenant_id, updated_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "job_family_labels_updated_by_fkey")
+
+  @@id([tenant_id, record_id, locale])
+  @@index([tenant_id, updated_by], map: "idx_job_family_labels_updated_by")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model job_role_labels {
+  tenant_id  String   @db.Uuid
+  record_id  String   @db.Uuid
+  locale     String
+  label      String
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_by String?  @db.Uuid
+  job_roles  JobRole  @relation(fields: [tenant_id, record_id], references: [tenant_id, id], onDelete: Cascade, onUpdate: NoAction, map: "job_role_labels_record_fkey")
+  users      User?    @relation(fields: [tenant_id, updated_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "job_role_labels_updated_by_fkey")
+
+  @@id([tenant_id, record_id, locale])
+  @@index([tenant_id, updated_by], map: "idx_job_role_labels_updated_by")
   @@schema("public")
 }
 

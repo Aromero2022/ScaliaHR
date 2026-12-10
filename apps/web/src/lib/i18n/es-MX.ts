@@ -235,6 +235,9 @@ export const messages = {
       location: { one: "Ubicación", many: "Ubicaciones" },
       department: { one: "Departamento", many: "Departamentos" },
       event_reason: { one: "Motivo del evento", many: "Motivos del evento" },
+      job_family: { one: "Familia de puestos", many: "Familias de puestos" },
+      job_role: { one: "Rol de puesto", many: "Roles de puesto" },
+      job_classification: { one: "Clasificación de puesto", many: "Clasificaciones de puesto" },
     },
     // (object code, field code) → the field's label; typed by the registry, so a new field does not compile without one.
     fields: {
@@ -256,6 +259,9 @@ export const messages = {
         cost_center: "Centro de costos",
       },
       event_reason: { event: "Evento" },
+      job_family: {},
+      job_role: { job_family: "Familia de puestos" },
+      job_classification: { job_role: "Rol de puesto", pay_grade: "Grado salarial" },
     },
     fieldHints: {
       timezone: "Nombre IANA, por ejemplo America/Mexico_City.",
@@ -266,7 +272,7 @@ export const messages = {
       current: "Gestionar datos",
       heading: "Gestionar datos",
       subheading:
-        "Los registros de la estructura de la organización: entidades legales, unidades de negocio, ubicaciones y departamentos, y los motivos del evento de los cambios de un empleado. Un registro no se borra: se desactiva o termina su vigencia. Su código no cambia.",
+        "Los registros de la estructura de la organización: entidades legales, unidades de negocio, ubicaciones y departamentos; de la estructura de puestos: familias, roles y clasificaciones de puesto; y los motivos del evento de los cambios de un empleado. Un registro no se borra: se desactiva o termina su vigencia. Su código no cambia.",
       objectsLabel: "Objetos",
       recordsCount: (n: number) => (n === 1 ? "1 registro" : `${n} registros`),
       open: (name: string) => `Abrir ${name}`,
@@ -333,7 +339,7 @@ export const messages = {
       body: "Deja de ofrecerse al elegir. Los registros que ya lo usan lo siguen mostrando. Puedes activarlo de nuevo cuando quieras.",
       submit: "Desactivar registro",
       inUse:
-        "Un registro vigente de Employee Central, un criterio de grupo dinámico, un registro de esta estructura o un empleado activo usa este registro, así que no se puede desactivar. Para dejar de ofrecerlo, termina su vigencia.",
+        "Un registro vigente de Employee Central, un requisito de un rol de puesto, un criterio de grupo dinámico, un registro de esta estructura o un empleado activo usa este registro, así que no se puede desactivar. Para dejar de ofrecerlo, termina su vigencia.",
       inUseUnknown: "No se pudo comprobar si algo vigente usa este registro. Si lo usa, no se desactivará.",
     },
     csv: {
@@ -361,7 +367,7 @@ export const messages = {
     },
     errors: {
       needsMfa: "Verifica tu identidad con MFA para editar estos registros.",
-      noPermission: "No tienes permiso para editar la estructura de la organización.",
+      noPermission: "No tienes permiso para editar estos registros.",
       noSession: "Tu sesión no es válida. Vuelve a iniciar sesión.",
       invalidInput: "Revisa los datos.",
       invalidDate: "Escribe una fecha válida (AAAA-MM-DD).",
@@ -1025,8 +1031,8 @@ export const messages = {
       },
       "manage-data": {
         name: "Gestionar datos",
-        description: "Entidades legales, unidades de negocio, ubicaciones y departamentos: crear, editar, vigencia y CSV.",
-        synonyms: ["manage data", "estructura de la organización", "entidad legal", "unidad de negocio", "ubicación", "departamento", "foundation", "datos maestros"],
+        description: "Entidades legales, unidades de negocio, ubicaciones y departamentos; familias, roles y clasificaciones de puesto: crear, editar, vigencia y CSV.",
+        synonyms: ["manage data", "estructura de la organización", "entidad legal", "unidad de negocio", "ubicación", "departamento", "foundation", "datos maestros", "familia de puestos", "rol de puesto", "clasificación de puesto", "job code", "estructura de puestos"],
       },
       picklists: {
         name: "Picklist Center",
@@ -1131,6 +1137,7 @@ export const messages = {
       "ec.manage_compensation": { edit: "Editar la compensación" },
       "ec.manage_employees": { view: "Ver expedientes de empleados", edit: "Editar expedientes de empleados" },
       "ec.manage_event_reasons": { view: "Ver los motivos del evento", edit: "Editar los motivos del evento" },
+      "ec.manage_job_structure": { view: "Ver la estructura de puestos", edit: "Administrar la estructura de puestos" },
       "ec.manage_org_structure": { edit: "Administrar la estructura organizacional" },
       "ec.manage_positions": { edit: "Administrar puestos" },
       "ec.view_compensation": { view: "Ver la compensación" },

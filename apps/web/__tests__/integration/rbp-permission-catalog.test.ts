@@ -75,6 +75,9 @@ const ADMIN = [
   // D66 (PR 5c): the event reasons' own key.
   "ec.manage_event_reasons:edit",
   "ec.manage_event_reasons:view",
+  // D66 (PR 5d): the job structures' own key.
+  "ec.manage_job_structure:edit",
+  "ec.manage_job_structure:view",
   "ec.manage_org_structure:edit",
   "ec.manage_positions:edit",
   "pmgm.manage_goal_plans:edit",
@@ -104,7 +107,8 @@ const USER = [
 ];
 /**
  * The pairs a hub tool opens: its permission and, for a tool that takes the key's edit level too (D64), that level;
- * D66 (PR 5c): its alternative permissions as well («Gestionar datos» opens with ec.manage_event_reasons).
+ * D66 (PR 5c): its alternative permissions as well («Gestionar datos» opens with ec.manage_event_reasons; PR 5d:
+ * with ec.manage_job_structure too).
  */
 const toolPairs = (permission: (typeof ADMIN_TOOLS)[number]["permission"]) =>
   toolPermissions(permission).flatMap((p) => (p.orEdit ? [pair(p), pair({ key: p.key, action: "edit" })] : [pair(p)]));
@@ -112,8 +116,8 @@ const toolPairs = (permission: (typeof ADMIN_TOOLS)[number]["permission"]) =>
 describe("the RBP permission catalog (D63, PR 2a)", () => {
   it("lists D63's 34 pairs and D64's 2 with their category and sensitivity, none deprecated", async () => {
     const rows = await catalog();
-    // 38 until D66's PR 5c added ec.manage_event_reasons (view and edit).
-    expect(rows).toHaveLength(40);
+    // 38 until D66's PR 5c added ec.manage_event_reasons (view and edit); 40 until PR 5d added ec.manage_job_structure.
+    expect(rows).toHaveLength(42);
     const by = (filter: (row: CatalogRow) => boolean) => rows.filter(filter).map(pair).sort();
     expect(by((row) => row.category === "admin")).toEqual([...ADMIN].sort());
     expect(by((row) => row.category === "user" && row.sensitive)).toEqual([...USER_SENSITIVE].sort());
@@ -208,7 +212,7 @@ describe("the RBP permission catalog (D63, PR 2a)", () => {
     expect(anon.error?.code).toBe("42501");
     const read = await tenant.employee.client.from("rbp_permission_catalog").select("key, action");
     expect(read.error).toBeNull();
-    expect(read.data).toHaveLength(40);
+    expect(read.data).toHaveLength(42);
     const write = await tenant.admin.client
       .from("rbp_permission_catalog")
       .insert({ key: "admin.everything", action: "edit", module: "platform", category: "admin" });

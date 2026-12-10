@@ -37,6 +37,7 @@ const { GET: exportRoute } = await import("@/app/api/mdf/export/route");
 const { messages } = await import("@/lib/i18n/es-MX");
 const { mdfCsvColumns } = await import("@/lib/mdf/csv");
 const { prisma } = await import("@/lib/db/tenant-client");
+const { loadMdfList, loadMdfForm, loadMdfRecord, loadMdfInUse } = await import("@/lib/mdf/admin-view");
 
 const c = messages.mdf.csv;
 const t = messages.mdf.errors;
@@ -394,5 +395,153 @@ describe("CSV of the event reasons (D66, PR 5c)", () => {
     const exportB = await download("?object=event_reason");
     expect(exportB.status).toBe(200);
     expect(await exportB.text()).not.toContain("CSV-R1");
+  });
+});
+
+describe("CSV of the job structures (D66, PR 5d)", () => {
+  const BASE = ["code", "label_es-MX", "label_en-US", "status", "effective_start", "effective_end"];
+  const row = (code: string, es: string, ...fields: string[]) => [code, es, "", "active", "2020-01-01", "", ...fields];
+  let jobEditor: TestUser;
+
+  beforeAll(async () => {
+    const role = await world.createCustomRole(a.id, [["ec.manage_job_structure", "edit"], ["admin_center.access", "view"]], "all");
+    jobEditor = await world.addMember(a.id, "employee");
+    await world.grantRoleTo(a.id, role, jobEditor.userId);
+  });
+
+  async function jobs(tenantId: string) {
+    const { rows } = await db.query(
+      `SELECT c.job_code, c.title, c.pay_grade, r.role_code, f.family_code
+         FROM public.job_classifications c
+         JOIN public.job_roles r ON r.id = c.job_role_id
+         JOIN public.job_families f ON f.id = r.job_family_id
+        WHERE c.tenant_id = $1 AND c.job_code LIKE 'CSV-%' ORDER BY 1`,
+      [tenantId],
+    );
+    return rows;
+  }
+
+  it("the columns come from the registry: a role names its family, a classification its role, then the pay grade", () => {
+    expect(mdfCsvColumns("job_family")).toEqual(BASE);
+    expect(mdfCsvColumns("job_role")).toEqual([...BASE, "job_family"]);
+    expect(mdfCsvColumns("job_classification")).toEqual([...BASE, "job_role", "pay_grade"]);
+  });
+
+  it("imports a family, a role and a classification by code, each with one MDF_IMPORTED entry, and exports them by code", async () => {
+    // ec.manage_org_structure alone neither imports nor exports them.
+    signIn(a, editorA);
+    expect(await upload("job_family", csvText([row("CSV-FAM", "Familia CSV")], BASE))).toEqual({ success: false, error: t.noPermission });
+    expect((await download("?object=job_family")).status).toBe(404);
+
+    signIn(a, jobEditor);
+    const before = (await audits(a.id, "MDF_IMPORTED")).length;
+    expect(await upload("job_family", csvText([row("CSV-FAM", "Familia CSV")], BASE))).toEqual({ success: true, data: { created: 1, updated: 0, unchanged: 0 } });
+    expect(await upload("job_role", csvText([row("CSV-ROLE", "Rol CSV", "CSV-FAM")], [...BASE, "job_family"]))).toEqual({
+      success: true,
+      data: { created: 1, updated: 0, unchanged: 0 },
+    });
+    const classification = csvText([row("CSV-JOB", "Puesto CSV", "CSV-ROLE", "IC-2")], [...BASE, "job_role", "pay_grade"]);
+    expect(await upload("job_classification", classification)).toEqual({ success: true, data: { created: 1, updated: 0, unchanged: 0 } });
+    expect(await jobs(a.id)).toEqual([{ job_code: "CSV-JOB", title: "Puesto CSV", pay_grade: "IC-2", role_code: "CSV-ROLE", family_code: "CSV-FAM" }]);
+    const entries = (await audits(a.id, "MDF_IMPORTED")).slice(before);
+    expect(entries.map((e) => [e.entity, e.user_id])).toEqual([
+      ["job_family", jobEditor.userId],
+      ["job_role", jobEditor.userId],
+      ["job_classification", jobEditor.userId],
+    ]);
+
+    const response = await download("?object=job_classification");
+    expect(response.status).toBe(200);
+    const lines = (await response.text()).replace(/^﻿/, "").split("\r\n");
+    expect(lines[0]).toBe([...BASE, "job_role", "pay_grade"].join(","));
+    expect(lines).toContain("CSV-JOB,Puesto CSV,,active,2020-01-01,,CSV-ROLE,IC-2");
+  });
+
+  it("the same file again changes nothing; a new pay grade or en-US label updates the record; view only, or without AAL2, imports nothing", async () => {
+    const header = [...BASE, "job_role", "pay_grade"];
+    const same = csvText([row("CSV-JOB", "Puesto CSV", "CSV-ROLE", "IC-2")], header);
+    signIn(a, jobEditor);
+    expect(await upload("job_classification", same)).toEqual({ success: true, data: { created: 0, updated: 0, unchanged: 1 } });
+    const changed = csvText([["CSV-JOB", "Puesto CSV", "CSV Job", "active", "2020-01-01", "", "CSV-ROLE", "IC-3"]], header);
+    expect(await upload("job_classification", changed)).toEqual({ success: true, data: { created: 0, updated: 1, unchanged: 0 } });
+    expect(await jobs(a.id)).toEqual([{ job_code: "CSV-JOB", title: "Puesto CSV", pay_grade: "IC-3", role_code: "CSV-ROLE", family_code: "CSV-FAM" }]);
+    const { rows: labels } = await db.query(
+      `SELECT l.locale, l.label FROM public.job_classification_labels l
+         JOIN public.job_classifications c ON c.id = l.record_id
+        WHERE c.tenant_id = $1 AND c.job_code = 'CSV-JOB' ORDER BY 1`,
+      [a.id],
+    );
+    expect(labels).toEqual([
+      { locale: "en-US", label: "CSV Job" },
+      { locale: "es-MX", label: "Puesto CSV" },
+    ]);
+
+    const viewRole = await world.createCustomRole(a.id, [["ec.manage_job_structure", "view"], ["admin_center.access", "view"]], "all");
+    const viewer = await world.addMember(a.id, "employee");
+    await world.grantRoleTo(a.id, viewRole, viewer.userId);
+    const pay4 = csvText([row("CSV-JOB", "Puesto CSV", "CSV-ROLE", "IC-4")], header);
+    signIn(a, viewer);
+    expect(await upload("job_classification", pay4)).toEqual({ success: false, error: t.noPermission });
+    signIn(a, jobEditor, "aal1");
+    expect(await upload("job_classification", pay4)).toEqual({ success: false, error: t.needsMfa });
+    expect((await jobs(a.id))[0].pay_grade).toBe("IC-3");
+  });
+
+  it("the screens read them through the Data API by the registry's code and name columns: list, form, record and in use", async () => {
+    signIn(a, jobEditor);
+    for (const object of ["job_family", "job_role", "job_classification"] as const) {
+      const list = await loadMdfList(object);
+      expect(list.error, object).toBeNull();
+      const codes = list.records.map((r) => r.code);
+      expect(codes, object).toEqual(expect.arrayContaining([{ job_family: "CSV-FAM", job_role: "CSV-ROLE", job_classification: "CSV-JOB" }[object]]));
+      const inUse = await loadMdfInUse(object);
+      expect(inUse.error, object).toBeNull();
+    }
+    const form = await loadMdfForm("job_classification");
+    expect(form.error).toBeNull();
+    expect(form.references.job_role).toEqual(expect.arrayContaining([{ code: "CSV-ROLE", name: "Rol CSV", current: true }]));
+    const job = (await loadMdfList("job_classification")).records.find((r) => r.code === "CSV-JOB");
+    const record = await loadMdfRecord("job_classification", job!.id);
+    expect(record.error).toBeNull();
+    expect(record.record).toMatchObject({ code: "CSV-JOB", labels: { "es-MX": "Puesto CSV", "en-US": "CSV Job" }, fields: { job_role: "CSV-ROLE", pay_grade: "IC-3" } });
+    // The family is in use: its role is active and valid.
+    const family = (await loadMdfList("job_family")).records.find((r) => r.code === "CSV-FAM");
+    expect((await loadMdfInUse("job_family")).ids).toContain(family!.id);
+  });
+
+  it("a file with errors writes nothing: an unknown role, a pay grade over 64, a repeated code, and deactivating a role in use", async () => {
+    signIn(a, jobEditor);
+    const header = [...BASE, "job_role", "pay_grade"];
+    const before = await jobs(a.id);
+    const bad = await upload(
+      "job_classification",
+      csvText([row("CSV-J1", "Bien", "CSV-ROLE", "IC-1"), row("CSV-J2", "Rol raro", "NO-EXISTE", ""), row("CSV-J1", "Repetido", "CSV-ROLE", ""), row("CSV-J3", "Grado largo", "CSV-ROLE", "G".repeat(65))], header),
+    );
+    expect(bad).toMatchObject({ success: false });
+    const issues = (bad as { issues: { line: number; column: string }[] }).issues.map((i) => [i.line, i.column]);
+    expect(issues).toEqual(expect.arrayContaining([[4, "code"], [5, "pay_grade"]]));
+    expect(await jobs(a.id)).toEqual(before);
+
+    const unknown = await upload("job_classification", csvText([row("CSV-J2", "Rol raro", "NO-EXISTE", "")], header));
+    expect(unknown).toEqual({
+      success: false,
+      error: c.rejected(1),
+      issues: [{ line: 2, column: "job_role", message: c.referenceUnknown("NO-EXISTE", "Rol de puesto") }],
+    });
+
+    // The role holds an active classification: the file may end its validity, not deactivate it.
+    const inUse = await upload("job_role", csvText([[...row("CSV-ROLE", "Rol CSV", "CSV-FAM").slice(0, 3), "inactive", "2020-01-01", "", "CSV-FAM"]], [...BASE, "job_family"]));
+    expect(inUse).toMatchObject({ success: false, issues: [{ line: 2 }] });
+    const { rows } = await db.query("SELECT status FROM public.job_roles WHERE tenant_id = $1 AND role_code = 'CSV-ROLE'", [a.id]);
+    expect(rows).toEqual([{ status: "active" }]);
+  });
+
+  it("tenant b's export knows nothing of tenant a's job structures", async () => {
+    const roleB = await world.createCustomRole(b.id, [["ec.manage_job_structure", "view"], ["admin_center.access", "view"]], "all");
+    await world.grantRoleTo(b.id, roleB, b.manager.userId);
+    signIn(b, b.manager);
+    const response = await download("?object=job_family");
+    expect(response.status).toBe(200);
+    expect(await response.text()).not.toContain("CSV-FAM");
   });
 });

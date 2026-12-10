@@ -46,6 +46,8 @@ export const E2E_ACCOUNTS = {
   adminPicklists: { email: `admin-picklists@${E2E_EMAIL_DOMAIN}`, userId: employee(12), appRole: "hr_admin", totp: true, adminGroup: true },
   adminLector: { email: `admin-lector@${E2E_EMAIL_DOMAIN}`, userId: employee(3), appRole: "hr_admin", totp: true, adminGroup: true },
   adminCamposPicklist: { email: `admin-campos-picklist@${E2E_EMAIL_DOMAIN}`, userId: employee(2), appRole: "hr_admin", totp: true, adminGroup: true },
+  // D66 (PR 5d): the job structures' suite. Luis Ortiz (e24) is no other suite's account.
+  adminPuestos: { email: `admin-puestos@${E2E_EMAIL_DOMAIN}`, userId: employee(24), appRole: "hr_admin", totp: true, adminGroup: true },
 };
 
 /**
@@ -58,6 +60,7 @@ export const E2E_SUITE_ADMINS = {
   "admin-picklists.spec.ts": "adminPicklists",
   "a11y-lector-virtual.spec.ts": "adminLector",
   "picklist-fields.spec.ts": "adminCamposPicklist",
+  "admin-job-structures.spec.ts": "adminPuestos",
 };
 
 /**
@@ -347,7 +350,9 @@ async function cleanupPicklists(db) {
  * D66 (PR 5b): what the «Gestionar datos» e2e creates in the demo tenant:
  * a department «E2E-…» and, from its CSV, a parent «CSV-P-…» with its child
  * «CSV-H-…», with their labels (they cascade). PR 5c: an event reason
- * «E2E-…», with its labels. Nothing in the product
+ * «E2E-…», with its labels. PR 5d: a job family, role and classification
+ * «E2E-…» and, from the classifications' CSV, «CSV-J-…», classifications
+ * first (each names its role, each role its family). Nothing in the product
  * deletes a record (D46); the harness does, children first, so repeated
  * local runs do not pile them up in the list the virtual reader walks. Runs
  * as postgres. Their audit entries stay, as every audit entry does.
@@ -360,13 +365,19 @@ async function cleanupOrgData(db) {
     removed += (await db.query("DELETE FROM public.departments WHERE tenant_id = $1 AND (code LIKE 'E2E-%' OR code LIKE 'CSV-H-%')", [DEMO_TENANT])).rowCount;
     removed += (await db.query("DELETE FROM public.departments WHERE tenant_id = $1 AND code LIKE 'CSV-P-%'", [DEMO_TENANT])).rowCount;
     removed += (await db.query("DELETE FROM public.event_reasons WHERE tenant_id = $1 AND code LIKE 'E2E-%'", [DEMO_TENANT])).rowCount;
+    removed += (await db.query("DELETE FROM public.job_classifications WHERE tenant_id = $1 AND (job_code LIKE 'E2E-%' OR job_code LIKE 'CSV-J-%')", [DEMO_TENANT])).rowCount;
+    removed += (await db.query("DELETE FROM public.job_roles WHERE tenant_id = $1 AND role_code LIKE 'E2E-%'", [DEMO_TENANT])).rowCount;
+    removed += (await db.query("DELETE FROM public.job_families WHERE tenant_id = $1 AND family_code LIKE 'E2E-%'", [DEMO_TENANT])).rowCount;
     await db.query("COMMIT");
   } catch (error) {
     await db.query("ROLLBACK").catch(() => {});
     throw error;
   }
   const { rows: left } = await db.query(
-    `SELECT (SELECT count(*) FROM public.departments WHERE ${e2e})::int + (SELECT count(*) FROM public.event_reasons WHERE tenant_id = $1 AND code LIKE 'E2E-%')::int AS n`,
+    `SELECT (SELECT count(*) FROM public.departments WHERE ${e2e})::int + (SELECT count(*) FROM public.event_reasons WHERE tenant_id = $1 AND code LIKE 'E2E-%')::int
+          + (SELECT count(*) FROM public.job_classifications WHERE tenant_id = $1 AND (job_code LIKE 'E2E-%' OR job_code LIKE 'CSV-J-%'))::int
+          + (SELECT count(*) FROM public.job_roles WHERE tenant_id = $1 AND role_code LIKE 'E2E-%')::int
+          + (SELECT count(*) FROM public.job_families WHERE tenant_id = $1 AND family_code LIKE 'E2E-%')::int AS n`,
     [DEMO_TENANT],
   );
   if (left[0].n > 0) throw new Error(`the «Gestionar datos» cleanup left ${left[0].n} row(s) behind`);

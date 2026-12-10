@@ -36,6 +36,7 @@ vi.mock("next/headers", () => ({
 import { createClient } from "@/lib/supabase/server";
 import { can } from "@/lib/authz/can";
 import { GENERIC_ERROR } from "@/lib/errors/safe-error";
+import { messages } from "@/lib/i18n/es-MX";
 
 const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 /** What the JSON logger wrote with console.error during the test. */
@@ -80,7 +81,8 @@ function buildChain(overrides?: {
       chain.single = vi.fn().mockResolvedValue(overrides.insertResult);
       chain.select = vi.fn(() => chain);
     }
-    return chain;
+    // Awaited directly (a plain insert) it gives insertResult; chained (.select().single()) it is the chain.
+    return Object.assign(Promise.resolve(overrides?.insertResult ?? { data: null, error: null }), chain);
   });
   chain.update = vi.fn(() => {
     if (overrides?.updateResult) {
@@ -228,10 +230,10 @@ describe("cross-tenant FK enforcement", () => {
     expect(loggedErrors()).toContain("es_skill_fk");
   });
 
-  it("job_role_skills upsert with a skill from another tenant fails", async () => {
+  it("job_role_skills insert with a skill from another tenant fails", async () => {
     mockSupabase({
       chainOverrides: {
-        upsertResult: {
+        insertResult: {
           data: null,
           error: { message: 'violates foreign key constraint "jrs_skill_fk"' },
         },
@@ -243,6 +245,28 @@ describe("cross-tenant FK enforcement", () => {
     });
     expect(res).toEqual({ error: GENERIC_ERROR });
     expect(loggedErrors()).toContain("jrs_skill_fk");
+  });
+
+  it("D66 (PR 5d): a requirement on a job role that is not active or valid today says so, with the request id", async () => {
+    mockSupabase({
+      chainOverrides: {
+        insertResult: { data: null, error: { code: "23514", message: "mdf.reference_not_valid", details: "job_role_id" } },
+      },
+    });
+    mockCan.mockResolvedValue({ allowed: true });
+    const res = await updateJobRoleSkill({ jobRoleId: UUID_JOB_ROLE, skillId: UUID_SKILL, requiredProficiencyLevel: 3 });
+    expect(res).toEqual({ error: expect.stringContaining(messages.mdf.referenceNotCurrent) });
+    expect(loggedErrors()).toContain("mdf.reference_not_valid");
+  });
+
+  it("D66 (PR 5d): an existing requirement changes only its level, with an update: the role is not checked again", async () => {
+    const { chain } = mockSupabase({ chainOverrides: { maybeSingleData: { required_proficiency_level: 2 } } });
+    mockCan.mockResolvedValue({ allowed: true });
+    const res = await updateJobRoleSkill({ jobRoleId: UUID_JOB_ROLE, skillId: UUID_SKILL, requiredProficiencyLevel: 4 });
+    expect(res).toEqual({ success: true });
+    expect(chain.update).toHaveBeenCalledWith({ required_proficiency_level: 4 });
+    expect(chain.insert).not.toHaveBeenCalled();
+    expect(chain.upsert).not.toHaveBeenCalled();
   });
 });
 

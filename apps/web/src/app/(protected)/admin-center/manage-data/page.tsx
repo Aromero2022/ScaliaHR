@@ -18,7 +18,8 @@ import { requireAuth } from "@/lib/supabase/claims";
 // or a 404 (D62). Read per request (D64's option A), behind a read token.
 // PR 5c: each object has its own key (the registry's rbp_key), read at view or
 // edit; the page lists the objects the person can read, and is a 404 when
-// there is none.
+// there is none. PR 5d: ec.manage_job_structure opens it too, for the job
+// structures.
 export const metadata: Metadata = { title: `${messages.adminCenter.tools["manage-data"].name} · ${messages.app.name}` };
 
 export default async function ManageDataPage() {

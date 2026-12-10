@@ -1,0 +1,483 @@
+# Transcripción del lector de pantalla virtual: clasificaciones-de-puesto
+
+» lector iniciado en /admin-center/manage-data/job_classification
+  document
+» siguiente región: principal
+  main
+» siguiente título
+  heading, Clasificaciones de puesto, level 1
+» siguiente elemento
+  Buscar por código o nombre
+» siguiente elemento
+  searchbox, Buscar por código o nombre
+» siguiente elemento
+  Estado
+» siguiente elemento
+  combobox, Estado, all, has popup listbox, not expanded
+» siguiente elemento
+  option, Todos, all, selected, position 1, set size 4
+» siguiente elemento
+  option, Activos y vigentes, current, not selected, position 2, set size 4
+» siguiente elemento
+  option, Activo, active, not selected, position 3, set size 4
+» siguiente elemento
+  option, Inactivo, inactive, not selected, position 4, set size 4
+» siguiente elemento
+  end of combobox, Estado, all, has popup listbox, not expanded
+» siguiente elemento
+  button, Crear clasificación de puesto
+» siguiente elemento
+  status
+» siguiente elemento
+  table, Clasificaciones de puesto
+» siguiente elemento
+  rowgroup
+» siguiente elemento
+  row, Nombre Código Estado Vigencia
+» siguiente elemento
+  columnheader, Nombre
+» siguiente elemento
+  columnheader, Código
+» siguiente elemento
+  columnheader, Estado
+» siguiente elemento
+  columnheader, Vigencia
+» siguiente elemento
+  end of row, Nombre Código Estado Vigencia
+» siguiente elemento
+  end of rowgroup
+» siguiente elemento
+  rowgroup
+» siguiente elemento
+  row, Abrir Backend Lead BE-LEAD-L1 Activo En uso 2000-01-01 – Sin fin
+» siguiente elemento
+  cell, Abrir Backend Lead
+» siguiente elemento
+  link, Abrir Backend Lead
+» siguiente elemento
+  Backend Lead
+» siguiente elemento
+  end of link, Abrir Backend Lead
+» siguiente elemento
+  end of cell, Abrir Backend Lead
+» siguiente elemento
+  cell, BE-LEAD-L1
+» siguiente elemento
+  code
+» siguiente elemento
+  BE-LEAD-L1
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, BE-LEAD-L1
+» siguiente elemento
+  cell, Activo En uso
+» siguiente elemento
+  Activo
+» siguiente elemento
+  En uso
+» siguiente elemento
+  end of cell, Activo En uso
+» siguiente elemento
+  cell, 2000-01-01 – Sin fin
+» siguiente elemento
+  2000-01-01 – Sin fin
+» siguiente elemento
+  end of cell, 2000-01-01 – Sin fin
+» siguiente elemento
+  end of row, Abrir Backend Lead BE-LEAD-L1 Activo En uso 2000-01-01 – Sin fin
+» siguiente elemento
+  row, Abrir CEO CEO-L1 Activo En uso 2000-01-01 – Sin fin
+» siguiente elemento
+  cell, Abrir CEO
+» siguiente elemento
+  link, Abrir CEO
+» siguiente elemento
+  CEO
+» siguiente elemento
+  end of link, Abrir CEO
+» siguiente elemento
+  end of cell, Abrir CEO
+» siguiente elemento
+  cell, CEO-L1
+» siguiente elemento
+  code
+» siguiente elemento
+  CEO-L1
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, CEO-L1
+» siguiente elemento
+  cell, Activo En uso
+» siguiente elemento
+  Activo
+» siguiente elemento
+  En uso
+» siguiente elemento
+  end of cell, Activo En uso
+» siguiente elemento
+  cell, 2000-01-01 – Sin fin
+» siguiente elemento
+  2000-01-01 – Sin fin
+» siguiente elemento
+  end of cell, 2000-01-01 – Sin fin
+» siguiente elemento
+  end of row, Abrir CEO CEO-L1 Activo En uso 2000-01-01 – Sin fin
+» siguiente elemento
+  row, Abrir CTO CTO-L1 Activo En uso 2000-01-01 – Sin fin
+» siguiente elemento
+  cell, Abrir CTO
+» siguiente elemento
+  link, Abrir CTO
+» siguiente elemento
+  CTO
+» siguiente elemento
+  end of link, Abrir CTO
+» siguiente elemento
+  end of cell, Abrir CTO
+» siguiente elemento
+  cell, CTO-L1
+» siguiente elemento
+  code
+» siguiente elemento
+  CTO-L1
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, CTO-L1
+» siguiente elemento
+  cell, Activo En uso
+» siguiente elemento
+  Activo
+» siguiente elemento
+  En uso
+» siguiente elemento
+  end of cell, Activo En uso
+» siguiente elemento
+  cell, 2000-01-01 – Sin fin
+» siguiente elemento
+  2000-01-01 – Sin fin
+» siguiente elemento
+  end of cell, 2000-01-01 – Sin fin
+» siguiente elemento
+  end of row, Abrir CTO CTO-L1 Activo En uso 2000-01-01 – Sin fin
+» siguiente elemento
+  row, Abrir Frontend Lead FE-LEAD-L1 Activo En uso 2000-01-01 – Sin fin
+» siguiente elemento
+  cell, Abrir Frontend Lead
+» siguiente elemento
+  link, Abrir Frontend Lead
+» siguiente elemento
+  Frontend Lead
+» siguiente elemento
+  end of link, Abrir Frontend Lead
+» siguiente elemento
+  end of cell, Abrir Frontend Lead
+» siguiente elemento
+  cell, FE-LEAD-L1
+» siguiente elemento
+  code
+» siguiente elemento
+  FE-LEAD-L1
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, FE-LEAD-L1
+» siguiente elemento
+  cell, Activo En uso
+» siguiente elemento
+  Activo
+» siguiente elemento
+  En uso
+» siguiente elemento
+  end of cell, Activo En uso
+» siguiente elemento
+  cell, 2000-01-01 – Sin fin
+» siguiente elemento
+  2000-01-01 – Sin fin
+» siguiente elemento
+  end of cell, 2000-01-01 – Sin fin
+» siguiente elemento
+  end of row, Abrir Frontend Lead FE-LEAD-L1 Activo En uso 2000-01-01 – Sin fin
+» siguiente elemento
+  row, Abrir HR Director HR-DIR-L1 Activo En uso 2000-01-01 – Sin fin
+» siguiente elemento
+  cell, Abrir HR Director
+» siguiente elemento
+  link, Abrir HR Director
+» siguiente elemento
+  HR Director
+» siguiente elemento
+  end of link, Abrir HR Director
+» siguiente elemento
+  end of cell, Abrir HR Director
+» siguiente elemento
+  cell, HR-DIR-L1
+» siguiente elemento
+  code
+» siguiente elemento
+  HR-DIR-L1
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, HR-DIR-L1
+» siguiente elemento
+  cell, Activo En uso
+» siguiente elemento
+  Activo
+» siguiente elemento
+  En uso
+» siguiente elemento
+  end of cell, Activo En uso
+» siguiente elemento
+  cell, 2000-01-01 – Sin fin
+» siguiente elemento
+  2000-01-01 – Sin fin
+» siguiente elemento
+  end of cell, 2000-01-01 – Sin fin
+» siguiente elemento
+  end of row, Abrir HR Director HR-DIR-L1 Activo En uso 2000-01-01 – Sin fin
+» siguiente elemento
+  row, Abrir HR Specialist HR-SPEC-L1 Activo En uso 2000-01-01 – Sin fin
+» siguiente elemento
+  cell, Abrir HR Specialist
+» siguiente elemento
+  link, Abrir HR Specialist
+» siguiente elemento
+  HR Specialist
+» siguiente elemento
+  end of link, Abrir HR Specialist
+» siguiente elemento
+  end of cell, Abrir HR Specialist
+» siguiente elemento
+  cell, HR-SPEC-L1
+» siguiente elemento
+  code
+» siguiente elemento
+  HR-SPEC-L1
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, HR-SPEC-L1
+» siguiente elemento
+  cell, Activo En uso
+» siguiente elemento
+  Activo
+» siguiente elemento
+  En uso
+» siguiente elemento
+  end of cell, Activo En uso
+» siguiente elemento
+  cell, 2000-01-01 – Sin fin
+» siguiente elemento
+  2000-01-01 – Sin fin
+» siguiente elemento
+  end of cell, 2000-01-01 – Sin fin
+» siguiente elemento
+  end of row, Abrir HR Specialist HR-SPEC-L1 Activo En uso 2000-01-01 – Sin fin
+» siguiente elemento
+  row, Abrir Sales Manager SALES-MGR-L1 Activo En uso 2000-01-01 – Sin fin
+» siguiente elemento
+  cell, Abrir Sales Manager
+» siguiente elemento
+  link, Abrir Sales Manager
+» siguiente elemento
+  Sales Manager
+» siguiente elemento
+  end of link, Abrir Sales Manager
+» siguiente elemento
+  end of cell, Abrir Sales Manager
+» siguiente elemento
+  cell, SALES-MGR-L1
+» siguiente elemento
+  code
+» siguiente elemento
+  SALES-MGR-L1
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, SALES-MGR-L1
+» siguiente elemento
+  cell, Activo En uso
+» siguiente elemento
+  Activo
+» siguiente elemento
+  En uso
+» siguiente elemento
+  end of cell, Activo En uso
+» siguiente elemento
+  cell, 2000-01-01 – Sin fin
+» siguiente elemento
+  2000-01-01 – Sin fin
+» siguiente elemento
+  end of cell, 2000-01-01 – Sin fin
+» siguiente elemento
+  end of row, Abrir Sales Manager SALES-MGR-L1 Activo En uso 2000-01-01 – Sin fin
+» siguiente elemento
+  row, Abrir Software Engineer SWE-L1 Activo En uso 2000-01-01 – Sin fin
+» siguiente elemento
+  cell, Abrir Software Engineer
+» siguiente elemento
+  link, Abrir Software Engineer
+» siguiente elemento
+  Software Engineer
+» siguiente elemento
+  end of link, Abrir Software Engineer
+» siguiente elemento
+  end of cell, Abrir Software Engineer
+» siguiente elemento
+  cell, SWE-L1
+» siguiente elemento
+  code
+» siguiente elemento
+  SWE-L1
+» siguiente elemento
+  end of code
+» siguiente elemento
+  end of cell, SWE-L1
+» siguiente elemento
+  cell, Activo En uso
+» siguiente elemento
+  Activo
+» siguiente elemento
+  En uso
+» siguiente elemento
+  end of cell, Activo En uso
+» siguiente elemento
+  cell, 2000-01-01 – Sin fin
+» siguiente elemento
+  2000-01-01 – Sin fin
+» siguiente elemento
+  end of cell, 2000-01-01 – Sin fin
+» siguiente elemento
+  end of row, Abrir Software Engineer SWE-L1 Activo En uso 2000-01-01 – Sin fin
+» siguiente elemento
+  row, Abrir VP of Sales VP-SALES-L1 Activo En uso 2000-01-01 – Sin fin
+» siguiente elemento
+  cell, Abrir VP of Sales
+» siguiente elemento
+  link, Abrir VP of Sales
+» lector iniciado en /admin-center/manage-data/job_classification
+  document
+» foco en Abrir Software Engineer
+  link, Abrir Software Engineer
+» activar (carga una página nueva)
+  (nada)
+» lector iniciado en /admin-center/manage-data/job_classification/<id de SWE-L1>
+  document
+» siguiente región: principal
+  main
+» siguiente título
+  heading, Software Engineer, level 1
+» siguiente título
+  heading, Datos del registro, level 2
+» siguiente elemento
+  term
+» siguiente elemento
+  Código
+» siguiente elemento
+  end of term
+» siguiente elemento
+  definition
+» siguiente elemento
+  SWE-L1
+» siguiente elemento
+  end of definition
+» siguiente elemento
+  term
+» siguiente elemento
+  Estado
+» siguiente elemento
+  end of term
+» siguiente elemento
+  definition
+» siguiente elemento
+  Activo
+» siguiente elemento
+  En uso
+» siguiente elemento
+  end of definition
+» siguiente elemento
+  term
+» siguiente elemento
+  Vigencia
+» siguiente elemento
+  end of term
+» siguiente elemento
+  definition
+» siguiente elemento
+  2000-01-01 – Sin fin
+» siguiente elemento
+  end of definition
+» siguiente elemento
+  term
+» siguiente elemento
+  Nombre en español (México)
+» siguiente elemento
+  end of term
+» siguiente elemento
+  definition
+» siguiente elemento
+  Software Engineer
+» siguiente elemento
+  end of definition
+» siguiente elemento
+  term
+» siguiente elemento
+  Nombre en inglés (EE. UU.), opcional
+» siguiente elemento
+  end of term
+» siguiente elemento
+  definition
+» siguiente elemento
+  —
+» siguiente elemento
+  end of definition
+» siguiente elemento
+  term
+» siguiente elemento
+  Rol de puesto
+» siguiente elemento
+  end of term
+» siguiente elemento
+  definition
+» siguiente elemento
+  Software Engineer (SWE)
+» siguiente elemento
+  end of definition
+» siguiente elemento
+  term
+» siguiente elemento
+  Grado salarial
+» siguiente elemento
+  end of term
+» siguiente elemento
+  definition
+» siguiente elemento
+  IC-3
+» siguiente elemento
+  end of definition
+» siguiente elemento
+  button, Editar
+» siguiente elemento
+  button, Terminar vigencia
+» siguiente elemento
+  button, Desactivar
+» Enter
+  dialog, Desactivar Software Engineer
+  button, Cerrar
+» diálogo
+  (nada)
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Deja de ofrecerse al elegir. Los registros que ya lo usan lo siguen mostrando. Puedes activarlo de nuevo cuando quieras.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Un registro vigente de Employee Central, un requisito de un rol de puesto, un criterio de grupo dinámico, un registro de esta estructura o un empleado activo usa este registro, así que no se puede desactivar. Para dejar de ofrecerlo, termina su vigencia.
+» Escape
+  button, Desactivar
