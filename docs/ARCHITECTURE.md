@@ -10202,6 +10202,82 @@ migration through `20261208000700` applied. Completed as the PR goes.
   `__tests__/ui/user-permissions-viewer.test.ts`, with a frame that comes
   first, fails without it.
 
+### Fix of /skills-hub: `canAny`, `UserId` and the fields of an EC change (#127, 2026-12-10)
+
+Found in the CI log of #126: `/skills-hub` asked
+`can(user, "tih.employee_skills", "view", "check-any")`, and `can()` took the
+fourth argument as the id of a person, so for a manager whose permission
+reaches their direct reports the database answered 22P02 and the page failed.
+
+- **`canAny(userId, key, action)`** (`lib/authz/can.ts`) is the question
+  «check-any» meant: whether the user holds the permission over someone other
+  than themselves. It asks what `can()` asks without a target (the module is
+  active and one of the user's grants carries the permission), then whether
+  one of those grants has a population other than «self» (all,
+  direct_reports, all_reports, same_department, or group with its group set).
+  It does not ask whether that population has anyone in it today; the rows
+  the page reads still come through RLS. It takes no field.
+- **`UserId`** (`lib/authz/user-id.ts`) is the only kind of target `can()`
+  and `canFields()` take: a string that passed `z.guid()`, in lower case,
+  branded by zod. Free text as a target does not typecheck; the Server
+  Actions parse the employee's id with `userIdSchema`, so free text is
+  refused before `can()` and the RPC. CI fails if the web's log holds a 22P02
+  (step «The web logged no invalid uuid (22P02)»).
+- **A change of an EC record starts from the record in force.** The e2e of
+  `/skills-hub` then found a second bug: «Cambio de puesto» saved the new
+  `ec_job_information` record with only the fields its form sent, and the
+  dialog did not prefill the manager, so a change of title left `manager_id`
+  empty and the employee left the manager's team (and the populations that
+  follow `manager_id`). As in SuccessFactors Job Information, the three
+  Server Actions (`createJobChange`, `createCompensationChange`,
+  `createPersonalInfoChange`) now build the new record from every field of
+  the record in force on its start date (the latest one starting on or before
+  it, as the picklist and reference triggers read it), read with the tenant
+  client under RLS, with the form's fields on top: a field left out keeps its
+  value, one sent as null (or an empty text) is cleared. The identity, the
+  dates and `event_reason` are never carried (`lib/ec/effective-record.ts`).
+  The dialog prefills the open job, pay and personal records, and still
+  offers a department, location or manager that is no longer current; the
+  server does not trust it and carries the fields in force all the same.
+- **Only fields the caller may write are written.** A field is the column with
+  its table in front (`ec_job_information.manager_id`). A `role_permissions`
+  row with no `field_key` covers every field of its key; one with a
+  `field_key` covers that field only. `can()` with a `fieldKey` now reads it
+  that way, as `rbp_person_holds()` already did (before, it matched the
+  `field_key` exactly, so a holder of the whole key was refused any field;
+  nothing passed a `fieldKey` yet). `canFields()` answers a list of fields
+  and asks the population once per set of roles. A field the caller may not
+  write is neither carried nor taken from the form: if the record in force
+  has a value in it, or the form sends one, the change is refused (the new
+  record would have to write it or lose it) and the person reads which
+  fields. `insert_effective_record` checks the same in the database, without
+  trusting the action, for every column it would write or drop: the INSERT
+  privilege of `authenticated` on the column and `rbp_holds_field_over()`
+  (the key with `edit` over the person for that field, in one of the
+  caller's grants' populations); a refusal is 42501 with the columns in
+  DETAIL, before the record in force is closed. `event_reason` is the
+  change's own reason, not a field of the person's data: only its column
+  privilege applies. Migration `20261216000600_d63_ec_field_permissions.sql`.
+- **Tests.** `ec-field-inheritance.test.ts` against the local database, in two
+  tenants: a change of title keeps the manager, department, location,
+  position and classification, and the employee stays in the manager's
+  population; a change of manager saves it; null clears; the change starts
+  from the record in force on its date; pay keeps pay group, bonus and
+  frequency; personal data keeps birth date, CURP and RFC; a person whose
+  role covers some fields only writes none of the others, by the form, by the
+  value in force or by calling the function directly, and the record in force
+  stays as it was; a writer of one tenant changes nothing of the other's. The
+  e2e checks that the dialog starts from Patricia Castro's open record and
+  that she keeps Pedro Sánchez as her manager after the job change, and the
+  e2e cleanup checks that her open record names him again, so
+  `skills-hub.spec.ts` asks for his four direct reports whatever ran before.
+- **Observation (Phase 11, a PR of its own).** `can()` answers «all» without
+  asking the target's tenant: a writer of tenant A asked about an employee of
+  tenant B gets `allowed`, and the write is then refused by RLS and by
+  `insert_effective_record` (42501), so the person reads the generic error
+  with the request id instead of «Sin permiso». The data stays isolated; the
+  message is what changes.
+
 ## D64 — Active Modules: the Platform's License as the Ceiling and the Tenant's Switch Within It (SuccessFactors Provisioning Style)
 
 **Status:** accepted (2026-12-06); proposed on 2026-12-06 in Phase 11's PR 3, for the user's review
