@@ -338,7 +338,7 @@ FROM (
     ('admin.manage_permission_groups', 'edit'), ('admin.manage_modules', 'edit'),
     ('admin.manage_picklists', 'edit'), ('ec.manage_event_reasons', 'edit'),
     ('ec.manage_positions', 'edit'), ('ec.manage_org_structure', 'edit'),
-    ('ec.manage_job_structure', 'edit'),
+    ('ec.manage_job_structure', 'edit'), ('admin.manage_object_config', 'edit'),
     ('pmgm.manage_goal_plans', 'edit'), ('sdm.manage_succession', 'edit'),
     ('tih.ontology', 'view'), ('tih.ontology', 'edit'),
     ('tih.job_requirements', 'view'), ('tih.job_requirements', 'edit'),
