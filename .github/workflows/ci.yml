@@ -689,9 +689,10 @@ jobs:
             echo "::error::the web's log from the D36 step is missing or empty"
             exit 1
           fi
-          found="$(grep -c "22P02" "$RUNNER_TEMP/web-d36.log" || true)"
+          pattern='22P02|invalid input syntax for type uuid'
+          found="$(grep -cE "$pattern" "$RUNNER_TEMP/web-d36.log" || true)"
           if [ "$found" != 0 ]; then
-            grep -m 5 "22P02" "$RUNNER_TEMP/web-d36.log" | cut -c1-400
+            grep -m 5 -E "$pattern" "$RUNNER_TEMP/web-d36.log" | cut -c1-400
             echo "::error::the web logged 22P02 (invalid input syntax for a uuid) $found time(s) during the e2e or the k6 passes"
             exit 1
           fi

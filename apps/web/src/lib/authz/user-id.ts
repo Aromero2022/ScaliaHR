@@ -7,7 +7,8 @@ import { z } from "zod";
  * pass, which the database rejected with 22P02) does not typecheck. guid, not
  * uuid, like the rest of the app (D46): the seed's ids (e0000000-…) are not
  * RFC 4122. Lower case because can() compares the target with the session's
- * id as text. Only the target is branded; the subject comes from the session.
+ * id as text, and that id comes from Postgres, which writes uuids in lower
+ * case. Only the target is branded; the subject comes from the session.
  * It lives apart from can.ts, which loads the database client, so test
  * helpers can build ids before that client is configured.
  */

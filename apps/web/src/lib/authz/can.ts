@@ -13,7 +13,6 @@ type CanResult = {
 
 export type { RbpAction, CanResult };
 
-
 export const PERMISSION_MODULE_MAP: Record<string, string> = {
   ec: "is_ec_active",
   pmgm: "is_pmgm_active",
@@ -181,6 +180,7 @@ async function evaluateTargetPopulation(
 
 // --- Public API ---
 
+/** userId is the subject, from the session; the target, when given, is a UserId (see user-id.ts). */
 export async function can(
   userId: string,
   permissionKey: string,

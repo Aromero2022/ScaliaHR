@@ -92,6 +92,12 @@ describe("the docker job checks the web's log for 22P02", () => {
     expect(result.stdout).toContain("::error::the web logged 22P02 (invalid input syntax for a uuid) 2 time(s)");
   });
 
+  it("also fails on the uuid error logged without its code", () => {
+    const result = run(`${OK_LINE}\nERROR: invalid input syntax for type uuid: "check-any"\n`);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain("1 time(s)");
+  });
+
   it("passes on a log without it", () => {
     const result = run(`${OK_LINE}\n${OK_LINE}\n`);
     expect(result.status, result.stderr).toBe(0);

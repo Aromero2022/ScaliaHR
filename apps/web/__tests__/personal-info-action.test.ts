@@ -115,6 +115,22 @@ describe("every EC write asks AAL2 before the permission (D63, G4)", () => {
   }
 });
 
+describe("every EC write refuses free text as the employee's id", () => {
+  const writes = {
+    job: () => createJobChange({ userId: "check-any", startDate: "2026-11-27", jobTitle: "Analista", eventReason: "Promoción" }),
+    pay: () => createCompensationChange({ userId: "check-any", startDate: "2026-11-27", baseSalary: 1000, currency: "MXN", eventReason: "Ajuste" }),
+    personal: () => createPersonalInfoChange({ ...valid, userId: "check-any" }),
+  };
+
+  for (const [name, write] of Object.entries(writes)) {
+    it(`${name}: refused before can() and the RPC`, async () => {
+      expect((await write()).success).toBe(false);
+      expect(mockCan).not.toHaveBeenCalled();
+      expect(mockRpc).not.toHaveBeenCalled();
+    });
+  }
+});
+
 describe("each form takes the reasons of its events only (D66, PR 5c, decision 10)", () => {
   const job = () => createJobChange({ userId: USER_ID, startDate: "2026-11-27", jobTitle: "Analista", eventReason: "ANNUAL_REVIEW" });
   const pay = () => createCompensationChange({ userId: USER_ID, startDate: "2026-11-27", baseSalary: 1000, currency: "MXN", eventReason: "TRANSFER" });
