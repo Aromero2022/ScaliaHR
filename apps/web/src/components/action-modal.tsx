@@ -159,7 +159,13 @@ function ActionForm({
         startDate: form.get("startDate") as string,
         baseSalary: Number(form.get("baseSalary")),
         currency: form.get("currency") as string,
-        payFrequency: (form.get("payFrequency") as "monthly" | "biweekly" | "weekly" | "annual") || undefined,
+        // Left as it started (also on an empty dialog, when RLS hides the record) it keeps the frequency in force.
+        payFrequency: (changedField(form, "payFrequency", currentPay?.frequency ?? "monthly") ?? undefined) as
+          | "monthly"
+          | "biweekly"
+          | "weekly"
+          | "annual"
+          | undefined,
         bonusTargetPct: changedNumber(changedField(form, "bonusTargetPct", currentPay?.bonusTargetPct)),
         payGroup: changedField(form, "payGroup", currentCodes.payGroup?.code),
         eventReason: form.get("eventReason") as string,
