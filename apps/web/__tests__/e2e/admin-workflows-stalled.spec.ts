@@ -47,7 +47,7 @@ async function openReassign(page: Page, scan: string) {
   const dialog = page.getByRole("dialog", { name: "Reasignar el paso" });
   await expect(dialog).toBeVisible();
   expect(await dialog.evaluate((d) => d.matches(":modal")), "the dialog is modal").toBe(true);
-  await expect(dialog.getByRole("combobox", { name: "Buscar persona" })).toBeFocused();
+  await expect(dialog.getByRole("combobox", { name: "Quién aprueba ahora" })).toBeFocused();
   await expectNoWcagViolations(page, scan);
   return dialog;
 }
@@ -118,8 +118,12 @@ test.describe("Solicitudes detenidas (D66, PR 5f)", () => {
       await submit.focus();
       await page.keyboard.press("Enter");
       await expect(dialog.getByRole("alert")).toHaveText("Elige a quién reasignar el paso.");
-      const search = dialog.getByRole("combobox", { name: "Buscar persona" });
+      const search = dialog.getByRole("combobox", { name: "Quién aprueba ahora" });
       await expect(search).toBeFocused();
+      // The search is named by its visible label, says it is required, and is described by the refusal.
+      await expect(search).toHaveAttribute("aria-required", "true");
+      await expect(search).toHaveAttribute("aria-invalid", "true");
+      await expect(search).toHaveAccessibleDescription("Elige a quién reasignar el paso.");
 
       // The person, with the arrows: the settled results, with her first.
       await page.keyboard.type("Mónica");

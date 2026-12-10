@@ -13405,8 +13405,8 @@ step.
   executed only by `authenticated` and `prisma_app`) gives the tenant's
   published workflows, code and name, to whoever holds the reasons' key
   (`ec.manage_event_reasons`, view or edit), without reading the workflow
-  configuration, whose policies ask `admin.manage_workflows`; anyone else
-  gets no rows. Nothing reads the column to start a request yet: the
+  configuration, whose policies ask `admin.manage_workflows`, and to
+  whoever holds that key (view or edit); anyone else gets no rows. Nothing reads the column to start a request yet: the
   changes that wait for approval are PR 5h's (decision 12).
 - `20261219000400_d66_workflow_reassign_action.sql`: the value `reassign`
   of `workflow_action_type`, in a migration of its own (a new enum value
@@ -13425,7 +13425,9 @@ step.
   executed only by `authenticated` and `prisma_app`) lists the tenant's
   stalled requests for whoever holds `admin.manage_workflows` (view or
   edit), and nothing for anyone else, since `workflow_requests`' policies
-  show a request to its participants only. Each row carries the workflow,
+  show a request to its participants only. A request about the
+  administrator, or that they started, is not listed (segregation of
+  duties). Each row carries the workflow,
   the request's subject and initiator, whom the step waited on, since
   when (the latest approver row of the step, or the request's last
   change) and the step's place in the route: the number of live steps of
@@ -13436,7 +13438,8 @@ step.
   comment)` (SECURITY DEFINER, empty `search_path`, executed only by
   `prisma_app`) checks the tenant, `admin.manage_workflows` (edit) and
   `requesting_aal2()` itself, locks the request, and refuses a request
-  that is not pending (`workflow.invalid_state`) or no longer stalled
+  about the administrator or that they started (`workflow.not_allowed`),
+  one that is not pending (`workflow.invalid_state`) or no longer stalled
   (`workflow.not_stalled`), and a person who cannot act or is the
   request's subject, its initiator or the administrator
   (`workflow.invalid_reassign`), the same rules as a delegation. In one
@@ -13463,15 +13466,22 @@ step.
   Workflows): the stalled requests with view, and «Reasignar» on each one
   with edit, in D43's Dialog: the person, found by name, and an optional
   comment (up to 4,000 characters) that the request's participants read
-  in its history. The page is its own guard (a 404 without the key). The
+  in its history. The page is its own guard (a 404 without the key) and
+  reads through `limitRead()`, as the pages of PRs 5b and 5e do. The
   Server Action `reassignWorkflowStep` runs `limitWrite()`, zod
   `.strict()`, AAL2 and `can(admin.manage_workflows, edit)`, then the
   function, with its history and audit entries, in one transaction as
   `prisma_app`, and `safeError()` with the request id. Like the editor's
   actions it renders nothing again: it answers with the stalled requests
-  as they are now, and if that read fails the list says it is stale. The
-  dialog opens on the person; once it closes, the focus goes to the
-  page's heading (the row is gone) and the toast says it is done.
+  as they are now, and if that read fails the reassigned row goes and the
+  list says the rest may be stale. The list is bounded, like the inbox
+  (Phase 9b: every list is paginated): at most `STALLED_LIMIT` (200)
+  rows, the ones waiting longest, read with one more to tell that more
+  are waiting, which the page then says. The person's search is
+  required: it says so, and once refused it is marked invalid and
+  described by the error (WCAG 1.3.1, 3.3.1). The dialog opens on the
+  person; once it closes, the focus goes to the page's heading (the row
+  is gone) and the toast says it is done.
 - The request's history says «Reasignó a …» with the person named.
 
 **Transport (D58):** a package whose event reason names a workflow with
@@ -13527,12 +13537,13 @@ and the list.
 editor's zod with the list) and `rate-limit-coverage.test.ts` (the new
 write). `admin-workflows-stalled.spec.ts` runs with its own
 administrator (`adminDetenidas`, Patricia Castro, e13) in
-`E2E_SUITE_ADMINS`. The setup starts, as that administrator, a request
-about Andrea Silva (e21) whose only step is José Ramírez's (e22), who has
-no account: the setup links him for the moment `workflow_start()` names
-him and unlinks him in the same transaction, so the request is left as an
-approver who loses their account leaves it, and nobody ever sees him with
-one. The administrator reaches the list from Workflows, sees «Paso 1»
+`E2E_SUITE_ADMINS`. Andrea Silva (e21) starts a request about herself
+whose only step is José Ramírez's (e22); neither has an account: the
+setup links both for the moment `workflow_start()` needs her session and
+names him, and unlinks them in the same transaction, so the request is
+left with an approver who has lost their account, and nobody ever sees
+him with one. The administrator is neither the request's subject nor its
+initiator, which the reassignment requires. The administrator reaches the list from Workflows, sees «Paso 1»
 and whom it waited on, and gives the step to Mónica Salazar (e25,
 `reasignada`, no other spec's account) with the keyboard; the row leaves
 the list and the focus lands on the heading (the e2e found that it did
@@ -13545,7 +13556,11 @@ kept out. `e2e-suite-admins.test.ts` is stricter: a spec that opens
 a negative control. `admin-workflows.spec.ts` chooses the type from the
 list, and `workflows-fase.spec.ts` creates its workflow with a type of
 the list (`ec_compensation`), so «Tomar acción» names its group after
-the registry. The protected shell's hydration test
+the registry. It types only the start of the type's name before the
+«ó»: Playwright sends a character off the US keyboard as inserted
+text, which the select does not take and the code field did (the full
+local run caught the refused code «e2e-faseón»); the test now also
+checks that the code is unchanged. The protected shell's hydration test
 (`shell-hydration.test.ts`) is unchanged.
 
 **Observations, out of this PR's scope:**

@@ -19,7 +19,9 @@ import { publishedDefinition } from "./helpers/workflows";
  * person approves in their place and is notified, and the history and the
  * audit record it, in one transaction. A request whose module is off stays
  * frozen (D64): not listed and not reassigned. Another tenant's request does
- * not exist for the administrator (D21).
+ * not exist for the administrator (D21). A request about the administrator, or
+ * that they started, is neither listed to them nor reassigned by them: another
+ * administrator gives its step (segregation of duties).
  */
 
 const env = integrationEnv();
@@ -120,8 +122,15 @@ async function asApp(tenant: TestTenant, user: TestUser, sql: string, params: un
   }
 }
 
-/** A one-step-then-another request about `subject`, started by the tenant's employee. */
-async function startRequest(tenant: TestTenant, code: string, approver: TestUser, objectType: string, subject: TestUser): Promise<string> {
+/** A one-step-then-another request about `subject`, started by the tenant's employee unless `initiator` says otherwise. */
+async function startRequest(
+  tenant: TestTenant,
+  code: string,
+  approver: TestUser,
+  objectType: string,
+  subject: TestUser,
+  initiator: TestUser = tenant.employee,
+): Promise<string> {
   await publishedDefinition(db, {
     tenantId: tenant.id,
     code,
@@ -129,7 +138,7 @@ async function startRequest(tenant: TestTenant, code: string, approver: TestUser
     objectType,
     steps: [{ type: "person", user: approver.userId }, { type: "person", user: second.userId }],
   });
-  const [row] = await asApp(tenant, tenant.employee, "SELECT public.workflow_start($1, $2, $3, NULL)::text AS id", [code, randomUUID(), subject.userId]);
+  const [row] = await asApp(tenant, initiator, "SELECT public.workflow_start($1, $2, $3, NULL)::text AS id", [code, randomUUID(), subject.userId]);
   return row.id as string;
 }
 
@@ -137,7 +146,7 @@ async function stalledIds(tenant: TestTenant, user: TestUser): Promise<string[]>
   signIn(tenant, user);
   const read = await loadStalledRequests("America/Mexico_City");
   if (read.error !== null) throw new Error(read.error);
-  return read.data.map((r) => r.requestId);
+  return read.data.rows.map((r) => r.requestId);
 }
 
 async function liveApprovers(requestId: string) {
@@ -281,7 +290,7 @@ describe("the stalled requests (D66, PR 5f)", () => {
   it("names the workflow, the person, the step, who it waited on and since when", async () => {
     signIn(a, a.admin);
     const read = await loadStalledRequests("America/Mexico_City");
-    const row = read.data?.find((r) => r.requestId === requests.leave);
+    const row = read.data?.rows.find((r) => r.requestId === requests.leave);
     const { rows } = await db.query<{ first_name: string; last_name: string }>("SELECT first_name, last_name FROM public.users WHERE id = $1", [onLeave.userId]);
     const { rows: subject } = await db.query<{ first_name: string; last_name: string }>("SELECT first_name, last_name FROM public.users WHERE id = $1", [a.employee.userId]);
     expect(row).toMatchObject({
@@ -294,6 +303,21 @@ describe("the stalled requests (D66, PR 5f)", () => {
     });
     expect(Number.isNaN(Date.parse(row?.waitingSince ?? ""))).toBe(false);
     expect(row?.waitingLabel).not.toBe("");
+  });
+
+  it("lists at most its limit, the ones waiting longest, and says when there are more", async () => {
+    signIn(a, a.admin);
+    const all = await loadStalledRequests("America/Mexico_City");
+    expect(all.data?.truncated).toBe(false);
+    const waiting = all.data?.rows.map((r) => Date.parse(r.waitingSince)) ?? [];
+    expect(waiting).toHaveLength(4);
+    expect(waiting).toEqual([...waiting].sort((x, y) => x - y));
+    // PostgREST applies the limit to the function's rows: the loader reads one more than it lists.
+    const { data: three } = await a.admin.client.rpc("workflow_stalled_requests").limit(3);
+    expect(three).toHaveLength(3);
+    const capped = await loadStalledRequests("America/Mexico_City", 2);
+    expect(capped.data).toEqual({ rows: all.data?.rows.slice(0, 2), truncated: true });
+    expect((await loadStalledRequests("America/Mexico_City", 4)).data?.truncated).toBe(false);
   });
 
   it("opens the page with view (no «Reasignar») and edit (one per request), and answers 404 without the key", async () => {
@@ -352,7 +376,7 @@ describe("a reassignment (D66, PR 5f)", () => {
     const result = await reassignWorkflowStep({ requestId: requests.leave, toUserId: target.userId, comment: "  Ana está de permiso.  " });
     expect(result.success).toBe(true);
     if (!result.success) return;
-    expect(result.data.stalled?.map((r) => r.requestId).sort()).toEqual([requests.inactive, requests.terminated, requests.noAccount].sort());
+    expect(result.data.stalled?.rows.map((r) => r.requestId).sort()).toEqual([requests.inactive, requests.terminated, requests.noAccount].sort());
 
     expect(await liveApprovers(requests.leave)).toEqual([{ user_id: target.userId, step_position: 10, assignee_type: "person", delegated_from_user_id: null }]);
     const { rows: released } = await db.query("SELECT released_at IS NOT NULL AS released FROM public.workflow_request_assignees WHERE request_id = $1 AND user_id = $2", [
@@ -410,9 +434,59 @@ describe("a reassignment (D66, PR 5f)", () => {
     const { rows } = await db.query<{ first_name: string; last_name: string }>("SELECT first_name, last_name FROM public.users WHERE id = $1", [second.userId]);
     signIn(a, a.admin);
     const read = await loadStalledRequests("America/Mexico_City");
-    expect(read.data?.find((r) => r.requestId === requests.leave)).toMatchObject({
+    expect(read.data?.rows.find((r) => r.requestId === requests.leave)).toMatchObject({
       stepNumber: 2,
       approvers: [`${rows[0].first_name} ${rows[0].last_name}`.trim()],
     });
+  });
+});
+
+describe("segregation of duties (D66, PR 5f)", () => {
+  /** Stalled requests about the administrator and started by them, and a second administrator with edit. */
+  let aboutAdmin: string;
+  let byAdmin: string;
+  let editor: TestUser;
+
+  beforeAll(async () => {
+    const [approverAbout, approverBy] = await Promise.all([world.addMember(a.id, "employee"), world.addMember(a.id, "employee")]);
+    aboutAdmin = await startRequest(a, "reasignar-sobre-admin", approverAbout, "it_reassign_f", a.admin);
+    byAdmin = await startRequest(a, "reasignar-del-admin", approverBy, "it_reassign_g", a.employee, a.admin);
+    await db.query("UPDATE public.users SET status = 'ON_LEAVE' WHERE id = ANY($1)", [[approverAbout.userId, approverBy.userId]]);
+    const role = await world.createCustomRole(
+      a.id,
+      [
+        ["admin_center.access", "view"],
+        ["admin.manage_workflows", "edit"],
+      ],
+      "all",
+    );
+    editor = await world.addMember(a.id, "employee");
+    await world.grantRoleTo(a.id, role, editor.userId);
+  }, 60_000);
+
+  it("does not list to the administrator a request about them or that they started; another administrator sees both", async () => {
+    const own = await stalledIds(a, a.admin);
+    expect(own).not.toContain(aboutAdmin);
+    expect(own).not.toContain(byAdmin);
+    expect(await stalledIds(a, editor)).toEqual(expect.arrayContaining([aboutAdmin, byAdmin]));
+    expect(await stalledIds(a, viewer)).toEqual(expect.arrayContaining([aboutAdmin, byAdmin]));
+  });
+
+  it("refuses the administrator's reassignment of either, in the database too, and another administrator gives the step", async () => {
+    signIn(a, a.admin);
+    const notAllowed = refused(messages.workflowErrors.notAllowed);
+    expect(await reassignWorkflowStep({ requestId: aboutAdmin, toUserId: target.userId })).toEqual(notAllowed);
+    expect(await reassignWorkflowStep({ requestId: byAdmin, toUserId: target.userId })).toEqual(notAllowed);
+    const call = "SELECT public.workflow_reassign($1, $2, NULL)";
+    await expect(asApp(a, a.admin, call, [aboutAdmin, target.userId], "aal2")).rejects.toThrow("workflow.not_allowed");
+    await expect(asApp(a, a.admin, call, [byAdmin, target.userId], "aal2")).rejects.toThrow("workflow.not_allowed");
+    const { rows: log } = await db.query("SELECT count(*)::int AS n FROM public.workflow_actions WHERE request_id = ANY($1) AND action = 'reassign'", [
+      [aboutAdmin, byAdmin],
+    ]);
+    expect(log).toEqual([{ n: 0 }]);
+
+    signIn(a, editor);
+    expect((await reassignWorkflowStep({ requestId: byAdmin, toUserId: target.userId })).success).toBe(true);
+    expect(await liveApprovers(byAdmin)).toEqual([{ user_id: target.userId, step_position: 10, assignee_type: "person", delegated_from_user_id: null }]);
   });
 });

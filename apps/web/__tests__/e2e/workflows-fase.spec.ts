@@ -196,9 +196,11 @@ test.describe.serial("Fase 10 de punta a punta, en local con el worker (D59, PR 
       await page.keyboard.type(CODE);
       await page.keyboard.press("Tab");
       await expect(dialog.getByLabel("Tipo de objeto")).toBeFocused();
-      // A choice from the closed list, by typing the start of its name.
-      await page.keyboard.type(TYPE_LABEL);
+      // A choice from the closed list, by typing the start of its name. Only its unaccented start: Playwright sends a
+      // character off the US keyboard («ó») as inserted text, which a select does not take and the code field did.
+      await page.keyboard.type(TYPE_LABEL.slice(0, TYPE_LABEL.indexOf("ó")));
       await expect(dialog.getByLabel("Tipo de objeto")).toHaveValue(TYPE);
+      await expect(dialog.getByLabel("Código")).toHaveValue(CODE);
       await expectNoWcagViolations(page, "fase nuevo workflow (light)");
       await tabTo(page, dialog.getByRole("button", { name: "Crear borrador" }));
       await page.keyboard.press("Enter");

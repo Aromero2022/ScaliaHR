@@ -164,7 +164,8 @@ VALUES ('event_reason', 'workflow', 'workflow_code', 'workflow', false, true, fa
 -- The tenant's published workflows, code and name: the options of the field,
 -- the CSV's and the transport's check. Whoever manages event reasons reads
 -- them without reading the workflow configuration (its policies ask
--- admin.manage_workflows); anyone else gets no rows.
+-- admin.manage_workflows), and so does whoever manages the workflows
+-- (admin.manage_workflows, view or edit); anyone else gets no rows.
 
 CREATE FUNCTION public.workflow_published_codes()
  RETURNS TABLE (code text, name text)

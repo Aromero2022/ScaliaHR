@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 import PersonSearch from "@/components/person-search";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -9,7 +9,7 @@ import { LoadError } from "@/components/ui/load-error";
 import { Table, type Column } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
 import { messages } from "@/lib/i18n/es-MX";
-import type { ConfigResult, StalledRequest } from "@/lib/workflows/config";
+import type { ConfigResult, StalledList, StalledRequest } from "@/lib/workflows/config";
 
 // D66 (PR 5f): the tenant's stalled requests and, with admin.manage_workflows
 // (edit), «Reasignar» on each one: a Dialog (D43) with the person who approves
@@ -21,22 +21,26 @@ import type { ConfigResult, StalledRequest } from "@/lib/workflows/config";
 
 const t = messages.workflowConfig.stalled;
 
-type Reassign = (input: unknown) => Promise<ConfigResult<{ stalled: StalledRequest[] | null }>>;
+type Reassign = (input: unknown) => Promise<ConfigResult<{ stalled: StalledList | null }>>;
 
 export function StalledRequests({
   initial,
+  limit,
   canEdit,
   reassign,
   headingId,
 }: {
-  initial: StalledRequest[];
+  initial: StalledList;
+  /** At most this many are listed (STALLED_LIMIT): the notice says so when there are more. */
+  limit: number;
   canEdit: boolean;
   reassign: Reassign;
   /** The page's heading (tabIndex -1), where the focus goes after a reassignment. */
   headingId: string;
 }) {
   const toast = useToast();
-  const [rows, setRows] = useState(initial);
+  const [rows, setRows] = useState(initial.rows);
+  const [truncated, setTruncated] = useState(initial.truncated);
   const [stale, setStale] = useState(false);
   const [target, setTarget] = useState<StalledRequest | null>(null);
   // A new form each time it opens (no error or value carries over).
@@ -96,10 +100,15 @@ export function StalledRequests({
     toast.success(t.done);
   }, [target, headingId, toast]);
 
-  function reassigned(stalled: StalledRequest[] | null) {
-    if (stalled === null) setStale(true);
-    else {
-      setRows(stalled);
+  function reassigned(stalled: StalledList | null) {
+    if (stalled === null) {
+      // The list could not be read again: the request is no longer stalled, so its row goes; the rest may be stale.
+      const done = target?.requestId;
+      setRows((current) => current.filter((row) => row.requestId !== done));
+      setStale(true);
+    } else {
+      setRows(stalled.rows);
+      setTruncated(stalled.truncated);
       setStale(false);
     }
     settled.current = true;
@@ -109,6 +118,7 @@ export function StalledRequests({
   return (
     <>
       {stale && <LoadError message={t.listStale} />}
+      {truncated && <p className="text-sm text-fg-muted">{t.truncated(limit)}</p>}
       <div className="rounded-xl border border-line bg-surface">
         <Table caption={t.caption} columns={columns} rows={rows} rowKey={(row) => row.requestId} empty={t.empty} />
       </div>
@@ -128,12 +138,15 @@ function ReassignDialog({
   target: StalledRequest | null;
   onClose: () => void;
   reassign: Reassign;
-  onDone: (stalled: StalledRequest[] | null) => void;
+  onDone: (stalled: StalledList | null) => void;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const personRef = useRef<HTMLDivElement>(null);
+  const errorId = useId();
   const d = t.dialog;
+  // Only the missing person is the search's own error; the server's refusals are the dialog's.
+  const personInvalid = error === d.personRequired;
 
   const focusPerson = () => personRef.current?.querySelector<HTMLElement>("[role=combobox], button")?.focus();
 
@@ -177,15 +190,22 @@ function ReassignDialog({
         <form onSubmit={handleSubmit} className="space-y-5" noValidate>
           <p className="text-sm text-fg-muted">{d.description(target.workflowName, target.subjectName)}</p>
           <div ref={personRef}>
-            <p className="mb-2 block text-sm font-medium text-fg-muted">
+            {/* The search is named by this visible label (WCAG 2.5.3) and says it is required, so the text is not read twice. */}
+            <p aria-hidden="true" className="mb-2 block text-sm font-medium text-fg-muted">
               {d.person}
-              <span aria-hidden="true" className="text-danger-fg"> *</span>
+              <span className="text-danger-fg"> *</span>
             </p>
-            <PersonSearch name="to_user_id" label={d.search} />
+            <PersonSearch
+              name="to_user_id"
+              label={d.person}
+              required
+              invalid={personInvalid}
+              describedBy={personInvalid ? errorId : undefined}
+            />
           </div>
           <TextareaField label={d.comment} name="comment" rows={3} maxLength={4000} hint={d.commentHint} />
           {error && (
-            <p role="alert" className="text-sm text-danger-fg">
+            <p id={errorId} role="alert" className="text-sm text-danger-fg">
               {error}
             </p>
           )}

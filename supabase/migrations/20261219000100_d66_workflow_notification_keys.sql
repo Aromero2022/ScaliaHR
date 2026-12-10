@@ -358,7 +358,8 @@ BEGIN
   IF EXISTS (
     SELECT 1 FROM pg_proc f JOIN pg_namespace n ON n.oid = f.pronamespace
     WHERE n.nspname = 'public' AND f.prokind = 'f' AND f.proname LIKE 'workflow\_%'
-      AND pg_get_functiondef(f.oid) LIKE '%admin.manage_config%')
+      -- The planner may evaluate this before prokind: pg_get_functiondef() refuses an aggregate.
+      AND CASE WHEN f.prokind = 'f' THEN pg_get_functiondef(f.oid) LIKE '%admin.manage_config%' ELSE false END)
   THEN
     RAISE EXCEPTION 'D66: a workflow function still asks admin.manage_config';
   END IF;

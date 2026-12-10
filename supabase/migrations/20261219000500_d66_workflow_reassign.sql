@@ -27,7 +27,9 @@ ALTER TABLE public.workflow_actions
 -- ─── 2. The stalled requests ────────────────────────────────────────────────
 -- workflow_requests' policies show a request to its participants only, so the
 -- administrator reads the stalled ones through this function: admin.manage_workflows
--- (view or edit) in the session's tenant, and nothing for anyone else.
+-- (view or edit) in the session's tenant, and nothing for anyone else. A request
+-- about the administrator, or that they started, is not listed: someone else
+-- gives its step (segregation of duties, as workflow_reassign refuses it).
 
 CREATE FUNCTION public.workflow_stalled_requests()
  RETURNS TABLE (
@@ -74,6 +76,7 @@ AS $function$
     AND ((SELECT public.rbp_has_permission('admin.manage_workflows', 'view'))
          OR (SELECT public.rbp_has_permission('admin.manage_workflows', 'edit')))
     AND r.status = 'pending'
+    AND (SELECT public.current_app_user_id()) NOT IN (r.subject_user_id, r.initiator_user_id)
     AND public.workflow_object_type_active(r.tenant_id, r.object_type)
     AND NOT EXISTS (
       SELECT 1 FROM public.workflow_request_assignees a
@@ -89,9 +92,10 @@ GRANT EXECUTE ON FUNCTION public.workflow_stalled_requests() TO authenticated, p
 -- ─── 3. The reassignment ────────────────────────────────────────────────────
 -- The same rules as a delegation for the person named (engine's
 -- workflow_delegate): someone who can act, neither the request's subject nor its
--- initiator, nor the administrator. Every live approver of the step is released
--- (none of them can act), contributors and CC stay, and the person named is
--- notified as a new approver.
+-- initiator, nor the administrator. The administrator does not reassign a
+-- request about themselves or that they started (workflow.not_allowed). Every
+-- live approver of the step is released (none of them can act), contributors
+-- and CC stay, and the person named is notified as a new approver.
 
 CREATE FUNCTION public.workflow_reassign(p_request_id uuid, p_to_user_id uuid, p_comment text DEFAULT NULL)
  RETURNS void
@@ -109,6 +113,9 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'workflow.not_allowed';
   END IF;
   v_request := public.workflow_lock_request(v_session.tenant_id, p_request_id);
+  IF v_session.actor_id IN (v_request.subject_user_id, v_request.initiator_user_id) THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'workflow.not_allowed';
+  END IF;
   IF v_request.status <> 'pending' THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'workflow.invalid_state';
   END IF;

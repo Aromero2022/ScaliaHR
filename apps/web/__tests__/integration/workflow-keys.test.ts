@@ -244,7 +244,15 @@ describe("every role of every tenant keeps the workflow configuration (D66, PR 5
       expect(await levels(deletedRoleId, "admin.manage_workflows", tx)).toEqual([]);
       expect(await levels(deletedRoleId, "admin.manage_notifications", tx)).toEqual([]);
 
-      // One existing member of each role reads the workflow configuration of its tenant.
+      // One existing member of each role reads the workflow configuration of its tenant. Each tenant gets a
+      // definition first where it has none (rolled back with the rest), so reading it proves something: with
+      // none, a member who reads nothing and one who reads everything would both count 0.
+      await tx.query(
+        `INSERT INTO public.workflow_definitions (tenant_id, code, name, object_type)
+         SELECT t, 'it-keys-probe', 'Probe', 'ec_job_information' FROM unnest($1::uuid[]) AS t
+          WHERE NOT EXISTS (SELECT 1 FROM public.workflow_definitions d WHERE d.tenant_id = t)`,
+        [[...new Set(before.map((r) => r.tenant_id))]],
+      );
       let checked = 0;
       for (const role of before) {
         const {
@@ -284,6 +292,7 @@ describe("every role of every tenant keeps the workflow configuration (D66, PR 5
         await tx.query("RESET ROLE");
         expect(seen.me, `${role.name} (${role.role_id}): the member acts as themselves`).toBe(member.id);
         expect(seen.levels, `${role.name} (${role.role_id}): admin.manage_workflows at ${role.actions.join(", ")}`).toEqual(role.actions.map(() => true));
+        expect(total, `${role.name} (${role.role_id}): the tenant has a definition to read`).toBeGreaterThan(0);
         expect(seen.definitions, `${role.name} (${role.role_id}): the tenant's workflow definitions`).toBe(total);
         expect(seen.notices, `${role.name} (${role.role_id}): admin.manage_notifications edit`).toBe(role.actions.includes("edit"));
         checked += 1;

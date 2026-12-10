@@ -6,9 +6,10 @@ import { StalledRequests } from "@/components/workflows/stalled-requests";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { can } from "@/lib/authz/can";
 import { messages } from "@/lib/i18n/es-MX";
+import { limitRead } from "@/lib/rate-limit";
 import { requireAuth } from "@/lib/supabase/claims";
 import { getTenantTimeZone } from "@/lib/tenant/get-tenant-time-zone";
-import { loadStalledRequests } from "@/lib/workflows/config";
+import { STALLED_LIMIT, loadStalledRequests } from "@/lib/workflows/config";
 import { reassignWorkflowStep } from "../actions";
 
 // D66 (PR 5f): the pending requests none of whose current step's approvers can
@@ -29,7 +30,8 @@ export default async function StalledRequestsPage() {
   if (!view.allowed && !edit.allowed) notFound();
 
   const { timeZone } = await getTenantTimeZone(claims.tenantId);
-  const list = await loadStalledRequests(timeZone);
+  const limited = await limitRead();
+  const list = limited ? { data: null, error: limited } : await loadStalledRequests(timeZone);
 
   return (
     <div className="space-y-6">
@@ -48,7 +50,7 @@ export default async function StalledRequestsPage() {
       {list.error !== null ? (
         <LoadError message={list.error} />
       ) : (
-        <StalledRequests initial={list.data} canEdit={edit.allowed} reassign={reassignWorkflowStep} headingId={HEADING} />
+        <StalledRequests initial={list.data} limit={STALLED_LIMIT} canEdit={edit.allowed} reassign={reassignWorkflowStep} headingId={HEADING} />
       )}
     </div>
   );

@@ -578,6 +578,15 @@ export interface StalledRequest {
   approvers: string[];
 }
 
+/** D66 (PR 5f): at most this many stalled requests are listed, the ones waiting longest (every list is bounded, 9b). */
+export const STALLED_LIMIT = 200;
+
+/** The stalled requests listed, and whether more are waiting past STALLED_LIMIT. */
+export interface StalledList {
+  rows: StalledRequest[];
+  truncated: boolean;
+}
+
 const StalledDb = z.object({
   request_id: z.guid(),
   workflow_code: z.string(),
@@ -593,29 +602,32 @@ const StalledDb = z.object({
 /**
  * The tenant's stalled requests, the longest waiting first (workflow_stalled_requests: the requests' policies show a
  * request to its participants only, so the function reads them for whoever holds admin.manage_workflows, view or edit,
- * and returns nothing to anyone else). A request whose module is off stays frozen and is not listed.
+ * and returns nothing to anyone else). A request whose module is off stays frozen and is not listed. At most `limit`
+ * (STALLED_LIMIT; a test passes a smaller one): the row past it only says there are more.
  */
-export async function loadStalledRequests(timeZone: string): Promise<Load<StalledRequest[]>> {
+export async function loadStalledRequests(timeZone: string, limit = STALLED_LIMIT): Promise<Load<StalledList>> {
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("workflow_stalled_requests");
+  const { data, error } = await supabase
+    .rpc("workflow_stalled_requests")
+    .order("waiting_since", { ascending: true })
+    .order("request_id", { ascending: true })
+    .limit(limit + 1);
   if (error) return { data: null, error: await safeError("workflow_config.stalled", error, t.stalled.loadError) };
   const parsed = z.array(StalledDb).safeParse(data);
   if (!parsed.success) return { data: null, error: await safeError("workflow_config.stalled_shape", parsed.error, t.stalled.loadError) };
-  return {
-    data: parsed.data.map((row) => ({
-      requestId: row.request_id,
-      workflowCode: row.workflow_code,
-      workflowName: row.workflow_name,
-      objectType: row.object_type,
-      subjectName: row.subject_name,
-      initiatorName: row.initiator_name,
-      stepNumber: row.step_number,
-      waitingSince: row.waiting_since,
-      waitingLabel: formatInstant(row.waiting_since, timeZone),
-      approvers: row.approvers,
-    })),
-    error: null,
-  };
+  const rows = parsed.data.slice(0, limit).map((row) => ({
+    requestId: row.request_id,
+    workflowCode: row.workflow_code,
+    workflowName: row.workflow_name,
+    objectType: row.object_type,
+    subjectName: row.subject_name,
+    initiatorName: row.initiator_name,
+    stepNumber: row.step_number,
+    waitingSince: row.waiting_since,
+    waitingLabel: formatInstant(row.waiting_since, timeZone),
+    approvers: row.approvers,
+  }));
+  return { data: { rows, truncated: parsed.data.length > limit }, error: null };
 }
 
 const StepDb = z.object({

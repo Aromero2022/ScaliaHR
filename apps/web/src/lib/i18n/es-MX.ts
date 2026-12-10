@@ -1713,6 +1713,7 @@ export const messages = {
       back: "Volver a Workflows",
       caption: "Solicitudes detenidas",
       empty: "No hay solicitudes detenidas.",
+      truncated: (n: number) => `Se muestran las ${n} solicitudes que llevan más tiempo detenidas.`,
       readOnly: "Puedes consultar las solicitudes detenidas, pero no reasignarlas.",
       columns: {
         request: "Solicitud",
@@ -1730,7 +1731,6 @@ export const messages = {
         description: (workflow: string, subject: string) =>
           `${workflow} de ${subject}. La persona que elijas aprueba este paso en lugar de quien lo tenía, y recibe el aviso.`,
         person: "Quién aprueba ahora",
-        search: "Buscar persona",
         comment: "Comentario (opcional)",
         commentHint: "Lo ven quienes participan en la solicitud, en su historial.",
         submit: "Reasignar",
