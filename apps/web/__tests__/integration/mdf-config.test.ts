@@ -483,6 +483,40 @@ describe("a required field, refused by the database (D66, PR 5e, section Writes)
     expect(error).toBeNull();
     expect(data).toEqual([{ middle_name: "Luz" }]);
   });
+
+  // The right to erasure comes first: anonymize_user() marks the person in users, then clears their record.
+  it("an ARCO cancellation (anonymize_user) clears a required field; for anyone else, clearing it is refused", async () => {
+    await publish(a.admin, a.id, "ec_personal_information", { phone: { required: true } });
+    const subject = await world.addMember(a.id, "employee");
+    const saved = await write(a.admin, "ec_personal_information", subject.userId, {
+      first_name: "Ana",
+      last_name: "Prueba",
+      phone: "+52 55 1234 5678",
+      event_reason: "DATA_CHANGE",
+    });
+    expect(saved.error).toBeNull();
+
+    await asApp(a.admin, async () => {
+      expect(await failure(app, "UPDATE public.ec_personal_information SET phone = NULL WHERE tenant_id = $1 AND user_id = $2", [a.id, subject.userId])).toEqual({
+        code: "23514",
+        message: "mdf.field_required",
+        detail: "phone",
+        hint: "ec_personal_information",
+      });
+      // The mark the exemption reads is not writable by a session.
+      expect((await failure(app, "UPDATE public.users SET is_anonymized = true WHERE id = $1", [subject.userId]))?.code).toBe("42501");
+    });
+
+    const { rows } = await db.query<{ id: string }>(
+      `INSERT INTO public.arco_requests (tenant_id, requester_id, subject_id, request_type, description, due_date)
+       VALUES ($1, $2, $2, 'cancelacion', 'Integration fixture', DATE '2031-12-31') RETURNING id`,
+      [a.id, subject.userId],
+    );
+    const erased = await a.admin.client.rpc("anonymize_user", { p_user_id: subject.userId, p_arco_request_id: rows[0].id });
+    expect(erased.error).toBeNull();
+    const { rows: after } = await db.query("SELECT phone, last_name FROM public.ec_personal_information WHERE user_id = $1", [subject.userId]);
+    expect(after).toEqual([{ phone: null, last_name: "ANONIMIZADO" }]);
+  });
 });
 
 describe("the database objects of PR 5e (D66)", () => {

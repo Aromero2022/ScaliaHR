@@ -5,8 +5,10 @@
 -- caller of the Data API; question 12).
 --
 -- mdf_required_fields_check(), BEFORE INSERT OR UPDATE on each such table
--- (attached by a loop over the registry, so a new object gets it with its
--- registry row; mdf-registry.test.ts proves every one carries it):
+-- (attached below by a loop over the registry when this migration runs; an
+-- object a later migration adds needs that migration to attach it, and
+-- mdf-config.test.ts, «every foundation object and EC element carries the
+-- required-field trigger», fails until it does):
 -- - It reads the tenant's published version of the table's object (the
 --   configuration is not effective dated: a back-dated record and the import
 --   are checked against the version published when they are saved, decision
@@ -14,7 +16,8 @@
 -- - It checks only the fields the tenant made required (required AND NOT
 --   base_required): what the column or the platform requires is already
 --   refused by the column, the CHECKs and the app.
--- - Empty is NULL or a text that is blank after btrim.
+-- - Empty is NULL or a text that is blank after btrim (spaces; the app's
+--   check, with JavaScript's trim(), also refuses other white space).
 -- - On INSERT every such field must be filled. On UPDATE only a field the
 --   UPDATE changes is checked: closing an EC record (its end_date) and editing
 --   another field of a record saved before the field became required keep
@@ -22,6 +25,11 @@
 -- - The platform writer (seed, migrations, scripts) is not checked, and a row
 --   for another tenant than the session's is left to RLS (42501), so this
 --   check never answers first with what another tenant's configuration says.
+-- - The right to erasure comes first: anonymize_user() (an ARCO
+--   cancellation) marks the person anonymized in users before it clears their
+--   EC records, so an UPDATE of an anonymized person's record is not checked.
+--   users is written only by the platform and SECURITY DEFINER functions (PR
+--   5a), so no session can set that mark to skip the check.
 -- Refusal: 23514 mdf.field_required, DETAIL the field codes (comma
 -- separated, in the registry's order), HINT the object's code.
 
@@ -62,6 +70,12 @@ BEGIN
   GROUP BY o.code;
 
   IF v_missing IS NOT NULL THEN
+    IF TG_OP = 'UPDATE' AND v_new ? 'user_id' AND EXISTS (
+      SELECT 1 FROM public.users u
+      WHERE u.id = (v_new ->> 'user_id')::uuid AND u.tenant_id = NEW.tenant_id AND u.is_anonymized
+    ) THEN
+      RETURN NEW;
+    END IF;
     RAISE EXCEPTION USING ERRCODE = '23514', MESSAGE = 'mdf.field_required', DETAIL = v_missing, HINT = v_object;
   END IF;
   RETURN NEW;
