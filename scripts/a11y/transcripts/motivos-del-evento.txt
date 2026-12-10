@@ -437,6 +437,18 @@
 » siguiente elemento
   end of definition
 » siguiente elemento
+  term
+» siguiente elemento
+  Workflow de aprobación
+» siguiente elemento
+  end of term
+» siguiente elemento
+  definition
+» siguiente elemento
+  —
+» siguiente elemento
+  end of definition
+» siguiente elemento
   button, Editar
 » siguiente elemento
   button, Terminar vigencia
