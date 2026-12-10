@@ -296,9 +296,10 @@ describe("usableAdminTools and the pages, with the real can() (D62)", () => {
   it("lists to an administrator the tools of their permissions only; a tool's page without its permission answers 404", async () => {
     signIn(a, a.admin);
     // D66 (PR 5c): «Gestionar datos» through ec.manage_event_reasons (edit), which the world's admin role holds
-    // (PR 5d: and ec.manage_job_structure); the role has no ec.manage_org_structure.
+    // (PR 5d: and ec.manage_job_structure); the role has no ec.manage_org_structure. PR 5e: «Configurar objetos»
+    // through admin.manage_object_config (edit).
     expect((await usableAdminTools(a.admin.userId, a.id)).map((tool) => tool.id)).toEqual([
-      "modules", "picklists", "manage-data", "manage-roles", "manage-groups", "user-permissions", "audit-log", "arco",
+      "modules", "picklists", "manage-data", "configure-objects", "manage-roles", "manage-groups", "user-permissions", "audit-log", "arco",
     ]);
     // admin.manage_config is not the admin role's here: rate limits are neither listed nor open.
     expect(await blocked(() => RateLimitsPage())).toBe("NOT_FOUND");
@@ -310,8 +311,10 @@ describe("usableAdminTools and the pages, with the real can() (D62)", () => {
     expect(await paletteToolIds()).toEqual([]);
     signIn(a, a.admin);
     // Rate limits (admin.manage_config) are not the admin role's here: not in ⌘K either.
-    // D66 (PR 5c): «Gestionar datos» too, through ec.manage_event_reasons, as in the hub.
-    expect(await paletteToolIds()).toEqual(["modules", "picklists", "manage-data", "manage-roles", "manage-groups", "user-permissions", "audit-log", "arco"]);
+    // D66 (PR 5c): «Gestionar datos» too, through ec.manage_event_reasons, as in the hub; PR 5e: «Configurar objetos».
+    expect(await paletteToolIds()).toEqual([
+      "modules", "picklists", "manage-data", "configure-objects", "manage-roles", "manage-groups", "user-permissions", "audit-log", "arco",
+    ]);
   });
 });
 

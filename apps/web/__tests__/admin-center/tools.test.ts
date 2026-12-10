@@ -44,6 +44,7 @@ vi.mock("@/components/module-manager", () => ({ default: () => null }));
 vi.mock("@/lib/picklists/admin-view", () => ({ loadPicklistList: vi.fn(async () => ({ picklists: [], error: null })) }));
 vi.mock("@/components/picklist-list", () => ({ default: () => null }));
 vi.mock("@/lib/mdf/admin-view", () => ({ loadMdfCounts: vi.fn(async () => ({ counts: {}, error: null })) }));
+vi.mock("@/lib/mdf/config-read", () => ({ loadConfigOverview: vi.fn(async () => ({ byObject: {}, error: null })) }));
 vi.mock("@/lib/rate-limit", () => ({ limitRead: vi.fn(async () => null) }));
 // Any query resolves to one row: the guards must refuse before the data matters.
 const query: unknown = new Proxy(() => query, {
@@ -72,6 +73,7 @@ const PAGES: Record<string, () => Promise<{ default: unknown }>> = {
   modules: () => import("@/app/(protected)/admin-center/modules/page"),
   picklists: () => import("@/app/(protected)/admin-center/picklists/page"),
   "manage-data": () => import("@/app/(protected)/admin-center/manage-data/page"),
+  "configure-objects": () => import("@/app/(protected)/admin-center/configure-objects/page"),
   "manage-roles": () => import("@/app/(protected)/admin-center/manage-roles/page"),
   "manage-groups": () => import("@/app/(protected)/admin-center/manage-groups/page"),
   "user-permissions": () => import("@/app/(protected)/admin-center/user-permissions/page"),
