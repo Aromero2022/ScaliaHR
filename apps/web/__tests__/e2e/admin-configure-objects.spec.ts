@@ -173,7 +173,8 @@ test.describe.serial("Configurar objetos (D66, PR 5e)", () => {
       await form.getByRole("textbox", { name: "Zona horaria", exact: true }).fill("America/Mexico_City");
       await press(form, "button", "Crear registro");
       await expect(municipio).toHaveAttribute("aria-invalid", "true", { timeout: 15_000 });
-      await expect(municipio).toHaveAccessibleDescription("Municipio: este campo es obligatorio.");
+      // The server's refusal, on its field, with the request id safeError() gives it.
+      await expect(municipio).toHaveAccessibleDescription(/^Municipio: este campo es obligatorio\. Código: [0-9a-f-]{36}$/);
       await expectNoWcagViolations(page, "configurar objetos: Gestionar datos lo exige");
       await press(form, "button", "Cancelar");
       await expect(form).toBeHidden();
