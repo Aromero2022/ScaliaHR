@@ -39,8 +39,8 @@ const NOT_CARRIED = new Set(["id", "tenant_id", "user_id", "start_date", "end_da
 
 const f = messages.fields;
 const pi = messages.personalInfoForm;
-/** The field's name as the forms show it; a column not listed shows as itself. */
-const FIELD_LABEL: Record<EcTable, Record<string, string>> = {
+/** The fields of each table a change may set, with their names as the forms show them. */
+const FIELD_LABEL = {
   ec_job_information: {
     job_title: f.jobTitle,
     position_id: f.position,
@@ -77,7 +77,19 @@ const FIELD_LABEL: Record<EcTable, Record<string, string>> = {
     emergency_contact_name: pi.emergencyContactName,
     emergency_contact_phone: pi.emergencyContactPhone,
   },
-};
+} as const satisfies Record<EcTable, Record<string, string>>;
+
+/** A field of the table: a typo in a change's column does not compile. */
+export type EcColumn<T extends EcTable> = keyof (typeof FIELD_LABEL)[T] & string;
+
+function isField<T extends EcTable>(table: T, column: string): column is EcColumn<T> {
+  return Object.hasOwn(FIELD_LABEL[table], column);
+}
+
+/** The field's name as the forms show it; a column that is not a field shows as itself. */
+function labelOf(table: EcTable, column: string): string {
+  return isField(table, column) ? (FIELD_LABEL[table] as Record<string, string>)[column] : column;
+}
 
 /** The field key of a column: the column with its table in front. */
 export function ecFieldKey(table: EcTable, column: string): string {
@@ -86,7 +98,7 @@ export function ecFieldKey(table: EcTable, column: string): string {
 
 /** The person's message for fields the caller may not write. */
 export function fieldsNotPermittedMessage(table: EcTable, columns: readonly string[]): string {
-  return messages.ecFields.notPermitted(columns.map((column) => FIELD_LABEL[table][column] ?? column));
+  return messages.ecFields.notPermitted(columns.map((column) => labelOf(table, column)));
 }
 
 /**
@@ -97,7 +109,7 @@ export function fieldsNotPermittedMessage(table: EcTable, columns: readonly stri
 export function refusedColumns(table: EcTable, error: { code?: string; details?: string | null }): string[] | null {
   if (error.code !== "42501" || !error.details) return null;
   const columns = error.details.split(",").map((column) => column.trim());
-  return columns.length > 0 && columns.every((column) => Object.hasOwn(FIELD_LABEL[table], column)) ? columns : null;
+  return columns.length > 0 && columns.every((column) => isField(table, column)) ? columns : null;
 }
 
 /** insert_effective_record refused a start date before one of the person's records (22023, later_record). */
@@ -106,7 +118,7 @@ export function startsBeforeARecord(error: { code?: string; details?: string | n
 }
 
 /** A change's fields by column: a value sets it, null clears it, undefined keeps the value in force. */
-export type EcChanges = Readonly<Record<string, string | number | null | undefined>>;
+export type EcChanges<T extends EcTable> = Readonly<Partial<Record<EcColumn<T>, string | number | null | undefined>>>;
 
 export type EffectiveRecord =
   | { ok: true; data: Record<string, unknown> }
@@ -117,9 +129,9 @@ export type EffectiveRecord =
 
 const InForce = z.record(z.string(), z.unknown()).nullable();
 
-export async function buildEffectiveRecord(
+export async function buildEffectiveRecord<T extends EcTable>(
   supabase: Awaited<ReturnType<typeof createClient>>,
-  input: { actorId: string; table: EcTable; userId: UserId; startDate: string; changes: EcChanges; eventReason: string },
+  input: { actorId: string; table: T; userId: UserId; startDate: string; changes: EcChanges<T>; eventReason: string },
 ): Promise<EffectiveRecord> {
   const { actorId, table, userId, startDate, eventReason } = input;
   const { data: row, error } = await supabase
@@ -136,7 +148,11 @@ export async function buildEffectiveRecord(
   if (!parsed.success) return { ok: false, failed: await safeError(`ec.${table}.in_force_shape`, parsed.error) };
 
   const carried = new Map(Object.entries(parsed.data ?? {}).filter(([column]) => !NOT_CARRIED.has(column)));
-  const changes = new Map(Object.entries(input.changes).filter(([, value]) => value !== undefined));
+  const changes = new Map<string, string | number | null>(
+    Object.entries(input.changes as Readonly<Record<string, string | number | null | undefined>>).flatMap(([column, value]) =>
+      value === undefined ? [] : [[column, value] as const],
+    ),
+  );
   const columns = [...new Set([...carried.keys(), ...changes.keys()])];
   const allowed = await canFields(
     actorId,

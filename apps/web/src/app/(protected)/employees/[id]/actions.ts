@@ -19,7 +19,7 @@ import { ecFieldOfColumn, picklistOf, type BoundColumn, type EcPicklistField } f
 import { EC_EVENTS, eventFitsForm, type EventReasonForm } from "@/lib/event-reasons/forms";
 import { getOfferedEventReasons } from "@/lib/event-reasons/read";
 import type { PersonalInfoValues } from "@/components/personal-info-steps";
-import { buildEffectiveRecord, fieldsNotPermittedMessage, refusedColumns, startsBeforeARecord, type EcChanges, type EcTable } from "@/lib/ec/effective-record";
+import { buildEffectiveRecord, fieldsNotPermittedMessage, refusedColumns, startsBeforeARecord, type EcChanges, type EcColumn, type EcTable } from "@/lib/ec/effective-record";
 
 // D46: guid, not uuid. The seed's ids (e0000000-…, 5c000000-…, aa100000-…) are
 // not RFC 4122, and z.uuid() refused them, so nothing could be saved on demo data.
@@ -342,12 +342,12 @@ const jobChangeSchema = z.object({
  * only in fields the caller may write (lib/ec/effective-record.ts). Null when it is ready; the
  * person's message otherwise.
  */
-async function effectiveRecord(
+async function effectiveRecord<T extends EcTable>(
   ctx: Exclude<Awaited<ReturnType<typeof getActorContext>>, string>,
-  table: EcTable,
+  table: T,
   userId: z.infer<typeof userIdSchema>,
   startDate: string,
-  changes: EcChanges,
+  changes: EcChanges<T>,
   eventReason: string,
 ): Promise<{ data: Record<string, unknown>; error?: never } | { data?: never; error: string }> {
   const record = await buildEffectiveRecord(ctx.supabase, { actorId: ctx.actorId, table, userId, startDate, changes, eventReason });
@@ -571,12 +571,12 @@ export async function createPersonalInfoChange(
   if (reasonCheck?.kind === "failed") return { success: false, error: reasonCheck.userMessage };
   if (reasonCheck) return { success: false, error: personalForm.fixFields, fieldErrors: { eventReason: reasonCheck.userMessage } };
 
-  const changes: Record<string, string | null | undefined> = {
+  const changes: Partial<Record<EcColumn<"ec_personal_information">, string | null | undefined>> = {
     first_name: fields.firstName,
     last_name: fields.lastName,
   };
 
-  const optionalMap: Record<string, string> = {
+  const optionalMap = {
     middleName: "middle_name",
     dateOfBirth: "date_of_birth",
     gender: "gender",
@@ -594,10 +594,10 @@ export async function createPersonalInfoChange(
     country: "country",
     emergencyContactName: "emergency_contact_name",
     emergencyContactPhone: "emergency_contact_phone",
-  };
+  } as const satisfies Partial<Record<keyof typeof fields, EcColumn<"ec_personal_information">>>;
 
-  for (const [jsKey, dbKey] of Object.entries(optionalMap)) {
-    const val = fields[jsKey as keyof typeof fields];
+  for (const [jsKey, dbKey] of Object.entries(optionalMap) as [keyof typeof optionalMap, EcColumn<"ec_personal_information">][]) {
+    const val = fields[jsKey];
     // An empty text is a cleared field, as null is; left out, the field keeps its value.
     changes[dbKey] = val === "" ? null : val;
   }
