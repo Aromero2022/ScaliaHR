@@ -22,6 +22,7 @@ vi.mock("@/lib/navigation/full-reload", () => ({ fullReload: (notice?: string) =
 vi.mock("@/components/personal-info-steps", () => ({ PersonalInfoSteps: () => null }));
 
 import ActionModal, { type ActionKind } from "@/components/action-modal";
+import { BASE_EC_FORM_CONFIGS, type EcFormConfigs } from "@/lib/ec/form-config";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -42,7 +43,7 @@ const PICKLISTS = {
 let container: HTMLElement;
 let root: Root;
 
-async function show(action: ActionKind, picklists: Record<string, ReturnType<typeof v>[]> = PICKLISTS) {
+async function show(action: ActionKind, picklists: Record<string, ReturnType<typeof v>[]> = PICKLISTS, configs: EcFormConfigs = BASE_EC_FORM_CONFIGS) {
   await act(() =>
     root.render(
       createElement(ActionModal, {
@@ -61,6 +62,7 @@ async function show(action: ActionKind, picklists: Record<string, ReturnType<typ
         currentPersonal: null,
         picklists,
         currentCodes: {},
+        configs,
       }),
     ),
   );
@@ -225,5 +227,82 @@ describe("the reason field (D66, PR 5c)", () => {
     ]);
     await show("compensation");
     expect(select("eventReason").hasAttribute("aria-describedby")).toBe(false);
+  });
+});
+
+describe("the tenant's published configuration (D66, PR 5e)", () => {
+  /** A configuration with these settings changed, as the server sends it. */
+  function configured(base: EcFormConfigs["job"], changes: Record<string, Partial<EcFormConfigs["job"]["fields"][string]>>): EcFormConfigs["job"] {
+    const fields = { ...base.fields };
+    for (const [code, change] of Object.entries(changes)) fields[code] = { ...fields[code], ...change };
+    return { ...base, version: 2, fields };
+  }
+  const labelOf = (name: string) => container.querySelector(`[name='${name}']`)?.closest("label")?.querySelector("span")?.textContent ?? null;
+
+  it("the job change shows the tenant's labels, leaves out a hidden field and asks for a required one; the hidden one keeps its value", async () => {
+    createJobChange.mockResolvedValue({ success: true, data: { id: "rec-3" } });
+    const job = configured(BASE_EC_FORM_CONFIGS.job, {
+      department: { labelEs: "Área" },
+      location: { visible: false },
+      job_classification: { required: true, visible: true },
+    });
+    await act(() =>
+      root.render(
+        createElement(ActionModal, {
+          action: "job",
+          onClose: () => {},
+          employeeId: "e0000000-0000-0000-0000-000000000013",
+          today: "2026-12-02",
+          employeeName: "Patricia Castro",
+          positions: [],
+          departments: [{ id: "d1", label: "Ventas" }],
+          jobClassifications: [{ id: "c1", label: "Analista" }],
+          managers: [],
+          locations: [{ id: "l1", label: "CDMX" }],
+          currentJob: { jobTitle: "Analista", positionId: null, departmentId: "d1", jobClassificationId: "c1", managerId: null, locationId: "l1" },
+          currentPay: null,
+          currentPersonal: null,
+          picklists: PICKLISTS,
+          currentCodes: {},
+          configs: { ...BASE_EC_FORM_CONFIGS, job },
+        }),
+      ),
+    );
+    expect(labelOf("departmentId")).toBe("Área");
+    expect(labelOf("jobTitle")).toContain("Título del Puesto");
+    expect(container.querySelector("[name='locationId']")).toBeNull();
+    expect(select("jobClassificationId").required).toBe(true);
+    expect(labelOf("jobClassificationId")).toContain("*");
+
+    select("eventReason").value = "PROMOTION";
+    await send();
+    // Not in the form, so nothing is sent for it: the server keeps the location in force.
+    expect(createJobChange.mock.calls[0][0].locationId).toBeUndefined();
+    expect(createJobChange.mock.calls[0][0]).toMatchObject({ jobTitle: "Analista", eventReason: "PROMOTION" });
+  });
+
+  it("the compensation change leaves out a hidden bonus without clearing it, and marks a required pay group", async () => {
+    createCompensationChange.mockResolvedValue({ success: true, data: { id: "rec-4" } });
+    const compensation = configured(BASE_EC_FORM_CONFIGS.compensation, {
+      bonus_target: { visible: false },
+      pay_group: { required: true, visible: true, labelEs: "Nómina" },
+    });
+    await show("compensation", PICKLISTS, { ...BASE_EC_FORM_CONFIGS, compensation });
+    expect(container.querySelector("[name='bonusTargetPct']")).toBeNull();
+    expect(select("payGroup").required).toBe(true);
+    expect(container.querySelector(`label[for='${select("payGroup").id}']`)?.textContent).toContain("Nómina");
+    field("baseSalary").value = "50000";
+    select("payGroup").value = "BIWEEKLY";
+    select("eventReason").value = "PAY_CHANGE";
+    await send();
+    expect(createCompensationChange.mock.calls[0][0].bonusTargetPct).toBeUndefined();
+    expect(createCompensationChange.mock.calls[0][0]).toMatchObject({ payGroup: "BIWEEKLY", eventReason: "PAY_CHANGE" });
+  });
+
+  it("with no configuration published, the platform's labels, as before", async () => {
+    await show("compensation");
+    expect(container.querySelector("[name='bonusTargetPct']")).not.toBeNull();
+    expect(labelOf("bonusTargetPct")).toBe("Bono Objetivo (%)");
+    expect(select("payGroup").required).toBe(false);
   });
 });

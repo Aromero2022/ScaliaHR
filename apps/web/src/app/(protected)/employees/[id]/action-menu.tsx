@@ -3,6 +3,7 @@
 import { useState, useRef, useId, useTransition } from "react";
 import ActionModal, { ACTION_TITLES, type ActionKind } from "@/components/action-modal";
 import { Button } from "@/components/ui/button";
+import { BASE_EC_FORM_CONFIGS } from "@/lib/ec/form-config";
 import { loadActionOptions, type ActionOptions } from "./actions";
 
 const NO_OPTIONS: ActionOptions = {
@@ -17,6 +18,7 @@ const NO_OPTIONS: ActionOptions = {
   currentJob: null,
   currentPay: null,
   currentPersonal: null,
+  configs: BASE_EC_FORM_CONFIGS,
 };
 
 const actions = [
@@ -185,6 +187,7 @@ export default function ActionMenu({ employeeId, today }: { employeeId: string; 
         loadError={options ? null : loadError}
         picklists={(options ?? NO_OPTIONS).picklists}
         currentCodes={(options ?? NO_OPTIONS).current}
+        configs={(options ?? NO_OPTIONS).configs}
       />
     </>
   );

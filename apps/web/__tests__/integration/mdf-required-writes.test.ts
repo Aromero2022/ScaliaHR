@@ -11,8 +11,10 @@ import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
  * dates, against the version published when the write runs; the message names
  * the field with the tenant's label. What no form sends (ending a validity, a
  * status) still works on a record saved before the field became required, as
- * the database's trigger allows. Another tenant's configuration changes
- * nothing.
+ * the database's trigger allows. The EC actions check the record the change
+ * writes (the record in force with the change on top), and their dialogs get
+ * the configuration with their options. Another tenant's configuration
+ * changes nothing.
  */
 
 const env = integrationEnv();
@@ -20,6 +22,7 @@ process.env.DATABASE_URL = env.prismaAppDbUrl;
 
 const session: { client: SupabaseClient | null } = { client: null };
 const mockGetClaims = vi.fn();
+vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/claims", () => ({ getClaims: (...args: unknown[]) => mockGetClaims(...args) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => session.client }));
 vi.mock("@/lib/log/request-context", () => ({ requestContext: async () => ({ requestId: "req-mdf-required" }) }));
@@ -34,6 +37,7 @@ const records = await import("@/app/(protected)/admin-center/manage-data/actions
 const configActions = await import("@/app/(protected)/admin-center/configure-objects/actions");
 const { messages } = await import("@/lib/i18n/es-MX");
 const { mdfCsvColumns } = await import("@/lib/mdf/csv");
+const ec = await import("@/app/(protected)/employees/[id]/actions");
 const { prisma } = await import("@/lib/db/tenant-client");
 
 const required = messages.mdfConfig.fieldRequired("Municipio");
@@ -73,19 +77,24 @@ async function stored(tenantId: string, code: string): Promise<{ id: string; cit
   return rows[0];
 }
 
-/** Publishes a version of the locations' configuration with city required and labelled «Municipio». */
-async function publishCityRequired(tenant: TestTenant): Promise<void> {
+type Setting = { required: boolean; visible: boolean; sortOrder: number; labelEs: string | null; labelEn: string | null };
+
+/** Publishes, through «Configurar objetos» as the tenant's administrator, a version of an object with these settings changed. */
+async function publishConfig(tenant: TestTenant, object: string, changes: Record<string, Partial<Setting>>): Promise<void> {
   signIn(tenant, tenant.admin);
-  const created = await configActions.createConfigDraftAction({ object: "location" });
+  const created = await configActions.createConfigDraftAction({ object });
   if (!created.success || !created.data.editor.draft) throw new Error(created.success ? "no draft" : created.error);
   const draft = created.data.editor.draft;
-  const fields = { ...draft.config.fields, city: { ...draft.config.fields.city, required: true, visible: true, labelEs: "Municipio" } };
-  const saved = await configActions.saveConfigDraftAction({ object: "location", versionId: draft.id, updatedAt: draft.updatedAt, fields });
+  const fields: Record<string, Setting> = { ...draft.config.fields };
+  for (const [code, change] of Object.entries(changes)) fields[code] = { ...fields[code], ...change };
+  const saved = await configActions.saveConfigDraftAction({ object, versionId: draft.id, updatedAt: draft.updatedAt, fields });
   if (!saved.success || !saved.data.editor.draft) throw new Error(saved.success ? "no draft" : saved.error);
   const after = saved.data.editor.draft;
-  const published = await configActions.publishConfigDraftAction({ object: "location", versionId: after.id, updatedAt: after.updatedAt });
+  const published = await configActions.publishConfigDraftAction({ object, versionId: after.id, updatedAt: after.updatedAt });
   if (!published.success) throw new Error(published.error);
 }
+
+const publishCityRequired = (tenant: TestTenant) => publishConfig(tenant, "location", { city: { required: true, visible: true, labelEs: "Municipio" } });
 
 function csv(rows: Record<string, string>[]): FormData {
   const header = mdfCsvColumns("location");
@@ -192,5 +201,68 @@ describe("«Gestionar datos» with a field the published configuration requires 
   it("leaves another tenant's records alone: without its own configuration, the field stays optional", async () => {
     signIn(b);
     expect(await records.createMdfRecordAction(location("NEW", null))).toMatchObject({ success: true });
+  });
+});
+
+describe("the EC changes with fields the published configuration requires (D66, PR 5e)", () => {
+  const bonus = messages.mdfConfig.fieldRequired("Bono anual (%)");
+  let employee: TestUser;
+
+  beforeAll(async () => {
+    await publishConfig(a, "ec_compensation", { bonus_target: { required: true, visible: true, labelEs: "Bono anual (%)" } });
+    await publishConfig(a, "ec_personal_information", { tax_id: { required: true, visible: true } });
+    employee = await world.addMember(a.id, "employee");
+  }, 120_000);
+
+  async function payRows(userId: string): Promise<{ bonus_target: string | null; start_date: string }[]> {
+    const { rows } = await db.query(`SELECT bonus_target::text, start_date::text FROM public.ec_compensation WHERE user_id = $1 ORDER BY start_date`, [userId]);
+    return rows;
+  }
+
+  it("the dialog's options carry the configuration: the tenant's label, required, and a field the platform hides made visible", async () => {
+    signIn(a, a.admin);
+    const options = await ec.loadActionOptions({ employeeId: employee.userId });
+    if (!options.success) throw new Error(options.error);
+    expect(options.data.configs.compensation.fields.bonus_target).toMatchObject({ required: true, visible: true, labelEs: "Bono anual (%)" });
+    expect(options.data.configs.personal.fields.tax_id).toMatchObject({ required: true, visible: true });
+    expect(options.data.configs.personal.fields.date_of_birth).toMatchObject({ required: false, visible: false });
+    expect(options.data.configs.job.version).toBeNull();
+  });
+
+  it("a pay change without the field is refused with its label, also a back-dated one, and nothing is written", async () => {
+    signIn(a, a.admin);
+    const pay = { userId: employee.userId, baseSalary: 30000, currency: "MXN", eventReason: "PAY_CHANGE" };
+    expect(await ec.createCompensationChange({ ...pay, startDate: "2027-03-01" })).toEqual({ success: false, error: bonus });
+    expect(await ec.createCompensationChange({ ...pay, startDate: "2019-03-01" })).toEqual({ success: false, error: bonus });
+    expect(await payRows(employee.userId)).toEqual([]);
+
+    expect(await ec.createCompensationChange({ ...pay, startDate: "2027-03-01", bonusTargetPct: 10 })).toMatchObject({ success: true });
+    // The next change leaves it out: the record in force carries it, so the record it writes has it.
+    expect(await ec.createCompensationChange({ ...pay, startDate: "2027-06-01", baseSalary: 32000 })).toMatchObject({ success: true });
+    expect(await payRows(employee.userId)).toEqual([
+      { bonus_target: "10.00", start_date: "2027-03-01" },
+      { bonus_target: "10.00", start_date: "2027-06-01" },
+    ]);
+    // Clearing it is the same as leaving it empty.
+    expect(await ec.createCompensationChange({ ...pay, startDate: "2027-09-01", bonusTargetPct: null })).toEqual({ success: false, error: bonus });
+  });
+
+  it("a personal data change without the field is refused on that field, for the form to show it on its step", async () => {
+    signIn(a, a.admin);
+    const personal = { userId: employee.userId, startDate: "2027-03-01", firstName: "Ana", lastName: "López", country: "MX", eventReason: "DATA_CHANGE" };
+    expect(await ec.createPersonalInfoChange(personal)).toEqual({
+      success: false,
+      error: messages.personalInfoForm.fixFields,
+      fieldErrors: { taxId: messages.mdfConfig.fieldRequired(messages.mdf.fields.ec_personal_information.tax_id) },
+    });
+    expect(await ec.createPersonalInfoChange({ ...personal, taxId: "LOAA800101AB1" })).toMatchObject({ success: true });
+  });
+
+  it("another tenant's pay changes are not affected", async () => {
+    const other = await world.addMember(b.id, "employee");
+    signIn(b, b.admin);
+    expect(
+      await ec.createCompensationChange({ userId: other.userId, startDate: "2027-03-01", baseSalary: 30000, currency: "MXN", eventReason: "PAY_CHANGE" }),
+    ).toMatchObject({ success: true });
   });
 });

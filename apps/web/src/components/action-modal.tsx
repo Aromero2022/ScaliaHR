@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState, useTransition, type Ref } from "rea
 import { Dialog } from "@/components/ui/dialog";
 import { PersonalInfoSteps, type PersonalInfoValues } from "@/components/personal-info-steps";
 import { changedField } from "@/lib/ec/changed-field";
+import { ecFieldView, type EcFormConfigs } from "@/lib/ec/form-config";
 import {
   createJobChange,
   createCompensationChange,
@@ -39,6 +40,11 @@ type ActionModalProps = {
   picklists: FormPicklists;
   /** The current records' picklist codes and labels. */
   currentCodes: EcCurrentCodes;
+  /**
+   * D66 (PR 5e): the published configuration of each form's element: a field's label, whether it shows
+   * (a hidden one is not sent, so the record keeps its value) and whether it is required. The layout stays.
+   */
+  configs: EcFormConfigs;
 };
 
 export type ActionKind = "job" | "compensation" | "personal";
@@ -85,6 +91,7 @@ function ActionForm({
   loadError = null,
   picklists,
   currentCodes,
+  configs,
 }: Omit<ActionModalProps, "employeeName"> & { action: ActionKind }) {
   const [isPending, startTransition] = useTransition();
   // D65 (PR 4b): the effective date the lists offer their values on.
@@ -123,6 +130,12 @@ function ActionForm({
     );
   };
 
+  const job = (code: string) => ecFieldView(configs.job, code);
+  const pay = (code: string) => ecFieldView(configs.compensation, code);
+  // A list the configuration hides is not in the form: it sends nothing and the record keeps its value.
+  const kept = (shown: boolean, form: FormData, name: string, initial: string | number | null | undefined) =>
+    shown ? changedField(form, name, initial) : undefined;
+
   async function handleJobSubmit(form: FormData) {
     if (loadError) return;
     setFeedback(null);
@@ -133,10 +146,10 @@ function ActionForm({
         jobTitle: form.get("jobTitle") as string,
         // PR 127: a list left as it started sends nothing, and the server keeps the value in force.
         positionId: changedField(form, "positionId", currentJob?.positionId),
-        departmentId: changedField(form, "departmentId", currentJob?.departmentId),
-        jobClassificationId: changedField(form, "jobClassificationId", currentJob?.jobClassificationId),
+        departmentId: kept(job("department").visible, form, "departmentId", currentJob?.departmentId),
+        jobClassificationId: kept(job("job_classification").visible, form, "jobClassificationId", currentJob?.jobClassificationId),
         managerId: changedField(form, "managerId", currentJob?.managerId),
-        locationId: changedField(form, "locationId", currentJob?.locationId),
+        locationId: kept(job("location").visible, form, "locationId", currentJob?.locationId),
         eventReason: form.get("eventReason") as string,
       });
       if (result.success) {
@@ -166,8 +179,8 @@ function ActionForm({
           | "weekly"
           | "annual"
           | undefined,
-        bonusTargetPct: changedNumber(changedField(form, "bonusTargetPct", currentPay?.bonusTargetPct)),
-        payGroup: changedField(form, "payGroup", currentCodes.payGroup?.code),
+        bonusTargetPct: changedNumber(kept(pay("bonus_target").visible, form, "bonusTargetPct", currentPay?.bonusTargetPct)),
+        payGroup: kept(pay("pay_group").visible, form, "payGroup", currentCodes.payGroup?.code),
         eventReason: form.get("eventReason") as string,
       });
       if (result.success) {
@@ -206,18 +219,38 @@ function ActionForm({
         <form action={handleJobSubmit} className="space-y-4">
           <InputField name="startDate" label="Fecha Efectiva" type="date" defaultValue={today} required onChange={onDate} />
           {/* PR 127: the form starts from the open record; an empty list chosen clears its field. */}
-          <InputField name="jobTitle" label="Título del Puesto" required defaultValue={currentJob?.jobTitle} />
+          <InputField name="jobTitle" label={job("job_title").label} required defaultValue={currentJob?.jobTitle} />
+          {/* Position and manager are platform columns, outside the configuration (D66, PR 5e). */}
           <SelectField name="positionId" label="Posición" options={positions} defaultValue={currentJob?.positionId ?? undefined} />
-          <SelectField name="departmentId" label="Departamento" options={departments} defaultValue={currentJob?.departmentId ?? undefined} />
-          <SelectField
-            name="jobClassificationId"
-            label="Clasificación"
-            options={jobClassifications}
-            defaultValue={currentJob?.jobClassificationId ?? undefined}
-          />
+          {job("department").visible && (
+            <SelectField
+              name="departmentId"
+              label={job("department").label}
+              required={job("department").required}
+              options={departments}
+              defaultValue={currentJob?.departmentId ?? undefined}
+            />
+          )}
+          {job("job_classification").visible && (
+            <SelectField
+              name="jobClassificationId"
+              label={job("job_classification").label}
+              required={job("job_classification").required}
+              options={jobClassifications}
+              defaultValue={currentJob?.jobClassificationId ?? undefined}
+            />
+          )}
           <SelectField name="managerId" label="Manager" options={managers} defaultValue={currentJob?.managerId ?? undefined} />
-          <SelectField name="locationId" label="Ubicación" options={locations} defaultValue={currentJob?.locationId ?? undefined} />
-          {list("eventReason", "Motivo", reasonsKey("job"), undefined, { required: true })}
+          {job("location").visible && (
+            <SelectField
+              name="locationId"
+              label={job("location").label}
+              required={job("location").required}
+              options={locations}
+              defaultValue={currentJob?.locationId ?? undefined}
+            />
+          )}
+          {list("eventReason", job("event_reason").label, reasonsKey("job"), undefined, { required: true })}
           <SubmitButton pending={isPending} blocked={!!loadError || !!feedback?.ok} label="Registrar Cambio" />
         </form>
       )}
@@ -225,9 +258,9 @@ function ActionForm({
       {action === "compensation" && (
         <form action={handleCompSubmit} className="space-y-4">
           <InputField name="startDate" label="Fecha Efectiva" type="date" defaultValue={today} required onChange={onDate} />
-          <InputField name="baseSalary" label="Salario Base" type="number" required defaultValue={currentPay ? String(currentPay.baseSalary) : undefined} />
+          <InputField name="baseSalary" label={pay("base_salary").label} type="number" required defaultValue={currentPay ? String(currentPay.baseSalary) : undefined} />
           <div className="grid grid-cols-2 gap-3">
-            {list("currency", "Moneda", picklistOf("ec_compensation", "currency"), currentCodes.currency, { required: true, defaultCode: "MXN" })}
+            {list("currency", pay("currency").label, picklistOf("ec_compensation", "currency"), currentCodes.currency, { required: true, defaultCode: "MXN" })}
             <SelectField
               name="payFrequency"
               label="Frecuencia"
@@ -240,14 +273,18 @@ function ActionForm({
               defaultValue={currentPay?.frequency ?? "monthly"}
             />
           </div>
-          <InputField
-            name="bonusTargetPct"
-            label="Bono Objetivo (%)"
-            type="number"
-            defaultValue={currentPay?.bonusTargetPct != null ? String(currentPay.bonusTargetPct) : undefined}
-          />
-          {list("payGroup", "Grupo de pago", picklistOf("ec_compensation", "pay_group"), currentCodes.payGroup)}
-          {list("eventReason", "Motivo", reasonsKey("compensation"), undefined, { required: true })}
+          {pay("bonus_target").visible && (
+            <InputField
+              name="bonusTargetPct"
+              label={pay("bonus_target").label}
+              type="number"
+              required={pay("bonus_target").required}
+              defaultValue={currentPay?.bonusTargetPct != null ? String(currentPay.bonusTargetPct) : undefined}
+            />
+          )}
+          {pay("pay_group").visible &&
+            list("payGroup", pay("pay_group").label, picklistOf("ec_compensation", "pay_group"), currentCodes.payGroup, { required: pay("pay_group").required })}
+          {list("eventReason", pay("event_reason").label, reasonsKey("compensation"), undefined, { required: true })}
           <SubmitButton pending={isPending} blocked={!!loadError || !!feedback?.ok} label="Registrar Cambio" />
         </form>
       )}
@@ -261,6 +298,7 @@ function ActionForm({
           blocked={!!loadError}
           picklists={picklists}
           currentCodes={currentCodes}
+          config={configs.personal}
         />
       )}
     </>
@@ -305,20 +343,24 @@ function SelectField({
   name,
   label,
   options,
+  required,
   defaultValue,
 }: {
   name: string;
   label: string;
   options: { id: string; label: string }[];
+  required?: boolean;
   defaultValue?: string;
 }) {
   return (
     <label className="block">
       <span className="mb-1 block text-xs font-medium uppercase tracking-wider text-fg-subtle">
         {label}
+        {required && <span className="text-danger-fg"> *</span>}
       </span>
       <select
         name={name}
+        required={required}
         defaultValue={defaultValue ?? ""}
         className="w-full rounded-lg border border-control bg-surface-raised px-3 py-2 text-sm text-fg focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus"
       >

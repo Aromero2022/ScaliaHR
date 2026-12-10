@@ -22,6 +22,7 @@ vi.mock("@/lib/navigation/full-reload", () => ({ fullReload: (notice?: string) =
 
 import { PersonalInfoSteps } from "@/components/personal-info-steps";
 import { messages } from "@/lib/i18n/es-MX";
+import { baseConfig, type ObjectConfig } from "@/lib/mdf/config";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const t = messages.personalInfoForm;
@@ -42,9 +43,13 @@ const PICKLISTS = {
 let container: HTMLElement;
 let root: Root;
 
-async function renderSteps(current: { firstName: string; lastName: string } | null = { firstName: "Ana", lastName: "López" }, picklists: Record<string, ReturnType<typeof v>[]> = PICKLISTS) {
+async function renderSteps(
+  current: { firstName: string; lastName: string; taxId?: string; city?: string } | null = { firstName: "Ana", lastName: "López" },
+  picklists: Record<string, ReturnType<typeof v>[]> = PICKLISTS,
+  config: ObjectConfig = baseConfig("ec_personal_information"),
+) {
   await act(async () =>
-    root.render(createElement(PersonalInfoSteps, { employeeId: "e1", today: "2026-11-27", current, blocked: false, picklists, currentCodes: {} })),
+    root.render(createElement(PersonalInfoSteps, { employeeId: "e1", today: "2026-11-27", current, blocked: false, picklists, currentCodes: {}, config })),
   );
 }
 const visibleStep = () => container.querySelector<HTMLElement>("[data-step]:not([hidden])")!;
@@ -190,5 +195,52 @@ describe("the reason field (D66, PR 5c)", () => {
   it("a list with reasons says nothing more", async () => {
     await renderSteps();
     expect(select("eventReason").hasAttribute("aria-describedby")).toBe(false);
+  });
+});
+
+describe("the tenant's published configuration (D66, PR 5e)", () => {
+  function configured(changes: Record<string, Partial<ObjectConfig["fields"][string]>>): ObjectConfig {
+    const base = baseConfig("ec_personal_information");
+    const fields = { ...base.fields };
+    for (const [code, change] of Object.entries(changes)) fields[code] = { ...fields[code], ...change };
+    return { ...base, version: 3, fields };
+  }
+  const labelText = (name: string) => container.querySelector(`label[for='${input(name).id}']`)?.textContent ?? "";
+
+  it("shows a field the platform hides once the tenant makes it visible and required, with its label; a hidden one is neither shown nor sent", async () => {
+    mockSave.mockResolvedValue({ success: true, data: { id: "p1" } });
+    const config = configured({ tax_id: { visible: true, required: true, labelEs: "RFC del empleado" }, city: { visible: false } });
+    await renderSteps({ firstName: "Ana", lastName: "López", city: "Puebla" }, PICKLISTS, config);
+    // Hidden by the platform and not configured: not in the form.
+    expect(container.querySelector("input[name='dateOfBirth']")).toBeNull();
+    expect(input("taxId").required).toBe(true);
+    expect(labelText("taxId")).toContain("RFC del empleado");
+
+    // Step 1 does not go on without it.
+    await submit();
+    expect(visibleStep().dataset.step).toBe("nombre");
+    expect(input("taxId").getAttribute("aria-invalid")).toBe("true");
+    input("taxId").value = "LOAA800101AB1";
+    await submit();
+    await submit();
+    expect(container.querySelector("input[name='city']")).toBeNull();
+    select("eventReason").value = "DATA_CHANGE";
+    await submit();
+    expect(mockSave).toHaveBeenCalledTimes(1);
+    expect(mockSave.mock.calls[0][0]).toMatchObject({ taxId: "LOAA800101AB1" });
+    // Not in the form: the server keeps the city in force rather than clearing it.
+    expect(mockSave.mock.calls[0][0].city).toBeUndefined();
+  });
+
+  it("a required field the server refuses goes back to its step, on its field", async () => {
+    const config = configured({ tax_id: { visible: true, required: true } });
+    mockSave.mockResolvedValue({ success: false, error: t.fixFields, fieldErrors: { taxId: messages.mdfConfig.fieldRequired("RFC") } });
+    await renderSteps({ firstName: "Ana", lastName: "López", taxId: "LOAA800101AB1" }, PICKLISTS, config);
+    await submit();
+    await submit();
+    select("eventReason").value = "DATA_CHANGE";
+    await submit();
+    expect(visibleStep().dataset.step).toBe("nombre");
+    expect(input("taxId").getAttribute("aria-invalid")).toBe("true");
   });
 });
