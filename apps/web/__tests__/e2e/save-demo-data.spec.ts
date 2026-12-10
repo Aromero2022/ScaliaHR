@@ -3,7 +3,9 @@
 // "Tomar Acción" and "Evaluar" answered "Invalid UUID" and saved nothing. Both
 // now save. What they save is marked, and scripts/e2e-accounts.mjs undoes it
 // after the run; the job change keeps the title and department, so no other
-// screen of the run changes.
+// screen of the run changes. #127: the dialog starts from the open record and
+// the server carries every field the form leaves out, so the change keeps
+// her manager and she stays on Pedro Sánchez's team (skills-hub.spec.ts).
 import { expect, test, type Locator } from "@playwright/test";
 import { e2eAccounts, storageStatePath } from "./support/env";
 import { openProtected, watchPage } from "./support/pages";
@@ -24,11 +26,15 @@ test.describe("guardar con datos demo (admin)", () => {
     const title = (await fieldValue(job, "Puesto").textContent())?.trim() ?? "";
     const department = (await fieldValue(job, "Departamento").textContent())?.trim() ?? "";
     expect(title, "the employee has a current title").not.toBe("—");
+    await expect(fieldValue(job, "Jefe directo")).toHaveText("Pedro Sánchez");
 
     await page.getByRole("button", { name: "Tomar Acción" }).click();
     await page.getByRole("menuitem", { name: "Cambio de puesto" }).click();
     // 9c PR 6a: the menu opens the dialog on the chosen form.
     const dialog = page.getByRole("dialog", { name: /^Cambio de puesto — / });
+    // #127: the form starts from the open record, its manager included.
+    await expect(dialog.getByLabel("Título del Puesto")).toHaveValue(title);
+    await expect(dialog.getByRole("combobox", { name: "Manager" }).locator("option:checked")).toHaveText("Pedro Sánchez");
     await dialog.getByLabel("Título del Puesto").fill(title);
     await dialog.getByLabel("Departamento").selectOption({ label: department });
     // D65 (PR 4b): «Motivo» is a list of the tenant's event reasons now, its options the es-MX labels.
@@ -48,6 +54,7 @@ test.describe("guardar con datos demo (admin)", () => {
     await expect(fieldValue(job, "Motivo")).not.toContainText(demo.reasonCode);
     await expect(fieldValue(job, "Puesto")).toHaveText(title);
     await expect(fieldValue(job, "Departamento")).toHaveText(department);
+    await expect(fieldValue(job, "Jefe directo")).toHaveText("Pedro Sánchez");
     expect(problems()).toEqual([]);
   });
 });

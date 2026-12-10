@@ -71,6 +71,9 @@ export const E2E_MARK = "[e2e]";
 export const E2E_DEMO = {
   // Patricia Castro (e13), QA Engineer: not in the closing screenshots.
   jobChangeEmployeeId: employee(13),
+  // #127: her manager in the seed, Pedro Sánchez (e05). The job change keeps him, and the cleanup checks that her
+  // open record still names him, so «Mi Equipo» lists her whatever ran before (skills-hub.spec.ts).
+  jobChangeManagerId: employee(5),
   // D65 (PR 4b): «Motivo» is a picklist now; the setup adds this active event_reason value and the cleanup
   // removes it with the records that use it. D66 (PR 5c): the value is a record of the object «Motivo del
   // evento» (event_reasons), with the event JOB_CHANGE, which the job change form offers.
@@ -607,13 +610,19 @@ async function cleanupDemoWrites(db) {
       `SELECT (SELECT count(*) FROM public.ec_job_information WHERE tenant_id = $1 AND (event_reason = $5 OR event_reason LIKE $2))::int AS jobs,
               (SELECT count(*) FROM public.skill_ontology WHERE id = $3)::int AS skills,
               (SELECT count(*) FROM public.ec_job_information j WHERE j.tenant_id = $1 AND j.user_id = $4 AND j.end_date IS NULL)::int AS current,
+              (SELECT count(*) FROM public.ec_job_information j
+                WHERE j.tenant_id = $1 AND j.user_id = $4 AND j.end_date IS NULL AND j.manager_id = $7)::int AS "currentWithManager",
               (SELECT count(*) FROM public.event_reasons WHERE tenant_id = $1 AND code = $5)::int AS reasons,
               (SELECT count(*) FROM public.ec_compensation WHERE tenant_id = $1 AND event_reason LIKE 'E2E-%')::int AS pays,
               (SELECT count(*) FROM (SELECT DISTINCT c.user_id FROM public.ec_compensation c WHERE c.tenant_id = $1 AND c.user_id = ANY($6::uuid[])) u
                 WHERE NOT EXISTS (SELECT 1 FROM public.ec_compensation c WHERE c.tenant_id = $1 AND c.user_id = u.user_id AND c.end_date IS NULL))::int AS paysOpen`,
-      [DEMO_TENANT, `${E2E_MARK}%`, E2E_DEMO.skill.id, E2E_DEMO.jobChangeEmployeeId, E2E_DEMO.reason.code, [...payByUser.keys()]],
+      [DEMO_TENANT, `${E2E_MARK}%`, E2E_DEMO.skill.id, E2E_DEMO.jobChangeEmployeeId, E2E_DEMO.reason.code, [...payByUser.keys()], E2E_DEMO.jobChangeManagerId],
     );
-    if (left[0].jobs + left[0].skills + left[0].reasons + left[0].pays + left[0].paysopen > 0 || left[0].current !== 1) {
+    if (
+      left[0].jobs + left[0].skills + left[0].reasons + left[0].pays + left[0].paysopen > 0 ||
+      left[0].current !== 1 ||
+      left[0].currentWithManager !== 1
+    ) {
       throw new Error(`demo-data cleanup left the data changed: ${JSON.stringify(left[0])}`);
     }
     return { jobChanges: jobs.length, payChanges: pays.length, assessments: skills.rowCount };
