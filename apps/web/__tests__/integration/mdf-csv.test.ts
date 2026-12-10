@@ -37,6 +37,7 @@ const { GET: exportRoute } = await import("@/app/api/mdf/export/route");
 const { messages } = await import("@/lib/i18n/es-MX");
 const { mdfCsvColumns } = await import("@/lib/mdf/csv");
 const { prisma } = await import("@/lib/db/tenant-client");
+const { loadMdfList, loadMdfForm, loadMdfRecord, loadMdfInUse } = await import("@/lib/mdf/admin-view");
 
 const c = messages.mdf.csv;
 const t = messages.mdf.errors;
@@ -484,6 +485,28 @@ describe("CSV of the job structures (D66, PR 5d)", () => {
     signIn(a, jobEditor, "aal1");
     expect(await upload("job_classification", pay4)).toEqual({ success: false, error: t.needsMfa });
     expect((await jobs(a.id))[0].pay_grade).toBe("IC-3");
+  });
+
+  it("the screens read them through the Data API by the registry's code and name columns: list, form, record and in use", async () => {
+    signIn(a, jobEditor);
+    for (const object of ["job_family", "job_role", "job_classification"] as const) {
+      const list = await loadMdfList(object);
+      expect(list.error, object).toBeNull();
+      const codes = list.records.map((r) => r.code);
+      expect(codes, object).toEqual(expect.arrayContaining([{ job_family: "CSV-FAM", job_role: "CSV-ROLE", job_classification: "CSV-JOB" }[object]]));
+      const inUse = await loadMdfInUse(object);
+      expect(inUse.error, object).toBeNull();
+    }
+    const form = await loadMdfForm("job_classification");
+    expect(form.error).toBeNull();
+    expect(form.references.job_role).toEqual(expect.arrayContaining([{ code: "CSV-ROLE", name: "Rol CSV", current: true }]));
+    const job = (await loadMdfList("job_classification")).records.find((r) => r.code === "CSV-JOB");
+    const record = await loadMdfRecord("job_classification", job!.id);
+    expect(record.error).toBeNull();
+    expect(record.record).toMatchObject({ code: "CSV-JOB", labels: { "es-MX": "Puesto CSV", "en-US": "CSV Job" }, fields: { job_role: "CSV-ROLE", pay_grade: "IC-3" } });
+    // The family is in use: its role is active and valid.
+    const family = (await loadMdfList("job_family")).records.find((r) => r.code === "CSV-FAM");
+    expect((await loadMdfInUse("job_family")).ids).toContain(family!.id);
   });
 
   it("a file with errors writes nothing: an unknown role, a pay grade over 64, a repeated code, and deactivating a role in use", async () => {

@@ -248,22 +248,36 @@ test.describe.serial("Estructura de puestos en Gestionar datos (D66, PR 5d)", ()
         const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.keyboard.press("Space")]);
         await chooser.setFiles({ name, mimeType: "text/csv", buffer: Buffer.from([HEADER, ...rows, ""].join("\r\n")) });
       };
-      // A refused file: a role that is not there and a pay grade over 64 characters; nothing imported.
-      await choose("errores.csv", [`CSV-J-X-${RUN},Rol raro,,active,2026-01-01,,NO-EXISTE,`, `CSV-J-Y-${RUN},Grado largo,,active,2026-01-01,,SWE,${"G".repeat(65)}`]);
+      // A refused file: a pay grade over 64 characters and a repeated code; nothing imported. The file's own
+      // checks come first; its references are resolved only once the file is well formed (below).
+      await choose("errores.csv", [
+        `CSV-J-Y-${RUN},Grado largo,,active,2026-01-01,,SWE,${"G".repeat(65)}`,
+        `CSV-J-Z-${RUN},Uno,,active,2026-01-01,,SWE,IC-1`,
+        `CSV-J-Z-${RUN},Repetido,,active,2026-01-01,,SWE,IC-1`,
+      ]);
       await press(page, "Importar CSV");
       const alert = csv.getByRole("alert");
       await expect(alert).toHaveText("No se importó nada: el archivo tiene 2 errores.", { timeout: 15_000 });
       await expect(alert).toBeFocused();
       const issues = csv.getByRole("list", { name: "Errores del archivo" }).getByRole("listitem");
       await expect(issues).toHaveCount(2);
-      await expect(issues.first()).toContainText("Línea 2, columna job_role: No hay rol de puesto con el código NO-EXISTE (ni en el archivo).");
-      await expect(issues.nth(1)).toContainText("Línea 3, columna pay_grade:");
+      await expect(issues.first()).toContainText("Línea 2, columna pay_grade:");
+      await expect(issues.nth(1)).toContainText("Línea 4, columna code:");
       for (const theme of THEMES) {
         await setTheme(page, theme);
         await expectNoWcagViolations(page, `estructura de puestos importar con errores (${theme})`);
         await captureFullPage(page, capture("importar-errores", 1280, theme));
       }
       await setTheme(page, "light");
+
+      // A well-formed file whose role is not there: refused, naming the line and the code.
+      await choose("rol-desconocido.csv", [`CSV-J-X-${RUN},Rol raro,,active,2026-01-01,,NO-EXISTE,`]);
+      await press(page, "Importar CSV");
+      await expect(alert).toHaveText("No se importó nada: el archivo tiene 1 error.", { timeout: 15_000 });
+      await expect(alert).toBeFocused();
+      await expect(issues).toHaveCount(1);
+      await expect(issues.first()).toContainText("Línea 2, columna job_role: No hay rol de puesto con el código NO-EXISTE (ni en el archivo).");
+      await expectNoWcagViolations(page, "estructura de puestos importar con un rol desconocido");
 
       // An accepted file: a classification in the seed's role, by its code.
       const code = `CSV-J-${RUN}`;
@@ -296,7 +310,8 @@ test.describe.serial("Estructura de puestos en Gestionar datos (D66, PR 5d)", ()
         }
 
         await setTheme(page, "light");
-        await row(page, "Clasificaciones de puesto", "Software Engineer").getByRole("link").click();
+        await row(page, "Clasificaciones de puesto", "Software Engineer").getByRole("link").focus();
+        await page.keyboard.press("Enter");
         await expect(page.getByRole("heading", { level: 1, name: "Software Engineer" })).toBeVisible({ timeout: 15_000 });
         expect((await layoutProblems(page)).horizontalScroll, `registro: horizontal scroll at ${width} px`).toBe(0);
         for (const theme of THEMES) {

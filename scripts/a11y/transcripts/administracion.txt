@@ -165,7 +165,7 @@
 » siguiente elemento
   paragraph
 » siguiente elemento
-  Entidades legales, unidades de negocio, ubicaciones y departamentos: crear, editar, vigencia y CSV.
+  Entidades legales, unidades de negocio, ubicaciones y departamentos; familias, roles y clasificaciones de puesto: crear, editar, vigencia y CSV.
 » siguiente elemento
   end of paragraph
 » siguiente elemento
