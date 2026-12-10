@@ -132,7 +132,7 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
     return typeof text === "string" && text !== "" ? text : undefined;
   }
 
-  /** #127: a field the form shows: empty means the person cleared it (the form starts from the record in force). */
+  /** PR 127: a field the form shows: empty means the person cleared it (the form starts from the record in force). */
   function shown(form: FormData, field: PersonalInfoField): string | null {
     return value(form, field) ?? null;
   }

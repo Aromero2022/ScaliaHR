@@ -103,7 +103,7 @@ function evaluateFromContext(
     (p) =>
       p.permission_key === permissionKey &&
       p.action === action &&
-      // #127: a row with no field_key covers every field of its key (as rbp_person_holds reads it).
+      // PR 127: a row with no field_key covers every field of its key (as rbp_person_holds reads it).
       (fieldKey ? p.field_key === null || p.field_key === fieldKey : true),
   );
 
@@ -140,7 +140,7 @@ async function evaluateTargetPopulation(
     (p) =>
       p.permission_key === permissionKey &&
       p.action === action &&
-      // #127: a row with no field_key covers every field of its key (as rbp_person_holds reads it).
+      // PR 127: a row with no field_key covers every field of its key (as rbp_person_holds reads it).
       (fieldKey ? p.field_key === null || p.field_key === fieldKey : true),
   );
 
@@ -184,7 +184,7 @@ async function evaluateTargetPopulation(
 
 /**
  * userId is the subject, from the session; the target, when given, is a UserId (see user-id.ts).
- * fieldKey (#127) asks for one field of the key: a permission row with no field_key covers every
+ * fieldKey (PR 127) asks for one field of the key: a permission row with no field_key covers every
  * field, one with a field_key covers that field only, as rbp_person_holds() reads it in the database.
  * Without fieldKey any row of the key answers, field-scoped ones included.
  */
@@ -282,7 +282,7 @@ export async function canMany(
 }
 
 /**
- * #127: which of fieldKeys the user may act on over the target, each as can() with that fieldKey
+ * PR 127: which of fieldKeys the user may act on over the target, each as can() with that fieldKey
  * answers it. Fields whose matching rows come from the same roles share one answer, so the
  * population is asked once per set of roles, not once per field.
  */

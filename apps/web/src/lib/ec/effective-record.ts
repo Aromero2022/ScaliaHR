@@ -7,7 +7,7 @@ import { safeError } from "@/lib/errors/safe-error";
 import { messages } from "@/lib/i18n/es-MX";
 
 /**
- * #127 (D63): a change of an effective-dated EC record, built as SuccessFactors
+ * PR 127 (D63): a change of an effective-dated EC record, built as SuccessFactors
  * builds a Job Information record. The new record starts from every field of
  * the record in force on its start date (the latest one starting on or before
  * it, as the database's triggers read it), read with the caller's own client
@@ -91,11 +91,18 @@ export function fieldsNotPermittedMessage(table: EcTable, columns: readonly stri
 
 /**
  * The columns insert_effective_record refused for the caller's field permissions (42501 with the
- * columns in DETAIL), or null for any other error: a refusal of the person carries no DETAIL.
+ * columns in DETAIL), or null for any other error: a refusal of the person carries no DETAIL, and a
+ * DETAIL naming anything but the table's own fields is not read as one (it goes to safeError).
  */
-export function refusedColumns(error: { code?: string; details?: string | null }): string[] | null {
+export function refusedColumns(table: EcTable, error: { code?: string; details?: string | null }): string[] | null {
   if (error.code !== "42501" || !error.details) return null;
-  return error.details.split(",").filter(Boolean);
+  const columns = error.details.split(",").map((column) => column.trim());
+  return columns.length > 0 && columns.every((column) => Object.hasOwn(FIELD_LABEL[table], column)) ? columns : null;
+}
+
+/** insert_effective_record refused a start date before one of the person's records (22023, later_record). */
+export function startsBeforeARecord(error: { code?: string; details?: string | null }): boolean {
+  return error.code === "22023" && error.details === "later_record";
 }
 
 /** A change's fields by column: a value sets it, null clears it, undefined keeps the value in force. */

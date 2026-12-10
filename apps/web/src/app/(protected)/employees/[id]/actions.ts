@@ -19,7 +19,7 @@ import { ecFieldOfColumn, picklistOf, type BoundColumn, type EcPicklistField } f
 import { EC_EVENTS, eventFitsForm, type EventReasonForm } from "@/lib/event-reasons/forms";
 import { getOfferedEventReasons } from "@/lib/event-reasons/read";
 import type { PersonalInfoValues } from "@/components/personal-info-steps";
-import { buildEffectiveRecord, fieldsNotPermittedMessage, refusedColumns, type EcChanges, type EcTable } from "@/lib/ec/effective-record";
+import { buildEffectiveRecord, fieldsNotPermittedMessage, refusedColumns, startsBeforeARecord, type EcChanges, type EcTable } from "@/lib/ec/effective-record";
 
 // D46: guid, not uuid. The seed's ids (e0000000-…, 5c000000-…, aa100000-…) are
 // not RFC 4122, and z.uuid() refused them, so nothing could be saved on demo data.
@@ -151,7 +151,7 @@ export type ActionOptions = {
   /** The current records' picklist codes with their labels, so a form shows them as they are (decision 5). */
   current: EcCurrentCodes;
   /**
-   * #127: the open records' other fields, so each form starts from them. The server does not trust
+   * PR 127: the open records' other fields, so each form starts from them. The server does not trust
    * them: it builds the new record from the record in force on its start date all the same.
    */
   currentJob: CurrentJob | null;
@@ -215,7 +215,7 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
       .is("end_date", null)
       .maybeSingle(),
     supabase.from("ec_compensation").select("currency, pay_group, base_salary, frequency, bonus_target").eq("user_id", employeeId).is("end_date", null).maybeSingle(),
-    // #127: the open job record, so «Cambio de puesto» starts from its manager and the rest.
+    // PR 127: the open job record, so «Cambio de puesto» starts from its manager and the rest.
     supabase
       .from("ec_job_information")
       .select("job_title, position_id, department_id, job_classification_id, manager_id, location_id")
@@ -253,7 +253,7 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
   const departments = (deptRes.data ?? []).map((d) => ({ id: d.id, label: d.name }));
   const locations = (locRes.data ?? []).map((l) => ({ id: l.id, label: l.name }));
   const managers = (mgrRes.data ?? []).map((m) => ({ id: m.id, label: `${m.first_name} ${m.last_name}` }));
-  // #127: a value in force that the lists leave out (a department or location no longer current, a manager no
+  // PR 127: a value in force that the lists leave out (a department or location no longer current, a manager no
   // longer active) is still offered, so the prefilled form keeps it rather than clearing it.
   const missing = (options: SelectOption[], id: string | null | undefined): id is string => !!id && !options.some((o) => o.id === id);
   const [deptNow, locNow, mgrNow] = await Promise.all([
@@ -266,14 +266,26 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
   if (deptNow?.data) departments.unshift({ id: deptNow.data.id, label: deptNow.data.name });
   if (locNow?.data) locations.unshift({ id: locNow.data.id, label: locNow.data.name });
   if (mgrNow?.data) managers.unshift({ id: mgrNow.data.id, label: `${mgrNow.data.first_name} ${mgrNow.data.last_name}` });
+  const positions = (posRes.data ?? []).map((p) => ({ id: p.id, label: `${p.title} (${p.position_code})` }));
+  const jobClassifications = (jcRes.data ?? []).map((j) => ({ id: j.id, label: j.title }));
+  // A value in force the caller cannot read at all (RLS hides it) is still offered, by a label of
+  // its own: an option missing from a select would send it empty and clear the field.
+  const keep = (options: SelectOption[], id: string | null | undefined) => {
+    if (missing(options, id)) options.unshift({ id, label: messages.ecFields.currentNotListed });
+  };
+  keep(positions, job?.position_id);
+  keep(departments, job?.department_id);
+  keep(jobClassifications, job?.job_classification_id);
+  keep(managers, job?.manager_id);
+  keep(locations, job?.location_id);
 
   const text = (value: string | null | undefined) => value ?? undefined;
   return {
     success: true,
     data: {
-      positions: (posRes.data ?? []).map((p) => ({ id: p.id, label: `${p.title} (${p.position_code})` })),
+      positions,
       departments,
-      jobClassifications: (jcRes.data ?? []).map((j) => ({ id: j.id, label: j.title })),
+      jobClassifications,
       managers,
       locations,
       employeeName: `${empRes.data.first_name} ${empRes.data.last_name}`,
@@ -316,7 +328,7 @@ const jobChangeSchema = z.object({
   userId: userIdSchema,
   startDate: dateSchema,
   jobTitle: z.string().min(1, "Título de puesto requerido"),
-  // #127: left out, a field keeps the value in force on startDate; null clears it.
+  // PR 127: left out, a field keeps the value in force on startDate; null clears it.
   positionId: idSchema.nullable().optional(),
   departmentId: idSchema.nullable().optional(),
   jobClassificationId: idSchema.nullable().optional(),
@@ -326,7 +338,7 @@ const jobChangeSchema = z.object({
 });
 
 /**
- * #127: the record the change writes: the one in force on its start date with the change on top,
+ * PR 127: the record the change writes: the one in force on its start date with the change on top,
  * only in fields the caller may write (lib/ec/effective-record.ts). Null when it is ready; the
  * person's message otherwise.
  */
@@ -391,8 +403,9 @@ export async function createJobChange(
   });
 
   if (error) {
-    const refused = refusedColumns(error);
+    const refused = refusedColumns("ec_job_information", error);
     if (refused) return { success: false, error: fieldsNotPermittedMessage("ec_job_information", refused) };
+    if (startsBeforeARecord(error)) return { success: false, error: messages.ecFields.startsBeforeARecord };
     const reason = refusedReason(error);
     if (reason) return { success: false, error: reason, field: "eventReason" };
     const field = refusedPicklistField(error);
@@ -420,7 +433,7 @@ const compensationSchema = z.object({
   startDate: dateSchema,
   baseSalary: z.number().positive("Salario debe ser positivo"),
   currency: picklistCode(),
-  // #127: left out, a field keeps the value in force on startDate (no default of its own); null clears it.
+  // PR 127: left out, a field keeps the value in force on startDate (no default of its own); null clears it.
   payFrequency: z.enum(["monthly", "biweekly", "weekly", "annual"]).optional(),
   bonusTargetPct: z.number().min(0).max(100).nullable().optional(),
   payGroup: picklistCode().nullable().optional(),
@@ -469,8 +482,9 @@ export async function createCompensationChange(
   });
 
   if (error) {
-    const refused = refusedColumns(error);
+    const refused = refusedColumns("ec_compensation", error);
     if (refused) return { success: false, error: fieldsNotPermittedMessage("ec_compensation", refused) };
+    if (startsBeforeARecord(error)) return { success: false, error: messages.ecFields.startsBeforeARecord };
     const reason = refusedReason(error);
     if (reason) return { success: false, error: reason, field: "eventReason" };
     const field = refusedPicklistField(error);
@@ -500,7 +514,7 @@ const personalInfoSchema = z.object({
   startDate: dateSchema,
   firstName: z.string().min(1, personalForm.required),
   lastName: z.string().min(1, personalForm.required),
-  // #127: left out, a field keeps the value in force on startDate; null (or an empty text) clears it.
+  // PR 127: left out, a field keeps the value in force on startDate; null (or an empty text) clears it.
   middleName: z.string().nullable().optional(),
   dateOfBirth: dateSchema.nullable().optional(),
   gender: picklistCode().nullable().optional(),
@@ -599,8 +613,9 @@ export async function createPersonalInfoChange(
   });
 
   if (error) {
-    const refused = refusedColumns(error);
+    const refused = refusedColumns("ec_personal_information", error);
     if (refused) return { success: false, error: fieldsNotPermittedMessage("ec_personal_information", refused) };
+    if (startsBeforeARecord(error)) return { success: false, error: messages.ecFields.startsBeforeARecord };
     // D65 (PR 4b): a code the database refused goes back to its field, like zod's errors.
     const reason = refusedReason(error);
     if (reason) return { success: false, error: personalForm.fixFields, fieldErrors: { eventReason: reason } };

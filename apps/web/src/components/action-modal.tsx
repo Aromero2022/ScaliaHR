@@ -28,7 +28,7 @@ type ActionModalProps = {
   jobClassifications: SelectOption[];
   managers: SelectOption[];
   locations: SelectOption[];
-  /** #127: the open records, so each form starts from them; the server carries the fields in force anyway. */
+  /** PR 127: the open records, so each form starts from them; the server carries the fields in force anyway. */
   currentJob: CurrentJob | null;
   currentPay: CurrentPay | null;
   currentPersonal: PersonalInfoValues | null;
@@ -197,7 +197,7 @@ function ActionForm({
       {action === "job" && (
         <form action={handleJobSubmit} className="space-y-4">
           <InputField name="startDate" label="Fecha Efectiva" type="date" defaultValue={today} required onChange={onDate} />
-          {/* #127: the form starts from the open record; an empty list chosen clears its field. */}
+          {/* PR 127: the form starts from the open record; an empty list chosen clears its field. */}
           <InputField name="jobTitle" label="Título del Puesto" required defaultValue={currentJob?.jobTitle} />
           <SelectField name="positionId" label="Posición" options={positions} defaultValue={currentJob?.positionId ?? undefined} />
           <SelectField name="departmentId" label="Departamento" options={departments} defaultValue={currentJob?.departmentId ?? undefined} />

@@ -5,8 +5,9 @@
 -- employee left the manager's team. The Server Actions now build the new
 -- record from the record in force on its start date, read under the caller's
 -- RLS, with the form's fields on top (lib/ec/effective-record.ts). The
--- function does not inherit; it checks every field the new record would
--- write or drop:
+-- function checks every field the new record would write or drop, then
+-- carries the values in force the call left out (a caller whose RLS hides
+-- the record in force would otherwise empty it):
 --
 --   * a field is the column name with the table in front
 --     (ec_job_information.manager_id); a permission row with no field_key
@@ -25,7 +26,11 @@
 --     a field of the person's data: only its column privilege applies.
 --
 -- The record in force is the one the picklist and reference triggers read
--- (the latest one starting on or before p_start). Everything else is the
+-- (the latest one starting on or before p_start). A change may not start
+-- before a record of the person (22023, DETAIL later_record), so that record
+-- is the latest one, the one the change closes; an advisory lock per person
+-- and table keeps a change committed meanwhile from going unchecked.
+-- Everything else is the
 -- 20261206010000 function unchanged: the closed list of tables, one key per
 -- table, the population check before anything is closed, nobody writing
 -- their own pay or job record unless they pass is_tenant_admin(), the same
@@ -84,6 +89,7 @@ DECLARE
   v_in_force   jsonb;
   v_all_fields boolean;
   v_refused    text[];
+  v_later      boolean;
 BEGIN
   IF p_table NOT IN ('ec_job_information', 'ec_compensation', 'ec_personal_information') THEN
     RAISE EXCEPTION 'Invalid table: %', p_table USING ERRCODE = '22023';
@@ -129,6 +135,21 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
 
+  -- #127: one change of a person's records at a time, so the record checked below is the one the
+  -- change closes and carries (a change committed meanwhile is read, not lost).
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_table || ':' || p_user_id::text, 0));
+
+  -- A change starts on or after every record of the person: before one, the record it closes and
+  -- carries would not be the one in force on its date (and its range would cut a later one).
+  EXECUTE format(
+    'SELECT EXISTS (SELECT 1 FROM public.%I r WHERE r.tenant_id = $1 AND r.user_id = $2 AND r.start_date > $3)',
+    p_table
+  ) INTO v_later USING v_tenant_id, p_user_id, p_start;
+  IF v_later THEN
+    RAISE EXCEPTION 'A record of % starts after %', p_table, p_start
+      USING ERRCODE = '22023', DETAIL = 'later_record';
+  END IF;
+
   -- #127: the record in force on p_start, as the picklist and reference triggers read it.
   EXECUTE format(
     'SELECT to_jsonb(r) FROM public.%I r
@@ -158,6 +179,15 @@ BEGIN
     RAISE EXCEPTION 'Not authorized to write % for this person', p_table
       USING ERRCODE = '42501', DETAIL = array_to_string(v_refused, ',');
   END IF;
+
+  -- #127: a field the call leaves out keeps its value in force, as the app builds the record; the
+  -- database does it too, so a caller whose RLS hides the record in force (an edit without the
+  -- view) does not empty it. Only values checked above are carried: in force and not null.
+  p_data := (pg_catalog.jsonb_strip_nulls(coalesce(v_in_force, '{}'::jsonb))
+             - ARRAY['id', 'tenant_id', 'user_id', 'start_date', 'end_date', 'sequence', 'created_at', 'updated_at', 'event_reason'])
+            || p_data;
+  SELECT array_agg(k ORDER BY k) INTO v_columns
+  FROM jsonb_object_keys(p_data) k;
 
   EXECUTE format(
     'UPDATE public.%I SET end_date = $1, updated_at = now()

@@ -10271,6 +10271,25 @@ reaches their direct reports the database answered 22P02 and the page failed.
   that she keeps Pedro Sánchez as her manager after the job change, and the
   e2e cleanup checks that her open record names him again, so
   `skills-hub.spec.ts` asks for his four direct reports whatever ran before.
+- **After the review of #127.** `insert_effective_record` also carries, after
+  its checks, every value in force the call left out (only values in force
+  and not null, which the checks above already covered), so a writer whose
+  RLS hides the record in force (`ec.manage_compensation` edit without
+  `ec.view_compensation` view) does not empty it; the action still builds the
+  whole record. A change may not start before a record of the person (22023,
+  DETAIL `later_record`, «Ya hay un registro que empieza después de esta
+  fecha…»), so the record in force on its date is the latest one, the one it
+  closes; a transaction-scoped advisory lock per person and table keeps a
+  change committed meanwhile from being closed unchecked. The dialog offers a
+  value in force whose name the caller cannot read under its own label
+  («Valor vigente (sin acceso a su nombre)»), so the select never sends it
+  empty. `refusedColumns()` reads a 42501's DETAIL as fields only when every
+  name is one of the table's fields. Tests: a change dated before the open
+  record is refused and nothing is closed; a direct call of the title only
+  keeps the manager; a writer of pay without its view keeps pay group, bonus
+  and frequency; a field-scoped caller cannot drop, clear or write the pay
+  group or the RFC through the function; a field-scoped writer of one tenant
+  changes nothing of the other's.
 - **Observation (Phase 11, a PR of its own).** `can()` answers «all» without
   asking the target's tenant: a writer of tenant A asked about an employee of
   tenant B gets `allowed`, and the write is then refused by RLS and by
