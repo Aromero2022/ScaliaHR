@@ -6,11 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { InputField } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
-import { mdfFieldLabel } from "@/lib/mdf/labels";
-import { mdfFields, type MdfField, type MdfObjectCode } from "@/lib/mdf/registry";
+import type { MdfField, MdfObjectCode } from "@/lib/mdf/registry";
 import type { MdfRecordView } from "@/lib/mdf/admin-view";
 import { endMdfRecordValidityAction, setMdfRecordStatusAction } from "@/app/(protected)/admin-center/manage-data/actions";
-import { FormError, RecordDialog, useDialogAction, type MdfFormOptions, type MdfSaved } from "@/components/mdf-form";
+import { FormError, RecordDialog, fieldLabel, shownFields, useDialogAction, type MdfFormOptions, type MdfSaved } from "@/components/mdf-form";
 import { MdfStatusBadges } from "@/components/mdf-list";
 
 // D66 (Phase 11, PR 5b): one record of «Gestionar datos»: its code, status,
@@ -139,9 +138,10 @@ export default function MdfRecord({ object, initialRecord, canEdit, inUse, optio
             <dt className="text-fg-subtle">{m.form.labelEn}</dt>
             <dd className="mt-1 text-fg">{record.labels["en-US"] !== undefined ? <span lang="en-US">{record.labels["en-US"]}</span> : d.none}</dd>
           </div>
-          {mdfFields(object).map((field) => (
+          {/* D66 (PR 5e): in the published order, with the tenant's labels, without the hidden fields. */}
+          {shownFields(object, options.config).map((field) => (
             <div key={field.code}>
-              <dt className="text-fg-subtle">{mdfFieldLabel(object, field.code)}</dt>
+              <dt className="text-fg-subtle">{fieldLabel(object, options.config, field.code)}</dt>
               <dd className="mt-1 text-fg">{fieldValue(field)}</dd>
             </div>
           ))}

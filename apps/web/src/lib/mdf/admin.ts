@@ -20,7 +20,10 @@ import { toCsv } from "@/lib/picklists/csv";
 import type { CsvIssue } from "@/lib/csv/read";
 import { auditContext, errorText, sqlState, type Tx } from "@/lib/rbp/session-write";
 import { asSession, type SessionScope } from "@/lib/workflows/engine";
+import { publishedConfigIn } from "./config-admin";
+import { requiredFieldsSchema } from "./config-schema";
 import { mdfCsvColumns } from "./csv";
+import { mdfFieldLabel } from "./labels";
 import { mdfFields, mdfObject, refObject, type MdfField, type MdfLabels, type MdfObjectCode, type MdfStatus } from "./registry";
 import type { CreateRecordInput, EndRecordValidityInput, FieldValues, SetRecordStatusInput, UpdateRecordInput } from "./schema";
 import { RECORD_CODE } from "./schema";
@@ -84,6 +87,8 @@ const GUARD_CODES = [
   // A frozen code or label key: the app never sends these, so they mean a bug or a forged call (a failed save, logged with the code).
   "mdf.identity_frozen",
   "mdf.label_identity_frozen",
+  // D66 (PR 5e): a field the tenant's published configuration requires, left empty (DETAIL: the field codes).
+  "mdf.field_required",
 ] as const;
 type GuardCode = (typeof GUARD_CODES)[number];
 
@@ -128,6 +133,11 @@ async function mdfError(event: string, object: MdfObjectCode, error: unknown): P
         return refused(logged, t["mdf.timezone_invalid"], fieldOf(object, guard.detail || "timezone"));
       case "ec.event_in_use":
         return refused(logged, t["ec.event_in_use"], fieldOf(object, "event"));
+      case "mdf.field_required": {
+        // The app checks the same version first (requiredFields), so this is a version published in between, or a forged call.
+        const code = guard.detail.split(",")[0]?.trim() ?? "";
+        return refused(logged, messages.mdfConfig.fieldRequired(mdfFieldLabel(object, code)), fieldOf(object, code));
+      }
       default:
         return refused(logged, t.saveError);
     }
@@ -150,6 +160,19 @@ async function mdfError(event: string, object: MdfObjectCode, error: unknown): P
 }
 
 // ─── Shared ────────────────────────────────────────────────────────────────
+
+/**
+ * D66 (PR 5e, decision 5): every field the tenant's published configuration
+ * requires is filled, checked with zod against the version published when the
+ * write runs (read in its transaction), on every save of a form, whatever the
+ * record's dates. The first empty one is refused on its field; the import
+ * reports every one, per row.
+ */
+async function requiredFields(tx: Tx, object: MdfObjectCode, values: FieldValues): Promise<void> {
+  const parsed = requiredFieldsSchema(await publishedConfigIn(tx, object)).safeParse(values);
+  const issue = parsed.success ? undefined : parsed.error.issues[0];
+  if (issue) throw new MdfRefusal(issue.message, `fields.${String(issue.path[0])}`);
+}
 
 /** The per-tenant lock of «Gestionar datos»'s writes (6602; 6601 is the department cycle guard's): one write per tenant at a time. */
 async function lockMdf(tx: Tx, scope: MdfScope): Promise<void> {
@@ -431,6 +454,7 @@ async function updateRecordRow(
 /** Creates a record, active, with its labels and its audit entry. */
 export function createRecord(scope: MdfScope, input: CreateRecordInput): Promise<MdfResult<{ id: string; code: string }>> {
   return write("mdf.create", scope, input.object, async (tx) => {
+    await requiredFields(tx, input.object, input.fields);
     const { id, values } = await insertRecord(tx, scope, input.object, {
       code: input.code,
       labels: input.labels,
@@ -448,6 +472,7 @@ export function createRecord(scope: MdfScope, input: CreateRecordInput): Promise
 export function updateRecord(scope: MdfScope, input: UpdateRecordInput): Promise<MdfResult<{ id: string; changed: boolean }>> {
   return write("mdf.update", scope, input.object, async (tx) => {
     const current = await lockedRecord(tx, input.object, input.recordId, input.updatedAt);
+    await requiredFields(tx, input.object, input.fields);
     const changes = await updateRecordRow(tx, scope, input.object, current, {
       labels: input.labels,
       status: current.status,
@@ -593,12 +618,17 @@ export async function importRecords(
           for (const u of used) inUse.add(u.id);
         }
 
+        // The fields the published configuration requires, checked on every row (D66, PR 5e).
+        const required = requiredFieldsSchema(await publishedConfigIn(tx, object));
+
         // 1. Check every row; nothing is written while any is wrong.
         const issues: CsvIssue[] = [];
         for (const row of file.rows) {
           const issue = (column: string, message: string) => issues.push({ line: row.line, column, message });
           const current = existing.get(row.code);
           if (!current && !RECORD_CODE.test(row.code)) issue("code", t.codeInvalid);
+          const filled = required.safeParse(row.fields);
+          if (!filled.success) for (const missing of filled.error.issues) issue(String(missing.path[0]), missing.message);
           for (const f of mdfFields(object)) {
             if (f.type !== "object") continue;
             const code = row.fields[f.code];

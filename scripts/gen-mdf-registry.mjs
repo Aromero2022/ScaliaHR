@@ -24,7 +24,8 @@ export async function readRegistry(db) {
   );
   const { rows: fields } = await db.query(
     `SELECT object_code, field_code, column_name, data_type, base_required, updatable, sensitive,
-            picklist_code, ref_object_code, min_length, max_length, text_format, sort_order
+            picklist_code, ref_object_code, min_length, max_length, text_format, sort_order,
+            code_reference, legacy_picklist_code, base_visible
      FROM public.mdf_fields
      ORDER BY object_code, sort_order, field_code`,
   );
@@ -58,6 +59,9 @@ export async function readRegistry(db) {
       maxLength: f.max_length,
       textFormat: f.text_format,
       sortOrder: f.sort_order,
+      codeReference: f.code_reference,
+      legacyPicklist: f.legacy_picklist_code,
+      baseVisible: f.base_visible,
     })),
   };
 }
@@ -77,7 +81,7 @@ export const MDF_OBJECTS = [
 ${registry.objects.map((o) => `  ${literal(o)},`).join("\n")}
 ] as const;
 
-/** The fields of each object: every column of its table outside the contract (D66). */
+/** The fields of each object: every column of its table outside the contract (D66), and for an EC element outside its platform columns too (PR 5e). */
 export const MDF_FIELDS = [
 ${registry.fields.map((f) => `  ${literal(f)},`).join("\n")}
 ] as const;

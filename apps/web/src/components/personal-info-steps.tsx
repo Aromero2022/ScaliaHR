@@ -12,6 +12,8 @@ import { picklistOf } from "@/lib/picklists/bindings";
 import { reasonsKey } from "@/lib/event-reasons/forms";
 import { choicesOn, type CurrentCode, type FormPicklists } from "@/lib/picklists/form";
 import { changedField } from "@/lib/ec/changed-field";
+import { EC_FORM_KEYS, ecFieldView, type EcFieldView } from "@/lib/ec/form-config";
+import type { ObjectConfig } from "@/lib/mdf/config";
 import {
   PERSONAL_INFO_STEPS,
   firstStepWithError,
@@ -33,14 +35,22 @@ import {
 // lists from the Picklist Center: each offers the values valid on the
 // effective date chosen in step 1, and the record's current code (even one no
 // longer offered, like a legacy «Mexicana») is selected as it is.
+// D66 (PR 5e): each field's label, whether it shows and whether it is
+// required are the tenant's published configuration of the element
+// (ec_personal_information); a hidden field is not sent, so the record keeps
+// its value. The layout stays the platform's.
 
 export interface PersonalInfoValues {
   firstName: string;
   lastName: string;
   middleName?: string;
+  dateOfBirth?: string;
+  nationalId?: string;
+  taxId?: string;
   phone?: string;
   personalEmail?: string;
   addressLine1?: string;
+  addressLine2?: string;
   city?: string;
   state?: string;
   postalCode?: string;
@@ -60,6 +70,8 @@ interface PersonalInfoStepsProps {
   picklists: FormPicklists;
   /** The current record's picklist codes and labels. */
   currentCodes: EcCurrentCodes;
+  /** D66 (PR 5e): the published configuration of the element (the platform's when none is published). */
+  config: ObjectConfig;
 }
 
 const t = messages.personalInfoForm;
@@ -67,6 +79,10 @@ const f = messages.fields;
 const pf = messages.picklistFields;
 const LAST = PERSONAL_INFO_STEPS.length - 1;
 const STEP_VARIANTS = { shown: { opacity: 1, y: 0 }, away: { opacity: 0, y: 8 } };
+/** Each form field's element field code (the effective date is the form's own). */
+const FIELD_CODES = Object.fromEntries(Object.entries(EC_FORM_KEYS.ec_personal_information).map(([code, key]) => [key, code])) as Partial<
+  Record<PersonalInfoField, string>
+>;
 const DANGER_NOTE = "rounded-lg border border-danger-line bg-danger-subtle px-4 py-2 text-sm text-danger-fg";
 
 type Control = HTMLInputElement | HTMLSelectElement;
@@ -78,7 +94,7 @@ function controlError(control: Control): string | null {
   return null;
 }
 
-export function PersonalInfoSteps({ employeeId, today, current, blocked, picklists, currentCodes }: PersonalInfoStepsProps) {
+export function PersonalInfoSteps({ employeeId, today, current, blocked, picklists, currentCodes, config }: PersonalInfoStepsProps) {
   const formRef = useRef<HTMLFormElement>(null);
   const titleRefs = useRef<(HTMLHeadingElement | null)[]>([]);
   const [step, setStep] = useState(0);
@@ -128,6 +144,12 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
     return failed.length === 0;
   }
 
+  /** How the configuration shows a field: its label, visible and required. */
+  function view(field: PersonalInfoField): EcFieldView {
+    const code = FIELD_CODES[field];
+    return code ? ecFieldView(config, code) : { label: field, visible: true, required: false };
+  }
+
   function value(form: FormData, field: PersonalInfoField): string | undefined {
     const text = form.get(field);
     return typeof text === "string" && text !== "" ? text : undefined;
@@ -138,6 +160,8 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
    * (the server keeps the value in force), emptied it is cleared.
    */
   function shown(form: FormData, field: PersonalInfoField): string | null | undefined {
+    // A field the configuration hides is not in the form: it sends nothing and keeps its value.
+    if (!view(field).visible) return undefined;
     const initial =
       field === "gender" || field === "maritalStatus" || field === "nationality"
         ? currentCodes[field]?.code
@@ -157,12 +181,16 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
           firstName: value(form, "firstName") ?? "",
           lastName: value(form, "lastName") ?? "",
           middleName: shown(form, "middleName"),
+          dateOfBirth: shown(form, "dateOfBirth"),
           gender: shown(form, "gender"),
           maritalStatus: shown(form, "maritalStatus"),
           nationality: shown(form, "nationality"),
+          nationalId: shown(form, "nationalId"),
+          taxId: shown(form, "taxId"),
           phone: shown(form, "phone"),
           personalEmail: shown(form, "personalEmail"),
           addressLine1: shown(form, "addressLine1"),
+          addressLine2: shown(form, "addressLine2"),
           city: shown(form, "city"),
           state: shown(form, "state"),
           postalCode: shown(form, "postalCode"),
@@ -201,12 +229,17 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
     else save();
   }
 
-  const field = (name: PersonalInfoField, label: string, extra: { required?: boolean; type?: string; defaultValue?: string } = {}) => (
-    <InputField key={name} name={name} label={label} error={errors[name]} type={extra.type ?? "text"} required={extra.required} defaultValue={extra.defaultValue} />
-  );
+  // A field as the configuration shows it (nothing when hidden), with its label and its required.
+  const field = (name: PersonalInfoField, extra: { type?: string; defaultValue?: string } = {}) => {
+    const { label, visible, required } = view(name);
+    if (!visible) return null;
+    return <InputField key={name} name={name} label={label} error={errors[name]} type={extra.type ?? "text"} required={required} defaultValue={extra.defaultValue} />;
+  };
 
   // A list of the Picklist Center, offering the values valid on the effective date. Labels are React text only.
-  const list = (name: PersonalInfoField, label: string, picklist: string, selected: CurrentCode | undefined, extra: { required?: boolean; defaultCode?: string } = {}) => {
+  const list = (name: PersonalInfoField, picklist: string, selected: CurrentCode | undefined, extra: { defaultCode?: string } = {}) => {
+    const { label, visible, required } = view(name);
+    if (!visible) return null;
     const choices = choicesOn(picklists[picklist], date, selected, chosen[name]);
     return (
       <SelectField
@@ -216,7 +249,7 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
         // D66 (PR 5c): an empty reason list cannot be sent; the field says why.
         hint={name === "eventReason" && choices.length === 0 ? messages.eventReasons.noneOffered : undefined}
         error={errors[name]}
-        required={extra.required}
+        required={required}
         defaultValue={selected?.code ?? extra.defaultCode ?? ""}
         onChange={(e) => {
           const code = e.target.value;
@@ -248,23 +281,27 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
         }}
       />
     ),
-    firstName: () => field("firstName", f.firstName, { required: true, defaultValue: current?.firstName }),
-    middleName: () => field("middleName", t.middleName, { defaultValue: current?.middleName }),
-    lastName: () => field("lastName", f.lastName, { required: true, defaultValue: current?.lastName }),
-    gender: () => list("gender", f.gender, picklistOf("ec_personal_information", "gender"), currentCodes.gender),
-    maritalStatus: () => list("maritalStatus", f.maritalStatus, picklistOf("ec_personal_information", "marital_status"), currentCodes.maritalStatus),
+    firstName: () => field("firstName", { defaultValue: current?.firstName }),
+    middleName: () => field("middleName", { defaultValue: current?.middleName }),
+    lastName: () => field("lastName", { defaultValue: current?.lastName }),
+    gender: () => list("gender", picklistOf("ec_personal_information", "gender"), currentCodes.gender),
+    maritalStatus: () => list("maritalStatus", picklistOf("ec_personal_information", "marital_status"), currentCodes.maritalStatus),
     // Decision 5: a nationality is a country; a legacy text shows as the earlier value.
-    nationality: () => list("nationality", f.nationality, picklistOf("ec_personal_information", "nationality"), currentCodes.nationality),
-    phone: () => field("phone", f.phone, { type: "tel", defaultValue: current?.phone }),
-    personalEmail: () => field("personalEmail", f.personalEmail, { type: "email", defaultValue: current?.personalEmail }),
-    emergencyContactName: () => field("emergencyContactName", t.emergencyContactName, { defaultValue: current?.emergencyContactName }),
-    emergencyContactPhone: () => field("emergencyContactPhone", t.emergencyContactPhone, { type: "tel", defaultValue: current?.emergencyContactPhone }),
-    addressLine1: () => field("addressLine1", t.address, { defaultValue: current?.addressLine1 }),
-    city: () => field("city", f.city, { defaultValue: current?.city }),
-    state: () => field("state", f.state, { defaultValue: current?.state }),
-    postalCode: () => field("postalCode", f.postalCode, { defaultValue: current?.postalCode }),
-    country: () => list("country", f.country, picklistOf("ec_personal_information", "country"), currentCodes.country, { required: true, defaultCode: "MX" }),
-    eventReason: () => list("eventReason", f.reason, reasonsKey("personal"), undefined, { required: true }),
+    nationality: () => list("nationality", picklistOf("ec_personal_information", "nationality"), currentCodes.nationality),
+    dateOfBirth: () => field("dateOfBirth", { type: "date", defaultValue: current?.dateOfBirth }),
+    nationalId: () => field("nationalId", { defaultValue: current?.nationalId }),
+    taxId: () => field("taxId", { defaultValue: current?.taxId }),
+    phone: () => field("phone", { type: "tel", defaultValue: current?.phone }),
+    personalEmail: () => field("personalEmail", { type: "email", defaultValue: current?.personalEmail }),
+    emergencyContactName: () => field("emergencyContactName", { defaultValue: current?.emergencyContactName }),
+    emergencyContactPhone: () => field("emergencyContactPhone", { type: "tel", defaultValue: current?.emergencyContactPhone }),
+    addressLine1: () => field("addressLine1", { defaultValue: current?.addressLine1 }),
+    addressLine2: () => field("addressLine2", { defaultValue: current?.addressLine2 }),
+    city: () => field("city", { defaultValue: current?.city }),
+    state: () => field("state", { defaultValue: current?.state }),
+    postalCode: () => field("postalCode", { defaultValue: current?.postalCode }),
+    country: () => list("country", picklistOf("ec_personal_information", "country"), currentCodes.country, { defaultCode: "MX" }),
+    eventReason: () => list("eventReason", reasonsKey("personal"), undefined),
   };
 
   return (

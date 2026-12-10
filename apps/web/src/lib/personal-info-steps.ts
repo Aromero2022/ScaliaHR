@@ -14,11 +14,16 @@ export const PERSONAL_INFO_FIELDS = [
   "gender",
   "maritalStatus",
   "nationality",
+  // D66 (PR 5e): hidden by the platform (base_visible false); shown when the tenant's published configuration makes them visible.
+  "dateOfBirth",
+  "nationalId",
+  "taxId",
   "phone",
   "personalEmail",
   "emergencyContactName",
   "emergencyContactPhone",
   "addressLine1",
+  "addressLine2",
   "city",
   "state",
   "postalCode",
@@ -38,9 +43,9 @@ export interface PersonalInfoStep {
 const t = messages.personalInfoForm;
 
 export const PERSONAL_INFO_STEPS: readonly PersonalInfoStep[] = [
-  { id: "nombre", title: t.steps.name, fields: ["startDate", "firstName", "middleName", "lastName", "gender", "maritalStatus", "nationality"] },
+  { id: "nombre", title: t.steps.name, fields: ["startDate", "firstName", "middleName", "lastName", "gender", "maritalStatus", "nationality", "dateOfBirth", "nationalId", "taxId"] },
   { id: "contacto", title: t.steps.contact, fields: ["phone", "personalEmail", "emergencyContactName", "emergencyContactPhone"] },
-  { id: "domicilio", title: t.steps.address, fields: ["addressLine1", "city", "state", "postalCode", "country", "eventReason"] },
+  { id: "domicilio", title: t.steps.address, fields: ["addressLine1", "addressLine2", "city", "state", "postalCode", "country", "eventReason"] },
 ];
 
 export function isPersonalInfoField(key: string): key is PersonalInfoField {

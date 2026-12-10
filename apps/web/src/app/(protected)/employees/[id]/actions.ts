@@ -20,6 +20,11 @@ import { EC_EVENTS, eventFitsForm, type EventReasonForm } from "@/lib/event-reas
 import { getOfferedEventReasons } from "@/lib/event-reasons/read";
 import type { PersonalInfoValues } from "@/components/personal-info-steps";
 import { buildEffectiveRecord, fieldsNotPermittedMessage, refusedColumns, startsBeforeARecord, type EcChanges, type EcColumn, type EcTable } from "@/lib/ec/effective-record";
+import { ecFieldView, ecFormKey, type EcElementCode, type EcFormConfigs } from "@/lib/ec/form-config";
+import { configLabel, configurableFields } from "@/lib/mdf/config";
+import { loadPublishedConfigs } from "@/lib/mdf/config-read";
+import { requiredFieldsSchema } from "@/lib/mdf/config-schema";
+import { mdfFieldLabel } from "@/lib/mdf/labels";
 
 // D46: guid, not uuid. The seed's ids (e0000000-…, 5c000000-…, aa100000-…) are
 // not RFC 4122, and z.uuid() refused them, so nothing could be saved on demo data.
@@ -57,6 +62,42 @@ function refusedReason(error: { message?: string; hint?: string | null }): strin
   // HINT names the object the code points at (DETAIL the column).
   if (error.message === "mdf.reference_not_valid" && error.hint === "event_reason") return messages.eventReasons.notCurrent;
   return null;
+}
+
+/**
+ * D66 (PR 5e, decision 5): the fields the tenant's published configuration
+ * requires, each filled in the record the change writes (the record in force
+ * with the change on top: what the database's mdf_required_fields_check()
+ * checks on the INSERT), with zod against the version published now. Each
+ * issue is the field's dialog key with its text. `failed` when the
+ * configuration could not be read: nothing is written without it.
+ */
+type RequiredCheck = { failed: string } | { issues: { key: string; message: string }[] };
+
+async function requiredIssues(element: EcElementCode, event: string, data: Record<string, unknown>): Promise<RequiredCheck> {
+  const { byObject, error } = await loadPublishedConfigs();
+  // The read's own error is already logged with this request id (mdf.config.read_published).
+  if (error) return { failed: await safeError(`${event}.config_unavailable`, "published configuration unread", messages.mdfConfig.configUnavailable) };
+  const values = Object.fromEntries(configurableFields(element).map((f) => [f.code, data[f.column]]));
+  const parsed = requiredFieldsSchema(byObject[element]).safeParse(values);
+  if (parsed.success) return { issues: [] };
+  return { issues: parsed.error.issues.map((issue) => ({ key: ecFormKey(element, String(issue.path[0])) ?? "", message: issue.message })) };
+}
+
+/**
+ * D66 (PR 5e): the database refused a field the published configuration
+ * requires (23514 mdf.field_required, DETAIL the field codes): a version
+ * published after the action checked, or a forged call. The first field, as
+ * its dialog key with its text; null for any other error.
+ */
+async function refusedRequired(
+  element: EcElementCode,
+  error: { code?: string; message?: string; details?: string | null },
+): Promise<{ key: string; message: string } | null> {
+  if (error.code !== "23514" || error.message !== "mdf.field_required") return null;
+  const code = error.details?.split(",")[0]?.trim() ?? "";
+  const { byObject } = await loadPublishedConfigs();
+  return { key: ecFormKey(element, code) ?? "", message: messages.mdfConfig.fieldRequired(configLabel(byObject[element], code, mdfFieldLabel(element, code))) };
 }
 
 /**
@@ -157,6 +198,8 @@ export type ActionOptions = {
   currentJob: CurrentJob | null;
   currentPay: CurrentPay | null;
   currentPersonal: PersonalInfoValues | null;
+  /** D66 (PR 5e): the published configuration of each dialog's element: labels, visible and required. */
+  configs: EcFormConfigs;
 };
 
 export type CurrentJob = {
@@ -197,7 +240,7 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
   const employeeId = parsed.data.employeeId;
   // D66 (PR 5b): only the departments and locations current today are offered; PR 5d: the job classifications too.
   const today = mdfToday();
-  const [posRes, deptRes, jcRes, mgrRes, locRes, empRes, personalRes, compRes, jobRes, picklists, reasons] = await Promise.all([
+  const [posRes, deptRes, jcRes, mgrRes, locRes, empRes, personalRes, compRes, jobRes, picklists, reasons, configs] = await Promise.all([
     supabase.from("positions").select("id, title, position_code").order("title"),
     supabase.from("departments").select("id, name").eq("status", "active").lte("effective_start", today).or(validityEndsOnOrAfter(today)).order("name"),
     supabase.from("job_classifications").select("id, title").eq("status", "active").lte("effective_start", today).or(validityEndsOnOrAfter(today)).order("title"),
@@ -209,7 +252,7 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
     supabase
       .from("ec_personal_information")
       .select(
-        "first_name, middle_name, last_name, phone, personal_email, address_line1, city, state, postal_code, emergency_contact_name, emergency_contact_phone, gender, marital_status, nationality, country",
+        "first_name, middle_name, last_name, date_of_birth, national_id, tax_id, phone, personal_email, address_line1, address_line2, city, state, postal_code, emergency_contact_name, emergency_contact_phone, gender, marital_status, nationality, country",
       )
       .eq("user_id", employeeId)
       .is("end_date", null)
@@ -224,6 +267,7 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
       .maybeSingle(),
     getFormPicklists(EC_PICKLIST_CODES),
     getOfferedEventReasons(),
+    loadPublishedConfigs(),
   ]);
 
   const error = firstError(posRes.error, deptRes.error, jcRes.error, mgrRes.error, locRes.error, empRes.error, personalRes.error, compRes.error, jobRes.error);
@@ -231,6 +275,8 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
   // getFormPicklists already logged it and carries the request id (D45).
   if (picklists.error) return { success: false, error: picklists.error };
   if (reasons.error) return { success: false, error: reasons.error };
+  // D66 (PR 5e): without the published configuration no dialog is sent (its actions would refuse it); already logged.
+  if (configs.error) return { success: false, error: configs.error };
   if (!empRes.data) return { success: false, error: "Empleado no encontrado" };
 
   const { label } = picklists;
@@ -240,11 +286,17 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
   const co = (column: BoundColumn<"ec_compensation">) => picklistOf("ec_compensation", column);
   const personal = personalRes.data;
   const comp = compRes.data;
+  // D66 (PR 5e): a personal field the published configuration hides is not in the dialog, which sends
+  // nothing for it (the record keeps its value), so its value does not go to the browser either.
+  const personalShown = (field: string) => ecFieldView(configs.byObject.ec_personal_information, field).visible;
   const current: EcCurrentCodes = {
-    gender: code(pi("gender"), personal?.gender),
-    maritalStatus: code(pi("marital_status"), personal?.marital_status),
-    nationality: personal?.nationality ? { code: personal.nationality, label: nationalityLabel(label, personal.nationality) } : undefined,
-    country: code(pi("country"), personal?.country),
+    gender: personalShown("gender") ? code(pi("gender"), personal?.gender) : undefined,
+    maritalStatus: personalShown("marital_status") ? code(pi("marital_status"), personal?.marital_status) : undefined,
+    nationality:
+      personalShown("nationality") && personal?.nationality
+        ? { code: personal.nationality, label: nationalityLabel(label, personal.nationality) }
+        : undefined,
+    country: personalShown("country") ? code(pi("country"), personal?.country) : undefined,
     currency: code(co("currency"), comp?.currency),
     payGroup: code(co("pay_group"), comp?.pay_group),
   };
@@ -284,6 +336,7 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
   keep(locations, job?.location_id);
 
   const text = (value: string | null | undefined) => value ?? undefined;
+  const shown = (field: string, value: string | null | undefined) => (personalShown(field) ? text(value) : undefined);
   return {
     success: true,
     data: {
@@ -310,18 +363,27 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
         ? {
             firstName: personal.first_name,
             lastName: personal.last_name,
-            middleName: text(personal.middle_name),
-            phone: text(personal.phone),
-            personalEmail: text(personal.personal_email),
-            addressLine1: text(personal.address_line1),
-            city: text(personal.city),
-            state: text(personal.state),
-            postalCode: text(personal.postal_code),
-            country: text(personal.country),
-            emergencyContactName: text(personal.emergency_contact_name),
-            emergencyContactPhone: text(personal.emergency_contact_phone),
+            middleName: shown("middle_name", personal.middle_name),
+            dateOfBirth: shown("date_of_birth", personal.date_of_birth),
+            nationalId: shown("national_id", personal.national_id),
+            taxId: shown("tax_id", personal.tax_id),
+            phone: shown("phone", personal.phone),
+            personalEmail: shown("personal_email", personal.personal_email),
+            addressLine1: shown("address_line1", personal.address_line1),
+            addressLine2: shown("address_line2", personal.address_line2),
+            city: shown("city", personal.city),
+            state: shown("state", personal.state),
+            postalCode: shown("postal_code", personal.postal_code),
+            country: shown("country", personal.country),
+            emergencyContactName: shown("emergency_contact_name", personal.emergency_contact_name),
+            emergencyContactPhone: shown("emergency_contact_phone", personal.emergency_contact_phone),
           }
         : null,
+      configs: {
+        job: configs.byObject.ec_job_information,
+        compensation: configs.byObject.ec_compensation,
+        personal: configs.byObject.ec_personal_information,
+      },
     },
   };
 }
@@ -398,6 +460,10 @@ export async function createJobChange(
     location_id: optionalFields.locationId,
   }, eventReason);
   if (record.error !== undefined) return { success: false, error: record.error };
+  const jobRequired = await requiredIssues("ec_job_information", "ec.job_change", record.data);
+  if ("failed" in jobRequired) return { success: false, error: jobRequired.failed };
+  // The text names the field; the dialog says it in its alert (the browser's «required» asks first).
+  if (jobRequired.issues[0]) return { success: false, error: jobRequired.issues[0].message };
 
   const { data, error } = await ctx.supabase.rpc("insert_effective_record", {
     p_table: "ec_job_information",
@@ -414,6 +480,8 @@ export async function createJobChange(
     if (reason) return { success: false, error: reason, field: "eventReason" };
     const field = refusedPicklistField(error);
     if (field) return { success: false, error: pf.notOfferedIn(PICKLIST_FIELD_LABEL[field]) };
+    const missing = await refusedRequired("ec_job_information", error);
+    if (missing) return { success: false, error: await safeError("ec.job_change.mdf.field_required", error, missing.message) };
     if (isReferenceRefusal(error)) return { success: false, error: await safeError("ec.job_change.reference", error, messages.mdf.referenceNotCurrent) };
     return { success: false, error: await safeError("ec.job_change", error) };
   }
@@ -477,6 +545,9 @@ export async function createCompensationChange(
     pay_group: payGroup,
   }, eventReason);
   if (record.error !== undefined) return { success: false, error: record.error };
+  const payRequired = await requiredIssues("ec_compensation", "ec.comp_change", record.data);
+  if ("failed" in payRequired) return { success: false, error: payRequired.failed };
+  if (payRequired.issues[0]) return { success: false, error: payRequired.issues[0].message };
 
   const { data, error } = await ctx.supabase.rpc("insert_effective_record", {
     p_table: "ec_compensation",
@@ -493,6 +564,8 @@ export async function createCompensationChange(
     if (reason) return { success: false, error: reason, field: "eventReason" };
     const field = refusedPicklistField(error);
     if (field) return { success: false, error: pf.notOfferedIn(PICKLIST_FIELD_LABEL[field]) };
+    const missing = await refusedRequired("ec_compensation", error);
+    if (missing) return { success: false, error: await safeError("ec.comp_change.mdf.field_required", error, missing.message) };
     return { success: false, error: await safeError("ec.comp_change", error) };
   }
 
@@ -608,6 +681,15 @@ export async function createPersonalInfoChange(
 
   const record = await effectiveRecord(ctx, "ec_personal_information", userId, startDate, changes, eventReason);
   if (record.error !== undefined) return { success: false, error: record.error };
+  const personalRequired = await requiredIssues("ec_personal_information", "ec.personal_change", record.data);
+  if ("failed" in personalRequired) return { success: false, error: personalRequired.failed };
+  if (personalRequired.issues.length > 0) {
+    const fieldErrors: PersonalInfoFieldErrors = {};
+    for (const issue of personalRequired.issues) if (isPersonalInfoField(issue.key)) fieldErrors[issue.key] = issue.message;
+    // A field the form cannot show (none today: every personal field has its control) keeps the text in the alert.
+    if (Object.keys(fieldErrors).length === 0) return { success: false, error: personalRequired.issues[0].message };
+    return { success: false, error: personalForm.fixFields, fieldErrors };
+  }
 
   const { data, error } = await ctx.supabase.rpc("insert_effective_record", {
     p_table: "ec_personal_information",
@@ -625,6 +707,12 @@ export async function createPersonalInfoChange(
     if (reason) return { success: false, error: personalForm.fixFields, fieldErrors: { eventReason: reason } };
     const field = refusedPicklistField(error);
     if (field && isPersonalInfoField(field)) return { success: false, error: personalForm.fixFields, fieldErrors: { [field]: pf.notOffered } };
+    const missing = await refusedRequired("ec_personal_information", error);
+    if (missing) {
+      const message = await safeError("ec.personal_change.mdf.field_required", error, missing.message);
+      if (isPersonalInfoField(missing.key)) return { success: false, error: personalForm.fixFields, fieldErrors: { [missing.key]: message } };
+      return { success: false, error: message };
+    }
     return { success: false, error: await safeError("ec.personal_change", error) };
   }
 

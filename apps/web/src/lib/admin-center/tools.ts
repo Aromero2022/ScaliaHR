@@ -28,6 +28,7 @@ export const ADMIN_TOOL_IDS = [
   "modules",
   "picklists",
   "manage-data",
+  "configure-objects",
   "manage-roles",
   "manage-groups",
   "user-permissions",
@@ -104,6 +105,13 @@ export const ADMIN_TOOLS: readonly AdminTool[] = [
       { key: "ec.manage_event_reasons", action: "view", orEdit: true },
       { key: "ec.manage_job_structure", action: "view", orEdit: true },
     ],
+  }),
+  // D66 (PR 5e): «Configurar objetos» and «Configurar Employee Central», one tool: the field configuration of the
+  // foundation objects and the EC elements. View reads it (drafts included); edit drafts and publishes.
+  tool("configure-objects", "plataforma", "platform", "/admin-center/configure-objects", {
+    key: "admin.manage_object_config",
+    action: "view",
+    orEdit: true,
   }),
   tool("manage-roles", "seguridad", "platform", "/admin-center/manage-roles", { key: "admin.manage_roles", action: "edit" }),
   tool("manage-groups", "seguridad", "platform", "/admin-center/manage-groups", { key: "admin.manage_permission_groups", action: "edit" }),

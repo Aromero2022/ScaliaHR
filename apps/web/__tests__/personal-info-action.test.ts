@@ -55,6 +55,8 @@ const inForce = (data: Record<string, unknown> | null) => {
   return { select: vi.fn().mockReturnValue(chain) };
 };
 let recordInForce: Record<string, unknown> | null = null;
+// D66 (PR 5e): the published configurations, read with .select().eq(): none, so the platform's rules apply.
+const noPublishedConfig = () => ({ select: vi.fn().mockReturnValue({ eq: vi.fn().mockResolvedValue({ data: [], error: null }) }) });
 const EC_TABLES = new Set(["ec_job_information", "ec_compensation", "ec_personal_information"]);
 
 beforeEach(() => {
@@ -63,7 +65,13 @@ beforeEach(() => {
   reasonRead = single({ event: "DATA_CHANGE" });
   recordInForce = null;
   mockFrom.mockImplementation((table: string) =>
-    table === "event_reasons" ? reasonRead : EC_TABLES.has(table) ? inForce(recordInForce) : single({ id: "actor-1", tenant_id: "t1" }),
+    table === "event_reasons"
+      ? reasonRead
+      : table === "mdf_config_versions"
+        ? noPublishedConfig()
+        : EC_TABLES.has(table)
+          ? inForce(recordInForce)
+          : single({ id: "actor-1", tenant_id: "t1" }),
   );
   mockCan.mockResolvedValue({ allowed: true });
   // Every field allowed unless a test says otherwise.

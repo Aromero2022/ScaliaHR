@@ -13048,6 +13048,280 @@ the virtual reader's walk of «Clasificaciones de puesto»
 - `pay_grade` stays free text until a Pay Grade object exists
   (Phase 14, with compensation's structures).
 
+### Implementation (Phase 11 PR 5e, 2026-12-10)
+
+PR 5e gives the tenant the field configuration of «Versions»: «Configurar
+objetos» for the eight foundation objects and «Configurar Employee
+Central» for the three EC elements, as one tool, with a draft, publishing
+and discarding (decision 5), and a field the tenant makes required checked
+by zod and by the database.
+
+**Migrations** (each passes `supabase db reset`):
+
+- `20261218000100_d66_object_config_key.sql`: the key
+  `admin.manage_object_config` («Configurar objetos»; view and edit,
+  category admin, module `platform`, `requires_admin_center`, so it counts
+  in RBP's safeguard 4). Reading a draft asks view or edit; writing a
+  draft and publishing ask edit. As decision 6 says, the key is seeded
+  with edit for the live roles named Owner and HR Administrator of every
+  existing tenant (an `INSERT … WHERE NOT EXISTS`, so running it again
+  changes no row), and by `createTenant` and `seed.sql`, before any policy
+  asks for it. No role held this configuration before, so nobody loses
+  access; the existing keys keep edit only, and `admin.manage_config` is
+  not touched (its split is PR 5f). The migration fails rather than grant
+  the key to a role without `admin_center.access`.
+- `20261218000200_d66_mdf_elements.sql`: the three EC tables as `element`
+  rows of the registry: module `ec`, no key (the framework never lists,
+  writes or transports an element's records, D61; the EC actions keep
+  their keys), not transportable, no validity window of the framework.
+  Their fields are every column outside the element's contract except
+  three that the closed list of types cannot describe (the user's answer
+  of 2026-12-10): `position_id` (positions stay out, decision 7),
+  `manager_id` (a user, not an object) and `ec_compensation.frequency` (a
+  database enum). Those three keep their platform rules and have no
+  configuration until Position Management (Phase 14);
+  `mdf-registry.test.ts` lists them. `mdf_fields` gains `base_visible`
+  (false only for the four personal columns the platform's dialog does
+  not capture: date of birth, CURP, RFC and the second address line),
+  `code_reference` and `legacy_picklist_code`. The field → picklist map
+  becomes registry data: `picklist_field_bindings()` reads `mdf_fields`
+  (plus `skill_ontology.category`, outside the framework) and becomes
+  STABLE; the migration compares its rows with the 13 of
+  `20261216000400` and fails on any difference, so nothing behaves
+  differently. No field is rebindable yet, so the registry has no such
+  column.
+- `20261218000300_d66_mdf_config_versions.sql`: `mdf_config_versions`
+  (draft, published or retired; one live draft and one published version
+  per object and tenant, by partial unique indexes; the guard assigns the
+  number) and `mdf_field_config` (labels per locale, required, visible
+  and order, one row per field of the version: a draft is a full
+  snapshot, and publishing fills a field a later migration added with the
+  registry's defaults). ENABLE + FORCE RLS on both. A published or retired
+  version and its labels are read by every member of the tenant (the
+  forms need them), a draft only with the key (view or edit);
+  `authenticated` holds SELECT only and `anon` nothing; `prisma_app` writes a draft by column
+  list with the key (edit) and AAL2, never a version number, a status or
+  a stamp; a RESTRICTIVE `USING (false)` DELETE policy for every writer.
+  The guards: a published or retired version never changes, for every
+  role, the owner and SECURITY DEFINER functions included, except
+  retiring a published one; a field changes only while its version is a
+  live draft; the tenant only tightens (a field the platform requires
+  stays required, a required field is visible); a label is NULL (the
+  platform's) or a trimmed text of 1 to 120 characters, and the order is
+  1 to 10,000. A draft is discarded by `deleted_at`
+  (`MDF_CONFIG_DRAFT_DELETED`) and keeps its number.
+  `mdf_config_publish(version, expected updated_at)` publishes a draft
+  and retires the published version in one transaction, with
+  `MDF_CONFIG_PUBLISHED`. It is SECURITY DEFINER with an empty
+  `search_path`, checks the tenant, the key (edit) and `requesting_aal2()`
+  itself, filters every statement by the tenant, refuses a draft changed
+  since it was reviewed, and only `prisma_app` executes it. Saving a
+  draft updates its version row first, then its fields, so two saves wait
+  on one row lock instead of deadlocking.
+- `20261218000400_d66_mdf_required_fields.sql`:
+  `mdf_required_fields_check()` (SECURITY DEFINER, empty `search_path`),
+  BEFORE INSERT OR UPDATE on every foundation table and EC element,
+  attached by a loop over the registry when the migration runs: an
+  object a later migration adds needs that migration to attach it, and
+  `mdf-config.test.ts` fails until it does. It reads the tenant's published version (the
+  configuration is not effective dated, decision 5: a back-dated record
+  and the import are checked against the version published when they are
+  saved) and checks only the fields the tenant made required (required
+  and not base required); with no published version the platform's rules
+  apply alone. Empty is NULL or a blank text. On INSERT every such field
+  must be filled; on UPDATE only a field the UPDATE changes is checked, so
+  closing an EC record (its `end_date`) or editing another field of a
+  record saved before the field became required keeps working (the app
+  is stricter: its forms ask for the field on every save). The platform
+  writer is not checked, and a row of another tenant is left to RLS
+  (42501), so the check never answers first with what another tenant's
+  configuration says. The right to erasure comes first:
+  `anonymize_user()` (an ARCO cancellation) marks the person anonymized
+  in `users` before it clears their personal record, so an UPDATE of an
+  anonymized person's EC record is not checked; only the platform and
+  SECURITY DEFINER functions write that mark (PR 5a), so no session can
+  use it to skip the check, and a test proves both. Refusal: 23514 `mdf.field_required`, DETAIL the
+  field codes, HINT the object.
+
+**App:**
+
+- «Configurar objetos» (`/admin-center/configure-objects`), in the hub's
+  «Plataforma» section and in ⌘K (synonyms such as «configurar employee
+  central» and «campos requeridos»): the foundation objects and the EC
+  elements, each with its published version and its draft; and one
+  object's editor (`/admin-center/configure-objects/[object]`, the object
+  checked against the registry, a 404 otherwise), with the published
+  version read-only and the draft's labels per locale, required, visible
+  and order, on D43's components. Create, save, publish (aria-disabled
+  while the draft has unsaved changes: still reached, and it says why)
+  and discard, the last two asked in D43's Dialog. After a save the focus
+  returns to «Guardar borrador»; after a refusal it goes to the control
+  the refusal names (the alert says its name and describes the control);
+  after creating, publishing or discarding, to the status. The live
+  regions say what happened, once. Each page is its own guard (the
+  key at view or edit, a 404 otherwise) and reads behind `limitRead()`.
+  Four Server Actions (`createConfigDraftAction`,
+  `saveConfigDraftAction`, `discardConfigDraftAction` and
+  `publishConfigDraftAction`): `limitWrite()`, zod `.strict()` built from
+  the registry (an object or a field it does not list is refused before
+  any table is named), AAL2, `can(admin.manage_object_config, edit)`, the
+  draft and its audit entry in one transaction as `prisma_app`, and
+  `safeError()` with the request id. Audit: `MDF_CONFIG_DRAFT_CREATED`,
+  `MDF_CONFIG_DRAFT_UPDATED` (what changed), `MDF_CONFIG_DRAFT_DELETED`
+  and `MDF_CONFIG_PUBLISHED`.
+- «Gestionar datos» follows the published configuration: the form's
+  fields in the configured order, with the tenant's labels and required
+  marks; a hidden field is not shown, and a save sends back the value
+  the record already has; the record's page shows the same order and
+  labels. Creating, editing and importing refuse a missing required field
+  with zod, on its field and with the tenant's label (an import reports
+  every such row on its line and column and imports nothing), and the
+  database refuses it again. The CSV keeps every column: the
+  configuration is what a form shows, not the file's shape.
+- The three EC dialogs: required applies in their actions (zod,
+  back-dated records included) and in the database; labels and visible
+  apply in the dialogs; their order does not change (the user's answer of
+  2026-12-10). A hidden field sends nothing, so the record in force keeps
+  its value, and its value is not sent to the browser either; a personal field the platform hides (date of birth, CURP,
+  RFC, second address line) gets its input when the tenant makes it
+  visible. If the published configuration cannot be read, the action
+  saves nothing and says so. Visible is display, not security: a hidden
+  field is still read and written under RBP and D47, as section (d) asks,
+  and a test proves it.
+- The 5c mark: in «Gestionar datos», an inactive event reason without an
+  event carries «Sin evento».
+- The e2e harness gives the suite its own administrator
+  (`adminConfigurar`, Diego Herrera, e09) in `E2E_SUITE_ADMINS`; the
+  pages read behind `limitRead()`, so `e2e-suite-admins.test.ts` counts
+  «Configurar objetos» among the pages that spend the «api» bucket. The
+  hub lists 13 tools for the administrator (`admin-center-hub.spec.ts`).
+
+**Transport (D58):** `toPortableConfig()` gives the published version by
+(object, field): required, visible, order and the labels per locale; a
+draft never travels, and neither does an id or a version number (tested
+against the local database). D58's refresh allow-list does not exist yet
+(Phase 12). Its classification of the new columns, recorded here: on
+`mdf_field_config`, `object_code`, `field_code`, `required`, `visible`,
+`sort_order`, `label_es_mx` and `label_en_us` travel (configuration,
+keyed by the object and field codes); `tenant_id`, `version_id`,
+`updated_at` and `updated_by` never travel. On `mdf_config_versions`,
+only `object_code` travels, as the key; `id`, `tenant_id`, `version`,
+`status`, the stamps (`created_at`, `updated_at`, `published_at`,
+`retired_at`, `deleted_at`) and the people (`created_by`, `updated_by`,
+`published_by`, `deleted_by`) never travel: the target publishes its own
+version. The new `mdf_fields` columns belong to the global registry,
+which does not travel.
+
+**Tests against the local database:** `mdf-config.test.ts` (who reads a
+draft and a published version: an employee, another tenant, the Data API
+and `prisma_app`; the Data API writes nothing and cannot execute
+publishing; a role without the key, and the view level, neither write a
+draft nor publish; AAL2 in publishing and in the draft's writes; another
+tenant's draft answers like a missing one; one live draft per object; a
+discarded draft keeps its number and is frozen; publishing fills the
+registry's defaults, retires the previous version in the same call and
+writes `MDF_CONFIG_PUBLISHED`; a published or retired version never
+changes, not even for the platform; the lock on `updated_at`; only
+tightening; the trigger refusing a required field from `prisma_app` and
+from `insert_effective_record`, back-dated records included, the platform
+not checked, an UPDATE that leaves the field alone passing, another
+tenant's configuration not applying; a hidden field still read and
+written under RBP; every foundation object and EC element carrying the
+trigger; SECURITY DEFINER with an empty `search_path`; the key's
+migration, its idempotence and the seed); `mdf-config-actions.test.ts` (a
+draft from creation to publication with its audit entries; AAL2, an
+employee and the view level refused before anything is written; a field
+the platform requires kept required, on the field);
+`mdf-required-writes.test.ts` («Gestionar datos», its import and the
+three EC actions with a required field, back-dated records, the end of
+validity, the dialogs' options and two tenants; what the form reads; the
+«Sin evento» mark; the portable form); `mdf-registry.test.ts` (the
+elements, the three platform columns, the bindings as data);
+`write-privileges.test.ts` (5a's test of `information_schema`, with no new
+exception for `authenticated` or `anon`), `rbp-permission-catalog`,
+`rbp-safeguards`, `admin-tool-favorites` and `admin-center/tools`
+updated.
+
+**Unit and e2e:** `__tests__/mdf/mdf-config.test.ts` (the platform's
+rules, tightening, the order, the missing required fields, the portable
+form, the editor's zod); `mdf-form-config.test.ts`, `action-modal.test.ts`
+and `personal-info-steps.test.ts` (the forms and dialogs with a
+configuration: labels, a hidden field not sent or kept, required, the
+server's error on its step); `admin-configure-objects.spec.ts` (⌘K to the
+tool; a draft that relabels «Ciudad» as «Municipio» and makes it
+required, published after it is saved; «Gestionar datos» asking for
+«Municipio» and the server refusing it empty, on that field; the
+platform's rules back with a second version; a discarded draft; the
+virtual reader's walk of the editor,
+`scripts/a11y/transcripts/configurar-objetos.txt`; the keyboard, axe and
+the screenshots at 360, 768 and 1280 px in light and dark; the employee
+kept out).
+
+**The protected shell's hydration (D41):** CI's e2e failed twice with
+React error 418 followed by «Cannot read properties of null (reading
+'parentNode')» on administrators' pages. The cause predates this PR (main
+fails the same way on a slow network: 2 to 5 of 20 loads of an admin page,
+none of an employee's) and is fixed here. Once a row of the RSC payload
+passes about 3,200 characters, React Flight sends each later element as a
+lazy reference in a row of its own; an administrator's ⌘K tools (D62) take the
+protected layout's row past that size, so the layout's `<div
+class="flex">` (navigation and page) arrived in a later row. When the
+browser starts hydrating before that row, the HTML element holding it
+suspends, and the React that Next.js 15.5 bundles (19.2.0-canary of
+2025-08-18) replays it without moving its hydration cursor back: it
+reports a mismatch, renders the whole page on the client and deletes the
+streamed segments still waiting, whose script then fails. The layout now
+sends one client element, `ProtectedShell`, with plain data, and the page
+sits under `PageSlot`, a component, never directly under an HTML element.
+`shell-hydration.test.ts` hydrates with that React and a page that arrives
+in a microtask: with the page directly under `<main>` it fails, and with
+`ProtectedShell` it reports no error and keeps the server's nodes (without
+`PageSlot`, it fails); `admin-tool-favorites` checks, for an employee and an
+administrator, that the tree the layout returns holds only components.
+
+What differs between server and client is no text and no value, only
+where React looks. React's development message for the old shell reads
+«Hydration failed because the server rendered HTML didn't match the
+client» with the diff `+ <div className="min-h-dvh bg-canvas">` /
+`- <a href="#contenido">`: on the replay the client claims the shell's
+own `<div>` again while its cursor is already on that `<div>`'s first
+child, the skip link. A breakpoint at the production build's throw site
+showed the same element and node in each of six mismatches. `next dev`
+did not reproduce it in 30 slow loads of the employee's page as an
+administrator, although its Flight server defers rows at the same size:
+its JavaScript arrives after the HTML stream ends, so the later row is
+there when hydration starts. In development it shows only React's known
+warning about the inline script's `nonce` attribute, which browsers hide
+once the page is parsed (React compares attributes only in development).
+This PR's dialogs, its configuration editor and `lib/ec/form-config.ts`
+and `lib/mdf/config-read.ts` render nothing that differs between server
+and client: the dialogs render only once opened, on the client, and the
+profile's action menu only gains a constant. Main's CI passed because the
+failure depends on whether hydration starts before that row arrives. With
+500c351's layout, `admin-tool-favorites` fails 3 of its 21 tests (the
+layout returns HTML elements and no `ProtectedShell`), and
+`shell-hydration`'s second test fails with the old shell's markup; with
+the fix both pass.
+
+**Observations, out of this PR's scope:**
+
+- The employee profile shows the platform's labels and the fields it
+  showed before; the tenant's labels and visibility reach it with the
+  profile's next change, in Phase 14 (Onboarding and Offboarding), where
+  the profile's fields are captured.
+- `position_id`, `manager_id` and `ec_compensation.frequency` have no
+  configuration until Position Management (Phase 14).
+- A page's own row can also pass the size and defer elements that sit
+  under its HTML elements (`/profile` defers three, for any person). The
+  page hydrates inside `(protected)/loading.tsx`'s boundary once its
+  streamed segment is in place, after the rows that follow it in the HTML,
+  and no mismatch was measured there: 0 of 20 slow loads on each of the
+  employee's page, «Inicio», «Mi perfil», the Picklist Center and
+  «Configurar objetos» as administrator, and the employee's page as the
+  employee. The definitive fix is the next Next.js update, whose bundled
+  React restores the hydration cursor when it replays an HTML element
+  (React 19.3 on npm already does).
+
 ## Known Risk — `users` and the Foundation Catalogs Writable by Any Member of the Tenant
 
 **Status:** resolved by Phase 11 PR 5a (2026-12-09; D66, «Implementation

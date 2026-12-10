@@ -5,8 +5,9 @@ import type { ModuleFlags } from "@/lib/tenant/module-flags";
 import { canMany } from "@/lib/authz/can";
 import { NAV_ITEMS, filterNavByFlags } from "@/lib/navigation/nav-config";
 import { SIDEBAR_COOKIE, isSidebarCollapsed } from "@/lib/navigation/shell";
-import { AppNavigation, SignOutButton, type ShellNavItem } from "@/components/navigation/app-navigation";
-import { CommandPalette, type PaletteTool } from "@/components/navigation/command-palette";
+import { SignOutButton, type ShellNavItem } from "@/components/navigation/app-navigation";
+import type { PaletteTool } from "@/components/navigation/command-palette";
+import { ProtectedShell } from "@/components/navigation/protected-shell";
 import { usableAdminTools } from "@/lib/admin-center/access";
 import { ReloadNotice } from "@/components/navigation/reload-notice";
 import { CurrentUserUnavailable, getCurrentUser, type CurrentUser } from "@/lib/auth/current-user";
@@ -75,39 +76,10 @@ export default async function ProtectedLayout({
     <ToastProvider>
     {/* D59 (PR 7): what a saved change that reloaded the page did, said once it has loaded. */}
     <ReloadNotice />
-    <div className="min-h-dvh bg-canvas">
-      <a
-        href="#contenido"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:rounded-lg focus:bg-surface focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-fg focus:shadow-lg"
-      >
-        Saltar al contenido
-      </a>
-      <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-surface px-4 md:px-6">
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-sm font-bold text-on-accent" aria-hidden="true">
-          S
-        </div>
-        <span className="text-lg font-bold text-fg">Scalia HR</span>
-        <div className="ml-auto flex items-center gap-2">
-          {/* 9c PR 6b: ⌘K over the menu's destinations; people only for who can open the directory. */}
-          <CommandPalette items={items} tools={adminTools} people={items.some((item) => item.href === "/employees")} />
-          {/* Under 768 px the dock has no room for it; from md the navigation carries it. */}
-          <div className="md:hidden">
-            <SignOutButton iconOnly tooltipSide="below" />
-          </div>
-        </div>
-      </header>
-      <div className="flex">
-        {/* D41: one navigation; under md the CSS fixes it to the bottom as the dock. */}
-        <AppNavigation items={items} initialCollapsed={collapsed} />
-        <main
-          id="contenido"
-          tabIndex={-1}
-          className="min-w-0 flex-1 px-4 pt-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] focus:outline-none md:px-6 md:pb-8 xl:px-8"
-        >
-          {children}
-        </main>
-      </div>
-    </div>
+    {/* One client element with plain data: see ProtectedShell on why the shell is not markup here. */}
+    <ProtectedShell items={items} tools={adminTools} people={items.some((item) => item.href === "/employees")} initialCollapsed={collapsed}>
+      {children}
+    </ProtectedShell>
     </ToastProvider>
     </MotionProvider>
   );

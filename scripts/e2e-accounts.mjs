@@ -48,6 +48,8 @@ export const E2E_ACCOUNTS = {
   adminCamposPicklist: { email: `admin-campos-picklist@${E2E_EMAIL_DOMAIN}`, userId: employee(2), appRole: "hr_admin", totp: true, adminGroup: true },
   // D66 (PR 5d): the job structures' suite. Luis Ortiz (e24) is no other suite's account.
   adminPuestos: { email: `admin-puestos@${E2E_EMAIL_DOMAIN}`, userId: employee(24), appRole: "hr_admin", totp: true, adminGroup: true },
+  // D66 (PR 5e): «Configurar objetos». Diego Herrera (e09) is no other suite's account.
+  adminConfigurar: { email: `admin-configurar@${E2E_EMAIL_DOMAIN}`, userId: employee(9), appRole: "hr_admin", totp: true, adminGroup: true },
 };
 
 /**
@@ -61,6 +63,7 @@ export const E2E_SUITE_ADMINS = {
   "a11y-lector-virtual.spec.ts": "adminLector",
   "picklist-fields.spec.ts": "adminCamposPicklist",
   "admin-job-structures.spec.ts": "adminPuestos",
+  "admin-configure-objects.spec.ts": "adminConfigurar",
 };
 
 /**
@@ -385,6 +388,39 @@ async function cleanupOrgData(db) {
 }
 
 /**
+ * D66 (PR 5e): the configuration versions «Configurar objetos» e2e creates in
+ * the demo tenant (drafts, published and retired), all created by its own
+ * administrator, with their fields (first: they name their version). seed.sql
+ * publishes none, so the platform's rules apply again, also after a run that
+ * stopped with «Municipio» required. Nothing in the product deletes a version;
+ * the harness does. Runs as postgres. Their audit entries stay, as every audit
+ * entry does.
+ */
+async function cleanupObjectConfig(db) {
+  const mine = "tenant_id = $1 AND created_by = $2";
+  const args = [DEMO_TENANT, E2E_ACCOUNTS.adminConfigurar.userId];
+  await db.query("BEGIN");
+  let removed = 0;
+  try {
+    await db.query(`DELETE FROM public.mdf_field_config WHERE tenant_id = $1 AND version_id IN (SELECT id FROM public.mdf_config_versions WHERE ${mine})`, args);
+    removed = (await db.query(`DELETE FROM public.mdf_config_versions WHERE ${mine}`, args)).rowCount;
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
+  }
+  const { rows: left } = await db.query(`SELECT count(*)::int AS n FROM public.mdf_config_versions WHERE ${mine}`, args);
+  if (left[0].n > 0) throw new Error(`the «Configurar objetos» cleanup left ${left[0].n} version(s) behind`);
+  // The suite edits Ubicación, whose form other suites fill: no version of it may stay published, whoever published it.
+  const { rows: published } = await db.query(
+    "SELECT count(*)::int AS n FROM public.mdf_config_versions WHERE tenant_id = $1 AND object_code = 'location' AND status = 'published'",
+    [DEMO_TENANT],
+  );
+  if (published[0].n > 0) throw new Error(`a published configuration of Ubicación is left in the demo tenant (${published[0].n})`);
+  return { configVersions: removed };
+}
+
+/**
  * D64 (PR 3b): «Módulos activos» e2e turns a licensed module off and on again.
  * Every module seed.sql licenses for the demo tenant is on, so a run that
  * stopped half way is undone by switching each licensed module back on. Runs
@@ -694,6 +730,7 @@ async function cleanup(db) {
     ...(await cleanupModules(db)),
     ...(await cleanupPicklists(db)),
     ...(await cleanupOrgData(db)),
+    ...(await cleanupObjectConfig(db)),
   };
   const { rows } = await db.query("SELECT id FROM auth.users WHERE email LIKE $1", [`%@${E2E_EMAIL_DOMAIN}`]);
   const ids = rows.map((r) => r.id);
@@ -938,7 +975,7 @@ async function main() {
     try {
       const done = await cleanup(db);
       console.log(
-        `e2e cleanup: deleted ${done.accounts} accounts and ${done.factors} MFA factors; undid ${done.jobChanges} job changes, ${done.payChanges} pay changes and ${done.assessments} assessments on demo data; removed ${done.inboxWorkflows} inbox workflow(s), ${done.configWorkflows} Admin Center workflow version(s), ${done.noticeRows} e2e notice(s), ${done.preferenceRows} notice preference(s), ${done.adminMemberships} admin group membership(s), ${done.roles} e2e role(s), ${done.picklists} e2e picklist(s) and ${done.orgRecords} e2e organization record(s)`,
+        `e2e cleanup: deleted ${done.accounts} accounts and ${done.factors} MFA factors; undid ${done.jobChanges} job changes, ${done.payChanges} pay changes and ${done.assessments} assessments on demo data; removed ${done.inboxWorkflows} inbox workflow(s), ${done.configWorkflows} Admin Center workflow version(s), ${done.noticeRows} e2e notice(s), ${done.preferenceRows} notice preference(s), ${done.adminMemberships} admin group membership(s), ${done.roles} e2e role(s), ${done.picklists} e2e picklist(s), ${done.orgRecords} e2e organization record(s) and ${done.configVersions} e2e configuration version(s)`,
       );
     } finally {
       await db.end();

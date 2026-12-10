@@ -80,7 +80,7 @@ export default async function ManageDataObjectPage({ params }: { params: Promise
             records={list.records}
             inUseIds={inUse?.ids ?? null}
             canEdit={canWrite}
-            options={{ references: form.references, picklists: form.picklists }}
+            options={{ references: form.references, picklists: form.picklists, config: form.config }}
             today={today}
           />
           <MdfCsv object={object} canEdit={canWrite} />

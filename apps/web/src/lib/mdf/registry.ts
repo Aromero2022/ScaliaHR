@@ -5,13 +5,25 @@
 // column name the framework writes comes from here, never from input.
 import { MDF_FIELDS, MDF_OBJECTS } from "./mdf.generated";
 
-export type MdfObject = (typeof MDF_OBJECTS)[number];
-export type MdfField = (typeof MDF_FIELDS)[number];
+type RegistryObject = (typeof MDF_OBJECTS)[number];
+type RegistryField = (typeof MDF_FIELDS)[number];
+
+/** A foundation object: its records are the ones «Gestionar datos» edits. */
+export type MdfObject = Extract<RegistryObject, { kind: "foundation" }>;
 export type MdfObjectCode = MdfObject["code"];
+export type MdfField = Extract<RegistryField, { object: MdfObjectCode }>;
 export type MdfFieldType = MdfField["type"];
 
+/**
+ * D66 (PR 5e): an element of Employee Central. The tenant publishes its field configuration; the framework never
+ * lists, writes or transports its records (D61).
+ */
+export type MdfElement = Extract<RegistryObject, { kind: "element" }>;
+export type MdfElementCode = MdfElement["code"];
+export type MdfElementField = Extract<RegistryField, { object: MdfElementCode }>;
+
 /** The foundation objects, in the registry's order: the ones «Gestionar datos» edits. */
-export const MDF_FOUNDATION_OBJECTS: readonly MdfObject[] = MDF_OBJECTS.filter((o) => o.kind === "foundation").sort(
+export const MDF_FOUNDATION_OBJECTS: readonly MdfObject[] = MDF_OBJECTS.filter((o): o is MdfObject => o.kind === "foundation").sort(
   (a, b) => a.sortOrder - b.sortOrder,
 );
 
@@ -42,5 +54,5 @@ export function refObject(field: MdfField): MdfObjectCode {
 
 /** An object's fields in the registry's order. */
 export function mdfFields(code: MdfObjectCode): readonly MdfField[] {
-  return MDF_FIELDS.filter((f) => f.object === code).sort((a, b) => a.sortOrder - b.sortOrder);
+  return MDF_FIELDS.filter((f): f is MdfField => f.object === code).sort((a, b) => a.sortOrder - b.sortOrder);
 }

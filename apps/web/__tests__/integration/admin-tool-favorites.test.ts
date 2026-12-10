@@ -65,7 +65,7 @@ vi.mock("react", async () => {
 const { setAdminToolFavorite } = await import("@/app/(protected)/admin-center/actions");
 const { default: AdminCenterLayout } = await import("@/app/(protected)/admin-center/layout");
 const { default: ProtectedLayout } = await import("@/app/(protected)/layout");
-const { CommandPalette } = await import("@/components/navigation/command-palette");
+const { ProtectedShell } = await import("@/components/navigation/protected-shell");
 const { default: AdminCenterPage } = await import("@/app/(protected)/admin-center/page");
 const { default: RateLimitsPage } = await import("@/app/(protected)/admin-center/rate-limits/page");
 const { default: AuditLogPage } = await import("@/app/(protected)/admin-center/audit-log/page");
@@ -296,9 +296,10 @@ describe("usableAdminTools and the pages, with the real can() (D62)", () => {
   it("lists to an administrator the tools of their permissions only; a tool's page without its permission answers 404", async () => {
     signIn(a, a.admin);
     // D66 (PR 5c): «Gestionar datos» through ec.manage_event_reasons (edit), which the world's admin role holds
-    // (PR 5d: and ec.manage_job_structure); the role has no ec.manage_org_structure.
+    // (PR 5d: and ec.manage_job_structure); the role has no ec.manage_org_structure. PR 5e: «Configurar objetos»
+    // through admin.manage_object_config (edit).
     expect((await usableAdminTools(a.admin.userId, a.id)).map((tool) => tool.id)).toEqual([
-      "modules", "picklists", "manage-data", "manage-roles", "manage-groups", "user-permissions", "audit-log", "arco",
+      "modules", "picklists", "manage-data", "configure-objects", "manage-roles", "manage-groups", "user-permissions", "audit-log", "arco",
     ]);
     // admin.manage_config is not the admin role's here: rate limits are neither listed nor open.
     expect(await blocked(() => RateLimitsPage())).toBe("NOT_FOUND");
@@ -310,26 +311,50 @@ describe("usableAdminTools and the pages, with the real can() (D62)", () => {
     expect(await paletteToolIds()).toEqual([]);
     signIn(a, a.admin);
     // Rate limits (admin.manage_config) are not the admin role's here: not in ⌘K either.
-    // D66 (PR 5c): «Gestionar datos» too, through ec.manage_event_reasons, as in the hub.
-    expect(await paletteToolIds()).toEqual(["modules", "picklists", "manage-data", "manage-roles", "manage-groups", "user-permissions", "audit-log", "arco"]);
+    // D66 (PR 5c): «Gestionar datos» too, through ec.manage_event_reasons, as in the hub; PR 5e: «Configurar objetos».
+    expect(await paletteToolIds()).toEqual([
+      "modules", "picklists", "manage-data", "configure-objects", "manage-roles", "manage-groups", "user-permissions", "audit-log", "arco",
+    ]);
   });
 });
 
-/** The tools the protected layout hands to ⌘K (CommandPalette's tools prop), for the signed-in person. */
+/** The tools the protected layout hands to ⌘K (through ProtectedShell's tools prop), for the signed-in person. */
 async function paletteToolIds(): Promise<string[]> {
-  const tree = await ProtectedLayout({ children: null });
-  const found: { tools: { id: string }[] }[] = [];
-  const walk = (node: unknown): void => {
-    if (Array.isArray(node)) return node.forEach(walk);
-    if (!node || typeof node !== "object" || !("props" in node)) return;
-    const element = node as { type: unknown; props: { children?: unknown; tools?: { id: string }[] } };
-    if (element.type === CommandPalette && element.props.tools) found.push({ tools: element.props.tools });
-    walk(element.props.children);
-  };
-  walk(tree);
+  const found = layoutElements(await ProtectedLayout({ children: null })).filter((element) => element.type === ProtectedShell);
   expect(found).toHaveLength(1);
-  return found[0].tools.map((tool) => tool.id);
+  return (found[0].props.tools as { id: string }[]).map((tool) => tool.id);
 }
+
+type TreeElement = { type: unknown; props: Record<string, unknown> };
+
+/** Every element of the tree the layout returns (not rendered further), reached through any prop. */
+function layoutElements(node: unknown): TreeElement[] {
+  if (Array.isArray(node)) return node.flatMap(layoutElements);
+  if (!node || typeof node !== "object" || !("props" in node) || !("type" in node)) return [];
+  const element = node as TreeElement;
+  return [element, ...Object.values(element.props).flatMap(layoutElements)];
+}
+
+describe("the protected layout's own output (D41, PR 5e)", () => {
+  // React Flight sends any element past about 3,200 characters of a row in a later row; under an
+  // HTML element, the bundled React's replay of that element fails its hydration (see ProtectedShell).
+  it("holds only components, no HTML element, and hands the page to ProtectedShell, for an employee and for an administrator with ⌘K tools", async () => {
+    const page = createElement(function Page() {
+      return null;
+    });
+    for (const [person, hasTools] of [[a.employee, false], [a.admin, true]] as const) {
+      signIn(a, person);
+      const elements = layoutElements(await ProtectedLayout({ children: page }));
+      const shells = elements.filter((element) => element.type === ProtectedShell);
+      expect(shells).toHaveLength(1);
+      // The page is ProtectedShell's own child: no element of the layout sits between them.
+      expect(shells[0].props.children).toBe(page);
+      // The administrator's tools are what makes the layout's row long enough to be split.
+      expect((shells[0].props.tools as unknown[]).length > 0).toBe(hasTools);
+      expect(elements.filter((element) => typeof element.type === "string").map((element) => element.type)).toEqual([]);
+    }
+  });
+});
 
 describe("setAdminToolFavorite and loadFavoriteToolIds (D62)", () => {
   it("marks, unmarks and marks again with a new row; no row is ever deleted", async () => {

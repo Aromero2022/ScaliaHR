@@ -36,6 +36,19 @@ const CONTRACT_INSERT = ["tenant_id", "code", "name", "status", "effective_start
 /** The contract columns prisma_app may change; never id, tenant_id, code, name (the es-MX label's mirror) or the stamps. */
 const CONTRACT_UPDATE = ["status", "effective_start", "effective_end"];
 
+/** D66 (PR 5e): the columns every EC element has besides its fields: the person, the effective dating and the stamps. */
+const ELEMENT_CONTRACT = ["id", "tenant_id", "user_id", "start_date", "end_date", "sequence", "created_at", "updated_at"];
+/**
+ * D66 (PR 5e): the element columns the closed list of types cannot describe (the user's answer of 2026-12-10): a
+ * position (positions stay out of the framework), a user, a database enum. They keep the platform's rules and have
+ * no field configuration until Position Management (Phase 14).
+ */
+const ELEMENT_PLATFORM: Record<string, string[]> = {
+  ec_job_information: ["position_id", "manager_id"],
+  ec_compensation: ["frequency"],
+  ec_personal_information: [],
+};
+
 /** information_schema's type for each registry type. */
 const SQL_TYPE: Record<string, string[]> = {
   text: ["text"],
@@ -110,6 +123,52 @@ async function drift(client: pg.Client): Promise<Drift> {
   return out;
 }
 
+/**
+ * D66 (PR 5e): every difference between the registry and the database for the EC elements; [] when they agree. A
+ * column the table requires (NOT NULL) is base_required; base_required may also mark a nullable column the platform's
+ * forms require (country, the event reason). A code reference stores a code (text), not an id.
+ */
+async function elementDrift(client: pg.Client): Promise<Drift> {
+  const out: Drift = [];
+  const { rows: objects } = await client.query<{ code: string; table_name: string }>(
+    "SELECT code, table_name FROM public.mdf_objects WHERE kind = 'element' ORDER BY code",
+  );
+  for (const o of objects) {
+    const platform = ELEMENT_PLATFORM[o.table_name];
+    if (!platform) {
+      out.push(`${o.table_name}: an element without its platform list in this test`);
+      continue;
+    }
+    const { rows: columns } = await client.query<{ column_name: string; data_type: string; is_nullable: string }>(
+      "SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1",
+      [o.table_name],
+    );
+    const { rows: fields } = await client.query<{ column_name: string; data_type: string; base_required: boolean; code_reference: boolean }>(
+      "SELECT column_name, data_type, base_required, code_reference FROM public.mdf_fields WHERE object_code = $1",
+      [o.code],
+    );
+    const fieldOf = new Map(fields.map((f) => [f.column_name, f]));
+    for (const c of columns) {
+      if (ELEMENT_CONTRACT.includes(c.column_name) || platform.includes(c.column_name)) continue;
+      const f = fieldOf.get(c.column_name);
+      if (!f) {
+        out.push(`${o.table_name}.${c.column_name}: a column the registry does not list`);
+        continue;
+      }
+      const types = f.code_reference ? ["text"] : SQL_TYPE[f.data_type];
+      if (!types.includes(c.data_type)) out.push(`${o.table_name}.${c.column_name}: ${f.data_type} in the registry, ${c.data_type} in the table`);
+      if (c.is_nullable === "NO" && !f.base_required) out.push(`${o.table_name}.${c.column_name}: NOT NULL but not base_required`);
+    }
+    const present = new Set(columns.map((c) => c.column_name));
+    for (const name of [...ELEMENT_CONTRACT, ...platform]) if (!present.has(name)) out.push(`${o.table_name}.${name}: a contract or platform column the table lacks`);
+    for (const f of fields) {
+      if (!present.has(f.column_name)) out.push(`${o.table_name}.${f.column_name}: a registry field the table lacks`);
+      if (platform.includes(f.column_name)) out.push(`${o.table_name}.${f.column_name}: a platform column the registry lists`);
+    }
+  }
+  return out;
+}
+
 /** Every foreign key into a foundation table that is not a field, a known external consumer or its labels table. */
 async function unlistedReferences(client: pg.Client): Promise<string[]> {
   const { rows } = await client.query<{ ref: string }>(
@@ -155,6 +214,10 @@ describe("the framework's registry: one source (D66, PR 5b)", () => {
       ["job_family", "foundation", "job_families", "ec.manage_job_structure", "edit", "ec"],
       ["job_role", "foundation", "job_roles", "ec.manage_job_structure", "edit", "ec"],
       ["job_classification", "foundation", "job_classifications", "ec.manage_job_structure", "edit", "ec"],
+      // D66 (PR 5e): the three elements of Employee Central, with no key of the framework (it never writes their records).
+      ["ec_job_information", "element", "ec_job_information", null, null, "ec"],
+      ["ec_compensation", "element", "ec_compensation", null, null, "ec"],
+      ["ec_personal_information", "element", "ec_personal_information", null, null, "ec"],
     ]);
   });
 
@@ -175,6 +238,23 @@ describe("the registry and information_schema agree, in both directions (D66, PR
     expect(await drift(db)).toEqual([]);
   });
 
+  it("every column of an EC element is a contract column, a platform column or a field, with its type and nullability (PR 5e)", async () => {
+    expect(await elementDrift(db)).toEqual([]);
+  });
+
+  it("negative control (PR 5e): an element column added without the registry, or a NOT NULL field not base_required, is reported", async () => {
+    await db.query("BEGIN");
+    try {
+      await db.query("ALTER TABLE public.ec_compensation ADD COLUMN it_drift text");
+      await db.query("UPDATE public.mdf_fields SET base_required = false WHERE object_code = 'ec_job_information' AND field_code = 'job_title'");
+      const found = await elementDrift(db);
+      expect(found).toContain("ec_compensation.it_drift: a column the registry does not list");
+      expect(found).toContain("ec_job_information.job_title: NOT NULL but not base_required");
+    } finally {
+      await db.query("ROLLBACK");
+    }
+  });
+
   it("negative control: a column added without the registry, or a grant beyond it, is reported", async () => {
     await db.query("BEGIN");
     try {
@@ -190,16 +270,49 @@ describe("the registry and information_schema agree, in both directions (D66, PR
     }
   });
 
-  it("every picklist field is bound in picklist_field_bindings() to its picklist (D65's one list)", async () => {
+  it("picklist_field_bindings() is the registry's data (PR 5e) and still says what it said before: the 13 bindings of PR 5c", async () => {
+    // Since PR 5e the function reads mdf_fields, so a check against mdf_fields would be circular: the rows are frozen
+    // here as 20261216000400 wrote them, and the migration of PR 5e compares them the same way.
     const { rows } = await db.query(
-      `SELECT o.table_name, f.column_name, f.picklist_code
-         FROM public.mdf_fields f JOIN public.mdf_objects o ON o.code = f.object_code
-        WHERE f.data_type = 'picklist'
-          AND NOT EXISTS (SELECT 1 FROM public.picklist_field_bindings() b
-                          WHERE b.table_name = o.table_name AND b.column_name = f.column_name
-                            AND b.picklist_code = f.picklist_code)`,
+      `SELECT table_name, column_name, target_kind, picklist_code, object_code, legacy_picklist_code
+         FROM public.picklist_field_bindings() ORDER BY table_name, column_name`,
     );
-    expect(rows).toEqual([]);
+    expect(rows.map((r) => Object.values(r))).toEqual([
+      ["ec_compensation", "currency", "picklist", "currency", null, "currency"],
+      ["ec_compensation", "event_reason", "object", null, "event_reason", null],
+      ["ec_compensation", "pay_group", "picklist", "pay_group", null, "pay_group"],
+      ["ec_job_information", "event_reason", "object", null, "event_reason", null],
+      ["ec_personal_information", "country", "picklist", "country", null, "country"],
+      ["ec_personal_information", "event_reason", "object", null, "event_reason", null],
+      ["ec_personal_information", "gender", "picklist", "gender", null, "gender"],
+      ["ec_personal_information", "marital_status", "picklist", "marital_status", null, "marital_status"],
+      ["ec_personal_information", "nationality", "picklist", "country", null, "nationality_legacy"],
+      ["event_reasons", "event", "picklist", "ec_event", null, null],
+      ["legal_entities", "country", "picklist", "country", null, "country"],
+      ["locations", "country", "picklist", "country", null, "country"],
+      ["skill_ontology", "category", "picklist", "skill_category", null, "skill_category"],
+    ]);
+  });
+
+  it("a registry row changes the bindings (PR 5e): a new picklist field is bound at once; code_reference and legacy_picklist_code keep their pairs", async () => {
+    await db.query("BEGIN");
+    try {
+      await db.query("UPDATE public.mdf_fields SET data_type = 'picklist', picklist_code = 'country' WHERE object_code = 'ec_personal_information' AND field_code = 'city'");
+      const { rows } = await db.query(
+        "SELECT picklist_code FROM public.picklist_field_bindings() WHERE table_name = 'ec_personal_information' AND column_name = 'city'",
+      );
+      expect(rows).toEqual([{ picklist_code: "country" }]);
+      await db.query("SAVEPOINT s");
+      await expect(
+        db.query("UPDATE public.mdf_fields SET code_reference = true WHERE object_code = 'ec_compensation' AND field_code = 'currency'"),
+      ).rejects.toMatchObject({ code: "23514", constraint: "mdf_fields_code_reference_object" });
+      await db.query("ROLLBACK TO SAVEPOINT s");
+      await expect(
+        db.query("UPDATE public.mdf_fields SET legacy_picklist_code = 'country' WHERE object_code = 'ec_job_information' AND field_code = 'job_title'"),
+      ).rejects.toMatchObject({ code: "23514", constraint: "mdf_fields_legacy_picklist" });
+    } finally {
+      await db.query("ROLLBACK");
+    }
   });
 
   it("every foreign key into a foundation table is a field, a known external consumer or its labels table", async () => {
@@ -251,14 +364,14 @@ describe("the registry and information_schema agree, in both directions (D66, PR
       await expect(
         db.query(
           `INSERT INTO public.mdf_objects (code, kind, table_name, module, transportable, label_key, sort_order)
-           VALUES ('it_element', 'element', 'ec_job_information', 'ec', true, 'it_element', 99)`,
+           VALUES ('it_element', 'element', 'it_element', 'ec', true, 'it_element', 99)`,
         ),
       ).rejects.toMatchObject({ code: "23514" });
       await db.query("ROLLBACK TO SAVEPOINT s");
       await expect(
         db.query(
           `INSERT INTO public.mdf_objects (code, kind, table_name, module, label_key, sort_order)
-           VALUES ('it_element', 'element', 'ec_job_information', 'ec', 'it_element', 99),
+           VALUES ('it_element', 'element', 'it_element', 'ec', 'it_element', 99),
                   ('it_registered', 'registered', 'workflow_definitions', 'ec', 'it_registered', 99)`,
         ),
       ).resolves.toMatchObject({ rowCount: 2 });
