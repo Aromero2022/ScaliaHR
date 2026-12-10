@@ -26,7 +26,7 @@
 | `object_definitions` | ENABLE+FORCE | CRUD tenant isolation; RESTRICTIVE `no_hard_delete_authenticated` | Metadata de objetos — eliminada en el PR 5b, sin lector ni datos; la reemplaza el registro `mdf_objects` (PR 5b, 2026-12-09, D66) |
 | `business_rules` | ENABLE+FORCE | CRUD tenant isolation; RESTRICTIVE `no_hard_delete_authenticated` | Reglas de negocio — eliminada en el PR 5b, sin lector ni datos (PR 5b, 2026-12-09, D66) |
 | `legal_entity_labels`, `business_unit_labels`, `location_labels`, `department_labels` | ENABLE+FORCE | SELECT dentro del tenant; INSERT y UPDATE solo `prisma_app` con `ec.manage_org_structure:edit` y AAL2; UPDATE solo de `label`; RESTRICTIVE `USING (false)` en DELETE | PK (tenant, registro, locale); `es-MX` o `en-US`; 1–200 caracteres sin control; FK compuesta al registro (ON DELETE CASCADE) (PR 5b, 2026-12-09, D66) |
-| `event_reasons`, `event_reason_labels` | ENABLE+FORCE | SELECT dentro del tenant (authenticated y `prisma_app`); INSERT por columna y UPDATE solo de `event`, `status` y la vigencia (de `label` en las etiquetas), solo `prisma_app` con `ec.manage_event_reasons:edit` y AAL2; RESTRICTIVE `USING (false)` en DELETE | «Motivo del evento», objeto `foundation` del marco: código inmutable (1–128 caracteres, el de un valor de picklist), `name` espejo de la etiqueta es-MX, `event` (valor de `ec_event`; obligatorio si está activo, `event_reasons_event_required`), estado y vigencia; regla de uso (`mdf.record_in_use`) y `event_reasons_event_guard` (`ec.event_in_use`); sin `workflow_code` (5f) (PR 5c, 2026-12-09, D66) |
+| `event_reasons`, `event_reason_labels` | ENABLE+FORCE | SELECT dentro del tenant (authenticated y `prisma_app`); INSERT por columna y UPDATE solo de `event`, `status` y la vigencia (de `label` en las etiquetas), solo `prisma_app` con `ec.manage_event_reasons:edit` y AAL2; RESTRICTIVE `USING (false)` en DELETE | «Motivo del evento», objeto `foundation` del marco: código inmutable (1–128 caracteres, el de un valor de picklist), `name` espejo de la etiqueta es-MX, `event` (valor de `ec_event`; obligatorio si está activo, `event_reasons_event_required`), estado y vigencia; regla de uso (`mdf.record_in_use`) y `event_reasons_event_guard` (`ec.event_in_use`); sin `workflow_code` (5f) (PR 5c, 2026-12-09, D66) — desde el PR 5f, `workflow_code` (opcional): el workflow que aprobará los cambios hechos con el motivo, con FK compuesta por tenant a su versión publicada (`workflow_definitions.published_code`, columna generada con `UNIQUE (tenant_id, published_code)`), `DEFERRABLE INITIALLY IMMEDIATE` (solo `workflow_publish` la difiere); INSERT y UPDATE de la columna solo `prisma_app` (D66, decisión 11) |
 | `job_family_labels`, `job_role_labels`, `job_classification_labels` | ENABLE+FORCE | SELECT dentro del tenant; INSERT y UPDATE solo `prisma_app` con `ec.manage_job_structure:edit` y AAL2; UPDATE solo de `label`; RESTRICTIVE `USING (false)` en DELETE | PK (tenant, registro, locale); `es-MX` o `en-US`; 1–200 caracteres sin control; FK compuesta al registro (ON DELETE CASCADE); backfill con el nombre (o `title`) vigente (PR 5d, 2026-12-10, D66) |
 
 ### Rutas
@@ -141,8 +141,9 @@ Sin tests dedicados (cubierto por authz-matrix.test.ts).
 | `/admin-center/manage-groups` | `requireAuth()` | `admin.manage_permission_groups:edit` — «Gestionar grupos»: crear, editar, copiar y desactivar grupos estáticos y dinámicos con vista previa del número de miembros; 404 sin permiso (PR 2b, #114, 2026-12-06, D63) | Ninguno |
 | `/admin-center/user-permissions` | `requireAuth()` | `admin.view_user_permissions:view` — «Ver permisos de usuario» con `rbp_user_permissions`; 404 sin permiso (PR 2b, #114, 2026-12-06, D63) | Ninguno |
 | `/admin-center/arco` | `requireAuth()` | `arco.manage:view` | Ninguno |
-| `/admin-center/workflows` | `requireAuth()` | `admin.manage_config:edit` | Ninguno |
-| `/admin-center/notifications` | `requireAuth()` | `admin.manage_config:edit` | Ninguno |
+| `/admin-center/workflows` | `requireAuth()` | `admin.manage_config:edit` — desde el PR 5f, `admin.manage_workflows:view` o `:edit`, también en la página de una versión (con view, solo lectura) (D66) | Ninguno |
+| `/admin-center/notifications` | `requireAuth()` | `admin.manage_config:edit` — desde el PR 5f, `admin.manage_notifications:edit` (D66) | Ninguno |
+| `/admin-center/workflows/stalled` | `requireAuth()` | `admin.manage_workflows:view` o `:edit` — «Solicitudes detenidas»: las solicitudes pendientes cuyo paso nadie puede aprobar, con «Reasignar» solo con edit; 404 sin la llave (D66, PR 5f) | Ninguno |
 
 Layout de admin-center verifica `admin_center.access:view` y AAL2. Las herramientas están en el registro `lib/admin-center/tools.ts` (D62); `__tests__/admin-center/tools.test.ts` prueba que cada página pide el permiso del registro. `/admin/arco` redirige a `/admin-center/arco` (`next.config.ts`).
 
@@ -193,12 +194,19 @@ Layout de admin-center verifica `admin_center.access:view` y AAL2. Las herramien
 |--------|---------|-------|
 | `createConfigDraftAction`, `saveConfigDraftAction`, `discardConfigDraftAction`, `publishConfigDraftAction` | `admin.manage_object_config:edit` | limitWrite, zod `.strict()` armado desde el registro (un objeto o un campo que no lista se rechaza antes de nombrar una tabla), AAL2; una transacción de `prisma_app` con el borrador y `MDF_CONFIG_DRAFT_CREATED`, `MDF_CONFIG_DRAFT_UPDATED` (lo que cambió) o `MDF_CONFIG_DRAFT_DELETED`; publicar llama a `mdf_config_publish()` (`MDF_CONFIG_PUBLISHED`) con el `updated_at` que vio quien edita; un campo que la plataforma requiere sigue requerido (el error llega a su campo); `safeError` (PR 5e, 2026-12-10, D66) |
 
+### Server Actions (`admin-center/workflows/actions.ts`)
+
+| Action | `can()` | Notas |
+|--------|---------|-------|
+| Las diez escrituras de la configuración de workflows (`createWorkflow`, `updateWorkflowDetails`, `deleteWorkflowDraft`, `createWorkflowVersion`, `saveWorkflowStep`, `moveWorkflowStep`, `removeWorkflowStep`, `addWorkflowParticipant`, `removeWorkflowParticipant` y `publishWorkflow`) y la lectura `reloadWorkflowView` | `admin.manage_workflows:edit` desde el PR 5f (antes `admin.manage_config:edit`) | limitWrite (la lectura, limitRead), zod `.strict()`, AAL2 y `safeError()` con request id, como antes (D59, D66) |
+| `reassignWorkflowStep` | `admin.manage_workflows:edit` | limitWrite, zod `.strict()` (`ReassignStep`), AAL2; `workflow_reassign()` en una transacción como `prisma_app`, con su bitácora y `WORKFLOW_STEP_REASSIGNED`; responde la lista de solicitudes detenidas como queda; `safeError()` con request id (D66, PR 5f) |
+
 ### Permisos RBP (seeded)
 
 | permission_key | Uso en codigo |
 |----------------|---------------|
 | `admin_center.access` | `can()` en layout + sidebar |
-| `admin.manage_config` | `can()` en rate-limits, system-configuration, workflows y notifications; `usableAdminTools` |
+| `admin.manage_config` | `can()` en rate-limits, system-configuration, workflows y notifications; `usableAdminTools` — desde el PR 5f, solo rate-limits y system-configuration: workflows pide `admin.manage_workflows` y notifications `admin.manage_notifications` (D66) |
 | `admin.manage_roles` | `can()` en manage-roles/page; `usableAdminTools` — desde el PR 2a también en las cuatro Server Actions de manage-roles/actions.ts y en las políticas de escritura de las tablas de RBP (PR 2a, #113, 2026-12-06, D63) |
 | `admin.view_audit_logs` | `can()` en audit-log/page; `usableAdminTools` |
 | `admin.manage_billing` | Seeded, sin uso en codigo |
@@ -208,6 +216,8 @@ Layout de admin-center verifica `admin_center.access:view` y AAL2. Las herramien
 | `admin.manage_modules` | Seeded (edit) a Owner y HR Administrator; lo piden las políticas de `tenant_modules` (view o edit para leer, edit para cambiar `enabled`); su herramienta «Módulos activos» llega en el PR 3b (PR 3a, #115, 2026-12-06, D64) — desde el PR 3b: `can()` en modules/page (view o edit) y en `setModuleAction` (edit); `usableAdminTools` con `orEdit` (PR 3b, 2026-12-07, D64) |
 | `admin.manage_picklists` | Seeded (edit) a Owner y HR Administrator; lo piden las políticas de escritura de las cuatro tablas de picklists, `can()` en picklists/page y [code]/page (view o edit) y en sus cinco Server Actions (edit); `usableAdminTools` con `orEdit` (PR 4a, #118, 2026-12-08, D65) |
 | `admin.manage_object_config` | Nueva en el PR 5e (view y edit, `requires_admin_center`, cuenta en la salvaguarda 4); sembrada (edit) a Owner y HR Administrator en los tenants existentes, `createTenant` y `seed.sql`, antes de toda política que la pida; `can()` en configure-objects/page y [object]/page (view o edit) y en sus cuatro Server Actions (edit); la piden las políticas de `mdf_config_versions` y `mdf_field_config` (leer un borrador: view o edit; escribir: edit) y `mdf_config_publish()`; `usableAdminTools` con `orEdit` (PR 5e, 2026-12-10, D66) |
+| `admin.manage_workflows` | Nueva en el PR 5f (view y edit, `requires_admin_center`, módulo `platform`); la recibió, al mismo nivel y en la misma migración, todo rol vivo con `admin.manage_config`, personalizados incluidos, y la siembran `createTenant` y `seed.sql`; la piden las políticas de `workflow_definitions`, `workflow_steps` y `workflow_step_participants` (view o edit para leer, edit para escribir), `workflow_new_version()`, `workflow_publish()`, `workflow_stalled_requests()` (view o edit) y `workflow_reassign()` (edit); `can()` en las páginas de workflows y sus Server Actions; `usableAdminTools` (D66) |
+| `admin.manage_notifications` | Nueva en el PR 5f (view y edit, `requires_admin_center`, módulo `platform`); la recibió igual que `admin.manage_workflows`; la piden las filas de la empresa de `notification_preferences` (edit) y `can()` en notifications; su nivel view y su pantalla llegan en el PR 5g (D66) |
 
 ### Tests
 
@@ -260,6 +270,11 @@ Layout de admin-center verifica `admin_center.access:view` y AAL2. Las herramien
 | La configuración en memoria: reglas de la plataforma, solo endurece, orden, requeridos faltantes, forma portable y zod del editor (D66, PR 5e) | Unit | `__tests__/mdf/mdf-config.test.ts` |
 | Formularios y diálogos con una configuración: etiquetas, un campo oculto que no se manda o se conserva, requeridos y el error del servidor en su paso (D66, PR 5e) | Unit | `__tests__/ui/mdf-form-config.test.ts`, `__tests__/ui/action-modal.test.ts`, `__tests__/ui/personal-info-steps.test.ts` |
 | «Configurar objetos» con ⌘K, teclado, axe, lector virtual y capturas: un borrador publicado que «Gestionar datos» exige, la vuelta a las reglas de la plataforma y un borrador descartado; la empleada fuera (D66, PR 5e) | E2E | `__tests__/e2e/admin-configure-objects.spec.ts` (`scripts/a11y/transcripts/configurar-objetos.txt`) |
+| División de `admin.manage_config` contra la base local: para cada rol de cada tenant, un rol con la llave antes de la migración tiene las dos llaves nuevas al mismo nivel después y uno de sus miembros sigue leyendo la configuración de workflows; un rol personalizado sigue entrando y uno sin la llave no gana acceso (D66, PR 5f) | Integration | `__tests__/integration/workflow-keys.test.ts` |
+| Lista cerrada de tipos de objeto: igual a la de la app, privilegios y RLS, una definición solo con un tipo de la lista, la regla de legado, la plataforma sin guarda y la FK de `workflow_object_type_modules` (D66, PR 5f) | Integration | `__tests__/integration/workflow-object-types.test.ts` |
+| `workflow_code` del motivo: la FK diferible, códigos rechazados (desconocido, borrador, de otro tenant, mal formado), publicar una versión nueva conserva los motivos, «Gestionar datos», su CSV, `workflow_published_codes()` y el chequeo del transporte (D58) (D66, PR 5f) | Integration | `__tests__/integration/event-reason-workflow.test.ts`, `apps/worker/__tests__/integration/backup.test.ts` |
+| Reasignación del administrador: enum y CHECKs, SECURITY DEFINER y grants, rechazos de la base y de la acción, la lista (view, edit, exclusiones, lugar del paso), la página, aprobadores liberados, historial, avisos, bitácora y la persona nombrada aprobando (D66, PR 5f) | Integration | `__tests__/integration/workflow-reassign.test.ts` |
+| «Solicitudes detenidas» con su cuenta admin propia: reasignar con el teclado, el foco en el encabezado, la persona nombrada la encuentra en su bandeja, axe y capturas; la empleada fuera (D66, PR 5f) | E2E | `__tests__/e2e/admin-workflows-stalled.spec.ts`, `__tests__/scripts/e2e-suite-admins.test.ts` |
 
 ---
 
@@ -469,6 +484,7 @@ Sin tests dedicados.
 | `user_settings` | ENABLE+FORCE | SELECT/INSERT/UPDATE (own, con validacion de membership activa) | active_tenant_id |
 | `rate_limits` | Sin politicas user-facing | Solo service_role | Funciones SECURITY DEFINER |
 | `workflow_object_type_modules` | ENABLE+FORCE | SELECT para authenticated, `prisma_app` y `service_role`; solo migraciones o la plataforma escriben; EC no se permite (CHECK) | Vacía: a qué módulo pertenece un tipo de objeto de workflow; con su módulo apagado, sus solicitudes quedan congeladas (PR 3c, 2026-12-07, D64, D61) |
+| `workflow_object_types` | ENABLE+FORCE | SELECT para authenticated, `prisma_app` y `service_role`; ningún rol de la app escribe (solo migraciones y la plataforma); RESTRICTIVE `USING (false)` para DELETE | La lista cerrada de tipos de objeto que llevan workflow (D66, PR 5f): `ec_job_information`, `ec_compensation` y `ec_personal_information`, con su módulo; `workflow_object_type_modules` la referencia con FK compuesta y la guarda `workflow_definitions_object_type` exige un tipo de la lista en una definición nueva o en un cambio de tipo (`workflow.object_type_not_listed`) |
 
 ### Rutas
 
@@ -512,6 +528,9 @@ Sin tests dedicados.
 | `event_reasons_system()`, `event_reasons_seed_system(uuid)`, `event_reasons_absorb_legacy(uuid)`, `event_reasons_migrate_tenant(uuid)` | solo su dueño (la plataforma) | Los motivos del sistema con su evento, su siembra en un tenant (`createTenant`, `seed.sql`), el legado como motivos inactivos sin evento y la migración por tenant con su entrada de bitácora (PR 5c, 2026-12-09, D66) |
 | `mdf_config_publish(uuid, timestamptz)` | prisma_app | Publica un borrador de la configuración de campos y retira la versión publicada en la misma transacción, con `MDF_CONFIG_PUBLISHED`; SECURITY DEFINER con `search_path` vacío; revisa el tenant, `admin.manage_object_config` (edit) y `requesting_aal2()` por sí misma, filtra cada sentencia por el tenant y rechaza un borrador que cambió desde que se revisó (PR 5e, 2026-12-10, D66) |
 | `mdf_required_fields_check()`, `mdf_config_version_guard()`, `mdf_field_config_guard()` | ninguno (triggers) | Un campo que la versión publicada del tenant hace requerido, exigido al guardar en cada objeto `foundation` y elemento de EC (SECURITY DEFINER con `search_path` vacío; 23514 `mdf.field_required`; en UPDATE solo si el campo cambia; la plataforma no se revisa); las guardas de las versiones (número, solo endurece, una versión publicada o retirada no cambia) (PR 5e, 2026-12-10, D66) |
+| `workflow_published_codes()` | authenticated, prisma_app | Los workflows publicados del tenant, código y nombre, para quien tiene `ec.manage_event_reasons` (view o edit); nadie más recibe filas (D66, PR 5f) |
+| `workflow_stalled_requests()` | authenticated, prisma_app | Las solicitudes pendientes del tenant cuyo paso actual nadie puede aprobar, con el lugar del paso en la ruta, para quien tiene `admin.manage_workflows` (view o edit); sin las de un módulo apagado (D66, PR 5f) |
+| `workflow_reassign(uuid, uuid, text)` | prisma_app | Reasigna un paso detenido a una persona que puede actuar: revisa la llave (edit) y `requesting_aal2()`, libera a los aprobadores del paso, avisa, y escribe el historial y `WORKFLOW_STEP_REASSIGNED` (D66, PR 5f) |
 
 ### Module Flags
 

@@ -13322,6 +13322,241 @@ the fix both pass.
   React restores the hydration cursor when it replays an HTML element
   (React 19.3 on npm already does).
 
+### Implementation (Phase 11 PR 5f, 2026-12-10)
+
+PR 5f gives the workflows their own configuration key (decision 6), a
+closed list of the object types that carry a workflow, the event reason's
+workflow (decision 11) and the administrator's reassignment of a stalled
+step.
+
+**Migrations** (each passes `supabase db reset`):
+
+- `20261219000100_d66_workflow_notification_keys.sql`: the split of
+  `admin.manage_config`. Two new keys, each with view and edit, category
+  admin, module `platform` and `requires_admin_center`:
+  `admin.manage_workflows` (the workflow configuration of Admin Center
+  and, from this PR, the reassignment of a stalled step) and
+  `admin.manage_notifications` (the company's notification defaults,
+  «Avisos de la empresa»; PR 5g adds the templates under the same key).
+  In this one migration, so in one transaction, every live role that
+  holds `admin.manage_config` at a level receives both new keys at that
+  same level, custom roles included, before the policies and functions
+  stop asking for `admin.manage_config`: nobody loses access, the
+  condition of decision 6. The policies of `workflow_definitions`,
+  `workflow_steps` and `workflow_step_participants` (the same expressions
+  as before, with the new key: view or edit to read, edit to write) and
+  `workflow_new_version()` and `workflow_publish()` ask
+  `admin.manage_workflows`; the company's rows of
+  `notification_preferences` (`user_id` NULL) ask
+  `admin.manage_notifications` (edit), the level they asked before, and a
+  person's own rows are theirs, as before. `admin.manage_config` keeps
+  «Límites de solicitudes» and «Configuración del sistema», with its
+  single level, edit. The migration ends with its proof: every live role
+  that held `admin.manage_config` at a level holds both new keys at it,
+  no policy or function of the workflow configuration or of the
+  notification defaults still asks `admin.manage_config`, and RBP's
+  safeguard 4 holds (those roles already held `admin_center.access`).
+  `createTenant` and `seed.sql` seed the new keys the same way. The view
+  level of `admin.manage_notifications` and its screen are PR 5g's.
+- `20261219000200_d66_workflow_object_types.sql`: the closed list of
+  object types that carry a workflow, D59's open decision.
+  `workflow_object_types` (one row per type, with its module) is global,
+  with ENABLE + FORCE RLS, SELECT for `authenticated`, `prisma_app` and
+  `service_role`, no write for any app role (only migrations and the
+  platform) and a RESTRICTIVE `USING (false)` DELETE policy. It starts with
+  the three EC types the app already names: `ec_job_information`,
+  `ec_compensation` and `ec_personal_information`. A type of D64's
+  `workflow_object_type_modules` must be in the list with the same module
+  (a composite foreign key); its columns carry a UNIQUE constraint, not a
+  plain index, because Prisma's `db pull` only accepts a foreign key whose
+  columns are declared unique (the pair is unique anyway: the type is the
+  key). A guard on `workflow_definitions` refuses a new definition, or a
+  change of type, with a type outside the list
+  (`workflow.object_type_not_listed`). The legacy rule: a stored type does
+  not change, so a type a workflow already has on a published or retired
+  version stays valid for its next versions (`workflow_new_version()`
+  copies it), and a workflow created before the list keeps working. The
+  platform's sessions (migrations, the seed, restores and the e2e setup)
+  are not guarded, as in D63's guards (`rbp_writer_is_platform`). The
+  editor's free text becomes a choice from the list, and the app's zod
+  enum is the same set (`workflow-object-types.test.ts` compares them).
+  The demo script (`scripts/demo-pasada.mjs`) uses types of the list.
+- `20261219000300_d66_event_reason_workflow.sql`: decision 11. An event
+  reason names the workflow that will approve the changes made with it, by
+  the workflow's code. `workflow_definitions.published_code` is a
+  generated column, the code while the version is published and NULL
+  otherwise, so `UNIQUE (tenant_id, published_code)` is the partial index
+  it replaces (one published version per code) and a key a foreign key can
+  reference. `event_reasons.workflow_code` is new and optional (empty: the
+  reason asks no approval), with a composite foreign key by tenant to that
+  key: the database refuses a code with no published version in the
+  reason's tenant, whoever writes (23503, reported on the field). The
+  foreign key is `DEFERRABLE INITIALLY IMMEDIATE`: every write is checked
+  at once, except inside `workflow_publish()`, which defers it across the
+  swap in which it retires the old version and publishes the new one, so a
+  new version keeps the reasons that name its code; retiring a published
+  version that reasons name, with no new one, is refused. `prisma_app`
+  writes the column by column grant, under the same policies as the
+  reason's other columns. The registry gains the data type `workflow`
+  (the value is a workflow's code, offered from the tenant's published
+  workflows) and the reason's field `workflow`, so «Gestionar datos», its
+  CSV and the transport package carry it like any other field.
+  `workflow_published_codes()` (SECURITY DEFINER, empty `search_path`,
+  executed only by `authenticated` and `prisma_app`) gives the tenant's
+  published workflows, code and name, to whoever holds the reasons' key
+  (`ec.manage_event_reasons`, view or edit), without reading the workflow
+  configuration, whose policies ask `admin.manage_workflows`; anyone else
+  gets no rows. Nothing reads the column to start a request yet: the
+  changes that wait for approval are PR 5h's (decision 12).
+- `20261219000400_d66_workflow_reassign_action.sql`: the value `reassign`
+  of `workflow_action_type`, in a migration of its own (a new enum value
+  cannot be used in the transaction that adds it).
+- `20261219000500_d66_workflow_reassign.sql`: the administrator
+  reassigns a stalled step. A step is stalled when its request is pending
+  and none of the step's live approvers can act
+  (`workflow_user_can_act()`: an ACTIVE person, not deleted or
+  anonymized, with an account; ON_LEAVE, INACTIVE and TERMINATED cannot,
+  so a person on leave stalls the steps that wait only on them). The
+  history's CHECKs on `workflow_actions` admit the new action: like a
+  delegation it names the person who approves now
+  (`delegate_to_user_id`), and unlike one it has no assignee, since the
+  administrator is not one of the step's approvers.
+  `workflow_stalled_requests()` (SECURITY DEFINER, empty `search_path`,
+  executed only by `authenticated` and `prisma_app`) lists the tenant's
+  stalled requests for whoever holds `admin.manage_workflows` (view or
+  edit), and nothing for anyone else, since `workflow_requests`' policies
+  show a request to its participants only. Each row carries the workflow,
+  the request's subject and initiator, whom the step waited on, since
+  when (the latest approver row of the step, or the request's last
+  change) and the step's place in the route: the number of live steps of
+  the version up to it (1, 2, …), as «Tomar acción» numbers them, not the
+  step's position (10, 20, …). A request whose module is off stays frozen
+  (D64): it is not listed and cannot be reassigned
+  (`workflow.module_inactive`). `workflow_reassign(request, person,
+  comment)` (SECURITY DEFINER, empty `search_path`, executed only by
+  `prisma_app`) checks the tenant, `admin.manage_workflows` (edit) and
+  `requesting_aal2()` itself, locks the request, and refuses a request
+  that is not pending (`workflow.invalid_state`) or no longer stalled
+  (`workflow.not_stalled`), and a person who cannot act or is the
+  request's subject, its initiator or the administrator
+  (`workflow.invalid_reassign`), the same rules as a delegation. In one
+  transaction it writes the history entry with the comment, releases
+  every live approver of the step (contributors and CC stay), names the
+  person as the step's approver, notifies them as a new approver
+  (`workflow.assigned`, email and push) and writes the audit entry
+  `WORKFLOW_STEP_REASSIGNED` as the administrator, with the step, the
+  person and how many approvers it released.
+
+**App:**
+
+- `/admin-center/workflows` and a version's page ask
+  `admin.manage_workflows` (view or edit) and their writes ask edit (with
+  view the editor is read-only); the hub, its search and ⌘K list the tool by that key, and «Avisos de la
+  empresa» by `admin.manage_notifications` (edit). The new workflow's
+  dialog chooses the object type from the closed list, by its name.
+- «Gestionar datos»: the event reason's «Workflow» field offers the
+  tenant's published workflows by name, and the record's page shows the
+  name and the code. zod checks the code's shape; the database checks that it is
+  published, and the refusal lands on the field. The CSV refuses a code
+  with no published version on its row and column, and imports nothing.
+- «Solicitudes detenidas» (`/admin-center/workflows/stalled`, linked from
+  Workflows): the stalled requests with view, and «Reasignar» on each one
+  with edit, in D43's Dialog: the person, found by name, and an optional
+  comment (up to 4,000 characters) that the request's participants read
+  in its history. The page is its own guard (a 404 without the key). The
+  Server Action `reassignWorkflowStep` runs `limitWrite()`, zod
+  `.strict()`, AAL2 and `can(admin.manage_workflows, edit)`, then the
+  function, with its history and audit entries, in one transaction as
+  `prisma_app`, and `safeError()` with the request id. Like the editor's
+  actions it renders nothing again: it answers with the stalled requests
+  as they are now, and if that read fails the list says it is stale. The
+  dialog opens on the person; once it closes, the focus goes to the
+  page's heading (the row is gone) and the toast says it is done.
+- The request's history says «Reasignó a …» with the person named.
+
+**Transport (D58):** a package whose event reason names a workflow with
+no published version in the target fails the simulation:
+`unpublishedWorkflows()` lists each such record, field and code under
+the target's session (`workflowGaps()` in `lib/mdf/portable.ts`);
+simulating and applying a package is Phase 12's. D58's refresh
+allow-list does not exist yet; its classification of the new columns,
+recorded here: `event_reasons.workflow_code` travels (configuration,
+keyed by the workflow's code); `workflow_definitions.published_code`
+never travels (generated from the target's own publication);
+`workflow_object_types` is a global registry and does not travel. The
+backup's restore (`scripts/restore-tenant.mjs`) inserts only stored
+columns, so a generated column no longer breaks it: the backup test
+carries a published workflow and a reason that names it, and without the
+fix fails with «cannot insert a non-DEFAULT value into column
+"published_code"».
+
+**Tests against the local database:** `workflow-keys.test.ts` (every
+role of every tenant: the database put back as it was before the
+migration, the migration's own backfill run, then every live role that
+held `admin.manage_config` holds both keys at the same levels and no
+other role holds them, and one member of each of those roles still reads
+the workflow configuration as `authenticated`; in the app, a custom role
+that held `admin.manage_config` still opens `/admin-center/workflows`, a
+version and «Avisos de la empresa» through `can()`, and a custom role
+without the key gets a 404 before and after); `workflow-object-types.test.ts`
+(the list equals the app's, its privileges and RLS, a definition only with
+a listed type, the legacy rule, the platform not guarded, the composite
+foreign key of D64's table); `event-reason-workflow.test.ts` (the
+generated key, the deferrable foreign key, its index and the column
+grants; a code unknown, a draft's, another tenant's or malformed refused
+and a published one kept; retiring without a new version refused;
+publishing a new version keeping the reasons; «Gestionar datos», its
+options and its CSV; `workflow_published_codes()`'s readers and grants;
+the transport's check before and after the target publishes);
+`workflow-reassign.test.ts` (the enum and the CHECKs; SECURITY DEFINER,
+the empty `search_path` and the grants; AAL1, the view level and an
+employee refused by the database; the list for view and edit, its
+exclusions (an active approver, a frozen module, another tenant), its
+values and the step's place, also on a second step; the page with view,
+edit and none; the action's refusals; a reassignment's approvers,
+released row, history, notices and audit entry; the person named seeing
+it and approving it to the next step; a second reassignment refused);
+the worker's `backup.test.ts`; `write-privileges.test.ts` (5a's test of
+`information_schema`, with no new exception for `authenticated` or
+`anon`), `workflow-config`, `workflow-model`, `rbp-permission-catalog`,
+`rbp-safeguards`, `create-tenant`, `notification-preferences`,
+`admin-tool-favorites` and the frozen-work tests updated for the new key
+and the list.
+
+**Unit and e2e:** `__tests__/workflows/config-schemas.test.ts` (the
+editor's zod with the list) and `rate-limit-coverage.test.ts` (the new
+write). `admin-workflows-stalled.spec.ts` runs with its own
+administrator (`adminDetenidas`, Patricia Castro, e13) in
+`E2E_SUITE_ADMINS`. The setup starts, as that administrator, a request
+about Andrea Silva (e21) whose only step is José Ramírez's (e22), who has
+no account: the setup links him for the moment `workflow_start()` names
+him and unlinks him in the same transaction, so the request is left as an
+approver who loses their account leaves it, and nobody ever sees him with
+one. The administrator reaches the list from Workflows, sees «Paso 1»
+and whom it waited on, and gives the step to Mónica Salazar (e25,
+`reasignada`, no other spec's account) with the keyboard; the row leaves
+the list and the focus lands on the heading (the e2e found that it did
+not: the focus moved while the modal still made the page inert). Mónica
+finds the request in her inbox with «Reasignó a Mónica Salazar», the
+comment and «Aprobar». axe runs on the page and on the dialog, with the
+screenshots at 360, 768 and 1280 px in light and dark; the employee is
+kept out. `e2e-suite-admins.test.ts` is stricter: a spec that opens
+`/admin-center/workflows/stalled` needs an administrator of its own, with
+a negative control. `admin-workflows.spec.ts` chooses the type from the
+list, and `workflows-fase.spec.ts` creates its workflow with a type of
+the list (`ec_compensation`), so «Tomar acción» names its group after
+the registry. The protected shell's hydration test
+(`shell-hydration.test.ts`) is unchanged.
+
+**Observations, out of this PR's scope:**
+
+- Nothing checks that a reason's workflow carries an object type that
+  fits the reason's events (a reason of JOB_CHANGE naming a workflow of
+  `ec_compensation`, say): the changes that wait for approval, which read
+  the column, are PR 5h's, and the check belongs there.
+- `admin.manage_notifications` has no screen of its own yet, and its view
+  level reads nothing: PR 5g.
+
 ## Known Risk — `users` and the Foundation Catalogs Writable by Any Member of the Tenant
 
 **Status:** resolved by Phase 11 PR 5a (2026-12-09; D66, «Implementation
