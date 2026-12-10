@@ -31,9 +31,11 @@ vi.mock("react", async () => {
 });
 
 import { can } from "@/lib/authz/can";
+import { userIdSchema } from "@/lib/authz/user-id";
 
-const USER_A = "user-a";
-const USER_B = "user-b";
+// uuid-shaped: can() takes only a UserId as the target.
+const USER_A = userIdSchema.parse("00000000-0000-4000-8000-00000000000a");
+const USER_B = userIdSchema.parse("00000000-0000-4000-8000-00000000000b");
 const ROLE_1 = "role-1";
 
 let queryCallIndex = 0;

@@ -679,6 +679,20 @@ jobs:
             exit 1
           fi
 
+      # The PR's web log after the e2e and its k6 passes (D36 saved it above)
+      # holds no 22P02, invalid input syntax for a uuid. /skills-hub passed
+      # "check-any" to can() as a user id, and only this log showed it.
+      - name: The web logged no invalid uuid (22P02)
+        run: |
+          set -euo pipefail
+          found="$(grep -c "22P02" "$RUNNER_TEMP/web-d36.log" || true)"
+          if [ "$found" != 0 ]; then
+            grep -m 5 "22P02" "$RUNNER_TEMP/web-d36.log" | cut -c1-400
+            echo "::error::the web logged 22P02 (invalid input syntax for a uuid) $found time(s) during the e2e or the k6 passes"
+            exit 1
+          fi
+          echo "no 22P02 in the web's $(wc -l < "$RUNNER_TEMP/web-d36.log") log lines"
+
       - name: Rollback drill (D24)
         run: |
           # A second local:up keeps the first images as :previous; rollback restarts them.

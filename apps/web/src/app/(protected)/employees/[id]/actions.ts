@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getClaims } from "@/lib/supabase/claims";
 import { writeAuditLog } from "@/lib/audit/log";
 import { can } from "@/lib/authz/can";
+import { userIdSchema } from "@/lib/authz/user-id";
 import { safeError } from "@/lib/errors/safe-error";
 import { isReferenceRefusal, mdfToday, validityEndsOnOrAfter } from "@/lib/mdf/current";
 import { limitRead, limitWrite } from "@/lib/rate-limit";
@@ -151,7 +152,7 @@ export type ActionOptions = {
 
 export type EcCurrentCodes = Partial<Record<"gender" | "maritalStatus" | "nationality" | "country" | "currency" | "payGroup", CurrentCode>>;
 
-const actionOptionsSchema = z.object({ employeeId: idSchema });
+const actionOptionsSchema = z.object({ employeeId: userIdSchema });
 
 /**
  * D45: the lists of the "Tomar Acción" dialog, read on the server under the
@@ -232,7 +233,7 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
 // ─── Job Change ────────────────────────────────────────────────────
 
 const jobChangeSchema = z.object({
-  userId: idSchema,
+  userId: userIdSchema,
   startDate: dateSchema,
   jobTitle: z.string().min(1, "Título de puesto requerido"),
   positionId: idSchema.optional(),
@@ -311,7 +312,7 @@ export async function createJobChange(
 // ─── Compensation Change ───────────────────────────────────────────
 
 const compensationSchema = z.object({
-  userId: idSchema,
+  userId: userIdSchema,
   startDate: dateSchema,
   baseSalary: z.number().positive("Salario debe ser positivo"),
   currency: picklistCode(),
@@ -388,7 +389,7 @@ export async function createCompensationChange(
 // schema validates all of it; its messages are shown next to each field.
 const personalForm = messages.personalInfoForm;
 const personalInfoSchema = z.object({
-  userId: idSchema,
+  userId: userIdSchema,
   startDate: dateSchema,
   firstName: z.string().min(1, personalForm.required),
   lastName: z.string().min(1, personalForm.required),

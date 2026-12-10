@@ -5,6 +5,7 @@ import { messages } from "@/lib/i18n/es-MX";
 import { createClient } from "@/lib/supabase/server";
 import { getClaims } from "@/lib/supabase/claims";
 import { can } from "@/lib/authz/can";
+import { userIdSchema } from "@/lib/authz/user-id";
 import { writeAuditLog } from "@/lib/audit/log";
 import { safeError } from "@/lib/errors/safe-error";
 import { limitWrite } from "@/lib/rate-limit";
@@ -27,7 +28,7 @@ const SelfAssessmentSchema = z.object({
 });
 
 const ManagerAssessmentSchema = z.object({
-  userId: z.guid(),
+  userId: userIdSchema,
   skillId: z.guid(),
   level: z.coerce.number().int().min(1).max(5),
 });

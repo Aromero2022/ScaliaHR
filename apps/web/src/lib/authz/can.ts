@@ -2,6 +2,7 @@ import { cache } from "react";
 import { Prisma, prisma } from "@/lib/db/tenant-client";
 import type { PrismaClient } from "@/lib/db/tenant-client";
 import { getClaims } from "@/lib/supabase/claims";
+import type { UserId } from "@/lib/authz/user-id";
 
 type RbpAction = "view" | "edit";
 
@@ -11,6 +12,7 @@ type CanResult = {
 };
 
 export type { RbpAction, CanResult };
+
 
 export const PERMISSION_MODULE_MAP: Record<string, string> = {
   ec: "is_ec_active",
@@ -183,7 +185,7 @@ export async function can(
   userId: string,
   permissionKey: string,
   action: RbpAction,
-  targetUserId?: string,
+  targetUserId?: UserId,
   fieldKey?: string,
 ): Promise<CanResult> {
   const claims = await getClaims();
@@ -206,6 +208,34 @@ export async function can(
     targetUserId,
     fieldKey,
   );
+}
+
+/**
+ * Whether the user holds the permission over someone other than themselves:
+ * through a grant whose population is not «self» (all, reports, department or
+ * a group). It does not ask whether that population has anyone in it today; the
+ * rows the page then reads still come through RLS, so an empty population shows
+ * an empty list. /skills-hub asks it to decide whether to show the team.
+ */
+export async function canAny(
+  userId: string,
+  permissionKey: string,
+  action: RbpAction,
+): Promise<CanResult> {
+  const claims = await getClaims();
+  if (!claims?.tenantId) {
+    return { allowed: false, reason: "no_tenant" };
+  }
+
+  const ctx = await loadPermissionContextCached(userId, claims.tenantId);
+  const own = evaluateFromContext(ctx, userId, permissionKey, action);
+  if (!own.allowed) return own;
+
+  const permittedRoleIds = new Set(
+    ctx.permissions.filter((p) => p.permission_key === permissionKey && p.action === action).map((p) => p.role_id),
+  );
+  const reachesOthers = ctx.grants.some((g) => permittedRoleIds.has(g.role_id) && g.target_population !== "self");
+  return reachesOthers ? { allowed: true } : { allowed: false, reason: "self_only" };
 }
 
 export async function canMany(

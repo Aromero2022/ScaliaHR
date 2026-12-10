@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld } from "./helpers/world";
+import { userIdSchema, type UserId } from "@/lib/authz/user-id";
 import { forceEcFlag, setModules } from "./helpers/modules";
 
 const env = integrationEnv();
@@ -28,10 +29,10 @@ const world = new TestWorld(env, db);
 
 interface FullTestTenant {
   id: string;
-  admin: { userId: string };
-  manager: { userId: string };
-  employee: { userId: string };
-  otherEmployee: { userId: string };
+  admin: { userId: UserId };
+  manager: { userId: UserId };
+  employee: { userId: UserId };
+  otherEmployee: { userId: UserId };
 }
 
 let tenant: FullTestTenant;
@@ -56,7 +57,7 @@ async function setupFullTenant(): Promise<FullTestTenant> {
 
   const mkUser = async (name: string, appRole: string) => {
     const { authId, email } = await world.createAuthUser();
-    const userId = randomUUID();
+    const userId = userIdSchema.parse(randomUUID());
     await db.query(
       `INSERT INTO public.users (id, tenant_id, auth_uid, email, first_name, last_name, status, hire_date, employee_id)
        VALUES ($1, $2, $3, $4, $5, 'Test', 'ACTIVE', NOW(), $6)`,

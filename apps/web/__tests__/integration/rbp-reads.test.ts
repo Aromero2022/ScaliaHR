@@ -4,6 +4,7 @@ import pg from "pg";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
 import { forceEcFlag, modulesFromFlags, setModules } from "./helpers/modules";
+import { userIdSchema } from "@/lib/authz/user-id";
 
 /**
  * D47 — what a person reads equals what can() allows. For every table the
@@ -53,7 +54,7 @@ const claimsOf = (token: string): Record<string, unknown> => JSON.parse(Buffer.f
 
 async function allows(account: Account, key: string, action: "view" | "edit", target?: string): Promise<boolean> {
   mockGetClaims.mockResolvedValue({ userId: account.user.authId, email: "", tenantId: account.tenantId, appRole: null, aal: "aal1" as const });
-  return (await can(account.user.userId, key, action, target)).allowed;
+  return (await can(account.user.userId, key, action, target === undefined ? undefined : userIdSchema.parse(target))).allowed;
 }
 
 /** Own rows, plus the targets can() allows for any of the keys. */
