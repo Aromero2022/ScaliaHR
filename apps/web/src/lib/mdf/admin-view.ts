@@ -136,32 +136,53 @@ export interface MdfRecordRead {
 /** The options of each reference field, by field code: every record of the referenced object, by name. */
 export type MdfReferenceOptions = Record<string, MdfOption[]>;
 
+/** D66 (PR 5f): a workflow a field may name: the tenant's published workflows, by name. */
+export interface MdfWorkflowOption {
+  code: string;
+  name: string;
+}
+
 export interface MdfFormRead {
   references: MdfReferenceOptions;
   /** The object's picklist fields' values, by picklist code (D65's form read). */
   picklists: FormPicklists;
   /** D66 (PR 5e): the object's published configuration: each field's label, visible, required and order. */
   config: ObjectConfig;
+  /** D66 (PR 5f): the tenant's published workflows, for a field of type workflow (empty when the object has none). */
+  workflows: MdfWorkflowOption[];
   error: string | null;
 }
 
-/** What a form of the object offers: the referenced objects' records and the picklists' values. */
+const workflowOptions = z.array(z.object({ code: z.string(), name: z.string() }).strict());
+
+/** The tenant's published workflows, read through workflow_published_codes() (the configuration's policies ask admin.manage_workflows). */
+async function loadPublishedWorkflows(): Promise<{ workflows: MdfWorkflowOption[]; error: string | null }> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("workflow_published_codes");
+  if (error) return { workflows: [], error: await queryErrorMessage("mdf.workflows", error, t.loadError) };
+  const parsed = workflowOptions.safeParse(data);
+  if (!parsed.success) return { workflows: [], error: await queryErrorMessage("mdf.workflows_shape", parsed.error, t.loadError) };
+  return { workflows: parsed.data, error: null };
+}
+
+/** What a form of the object offers: the referenced objects' records, the picklists' values and the published workflows. */
 export const loadMdfForm = cache(async (object: MdfObjectCode): Promise<MdfFormRead> => {
   const fields = mdfFields(object);
   const refs = fields.filter((f) => f.type === "object");
   const picklistCodes = [...new Set(fields.flatMap((f) => (f.type === "picklist" && f.picklist ? [f.picklist] : [])))];
-  const [lists, picklists, published] = await Promise.all([
+  const [lists, picklists, published, workflows] = await Promise.all([
     Promise.all(refs.map((f) => loadMdfList(refObject(f)))),
     picklistCodes.length > 0 ? getFormPicklists(picklistCodes) : Promise.resolve({ values: {} as FormPicklists, error: null }),
     loadPublishedConfig(object),
+    fields.some((f) => f.type === "workflow") ? loadPublishedWorkflows() : Promise.resolve({ workflows: [], error: null }),
   ]);
   const references: MdfReferenceOptions = {};
   refs.forEach((f, i) => {
     references[f.code] = (lists[i]?.records ?? []).map((r) => ({ code: r.code, name: r.labels["es-MX"], current: r.current }));
   });
   // Without the published configuration the forms would ask for less than the writes do: the page says it could not load.
-  const error = lists.find((l) => l.error)?.error ?? picklists.error ?? published.error ?? null;
-  return { references, picklists: picklists.values, config: published.config, error };
+  const error = lists.find((l) => l.error)?.error ?? picklists.error ?? published.error ?? workflows.error ?? null;
+  return { references, picklists: picklists.values, config: published.config, workflows: workflows.workflows, error };
 });
 
 /** One record by id, with its fields (references by code). */

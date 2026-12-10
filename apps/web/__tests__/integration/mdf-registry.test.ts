@@ -59,6 +59,8 @@ const SQL_TYPE: Record<string, string[]> = {
   picklist: ["text"],
   object: ["uuid"],
   translatable: ["text"],
+  // D66 (PR 5f): a workflow's code (event_reasons.workflow_code).
+  workflow: ["text"],
 };
 
 type Drift = string[];

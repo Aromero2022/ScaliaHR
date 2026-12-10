@@ -14,7 +14,7 @@ import {
   updateMdfRecordAction,
   type MdfActionResult,
 } from "@/app/(protected)/admin-center/manage-data/actions";
-import type { MdfOption, MdfRecordView, MdfReferenceOptions } from "@/lib/mdf/admin-view";
+import type { MdfOption, MdfRecordView, MdfReferenceOptions, MdfWorkflowOption } from "@/lib/mdf/admin-view";
 
 // D66 (Phase 11, PR 5b): the form of one record of «Gestionar datos», built
 // from the registry (one control per field, in its order), in the Dialog of
@@ -27,6 +27,8 @@ import type { MdfOption, MdfRecordView, MdfReferenceOptions } from "@/lib/mdf/ad
 // D66 (PR 5e): the fields follow the tenant's published configuration: its
 // order, its labels, its required; a hidden field is not in the form and is
 // sent as the record has it (the CSV still carries every column).
+// D66 (PR 5f): a workflow field offers the tenant's published workflows, by
+// name and code; the database refuses a code with no published version.
 
 const m = messages.mdf;
 const f = m.form;
@@ -35,11 +37,12 @@ export type MdfSaved = Extract<MdfActionResult, { success: true }>;
 
 type Failure = { error: string; field?: string };
 
-/** What the forms offer: the referenced objects' records, the picklists' values and the published configuration (loadMdfForm). */
+/** What the forms offer: the referenced objects' records, the picklists' values, the published configuration and workflows (loadMdfForm). */
 export interface MdfFormOptions {
   references: MdfReferenceOptions;
   picklists: FormPicklists;
   config: ObjectConfig;
+  workflows: readonly MdfWorkflowOption[];
 }
 
 /** The object's fields as its published configuration shows them: in its order, without the hidden ones. */
@@ -167,6 +170,20 @@ function FieldControl({
         {choicesOn(values, date, current, chosen).map((c) => (
           <option key={c.code} value={c.code}>
             {c.label}
+          </option>
+        ))}
+      </SelectField>
+    );
+  }
+  if (field.type === "workflow") {
+    // The saved code always has a published version (the foreign key); it is listed even if this read missed it.
+    const choices = saved && !options.workflows.some((w) => w.code === saved) ? [...options.workflows, { code: saved, name: saved }] : options.workflows;
+    return (
+      <SelectField name={name} label={label} hint={m.fieldHints.workflow} required={required} defaultValue={saved ?? ""} error={error}>
+        <option value="">{required ? f.chooseRequired : f.choose}</option>
+        {choices.map((w) => (
+          <option key={w.code} value={w.code}>
+            {`${w.name} (${w.code})`}
           </option>
         ))}
       </SelectField>

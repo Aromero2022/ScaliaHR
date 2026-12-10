@@ -344,7 +344,7 @@ export const messages = {
         location: "Ubicación",
         cost_center: "Centro de costos",
       },
-      event_reason: { event: "Evento" },
+      event_reason: { event: "Evento", workflow: "Workflow de aprobación" },
       job_family: {},
       job_role: { job_family: "Familia de puestos" },
       job_classification: { job_role: "Rol de puesto", pay_grade: "Grado salarial" },
@@ -389,6 +389,9 @@ export const messages = {
     fieldHints: {
       timezone: "Nombre IANA, por ejemplo America/Mexico_City.",
       rfc: "12 o 13 caracteres.",
+      // D66 (PR 5f, decision 11): nothing starts a request from it until the changes that wait for approval (PR 5h).
+      workflow:
+        "El workflow que aprobará los cambios con este motivo; vacío, no piden aprobación. Todavía no se aplica: llega con los cambios que esperan aprobación.",
     },
     page: {
       breadcrumb: "Ruta",
@@ -486,6 +489,7 @@ export const messages = {
       invalidStatus: "El estado es active o inactive.",
       duplicateInFile: (line: number) => `Este código ya viene en la línea ${line} del archivo.`,
       referenceUnknown: (code: string, object: string) => `No hay ${object.toLowerCase()} con el código ${code} (ni en el archivo).`,
+      workflowUnpublished: (code: string) => `No hay un workflow publicado con el código ${code} en esta empresa.`,
       inUse: "Algo vigente usa este registro: no se desactiva desde el CSV. Deja status en active y pon en effective_end la fecha en que termina su vigencia.",
       saveFailed: "No se pudo importar el archivo.",
       unconfirmed: "No pudimos confirmar si se importó el archivo. Recarga la página y revisa los registros antes de enviarlo de nuevo.",
@@ -526,6 +530,9 @@ export const messages = {
       "ec.event_in_use":
         "Un registro vigente usa este motivo y no admite ese evento: no se puede cambiar. Crea otro motivo con el evento nuevo.",
       "event_reason.event_required": "Un motivo activo necesita su evento. Edítalo, elige el evento y después actívalo.",
+      // D66 (PR 5f): the code is not a workflow's, or its workflow has no published version in the tenant (event_reasons_workflow_fkey).
+      workflowInvalid: "Elige un workflow de la lista.",
+      "event_reason.workflow_unpublished": "Ese workflow no tiene una versión publicada en esta empresa. Elige uno de la lista.",
     },
   },
   // D65 (PR 4b): the EC fields that read a picklist.

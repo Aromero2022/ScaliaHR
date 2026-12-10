@@ -32,6 +32,9 @@ export const storedCode = z
 
 export const newCode = z.string().regex(RECORD_CODE, { message: t.codeInvalid });
 
+/** A workflow's code, as workflow_definitions_code_check bounds it. */
+export const WORKFLOW_CODE = /^[a-z][a-z0-9_-]{1,62}$/;
+
 // A real calendar day: an engine may roll 2026-02-31 over to March 3 (V8 does) or refuse it, so the date must read back as itself.
 export const dateSchema = z
   .string()
@@ -61,7 +64,7 @@ function isIanaTimeZone(zone: string): boolean {
   }
 }
 
-/** One field's value: text as typed, a picklist value or a referenced record by its code; null when empty. */
+/** One field's value: text as typed, a picklist value, a referenced record or a workflow by its code; null when empty. */
 export function fieldSchema(field: MdfField): z.ZodType<string | null> {
   let value: z.ZodType<string>;
   switch (field.type) {
@@ -79,6 +82,10 @@ export function fieldSchema(field: MdfField): z.ZodType<string | null> {
     case "object":
       // The referenced record's code (D58: references travel by code); the server resolves it in the tenant.
       value = storedCode;
+      break;
+    case "workflow":
+      // D66 (PR 5f): a workflow's code; the database checks it has a published version in the tenant (event_reasons_workflow_fkey).
+      value = z.string().regex(WORKFLOW_CODE, { message: t.workflowInvalid });
       break;
   }
   const nullable = z.preprocess(emptyAsNull, value.nullable());

@@ -47,6 +47,24 @@ export function portableToCsvRow(record: PortableRecord): string[] {
   ];
 }
 
+/** D58 (PR 5f): a record of a package that names a workflow with no published version in the target. */
+export interface WorkflowGap {
+  object: MdfObjectCode;
+  code: string;
+  field: string;
+  workflow: string;
+}
+
+/** The package's records whose workflow fields name a code outside `published` (the target's published workflows). */
+export function workflowGaps(records: readonly PortableRecord[], published: ReadonlySet<string>): WorkflowGap[] {
+  return records.flatMap((record) =>
+    mdfFields(record.object).flatMap((field) => {
+      const workflow = field.type === "workflow" ? record.fields[field.code] : null;
+      return workflow && !published.has(workflow) ? [{ object: record.object, code: record.code, field: field.code, workflow }] : [];
+    }),
+  );
+}
+
 const fieldValue = z.string().min(1).max(300).nullable();
 
 function portableSchema(object: MdfObjectCode) {

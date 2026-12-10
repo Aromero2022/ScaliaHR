@@ -89,6 +89,17 @@ async function createFixture(f: Fixture) {
     "INSERT INTO public.audit_logs (tenant_id, user_id, action, entity) VALUES ($1, $2, 'FIXTURE', 'test')",
     [f.tenantId, f.userIds[0]],
   );
+  // D66 (PR 5f): a published workflow and a reason that names it. The restore leaves out the generated
+  // published_code (the database computes it again), and the reason's foreign key to it holds.
+  await admin.query(
+    `INSERT INTO public.workflow_definitions (tenant_id, code, name, object_type, status, published_at)
+     VALUES ($1, 'respaldo', 'Respaldo', 'ec_job_information', 'published', now())`,
+    [f.tenantId],
+  );
+  await admin.query(
+    "INSERT INTO public.event_reasons (tenant_id, code, name, event, workflow_code) VALUES ($1, 'R-RESPALDO', 'Respaldo', 'JOB_CHANGE', 'respaldo')",
+    [f.tenantId],
+  );
 }
 
 /** Every row of every table an export covers, scoped to one tenant, sorted. */

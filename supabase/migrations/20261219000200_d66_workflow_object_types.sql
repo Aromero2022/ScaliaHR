@@ -49,8 +49,11 @@ INSERT INTO public.workflow_object_types (object_type, module) VALUES
 ALTER TABLE public.workflow_object_type_modules
   ADD CONSTRAINT workflow_object_type_modules_listed_fkey
   FOREIGN KEY (object_type, module) REFERENCES public.workflow_object_types (object_type, module);
--- The primary key (object_type) does not cover the composite key (D25: every FK has its index).
-CREATE INDEX workflow_object_type_modules_listed_idx ON public.workflow_object_type_modules (object_type, module);
+-- The primary key (object_type) does not cover the composite key (D25: every FK has its index). A UNIQUE
+-- constraint and not a plain index: the pair is unique anyway (object_type is the key), and Prisma's db pull
+-- only accepts a foreign key that holds the table's key when its columns are declared unique.
+ALTER TABLE public.workflow_object_type_modules
+  ADD CONSTRAINT workflow_object_type_modules_listed_key UNIQUE (object_type, module);
 
 -- ─── 3. The guard ────────────────────────────────────────────────────────────
 CREATE FUNCTION public.workflow_definitions_object_type_guard()
