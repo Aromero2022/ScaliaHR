@@ -299,7 +299,7 @@ CREATE POLICY no_hard_delete_authenticated ON public.mdf_field_config
 -- never wait on each other in a cycle. expected_updated_at is the draft the
 -- administrator reviewed: any change since then refuses. A field the draft
 -- lacks (added to the registry after the draft was made) gets the registry's
--- defaults: its base rule, visible, its order, the platform's labels.
+-- defaults: its base rule, its base visibility, its order, the platform's labels.
 CREATE FUNCTION public.mdf_config_publish(p_version_id uuid, p_expected_updated_at timestamptz)
 RETURNS integer
 LANGUAGE plpgsql
@@ -353,7 +353,7 @@ BEGIN
   END IF;
 
   INSERT INTO public.mdf_field_config (tenant_id, version_id, object_code, field_code, required, visible, sort_order)
-  SELECT v_tenant, v_draft.id, f.object_code, f.field_code, f.base_required, true, f.sort_order
+  SELECT v_tenant, v_draft.id, f.object_code, f.field_code, f.base_required, f.base_visible, f.sort_order
   FROM public.mdf_fields f
   WHERE f.object_code = v_object
     AND NOT EXISTS (
