@@ -411,6 +411,12 @@ async function cleanupObjectConfig(db) {
   }
   const { rows: left } = await db.query(`SELECT count(*)::int AS n FROM public.mdf_config_versions WHERE ${mine}`, args);
   if (left[0].n > 0) throw new Error(`the «Configurar objetos» cleanup left ${left[0].n} version(s) behind`);
+  // The suite edits Ubicación, whose form other suites fill: no version of it may stay published, whoever published it.
+  const { rows: published } = await db.query(
+    "SELECT count(*)::int AS n FROM public.mdf_config_versions WHERE tenant_id = $1 AND object_code = 'location' AND status = 'published'",
+    [DEMO_TENANT],
+  );
+  if (published[0].n > 0) throw new Error(`a published configuration of Ubicación is left in the demo tenant (${published[0].n})`);
   return { configVersions: removed };
 }
 

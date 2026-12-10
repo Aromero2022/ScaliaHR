@@ -19,7 +19,8 @@ import {
 // D66 (Phase 11, PR 5e): one object's field configuration. The published
 // version is read-only; a change is made in the draft (one per object),
 // saved, then published or discarded, each asked in the Dialog of D43. With
-// the view level the page shows both and changes nothing. A save returns the
+// the view level the table shows the draft when there is one, else the
+// published version, and nothing changes. A save returns the
 // versions as saved, shown in place (no revalidation, rule of PR 103); the
 // database's guards decide (a field the platform requires stays required, a
 // required field is visible, a published version never changes).
@@ -42,6 +43,8 @@ interface Props {
   initial: ConfigEditorRead;
   /** admin.manage_object_config (edit): without it the page is read-only. */
   canEdit: boolean;
+  /** An EC element: its order does not change the dialogs of «Tomar acción». */
+  element: boolean;
 }
 
 /** What the form holds for one field: the labels as typed (empty is the platform's). */
@@ -72,9 +75,37 @@ function rowsOf(config: ObjectConfig, fields: ConfigEditorField[]): Record<strin
 }
 
 const STATUS_ID = "config-status";
+const ERROR_ID = "config-error";
 const CREATE_ID = "config-create-draft";
+const SAVE_ID = "config-save-draft";
+const LABEL_HINT_ID = "config-label-hint";
 
-export default function MdfConfigEditor({ object, objectName, fields, initial, canEdit }: Props) {
+/** The props of a field's controls, as the actions name them in `fields.<code>.<prop>`. */
+const PROPS = ["labelEs", "labelEn", "required", "visible", "sortOrder"] as const;
+type Prop = (typeof PROPS)[number];
+
+function isProp(value: string | undefined): value is Prop {
+  return (PROPS as readonly (string | undefined)[]).includes(value);
+}
+
+const controlId = (code: string, prop: Prop) => `cfg-${code}-${prop}`;
+
+function controlName(field: ConfigEditorField, prop: Prop): string {
+  switch (prop) {
+    case "labelEs":
+      return ed.labelEsFor(field.platformLabel);
+    case "labelEn":
+      return ed.labelEnFor(field.platformLabel);
+    case "required":
+      return ed.requiredFor(field.platformLabel);
+    case "visible":
+      return ed.visibleFor(field.platformLabel);
+    case "sortOrder":
+      return ed.orderFor(field.platformLabel);
+  }
+}
+
+export default function MdfConfigEditor({ object, objectName, fields, initial, canEdit, element }: Props) {
   const [read, setRead] = useState(initial);
   const [rows, setRows] = useState(() => (initial.draft ? rowsOf(initial.draft.config, fields) : {}));
   const [dirty, setDirty] = useState(false);
@@ -83,42 +114,68 @@ export default function MdfConfigEditor({ object, objectName, fields, initial, c
   const [notice, setNotice] = useState<string | null>(null);
   const [dialog, setDialog] = useState<"publish" | "discard" | null>(null);
   const statusRef = useRef<HTMLDivElement>(null);
-  const focusStatus = useRef(false);
+  /** The id of what takes the focus once a write is shown; null: it stays where it is. */
+  const focusTarget = useRef<string | null>(null);
 
-  // After a write the focus goes to the status the page announces, so a keyboard or screen reader user hears and starts from it.
+  // After a write the focus goes where the user goes on: back to «Guardar borrador» after a save, to the
+  // control the action refused, or to the status when the button pressed is gone (creating, publishing,
+  // discarding). The live regions announce the outcome wherever the focus is.
   useEffect(() => {
-    if (!focusStatus.current || dialog) return;
-    focusStatus.current = false;
-    statusRef.current?.focus();
-  }, [read, notice, error, dialog]);
+    const id = focusTarget.current;
+    if (id === null || dialog || busy) return;
+    focusTarget.current = null;
+    const target = document.getElementById(id);
+    target?.focus();
+    if (document.activeElement !== target) statusRef.current?.focus();
+  }, [read, notice, error, dialog, busy]);
 
-  function apply(result: ConfigActionResult): boolean {
+  /** The control a refusal names (`fields.<code>.<prop>`), if it is one of this object's. */
+  function refused(path: string | undefined): { id: string; name: string } | null {
+    const parts = path?.split(".") ?? [];
+    if (parts.length !== 3 || parts[0] !== "fields") return null;
+    const [, code, prop] = parts;
+    const field = fields.find((f) => f.code === code);
+    if (!field || !isProp(prop)) return null;
+    return { id: controlId(field.code, prop), name: controlName(field, prop) };
+  }
+
+  function apply(result: ConfigActionResult, after: string): boolean {
     if (!result.success) {
-      setError({ text: result.error, field: result.field });
+      const control = refused(result.field);
+      // The alert names the control, so the refusal is understood without looking for the field.
+      setError({ text: control ? `${control.name}: ${result.error}` : result.error, field: control ? result.field : undefined });
       setNotice(null);
-      focusStatus.current = true;
+      focusTarget.current = control?.id ?? after;
       return false;
     }
-    setRead(result.data.editor);
-    setRows(result.data.editor.draft ? rowsOf(result.data.editor.draft.config, fields) : {});
+    const { editor, message } = result.data;
+    if (editor.error) {
+      // The write went through but reading it back failed: the page keeps what it showed and says so;
+      // a further write on that stale copy is refused by the lock on updated_at until a reload.
+      setError({ text: editor.error });
+    } else {
+      setRead(editor);
+      setRows(editor.draft ? rowsOf(editor.draft.config, fields) : {});
+      setError(null);
+    }
     setDirty(false);
-    setError(result.data.editor.error ? { text: result.data.editor.error } : null);
-    setNotice(result.data.message);
-    focusStatus.current = true;
+    setNotice(message);
+    focusTarget.current = after;
     return true;
   }
 
-  async function run(call: () => Promise<ConfigActionResult>): Promise<boolean> {
+  /** Runs a write; `after` is the id of what takes the focus once it is shown. */
+  async function run(call: () => Promise<ConfigActionResult>, after: string): Promise<boolean> {
     if (busy) return false;
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      return apply(await call());
+      return apply(await call(), after);
     } catch {
       // The action did not answer (network, a new deployment): whether it saved is unknown.
       setError({ text: e.saveError });
-      focusStatus.current = true;
+      focusTarget.current = after;
       return false;
     } finally {
       setBusy(false);
@@ -151,6 +208,13 @@ export default function MdfConfigEditor({ object, objectName, fields, initial, c
     });
     setDirty(true);
     setNotice(null);
+    // Editing the field a refusal named clears that refusal.
+    setError((prev) => (prev?.field?.startsWith(`fields.${code}.`) ? null : prev));
+  }
+
+  /** The invalid state of one control: aria-invalid, and the alert as its description. */
+  function invalid(code: string, prop: Prop): { "aria-invalid"?: true; describedBy?: string } {
+    return error?.field === `fields.${code}.${prop}` ? { "aria-invalid": true, describedBy: ERROR_ID } : {};
   }
 
   const draft: ConfigVersionView | null = read.draft;
@@ -171,26 +235,42 @@ export default function MdfConfigEditor({ object, objectName, fields, initial, c
     {
       key: "labelEs",
       header: ed.columns.labelEs,
-      cell: (f) => (editable ? <LabelInput field={f} value={rows[f.code].labelEs} locale="es" onChange={(v) => update(f.code, { labelEs: v })} error={error} /> : labelOf(view(f), "es")),
+      cell: (f) =>
+        editable ? (
+          <LabelInput field={f} value={rows[f.code].labelEs} locale="es" busy={busy} invalid={invalid(f.code, "labelEs")} onChange={(v) => update(f.code, { labelEs: v })} />
+        ) : (
+          labelOf(view(f), "es")
+        ),
     },
     {
       key: "labelEn",
       header: ed.columns.labelEn,
-      cell: (f) => (editable ? <LabelInput field={f} value={rows[f.code].labelEn} locale="en" onChange={(v) => update(f.code, { labelEn: v })} error={error} /> : labelOf(view(f), "en")),
+      cell: (f) =>
+        editable ? (
+          <LabelInput field={f} value={rows[f.code].labelEn} locale="en" busy={busy} invalid={invalid(f.code, "labelEn")} onChange={(v) => update(f.code, { labelEn: v })} />
+        ) : (
+          labelOf(view(f), "en")
+        ),
     },
     {
       key: "required",
       header: ed.columns.required,
       cell: (f) =>
         editable ? (
-          <input
-            type="checkbox"
-            aria-label={ed.requiredFor(f.platformLabel)}
-            checked={rows[f.code].required}
-            disabled={f.baseRequired || busy}
-            onChange={(ev) => update(f.code, { required: ev.target.checked })}
-            className="size-5 accent-accent"
-          />
+          // The label around the box is the 44 px target (D19); the box keeps its own name.
+          <label className="inline-flex min-h-11 min-w-11 items-center justify-center">
+            <input
+              id={controlId(f.code, "required")}
+              type="checkbox"
+              aria-label={ed.requiredFor(f.platformLabel)}
+              aria-invalid={invalid(f.code, "required")["aria-invalid"]}
+              aria-describedby={invalid(f.code, "required").describedBy}
+              checked={rows[f.code].required}
+              disabled={f.baseRequired || busy}
+              onChange={(ev) => update(f.code, { required: ev.target.checked })}
+              className="size-5 accent-accent"
+            />
+          </label>
         ) : (
           yesNo(view(f)?.required ?? f.baseRequired)
         ),
@@ -200,15 +280,21 @@ export default function MdfConfigEditor({ object, objectName, fields, initial, c
       header: ed.columns.visible,
       cell: (f) =>
         editable ? (
-          <input
-            type="checkbox"
-            aria-label={ed.visibleFor(f.platformLabel)}
-            aria-describedby={rows[f.code].required ? "config-required-visible" : undefined}
-            checked={rows[f.code].visible}
-            disabled={rows[f.code].required || busy}
-            onChange={(ev) => update(f.code, { visible: ev.target.checked })}
-            className="size-5 accent-accent"
-          />
+          <label className="inline-flex min-h-11 min-w-11 items-center justify-center">
+            <input
+              id={controlId(f.code, "visible")}
+              type="checkbox"
+              aria-label={ed.visibleFor(f.platformLabel)}
+              aria-invalid={invalid(f.code, "visible")["aria-invalid"]}
+              aria-describedby={
+                [rows[f.code].required ? "config-required-visible" : null, invalid(f.code, "visible").describedBy].filter(Boolean).join(" ") || undefined
+              }
+              checked={rows[f.code].visible}
+              disabled={rows[f.code].required || busy}
+              onChange={(ev) => update(f.code, { visible: ev.target.checked })}
+              className="size-5 accent-accent"
+            />
+          </label>
         ) : (
           yesNo(view(f)?.visible ?? f.baseVisible)
         ),
@@ -219,20 +305,22 @@ export default function MdfConfigEditor({ object, objectName, fields, initial, c
       cell: (f) =>
         editable ? (
           <input
+            id={controlId(f.code, "sortOrder")}
             type="number"
             inputMode="numeric"
             min={1}
             max={10000}
             step={1}
             aria-label={ed.orderFor(f.platformLabel)}
-            aria-invalid={error?.field === `fields.${f.code}.sortOrder` ? true : undefined}
+            aria-invalid={invalid(f.code, "sortOrder")["aria-invalid"]}
+            aria-describedby={invalid(f.code, "sortOrder").describedBy}
             value={rows[f.code].sortOrder}
-            disabled={busy}
+            readOnly={busy}
             onChange={(ev) => update(f.code, { sortOrder: ev.target.value })}
             className="w-24 rounded-lg border border-control bg-surface-raised px-3 py-2 text-sm text-fg focus:border-focus focus:ring-1 focus:ring-focus focus:outline-none aria-invalid:border-danger"
           />
         ) : (
-          String(view(f)?.sortOrder ?? "")
+          orderOf(view(f))
         ),
     },
   ];
@@ -250,10 +338,15 @@ export default function MdfConfigEditor({ object, objectName, fields, initial, c
       <div ref={statusRef} id={STATUS_ID} tabIndex={-1} className="space-y-2 focus:outline-none">
         {/* The box's style is on a wrapper: a change of the region's own attributes is a change inside it, and the region would be said twice. */}
         <div className={error ? "rounded-lg border border-danger-line bg-danger-subtle px-4 py-2 text-sm text-danger-fg" : undefined}>
-          <div role="alert">{error?.text ?? null}</div>
+          {/* Not atomic: a message is added whole, and clearing one before the next write is not said as an empty announcement. */}
+          <div id={ERROR_ID} role="alert" aria-atomic="false">
+            {error?.text ?? null}
+          </div>
         </div>
         <div className={notice ? "rounded-lg border border-success-line bg-success-subtle px-4 py-2 text-sm text-success-fg" : undefined}>
-          <div role="status">{notice}</div>
+          <div role="status" aria-atomic="false">
+            {notice}
+          </div>
         </div>
       </div>
 
@@ -266,6 +359,8 @@ export default function MdfConfigEditor({ object, objectName, fields, initial, c
             <p>{draft ? ed.draftStatus(draft.version) : ed.noDraft}</p>
             <p id="config-required-visible">{ed.requiredIsVisible}</p>
             <p>{ed.hiddenNote}</p>
+            {editable && <p id={LABEL_HINT_ID}>{ed.platformLabelHint}</p>}
+            {element && <p>{ed.elementOrderNote}</p>}
           </div>
 
           <Table
@@ -279,23 +374,31 @@ export default function MdfConfigEditor({ object, objectName, fields, initial, c
           {canEdit && (
             <div className="flex flex-wrap gap-3">
               {draft === null ? (
-                <Button id={CREATE_ID} loading={busy} onClick={() => run(() => createConfigDraftAction({ object }))}>
+                <Button id={CREATE_ID} loading={busy} onClick={() => void run(() => createConfigDraftAction({ object }), STATUS_ID)}>
                   {ed.createDraft}
                 </Button>
               ) : (
                 <>
                   <Button
+                    id={SAVE_ID}
                     loading={busy && dialog === null}
                     disabled={busy}
-                    onClick={() => void run(() => saveConfigDraftAction({ object, versionId: draft.id, updatedAt: draft.updatedAt, fields: settings() }))}
+                    onClick={() =>
+                      void run(() => saveConfigDraftAction({ object, versionId: draft.id, updatedAt: draft.updatedAt, fields: settings() }), SAVE_ID)
+                    }
                   >
                     {ed.save}
                   </Button>
+                  {/* Unsaved changes: aria-disabled, not disabled, so the button is still reached and says why it waits. */}
                   <Button
                     variant="secondary"
-                    disabled={busy || dirty}
+                    disabled={busy}
+                    aria-disabled={dirty || undefined}
                     aria-describedby={dirty ? "config-unsaved" : undefined}
-                    onClick={() => setDialog("publish")}
+                    className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                    onClick={() => {
+                      if (!dirty) setDialog("publish");
+                    }}
                   >
                     {ed.publish}
                   </Button>
@@ -322,7 +425,7 @@ export default function MdfConfigEditor({ object, objectName, fields, initial, c
           onClose={() => setDialog(null)}
           onConfirm={async (kind) => {
             const ref = { object, versionId: draft.id, updatedAt: draft.updatedAt };
-            await run(() => (kind === "publish" ? publishConfigDraftAction(ref) : discardConfigDraftAction(ref)));
+            await run(() => (kind === "publish" ? publishConfigDraftAction(ref) : discardConfigDraftAction(ref)), STATUS_ID);
             setDialog(null);
           }}
         />
@@ -335,24 +438,29 @@ function LabelInput({
   field,
   value,
   locale,
+  busy,
+  invalid,
   onChange,
-  error,
 }: {
   field: ConfigEditorField;
   value: string;
   locale: "es" | "en";
+  /** A write is running: what it sends is already taken, so the text does not change under it. */
+  busy: boolean;
+  invalid: { "aria-invalid"?: true; describedBy?: string };
   onChange: (value: string) => void;
-  error: { text: string; field?: string } | null;
 }) {
-  const invalid = error?.field === `fields.${field.code}.${locale === "es" ? "labelEs" : "labelEn"}`;
   return (
     <input
+      id={controlId(field.code, locale === "es" ? "labelEs" : "labelEn")}
       type="text"
       maxLength={120}
       aria-label={locale === "es" ? ed.labelEsFor(field.platformLabel) : ed.labelEnFor(field.platformLabel)}
-      aria-invalid={invalid ? true : undefined}
+      aria-invalid={invalid["aria-invalid"]}
+      aria-describedby={[LABEL_HINT_ID, invalid.describedBy].filter(Boolean).join(" ")}
       placeholder={locale === "es" ? field.platformLabel : undefined}
       value={value}
+      readOnly={busy}
       onChange={(ev) => onChange(ev.target.value)}
       className="w-full min-w-40 rounded-lg border border-control bg-surface-raised px-3 py-2 text-sm text-fg placeholder:text-fg-subtle focus:border-focus focus:ring-1 focus:ring-focus focus:outline-none aria-invalid:border-danger"
     />
@@ -362,6 +470,11 @@ function LabelInput({
 function labelOf(setting: FieldSetting | undefined, locale: "es" | "en"): string {
   const label = locale === "es" ? setting?.labelEs : setting?.labelEn;
   return label ?? "—";
+}
+
+/** The order as the read-only table shows it: «—» when the platform's applies. */
+function orderOf(setting: FieldSetting | undefined): string {
+  return setting?.sortOrder ? String(setting.sortOrder) : "—";
 }
 
 function yesNo(value: boolean): string {

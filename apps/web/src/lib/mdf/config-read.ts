@@ -55,7 +55,7 @@ export const loadPublishedConfigs = cache(async (): Promise<PublishedConfigs> =>
     const supabase = await createClient();
     const { data, error } = await supabase.from("mdf_config_versions").select(VERSION_SELECT).eq("status", "published");
     if (error) throw error;
-    const rows = z.array(versionRow).parse(data ?? []);
+    const rows = z.array(versionRow).parse(data);
     const byObject = allBase();
     for (const row of rows) byObject[row.object_code] = configFrom(row.object_code, row.version, row.mdf_field_config);
     return { byObject, error: null };
@@ -109,7 +109,7 @@ export const loadConfigOverview = cache(async (): Promise<ConfigOverview> => {
       .in("status", ["draft", "published"])
       .is("deleted_at", null);
     if (error) throw error;
-    const rows = z.array(z.object({ object_code: z.enum(MDF_CONFIGURABLE_CODES), version: z.number().int(), status: z.enum(["draft", "published"]) })).parse(data ?? []);
+    const rows = z.array(z.object({ object_code: z.enum(MDF_CONFIGURABLE_CODES), version: z.number().int(), status: z.enum(["draft", "published"]) })).parse(data);
     for (const row of rows) {
       const entry = empty[row.object_code];
       empty[row.object_code] = row.status === "draft" ? { ...entry, draft: row.version } : { ...entry, published: row.version };
@@ -138,7 +138,7 @@ export const loadConfigEditor = cache(async (object: MdfConfigurableCode): Promi
       .in("status", ["draft", "published"])
       .is("deleted_at", null);
     if (error) throw error;
-    const rows = z.array(versionRow).parse(data ?? []);
+    const rows = z.array(versionRow).parse(data);
     const published = rows.find((r) => r.status === "published");
     const draft = rows.find((r) => r.status === "draft");
     return { published: published ? versionView(published) : null, draft: draft ? versionView(draft) : null, error: null };

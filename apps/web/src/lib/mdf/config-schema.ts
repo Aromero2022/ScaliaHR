@@ -32,7 +32,8 @@ const label = z
   .transform((value) => (value === "" ? null : value))
   .nullable();
 
-const setting = z
+// Annotated: zod's output of a field's setting is FieldSetting, checked by the compiler.
+const setting: z.ZodType<FieldSetting> = z
   .object({
     required: z.boolean(),
     visible: z.boolean(),
@@ -79,11 +80,23 @@ function draftSchema(object: MdfConfigurableCode) {
     });
 }
 
-const [first, ...rest] = MDF_CONFIGURABLE_CODES.map(draftSchema);
-export const SaveConfigDraft = z.discriminatedUnion("object", [first!, ...rest]) as unknown as z.ZodType<SaveConfigDraftInput>;
+const [firstCode, ...restCodes] = MDF_CONFIGURABLE_CODES;
+// Annotated, not cast: each object's draft is a SaveConfigDraftInput, checked by the compiler.
+export const SaveConfigDraft: z.ZodType<SaveConfigDraftInput> = z.discriminatedUnion("object", [
+  draftSchema(firstCode),
+  ...restCodes.map(draftSchema),
+]);
 
 // zod's own messages (English) for a wrong type, an unknown key or object: the screen never sends those.
-const GENERIC_ISSUES = new Set(["invalid_type", "unrecognized_keys", "invalid_union", "invalid_value", "invalid_key", "invalid_element"]);
+const GENERIC_ISSUES = new Set([
+  "invalid_type",
+  "unrecognized_keys",
+  "invalid_union",
+  "invalid_value",
+  "invalid_key",
+  "invalid_element",
+  "invalid_format",
+]);
 
 /** The first input error and where it belongs («fields.<code>.<setting>»; none: the form). */
 export function configInputError(error: z.ZodError): { error: string; field?: string } {

@@ -17,7 +17,7 @@ export const MDF_OBJECTS = [
   { code: "ec_personal_information", kind: "element", table: "ec_personal_information", labelsTable: null, codeColumn: null, nameColumn: null, module: "ec", rbpKey: null, rbpAction: null, effectiveDating: null, transportable: false, labelKey: "ec_personal_information", sortOrder: 130 },
 ] as const;
 
-/** The fields of each object: every column of its table outside the contract (D66). */
+/** The fields of each object: every column of its table outside the contract (D66), and for an EC element outside its platform columns too (PR 5e). */
 export const MDF_FIELDS = [
   { object: "business_unit", code: "legal_entity", column: "legal_entity_id", type: "object", baseRequired: true, updatable: true, sensitive: false, picklist: null, refObject: "legal_entity", minLength: null, maxLength: null, textFormat: null, sortOrder: 10, codeReference: false, legacyPicklist: null, baseVisible: true },
   { object: "department", code: "parent", column: "parent_id", type: "object", baseRequired: false, updatable: true, sensitive: false, picklist: null, refObject: "department", minLength: null, maxLength: null, textFormat: null, sortOrder: 10, codeReference: false, legacyPicklist: null, baseVisible: true },

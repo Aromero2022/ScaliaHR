@@ -259,6 +259,7 @@ export const messages = {
       visibleFor: (field: string) => `${field} es visible`,
       orderFor: (field: string) => `Orden de ${field}`,
       platformLabelHint: "Vacía, se usa la etiqueta de la plataforma.",
+      elementOrderNote: "El orden no cambia los diálogos de Tomar acción: mantienen el suyo.",
       baseRequired: "La plataforma lo requiere.",
       requiredIsVisible: "Un campo requerido es visible.",
       yes: "Sí",

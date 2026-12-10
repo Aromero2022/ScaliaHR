@@ -13098,8 +13098,8 @@ by zod and by the database.
   snapshot, and publishing fills a field a later migration added with the
   registry's defaults). ENABLE + FORCE RLS on both. A published or retired
   version and its labels are read by every member of the tenant (the
-  forms need them), a draft only with the key (view or edit); `anon` and
-  `authenticated` hold SELECT only; `prisma_app` writes a draft by column
+  forms need them), a draft only with the key (view or edit);
+  `authenticated` holds SELECT only and `anon` nothing; `prisma_app` writes a draft by column
   list with the key (edit) and AAL2, never a version number, a status or
   a stamp; a RESTRICTIVE `USING (false)` DELETE policy for every writer.
   The guards: a published or retired version never changes, for every
@@ -13121,8 +13121,9 @@ by zod and by the database.
 - `20261218000400_d66_mdf_required_fields.sql`:
   `mdf_required_fields_check()` (SECURITY DEFINER, empty `search_path`),
   BEFORE INSERT OR UPDATE on every foundation table and EC element,
-  attached by a loop over the registry, so a new object gets it with its
-  registry row. It reads the tenant's published version (the
+  attached by a loop over the registry when the migration runs: an
+  object a later migration adds needs that migration to attach it, and
+  `mdf-config.test.ts` fails until it does. It reads the tenant's published version (the
   configuration is not effective dated, decision 5: a back-dated record
   and the import are checked against the version published when they are
   saved) and checks only the fields the tenant made required (required
@@ -13134,7 +13135,12 @@ by zod and by the database.
   is stricter: its forms ask for the field on every save). The platform
   writer is not checked, and a row of another tenant is left to RLS
   (42501), so the check never answers first with what another tenant's
-  configuration says. Refusal: 23514 `mdf.field_required`, DETAIL the
+  configuration says. The right to erasure comes first:
+  `anonymize_user()` (an ARCO cancellation) marks the person anonymized
+  in `users` before it clears their personal record, so an UPDATE of an
+  anonymized person's EC record is not checked; only the platform and
+  SECURITY DEFINER functions write that mark (PR 5a), so no session can
+  use it to skip the check, and a test proves both. Refusal: 23514 `mdf.field_required`, DETAIL the
   field codes, HINT the object.
 
 **App:**
@@ -13146,10 +13152,13 @@ by zod and by the database.
   object's editor (`/admin-center/configure-objects/[object]`, the object
   checked against the registry, a 404 otherwise), with the published
   version read-only and the draft's labels per locale, required, visible
-  and order, on D43's components. Create, save, publish (off while the
-  draft has unsaved changes, and it says why) and discard, the last two
-  asked in D43's Dialog; after each write the focus goes to the status,
-  whose live region says what happened. Each page is its own guard (the
+  and order, on D43's components. Create, save, publish (aria-disabled
+  while the draft has unsaved changes: still reached, and it says why)
+  and discard, the last two asked in D43's Dialog. After a save the focus
+  returns to «Guardar borrador»; after a refusal it goes to the control
+  the refusal names (the alert says its name and describes the control);
+  after creating, publishing or discarding, to the status. The live
+  regions say what happened, once. Each page is its own guard (the
   key at view or edit, a 404 otherwise) and reads behind `limitRead()`.
   Four Server Actions (`createConfigDraftAction`,
   `saveConfigDraftAction`, `discardConfigDraftAction` and
@@ -13173,7 +13182,7 @@ by zod and by the database.
   back-dated records included) and in the database; labels and visible
   apply in the dialogs; their order does not change (the user's answer of
   2026-12-10). A hidden field sends nothing, so the record in force keeps
-  its value; a personal field the platform hides (date of birth, CURP,
+  its value, and its value is not sent to the browser either; a personal field the platform hides (date of birth, CURP,
   RFC, second address line) gets its input when the tenant makes it
   visible. If the published configuration cannot be read, the action
   saves nothing and says so. Visible is display, not security: a hidden

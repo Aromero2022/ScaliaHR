@@ -5,7 +5,7 @@ import MdfConfigEditor, { type ConfigEditorField } from "@/components/mdf-config
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { can } from "@/lib/authz/can";
 import { messages } from "@/lib/i18n/es-MX";
-import { configurableFields, isConfigurableCode } from "@/lib/mdf/config";
+import { configurableFields, configurableObject, isConfigurableCode } from "@/lib/mdf/config";
 import { loadConfigEditor, type ConfigEditorRead } from "@/lib/mdf/config-read";
 import { mdfFieldLabel, mdfObjectName } from "@/lib/mdf/labels";
 import { limitRead } from "@/lib/rate-limit";
@@ -57,7 +57,14 @@ export default async function ConfigureObjectPage({ params }: { params: Promise<
         </nav>
         <h1 className="mt-2 text-2xl font-bold text-fg">{p.editor.heading(name)}</h1>
       </div>
-      <MdfConfigEditor object={object} objectName={name} fields={fields} initial={read} canEdit={edit.allowed} />
+      <MdfConfigEditor
+        object={object}
+        objectName={name}
+        fields={fields}
+        initial={read}
+        canEdit={edit.allowed}
+        element={configurableObject(object).kind === "element"}
+      />
     </div>
   );
 }

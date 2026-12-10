@@ -181,7 +181,7 @@ function settingChanges(before: StoredSetting | undefined, after: FieldSetting):
   return changes;
 }
 
-/** Saves every field of the draft; nothing is written, or audited, when nothing changes. */
+/** Saves the draft's fields that changed; nothing is written, or audited, when none did. */
 export function saveConfigDraft(scope: MdfScope, input: SaveConfigDraftInput): Promise<ConfigResult<{ changed: boolean }>> {
   return write("mdf.config.save_draft", scope, async (tx) => {
     const draft = await lockedDraft(tx, scope, input);

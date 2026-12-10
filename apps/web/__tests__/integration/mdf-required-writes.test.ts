@@ -261,6 +261,20 @@ describe("the EC changes with fields the published configuration requires (D66, 
     expect(await ec.createPersonalInfoChange({ ...personal, taxId: "LOAA800101AB1" })).toMatchObject({ success: true });
   });
 
+  // The dialog does not show a hidden field and sends nothing for it, so its value is not sent to the browser.
+  it("the dialog's current values leave out what the configuration hides, and carry what it shows", async () => {
+    await db.query(
+      "UPDATE public.ec_personal_information SET date_of_birth = DATE '1980-01-01', national_id = 'PEPL800101HDFRRS09' WHERE user_id = $1 AND end_date IS NULL",
+      [employee.userId],
+    );
+    signIn(a, a.admin);
+    const options = await ec.loadActionOptions({ employeeId: employee.userId });
+    if (!options.success) throw new Error(options.error);
+    expect(options.data.currentPersonal).toMatchObject({ firstName: "Ana", lastName: "López", taxId: "LOAA800101AB1", country: "MX" });
+    expect(options.data.currentPersonal?.dateOfBirth).toBeUndefined();
+    expect(options.data.currentPersonal?.nationalId).toBeUndefined();
+  });
+
   it("another tenant's pay changes are not affected", async () => {
     const other = await world.addMember(b.id, "employee");
     signIn(b, b.admin);

@@ -133,13 +133,34 @@ test.describe.serial("Configurar objetos (D66, PR 5e)", () => {
       await expect(main(page).getByRole("checkbox", { name: "Ciudad es visible" })).toBeDisabled();
       // A field the platform requires stays required: its box is off.
       await expect(main(page).getByRole("checkbox", { name: "País es requerido" })).toBeDisabled();
-      // Publishing waits for the save, and says why.
+      // Publishing waits for the save, and says why: the button is still reached, and pressing it opens nothing.
       const publishButton = main(page).getByRole("button", { name: "Publicar", exact: true });
-      await expect(publishButton).toBeDisabled();
+      await expect(publishButton).toHaveAttribute("aria-disabled", "true");
       await expect(publishButton).toHaveAccessibleDescription("Guarda el borrador antes de publicarlo.");
+      await publishButton.focus();
+      await expect(publishButton).toBeFocused();
+      await publishButton.press("Enter");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
       await expectNoWcagViolations(page, "configurar objetos: borrador con cambios");
+
+      // A refused value: the alert names the control, which takes the focus and is described by it; editing it clears the refusal.
+      const order = main(page).getByRole("spinbutton", { name: "Orden de Ciudad", exact: true });
+      const cityOrder = await order.inputValue();
+      await order.fill("0");
+      await press(main(page), "button", "Guardar borrador");
+      const refusal = "Orden de Ciudad: El orden es un número entero de 1 a 10000.";
+      await expect(main(page).getByRole("alert")).toHaveText(refusal, { timeout: 15_000 });
+      await expect(order).toBeFocused();
+      await expect(order).toHaveAttribute("aria-invalid", "true");
+      await expect(order).toHaveAccessibleDescription(refusal);
+      await order.fill(cityOrder);
+      await expect(order).not.toHaveAttribute("aria-invalid");
+      await expect(main(page).getByRole("alert")).toHaveText("");
+
+      // A save keeps the focus on «Guardar borrador».
       await save(page);
-      await expect(publishButton).toBeEnabled();
+      await expect(main(page).getByRole("button", { name: "Guardar borrador", exact: true })).toBeFocused();
+      await expect(publishButton).not.toHaveAttribute("aria-disabled");
 
       await press(main(page), "button", "Publicar");
       const publishDialog = page.getByRole("dialog", { name: "Publicar la configuración de Ubicación" });

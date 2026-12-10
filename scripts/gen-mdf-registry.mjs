@@ -81,7 +81,7 @@ export const MDF_OBJECTS = [
 ${registry.objects.map((o) => `  ${literal(o)},`).join("\n")}
 ] as const;
 
-/** The fields of each object: every column of its table outside the contract (D66). */
+/** The fields of each object: every column of its table outside the contract (D66), and for an EC element outside its platform columns too (PR 5e). */
 export const MDF_FIELDS = [
 ${registry.fields.map((f) => `  ${literal(f)},`).join("\n")}
 ] as const;

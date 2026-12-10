@@ -40,8 +40,8 @@
 --    end compares them with the 13 rows of 20261216000400 and fails on any
 --    difference. It becomes STABLE (it reads tables); no caller is IMMUTABLE,
 --    and none is used in an index, a CHECK or a generated column. Only
---    SECURITY DEFINER functions and migrations call it (no role holds
---    EXECUTE), so FORCE RLS on the registry still returns its rows.
+--    SECURITY DEFINER functions and migrations call it (EXECUTE is its
+--    owner's alone), so FORCE RLS on the registry still returns its rows.
 --
 -- A tenant may point a picklist field at one of its own picklists only where
 -- the platform marks the field rebindable (section (d)); no field is, so the

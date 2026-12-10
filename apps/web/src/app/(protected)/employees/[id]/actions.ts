@@ -20,7 +20,7 @@ import { EC_EVENTS, eventFitsForm, type EventReasonForm } from "@/lib/event-reas
 import { getOfferedEventReasons } from "@/lib/event-reasons/read";
 import type { PersonalInfoValues } from "@/components/personal-info-steps";
 import { buildEffectiveRecord, fieldsNotPermittedMessage, refusedColumns, startsBeforeARecord, type EcChanges, type EcColumn, type EcTable } from "@/lib/ec/effective-record";
-import { ecFormKey, type EcElementCode, type EcFormConfigs } from "@/lib/ec/form-config";
+import { ecFieldView, ecFormKey, type EcElementCode, type EcFormConfigs } from "@/lib/ec/form-config";
 import { configLabel, configurableFields } from "@/lib/mdf/config";
 import { loadPublishedConfigs } from "@/lib/mdf/config-read";
 import { requiredFieldsSchema } from "@/lib/mdf/config-schema";
@@ -90,8 +90,11 @@ async function requiredIssues(element: EcElementCode, event: string, data: Recor
  * published after the action checked, or a forged call. The first field, as
  * its dialog key with its text; null for any other error.
  */
-async function refusedRequired(element: EcElementCode, error: { message?: string; details?: string | null }): Promise<{ key: string; message: string } | null> {
-  if (error.message !== "mdf.field_required") return null;
+async function refusedRequired(
+  element: EcElementCode,
+  error: { code?: string; message?: string; details?: string | null },
+): Promise<{ key: string; message: string } | null> {
+  if (error.code !== "23514" || error.message !== "mdf.field_required") return null;
   const code = error.details?.split(",")[0]?.trim() ?? "";
   const { byObject } = await loadPublishedConfigs();
   return { key: ecFormKey(element, code) ?? "", message: messages.mdfConfig.fieldRequired(configLabel(byObject[element], code, mdfFieldLabel(element, code))) };
@@ -283,11 +286,17 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
   const co = (column: BoundColumn<"ec_compensation">) => picklistOf("ec_compensation", column);
   const personal = personalRes.data;
   const comp = compRes.data;
+  // D66 (PR 5e): a personal field the published configuration hides is not in the dialog, which sends
+  // nothing for it (the record keeps its value), so its value does not go to the browser either.
+  const personalShown = (field: string) => ecFieldView(configs.byObject.ec_personal_information, field).visible;
   const current: EcCurrentCodes = {
-    gender: code(pi("gender"), personal?.gender),
-    maritalStatus: code(pi("marital_status"), personal?.marital_status),
-    nationality: personal?.nationality ? { code: personal.nationality, label: nationalityLabel(label, personal.nationality) } : undefined,
-    country: code(pi("country"), personal?.country),
+    gender: personalShown("gender") ? code(pi("gender"), personal?.gender) : undefined,
+    maritalStatus: personalShown("marital_status") ? code(pi("marital_status"), personal?.marital_status) : undefined,
+    nationality:
+      personalShown("nationality") && personal?.nationality
+        ? { code: personal.nationality, label: nationalityLabel(label, personal.nationality) }
+        : undefined,
+    country: personalShown("country") ? code(pi("country"), personal?.country) : undefined,
     currency: code(co("currency"), comp?.currency),
     payGroup: code(co("pay_group"), comp?.pay_group),
   };
@@ -327,6 +336,7 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
   keep(locations, job?.location_id);
 
   const text = (value: string | null | undefined) => value ?? undefined;
+  const shown = (field: string, value: string | null | undefined) => (personalShown(field) ? text(value) : undefined);
   return {
     success: true,
     data: {
@@ -353,20 +363,20 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
         ? {
             firstName: personal.first_name,
             lastName: personal.last_name,
-            middleName: text(personal.middle_name),
-            dateOfBirth: text(personal.date_of_birth),
-            nationalId: text(personal.national_id),
-            taxId: text(personal.tax_id),
-            phone: text(personal.phone),
-            personalEmail: text(personal.personal_email),
-            addressLine1: text(personal.address_line1),
-            addressLine2: text(personal.address_line2),
-            city: text(personal.city),
-            state: text(personal.state),
-            postalCode: text(personal.postal_code),
-            country: text(personal.country),
-            emergencyContactName: text(personal.emergency_contact_name),
-            emergencyContactPhone: text(personal.emergency_contact_phone),
+            middleName: shown("middle_name", personal.middle_name),
+            dateOfBirth: shown("date_of_birth", personal.date_of_birth),
+            nationalId: shown("national_id", personal.national_id),
+            taxId: shown("tax_id", personal.tax_id),
+            phone: shown("phone", personal.phone),
+            personalEmail: shown("personal_email", personal.personal_email),
+            addressLine1: shown("address_line1", personal.address_line1),
+            addressLine2: shown("address_line2", personal.address_line2),
+            city: shown("city", personal.city),
+            state: shown("state", personal.state),
+            postalCode: shown("postal_code", personal.postal_code),
+            country: shown("country", personal.country),
+            emergencyContactName: shown("emergency_contact_name", personal.emergency_contact_name),
+            emergencyContactPhone: shown("emergency_contact_phone", personal.emergency_contact_phone),
           }
         : null,
       configs: {
