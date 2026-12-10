@@ -6,8 +6,8 @@ import { afterEach, describe, expect, it } from "vitest";
 
 // The docker job's step that fails when the PR's web logged 22P02 (invalid
 // input syntax for a uuid) during the e2e or the k6 passes: /skills-hub passed
-// "check-any" to can() as a user id, and only that log showed it. The step
-// runs here, as ci.yml writes it, on a log with and without the error.
+// "check-any" to can() as the target user id, and the page still rendered.
+// The step runs here, as ci.yml writes it, on a log with and without the error.
 
 const CI = readFileSync(path.resolve(__dirname, "../../../../.github/workflows/ci.yml"), "utf8");
 const STEP = "The web logged no invalid uuid (22P02)";
@@ -51,11 +51,27 @@ function run(log: string) {
   return spawnSync("bash", ["-c", runBlock(step)], { encoding: "utf8", env: { ...process.env, RUNNER_TEMP: dir } });
 }
 
+// The two lines the web wrote in CI (job 6300394 of the #126) for one request
+// to /skills-hub: Prisma's own line on stderr and the request.error event. The
+// stack and the ids are shortened.
+const PRISMA_LINE = 'Raw query failed. Code: `22P02`. Message: `ERROR: invalid input syntax for type uuid: "check-any"`';
 const ERROR_LINE = JSON.stringify({
+  time: "2026-12-10T01:38:31.150Z",
   level: "error",
-  event: "authz.can_failed",
-  pid: 41,
-  message: 'Raw query failed. Code: `22P02`. Message: `invalid input syntax for type uuid: "check-any"`',
+  event: "request.error",
+  pid: 14,
+  requestId: "420346a6-0000-4000-8000-000000000000",
+  method: "GET",
+  path: "/skills-hub",
+  routeType: "render",
+  routePath: "/skills-hub",
+  error: {
+    name: "PrismaClientKnownRequestError",
+    message:
+      '\nInvalid `prisma.$queryRaw()` invocation:\n\n\nRaw query failed. Code: `22P02`. Message: `ERROR: invalid input syntax for type uuid: "check-any"`',
+    code: "P2010",
+    digest: "2856166269",
+  },
 });
 const OK_LINE = JSON.stringify({ level: "info", event: "request.done", pid: 41, path: "/skills-hub", status: 200 });
 
@@ -69,10 +85,11 @@ describe("the docker job checks the web's log for 22P02", () => {
   });
 
   it("fails, with an annotation and the lines, when the web logged 22P02", () => {
-    const result = run(`${OK_LINE}\n${ERROR_LINE}\n${OK_LINE}\n`);
+    const result = run(`${OK_LINE}\n${PRISMA_LINE}\n${ERROR_LINE}\n${OK_LINE}\n`);
     expect(result.status).toBe(1);
-    expect(result.stdout).toContain('invalid input syntax for type uuid: \\"check-any\\"');
-    expect(result.stdout).toContain("::error::the web logged 22P02 (invalid input syntax for a uuid) 1 time(s)");
+    expect(result.stdout).toContain(PRISMA_LINE);
+    expect(result.stdout).toContain('"event":"request.error"');
+    expect(result.stdout).toContain("::error::the web logged 22P02 (invalid input syntax for a uuid) 2 time(s)");
   });
 
   it("passes on a log without it", () => {
@@ -86,6 +103,13 @@ describe("the docker job checks the web's log for 22P02", () => {
     dirs.push(dir);
     const step = dockerSteps().find((s) => stepName(s) === STEP) as string;
     const result = spawnSync("bash", ["-c", runBlock(step)], { encoding: "utf8", env: { ...process.env, RUNNER_TEMP: dir } });
-    expect(result.status).not.toBe(0);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain("::error::the web's log from the D36 step is missing or empty");
+  });
+
+  it("fails when the log is empty", () => {
+    const result = run("");
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain("::error::the web's log from the D36 step is missing or empty");
   });
 });

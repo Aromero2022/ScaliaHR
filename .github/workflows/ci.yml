@@ -681,10 +681,14 @@ jobs:
 
       # The PR's web log after the e2e and its k6 passes (D36 saved it above)
       # holds no 22P02, invalid input syntax for a uuid. /skills-hub passed
-      # "check-any" to can() as a user id, and only this log showed it.
+      # "check-any" to can() as the target user id, and the page still rendered.
       - name: The web logged no invalid uuid (22P02)
         run: |
           set -euo pipefail
+          if [ ! -s "$RUNNER_TEMP/web-d36.log" ]; then
+            echo "::error::the web's log from the D36 step is missing or empty"
+            exit 1
+          fi
           found="$(grep -c "22P02" "$RUNNER_TEMP/web-d36.log" || true)"
           if [ "$found" != 0 ]; then
             grep -m 5 "22P02" "$RUNNER_TEMP/web-d36.log" | cut -c1-400

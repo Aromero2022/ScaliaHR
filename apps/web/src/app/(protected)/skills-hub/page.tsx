@@ -83,6 +83,8 @@ export default async function SkillsHubPage() {
   }
 
   // The team shows when the permission reaches beyond the person (see canAny).
+  // The list itself is the direct reports (get_direct_reports), so a grant over
+  // a department or the whole company can still show an empty team.
   const canViewTeam = await canAny(bizUser.id, "tih.employee_skills", "view");
   const isManager = canViewTeam.allowed;
 

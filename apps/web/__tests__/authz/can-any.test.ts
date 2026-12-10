@@ -22,9 +22,12 @@ import { can, canAny } from "@/lib/authz/can";
 import { toUserId, userIdSchema } from "@/lib/authz/user-id";
 
 const USER = "00000000-0000-4000-8000-00000000000a";
+const OTHER = "00000000-0000-4000-8000-00000000000b";
 const KEY = "tih.employee_skills";
 
-function context(grants: { role_id: string; target_population: string }[], permissions: { role_id: string; permission_key: string; action: string }[], tenant: Record<string, unknown> = { is_tih_active: true }) {
+type Grant = { role_id: string; target_population: string; target_group_id?: string | null };
+
+function context(grants: Grant[], permissions: { role_id: string; permission_key: string; action: string }[], tenant: Record<string, unknown> = { is_tih_active: true }) {
   mockQueryRaw.mockResolvedValue([
     { ctx: { tenant, grants, permissions: permissions.map((p) => ({ ...p, field_key: null })) } },
   ]);
@@ -38,7 +41,8 @@ beforeEach(() => {
 describe("canAny()", () => {
   for (const population of ["all", "direct_reports", "all_reports", "same_department", "group"]) {
     it(`allows a ${population} grant of the permission, with one query and no target`, async () => {
-      context([{ role_id: "r1", target_population: population }], [{ role_id: "r1", permission_key: KEY, action: "view" }]);
+      const group = population === "group" ? "00000000-0000-4000-8000-0000000000c1" : null;
+      context([{ role_id: "r1", target_population: population, target_group_id: group }], [{ role_id: "r1", permission_key: KEY, action: "view" }]);
       expect(await canAny(USER, KEY, "view")).toEqual({ allowed: true });
       expect(mockQueryRaw).toHaveBeenCalledTimes(1);
       const values = (mockQueryRaw.mock.calls[0][0] as { values: unknown[] }).values;
@@ -49,6 +53,16 @@ describe("canAny()", () => {
   it("refuses when the permission only reaches the person (self)", async () => {
     context([{ role_id: "r1", target_population: "self" }], [{ role_id: "r1", permission_key: KEY, action: "view" }]);
     expect(await canAny(USER, KEY, "view")).toEqual({ allowed: false, reason: "self_only" });
+  });
+
+  it("does not count a group grant without its group, which can() does not follow either", async () => {
+    context([{ role_id: "r1", target_population: "group", target_group_id: null }], [{ role_id: "r1", permission_key: KEY, action: "view" }]);
+    expect(await canAny(USER, KEY, "view")).toEqual({ allowed: false, reason: "self_only" });
+  });
+
+  it("refuses when the user is in no group (no grants)", async () => {
+    context([], [{ role_id: "r1", permission_key: KEY, action: "view" }]);
+    expect(await canAny(USER, KEY, "view")).toEqual({ allowed: false, reason: "no_group_membership" });
   });
 
   it("does not count a wider grant of a role without the permission", async () => {
@@ -93,13 +107,19 @@ describe("UserId: can() takes only an id with the shape of a uuid as its target"
     expect(userIdSchema.safeParse("check-any").success).toBe(false);
   });
 
+  it("keeps the id in lower case, so can() matches the session's own id", () => {
+    expect(toUserId(USER.toUpperCase())).toBe(USER);
+  });
+
   it("free text as the target does not typecheck", async () => {
+    // A target other than the user, so can() takes the population path (the
+    // one that sent "check-any" to the database), not the self comparison.
     context([{ role_id: "r1", target_population: "all" }], [{ role_id: "r1", permission_key: KEY, action: "view" }]);
     // @ts-expect-error a string is not a UserId: tsc fails here if can() takes free text again.
     await can(USER, KEY, "view", "check-any");
     // @ts-expect-error neither is a plain string variable that happens to be a uuid.
-    await can(USER, KEY, "view", USER);
-    const target = userIdSchema.parse(USER);
+    await can(USER, KEY, "view", OTHER);
+    const target = userIdSchema.parse(OTHER);
     expect(await can(USER, KEY, "view", target)).toEqual({ allowed: true });
   });
 });

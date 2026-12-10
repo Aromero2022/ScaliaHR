@@ -211,11 +211,16 @@ export async function can(
 }
 
 /**
- * Whether the user holds the permission over someone other than themselves:
- * through a grant whose population is not «self» (all, reports, department or
- * a group). It does not ask whether that population has anyone in it today; the
- * rows the page then reads still come through RLS, so an empty population shows
- * an empty list. /skills-hub asks it to decide whether to show the team.
+ * Whether the user holds the permission over someone other than themselves.
+ * userId is the subject from the session (bizUser.id), never a target. It
+ * first asks what can() asks without a target (the module is active and one of
+ * the user's grants carries the permission), then whether one of those grants
+ * has a population other than «self»: all, direct_reports, all_reports,
+ * same_department, or group with its group set. It does not ask whether that
+ * population has anyone in it today; the rows the page then reads still come
+ * through RLS, so an empty population shows an empty list. It takes no
+ * fieldKey: it answers for the permission as a whole. /skills-hub asks it to
+ * decide whether to show the team.
  */
 export async function canAny(
   userId: string,
@@ -234,7 +239,14 @@ export async function canAny(
   const permittedRoleIds = new Set(
     ctx.permissions.filter((p) => p.permission_key === permissionKey && p.action === action).map((p) => p.role_id),
   );
-  const reachesOthers = ctx.grants.some((g) => permittedRoleIds.has(g.role_id) && g.target_population !== "self");
+  // A «group» grant without its group reaches no one, as in can(); the CHECK
+  // on role_grants keeps one from being stored.
+  const reachesOthers = ctx.grants.some(
+    (g) =>
+      permittedRoleIds.has(g.role_id) &&
+      g.target_population !== "self" &&
+      (g.target_population !== "group" || Boolean(g.target_group_id)),
+  );
   return reachesOthers ? { allowed: true } : { allowed: false, reason: "self_only" };
 }
 
