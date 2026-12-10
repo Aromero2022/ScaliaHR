@@ -2,15 +2,20 @@
 // «Mi Equipo», and can() took "check-any" as the id of a person: for a manager
 // whose permission reaches their direct reports, the database answered 22P02
 // and the page failed. It now asks canAny(). The manager (Pedro Sánchez) sees
-// his four direct reports and opens one with the keyboard; the employee, whose
+// his direct reports and opens one with the keyboard; the employee, whose
 // permission only reaches herself, gets no team. axe on both.
 import { expect, test, type Browser } from "@playwright/test";
 import { expectNoWcagViolations } from "./support/axe";
 import { storageStatePath } from "./support/env";
 import { openProtected, watchPage } from "./support/pages";
 
-/** Pedro Sánchez's direct reports in the seed, as «Mi Equipo» lists them (by name). */
-const REPORTS = ["Fernando Ruiz", "Gabriela Morales", "Patricia Castro", "Roberto García"];
+/**
+ * Pedro Sánchez's direct reports in the seed, as «Mi Equipo» lists them (by name), except Patricia Castro: she is
+ * the harness's job-change employee (E2E_DEMO.jobChangeEmployeeId), and «Cambio de puesto» saves her new record
+ * without the manager the dialog does not prefill, so she leaves the team until the e2e cleanup restores her
+ * record. Whether she is listed depends on which specs ran before this one; the other three are always listed.
+ */
+const REPORTS = ["Fernando Ruiz", "Gabriela Morales", "Roberto García"];
 
 async function signedIn(browser: Browser, person: "empleada" | "jefe") {
   const context = await browser.newContext({ storageState: storageStatePath(person) });
