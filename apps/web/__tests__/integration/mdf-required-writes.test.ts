@@ -38,6 +38,7 @@ const configActions = await import("@/app/(protected)/admin-center/configure-obj
 const { messages } = await import("@/lib/i18n/es-MX");
 const { mdfCsvColumns } = await import("@/lib/mdf/csv");
 const ec = await import("@/app/(protected)/employees/[id]/actions");
+const { loadMdfForm, loadMdfList, loadMdfRecord } = await import("@/lib/mdf/admin-view");
 const { prisma } = await import("@/lib/db/tenant-client");
 
 const required = messages.mdfConfig.fieldRequired("Municipio");
@@ -264,5 +265,44 @@ describe("the EC changes with fields the published configuration requires (D66, 
     expect(
       await ec.createCompensationChange({ userId: other.userId, startDate: "2027-03-01", baseSalary: 30000, currency: "MXN", eventReason: "PAY_CHANGE" }),
     ).toMatchObject({ success: true });
+  });
+});
+
+describe("what «Gestionar datos» reads (D66, PR 5e)", () => {
+  it("the form gets the published configuration of its object; another tenant gets the platform's", async () => {
+    signIn(a);
+    const form = await loadMdfForm("location");
+    expect(form.error).toBeNull();
+    expect(form.config.version).not.toBeNull();
+    expect(form.config.fields.city).toMatchObject({ required: true, visible: true, labelEs: "Municipio" });
+    signIn(b);
+    const other = await loadMdfForm("location");
+    expect(other.config.version).toBeNull();
+    expect(other.config.fields.city).toMatchObject({ required: false, visible: true, labelEs: null });
+  });
+
+  it("marks an inactive reason without its event («Sin evento»), not an inactive one with its event, nor an active one", async () => {
+    for (const [code, event, status] of [
+      ["LEGACY-NO-EVENT", null, "inactive"],
+      ["OLD-WITH-EVENT", "PAY_CHANGE", "inactive"],
+    ] as const) {
+      await db.query(`INSERT INTO public.event_reasons (tenant_id, code, name, event, status, effective_start) VALUES ($1, $2, $3, $4, $5, DATE '2020-01-01')`, [
+        a.id,
+        code,
+        `Motivo ${code}`,
+        event,
+        status,
+      ]);
+    }
+    signIn(a, a.admin);
+    const list = await loadMdfList("event_reason");
+    expect(list.error).toBeNull();
+    const marked = list.records.filter((r) => r.noEvent).map((r) => r.code);
+    expect(marked).toEqual(["LEGACY-NO-EVENT"]);
+    expect(list.records.find((r) => r.code === "ANNUAL_REVIEW")).toMatchObject({ status: "active", noEvent: false });
+    const legacy = list.records.find((r) => r.code === "LEGACY-NO-EVENT")!;
+    expect((await loadMdfRecord("event_reason", legacy.id)).record).toMatchObject({ noEvent: true, fields: { event: null } });
+    // Only the reasons have the mark.
+    expect((await loadMdfList("location")).records.every((r) => r.noEvent === false)).toBe(true);
   });
 });

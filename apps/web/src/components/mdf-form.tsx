@@ -5,6 +5,7 @@ import { messages } from "@/lib/i18n/es-MX";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { InputField, SelectField } from "@/components/ui/field";
+import { configLabel, orderedFields, settingOf, type FieldSetting, type ObjectConfig } from "@/lib/mdf/config";
 import { mdfFieldLabel, mdfObjectName } from "@/lib/mdf/labels";
 import { mdfFields, type MdfField, type MdfObjectCode } from "@/lib/mdf/registry";
 import { choicesOn, type FormPicklists } from "@/lib/picklists/form";
@@ -23,6 +24,9 @@ import type { MdfOption, MdfRecordView, MdfReferenceOptions } from "@/lib/mdf/ad
 // A reference is chosen by the referenced record's code (D58); a select
 // offers the records that are active and valid today, plus the one the
 // record already has. Values are plain text: React renders them as text.
+// D66 (PR 5e): the fields follow the tenant's published configuration: its
+// order, its labels, its required; a hidden field is not in the form and is
+// sent as the record has it (the CSV still carries every column).
 
 const m = messages.mdf;
 const f = m.form;
@@ -31,11 +35,24 @@ export type MdfSaved = Extract<MdfActionResult, { success: true }>;
 
 type Failure = { error: string; field?: string };
 
-/** What the forms offer: the referenced objects' records and the picklists' values (loadMdfForm). */
+/** What the forms offer: the referenced objects' records, the picklists' values and the published configuration (loadMdfForm). */
 export interface MdfFormOptions {
   references: MdfReferenceOptions;
   picklists: FormPicklists;
+  config: ObjectConfig;
 }
+
+/** The object's fields as its published configuration shows them: in its order, without the hidden ones. */
+export function shownFields(object: MdfObjectCode, config: ObjectConfig): MdfField[] {
+  const byCode = new Map<string, MdfField>(mdfFields(object).map((field) => [field.code, field]));
+  return orderedFields(config).flatMap((f) => {
+    const field = byCode.get(f.code);
+    return field && settingOf(config, f).visible ? [field] : [];
+  });
+}
+
+/** A field's label: the tenant's, else the platform's. */
+export const fieldLabel = (object: MdfObjectCode, config: ObjectConfig, code: string) => configLabel(config, code, mdfFieldLabel(object, code));
 
 /** A refusal that belongs to no field; one that does is shown under its field instead. */
 export function FormError({ failure }: { failure: Failure | null }) {
@@ -109,17 +126,21 @@ function FieldControl({
   options,
   date,
   failure,
+  setting,
 }: {
   field: MdfField;
   object: MdfObjectCode;
   record: MdfRecordView | null;
   options: MdfFormOptions;
+  /** The field's published setting: its label and whether it is required (the platform's, or more). */
+  setting: FieldSetting;
   /** The record's start date: a picklist offers the values valid then. */
   date: string;
   failure: Failure | null;
 }) {
   const name = `fields.${field.code}`;
-  const label = mdfFieldLabel(object, field.code);
+  const label = fieldLabel(object, options.config, field.code);
+  const required = setting.required;
   const saved = record?.fields[field.code] ?? null;
   const error = fieldError(failure, name);
   const [chosen, setChosen] = useState(saved ?? "");
@@ -127,8 +148,8 @@ function FieldControl({
   if (field.type === "object") {
     const choices = referenceChoices(options.references[field.code] ?? [], saved, field.refObject === object ? (record?.code ?? null) : null);
     return (
-      <SelectField name={name} label={label} required={field.baseRequired} defaultValue={saved ?? ""} error={error}>
-        <option value="">{field.baseRequired ? f.chooseRequired : f.choose}</option>
+      <SelectField name={name} label={label} required={required} defaultValue={saved ?? ""} error={error}>
+        <option value="">{required ? f.chooseRequired : f.choose}</option>
         {choices.map((o) => (
           <option key={o.code} value={o.code}>
             {`${o.name} (${o.code})${o.current ? "" : m.notCurrentSuffix}`}
@@ -141,8 +162,8 @@ function FieldControl({
     const values = field.picklist ? options.picklists[field.picklist] : undefined;
     const current = saved ? { code: saved, label: values?.find((v) => v.code === saved)?.label ?? saved } : null;
     return (
-      <SelectField name={name} label={label} required={field.baseRequired} value={chosen} onChange={(e) => setChosen(e.target.value)} error={error}>
-        <option value="">{field.baseRequired ? f.chooseRequired : f.choose}</option>
+      <SelectField name={name} label={label} required={required} value={chosen} onChange={(e) => setChosen(e.target.value)} error={error}>
+        <option value="">{required ? f.chooseRequired : f.choose}</option>
         {choicesOn(values, date, current, chosen).map((c) => (
           <option key={c.code} value={c.code}>
             {c.label}
@@ -157,7 +178,7 @@ function FieldControl({
       name={name}
       label={label}
       hint={hint}
-      required={field.baseRequired}
+      required={required}
       maxLength={field.maxLength ?? undefined}
       autoComplete="off"
       spellCheck={false}
@@ -210,6 +231,7 @@ export function RecordDialog({
   }, [held]);
   const busy = saving || held;
   const fields = mdfFields(object);
+  const shown = shownFields(object, options.config);
   const name = mdfObjectName(object).one;
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -223,7 +245,10 @@ export function RecordDialog({
       labels: { "es-MX": labelEs, "en-US": text("labels.en-US") },
       effectiveStart: text("effectiveStart"),
       effectiveEnd: text("effectiveEnd") || null,
-      fields: Object.fromEntries(fields.map((field) => [field.code, text(`fields.${field.code}`) || null])),
+      // A hidden field is sent as the record has it: hiding it never clears it.
+      fields: Object.fromEntries(
+        fields.map((field) => [field.code, shown.includes(field) ? text(`fields.${field.code}`) || null : (record?.fields[field.code] ?? null)]),
+      ),
     };
     void run(
       () =>
@@ -269,8 +294,17 @@ export function RecordDialog({
             error={fieldError(failure, "effectiveStart")}
           />
           <InputField name="effectiveEnd" label={f.end} hint={f.endHint} type="date" defaultValue={record?.effectiveEnd ?? ""} error={fieldError(failure, "effectiveEnd")} />
-          {fields.map((field) => (
-            <FieldControl key={field.code} field={field} object={object} record={record} options={options} date={start || today} failure={failure} />
+          {shown.map((field) => (
+            <FieldControl
+              key={field.code}
+              field={field}
+              object={object}
+              record={record}
+              options={options}
+              date={start || today}
+              failure={failure}
+              setting={settingOf(options.config, field)}
+            />
           ))}
           <FormError failure={failure} />
           <div className="flex flex-wrap gap-3 pt-1">

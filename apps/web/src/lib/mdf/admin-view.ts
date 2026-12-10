@@ -13,6 +13,8 @@ import { messages } from "@/lib/i18n/es-MX";
 import { getFormPicklists } from "@/lib/picklists/read";
 import type { FormPicklists } from "@/lib/picklists/form";
 import { createClient } from "@/lib/supabase/server";
+import type { ObjectConfig } from "./config";
+import { loadPublishedConfig } from "./config-read";
 import { isCurrent, mdfToday } from "./current";
 import { MDF_STATUSES, mdfFields, mdfObject, refObject, type MdfLabels, type MdfObjectCode, type MdfStatus } from "./registry";
 import type { FieldValues } from "./schema";
@@ -28,6 +30,11 @@ export interface MdfRecordSummary {
   effectiveEnd: string | null;
   /** Active and valid today. */
   current: boolean;
+  /**
+   * D66 (PR 5c, marked since 5e): a reason left inactive without its event (a legacy or tenant reason, as the
+   * migration of 5c left it); activating it asks for one. False for every other object.
+   */
+  noEvent: boolean;
   /** The version read, to the microsecond, for the optimistic check of a write. */
   updatedAt: string;
 }
@@ -82,13 +89,19 @@ function summaryOf(object: MdfObjectCode, row: z.infer<typeof baseRow> & Record<
     effectiveEnd: row.effective_end,
     current: isCurrent(row, today),
     updatedAt: row.updated_at,
+    noEvent: object === "event_reason" && row.status === "inactive" && (row.event ?? null) === null,
   };
+}
+
+/** The list's columns: the base ones, and a reason's event, for its «Sin evento» mark. */
+function listSelect(object: MdfObjectCode): string {
+  return object === "event_reason" ? `${baseSelect(object)}, event` : baseSelect(object);
 }
 
 /** Every record of the object in the tenant, by name. */
 export const loadMdfList = cache(async (object: MdfObjectCode): Promise<MdfListRead> => {
   const supabase = await createClient();
-  const { data, error } = await supabase.from(mdfObject(object).table).select(baseSelect(object)).order(mdfObject(object).codeColumn);
+  const { data, error } = await supabase.from(mdfObject(object).table).select(listSelect(object)).order(mdfObject(object).codeColumn);
   if (error) return { records: [], error: await queryErrorMessage(`mdf.list.${object}`, error, t.loadError) };
   const parsed = z.array(baseRow.passthrough()).safeParse(data);
   if (!parsed.success) return { records: [], error: await queryErrorMessage(`mdf.list_shape.${object}`, parsed.error, t.loadError) };
@@ -127,6 +140,8 @@ export interface MdfFormRead {
   references: MdfReferenceOptions;
   /** The object's picklist fields' values, by picklist code (D65's form read). */
   picklists: FormPicklists;
+  /** D66 (PR 5e): the object's published configuration: each field's label, visible, required and order. */
+  config: ObjectConfig;
   error: string | null;
 }
 
@@ -135,16 +150,18 @@ export const loadMdfForm = cache(async (object: MdfObjectCode): Promise<MdfFormR
   const fields = mdfFields(object);
   const refs = fields.filter((f) => f.type === "object");
   const picklistCodes = [...new Set(fields.flatMap((f) => (f.type === "picklist" && f.picklist ? [f.picklist] : [])))];
-  const [lists, picklists] = await Promise.all([
+  const [lists, picklists, published] = await Promise.all([
     Promise.all(refs.map((f) => loadMdfList(refObject(f)))),
     picklistCodes.length > 0 ? getFormPicklists(picklistCodes) : Promise.resolve({ values: {} as FormPicklists, error: null }),
+    loadPublishedConfig(object),
   ]);
   const references: MdfReferenceOptions = {};
   refs.forEach((f, i) => {
     references[f.code] = (lists[i]?.records ?? []).map((r) => ({ code: r.code, name: r.labels["es-MX"], current: r.current }));
   });
-  const error = lists.find((l) => l.error)?.error ?? picklists.error ?? null;
-  return { references, picklists: picklists.values, error };
+  // Without the published configuration the forms would ask for less than the writes do: the page says it could not load.
+  const error = lists.find((l) => l.error)?.error ?? picklists.error ?? published.error ?? null;
+  return { references, picklists: picklists.values, config: published.config, error };
 });
 
 /** One record by id, with its fields (references by code). */

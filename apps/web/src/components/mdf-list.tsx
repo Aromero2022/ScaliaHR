@@ -57,6 +57,9 @@ export function MdfStatusBadges({ record, inUse }: { record: MdfRecordSummary; i
         <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${BADGE_TONES.warning.className}`}>{m.notCurrentBadge}</span>
       )}
       {inUse && <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${BADGE_TONES.info.className}`}>{m.inUseBadge}</span>}
+      {record.noEvent && (
+        <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${BADGE_TONES.warning.className}`}>{m.noEventBadge}</span>
+      )}
     </span>
   );
 }

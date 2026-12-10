@@ -87,7 +87,7 @@ export default async function ManageDataRecordPage({ params }: { params: Promise
           initialRecord={record}
           canEdit={canWrite}
           inUse={inUse?.ids ? inUse.ids.includes(record.id) : null}
-          options={{ references: form.references, picklists: form.picklists }}
+          options={{ references: form.references, picklists: form.picklists, config: form.config }}
           today={today}
         />
       )}

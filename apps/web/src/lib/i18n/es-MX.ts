@@ -417,6 +417,8 @@ export const messages = {
     openEnded: "Sin fin",
     notCurrentBadge: "No vigente",
     inUseBadge: "En uso",
+    // D66 (PR 5c, marked since 5e): an inactive reason without its event; activating it asks for one.
+    noEventBadge: "Sin evento",
     detail: {
       heading: "Datos del registro",
       code: "Código",
