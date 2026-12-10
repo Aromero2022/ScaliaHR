@@ -5,7 +5,17 @@ import { appendFileSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 
-export type AccountKey = "empleada" | "admin" | "adminSinFactor" | "aprobador" | "delegada" | "jefe";
+export type AccountKey =
+  | "empleada"
+  | "admin"
+  | "adminSinFactor"
+  | "aprobador"
+  | "delegada"
+  | "jefe"
+  | SuiteAdminKey;
+/** D66 (PR 5c): the administrator of one suite that reads «Gestionar datos» or the Picklist Center (E2E_SUITE_ADMINS). */
+export type SuiteAdminKey = "adminMotivos" | "adminDatosOrg" | "adminPicklists" | "adminLector";
+export const SUITE_ADMIN_KEYS: readonly SuiteAdminKey[] = ["adminMotivos", "adminDatosOrg", "adminPicklists", "adminLector"];
 type Account = { email: string; userId: string; totp?: { secret: string } };
 /** D46: what the e2e saves on demo data (scripts/e2e-accounts.mjs undoes it after the run). */
 /** reason: the e2e event_reason value's es-MX label; reasonCode: its code (D65, PR 4b). */

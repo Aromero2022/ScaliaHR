@@ -26,7 +26,9 @@ const RUN = Date.now().toString(36).toUpperCase();
 const CODE = `E2E-${RUN}`;
 const NAME = `Motivo e2e ${RUN}`;
 
-async function signedIn(browser: Browser, account: "admin" | "empleada" = "admin") {
+// D66 (PR 5c): this suite's own administrator (E2E_SUITE_ADMINS in scripts/e2e-accounts.mjs), so its reads of
+// «Gestionar datos» and the Picklist Center never spend another suite's «api» bucket.
+async function signedIn(browser: Browser, account: "adminMotivos" | "empleada" = "adminMotivos") {
   const context = await browser.newContext({ storageState: storageStatePath(account) });
   const page = await context.newPage();
   const problems = watchPage(page);

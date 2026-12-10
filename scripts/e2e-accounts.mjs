@@ -1,4 +1,4 @@
-// e2e accounts (D44), LOCAL stack only. Six accounts linked to employees of
+// e2e accounts (D44), LOCAL stack only. Ten accounts linked to employees of
 // the demo tenant of supabase/seed.sql, created before the Playwright run and
 // deleted after it (with their sessions and MFA factors), so the run repeats
 // without `supabase db reset`.
@@ -37,6 +37,25 @@ export const E2E_ACCOUNTS = {
   delegada: { email: `delegada@${E2E_EMAIL_DOMAIN}`, userId: employee(8), appRole: "employee", totp: false },
   // D59 (PR 6b): Pedro Sánchez (e05), Frontend Lead and the employee's manager, approves from the Home's «Tomar acción».
   jefe: { email: `jefe@${E2E_EMAIL_DOMAIN}`, userId: employee(5), appRole: "employee", totp: false },
+  // D66 (PR 5c): one administrator per suite that reads «Gestionar datos» or the Picklist Center, each with
+  // the admin's roles (hr_admin, All Administrators), TOTP and tenant. Those pages spend the reader's «api»
+  // bucket (30 a minute per person and tenant) on every render, so a suite with its own account never runs
+  // out on another suite's reads. E2E_SUITE_ADMINS says whose each one is.
+  adminMotivos: { email: `admin-motivos@${E2E_EMAIL_DOMAIN}`, userId: employee(7), appRole: "hr_admin", totp: true, adminGroup: true },
+  adminDatosOrg: { email: `admin-datos-org@${E2E_EMAIL_DOMAIN}`, userId: employee(10), appRole: "hr_admin", totp: true, adminGroup: true },
+  adminPicklists: { email: `admin-picklists@${E2E_EMAIL_DOMAIN}`, userId: employee(12), appRole: "hr_admin", totp: true, adminGroup: true },
+  adminLector: { email: `admin-lector@${E2E_EMAIL_DOMAIN}`, userId: employee(3), appRole: "hr_admin", totp: true, adminGroup: true },
+};
+
+/**
+ * D66 (PR 5c): the suite each of those administrators belongs to. No other spec signs in with them, and none
+ * of these suites signs in with another administrator (apps/web/__tests__/scripts/e2e-suite-admins.test.ts).
+ */
+export const E2E_SUITE_ADMINS = {
+  "admin-event-reasons.spec.ts": "adminMotivos",
+  "admin-org-data.spec.ts": "adminDatosOrg",
+  "admin-picklists.spec.ts": "adminPicklists",
+  "a11y-lector-virtual.spec.ts": "adminLector",
 };
 
 /**

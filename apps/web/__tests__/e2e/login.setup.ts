@@ -1,10 +1,10 @@
-// D44: the two real logins of the suite. Each one keeps its browser session
+// D44: the real logins of the suite. Each one keeps its browser session
 // in E2E_PRIVATE_DIR for the other tests, so the run signs in once per account
 // (the login limit is 5 per minute per account, D28).
 import { expect, test } from "@playwright/test";
 import { generateSync } from "otplib";
 import { expectNoWcagViolations } from "./support/axe";
-import { e2eAccounts, fillSecret, signIn, storageStatePath } from "./support/env";
+import { SUITE_ADMIN_KEYS, e2eAccounts, fillSecret, signIn, storageStatePath } from "./support/env";
 import { THEMES, setTheme, watchPage } from "./support/pages";
 
 test("login de empleada: llega al inicio sin MFA", async ({ page }) => {
@@ -53,6 +53,29 @@ test("login de admin con MFA: verifica el código TOTP y entra a Administración
   expect(problems()).toEqual([]);
   await page.context().storageState({ path: storageStatePath("admin") });
 });
+
+// D66 (PR 5c): the administrator of each suite that reads «Gestionar datos» or the Picklist Center, with the
+// same TOTP verification as the admin's; their own sessions keep each suite out of another's «api» bucket.
+for (const key of SUITE_ADMIN_KEYS) {
+  test(`login de ${key} con MFA: verifica el código TOTP y entra a Administración`, async ({ page }) => {
+    const problems = watchPage(page);
+    const account = e2eAccounts().accounts[key];
+    await page.goto("/login");
+    await signIn(page, account.email, /\/mfa\/verify\?next=%2Fdashboard$/);
+    await expect(page.getByRole("heading", { name: "Verificar identidad" })).toBeVisible();
+    const secret = account.totp?.secret;
+    if (!secret) throw new Error(`the ${key} account has no TOTP factor`);
+    await fillSecret(page.getByLabel("Código TOTP"), generateSync({ secret }));
+    await page.getByRole("button", { name: "Continuar" }).click();
+    await expect(page).toHaveURL(/\/dashboard$/);
+
+    await page.goto("/admin-center");
+    await expect(page).toHaveURL(/\/admin-center$/);
+    await expect(page.locator("main h1")).toBeVisible();
+    expect(problems()).toEqual([]);
+    await page.context().storageState({ path: storageStatePath(key) });
+  });
+}
 
 // D59 (PR 3): the approver and the delegate of the inbox e2e, employees without MFA; PR 6b: the manager of the Home's «Tomar acción».
 for (const key of ["aprobador", "delegada", "jefe"] as const) {

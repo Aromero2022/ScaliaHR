@@ -18,6 +18,9 @@ import { artifactsDir, storageStatePath } from "./support/env";
 import { openProtected, watchPage } from "./support/pages";
 import { installVirtualReader, VirtualReader, watchOrder } from "./support/virtual-reader";
 
+// D66 (PR 5c): this walk's own administrator (E2E_SUITE_ADMINS in scripts/e2e-accounts.mjs), so its reads of
+// «Gestionar datos» and the Picklist Center never spend another suite's «api» bucket.
+const SUITE_ADMIN = "adminLector";
 const APPROVED = "Aprobaste la solicitud.";
 const REJECTED = "Rechazaste la solicitud.";
 /** A capture of what the walk reached, for the pull request's before and after (Phase 11, PR 0). */
@@ -173,7 +176,7 @@ test.describe("lector virtual: navegación única", () => {
 });
 
 test.describe("lector virtual: empleados", () => {
-  test.use({ storageState: async ({}, provide) => provide(storageStatePath("admin")) });
+  test.use({ storageState: async ({}, provide) => provide(storageStatePath(SUITE_ADMIN)) });
 
   test("/employees: tabla, paginación y búsqueda", async ({ page }) => {
     await walk(page, "empleados", "/employees", 1280, async (reader) => {
@@ -223,7 +226,7 @@ test.describe("lector virtual: empleados", () => {
 
 // Phase 11, PR 1 (D62): the Admin Center's hub and its «Buscar herramientas», an ARIA 1.2 combobox.
 test.describe("lector virtual: administración", () => {
-  test.use({ storageState: async ({}, provide) => provide(storageStatePath("admin")) });
+  test.use({ storageState: async ({}, provide) => provide(storageStatePath(SUITE_ADMIN)) });
 
   test("/admin-center: el hub, su buscador y sus botones de favorito", async ({ page }) => {
     const search = page.getByRole("main").getByRole("combobox", { name: "Buscar herramientas" });
