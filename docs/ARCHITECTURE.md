@@ -13257,6 +13257,27 @@ virtual reader's walk of the editor,
 the screenshots at 360, 768 and 1280 px in light and dark; the employee
 kept out).
 
+**The protected shell's hydration (D41):** CI's e2e failed twice with
+React error 418 followed by «Cannot read properties of null (reading
+'parentNode')» on administrators' pages. The cause predates this PR (main
+fails the same way on a slow network: 2 to 5 of 20 loads of an admin page,
+none of an employee's) and is fixed here. Once a row of the RSC payload
+passes 3,200 bytes, React Flight sends every later element as a lazy
+reference in a row of its own; an administrator's ⌘K tools (D62) take the
+protected layout's row past that size, so the layout's `<div
+class="flex">` (navigation and page) arrived in a later row. When the
+browser starts hydrating before that row, the HTML element holding it
+suspends, and the React that Next.js 15.5 bundles (19.2.0-canary of
+2025-08-18) replays it without moving its hydration cursor back: it
+reports a mismatch, renders the whole page on the client and deletes the
+streamed segments still waiting, whose script then fails. The layout now
+sends one client element, `ProtectedShell`, with plain data, and the page
+sits under `PageSlot`, a component, never directly under an HTML element.
+`shell-hydration.test.ts` hydrates with that React and a page that arrives
+in a microtask: with the page directly under `<main>` it fails, with
+`ProtectedShell` it does not; `admin-tool-favorites` checks that the
+layout's own output holds no HTML element.
+
 **Observations, out of this PR's scope:**
 
 - The employee profile shows the platform's labels and the fields it

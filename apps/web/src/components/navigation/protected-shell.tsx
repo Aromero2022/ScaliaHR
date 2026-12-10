@@ -1,0 +1,78 @@
+"use client";
+
+import type { ReactNode } from "react";
+import { AppNavigation, SignOutButton, type ShellNavItem } from "./app-navigation";
+import { CommandPalette, type PaletteTool } from "./command-palette";
+
+/**
+ * D41: the protected pages' shell (skip link, header with ⌘K, navigation and
+ * <main>), drawn on the client from the layout's data.
+ *
+ * Why it is one client component: once a row of the RSC payload passes 3,200
+ * bytes, React Flight sends every later element as a lazy reference in a row of
+ * its own, which the HTML stream carries after the markup. An administrator's
+ * ⌘K tools (D62) take the layout's row past that size. On a slow network the
+ * browser can start hydrating before the later row arrives; the HTML element
+ * whose child it is suspends, and the React that Next.js 15 bundles replays that
+ * element without moving its hydration cursor back. It reports a mismatch
+ * (React error 418) and renders the whole page again on the client, which deletes the
+ * streamed segments still waiting (their script then fails on parentNode).
+ * The layout therefore sends this one element with plain data, and the page,
+ * the only element left that can arrive later, sits under PageSlot, a
+ * component, never directly under an HTML element: a component is replayed
+ * without claiming any DOM node.
+ */
+export function ProtectedShell({
+  items,
+  tools,
+  people,
+  initialCollapsed,
+  children,
+}: {
+  items: ShellNavItem[];
+  tools: readonly PaletteTool[];
+  people: boolean;
+  initialCollapsed: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="min-h-dvh bg-canvas">
+      <a
+        href="#contenido"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:rounded-lg focus:bg-surface focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-fg focus:shadow-lg"
+      >
+        Saltar al contenido
+      </a>
+      <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-surface px-4 md:px-6">
+        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-sm font-bold text-on-accent" aria-hidden="true">
+          S
+        </div>
+        <span className="text-lg font-bold text-fg">Scalia HR</span>
+        <div className="ml-auto flex items-center gap-2">
+          {/* 9c PR 6b: ⌘K over the menu's destinations; people only for who can open the directory. */}
+          <CommandPalette items={items} tools={tools} people={people} />
+          {/* Under 768 px the dock has no room for it; from md the navigation carries it. */}
+          <div className="md:hidden">
+            <SignOutButton iconOnly tooltipSide="below" />
+          </div>
+        </div>
+      </header>
+      <div className="flex">
+        {/* D41: one navigation; under md the CSS fixes it to the bottom as the dock. */}
+        <AppNavigation items={items} initialCollapsed={initialCollapsed} />
+        <main
+          id="contenido"
+          tabIndex={-1}
+          className="min-w-0 flex-1 px-4 pt-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] focus:outline-none md:px-6 md:pb-8 xl:px-8"
+        >
+          <PageSlot>{children}</PageSlot>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+/** The page under <main>: a component between them, so a page that arrives later never suspends an HTML element (see above). */
+export function PageSlot({ children }: { children: ReactNode }) {
+  return children;
+}

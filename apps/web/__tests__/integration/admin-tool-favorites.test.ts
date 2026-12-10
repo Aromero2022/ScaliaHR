@@ -65,7 +65,7 @@ vi.mock("react", async () => {
 const { setAdminToolFavorite } = await import("@/app/(protected)/admin-center/actions");
 const { default: AdminCenterLayout } = await import("@/app/(protected)/admin-center/layout");
 const { default: ProtectedLayout } = await import("@/app/(protected)/layout");
-const { CommandPalette } = await import("@/components/navigation/command-palette");
+const { ProtectedShell } = await import("@/components/navigation/protected-shell");
 const { default: AdminCenterPage } = await import("@/app/(protected)/admin-center/page");
 const { default: RateLimitsPage } = await import("@/app/(protected)/admin-center/rate-limits/page");
 const { default: AuditLogPage } = await import("@/app/(protected)/admin-center/audit-log/page");
@@ -318,18 +318,25 @@ describe("usableAdminTools and the pages, with the real can() (D62)", () => {
   });
 });
 
-/** The tools the protected layout hands to ⌘K (CommandPalette's tools prop), for the signed-in person. */
+/**
+ * The tools the protected layout hands to ⌘K (through ProtectedShell's tools prop), for the signed-in person.
+ * D41 (PR 5e): the layout's own output holds no HTML element, only client components, so an element React
+ * Flight sends in a later row never lands directly under an HTML element (see ProtectedShell).
+ */
 async function paletteToolIds(): Promise<string[]> {
   const tree = await ProtectedLayout({ children: null });
   const found: { tools: { id: string }[] }[] = [];
+  const htmlElements: string[] = [];
   const walk = (node: unknown): void => {
     if (Array.isArray(node)) return node.forEach(walk);
     if (!node || typeof node !== "object" || !("props" in node)) return;
     const element = node as { type: unknown; props: { children?: unknown; tools?: { id: string }[] } };
-    if (element.type === CommandPalette && element.props.tools) found.push({ tools: element.props.tools });
+    if (typeof element.type === "string") htmlElements.push(element.type);
+    if (element.type === ProtectedShell && element.props.tools) found.push({ tools: element.props.tools });
     walk(element.props.children);
   };
   walk(tree);
+  expect(htmlElements).toEqual([]);
   expect(found).toHaveLength(1);
   return found[0].tools.map((tool) => tool.id);
 }
