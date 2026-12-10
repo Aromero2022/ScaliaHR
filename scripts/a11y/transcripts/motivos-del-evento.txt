@@ -348,7 +348,7 @@
   link, Abrir Revisión anual
 » activar (carga una página nueva)
   (nada)
-» lector iniciado en /admin-center/manage-data/event_reason/04217bab-eaca-49f4-aa27-672ef5372b6a
+» lector iniciado en /admin-center/manage-data/event_reason/<id de ANNUAL_REVIEW>
   document
 » siguiente región: principal
   main

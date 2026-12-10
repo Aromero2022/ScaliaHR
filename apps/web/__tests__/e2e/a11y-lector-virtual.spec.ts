@@ -574,7 +574,9 @@ test.describe("lector virtual: administración", () => {
       await reader.follow(async () => {
         await expect(page.locator("main h1")).toHaveText("Revisión anual");
       });
-      await reader.start(new URL(page.url()).pathname);
+      // The reason's id comes from the migration, so it changes with every reset: the transcript names the record by its code.
+      expect(new URL(page.url()).pathname).toMatch(/^\/admin-center\/manage-data\/event_reason\/[0-9a-f-]{36}$/);
+      await reader.start("/admin-center/manage-data/event_reason/<id de ANNUAL_REVIEW>");
       expect(await reader.perform("moveToNextMain", "siguiente región: principal")).toEqual(["main"]);
       expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Revisión anual, level 1"]);
       expect(await reader.perform("moveToNextHeading", "siguiente título")).toEqual(["heading, Datos del registro, level 2"]);
