@@ -248,11 +248,12 @@ export default function MdfConfigEditor({ object, objectName, fields, initial, c
 
       {/* Live regions stay in the page and only their text changes, so screen readers announce it (4.1.3). */}
       <div ref={statusRef} id={STATUS_ID} tabIndex={-1} className="space-y-2 focus:outline-none">
-        <div role="alert" className={error ? "rounded-lg border border-danger-line bg-danger-subtle px-4 py-2 text-sm text-danger-fg" : undefined}>
-          {error?.text ?? null}
+        {/* The box's style is on a wrapper: a change of the region's own attributes is a change inside it, and the region would be said twice. */}
+        <div className={error ? "rounded-lg border border-danger-line bg-danger-subtle px-4 py-2 text-sm text-danger-fg" : undefined}>
+          <div role="alert">{error?.text ?? null}</div>
         </div>
-        <div role="status" className={notice ? "rounded-lg border border-success-line bg-success-subtle px-4 py-2 text-sm text-success-fg" : undefined}>
-          {notice}
+        <div className={notice ? "rounded-lg border border-success-line bg-success-subtle px-4 py-2 text-sm text-success-fg" : undefined}>
+          <div role="status">{notice}</div>
         </div>
       </div>
 
