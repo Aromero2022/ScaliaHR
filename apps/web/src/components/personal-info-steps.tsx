@@ -11,6 +11,7 @@ import { fullReload } from "@/lib/navigation/full-reload";
 import { picklistOf } from "@/lib/picklists/bindings";
 import { reasonsKey } from "@/lib/event-reasons/forms";
 import { choicesOn, type CurrentCode, type FormPicklists } from "@/lib/picklists/form";
+import { changedField } from "@/lib/ec/changed-field";
 import {
   PERSONAL_INFO_STEPS,
   firstStepWithError,
@@ -132,9 +133,16 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
     return typeof text === "string" && text !== "" ? text : undefined;
   }
 
-  /** PR 127: a field the form shows: empty means the person cleared it (the form starts from the record in force). */
-  function shown(form: FormData, field: PersonalInfoField): string | null {
-    return value(form, field) ?? null;
+  /**
+   * PR 127: a field the form shows starts from the record in force: left as it started it sends nothing
+   * (the server keeps the value in force), emptied it is cleared.
+   */
+  function shown(form: FormData, field: PersonalInfoField): string | null | undefined {
+    const initial =
+      field === "gender" || field === "maritalStatus" || field === "nationality"
+        ? currentCodes[field]?.code
+        : current?.[field as keyof PersonalInfoValues];
+    return changedField(form, field, initial);
   }
 
   function save() {

@@ -276,6 +276,27 @@ describe.each([0, 1])("tenant %i: a change starts from the record in force (#127
     ]);
   });
 
+  it("job: an editor whose RLS hides the record starts from an empty dialog, which sends only the title, and keeps the rest", async () => {
+    const employee = await employeeWithJob(w());
+    const blindEditor = await world.addMember(w().tenant.id, "employee");
+    await fieldRole(w().tenant.id, blindEditor, [["ec.manage_employees", "edit", null]]);
+    signIn(w().tenant, blindEditor);
+    const options = await loadActionOptions({ employeeId: employee });
+    expect(options.success && options.data.currentJob).toBeNull();
+    // The dialog's lists started empty and were left so: changedField sends nothing for them.
+    expect((await createJobChange({ userId: employee, startDate: nextStart(), jobTitle: "A ciegas", eventReason: "PROMOTION" })).success).toBe(true);
+    expect(await openJob(employee)).toEqual([
+      expect.objectContaining({
+        job_title: "A ciegas",
+        manager_id: w().tenant.manager.userId,
+        department_id: w().org.department,
+        location_id: w().org.location,
+        position_id: w().org.position,
+        job_classification_id: w().org.classification,
+      }),
+    ]);
+  });
+
   it("pay: a writer whose RLS hides the record in force (edit without view) does not empty it", async () => {
     const employee = await employeeWithJob(w());
     await db.query(
@@ -380,6 +401,46 @@ describe.each([0, 1])("tenant %i: a change starts from the record in force (#127
       expect(leftOut.error?.code).toBe("42501");
       expect(leftOut.error?.details).toBe("department_id,job_classification_id,location_id,manager_id,position_id");
       expect(await openJob(employee)).toEqual(before);
+    });
+
+    it("job: a change committed while theirs waits is the one checked (the lock per person and table)", async () => {
+      // In force when their call starts: no manager, nothing they may not write.
+      const employee = await employeeWithJob(w(), { manager: null, filled: false });
+      const adminDate = nextStart();
+      const theirDate = nextStart();
+      // Another change holds the person's lock, closes that record and sets a manager, uncommitted.
+      const other = new pg.Client({ connectionString: env.dbUrl });
+      await other.connect();
+      try {
+        await other.query("BEGIN");
+        await other.query("SELECT pg_advisory_xact_lock(hashtextextended('ec_job_information:' || $1::text, 0))", [employee]);
+        await other.query("UPDATE public.ec_job_information SET end_date = $2 WHERE user_id = $1 AND end_date IS NULL", [employee, adminDate]);
+        await other.query(
+          "INSERT INTO public.ec_job_information (tenant_id, user_id, start_date, job_title, manager_id) VALUES ($1, $2, $3, 'Del admin', $4)",
+          [w().tenant.id, employee, adminDate, w().tenant.manager.userId],
+        );
+        let settled = false;
+        const theirs = w()
+          .jobFieldWriter.client.rpc("insert_effective_record", {
+            p_table: "ec_job_information",
+            p_user_id: employee,
+            p_data: { job_title: "Otro", event_reason: "PROMOTION" },
+            p_start: theirDate,
+          })
+          .then((result) => {
+            settled = true;
+            return result;
+          });
+        await new Promise((resolve) => setTimeout(resolve, 750));
+        expect(settled).toBe(false);
+        await other.query("COMMIT");
+        // Without the lock their call checked the old record and failed on the overlap (23P01);
+        // with it, it reads the committed one and refuses the manager it would drop.
+        expect((await theirs).error).toMatchObject({ code: "42501", details: "manager_id" });
+      } finally {
+        await other.end();
+      }
+      expect(await openJob(employee)).toEqual([expect.objectContaining({ job_title: "Del admin", manager_id: w().tenant.manager.userId, start_date: adminDate })]);
     });
 
     it("pay: a pay group in force they may not write refuses a change of salary; the form cannot write one either", async () => {

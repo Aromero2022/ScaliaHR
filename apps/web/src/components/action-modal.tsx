@@ -4,6 +4,7 @@ import { fullReload } from "@/lib/navigation/full-reload";
 import { useEffect, useId, useRef, useState, useTransition, type Ref } from "react";
 import { Dialog } from "@/components/ui/dialog";
 import { PersonalInfoSteps, type PersonalInfoValues } from "@/components/personal-info-steps";
+import { changedField } from "@/lib/ec/changed-field";
 import {
   createJobChange,
   createCompensationChange,
@@ -130,11 +131,12 @@ function ActionForm({
         userId: employeeId,
         startDate: form.get("startDate") as string,
         jobTitle: form.get("jobTitle") as string,
-        positionId: (form.get("positionId") as string) || null,
-        departmentId: (form.get("departmentId") as string) || null,
-        jobClassificationId: (form.get("jobClassificationId") as string) || null,
-        managerId: (form.get("managerId") as string) || null,
-        locationId: (form.get("locationId") as string) || null,
+        // PR 127: a list left as it started sends nothing, and the server keeps the value in force.
+        positionId: changedField(form, "positionId", currentJob?.positionId),
+        departmentId: changedField(form, "departmentId", currentJob?.departmentId),
+        jobClassificationId: changedField(form, "jobClassificationId", currentJob?.jobClassificationId),
+        managerId: changedField(form, "managerId", currentJob?.managerId),
+        locationId: changedField(form, "locationId", currentJob?.locationId),
         eventReason: form.get("eventReason") as string,
       });
       if (result.success) {
@@ -158,8 +160,8 @@ function ActionForm({
         baseSalary: Number(form.get("baseSalary")),
         currency: form.get("currency") as string,
         payFrequency: (form.get("payFrequency") as "monthly" | "biweekly" | "weekly" | "annual") || undefined,
-        bonusTargetPct: form.get("bonusTargetPct") ? Number(form.get("bonusTargetPct")) : null,
-        payGroup: (form.get("payGroup") as string) || null,
+        bonusTargetPct: changedNumber(changedField(form, "bonusTargetPct", currentPay?.bonusTargetPct)),
+        payGroup: changedField(form, "payGroup", currentCodes.payGroup?.code),
         eventReason: form.get("eventReason") as string,
       });
       if (result.success) {
@@ -408,4 +410,9 @@ function SubmitButton({ pending, blocked, label }: { pending: boolean; blocked: 
       {pending ? "Procesando…" : label}
     </button>
   );
+}
+
+/** A number field's change: undefined keeps it, null clears it. */
+function changedNumber(value: string | null | undefined): number | null | undefined {
+  return typeof value === "string" ? Number(value) : value;
 }

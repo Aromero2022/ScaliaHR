@@ -10290,6 +10290,14 @@ reaches their direct reports the database answered 22P02 and the page failed.
   and frequency; a field-scoped caller cannot drop, clear or write the pay
   group or the RFC through the function; a field-scoped writer of one tenant
   changes nothing of the other's.
+- **The forms send only what changed** (`lib/ec/changed-field.ts`). A field
+  left as it started sends nothing and the server keeps its value in force;
+  one emptied is cleared. An editor whose RLS hides the record (edit without
+  view) starts from an empty dialog and, changing only the title, keeps the
+  manager and the rest; a field-scoped writer no longer trips on a prefilled
+  value they did not touch. Tested: `ec-changed-field.test.ts`, the dialog
+  path of an editor without view, and a change committed while another waits
+  on the lock is the one checked.
 - **Observation (Phase 11, a PR of its own).** `can()` answers «all» without
   asking the target's tenant: a writer of tenant A asked about an employee of
   tenant B gets `allowed`, and the write is then refused by RLS and by
