@@ -13262,8 +13262,8 @@ React error 418 followed by «Cannot read properties of null (reading
 'parentNode')» on administrators' pages. The cause predates this PR (main
 fails the same way on a slow network: 2 to 5 of 20 loads of an admin page,
 none of an employee's) and is fixed here. Once a row of the RSC payload
-passes 3,200 bytes, React Flight sends every later element as a lazy
-reference in a row of its own; an administrator's ⌘K tools (D62) take the
+passes about 3,200 characters, React Flight sends each later element as a
+lazy reference in a row of its own; an administrator's ⌘K tools (D62) take the
 protected layout's row past that size, so the layout's `<div
 class="flex">` (navigation and page) arrived in a later row. When the
 browser starts hydrating before that row, the HTML element holding it
@@ -13274,9 +13274,10 @@ streamed segments still waiting, whose script then fails. The layout now
 sends one client element, `ProtectedShell`, with plain data, and the page
 sits under `PageSlot`, a component, never directly under an HTML element.
 `shell-hydration.test.ts` hydrates with that React and a page that arrives
-in a microtask: with the page directly under `<main>` it fails, with
-`ProtectedShell` it does not; `admin-tool-favorites` checks that the
-layout's own output holds no HTML element.
+in a microtask: with the page directly under `<main>` it fails, and with
+`ProtectedShell` it reports no error and keeps the server's nodes (without
+`PageSlot`, it fails); `admin-tool-favorites` checks, for an employee and an
+administrator, that the tree the layout returns holds only components.
 
 **Observations, out of this PR's scope:**
 
@@ -13286,6 +13287,16 @@ layout's own output holds no HTML element.
   the profile's fields are captured.
 - `position_id`, `manager_id` and `ec_compensation.frequency` have no
   configuration until Position Management (Phase 14).
+- A page's own row can also pass the size and defer elements that sit
+  under its HTML elements (`/profile` defers three, for any person). The
+  page hydrates inside `(protected)/loading.tsx`'s boundary once its
+  streamed segment is in place, after the rows that follow it in the HTML,
+  and no mismatch was measured there: 0 of 20 slow loads on each of the
+  employee's page, «Inicio», «Mi perfil», the Picklist Center and
+  «Configurar objetos» as administrator, and the employee's page as the
+  employee. The definitive fix is the next Next.js update, whose bundled
+  React restores the hydration cursor when it replays an HTML element
+  (React 19.3 on npm already does).
 
 ## Known Risk — `users` and the Foundation Catalogs Writable by Any Member of the Tenant
 

@@ -8,19 +8,19 @@ import { CommandPalette, type PaletteTool } from "./command-palette";
  * D41: the protected pages' shell (skip link, header with ⌘K, navigation and
  * <main>), drawn on the client from the layout's data.
  *
- * Why it is one client component: once a row of the RSC payload passes 3,200
- * bytes, React Flight sends every later element as a lazy reference in a row of
- * its own, which the HTML stream carries after the markup. An administrator's
- * ⌘K tools (D62) take the layout's row past that size. On a slow network the
- * browser can start hydrating before the later row arrives; the HTML element
- * whose child it is suspends, and the React that Next.js 15 bundles replays that
- * element without moving its hydration cursor back. It reports a mismatch
- * (React error 418) and renders the whole page again on the client, which deletes the
- * streamed segments still waiting (their script then fails on parentNode).
- * The layout therefore sends this one element with plain data, and the page,
- * the only element left that can arrive later, sits under PageSlot, a
- * component, never directly under an HTML element: a component is replayed
- * without claiming any DOM node.
+ * Why it is one client component: once a row of the RSC payload passes about
+ * 3,200 characters, React Flight sends each later element as a lazy reference
+ * in a row of its own, which the HTML stream carries after the markup. An
+ * administrator's ⌘K tools (D62) take the layout's row past that size. On a
+ * slow network the browser can start hydrating before the later row arrives;
+ * the HTML element whose child it is suspends, and the React that Next.js 15
+ * bundles replays that element without moving its hydration cursor back. It
+ * reports a mismatch (React error 418) and renders the whole page again on the
+ * client, which deletes the streamed segments still waiting (their script then
+ * fails on parentNode). So the layout sends only components with plain data
+ * (this one, under ToastProvider), and the page sits under PageSlot, never
+ * directly under an HTML element: a component is replayed without claiming
+ * any DOM node. children is optional only as any React children are.
  */
 export function ProtectedShell({
   items,
@@ -73,6 +73,6 @@ export function ProtectedShell({
 }
 
 /** The page under <main>: a component between them, so a page that arrives later never suspends an HTML element (see above). */
-export function PageSlot({ children }: { children: ReactNode }) {
+function PageSlot({ children }: { children: ReactNode }) {
   return children;
 }

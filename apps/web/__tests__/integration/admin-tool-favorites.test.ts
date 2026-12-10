@@ -318,28 +318,35 @@ describe("usableAdminTools and the pages, with the real can() (D62)", () => {
   });
 });
 
-/**
- * The tools the protected layout hands to ⌘K (through ProtectedShell's tools prop), for the signed-in person.
- * D41 (PR 5e): the layout's own output holds no HTML element, only client components, so an element React
- * Flight sends in a later row never lands directly under an HTML element (see ProtectedShell).
- */
+/** The tools the protected layout hands to ⌘K (through ProtectedShell's tools prop), for the signed-in person. */
 async function paletteToolIds(): Promise<string[]> {
-  const tree = await ProtectedLayout({ children: null });
-  const found: { tools: { id: string }[] }[] = [];
-  const htmlElements: string[] = [];
-  const walk = (node: unknown): void => {
-    if (Array.isArray(node)) return node.forEach(walk);
-    if (!node || typeof node !== "object" || !("props" in node)) return;
-    const element = node as { type: unknown; props: { children?: unknown; tools?: { id: string }[] } };
-    if (typeof element.type === "string") htmlElements.push(element.type);
-    if (element.type === ProtectedShell && element.props.tools) found.push({ tools: element.props.tools });
-    walk(element.props.children);
-  };
-  walk(tree);
-  expect(htmlElements).toEqual([]);
+  const found = layoutElements(await ProtectedLayout({ children: null })).filter((element) => element.type === ProtectedShell);
   expect(found).toHaveLength(1);
-  return found[0].tools.map((tool) => tool.id);
+  return (found[0].props.tools as { id: string }[]).map((tool) => tool.id);
 }
+
+type TreeElement = { type: unknown; props: Record<string, unknown> };
+
+/** Every element of the tree the layout returns (not rendered further), reached through any prop. */
+function layoutElements(node: unknown): TreeElement[] {
+  if (Array.isArray(node)) return node.flatMap(layoutElements);
+  if (!node || typeof node !== "object" || !("props" in node) || !("type" in node)) return [];
+  const element = node as TreeElement;
+  return [element, ...Object.values(element.props).flatMap(layoutElements)];
+}
+
+describe("the protected layout's own output (D41, PR 5e)", () => {
+  // React Flight sends any element past about 3,200 characters of a row in a later row; under an
+  // HTML element, the bundled React's replay of that element fails its hydration (see ProtectedShell).
+  it("holds only components, no HTML element, for an employee and for an administrator with ⌘K tools", async () => {
+    for (const person of [a.employee, a.admin]) {
+      signIn(a, person);
+      const elements = layoutElements(await ProtectedLayout({ children: null }));
+      expect(elements.map((element) => element.type)).toContain(ProtectedShell);
+      expect(elements.filter((element) => typeof element.type === "string").map((element) => element.type)).toEqual([]);
+    }
+  });
+});
 
 describe("setAdminToolFavorite and loadFavoriteToolIds (D62)", () => {
   it("marks, unmarks and marks again with a new row; no row is ever deleted", async () => {
