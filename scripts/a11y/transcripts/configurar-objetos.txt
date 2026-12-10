@@ -1,0 +1,777 @@
+# Transcripción del lector de pantalla virtual: configurar-objetos
+
+» lector iniciado en /admin-center/configure-objects/location
+  document
+» siguiente región: principal
+  main
+» siguiente título
+  heading, Configurar Ubicación, level 1
+» siguiente elemento
+  alert
+» siguiente elemento
+  status
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Aplica la versión 2.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  No hay borrador. Crea uno para cambiar la configuración.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Un campo requerido es visible.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Visible solo cambia lo que muestran los formularios: quien puede ver o editar el dato lo sigue viendo y editando según sus permisos.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  table, Campos de Ubicación
+» siguiente elemento
+  rowgroup
+» siguiente elemento
+  row, Campo Etiqueta en español (México) Etiqueta en inglés (EE. UU.) Requerido Visible Orden
+» siguiente elemento
+  columnheader, Campo
+» siguiente elemento
+  columnheader, Etiqueta en español (México)
+» siguiente elemento
+  columnheader, Etiqueta en inglés (EE. UU.)
+» siguiente elemento
+  columnheader, Requerido
+» siguiente elemento
+  columnheader, Visible
+» siguiente elemento
+  columnheader, Orden
+» siguiente elemento
+  end of row, Campo Etiqueta en español (México) Etiqueta en inglés (EE. UU.) Requerido Visible Orden
+» siguiente elemento
+  end of rowgroup
+» siguiente elemento
+  rowgroup
+» siguiente elemento
+  row, Dirección — — No Sí 10
+» siguiente elemento
+  cell, Dirección
+» siguiente elemento
+  Dirección
+» siguiente elemento
+  end of cell, Dirección
+» siguiente elemento
+  cell, —
+» siguiente elemento
+  —
+» siguiente elemento
+  end of cell, —
+» siguiente elemento
+  cell, —
+» siguiente elemento
+  —
+» siguiente elemento
+  end of cell, —
+» siguiente elemento
+  cell, No
+» siguiente elemento
+  No
+» siguiente elemento
+  end of cell, No
+» siguiente elemento
+  cell, Sí
+» siguiente elemento
+  Sí
+» siguiente elemento
+  end of cell, Sí
+» siguiente elemento
+  cell, 10
+» siguiente elemento
+  10
+» siguiente elemento
+  end of cell, 10
+» siguiente elemento
+  end of row, Dirección — — No Sí 10
+» siguiente elemento
+  row, Ciudad — — No Sí 20
+» siguiente elemento
+  cell, Ciudad
+» siguiente elemento
+  Ciudad
+» siguiente elemento
+  end of cell, Ciudad
+» siguiente elemento
+  cell, —
+» siguiente elemento
+  —
+» siguiente elemento
+  end of cell, —
+» siguiente elemento
+  cell, —
+» siguiente elemento
+  —
+» siguiente elemento
+  end of cell, —
+» siguiente elemento
+  cell, No
+» siguiente elemento
+  No
+» siguiente elemento
+  end of cell, No
+» siguiente elemento
+  cell, Sí
+» siguiente elemento
+  Sí
+» siguiente elemento
+  end of cell, Sí
+» siguiente elemento
+  cell, 20
+» siguiente elemento
+  20
+» siguiente elemento
+  end of cell, 20
+» siguiente elemento
+  end of row, Ciudad — — No Sí 20
+» siguiente elemento
+  row, Estado o provincia — — No Sí 30
+» siguiente elemento
+  cell, Estado o provincia
+» siguiente elemento
+  Estado o provincia
+» siguiente elemento
+  end of cell, Estado o provincia
+» siguiente elemento
+  cell, —
+» siguiente elemento
+  —
+» siguiente elemento
+  end of cell, —
+» siguiente elemento
+  cell, —
+» siguiente elemento
+  —
+» siguiente elemento
+  end of cell, —
+» siguiente elemento
+  cell, No
+» siguiente elemento
+  No
+» siguiente elemento
+  end of cell, No
+» siguiente elemento
+  cell, Sí
+» siguiente elemento
+  Sí
+» siguiente elemento
+  end of cell, Sí
+» siguiente elemento
+  cell, 30
+» siguiente elemento
+  30
+» siguiente elemento
+  end of cell, 30
+» siguiente elemento
+  end of row, Estado o provincia — — No Sí 30
+» siguiente elemento
+  row, País La plataforma lo requiere. — — Sí Sí 40
+» siguiente elemento
+  cell, País La plataforma lo requiere.
+» siguiente elemento
+  País
+» siguiente elemento
+  La plataforma lo requiere.
+» siguiente elemento
+  end of cell, País La plataforma lo requiere.
+» siguiente elemento
+  cell, —
+» siguiente elemento
+  —
+» siguiente elemento
+  end of cell, —
+» siguiente elemento
+  cell, —
+» siguiente elemento
+  —
+» siguiente elemento
+  end of cell, —
+» siguiente elemento
+  cell, Sí
+» siguiente elemento
+  Sí
+» siguiente elemento
+  end of cell, Sí
+» siguiente elemento
+  cell, Sí
+» siguiente elemento
+  Sí
+» siguiente elemento
+  end of cell, Sí
+» siguiente elemento
+  cell, 40
+» siguiente elemento
+  40
+» siguiente elemento
+  end of cell, 40
+» siguiente elemento
+  end of row, País La plataforma lo requiere. — — Sí Sí 40
+» siguiente elemento
+  row, Código postal — — No Sí 50
+» siguiente elemento
+  cell, Código postal
+» siguiente elemento
+  Código postal
+» siguiente elemento
+  end of cell, Código postal
+» siguiente elemento
+  cell, —
+» siguiente elemento
+  —
+» siguiente elemento
+  end of cell, —
+» siguiente elemento
+  cell, —
+» siguiente elemento
+  —
+» siguiente elemento
+  end of cell, —
+» siguiente elemento
+  cell, No
+» siguiente elemento
+  No
+» siguiente elemento
+  end of cell, No
+» siguiente elemento
+  cell, Sí
+» siguiente elemento
+  Sí
+» siguiente elemento
+  end of cell, Sí
+» siguiente elemento
+  cell, 50
+» siguiente elemento
+  50
+» siguiente elemento
+  end of cell, 50
+» siguiente elemento
+  end of row, Código postal — — No Sí 50
+» siguiente elemento
+  row, Zona horaria La plataforma lo requiere. — — Sí Sí 60
+» siguiente elemento
+  cell, Zona horaria La plataforma lo requiere.
+» siguiente elemento
+  Zona horaria
+» siguiente elemento
+  La plataforma lo requiere.
+» siguiente elemento
+  end of cell, Zona horaria La plataforma lo requiere.
+» siguiente elemento
+  cell, —
+» siguiente elemento
+  —
+» siguiente elemento
+  end of cell, —
+» siguiente elemento
+  cell, —
+» siguiente elemento
+  —
+» siguiente elemento
+  end of cell, —
+» siguiente elemento
+  cell, Sí
+» siguiente elemento
+  Sí
+» siguiente elemento
+  end of cell, Sí
+» siguiente elemento
+  cell, Sí
+» siguiente elemento
+  Sí
+» siguiente elemento
+  end of cell, Sí
+» siguiente elemento
+  cell, 60
+» siguiente elemento
+  60
+» siguiente elemento
+  end of cell, 60
+» siguiente elemento
+  end of row, Zona horaria La plataforma lo requiere. — — Sí Sí 60
+» siguiente elemento
+  end of rowgroup
+» siguiente elemento
+  end of table, Campos de Ubicación
+» siguiente elemento
+  button, Crear borrador
+» foco en Crear borrador
+  (nada)
+» Enter
+  (nada)
+» el borrador ya se ve
+  polite: Creamos el borrador 4.
+» siguiente elemento
+  document
+» siguiente elemento
+  link, Saltar al contenido
+» siguiente elemento
+  banner
+» siguiente elemento
+  Scalia HR
+» siguiente elemento
+  button, Buscar, key shortcuts Control+K Meta+K
+» siguiente elemento
+  Buscar
+» siguiente elemento
+  end of button, Buscar, key shortcuts Control+K Meta+K
+» siguiente elemento
+  end of banner
+» siguiente elemento
+  navigation, Principal
+» siguiente elemento
+  button, Contraer menú, 1 control, expanded
+» siguiente elemento
+  list
+» siguiente elemento
+  listitem, level 1, position 1, set size 8
+» siguiente elemento
+  link, Inicio
+» siguiente elemento
+  Inicio
+» siguiente elemento
+  end of link, Inicio
+» siguiente elemento
+  end of listitem, level 1, position 1, set size 8
+» siguiente elemento
+  listitem, level 1, position 2, set size 8
+» siguiente elemento
+  link, Mis pendientes
+» siguiente elemento
+  Mis pendientes
+» siguiente elemento
+  end of link, Mis pendientes
+» siguiente elemento
+  end of listitem, level 1, position 2, set size 8
+» siguiente elemento
+  listitem, level 1, position 3, set size 8
+» siguiente elemento
+  link, Empleados
+» siguiente elemento
+  Empleados
+» siguiente elemento
+  end of link, Empleados
+» siguiente elemento
+  end of listitem, level 1, position 3, set size 8
+» siguiente elemento
+  listitem, level 1, position 4, set size 8
+» siguiente elemento
+  link, Mi perfil
+» siguiente elemento
+  Mi perfil
+» siguiente elemento
+  end of link, Mi perfil
+» siguiente elemento
+  end of listitem, level 1, position 4, set size 8
+» siguiente elemento
+  listitem, level 1, position 5, set size 8
+» siguiente elemento
+  link, Organigrama
+» siguiente elemento
+  Organigrama
+» siguiente elemento
+  end of link, Organigrama
+» siguiente elemento
+  end of listitem, level 1, position 5, set size 8
+» siguiente elemento
+  listitem, level 1, position 6, set size 8
+» siguiente elemento
+  link, Desempeño
+» siguiente elemento
+  Desempeño
+» siguiente elemento
+  end of link, Desempeño
+» siguiente elemento
+  end of listitem, level 1, position 6, set size 8
+» siguiente elemento
+  listitem, level 1, position 7, set size 8
+» siguiente elemento
+  link, Habilidades
+» siguiente elemento
+  Habilidades
+» siguiente elemento
+  end of link, Habilidades
+» siguiente elemento
+  end of listitem, level 1, position 7, set size 8
+» siguiente elemento
+  listitem, level 1, position 8, set size 8
+» siguiente elemento
+  link, Administración, current page
+» siguiente elemento
+  Administración
+» siguiente elemento
+  end of link, Administración, current page
+» siguiente elemento
+  end of listitem, level 1, position 8, set size 8
+» siguiente elemento
+  end of list
+» siguiente elemento
+  button, Cerrar sesión
+» siguiente elemento
+  end of navigation, Principal
+» siguiente elemento
+  main
+» siguiente elemento
+  navigation, Ruta
+» siguiente elemento
+  link, Administración
+» siguiente elemento
+  link, Configurar objetos
+» siguiente elemento
+  current page
+» siguiente elemento
+  Ubicación
+» siguiente elemento
+  end, current page
+» siguiente elemento
+  end of navigation, Ruta
+» siguiente elemento
+  heading, Configurar Ubicación, level 1
+» siguiente elemento
+  alert
+» siguiente elemento
+  status
+» siguiente elemento
+  Creamos el borrador 4.
+» siguiente elemento
+  end of status
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Aplica la versión 2.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Borrador 4: aún no aplica. Publícalo para que aplique en los formularios y en la base.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Un campo requerido es visible.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Visible solo cambia lo que muestran los formularios: quien puede ver o editar el dato lo sigue viendo y editando según sus permisos.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Vacía, se usa la etiqueta de la plataforma.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  table, Campos de Ubicación
+» siguiente elemento
+  rowgroup
+» siguiente elemento
+  row, Campo Etiqueta en español (México) Etiqueta en inglés (EE. UU.) Requerido Visible Orden
+» siguiente elemento
+  columnheader, Campo
+» siguiente elemento
+  columnheader, Etiqueta en español (México)
+» siguiente elemento
+  columnheader, Etiqueta en inglés (EE. UU.)
+» siguiente elemento
+  columnheader, Requerido
+» siguiente elemento
+  columnheader, Visible
+» siguiente elemento
+  columnheader, Orden
+» siguiente elemento
+  end of row, Campo Etiqueta en español (México) Etiqueta en inglés (EE. UU.) Requerido Visible Orden
+» siguiente elemento
+  end of rowgroup
+» siguiente elemento
+  rowgroup
+» siguiente elemento
+  row, Dirección Dirección es requerido Dirección es visible 10
+» siguiente elemento
+  cell, Dirección
+» siguiente elemento
+  Dirección
+» siguiente elemento
+  end of cell, Dirección
+» siguiente elemento
+  cell
+» siguiente elemento
+  textbox, Etiqueta en español de Dirección, Vacía, se usa la etiqueta de la plataforma., placeholder Dirección
+» siguiente elemento
+  end of cell
+» siguiente elemento
+  cell
+» siguiente elemento
+  textbox, Etiqueta en inglés de Dirección, Vacía, se usa la etiqueta de la plataforma.
+» siguiente elemento
+  end of cell
+» siguiente elemento
+  cell, Dirección es requerido
+» siguiente elemento
+  checkbox, Dirección es requerido, not checked
+» siguiente elemento
+  end of cell, Dirección es requerido
+» siguiente elemento
+  cell, Dirección es visible
+» siguiente elemento
+  checkbox, Dirección es visible, checked
+» siguiente elemento
+  end of cell, Dirección es visible
+» siguiente elemento
+  cell, 10
+» siguiente elemento
+  spinbutton, Orden de Dirección, 10, max value 10000, min value 1
+» siguiente elemento
+  end of cell, 10
+» siguiente elemento
+  end of row, Dirección Dirección es requerido Dirección es visible 10
+» siguiente elemento
+  row, Ciudad Ciudad es requerido Ciudad es visible 20
+» siguiente elemento
+  cell, Ciudad
+» siguiente elemento
+  Ciudad
+» siguiente elemento
+  end of cell, Ciudad
+» siguiente elemento
+  cell
+» siguiente elemento
+  textbox, Etiqueta en español de Ciudad, Vacía, se usa la etiqueta de la plataforma., placeholder Ciudad
+» siguiente elemento
+  end of cell
+» siguiente elemento
+  cell
+» siguiente elemento
+  textbox, Etiqueta en inglés de Ciudad, Vacía, se usa la etiqueta de la plataforma.
+» siguiente elemento
+  end of cell
+» siguiente elemento
+  cell, Ciudad es requerido
+» siguiente elemento
+  checkbox, Ciudad es requerido, not checked
+» siguiente elemento
+  end of cell, Ciudad es requerido
+» siguiente elemento
+  cell, Ciudad es visible
+» siguiente elemento
+  checkbox, Ciudad es visible, checked
+» siguiente elemento
+  end of cell, Ciudad es visible
+» siguiente elemento
+  cell, 20
+» siguiente elemento
+  spinbutton, Orden de Ciudad, 20, max value 10000, min value 1
+» siguiente elemento
+  end of cell, 20
+» siguiente elemento
+  end of row, Ciudad Ciudad es requerido Ciudad es visible 20
+» siguiente elemento
+  row, Estado o provincia Estado o provincia es requerido Estado o provincia es visible 30
+» siguiente elemento
+  cell, Estado o provincia
+» siguiente elemento
+  Estado o provincia
+» siguiente elemento
+  end of cell, Estado o provincia
+» siguiente elemento
+  cell
+» siguiente elemento
+  textbox, Etiqueta en español de Estado o provincia, Vacía, se usa la etiqueta de la plataforma., placeholder Estado o provincia
+» siguiente elemento
+  end of cell
+» siguiente elemento
+  cell
+» siguiente elemento
+  textbox, Etiqueta en inglés de Estado o provincia, Vacía, se usa la etiqueta de la plataforma.
+» siguiente elemento
+  end of cell
+» siguiente elemento
+  cell, Estado o provincia es requerido
+» siguiente elemento
+  checkbox, Estado o provincia es requerido, not checked
+» siguiente elemento
+  end of cell, Estado o provincia es requerido
+» siguiente elemento
+  cell, Estado o provincia es visible
+» siguiente elemento
+  checkbox, Estado o provincia es visible, checked
+» siguiente elemento
+  end of cell, Estado o provincia es visible
+» siguiente elemento
+  cell, 30
+» siguiente elemento
+  spinbutton, Orden de Estado o provincia, 30, max value 10000, min value 1
+» siguiente elemento
+  end of cell, 30
+» siguiente elemento
+  end of row, Estado o provincia Estado o provincia es requerido Estado o provincia es visible 30
+» siguiente elemento
+  row, País La plataforma lo requiere. País es requerido País es visible 40
+» siguiente elemento
+  cell, País La plataforma lo requiere.
+» siguiente elemento
+  País
+» siguiente elemento
+  La plataforma lo requiere.
+» siguiente elemento
+  end of cell, País La plataforma lo requiere.
+» siguiente elemento
+  cell
+» siguiente elemento
+  textbox, Etiqueta en español de País, Vacía, se usa la etiqueta de la plataforma., placeholder País
+» siguiente elemento
+  end of cell
+» siguiente elemento
+  cell
+» siguiente elemento
+  textbox, Etiqueta en inglés de País, Vacía, se usa la etiqueta de la plataforma.
+» siguiente elemento
+  end of cell
+» siguiente elemento
+  cell, País es requerido
+» siguiente elemento
+  checkbox, País es requerido, checked, disabled
+» siguiente elemento
+  end of cell, País es requerido
+» siguiente elemento
+  cell, País es visible
+» siguiente elemento
+  checkbox, País es visible, Un campo requerido es visible., checked, disabled
+» siguiente elemento
+  end of cell, País es visible
+» siguiente elemento
+  cell, 40
+» siguiente elemento
+  spinbutton, Orden de País, 40, max value 10000, min value 1
+» siguiente elemento
+  end of cell, 40
+» siguiente elemento
+  end of row, País La plataforma lo requiere. País es requerido País es visible 40
+» siguiente elemento
+  row, Código postal Código postal es requerido Código postal es visible 50
+» siguiente elemento
+  cell, Código postal
+» siguiente elemento
+  Código postal
+» siguiente elemento
+  end of cell, Código postal
+» siguiente elemento
+  cell
+» siguiente elemento
+  textbox, Etiqueta en español de Código postal, Vacía, se usa la etiqueta de la plataforma., placeholder Código postal
+» siguiente elemento
+  end of cell
+» siguiente elemento
+  cell
+» siguiente elemento
+  textbox, Etiqueta en inglés de Código postal, Vacía, se usa la etiqueta de la plataforma.
+» siguiente elemento
+  end of cell
+» siguiente elemento
+  cell, Código postal es requerido
+» siguiente elemento
+  checkbox, Código postal es requerido, not checked
+» siguiente elemento
+  end of cell, Código postal es requerido
+» siguiente elemento
+  cell, Código postal es visible
+» siguiente elemento
+  checkbox, Código postal es visible, checked
+» siguiente elemento
+  end of cell, Código postal es visible
+» siguiente elemento
+  cell, 50
+» siguiente elemento
+  spinbutton, Orden de Código postal, 50, max value 10000, min value 1
+» siguiente elemento
+  end of cell, 50
+» siguiente elemento
+  end of row, Código postal Código postal es requerido Código postal es visible 50
+» siguiente elemento
+  row, Zona horaria La plataforma lo requiere. Zona horaria es requerido Zona horaria es visible 60
+» siguiente elemento
+  cell, Zona horaria La plataforma lo requiere.
+» siguiente elemento
+  Zona horaria
+» siguiente elemento
+  La plataforma lo requiere.
+» siguiente elemento
+  end of cell, Zona horaria La plataforma lo requiere.
+» siguiente elemento
+  cell
+» siguiente elemento
+  textbox, Etiqueta en español de Zona horaria, Vacía, se usa la etiqueta de la plataforma., placeholder Zona horaria
+» siguiente elemento
+  end of cell
+» siguiente elemento
+  cell
+» siguiente elemento
+  textbox, Etiqueta en inglés de Zona horaria, Vacía, se usa la etiqueta de la plataforma.
+» siguiente elemento
+  end of cell
+» siguiente elemento
+  cell, Zona horaria es requerido
+» siguiente elemento
+  checkbox, Zona horaria es requerido, checked, disabled
+» siguiente elemento
+  end of cell, Zona horaria es requerido
+» siguiente elemento
+  cell, Zona horaria es visible
+» siguiente elemento
+  checkbox, Zona horaria es visible, Un campo requerido es visible., checked, disabled
+» siguiente elemento
+  end of cell, Zona horaria es visible
+» siguiente elemento
+  cell, 60
+» siguiente elemento
+  spinbutton, Orden de Zona horaria, 60, max value 10000, min value 1
+» siguiente elemento
+  end of cell, 60
+» siguiente elemento
+  end of row, Zona horaria La plataforma lo requiere. Zona horaria es requerido Zona horaria es visible 60
+» siguiente elemento
+  end of rowgroup
+» siguiente elemento
+  end of table, Campos de Ubicación
+» siguiente elemento
+  button, Guardar borrador
+» siguiente elemento
+  button, Publicar
+» siguiente elemento
+  button, Descartar borrador
+» Enter
+  dialog, Descartar el borrador de Ubicación
+  button, Cerrar
+» diálogo
+  (nada)
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  El borrador deja de existir y sus cambios se pierden. La versión publicada sigue aplicando.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  button, Descartar borrador
+» foco en Descartar borrador del diálogo
+  (nada)
+» Enter
+  (nada)
+» el borrador ya no está
+  polite: Descartamos el borrador.

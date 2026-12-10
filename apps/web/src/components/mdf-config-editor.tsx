@@ -395,7 +395,7 @@ export default function MdfConfigEditor({ object, objectName, fields, initial, c
                     disabled={busy}
                     aria-disabled={dirty || undefined}
                     aria-describedby={dirty ? "config-unsaved" : undefined}
-                    className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                    className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-surface"
                     onClick={() => {
                       if (!dirty) setDialog("publish");
                     }}

@@ -355,7 +355,8 @@ test.describe.serial("Configurar objetos (D66, PR 5e)", () => {
       for (const url of [LIST, EDITOR]) {
         await employee.page.goto(url);
         await expect(employee.page.getByRole("main").getByRole("heading", { level: 1 })).toBeVisible();
-        await expect(employee.page.getByRole("heading", { level: 1, name: /Configurar/ })).toHaveCount(0);
+        // Exact names: the AAL2 step she is sent to is «Configurar autenticación de dos factores».
+        await expect(employee.page.getByRole("heading", { level: 1, name: /^Configurar (objetos|Ubicación)$/ })).toHaveCount(0);
         await expect(employee.page.getByRole("table")).toHaveCount(0);
       }
     } finally {
