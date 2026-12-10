@@ -10304,6 +10304,14 @@ reaches their direct reports the database answered 22P02 and the page failed.
   `insert_effective_record` (42501), so the person reads the generic error
   with the request id instead of «Sin permiso». The data stays isolated; the
   message is what changes.
+- **Pending (Phase 11).** Carry-over of fields without edit permission
+  (observation of #127): as in SuccessFactors' Job Information, a field of the
+  record in force that the user cannot edit is copied unchanged into the new
+  record, without opening its edit. Today `insert_effective_record` refuses
+  the whole change with 42501 when the record in force has a value in a field
+  without permission, so an admin with field-level permissions cannot make
+  the change. The carry-over must keep checking that the form neither writes
+  nor empties that field, with its tests against the local database.
 
 ## D64 — Active Modules: the Platform's License as the Ceiling and the Tenant's Switch Within It (SuccessFactors Provisioning Style)
 
@@ -12992,7 +13000,10 @@ foreign keys do not change. `positions` stays out (Phase 14).
   `ec.manage_job_structure` too, and then lists those three objects only;
   `ec.manage_org_structure` no longer lists the job family.
 - The job change form offers only the classifications active and valid
-  today. `/skills-hub` maps a requirement on an inactive role to the
+  today. A classification in force that no longer is current is
+  still offered, by its own title (the dialog reads it as it reads a
+  department or a location no longer current, so it never shows «Valor
+  vigente (sin acceso a su nombre)» to someone who can read it). `/skills-hub` maps a requirement on an inactive role to the
   shared text of a reference no longer current (`mdf.reference_not_valid`
   → `messages.mdf.referenceNotCurrent`), and changes an existing
   requirement's level with an update, which does not check the role

@@ -526,6 +526,27 @@ describe.each([0, 1])("tenant %i: a change starts from the record in force (#127
     });
     expect(options.data.managers.map((m) => m.id)).toContain(leaver.userId);
   });
+
+  it("a job classification in force but no longer current is still offered, by its own title (PR 5d)", async () => {
+    const employee = await employeeWithJob(w());
+    const { rows } = await db.query<{ id: string }>(
+      `INSERT INTO public.job_classifications (tenant_id, job_code, title, job_role_id, effective_start)
+       SELECT tenant_id, 'JC-ENDED', 'Clasificación vencida', job_role_id, DATE '2020-01-01' FROM public.job_classifications WHERE id = $1
+       RETURNING id`,
+      [w().org.classification],
+    );
+    const ended = rows[0].id;
+    await db.query("UPDATE public.ec_job_information SET job_classification_id = $2 WHERE user_id = $1 AND end_date IS NULL", [employee, ended]);
+    // Its validity ends before today, so the form's list of current classifications leaves it out.
+    await db.query("UPDATE public.job_classifications SET effective_end = DATE '2026-01-31' WHERE id = $1", [ended]);
+    signIn(w().tenant, w().tenant.admin);
+    const options = await loadActionOptions({ employeeId: employee });
+    expect(options.success).toBe(true);
+    if (!options.success) return;
+    expect(options.data.currentJob?.jobClassificationId).toBe(ended);
+    expect(options.data.jobClassifications).toContainEqual({ id: ended, label: "Clasificación vencida" });
+    expect(options.data.jobClassifications.map((j) => j.label)).not.toContain(messages.ecFields.currentNotListed);
+  });
 });
 
 describe("two tenants (#127)", () => {
