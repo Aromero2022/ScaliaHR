@@ -14,6 +14,7 @@ import {
   DraftRef,
   MoveStep,
   NewVersion,
+  ReassignStep,
   RemoveParticipant,
   RemoveStep,
   SaveStep,
@@ -24,14 +25,17 @@ import {
   createWorkflow as createDefinition,
   deleteDraft as deleteDefinitionDraft,
   inputError,
+  loadStalledRequests,
   loadWorkflowView,
   moveStep as moveRouteStep,
   publishDraft,
+  reassignStep,
   removeParticipant as removeStepParticipant,
   removeStep as removeRouteStep,
   saveStep as saveRouteStep,
   updateDetails as updateDefinitionDetails,
   type ConfigResult,
+  type StalledRequest,
   type WorkflowView,
 } from "@/lib/workflows/config";
 
@@ -223,4 +227,36 @@ export async function reloadWorkflowView(input: unknown): Promise<ConfigResult<{
   } catch (error) {
     return { success: false, error: await safeError("workflow_config.reload", error, t.detailLoadError) };
   }
+}
+
+/**
+ * D66 (PR 5f): the stalled requests as they are after a reassignment, or null when they cannot be read: the
+ * reassignment is saved by then, so this never throws, and a miss is logged with the request id (the page then says
+ * the step is reassigned and to reload).
+ */
+async function stalledAfter(scope: SessionScope): Promise<StalledRequest[] | null> {
+  try {
+    const { timeZone } = await getTenantTimeZone(scope.tenantId);
+    return (await loadStalledRequests(timeZone)).data;
+  } catch (error) {
+    await safeError("workflow_config.stalled_after", error, t.stalled.listStale);
+    return null;
+  }
+}
+
+/**
+ * D66 (PR 5f): gives the current step of a stalled request to one person who can act, and answers with the stalled
+ * requests as they are now (no path is revalidated, as with the editor's edits).
+ */
+export async function reassignWorkflowStep(input: unknown): Promise<ConfigResult<{ stalled: StalledRequest[] | null }>> {
+  const limited = await limitWrite();
+  if (limited) return { success: false, error: limited };
+  const parsed = ReassignStep.safeParse(input);
+  if (!parsed.success) return { success: false, error: t.invalidInput };
+  const auth = await authorize();
+  if (auth.error !== undefined) return { success: false, error: auth.error };
+  // authorize() checked AAL2; workflow_reassign asks for it again (requesting_aal2()).
+  const result = await reassignStep({ ...auth.scope, aal: "aal2" }, parsed.data);
+  if (!result.success) return result;
+  return { success: true, data: { stalled: await stalledAfter(auth.scope) } };
 }

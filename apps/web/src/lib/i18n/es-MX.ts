@@ -1377,6 +1377,10 @@ export const messages = {
     staleVersion: "Ya hay una versión más reciente de este workflow. Recarga la página.",
     // D66 (PR 5f): the closed list of object types.
     objectTypeNotListed: "Ese tipo de objeto no está en la lista de los que llevan workflow. Elige uno de la lista.",
+    // D66 (PR 5f): the administrator's reassignment of a stalled step.
+    notStalled: "Esta solicitud ya no está detenida: alguien de su paso puede aprobarla. Recarga la página.",
+    invalidReassign:
+      "No se puede reasignar a esa persona. Elige a alguien activo y con cuenta que no sea la persona de la solicitud, quien la inició ni tú.",
   },
   // D59 (PR 3): the inbox «Mis pendientes».
   inbox: {
@@ -1426,6 +1430,8 @@ export const messages = {
       viewStale: "Guardamos la acción, pero no se pudo mostrar la solicitud actualizada. Recarga la página.",
       actionsHeading: "Acciones",
       delegatedTo: (name: string) => `Delegó en ${name}`,
+      // D66 (PR 5f): an administrator gave a stalled step to someone who can act.
+      reassignedTo: (name: string) => `Reasignó a ${name}`,
     },
     actions: {
       approve: "Aprobar",
@@ -1698,6 +1704,42 @@ export const messages = {
       objectType: "Elige un tipo de objeto de la lista.",
       description: "La descripción admite hasta 2000 caracteres.",
     },
+    // D66 (PR 5f): the pending requests whose current step nobody can approve, and their reassignment.
+    stalled: {
+      heading: "Solicitudes detenidas",
+      subheading:
+        "Solicitudes pendientes cuyo paso actual nadie puede aprobar: quien debía hacerlo está con permiso, inactivo, dado de baja o sin cuenta. Reasigna el paso a alguien que pueda aprobarlo.",
+      link: "Ver solicitudes detenidas",
+      back: "Volver a Workflows",
+      caption: "Solicitudes detenidas",
+      empty: "No hay solicitudes detenidas.",
+      readOnly: "Puedes consultar las solicitudes detenidas, pero no reasignarlas.",
+      columns: {
+        request: "Solicitud",
+        subject: "Persona",
+        step: "Paso",
+        approvers: "Esperaba a",
+        since: "Esperando desde",
+        actions: "Acciones",
+      },
+      stepLabel: (position: number) => `Paso ${position}`,
+      reassign: "Reasignar",
+      reassignFor: (workflow: string, subject: string) => `Reasignar ${workflow} de ${subject}`,
+      dialog: {
+        title: "Reasignar el paso",
+        description: (workflow: string, subject: string) =>
+          `${workflow} de ${subject}. La persona que elijas aprueba este paso en lugar de quien lo tenía, y recibe el aviso.`,
+        person: "Quién aprueba ahora",
+        search: "Buscar persona",
+        comment: "Comentario (opcional)",
+        commentHint: "Lo ven quienes participan en la solicitud, en su historial.",
+        submit: "Reasignar",
+        personRequired: "Elige a quién reasignar el paso.",
+      },
+      done: "Reasignamos el paso.",
+      loadError: "No se pudieron cargar las solicitudes detenidas.",
+      listStale: "Reasignamos el paso, pero no se pudo actualizar la lista. Recarga la página.",
+    },
   },
 } as const;
 
@@ -1791,6 +1833,7 @@ export const ENUM_LABELS = {
     comment: "Comentar",
     delegate: "Delegar",
     cancel: "Cancelar",
+    reassign: "Reasignar",
   },
   notification_channel: { email: "Correo electrónico", push: "Notificación push" },
   notification_outbox_status: { pending: "Pendiente", sent: "Enviada", failed: "Fallida", suppressed: "Omitida" },

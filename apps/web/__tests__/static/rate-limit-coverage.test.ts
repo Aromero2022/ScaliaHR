@@ -68,7 +68,7 @@ describe("rate limiting coverage (D28)", () => {
   it("imports the workflow configuration's writes only into Server Actions, which spend the token", () => {
     const WRITES = new Set([
       "createWorkflow", "updateDetails", "deleteDraft", "createDraftVersion", "saveStep",
-      "moveStep", "removeStep", "addParticipant", "removeParticipant", "publishDraft",
+      "moveStep", "removeStep", "addParticipant", "removeParticipant", "publishDraft", "reassignStep",
     ]);
     const importers = all
       .map(({ rel, source }) => {

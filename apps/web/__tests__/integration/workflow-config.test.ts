@@ -611,7 +611,7 @@ describe("workflow configuration: an edit and a publish never interleave", () =>
 describe("workflow configuration: every action guards the same way (D28, D31, D47)", () => {
   type Action = (input: unknown) => Promise<{ success: boolean; error?: string }>;
 
-  /** The eleven Server Actions (ten writes and a read), each with an input that names a real draft of A. */
+  /** The twelve Server Actions (eleven writes and a read), each with an input that names a real draft of A (D66, PR 5f: the reassignment, a request that does not exist). */
   async function everyAction(tenant: TestTenant, code: string): Promise<{ id: string; calls: [string, Action, unknown][] }> {
     signIn(tenant, tenant.admin);
     const id = await create(code);
@@ -635,6 +635,8 @@ describe("workflow configuration: every action guards the same way (D28, D31, D4
         ["removeWorkflowParticipant", actions.removeWorkflowParticipant, { ...draft, participantId: participant.id }],
         ["publishWorkflow", actions.publishWorkflow, draft],
         ["reloadWorkflowView", actions.reloadWorkflowView, { definitionId: id }],
+        // D66 (PR 5f): the guards refuse before the database, so a request that does not exist does.
+        ["reassignWorkflowStep", actions.reassignWorkflowStep, { requestId: "00000000-0000-4000-8000-000000000066", toUserId: person.id }],
       ],
     };
   }
@@ -644,7 +646,7 @@ describe("workflow configuration: every action guards the same way (D28, D31, D4
     return { definition: await definitionState(id), route: await route(id), seen: await seen(id), audit: (await auditRows(id)).length, definitions: count.n };
   }
 
-  it("each of the eleven refuses bad input, AAL1, no session and anyone without admin.manage_workflows (edit), and writes nothing", async () => {
+  it("each of the twelve refuses bad input, AAL1, no session and anyone without admin.manage_workflows (edit), and writes nothing", async () => {
     const { id, calls } = await everyAction(a, "guardias");
     const exported = Object.entries(actions).filter(([, value]) => typeof value === "function").map(([name]) => name);
     expect(calls.map(([name]) => name).sort()).toEqual(exported.sort());
@@ -665,7 +667,7 @@ describe("workflow configuration: every action guards the same way (D28, D31, D4
     expect(await state(a, id)).toEqual(before);
   });
 
-  it("once the write limit is spent, each of the ten writes is refused before it reads or writes anything", async () => {
+  it("once the write limit is spent, each of the eleven writes is refused before it reads or writes anything", async () => {
     const c = await world.createTenant();
     await db.query(
       "INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action) VALUES ($1, $2, 'admin.manage_workflows', 'edit') ON CONFLICT DO NOTHING",

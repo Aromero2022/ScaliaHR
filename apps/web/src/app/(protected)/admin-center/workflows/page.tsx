@@ -74,6 +74,13 @@ export default async function WorkflowsPage() {
         <div className="min-w-0 max-w-3xl">
           <h1 className="text-2xl font-bold text-fg">{t.heading}</h1>
           <p className="mt-1 text-sm text-fg-muted">{t.subheading}</p>
+          {/* D66 (PR 5f): the pending requests whose step nobody can approve. */}
+          <Link
+            href="/admin-center/workflows/stalled"
+            className="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-accent-fg underline-offset-4 hover:underline"
+          >
+            {t.stalled.link}
+          </Link>
         </div>
         {edit.allowed && <CreateWorkflow create={createWorkflow} />}
       </div>

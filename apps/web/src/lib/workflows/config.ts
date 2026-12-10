@@ -80,6 +80,10 @@ export const AddParticipant = z
   .strict();
 export const RemoveParticipant = z.object({ ...draft, participantId: id }).strict();
 export const ViewRef = z.object({ definitionId: id }).strict();
+/** D66 (PR 5f): a stalled request's step, given to one person; the comment's bound is workflow_actions' CHECK. */
+export const ReassignStep = z
+  .object({ requestId: id, toUserId: id, comment: z.string().trim().min(1).max(4000).optional() })
+  .strict();
 
 /** The first message of a failed parse: the field's own text, or the generic one. */
 export function inputError(error: z.ZodError): string {
@@ -424,6 +428,21 @@ export function publishDraft(scope: SessionScope, input: z.infer<typeof DraftRef
   });
 }
 
+/**
+ * D66 (PR 5f): gives the current step of a stalled request to one person who can act (workflow_reassign). In one
+ * transaction the step's approvers are released, the person becomes its approver and is notified, and the request's
+ * history and the audit record it. The database asks again for admin.manage_workflows (edit) and AAL2, and refuses a
+ * request that is no longer stalled (someone on the step can act again) or a person who cannot take it.
+ */
+export function reassignStep(scope: SessionScope & { aal: "aal2" }, input: z.infer<typeof ReassignStep>) {
+  return write("workflow_config.reassign", scope, async (tx) => {
+    // $executeRaw: the function returns void, which a query result cannot carry.
+    await tx.$executeRaw`
+      SELECT public.workflow_reassign(${input.requestId}::uuid, ${input.toUserId}::uuid, ${input.comment ?? null}::text)`;
+    return {};
+  });
+}
+
 // ─── Reads, under RLS ──────────────────────────────────────────────────────
 
 export interface DefinitionRow {
@@ -540,6 +559,62 @@ export async function loadWorkflowList(): Promise<Load<WorkflowSummary[]>> {
   });
   list.sort((a, b) => a.name.localeCompare(b.name, "es-MX"));
   return { data: list, error: null };
+}
+
+/** D66 (PR 5f): a pending request none of whose current step's approvers can act. */
+export interface StalledRequest {
+  requestId: string;
+  workflowCode: string;
+  workflowName: string;
+  objectType: string;
+  subjectName: string;
+  initiatorName: string;
+  stepPosition: number;
+  /** Since the step's approvers were named, and that instant in the tenant's time zone (formatted on the server). */
+  waitingSince: string;
+  waitingLabel: string;
+  /** The step's approvers, none of whom can act (on leave, inactive, terminated or without an account). */
+  approvers: string[];
+}
+
+const StalledDb = z.object({
+  request_id: z.guid(),
+  workflow_code: z.string(),
+  workflow_name: z.string(),
+  object_type: z.string(),
+  subject_name: z.string(),
+  initiator_name: z.string(),
+  step_position: z.number().int(),
+  waiting_since: z.string(),
+  approvers: z.array(z.string()),
+});
+
+/**
+ * The tenant's stalled requests, the longest waiting first (workflow_stalled_requests: the requests' policies show a
+ * request to its participants only, so the function reads them for whoever holds admin.manage_workflows, view or edit,
+ * and returns nothing to anyone else). A request whose module is off stays frozen and is not listed.
+ */
+export async function loadStalledRequests(timeZone: string): Promise<Load<StalledRequest[]>> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("workflow_stalled_requests");
+  if (error) return { data: null, error: await safeError("workflow_config.stalled", error, t.stalled.loadError) };
+  const parsed = z.array(StalledDb).safeParse(data);
+  if (!parsed.success) return { data: null, error: await safeError("workflow_config.stalled_shape", parsed.error, t.stalled.loadError) };
+  return {
+    data: parsed.data.map((row) => ({
+      requestId: row.request_id,
+      workflowCode: row.workflow_code,
+      workflowName: row.workflow_name,
+      objectType: row.object_type,
+      subjectName: row.subject_name,
+      initiatorName: row.initiator_name,
+      stepPosition: row.step_position,
+      waitingSince: row.waiting_since,
+      waitingLabel: formatInstant(row.waiting_since, timeZone),
+      approvers: row.approvers,
+    })),
+    error: null,
+  };
 }
 
 const StepDb = z.object({
