@@ -338,6 +338,22 @@ describe("Zod validation", () => {
     expect(res).toHaveProperty("error");
   });
 
+  it("setManagerAssessment refuses free text as the employee's id, before can() and the RPC", async () => {
+    const { rpcFn } = mockSupabase({ rpcResult: { data: null, error: null } });
+    const res = await setManagerAssessment({ userId: "check-any", skillId: UUID_SKILL, level: 3 });
+    expect(res).toHaveProperty("error");
+    expect(mockCan).not.toHaveBeenCalled();
+    expect(rpcFn).not.toHaveBeenCalled();
+  });
+
+  it("setManagerAssessment takes a seed id (not RFC 4122) in upper case and sends it in lower case", async () => {
+    const { rpcFn } = mockSupabase({ rpcResult: { data: null, error: null } });
+    mockCan.mockResolvedValue({ allowed: true });
+    const res = await setManagerAssessment({ userId: "E0000000-0000-0000-0000-00000000000A", skillId: UUID_SKILL, level: 3 });
+    expect(res).toEqual({ success: true });
+    expect(rpcFn).toHaveBeenCalledWith("set_manager_assessment", expect.objectContaining({ p_user_id: "e0000000-0000-0000-0000-00000000000a" }));
+  });
+
   it("setManagerAssessment rejects non-UUID skillId", async () => {
     const res = await setManagerAssessment({ userId: UUID_USER, skillId: "not-a-uuid", level: 3 });
     expect(res).toHaveProperty("error");

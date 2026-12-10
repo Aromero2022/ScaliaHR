@@ -3,10 +3,13 @@
 import { fullReload } from "@/lib/navigation/full-reload";
 import { useEffect, useId, useRef, useState, useTransition, type Ref } from "react";
 import { Dialog } from "@/components/ui/dialog";
-import { PersonalInfoSteps } from "@/components/personal-info-steps";
+import { PersonalInfoSteps, type PersonalInfoValues } from "@/components/personal-info-steps";
+import { changedField } from "@/lib/ec/changed-field";
 import {
   createJobChange,
   createCompensationChange,
+  type CurrentJob,
+  type CurrentPay,
   type EcCurrentCodes,
 } from "@/app/(protected)/employees/[id]/actions";
 import { messages } from "@/lib/i18n/es-MX";
@@ -26,20 +29,10 @@ type ActionModalProps = {
   jobClassifications: SelectOption[];
   managers: SelectOption[];
   locations: SelectOption[];
-  currentPersonal: {
-    firstName: string;
-    lastName: string;
-    middleName?: string;
-    phone?: string;
-    personalEmail?: string;
-    addressLine1?: string;
-    city?: string;
-    state?: string;
-    postalCode?: string;
-    country?: string;
-    emergencyContactName?: string;
-    emergencyContactPhone?: string;
-  } | null;
+  /** PR 127: the open records, so each form starts from them; the server carries the fields in force anyway. */
+  currentJob: CurrentJob | null;
+  currentPay: CurrentPay | null;
+  currentPersonal: PersonalInfoValues | null;
   /** D45: the lists could not be loaded; the dialog shows this and no form can be sent. */
   loadError?: string | null;
   /** D65 (PR 4b): the EC picklists' active values with their validity (reason, currency, pay group…). */
@@ -86,6 +79,8 @@ function ActionForm({
   jobClassifications,
   managers,
   locations,
+  currentJob,
+  currentPay,
   currentPersonal,
   loadError = null,
   picklists,
@@ -136,11 +131,12 @@ function ActionForm({
         userId: employeeId,
         startDate: form.get("startDate") as string,
         jobTitle: form.get("jobTitle") as string,
-        positionId: (form.get("positionId") as string) || undefined,
-        departmentId: (form.get("departmentId") as string) || undefined,
-        jobClassificationId: (form.get("jobClassificationId") as string) || undefined,
-        managerId: (form.get("managerId") as string) || undefined,
-        locationId: (form.get("locationId") as string) || undefined,
+        // PR 127: a list left as it started sends nothing, and the server keeps the value in force.
+        positionId: changedField(form, "positionId", currentJob?.positionId),
+        departmentId: changedField(form, "departmentId", currentJob?.departmentId),
+        jobClassificationId: changedField(form, "jobClassificationId", currentJob?.jobClassificationId),
+        managerId: changedField(form, "managerId", currentJob?.managerId),
+        locationId: changedField(form, "locationId", currentJob?.locationId),
         eventReason: form.get("eventReason") as string,
       });
       if (result.success) {
@@ -163,9 +159,15 @@ function ActionForm({
         startDate: form.get("startDate") as string,
         baseSalary: Number(form.get("baseSalary")),
         currency: form.get("currency") as string,
-        payFrequency: (form.get("payFrequency") as "monthly" | "biweekly" | "weekly" | "annual") || "monthly",
-        bonusTargetPct: form.get("bonusTargetPct") ? Number(form.get("bonusTargetPct")) : undefined,
-        payGroup: (form.get("payGroup") as string) || undefined,
+        // Left as it started (also on an empty dialog, when RLS hides the record) it keeps the frequency in force.
+        payFrequency: (changedField(form, "payFrequency", currentPay?.frequency ?? "monthly") ?? undefined) as
+          | "monthly"
+          | "biweekly"
+          | "weekly"
+          | "annual"
+          | undefined,
+        bonusTargetPct: changedNumber(changedField(form, "bonusTargetPct", currentPay?.bonusTargetPct)),
+        payGroup: changedField(form, "payGroup", currentCodes.payGroup?.code),
         eventReason: form.get("eventReason") as string,
       });
       if (result.success) {
@@ -203,12 +205,18 @@ function ActionForm({
       {action === "job" && (
         <form action={handleJobSubmit} className="space-y-4">
           <InputField name="startDate" label="Fecha Efectiva" type="date" defaultValue={today} required onChange={onDate} />
-          <InputField name="jobTitle" label="Título del Puesto" required />
-          <SelectField name="positionId" label="Posición" options={positions} />
-          <SelectField name="departmentId" label="Departamento" options={departments} />
-          <SelectField name="jobClassificationId" label="Clasificación" options={jobClassifications} />
-          <SelectField name="managerId" label="Manager" options={managers} />
-          <SelectField name="locationId" label="Ubicación" options={locations} />
+          {/* PR 127: the form starts from the open record; an empty list chosen clears its field. */}
+          <InputField name="jobTitle" label="Título del Puesto" required defaultValue={currentJob?.jobTitle} />
+          <SelectField name="positionId" label="Posición" options={positions} defaultValue={currentJob?.positionId ?? undefined} />
+          <SelectField name="departmentId" label="Departamento" options={departments} defaultValue={currentJob?.departmentId ?? undefined} />
+          <SelectField
+            name="jobClassificationId"
+            label="Clasificación"
+            options={jobClassifications}
+            defaultValue={currentJob?.jobClassificationId ?? undefined}
+          />
+          <SelectField name="managerId" label="Manager" options={managers} defaultValue={currentJob?.managerId ?? undefined} />
+          <SelectField name="locationId" label="Ubicación" options={locations} defaultValue={currentJob?.locationId ?? undefined} />
           {list("eventReason", "Motivo", reasonsKey("job"), undefined, { required: true })}
           <SubmitButton pending={isPending} blocked={!!loadError || !!feedback?.ok} label="Registrar Cambio" />
         </form>
@@ -217,7 +225,7 @@ function ActionForm({
       {action === "compensation" && (
         <form action={handleCompSubmit} className="space-y-4">
           <InputField name="startDate" label="Fecha Efectiva" type="date" defaultValue={today} required onChange={onDate} />
-          <InputField name="baseSalary" label="Salario Base" type="number" required />
+          <InputField name="baseSalary" label="Salario Base" type="number" required defaultValue={currentPay ? String(currentPay.baseSalary) : undefined} />
           <div className="grid grid-cols-2 gap-3">
             {list("currency", "Moneda", picklistOf("ec_compensation", "currency"), currentCodes.currency, { required: true, defaultCode: "MXN" })}
             <SelectField
@@ -229,10 +237,15 @@ function ActionForm({
                 { id: "weekly", label: "Semanal" },
                 { id: "annual", label: "Anual" },
               ]}
-              defaultValue="monthly"
+              defaultValue={currentPay?.frequency ?? "monthly"}
             />
           </div>
-          <InputField name="bonusTargetPct" label="Bono Objetivo (%)" type="number" />
+          <InputField
+            name="bonusTargetPct"
+            label="Bono Objetivo (%)"
+            type="number"
+            defaultValue={currentPay?.bonusTargetPct != null ? String(currentPay.bonusTargetPct) : undefined}
+          />
           {list("payGroup", "Grupo de pago", picklistOf("ec_compensation", "pay_group"), currentCodes.payGroup)}
           {list("eventReason", "Motivo", reasonsKey("compensation"), undefined, { required: true })}
           <SubmitButton pending={isPending} blocked={!!loadError || !!feedback?.ok} label="Registrar Cambio" />
@@ -403,4 +416,9 @@ function SubmitButton({ pending, blocked, label }: { pending: boolean; blocked: 
       {pending ? "Procesando…" : label}
     </button>
   );
+}
+
+/** A number field's change: undefined keeps it, null clears it. */
+function changedNumber(value: string | null | undefined): number | null | undefined {
+  return typeof value === "string" ? Number(value) : value;
 }

@@ -11,6 +11,7 @@ import { fullReload } from "@/lib/navigation/full-reload";
 import { picklistOf } from "@/lib/picklists/bindings";
 import { reasonsKey } from "@/lib/event-reasons/forms";
 import { choicesOn, type CurrentCode, type FormPicklists } from "@/lib/picklists/form";
+import { changedField } from "@/lib/ec/changed-field";
 import {
   PERSONAL_INFO_STEPS,
   firstStepWithError,
@@ -132,6 +133,18 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
     return typeof text === "string" && text !== "" ? text : undefined;
   }
 
+  /**
+   * PR 127: a field the form shows starts from the record in force: left as it started it sends nothing
+   * (the server keeps the value in force), emptied it is cleared.
+   */
+  function shown(form: FormData, field: PersonalInfoField): string | null | undefined {
+    const initial =
+      field === "gender" || field === "maritalStatus" || field === "nationality"
+        ? currentCodes[field]?.code
+        : current?.[field as keyof PersonalInfoValues];
+    return changedField(form, field, initial);
+  }
+
   function save() {
     const form = new FormData(formRef.current ?? undefined);
     setFailure(null);
@@ -143,19 +156,19 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
           startDate: value(form, "startDate") ?? "",
           firstName: value(form, "firstName") ?? "",
           lastName: value(form, "lastName") ?? "",
-          middleName: value(form, "middleName"),
-          gender: value(form, "gender"),
-          maritalStatus: value(form, "maritalStatus"),
-          nationality: value(form, "nationality"),
-          phone: value(form, "phone"),
-          personalEmail: value(form, "personalEmail"),
-          addressLine1: value(form, "addressLine1"),
-          city: value(form, "city"),
-          state: value(form, "state"),
-          postalCode: value(form, "postalCode"),
+          middleName: shown(form, "middleName"),
+          gender: shown(form, "gender"),
+          maritalStatus: shown(form, "maritalStatus"),
+          nationality: shown(form, "nationality"),
+          phone: shown(form, "phone"),
+          personalEmail: shown(form, "personalEmail"),
+          addressLine1: shown(form, "addressLine1"),
+          city: shown(form, "city"),
+          state: shown(form, "state"),
+          postalCode: shown(form, "postalCode"),
           country: value(form, "country") ?? "",
-          emergencyContactName: value(form, "emergencyContactName"),
-          emergencyContactPhone: value(form, "emergencyContactPhone"),
+          emergencyContactName: shown(form, "emergencyContactName"),
+          emergencyContactPhone: shown(form, "emergencyContactPhone"),
           eventReason: value(form, "eventReason") ?? "",
         });
       } catch {

@@ -3,7 +3,7 @@ import { requireAuth } from "@/lib/supabase/claims";
 import { redirect, notFound } from "next/navigation";
 import { getModuleFlags } from "@/lib/tenant/get-module-flags";
 import { isModuleRouteBlocked } from "@/lib/tenant/module-guards";
-import { can } from "@/lib/authz/can";
+import { can, canAny } from "@/lib/authz/can";
 import AccessDenied from "@/components/access-denied";
 import SkillsHubDashboard from "@/components/skills-hub-dashboard";
 import { getCurrentUser } from "@/lib/auth/current-user";
@@ -82,7 +82,10 @@ export default async function SkillsHubPage() {
     }
   }
 
-  const canViewTeam = await can(bizUser.id, "tih.employee_skills", "view", "check-any");
+  // The team shows when the permission reaches beyond the person (see canAny).
+  // The list itself is the direct reports (get_direct_reports), so a grant over
+  // a department or the whole company can still show an empty team.
+  const canViewTeam = await canAny(bizUser.id, "tih.employee_skills", "view");
   const isManager = canViewTeam.allowed;
 
   const [ontologyRes, mySkillsRes, roleSkillsRes, categories] = await Promise.all([

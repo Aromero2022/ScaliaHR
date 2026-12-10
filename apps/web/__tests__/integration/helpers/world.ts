@@ -3,10 +3,11 @@ import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { IntegrationEnv } from "./env";
+import { userIdSchema, type UserId } from "@/lib/authz/user-id";
 
 export interface TestUser {
   authId: string;
-  userId: string;
+  userId: UserId;
   email: string;
   token: string;
   client: SupabaseClient;
@@ -116,7 +117,7 @@ export class TestWorld {
   /** A signed-in member of an existing tenant with the given membership app_role. */
   async addMember(tenantId: string, appRole: string): Promise<TestUser> {
     const { authId, email } = await this.createAuthUser();
-    const userId = randomUUID();
+    const userId = userIdSchema.parse(randomUUID());
     await this.db.query(
       `INSERT INTO public.users (id, tenant_id, auth_uid, email, first_name, last_name, status)
        VALUES ($1, $2, $3, $4, $5, 'Integration', 'ACTIVE')`,
@@ -168,7 +169,7 @@ export class TestWorld {
     const users = {} as Record<Role, Omit<TestUser, "token" | "client">>;
     for (const role of ["admin", "manager", "employee"] as const) {
       const { authId, email } = await this.createAuthUser();
-      const userId = randomUUID();
+      const userId = userIdSchema.parse(randomUUID());
       await this.db.query(
         `INSERT INTO public.users (id, tenant_id, auth_uid, email, first_name, last_name, status)
          VALUES ($1, $2, $3, $4, $5, 'Integration', 'ACTIVE')`,
