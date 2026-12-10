@@ -103,7 +103,8 @@ function evaluateFromContext(
     (p) =>
       p.permission_key === permissionKey &&
       p.action === action &&
-      (fieldKey ? p.field_key === fieldKey : true),
+      // #127: a row with no field_key covers every field of its key (as rbp_person_holds reads it).
+      (fieldKey ? p.field_key === null || p.field_key === fieldKey : true),
   );
 
   if (matchingPerms.length === 0) {
@@ -139,7 +140,8 @@ async function evaluateTargetPopulation(
     (p) =>
       p.permission_key === permissionKey &&
       p.action === action &&
-      (fieldKey ? p.field_key === fieldKey : true),
+      // #127: a row with no field_key covers every field of its key (as rbp_person_holds reads it).
+      (fieldKey ? p.field_key === null || p.field_key === fieldKey : true),
   );
 
   if (matchingPerms.length === 0) {
@@ -180,7 +182,12 @@ async function evaluateTargetPopulation(
 
 // --- Public API ---
 
-/** userId is the subject, from the session; the target, when given, is a UserId (see user-id.ts). */
+/**
+ * userId is the subject, from the session; the target, when given, is a UserId (see user-id.ts).
+ * fieldKey (#127) asks for one field of the key: a permission row with no field_key covers every
+ * field, one with a field_key covers that field only, as rbp_person_holds() reads it in the database.
+ * Without fieldKey any row of the key answers, field-scoped ones included.
+ */
 export async function can(
   userId: string,
   permissionKey: string,
@@ -272,4 +279,43 @@ export async function canMany(
   }
 
   return results;
+}
+
+/**
+ * #127: which of fieldKeys the user may act on over the target, each as can() with that fieldKey
+ * answers it. Fields whose matching rows come from the same roles share one answer, so the
+ * population is asked once per set of roles, not once per field.
+ */
+export async function canFields(
+  userId: string,
+  permissionKey: string,
+  action: RbpAction,
+  targetUserId: UserId,
+  fieldKeys: readonly string[],
+): Promise<Set<string>> {
+  const allowed = new Set<string>();
+  const claims = await getClaims();
+  if (!claims?.tenantId) return allowed;
+  const tenantId = claims.tenantId;
+
+  const ctx = await loadPermissionContextCached(userId, tenantId);
+  const byRoles = new Map<string, Promise<CanResult>>();
+  const answers = fieldKeys.map((fieldKey) => {
+    const roles = ctx.permissions
+      .filter((p) => p.permission_key === permissionKey && p.action === action && (p.field_key === null || p.field_key === fieldKey))
+      .map((p) => p.role_id)
+      .sort()
+      .join(",");
+    let answer = byRoles.get(roles);
+    if (!answer) {
+      answer =
+        targetUserId === userId
+          ? Promise.resolve(evaluateFromContext(ctx, userId, permissionKey, action, fieldKey))
+          : evaluateTargetPopulation(ctx, userId, tenantId, permissionKey, action, targetUserId, fieldKey);
+      byRoles.set(roles, answer);
+    }
+    return answer.then((result) => ({ fieldKey, result }));
+  });
+  for (const { fieldKey, result } of await Promise.all(answers)) if (result.allowed) allowed.add(fieldKey);
+  return allowed;
 }

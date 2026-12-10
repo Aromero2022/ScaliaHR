@@ -30,7 +30,7 @@ vi.mock("react", async () => {
   return { ...actual, cache: (fn: (...a: unknown[]) => unknown) => fn };
 });
 
-import { can } from "@/lib/authz/can";
+import { can, canFields } from "@/lib/authz/can";
 import { userIdSchema } from "@/lib/authz/user-id";
 
 // uuid-shaped: can() takes only a UserId as the target.
@@ -282,5 +282,52 @@ describe("can()", () => {
       const result = await can(USER_A, "employee.view", "view", USER_B);
       expect(result.allowed).toBe(false);
     });
+  });
+});
+
+describe("fieldKey (#127): a row with no field_key covers every field, one with a field_key that field only", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    queryCallIndex = 0;
+  });
+  const KEY = "ec.manage_employees";
+  const EC_ON = { is_ec_active: true };
+  const WHOLE = { role_id: ROLE_1, permission_key: KEY, action: "edit", field_key: null };
+  const TITLE_ONLY = { role_id: "role-2", permission_key: KEY, action: "edit", field_key: "ec_job_information.job_title" };
+
+  it("the key as a whole answers for any field", async () => {
+    setupQuerySequence([EC_ON], [{ role_id: ROLE_1, target_population: "all" }], [WHOLE]);
+    expect((await can(USER_A, KEY, "edit", USER_B, "ec_job_information.manager_id")).allowed).toBe(true);
+  });
+
+  it("a field-scoped row answers for its field and refuses the others", async () => {
+    setupQuerySequence([EC_ON], [{ role_id: "role-2", target_population: "all" }], [TITLE_ONLY]);
+    expect((await can(USER_A, KEY, "edit", USER_B, "ec_job_information.job_title")).allowed).toBe(true);
+    setupQuerySequence([EC_ON], [{ role_id: "role-2", target_population: "all" }], [TITLE_ONLY]);
+    expect(await can(USER_A, KEY, "edit", USER_B, "ec_job_information.manager_id")).toEqual({ allowed: false, reason: "no_permission" });
+  });
+
+  it("canFields answers each field, and asks the population once per set of roles", async () => {
+    // direct_reports: one rbp_target_in_population() call per distinct set of roles (WHOLE for manager_id; WHOLE+TITLE_ONLY for job_title).
+    setupQuerySequence(
+      [EC_ON],
+      [{ role_id: ROLE_1, target_population: "direct_reports" }, { role_id: "role-2", target_population: "all" }],
+      [WHOLE, TITLE_ONLY],
+      [{ match: false }],
+    );
+    const allowed = await canFields(USER_A, KEY, "edit", USER_B, [
+      "ec_job_information.manager_id",
+      "ec_job_information.location_id",
+      "ec_job_information.job_title",
+    ]);
+    // manager_id and location_id: only role-1 (direct_reports, not a report) → refused; job_title: role-2 (all) → allowed.
+    expect([...allowed]).toEqual(["ec_job_information.job_title"]);
+    expect(mockQueryRaw).toHaveBeenCalledTimes(2);
+  });
+
+  it("canFields with no tenant allows nothing", async () => {
+    const { getClaims } = await import("@/lib/supabase/claims");
+    (getClaims as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ userId: "auth-uid", email: "", tenantId: null, appRole: null, aal: "aal1" });
+    expect((await canFields(USER_A, KEY, "edit", USER_B, ["ec_job_information.job_title"])).size).toBe(0);
   });
 });

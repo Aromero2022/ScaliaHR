@@ -132,6 +132,11 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
     return typeof text === "string" && text !== "" ? text : undefined;
   }
 
+  /** #127: a field the form shows: empty means the person cleared it (the form starts from the record in force). */
+  function shown(form: FormData, field: PersonalInfoField): string | null {
+    return value(form, field) ?? null;
+  }
+
   function save() {
     const form = new FormData(formRef.current ?? undefined);
     setFailure(null);
@@ -143,19 +148,19 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
           startDate: value(form, "startDate") ?? "",
           firstName: value(form, "firstName") ?? "",
           lastName: value(form, "lastName") ?? "",
-          middleName: value(form, "middleName"),
-          gender: value(form, "gender"),
-          maritalStatus: value(form, "maritalStatus"),
-          nationality: value(form, "nationality"),
-          phone: value(form, "phone"),
-          personalEmail: value(form, "personalEmail"),
-          addressLine1: value(form, "addressLine1"),
-          city: value(form, "city"),
-          state: value(form, "state"),
-          postalCode: value(form, "postalCode"),
+          middleName: shown(form, "middleName"),
+          gender: shown(form, "gender"),
+          maritalStatus: shown(form, "maritalStatus"),
+          nationality: shown(form, "nationality"),
+          phone: shown(form, "phone"),
+          personalEmail: shown(form, "personalEmail"),
+          addressLine1: shown(form, "addressLine1"),
+          city: shown(form, "city"),
+          state: shown(form, "state"),
+          postalCode: shown(form, "postalCode"),
           country: value(form, "country") ?? "",
-          emergencyContactName: value(form, "emergencyContactName"),
-          emergencyContactPhone: value(form, "emergencyContactPhone"),
+          emergencyContactName: shown(form, "emergencyContactName"),
+          emergencyContactPhone: shown(form, "emergencyContactPhone"),
           eventReason: value(form, "eventReason") ?? "",
         });
       } catch {

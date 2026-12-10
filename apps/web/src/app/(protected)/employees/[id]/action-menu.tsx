@@ -14,6 +14,9 @@ const NO_OPTIONS: ActionOptions = {
   employeeName: "",
   picklists: {},
   current: {},
+  currentJob: null,
+  currentPay: null,
+  currentPersonal: null,
 };
 
 const actions = [
@@ -176,7 +179,9 @@ export default function ActionMenu({ employeeId, today }: { employeeId: string; 
         jobClassifications={(options ?? NO_OPTIONS).jobClassifications}
         managers={(options ?? NO_OPTIONS).managers}
         locations={(options ?? NO_OPTIONS).locations}
-        currentPersonal={null}
+        currentJob={(options ?? NO_OPTIONS).currentJob}
+        currentPay={(options ?? NO_OPTIONS).currentPay}
+        currentPersonal={(options ?? NO_OPTIONS).currentPersonal}
         loadError={options ? null : loadError}
         picklists={(options ?? NO_OPTIONS).picklists}
         currentCodes={(options ?? NO_OPTIONS).current}

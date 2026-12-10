@@ -398,6 +398,11 @@ export const messages = {
     },
   },
   // D65 (PR 4b): the EC fields that read a picklist.
+  /** #127 (D63): fields of an EC record the person may not write. */
+  ecFields: {
+    notPermitted: (fields: readonly string[]) =>
+      `No tienes permiso sobre ${fields.map((field) => `«${field}»`).join(", ")}. El cambio no se registró: el registro nuevo tendría que escribir ese dato o perderlo.`,
+  },
   picklistFields: {
     choose: "— Seleccionar —",
     previousValue: (label: string) => `${label} (valor anterior)`,

@@ -1,0 +1,414 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { integrationEnv } from "./helpers/env";
+import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
+import type { UserId } from "@/lib/authz/user-id";
+
+/**
+ * #127 (D63): a change of an EC record starts from the record in force on its
+ * start date, against the local database, in two tenants. The Server Actions
+ * run with each person's own Supabase client (RLS) and the real can()
+ * (rbp_context through prisma_app); insert_effective_record checks every
+ * field it would write or drop.
+ *
+ *  - «Cambio de puesto» that changes only the title keeps the manager and the
+ *    other fields (the bug: the employee left the manager's team); one that
+ *    changes the manager saves it; a field sent as null is cleared.
+ *  - Pay and personal data the same way.
+ *  - A person whose role covers some fields only writes none of the others:
+ *    not from the form, not carried from the record in force, not through the
+ *    function called directly; the record in force stays as it was.
+ *  - A writer of one tenant writes nothing of the other.
+ *  - The dialog starts from the open record, with a manager who is no longer
+ *    active still offered.
+ */
+
+const env = integrationEnv();
+process.env.DATABASE_URL = env.prismaAppDbUrl;
+
+const session: { client: SupabaseClient | null } = { client: null };
+const mockGetClaims = vi.fn();
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/supabase/claims", () => ({ getClaims: (...args: unknown[]) => mockGetClaims(...args) }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => session.client }));
+vi.mock("@/lib/log/request-context", () => ({ requestContext: async () => ({ requestId: "req-ec-fields" }) }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers({ "user-agent": "vitest-ec-fields", "x-forwarded-for": "203.0.113.127" }) }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn(), unstable_cache: (fn: (...a: unknown[]) => unknown) => fn }));
+vi.mock("react", async () => {
+  const actual = await vi.importActual<typeof import("react")>("react");
+  return { ...actual, cache: (fn: (...a: unknown[]) => unknown) => fn };
+});
+
+const { createJobChange, createCompensationChange, createPersonalInfoChange, loadActionOptions } = await import(
+  "@/app/(protected)/employees/[id]/actions"
+);
+const { messages } = await import("@/lib/i18n/es-MX");
+const { prisma } = await import("@/lib/db/tenant-client");
+
+const db = new pg.Client({ connectionString: env.dbUrl });
+await db.connect();
+const world = new TestWorld(env, db);
+
+type Org = { department: string; location: string; position: string; classification: string; payGroup: string };
+type World = {
+  tenant: TestTenant;
+  org: Org;
+  /** ec.manage_employees edit on job_title, phone, first_name, last_name, country only (and view on the whole key). */
+  jobFieldWriter: TestUser;
+  /** ec.manage_compensation edit on base_salary, currency and frequency only. */
+  payFieldWriter: TestUser;
+};
+
+const worlds: World[] = [];
+
+function signIn(tenant: TestTenant, user: TestUser) {
+  session.client = user.client;
+  mockGetClaims.mockResolvedValue({ userId: user.authId, email: user.email, tenantId: tenant.id, appRole: null, aal: "aal2" });
+}
+
+let day = 0;
+/** A distinct start date per change, after the fixtures' 2026-01-01. */
+function nextStart(): string {
+  day += 1;
+  return new Date(Date.UTC(2027, 0, 1) + day * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** A role holding each [key, action, field_key] row, granted with «all» to a group of its own, with `user` in it. */
+async function fieldRole(tenantId: string, user: TestUser, rows: ReadonlyArray<readonly [string, "view" | "edit", string | null]>) {
+  const roleId = randomUUID();
+  const groupId = randomUUID();
+  await db.query("INSERT INTO public.permission_roles (id, tenant_id, name, is_admin_role) VALUES ($1, $2, $3, false)", [roleId, tenantId, `Fields ${roleId.slice(0, 8)}`]);
+  await db.query("INSERT INTO public.permission_groups (id, tenant_id, name) VALUES ($1, $2, $3)", [groupId, tenantId, `Fields ${groupId.slice(0, 8)}`]);
+  for (const [key, action, field] of rows) {
+    await db.query("INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action, field_key) VALUES ($1, $2, $3, $4, $5)", [
+      tenantId,
+      roleId,
+      key,
+      action,
+      field,
+    ]);
+  }
+  await db.query("INSERT INTO public.role_grants (tenant_id, role_id, granted_group_id, target_population) VALUES ($1, $2, $3, 'all')", [tenantId, roleId, groupId]);
+  await db.query("INSERT INTO public.group_members (tenant_id, group_id, user_id) VALUES ($1, $2, $3)", [tenantId, groupId, user.userId]);
+}
+
+async function org(tenantId: string): Promise<Org> {
+  const [department, location, position, family, role, classification] = Array.from({ length: 6 }, () => randomUUID());
+  await db.query("INSERT INTO public.departments (id, tenant_id, code, name) VALUES ($1, $2, 'DEP-127', 'Departamento 127')", [department, tenantId]);
+  await db.query("INSERT INTO public.locations (id, tenant_id, code, name) VALUES ($1, $2, 'LOC-127', 'Ubicación 127')", [location, tenantId]);
+  await db.query("INSERT INTO public.positions (id, tenant_id, position_code, title) VALUES ($1, $2, 'POS-127', 'Posición 127')", [position, tenantId]);
+  await db.query("INSERT INTO public.job_families (id, tenant_id, family_code, name) VALUES ($1, $2, 'FAM-127', 'Familia 127')", [family, tenantId]);
+  await db.query("INSERT INTO public.job_roles (id, tenant_id, role_code, name, job_family_id) VALUES ($1, $2, 'ROL-127', 'Rol 127', $3)", [role, tenantId, family]);
+  await db.query("INSERT INTO public.job_classifications (id, tenant_id, job_code, title, job_role_id) VALUES ($1, $2, 'JC-127', 'Clasificación 127', $3)", [
+    classification,
+    tenantId,
+    role,
+  ]);
+  const { rows } = await db.query<{ code: string }>(
+    `SELECT v.external_code AS code FROM public.picklist_values v
+     JOIN public.picklists p ON p.tenant_id = v.tenant_id AND p.id = v.picklist_id
+     WHERE v.tenant_id = $1 AND p.code = 'pay_group' AND v.status = 'active' ORDER BY v.sort_order LIMIT 1`,
+    [tenantId],
+  );
+  return { department, location, position, classification, payGroup: rows[0].code };
+}
+
+/** A new employee of the tenant with a job record in force since 2026-01-01: every field set, the tenant's manager as manager. */
+async function employeeWithJob(w: World, fields: { manager?: string | null; filled?: boolean } = {}): Promise<UserId> {
+  const person = await world.addMember(w.tenant.id, "employee");
+  const filled = fields.filled ?? true;
+  await db.query(
+    `INSERT INTO public.ec_job_information
+       (tenant_id, user_id, start_date, job_title, manager_id, department_id, location_id, position_id, job_classification_id)
+     VALUES ($1, $2, DATE '2026-01-01', 'Analista', $3, $4, $5, $6, $7)`,
+    [
+      w.tenant.id,
+      person.userId,
+      fields.manager === undefined ? w.tenant.manager.userId : fields.manager,
+      filled ? w.org.department : null,
+      filled ? w.org.location : null,
+      filled ? w.org.position : null,
+      filled ? w.org.classification : null,
+    ],
+  );
+  return person.userId;
+}
+
+async function openJob(userId: string) {
+  const { rows } = await db.query(
+    `SELECT job_title, manager_id, department_id, location_id, position_id, job_classification_id, event_reason, start_date::text
+     FROM public.ec_job_information WHERE user_id = $1 AND end_date IS NULL`,
+    [userId],
+  );
+  return rows;
+}
+
+async function openRow(table: "ec_compensation" | "ec_personal_information", userId: string) {
+  const { rows } = await db.query(`SELECT * FROM public."${table}" WHERE user_id = $1 AND end_date IS NULL`, [userId]);
+  return rows;
+}
+
+beforeAll(async () => {
+  for (let i = 0; i < 2; i++) {
+    const tenant = await world.createTenant();
+    const jobFieldWriter = await world.addMember(tenant.id, "employee");
+    await fieldRole(tenant.id, jobFieldWriter, [
+      ["ec.manage_employees", "view", null],
+      ["ec.manage_employees", "edit", "ec_job_information.job_title"],
+      ["ec.manage_employees", "edit", "ec_personal_information.first_name"],
+      ["ec.manage_employees", "edit", "ec_personal_information.last_name"],
+      ["ec.manage_employees", "edit", "ec_personal_information.country"],
+      ["ec.manage_employees", "edit", "ec_personal_information.phone"],
+    ]);
+    const payFieldWriter = await world.addMember(tenant.id, "employee");
+    await fieldRole(tenant.id, payFieldWriter, [
+      ["ec.view_compensation", "view", null],
+      ["ec.manage_compensation", "edit", "ec_compensation.base_salary"],
+      ["ec.manage_compensation", "edit", "ec_compensation.currency"],
+      ["ec.manage_compensation", "edit", "ec_compensation.frequency"],
+    ]);
+    worlds.push({ tenant, org: await org(tenant.id), jobFieldWriter, payFieldWriter });
+  }
+}, 120_000);
+
+afterAll(async () => {
+  try {
+    await prisma.$disconnect();
+    await world.cleanup();
+  } finally {
+    await db.end();
+  }
+});
+
+const notPermitted = (...labels: string[]) => ({ success: false, error: messages.ecFields.notPermitted(labels) });
+
+describe.each([0, 1])("tenant %i: a change starts from the record in force (#127)", (index) => {
+  const w = () => worlds[index];
+
+  it("a change of title only keeps the manager, department, location, position and classification", async () => {
+    const employee = await employeeWithJob(w());
+    signIn(w().tenant, w().tenant.admin);
+    const start = nextStart();
+    const result = await createJobChange({ userId: employee, startDate: start, jobTitle: "Analista Sr", eventReason: "PROMOTION" });
+    expect(result.success).toBe(true);
+    expect(await openJob(employee)).toEqual([
+      {
+        job_title: "Analista Sr",
+        manager_id: w().tenant.manager.userId,
+        department_id: w().org.department,
+        location_id: w().org.location,
+        position_id: w().org.position,
+        job_classification_id: w().org.classification,
+        event_reason: "PROMOTION",
+        start_date: start,
+      },
+    ]);
+    // Still on the manager's team: the population the RLS policies follow.
+    const { rows } = await db.query<{ match: boolean }>(
+      "SELECT public.rbp_target_in_population($1, $2, $3, 'direct_reports', NULL) AS match",
+      [w().tenant.id, w().tenant.manager.userId, employee],
+    );
+    expect(rows[0].match).toBe(true);
+  });
+
+  it("a change of manager saves it and keeps the rest; a field sent as null is cleared", async () => {
+    const employee = await employeeWithJob(w());
+    const newManager = await world.addMember(w().tenant.id, "employee");
+    signIn(w().tenant, w().tenant.admin);
+    expect(
+      (await createJobChange({ userId: employee, startDate: nextStart(), jobTitle: "Analista", managerId: newManager.userId, locationId: null, eventReason: "TRANSFER" }))
+        .success,
+    ).toBe(true);
+    expect(await openJob(employee)).toEqual([
+      expect.objectContaining({ manager_id: newManager.userId, location_id: null, department_id: w().org.department, position_id: w().org.position }),
+    ]);
+  });
+
+  it("the change starts from the record in force on its date, not from a later one", async () => {
+    const employee = await employeeWithJob(w());
+    signIn(w().tenant, w().tenant.admin);
+    const first = nextStart();
+    expect((await createJobChange({ userId: employee, startDate: first, jobTitle: "Primero", eventReason: "PROMOTION" })).success).toBe(true);
+    expect((await createJobChange({ userId: employee, startDate: nextStart(), jobTitle: "Segundo", eventReason: "PROMOTION" })).success).toBe(true);
+    expect(await openJob(employee)).toEqual([expect.objectContaining({ job_title: "Segundo", manager_id: w().tenant.manager.userId })]);
+  });
+
+  it("pay keeps its pay group, bonus and frequency when only the salary changes", async () => {
+    const employee = await employeeWithJob(w());
+    await db.query(
+      `INSERT INTO public.ec_compensation (tenant_id, user_id, start_date, currency, base_salary, frequency, bonus_target, pay_group)
+       VALUES ($1, $2, DATE '2026-01-01', 'MXN', 1000, 'biweekly', 12.5, $3)`,
+      [w().tenant.id, employee, w().org.payGroup],
+    );
+    signIn(w().tenant, w().tenant.admin);
+    expect((await createCompensationChange({ userId: employee, startDate: nextStart(), baseSalary: 2000, currency: "MXN", eventReason: "PAY_CHANGE" })).success).toBe(true);
+    const [row] = await openRow("ec_compensation", employee);
+    expect(row).toMatchObject({ currency: "MXN", frequency: "biweekly", pay_group: w().org.payGroup, event_reason: "PAY_CHANGE" });
+    expect(Number(row.base_salary)).toBe(2000);
+    expect(Number(row.bonus_target)).toBe(12.5);
+  });
+
+  it("personal data keeps the fields the form does not send (birth date, CURP, RFC), and an empty text clears its field", async () => {
+    const employee = await employeeWithJob(w());
+    await db.query(
+      `INSERT INTO public.ec_personal_information (tenant_id, user_id, start_date, first_name, last_name, date_of_birth, national_id, tax_id, phone, city, country)
+       VALUES ($1, $2, DATE '2026-01-01', 'Ana', 'López', DATE '1990-05-01', 'CURP127', 'RFC127', '5550001', 'Monterrey', 'MX')`,
+      [w().tenant.id, employee],
+    );
+    signIn(w().tenant, w().tenant.admin);
+    const result = await createPersonalInfoChange({
+      userId: employee,
+      startDate: nextStart(),
+      firstName: "Ana",
+      lastName: "López",
+      phone: "5550002",
+      city: "",
+      country: "MX",
+      eventReason: "DATA_CHANGE",
+    });
+    expect(result.success).toBe(true);
+    const [row] = await openRow("ec_personal_information", employee);
+    expect(row).toMatchObject({ national_id: "CURP127", tax_id: "RFC127", phone: "5550002", city: null, event_reason: "DATA_CHANGE" });
+    expect((row.date_of_birth as Date).toISOString().slice(0, 10)).toBe("1990-05-01");
+  });
+
+  describe("a person whose role covers some fields only", () => {
+    it("job: a manager in force they may not write refuses a change of title; nothing is closed or written", async () => {
+      const employee = await employeeWithJob(w());
+      const before = await openJob(employee);
+      signIn(w().tenant, w().jobFieldWriter);
+      const result = await createJobChange({ userId: employee, startDate: nextStart(), jobTitle: "Otro", eventReason: "PROMOTION" });
+      expect(result).toEqual(
+        // In the columns' order: department_id, job_classification_id, location_id, manager_id, position_id.
+        notPermitted(messages.fields.department, messages.fields.classification, messages.fields.location, messages.fields.manager, messages.fields.position),
+      );
+      expect(await openJob(employee)).toEqual(before);
+    });
+
+    it("job: the form cannot write the manager, even on a record with no manager", async () => {
+      const employee = await employeeWithJob(w(), { manager: null, filled: false });
+      signIn(w().tenant, w().jobFieldWriter);
+      const other = await world.addMember(w().tenant.id, "employee");
+      expect(await createJobChange({ userId: employee, startDate: nextStart(), jobTitle: "Otro", managerId: other.userId, eventReason: "PROMOTION" })).toEqual(
+        notPermitted(messages.fields.manager),
+      );
+      expect(await openJob(employee)).toEqual([expect.objectContaining({ job_title: "Analista", manager_id: null })]);
+      // Their own field goes through, and the empty fields stay empty.
+      expect((await createJobChange({ userId: employee, startDate: nextStart(), jobTitle: "Otro", eventReason: "PROMOTION" })).success).toBe(true);
+      expect(await openJob(employee)).toEqual([expect.objectContaining({ job_title: "Otro", manager_id: null, department_id: null })]);
+    });
+
+    it("job, through the function: neither the value in force nor leaving it out writes the manager", async () => {
+      const employee = await employeeWithJob(w());
+      const before = await openJob(employee);
+      const call = (data: Record<string, unknown>) =>
+        w().jobFieldWriter.client.rpc("insert_effective_record", { p_table: "ec_job_information", p_user_id: employee, p_data: data, p_start: nextStart() });
+      const carried = await call({
+        job_title: "Otro",
+        manager_id: w().tenant.manager.userId,
+        department_id: w().org.department,
+        location_id: w().org.location,
+        position_id: w().org.position,
+        job_classification_id: w().org.classification,
+        event_reason: "PROMOTION",
+      });
+      expect(carried.error?.code).toBe("42501");
+      expect(carried.error?.details).toBe("department_id,job_classification_id,location_id,manager_id,position_id");
+      const leftOut = await call({ job_title: "Otro", event_reason: "PROMOTION" });
+      expect(leftOut.error?.code).toBe("42501");
+      expect(leftOut.error?.details).toBe("department_id,job_classification_id,location_id,manager_id,position_id");
+      expect(await openJob(employee)).toEqual(before);
+    });
+
+    it("pay: a pay group in force they may not write refuses a change of salary; the form cannot write one either", async () => {
+      const withGroup = await employeeWithJob(w());
+      const without = await employeeWithJob(w());
+      await db.query(
+        `INSERT INTO public.ec_compensation (tenant_id, user_id, start_date, currency, base_salary, frequency, pay_group)
+         VALUES ($1, $2, DATE '2026-01-01', 'MXN', 1000, 'monthly', $4), ($1, $3, DATE '2026-01-01', 'MXN', 1000, 'monthly', NULL)`,
+        [w().tenant.id, withGroup, without, w().org.payGroup],
+      );
+      signIn(w().tenant, w().payFieldWriter);
+      expect(await createCompensationChange({ userId: withGroup, startDate: nextStart(), baseSalary: 2000, currency: "MXN", eventReason: "PAY_CHANGE" })).toEqual(
+        notPermitted(messages.fields.payGroup),
+      );
+      expect(Number((await openRow("ec_compensation", withGroup))[0].base_salary)).toBe(1000);
+      expect(
+        await createCompensationChange({ userId: without, startDate: nextStart(), baseSalary: 2000, currency: "MXN", payGroup: w().org.payGroup, eventReason: "PAY_CHANGE" }),
+      ).toEqual(notPermitted(messages.fields.payGroup));
+      expect((await createCompensationChange({ userId: without, startDate: nextStart(), baseSalary: 2000, currency: "MXN", eventReason: "PAY_CHANGE" })).success).toBe(true);
+      expect((await openRow("ec_compensation", without))[0]).toMatchObject({ pay_group: null, bonus_target: null });
+      const direct = await w().payFieldWriter.client.rpc("insert_effective_record", {
+        p_table: "ec_compensation",
+        p_user_id: withGroup,
+        p_data: { base_salary: 3000, currency: "MXN", frequency: "monthly", event_reason: "PAY_CHANGE" },
+        p_start: nextStart(),
+      });
+      expect(direct.error?.code).toBe("42501");
+      expect(direct.error?.details).toBe("pay_group");
+    });
+
+    it("personal data: an RFC in force they may not write refuses the change; the form cannot write one either", async () => {
+      const withRfc = await employeeWithJob(w());
+      const without = await employeeWithJob(w());
+      await db.query(
+        `INSERT INTO public.ec_personal_information (tenant_id, user_id, start_date, first_name, last_name, tax_id, country)
+         VALUES ($1, $2, DATE '2026-01-01', 'Ana', 'López', 'RFC127', 'MX'), ($1, $3, DATE '2026-01-01', 'Eva', 'Ruiz', NULL, 'MX')`,
+        [w().tenant.id, withRfc, without],
+      );
+      signIn(w().tenant, w().jobFieldWriter);
+      const change = (userId: UserId, more: { taxId?: string } = {}) =>
+        createPersonalInfoChange({ userId, startDate: nextStart(), firstName: "Ana", lastName: "López", phone: "5550003", country: "MX", eventReason: "DATA_CHANGE", ...more });
+      expect(await change(withRfc)).toEqual(notPermitted(messages.fields.taxId));
+      expect((await openRow("ec_personal_information", withRfc))[0]).toMatchObject({ tax_id: "RFC127", phone: null });
+      expect(await change(without, { taxId: "RFC999" })).toEqual(notPermitted(messages.fields.taxId));
+      expect((await change(without)).success).toBe(true);
+      expect((await openRow("ec_personal_information", without))[0]).toMatchObject({ phone: "5550003", tax_id: null });
+    });
+  });
+
+  it("the dialog starts from the open job record, and a manager no longer active is still offered", async () => {
+    const leaver = await world.addMember(w().tenant.id, "employee");
+    const employee = await employeeWithJob(w(), { manager: leaver.userId });
+    await db.query("UPDATE public.users SET status = 'INACTIVE' WHERE id = $1", [leaver.userId]);
+    signIn(w().tenant, w().tenant.admin);
+    const options = await loadActionOptions({ employeeId: employee });
+    expect(options.success).toBe(true);
+    if (!options.success) return;
+    expect(options.data.currentJob).toEqual({
+      jobTitle: "Analista",
+      positionId: w().org.position,
+      departmentId: w().org.department,
+      jobClassificationId: w().org.classification,
+      managerId: leaver.userId,
+      locationId: w().org.location,
+    });
+    expect(options.data.managers.map((m) => m.id)).toContain(leaver.userId);
+  });
+});
+
+describe("two tenants (#127)", () => {
+  it("a writer of one tenant changes nothing of the other's employee, by the action or the function", async () => {
+    const [a, b] = worlds;
+    const employeeOfB = await employeeWithJob(b);
+    const before = await openJob(employeeOfB);
+    signIn(a.tenant, a.tenant.admin);
+    // can() answers «all» without asking the target's tenant; RLS reads nothing of B and the function refuses
+    // (42501, no columns), so the person gets the generic error with the request id.
+    expect(await createJobChange({ userId: employeeOfB, startDate: nextStart(), jobTitle: "Ajeno", eventReason: "PROMOTION" })).toEqual({
+      success: false,
+      error: "No se pudo completar la operación. Intenta de nuevo. Código: req-ec-fields",
+    });
+    const direct = await a.tenant.admin.client.rpc("insert_effective_record", {
+      p_table: "ec_job_information",
+      p_user_id: employeeOfB,
+      p_data: { job_title: "Ajeno", event_reason: "PROMOTION" },
+      p_start: nextStart(),
+    });
+    expect(direct.error?.code).toBe("42501");
+    expect(direct.error?.details ?? null).toBeNull();
+    expect(await openJob(employeeOfB)).toEqual(before);
+  });
+});

@@ -56,6 +56,8 @@ async function show(action: ActionKind, picklists: Record<string, ReturnType<typ
         jobClassifications: [],
         managers: [],
         locations: [],
+        currentJob: null,
+        currentPay: null,
         currentPersonal: null,
         picklists,
         currentCodes: {},
