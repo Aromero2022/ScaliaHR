@@ -51,6 +51,8 @@ model Tenant {
   lms_tenant_map             lms_tenant_map?
   lms_user_map               lms_user_map[]
   locations                  locations[]
+  mdf_config_versions        mdf_config_versions[]
+  mdf_field_config           mdf_field_config[]
   notification_outbox        notification_outbox[]
   notification_preferences   notification_preferences[]
   performance_goals          PerformanceGoal[]
@@ -131,6 +133,11 @@ model User {
   lms_user_map                                                                                  lms_user_map?
   location_labels                                                                               location_labels[]
   locations                                                                                     locations[]
+  mdf_config_versions_mdf_config_versions_tenant_id_created_byTousers                           mdf_config_versions[]        @relation("mdf_config_versions_tenant_id_created_byTousers")
+  mdf_config_versions_mdf_config_versions_tenant_id_deleted_byTousers                           mdf_config_versions[]        @relation("mdf_config_versions_tenant_id_deleted_byTousers")
+  mdf_config_versions_mdf_config_versions_tenant_id_published_byTousers                         mdf_config_versions[]        @relation("mdf_config_versions_tenant_id_published_byTousers")
+  mdf_config_versions_mdf_config_versions_tenant_id_updated_byTousers                           mdf_config_versions[]        @relation("mdf_config_versions_tenant_id_updated_byTousers")
+  mdf_field_config                                                                              mdf_field_config[]
   notification_outbox                                                                           notification_outbox[]
   notification_preferences                                                                      notification_preferences[]
   performance_goals                                                                             PerformanceGoal[]
@@ -2076,15 +2083,19 @@ model mdf_fields {
   data_type                                           String
   base_required                                       Boolean
   updatable                                           Boolean
-  sensitive                                           Boolean      @default(false)
+  sensitive                                           Boolean            @default(false)
   picklist_code                                       String?
   ref_object_code                                     String?
   min_length                                          Int?
   max_length                                          Int?
   text_format                                         String?
   sort_order                                          Int
-  mdf_objects_mdf_fields_object_codeTomdf_objects     mdf_objects  @relation("mdf_fields_object_codeTomdf_objects", fields: [object_code], references: [code], onDelete: NoAction, onUpdate: NoAction)
-  mdf_objects_mdf_fields_ref_object_codeTomdf_objects mdf_objects? @relation("mdf_fields_ref_object_codeTomdf_objects", fields: [ref_object_code], references: [code], onDelete: NoAction, onUpdate: NoAction)
+  code_reference                                      Boolean            @default(false)
+  legacy_picklist_code                                String?
+  base_visible                                        Boolean            @default(true)
+  mdf_field_config                                    mdf_field_config[]
+  mdf_objects_mdf_fields_object_codeTomdf_objects     mdf_objects        @relation("mdf_fields_object_codeTomdf_objects", fields: [object_code], references: [code], onDelete: NoAction, onUpdate: NoAction)
+  mdf_objects_mdf_fields_ref_object_codeTomdf_objects mdf_objects?       @relation("mdf_fields_ref_object_codeTomdf_objects", fields: [ref_object_code], references: [code], onDelete: NoAction, onUpdate: NoAction)
 
   @@id([object_code, field_code])
   @@unique([object_code, column_name], map: "mdf_fields_column_key")
@@ -2109,6 +2120,7 @@ model mdf_objects {
   transportable                                      Boolean                 @default(false)
   label_key                                          String
   sort_order                                         Int
+  mdf_config_versions                                mdf_config_versions[]
   mdf_fields_mdf_fields_object_codeTomdf_objects     mdf_fields[]            @relation("mdf_fields_object_codeTomdf_objects")
   mdf_fields_mdf_fields_ref_object_codeTomdf_objects mdf_fields[]            @relation("mdf_fields_ref_object_codeTomdf_objects")
   rbp_permission_catalog                             rbp_permission_catalog? @relation(fields: [rbp_key, rbp_action], references: [key, action], onDelete: NoAction, onUpdate: NoAction, map: "mdf_objects_rbp_fkey")
@@ -2211,6 +2223,70 @@ model job_role_labels {
 
   @@id([tenant_id, record_id, locale])
   @@index([tenant_id, updated_by], map: "idx_job_role_labels_updated_by")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model mdf_config_versions {
+  id                                                      String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id                                               String             @db.Uuid
+  object_code                                             String
+  version                                                 Int
+  status                                                  String             @default("draft")
+  created_at                                              DateTime           @default(now()) @db.Timestamptz(6)
+  created_by                                              String?            @db.Uuid
+  updated_at                                              DateTime           @default(now()) @db.Timestamptz(6)
+  updated_by                                              String?            @db.Uuid
+  published_at                                            DateTime?          @db.Timestamptz(6)
+  published_by                                            String?            @db.Uuid
+  retired_at                                              DateTime?          @db.Timestamptz(6)
+  deleted_at                                              DateTime?          @db.Timestamptz(6)
+  deleted_by                                              String?            @db.Uuid
+  users_mdf_config_versions_tenant_id_created_byTousers   User?              @relation("mdf_config_versions_tenant_id_created_byTousers", fields: [tenant_id, created_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "mdf_config_versions_created_by_fkey")
+  users_mdf_config_versions_tenant_id_deleted_byTousers   User?              @relation("mdf_config_versions_tenant_id_deleted_byTousers", fields: [tenant_id, deleted_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "mdf_config_versions_deleted_by_fkey")
+  mdf_objects                                             mdf_objects        @relation(fields: [object_code], references: [code], onDelete: NoAction, onUpdate: NoAction)
+  users_mdf_config_versions_tenant_id_published_byTousers User?              @relation("mdf_config_versions_tenant_id_published_byTousers", fields: [tenant_id, published_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "mdf_config_versions_published_by_fkey")
+  tenants                                                 Tenant             @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users_mdf_config_versions_tenant_id_updated_byTousers   User?              @relation("mdf_config_versions_tenant_id_updated_byTousers", fields: [tenant_id, updated_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "mdf_config_versions_updated_by_fkey")
+  mdf_field_config                                        mdf_field_config[]
+
+  @@unique([tenant_id, id], map: "mdf_config_versions_tenant_id_key")
+  @@unique([tenant_id, id, object_code], map: "mdf_config_versions_tenant_id_object_key")
+  @@unique([tenant_id, object_code, version], map: "mdf_config_versions_version_key")
+  @@index([object_code], map: "idx_mdf_config_versions_object")
+  @@index([tenant_id, created_by], map: "idx_mdf_config_versions_created_by")
+  @@index([tenant_id, deleted_by], map: "idx_mdf_config_versions_deleted_by")
+  @@index([tenant_id, published_by], map: "idx_mdf_config_versions_published_by")
+  @@index([tenant_id, updated_by], map: "idx_mdf_config_versions_updated_by")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model mdf_field_config {
+  tenant_id           String              @db.Uuid
+  version_id          String              @db.Uuid
+  object_code         String
+  field_code          String
+  required            Boolean
+  visible             Boolean
+  sort_order          Int
+  label_es_mx         String?
+  label_en_us         String?
+  updated_at          DateTime            @default(now()) @db.Timestamptz(6)
+  updated_by          String?             @db.Uuid
+  mdf_fields          mdf_fields          @relation(fields: [object_code, field_code], references: [object_code, field_code], onDelete: NoAction, onUpdate: NoAction, map: "mdf_field_config_field_fkey")
+  tenants             Tenant              @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users               User?               @relation(fields: [tenant_id, updated_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "mdf_field_config_updated_by_fkey")
+  mdf_config_versions mdf_config_versions @relation(fields: [tenant_id, version_id, object_code], references: [tenant_id, id, object_code], onDelete: NoAction, onUpdate: NoAction, map: "mdf_field_config_version_fkey")
+
+  @@id([version_id, field_code])
+  @@index([object_code, field_code], map: "idx_mdf_field_config_field")
+  @@index([tenant_id, version_id, object_code], map: "idx_mdf_field_config_tenant_version")
+  @@index([tenant_id, updated_by], map: "idx_mdf_field_config_updated_by")
   @@schema("public")
 }
 

@@ -103,7 +103,11 @@ const PRISMA_APP_WRITES = [
   // D66 (PR 5d, 20261217000300_d66_job_structures_contract.sql): the job structures' labels, by column, with ec.manage_job_structure.
   "job_classification_labels", "job_classifications", "job_families", "job_family_labels", "job_informations", "job_role_labels",
   "job_role_skills", "job_roles",
-  "legal_entities", "legal_entity_labels", "location_labels", "locations", "notification_preferences",
+  "legal_entities", "legal_entity_labels", "location_labels", "locations",
+  // D66 (PR 5e, 20261218000300_d66_mdf_config_versions.sql): a draft of a field configuration, by column, with
+  // admin.manage_object_config (edit) and AAL2; publishing is mdf_config_publish's.
+  "mdf_config_versions", "mdf_field_config",
+  "notification_preferences",
   "performance_goals", "permission_group_criteria",
   "permission_groups", "permission_roles", "picklist_labels", "picklist_value_labels", "picklist_values",
   "picklists", "positions", "role_grants", "role_permissions", "skill_ontology", "succession_nominees",
