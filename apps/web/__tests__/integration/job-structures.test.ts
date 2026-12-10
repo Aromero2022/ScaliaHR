@@ -350,6 +350,45 @@ describe("the rule of use (D66, PR 5d)", () => {
     expect(error).toMatchObject({ code: "23514", message: "mdf.reference_not_valid" });
   });
 
+  it("a change that leaves the classification as it was keeps it, even once its validity ended (PR 127 carries it)", async () => {
+    const s = await structure(a.id, "EC-KEEP");
+    const person = await world.addMember(a.id, "employee");
+    const first = nextStart();
+    const second = nextStart();
+    const { error: firstError } = await a.admin.client.rpc("insert_effective_record", {
+      p_table: "ec_job_information",
+      p_user_id: person.userId,
+      p_data: { job_title: "Analista", job_classification_id: s.classification, event_reason: "IT_JOB" },
+      p_start: first,
+    });
+    expect(firstError).toBeNull();
+    // The record holds the classification, so it is not deactivated; its validity ends the day of the first record.
+    await db.query("UPDATE public.job_classifications SET effective_end = $2 WHERE id = $1", [s.classification, first]);
+    // A title-only change sends no classification: the database carries the one in force, which is not valid on `second`.
+    const { error } = await a.admin.client.rpc("insert_effective_record", {
+      p_table: "ec_job_information",
+      p_user_id: person.userId,
+      p_data: { job_title: "Analista Sr", event_reason: "IT_JOB" },
+      p_start: second,
+    });
+    expect(error).toBeNull();
+    const { rows } = await db.query<{ job_title: string; job_classification_id: string }>(
+      "SELECT job_title, job_classification_id FROM public.ec_job_information WHERE user_id = $1 AND start_date = $2",
+      [person.userId, second],
+    );
+    expect(rows).toEqual([{ job_title: "Analista Sr", job_classification_id: s.classification }]);
+    // A change to another classification whose validity ended is refused.
+    const ended = await structure(a.id, "EC-ENDED");
+    await db.query("UPDATE public.job_classifications SET effective_end = $2 WHERE id = $1", [ended.classification, first]);
+    const { error: otherError } = await a.admin.client.rpc("insert_effective_record", {
+      p_table: "ec_job_information",
+      p_user_id: person.userId,
+      p_data: { job_classification_id: ended.classification, event_reason: "IT_JOB" },
+      p_start: nextStart(),
+    });
+    expect(otherError).toMatchObject({ code: "23514", message: "mdf.reference_not_valid" });
+  });
+
   it("a role with requirements in job_role_skills (TIH/JPB) is not deactivated; its validity may end", async () => {
     const s = await structure(a.id, "USE-JRS");
     const free = await structure(a.id, "FREE-JRS");
