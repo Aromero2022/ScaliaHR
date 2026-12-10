@@ -6,7 +6,16 @@
 // field the platform requires stays required and a required field is visible.
 import { z } from "zod";
 import { messages } from "@/lib/i18n/es-MX";
-import { MDF_CONFIGURABLE_CODES, configurableFields, type FieldSetting, type MdfConfigurableCode } from "./config";
+import {
+  MDF_CONFIGURABLE_CODES,
+  configLabel,
+  configurableFields,
+  missingRequired,
+  type FieldSetting,
+  type MdfConfigurableCode,
+  type ObjectConfig,
+} from "./config";
+import { mdfFieldLabel } from "./labels";
 
 const t = messages.mdfConfig.errors;
 
@@ -84,4 +93,22 @@ export function configInputError(error: z.ZodError): { error: string; field?: st
   const text = issue.message;
   const field = issue.path.map(String).join(".");
   return field ? { error: text, field } : { error: text };
+}
+
+/**
+ * D66 (decision 5): the zod check of the fields a published configuration
+ * makes required, over a record's values by field code. Each empty field is an
+ * issue on its own path, named with its label (the tenant's, else the
+ * platform's). «Gestionar datos» (form and import, per row) and the EC
+ * actions run it when they save, against the version published then; the
+ * database's mdf_required_fields_check() refuses the same when a write skips
+ * the app.
+ */
+export function requiredFieldsSchema(config: ObjectConfig) {
+  return z.record(z.string(), z.unknown()).superRefine((values, ctx) => {
+    for (const code of missingRequired(config, (f) => values[f.code])) {
+      const label = configLabel(config, code, mdfFieldLabel(config.object, code));
+      ctx.addIssue({ code: "custom", path: [code], message: messages.mdfConfig.fieldRequired(label) });
+    }
+  });
 }

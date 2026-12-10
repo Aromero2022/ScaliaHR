@@ -16,7 +16,7 @@ import { messages } from "@/lib/i18n/es-MX";
 import { auditContext, errorText, sqlState, type Tx } from "@/lib/rbp/session-write";
 import { asSession } from "@/lib/workflows/engine";
 import type { MdfScope } from "./admin";
-import { configurableFields, type FieldSetting, type MdfConfigurableCode } from "./config";
+import { configFrom, configurableFields, type FieldConfigRow, type FieldSetting, type MdfConfigurableCode, type ObjectConfig } from "./config";
 import type { ConfigDraftRef, SaveConfigDraftInput } from "./config-schema";
 
 const t = messages.mdfConfig.errors;
@@ -88,6 +88,21 @@ async function audit(tx: Tx, action: ConfigAuditAction, object: MdfConfigurableC
   await tx.$queryRaw`
     SELECT public.write_audit_log(NULL::uuid, NULL::uuid, ${action}, ${object}, ${versionId},
       ${JSON.stringify(diff)}::jsonb, ${ip}::inet, ${userAgent}::text)::text AS id`;
+}
+
+/**
+ * The tenant's published configuration of an object, read inside a write's own
+ * transaction under RLS (every member reads the published version): the
+ * version the database's mdf_required_fields_check() applies to the same
+ * write. With none published, the platform's rules.
+ */
+export async function publishedConfigIn(tx: Tx, object: MdfConfigurableCode): Promise<ObjectConfig> {
+  const rows = await tx.$queryRaw<(FieldConfigRow & { version: number })[]>`
+    SELECT v.version, c.field_code, c.required, c.visible, c.sort_order, c.label_es_mx, c.label_en_us
+    FROM public.mdf_config_versions v
+    JOIN public.mdf_field_config c ON c.tenant_id = v.tenant_id AND c.version_id = v.id
+    WHERE v.tenant_id = public.requesting_tenant_id() AND v.object_code = ${object} AND v.status = 'published'`;
+  return configFrom(object, rows[0]?.version ?? null, rows);
 }
 
 /**
