@@ -165,7 +165,8 @@ export const E2E_LECTOR = {
  * configures in Admin Center and starts requests of; the setup only removes
  * it, with its requests and notices, before and after the run.
  */
-export const E2E_FASE = { code: "e2e-fase", objectType: "e2e_fase" };
+// D66 (PR 5f): a type of the closed list, since the test creates it in Admin Center; no other e2e starts requests of it.
+export const E2E_FASE = { code: "e2e-fase", objectType: "ec_compensation" };
 
 /** Every workflow the e2e creates, for the cleanup. */
 const E2E_WORKFLOW_CODES = [E2E_INBOX.code, ...E2E_HOME.workflows.map((w) => w.code), ...E2E_LECTOR.workflows.map((w) => w.code), E2E_FASE.code];

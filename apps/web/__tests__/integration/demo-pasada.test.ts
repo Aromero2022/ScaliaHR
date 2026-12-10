@@ -30,7 +30,7 @@ import { publishedDefinition } from "./helpers/workflows";
 const env = integrationEnv();
 const SCRIPT = path.resolve(__dirname, "../../../../scripts/demo-pasada.mjs");
 const TENANT = "a0000000-0000-0000-0000-000000000001";
-const CODES = ["pasada-ausencia-laura", "pasada-ausencia-pedro", "pasada-puesto-laura", "pasada-puesto-pedro"];
+const CODES = ["pasada-datos-laura", "pasada-datos-pedro", "pasada-puesto-laura", "pasada-puesto-pedro"];
 const person = (n: number) => `e0000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
 const PEOPLE = {
   "empleada@pasada.scaliahr.test": { userId: person(11), appRole: "employee" },
@@ -306,8 +306,8 @@ describe("demo:pasada (Phase 10, PR 7; RUNBOOK §12)", () => {
       // Two types for Laura and for Pedro, three or more of one and one of the other; nothing doubled by the second run.
       const pending = await pendingByApprover();
       expect(pending).toEqual({
-        [LAURA]: { ec_job_information: 4, pasada_ausencia: 1 },
-        [PEDRO]: { ec_job_information: 3, pasada_ausencia: 1 },
+        [LAURA]: { ec_job_information: 4, ec_personal_information: 1 },
+        [PEDRO]: { ec_job_information: 3, ec_personal_information: 1 },
       });
       for (const types of Object.values(pending)) {
         const counts = Object.values(types).sort((x, y) => x - y);

@@ -235,6 +235,8 @@ describe("workflow configuration: only the tenant's configuration admin edits an
     expect(await actions.updateWorkflowDetails(input)).toEqual({ success: false, error: e.noSession });
     signIn(a, a.admin);
     expect(await actions.createWorkflow({ code: "Mayúsculas", name: "X", objectType: "ec_job_information" })).toEqual({ success: false, error: t.validation.code });
+    // D66 (PR 5f): the object type is one of the closed list.
+    expect(await actions.createWorkflow({ code: "libre", name: "X", objectType: "obj_libre" })).toEqual({ success: false, error: t.validation.objectType });
     expect(await actions.updateWorkflowDetails({ ...input, extra: true })).toEqual({ success: false, error: t.invalidInput });
 
     // Past the app: prisma_app with the employee's claims, and the Data API.

@@ -1368,6 +1368,8 @@ export const messages = {
     invalidAssignee:
       "Alguien de la ruta no puede actuar: una persona inactiva o sin cuenta, un rol que nadie tiene o un grupo sin miembros activos. Revisa los pasos.",
     staleVersion: "Ya hay una versión más reciente de este workflow. Recarga la página.",
+    // D66 (PR 5f): the closed list of object types.
+    objectTypeNotListed: "Ese tipo de objeto no está en la lista de los que llevan workflow. Elige uno de la lista.",
   },
   // D59 (PR 3): the inbox «Mis pendientes».
   inbox: {
@@ -1555,7 +1557,9 @@ export const messages = {
       code: "Código",
       codeHint: "Minúsculas, números, guion o guion bajo; empieza con una letra. No cambia después.",
       objectType: "Tipo de objeto",
-      objectTypeHint: "El tipo de cambio que aprueba, por ejemplo ec_personal_information. No cambia después.",
+      objectTypeHint: "El tipo de cambio que aprueba. No cambia después.",
+      // D66 (PR 5f): the type is chosen from the closed list.
+      objectTypeChoose: "Elige un tipo",
       description: "Descripción (opcional)",
       submit: "Crear borrador",
       done: "Creamos el borrador.",
@@ -1684,7 +1688,7 @@ export const messages = {
     validation: {
       name: "Escribe un nombre de 1 a 200 caracteres.",
       code: "Usa de 2 a 63 caracteres: minúsculas, números, guion o guion bajo, empezando con una letra.",
-      objectType: "Usa de 2 a 63 caracteres: minúsculas, números, guion o guion bajo, empezando con una letra.",
+      objectType: "Elige un tipo de objeto de la lista.",
       description: "La descripción admite hasta 2000 caracteres.",
     },
   },

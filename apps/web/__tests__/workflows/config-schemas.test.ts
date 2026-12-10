@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/db/tenant-client", () => ({ prisma: {}, Prisma: { PrismaClientKnownRequestError: class {} } }));
 
-const { ASSIGNEE_TYPES, AddParticipant, AssigneeTarget, CreateWorkflow, DraftRef, MoveStep, PARTICIPANT_ROLES, SaveStep, UpdateDetails, inputError } =
+const { ASSIGNEE_TYPES, AddParticipant, AssigneeTarget, CreateWorkflow, DraftRef, MoveStep, PARTICIPANT_ROLES, SaveStep, UpdateDetails, WORKFLOW_OBJECT_TYPES, inputError } =
   await import("@/lib/workflows/config");
 const { ENUM_LABELS, messages } = await import("@/lib/i18n/es-MX");
 const { ASSIGNEE_TYPE_OPTIONS } = await import("@/components/workflows/assignee-fields");
@@ -20,14 +20,26 @@ const ID = "4f1c2d3e-5a6b-4c7d-8e9f-0a1b2c3d4e5f";
 const SEEN = "2026-12-01T01:47:58.123456+00:00";
 
 describe("workflow configuration schemas (D59, PR 6)", () => {
-  it("a code and an object type follow the tables' regex", () => {
+  it("a code follows the table's regex", () => {
     for (const ok of ["ab", "alta", "alta_v2", "a-b", `a${"b".repeat(62)}`]) {
-      expect(CreateWorkflow.safeParse({ code: ok, name: "X", objectType: ok }).success, ok).toBe(true);
+      expect(CreateWorkflow.safeParse({ code: ok, name: "X", objectType: "ec_job_information" }).success, ok).toBe(true);
     }
     for (const bad of ["a", "Alta", "1alta", "alta personal", "álta", `a${"b".repeat(63)}`, ""]) {
       const parsed = CreateWorkflow.safeParse({ code: bad, name: "X", objectType: "ec_job_information" });
       expect(parsed.success, bad).toBe(false);
       if (!parsed.success) expect(inputError(parsed.error)).toBe(t.validation.code);
+    }
+  });
+
+  it("an object type is one of the closed list (D66, PR 5f), the app's registry of request types", () => {
+    expect([...WORKFLOW_OBJECT_TYPES].sort()).toEqual(Object.keys(messages.workflowRequestTypes).sort());
+    for (const ok of WORKFLOW_OBJECT_TYPES) {
+      expect(CreateWorkflow.safeParse({ code: "alta", name: "X", objectType: ok }).success, ok).toBe(true);
+    }
+    for (const bad of ["alta", "obj_libre", "EC_JOB_INFORMATION", " ec_job_information ", ""]) {
+      const parsed = CreateWorkflow.safeParse({ code: "alta", name: "X", objectType: bad });
+      expect(parsed.success, bad).toBe(false);
+      if (!parsed.success) expect(inputError(parsed.error)).toBe(t.validation.objectType);
     }
   });
 

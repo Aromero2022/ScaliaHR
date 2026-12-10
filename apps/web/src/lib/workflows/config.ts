@@ -36,11 +36,16 @@ export const DEFINITION_STATUSES = ["draft", "published", "retired"] as const;
 export type DefinitionStatus = (typeof DEFINITION_STATUSES)[number];
 
 // ─── Input schemas: the same bounds as the tables' CHECK constraints ───────
-// D46: ids with z.guid(). A code and an object type follow the tables' regex.
+// D46: ids with z.guid(). A code follows the table's regex.
 const id = z.guid();
 const identifier = /^[a-z][a-z0-9_-]{1,62}$/;
 const code = z.string().trim().regex(identifier, t.validation.code);
-const objectType = z.string().trim().regex(identifier, t.validation.objectType);
+
+/** D66 (PR 5f): an object type that can start a workflow, from the closed list. */
+export type WorkflowObjectType = keyof typeof messages.workflowRequestTypes;
+/** The closed list, the same set as public.workflow_object_types (workflow-object-types.test.ts compares them). */
+export const WORKFLOW_OBJECT_TYPES = Object.keys(messages.workflowRequestTypes) as [WorkflowObjectType, ...WorkflowObjectType[]];
+const objectType = z.enum(WORKFLOW_OBJECT_TYPES, { message: t.validation.objectType });
 const name = z.string().trim().min(1, t.validation.name).max(200, t.validation.name);
 // An empty description is no description.
 const description = z

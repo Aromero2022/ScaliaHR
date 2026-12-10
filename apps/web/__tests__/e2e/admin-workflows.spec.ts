@@ -66,7 +66,7 @@ test.describe.serial("Workflows en Administración (D59, PR 6)", () => {
       await expect(dialog.getByLabel("Nombre")).toBeFocused();
       await dialog.getByLabel("Nombre").fill(NAME);
       await dialog.getByLabel("Código").fill(CODE);
-      await dialog.getByLabel("Tipo de objeto").fill("ec_job_information");
+      await dialog.getByLabel("Tipo de objeto").selectOption("ec_job_information");
       await dialog.getByRole("button", { name: "Crear borrador" }).click();
       await page.waitForURL(VERSION_URL, { timeout: 15_000 });
       await expect(page.getByRole("heading", { level: 1, name: NAME })).toBeVisible({ timeout: 15_000 });

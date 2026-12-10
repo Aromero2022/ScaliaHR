@@ -110,16 +110,17 @@ async function enrollTotp(supabaseUrl, anonKey, email, password) {
 
 /**
  * The workflows, each published the way Admin Center does it, as the admin.
- * «Tomar acción» groups by object type: `ec_job_information` is named by the
- * registry («Cambios de puesto»), and an unknown type by its workflow. A
+ * «Tomar acción» groups by object type, named by the registry («Cambios de
+ * puesto», «Cambios de datos personales»): since D66's PR 5f a workflow takes
+ * a type of the closed list (workflow_object_types). A
  * person step has one approver, so each type has one workflow per approver.
  * No marker in the names: a screen reader would read it.
  */
 export const PASADA_WORKFLOWS = [
   { code: "pasada-puesto-laura", name: "Cambio de puesto", objectType: "ec_job_information", approver: "aprobadora" },
-  { code: "pasada-ausencia-laura", name: "Solicitud de ausencia", objectType: "pasada_ausencia", approver: "aprobadora" },
+  { code: "pasada-datos-laura", name: "Cambio de datos personales", objectType: "ec_personal_information", approver: "aprobadora" },
   { code: "pasada-puesto-pedro", name: "Cambio de puesto", objectType: "ec_job_information", approver: "jefe" },
-  { code: "pasada-ausencia-pedro", name: "Solicitud de ausencia", objectType: "pasada_ausencia", approver: "jefe" },
+  { code: "pasada-datos-pedro", name: "Cambio de datos personales", objectType: "ec_personal_information", approver: "jefe" },
 ];
 const PASADA_CODES = PASADA_WORKFLOWS.map((w) => w.code);
 
@@ -140,17 +141,17 @@ const PASADA_REQUESTS = [
   ["pasada-puesto-laura", employee(7)],
   ["pasada-puesto-laura", employee(9)],
   ["pasada-puesto-laura", employee(12)],
-  ["pasada-ausencia-laura", employee(22)],
+  ["pasada-datos-laura", employee(22)],
   ["pasada-puesto-pedro", employee(13)],
   ["pasada-puesto-pedro", employee(20)],
   ["pasada-puesto-pedro", employee(21)],
-  ["pasada-ausencia-pedro", employee(24)],
+  ["pasada-datos-pedro", employee(24)],
 ];
 
 /** What waits on each approver once `crear` is done: object type → count. */
 export const PASADA_PENDING = {
-  aprobadora: { ec_job_information: 4, pasada_ausencia: 1 },
-  jefe: { ec_job_information: 3, pasada_ausencia: 1 },
+  aprobadora: { ec_job_information: 4, ec_personal_information: 1 },
+  jefe: { ec_job_information: 3, ec_personal_information: 1 },
 };
 
 /** Set by Ctrl+C during `crear`: the next step stops, and `crear` removes what it made. */
@@ -479,8 +480,8 @@ function printAccess(accounts) {
   }
   lines.push(
     "Solicitudes pendientes:",
-    "  Laura Díaz: 4 de «Cambios de puesto» (una con comentario, devolución y reenvío) y 1 de «Solicitud de ausencia».",
-    "  Pedro Sánchez: 3 de «Cambios de puesto» y 1 de «Solicitud de ausencia».",
+    "  Laura Díaz: 4 de «Cambios de puesto» (una con comentario, devolución y reenvío) y 1 de «Cambios de datos personales».",
+    "  Pedro Sánchez: 3 de «Cambios de puesto» y 1 de «Cambios de datos personales».",
     "",
     "Abre http://localhost:3000 (o http://acme-corp.localhost:3000). Los correos de los avisos llegan a Mailpit.",
     "Al terminar: npm run demo:pasada:limpiar",

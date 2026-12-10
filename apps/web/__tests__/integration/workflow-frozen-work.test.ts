@@ -17,7 +17,9 @@ import { publishedDefinition } from "./helpers/workflows";
  * new request of the type starts either. When the module is on again
  * everything is back as it was and the approval goes through. Today no type
  * belongs to a module that can go off, so the test's own type belongs to tih
- * (workflow_object_type_modules starts empty).
+ * (workflow_object_type_modules starts empty). Since D66's PR 5f that type is
+ * also in the closed list (workflow_object_types), which the mapping's FK
+ * requires; the test removes both rows at the end.
  */
 
 const env = integrationEnv();
@@ -96,6 +98,7 @@ async function setTih(enabled: boolean): Promise<void> {
 const inactive = { success: false, error: `${messages.workflowErrors.moduleInactive} Código: req-frozen` };
 
 beforeAll(async () => {
+  await db.query("INSERT INTO public.workflow_object_types (object_type, module) VALUES ($1, 'tih')", [objectType]);
   await db.query("INSERT INTO public.workflow_object_type_modules (object_type, module) VALUES ($1, 'tih')", [objectType]);
   a = await world.createTenant();
   approver = await world.addMember(a.id, "employee");
@@ -110,6 +113,7 @@ afterAll(async () => {
     await world.cleanup();
   }
   await db.query("DELETE FROM public.workflow_object_type_modules WHERE object_type = $1", [objectType]);
+  await db.query("DELETE FROM public.workflow_object_types WHERE object_type = $1", [objectType]);
   await Promise.all([db.end(), app.end(), prisma.$disconnect()]);
 });
 
