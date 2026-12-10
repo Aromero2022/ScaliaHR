@@ -214,6 +214,7 @@ describe("the EC changes with fields the published configuration requires (D66, 
   beforeAll(async () => {
     await publishConfig(a, "ec_compensation", { bonus_target: { required: true, visible: true, labelEs: "Bono anual (%)" } });
     await publishConfig(a, "ec_personal_information", { tax_id: { required: true, visible: true } });
+    await publishConfig(a, "ec_job_information", { location: { required: true, visible: true, labelEs: "Sede" } });
     employee = await world.addMember(a.id, "employee");
   }, 120_000);
 
@@ -248,6 +249,16 @@ describe("the EC changes with fields the published configuration requires (D66, 
     ]);
     // Clearing it is the same as leaving it empty.
     expect(await ec.createCompensationChange({ ...pay, startDate: "2027-09-01", bonusTargetPct: null })).toEqual({ success: false, error: bonus });
+  });
+
+  it("a job change without the field is refused with its label, also a back-dated one, and nothing is written", async () => {
+    signIn(a, a.admin);
+    const job = { userId: employee.userId, jobTitle: "Analista", eventReason: "JOB_CHANGE" };
+    const sede = messages.mdfConfig.fieldRequired("Sede");
+    expect(await ec.createJobChange({ ...job, startDate: "2027-03-01" })).toEqual({ success: false, error: sede });
+    expect(await ec.createJobChange({ ...job, startDate: "2019-03-01" })).toEqual({ success: false, error: sede });
+    const { rows } = await db.query("SELECT count(*)::int AS n FROM public.ec_job_information WHERE user_id = $1", [employee.userId]);
+    expect(rows).toEqual([{ n: 0 }]);
   });
 
   it("a personal data change without the field is refused on that field, for the form to show it on its step", async () => {

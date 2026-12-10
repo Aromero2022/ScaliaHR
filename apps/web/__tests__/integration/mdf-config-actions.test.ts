@@ -172,6 +172,43 @@ describe("who may change a configuration (D66, PR 5e)", () => {
     expect(rows).toEqual([]);
   });
 
+  it("saving, publishing and discarding refuse a session without AAL2, an employee and the view level, and change nothing", async () => {
+    signIn(a, a.admin);
+    const draft = draftOf(await actions.createConfigDraftAction({ object: "business_unit" }));
+    const ref = { object: "business_unit", versionId: draft.id, updatedAt: draft.updatedAt };
+    const [code] = Object.keys(draft.config.fields);
+    const changed = { ...draft.config.fields, [code]: { ...draft.config.fields[code], labelEs: "Etiqueta de prueba" } };
+    const calls = [
+      () => actions.saveConfigDraftAction({ ...ref, fields: changed }),
+      () => actions.publishConfigDraftAction(ref),
+      () => actions.discardConfigDraftAction(ref),
+    ];
+    const state = async () =>
+      (await db.query("SELECT status, deleted_at, updated_at::text AS updated_at FROM public.mdf_config_versions WHERE id = $1", [draft.id])).rows;
+    const before = await state();
+    signIn(a, a.admin, "aal1");
+    for (const call of calls) expect(await call()).toEqual({ success: false, error: t.errors.needsMfa });
+    for (const user of [a.employee, viewer]) {
+      signIn(a, user);
+      for (const call of calls) expect(await call()).toEqual({ success: false, error: t.errors.noPermission });
+    }
+    expect(await state()).toEqual(before);
+    expect(before).toMatchObject([{ status: "draft", deleted_at: null }]);
+  });
+
+  it("refuses, as invalid input, a field the object does not have, a key the form does not send and a malformed stamp", async () => {
+    signIn(a, a.admin);
+    const draft = draftOf(await actions.createConfigDraftAction({ object: "job_role" }));
+    const ref = { object: "job_role", versionId: draft.id, updatedAt: draft.updatedAt };
+    const [someField] = Object.values(draft.config.fields);
+    const invalid = { success: false, error: t.errors.invalidInput };
+    expect(await actions.saveConfigDraftAction({ ...ref, fields: { ...draft.config.fields, not_a_field: someField } })).toEqual(invalid);
+    expect(await actions.saveConfigDraftAction({ ...ref, fields: draft.config.fields, extra: true } as never)).toEqual(invalid);
+    expect(await actions.publishConfigDraftAction({ ...ref, updatedAt: "ayer" })).toEqual(invalid);
+    const { rows } = await db.query("SELECT status FROM public.mdf_config_versions WHERE id = $1", [draft.id]);
+    expect(rows).toEqual([{ status: "draft" }]);
+  });
+
   it("another tenant's draft answers like a gone one", async () => {
     signIn(a, a.admin);
     const draft = draftOf(await actions.createConfigDraftAction({ object: "job_family" }));

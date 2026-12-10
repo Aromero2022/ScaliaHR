@@ -235,8 +235,15 @@ describe("who reads a configuration (D66, PR 5e, section Versions)", () => {
     expect(field.error?.code).toBe("42501");
     const remove = await a.admin.client.from("mdf_config_versions").delete().eq("id", draft.id);
     expect(remove.error?.code).toBe("42501");
+    const removeField = await a.admin.client.from("mdf_field_config").delete().eq("version_id", draft.id);
+    expect(removeField.error?.code).toBe("42501");
     const rpc = await a.admin.client.rpc("mdf_config_publish", { p_version_id: draft.id, p_expected_updated_at: draft.updated_at });
-    expect(rpc.error).not.toBeNull();
+    expect(rpc.error?.code).toBe("42501");
+    // prisma_app holds no DELETE either, even with the key (edit) and AAL2: a draft is discarded with deleted_at.
+    await asApp(a.admin, async () => {
+      expect((await failure(app, "DELETE FROM public.mdf_field_config WHERE version_id = $1", [draft.id]))?.code).toBe("42501");
+      expect((await failure(app, "DELETE FROM public.mdf_config_versions WHERE id = $1", [draft.id]))?.code).toBe("42501");
+    });
     const { rows } = await db.query("SELECT status, deleted_at FROM public.mdf_config_versions WHERE id = $1", [draft.id]);
     expect(rows).toEqual([{ status: "draft", deleted_at: null }]);
   });
@@ -482,6 +489,23 @@ describe("a required field, refused by the database (D66, PR 5e, section Writes)
     const { data, error } = await a.admin.client.from("ec_personal_information").select("middle_name").eq("user_id", fresh.userId);
     expect(error).toBeNull();
     expect(data).toEqual([{ middle_name: "Luz" }]);
+  });
+
+  it("an EC element written directly by prisma_app is refused without the field: job information, with the field and the object", async () => {
+    await publish(a.admin, a.id, "ec_job_information", { location: { required: true } });
+    const fresh = await world.addMember(a.id, "employee");
+    await asApp(a.admin, async () => {
+      expect(
+        await failure(
+          app,
+          "INSERT INTO public.ec_job_information (tenant_id, user_id, start_date, job_title, event_reason) VALUES ($1, $2, DATE '2031-06-01', 'Analista', 'JOB_CHANGE')",
+          [a.id, fresh.userId],
+        ),
+      ).toEqual({ code: "23514", message: "mdf.field_required", detail: "location", hint: "ec_job_information" });
+    });
+    // The Data API's path too, back-dated.
+    const missing = await write(a.admin, "ec_job_information", fresh.userId, { job_title: "Analista", event_reason: "JOB_CHANGE" }, "2019-03-01");
+    expect(missing.error).toMatchObject({ code: "23514", message: "mdf.field_required", details: "location", hint: "ec_job_information" });
   });
 
   // The right to erasure comes first: anonymize_user() marks the person in users, then clears their record.
