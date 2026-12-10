@@ -39,6 +39,8 @@ const { messages } = await import("@/lib/i18n/es-MX");
 const { mdfCsvColumns } = await import("@/lib/mdf/csv");
 const ec = await import("@/app/(protected)/employees/[id]/actions");
 const { loadMdfForm, loadMdfList, loadMdfRecord } = await import("@/lib/mdf/admin-view");
+const { loadPublishedConfig } = await import("@/lib/mdf/config-read");
+const { toPortableConfig } = await import("@/lib/mdf/config");
 const { prisma } = await import("@/lib/db/tenant-client");
 
 const required = messages.mdfConfig.fieldRequired("Municipio");
@@ -304,5 +306,33 @@ describe("what «Gestionar datos» reads (D66, PR 5e)", () => {
     expect((await loadMdfRecord("event_reason", legacy.id)).record).toMatchObject({ noEvent: true, fields: { event: null } });
     // Only the reasons have the mark.
     expect((await loadMdfList("location")).records.every((r) => r.noEvent === false)).toBe(true);
+  });
+});
+
+describe("the configuration's portable form (D58, PR 5e)", () => {
+  it("travels by (object, field) from the published version only: a draft does not, and no id or version number does", async () => {
+    signIn(a, a.admin);
+    // A draft that relabels the field, not published.
+    const created = await configActions.createConfigDraftAction({ object: "location" });
+    if (!created.success || !created.data.editor.draft) throw new Error(created.success ? "no draft" : created.error);
+    const draft = created.data.editor.draft;
+    const fields = { ...draft.config.fields, city: { ...draft.config.fields.city, labelEs: "Borrador" } };
+    expect(await configActions.saveConfigDraftAction({ object: "location", versionId: draft.id, updatedAt: draft.updatedAt, fields })).toMatchObject({
+      success: true,
+    });
+
+    const { config, error } = await loadPublishedConfig("location");
+    expect(error).toBeNull();
+    const portable = toPortableConfig(config);
+    expect(portable.map((p) => p.field)).toEqual(["address", "city", "state", "country", "postal_code", "timezone"]);
+    expect(portable.find((p) => p.field === "city")).toEqual({ object: "location", field: "city", required: true, visible: true, order: 20, labels: { "es-MX": "Municipio" } });
+    const text = JSON.stringify(portable);
+    expect(text).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
+    expect(text).not.toContain("version");
+    expect(text).not.toContain("Borrador");
+
+    // Another tenant with nothing published has nothing to send.
+    signIn(b, b.admin);
+    expect(toPortableConfig((await loadPublishedConfig("location")).config)).toEqual([]);
   });
 });
