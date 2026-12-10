@@ -1268,11 +1268,13 @@ export const messages = {
       "admin.manage_billing": { edit: "Administrar la facturación" },
       "admin.manage_config": { edit: "Administrar la configuración del sistema" },
       "admin.manage_modules": { view: "Ver los módulos activos", edit: "Activar y desactivar módulos" },
+      "admin.manage_notifications": { view: "Ver la configuración de los avisos", edit: "Configurar los avisos de la empresa" },
       "admin.manage_object_config": { view: "Ver la configuración de los objetos", edit: "Configurar los objetos y Employee Central" },
       "admin.manage_picklists": { view: "Ver las picklists", edit: "Editar las picklists y sus valores" },
       "admin.manage_permission_groups": { edit: "Gestionar grupos de permisos" },
       "admin.manage_roles": { edit: "Gestionar roles de permisos" },
       "admin.manage_tenant": { edit: "Administrar los datos de la empresa" },
+      "admin.manage_workflows": { view: "Ver la configuración de los workflows", edit: "Configurar los workflows y reasignar sus pasos" },
       "admin.view_audit_logs": { view: "Ver la bitácora de auditoría" },
       "admin.view_user_permissions": { view: "Ver permisos de usuario" },
       "arco.manage": { view: "Atender solicitudes ARCO" },
@@ -1572,6 +1574,8 @@ export const messages = {
       published:
         "Esta versión está publicada y no se modifica. Para cambiarla, crea una versión nueva: las solicitudes en curso siguen con esta.",
       retired: "Esta versión está retirada. Las solicitudes que empezaron con ella la conservan.",
+      // D66 (PR 5f): admin.manage_workflows at view reads the configuration and changes nothing.
+      readOnly: "Puedes consultar esta configuración, pero no cambiarla.",
     },
     actions: {
       editDetails: "Editar datos",

@@ -158,7 +158,7 @@ test.describe.serial("Workflows en Administración (D59, PR 6)", () => {
   });
 
   // Admin Center asks for AAL2 before anything (its layout): without a second factor the employee is sent to
-  // enroll one and sees nothing of the workflow. With AAL2 and without admin.manage_config (edit) both pages are a
+  // enroll one and sees nothing of the workflow. With AAL2 and without admin.manage_workflows both pages are a
   // 404 and every action is refused: workflow-config.test.ts.
   test("la empleada no ve la configuración: Administración le pide MFA antes de mostrar nada", async ({ browser }) => {
     const admin = await signedIn(browser, "admin");

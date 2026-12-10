@@ -1,6 +1,6 @@
 // D59 (Phase 10, PR 6): configuring a workflow in Admin Center. Reads go
 // through the session's Supabase client, under the configuration's RLS
-// (admin.manage_config, edit). Writes go through prisma_app with the
+// (admin.manage_workflows, view or edit; D66, PR 5f). Writes go through prisma_app with the
 // session's claims (asSession), under the draft-only policies of
 // 20261130010000_d59_workflow_model.sql and the guards of
 // 20261201010000_d59_workflow_config.sql: since PR 6 the Data API reads the configuration and
@@ -129,7 +129,7 @@ async function configError(event: string, error: unknown): Promise<string> {
   }
   // A role, a group or a person not of this tenant (the composite foreign keys).
   if (failure?.state === "23503") return safeError(event, error, t.targetUnavailable);
-  // The policies refused: the session lost admin.manage_config (edit).
+  // The policies refused: the session lost admin.manage_workflows (edit).
   if (failure?.state === "42501") return safeError(event, error, t.noPermission);
   return safeError(event, error, t.saveError);
 }

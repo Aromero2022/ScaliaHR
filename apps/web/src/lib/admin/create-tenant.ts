@@ -124,6 +124,8 @@ export async function createTenant(input: CreateTenantInput) {
           ('arco.manage',            'view'),
           ('admin.manage_roles',     'edit'),
           ('admin.manage_config',    'edit'),
+          ('admin.manage_workflows',     'edit'),
+          ('admin.manage_notifications', 'edit'),
           ('admin.view_audit_logs',  'view'),
           ('ec.manage_employees',    'view'),
           ('ec.manage_employees',    'edit'),

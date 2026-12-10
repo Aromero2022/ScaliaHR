@@ -112,7 +112,11 @@ function focusFirst(ids: string[]): void {
   }
 }
 
-export function WorkflowEditor({ initial }: { initial: WorkflowView }) {
+/**
+ * `canEdit`: the person holds admin.manage_workflows at edit (D66, PR 5f). At view the editor reads: no action
+ * changes the version, and a draft is shown as it is.
+ */
+export function WorkflowEditor({ initial, canEdit }: { initial: WorkflowView; canEdit: boolean }) {
   const router = useRouter();
   const toast = useToast();
   const [data, setData] = useState(initial);
@@ -124,6 +128,7 @@ export function WorkflowEditor({ initial }: { initial: WorkflowView }) {
   const focusAfter = useRef<string[] | null>(null);
   const { definition } = data;
   const isDraft = definition.status === "draft";
+  const editable = canEdit && isDraft;
   const token = { definitionId: definition.id, updatedAt: definition.updatedAt };
 
   /** The version as the database now has it, from an edit's result; false (and the alert says so) when it could not be read. */
@@ -257,7 +262,7 @@ export function WorkflowEditor({ initial }: { initial: WorkflowView }) {
       </div>
 
       <div className="flex flex-wrap gap-3">
-        {isDraft ? (
+        {editable ? (
           <>
             <Button onClick={() => open({ kind: "publish" })} disabled={pending}>
               {t.actions.publish}
@@ -271,7 +276,7 @@ export function WorkflowEditor({ initial }: { initial: WorkflowView }) {
           </>
         ) : data.draft ? (
           <ButtonLink href={`${LIST}/${data.draft.id}`}>{t.actions.openDraft(data.draft.version)}</ButtonLink>
-        ) : definition.status === "published" ? (
+        ) : definition.status === "published" && canEdit ? (
           <Button id="new-version" onClick={newVersion} loading={pending}>
             {t.actions.newVersion}
           </Button>
@@ -282,7 +287,10 @@ export function WorkflowEditor({ initial }: { initial: WorkflowView }) {
         ) : null}
       </div>
 
-      <p className="rounded-lg border border-line bg-surface-raised px-4 py-3 text-sm text-fg-muted">{t.notices[definition.status]}</p>
+      <p className="rounded-lg border border-line bg-surface-raised px-4 py-3 text-sm text-fg-muted">
+        {t.notices[definition.status]}
+        {!canEdit && <> {t.notices.readOnly}</>}
+      </p>
 
       <dl className="grid grid-cols-1 gap-4 rounded-xl border border-line bg-surface p-6 text-sm sm:grid-cols-2">
         <div>
@@ -336,7 +344,7 @@ export function WorkflowEditor({ initial }: { initial: WorkflowView }) {
           {moved}
         </p>
         {data.steps.length === 0 ? (
-          <p className="text-sm text-fg-muted">{isDraft ? t.steps.empty : t.steps.nobody}</p>
+          <p className="text-sm text-fg-muted">{editable ? t.steps.empty : t.steps.nobody}</p>
         ) : (
           <ol className="space-y-4">
             {data.steps.map((step, index) => (
@@ -345,7 +353,7 @@ export function WorkflowEditor({ initial }: { initial: WorkflowView }) {
                 step={step}
                 place={index + 1}
                 last={index === data.steps.length - 1}
-                editable={isDraft}
+                editable={editable}
                 pending={pending}
                 onMove={(direction) => move(step, direction)}
                 onEdit={() => open({ kind: "step", step, place: index + 1 })}
@@ -356,7 +364,7 @@ export function WorkflowEditor({ initial }: { initial: WorkflowView }) {
             ))}
           </ol>
         )}
-        {isDraft && (
+        {editable && (
           <Button variant="secondary" onClick={() => open({ kind: "step" })} disabled={pending}>
             {t.steps.add}
           </Button>

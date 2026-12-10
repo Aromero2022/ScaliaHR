@@ -377,7 +377,7 @@ describe("the Home's «Tomar acción» actions (D59, PR 6b)", () => {
     const pending = await start(a, "take-hire", a.manager);
     await db.query(
       `INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action)
-       SELECT $1, id, 'admin.manage_config', 'edit' FROM public.permission_roles WHERE tenant_id = $1 AND name = 'Tenant Admin'
+       SELECT $1, id, 'admin.manage_workflows', 'edit' FROM public.permission_roles WHERE tenant_id = $1 AND name = 'Tenant Admin'
        ON CONFLICT DO NOTHING`,
       [a.id],
     );

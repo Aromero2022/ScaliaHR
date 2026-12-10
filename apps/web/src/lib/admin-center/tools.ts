@@ -121,8 +121,13 @@ export const ADMIN_TOOLS: readonly AdminTool[] = [
   }),
   tool("audit-log", "seguridad", "platform", "/admin-center/audit-log", { key: "admin.view_audit_logs", action: "view" }),
   tool("arco", "proteccion-datos", "platform", "/admin-center/arco", { key: "arco.manage", action: "view" }),
-  tool("workflows", "workflows", "workflows", "/admin-center/workflows", CONFIG),
-  tool("notification-defaults", "notificaciones", "notifications", "/admin-center/notifications", CONFIG),
+  // D66 (PR 5f): admin.manage_config split. View reads the workflow configuration; edit writes it and reassigns a
+  // stalled step. The notification defaults keep their level (edit) under their own key.
+  tool("workflows", "workflows", "workflows", "/admin-center/workflows", { key: "admin.manage_workflows", action: "view", orEdit: true }),
+  tool("notification-defaults", "notificaciones", "notifications", "/admin-center/notifications", {
+    key: "admin.manage_notifications",
+    action: "edit",
+  }),
 ];
 
 /** What crosses to the browser: no permission, nothing the page does not show. */

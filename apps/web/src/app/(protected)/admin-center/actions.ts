@@ -73,9 +73,9 @@ export async function updateTenantRateLimit(input: unknown): Promise<{ error?: s
 
 /**
  * D59 (PR 4): the company's default for each notice and channel, what a
- * person gets until they choose. Like the other settings: AAL2 and
- * admin.manage_config (edit); the database's policy asks for the same
- * permission, and refuses turning off the critical notice.
+ * person gets until they choose. AAL2 and admin.manage_notifications (edit;
+ * admin.manage_config until D66's PR 5f split it); the database's policy asks
+ * for the same permission, and refuses turning off the critical notice.
  */
 export async function saveNotificationDefaults(input: unknown): Promise<{ error?: string }> {
   const t = messages.notifications;
@@ -93,7 +93,7 @@ export async function saveNotificationDefaults(input: unknown): Promise<{ error?
   if (userError) return { error: userError };
   if (!bizUser) return { error: messages.workflowErrors.noSession };
 
-  const { allowed } = await can(bizUser.id, "admin.manage_config", "edit");
+  const { allowed } = await can(bizUser.id, "admin.manage_notifications", "edit");
   if (!allowed) return { error: t.noPermission };
 
   try {

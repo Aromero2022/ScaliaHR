@@ -13,8 +13,8 @@ import { saveNotificationDefaults } from "../actions";
 
 // D59 (PR 4): the company's default for each notice and channel, what a
 // person gets until they choose. The Admin Center's layout already asks for
-// AAL2; this page needs admin.manage_config (edit), like the rest of the
-// configuration.
+// AAL2; this page needs admin.manage_notifications (edit), the key D66's PR 5f
+// split from admin.manage_config.
 const t = messages.notifications;
 
 export const metadata: Metadata = { title: `${t.companyHeading} · ${messages.app.name}` };
@@ -23,7 +23,7 @@ export default async function NotificationDefaultsPage() {
   await requireAuth();
   const user = await getCurrentUser();
   if (!user) redirect("/login");
-  const { allowed } = await can(user.id, "admin.manage_config", "edit");
+  const { allowed } = await can(user.id, "admin.manage_notifications", "edit");
   if (!allowed) notFound();
 
   const { data, error } = await loadPreferences(user.id);

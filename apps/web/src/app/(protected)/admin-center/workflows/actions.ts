@@ -37,7 +37,7 @@ import {
 
 // D59 (Phase 10, PR 6): the workflow configuration's Server Actions. Like the
 // rest of Admin Center's configuration: a write token (D28), zod (D31), a
-// session of the tenant with AAL2, and admin.manage_config (edit). The
+// session of the tenant with AAL2, and admin.manage_workflows (edit; D66, PR 5f). The
 // database asks for the same permission again (policies and functions) and
 // keeps a published version fixed. Errors carry the request id (D27).
 //
@@ -63,7 +63,7 @@ async function authorize(): Promise<{ scope: SessionScope; error?: never } | { s
   if (!user) return { error: messages.workflowErrors.noSession };
   let allowed: boolean;
   try {
-    ({ allowed } = await can(user.id, "admin.manage_config", "edit"));
+    ({ allowed } = await can(user.id, "admin.manage_workflows", "edit"));
   } catch (error) {
     return { error: await safeError("workflow_config.authorize", error, t.saveError) };
   }
