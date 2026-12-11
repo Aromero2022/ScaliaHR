@@ -89,6 +89,8 @@ const FIXTURE_OVERRIDES: Record<string, Row> = {
   // D66 (PR 5c): an active reason names its event (event_reasons_event_required).
   event_reasons: { code: "FIXTURE_REASON", status: "inactive", event: null },
   event_reason_labels: { locale: "es-MX", label: "Motivo de prueba" },
+  // D66 (PR 5h): the fingerprint is an md5 in hex (a regex CHECK the generic row skips).
+  ec_pending_changes: { fingerprint: "0".repeat(32) },
 };
 
 /**

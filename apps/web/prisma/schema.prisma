@@ -38,6 +38,7 @@ model Tenant {
   departments                Department[]
   ec_compensation            ec_compensation[]
   ec_job_information         ec_job_information[]
+  ec_pending_changes         ec_pending_changes[]
   ec_personal_information    ec_personal_information[]
   employee_skills            EmployeeSkill[]
   event_reasons              event_reasons[]
@@ -116,6 +117,8 @@ model User {
   ec_compensation                                                                               ec_compensation[]
   ec_job_information_ec_job_information_tenant_id_manager_idTousers                             ec_job_information[]         @relation("ec_job_information_tenant_id_manager_idTousers")
   ec_job_information_ec_job_information_tenant_id_user_idTousers                                ec_job_information[]         @relation("ec_job_information_tenant_id_user_idTousers")
+  ec_pending_changes_ec_pending_changes_tenant_id_initiator_user_idTousers                      ec_pending_changes[]         @relation("ec_pending_changes_tenant_id_initiator_user_idTousers")
+  ec_pending_changes_ec_pending_changes_tenant_id_subject_user_idTousers                        ec_pending_changes[]         @relation("ec_pending_changes_tenant_id_subject_user_idTousers")
   ec_personal_information                                                                       ec_personal_information[]
   employee_skills_employee_skills_tenant_id_manager_assessed_byTousers                          EmployeeSkill[]              @relation("employee_skills_tenant_id_manager_assessed_byTousers")
   employee_skills_employee_skills_tenant_id_user_idTousers                                      EmployeeSkill[]              @relation("employee_skills_tenant_id_user_idTousers")
@@ -1685,6 +1688,7 @@ model workflow_requests {
   created_at                                                 DateTime                     @default(now()) @db.Timestamptz(6)
   updated_at                                                 DateTime                     @default(now()) @db.Timestamptz(6)
   completed_at                                               DateTime?                    @db.Timestamptz(6)
+  ec_pending_changes                                         ec_pending_changes?
   notification_outbox                                        notification_outbox[]
   workflow_actions                                           workflow_actions[]
   workflow_request_assignees                                 workflow_request_assignees[]
@@ -2349,6 +2353,37 @@ model notification_templates {
   @@index([tenant_id, deleted_by], map: "idx_notification_templates_deleted_by")
   @@index([tenant_id, published_by], map: "idx_notification_templates_published_by")
   @@index([tenant_id, updated_by], map: "idx_notification_templates_updated_by")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model ec_pending_changes {
+  id                                                          String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id                                                   String            @db.Uuid
+  object_type                                                 String
+  subject_user_id                                             String            @db.Uuid
+  initiator_user_id                                           String            @db.Uuid
+  workflow_request_id                                         String            @db.Uuid
+  start_date                                                  DateTime          @db.Date
+  data                                                        Json
+  fingerprint                                                 String
+  status                                                      String            @default("pending")
+  outcome_reason                                              String?
+  outcome_detail                                              String?
+  applied_record_id                                           String?           @db.Uuid
+  created_at                                                  DateTime          @default(now()) @db.Timestamptz(6)
+  updated_at                                                  DateTime          @default(now()) @db.Timestamptz(6)
+  decided_at                                                  DateTime?         @db.Timestamptz(6)
+  users_ec_pending_changes_tenant_id_initiator_user_idTousers User              @relation("ec_pending_changes_tenant_id_initiator_user_idTousers", fields: [tenant_id, initiator_user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "ec_pending_changes_initiator_fkey")
+  workflow_requests                                           workflow_requests @relation(fields: [tenant_id, workflow_request_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "ec_pending_changes_request_fkey")
+  users_ec_pending_changes_tenant_id_subject_user_idTousers   User              @relation("ec_pending_changes_tenant_id_subject_user_idTousers", fields: [tenant_id, subject_user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "ec_pending_changes_subject_fkey")
+  tenants                                                     Tenant            @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([tenant_id, workflow_request_id], map: "ec_pending_changes_one_per_request_key")
+  @@unique([tenant_id, id])
+  @@index([tenant_id, initiator_user_id], map: "ec_pending_changes_initiator_idx")
+  @@index([tenant_id, subject_user_id], map: "ec_pending_changes_subject_idx")
   @@schema("public")
 }
 
