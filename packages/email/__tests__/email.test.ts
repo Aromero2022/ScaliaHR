@@ -69,6 +69,12 @@ describe("templates", () => {
     expect(r.text).toContain("Ver en ScaliaHR");
   });
 
+  it("keeps a single line break inside a paragraph, in the HTML and the text (D66, PR 5g)", async () => {
+    const r = await renderEmail({ ...notification, data: { ...notification.data, body: "Línea uno\nLínea dos\n\nOtro párrafo" } }, null, APP);
+    expect(r.html).toMatch(/Línea uno<br\/?>Línea dos/);
+    expect(r.text).toContain("Línea uno\nLínea dos\n\nOtro párrafo");
+  });
+
   it("adds the footer's unsubscribe and preferences links only when the notice carries them (D59, PR 4)", async () => {
     const plain = await renderEmail(notification, null, APP);
     expect(plain.text).not.toContain("Dejar de recibir este aviso por correo");
