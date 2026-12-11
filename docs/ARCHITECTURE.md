@@ -13777,6 +13777,250 @@ hydration test (`shell-hydration.test.ts`) is unchanged.
   framework object with records, CSV or «Gestionar datos»; they have
   their own screen, as D59's workflows do.
 
+### Implementation (Phase 11 PR 5h, 2026-12-11)
+
+PR 5h builds decision 12: the change that waits for approval (pending
+data, as in SuccessFactors). PR 5f gave the event reason its workflow
+(`event_reasons.workflow_code`), but nothing read it. Now a change of
+Job Information, Compensation or Personal Information whose reason has a
+workflow is not written: it is kept, a request is started on that
+workflow, and it is written on the request's final approval, in the
+transaction that closes the request. A reason without a workflow writes
+at once, as before.
+
+**Migration** `20261221000100_d66_ec_pending_changes.sql` (passes
+`supabase db reset`):
+
+- `ec_write_effective_record(tenant, actor, table, user, data, start)`:
+  `insert_effective_record`'s body (#127's field inheritance, the
+  `later_record` refusal, the lock per person and table, the
+  permissions over the person and per field, the published
+  configuration's required fields, picklist codes, references and the
+  reason's event), with the tenant and the actor as arguments, so a
+  change can be written for the person who sent it, not for whoever
+  approves it (D59: the apply is authorized by the request's state, not
+  by the approver's role). SECURITY DEFINER with an empty `search_path`,
+  executed by no role. `insert_effective_record()` keeps its signature
+  and grants, calls it with the session's tenant and user, and now
+  refuses a reason with a workflow (`ec_pending.approval_required`):
+  the Data API reaches it too. A trigger on the three EC tables
+  (`ec_effective_record_approval_guard`, SECURITY INVOKER) refuses the
+  same on a direct INSERT or UPDATE by an app role (`anon`,
+  `authenticated`, `prisma_app`, `service_role`): the approval is not
+  skipped through D63's table grants either.
+- `ec_pending_changes`: the change (`object_type`, the person, the
+  initiator, the request, the start date), the fields it changes and its
+  reason (`data`: the record in force on its start date with the change
+  on top, as #127 builds it, minus what is equal), a fingerprint of the
+  person's records in that table when it was sent, and its outcome
+  (`status` pending, applied, not_applied, rejected or cancelled;
+  `outcome_reason` and `outcome_detail` for not_applied;
+  `applied_record_id`; `decided_at`), with CHECKs that keep them
+  consistent and one change per request. Composite foreign keys by
+  tenant to the person, the initiator and the request; the tenant's
+  cascades, as every tenant table's. ENABLE + FORCE RLS; RESTRICTIVE
+  policies refuse every INSERT, UPDATE and DELETE (`WITH CHECK (false)`
+  and `USING (false)`) to every role the policies answer to: only the
+  functions below write it, as its owner, and a change is closed, never
+  removed. SELECT by column, to `prisma_app` (and `service_role`, the
+  platform, as on every tenant table): every column but `data` and
+  `fingerprint`. The policy lets `prisma_app` read its tenant's rows as
+  a participant of the request (initiator, approver or contributor, D59;
+  not a CC), or, for a change that waits, as a reader of the block it
+  changes (D47's read keys over the person: `ec.view_compensation` for
+  pay, `ec.view_team_profiles` or `ec.manage_employees` for job and
+  personal data), the person aside (D59: the subject does not read a
+  request about them). `authenticated` and `anon` read nothing. 5a's
+  test of `information_schema` gets no new exception.
+- `ec_pending_change_submit(table, user, data, start)`: SECURITY
+  DEFINER with an empty `search_path`, executed only by `prisma_app`.
+  It asks AAL2 (`requesting_aal2()`), reads the reason's workflow itself
+  (the caller does not name it; none is `ec_pending.no_workflow`), and
+  refuses a workflow of another object (`ec_pending.workflow_mismatch`:
+  5f's pending observation). It locks the person's open request in the
+  table and then the person and table, in the order the final approval
+  takes them, and checks the change exactly as the write would: a dry
+  run of `ec_write_effective_record`, rolled back. A refusal comes back
+  as a value with its SQLSTATE, message, DETAIL and HINT (Prisma drops
+  DETAIL from a raised error), so the action explains it as it explains
+  the immediate path's. Then it starts the request (`workflow_start`:
+  one open request per person and table, `workflow.already_open`; the
+  engine never names the initiator, so a route whose only approver is
+  the initiator is `workflow.no_assignee` and nothing is kept), keeps the
+  change and writes `EC_PENDING_CHANGE_SUBMITTED` (the fields it
+  changes, never their values), in one transaction.
+- `ec_pending_change_settle()`, an AFTER UPDATE OF status trigger on
+  `workflow_requests`, acts in the transaction that closes an open
+  request. Rejected or cancelled (the initiator's withdrawal): the change
+  is closed as such, nothing is written, and `EC_PENDING_CHANGE_REJECTED`
+  or `_CANCELLED` is audited. Approved (`workflow_approve` sets it only
+  after the last step): under the lock per person and table, the change
+  is checked again and written by `ec_write_effective_record` for its
+  initiator. It is not applied, with its reason, when the person was
+  deleted or anonymized (`subject_unavailable`), when the person's
+  records in that table changed since it was sent (`conflict`: the later
+  change stays), when the initiator is no longer active
+  (`initiator_unavailable`), or when the write refuses it now: the
+  initiator's permission over the person (`not_authorized`) or over a
+  field (`fields_not_permitted`, with the fields), a field the published
+  configuration now requires (`field_required`, with the fields), a
+  reason no longer valid (`reason_not_valid`), a code no longer offered
+  (`code_not_offered`), a reference no longer active
+  (`reference_not_valid`), a record that starts later (`later_record`)
+  or anything else (`invalid`). Either way the request closes as
+  approved (its approvers did approve) and the change keeps its reason.
+  `EC_PENDING_CHANGE_APPLIED` (with the record), `_CONFLICT` and
+  `_NOT_APPLIED` (with the reason) are audited in the same transaction:
+  a failed audit entry undoes the approval, and the request waits at its
+  step. A request without a change (D59's tests and e2e start some)
+  closes as before.
+- `ec_pending_blocks(person)` and `ec_pending_change_values(request)`:
+  SECURITY DEFINER with an empty `search_path`, executed only by
+  `prisma_app`, filtered by the session's tenant. The first gives the
+  employee file the blocks with a change that waits and their start
+  date, to whoever the policy lets read them, and the request only to
+  its participants, only while the request is open. The second gives a
+  request's participants its change with its values and the names of the
+  records it points to (position, department, job classification,
+  location and manager, matched as text, so a malformed id is no
+  22P02), its status and its outcome.
+- Delegates (D59's open point): a trigger on
+  `workflow_request_assignees` refuses to delegate a step of a request
+  with a change that waits to someone who may not read the block it
+  changes (`workflow.invalid_delegate`).
+- ARCO (D10): anonymizing a person empties the values of their changes
+  (`data = '{}'`); a change of an anonymized or deleted person is never
+  applied.
+- Prisma follows with `npm run db:sync` (the auth schema's drift kept
+  out, as before).
+
+**App:**
+
+- The three Server Actions of the employee file (`createJobChange`,
+  `createCompensationChange` and `createPersonalInfoChange`) keep their
+  `limitWrite()`, zod `.strict()`, AAL2, `can()` and `safeError()` with
+  request id. The reason's check (`reasonRefusal`) also reads its
+  `workflow_code`; with one, the action sends the change through
+  `ec_pending_change_submit` (`submitPendingChange`,
+  `src/lib/ec/pending-change.ts`) with the record it built on the
+  server, writes nothing and no audit entry of its own (the database
+  wrote `EC_PENDING_CHANGE_SUBMITTED` in the submit's transaction), and
+  answers `{ id: <request>, pending: true }`. Without one it calls
+  `insert_effective_record` and writes its audit entry, as before; a
+  reason given a workflow after the action read it is refused by the
+  database and the person is told to send it again. A refusal at submit
+  is explained by the same mappers as the immediate path's (fields,
+  later record, reason, picklist code, required field, reference); an
+  engine's refusal (`workflow.already_open`, `workflow.no_assignee`) and
+  the submit's own (`ec_pending.*`) have their texts in es-MX.
+- The dialogs say «Cambio de puesto enviado a aprobación» (and the pay
+  and personal data's) instead of «registrado», after the full reload.
+- The employee file reads `ec_pending_blocks()` (`loadPendingBlocks`)
+  with the page's other reads; a failed read is the error with its
+  request id (D45), never «nothing waits». Under each block's heading
+  (Personal Information, Job Information, Compensation, the last one
+  only to whoever reads pay) a block with a change that waits shows the
+  warning badge «Pendiente de aprobación», «Fecha efectiva del cambio:
+  …» and, to the request's participants, «Ver solicitud». The values in
+  force stay; the proposed values are not on the file, for anyone.
+- The request's page (`loadRequest`) reads `ec_pending_change_values()`
+  for a request of an EC object type: «Cambio propuesto» lists the
+  effective date and the fields it changes in the forms' order, with
+  their labels (the picklists', the reason's, the records' names, the
+  pay frequency, the bonus as a percentage, the salary in es-MX, dates
+  as the forms show them), the reason last, and the change's state:
+  «Se aplicará cuando se apruebe el último paso», applied, rejected,
+  withdrawn, or «La solicitud se aprobó, pero el cambio no se aplicó:
+  …» with the reason and the fields it names. The approver reads it
+  before acting; after an action the page's read-back shows the
+  outcome.
+
+**Transport (D58):** not carried. These are data, not configuration.
+
+**Tests against the local database:** `ec-pending-changes.test.ts` (36:
+the table's contract, its privileges by role and column, and that
+`authenticated` reads nothing through the Data API; a reason without a
+workflow writes at once and `ec_pending_change_submit` refuses it; the
+approval is not skipped through `insert_effective_record`, the Data API
+or a direct write; nothing is written before the final approval, and the
+final one writes for the initiator with the fields in force; pay and
+personal data alike; sent back and resubmitted; one change per person and
+table; a request without a change; the initiator never approves; a
+rejection and a withdrawal leave nothing; a conflict keeps the later
+change; checked again at apply: a field the configuration now requires,
+an initiator who left, and the initiator's permission withdrawn; who
+reads a change, its values and the blocks; the person does not read
+their own; nothing of another tenant; delegates; the submit's lock and
+dry run; refusals with their SQLSTATE and DETAIL; one's own job or pay;
+a workflow of another object; AAL2; a failed audit entry at submit and
+at apply; ARCO), `ec-pending-screens.test.ts` (the real actions, pages,
+`can()` and functions: the badge, the date and the link for a
+participant, the badge without the link or the values for a reader of the
+block, «Cambio propuesto» for the approver and none for a CC, applied on
+approval, a reason without a workflow written at once, nothing written on
+a rejection, and a conflict's outcome), `rls-isolation.test.ts`,
+`write-privileges.test.ts` (no new exception), `db-advisors` (an index
+for each composite foreign key) and the worker's `backup.test.ts` (a
+tenant with requests and changes exports and is removed).
+
+**Unit and e2e:** the actions' two paths (`ec-pending-action.test.ts`),
+the request's view and the file's blocks (`pending-change.test.ts`), the
+dialogs' texts and «Cambio propuesto» (`request-actions.test.ts`).
+`ec-pending-changes.spec.ts` runs with its own administrator
+(`adminPendientes`, Miguel Vargas, e16) in `E2E_SUITE_ADMINS`; the
+setup publishes `e2e-aprobacion` (Job Information, one step, Natalia
+Jiménez, e19, the `aprobadoraCambios` account, which no other e2e uses)
+and the reason `E2E_APROBACION` that names it. With the keyboard, the
+administrator sends Isabel Torres's (e15) job change: nothing is
+written, the file shows the badge, the date and «Ver solicitud»; her
+manager (Laura Díaz, `aprobador`), who takes no part in the request,
+sees the badge and the date without the link or the proposed title; the
+administrator reads «Cambio propuesto» and cannot approve; the approver
+finds it in her inbox, reads it and rejects it, and nothing is applied.
+Sent again and approved, the record is written with the proposed title
+and the reason's label, and the badge goes. axe, layout and screenshots
+of the file with the badge and of the request with its change, at 360
+and 1280 px in light and dark; axe with the reject and approve dialogs
+open. A reason without a workflow still writes at once
+(`save-demo-data.spec.ts`). The cleanup removes the changes with their
+requests, the record by its reason (reopening the one it closed) and the
+reason before the workflow it names. `e2e-suite-admins.test.ts` stays
+green. The protected shell's hydration test (`shell-hydration.test.ts`)
+is unchanged.
+
+**Observations, out of this PR's scope:**
+
+- An approval whose change is not applied still closes the request as
+  approved: the approvers did approve, and the page says why the change
+  was not applied. Sending it again is a new request.
+- The apply writes through `ec_write_effective_record`, the shared body
+  of `insert_effective_record` (field inheritance, `later_record` and the
+  lock per person and table), not through the wrapper: the wrapper takes
+  the actor from the session, which at approval is the approver, and now
+  refuses a reason with a workflow.
+- The form's narrower list of events (`eventFitsForm`: the job change
+  form offers JOB_CHANGE, PROMOTION, TRANSFER and DATA_CHANGE) is checked
+  by the action at submit, not again at apply; the database checks the
+  reason against the table's events at both.
+- An initiator on leave (`ON_LEAVE`) still counts as active at apply: the
+  change is theirs and they sent it while active. A step's approver on
+  leave cannot act (`workflow_user_can_act`, 5f); the two rules differ on
+  purpose.
+- The administrator's reassignment of a stalled step (5f) is not limited
+  to people who may read the block, as a delegation is: the
+  administrator already chooses among people who can act.
+- The group refresh a written record queues (D63) is audited with the
+  approver's session, since the apply runs in the approver's
+  transaction; the change's own audit entry names the initiator.
+- Approving from the Home's «Tomar acción» or from ⌘K does not show the
+  change or its outcome; the request's page does.
+- The employee file's integration test of Job Information
+  (`employee-job-information.test.ts`) has no database for Prisma: the
+  blocks' read fails there and the page shows its error with a request
+  id, as D45 asks, and the test still checks what it checked.
+- `demo-pasada.mjs` starts its requests through `workflow_start` with no
+  change, so its cleanup has nothing of this table to remove.
+
 ## Known Risk — `users` and the Foundation Catalogs Writable by Any Member of the Tenant
 
 **Status:** resolved by Phase 11 PR 5a (2026-12-09; D66, «Implementation

@@ -79,8 +79,8 @@ for (const key of SUITE_ADMIN_KEYS) {
 }
 
 // D59 (PR 3): the approver and the delegate of the inbox e2e, employees without MFA; PR 6b: the manager of the Home's «Tomar acción»;
-// D66 (PR 5f): the person a stalled step is reassigned to.
-for (const key of ["aprobador", "delegada", "jefe", "reasignada"] as const) {
+// D66 (PR 5f): the person a stalled step is reassigned to; PR 5h: the approver of the changes that wait for approval.
+for (const key of ["aprobador", "delegada", "jefe", "reasignada", "aprobadoraCambios"] as const) {
   test(`login de ${key}: llega al inicio sin MFA`, async ({ page }) => {
     const problems = watchPage(page);
     await page.goto("/login");

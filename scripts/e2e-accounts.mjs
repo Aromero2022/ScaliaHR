@@ -60,6 +60,10 @@ export const E2E_ACCOUNTS = {
   // D66 (PR 5g): Elena Martínez (e01), E2E_PLANTILLA's approver. She never signs in: the engine names only a
   // person who can act, one with an account, and the e2e reads her notices in Mailpit.
   avisada: { email: `avisada@${E2E_EMAIL_DOMAIN}`, userId: employee(1), appRole: "employee", totp: false },
+  // D66 (PR 5h): the changes that wait for approval. Miguel Vargas (e16) is no other suite's account; he sends
+  // E2E_APROBACION's job changes, which Natalia Jiménez (e19, whose account no other spec uses) approves or rejects.
+  adminPendientes: { email: `admin-pendientes@${E2E_EMAIL_DOMAIN}`, userId: employee(16), appRole: "hr_admin", totp: true, adminGroup: true },
+  aprobadoraCambios: { email: `aprobadora-cambios@${E2E_EMAIL_DOMAIN}`, userId: employee(19), appRole: "employee", totp: false },
 };
 
 /**
@@ -76,6 +80,7 @@ export const E2E_SUITE_ADMINS = {
   "admin-configure-objects.spec.ts": "adminConfigurar",
   "admin-workflows-stalled.spec.ts": "adminDetenidas",
   "notifications.spec.ts": "adminAvisos",
+  "ec-pending-changes.spec.ts": "adminPendientes",
 };
 
 /**
@@ -218,6 +223,24 @@ export const E2E_PLANTILLA = {
   approver: employee(1),
 };
 
+/**
+ * D66 (PR 5h): the change that waits for approval (ec-pending-changes.spec.ts).
+ * The setup publishes a workflow of Job Information whose only step is
+ * Natalia Jiménez's (e19, the `aprobadoraCambios` account) and adds an event
+ * reason of JOB_CHANGE that names it; the e2e's administrator (adminPendientes)
+ * sends Isabel Torres's (e15) job change with that reason, so it waits for the
+ * approval instead of being written. The cleanup removes the record an approval
+ * writes, by its reason, and reopens the one it closed, as with E2E_DEMO's.
+ */
+export const E2E_APROBACION = {
+  code: "e2e-aprobacion",
+  name: `${E2E_MARK} Aprobación de cambio de puesto`,
+  objectType: "ec_job_information",
+  approver: employee(19),
+  subject: employee(15),
+  reason: { code: "E2E_APROBACION", label: `${E2E_MARK} Cambio con aprobación` },
+};
+
 /** Every workflow the e2e creates, for the cleanup. */
 const E2E_WORKFLOW_CODES = [
   E2E_INBOX.code,
@@ -226,6 +249,7 @@ const E2E_WORKFLOW_CODES = [
   E2E_FASE.code,
   E2E_STALLED.code,
   E2E_PLANTILLA.code,
+  E2E_APROBACION.code,
 ];
 const E2E_OBJECT_TYPES = [
   E2E_INBOX.objectType,
@@ -234,6 +258,7 @@ const E2E_OBJECT_TYPES = [
   E2E_FASE.objectType,
   E2E_STALLED.objectType,
   E2E_PLANTILLA.objectType,
+  E2E_APROBACION.objectType,
 ];
 
 /**
@@ -507,7 +532,10 @@ async function cleanupModules(db) {
   return { modules: rowCount ?? 0 };
 }
 
-/** Undoes the inbox and Home e2e: their requests with their log, assignments and notices, then their workflows. Runs as postgres. */
+/**
+ * Undoes the inbox and Home e2e: their requests with their log, assignments and notices, then their workflows.
+ * D66 (PR 5h): and the changes E2E_APROBACION's requests carried, which keep their request. Runs as postgres.
+ */
 async function cleanupInbox(db) {
   let removed = 0;
   await db.query("BEGIN");
@@ -519,6 +547,7 @@ async function cleanupInbox(db) {
     const ids = definitions.map((d) => d.id);
     removed = ids.length;
     const requests = "SELECT id FROM public.workflow_requests WHERE tenant_id = $1 AND definition_id = ANY($2::uuid[])";
+    await db.query(`DELETE FROM public.ec_pending_changes WHERE tenant_id = $1 AND workflow_request_id IN (${requests})`, [DEMO_TENANT, ids]);
     await db.query(`DELETE FROM public.notification_outbox WHERE tenant_id = $1 AND workflow_request_id IN (${requests})`, [DEMO_TENANT, ids]);
     await db.query(`DELETE FROM public.workflow_actions WHERE tenant_id = $1 AND request_id IN (${requests})`, [DEMO_TENANT, ids]);
     await db.query(`DELETE FROM public.workflow_request_assignees WHERE tenant_id = $1 AND request_id IN (${requests})`, [DEMO_TENANT, ids]);
@@ -727,15 +756,19 @@ export function privateDir(env = process.env) {
  * D46: undoes what the e2e saved on demo data. The job changes marked with
  * E2E_MARK go, and the record each one closed is current again (the effective
  * dating closes it with end_date = the new record's start_date). The e2e skill
- * goes with its assessments. Runs as postgres, like the rest of the cleanup.
+ * goes with its assessments. D66 (PR 5h): the record an approval of
+ * E2E_APROBACION wrote goes the same way, by its reason, and that reason with
+ * it (before cleanupInbox removes the workflow it names). Runs as postgres,
+ * like the rest of the cleanup.
  */
 async function cleanupDemoWrites(db) {
+  const reasonCodes = [E2E_DEMO.reason.code, E2E_APROBACION.reason.code];
   await db.query("BEGIN");
   try {
     const { rows: jobs } = await db.query(
-      `DELETE FROM public.ec_job_information WHERE tenant_id = $1 AND (event_reason = $3 OR event_reason LIKE $2)
+      `DELETE FROM public.ec_job_information WHERE tenant_id = $1 AND (event_reason = ANY($3::text[]) OR event_reason LIKE $2)
        RETURNING user_id, start_date::text AS start_date`,
-      [DEMO_TENANT, `${E2E_MARK}%`, E2E_DEMO.reason.code],
+      [DEMO_TENANT, `${E2E_MARK}%`, reasonCodes],
     );
     const byUser = new Map();
     for (const job of jobs) byUser.set(job.user_id, [...(byUser.get(job.user_id) ?? []), job.start_date]);
@@ -771,26 +804,37 @@ async function cleanupDemoWrites(db) {
     }
     const skills = await db.query("DELETE FROM public.employee_skills WHERE tenant_id = $1 AND skill_id = $2", [DEMO_TENANT, E2E_DEMO.skill.id]);
     await db.query("DELETE FROM public.skill_ontology WHERE tenant_id = $1 AND id = $2", [DEMO_TENANT, E2E_DEMO.skill.id]);
-    const reasonRecord = "SELECT r.id FROM public.event_reasons r WHERE r.tenant_id = $1 AND r.code = $2";
-    await db.query(`DELETE FROM public.event_reason_labels WHERE tenant_id = $1 AND record_id IN (${reasonRecord})`, [DEMO_TENANT, E2E_DEMO.reason.code]);
-    await db.query(`DELETE FROM public.event_reasons WHERE tenant_id = $1 AND id IN (${reasonRecord})`, [DEMO_TENANT, E2E_DEMO.reason.code]);
+    const reasonRecord = "SELECT r.id FROM public.event_reasons r WHERE r.tenant_id = $1 AND r.code = ANY($2::text[])";
+    await db.query(`DELETE FROM public.event_reason_labels WHERE tenant_id = $1 AND record_id IN (${reasonRecord})`, [DEMO_TENANT, reasonCodes]);
+    await db.query(`DELETE FROM public.event_reasons WHERE tenant_id = $1 AND id IN (${reasonRecord})`, [DEMO_TENANT, reasonCodes]);
     await db.query("COMMIT");
     const { rows: left } = await db.query(
-      `SELECT (SELECT count(*) FROM public.ec_job_information WHERE tenant_id = $1 AND (event_reason = $5 OR event_reason LIKE $2))::int AS jobs,
+      `SELECT (SELECT count(*) FROM public.ec_job_information WHERE tenant_id = $1 AND (event_reason = ANY($5::text[]) OR event_reason LIKE $2))::int AS jobs,
               (SELECT count(*) FROM public.skill_ontology WHERE id = $3)::int AS skills,
               (SELECT count(*) FROM public.ec_job_information j WHERE j.tenant_id = $1 AND j.user_id = $4 AND j.end_date IS NULL)::int AS current,
               (SELECT count(*) FROM public.ec_job_information j
                 WHERE j.tenant_id = $1 AND j.user_id = $4 AND j.end_date IS NULL AND j.manager_id = $7)::int AS "currentWithManager",
-              (SELECT count(*) FROM public.event_reasons WHERE tenant_id = $1 AND code = $5)::int AS reasons,
+              (SELECT count(*) FROM public.ec_job_information j WHERE j.tenant_id = $1 AND j.user_id = $8 AND j.end_date IS NULL)::int AS "currentPending",
+              (SELECT count(*) FROM public.event_reasons WHERE tenant_id = $1 AND code = ANY($5::text[]))::int AS reasons,
               (SELECT count(*) FROM public.ec_compensation WHERE tenant_id = $1 AND event_reason LIKE 'E2E-%')::int AS pays,
               (SELECT count(*) FROM (SELECT DISTINCT c.user_id FROM public.ec_compensation c WHERE c.tenant_id = $1 AND c.user_id = ANY($6::uuid[])) u
                 WHERE NOT EXISTS (SELECT 1 FROM public.ec_compensation c WHERE c.tenant_id = $1 AND c.user_id = u.user_id AND c.end_date IS NULL))::int AS paysOpen`,
-      [DEMO_TENANT, `${E2E_MARK}%`, E2E_DEMO.skill.id, E2E_DEMO.jobChangeEmployeeId, E2E_DEMO.reason.code, [...payByUser.keys()], E2E_DEMO.jobChangeManagerId],
+      [
+        DEMO_TENANT,
+        `${E2E_MARK}%`,
+        E2E_DEMO.skill.id,
+        E2E_DEMO.jobChangeEmployeeId,
+        reasonCodes,
+        [...payByUser.keys()],
+        E2E_DEMO.jobChangeManagerId,
+        E2E_APROBACION.subject,
+      ],
     );
     if (
       left[0].jobs + left[0].skills + left[0].reasons + left[0].pays + left[0].paysopen > 0 ||
       left[0].current !== 1 ||
-      left[0].currentWithManager !== 1
+      left[0].currentWithManager !== 1 ||
+      left[0].currentPending !== 1
     ) {
       throw new Error(`demo-data cleanup left the data changed: ${JSON.stringify(left[0])}`);
     }
@@ -995,10 +1039,20 @@ async function setup([dbUrl, supabaseUrl, serviceKey, anonKey]) {
     // D66 (PR 5g): the workflow only, published with its step; notifications.spec.ts starts its requests.
     await seedApprovals(db, initiator.auth_uid, { approver: E2E_PLANTILLA.approver, workflows: [E2E_PLANTILLA], requests: [] }, "notice texts'");
     console.log("e2e notice texts' workflow ready: published, no request yet");
+    // D66 (PR 5h): the workflow, published with its step, then the reason that names it (its foreign key wants a
+    // published version); ec-pending-changes.spec.ts sends the changes.
+    await seedApprovals(db, initiator.auth_uid, { approver: E2E_APROBACION.approver, workflows: [E2E_APROBACION], requests: [] }, "pending changes'");
+    await db.query(
+      `INSERT INTO public.event_reasons (tenant_id, code, name, event, effective_start, workflow_code)
+       VALUES ($1, $2, $3, 'JOB_CHANGE', DATE '1900-01-01', $4)`,
+      [DEMO_TENANT, E2E_APROBACION.reason.code, E2E_APROBACION.reason.label, E2E_APROBACION.code],
+    );
+    const pending = { subjectId: E2E_APROBACION.subject, reason: E2E_APROBACION.reason.label, reasonCode: E2E_APROBACION.reason.code };
+    console.log("e2e pending changes ready: a published workflow and the reason that names it");
     const unsubscribe = await seedNotice(db);
     console.log("e2e notice ready: one sent email with its unsubscribe link");
     const file = path.join(dir, ACCOUNTS_FILE);
-    writeFileSync(file, JSON.stringify({ password, accounts, demo, inbox, home, stalled, unsubscribe }), { mode: 0o600 });
+    writeFileSync(file, JSON.stringify({ password, accounts, demo, inbox, home, stalled, unsubscribe, pending }), { mode: 0o600 });
     // The link's token is a secret of the run from the start: the scan looks for it.
     writeFileSync(path.join(dir, RUNTIME_SECRETS_FILE), `${unsubscribe.token}\n`, { mode: 0o600 });
   } finally {

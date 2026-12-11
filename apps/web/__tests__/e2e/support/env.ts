@@ -14,6 +14,7 @@ export type AccountKey =
   | "jefe"
   | "reasignada"
   | "avisada"
+  | "aprobadoraCambios"
   | SuiteAdminKey;
 /**
  * D66 (PR 5c): the administrator of each suite that reads «Gestionar datos» or the Picklist Center, as
@@ -30,6 +31,7 @@ export const SUITE_ADMIN_KEYS = [
   "adminConfigurar",
   "adminDetenidas",
   "adminAvisos",
+  "adminPendientes",
 ] as const;
 export type SuiteAdminKey = (typeof SUITE_ADMIN_KEYS)[number];
 type Account = { email: string; userId: string; totp?: { secret: string } };
@@ -40,6 +42,8 @@ type DemoWrites = { jobChangeEmployeeId: string; reason: string; reasonCode: str
 type InboxRequests = { a: string; b: string; c: string; d: string; e: string; f: string };
 /** D59 (PR 4): the signed unsubscribe link of the employee's sent notice (a secret of the run). */
 type Unsubscribe = { token: string };
+/** D66 (PR 5h): reason: the reason's es-MX label; reasonCode: its code. */
+type PendingChange = { subjectId: string; reason: string; reasonCode: string };
 /** D59 (PR 6b): the requests that wait on the manager's approval on the Home, the oldest first. */
 type HomeRequests = string[];
 type Accounts = {
@@ -51,6 +55,8 @@ type Accounts = {
   /** D66 (PR 5f): the request whose only step nobody can approve (E2E_STALLED). */
   stalled: string;
   unsubscribe: Unsubscribe;
+  /** D66 (PR 5h): whose job change waits for approval, and the reason whose workflow approves it (E2E_APROBACION). */
+  pending: PendingChange;
 };
 
 function privateDir(): string {
