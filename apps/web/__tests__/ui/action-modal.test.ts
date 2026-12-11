@@ -22,6 +22,7 @@ vi.mock("@/lib/navigation/full-reload", () => ({ fullReload: (notice?: string) =
 vi.mock("@/components/personal-info-steps", () => ({ PersonalInfoSteps: () => null }));
 
 import ActionModal, { type ActionKind } from "@/components/action-modal";
+import { messages } from "@/lib/i18n/es-MX";
 import { BASE_EC_FORM_CONFIGS, type EcFormConfigs } from "@/lib/ec/form-config";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -99,7 +100,7 @@ afterEach(() => {
 
 describe("the profile's changes load the page in full once saved (D59, PR 7)", () => {
   it("a saved job change: its message, the page loaded at once with it, and nothing more is sent", async () => {
-    createJobChange.mockResolvedValue({ success: true, data: { id: "rec-1" } });
+    createJobChange.mockResolvedValue({ success: true, data: { id: "rec-1", pending: false } });
     await show("job");
     // The live regions are there before anything is said.
     expect(region("alert")).toBe("");
@@ -115,13 +116,33 @@ describe("the profile's changes load the page in full once saved (D59, PR 7)", (
   });
 
   it("a saved compensation change, the same", async () => {
-    createCompensationChange.mockResolvedValue({ success: true, data: { id: "rec-2" } });
+    createCompensationChange.mockResolvedValue({ success: true, data: { id: "rec-2", pending: false } });
     await show("compensation");
     field("baseSalary").value = "50000";
     select("eventReason").value = "PAY_CHANGE";
     await send();
     expect(fullReload).toHaveBeenCalledWith("Cambio de compensación registrado");
     expect(submitButton().disabled).toBe(true);
+  });
+
+  it("a job change sent for approval says so (D66, PR 5h)", async () => {
+    createJobChange.mockResolvedValue({ success: true, data: { id: "req-1", pending: true } });
+    await show("job");
+    field("jobTitle").value = "Líder técnica";
+    select("eventReason").value = "PROMOTION";
+    await send();
+    expect(region("status")).toBe(messages.ecPending.jobSent);
+    expect(fullReload).toHaveBeenCalledWith(messages.ecPending.jobSent);
+  });
+
+  it("a pay change sent for approval says so", async () => {
+    createCompensationChange.mockResolvedValue({ success: true, data: { id: "req-2", pending: true } });
+    await show("compensation");
+    field("baseSalary").value = "50000";
+    select("eventReason").value = "PAY_CHANGE";
+    await send();
+    expect(region("status")).toBe(messages.ecPending.compensationSent);
+    expect(fullReload).toHaveBeenCalledWith(messages.ecPending.compensationSent);
   });
 
   it("an error stays in the dialog as an alert with its request id; nothing reloads and it can be sent again", async () => {
@@ -240,7 +261,7 @@ describe("the tenant's published configuration (D66, PR 5e)", () => {
   const labelOf = (name: string) => container.querySelector(`[name='${name}']`)?.closest("label")?.querySelector("span")?.textContent ?? null;
 
   it("the job change shows the tenant's labels, leaves out a hidden field and asks for a required one; the hidden one keeps its value", async () => {
-    createJobChange.mockResolvedValue({ success: true, data: { id: "rec-3" } });
+    createJobChange.mockResolvedValue({ success: true, data: { id: "rec-3", pending: false } });
     const job = configured(BASE_EC_FORM_CONFIGS.job, {
       department: { labelEs: "Área" },
       location: { visible: false },
@@ -282,7 +303,7 @@ describe("the tenant's published configuration (D66, PR 5e)", () => {
   });
 
   it("the compensation change leaves out a hidden bonus without clearing it, and marks a required pay group", async () => {
-    createCompensationChange.mockResolvedValue({ success: true, data: { id: "rec-4" } });
+    createCompensationChange.mockResolvedValue({ success: true, data: { id: "rec-4", pending: false } });
     const compensation = configured(BASE_EC_FORM_CONFIGS.compensation, {
       bonus_target: { visible: false },
       pay_group: { required: true, visible: true, labelEs: "Nómina" },

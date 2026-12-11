@@ -561,6 +561,46 @@ export const messages = {
     // The form's list is empty: no active reason of its events is valid on the chosen date.
     noneOffered: "No hay motivos activos para este cambio en la fecha efectiva. Pide a quien administra los motivos del evento que active uno.",
   },
+  // D66 (PR 5h, decision 12): an EC change whose reason has a workflow waits for its approval.
+  ecPending: {
+    jobSent: "Cambio de puesto enviado a aprobación",
+    compensationSent: "Cambio de compensación enviado a aprobación",
+    personalSent: "Cambio de datos personales enviado a aprobación",
+    badge: "Pendiente de aprobación",
+    effectiveOn: (date: string) => `Fecha efectiva del cambio: ${date}`,
+    viewRequest: "Ver solicitud",
+    // The codes of ec_pending_change_submit() and insert_effective_record().
+    aal2Required: "Verifica tu identidad con MFA para cambiar datos de empleados",
+    noWorkflow: "Este motivo ya no pide aprobación. Vuelve a enviar el cambio.",
+    workflowMismatch: "El flujo de aprobación de este motivo es de otro tipo de cambio. Pide a quien administra los motivos del evento que lo corrija.",
+    approvalRequired: "Este motivo ahora pide aprobación. Vuelve a enviar el cambio.",
+    // The request's page: the change its participants approve.
+    proposedTitle: "Cambio propuesto",
+    effectiveDate: "Fecha efectiva",
+    field: "Dato",
+    value: "Valor propuesto",
+    cleared: "(vacío)",
+    status: {
+      pending: "Se aplicará cuando se apruebe el último paso.",
+      applied: "Se aplicó al aprobarse la solicitud.",
+      rejected: "La solicitud se rechazó: el cambio no se aplicó.",
+      cancelled: "La solicitud se retiró: el cambio no se aplicó.",
+    },
+    notApplied: (reason: string) => `La solicitud se aprobó, pero el cambio no se aplicó: ${reason}`,
+    outcome: {
+      conflict: "el registro de la persona cambió después de enviarse este cambio, y ese cambio posterior se conserva.",
+      subject_unavailable: "los datos de la persona se eliminaron o se anonimizaron.",
+      initiator_unavailable: "quien envió el cambio ya no está activo en la empresa.",
+      not_authorized: "quien envió el cambio ya no puede cambiar los datos de esta persona.",
+      fields_not_permitted: (fields: string) => `quien envió el cambio ya no puede cambiar ${fields}.`,
+      field_required: (fields: string) => `la configuración publicada ahora pide ${fields}.`,
+      reason_not_valid: "el motivo ya no está activo o vigente en la fecha efectiva.",
+      code_not_offered: (fields: string) => `${fields} tiene un valor que ya no está disponible en la fecha efectiva.`,
+      reference_not_valid: (fields: string) => `${fields} apunta a un registro que ya no está activo en la fecha efectiva.`,
+      later_record: "ya hay un registro que empieza después de la fecha efectiva.",
+      invalid: "el cambio ya no es válido.",
+    },
+  },
   history: {
     show: (subject: string, count: number) => `Ver historial de ${subject} (${count} registros)`,
     current: "Vigente",

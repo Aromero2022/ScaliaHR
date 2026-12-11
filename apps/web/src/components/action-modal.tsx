@@ -153,10 +153,12 @@ function ActionForm({
         eventReason: form.get("eventReason") as string,
       });
       if (result.success) {
-        setFeedback({ ok: true, msg: "Cambio de puesto registrado" });
+        // D66 (PR 5h): a reason with a workflow sends the change for approval instead of writing it.
+        const msg = result.data.pending ? messages.ecPending.jobSent : "Cambio de puesto registrado";
+        setFeedback({ ok: true, msg });
         // D59 (PR 7): the action renders the profile again no more; a full load shows the change, and the
         // message is said once it has loaded (fullReload), not torn down by the reload.
-        fullReload("Cambio de puesto registrado");
+        fullReload(msg);
       } else {
         setFeedback({ ok: false, msg: result.error, field: result.field });
       }
@@ -184,10 +186,11 @@ function ActionForm({
         eventReason: form.get("eventReason") as string,
       });
       if (result.success) {
-        setFeedback({ ok: true, msg: "Cambio de compensación registrado" });
+        const msg = result.data.pending ? messages.ecPending.compensationSent : "Cambio de compensación registrado";
+        setFeedback({ ok: true, msg });
         // D59 (PR 7): the action renders the profile again no more; a full load shows the change, and the
         // message is said once it has loaded (fullReload), not torn down by the reload.
-        fullReload("Cambio de compensación registrado");
+        fullReload(msg);
       } else {
         setFeedback({ ok: false, msg: result.error, field: result.field });
       }
