@@ -46,6 +46,26 @@ vi.mock("@/components/picklist-list", () => ({ default: () => null }));
 vi.mock("@/lib/mdf/admin-view", () => ({ loadMdfCounts: vi.fn(async () => ({ counts: {}, error: null })) }));
 vi.mock("@/lib/mdf/config-read", () => ({ loadConfigOverview: vi.fn(async () => ({ byObject: {}, error: null })) }));
 vi.mock("@/lib/rate-limit", () => ({ limitRead: vi.fn(async () => null) }));
+// D66 (PR 5g): «Avisos de la empresa» reads the texts' status, the emails' language and the company's defaults.
+vi.mock("@/lib/notifications/templates-read", async () => {
+  const { NOTIFICATION_EVENTS } = await import("@scaliahr/email/notification-events");
+  const none = { published: null, draft: null };
+  return {
+    loadTemplateOverview: vi.fn(async () => ({
+      byEvent: Object.fromEntries(NOTIFICATION_EVENTS.map((event) => [event, { "es-MX": none, "en-US": none }])),
+      error: null,
+    })),
+    loadEmailLocale: vi.fn(async () => "es-MX"),
+    loadTemplateEditor: vi.fn(async () => ({ published: null, draft: null, error: null })),
+  };
+});
+vi.mock("@/lib/notifications/preferences", async () => {
+  const { NOTIFICATION_EVENTS } = await import("@scaliahr/email/notification-events");
+  const company = Object.fromEntries(NOTIFICATION_EVENTS.map((event) => [event, { email: true, push: false }]));
+  return { loadPreferences: vi.fn(async () => ({ data: { company, person: {} }, error: null })) };
+});
+vi.mock("@/components/notifications/preferences-form", () => ({ PreferencesForm: () => "company-defaults-form" }));
+vi.mock("@/components/notifications/template-editor", () => ({ default: () => "template-editor" }));
 // Any query resolves to one row: the guards must refuse before the data matters.
 const query: unknown = new Proxy(() => query, {
   get: (_t, prop) =>
@@ -223,6 +243,60 @@ describe("usableAdminTools (D62)", () => {
     const html = renderToStaticMarkup((await Page({})) as React.ReactElement);
     expect(html).toContain('href="/admin-center/manage-data/department"');
     expect(html).not.toContain('href="/admin-center/manage-data/job_family"');
+  });
+
+  it("D66 (PR 5g): opens «Avisos de la empresa» with admin.manage_notifications at view or edit; view reads the texts and the defaults without a control that writes", async () => {
+    const { messages } = await import("@/lib/i18n/es-MX");
+    const t = messages.notificationTemplates;
+    const name = messages.notifications.events["workflow.assigned"].name;
+    for (const action of ["view", "edit"] as const) {
+      state.perms = new Set([grantKey("admin_center.access", "view"), grantKey("admin.manage_notifications", action)]);
+      expect((await usableAdminTools("user-1", "tenant-1")).map((tool) => tool.id)).toEqual(["notification-defaults"]);
+      const Page = (await PAGES["notification-defaults"]()).default as Guarded;
+      const html = renderToStaticMarkup((await Page({})) as React.ReactElement);
+      expect(html).toContain('href="/admin-center/notifications/workflow.assigned/es-MX"');
+      expect(html).toContain('href="/admin-center/notifications/workflow.commented/en-US"');
+      expect(html).toContain(t.emailLocale(t.localeNames["es-MX"]));
+      if (action === "view") {
+        expect(html).toContain(t.viewOnly);
+        expect(html).toContain(t.view(name, t.localeNames["es-MX"]));
+        expect(html).toContain(t.defaultsCaption);
+        expect(html).not.toContain("company-defaults-form");
+      } else {
+        expect(html).not.toContain(t.viewOnly);
+        expect(html).toContain(t.edit(name, t.localeNames["es-MX"]));
+        expect(html).toContain("company-defaults-form");
+      }
+    }
+    state.perms = new Set([grantKey("admin_center.access", "view")]);
+    expect(await usableAdminTools("user-1", "tenant-1")).toEqual([]);
+    expect(await open("notification-defaults")).toMatch(/^blocked/);
+  });
+
+  it("D66 (PR 5g): a notice's editor opens for a known event and locale with the key at view or edit, and is a 404 otherwise", async () => {
+    const { default: EditorPage } = await import("@/app/(protected)/admin-center/notifications/[event]/[locale]/page");
+    const openEditor = async (event: string, locale: string) => {
+      try {
+        const element = await EditorPage({ params: Promise.resolve({ event, locale }) });
+        return renderToStaticMarkup(element as React.ReactElement);
+      } catch (error) {
+        return (error as Error).message;
+      }
+    };
+    for (const action of ["view", "edit"]) {
+      state.perms = new Set([grantKey("admin_center.access", "view"), grantKey("admin.manage_notifications", action)]);
+      expect(await openEditor("workflow.assigned", "en-US")).toContain("template-editor");
+      for (const [event, locale] of [
+        ["workflow.unknown", "es-MX"],
+        ["workflow.assigned", "fr-FR"],
+        ["workflow.assigned", "es"],
+        ["../workflow.assigned", "es-MX"],
+      ]) {
+        expect(await openEditor(event, locale), `${event}/${locale}`).toBe("NOT_FOUND");
+      }
+    }
+    state.perms = new Set([grantKey("admin_center.access", "view"), grantKey("admin.manage_object_config", "edit")]);
+    expect(await openEditor("workflow.assigned", "es-MX")).toBe("NOT_FOUND");
   });
 
   it("lists only ARCO for a person with only arco.manage", async () => {

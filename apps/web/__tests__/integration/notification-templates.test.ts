@@ -173,7 +173,7 @@ describe("notification_templates: schema and privileges (D66, PR 5g)", () => {
     expect(policies[0].qual).toBe("false");
   });
 
-  it("grants by column to prisma_app only; the Data API reads; nothing to anon, service_role or worker_app", async () => {
+  it("grants by column to prisma_app only; the Data API and the platform's service_role read; nothing to anon or worker_app", async () => {
     const columns = [
       "id", "tenant_id", "event_type", "locale", "version", "status", "subject", "body", "created_at", "created_by",
       "updated_at", "updated_by", "published_at", "published_by", "retired_at", "deleted_at", "deleted_by",
@@ -204,7 +204,9 @@ describe("notification_templates: schema and privileges (D66, PR 5g)", () => {
       TRUNCATE: false,
     });
     expect(await privileges("authenticated")).toEqual({ SELECT: everything, INSERT: [], UPDATE: [], DELETE: false, TRUNCATE: false });
-    for (const role of ["anon", "service_role", "worker_app", "email_enqueuer"]) {
+    // As on every tenant table (rls-isolation.test.ts): the platform's server key reads and writes nothing.
+    expect(await privileges("service_role")).toEqual({ SELECT: everything, INSERT: [], UPDATE: [], DELETE: false, TRUNCATE: false });
+    for (const role of ["anon", "worker_app", "email_enqueuer"]) {
       expect(await privileges(role), role).toEqual({ SELECT: [], INSERT: [], UPDATE: [], DELETE: false, TRUNCATE: false });
     }
   });
@@ -216,6 +218,7 @@ describe("notification_templates: schema and privileges (D66, PR 5g)", () => {
       "public.notification_template_for(uuid, text)",
       "public.notification_template_session()",
       "public.notification_template_guard()",
+      "public.tenant_email_locale(uuid)",
     ];
     const { rows } = await db.query<{ fn: string; roles: string[]; definer: boolean; config: string[] }>(
       `SELECT f AS fn,
@@ -231,7 +234,30 @@ describe("notification_templates: schema and privileges (D66, PR 5g)", () => {
       { fn: functions[2], roles: ["worker_app"], definer: true, config: ['search_path=""'] },
       { fn: functions[3], roles: [], definer: true, config: ['search_path=""'] },
       { fn: functions[4], roles: [], definer: true, config: ['search_path=""'] },
+      { fn: functions[5], roles: ["prisma_app"], definer: true, config: ['search_path=""'] },
     ]);
+  });
+
+  it("tells the editor the language of the tenant's notices (platform.locale), to prisma_app only, per tenant", async () => {
+    const locale = async (tenantId: string) =>
+      (await app.query<{ locale: string | null }>("SELECT public.tenant_email_locale($1) AS locale", [tenantId])).rows[0].locale;
+    const before = (await db.query<{ value: unknown }>("SELECT value_json AS value FROM public.system_configurations WHERE tenant_id = $1 AND key = 'platform.locale'", [b.id])).rows;
+    await db.query(
+      `INSERT INTO public.system_configurations (tenant_id, key, value_json) VALUES ($1, 'platform.locale', '"en"'::jsonb)
+       ON CONFLICT (tenant_id, key) DO UPDATE SET value_json = EXCLUDED.value_json`,
+      [b.id],
+    );
+    try {
+      expect(await locale(b.id)).toBe("en");
+      expect(await locale(a.id)).not.toBe("en");
+      expect(await locale(randomUUID())).toBeNull();
+      // The Data API cannot ask it, for its own tenant or another's.
+      const { error } = await editorA.client.rpc("tenant_email_locale", { p_tenant_id: a.id });
+      expect(error?.code).toBe("42501");
+    } finally {
+      if (before.length === 0) await db.query("DELETE FROM public.system_configurations WHERE tenant_id = $1 AND key = 'platform.locale'", [b.id]);
+      else await db.query("UPDATE public.system_configurations SET value_json = $2 WHERE tenant_id = $1 AND key = 'platform.locale'", [b.id, JSON.stringify(before[0].value)]);
+    }
   });
 
   it("lists the same events and locales as @scaliahr/email", async () => {

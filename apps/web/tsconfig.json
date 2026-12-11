@@ -33,6 +33,12 @@
       ],
       "@scaliahr/email/notification-links": [
         "../../packages/email/src/notification-links.ts"
+      ],
+      "@scaliahr/email/notification-templates": [
+        "../../packages/email/src/notification-templates.ts"
+      ],
+      "@scaliahr/email/urls": [
+        "../../packages/email/src/urls.ts"
       ]
     },
     "plugins": [

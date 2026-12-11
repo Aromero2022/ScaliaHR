@@ -662,6 +662,7 @@ describe("outbox relay and notification.deliver (D59)", () => {
       "SELECT public.notification_template_reset('workflow.cc', 'es-MX', gen_random_uuid())",
       "SELECT public.notification_unsubscribe('x', gen_random_uuid(), 'workflow.approved', 0)",
       "SELECT public.tenant_time_zone(gen_random_uuid())",
+      "SELECT public.tenant_email_locale(gen_random_uuid())",
       "SELECT public.workflow_approve(gen_random_uuid(), NULL)",
       "UPDATE public.notification_outbox SET status = 'sent'",
     ]) {

@@ -18,8 +18,9 @@
 --
 -- Writers and readers:
 -- - Only holders of admin.manage_notifications (view or edit) read the table,
---   drafts and published versions alike, through the Data API or prisma_app.
---   The worker never reads it: notification_template_for, below, hands it the
+--   drafts and published versions alike, through the Data API or prisma_app;
+--   besides them, the platform's service_role, as on every tenant table. The
+--   worker never reads it: notification_template_for, below, hands it the
 --   published text of one pending outbox row.
 -- - prisma_app writes a draft, with admin.manage_notifications (edit) and
 --   AAL2, by an explicit column list: it never names a version number (the
@@ -180,9 +181,11 @@ REVOKE ALL ON FUNCTION public.notification_template_guard() FROM PUBLIC, anon, a
 ALTER TABLE public.notification_templates ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.notification_templates FORCE ROW LEVEL SECURITY;
 
--- No grant to service_role or worker_app: the worker reads through notification_template_for.
+-- service_role reads every tenant's rows, as every tenant table (the platform's server key, never in the
+-- client; rls-isolation.test.ts holds it for all of them), and writes nothing. No grant to worker_app: the
+-- worker reads through notification_template_for.
 REVOKE ALL ON public.notification_templates FROM PUBLIC, anon, authenticated, service_role, prisma_app, worker_app;
-GRANT SELECT ON public.notification_templates TO authenticated, prisma_app;
+GRANT SELECT ON public.notification_templates TO authenticated, prisma_app, service_role;
 GRANT INSERT (tenant_id, event_type, locale, subject, body) ON public.notification_templates TO prisma_app;
 -- deleted_at: a discard.
 GRANT UPDATE (subject, body, deleted_at) ON public.notification_templates TO prisma_app;
@@ -390,3 +393,29 @@ GRANT EXECUTE ON FUNCTION public.notification_template_for(uuid, text) TO worker
 
 COMMENT ON FUNCTION public.notification_template_for(uuid, text) IS
   'D66 (PR 5g): the published notice text of a pending outbox row''s event in a locale (null: the platform''s) and its workflow''s name; never the request''s data (D59); worker_app only.';
+
+-- ─── 6. The language of the emails, for the editor ─────────────────────────
+-- The worker writes a tenant's notices in its platform.locale (email_branding,
+-- D20); the editor says which, so the administrator edits the texts that are
+-- sent. system_configurations is read by tenant administrators only, so the
+-- web reads this one value as D42 reads the time zone: prisma_app, with the
+-- tenant id of the verified token, never the person's input. The raw value
+-- ('es' or 'en'; anything else is es-MX, as for the worker).
+CREATE FUNCTION public.tenant_email_locale(p_tenant_id uuid)
+RETURNS text
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT c.value_json #>> '{}'
+  FROM public.system_configurations c
+  WHERE c.tenant_id = p_tenant_id
+    AND c.key = 'platform.locale';
+$$;
+
+REVOKE ALL ON FUNCTION public.tenant_email_locale(uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.tenant_email_locale(uuid) TO prisma_app;
+
+COMMENT ON FUNCTION public.tenant_email_locale(uuid) IS
+  'D66 (PR 5g): a tenant''s platform.locale, the language of its notices, for the notice editor (as D42''s tenant_time_zone); prisma_app only.';
