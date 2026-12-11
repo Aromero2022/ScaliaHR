@@ -4,7 +4,9 @@ import {
   NOTIFICATION_EVENTS,
   renderEmail,
   signUnsubscribeToken,
+  tenantUrl,
   unsubscribeExpiry,
+  type TenantPath,
   type EmailTransport,
   type NotificationEvent,
 } from "@scaliahr/email";
@@ -156,29 +158,8 @@ export function formatMoment(at: Date, timeZone: string, locale: Locale): string
   }).format(at);
 }
 
-const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-
-/** The pages a notice links to (D59): the inbox, the person's preferences and unsubscribing. */
-export type TenantPath = "/inbox" | "/profile/notifications" | "/unsubscribe" | "/unsubscribe/one-click";
-
-/**
- * A page on the tenant's own subdomain of the app (D21), the only place a
- * link may point (D20): by default the inbox «Mis pendientes» (D59, PR 3). A
- * slug that is not one DNS label is refused, so it can never move the link
- * to another host. The link names no request: the inbox lists what is the
- * person's.
- */
-export function tenantUrl(appBaseUrl: string, slug: string, path: TenantPath = "/inbox"): string {
-  if (!SLUG.test(slug)) throw new Error("tenant slug is not a DNS label");
-  const url = new URL(appBaseUrl);
-  const base = url.hostname;
-  url.hostname = `${slug}.${base}`;
-  if (url.hostname !== `${slug}.${base}`) throw new Error("tenant link left the app's domain");
-  url.pathname = path;
-  url.search = "";
-  url.hash = "";
-  return url.toString();
-}
+/** The tenant's links (D20, D21) live in @scaliahr/email, shared with the web's preview (D66, PR 5g). */
+export { tenantUrl, type TenantPath };
 
 const DeliveryRowSchema = z.object({
   outcome: z.enum(["deliver", "skip", "tenant.suspended", "recipient.inactive", "module.inactive"]),

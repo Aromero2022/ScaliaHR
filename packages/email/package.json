@@ -26,6 +26,14 @@
     "./notification-links": {
       "types": "./dist/notification-links.d.ts",
       "default": "./dist/notification-links.js"
+    },
+    "./notification-templates": {
+      "types": "./dist/notification-templates.d.ts",
+      "default": "./dist/notification-templates.js"
+    },
+    "./urls": {
+      "types": "./dist/urls.d.ts",
+      "default": "./dist/urls.js"
     }
   },
   "scripts": {
