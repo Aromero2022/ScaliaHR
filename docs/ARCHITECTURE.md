@@ -1904,6 +1904,11 @@ MIT (Principle 8). Phase 9b, PR 4.
 - The middleware no longer reads the claims twice: one `getClaims()` serves the
   session check, the tenant id header (D27), the tenant check (D21) and the MFA
   step.
+- **Update (2026-12-11, Phase 11 PR 5i, D67):** in a Server Action (the
+  `Next-Action` header), `getClaims()` no longer renews a session whose token
+  has 10 s or more left. It verifies the stored token as it is. Every other
+  request renews as before, and the page asks for that renewal before the
+  token expires.
 
 ---
 
@@ -14181,6 +14186,255 @@ the PR was opened):**
   Server Action response that React renders in a transition can hang this
   way (3 of 80 in that test). Nothing in 5h or in its test data changes
   that.
+
+**Update (2026-12-11, Phase 11 PR 5i, D67):** the session renewal is out
+of Server Actions. While the token has 10 s or more left, an action
+renews nothing and writes no cookie, so the route is not rendered again
+for that reason. The page renews the session before the token expires
+(D67, «The keeper»). What D67 does not cover is in its «What it does not
+cover». The navigation hang above has nothing to do with the session. It
+stays until the update of Next.js (Phase 23).
+
+## D67 — A Server Action Does Not Renew the Session While Its Token Is Valid; the Page Renews It Before It Expires
+
+**Status:** accepted (2026-12-11). The user's decision of 2026-12-11
+(option 1 of the observation in D66, «Implementation (Phase 11 PR 5h)»):
+mitigate in our code while Next.js 15.5 vendors a React without
+facebook/react#36134. Phase 11 PR 5i. To be reviewed with the update of
+Next.js (Phase 23, «Removal»).
+
+**Problem (D66, «Implementation (Phase 11 PR 5h)»).**
+
+- When a Server Action arrives within 90 s of its access token's expiry:
+  1. auth-js renews the session and the middleware writes its cookie.
+  2. Next.js 15.5 copies that cookie into the action's cookie store and
+     renders the route again in the action's answer.
+  3. The React that next 15.5 vendors loses the ping of a Flight chunk
+     during that render (facebook/react#36134), so the form's
+     `useTransition` stays pending.
+- This happens to any user whose token is in that window or already
+  expired. A token lasts 900 s (`jwt_expiry`, D34), so it happens to one
+  submit in ten or so when the submits are spread at random.
+- Before the fix, the local e2e of this PR hung at send 1 in one run and
+  at send 2 in another.
+
+**Decision.**
+
+1. **No renewal in an action while the token is valid (the pin).**
+   - Scope: a request with the `Next-Action` header, which Next.js's
+     client router puts on every Server Action it sends.
+   - The middleware's client and the server client (`createClient()`,
+     D35) do not renew the session while its token has
+     `ACTION_TOKEN_MIN_SECONDS` (10 s) or more left. They write no session
+     cookie.
+   - The token's time is the earlier of the stored `expires_at` and the
+     token's own `exp`. The `exp` is decoded, not verified: verifying is
+     `getClaims()`'s job.
+   - Below 10 s, or once the token has expired, auth-js renews as before.
+   - The 10 s floor keeps a long action, such as a CSV import, from
+     sending PostgREST a token that expires on the way. The check runs on
+     every read of the session.
+2. **The page renews the session before the token expires (the keeper).**
+   This covers the case the pin cannot: an expired token has to be
+   renewed before the action can run.
+   - `SessionKeeper` is mounted in the protected layout. It asks
+     `GET /api/session` `RENEW_BEFORE_SECONDS` (75 s) before the token
+     expires. That is inside auth-js's 90 s margin, where the middleware
+     renews on any request that is not a Server Action.
+   - It asks only if a key or pointer was pressed since the last
+     renewal, so an idle page lets its token expire. Auth's inactivity
+     timeout (`inactivity_timeout = "1h"`) still ends an idle session.
+   - A page that wakes after the token expired renews on its first key or
+     pointer press.
+3. **The MFA-step redirect keeps the renewed cookies.**
+   - The middleware's redirect to the MFA step dropped the cookies of a
+     session renewed in the same request. The browser was then left with
+     a refresh token Auth had already rotated.
+   - It now copies them, as the tenant refusal already did. This turned
+     up while testing D67. Before D67 a renewal could happen there too, so
+     it was already a fault.
+
+**Why not the alternatives.**
+
+- **Dropping the `Set-Cookie` of an action's answer.** By then Auth has
+  already rotated the refresh token, so the browser would lose the
+  session. The renewal has to not happen, not be hidden.
+- **Turning off auth-js's early renewal.** auth-js has no option for it:
+  `EXPIRY_MARGIN_MS` is a constant. GETs still need it, because they are
+  where the renewal belongs.
+- **Overriding only `getSession()` and `getUser()`.** `createServerClient`
+  registers `onAuthStateChange` listeners (supabase-js's and
+  @supabase/ssr's cookie writer). On the next microtask each one emits
+  `INITIAL_SESSION` through `_useSession` → `__loadSession`, so merely
+  creating a client inside the window starts a renewal. The override has
+  to replace `__loadSession`, synchronously and right after
+  `createServerClient`, with no `await` in between. The architect's review
+  found this, and the integration test counts the renewals that reach
+  Auth.
+- **Patching the vendored React.** This is D66's other option. The user
+  chose a fix in our code.
+- **A navigation that renews before a retry.** It needs to detect the
+  expiry when the form is submitted, and a retry is not allowed (no
+  retries, no higher timeouts). The keeper needs no change in any form.
+
+**Mechanism** (`lib/supabase/action-session.ts`):
+
+- `isServerActionRequest(headers)` is `headers.get("next-action") !== null`.
+- `keepSessionDuringAction(client)` replaces the client's
+  `auth.__loadSession`. The middleware and `createRequestClient` call it
+  right after `createServerClient`.
+  - Every session read goes through `__loadSession`: `getSession()`,
+    `getUser()` and `getClaims()` without a JWT, the MFA level, the Data
+    API's token and `INITIAL_SESSION`.
+  - `__loadSession` is also the only place auth-js decides the early
+    renewal (auth-js 2.120, `GoTrueClient.__loadSession`).
+  - Each read takes the session from the client's storage
+    (`storage.getItem(storageKey)`). @supabase/ssr's storage reads its own
+    writes first, so a session written in the same request is what the
+    next read sees.
+- `sessionToKeep(stored, now)` validates the stored session with zod (the
+  fields auth-js requires: `access_token`, `refresh_token`, `expires_at`)
+  and the token's `exp`.
+  - It returns the session while 10 s or more are left.
+  - Otherwise it returns null, and auth-js's own read runs. That read
+    renews, or discards what it cannot read.
+- `__loadSession` is private. The contract tests in
+  `__tests__/auth/action-session.test.ts` pin it:
+  - the method exists;
+  - auth-js alone renews a token with 89 s left and leaves one with 91 s;
+  - with the pin, a token with 60 s left renews nothing through
+    `getSession()`, `getClaims()` or a Data API query.
+- A version of auth-js without the method makes
+  `keepSessionDuringAction` return, and behavior is as before D67. Those
+  tests fail in CI first.
+
+**The keeper** (`lib/auth/session-keeper.ts`, pure and tested with a fake
+clock; `components/navigation/session-keeper.tsx`;
+`app/api/session/route.ts`):
+
+- The layout passes the token's seconds left, measured on the server
+  (`tokenSecondsLeft(claims)`, from the `exp` of the verified token), so
+  the browser's clock does not matter.
+- `/api/session`:
+  - spends a token of the `api` bucket (`limitApi()`, D28);
+  - answers 401 without a session;
+  - otherwise answers only `{ expiresIn }`: no token and no claim;
+  - sends `Cache-Control: private, no-store`.
+- The middleware renews the session on that GET when the token is inside
+  the 90 s margin, and the answer brings the new cookie.
+- How the keeper handles the answer:
+  - A 401 or a redirect (to `/login` or an MFA step) stops it.
+  - A failure (offline, 429 or 5xx) waits for the next key or pointer
+    press.
+  - Two requests are always at least 15 s apart (`MIN_GAP_MS`), so it
+    never loops.
+- The response is checked by hand, without zod: zod in the browser probes
+  `eval`, which the CSP refuses (D29).
+
+**Security.**
+
+- The token is verified exactly as before:
+  - `getClaims()` checks its signature and `exp` in the middleware and in
+    every page and action;
+  - `getUser()` asks Auth;
+  - PostgREST checks it in every query.
+- The pin skips only the early renewal. It serves the same stored session
+  auth-js serves outside the window.
+- An expired or invalid token is still refused:
+  - Below 10 s, auth-js renews or refuses as before.
+  - A forged token is refused by `getClaims()`. One forged access token
+    with a valid refresh token in an action used to be renewed by auth-js
+    and let through. Now the middleware sends it to `/login`. The unit and
+    integration tests cover it.
+- A spoofed `Next-Action` header only stops the renewal of the sender's
+  own request, and its token is still verified.
+- Explicit changes still write the session, and the next read sees them:
+  `refreshSession()`, which `switchTenant` uses, sign-in, sign-out and
+  the MFA verification.
+- No `service_role`, no new privilege, no table and no migration. Nothing
+  of the session reaches the client beyond the number of seconds left.
+
+**What it does not cover.**
+
+- An action sent with an expired token, or with less than 10 s left. This
+  happens when the submit is the first key or pointer press after the
+  token expired (an idle or hidden tab whose timers the browser slowed).
+  That one action renews in the middleware, as before D67, and can hang
+  as D66 describes.
+- Actions that change the session on purpose (switching or creating a
+  tenant, MFA, sign-in and sign-out). They write their cookie as before.
+- The navigation hang of D66 («Gestionar datos», 3 of 80). It is not
+  caused by the session.
+- These three end with the update of Next.js.
+
+**Removal (Phase 23).**
+
+- Update to a version of Next.js whose React includes
+  facebook/react#36134 (next 16.5.1 or later).
+- Then run `session-window.spec.ts` without the pin. If its 50 sends pass,
+  the pin and its contract tests go. The keeper can stay: it also keeps
+  renewals out of actions.
+
+**Tests.**
+
+- **Unit:**
+  - `auth/action-session.test.ts` (12) uses @supabase/ssr and auth-js
+    unmocked, with Auth answered by a stubbed `fetch` and an ES256 key.
+    It covers:
+    - the header;
+    - `sessionToKeep` (the boundary, expired, the earlier of `expires_at`
+      and `exp`, what is not a session);
+    - the contract above;
+    - the middleware. With `Next-Action` and a token still valid inside
+      the window: no `Set-Cookie` and no renewal. Without it: a renewal
+      and its `Set-Cookie`. With a forged token: `/login`.
+  - `auth/session-keeper.test.ts` (7) covers the keeper's schedule.
+  - `api/session-route.test.ts` (4) covers the route: the 429 first, the
+    401, `no-store`, and 0 once expired.
+- **Integration against the local stack:**
+  `integration/action-session.test.ts` (9). It counts the renewals that
+  reach Auth.
+  - Middleware:
+    - an action with 60 s left: 200, no `Set-Cookie` and 0 renewals;
+    - without the header: it renews;
+    - under 10 s: it renews;
+    - an expired session: it renews;
+    - a forged signature: `/login` and 0 renewals;
+    - the aal1 administrator's MFA redirect carries the cookie.
+  - Server client:
+    - an action reads under RLS with 0 renewals and 0 writes;
+    - without the header it renews and writes;
+    - `refreshSession()` still renews and writes, and the next read sees
+      the new token.
+- **End to end on the production image:** `session-window.spec.ts`.
+  - 50 sends in a row of «Actualizar información personal por pasos», at
+    1280 px. Before each send the session cookie is moved into the
+    renewal window (`expires_at` 60 s ahead).
+  - The email fails the server's schema, so nothing is saved.
+  - After each send, all of these must hold:
+    - step 2 is focused, with «Revisa los campos marcados.»;
+    - «Anterior» is enabled;
+    - «Siguiente» is not `aria-busy`.
+  - No answer to a Server Action carries a `Set-Cookie`.
+  - The keeper test, with the page's clock installed:
+    - an idle page asks nothing;
+    - one key press asks `/api/session` once, which answers with
+      `no-store`, a new token and a later `expires_at`.
+
+**Evidence (local, production image).**
+
+- Before the fix, on main's image:
+  - the e2e failed at send 1 in one run and at send 2 in another (the
+    form stayed pending);
+  - the integration test failed 5 of 9: the action wrote `Set-Cookie`,
+    the forged token passed, the MFA redirect had no cookie, and the
+    server client and `refreshSession()` renewed more than once;
+  - the unit middleware tests failed 2 of 12.
+- After the fix:
+  - 50 of 50 sends, none pending and none with `Set-Cookie`;
+  - integration 9 of 9;
+  - unit 12 of 12.
+- The full run, CI and D56 are in the PR's body.
 
 ## Known Risk — `users` and the Foundation Catalogs Writable by Any Member of the Tenant
 

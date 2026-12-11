@@ -26,7 +26,7 @@ type LoadSession = () => Promise<{ data: { session: Session | null }; error: unk
  * What D67 reaches inside auth-js's GoTrueClient (2.120): __loadSession, the one method every
  * session read goes through (getSession, getUser, getClaims, the MFA level, the Data API's token
  * and the INITIAL_SESSION event) and the only place the early renewal is decided; and the storage
- * it reads. __loadSession is private: __tests__/auth/action-session-contract.test.ts pins it.
+ * it reads. __loadSession is private: the contract tests in __tests__/auth/action-session.test.ts pin it.
  */
 type GoTrueInternals = {
   __loadSession: LoadSession;
