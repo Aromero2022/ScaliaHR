@@ -124,10 +124,10 @@ describe("pendingChangeView (the request's «Cambio propuesto»)", () => {
     expect(pendingChangeView(row(), label, reason, null)).toEqual({
       effectiveDate: "15 ene 2027",
       rows: [
-        { field: messages.fields.jobTitle, value: "Gerente" },
-        { field: messages.fields.manager, value: "Laura Díaz" },
-        { field: messages.fields.location, value: p.cleared },
-        { field: messages.fields.reason, value: "Motivo R-PUESTO" },
+        { column: "job_title", field: messages.fields.jobTitle, value: "Gerente" },
+        { column: "manager_id", field: messages.fields.manager, value: "Laura Díaz" },
+        { column: "location_id", field: messages.fields.location, value: p.cleared },
+        { column: "event_reason", field: messages.fields.reason, value: "Motivo R-PUESTO" },
       ],
       status: "pending",
       outcome: p.status.pending,
@@ -143,18 +143,18 @@ describe("pendingChangeView (the request's «Cambio propuesto»)", () => {
       null,
     );
     expect(pay.rows).toEqual([
-      { field: messages.fields.baseSalary, value: "52,000.5" },
-      { field: messages.fields.currency, value: "currency:MXN" },
-      { field: messages.fields.payFrequency, value: "Quincenal" },
-      { field: messages.fields.bonusTarget, value: "10%" },
+      { column: "base_salary", field: messages.fields.baseSalary, value: "52,000.5" },
+      { column: "currency", field: messages.fields.currency, value: "currency:MXN" },
+      { column: "frequency", field: messages.fields.payFrequency, value: "Quincenal" },
+      { column: "bonus_target", field: messages.fields.bonusTarget, value: "10%" },
     ]);
     const personal = pendingChangeView(row({ object_type: "ec_personal_information", data: { date_of_birth: "1990-05-02", gender: "F" }, labels: {} }), label, reason, null);
     expect(personal.rows).toEqual([
-      { field: messages.fields.birthDate, value: "2 may 1990" },
-      { field: messages.fields.gender, value: "gender:F" },
+      { column: "date_of_birth", field: messages.fields.birthDate, value: "2 may 1990" },
+      { column: "gender", field: messages.fields.gender, value: "gender:F" },
     ]);
     const unnamed = pendingChangeView(row({ data: { department_id: "d1" }, labels: {} }), label, reason, null);
-    expect(unnamed.rows).toEqual([{ field: messages.fields.department, value: "d1" }]);
+    expect(unnamed.rows).toEqual([{ column: "department_id", field: messages.fields.department, value: "d1" }]);
   });
 
   it("says what became of it, and why a change that was approved was not applied, naming the fields", () => {
@@ -183,7 +183,7 @@ describe("the reads of a change that waits", () => {
     queryRaw.mockResolvedValueOnce([row()]);
     const read = await loadPendingChange(REQUEST);
     expect(read.failure).toBeNull();
-    expect(read.data?.rows[0]).toEqual({ field: messages.fields.jobTitle, value: "Gerente" });
+    expect(read.data?.rows[0]).toEqual({ column: "job_title", field: messages.fields.jobTitle, value: "Gerente" });
     expect(asSession).toHaveBeenLastCalledWith({ userId: "auth-1", tenantId: "t1" }, expect.any(Function));
   });
 

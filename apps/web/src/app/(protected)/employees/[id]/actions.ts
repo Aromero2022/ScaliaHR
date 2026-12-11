@@ -101,6 +101,13 @@ async function refusedRequired(
   return { key: ecFormKey(element, code) ?? "", message: messages.mdfConfig.fieldRequired(configLabel(byObject[element], code, mdfFieldLabel(element, code))) };
 }
 
+/** Our own text for the person (a message of es-MX or safeError's), never a raw error. */
+type ReasonCheck =
+  | { kind: "fits"; workflowCode: string | null }
+  | { kind: "refused"; userMessage: string }
+  | { kind: "failed"; userMessage: string };
+const ReasonRow = z.object({ event: z.enum(EC_EVENTS).nullable(), workflow_code: z.string().nullable() }).strict().nullable();
+
 /**
  * D66 (PR 5c, decision 10): a form offers only the reasons of its events (job
  * change: JOB_CHANGE, PROMOTION, TRANSFER, DATA_CHANGE; pay: PAY_CHANGE,
@@ -114,13 +121,6 @@ async function refusedRequired(
  * field's). Whether it is active and valid on the date is the database's
  * check (mdf.reference_not_valid, refusedReason).
  */
-/** Our own text for the person (a message of es-MX or safeError's), never a raw error. */
-type ReasonCheck =
-  | { kind: "fits"; workflowCode: string | null }
-  | { kind: "refused"; userMessage: string }
-  | { kind: "failed"; userMessage: string };
-const ReasonRow = z.object({ event: z.enum(EC_EVENTS).nullable(), workflow_code: z.string().nullable() }).strict().nullable();
-
 async function reasonRefusal(supabase: Awaited<ReturnType<typeof createClient>>, form: EventReasonForm, code: string): Promise<ReasonCheck> {
   const { data, error } = await supabase.from("event_reasons").select("event, workflow_code").eq("code", code).maybeSingle();
   if (error) return { kind: "failed", userMessage: await safeError(`ec.${form}.reason`, error) };
@@ -134,8 +134,8 @@ async function reasonRefusal(supabase: Awaited<ReturnType<typeof createClient>>,
 /**
  * D66 (PR 5h, decision 12): the change written now (a reason without a workflow, as before) or sent
  * for approval (ec_pending_change_submit: kept until the request's final approval). `written.id` is
- * the new record's, or the request's when it waits. A refusal of the write's checks comes back in the
- * same shape on both paths, so each action explains it once.
+ * the new record's, or the request's when it waits. A refusal of the write's checks comes back with the
+ * same fields on both paths (code, message, details, hint), so each action explains it once.
  */
 type WriteOutcome =
   | { ok: true; written: { id: string; pending: boolean } }
@@ -159,7 +159,8 @@ async function writeOrSubmit(
     p_data: change.data,
     p_start: change.startDate,
   });
-  // The reason was given a workflow after it was read: the database keeps its changes for approval.
+  // The reason was given a workflow after it was read: the database refuses the write and keeps
+  // nothing; the person sends the change again, and then it waits for approval.
   if (error?.message === "ec_pending.approval_required") return { ok: false, userMessage: messages.ecPending.approvalRequired };
   if (error) return { ok: false, refusal: error };
   return { ok: true, written: { id: data as string, pending: false } };

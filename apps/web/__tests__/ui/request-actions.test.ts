@@ -248,8 +248,8 @@ describe("«Cambio propuesto»: the EC change a request carries (D66, PR 5h)", (
   const change = {
     effectiveDate: "15 ene 2027",
     rows: [
-      { field: messages.fields.jobTitle, value: "Gerente" },
-      { field: messages.fields.reason, value: "Promoción" },
+      { column: "job_title", field: messages.fields.jobTitle, value: "Gerente" },
+      { column: "event_reason", field: messages.fields.reason, value: "Promoción" },
     ],
     status: "pending" as const,
     outcome: p.status.pending,
@@ -281,6 +281,17 @@ describe("«Cambio propuesto»: the EC change a request carries (D66, PR 5h)", (
     await submit("Aprobar");
     expect(section()!.textContent).toContain(outcome);
     expect(section()!.textContent).not.toContain(p.status.pending);
+  });
+
+  it("the approver is told, in the toast too, that a change approved was not applied", async () => {
+    actOnRequest.mockResolvedValue({
+      success: true,
+      data: { status: "approved", changeNotApplied: true, readBack: { view: "failed", viewError: `${t.detail.viewStale} Código: req-4` } },
+    });
+    await show({ ...pending, change });
+    await submit("Aprobar");
+    expect(toastText()).toContain(p.approvedNotApplied);
+    expect(toastText()).not.toContain(t.done.approve);
   });
 
   it("labels that could not be read say so, with the request id", async () => {

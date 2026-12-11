@@ -24,7 +24,10 @@ import { publishedDefinition } from "./helpers/workflows";
  *    configuration published since then requires, the initiator's
  *    permission withdrawn.
  *  - The approval is not skipped: insert_effective_record and a direct
- *    write to the EC tables refuse a reason with a workflow.
+ *    write to the EC tables refuse a reason with a workflow, and a change in
+ *    place of a record whose reason has one.
+ *  - Any error of the data or of a constraint at the final approval closes
+ *    it, not applied, with its SQLSTATE in the audit.
  *  - Who reads the change and its values (participants; readers of the
  *    block, without the values; never the person, a CC or another tenant);
  *    the employee file's blocks; delegates limited to readers of the block.
@@ -227,6 +230,19 @@ async function publishRequired(f: Fixture, object: string, field: string, requir
   }
 }
 
+/** A role of the given keys (a field key per write, or null), over everyone, granted to the user alone. */
+async function fieldOnlyRole(f: Fixture, user: TestUser, keys: [string, string, string | null][]): Promise<void> {
+  const roleId = randomUUID();
+  const groupId = randomUUID();
+  await db.query("INSERT INTO public.permission_roles (id, tenant_id, name, is_admin_role) VALUES ($1, $2, $3, false)", [roleId, f.t.id, `Campos ${roleId.slice(0, 8)}`]);
+  await db.query("INSERT INTO public.permission_groups (id, tenant_id, name) VALUES ($1, $2, $3)", [groupId, f.t.id, `Campos ${groupId.slice(0, 8)}`]);
+  for (const [key, action, field] of keys) {
+    await db.query("INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action, field_key) VALUES ($1, $2, $3, $4, $5)", [f.t.id, roleId, key, action, field]);
+  }
+  await db.query("INSERT INTO public.role_grants (tenant_id, role_id, granted_group_id, target_population) VALUES ($1, $2, $3, 'all')", [f.t.id, roleId, groupId]);
+  await db.query("INSERT INTO public.group_members (tenant_id, group_id, user_id) VALUES ($1, $2, $3)", [f.t.id, groupId, user.userId]);
+}
+
 beforeAll(async () => {
   a = await fixture();
   b = await fixture();
@@ -400,6 +416,30 @@ describe("the approval is not skipped", () => {
     ).rejects.toMatchObject({ code: "P0001", message: "ec_pending.approval_required" });
     expect((await records("ec_compensation", subject.userId)).map((r) => Number(r.base_salary))).toEqual([30000]);
     expect((await records("ec_job_information", subject.userId)).map((r) => [r.job_title, r.event_reason])).toEqual([["Analista", null]]);
+  });
+
+  it("a record whose reason has a workflow is not changed in place: neither its values nor its reason, dropped or replaced; one whose reason has none is corrected as before (D63)", async () => {
+    const subject = await subjectOf(a);
+    const sent = await submit(a, a.hr, "ec_job_information", subject.userId, { job_title: "Gerente", event_reason: "R-PUESTO" }, nextStart());
+    await act(a, a.approver1, "workflow_approve", sent.request_id!);
+    expect(await act(a, a.approver2, "workflow_approve", sent.request_id!)).toBe("approved");
+
+    const { error } = await a.hr.client.from("ec_job_information").update({ event_reason: null }).eq("user_id", subject.userId).is("end_date", null);
+    expect(error).toMatchObject({ code: "P0001", message: "ec_pending.approval_required" });
+    for (const set of ["event_reason = 'R-DIRECTO'", "event_reason = NULL, job_title = 'Directora'", "job_title = 'Directora'"]) {
+      await expect(
+        as(a.t, a.hr, `UPDATE public.ec_job_information SET ${set} WHERE tenant_id = $1 AND user_id = $2 AND end_date IS NULL`, [a.t.id, subject.userId]),
+      ).rejects.toMatchObject({ code: "P0001", message: "ec_pending.approval_required" });
+    }
+    expect((await records("ec_job_information", subject.userId)).map((r) => [r.job_title, r.event_reason])).toEqual([
+      ["Analista", null],
+      ["Gerente", "R-PUESTO"],
+    ]);
+
+    const other = await subjectOf(a);
+    const corrected = await a.hr.client.from("ec_job_information").update({ job_title: "Analista Sr" }).eq("user_id", other.userId).is("end_date", null);
+    expect(corrected.error).toBeNull();
+    expect((await records("ec_job_information", other.userId)).map((r) => r.job_title)).toEqual(["Analista Sr"]);
   });
 });
 
@@ -576,6 +616,18 @@ describe("a record changed after the change was sent is a conflict", () => {
     ]);
     expect(entries[1].diff).toMatchObject({ reason: "conflict", requestId: sent.request_id });
   });
+
+  it("a correction in place of the record in force is a later change too: not applied, and the correction stays", async () => {
+    const subject = await subjectOf(a);
+    const sent = await submit(a, a.hr, "ec_job_information", subject.userId, { job_title: "Gerente", event_reason: "R-PUESTO" }, nextStart());
+    // Its reason has no workflow (D63's policies let its editor correct it).
+    await as(a.t, a.hr, "UPDATE public.ec_job_information SET job_title = 'Analista Sr' WHERE tenant_id = $1 AND user_id = $2 AND end_date IS NULL", [a.t.id, subject.userId]);
+
+    await act(a, a.approver1, "workflow_approve", sent.request_id!);
+    expect(await act(a, a.approver2, "workflow_approve", sent.request_id!)).toBe("approved");
+    expect(await pending(sent.pending_id!)).toMatchObject({ status: "not_applied", outcome_reason: "conflict" });
+    expect((await records("ec_job_information", subject.userId)).map((r) => r.job_title)).toEqual(["Analista Sr"]);
+  });
 });
 
 describe("the change is checked again on the final approval", () => {
@@ -629,7 +681,54 @@ describe("the change is checked again on the final approval", () => {
       ["EC_PENDING_CHANGE_SUBMITTED", sender.userId],
       ["EC_PENDING_CHANGE_NOT_APPLIED", a.approver1.userId],
     ]);
-    expect(entries[1].diff).toMatchObject({ reason: "not_authorized" });
+    expect(entries[1].diff).toMatchObject({ reason: "not_authorized", sqlstate: "42501" });
+  });
+
+  it("a field the initiator may no longer write: not applied (fields_not_permitted, with the column), records as they were", async () => {
+    const sender = await world.addMember(a.t.id, "employee");
+    const role = await world.createCustomRole(a.t.id, EC_KEYS, "all");
+    await world.grantRoleTo(a.t.id, role, sender.userId);
+    const subject = await subjectOf(a);
+    const sent = await submit(a, sender, "ec_job_information", subject.userId, { job_title: "Gerente", event_reason: "R-PUESTO" }, nextStart());
+    expect(sent.refused).toBeUndefined();
+    // Now the sender may write the title only: the manager the change inherits is no longer theirs to write.
+    await db.query("UPDATE public.group_members SET deleted_at = now() WHERE tenant_id = $1 AND group_id = $2 AND user_id = $3", [a.t.id, role.groupId, sender.userId]);
+    await fieldOnlyRole(a, sender, [["ec.manage_employees", "view", null], ["ec.manage_employees", "edit", "ec_job_information.job_title"]]);
+
+    await act(a, a.approver1, "workflow_approve", sent.request_id!);
+    expect(await act(a, a.approver2, "workflow_approve", sent.request_id!)).toBe("approved");
+    expect(await pending(sent.pending_id!)).toMatchObject({ status: "not_applied", outcome_reason: "fields_not_permitted", outcome_detail: "manager_id" });
+    expect((await records("ec_job_information", subject.userId)).map((r) => r.job_title)).toEqual(["Analista"]);
+  });
+
+  it("a reason deactivated since then: not applied (reason_not_valid), records as they were", async () => {
+    await db.query(
+      "INSERT INTO public.event_reasons (tenant_id, code, name, event, workflow_code, effective_start) VALUES ($1, 'R-BAJA', 'R-BAJA', 'JOB_CHANGE', 'puesto-dos', DATE '2026-01-01')",
+      [a.t.id],
+    );
+    const subject = await subjectOf(a);
+    const sent = await submit(a, a.hr, "ec_job_information", subject.userId, { job_title: "Gerente", event_reason: "R-BAJA" }, nextStart());
+    expect(sent.refused).toBeUndefined();
+    await db.query("UPDATE public.event_reasons SET status = 'inactive' WHERE tenant_id = $1 AND code = 'R-BAJA'", [a.t.id]);
+
+    await act(a, a.approver1, "workflow_approve", sent.request_id!);
+    expect(await act(a, a.approver2, "workflow_approve", sent.request_id!)).toBe("approved");
+    expect(await pending(sent.pending_id!)).toMatchObject({ status: "not_applied", outcome_reason: "reason_not_valid", outcome_detail: null });
+    expect((await records("ec_job_information", subject.userId)).map((r) => r.job_title)).toEqual(["Analista"]);
+  });
+
+  it("any other error of the data at the final approval still closes it: not applied (invalid), with its SQLSTATE and never the value", async () => {
+    const subject = await subjectOf(a);
+    const sent = await submit(a, a.hr, "ec_compensation", subject.userId, { base_salary: 70000, event_reason: "R-SUELDO" }, nextStart());
+    // A value the column no longer takes (as a later migration could leave it): only the database writes the change.
+    await db.query("UPDATE public.ec_pending_changes SET data = jsonb_set(data, '{base_salary}', '\"setenta mil\"') WHERE id = $1", [sent.pending_id]);
+
+    expect(await act(a, a.approver1, "workflow_approve", sent.request_id!)).toBe("approved");
+    expect(await pending(sent.pending_id!)).toMatchObject({ status: "not_applied", outcome_reason: "invalid", outcome_detail: null });
+    expect((await records("ec_compensation", subject.userId)).map((r) => Number(r.base_salary))).toEqual([30000]);
+    const entries = await audit(a.t.id, sent.pending_id!);
+    expect(entries.map((e) => e.action)).toEqual(["EC_PENDING_CHANGE_SUBMITTED", "EC_PENDING_CHANGE_NOT_APPLIED"]);
+    expect(entries[1].diff).toEqual({ userId: subject.userId, requestId: sent.request_id, reason: "invalid", sqlstate: "22P02" });
   });
 });
 

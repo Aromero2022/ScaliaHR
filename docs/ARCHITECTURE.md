@@ -13800,14 +13800,19 @@ at once, as before.
   change can be written for the person who sent it, not for whoever
   approves it (D59: the apply is authorized by the request's state, not
   by the approver's role). SECURITY DEFINER with an empty `search_path`,
-  executed by no role. `insert_effective_record()` keeps its signature
+  executed by no role but its owner. `insert_effective_record()` keeps its signature
   and grants, calls it with the session's tenant and user, and now
   refuses a reason with a workflow (`ec_pending.approval_required`):
   the Data API reaches it too. A trigger on the three EC tables
   (`ec_effective_record_approval_guard`, SECURITY INVOKER) refuses the
   same on a direct INSERT or UPDATE by an app role (`anon`,
-  `authenticated`, `prisma_app`, `service_role`): the approval is not
-  skipped through D63's table grants either.
+  `authenticated`, `prisma_app`, `service_role`), and a change in place
+  of a record whose reason has one (its values, or its reason dropped or
+  replaced by one without a workflow): the approval is not skipped
+  through D63's table grants either. Approval goes by the reason, as in
+  SuccessFactors: a correction in place of a record whose reason has no
+  workflow is written at once, as D63's policies let it, and a change
+  that waits on that person and table becomes a conflict.
 - `ec_pending_changes`: the change (`object_type`, the person, the
   initiator, the request, the start date), the fields it changes and its
   reason (`data`: the record in force on its start date with the change
@@ -13851,7 +13856,7 @@ at once, as before.
   changes, never their values), in one transaction.
 - `ec_pending_change_settle()`, an AFTER UPDATE OF status trigger on
   `workflow_requests`, acts in the transaction that closes an open
-  request. Rejected or cancelled (the initiator's withdrawal): the change
+  request. Rejected (by an approver) or cancelled (the initiator's withdrawal): the change
   is closed as such, nothing is written, and `EC_PENDING_CHANGE_REJECTED`
   or `_CANCELLED` is audited. Approved (`workflow_approve` sets it only
   after the last step): under the lock per person and table, the change
@@ -13867,7 +13872,11 @@ at once, as before.
   reason no longer valid (`reason_not_valid`), a code no longer offered
   (`code_not_offered`), a reference no longer active
   (`reference_not_valid`), a record that starts later (`later_record`)
-  or anything else (`invalid`). Either way the request closes as
+  or any other error of the data (class 22) or of a constraint (class 23)
+  the records or the configuration raise now (`invalid`); the audit entry
+  keeps the SQLSTATE of a write that raised, never its message. Any other
+  error (a fault of the code, a lock, a serialization failure) undoes the
+  approval. Either way the request closes as
   approved (its approvers did approve) and the change keeps its reason.
   `EC_PENDING_CHANGE_APPLIED` (with the record), `_CONFLICT` and
   `_NOT_APPLIED` (with the reason) are audited in the same transaction:
@@ -13937,18 +13946,24 @@ at once, as before.
 
 **Transport (D58):** not carried. These are data, not configuration.
 
-**Tests against the local database:** `ec-pending-changes.test.ts` (36:
+**Tests against the local database:** `ec-pending-changes.test.ts` (
 the table's contract, its privileges by role and column, and that
 `authenticated` reads nothing through the Data API; a reason without a
 workflow writes at once and `ec_pending_change_submit` refuses it; the
 approval is not skipped through `insert_effective_record`, the Data API
-or a direct write; nothing is written before the final approval, and the
+or a direct write, nor by changing in place a record whose reason has a
+workflow (its values or its reason, through the Data API and
+`prisma_app`), while a record whose reason has none is corrected as
+before; nothing is written before the final approval, and the
 final one writes for the initiator with the fields in force; pay and
 personal data alike; sent back and resubmitted; one change per person and
 table; a request without a change; the initiator never approves; a
 rejection and a withdrawal leave nothing; a conflict keeps the later
-change; checked again at apply: a field the configuration now requires,
-an initiator who left, and the initiator's permission withdrawn; who
+change, a later record or a correction in place; checked again at apply:
+a field the configuration now requires, an initiator who left, the
+initiator's permission over the person or over a field withdrawn, and a
+reason deactivated; any other error of the data closes the approval, not
+applied, with its SQLSTATE and never the value; who
 reads a change, its values and the blocks; the person does not read
 their own; nothing of another tenant; delegates; the submit's lock and
 dry run; refusals with their SQLSTATE and DETAIL; one's own job or pay;
@@ -14013,7 +14028,26 @@ is unchanged.
   approver's session, since the apply runs in the approver's
   transaction; the change's own audit entry names the initiator.
 - Approving from the Home's «Tomar acción» or from ⌘K does not show the
-  change or its outcome; the request's page does.
+  change; their toast, as the request's page's, says when the final
+  approval did not apply it («Aprobaste la solicitud, pero el cambio no
+  se aplicó. En la solicitud está el motivo.»: the engine reads it in the
+  approval's own transaction), and the request's page says why.
+- The initiator is told the request was approved (D59's notice), not
+  that its change was not applied; the request's page says so. A notice
+  of its own enters with the notices' next change (Phase 11).
+- The final approval asks no AAL2: approvals do not (D59), and the change
+  is written for its initiator, who sent it with AAL2. Whether approving a
+  change of pay or personal data asks AAL2 is the MFA policy's call (D63,
+  Phase 11).
+- `workflow_my_request_ids()` (D64) does not look at `released_at`: an
+  approver released from a step by a reassignment still reads the change
+  and its values, as they read the request's log. It enters with the
+  reassignment's review (Phase 11).
+- The employee file's block check (`ec_pending_block_readable`) runs
+  `rbp_user_ids()` once per change that waits on the file (at most three)
+  for a reader who is not a participant; measured with k6 in Phase 23.
+- The submit's dry run raises a data error (class 22) as it comes, as the
+  immediate path does; the forms' zod schemas keep such values out.
 - The employee file's integration test of Job Information
   (`employee-job-information.test.ts`) has no database for Prisma: the
   blocks' read fails there and the page shows its error with a request

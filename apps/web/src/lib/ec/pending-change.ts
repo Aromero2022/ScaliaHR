@@ -151,15 +151,16 @@ export async function loadPendingBlocks(subjectId: string): Promise<{ blocks: Re
 
 // ─── The request's page: the change its participants approve ───────────
 
-/** What became of a change that waited (ec_pending_changes.status). */
-export type PendingChangeStatus = "pending" | "applied" | "not_applied" | "rejected" | "cancelled";
+/** What became of a change that waited (ec_pending_changes.status, as its CHECK lists them). */
+const STATUSES = ["pending", "applied", "not_applied", "rejected", "cancelled"] as const;
+export type PendingChangeStatus = (typeof STATUSES)[number];
 
 /** A change as its request's participants see it, all of it text: the request's page and an action's read-back show it. */
 export interface PendingChangeView {
   /** The effective date, as the forms show a date. */
   effectiveDate: string;
-  /** The fields the change sets, in the forms' order, with their values as text; the reason last. */
-  rows: { field: string; value: string }[];
+  /** The fields the change sets (their column, their label), in the forms' order, with their values as text; the reason last. */
+  rows: { column: string; field: string; value: string }[];
   status: PendingChangeStatus;
   /** What became of it, in words; when it was not applied, why. */
   outcome: string;
@@ -178,7 +179,7 @@ const valuesRow = z
     start_date: z.string(),
     data: z.record(z.string(), z.unknown()),
     labels: z.record(z.string(), z.string()),
-    status: z.enum(["pending", "applied", "not_applied", "rejected", "cancelled"]),
+    status: z.enum(STATUSES),
     outcome_reason: z.enum(OUTCOME_REASONS).nullable(),
     outcome_detail: z.string().nullable(),
   })
@@ -255,9 +256,13 @@ export function pendingChangeView(
   const columns = Object.keys(row.data)
     .filter((column) => column !== "event_reason")
     .sort((x, y) => rank(x) - rank(y) || x.localeCompare(y));
-  const rows = columns.map((column) => ({ field: fieldName(row.object_type, column), value: valueText(row, column, row.data[column], label, reason) }));
+  const rows = columns.map((column) => ({
+    column,
+    field: fieldName(row.object_type, column),
+    value: valueText(row, column, row.data[column], label, reason),
+  }));
   if (Object.hasOwn(row.data, "event_reason")) {
-    rows.push({ field: messages.fields.reason, value: valueText(row, "event_reason", row.data.event_reason, label, reason) });
+    rows.push({ column: "event_reason", field: messages.fields.reason, value: valueText(row, "event_reason", row.data.event_reason, label, reason) });
   }
   return {
     effectiveDate: formatDateOnly(row.start_date),

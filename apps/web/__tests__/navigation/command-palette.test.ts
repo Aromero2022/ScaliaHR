@@ -237,6 +237,17 @@ describe("⌘K: «Mis pendientes» (D59, PR 5)", () => {
     }
   });
 
+  it("an approval whose change the database did not apply says so in its toast (D66, PR 5h)", async () => {
+    server.actOnRequest.mockResolvedValue({ success: true, data: { status: "approved", changeNotApplied: true, readBack: { view: "hidden" } } });
+    await openRequest("gabriela");
+    await click(button("Aprobar"));
+    await click(dialog().querySelector("button[type=submit]")!);
+    await act(async () => {});
+    expect(isOpen()).toBe(false);
+    expect(toastText()).toContain(messages.ecPending.approvedNotApplied);
+    expect(toastText()).not.toContain(inbox.done.approve);
+  });
+
   it("an engine error stays in the alert: no toast, the palette open, the list read again", async () => {
     server.actOnRequest.mockResolvedValue({ success: false, error: "Esta solicitud no espera una acción tuya. Código: req-9" });
     await openRequest("gabriela");

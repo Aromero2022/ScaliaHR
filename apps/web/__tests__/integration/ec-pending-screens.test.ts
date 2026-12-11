@@ -183,9 +183,9 @@ describe("a change that waits, through the screens (D66, PR 5h)", () => {
     expect(read.failure).toBeNull();
     expect(read.data?.change).toMatchObject({ effectiveDate: formatDateOnly(start), status: "pending", outcome: p.status.pending, labelsError: null });
     expect(read.data?.change?.rows).toEqual([
-      { field: messages.fields.jobTitle, value: "Jefa de área" },
-      { field: messages.fields.manager, value: viewerName },
-      { field: messages.fields.reason, value: "R-PUESTO" },
+      { column: "job_title", field: messages.fields.jobTitle, value: "Jefa de área" },
+      { column: "manager_id", field: messages.fields.manager, value: viewerName },
+      { column: "event_reason", field: messages.fields.reason, value: "R-PUESTO" },
     ]);
     signIn(cc);
     const ccRead = await loadRequest(cc.userId, requestId);
@@ -196,6 +196,7 @@ describe("a change that waits, through the screens (D66, PR 5h)", () => {
     signIn(approver);
     const approved = await actOnRequest("approve", { requestId });
     expect(approved).toMatchObject({ success: true, data: { status: "approved", readBack: { view: "shown" } } });
+    expect(approved.success && approved.data.changeNotApplied).toBeFalsy();
     const after = approved.success && approved.data.readBack.view === "shown" ? approved.data.readBack.request.change : null;
     expect(after).toMatchObject({ status: "applied", outcome: p.status.applied });
     expect(await jobTitles(person.userId)).toEqual(["Analista", "Jefa de área"]);
@@ -241,6 +242,8 @@ describe("a change that waits, through the screens (D66, PR 5h)", () => {
 
     signIn(approver);
     const approved = await actOnRequest("approve", { requestId });
+    // Every screen's toast says so (the request's page, ⌘K and the Home read the same flag).
+    expect(approved).toMatchObject({ success: true, data: { status: "approved", changeNotApplied: true } });
     const after = approved.success && approved.data.readBack.view === "shown" ? approved.data.readBack.request.change : null;
     expect(after).toMatchObject({ status: "not_applied", outcome: p.notApplied(p.outcome.conflict) });
     expect(await jobTitles(person.userId)).toEqual(["Analista", "Supervisora"]);

@@ -585,6 +585,8 @@ export const messages = {
       cancelled: "La solicitud se retiró: el cambio no se aplicó.",
     },
     notApplied: (reason: string) => `La solicitud se aprobó, pero el cambio no se aplicó: ${reason}`,
+    // The toast of the final approval of a change the database did not apply (the request's page, ⌘K and the Home).
+    approvedNotApplied: "Aprobaste la solicitud, pero el cambio no se aplicó. En la solicitud está el motivo.",
     outcome: {
       conflict: "el registro de la persona cambió después de enviarse este cambio, y ese cambio posterior se conserva.",
       subject_unavailable: "los datos de la persona se eliminaron o se anonimizaron.",

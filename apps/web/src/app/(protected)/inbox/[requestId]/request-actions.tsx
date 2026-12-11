@@ -71,19 +71,19 @@ export default function RequestActions({ initial }: { initial: RequestView }) {
     setStale(null);
   }
   const [current, setCurrent] = useState<InboxActionName | null>(null);
-  // The action that just succeeded: once the dialog is gone, the focus moves and then the toast.
-  const settled = useRef<InboxActionName | null>(null);
+  // What the action that just succeeded says: once the dialog is gone, the focus moves and then the toast.
+  const settled = useRef<string | null>(null);
 
   useEffect(() => {
     if (current !== null || settled.current === null) return;
-    const action = settled.current;
+    const message = settled.current;
     settled.current = null;
     document.getElementById(view.actions.length > 0 ? SECTION_HEADING : TITLE)?.focus();
-    toast.success(t.done[action]);
+    toast.success(message);
   }, [current, view, toast]);
 
   function succeeded(action: InboxActionName, acted: ActedRequest) {
-    settled.current = action;
+    settled.current = acted.changeNotApplied ? messages.ecPending.approvedNotApplied : t.done[action];
     const next = applied(view, acted);
     setView(next.view);
     setStale(next.stale);
@@ -329,7 +329,7 @@ function ProposedChange({ change }: { change: PendingChangeView }) {
           <dd className="mt-1 text-fg">{change.effectiveDate}</dd>
         </div>
         {change.rows.map((row) => (
-          <div key={row.field}>
+          <div key={row.column}>
             <dt className="text-fg-subtle">{row.field}</dt>
             <dd className="mt-1 wrap-anywhere text-fg">{row.value}</dd>
           </div>

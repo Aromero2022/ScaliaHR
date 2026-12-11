@@ -139,6 +139,12 @@ function runAction(tx: Prisma.TransactionClient, action: WorkflowAction, input: 
 }
 
 /**
+ * What an action left: the request's status and, for a final approval whose change (D66, PR 5h)
+ * the database did not apply, that it was not; why is on the request's page.
+ */
+export type WorkflowActed = { status: WorkflowRequestStatus; changeNotApplied?: true };
+
+/**
  * One action on a request: approve, reject, send back, comment, delegate, or
  * the initiator's resubmit and cancel. The caller has spent the write token
  * (D28): only Server Actions call it.
@@ -146,7 +152,7 @@ function runAction(tx: Prisma.TransactionClient, action: WorkflowAction, input: 
 export async function actOnWorkflow(
   action: WorkflowAction,
   input: unknown,
-): Promise<WorkflowResult<{ status: WorkflowRequestStatus }>> {
+): Promise<WorkflowResult<WorkflowActed>> {
   const which = actionName.safeParse(action);
   if (!which.success) return { success: false, error: messages.workflowErrors.invalidInput };
   const parsed = actionSchemas[which.data].safeParse(input);
@@ -155,8 +161,20 @@ export async function actOnWorkflow(
   if (!scope) return { success: false, error: messages.workflowErrors.noSession };
 
   try {
-    const rows = await asSession(scope, (tx) => runAction(tx, which.data, parsed.data));
-    return { success: true, data: { status: requestStatus.parse(rows[0]?.status) } };
+    const { rows, notApplied } = await asSession(scope, async (tx) => {
+      const acted = await runAction(tx, which.data, parsed.data);
+      // D66 (PR 5h): the final approval of a change that waited, read in its own transaction
+      // (the participant's RLS), so every screen can say the change was not applied.
+      if (which.data !== "approve" || acted[0]?.status !== "approved") return { rows: acted, notApplied: false };
+      const [found] = await tx.$queryRaw<{ not_applied: unknown }[]>`
+        SELECT EXISTS (
+          SELECT 1 FROM public.ec_pending_changes c
+          WHERE c.workflow_request_id = ${parsed.data.requestId}::uuid AND c.status = 'not_applied'
+        ) AS not_applied`;
+      return { rows: acted, notApplied: found?.not_applied === true };
+    });
+    const status = requestStatus.parse(rows[0]?.status);
+    return { success: true, data: notApplied ? { status, changeNotApplied: true } : { status } };
   } catch (error) {
     return { success: false, error: await engineError(`workflows.${which.data}`, error) };
   }

@@ -534,7 +534,7 @@ async function cleanupModules(db) {
 
 /**
  * Undoes the inbox and Home e2e: their requests with their log, assignments and notices, then their workflows.
- * D66 (PR 5h): and the changes E2E_APROBACION's requests carried, which keep their request. Runs as postgres.
+ * D66 (PR 5h): first the changes E2E_APROBACION's requests carried (their key to the request has no cascade). Runs as postgres.
  */
 async function cleanupInbox(db) {
   let removed = 0;

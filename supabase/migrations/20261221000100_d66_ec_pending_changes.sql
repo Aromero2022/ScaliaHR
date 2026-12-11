@@ -15,7 +15,11 @@
 --     insert_effective_record() calls it with the session's tenant and user,
 --     with the same grants, and now refuses a reason with a workflow
 --     (ec_pending.approval_required): the Data API reaches it too. A trigger
---     refuses the same on a direct write by an app role to the EC tables.
+--     refuses the same on a direct write by an app role to the EC tables, and
+--     a change in place of a record whose reason has one (its reason dropped
+--     or replaced included). Approval goes by the reason, as in
+--     SuccessFactors: a correction in place of a record whose reason has no
+--     workflow is written at once, as D63's policies let it.
 --   * ec_pending_changes keeps the change: the fields it changes (the record
 --     in force on its start date with the change on top, as #127 builds it,
 --     minus what is equal), a fingerprint of the person's records in that
@@ -40,8 +44,9 @@
 --     one open request per person and table) and keeps the change, with its
 --     audit entry (the fields, never the values), in the same transaction.
 --   * ec_pending_change_settle(), a trigger on the request's status, acts in
---     the transaction that closes an open request: rejected or cancelled (the
---     initiator's withdrawal), the change is closed and nothing is written;
+--     the transaction that closes an open request: rejected (by an approver)
+--     or cancelled (the initiator's withdrawal), the change is closed and
+--     nothing is written;
 --     approved (the final approval: workflow_approve sets it only after the
 --     last step), the change is checked again and written for its initiator.
 --     If the person's records changed since it was sent, it is a conflict and
@@ -252,7 +257,9 @@ REVOKE ALL ON FUNCTION public.insert_effective_record(text, uuid, jsonb, date) F
 GRANT EXECUTE ON FUNCTION public.insert_effective_record(text, uuid, jsonb, date) TO authenticated;
 
 -- The other door: the app's roles keep their table grants on the EC tables (D63's policies), so a
--- record written or changed straight through them with a reason that has a workflow is refused too.
+-- record written or changed straight through them with a reason that has a workflow is refused too,
+-- and so is a change in place of a record whose reason has one: its values, or its reason dropped or
+-- replaced by one without a workflow (that record was approved; a change to it waits as any other).
 -- The functions above write as their owner, which this does not stop; the platform's scripts and a
 -- restore (replica role: no trigger fires) neither.
 -- SECURITY INVOKER: current_user is the role that writes (the owner, inside the functions above),
@@ -267,7 +274,8 @@ BEGIN
   IF current_user IN ('anon', 'authenticated', 'prisma_app', 'service_role')
      AND EXISTS (
        SELECT 1 FROM public.event_reasons er
-       WHERE er.tenant_id = NEW.tenant_id AND er.code = NEW.event_reason AND er.workflow_code IS NOT NULL
+       WHERE er.tenant_id = NEW.tenant_id AND er.workflow_code IS NOT NULL
+         AND (er.code = NEW.event_reason OR (TG_OP = 'UPDATE' AND er.code = OLD.event_reason))
      ) THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'ec_pending.approval_required';
   END IF;
@@ -648,8 +656,8 @@ BEGIN
     public.ec_record_fingerprint(v_tenant, p_table, p_user_id)
   );
 
-  -- The fields it changes, never their values: an anonymization (D10) scrubs the person's current
-  -- values from the log, and a value proposed and never applied would not be one of them.
+  -- The fields it changes, never their values: the log keeps no proposed value. Only the change
+  -- keeps them, where an anonymization (D10) empties them.
   PERFORM public.write_audit_log(
     v_tenant, v_actor, 'EC_PENDING_CHANGE_SUBMITTED', p_table, v_id::text,
     jsonb_build_object(
@@ -730,7 +738,11 @@ BEGIN
         v_change.tenant_id, v_change.initiator_user_id, v_change.object_type,
         v_change.subject_user_id, v_change.data, v_change.start_date);
     EXCEPTION
-      WHEN insufficient_privilege OR invalid_parameter_value OR check_violation THEN
+      -- The write's own refusals (42501, 22023, 23514), and any other error of the data
+      -- (class 22) or of a constraint (class 23) the records or the configuration raise now:
+      -- the approval still closes, and the change keeps its reason. Anything else (a fault of
+      -- the code, a lock or a serialization failure) is raised and the approval is undone.
+      WHEN insufficient_privilege OR data_exception OR integrity_constraint_violation THEN
         GET STACKED DIAGNOSTICS
           v_state = RETURNED_SQLSTATE, v_message = MESSAGE_TEXT, v_detail = PG_EXCEPTION_DETAIL, v_hint = PG_EXCEPTION_HINT;
         v_detail := nullif(v_detail, '');
@@ -768,7 +780,9 @@ BEGIN
       NEW.tenant_id, public.current_app_user_id(),
       CASE v_outcome WHEN 'conflict' THEN 'EC_PENDING_CHANGE_CONFLICT' ELSE 'EC_PENDING_CHANGE_NOT_APPLIED' END,
       v_change.object_type, v_change.id::text,
-      jsonb_build_object('userId', v_change.subject_user_id, 'requestId', NEW.id, 'reason', v_outcome));
+      -- The SQLSTATE of a write that raised, never its message (it may carry a value).
+      jsonb_build_object('userId', v_change.subject_user_id, 'requestId', NEW.id, 'reason', v_outcome)
+      || CASE WHEN v_state IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('sqlstate', v_state) END);
   END IF;
   RETURN NULL;
 END;
