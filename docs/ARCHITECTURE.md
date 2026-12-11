@@ -14143,6 +14143,45 @@ the PR was opened):**
     (next 16.5.1 has it), or a patch to the vendored React with a test
     of its own.
 
+**The local e2e failures while checking the timeout (navigation in
+«Gestionar datos»):**
+
+- What failed: the full local e2e on the production image of `030314e`
+  (`09b0c22` changed only this document). Two runs each had one failure,
+  and there was no `pageerror`:
+  - Run 1: 217 passed and 1 failed. `admin-event-reasons.spec.ts:79`
+    pressed Enter on the «Contratación» row link of «Motivos del
+    evento», and the h1 «Contratación» did not appear in 15 s. The list
+    stayed on screen.
+  - Run 2, stopped after its failure: `admin-job-structures.spec.ts:295`
+    pressed Enter on the «Software Engineer» row link of «Clasificaciones
+    de puesto», and the list stayed on screen.
+  - In CI, the same step of `admin-event-reasons` had failed once before,
+    on the 5c branch (job 148768630702, 2026-12-09).
+- Same cause as the timeout above:
+  - The record page has no `loading.tsx` below the Admin Center's, so a
+    link's prefetch brings the route tree with no data for the record
+    (`[null,null]`). The navigation then renders the dynamic response in
+    a transition, step 3 above.
+  - A temporary local test (not committed) opened «Motivos del evento»
+    and pressed Enter on «Abrir Contratación», at most 30 reads a minute
+    (the `api` bucket, D65).
+  - Without the fix, 3 of 80 navigations hung. In each one the URL stayed
+    on the list, `pendingLanes = suspendedLanes = 57344` and
+    `pingedLanes = 0`, and a Flight chunk's `then` called the ping back
+    inside the render.
+  - With the fix of #36134 applied by hand to the served chunk, 0 of 80
+    hung.
+- Not a hang: a first version of that test made more than 30 reads a
+  minute. When it did, the record page answered «Demasiados intentos.»
+  (`limitRead`) and the h1 showed the object's name, so the test timed
+  out. That is the rate limiter working, and those runs were discarded.
+- So step 5 of the check (three full runs in a row, all green) cannot pass
+  on this image while the vendored React lacks #36134. Any navigation or
+  Server Action response that React renders in a transition can hang this
+  way (3 of 80 in that test). Nothing in 5h or in its test data changes
+  that.
+
 ## Known Risk — `users` and the Foundation Catalogs Writable by Any Member of the Tenant
 
 **Status:** resolved by Phase 11 PR 5a (2026-12-09; D66, «Implementation
