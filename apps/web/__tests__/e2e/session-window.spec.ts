@@ -53,10 +53,11 @@ async function moveIntoRenewalWindow(context: BrowserContext): Promise<void> {
 
 /**
  * Signs in inside the test, instead of opening the run's saved session (storageStatePath). Auth rotates the
- * refresh token on every renewal and revokes the whole session when a token comes back that is neither the
- * newest nor its parent (reuse detection). These tests renew, and every later test that opens the same saved
- * session sends the saved token again: once a renewal here has gone two tokens past it, Auth revokes that
- * session for the rest of the run. A session of the test's own keeps its renewals to itself.
+ * refresh token on every renewal and, after its 10 s reuse interval, revokes the whole session when a token
+ * comes back that is neither the newest nor its parent (reuse detection). These tests renew, and every later
+ * test that opens the same saved session sends the saved token again: once a renewal here has gone two tokens
+ * past it, Auth revokes that session for the rest of the run. A session of the test's own keeps its renewals
+ * to itself.
  */
 async function signInOwnSession(page: Page, who: "admin" | "empleada"): Promise<void> {
   const account = e2eAccounts().accounts[who];
@@ -134,22 +135,38 @@ test.describe("Server Action con la sesión por vencer (D67, PR 5i)", () => {
     await expect.poll(() => answers.length).toBe(SUBMITS + 1);
     // No action renewed the session nor wrote its cookie; the renewal is left to the next GET.
     expect(answers.filter((a) => a.setCookie)).toEqual([]);
+    // The control: a GET in the same window does renew and write the cookie, so the sends did reach the window.
+    await moveIntoRenewalWindow(page.context());
+    const control = await page.request.get("/api/session");
+    expect(control.status()).toBe(200);
+    expect(control.headers()["set-cookie"]).toContain("-auth-token");
     expect(problems()).toEqual([]);
   });
 
-  // A key, and a click with no key or pointer event: what a screen reader in browse mode or voice control sends.
-  const USES = [
-    { name: "una tecla", use: (page: Page) => page.keyboard.press("Shift") },
-    { name: "un clic sin tecla ni puntero (lector de pantalla o control por voz)", use: (page: Page) => page.locator("main").dispatchEvent("click") },
+  // A key, in the administrator's session (AAL2), and in the employee's a click with no key or pointer event
+  // before it, as a screen reader in browse mode or voice control can send.
+  const USES: { name: string; who: "admin" | "empleada"; path: () => string; use: (page: Page) => Promise<void> }[] = [
+    {
+      name: "una tecla, con la sesión del admin (AAL2)",
+      who: "admin",
+      path: () => `/employees/${e2eAccounts().demo.jobChangeEmployeeId}`,
+      use: (page) => page.keyboard.press("Shift"),
+    },
+    {
+      name: "un clic sin tecla ni puntero antes (como el de un lector de pantalla o control por voz), con la sesión de la empleada",
+      who: "empleada",
+      path: () => "/dashboard",
+      use: (page) => page.locator("main").dispatchEvent("click"),
+    },
   ];
-  for (const { name, use } of USES) {
+  for (const { name, who, path, use } of USES) {
     test(`SessionKeeper renueva la sesión con un GET antes de que venza el token, solo si la persona usa la página: ${name}`, async ({ page }) => {
       const problems = watchPage(page);
       // The page's clock: the keeper's timer comes due without waiting the token's 15 minutes.
       await page.clock.install();
-      // The keeper is in every protected page's layout; the employee needs no MFA.
-      await signInOwnSession(page, "empleada");
-      await openProtected(page, "/dashboard");
+      // The keeper is in every protected page's layout.
+      await signInOwnSession(page, who);
+      await openProtected(page, path());
       const asked: number[] = [];
       page.on("request", (request) => {
         if (new URL(request.url()).pathname === "/api/session") asked.push(Date.now());
@@ -157,7 +174,7 @@ test.describe("Server Action con la sesión por vencer (D67, PR 5i)", () => {
       await moveIntoRenewalWindow(page.context());
       const before = (await sessionCookie(page.context())).session;
 
-      // Past the due time with no use of the page: an idle page asks nothing.
+      // Past the keeper's due time (the token's 900 s less its 75 s) with no use of the page: an idle page asks nothing.
       await page.clock.fastForward("16:00");
       await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
       expect(asked).toEqual([]);
