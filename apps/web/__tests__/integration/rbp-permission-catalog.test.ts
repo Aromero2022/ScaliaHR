@@ -61,6 +61,9 @@ const ADMIN = [
   "admin.manage_config:edit",
   "admin.manage_modules:edit",
   "admin.manage_modules:view",
+  // D66 (PR 5f): admin.manage_config split into the workflows' and the notifications' own keys.
+  "admin.manage_notifications:edit",
+  "admin.manage_notifications:view",
   // D66 (PR 5e): «Configurar objetos» and «Configurar Employee Central».
   "admin.manage_object_config:edit",
   "admin.manage_object_config:view",
@@ -69,6 +72,8 @@ const ADMIN = [
   "admin.manage_permission_groups:edit",
   "admin.manage_roles:edit",
   "admin.manage_tenant:edit",
+  "admin.manage_workflows:edit",
+  "admin.manage_workflows:view",
   "admin.view_audit_logs:view",
   "admin.view_user_permissions:view",
   "arco.manage:view",
@@ -120,8 +125,9 @@ describe("the RBP permission catalog (D63, PR 2a)", () => {
   it("lists D63's 34 pairs and D64's 2 with their category and sensitivity, none deprecated", async () => {
     const rows = await catalog();
     // 38 until D66's PR 5c added ec.manage_event_reasons (view and edit); 40 until PR 5d added ec.manage_job_structure;
-    // 42 until PR 5e added admin.manage_object_config.
-    expect(rows).toHaveLength(44);
+    // 42 until PR 5e added admin.manage_object_config; 44 until PR 5f split admin.manage_workflows and
+    // admin.manage_notifications (view and edit) from admin.manage_config.
+    expect(rows).toHaveLength(48);
     const by = (filter: (row: CatalogRow) => boolean) => rows.filter(filter).map(pair).sort();
     expect(by((row) => row.category === "admin")).toEqual([...ADMIN].sort());
     expect(by((row) => row.category === "user" && row.sensitive)).toEqual([...USER_SENSITIVE].sort());
@@ -179,7 +185,10 @@ describe("the RBP permission catalog (D63, PR 2a)", () => {
   it("marks as requiring the Admin Center exactly the hub tools' permissions", async () => {
     const hub = (await catalog()).filter((row) => row.requires_admin_center).map(pair).sort();
     const tools = [...new Set(ADMIN_TOOLS.flatMap((tool) => toolPairs(tool.permission)))];
-    expect(hub).toEqual(tools.sort());
+    // D66 (PR 5f): admin.manage_notifications at view has no tool yet; PR 5g's notification screen gives it one.
+    const reserved = ["admin.manage_notifications:view"];
+    for (const pairKey of reserved) expect(tools).not.toContain(pairKey);
+    expect(hub).toEqual([...tools, ...reserved].sort());
     expect(hub).not.toContain("admin_center.access:view");
   });
 
@@ -216,7 +225,7 @@ describe("the RBP permission catalog (D63, PR 2a)", () => {
     expect(anon.error?.code).toBe("42501");
     const read = await tenant.employee.client.from("rbp_permission_catalog").select("key, action");
     expect(read.error).toBeNull();
-    expect(read.data).toHaveLength(44);
+    expect(read.data).toHaveLength(48);
     const write = await tenant.admin.client
       .from("rbp_permission_catalog")
       .insert({ key: "admin.everything", action: "edit", module: "platform", category: "admin" });

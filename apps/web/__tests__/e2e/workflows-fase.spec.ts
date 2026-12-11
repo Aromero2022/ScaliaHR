@@ -28,7 +28,10 @@ import { layoutProblems, openProtected, textAt200, watchPage, type LayoutReport 
 
 const CODE = "e2e-fase";
 const NAME = "Ajuste de horario (e2e)";
-const TYPE = "e2e_fase";
+// D66 (PR 5f): a type of the closed list; no other e2e starts requests of it.
+const TYPE = "ec_compensation";
+/** The type's name in the registry (messages.workflowRequestTypes), which names its group in «Tomar acción». */
+const TYPE_LABEL = "Cambios de compensación";
 const ABOUT = "Sobre Gabriela Morales";
 const EMPLEADA = "e0000000-0000-0000-0000-000000000011";
 const JEFE = "e0000000-0000-0000-0000-000000000005";
@@ -110,10 +113,10 @@ async function delivered(requestId: string, event: string, recipient: string, co
   return notice!;
 }
 
-/** «Tomar acción» on the manager's Home: this workflow's group (named by the workflow: the registry does not know its type). */
+/** «Tomar acción» on the manager's Home: this workflow's group, named by the registry after its type. */
 const card = (page: Page) => page.getByRole("region", { name: "Tomar acción" });
 // Phase 11, PR 0: the group's name says what it counts.
-const group = (page: Page, n: number) => card(page).getByRole("button", { name: `${NAME}, ${n === 1 ? "1 solicitud" : `${n} solicitudes`}`, exact: true });
+const group = (page: Page, n: number) => card(page).getByRole("button", { name: `${TYPE_LABEL}, ${n === 1 ? "1 solicitud" : `${n} solicitudes`}`, exact: true });
 const item = (page: Page) => card(page).locator("li li").filter({ hasText: ABOUT });
 
 async function openHomeGroup(page: Page) {
@@ -193,7 +196,11 @@ test.describe.serial("Fase 10 de punta a punta, en local con el worker (D59, PR 
       await page.keyboard.type(CODE);
       await page.keyboard.press("Tab");
       await expect(dialog.getByLabel("Tipo de objeto")).toBeFocused();
-      await page.keyboard.type(TYPE);
+      // A choice from the closed list, by typing the start of its name. Only its unaccented start: Playwright sends a
+      // character off the US keyboard («ó») as inserted text, which a select does not take and the code field did.
+      await page.keyboard.type(TYPE_LABEL.slice(0, TYPE_LABEL.indexOf("ó")));
+      await expect(dialog.getByLabel("Tipo de objeto")).toHaveValue(TYPE);
+      await expect(dialog.getByLabel("Código")).toHaveValue(CODE);
       await expectNoWcagViolations(page, "fase nuevo workflow (light)");
       await tabTo(page, dialog.getByRole("button", { name: "Crear borrador" }));
       await page.keyboard.press("Enter");

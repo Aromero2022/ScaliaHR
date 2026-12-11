@@ -344,7 +344,7 @@ export const messages = {
         location: "Ubicación",
         cost_center: "Centro de costos",
       },
-      event_reason: { event: "Evento" },
+      event_reason: { event: "Evento", workflow: "Workflow de aprobación" },
       job_family: {},
       job_role: { job_family: "Familia de puestos" },
       job_classification: { job_role: "Rol de puesto", pay_grade: "Grado salarial" },
@@ -389,6 +389,9 @@ export const messages = {
     fieldHints: {
       timezone: "Nombre IANA, por ejemplo America/Mexico_City.",
       rfc: "12 o 13 caracteres.",
+      // D66 (PR 5f, decision 11): nothing starts a request from it until the changes that wait for approval (PR 5h).
+      workflow:
+        "El workflow que aprobará los cambios con este motivo; vacío, no piden aprobación. Todavía no se aplica: llega con los cambios que esperan aprobación.",
     },
     page: {
       breadcrumb: "Ruta",
@@ -486,6 +489,7 @@ export const messages = {
       invalidStatus: "El estado es active o inactive.",
       duplicateInFile: (line: number) => `Este código ya viene en la línea ${line} del archivo.`,
       referenceUnknown: (code: string, object: string) => `No hay ${object.toLowerCase()} con el código ${code} (ni en el archivo).`,
+      workflowUnpublished: (code: string) => `No hay un workflow publicado con el código ${code} en esta empresa.`,
       inUse: "Algo vigente usa este registro: no se desactiva desde el CSV. Deja status en active y pon en effective_end la fecha en que termina su vigencia.",
       saveFailed: "No se pudo importar el archivo.",
       unconfirmed: "No pudimos confirmar si se importó el archivo. Recarga la página y revisa los registros antes de enviarlo de nuevo.",
@@ -526,6 +530,9 @@ export const messages = {
       "ec.event_in_use":
         "Un registro vigente usa este motivo y no admite ese evento: no se puede cambiar. Crea otro motivo con el evento nuevo.",
       "event_reason.event_required": "Un motivo activo necesita su evento. Edítalo, elige el evento y después actívalo.",
+      // D66 (PR 5f): the code is not a workflow's, or its workflow has no published version in the tenant (event_reasons_workflow_fkey).
+      workflowInvalid: "Elige un workflow de la lista.",
+      "event_reason.workflow_unpublished": "Ese workflow no tiene una versión publicada en esta empresa. Elige uno de la lista.",
     },
   },
   // D65 (PR 4b): the EC fields that read a picklist.
@@ -1268,11 +1275,13 @@ export const messages = {
       "admin.manage_billing": { edit: "Administrar la facturación" },
       "admin.manage_config": { edit: "Administrar la configuración del sistema" },
       "admin.manage_modules": { view: "Ver los módulos activos", edit: "Activar y desactivar módulos" },
+      "admin.manage_notifications": { view: "Ver la configuración de los avisos", edit: "Configurar los avisos de la empresa" },
       "admin.manage_object_config": { view: "Ver la configuración de los objetos", edit: "Configurar los objetos y Employee Central" },
       "admin.manage_picklists": { view: "Ver las picklists", edit: "Editar las picklists y sus valores" },
       "admin.manage_permission_groups": { edit: "Gestionar grupos de permisos" },
       "admin.manage_roles": { edit: "Gestionar roles de permisos" },
       "admin.manage_tenant": { edit: "Administrar los datos de la empresa" },
+      "admin.manage_workflows": { view: "Ver la configuración de los workflows", edit: "Configurar los workflows y reasignar sus pasos" },
       "admin.view_audit_logs": { view: "Ver la bitácora de auditoría" },
       "admin.view_user_permissions": { view: "Ver permisos de usuario" },
       "arco.manage": { view: "Atender solicitudes ARCO" },
@@ -1366,6 +1375,12 @@ export const messages = {
     invalidAssignee:
       "Alguien de la ruta no puede actuar: una persona inactiva o sin cuenta, un rol que nadie tiene o un grupo sin miembros activos. Revisa los pasos.",
     staleVersion: "Ya hay una versión más reciente de este workflow. Recarga la página.",
+    // D66 (PR 5f): the closed list of object types.
+    objectTypeNotListed: "Ese tipo de objeto no está en la lista de los que llevan workflow. Elige uno de la lista.",
+    // D66 (PR 5f): the administrator's reassignment of a stalled step.
+    notStalled: "Esta solicitud ya no está detenida: alguien de su paso puede aprobarla. Recarga la página.",
+    invalidReassign:
+      "No se puede reasignar a esa persona. Elige a alguien activo y con cuenta que no sea la persona de la solicitud, quien la inició ni tú.",
   },
   // D59 (PR 3): the inbox «Mis pendientes».
   inbox: {
@@ -1415,6 +1430,8 @@ export const messages = {
       viewStale: "Guardamos la acción, pero no se pudo mostrar la solicitud actualizada. Recarga la página.",
       actionsHeading: "Acciones",
       delegatedTo: (name: string) => `Delegó en ${name}`,
+      // D66 (PR 5f): an administrator gave a stalled step to someone who can act.
+      reassignedTo: (name: string) => `Reasignó a ${name}`,
     },
     actions: {
       approve: "Aprobar",
@@ -1553,7 +1570,9 @@ export const messages = {
       code: "Código",
       codeHint: "Minúsculas, números, guion o guion bajo; empieza con una letra. No cambia después.",
       objectType: "Tipo de objeto",
-      objectTypeHint: "El tipo de cambio que aprueba, por ejemplo ec_personal_information. No cambia después.",
+      objectTypeHint: "El tipo de cambio que aprueba. No cambia después.",
+      // D66 (PR 5f): the type is chosen from the closed list.
+      objectTypeChoose: "Elige un tipo",
       description: "Descripción (opcional)",
       submit: "Crear borrador",
       done: "Creamos el borrador.",
@@ -1572,6 +1591,8 @@ export const messages = {
       published:
         "Esta versión está publicada y no se modifica. Para cambiarla, crea una versión nueva: las solicitudes en curso siguen con esta.",
       retired: "Esta versión está retirada. Las solicitudes que empezaron con ella la conservan.",
+      // D66 (PR 5f): admin.manage_workflows at view reads the configuration and changes nothing.
+      readOnly: "Puedes consultar esta configuración, pero no cambiarla.",
     },
     actions: {
       editDetails: "Editar datos",
@@ -1680,8 +1701,44 @@ export const messages = {
     validation: {
       name: "Escribe un nombre de 1 a 200 caracteres.",
       code: "Usa de 2 a 63 caracteres: minúsculas, números, guion o guion bajo, empezando con una letra.",
-      objectType: "Usa de 2 a 63 caracteres: minúsculas, números, guion o guion bajo, empezando con una letra.",
+      objectType: "Elige un tipo de objeto de la lista.",
       description: "La descripción admite hasta 2000 caracteres.",
+    },
+    // D66 (PR 5f): the pending requests whose current step nobody can approve, and their reassignment.
+    stalled: {
+      heading: "Solicitudes detenidas",
+      subheading:
+        "Solicitudes pendientes cuyo paso actual nadie puede aprobar: quien debía hacerlo está con permiso, inactivo, dado de baja o sin cuenta. Reasigna el paso a alguien que pueda aprobarlo.",
+      link: "Ver solicitudes detenidas",
+      back: "Volver a Workflows",
+      caption: "Solicitudes detenidas",
+      empty: "No hay solicitudes detenidas.",
+      truncated: (n: number) => `Se muestran las ${n} solicitudes que llevan más tiempo detenidas.`,
+      readOnly: "Puedes consultar las solicitudes detenidas, pero no reasignarlas.",
+      columns: {
+        request: "Solicitud",
+        subject: "Persona",
+        step: "Paso",
+        approvers: "Esperaba a",
+        since: "Esperando desde",
+        actions: "Acciones",
+      },
+      stepLabel: (n: number) => `Paso ${n}`,
+      reassign: "Reasignar",
+      reassignFor: (workflow: string, subject: string) => `Reasignar ${workflow} de ${subject}`,
+      dialog: {
+        title: "Reasignar el paso",
+        description: (workflow: string, subject: string) =>
+          `${workflow} de ${subject}. La persona que elijas aprueba este paso en lugar de quien lo tenía, y recibe el aviso.`,
+        person: "Quién aprueba ahora",
+        comment: "Comentario (opcional)",
+        commentHint: "Lo ven quienes participan en la solicitud, en su historial.",
+        submit: "Reasignar",
+        personRequired: "Elige a quién reasignar el paso.",
+      },
+      done: "Reasignamos el paso.",
+      loadError: "No se pudieron cargar las solicitudes detenidas.",
+      listStale: "Reasignamos el paso, pero no se pudo actualizar la lista. Recarga la página.",
     },
   },
 } as const;
@@ -1776,6 +1833,7 @@ export const ENUM_LABELS = {
     comment: "Comentar",
     delegate: "Delegar",
     cancel: "Cancelar",
+    reassign: "Reasignar",
   },
   notification_channel: { email: "Correo electrónico", push: "Notificación push" },
   notification_outbox_status: { pending: "Pendiente", sent: "Enviada", failed: "Fallida", suppressed: "Omitida" },

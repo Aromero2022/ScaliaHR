@@ -16,7 +16,8 @@ import { startWorker } from "../../src/worker.js";
  * without sending, without a retry and without closing the row, which it
  * releases; once the module is on again the row is relayed under a new job id
  * and sent once. The object type belongs to tih only in this test
- * (workflow_object_type_modules starts empty).
+ * (workflow_object_type_modules starts empty); since D66's PR 5f it is also in
+ * the closed list (workflow_object_types), which that mapping's FK requires.
  */
 
 function localUrl(name: string): string {
@@ -96,6 +97,7 @@ beforeAll(async () => {
     "INSERT INTO public.users (id, tenant_id, email, first_name, last_name, status) VALUES ($1, $2, $3, 'Fede', 'Frío', 'ACTIVE')",
     [recipient.id, tenantId, recipient.email],
   );
+  await admin.query("INSERT INTO public.workflow_object_types (object_type, module) VALUES ($1, 'tih')", [objectType]);
   await admin.query("INSERT INTO public.workflow_object_type_modules (object_type, module) VALUES ($1, 'tih')", [objectType]);
   // The request's own definition and people are not needed by the outbox: its foreign keys are bypassed here only.
   await withoutForeignKeys(async () => {
@@ -144,6 +146,7 @@ afterAll(async () => {
         await admin.query("DELETE FROM public.workflow_requests WHERE tenant_id = $1", [tenantId]);
       });
       await admin.query("DELETE FROM public.workflow_object_type_modules WHERE object_type = $1", [objectType]);
+      await admin.query("DELETE FROM public.workflow_object_types WHERE object_type = $1", [objectType]);
       await admin.query("DELETE FROM public.users WHERE tenant_id = $1", [tenantId]);
       await admin.query("DELETE FROM public.tenant_modules WHERE tenant_id = $1", [tenantId]);
       await admin.query("DELETE FROM public.tenants WHERE id = $1", [tenantId]);

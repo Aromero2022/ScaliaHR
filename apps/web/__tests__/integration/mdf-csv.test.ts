@@ -357,8 +357,8 @@ describe("CSV across tenants and the limits (D66, PR 5b)", () => {
 });
 
 describe("CSV of the event reasons (D66, PR 5c)", () => {
-  const REASON_COLUMNS = ["code", "label_es-MX", "label_en-US", "status", "effective_start", "effective_end", "event"];
-  const reason = (code: string, es: string, event: string, status = "active") => [code, es, "", status, "2020-01-01", "", event];
+  const REASON_COLUMNS = ["code", "label_es-MX", "label_en-US", "status", "effective_start", "effective_end", "event", "workflow"];
+  const reason = (code: string, es: string, event: string, status = "active", workflow = "") => [code, es, "", status, "2020-01-01", "", event, workflow];
 
   it("exports the system reasons with their event, imports a reason by its event's code, and refuses an event that is no value of ec_event", async () => {
     expect(mdfCsvColumns("event_reason")).toEqual(REASON_COLUMNS);
@@ -375,7 +375,7 @@ describe("CSV of the event reasons (D66, PR 5c)", () => {
     expect(response.status).toBe(200);
     const lines = (await response.text()).replace(/^﻿/, "").split("\r\n");
     expect(lines[0]).toBe(REASON_COLUMNS.join(","));
-    expect(lines.find((l) => l.startsWith("ANNUAL_REVIEW,"))).toMatch(/,PAY_CHANGE$/);
+    expect(lines.find((l) => l.startsWith("ANNUAL_REVIEW,"))).toMatch(/,PAY_CHANGE,$/);
 
     expect(await upload("event_reason", csvText([reason("CSV-R1", "Motivo CSV", "PAY_CHANGE")], REASON_COLUMNS))).toEqual({
       success: true,

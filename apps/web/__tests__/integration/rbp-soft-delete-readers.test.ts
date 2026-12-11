@@ -184,9 +184,9 @@ describe("RBP readers ignore soft-deleted rows (D63, PR 2a)", () => {
     ["dynamic_group", "member"],
   ] as const)("publishes a %s step only while its reach is live (soft-deleted: %s)", async (type, what) => {
     const outcome = await rolledBack(async () => {
-      // The administrator publishes (workflow_publish asks for admin.manage_config).
+      // The administrator publishes (workflow_publish asks for admin.manage_workflows since D66's PR 5f).
       await db.query(
-        "INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action) VALUES ($1, $2, 'admin.manage_config', 'edit')",
+        "INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action) VALUES ($1, $2, 'admin.manage_workflows', 'edit')",
         [tenant.id, tenant.adminRoleId],
       );
       const definitionId = randomUUID();

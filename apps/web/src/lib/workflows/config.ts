@@ -1,6 +1,6 @@
 // D59 (Phase 10, PR 6): configuring a workflow in Admin Center. Reads go
 // through the session's Supabase client, under the configuration's RLS
-// (admin.manage_config, edit). Writes go through prisma_app with the
+// (admin.manage_workflows, view or edit; D66, PR 5f). Writes go through prisma_app with the
 // session's claims (asSession), under the draft-only policies of
 // 20261130010000_d59_workflow_model.sql and the guards of
 // 20261201010000_d59_workflow_config.sql: since PR 6 the Data API reads the configuration and
@@ -36,11 +36,16 @@ export const DEFINITION_STATUSES = ["draft", "published", "retired"] as const;
 export type DefinitionStatus = (typeof DEFINITION_STATUSES)[number];
 
 // ─── Input schemas: the same bounds as the tables' CHECK constraints ───────
-// D46: ids with z.guid(). A code and an object type follow the tables' regex.
+// D46: ids with z.guid(). A code follows the table's regex.
 const id = z.guid();
 const identifier = /^[a-z][a-z0-9_-]{1,62}$/;
 const code = z.string().trim().regex(identifier, t.validation.code);
-const objectType = z.string().trim().regex(identifier, t.validation.objectType);
+
+/** D66 (PR 5f): an object type that can start a workflow, from the closed list. */
+export type WorkflowObjectType = keyof typeof messages.workflowRequestTypes;
+/** The closed list, the same set as public.workflow_object_types (workflow-object-types.test.ts compares them). */
+export const WORKFLOW_OBJECT_TYPES = Object.keys(messages.workflowRequestTypes) as [WorkflowObjectType, ...WorkflowObjectType[]];
+const objectType = z.enum(WORKFLOW_OBJECT_TYPES, { message: t.validation.objectType });
 const name = z.string().trim().min(1, t.validation.name).max(200, t.validation.name);
 // An empty description is no description.
 const description = z
@@ -75,6 +80,10 @@ export const AddParticipant = z
   .strict();
 export const RemoveParticipant = z.object({ ...draft, participantId: id }).strict();
 export const ViewRef = z.object({ definitionId: id }).strict();
+/** D66 (PR 5f): a stalled request's step, given to one person; the comment's bound is workflow_actions' CHECK. */
+export const ReassignStep = z
+  .object({ requestId: id, toUserId: id, comment: z.string().trim().min(1).max(4000).optional() })
+  .strict();
 
 /** The first message of a failed parse: the field's own text, or the generic one. */
 export function inputError(error: z.ZodError): string {
@@ -129,7 +138,7 @@ async function configError(event: string, error: unknown): Promise<string> {
   }
   // A role, a group or a person not of this tenant (the composite foreign keys).
   if (failure?.state === "23503") return safeError(event, error, t.targetUnavailable);
-  // The policies refused: the session lost admin.manage_config (edit).
+  // The policies refused: the session lost admin.manage_workflows (edit).
   if (failure?.state === "42501") return safeError(event, error, t.noPermission);
   return safeError(event, error, t.saveError);
 }
@@ -419,6 +428,21 @@ export function publishDraft(scope: SessionScope, input: z.infer<typeof DraftRef
   });
 }
 
+/**
+ * D66 (PR 5f): gives the current step of a stalled request to one person who can act (workflow_reassign). In one
+ * transaction the step's approvers are released, the person becomes its approver and is notified, and the request's
+ * history and the audit record it. The database asks again for admin.manage_workflows (edit) and AAL2, and refuses a
+ * request that is no longer stalled (someone on the step can act again) or a person who cannot take it.
+ */
+export function reassignStep(scope: SessionScope & { aal: "aal2" }, input: z.infer<typeof ReassignStep>) {
+  return write("workflow_config.reassign", scope, async (tx) => {
+    // $executeRaw: the function returns void, which a query result cannot carry.
+    await tx.$executeRaw`
+      SELECT public.workflow_reassign(${input.requestId}::uuid, ${input.toUserId}::uuid, ${input.comment ?? null}::text)`;
+    return {};
+  });
+}
+
 // ─── Reads, under RLS ──────────────────────────────────────────────────────
 
 export interface DefinitionRow {
@@ -535,6 +559,75 @@ export async function loadWorkflowList(): Promise<Load<WorkflowSummary[]>> {
   });
   list.sort((a, b) => a.name.localeCompare(b.name, "es-MX"));
   return { data: list, error: null };
+}
+
+/** D66 (PR 5f): a pending request none of whose current step's approvers can act. */
+export interface StalledRequest {
+  requestId: string;
+  workflowCode: string;
+  workflowName: string;
+  objectType: string;
+  subjectName: string;
+  initiatorName: string;
+  /** The current step's place in its route (1, 2, …). */
+  stepNumber: number;
+  /** Since the step's approvers were named, and that instant in the tenant's time zone (formatted on the server). */
+  waitingSince: string;
+  waitingLabel: string;
+  /** The step's approvers, none of whom can act (on leave, inactive, terminated or without an account). */
+  approvers: string[];
+}
+
+/** D66 (PR 5f): at most this many stalled requests are listed, the ones waiting longest (every list is bounded, 9b). */
+export const STALLED_LIMIT = 200;
+
+/** The stalled requests listed, and whether more are waiting past STALLED_LIMIT. */
+export interface StalledList {
+  rows: StalledRequest[];
+  truncated: boolean;
+}
+
+const StalledDb = z.object({
+  request_id: z.guid(),
+  workflow_code: z.string(),
+  workflow_name: z.string(),
+  object_type: z.string(),
+  subject_name: z.string(),
+  initiator_name: z.string(),
+  step_number: z.number().int().positive(),
+  waiting_since: z.string(),
+  approvers: z.array(z.string()),
+});
+
+/**
+ * The tenant's stalled requests, the longest waiting first (workflow_stalled_requests: the requests' policies show a
+ * request to its participants only, so the function reads them for whoever holds admin.manage_workflows, view or edit,
+ * and returns nothing to anyone else). A request whose module is off stays frozen and is not listed. At most `limit`
+ * (STALLED_LIMIT; a test passes a smaller one): the row past it only says there are more.
+ */
+export async function loadStalledRequests(timeZone: string, limit = STALLED_LIMIT): Promise<Load<StalledList>> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .rpc("workflow_stalled_requests")
+    .order("waiting_since", { ascending: true })
+    .order("request_id", { ascending: true })
+    .limit(limit + 1);
+  if (error) return { data: null, error: await safeError("workflow_config.stalled", error, t.stalled.loadError) };
+  const parsed = z.array(StalledDb).safeParse(data);
+  if (!parsed.success) return { data: null, error: await safeError("workflow_config.stalled_shape", parsed.error, t.stalled.loadError) };
+  const rows = parsed.data.slice(0, limit).map((row) => ({
+    requestId: row.request_id,
+    workflowCode: row.workflow_code,
+    workflowName: row.workflow_name,
+    objectType: row.object_type,
+    subjectName: row.subject_name,
+    initiatorName: row.initiator_name,
+    stepNumber: row.step_number,
+    waitingSince: row.waiting_since,
+    waitingLabel: formatInstant(row.waiting_since, timeZone),
+    approvers: row.approvers,
+  }));
+  return { data: { rows, truncated: parsed.data.length > limit }, error: null };
 }
 
 const StepDb = z.object({

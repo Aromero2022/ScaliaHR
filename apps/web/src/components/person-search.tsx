@@ -99,6 +99,9 @@ export default function PersonSearch({
   showEmail = false,
   initial = null,
   onChoose,
+  required = false,
+  invalid = false,
+  describedBy,
 }: {
   name: string;
   label: string;
@@ -107,6 +110,10 @@ export default function PersonSearch({
   initial?: PersonOption | null;
   /** Several picks: each chosen person goes here and the field clears for the next one. */
   onChoose?: (person: PersonOption) => void;
+  /** D66 (PR 5f): the search says it is required, and, with `invalid`, that it was refused and why (`describedBy`). */
+  required?: boolean;
+  invalid?: boolean;
+  describedBy?: string;
 }) {
   const [query, setQuery] = useState("");
   const [person, setPerson] = useState<PersonOption | null>(initial);
@@ -201,6 +208,9 @@ export default function PersonSearch({
             type="search"
             role="combobox"
             aria-label={label}
+            aria-required={required || undefined}
+            aria-invalid={invalid || undefined}
+            aria-describedby={describedBy}
             aria-autocomplete="list"
             aria-expanded={open}
             aria-controls={listId}

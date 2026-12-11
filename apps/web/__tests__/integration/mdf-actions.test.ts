@@ -463,7 +463,7 @@ describe("status and validity: the rule of use (D66, as D65's decision 12)", () 
   it("D66 (PR 5c): refuses changing the event of a reason in use to one its record's table does not record, on the event field", async () => {
     signIn(a, editorA);
     expect(
-      await actions.createMdfRecordAction({ object: "event_reason", code: "R-USED", labels: { "es-MX": "Motivo usado" }, ...WINDOW, fields: { event: "JOB_CHANGE" } }),
+      await actions.createMdfRecordAction({ object: "event_reason", code: "R-USED", labels: { "es-MX": "Motivo usado" }, ...WINDOW, fields: { event: "JOB_CHANGE", workflow: null } }),
     ).toMatchObject({ success: true });
     const reason = await stored("event_reasons", a.id, "R-USED");
     const person = await world.addMember(a.id, "employee");
@@ -473,20 +473,20 @@ describe("status and validity: the rule of use (D66, as D65's decision 12)", () 
       person.userId,
     ]);
     const edit = { object: "event_reason", recordId: reason!.id, updatedAt: reason!.updated_at, labels: { "es-MX": "Motivo usado" }, ...WINDOW };
-    expect(await actions.updateMdfRecordAction({ ...edit, fields: { event: "PAY_CHANGE" } })).toEqual({
+    expect(await actions.updateMdfRecordAction({ ...edit, fields: { event: "PAY_CHANGE", workflow: null } })).toEqual({
       success: false,
       error: withId(t["ec.event_in_use"]),
       field: "fields.event",
     });
     expect((await db.query("SELECT event FROM public.event_reasons WHERE id = $1", [reason!.id])).rows[0].event).toBe("JOB_CHANGE");
     // An event the job records is fine.
-    expect(await actions.updateMdfRecordAction({ ...edit, fields: { event: "PROMOTION" } })).toMatchObject({ success: true, data: { changed: true } });
+    expect(await actions.updateMdfRecordAction({ ...edit, fields: { event: "PROMOTION", workflow: null } })).toMatchObject({ success: true, data: { changed: true } });
   });
 
   it("D66 (PR 5c): an active reason without an event is refused on the event field, when created and when a legacy one is activated", async () => {
     signIn(a, editorA);
     expect(
-      await actions.createMdfRecordAction({ object: "event_reason", code: "R-NOEVENT", labels: { "es-MX": "Sin evento" }, ...WINDOW, fields: { event: null } }),
+      await actions.createMdfRecordAction({ object: "event_reason", code: "R-NOEVENT", labels: { "es-MX": "Sin evento" }, ...WINDOW, fields: { event: null, workflow: null } }),
     ).toEqual({ success: false, error: withId(t["event_reason.event_required"]), field: "fields.event" });
     expect(await stored("event_reasons", a.id, "R-NOEVENT")).toBeUndefined();
     // A legacy reason, as the migration left it: inactive and without an event.

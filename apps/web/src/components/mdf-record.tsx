@@ -86,7 +86,7 @@ export default function MdfRecord({ object, initialRecord, canEdit, inUse, optio
     }
   }
 
-  /** A field as read: a reference by the record's name and code, a picklist value by its label. */
+  /** A field as read: a reference or a workflow by its name and code, a picklist value by its label. */
   const fieldValue = (field: MdfField): string => {
     const value = record.fields[field.code] ?? null;
     if (value === null) return d.none;
@@ -95,6 +95,10 @@ export default function MdfRecord({ object, initialRecord, canEdit, inUse, optio
       return option ? `${option.name} (${value})` : value;
     }
     if (field.type === "picklist" && field.picklist) return options.picklists[field.picklist]?.find((v) => v.code === value)?.label ?? value;
+    if (field.type === "workflow") {
+      const workflow = options.workflows.find((w) => w.code === value);
+      return workflow ? `${workflow.name} (${value})` : value;
+    }
     return value;
   };
 

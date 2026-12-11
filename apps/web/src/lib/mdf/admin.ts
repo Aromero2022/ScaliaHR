@@ -27,7 +27,7 @@ import { mdfFieldLabel } from "./labels";
 import { mdfFields, mdfObject, refObject, type MdfField, type MdfLabels, type MdfObjectCode, type MdfStatus } from "./registry";
 import type { CreateRecordInput, EndRecordValidityInput, FieldValues, SetRecordStatusInput, UpdateRecordInput } from "./schema";
 import { RECORD_CODE } from "./schema";
-import { toPortable, portableToCsvRow, type PortableRecord } from "./portable";
+import { toPortable, portableToCsvRow, workflowGaps, type PortableRecord, type WorkflowGap } from "./portable";
 
 const t = messages.mdf.errors;
 const csvText = messages.mdf.csv;
@@ -152,6 +152,9 @@ async function mdfError(event: string, object: MdfObjectCode, error: unknown): P
     return refused(`${event}.${state}`, t["event_reason.event_required"], fieldOf(object, "event"));
   // Another CHECK (a length, a name): zod checks the same bounds, so this is a bug or a forged call.
   if (state === "23514") return refused(`${event}.${state}`, t.invalidInput);
+  // D66 (PR 5f): the reason names a workflow with no published version in the tenant (event_reasons_workflow_fkey).
+  if (state === "23503" && /event_reasons_workflow_fkey/.test(errorText(error)))
+    return refused(`${event}.${state}`, t["event_reason.workflow_unpublished"], fieldOf(object, "workflow"));
   // A referenced record that is not there (another tenant's id, or gone).
   if (state === "23503") return refused(`${event}.${state}`, t.notFound);
   // The policy refused: the key, AAL2 or the module lost since the action checked them.
@@ -172,6 +175,22 @@ async function requiredFields(tx: Tx, object: MdfObjectCode, values: FieldValues
   const parsed = requiredFieldsSchema(await publishedConfigIn(tx, object)).safeParse(values);
   const issue = parsed.success ? undefined : parsed.error.issues[0];
   if (issue) throw new MdfRefusal(issue.message, `fields.${String(issue.path[0])}`);
+}
+
+/** D66 (PR 5f): the codes of the tenant's published workflows, read in the transaction under the session. */
+async function publishedWorkflowCodes(tx: Tx): Promise<Set<string>> {
+  const rows = await tx.$queryRaw<{ code: string }[]>`SELECT code FROM public.workflow_published_codes()`;
+  return new Set(rows.map((r) => r.code));
+}
+
+/**
+ * D58 (PR 5f): the transport's check of workflow codes, under the target
+ * tenant's session: each record of a package whose workflow field names a code
+ * with no published version in the target. The simulation fails on any of
+ * them; simulating and applying a package is Phase 12's.
+ */
+export async function unpublishedWorkflows(scope: MdfScope, records: readonly PortableRecord[]): Promise<WorkflowGap[]> {
+  return asSession(scope, async (tx) => workflowGaps(records, await publishedWorkflowCodes(tx)));
 }
 
 /** The per-tenant lock of «Gestionar datos»'s writes (6602; 6601 is the department cycle guard's): one write per tenant at a time. */
@@ -621,6 +640,10 @@ export async function importRecords(
         // The fields the published configuration requires, checked on every row (D66, PR 5e).
         const required = requiredFieldsSchema(await publishedConfigIn(tx, object));
 
+        // D66 (PR 5f): the codes a workflow field may name, read once (the database checks again on write).
+        const workflowFields = mdfFields(object).filter((f) => f.type === "workflow");
+        const published = workflowFields.length > 0 ? await publishedWorkflowCodes(tx) : new Set<string>();
+
         // 1. Check every row; nothing is written while any is wrong.
         const issues: CsvIssue[] = [];
         for (const row of file.rows) {
@@ -636,6 +659,10 @@ export async function importRecords(
             const target = refObject(f);
             const exists = known.get(target)?.has(code) || (target === object && fileCodes.has(code));
             if (!exists) issue(f.code, csvText.referenceUnknown(code, messages.mdf.objects[target].one));
+          }
+          for (const f of workflowFields) {
+            const code = row.fields[f.code];
+            if (code !== null && code !== undefined && !published.has(code)) issue(f.code, csvText.workflowUnpublished(code));
           }
           if (current) {
             if (current.status === "active" && row.status === "inactive" && inUse.has(current.id)) issue("status", csvText.inUse);

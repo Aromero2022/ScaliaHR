@@ -132,9 +132,19 @@ export async function restoreTenant(client, tenantId, data) {
 
     for (const t of tables) {
       const list = rows.get(t.table_name);
+      // A generated column takes no value (D66, PR 5f: workflow_definitions.published_code): the
+      // database computes it again from the restored row.
+      const { rows: stored } = await client.query(
+        `SELECT a.attname::text AS name FROM pg_attribute a
+         WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''
+         ORDER BY a.attnum`,
+        [`public.${q(t.table_name)}`],
+      );
+      const columns = stored.map((c) => q(c.name)).join(", ");
       for (let i = 0; i < list.length; i += BATCH) {
         await client.query(
-          `INSERT INTO public.${q(t.table_name)} SELECT * FROM jsonb_populate_recordset(NULL::public.${q(t.table_name)}, $1::jsonb)`,
+          `INSERT INTO public.${q(t.table_name)} (${columns})
+           SELECT ${columns} FROM jsonb_populate_recordset(NULL::public.${q(t.table_name)}, $1::jsonb)`,
           [`[${list.slice(i, i + BATCH).join(",")}]`],
         );
       }

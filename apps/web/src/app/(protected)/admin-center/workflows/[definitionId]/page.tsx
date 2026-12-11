@@ -13,7 +13,8 @@ import { loadWorkflowView } from "@/lib/workflows/config";
 
 // D59 (Phase 10, PR 6): one version of a workflow: its details, its route
 // and the code's versions. A draft is edited here; a published or retired
-// version is read only. admin.manage_config (edit), or 404; a version that
+// version is read only. admin.manage_workflows (D66, PR 5f: view reads every
+// version, a draft included; edit also changes a draft), or 404; a version that
 // does not exist, is deleted or is another tenant's is the same 404. The view
 // itself is the editor's (a client component): each edit returns the version
 // as saved and the editor shows it.
@@ -31,8 +32,8 @@ export default async function WorkflowVersionPage({ params }: { params: Promise<
   if (!claims.tenantId) redirect("/dashboard");
   const user = await getCurrentUser();
   if (!user) redirect("/login");
-  const { allowed } = await can(user.id, "admin.manage_config", "edit");
-  if (!allowed) notFound();
+  const [view, edit] = await Promise.all([can(user.id, "admin.manage_workflows", "view"), can(user.id, "admin.manage_workflows", "edit")]);
+  if (!view.allowed && !edit.allowed) notFound();
 
   const { timeZone } = await getTenantTimeZone(claims.tenantId);
   const read = await loadWorkflowView(parsed.data.definitionId, timeZone);
@@ -46,7 +47,7 @@ export default async function WorkflowVersionPage({ params }: { params: Promise<
         {t.listBack}
       </Link>
       {/* A new editor per version and per read: what it shows starts from what this page read. */}
-      <WorkflowEditor key={`${read.data.definition.id}:${read.data.definition.updatedAt}`} initial={read.data} />
+      <WorkflowEditor key={`${read.data.definition.id}:${read.data.definition.updatedAt}`} initial={read.data} canEdit={edit.allowed} />
     </div>
   );
 }

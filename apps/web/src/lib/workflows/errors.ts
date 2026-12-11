@@ -29,6 +29,11 @@ export const WORKFLOW_ERROR_MESSAGES = {
   "workflow.empty_definition": messages.workflowErrors.emptyDefinition,
   "workflow.invalid_assignee": messages.workflowErrors.invalidAssignee,
   "workflow.stale_version": messages.workflowErrors.staleVersion,
+  // D66 (PR 5f): a type outside the closed list of workflow_object_types.
+  "workflow.object_type_not_listed": messages.workflowErrors.objectTypeNotListed,
+  // D66 (PR 5f): workflow_reassign(), the administrator's reassignment of a stalled step.
+  "workflow.not_stalled": messages.workflowErrors.notStalled,
+  "workflow.invalid_reassign": messages.workflowErrors.invalidReassign,
 } as const;
 
 export type WorkflowErrorCode = keyof typeof WORKFLOW_ERROR_MESSAGES;

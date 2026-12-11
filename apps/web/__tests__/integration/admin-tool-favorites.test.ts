@@ -120,7 +120,8 @@ beforeAll(async () => {
     otherAdmin.userId,
   ]);
   // The world's admin role has admin_center.access, arco.manage, admin.manage_roles (edit) and admin.view_audit_logs,
-  // and not admin.manage_config: rate limits, system configuration, workflows and notices stay out of its reach.
+  // and none of admin.manage_config, admin.manage_workflows or admin.manage_notifications (D66, PR 5f): rate limits,
+  // system configuration, workflows and notices stay out of its reach.
   await db.query(
     `INSERT INTO public.admin_tool_favorites (tenant_id, user_id, tool_id) VALUES ($1, $2, 'manage-roles'), ($3, $4, 'arco')`,
     [a.id, otherAdmin.userId, b.id, b.admin.userId],

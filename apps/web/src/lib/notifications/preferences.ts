@@ -3,7 +3,7 @@
 // RLS shows each person only their own rows and the company's. Writes go
 // through prisma_app in a transaction that carries the session's claims (as
 // the workflow engine does), so the same policies apply: a person writes only
-// their own rows; the defaults need admin.manage_config (edit). Only the
+// their own rows; the defaults need admin.manage_notifications (edit; D66, PR 5f). Only the
 // column `enabled` is ever updated, which is all the role may update.
 import "server-only";
 import { z } from "zod";

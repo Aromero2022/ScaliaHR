@@ -178,7 +178,9 @@ export default function RequestActions({ initial }: { initial: RequestView }) {
                   <span className="font-medium">{entry.actorName}</span>
                   {" · "}
                   {enumLabel("workflow_action_type", entry.action)}
-                  {entry.delegateName ? ` · ${d.delegatedTo(entry.delegateName)}` : null}
+                  {entry.delegateName
+                    ? ` · ${entry.action === "reassign" ? d.reassignedTo(entry.delegateName) : d.delegatedTo(entry.delegateName)}`
+                    : null}
                 </p>
                 <p className="text-xs text-fg-subtle">
                   <time dateTime={entry.createdAt}>{entry.createdLabel}</time>

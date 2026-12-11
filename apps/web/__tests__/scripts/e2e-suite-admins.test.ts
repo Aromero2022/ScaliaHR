@@ -13,11 +13,18 @@ import { SUITE_ADMIN_KEYS } from "../e2e/support/env";
  * spec that opens those pages has no administrator of its own, if two of them
  * share one, if one signs in with another administrator, or if any other file
  * uses theirs.
+ *
+ * D66 (PR 5f), stricter: the stalled requests' page needs its own
+ * administrator too. A reassignment there changes who approves a request, so
+ * a suite that reached it with a shared account could move another suite's
+ * inbox and Home counts.
  */
 
 const E2E_DIR = path.resolve(__dirname, "../e2e");
 /** Pages that spend the «api» bucket on every render (limitRead); «Configurar objetos» since PR 5e. */
 const SPENDING_PAGES = /\/admin-center\/(manage-data|picklists|configure-objects)\b/;
+/** D66 (PR 5f): pages whose writes change another account's work: the stalled requests' reassignment. */
+const REASSIGNING_PAGES = /\/admin-center\/workflows\/stalled\b/;
 /** Files that name every account by design: the list itself and the logins. */
 const LISTS = new Set(["support/env.ts", "login.setup.ts"]);
 
@@ -65,6 +72,7 @@ function violations(sources: Record<string, string>, suites: Record<string, stri
       if (!admins.includes(own)) problems.push(`${file} never signs in with its own ${own}`);
     } else {
       if (SPENDING_PAGES.test(code(source))) problems.push(`${file} opens «Gestionar datos», «Configurar objetos» or the Picklist Center without an administrator of its own`);
+      if (REASSIGNING_PAGES.test(code(source))) problems.push(`${file} opens the stalled requests without an administrator of its own`);
       for (const key of admins) if (owners.has(key)) problems.push(`${file} uses ${key}, the administrator of ${owners.get(key)?.join(", ")}`);
     }
   }
@@ -141,6 +149,14 @@ describe("e2e: one administrator per suite of «Gestionar datos» and the Pickli
     it("a spec that opens «Configurar objetos» without an administrator of its own (PR 5e)", () => {
       const sources = { "a.spec.ts": own, "b.spec.ts": lector, "c.spec.ts": 'await page.goto("/admin-center/configure-objects/location");' };
       expect(violations(sources, map)).toEqual(["c.spec.ts opens «Gestionar datos», «Configurar objetos» or the Picklist Center without an administrator of its own"]);
+    });
+
+    it("a spec that opens the stalled requests without an administrator of its own (PR 5f)", () => {
+      const sources = { "a.spec.ts": own, "b.spec.ts": lector, "c.spec.ts": 'await page.goto("/admin-center/workflows/stalled");' };
+      expect(violations(sources, map)).toEqual(["c.spec.ts opens the stalled requests without an administrator of its own"]);
+      // The workflows' list and editor are not that page.
+      const list = { "a.spec.ts": own, "b.spec.ts": lector, "c.spec.ts": 'await page.goto("/admin-center/workflows"); await page.goto("/admin-center/workflows/x");' };
+      expect(violations(list, map)).toEqual([]);
     });
 
     it("ignores comments, so a mention neither counts nor hides a use", () => {

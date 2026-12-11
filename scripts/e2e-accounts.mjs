@@ -1,4 +1,4 @@
-// e2e accounts (D44), LOCAL stack only. Eleven accounts linked to employees of
+// e2e accounts (D44), LOCAL stack only. Fifteen accounts linked to employees of
 // the demo tenant of supabase/seed.sql, created before the Playwright run and
 // deleted after it (with their sessions and MFA factors), so the run repeats
 // without `supabase db reset`.
@@ -50,6 +50,10 @@ export const E2E_ACCOUNTS = {
   adminPuestos: { email: `admin-puestos@${E2E_EMAIL_DOMAIN}`, userId: employee(24), appRole: "hr_admin", totp: true, adminGroup: true },
   // D66 (PR 5e): «Configurar objetos». Diego Herrera (e09) is no other suite's account.
   adminConfigurar: { email: `admin-configurar@${E2E_EMAIL_DOMAIN}`, userId: employee(9), appRole: "hr_admin", totp: true, adminGroup: true },
+  // D66 (PR 5f): the stalled requests' suite. Patricia Castro (e13) is no other suite's account; she gives the
+  // stalled request's step (E2E_STALLED) to Mónica Salazar (e25), whose account no other spec uses.
+  adminDetenidas: { email: `admin-detenidas@${E2E_EMAIL_DOMAIN}`, userId: employee(13), appRole: "hr_admin", totp: true, adminGroup: true },
+  reasignada: { email: `reasignada@${E2E_EMAIL_DOMAIN}`, userId: employee(25), appRole: "employee", totp: false },
 };
 
 /**
@@ -64,6 +68,7 @@ export const E2E_SUITE_ADMINS = {
   "picklist-fields.spec.ts": "adminCamposPicklist",
   "admin-job-structures.spec.ts": "adminPuestos",
   "admin-configure-objects.spec.ts": "adminConfigurar",
+  "admin-workflows-stalled.spec.ts": "adminDetenidas",
 };
 
 /**
@@ -165,15 +170,42 @@ export const E2E_LECTOR = {
  * configures in Admin Center and starts requests of; the setup only removes
  * it, with its requests and notices, before and after the run.
  */
-export const E2E_FASE = { code: "e2e-fase", objectType: "e2e_fase" };
+// D66 (PR 5f): a type of the closed list, since the test creates it in Admin Center; no other e2e starts requests of it.
+export const E2E_FASE = { code: "e2e-fase", objectType: "ec_compensation" };
+
+/**
+ * D66 (PR 5f): the stalled request the stalled requests' e2e reassigns. Its
+ * only step is José Ramírez's (e22), who has no account: the setup links him
+ * for the moment workflow_start() names him and unlinks him in the same
+ * transaction, so the request is left with an approver who has lost their
+ * account, and nobody ever sees him with one. Andrea Silva (e21), who has no
+ * account either, starts it about herself, linked the same way: the
+ * administrator who reassigns it is neither its subject nor its initiator
+ * (workflow_reassign refuses that), and no account's inbox changes until it
+ * waits on Mónica Salazar's.
+ */
+export const E2E_STALLED = {
+  code: "e2e-detenida",
+  name: `${E2E_MARK} Solicitud detenida`,
+  objectType: "e2e_detenida",
+  approver: employee(22),
+  subject: employee(21),
+};
 
 /** Every workflow the e2e creates, for the cleanup. */
-const E2E_WORKFLOW_CODES = [E2E_INBOX.code, ...E2E_HOME.workflows.map((w) => w.code), ...E2E_LECTOR.workflows.map((w) => w.code), E2E_FASE.code];
+const E2E_WORKFLOW_CODES = [
+  E2E_INBOX.code,
+  ...E2E_HOME.workflows.map((w) => w.code),
+  ...E2E_LECTOR.workflows.map((w) => w.code),
+  E2E_FASE.code,
+  E2E_STALLED.code,
+];
 const E2E_OBJECT_TYPES = [
   E2E_INBOX.objectType,
   ...E2E_HOME.workflows.map((w) => w.objectType),
   ...E2E_LECTOR.workflows.map((w) => w.objectType),
   E2E_FASE.objectType,
+  E2E_STALLED.objectType,
 ];
 
 /**
@@ -579,6 +611,61 @@ async function seedApprovals(db, initiatorAuthId, spec, what) {
   return ids;
 }
 
+/**
+ * D66 (PR 5f): publishes the stalled request's workflow and starts it as its
+ * subject, naming an approver who cannot act (E2E_STALLED). Returns the
+ * request's id.
+ */
+async function seedStalled(db) {
+  let id;
+  await db.query("BEGIN");
+  try {
+    const { rows: [definition] } = await db.query(
+      `INSERT INTO public.workflow_definitions (tenant_id, code, version, name, object_type)
+       VALUES ($1, $2, 1, $3, $4) RETURNING id`,
+      [DEMO_TENANT, E2E_STALLED.code, E2E_STALLED.name, E2E_STALLED.objectType],
+    );
+    await db.query(
+      "INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type, user_id) VALUES ($1, $2, 10, 'person', $3)",
+      [DEMO_TENANT, definition.id, E2E_STALLED.approver],
+    );
+    await publish(db, definition.id);
+    // Linked only inside this transaction: workflow_start() needs its initiator's session and names whoever can
+    // act; once it commits neither has an account, and the approver cannot act.
+    const { rows: linked } = await db.query(
+      `UPDATE public.users SET auth_uid = gen_random_uuid()
+        WHERE tenant_id = $1 AND id = ANY($2::uuid[]) AND auth_uid IS NULL RETURNING id::text, auth_uid::text`,
+      [DEMO_TENANT, [E2E_STALLED.approver, E2E_STALLED.subject]],
+    );
+    if (linked.length !== 2) throw new Error("the stalled request's approver or subject already has an account");
+    const subjectAuthId = linked.find((row) => row.id === E2E_STALLED.subject).auth_uid;
+    await db.query("SELECT set_config('request.jwt.claims', $1, true)", [
+      JSON.stringify({ sub: subjectAuthId, tenant_id: DEMO_TENANT, role: "authenticated" }),
+    ]);
+    const { rows: [row] } = await db.query("SELECT public.workflow_start($1, gen_random_uuid(), $2, NULL)::text AS id", [
+      E2E_STALLED.code,
+      E2E_STALLED.subject,
+    ]);
+    await db.query("UPDATE public.users SET auth_uid = NULL WHERE tenant_id = $1 AND id = ANY($2::uuid[])", [
+      DEMO_TENANT,
+      [E2E_STALLED.approver, E2E_STALLED.subject],
+    ]);
+    await db.query("COMMIT");
+    id = row.id;
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
+  }
+  // It waits on him alone, and he cannot act: the request is stalled.
+  const { rows: [check] } = await db.query(
+    `SELECT count(*)::int AS live, bool_or(public.workflow_user_can_act(a.tenant_id, a.user_id)) AS can_act
+       FROM public.workflow_request_assignees a WHERE a.request_id = $1 AND a.kind = 'approver' AND a.released_at IS NULL`,
+    [id],
+  );
+  if (check.live !== 1 || check.can_act !== false) throw new Error(`the stalled request is not stalled: ${JSON.stringify(check)}`);
+  return id;
+}
+
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const ACCOUNTS_FILE = "accounts.json";
 /** Secrets a test saw on screen (the enrollment page's), one per line, for `scan`. */
@@ -868,10 +955,12 @@ async function setup([dbUrl, supabaseUrl, serviceKey, anonKey]) {
     console.log(`e2e Home ready: ${home.length} requests for the manager`);
     const lector = await seedApprovals(db, initiator.auth_uid, E2E_LECTOR, "virtual reader's");
     console.log(`e2e virtual reader ready: ${lector.length} requests for the delegate`);
+    const stalled = await seedStalled(db);
+    console.log("e2e stalled request ready: one step nobody can approve");
     const unsubscribe = await seedNotice(db);
     console.log("e2e notice ready: one sent email with its unsubscribe link");
     const file = path.join(dir, ACCOUNTS_FILE);
-    writeFileSync(file, JSON.stringify({ password, accounts, demo, inbox, home, unsubscribe }), { mode: 0o600 });
+    writeFileSync(file, JSON.stringify({ password, accounts, demo, inbox, home, stalled, unsubscribe }), { mode: 0o600 });
     // The link's token is a secret of the run from the start: the scan looks for it.
     writeFileSync(path.join(dir, RUNTIME_SECRETS_FILE), `${unsubscribe.token}\n`, { mode: 0o600 });
   } finally {

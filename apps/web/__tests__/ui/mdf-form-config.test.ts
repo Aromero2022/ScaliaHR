@@ -55,7 +55,7 @@ async function open(config: ObjectConfig) {
         open: true,
         object: "location",
         record: RECORD,
-        options: { references: {}, picklists: { country: [{ code: "MX", label: "México", start: "1900-01-01", end: null }] }, config },
+        options: { references: {}, picklists: { country: [{ code: "MX", label: "México", start: "1900-01-01", end: null }] }, config, workflows: [] },
         today: "2026-12-10",
         onClose: () => {},
         onSaved: () => {},

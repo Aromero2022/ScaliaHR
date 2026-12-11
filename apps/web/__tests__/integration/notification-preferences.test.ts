@@ -8,7 +8,8 @@ import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
 /**
  * D59 (Phase 10, PR 4): notification_preferences against the local database.
  * ENABLE + FORCE RLS; each person reads and writes only their own rows and
- * reads the company's defaults; only admin.manage_config (edit) writes the
+ * reads the company's defaults; only admin.manage_notifications (edit; D66's
+ * PR 5f split it from admin.manage_config) writes the
  * defaults; nobody deletes; the unsubscribe version is neither readable nor
  * writable by the app's roles; the critical notice cannot be turned off by
  * anyone, the owner included; foreign keys stay in the tenant. Then the two
@@ -85,10 +86,10 @@ beforeAll(async () => {
   a = await world.createTenant();
   b = await world.createTenant();
   other = await world.addMember(a.id, "employee");
-  // The Admin Center's configuration permission, as the tenant's admin role holds it.
+  // The notification defaults' permission (D66, PR 5f), as the tenant's admin role holds it.
   await db.query(
     `INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action)
-     VALUES ($1, $2, 'admin.manage_config', 'edit') ON CONFLICT DO NOTHING`,
+     VALUES ($1, $2, 'admin.manage_notifications', 'edit') ON CONFLICT DO NOTHING`,
     [a.id, a.adminRoleId],
   );
   await db.query(
@@ -234,6 +235,11 @@ describe("notification_preferences: who reads and writes what (D59, PR 4)", () =
     expect(intoB.code).toBe("42501");
     const byAdmin = await asApp(a, a.admin, INSERT_PREFERENCE, [a.id, null, "workflow.rejected", "email", false]);
     expect(byAdmin).toEqual({ rowCount: 1 });
+    // D66 (PR 5f): admin.manage_config alone no longer writes the company's rows; admin.manage_notifications does.
+    const configOnly = await world.addMember(a.id, "employee");
+    await world.grantRoleTo(a.id, await world.createCustomRole(a.id, [["admin.manage_config", "edit"]], "self"), configOnly.userId);
+    const byConfig = await asApp(a, configOnly, INSERT_PREFERENCE, [a.id, null, "workflow.approved", "email", false]);
+    expect(byConfig.code).toBe("42501");
 
     // Another person's row: invisible, so an update reaches nothing.
     const reachOther = await asApp(a, a.employee, "UPDATE public.notification_preferences SET enabled = true WHERE user_id = $1", [other.userId]);

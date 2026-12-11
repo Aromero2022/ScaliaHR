@@ -4,13 +4,14 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { InputField, TextareaField } from "@/components/ui/field";
+import { InputField, SelectField, TextareaField } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { messages } from "@/lib/i18n/es-MX";
 import type { ConfigResult } from "@/lib/workflows/config";
 
 // D59 (PR 6): "Nuevo workflow" opens a Dialog (D43) for its name, code,
-// object type and description; the new draft opens on its own page.
+// object type and description; the new draft opens on its own page. D66
+// (PR 5f): the object type is a choice from the closed list.
 
 const t = messages.workflowConfig;
 
@@ -103,17 +104,16 @@ function CreateDialog({
           spellCheck={false}
           className="font-mono"
         />
-        <InputField
-          label={c.objectType}
-          name="object_type"
-          required
-          maxLength={63}
-          hint={c.objectTypeHint}
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          className="font-mono"
-        />
+        <SelectField label={c.objectType} name="object_type" required hint={c.objectTypeHint} defaultValue="">
+          <option value="" disabled>
+            {c.objectTypeChoose}
+          </option>
+          {Object.entries(messages.workflowRequestTypes).map(([type, { module, label }]) => (
+            <option key={type} value={type}>
+              {`${label} (${module})`}
+            </option>
+          ))}
+        </SelectField>
         <TextareaField label={c.description} name="description" rows={3} maxLength={2000} />
         {error && (
           <p role="alert" className="text-sm text-danger-fg">

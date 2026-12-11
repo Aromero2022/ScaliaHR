@@ -118,7 +118,8 @@ export function requestView(detail: RequestDetail, timeZone: string): RequestVie
 
 const Status = z.enum(["pending", "sent_back", "approved", "rejected", "cancelled"]);
 const Kind = z.enum(["approver", "contributor", "cc"]);
-const ActionType = z.enum(["submit", "approve", "reject", "send_back", "comment", "delegate", "cancel"]);
+// D66 (PR 5f): "reassign", an administrator's reassignment of a stalled step, is in the history too.
+const ActionType = z.enum(["submit", "approve", "reject", "send_back", "comment", "delegate", "cancel", "reassign"]);
 
 const RequestRow = z.object({
   id: z.guid(),

@@ -16,8 +16,8 @@ import { createWorkflow } from "./actions";
 
 // D59 (Phase 10, PR 6): the tenant's workflows, one row per code with its
 // versions. The Admin Center's layout already asks for AAL2; this page needs
-// admin.manage_config (edit), like the rest of the configuration, and answers
-// 404 without it.
+// admin.manage_workflows (D66, PR 5f: view reads, edit also creates), and
+// answers 404 without it.
 const t = messages.workflowConfig;
 
 export const metadata: Metadata = { title: `${t.heading} · ${messages.app.name}` };
@@ -27,8 +27,8 @@ export default async function WorkflowsPage() {
   if (!claims.tenantId) redirect("/dashboard");
   const user = await getCurrentUser();
   if (!user) redirect("/login");
-  const { allowed } = await can(user.id, "admin.manage_config", "edit");
-  if (!allowed) notFound();
+  const [view, edit] = await Promise.all([can(user.id, "admin.manage_workflows", "view"), can(user.id, "admin.manage_workflows", "edit")]);
+  if (!view.allowed && !edit.allowed) notFound();
 
   const [list, { timeZone }] = await Promise.all([loadWorkflowList(), getTenantTimeZone(claims.tenantId)]);
   const c = t.columns;
@@ -74,8 +74,15 @@ export default async function WorkflowsPage() {
         <div className="min-w-0 max-w-3xl">
           <h1 className="text-2xl font-bold text-fg">{t.heading}</h1>
           <p className="mt-1 text-sm text-fg-muted">{t.subheading}</p>
+          {/* D66 (PR 5f): the pending requests whose step nobody can approve. */}
+          <Link
+            href="/admin-center/workflows/stalled"
+            className="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-accent-fg underline-offset-4 hover:underline"
+          >
+            {t.stalled.link}
+          </Link>
         </div>
-        <CreateWorkflow create={createWorkflow} />
+        {edit.allowed && <CreateWorkflow create={createWorkflow} />}
       </div>
       {list.error !== null ? (
         <LoadError message={list.error} />

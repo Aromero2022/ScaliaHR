@@ -60,15 +60,14 @@ let fa: Fixtures;
 let fb: Fixtures;
 
 /**
- * The tenant's admin role gets admin.manage_config (edit), the key of Admin
- * Center's configuration; its manager role gets none. (Until D63's catalog,
- * PR 2a, the manager role got the key with view only; the catalog lists the
- * key with edit only, so that row can no longer exist.)
+ * The tenant's admin role gets admin.manage_workflows (edit), the key of the
+ * workflow configuration since D66's PR 5f (admin.manage_config before); its
+ * manager role gets none.
  */
-async function grantManageConfig(t: TestTenant): Promise<void> {
+async function grantManageWorkflows(t: TestTenant): Promise<void> {
   await db.query(
     `INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action)
-     VALUES ($1, $2, 'admin.manage_config', 'edit')`,
+     VALUES ($1, $2, 'admin.manage_workflows', 'edit')`,
     [t.id, t.adminRoleId],
   );
 }
@@ -213,8 +212,8 @@ async function rejects(run: Promise<unknown>, expected: { code: string; constrai
 beforeAll(async () => {
   a = await world.createTenant();
   b = await world.createTenant();
-  await grantManageConfig(a);
-  await grantManageConfig(b);
+  await grantManageWorkflows(a);
+  await grantManageWorkflows(b);
   fa = await createFixtures(a);
   fb = await createFixtures(b);
 });
@@ -477,7 +476,7 @@ describe("workflow model: privileges by role (D59)", () => {
     });
   });
 
-  it("without admin.manage_config (edit) nobody reads or writes the configuration, and the key has no view-only form", async () => {
+  it("without admin.manage_workflows nobody reads or writes the configuration; admin.manage_config has no view-only form", async () => {
     // The catalog (D63) lists admin.manage_config with edit only: a role cannot hold it with view.
     await expect(
       db.query("INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action) VALUES ($1, $2, 'admin.manage_config', 'view')", [
@@ -495,6 +494,30 @@ describe("workflow model: privileges by role (D59)", () => {
       .from("workflow_definitions")
       .insert({ tenant_id: a.id, code: "sin-permiso", name: "Sin permiso", object_type: "ec_personal_information" });
     expect(insert.error?.code).toBe("42501");
+  });
+
+  it("admin.manage_workflows at view reads every definition, step and participant of its tenant and writes none (D66, PR 5f)", async () => {
+    const viewer = await world.addMember(a.id, "employee");
+    await world.grantRoleTo(a.id, await world.createCustomRole(a.id, [["admin.manage_workflows", "view"]], "self"), viewer.userId);
+    for (const table of CONFIG_TABLES) {
+      const [{ data: seen, error }, { rows: all }] = await Promise.all([
+        viewer.client.from(table).select("id"),
+        db.query<{ id: string }>(`SELECT id FROM public.${table} WHERE tenant_id = $1`, [a.id]),
+      ]);
+      expect(error, table).toBeNull();
+      expect((seen ?? []).map((r) => r.id).sort(), table).toEqual(all.map((r) => r.id).sort());
+    }
+    await asAppUser(a, viewer.authId, async (q) => {
+      await rejects(
+        q("INSERT INTO public.workflow_definitions (tenant_id, code, name, object_type) VALUES ($1, 'de-lectura', 'De lectura', 'ec_job_information')", [a.id]),
+        { code: "42501" },
+        "insert",
+      );
+      expect((await q("UPDATE public.workflow_definitions SET name = 'Cambiado' WHERE id = $1 RETURNING id", [fa.draftId])).rows).toEqual([]);
+      expect((await q("UPDATE public.workflow_steps SET assignee_type = 'direct_manager' WHERE id = $1 RETURNING id", [fa.draftStepId])).rows).toEqual([]);
+      await rejects(q("SELECT public.workflow_new_version($1)", [fa.code]), { code: "P0001", message: "workflow.not_allowed" }, "new version");
+      await rejects(q("SELECT public.workflow_publish($1, now())", [fa.draftId]), { code: "P0001", message: "workflow.not_allowed" }, "publish");
+    });
   });
 
   it("a configuration admin creates and edits drafts through the app, and soft-deletes them for good", async () => {
