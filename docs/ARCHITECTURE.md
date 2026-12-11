@@ -14464,8 +14464,19 @@ clock; `components/navigation/session-keeper.tsx`;
   - No answer to a Server Action carries a `Set-Cookie`.
   - The keeper test, with the page's clock installed:
     - an idle page asks nothing;
-    - one key press asks `/api/session` once, which answers with
-      `no-store`, a new token and a later `expires_at`.
+    - one key press, or in a second test a click with no key or pointer
+      event (what a screen reader or voice control sends), asks
+      `/api/session` once, which answers with `no-store`, a new token and
+      a later `expires_at`.
+  - Each test signs in inside the test (the administrator with TOTP, the
+    keeper's with the employee) instead of opening the run's saved
+    session. Auth rotates the refresh token on every renewal and revokes
+    the whole session when a token comes back that is neither the newest
+    nor its parent. The keeper test renews the session once more after
+    the page has opened, and every later test that opened the saved
+    session sent the saved token again. In the first full run all of those
+    tests failed, with 35 `refresh_token_already_used` errors in Auth's
+    log.
 
 **Evidence (local, production image).**
 

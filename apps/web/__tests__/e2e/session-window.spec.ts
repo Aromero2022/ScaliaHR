@@ -7,7 +7,8 @@
 // 900 s (jwt_expiry): the test only moves the expires_at that auth-js reads in the cookie,
 // which is what makes the server renew.
 import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
-import { e2eAccounts, storageStatePath } from "./support/env";
+import { generateSync } from "otplib";
+import { e2eAccounts, fillSecret, signIn } from "./support/env";
 import { openProtected, watchPage } from "./support/pages";
 
 const SUBMITS = 50;
@@ -50,9 +51,30 @@ async function moveIntoRenewalWindow(context: BrowserContext): Promise<void> {
   );
 }
 
-test.describe("Server Action con la sesión por vencer (D67, PR 5i)", () => {
-  test.use({ storageState: async ({}, provide) => provide(storageStatePath("admin")) });
+/**
+ * Signs in inside the test, instead of opening the run's saved session (storageStatePath). Auth rotates the
+ * refresh token on every renewal and revokes the whole session when a token comes back that is neither the
+ * newest nor its parent (reuse detection). These tests renew, and every later test that opens the same saved
+ * session sends the saved token again: once a renewal here has gone two tokens past it, Auth revokes that
+ * session for the rest of the run. A session of the test's own keeps its renewals to itself.
+ */
+async function signInOwnSession(page: Page, who: "admin" | "empleada"): Promise<void> {
+  const account = e2eAccounts().accounts[who];
+  await page.goto("/login");
+  if (who === "empleada") {
+    await signIn(page, account.email, /\/dashboard$/);
+    return;
+  }
+  // hr_admin needs AAL2: the same TOTP verification as login.setup.ts.
+  await signIn(page, account.email, /\/mfa\/verify\?next=%2Fdashboard$/);
+  const secret = account.totp?.secret;
+  if (!secret) throw new Error("the admin account has no TOTP factor");
+  await fillSecret(page.getByLabel("Código TOTP"), generateSync({ secret }));
+  await page.getByRole("button", { name: "Continuar" }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+}
 
+test.describe("Server Action con la sesión por vencer (D67, PR 5i)", () => {
   test(`${SUBMITS} envíos de «Actualizar información personal por pasos» dentro de la ventana de renovación: ninguno queda pendiente ni escribe la sesión`, async ({
     page,
   }) => {
@@ -61,6 +83,7 @@ test.describe("Server Action con la sesión por vencer (D67, PR 5i)", () => {
     const { demo } = e2eAccounts();
     const problems = watchPage(page);
     await page.setViewportSize({ width: 1280, height: 800 });
+    await signInOwnSession(page, "admin");
     await openProtected(page, `/employees/${demo.jobChangeEmployeeId}`);
 
     // Each action's answer: did it write a cookie, and did Next.js paint the route again in it?
@@ -121,11 +144,12 @@ test.describe("Server Action con la sesión por vencer (D67, PR 5i)", () => {
   ];
   for (const { name, use } of USES) {
     test(`SessionKeeper renueva la sesión con un GET antes de que venza el token, solo si la persona usa la página: ${name}`, async ({ page }) => {
-      const { demo } = e2eAccounts();
       const problems = watchPage(page);
       // The page's clock: the keeper's timer comes due without waiting the token's 15 minutes.
       await page.clock.install();
-      await openProtected(page, `/employees/${demo.jobChangeEmployeeId}`);
+      // The keeper is in every protected page's layout; the employee needs no MFA.
+      await signInOwnSession(page, "empleada");
+      await openProtected(page, "/dashboard");
       const asked: number[] = [];
       page.on("request", (request) => {
         if (new URL(request.url()).pathname === "/api/session") asked.push(Date.now());
