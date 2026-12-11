@@ -557,7 +557,8 @@ describe("outbox relay and notification.deliver (D59)", () => {
            WHERE x.grantee = 0 AND x.privilege_type = 'EXECUTE')
        ORDER BY 1`,
     );
-    // D23's backup functions, D20's branding, D59's three and D64's freeze (PR 3c); nothing in any other schema.
+    // D23's backup functions, D20's branding, D59's three, D64's freeze (PR 3c) and D66's published notice text
+    // (PR 5g); nothing in any other schema.
     expect(functions.rows.map((r) => r.name)).toEqual([
       "public.backup_schema_version",
       "public.email_branding",
@@ -565,6 +566,7 @@ describe("outbox relay and notification.deliver (D59)", () => {
       "public.notification_outbox_claim",
       "public.notification_outbox_freeze",
       "public.notification_outbox_mark",
+      "public.notification_template_for",
       "public.tenant_backup_tables",
       "public.tenant_export_rows",
     ]);
@@ -585,6 +587,10 @@ describe("outbox relay and notification.deliver (D59)", () => {
       "SELECT 1 FROM public.workflow_requests LIMIT 1",
       "SELECT 1 FROM public.workflow_request_assignees LIMIT 1",
       "SELECT 1 FROM public.notification_preferences LIMIT 1",
+      "SELECT 1 FROM public.notification_templates LIMIT 1",
+      "SELECT 1 FROM public.workflow_definitions LIMIT 1",
+      "SELECT public.notification_template_publish(gen_random_uuid(), now())",
+      "SELECT public.notification_template_reset('workflow.cc', 'es-MX', gen_random_uuid())",
       "SELECT public.notification_unsubscribe('x', gen_random_uuid(), 'workflow.approved', 0)",
       "SELECT public.tenant_time_zone(gen_random_uuid())",
       "SELECT public.workflow_approve(gen_random_uuid(), NULL)",

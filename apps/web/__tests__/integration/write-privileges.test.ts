@@ -108,6 +108,10 @@ const PRISMA_APP_WRITES = [
   // admin.manage_object_config (edit) and AAL2; publishing is mdf_config_publish's.
   "mdf_config_versions", "mdf_field_config",
   "notification_preferences",
+  // D66 (PR 5g, 20261220000100_d66_notification_templates.sql): a draft of a notice text, by column, with
+  // admin.manage_notifications (edit) and AAL2; publishing and going back are notification_template_publish's and
+  // notification_template_reset's.
+  "notification_templates",
   "performance_goals", "permission_group_criteria",
   "permission_groups", "permission_roles", "picklist_labels", "picklist_value_labels", "picklist_values",
   "picklists", "positions", "role_grants", "role_permissions", "skill_ontology", "succession_nominees",
