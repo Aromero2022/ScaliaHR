@@ -14464,19 +14464,25 @@ clock; `components/navigation/session-keeper.tsx`;
   - No answer to a Server Action carries a `Set-Cookie`.
   - The keeper test, with the page's clock installed:
     - an idle page asks nothing;
-    - one key press, or in a second test a click with no key or pointer
-      event (what a screen reader or voice control sends), asks
-      `/api/session` once, which answers with `no-store`, a new token and
-      a later `expires_at`.
+    - one key press asks `/api/session` once, which answers with
+      `no-store`, a new token and a later `expires_at`;
+    - the administrator presses the key (an AAL2 session). In a second
+      test the employee sends a click with no key or pointer event before
+      it, as a screen reader in browse mode or voice control can.
+  - After the 50 sends, a GET in the same window does renew and write the
+    cookie, so the check on the actions' answers cannot pass because the
+    window was never reached.
   - Each test signs in inside the test (the administrator with TOTP, the
-    keeper's with the employee) instead of opening the run's saved
-    session. Auth rotates the refresh token on every renewal and revokes
-    the whole session when a token comes back that is neither the newest
-    nor its parent. The keeper test renews the session once more after
-    the page has opened, and every later test that opened the saved
-    session sent the saved token again. In the first full run all of those
-    tests failed, with 35 `refresh_token_already_used` errors in Auth's
-    log.
+    employee without MFA) instead of opening the run's saved session.
+    - Auth rotates the refresh token on every renewal. When a token comes
+      back that is neither the newest nor its parent, after the 10 s
+      reuse interval, Auth revokes the whole session.
+    - In the first full run of this PR, the keeper test still opened the
+      run's saved administrator session and renewed it once more after
+      the page had opened.
+    - Every later spec that opened that saved session sent the saved
+      token again, and all of them failed. Auth's log had 35
+      `refresh_token_already_used` errors.
 
 **Evidence (local, production image).**
 
