@@ -14055,6 +14055,94 @@ is unchanged.
 - `demo-pasada.mjs` starts its requests through `workflow_start` with no
   change, so its cleanup has nothing of this table to remove.
 
+**The e2e timeout of CI run 48794135061, attempt 1 (investigated after
+the PR was opened):**
+
+- What failed: `steps-and-motion.spec.ts:65` («Actualizar información
+  personal por pasos, con el teclado, a 1280 px», job 150014869683) ran
+  out of its 30 s. Pressing Enter on «Guardar cambios» (14:04:06.273Z)
+  got the server's field errors back: step 2 showed «Revisa los campos
+  marcados.» and the invalid email, and axe passed. Then the click on
+  «Anterior» (14:04:06.907Z) waited until the timeout, because «Anterior»
+  and «Siguiente» stayed disabled. They are disabled while the form's
+  `useTransition` is pending, and it never stopped. Attempt 2 passed
+  (221 tests).
+- When: the suite's administrator got its AAL2 session at 13:50:36, so
+  the token expired at 14:05:36 (`jwt_expiry` 900 s, D34). auth-js
+  refreshes a session within 90 s of its expiry, so the refresh window
+  opened at 14:04:06.000. This submit was the first request inside it.
+  In attempt 2 and in main's last run, the same test ran about 740 s
+  after the login, outside the window.
+- How:
+  1. The middleware's `getClaims()` refreshed the session and set its
+     cookie.
+  2. Next.js 15.5 (`mergeMiddlewareCookies`) copies the middleware's
+     cookies into the Server Action's cookie store. That store records
+     them as modified by the action. So the action answered with
+     `x-action-revalidated: [[],0,1]` and the whole route rendered again,
+     although the action wrote no cookie. Locally, the hung submit's
+     response had a single `Set-Cookie`, and Auth logged one refresh.
+  3. The router applies that response in a transition. During its render,
+     React attaches ping listeners to Flight chunks that are already
+     `resolved_model`. Their `then` calls back at once, inside the
+     render. In the React that next 15.5.28 vendors
+     (`19.2.0-canary-0bdb9206-20250818`, the same in 15.5.29), when the
+     render is already suspended with delay (exit status 4),
+     `pingSuspendedRoot` restarts it only when it runs outside a render.
+     A ping that arrives inside the render is not recorded, so it is
+     lost.
+  4. So the transition's lane stays suspended with nothing left to wake
+     it: `pendingLanes = suspendedLanes = 8192`, `pingedLanes = 0`, no
+     commit waiting for a stylesheet, no timeout, and every promise React
+     waited on fulfilled. The form's `isPending` is in that lane. It
+     stays that way until some other update reaches the root, and the
+     test makes none, because its next step is a click on a disabled
+     button.
+- Fixed upstream: facebook/react#36134 ("Fix useDeferredValue getting
+  stuck", March 2026) records the ping in `workInProgressRootPingedLanes`
+  when it arrives during a render. The React that next 16.5.1 vendors
+  (`19.3.0-canary-89d7b2b4-20261123`) has it. No next 15.5.x release has
+  it.
+- Evidence, on the production image of `030314e` with a temporary local
+  test (not committed). It runs this test's body and sets the session
+  cookie's `expires_at` 30 s ahead just before the submit, so the
+  middleware refreshes at that request:
+  - The hang reproduced: 6 of 21 submits with a refresh, the same
+    screen as in CI.
+  - With the fix from #36134 applied by hand to the served chunk (one
+    expression in `pingSuspendedRoot`), 0 of 80. Every one of those
+    responses carried `[[],0,1]`.
+  - The action's time: without a refresh, the two actions of the flow
+    took a median of 71 ms (max 121 ms); with a refresh, the submit took
+    a median of 169 ms (max 220 ms). The extra time is the route rendered
+    again. The response arrives on time; the page never commits it.
+- Not from 5h:
+  - This flow's client code is the same as main's; 5h changed only the
+    success message.
+  - Here the zod check fails, so the action returns before any read,
+    `workflow_code`, the pending-or-immediate decision or the lock.
+  - The only new work on this path is `loadPendingBlocks` in the
+    employee file's render, and it runs only when the refresh makes the
+    route render again.
+  - `ec-pending-changes.spec.ts` uses employee 15; this test uses
+    employee 13. Playwright runs one worker (`workers: 1`,
+    `fullyParallel: false`), so no other suite runs at the same time.
+  - In the last 300 CI runs this test failed only here.
+  - Main's production image (`2ffba61`) with the same local test: 7 of
+    30 submits hung, with the same lanes and a ping from a
+    `resolved_model` chunk in every hang. The hang comes from before
+    5h.
+- Not changed in this PR: the cause is in the React that Next.js 15.5
+  vendors. No timeout, retry, skip or flaky mark was added.
+- Observation, enters with the update of Next.js (the user's decision):
+  - Who: any user whose access token is within 90 s of expiry, or
+    already expired, when they send a Server Action.
+  - What happens: the route is rendered again, and now and then a form
+    stays pending until the next update, such as a keystroke.
+  - What fixes it: a version of Next.js whose React includes #36134
+    (next 16.5.1 has it), or a patch to the vendored React with a test
+    of its own.
+
 ## Known Risk — `users` and the Foundation Catalogs Writable by Any Member of the Tenant
 
 **Status:** resolved by Phase 11 PR 5a (2026-12-09; D66, «Implementation
