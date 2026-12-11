@@ -333,7 +333,7 @@ test.describe("Textos de los avisos (D66, PR 5g)", () => {
       await typeInto(page, subjectField(page), TEXT.subject);
       await typeInto(page, bodyField(page), "<b>Hola</b> {{liga}}");
       await press(page, button(page, "Guardar borrador"));
-      await announced(page, "alert", "Cuerpo: El cuerpo es texto simple: sin los signos < y > ni caracteres de control.");
+      await announced(page, "alert", "Cuerpo: El cuerpo es texto simple: sin los signos < y > ni caracteres de control o invisibles.");
       await expect(bodyField(page)).toBeFocused();
       await expect(bodyField(page)).toHaveAttribute("aria-invalid", "true");
       await expect(page.getByText(/^Borrador \d+: aún no se envía/)).toHaveCount(0);
