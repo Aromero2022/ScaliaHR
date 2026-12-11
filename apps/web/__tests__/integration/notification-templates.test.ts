@@ -5,6 +5,7 @@ import { NOTIFICATION_EVENTS } from "@scaliahr/email/notification-events";
 import {
   NotificationTemplateBody,
   NotificationTemplateSubject,
+  FORMAT_CHARS,
   PLATFORM_TEMPLATES,
   TEMPLATE_LOCALES,
   normalizeTemplateBody,
@@ -37,6 +38,9 @@ const db = new pg.Client({ connectionString: env.dbUrl });
 await db.connect();
 const app = new pg.Client({ connectionString: env.prismaAppDbUrl });
 await app.connect();
+/** A second prisma_app connection: two administrators at once. */
+const app2 = new pg.Client({ connectionString: env.prismaAppDbUrl });
+await app2.connect();
 const world = new TestWorld(env, db);
 
 let a: TestTenant;
@@ -151,6 +155,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await world.cleanup();
   await app.end();
+  await app2.end();
   await db.end();
 });
 
@@ -552,6 +557,75 @@ describe("drafts, publishing and the platform's text (D66, PR 5g)", () => {
     });
     await committed(editorA, () => app.query(DISCARD, [draft.id]));
   });
+
+  /** One statement as `user` on `client`, in its own transaction: "done", or the error's message. */
+  async function alone(client: pg.Client, user: TestUser, sql: string, params: unknown[]): Promise<string> {
+    await client.query("BEGIN");
+    try {
+      await client.query("SELECT set_config('request.jwt.claims', $1, true)", [claimsOf(user)]);
+      await client.query(sql, params);
+      await client.query("COMMIT");
+      return "done";
+    } catch (error) {
+      await client.query("ROLLBACK");
+      return (error as Error).message;
+    }
+  }
+
+  async function statuses(tenantId: string, event: string, locale: string): Promise<{ id: string; status: string }[]> {
+    const { rows } = await db.query(
+      "SELECT id, status FROM public.notification_templates WHERE tenant_id = $1 AND event_type = $2 AND locale = $3 AND deleted_at IS NULL ORDER BY version",
+      [tenantId, event, locale],
+    );
+    return rows;
+  }
+
+  it("two administrators publish the same draft at once: one publishes it, the other is refused, one version is published", async () => {
+    const v1 = await publish(editorB, b.id, "workflow.approved", "en-US", "Approved", "Open {{liga}}");
+    const draft = await committed(editorB, () => newDraft(b.id, "workflow.approved", "en-US", "Approved again", "Open it: {{liga}}"));
+    const outcomes = await Promise.all([app, app2].map((client) => alone(client, editorB, PUBLISH, [draft.id, draft.updated_at])));
+    expect(outcomes.filter((o) => o === "done")).toHaveLength(1);
+    expect(outcomes.find((o) => o !== "done")).toMatch(/^notification\.template_(not_draft|draft_changed)$/);
+    expect(await statuses(b.id, "workflow.approved", "en-US")).toEqual([
+      { id: v1.id, status: "retired" },
+      { id: draft.id, status: "published" },
+    ]);
+    const { rows } = await db.query("SELECT count(*)::int AS n FROM public.audit_logs WHERE tenant_id = $1 AND action = 'NOTIFICATION_TEMPLATE_PUBLISHED' AND entity_id = $2", [
+      b.id,
+      draft.id,
+    ]);
+    expect(rows[0].n).toBe(1);
+  });
+
+  it("publishing and going back to the platform's text at once leave one published version, whichever runs first", async () => {
+    const v1 = await publish(editorB, b.id, "workflow.cc", "en-US", "Copied", "Open {{liga}}");
+    const draft = await committed(editorB, () => newDraft(b.id, "workflow.cc", "en-US", "Copied again", "Open it: {{liga}}"));
+    const [published, reset] = await Promise.all([
+      alone(app, editorB, PUBLISH, [draft.id, draft.updated_at]),
+      alone(app2, editorB, RESET, ["workflow.cc", "en-US", v1.id]),
+    ]);
+    // Publishing first: going back finds another version published. Going back first: publishing retires nothing.
+    expect(published).toBe("done");
+    expect(["done", "notification.template_published_changed"]).toContain(reset);
+    expect(await statuses(b.id, "workflow.cc", "en-US")).toEqual([
+      { id: v1.id, status: "retired" },
+      { id: draft.id, status: "published" },
+    ]);
+  });
+
+  it("one published version per pair is the database's own rule: a second one is refused even for the platform", async () => {
+    await publish(editorB, b.id, "workflow.commented", "en-US", "A comment", "Open {{liga}}");
+    const draft = await committed(editorB, () => newDraft(b.id, "workflow.commented", "en-US", "Another comment", "Open it: {{liga}}"));
+    await db.query("BEGIN");
+    try {
+      expect(await failure(db, "UPDATE public.notification_templates SET status = 'published', published_at = now() WHERE id = $1", [draft.id])).toMatchObject({
+        code: "23505",
+        constraint: "notification_templates_one_published_key",
+      });
+    } finally {
+      await db.query("ROLLBACK");
+    }
+  });
 });
 
 describe("what the worker reads (D66, PR 5g; D59: the event and a link, never the change's data)", () => {
@@ -625,80 +699,112 @@ describe("what the worker reads (D66, PR 5g; D59: the event and a link, never th
 
 describe("the text rules: the same in the database and in zod (D66, PR 5g)", () => {
   const astral = "😀";
-  const SUBJECTS: string[] = [
-    "Tienes una solicitud de {{workflow}}",
-    "  Aviso   de\t{{empresa}}  ",
-    "Línea uno\nlínea dos",
-    "Uno\r\ndos",
-    "Con\u2028separador",
-    "Con\u2029párrafo",
-    "Con\u0085NEL",
-    "Con\u0007campana",
-    "",
-    "   ",
-    "x".repeat(120),
-    "x".repeat(121),
-    astral.repeat(60),
-    astral.repeat(60) + "x",
-    "<b>Hola</b>",
-    "a > b",
-    "Ver {{liga}}",
-    "Hola {{nombre}}",
-    "Hola {{ empresa }}",
-    "Hola {{EMPRESA}}",
-    "{{empresa}} {{workflow}}",
-    "{{empresa}} {{workflow}} {{empresa}}",
-    "{{{empresa}}}",
-    "Llaves sueltas {{",
-    "Llaves sueltas }}",
-    "Una { y una }",
-    "Visita https://ejemplo.com",
-    "Visita WWW.ejemplo.com",
-    "mailto:alguien",
-    "Solicitud ✅ aprobada",
+  /** Each raw text and whether its normalized text is taken: zod and the database must both say so. */
+  const SUBJECTS: [string, boolean][] = [
+    ["Tienes una solicitud de {{workflow}}", true],
+    ["  Aviso   de\t{{empresa}}  ", true],
+    ["Línea uno\nlínea dos", true],
+    ["Uno\r\ndos", true],
+    ["Con\u2028separador", true],
+    ["Con\u2029párrafo", true],
+    ["Con\u0085NEL", false],
+    ["Con\u0007campana", false],
+    ["", false],
+    ["   ", false],
+    ["x".repeat(120), true],
+    ["x".repeat(121), false],
+    [astral.repeat(60), true],
+    [astral.repeat(60) + "x", false],
+    ["<b>Hola</b>", false],
+    ["a > b", false],
+    ["Ver {{liga}}", false],
+    ["Hola {{nombre}}", false],
+    ["Hola {{ empresa }}", false],
+    ["Hola {{EMPRESA}}", false],
+    ["{{empresa}} {{workflow}}", true],
+    ["{{empresa}} {{workflow}} {{empresa}}", false],
+    ["{{{empresa}}}", true],
+    ["Llaves sueltas {{", false],
+    ["Llaves sueltas }}", false],
+    ["Una { y una }", true],
+    ["Visita https://ejemplo.com", false],
+    ["Visita WWW.ejemplo.com", false],
+    ["mailto:alguien", true],
+    ["Solicitud ✅ aprobada", true],
+    ["Aviso \u202Eetneserp", false],
+    ["Hola\u200Bmundo", false],
+    ["Hola\u00ADmundo", false],
+    ["Hola \u{E0041}", false],
+    ["Confirma en miportal-rh.com/login", false],
+    ["Escribe a rh@acme.mx", false],
+    ["Visita acmé.com", false],
+    ["Hola.Adiós", false],
+    ["Hola. Adiós", true],
+    ["Acme S.A. de C.V.", true],
+    ["Hola\u00a0. Bien", true],
   ];
-  const BODIES: string[] = [
-    "Hola.\n\nAbre {{liga}} en {{empresa}}.",
-    "\n\n  Texto con espacios  \n\n",
-    "Uno\r\ndos\rtres",
-    "Con\ttab",
-    "Con\u2028separador",
-    "Con\u000bvertical",
-    "Con\u001bescape",
-    "",
-    "\n \n",
-    "y".repeat(2000),
-    "y".repeat(2001),
-    astral.repeat(1000),
-    astral.repeat(1000) + "y",
-    "<p>Hola</p>",
-    "<script>alert(1)</script>",
-    "{{liga}} ".repeat(8).trim(),
-    "{{liga}} ".repeat(9).trim(),
-    "Hola {{nombre}}",
-    "Hola {{liga}}}",
-    "Abre http://otro.com",
-    "Abre ftp://otro.com",
-    "Abre www.otro.com",
-    "Línea\n\n\n\nmuchas",
+  const BODIES: [string, boolean][] = [
+    ["Hola.\n\nAbre {{liga}} en {{empresa}}.", true],
+    ["\n\n  Texto con espacios  \n\n", true],
+    ["Uno\r\ndos\rtres", true],
+    ["Con\ttab", true],
+    ["Con\u2028separador", false],
+    ["Con\u000bvertical", false],
+    ["Con\u001bescape", false],
+    ["", false],
+    ["\n \n", false],
+    ["y".repeat(2000), true],
+    ["y".repeat(2001), false],
+    [astral.repeat(1000), true],
+    [astral.repeat(1000) + "y", false],
+    ["<p>Hola</p>", false],
+    ["<script>alert(1)</script>", false],
+    ["{{liga}} ".repeat(8).trim(), true],
+    ["{{liga}} ".repeat(9).trim(), false],
+    ["Hola {{nombre}}", false],
+    ["Hola {{liga}}}", true],
+    ["Abre http://otro.com", false],
+    ["Abre ftp://otro.com", false],
+    ["Abre www.otro.com", false],
+    ["Línea\n\n\n\nmuchas", true],
+    ["Fin.\nOtra línea", true],
+    ["Uno\u202Edos", false],
+    ["Uno\uFEFFdos", false],
+    ["Uno\u{E0001}dos", false],
+    ["Entra a x.co", false],
+    ["Escribe a rh@acme.mx", false],
+    ["Paga en {{empresa}}.mx", false],
+    ["Con\u00a0espacio duro", true],
   ];
 
-  /** Whether the database takes `text` as the part (the other part a fixed valid text), as prisma_app with the key. */
+  /** A draft of a pair no other test writes, to probe the UPDATE path; rolled back with the probe. */
+  const PROBE = ["workflow.sent_back", "en-US"] as const;
+
+  /**
+   * Whether the database takes `text` as the part (the other part a fixed
+   * valid text), as prisma_app with the key: by INSERT of a new draft and by
+   * UPDATE of a live one, which must agree.
+   */
   async function databaseTakes(part: "subject" | "body", text: string): Promise<boolean> {
     const subject = part === "subject" ? text : "Asunto válido";
     const body = part === "body" ? text : "Cuerpo válido {{liga}}";
-    const refused = await failure(app, INSERT, [a.id, "workflow.contributor", "es-MX", subject, body]);
-    if (refused === null) return true;
-    expect(refused, text).toMatchObject({ code: "23514", constraint: `notification_templates_${part}_rules` });
-    return false;
+    const inserted = await failure(app, INSERT, [a.id, "workflow.contributor", "es-MX", subject, body]);
+    const draft = await newDraft(a.id, ...PROBE);
+    const updated = await failure(app, `UPDATE public.notification_templates SET ${part} = $1 WHERE id = $2`, [text, draft.id]);
+    for (const refused of [inserted, updated]) {
+      if (refused !== null) expect(refused, text).toMatchObject({ code: "23514", constraint: `notification_templates_${part}_rules` });
+    }
+    expect(updated === null, `${JSON.stringify(text)}: UPDATE as INSERT`).toBe(inserted === null);
+    return inserted === null;
   }
 
-  it("zod accepts a subject exactly when the database takes its normalized text; the raw text with a line break never", async () => {
+  it("zod and the database take each subject as the corpus says, by its normalized text; the raw text with a line break never", async () => {
     await asApp(editorA, async () => {
-      for (const raw of SUBJECTS) {
+      for (const [raw, takes] of SUBJECTS) {
         const parsed = NotificationTemplateSubject.safeParse(raw);
+        expect(parsed.success, `zod ${JSON.stringify(raw)}`).toBe(takes);
         await app.query("SAVEPOINT probe");
-        expect(await databaseTakes("subject", normalizeTemplateSubject(raw)), JSON.stringify(raw)).toBe(parsed.success);
+        expect(await databaseTakes("subject", normalizeTemplateSubject(raw)), `database ${JSON.stringify(raw)}`).toBe(takes);
         await app.query("ROLLBACK TO SAVEPOINT probe");
         if (parsed.success) {
           expect(parsed.data).toBe(normalizeTemplateSubject(raw));
@@ -713,13 +819,25 @@ describe("the text rules: the same in the database and in zod (D66, PR 5g)", () 
     });
   });
 
-  it("zod accepts a body exactly when the database takes its normalized text", async () => {
+  it("zod and the database take each body as the corpus says, by its normalized text", async () => {
     await asApp(editorA, async () => {
-      for (const raw of BODIES) {
-        const parsed = NotificationTemplateBody.safeParse(raw);
+      for (const [raw, takes] of BODIES) {
+        expect(NotificationTemplateBody.safeParse(raw).success, `zod ${JSON.stringify(raw)}`).toBe(takes);
         await app.query("SAVEPOINT probe");
-        expect(await databaseTakes("body", normalizeTemplateBody(raw)), JSON.stringify(raw)).toBe(parsed.success);
+        expect(await databaseTakes("body", normalizeTemplateBody(raw)), `database ${JSON.stringify(raw)}`).toBe(takes);
         await app.query("ROLLBACK TO SAVEPOINT probe");
+      }
+    });
+  });
+
+  it("the database refuses every format character zod refuses (FORMAT_CHARS)", async () => {
+    await asApp(editorA, async () => {
+      for (const [from, to] of [...FORMAT_CHARS.matchAll(/(\p{Cf})(?:-(\p{Cf}))?/gu)].map((m) => [m[1], m[2] ?? m[1]])) {
+        for (const char of new Set([from, to])) {
+          await app.query("SAVEPOINT probe");
+          expect(await databaseTakes("subject", `Uno${char}dos`), char.codePointAt(0)!.toString(16)).toBe(false);
+          await app.query("ROLLBACK TO SAVEPOINT probe");
+        }
       }
     });
   });

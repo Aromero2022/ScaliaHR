@@ -15,17 +15,19 @@
 // (E2E_SUITE_ADMINS: Ricardo Flores, adminAvisos), since «Avisos de la
 // empresa» and its editor spend the reader's «api» bucket on every render;
 // both pages' axe, screenshots and zoom are this suite's. With the keyboard,
-// the administrator opens the critical notice's Spanish text, is refused an
-// unknown placeholder and HTML (the alert names the field, the focus goes to
-// it, nothing is saved), previews a valid text with the sample data, saves it
+// the administrator opens the critical notice's Spanish text; the preview
+// refuses an unknown placeholder and saving refuses HTML (each alert names the
+// field and moves the focus to it; the refused save writes nothing); previews
+// a valid text with the sample data, saves it
 // as a draft, publishes it, and saves a second draft that is not published.
 // A request of E2E_PLANTILLA's workflow then reaches Elena Martínez (the
 // `avisada` account, which never signs in), and the email Mailpit receives
 // carries the published text (not the draft's) with the platform's link to
 // the request and nothing of the change. After «Volver
 // al texto de la plataforma», the next request's email carries the
-// platform's text. The tests build on each other's order only through the
-// company default of the first; each leaves the texts as the platform's.
+// platform's text. The D66 tests share no state with each other or with the
+// D59 test: each leaves the notice texts as the platform's, and afterAll
+// removes them in any case.
 import path from "node:path";
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { expectNoWcagViolations } from "./support/axe";

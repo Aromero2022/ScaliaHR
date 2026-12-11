@@ -101,8 +101,9 @@ export default function TemplateEditor({ event, locale, eventName, platform, ini
     }
     const { editor, message } = result.data;
     if (editor.error) {
-      // The write went through but reading it back failed: the page keeps what it showed and says so;
-      // a further write on that stale copy is refused by the lock on updated_at until a reload.
+      // The write went through but reading it back failed: the notice says what was done, the alert asks
+      // for a reload (rereadFailed), and a further write on this stale copy is refused by the lock on
+      // updated_at until then.
       setError({ text: editor.error });
     } else {
       setRead(editor);
@@ -214,6 +215,7 @@ export default function TemplateEditor({ event, locale, eventName, platform, ini
               <input
                 id={FIELD_ID.subject}
                 type="text"
+                lang={locale}
                 maxLength={TEMPLATE_LIMITS.subjectMax}
                 value={text.subject}
                 readOnly={readOnly}
@@ -233,6 +235,7 @@ export default function TemplateEditor({ event, locale, eventName, platform, ini
               <textarea
                 id={FIELD_ID.body}
                 rows={8}
+                lang={locale}
                 maxLength={TEMPLATE_LIMITS.bodyMax}
                 value={text.body}
                 readOnly={readOnly}
@@ -329,9 +332,13 @@ export default function TemplateEditor({ event, locale, eventName, platform, ini
               <p className="text-sm text-fg-muted">{ed.previewNote}</p>
               <dl className="space-y-2 text-sm">
                 <dt className="font-medium text-fg-muted">{ed.previewSubject}</dt>
-                <dd className="break-words text-fg">{preview.title}</dd>
+                <dd lang={locale} className="break-words text-fg">
+                  {preview.title}
+                </dd>
                 <dt className="font-medium text-fg-muted">{ed.previewBody}</dt>
-                <dd className="whitespace-pre-wrap break-words text-fg">{preview.body}</dd>
+                <dd lang={locale} className="whitespace-pre-wrap break-words text-fg">
+                  {preview.body}
+                </dd>
               </dl>
             </section>
           )}

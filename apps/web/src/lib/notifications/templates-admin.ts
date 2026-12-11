@@ -48,20 +48,26 @@ const GUARD_CODES = [
   "notification.no_session",
 ] as const;
 
-const GUARD_TEXT: Partial<Record<(typeof GUARD_CODES)[number], string>> = {
+/** What each guard code says to the person; a new code must say something (no silent «no permission»). */
+const GUARD_TEXT = {
   "notification.template_draft_changed": t.draftChanged,
   "notification.template_not_draft": t.notDraft,
   "notification.template_not_published": t.notPublished,
   "notification.template_published_changed": t.publishedChanged,
-};
+  // An identity column changed: a forged call or a bug, never a person's edit.
+  "notification.template_identity_frozen": t.invalidInput,
+  // The key, AAL2 or the session, lost since the action checked them.
+  "notification.template_not_allowed": t.noPermission,
+  "notification.template_aal2_required": t.needsMfa,
+  "notification.no_session": t.noSession,
+} satisfies Record<(typeof GUARD_CODES)[number], string>;
 
 /** What the person reads for a failed write; every failure is logged with the request id (D27) and its code or SQLSTATE. */
 async function templateError(event: string, error: unknown): Promise<string> {
   if (error instanceof TemplateRefusal) return safeError(event, error, error.userMessage);
   const text = errorText(error);
   const code = GUARD_CODES.find((c) => new RegExp(`(^|[^a-z_.])${c.replace(".", "\\.")}\\b`).test(text));
-  // The key or AAL2, lost since the action checked them, or a forged write: no permission.
-  if (code) return safeError(`${event}.${code}`, error, GUARD_TEXT[code] ?? t.noPermission);
+  if (code) return safeError(`${event}.${code}`, error, GUARD_TEXT[code]);
   const state = sqlState(error);
   // notification_templates_one_draft_key: another administrator started a draft of the pair first.
   if (state === "23505") return safeError(`${event}.${state}`, error, t.draftExists);
@@ -82,6 +88,7 @@ async function write<T>(event: string, scope: TemplateScope, fn: (tx: Tx) => Pro
 
 async function audit(tx: Tx, action: TemplateAuditAction, versionId: string, diff: Record<string, unknown>): Promise<void> {
   const { ip, userAgent } = await auditContext();
+  // The tenant and the actor are NULL: write_audit_log takes both from the session's claims, never from its caller.
   await tx.$queryRaw`
     SELECT public.write_audit_log(NULL::uuid, NULL::uuid, ${action}, 'notification_template', ${versionId},
       ${JSON.stringify(diff)}::jsonb, ${ip}::inet, ${userAgent}::text)::text AS id`;

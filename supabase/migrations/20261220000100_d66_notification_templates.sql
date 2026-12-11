@@ -28,14 +28,16 @@
 --   discarded by deleted_at, and a RESTRICTIVE USING (false) DELETE policy
 --   refuses the rest. The app writes the drafts' audit entries in the same
 --   transaction (NOTIFICATION_TEMPLATE_DRAFT_CREATED, _DRAFT_UPDATED and
---   _DRAFT_DISCARDED, with the old and the new text).
+--   _DRAFT_DISCARDED, with the old and the new text; a discard records the old
+--   text only).
 -- - A published or retired version never changes, for every role, the owner
 --   and SECURITY DEFINER functions included: the guard refuses any change to
 --   a version that is not a live draft other than retiring a published one.
 -- - notification_template_publish publishes a draft and retires the published
 --   version in one transaction; notification_template_reset retires the
---   published version, so the platform's text is sent again. Each writes its
---   audit entry with the old and the new text. SECURITY DEFINER with an empty
+--   published version, so the platform's text is sent again. Publishing
+--   writes its audit entry with the old and the new text; going back, with the
+--   old text only (the new one is the platform's, null). SECURITY DEFINER with an empty
 --   search_path; each checks the tenant, the key (edit) and requesting_aal2()
 --   itself, and only prisma_app may execute them. Their owner bypasses RLS, so
 --   every statement in them filters by the tenant.
@@ -74,24 +76,29 @@ CREATE TABLE public.notification_templates (
   CONSTRAINT notification_templates_deleted_draft CHECK (deleted_at IS NULL OR status = 'draft'),
   CONSTRAINT notification_templates_published_stamp CHECK ((status = 'draft') = (published_at IS NULL)),
   CONSTRAINT notification_templates_retired_stamp CHECK ((status = 'retired') = (retired_at IS NOT NULL)),
-  -- The subject: one line of 1 to 120 code units, trimmed; no control character, line or paragraph separator, no
-  -- < or > (no HTML), no web address (only the platform's link reaches a reader), at most two placeholders, and
-  -- nothing between double braces but {{empresa}} or {{workflow}}.
+  -- The subject: one line of 1 to 120 code units, trimmed; no control character, line or paragraph separator,
+  -- format character (Unicode 17.0 Cf: invisible, or it reorders the text; the list of @scaliahr/email's
+  -- FORMAT_CHARS), no < or > (no HTML), no web or email address (only the platform's link reaches a reader: no
+  -- ://, no www. and no dot between a character and two letters, as in ejemplo.com), at most two placeholders,
+  -- and nothing between double braces but {{empresa}} or {{workflow}}.
   CONSTRAINT notification_templates_subject_rules CHECK (
     char_length(subject) + regexp_count(subject, '[\U00010000-\U0010FFFF]') BETWEEN 1 AND 120
     AND subject = btrim(subject)
-    AND subject !~ '[\x01-\x1f\x7f-\x9f\u2028\u2029<>]'
+    AND subject !~ '[\x01-\x1f\x7f-\x9f\u2028\u2029\u00ad\u0600-\u0605\u061c\u06dd\u070f\u0890\u0891\u08e2\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb\U000110bd\U000110cd\U00013430-\U0001343f\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0001\U000e0020-\U000e007f<>]'
     AND subject !~* '://|www\.'
+    AND subject !~ '[^ \n.]\.[A-Za-z]{2}'
     AND regexp_count(subject, '\{\{(empresa|workflow)\}\}') <= 2
     AND regexp_replace(subject, '\{\{(empresa|workflow)\}\}', '', 'g') !~ '\{\{|\}\}'
   ),
   -- The body: the same rules, 1 to 2000 code units, trimmed of spaces and line breaks at both ends; line breaks
-  -- (\n) are kept, at most eight placeholders, and {{liga}} is one of them.
+  -- (\n) are kept, at most eight placeholders, and {{liga}} is one of them. No tab either: the app turns a tab
+  -- into a space before it checks.
   CONSTRAINT notification_templates_body_rules CHECK (
     char_length(body) + regexp_count(body, '[\U00010000-\U0010FFFF]') BETWEEN 1 AND 2000
     AND body = btrim(body, E' \n')
-    AND body !~ '[\x01-\x09\x0b-\x1f\x7f-\x9f\u2028\u2029<>]'
+    AND body !~ '[\x01-\x09\x0b-\x1f\x7f-\x9f\u2028\u2029\u00ad\u0600-\u0605\u061c\u06dd\u070f\u0890\u0891\u08e2\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb\U000110bd\U000110cd\U00013430-\U0001343f\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0001\U000e0020-\U000e007f<>]'
     AND body !~* '://|www\.'
+    AND body !~ '[^ \n.]\.[A-Za-z]{2}'
     AND regexp_count(body, '\{\{(empresa|workflow|liga)\}\}') <= 8
     AND regexp_replace(body, '\{\{(empresa|workflow|liga)\}\}', '', 'g') !~ '\{\{|\}\}'
   ),
@@ -400,7 +407,9 @@ COMMENT ON FUNCTION public.notification_template_for(uuid, text) IS
 -- sent. system_configurations is read by tenant administrators only, so the
 -- web reads this one value as D42 reads the time zone: prisma_app, with the
 -- tenant id of the verified token, never the person's input. The raw value
--- ('es' or 'en'; anything else is es-MX, as for the worker).
+-- ('es' or 'en'; anything else is es-MX, as for the worker), or null when the
+-- tenant has no platform.locale row, which the app reads as es-MX too
+-- (templateLocaleOf).
 CREATE FUNCTION public.tenant_email_locale(p_tenant_id uuid)
 RETURNS text
 LANGUAGE sql

@@ -251,7 +251,8 @@ export const E2E_NOTICE = { id: "e2e05900-0000-4000-8000-000000000004", event: "
  * accounts' own choices. D66 (PR 5g): and the demo tenant's notice texts, every
  * version (the e2e owns them too: seed.sql writes none), so each run starts
  * from the platform's. Runs as postgres: the table's guard stops inserts and
- * updates, not a delete, and no policy applies to it. Their audit entries stay,
+ * updates, not a delete, and postgres bypasses RLS (BYPASSRLS), so FORCE ROW
+ * LEVEL SECURITY does not stop it; the check below fails if any row is left. Their audit entries stay,
  * as every audit entry does.
  */
 async function cleanupNotifications(db) {

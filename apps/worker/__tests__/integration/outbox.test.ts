@@ -722,6 +722,30 @@ describe("the tenant's published text (D66, PR 5g)", () => {
     expect((await messagesTo(recipient.email)).filter((m) => m.Subject === "Borrador sin publicar" || m.Subject === "Rejected at Outbox")).toEqual([]);
   });
 
+  it("sends a tenant in English its published en-US text, and the platform's English text where only es-MX is published", async () => {
+    await addTemplate("workflow.commented", "en-US", "Comment at {{empresa}}", "Read it at {{liga}}");
+    await addTemplate("workflow.commented", "es-MX", "Comentario en {{empresa}}", "Léelo en {{liga}}");
+    await addTemplate("workflow.approved", "es-MX", "Aprobada en {{empresa}}", "Ábrela: {{liga}}");
+    const setLocale = (locale: string) =>
+      admin.query("UPDATE public.system_configurations SET value_json = to_jsonb($2::text) WHERE tenant_id = $1 AND key = 'platform.locale'", [tenantId, locale]);
+    await setLocale("en");
+    try {
+      for (const [event, subject] of [
+        ["workflow.commented", "Comment at Outbox"],
+        ["workflow.approved", "Your request was approved"],
+      ] as const) {
+        const id = await addRow({ event });
+        expect(await deliver(id)).toBe("sent");
+        const found = (await messagesTo(recipient.email)).filter((m) => m.Subject === subject);
+        expect(found.length, event).toBeGreaterThanOrEqual(1);
+        mailpitIds.push(...found.map((m) => m.ID));
+      }
+      expect((await messagesTo(recipient.email)).filter((m) => m.Subject === "Comentario en Outbox" || m.Subject === "Aprobada en Outbox")).toEqual([]);
+    } finally {
+      await setLocale("es");
+    }
+  });
+
   it("pushes the published title and the link to the request", async () => {
     await addTemplate("workflow.cc", "es-MX", "Copia: {{workflow}}", "Te copiaron en {{workflow}}: {{liga}}");
     const { requestId } = await addRequest("Baja voluntaria");

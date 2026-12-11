@@ -97,7 +97,12 @@ export interface TemplateEditorRead {
 }
 
 /** One event's published text and live draft in one locale, for its editor. */
-export const loadTemplateEditor = cache(async (event: NotificationEvent, locale: TemplateLocale): Promise<TemplateEditorRead> => {
+/**
+ * The pair's published version and live draft. `after`: read again after a
+ * write the person made, so a failure says the change went through and asks
+ * for a reload, instead of reading as if nothing could be read.
+ */
+export const loadTemplateEditor = cache(async (event: NotificationEvent, locale: TemplateLocale, after: "open" | "write" = "open"): Promise<TemplateEditorRead> => {
   try {
     const supabase = await createClient();
     const { data, error } = await supabase
@@ -113,7 +118,7 @@ export const loadTemplateEditor = cache(async (event: NotificationEvent, locale:
     const draft = rows.find((r) => r.status === "draft");
     return { published: published ? versionView(published) : null, draft: draft ? versionView(draft) : null, error: null };
   } catch (error) {
-    return { published: null, draft: null, error: await safeError("notifications.template.read_editor", error, t.readFailed) };
+    return { published: null, draft: null, error: await safeError("notifications.template.read_editor", error, after === "write" ? t.rereadFailed : t.readFailed) };
   }
 });
 

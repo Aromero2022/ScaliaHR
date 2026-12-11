@@ -6,9 +6,10 @@ import type { NotificationEvent } from "./notification-events.js";
 // and the web (the editor and its preview). No React here.
 //
 // Rules, the same in zod (here) and in the CHECKs of public.notification_templates
-// (a test keeps them equal): plain text, so no `<` or `>`, no control
-// character and no web address (the one link is the platform's, {{liga}});
-// only the placeholders below; the subject is one line. Lengths count UTF-16
+// (a test keeps them equal): plain text, so no `<` or `>`, no control or
+// format character (invisible, or one that reorders the text) and no web or
+// email address (the one link is the platform's, {{liga}}); only the
+// placeholders below; the subject is one line. Lengths count UTF-16
 // code units, as JavaScript, an HTML maxlength and the email contract do; the
 // database counts the same (char_length plus one per character outside the
 // Basic Multilingual Plane).
@@ -57,10 +58,26 @@ export type TemplateRuleReason =
 const SUBJECT_TOKEN = /\{\{(empresa|workflow)\}\}/g;
 const BODY_TOKEN = /\{\{(empresa|workflow|liga)\}\}/g;
 const STRAY_BRACES = /\{\{|\}\}/;
+/**
+ * A web or email address: a scheme's `://`, `www.`, or a dot between a
+ * character and two letters with no space after the dot (`ejemplo.com`,
+ * `rh@acme.mx`), which mail clients turn into links. A sentence's dot is
+ * followed by a space or a line break.
+ */
 const WEB_ADDRESS = /:\/\/|www\./i;
+const DOMAIN = /[^ \n.]\.[A-Za-z]{2}/;
+/**
+ * The format characters (Unicode 17.0, general category Cf): invisible, or
+ * they reorder the text (U+202E), so a subject could read differently than
+ * it is. Listed, not \p{Cf}, so the database's CHECK lists the same ones.
+ */
+export const FORMAT_CHARS =
+  "\u00ad\u0600-\u0605\u061c\u06dd\u070f\u0890\u0891\u08e2\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb" +
+  "\u{110bd}\u{110cd}\u{13430}-\u{1343f}\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{e0001}\u{e0020}-\u{e007f}";
 // \p{Cc} is U+0000\u2013U+001F and U+007F\u2013U+009F; the body keeps its line breaks (\n).
-const SUBJECT_FORBIDDEN = /[\p{Cc}\u2028\u2029<>]/u;
-const BODY_FORBIDDEN = /(?!\n)[\p{Cc}\u2028\u2029<>]/u;
+const SUBJECT_FORBIDDEN = new RegExp(`[\\p{Cc}\\u2028\\u2029${FORMAT_CHARS}<>]`, "u");
+const BODY_FORBIDDEN = new RegExp(`(?!\\n)[\\p{Cc}\\u2028\\u2029${FORMAT_CHARS}<>]`, "u");
+const VALUE_FORBIDDEN = new RegExp(`[\\p{Cc}\\u2028\\u2029${FORMAT_CHARS}]`, "gu");
 
 /** The subject is one line: every run of white space (line breaks included) becomes one space. */
 export function normalizeTemplateSubject(raw: string): string {
@@ -98,7 +115,7 @@ export function templateRuleBroken(text: string, part: "subject" | "body"): { re
   if (text.length === 0) return { reason: "empty" };
   if (text.length > rules.max) return { reason: "too_long" };
   if (rules.forbidden.test(text)) return { reason: "forbidden_char" };
-  if (WEB_ADDRESS.test(text)) return { reason: "link" };
+  if (WEB_ADDRESS.test(text) || DOMAIN.test(text)) return { reason: "link" };
   const rest = text.replace(rules.token, "");
   if (STRAY_BRACES.test(rest)) {
     const unknown = /\{\{([^{}]{0,40})\}\}/.exec(rest);
@@ -178,15 +195,15 @@ function cut(text: string, max: number): string {
   return `${text.slice(0, end)}…`;
 }
 
-/** A name filled into a text: one line, no control characters, at most valueMax units. */
+/** A name filled into a text: one line, no control or format characters, at most valueMax units. */
 function cleanValue(value: string): string {
-  return cut(value.replace(/[\p{Cc}\u2028\u2029]/gu, " ").replace(/\s+/g, " ").trim(), TEMPLATE_LIMITS.valueMax);
+  return cut(value.replace(VALUE_FORBIDDEN, " ").replace(/\s+/g, " ").trim(), TEMPLATE_LIMITS.valueMax);
 }
 
 /**
  * Fills a template (the tenant's published version or the platform's): one
  * pass, so a filled-in name is never read as a placeholder. The names lose
- * line breaks and control characters and are cut to valueMax; the subject
+ * line breaks and control and format characters and are cut to valueMax; the subject
  * becomes one line of at most 150 units (no header injection). Escaping
  * belongs to the email's renderer (React Email writes text, never HTML).
  */

@@ -13592,14 +13592,19 @@ UTF-16 code units, as JavaScript does, and the database counts the same
 (a character outside the BMP counts twice). The subject is one line:
 every run of white space, line breaks and U+2028/U+2029 included,
 becomes one space before it is checked, so no header can be injected.
-The body keeps its line breaks (as `\n`); a tab becomes a space. Refused,
+The body keeps its line breaks (as `\n`; a `\r\n` becomes `\n`); a tab
+becomes a space, and spaces and line breaks at both ends go. Refused,
 with the field and the reason: an empty text, a text over its limit, a
-control character, U+2028/U+2029, `<` or `>` (no HTML), a web address
-(`://` or `www.`: the link to the request is the platform's, so a tenant
-cannot write one of its own), an unknown placeholder (named in the
+control character, a format character (Unicode's Cf, listed as
+`FORMAT_CHARS` so the CHECK lists the same: invisible, or it reorders
+the text, as U+202E), U+2028/U+2029, `<` or `>` (no HTML), a web or
+email address (`://`, `www.` or a dot between a character and two
+letters with no space after it, as in `ejemplo.com` or `rh@acme.mx`,
+which mail clients turn into links: the link to the request is the
+platform's, so a tenant cannot write one of its own), an unknown placeholder (named in the
 message) and too many placeholders. `fillNotificationTemplate` fills a
 text in one pass, so a filled name is never read as a placeholder; the
-names lose line breaks and control characters and are cut to 120 units,
+names lose line breaks and control and format characters and are cut to 120 units,
 and the filled subject is one line of at most 150 units. The worst case
 fits the email contract (title ≤ 150, body ≤ 5,000), which a test
 computes. The platform's texts (`PLATFORM_TEMPLATES`, es-MX and en-US)
@@ -13761,7 +13766,10 @@ hydration test (`shell-hydration.test.ts`) is unchanged.
   sends every notice in the tenant's `platform.locale`, not in each
   person's language: a per-person language belongs to the phase that
   adds it, and the editor says which language is sent.
-- A web address in a text is refused outright (`://`, `www.`), so a
+- A web or email address in a text is refused outright (`://`, `www.`,
+  `ejemplo.com`). The dot rule also refuses an abbreviation written with
+  no space after its dot (`p.ej.`, `1.er`); the message asks for a space
+  after a sentence's dot. So a
   tenant cannot point to its own intranet or help page; allowing a list
   of the tenant's domains would need the D20 check of every link the
   email carries.

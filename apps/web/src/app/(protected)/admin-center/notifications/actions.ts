@@ -97,7 +97,7 @@ export async function saveTemplateDraftAction(input: unknown): Promise<TemplateA
     success: true,
     data: {
       message: created ? t.editor.created(version) : changed ? t.editor.saved : t.editor.unchanged,
-      editor: await loadTemplateEditor(parsed.data.event, parsed.data.locale),
+      editor: await loadTemplateEditor(parsed.data.event, parsed.data.locale, "write"),
     },
   };
 }
@@ -112,7 +112,7 @@ export async function discardTemplateDraftAction(input: unknown): Promise<Templa
   if (auth.error !== undefined) return { success: false, error: auth.error };
   const written = await discardTemplateDraft(auth.ok, parsed.data);
   if (!written.success) return written;
-  return { success: true, data: { message: t.editor.discarded, editor: await loadTemplateEditor(parsed.data.event, parsed.data.locale) } };
+  return { success: true, data: { message: t.editor.discarded, editor: await loadTemplateEditor(parsed.data.event, parsed.data.locale, "write") } };
 }
 
 export async function publishTemplateDraftAction(input: unknown): Promise<TemplateActionResult> {
@@ -127,7 +127,7 @@ export async function publishTemplateDraftAction(input: unknown): Promise<Templa
   if (!written.success) return written;
   return {
     success: true,
-    data: { message: t.editor.published(written.data.version), editor: await loadTemplateEditor(parsed.data.event, parsed.data.locale) },
+    data: { message: t.editor.published(written.data.version), editor: await loadTemplateEditor(parsed.data.event, parsed.data.locale, "write") },
   };
 }
 
@@ -143,7 +143,7 @@ export async function resetTemplateAction(input: unknown): Promise<TemplateActio
   if (!written.success) return written;
   return {
     success: true,
-    data: { message: t.editor.resetDone(written.data.version), editor: await loadTemplateEditor(parsed.data.event, parsed.data.locale) },
+    data: { message: t.editor.resetDone(written.data.version), editor: await loadTemplateEditor(parsed.data.event, parsed.data.locale, "write") },
   };
 }
 

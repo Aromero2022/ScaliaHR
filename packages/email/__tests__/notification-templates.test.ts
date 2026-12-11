@@ -3,6 +3,7 @@ import {
   BODY_PLACEHOLDERS,
   EmailJobSchema,
   fillNotificationTemplate,
+  FORMAT_CHARS,
   NOTIFICATION_EVENTS,
   NotificationTemplateBody,
   NotificationTemplateSubject,
@@ -84,7 +85,7 @@ describe("the rules of a tenant's text", () => {
   });
 
   it("makes the subject one line (no header injection) and normalizes the body's line breaks", () => {
-    expect(NotificationTemplateSubject.parse("  Aviso\r\nBcc: x@evil.test\n ")).toBe("Aviso Bcc: x@evil.test");
+    expect(NotificationTemplateSubject.parse("  Aviso\r\nBcc: alguien\n ")).toBe("Aviso Bcc: alguien");
     expect(NotificationTemplateSubject.parse("a\u2028b\tc\u00a0d")).toBe("a b c d");
     expect(NotificationTemplateBody.parse("\n  Uno\r\ndos\rtres\tcuatro  \n\n")).toBe("Uno\ndos\ntres cuatro");
   });
@@ -104,6 +105,17 @@ describe("the rules of a tenant's text", () => {
     ["body", "uno\u0000dos", "forbidden_char"],
     ["body", "Entra a https://evil.test", "link"],
     ["body", "Entra a WWW.evil.test", "link"],
+    ["subject", "Aviso \u202Eetneserp", "forbidden_char"],
+    ["body", "w\u200Bww.evil", "forbidden_char"],
+    ["body", "uno\uFEFFdos", "forbidden_char"],
+    ["subject", "Hola\u00ADadiós", "forbidden_char"],
+    ["subject", "Hola \u{E0041}\u{E0042}", "forbidden_char"],
+    ["body", "Confirma tu nómina en miportal-rh.com/login", "link"],
+    ["body", "Escribe a rh@acme.mx", "link"],
+    ["subject", "Entra a x.co", "link"],
+    ["body", "Visita acmé.com", "link"],
+    ["body", "Abre {{empresa}}.mx", "link"],
+    ["subject", "Hola.Adiós", "link"],
     ["subject", "{{liga}}", "unknown_placeholder"],
     ["body", "{{nombre}}", "unknown_placeholder"],
     ["body", "{{ empresa }}", "unknown_placeholder"],
@@ -113,6 +125,24 @@ describe("the rules of a tenant's text", () => {
   ] as const)("refuses the %s %j (%s)", (part, raw, expected) => {
     const schema = part === "subject" ? NotificationTemplateSubject : NotificationTemplateBody;
     expect(reason(schema, raw)).toBe(expected);
+  });
+
+  it("takes prose with dots: a sentence's dot is followed by a space or a line break", () => {
+    for (const text of ["Hola. Adiós", "Por ejemplo, p. ej. esto", "En 1.5 días", "Acme S.A. de C.V.", "Fin.\nOtra línea", "e.g. this", "Ph.D. Pérez", "Espera…Gracias"]) {
+      expect(reason(NotificationTemplateBody, text), text).toBeNull();
+    }
+  });
+
+  it("lists as format characters exactly Unicode's Cf, so the database's CHECK refuses the same ones", () => {
+    const listed = new RegExp(`[${FORMAT_CHARS}]`, "u");
+    const cf = /\p{Cf}/u;
+    const differ: string[] = [];
+    for (let cp = 0; cp <= 0x10ffff; cp++) {
+      if (cp >= 0xd800 && cp <= 0xdfff) continue;
+      const char = String.fromCodePoint(cp);
+      if (listed.test(char) !== cf.test(char)) differ.push(cp.toString(16));
+    }
+    expect(differ).toEqual([]);
   });
 
   it("counts UTF-16 units, as the email contract and the database do", () => {
@@ -156,6 +186,15 @@ describe("filling a template (the worker and the preview)", () => {
     expect(filled.title.startsWith("Acme Bcc: x@evil.test W ")).toBe(true);
     expect(filled.body).toHaveLength(TEMPLATE_LIMITS.valueMax);
     expect(filled.body.endsWith("…")).toBe(true);
+  });
+
+  it("drops format characters from the names it fills in", () => {
+    const filled = fillNotificationTemplate(
+      { subject: "{{empresa}}: {{workflow}}", body: "x" },
+      { ...VALUES, companyName: "Ac\u200Bme", workflowName: "\u202ECambio\u{E0041}" },
+      "es-MX",
+    );
+    expect(filled.title).toBe("Ac me: Cambio");
   });
 
   it("names the request generically when the notice has none", () => {
