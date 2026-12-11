@@ -53,6 +53,7 @@ const pending: RequestView = {
   ccOnly: false,
   log: [entry(1, "submit", "Adjunto el comprobante")],
   actions: ["approve", "send_back", "reject", "delegate", "comment"],
+  change: null,
 };
 const approved: RequestView = { ...pending, status: "approved", role: null, log: [...pending.log, entry(2, "approve")], actions: [] };
 
@@ -239,5 +240,62 @@ describe("a request's page takes the action's answer into its own state (D59, PR
     expect(toastText()).toBe("");
     await act(async () => dialog().close());
     expect(toastText()).toContain(t.done.approve);
+  });
+});
+
+describe("«Cambio propuesto»: the EC change a request carries (D66, PR 5h)", () => {
+  const p = messages.ecPending;
+  const change = {
+    effectiveDate: "15 ene 2027",
+    rows: [
+      { column: "job_title", field: messages.fields.jobTitle, value: "Gerente" },
+      { column: "event_reason", field: messages.fields.reason, value: "Promoción" },
+    ],
+    status: "pending" as const,
+    outcome: p.status.pending,
+    labelsError: null,
+  };
+  const section = () => container.querySelector("section[aria-labelledby='request-change']");
+
+  it("shows the change, its date and what becomes of it, under its own heading; a request without one shows none", async () => {
+    await show({ ...pending, change });
+    expect(section()!.querySelector("h2")!.textContent).toBe(p.proposedTitle);
+    const pairs = [...section()!.querySelectorAll("dl > div")].map((d) => [d.querySelector("dt")!.textContent, d.querySelector("dd")!.textContent]);
+    expect(pairs).toEqual([
+      [p.effectiveDate, "15 ene 2027"],
+      [messages.fields.jobTitle, "Gerente"],
+      [messages.fields.reason, "Promoción"],
+    ]);
+    expect(section()!.textContent).toContain(p.status.pending);
+    await act(() => root.render(createElement(ToastProvider, null, createElement(RequestActions, { initial: pending }))));
+    expect(section()).toBeNull();
+  });
+
+  it("the approval's read-back brings it up to date: a change approved but not applied says why", async () => {
+    const outcome = p.notApplied(p.outcome.conflict);
+    actOnRequest.mockResolvedValue({
+      success: true,
+      data: { status: "approved", readBack: { view: "shown", request: { ...approved, change: { ...change, status: "not_applied", outcome } } } },
+    });
+    await show({ ...pending, change });
+    await submit("Aprobar");
+    expect(section()!.textContent).toContain(outcome);
+    expect(section()!.textContent).not.toContain(p.status.pending);
+  });
+
+  it("the approver is told, in the toast too, that a change approved was not applied", async () => {
+    actOnRequest.mockResolvedValue({
+      success: true,
+      data: { status: "approved", changeNotApplied: true, readBack: { view: "failed", viewError: `${t.detail.viewStale} Código: req-4` } },
+    });
+    await show({ ...pending, change });
+    await submit("Aprobar");
+    expect(toastText()).toContain(p.approvedNotApplied);
+    expect(toastText()).not.toContain(t.done.approve);
+  });
+
+  it("labels that could not be read say so, with the request id", async () => {
+    await show({ ...pending, change: { ...change, labelsError: "No se pudo cargar. Código: req-9" } });
+    expect(section()!.textContent).toContain("Código: req-9");
   });
 });

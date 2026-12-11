@@ -100,6 +100,21 @@ async function createFixture(f: Fixture) {
     "INSERT INTO public.event_reasons (tenant_id, code, name, event, workflow_code) VALUES ($1, 'R-RESPALDO', 'Respaldo', 'JOB_CHANGE', 'respaldo')",
     [f.tenantId],
   );
+  // D66 (PR 5h): a change that waits for approval, with its request: restored with its composite
+  // foreign keys to the request and the person, and its values. A person's own change (initiator and
+  // subject are User 1): the export test deletes User 0, and a request keeps its people (no cascade).
+  const request = await admin.query<{ id: string }>(
+    `INSERT INTO public.workflow_requests (tenant_id, definition_id, object_type, object_id, initiator_user_id, subject_user_id)
+     SELECT $1, d.id, 'ec_job_information', gen_random_uuid(), $2, $3 FROM public.workflow_definitions d
+     WHERE d.tenant_id = $1 AND d.code = 'respaldo' RETURNING id`,
+    [f.tenantId, f.userIds[1], f.userIds[1]],
+  );
+  await admin.query(
+    `INSERT INTO public.ec_pending_changes
+       (tenant_id, object_type, subject_user_id, initiator_user_id, workflow_request_id, start_date, data, fingerprint)
+     VALUES ($1, 'ec_job_information', $2, $3, $4, DATE '2027-01-01', '{"job_title":"Gerente","event_reason":"R-RESPALDO"}', md5(''))`,
+    [f.tenantId, f.userIds[1], f.userIds[1], request.rows[0].id],
+  );
 }
 
 /** Every row of every table an export covers, scoped to one tenant, sorted. */

@@ -154,7 +154,10 @@ export function TakeActionList({ groups, total, truncated }: TakeAction) {
           setError(result.error);
           return;
         }
-        settled.current = { focus: focusAfter(item.id, type), message: inbox.done[action] };
+        settled.current = {
+          focus: focusAfter(item.id, type),
+          message: result.data.changeNotApplied ? messages.ecPending.approvedNotApplied : inbox.done[action],
+        };
         setDone((before) => new Set(before).add(item.id));
         setOpen(null);
       } catch {

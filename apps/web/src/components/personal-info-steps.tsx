@@ -205,10 +205,12 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
         return;
       }
       if (result.success) {
-        setSaved(t.saved);
+        // D66 (PR 5h): a reason with a workflow sends the change for approval instead of writing it.
+        const msg = result.data.pending ? messages.ecPending.personalSent : t.saved;
+        setSaved(msg);
         // D59 (PR 7): the action renders the profile again no more; a full load shows the change, and the
         // message is said once it has loaded (fullReload), not torn down by the reload.
-        fullReload(t.saved);
+        fullReload(msg);
         return;
       }
       if ("fieldErrors" in result) {

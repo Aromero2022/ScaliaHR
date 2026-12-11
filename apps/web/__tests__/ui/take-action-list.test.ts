@@ -28,6 +28,7 @@ import { TAKE_ACTION_TITLE_ID } from "@/components/workflows/take-action-frame";
 import { ToastProvider } from "@/components/ui/toast";
 import { announceRequestActed } from "@/components/workflows/request-acted";
 import type { InboxRole, RequestReadBack } from "@/lib/workflows/inbox";
+import { messages } from "@/lib/i18n/es-MX";
 
 /** ⌘K's read back of a request, shown, with the person's role on it now. */
 const readBack = (id: string, role: InboxRole | null): RequestReadBack => ({
@@ -44,6 +45,7 @@ const readBack = (id: string, role: InboxRole | null): RequestReadBack => ({
     ccOnly: false,
     log: [],
     actions: [],
+    change: null,
   },
 });
 import type { TakeActionGroup, TakeActionItem } from "@/lib/workflows/take-action";
@@ -172,6 +174,16 @@ describe("«Tomar acción» grouped by request type (D59, PR 6b)", () => {
     expect(headings()).toEqual([1, 3, 4, 5, 6].map((n) => `Cambio de puesto, sobre Persona ${n}`));
     expect(document.activeElement?.id).toBe(`tomar-accion-${item(3).id}`);
     expect(toastText()).toContain("Aprobaste la solicitud.");
+  });
+
+  it("an approval whose change the database did not apply says so in its toast (D66, PR 5h)", async () => {
+    actFromHome.mockResolvedValue({ success: true, data: { status: "approved", changeNotApplied: true } });
+    await show([jobs(2)]);
+    await openGroup(/^Cambios de puesto/);
+    await open("Aprobar", 1);
+    await submit("");
+    expect(toastText()).toContain(messages.ecPending.approvedNotApplied);
+    expect(toastText()).not.toContain("Aprobaste la solicitud.");
   });
 
   it("the last request of a group takes the group away and sends the focus to the next group; the very last, to the card's heading", async () => {

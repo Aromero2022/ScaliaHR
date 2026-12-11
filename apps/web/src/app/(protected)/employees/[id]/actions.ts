@@ -25,6 +25,7 @@ import { configLabel, configurableFields } from "@/lib/mdf/config";
 import { loadPublishedConfigs } from "@/lib/mdf/config-read";
 import { requiredFieldsSchema } from "@/lib/mdf/config-schema";
 import { mdfFieldLabel } from "@/lib/mdf/labels";
+import { submitPendingChange, type DbRefusal } from "@/lib/ec/pending-change";
 
 // D46: guid, not uuid. The seed's ids (e0000000-…, 5c000000-…, aa100000-…) are
 // not RFC 4122, and z.uuid() refused them, so nothing could be saved on demo data.
@@ -100,29 +101,69 @@ async function refusedRequired(
   return { key: ecFormKey(element, code) ?? "", message: messages.mdfConfig.fieldRequired(configLabel(byObject[element], code, mdfFieldLabel(element, code))) };
 }
 
+/** Our own text for the person (a message of es-MX or safeError's), never a raw error. */
+type ReasonCheck =
+  | { kind: "fits"; workflowCode: string | null }
+  | { kind: "refused"; userMessage: string }
+  | { kind: "failed"; userMessage: string };
+const ReasonRow = z.object({ event: z.enum(EC_EVENTS).nullable(), workflow_code: z.string().nullable() }).strict().nullable();
+
 /**
  * D66 (PR 5c, decision 10): a form offers only the reasons of its events (job
  * change: JOB_CHANGE, PROMOTION, TRANSFER, DATA_CHANGE; pay: PAY_CHANGE,
  * PROMOTION, JOB_CHANGE, DATA_CHANGE; personal data: DATA_CHANGE), and the
  * action refuses any other, read under the caller's RLS: the database only
  * knows each table's events, which are more (HIRE, REHIRE, TERMINATION).
- * Null when the reason fits; `refused` when it does not (the field's text: a
- * code that is no reason, or a reason of another event); `failed` when it
- * could not be read (logged, with the request id; never shown as the field's).
- * Whether it is active and valid on the date is the database's check
- * (mdf.reference_not_valid, refusedReason).
+ * `fits` when the reason fits, with its workflow (D66 PR 5h: a reason with one
+ * sends the change for approval); `refused` when it does not (the field's
+ * text: a code that is no reason, or a reason of another event); `failed` when
+ * it could not be read (logged, with the request id; never shown as the
+ * field's). Whether it is active and valid on the date is the database's
+ * check (mdf.reference_not_valid, refusedReason).
  */
-/** Our own text for the person (a message of es-MX or safeError's), never a raw error. */
-type ReasonCheck = null | { kind: "refused"; userMessage: string } | { kind: "failed"; userMessage: string };
-const ReasonRow = z.object({ event: z.enum(EC_EVENTS).nullable() }).nullable();
-
 async function reasonRefusal(supabase: Awaited<ReturnType<typeof createClient>>, form: EventReasonForm, code: string): Promise<ReasonCheck> {
-  const { data, error } = await supabase.from("event_reasons").select("event").eq("code", code).maybeSingle();
+  const { data, error } = await supabase.from("event_reasons").select("event, workflow_code").eq("code", code).maybeSingle();
   if (error) return { kind: "failed", userMessage: await safeError(`ec.${form}.reason`, error) };
   const row = ReasonRow.safeParse(data);
   if (!row.success) return { kind: "failed", userMessage: await safeError(`ec.${form}.reason_shape`, row.error) };
   if (!row.data) return { kind: "refused", userMessage: messages.eventReasons.notCurrent };
-  return eventFitsForm(form, row.data.event) ? null : { kind: "refused", userMessage: messages.eventReasons.notForThisChange };
+  if (!eventFitsForm(form, row.data.event)) return { kind: "refused", userMessage: messages.eventReasons.notForThisChange };
+  return { kind: "fits", workflowCode: row.data.workflow_code };
+}
+
+/**
+ * D66 (PR 5h, decision 12): the change written now (a reason without a workflow, as before) or sent
+ * for approval (ec_pending_change_submit: kept until the request's final approval). `written.id` is
+ * the new record's, or the request's when it waits. A refusal of the write's checks comes back with the
+ * same fields on both paths (code, message, details, hint), so each action explains it once.
+ */
+type WriteOutcome =
+  | { ok: true; written: { id: string; pending: boolean } }
+  | { ok: false; refusal: DbRefusal | PostgrestRefusal }
+  | { ok: false; userMessage: string };
+type PostgrestRefusal = { code?: string; message?: string; details?: string | null; hint?: string | null };
+
+async function writeOrSubmit(
+  ctx: Exclude<Awaited<ReturnType<typeof getActorContext>>, string>,
+  change: { table: EcTable; userId: string; data: Record<string, unknown>; startDate: string; workflowCode: string | null; event: string },
+): Promise<WriteOutcome> {
+  if (change.workflowCode) {
+    const sent = await submitPendingChange({ table: change.table, userId: change.userId, data: change.data, startDate: change.startDate, event: change.event });
+    if (sent.kind === "sent") return { ok: true, written: { id: sent.requestId, pending: true } };
+    if (sent.kind === "refused") return { ok: false, refusal: sent.refusal };
+    return { ok: false, userMessage: sent.userMessage };
+  }
+  const { data, error } = await ctx.supabase.rpc("insert_effective_record", {
+    p_table: change.table,
+    p_user_id: change.userId,
+    p_data: change.data,
+    p_start: change.startDate,
+  });
+  // The reason was given a workflow after it was read: the database refuses the write and keeps
+  // nothing; the person sends the change again, and then it waits for approval.
+  if (error?.message === "ec_pending.approval_required") return { ok: false, userMessage: messages.ecPending.approvalRequired };
+  if (error) return { ok: false, refusal: error };
+  return { ok: true, written: { id: data as string, pending: false } };
 }
 
 // Typed by the bindings: a column bound in a migration (and generated) does not compile until it has its label here.
@@ -135,6 +176,9 @@ const PICKLIST_FIELD_LABEL: Record<EcPicklistField, string> = {
   currency: messages.fields.currency,
   payGroup: messages.fields.payGroup,
 };
+
+/** D66 (PR 5h): the record written, or, when the change waits for approval, its request. */
+export type EcWritten = { id: string; pending: boolean };
 
 type ActionResult<T = unknown> =
   | { success: true; data: T }
@@ -215,7 +259,7 @@ export type CurrentPay = { baseSalary: number; frequency: string; bonusTargetPct
 
 export type EcCurrentCodes = Partial<Record<"gender" | "maritalStatus" | "nationality" | "country" | "currency" | "payGroup", CurrentCode>>;
 
-const actionOptionsSchema = z.object({ employeeId: userIdSchema });
+const actionOptionsSchema = z.object({ employeeId: userIdSchema }).strict();
 
 /**
  * D45: the lists of the "Tomar Acción" dialog, read on the server under the
@@ -401,7 +445,7 @@ const jobChangeSchema = z.object({
   managerId: idSchema.nullable().optional(),
   locationId: idSchema.nullable().optional(),
   eventReason: picklistCode("Motivo requerido"),
-});
+}).strict();
 
 /**
  * PR 127: the record the change writes: the one in force on its start date with the change on top,
@@ -428,7 +472,7 @@ async function effectiveRecord<T extends EcTable>(
 // the page in full (components/action-modal.tsx).
 export async function createJobChange(
   input: z.input<typeof jobChangeSchema>
-): Promise<ActionResult<{ id: string }>> {
+): Promise<ActionResult<EcWritten>> {
   const limited = await limitWrite();
   if (limited) return { success: false, error: limited };
 
@@ -448,8 +492,8 @@ export async function createJobChange(
 
   const { userId, startDate, eventReason, jobTitle, ...optionalFields } = parsed.data;
   const reasonCheck = await reasonRefusal(ctx.supabase, "job", eventReason);
-  if (reasonCheck?.kind === "failed") return { success: false, error: reasonCheck.userMessage };
-  if (reasonCheck) return { success: false, error: reasonCheck.userMessage, field: "eventReason" };
+  if (reasonCheck.kind === "failed") return { success: false, error: reasonCheck.userMessage };
+  if (reasonCheck.kind === "refused") return { success: false, error: reasonCheck.userMessage, field: "eventReason" };
 
   const record = await effectiveRecord(ctx, "ec_job_information", userId, startDate, {
     job_title: jobTitle,
@@ -465,14 +509,18 @@ export async function createJobChange(
   // The text names the field; the dialog says it in its alert (the browser's «required» asks first).
   if (jobRequired.issues[0]) return { success: false, error: jobRequired.issues[0].message };
 
-  const { data, error } = await ctx.supabase.rpc("insert_effective_record", {
-    p_table: "ec_job_information",
-    p_user_id: userId,
-    p_data: record.data,
-    p_start: startDate,
+  const written = await writeOrSubmit(ctx, {
+    table: "ec_job_information",
+    userId,
+    data: record.data,
+    startDate,
+    workflowCode: reasonCheck.workflowCode,
+    event: "ec.job_change",
   });
 
-  if (error) {
+  if (!written.ok) {
+    if ("userMessage" in written) return { success: false, error: written.userMessage };
+    const error = written.refusal;
     const refused = refusedColumns("ec_job_information", error);
     if (refused) return { success: false, error: fieldsNotPermittedMessage("ec_job_information", refused) };
     if (startsBeforeARecord(error)) return { success: false, error: messages.ecFields.startsBeforeARecord };
@@ -486,16 +534,19 @@ export async function createJobChange(
     return { success: false, error: await safeError("ec.job_change", error) };
   }
 
-  await writeAuditLog({
-    tenantId: ctx.tenantId,
-    actorId: ctx.actorId,
-    action: "ec.job_change",
-    entity: "ec_job_information",
-    entityId: data as string,
-    diff: { userId, startDate, jobTitle, ...optionalFields, eventReason },
-  });
+  // A change that waits was audited by the database, in its transaction (EC_PENDING_CHANGE_SUBMITTED).
+  if (!written.written.pending) {
+    await writeAuditLog({
+      tenantId: ctx.tenantId,
+      actorId: ctx.actorId,
+      action: "ec.job_change",
+      entity: "ec_job_information",
+      entityId: written.written.id,
+      diff: { userId, startDate, jobTitle, ...optionalFields, eventReason },
+    });
+  }
 
-  return { success: true, data: { id: data as string } };
+  return { success: true, data: written.written };
 }
 
 // ─── Compensation Change ───────────────────────────────────────────
@@ -510,11 +561,11 @@ const compensationSchema = z.object({
   bonusTargetPct: z.number().min(0).max(100).nullable().optional(),
   payGroup: picklistCode().nullable().optional(),
   eventReason: picklistCode("Motivo requerido"),
-});
+}).strict();
 
 export async function createCompensationChange(
   input: z.input<typeof compensationSchema>
-): Promise<ActionResult<{ id: string }>> {
+): Promise<ActionResult<EcWritten>> {
   const limited = await limitWrite();
   if (limited) return { success: false, error: limited };
 
@@ -534,8 +585,8 @@ export async function createCompensationChange(
 
   const { userId, startDate, baseSalary, currency, payFrequency, bonusTargetPct, payGroup, eventReason } = parsed.data;
   const reasonCheck = await reasonRefusal(ctx.supabase, "compensation", eventReason);
-  if (reasonCheck?.kind === "failed") return { success: false, error: reasonCheck.userMessage };
-  if (reasonCheck) return { success: false, error: reasonCheck.userMessage, field: "eventReason" };
+  if (reasonCheck.kind === "failed") return { success: false, error: reasonCheck.userMessage };
+  if (reasonCheck.kind === "refused") return { success: false, error: reasonCheck.userMessage, field: "eventReason" };
 
   const record = await effectiveRecord(ctx, "ec_compensation", userId, startDate, {
     base_salary: baseSalary,
@@ -549,14 +600,18 @@ export async function createCompensationChange(
   if ("failed" in payRequired) return { success: false, error: payRequired.failed };
   if (payRequired.issues[0]) return { success: false, error: payRequired.issues[0].message };
 
-  const { data, error } = await ctx.supabase.rpc("insert_effective_record", {
-    p_table: "ec_compensation",
-    p_user_id: userId,
-    p_data: record.data,
-    p_start: startDate,
+  const written = await writeOrSubmit(ctx, {
+    table: "ec_compensation",
+    userId,
+    data: record.data,
+    startDate,
+    workflowCode: reasonCheck.workflowCode,
+    event: "ec.comp_change",
   });
 
-  if (error) {
+  if (!written.ok) {
+    if ("userMessage" in written) return { success: false, error: written.userMessage };
+    const error = written.refusal;
     const refused = refusedColumns("ec_compensation", error);
     if (refused) return { success: false, error: fieldsNotPermittedMessage("ec_compensation", refused) };
     if (startsBeforeARecord(error)) return { success: false, error: messages.ecFields.startsBeforeARecord };
@@ -569,16 +624,18 @@ export async function createCompensationChange(
     return { success: false, error: await safeError("ec.comp_change", error) };
   }
 
-  await writeAuditLog({
-    tenantId: ctx.tenantId,
-    actorId: ctx.actorId,
-    action: "ec.comp_change",
-    entity: "ec_compensation",
-    entityId: data as string,
-    diff: { userId, startDate, baseSalary, currency, payFrequency, bonusTargetPct, payGroup, eventReason },
-  });
+  if (!written.written.pending) {
+    await writeAuditLog({
+      tenantId: ctx.tenantId,
+      actorId: ctx.actorId,
+      action: "ec.comp_change",
+      entity: "ec_compensation",
+      entityId: written.written.id,
+      diff: { userId, startDate, baseSalary, currency, payFrequency, bonusTargetPct, payGroup, eventReason },
+    });
+  }
 
-  return { success: true, data: { id: data as string } };
+  return { success: true, data: written.written };
 }
 
 // ─── Personal Information Change ───────────────────────────────────
@@ -611,11 +668,11 @@ const personalInfoSchema = z.object({
   emergencyContactName: z.string().nullable().optional(),
   emergencyContactPhone: z.string().nullable().optional(),
   eventReason: picklistCode("Motivo requerido"),
-});
+}).strict();
 
 /** 9c PR 6d: a failed validation also says which fields failed, so the form can show them. */
 export type PersonalInfoResult =
-  | ActionResult<{ id: string }>
+  | ActionResult<EcWritten>
   | { success: false; error: string; fieldErrors: PersonalInfoFieldErrors };
 
 export async function createPersonalInfoChange(
@@ -645,8 +702,8 @@ export async function createPersonalInfoChange(
 
   const { userId, startDate, eventReason, ...fields } = parsed.data;
   const reasonCheck = await reasonRefusal(ctx.supabase, "personal", eventReason);
-  if (reasonCheck?.kind === "failed") return { success: false, error: reasonCheck.userMessage };
-  if (reasonCheck) return { success: false, error: personalForm.fixFields, fieldErrors: { eventReason: reasonCheck.userMessage } };
+  if (reasonCheck.kind === "failed") return { success: false, error: reasonCheck.userMessage };
+  if (reasonCheck.kind === "refused") return { success: false, error: personalForm.fixFields, fieldErrors: { eventReason: reasonCheck.userMessage } };
 
   const changes: Partial<Record<EcColumn<"ec_personal_information">, string | null | undefined>> = {
     first_name: fields.firstName,
@@ -691,14 +748,18 @@ export async function createPersonalInfoChange(
     return { success: false, error: personalForm.fixFields, fieldErrors };
   }
 
-  const { data, error } = await ctx.supabase.rpc("insert_effective_record", {
-    p_table: "ec_personal_information",
-    p_user_id: userId,
-    p_data: record.data,
-    p_start: startDate,
+  const written = await writeOrSubmit(ctx, {
+    table: "ec_personal_information",
+    userId,
+    data: record.data,
+    startDate,
+    workflowCode: reasonCheck.workflowCode,
+    event: "ec.personal_change",
   });
 
-  if (error) {
+  if (!written.ok) {
+    if ("userMessage" in written) return { success: false, error: written.userMessage };
+    const error = written.refusal;
     const refused = refusedColumns("ec_personal_information", error);
     if (refused) return { success: false, error: fieldsNotPermittedMessage("ec_personal_information", refused) };
     if (startsBeforeARecord(error)) return { success: false, error: messages.ecFields.startsBeforeARecord };
@@ -716,14 +777,16 @@ export async function createPersonalInfoChange(
     return { success: false, error: await safeError("ec.personal_change", error) };
   }
 
-  await writeAuditLog({
-    tenantId: ctx.tenantId,
-    actorId: ctx.actorId,
-    action: "ec.personal_change",
-    entity: "ec_personal_information",
-    entityId: data as string,
-    diff: { userId, startDate, ...fields, eventReason },
-  });
+  if (!written.written.pending) {
+    await writeAuditLog({
+      tenantId: ctx.tenantId,
+      actorId: ctx.actorId,
+      action: "ec.personal_change",
+      entity: "ec_personal_information",
+      entityId: written.written.id,
+      diff: { userId, startDate, ...fields, eventReason },
+    });
+  }
 
-  return { success: true, data: { id: data as string } };
+  return { success: true, data: written.written };
 }

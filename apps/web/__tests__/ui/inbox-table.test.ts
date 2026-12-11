@@ -44,6 +44,7 @@ const view = (n: number, overrides: Partial<RequestView>): RequestView => ({
   ccOnly: false,
   log: [],
   actions: [],
+  change: null,
   ...overrides,
 });
 

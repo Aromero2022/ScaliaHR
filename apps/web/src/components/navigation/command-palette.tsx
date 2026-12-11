@@ -85,8 +85,9 @@ export function CommandPalette({ items, tools = [], people }: { items: ShellNavI
   // The action runs here, where the Dialog's `busy` is decided; its body reports an error.
   const [acting, startAction] = useTransition();
   const inFlight = useRef(false);
-  const [succeeded, setSucceeded] = useState<PaletteAction | null>(null);
-  const [announce, setAnnounce] = useState<PaletteAction | null>(null);
+  // What the action that succeeded says, kept until the dialog closes and then its toast says it.
+  const [succeeded, setSucceeded] = useState<string | null>(null);
+  const [announce, setAnnounce] = useState<string | null>(null);
 
   useEffect(() => {
     if (/Mac|iPhone|iPad/.test(navigator.platform)) setShortcut("⌘ K");
@@ -116,7 +117,7 @@ export function CommandPalette({ items, tools = [], people }: { items: ShellNavI
   useEffect(() => {
     if (!announce || open) return;
     setAnnounce(null);
-    toast.success(inbox.done[announce]);
+    toast.success(announce);
     const focused = document.activeElement;
     if (!focused || focused === document.body || !focused.isConnected) document.getElementById("contenido")?.focus();
   }, [announce, open, toast]);
@@ -131,7 +132,7 @@ export function CommandPalette({ items, tools = [], people }: { items: ShellNavI
         if (result.success) {
           // The page under the palette may show this request (its page, the inbox's list, the Home's card).
           announceRequestActed({ requestId: input.requestId, action, status: result.data.status, readBack: result.data.readBack });
-          setSucceeded(action);
+          setSucceeded(result.data.changeNotApplied ? messages.ecPending.approvedNotApplied : inbox.done[action]);
         } else onError(result.error);
       } catch {
         // The call itself failed (no answer from the server): the view says so and reads the list again.

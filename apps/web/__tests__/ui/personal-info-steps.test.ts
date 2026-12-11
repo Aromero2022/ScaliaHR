@@ -148,7 +148,7 @@ describe("PersonalInfoSteps (9c PR 6d)", () => {
   });
 
   it("sends nothing more after a save", async () => {
-    mockSave.mockResolvedValue({ success: true, data: { id: "rec-1" } });
+    mockSave.mockResolvedValue({ success: true, data: { id: "rec-1", pending: false } });
     await renderSteps();
     await submit();
     await submit();
@@ -171,7 +171,7 @@ describe("PersonalInfoSteps (9c PR 6d)", () => {
   });
 
   it("a successful save shows the saved message and loads the profile in full at once, leaving it to be said after the load", async () => {
-    mockSave.mockResolvedValue({ success: true, data: { id: "rec-1" } });
+    mockSave.mockResolvedValue({ success: true, data: { id: "rec-1", pending: false } });
     await renderSteps();
     await submit();
     await submit();
@@ -181,6 +181,17 @@ describe("PersonalInfoSteps (9c PR 6d)", () => {
     // D59 (PR 7): no timer to outlive the dialog; the notice goes with the reload (fullReload, ReloadNotice).
     expect(mockReload).toHaveBeenCalledTimes(1);
     expect(mockReload).toHaveBeenCalledWith(t.saved);
+  });
+
+  it("a change sent for approval says so, not that it was saved (D66, PR 5h)", async () => {
+    mockSave.mockResolvedValue({ success: true, data: { id: "req-1", pending: true } });
+    await renderSteps();
+    await submit();
+    await submit();
+    select("eventReason").value = "DATA_CHANGE";
+    await submit();
+    expect(container.querySelector('[role="status"]')!.textContent).toBe(messages.ecPending.personalSent);
+    expect(mockReload).toHaveBeenCalledWith(messages.ecPending.personalSent);
   });
 });
 
@@ -208,7 +219,7 @@ describe("the tenant's published configuration (D66, PR 5e)", () => {
   const labelText = (name: string) => container.querySelector(`label[for='${input(name).id}']`)?.textContent ?? "";
 
   it("shows a field the platform hides once the tenant makes it visible and required, with its label; a hidden one is neither shown nor sent", async () => {
-    mockSave.mockResolvedValue({ success: true, data: { id: "p1" } });
+    mockSave.mockResolvedValue({ success: true, data: { id: "p1", pending: false } });
     const config = configured({ tax_id: { visible: true, required: true, labelEs: "RFC del empleado" }, city: { visible: false } });
     await renderSteps({ firstName: "Ana", lastName: "López", city: "Puebla" }, PICKLISTS, config);
     // Hidden by the platform and not configured: not in the form.

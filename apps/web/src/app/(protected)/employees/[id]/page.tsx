@@ -11,7 +11,8 @@ import ActionMenu from "./action-menu";
 import { enumLabel, messages } from "@/lib/i18n/es-MX";
 import { calendarDateIn, formatDateOnly } from "@/lib/format/dates";
 import { getTenantTimeZone } from "@/lib/tenant/get-tenant-time-zone";
-import { Badge } from "@/components/ui/badge";
+import Link from "next/link";
+import { Badge, BADGE_TONES } from "@/components/ui/badge";
 import { LoadError, PageLoadError } from "@/components/ui/load-error";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { safeError } from "@/lib/errors/safe-error";
@@ -21,6 +22,7 @@ import { getPicklistLabeler } from "@/lib/picklists/read";
 import { getEventReasonLabeler } from "@/lib/event-reasons/read";
 import { EC_PICKLIST_CODES, nationalityLabel } from "@/lib/picklists/form";
 import { picklistOf, type BoundColumn, type BoundTable } from "@/lib/picklists/bindings";
+import { loadPendingBlocks, type PendingBlock } from "@/lib/ec/pending-change";
 
 const t = messages.employeeDetail;
 const fields = messages.fields;
@@ -104,6 +106,7 @@ export default async function EmployeeDetailPage({
     { data: compHistory, error: compHistoryError },
     picklists,
     reasons,
+    pending,
   ] = await Promise.all([
     supabase
       .from("ec_personal_information")
@@ -142,6 +145,8 @@ export default async function EmployeeDetailPage({
     getPicklistLabeler(EC_PICKLIST_CODES),
     // D66 (PR 5c): the reasons' labels (object «Motivo del evento»), whatever their status.
     getEventReasonLabeler(),
+    // D66 (PR 5h): the blocks with a change that waits for approval, as the database lets the caller see them.
+    loadPendingBlocks(targetId),
   ]);
 
   // A stored code shows its label whatever its status; an unknown code (or one the read could not label) as it is.
@@ -260,11 +265,13 @@ export default async function EmployeeDetailPage({
       {/* D45: the labels could not be read; the fields show their stored codes. */}
       {picklists.error && <LoadError message={picklists.error} />}
       {reasons.error && <LoadError message={reasons.error} />}
+      {pending.error && <LoadError message={pending.error} />}
 
       <section className="rounded-xl border border-line bg-surface p-6">
         <h2 className="mb-4 text-lg font-semibold text-fg">
           {t.personalInformation}
         </h2>
+        <PendingNotice block={pending.blocks.get("ec_personal_information")} />
         {personalError ? (
           <LoadError message={personalError} />
         ) : personalCurrent ? (
@@ -325,6 +332,7 @@ export default async function EmployeeDetailPage({
         <h2 className="mb-4 text-lg font-semibold text-fg">
           {t.jobInformation}
         </h2>
+        <PendingNotice block={pending.blocks.get("ec_job_information")} />
         {jobError ? (
           <LoadError message={jobError} />
         ) : jobCurrent ? (
@@ -365,6 +373,7 @@ export default async function EmployeeDetailPage({
           <h2 className="mb-4 text-lg font-semibold text-fg">
             {t.compensation}
           </h2>
+          <PendingNotice block={pending.blocks.get("ec_compensation")} />
           {compError ? (
             <LoadError message={compError} />
           ) : compCurrent ? (
@@ -411,5 +420,29 @@ function Field({ label, value }: { label: string; value: string }) {
       </dt>
       <dd className="mt-1 text-sm wrap-anywhere text-fg">{value}</dd>
     </div>
+  );
+}
+
+/**
+ * D66 (PR 5h): «Pendiente de aprobación» on a block with a change that waits, as SuccessFactors
+ * shows it: its effective date, never its values, and the link to its request only for the
+ * request's participants (the database decides both).
+ */
+function PendingNotice({ block }: { block: PendingBlock | undefined }) {
+  if (!block) return null;
+  const p = messages.ecPending;
+  return (
+    <p className="-mt-2 mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-fg-muted">
+      <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${BADGE_TONES.warning.className}`}>{p.badge}</span>
+      <span>{p.effectiveOn(block.effectiveDate)}</span>
+      {block.requestId && (
+        <Link
+          href={`/inbox/${block.requestId}`}
+          className="inline-flex min-h-11 items-center font-medium text-accent-fg underline underline-offset-4"
+        >
+          {p.viewRequest}
+        </Link>
+      )}
+    </p>
   );
 }

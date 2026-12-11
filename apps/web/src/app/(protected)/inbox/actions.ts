@@ -13,6 +13,7 @@ import { TAKE_ACTION_ACTIONS, groupTakeAction, type TakeAction } from "@/lib/wor
 import {
   actOnWorkflow,
   WORKFLOW_ACTIONS,
+  type WorkflowActed,
   type WorkflowRequestStatus,
   type WorkflowResult,
 } from "@/lib/workflows/engine";
@@ -40,6 +41,8 @@ const ActedOn = z.object({ requestId: z.guid() });
 /** What an action from the inbox or ⌘K answers: the engine's status, and the request as it is now, to show it. */
 export interface ActedRequest {
   status: WorkflowRequestStatus;
+  /** D66 (PR 5h): the final approval did not apply the request's change (the read-back says why). */
+  changeNotApplied?: true;
   /** Read again with the session's client (RLS), in the tenant's zone. */
   readBack: RequestReadBack;
 }
@@ -51,7 +54,7 @@ export async function actOnRequest(action: unknown, input: unknown): Promise<Wor
   if (!which.success) return { success: false, error: messages.workflowErrors.invalidInput };
   const result = await actOnWorkflow(which.data, input);
   if (!result.success) return result;
-  return { success: true, data: { status: result.data.status, readBack: await actedView(input) } };
+  return { success: true, data: { ...result.data, readBack: await actedView(input) } };
 }
 
 /**
@@ -151,7 +154,7 @@ export async function listMyTakeAction(): Promise<WorkflowResult<TakeAction>> {
 export async function actFromHome(
   action: unknown,
   input: unknown,
-): Promise<WorkflowResult<{ status: WorkflowRequestStatus }>> {
+): Promise<WorkflowResult<WorkflowActed>> {
   const limited = await limitWrite();
   if (limited) return { success: false, error: limited };
   const which = homeActionName.safeParse(action);

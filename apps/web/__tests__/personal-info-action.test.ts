@@ -62,7 +62,7 @@ const EC_TABLES = new Set(["ec_job_information", "ec_compensation", "ec_personal
 beforeEach(() => {
   vi.clearAllMocks();
   mockGetUser.mockResolvedValue({ data: { user: { id: "auth-1" } } });
-  reasonRead = single({ event: "DATA_CHANGE" });
+  reasonRead = single({ event: "DATA_CHANGE", workflow_code: null });
   recordInForce = null;
   mockFrom.mockImplementation((table: string) =>
     table === "event_reasons"
@@ -115,7 +115,7 @@ describe("createPersonalInfoChange validates the whole object (9c PR 6d)", () =>
 
   it("saves a valid object with one RPC", async () => {
     const result = await createPersonalInfoChange(valid);
-    expect(result).toEqual({ success: true, data: { id: "rec-1" } });
+    expect(result).toEqual({ success: true, data: { id: "rec-1", pending: false } });
     expect(mockRpc).toHaveBeenCalledTimes(1);
     expect(mockRpc).toHaveBeenCalledWith("insert_effective_record", expect.objectContaining({ p_table: "ec_personal_information", p_user_id: USER_ID }));
   });
@@ -162,15 +162,15 @@ describe("each form takes the reasons of its events only (D66, PR 5c, decision 1
   const pay = () => createCompensationChange({ userId: USER_ID, startDate: "2026-11-27", baseSalary: 1000, currency: "MXN", eventReason: "TRANSFER" });
 
   it("a job change with a pay reason, and a pay change with a transfer reason, are refused before the RPC", async () => {
-    reasonRead = single({ event: "PAY_CHANGE" });
+    reasonRead = single({ event: "PAY_CHANGE", workflow_code: null });
     expect(await job()).toEqual({ success: false, error: messages.eventReasons.notForThisChange, field: "eventReason" });
-    reasonRead = single({ event: "TRANSFER" });
+    reasonRead = single({ event: "TRANSFER", workflow_code: null });
     expect(await pay()).toEqual({ success: false, error: messages.eventReasons.notForThisChange, field: "eventReason" });
     expect(mockRpc).not.toHaveBeenCalled();
   });
 
   it("personal data takes DATA_CHANGE only; another event goes back to the reason's field", async () => {
-    reasonRead = single({ event: "PROMOTION" });
+    reasonRead = single({ event: "PROMOTION", workflow_code: null });
     expect(await createPersonalInfoChange(valid)).toEqual({
       success: false,
       error: t.fixFields,
@@ -180,7 +180,7 @@ describe("each form takes the reasons of its events only (D66, PR 5c, decision 1
   });
 
   it("a reason without an event (legacy) and a code that is no reason are refused", async () => {
-    reasonRead = single({ event: null });
+    reasonRead = single({ event: null, workflow_code: null });
     expect(await job()).toEqual({ success: false, error: messages.eventReasons.notForThisChange, field: "eventReason" });
     reasonRead = single(null);
     expect(await job()).toEqual({ success: false, error: messages.eventReasons.notCurrent, field: "eventReason" });
@@ -199,7 +199,7 @@ describe("each form takes the reasons of its events only (D66, PR 5c, decision 1
   });
 
   it("the database's refusals read as the reason's: another event (ec.event_not_allowed), not active or valid (mdf.reference_not_valid)", async () => {
-    reasonRead = single({ event: "JOB_CHANGE" });
+    reasonRead = single({ event: "JOB_CHANGE", workflow_code: null });
     mockRpc.mockResolvedValueOnce({ data: null, error: { code: "23514", message: "ec.event_not_allowed", details: "event_reason", hint: "PAY_CHANGE" } });
     expect(await job()).toEqual({ success: false, error: messages.eventReasons.notForThisChange, field: "eventReason" });
     mockRpc.mockResolvedValueOnce({ data: null, error: { code: "23514", message: "mdf.reference_not_valid", details: "event_reason", hint: "event_reason" } });
@@ -230,7 +230,7 @@ describe("a change starts from the record in force on its date (#127)", () => {
   it("a change of title only keeps the manager and every other field, never the old reason or dates", async () => {
     recordInForce = JOB_IN_FORCE;
     const result = await createJobChange({ userId: USER_ID, startDate: "2026-11-27", jobTitle: "Analista Sr", eventReason: "PROMOTION" });
-    expect(result).toEqual({ success: true, data: { id: "rec-1" } });
+    expect(result).toEqual({ success: true, data: { id: "rec-1", pending: false } });
     expect(sent()).toEqual({
       job_title: "Analista Sr",
       position_id: JOB_IN_FORCE.position_id,
@@ -290,7 +290,7 @@ describe("a change starts from the record in force on its date (#127)", () => {
 
   it("pay keeps its pay group, bonus and frequency when only the salary changes", async () => {
     recordInForce = { id: "c-1", currency: "MXN", base_salary: 1000, frequency: "biweekly", bonus_target: 10, pay_group: "PG1", event_reason: "HIRE" };
-    reasonRead = single({ event: "PAY_CHANGE" });
+    reasonRead = single({ event: "PAY_CHANGE", workflow_code: null });
     await createCompensationChange({ userId: USER_ID, startDate: "2026-11-27", baseSalary: 2000, currency: "MXN", eventReason: "PAY_CHANGE" });
     expect(sent()).toEqual({ base_salary: 2000, currency: "MXN", frequency: "biweekly", bonus_target: 10, pay_group: "PG1", event_reason: "PAY_CHANGE" });
   });

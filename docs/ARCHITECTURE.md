@@ -13777,6 +13777,411 @@ hydration test (`shell-hydration.test.ts`) is unchanged.
   framework object with records, CSV or «Gestionar datos»; they have
   their own screen, as D59's workflows do.
 
+### Implementation (Phase 11 PR 5h, 2026-12-11)
+
+PR 5h builds decision 12: the change that waits for approval (pending
+data, as in SuccessFactors). PR 5f gave the event reason its workflow
+(`event_reasons.workflow_code`), but nothing read it. Now a change of
+Job Information, Compensation or Personal Information whose reason has a
+workflow is not written: it is kept, a request is started on that
+workflow, and it is written on the request's final approval, in the
+transaction that closes the request. A reason without a workflow writes
+at once, as before.
+
+**Migration** `20261221000100_d66_ec_pending_changes.sql` (passes
+`supabase db reset`):
+
+- `ec_write_effective_record(tenant, actor, table, user, data, start)`:
+  `insert_effective_record`'s body (#127's field inheritance, the
+  `later_record` refusal, the lock per person and table, the
+  permissions over the person and per field, the published
+  configuration's required fields, picklist codes, references and the
+  reason's event), with the tenant and the actor as arguments, so a
+  change can be written for the person who sent it, not for whoever
+  approves it (D59: the apply is authorized by the request's state, not
+  by the approver's role). SECURITY DEFINER with an empty `search_path`,
+  executed by no role but its owner. `insert_effective_record()` keeps its signature
+  and grants, calls it with the session's tenant and user, and now
+  refuses a reason with a workflow (`ec_pending.approval_required`):
+  the Data API reaches it too. A trigger on the three EC tables
+  (`ec_effective_record_approval_guard`, SECURITY INVOKER) refuses the
+  same on a direct INSERT or UPDATE by an app role (`anon`,
+  `authenticated`, `prisma_app`, `service_role`), and a change in place
+  of a record whose reason has one (its values, or its reason dropped or
+  replaced by one without a workflow): the approval is not skipped
+  through D63's table grants either. Approval goes by the reason, as in
+  SuccessFactors: a correction in place of a record whose reason has no
+  workflow is written at once, as D63's policies let it, and a change
+  that waits on that person and table becomes a conflict.
+- `ec_pending_changes`: the change (`object_type`, the person, the
+  initiator, the request, the start date), the fields it changes and its
+  reason (`data`: the record in force on its start date with the change
+  on top, as #127 builds it, minus what is equal), a fingerprint of the
+  person's records in that table when it was sent, and its outcome
+  (`status` pending, applied, not_applied, rejected or cancelled;
+  `outcome_reason` and `outcome_detail` for not_applied;
+  `applied_record_id`; `decided_at`), with CHECKs that keep them
+  consistent and one change per request. Composite foreign keys by
+  tenant to the person, the initiator and the request; the tenant's
+  cascades, as every tenant table's. ENABLE + FORCE RLS; RESTRICTIVE
+  policies refuse every INSERT, UPDATE and DELETE (`WITH CHECK (false)`
+  and `USING (false)`) to every role the policies answer to: only the
+  functions below write it, as its owner, and a change is closed, never
+  removed. SELECT by column, to `prisma_app` (and `service_role`, the
+  platform, as on every tenant table): every column but `data` and
+  `fingerprint`. The policy lets `prisma_app` read its tenant's rows as
+  a participant of the request (initiator, approver or contributor, D59;
+  not a CC), or, for a change that waits, as a reader of the block it
+  changes (D47's read keys over the person: `ec.view_compensation` for
+  pay, `ec.view_team_profiles` or `ec.manage_employees` for job and
+  personal data), the person aside (D59: the subject does not read a
+  request about them). `authenticated` and `anon` read nothing. 5a's
+  test of `information_schema` gets no new exception.
+- `ec_pending_change_submit(table, user, data, start)`: SECURITY
+  DEFINER with an empty `search_path`, executed only by `prisma_app`.
+  It asks AAL2 (`requesting_aal2()`), reads the reason's workflow itself
+  (the caller does not name it; none is `ec_pending.no_workflow`), and
+  refuses a workflow of another object (`ec_pending.workflow_mismatch`:
+  5f's pending observation). It locks the person's open request in the
+  table and then the person and table, in the order the final approval
+  takes them, and checks the change exactly as the write would: a dry
+  run of `ec_write_effective_record`, rolled back. A refusal comes back
+  as a value with its SQLSTATE, message, DETAIL and HINT (Prisma drops
+  DETAIL from a raised error), so the action explains it as it explains
+  the immediate path's. Then it starts the request (`workflow_start`:
+  one open request per person and table, `workflow.already_open`; the
+  engine never names the initiator, so a route whose only approver is
+  the initiator is `workflow.no_assignee` and nothing is kept), keeps the
+  change and writes `EC_PENDING_CHANGE_SUBMITTED` (the fields it
+  changes, never their values), in one transaction.
+- `ec_pending_change_settle()`, an AFTER UPDATE OF status trigger on
+  `workflow_requests`, acts in the transaction that closes an open
+  request. Rejected (by an approver) or cancelled (the initiator's withdrawal): the change
+  is closed as such, nothing is written, and `EC_PENDING_CHANGE_REJECTED`
+  or `_CANCELLED` is audited. Approved (`workflow_approve` sets it only
+  after the last step): under the lock per person and table, the change
+  is checked again and written by `ec_write_effective_record` for its
+  initiator. It is not applied, with its reason, when the person was
+  deleted or anonymized (`subject_unavailable`), when the person's
+  records in that table changed since it was sent (`conflict`: the later
+  change stays), when the initiator is no longer active
+  (`initiator_unavailable`), or when the write refuses it now: the
+  initiator's permission over the person (`not_authorized`) or over a
+  field (`fields_not_permitted`, with the fields), a field the published
+  configuration now requires (`field_required`, with the fields), a
+  reason no longer valid (`reason_not_valid`), a code no longer offered
+  (`code_not_offered`), a reference no longer active
+  (`reference_not_valid`), a record that starts later (`later_record`)
+  or any other error of the data (class 22) or of a constraint (class 23)
+  the records or the configuration raise now (`invalid`); the audit entry
+  keeps the SQLSTATE of a write that raised, never its message. Any other
+  error (a fault of the code, a lock, a serialization failure) undoes the
+  approval. Either way the request closes as
+  approved (its approvers did approve) and the change keeps its reason.
+  `EC_PENDING_CHANGE_APPLIED` (with the record), `_CONFLICT` and
+  `_NOT_APPLIED` (with the reason) are audited in the same transaction:
+  a failed audit entry undoes the approval, and the request waits at its
+  step. A request without a change (D59's tests and e2e start some)
+  closes as before.
+- `ec_pending_blocks(person)` and `ec_pending_change_values(request)`:
+  SECURITY DEFINER with an empty `search_path`, executed only by
+  `prisma_app`, filtered by the session's tenant. The first gives the
+  employee file the blocks with a change that waits and their start
+  date, to whoever the policy lets read them, and the request only to
+  its participants, only while the request is open. The second gives a
+  request's participants its change with its values and the names of the
+  records it points to (position, department, job classification,
+  location and manager, matched as text, so a malformed id is no
+  22P02), its status and its outcome.
+- Delegates (D59's open point): a trigger on
+  `workflow_request_assignees` refuses to delegate a step of a request
+  with a change that waits to someone who may not read the block it
+  changes (`workflow.invalid_delegate`).
+- ARCO (D10): anonymizing a person empties the values of their changes
+  (`data = '{}'`); a change of an anonymized or deleted person is never
+  applied.
+- Prisma follows with `npm run db:sync` (the auth schema's drift kept
+  out, as before).
+
+**App:**
+
+- The three Server Actions of the employee file (`createJobChange`,
+  `createCompensationChange` and `createPersonalInfoChange`) keep their
+  `limitWrite()`, zod `.strict()`, AAL2, `can()` and `safeError()` with
+  request id. The reason's check (`reasonRefusal`) also reads its
+  `workflow_code`; with one, the action sends the change through
+  `ec_pending_change_submit` (`submitPendingChange`,
+  `src/lib/ec/pending-change.ts`) with the record it built on the
+  server, writes nothing and no audit entry of its own (the database
+  wrote `EC_PENDING_CHANGE_SUBMITTED` in the submit's transaction), and
+  answers `{ id: <request>, pending: true }`. Without one it calls
+  `insert_effective_record` and writes its audit entry, as before; a
+  reason given a workflow after the action read it is refused by the
+  database and the person is told to send it again. A refusal at submit
+  is explained by the same mappers as the immediate path's (fields,
+  later record, reason, picklist code, required field, reference); an
+  engine's refusal (`workflow.already_open`, `workflow.no_assignee`) and
+  the submit's own (`ec_pending.*`) have their texts in es-MX.
+- The dialogs say «Cambio de puesto enviado a aprobación» (and the pay
+  and personal data's) instead of «registrado», after the full reload.
+- The employee file reads `ec_pending_blocks()` (`loadPendingBlocks`)
+  with the page's other reads; a failed read is the error with its
+  request id (D45), never «nothing waits». Under each block's heading
+  (Personal Information, Job Information, Compensation, the last one
+  only to whoever reads pay) a block with a change that waits shows the
+  warning badge «Pendiente de aprobación», «Fecha efectiva del cambio:
+  …» and, to the request's participants, «Ver solicitud». The values in
+  force stay; the proposed values are not on the file, for anyone.
+- The request's page (`loadRequest`) reads `ec_pending_change_values()`
+  for a request of an EC object type: «Cambio propuesto» lists the
+  effective date and the fields it changes in the forms' order, with
+  their labels (the picklists', the reason's, the records' names, the
+  pay frequency, the bonus as a percentage, the salary in es-MX, dates
+  as the forms show them), the reason last, and the change's state:
+  «Se aplicará cuando se apruebe el último paso», applied, rejected,
+  withdrawn, or «La solicitud se aprobó, pero el cambio no se aplicó:
+  …» with the reason and the fields it names. The approver reads it
+  before acting; after an action the page's read-back shows the
+  outcome.
+
+**Transport (D58):** not carried. These are data, not configuration.
+
+**Tests against the local database:** `ec-pending-changes.test.ts` (
+the table's contract, its privileges by role and column, and that
+`authenticated` reads nothing through the Data API; a reason without a
+workflow writes at once and `ec_pending_change_submit` refuses it; the
+approval is not skipped through `insert_effective_record`, the Data API
+or a direct write, nor by changing in place a record whose reason has a
+workflow (its values or its reason, through the Data API and
+`prisma_app`), while a record whose reason has none is corrected as
+before; nothing is written before the final approval, and the
+final one writes for the initiator with the fields in force; pay and
+personal data alike; sent back and resubmitted; one change per person and
+table; a request without a change; the initiator never approves; a
+rejection and a withdrawal leave nothing; a conflict keeps the later
+change, a later record or a correction in place; checked again at apply:
+a field the configuration now requires, an initiator who left, the
+initiator's permission over the person or over a field withdrawn, and a
+reason deactivated; any other error of the data closes the approval, not
+applied, with its SQLSTATE and never the value; who
+reads a change, its values and the blocks; the person does not read
+their own; nothing of another tenant; delegates; the submit's lock and
+dry run; refusals with their SQLSTATE and DETAIL; one's own job or pay;
+a workflow of another object; AAL2; a failed audit entry at submit and
+at apply; ARCO), `ec-pending-screens.test.ts` (the real actions, pages,
+`can()` and functions: the badge, the date and the link for a
+participant, the badge without the link or the values for a reader of the
+block, «Cambio propuesto» for the approver and none for a CC, applied on
+approval, a reason without a workflow written at once, nothing written on
+a rejection, and a conflict's outcome), `rls-isolation.test.ts`,
+`write-privileges.test.ts` (no new exception), `db-advisors` (an index
+for each composite foreign key) and the worker's `backup.test.ts` (a
+tenant with requests and changes exports and is removed).
+
+**Unit and e2e:** the actions' two paths (`ec-pending-action.test.ts`),
+the request's view and the file's blocks (`pending-change.test.ts`), the
+dialogs' texts and «Cambio propuesto» (`request-actions.test.ts`).
+`ec-pending-changes.spec.ts` runs with its own administrator
+(`adminPendientes`, Miguel Vargas, e16) in `E2E_SUITE_ADMINS`; the
+setup publishes `e2e-aprobacion` (Job Information, one step, Natalia
+Jiménez, e19, the `aprobadoraCambios` account, which no other e2e uses)
+and the reason `E2E_APROBACION` that names it. With the keyboard, the
+administrator sends Isabel Torres's (e15) job change: nothing is
+written, the file shows the badge, the date and «Ver solicitud»; her
+manager (Laura Díaz, `aprobador`), who takes no part in the request,
+sees the badge and the date without the link or the proposed title; the
+administrator reads «Cambio propuesto» and cannot approve; the approver
+finds it in her inbox, reads it and rejects it, and nothing is applied.
+Sent again and approved, the record is written with the proposed title
+and the reason's label, and the badge goes. axe, layout and screenshots
+of the file with the badge and of the request with its change, at 360
+and 1280 px in light and dark; axe with the reject and approve dialogs
+open. A reason without a workflow still writes at once
+(`save-demo-data.spec.ts`). The cleanup removes the changes with their
+requests, the record by its reason (reopening the one it closed) and the
+reason before the workflow it names. `e2e-suite-admins.test.ts` stays
+green. The protected shell's hydration test (`shell-hydration.test.ts`)
+is unchanged.
+
+**Observations, out of this PR's scope:**
+
+- An approval whose change is not applied still closes the request as
+  approved: the approvers did approve, and the page says why the change
+  was not applied. Sending it again is a new request.
+- The apply writes through `ec_write_effective_record`, the shared body
+  of `insert_effective_record` (field inheritance, `later_record` and the
+  lock per person and table), not through the wrapper: the wrapper takes
+  the actor from the session, which at approval is the approver, and now
+  refuses a reason with a workflow.
+- The form's narrower list of events (`eventFitsForm`: the job change
+  form offers JOB_CHANGE, PROMOTION, TRANSFER and DATA_CHANGE) is checked
+  by the action at submit, not again at apply; the database checks the
+  reason against the table's events at both.
+- An initiator on leave (`ON_LEAVE`) still counts as active at apply: the
+  change is theirs and they sent it while active. A step's approver on
+  leave cannot act (`workflow_user_can_act`, 5f); the two rules differ on
+  purpose.
+- The administrator's reassignment of a stalled step (5f) is not limited
+  to people who may read the block, as a delegation is: the
+  administrator already chooses among people who can act.
+- The group refresh a written record queues (D63) is audited with the
+  approver's session, since the apply runs in the approver's
+  transaction; the change's own audit entry names the initiator.
+- Approving from the Home's «Tomar acción» or from ⌘K does not show the
+  change; their toast, as the request's page's, says when the final
+  approval did not apply it («Aprobaste la solicitud, pero el cambio no
+  se aplicó. En la solicitud está el motivo.»: the engine reads it in the
+  approval's own transaction), and the request's page says why.
+- The initiator is told the request was approved (D59's notice), not
+  that its change was not applied; the request's page says so. A notice
+  of its own enters with the notices' next change (Phase 11).
+- The final approval asks no AAL2: approvals do not (D59), and the change
+  is written for its initiator, who sent it with AAL2. Whether approving a
+  change of pay or personal data asks AAL2 is the MFA policy's call (D63,
+  Phase 11).
+- `workflow_my_request_ids()` (D64) does not look at `released_at`: an
+  approver released from a step by a reassignment still reads the change
+  and its values, as they read the request's log. It enters with the
+  reassignment's review (Phase 11).
+- The employee file's block check (`ec_pending_block_readable`) runs
+  `rbp_user_ids()` once per change that waits on the file (at most three)
+  for a reader who is not a participant; measured with k6 in Phase 23.
+- The submit's dry run raises a data error (class 22) as it comes, as the
+  immediate path does; the forms' zod schemas keep such values out.
+- The employee file's integration test of Job Information
+  (`employee-job-information.test.ts`) has no database for Prisma: the
+  blocks' read fails there and the page shows its error with a request
+  id, as D45 asks, and the test still checks what it checked.
+- `demo-pasada.mjs` starts its requests through `workflow_start` with no
+  change, so its cleanup has nothing of this table to remove.
+
+**The e2e timeout of CI run 48794135061, attempt 1 (investigated after
+the PR was opened):**
+
+- What failed: `steps-and-motion.spec.ts:65` («Actualizar información
+  personal por pasos, con el teclado, a 1280 px», job 150014869683) ran
+  out of its 30 s. Pressing Enter on «Guardar cambios» (14:04:06.273Z)
+  got the server's field errors back: step 2 showed «Revisa los campos
+  marcados.» and the invalid email, and axe passed. Then the click on
+  «Anterior» (14:04:06.907Z) waited until the timeout, because «Anterior»
+  and «Siguiente» stayed disabled. They are disabled while the form's
+  `useTransition` is pending, and it never stopped. Attempt 2 passed
+  (221 tests).
+- When: the suite's administrator got its AAL2 session at 13:50:36, so
+  the token expired at 14:05:36 (`jwt_expiry` 900 s, D34). auth-js
+  refreshes a session within 90 s of its expiry, so the refresh window
+  opened at 14:04:06.000. This submit was the first request inside it.
+  In attempt 2 and in main's last run, the same test ran about 740 s
+  after the login, outside the window.
+- How:
+  1. The middleware's `getClaims()` refreshed the session and set its
+     cookie.
+  2. Next.js 15.5 (`mergeMiddlewareCookies`) copies the middleware's
+     cookies into the Server Action's cookie store. That store records
+     them as modified by the action. So the action answered with
+     `x-action-revalidated: [[],0,1]` and the whole route rendered again,
+     although the action wrote no cookie. Locally, the hung submit's
+     response had a single `Set-Cookie`, and Auth logged one refresh.
+  3. The router applies that response in a transition. During its render,
+     React attaches ping listeners to Flight chunks that are already
+     `resolved_model`. Their `then` calls back at once, inside the
+     render. In the React that next 15.5.28 vendors
+     (`19.2.0-canary-0bdb9206-20250818`, the same in 15.5.29), when the
+     render is already suspended with delay (exit status 4),
+     `pingSuspendedRoot` restarts it only when it runs outside a render.
+     A ping that arrives inside the render is not recorded, so it is
+     lost.
+  4. So the transition's lane stays suspended with nothing left to wake
+     it: `pendingLanes = suspendedLanes = 8192`, `pingedLanes = 0`, no
+     commit waiting for a stylesheet, no timeout, and every promise React
+     waited on fulfilled. The form's `isPending` is in that lane. It
+     stays that way until some other update reaches the root, and the
+     test makes none, because its next step is a click on a disabled
+     button.
+- Fixed upstream: facebook/react#36134 ("Fix useDeferredValue getting
+  stuck", March 2026) records the ping in `workInProgressRootPingedLanes`
+  when it arrives during a render. The React that next 16.5.1 vendors
+  (`19.3.0-canary-89d7b2b4-20261123`) has it. No next 15.5.x release has
+  it.
+- Evidence, on the production image of `030314e` with a temporary local
+  test (not committed). It runs this test's body and sets the session
+  cookie's `expires_at` 30 s ahead just before the submit, so the
+  middleware refreshes at that request:
+  - The hang reproduced: 6 of 21 submits with a refresh, the same
+    screen as in CI.
+  - With the fix from #36134 applied by hand to the served chunk (one
+    expression in `pingSuspendedRoot`), 0 of 80. Every one of those
+    responses carried `[[],0,1]`.
+  - The action's time: without a refresh, the two actions of the flow
+    took a median of 71 ms (max 121 ms); with a refresh, the submit took
+    a median of 169 ms (max 220 ms). The extra time is the route rendered
+    again. The response arrives on time; the page never commits it.
+- Not from 5h:
+  - This flow's client code is the same as main's; 5h changed only the
+    success message.
+  - Here the zod check fails, so the action returns before any read,
+    `workflow_code`, the pending-or-immediate decision or the lock.
+  - The only new work on this path is `loadPendingBlocks` in the
+    employee file's render, and it runs only when the refresh makes the
+    route render again.
+  - `ec-pending-changes.spec.ts` uses employee 15; this test uses
+    employee 13. Playwright runs one worker (`workers: 1`,
+    `fullyParallel: false`), so no other suite runs at the same time.
+  - In the last 300 CI runs this test failed only here.
+  - Main's production image (`2ffba61`) with the same local test: 7 of
+    30 submits hung, with the same lanes and a ping from a
+    `resolved_model` chunk in every hang. The hang comes from before
+    5h.
+- Not changed in this PR: the cause is in the React that Next.js 15.5
+  vendors. No timeout, retry, skip or flaky mark was added.
+- Observation, enters with the update of Next.js (the user's decision):
+  - Who: any user whose access token is within 90 s of expiry, or
+    already expired, when they send a Server Action.
+  - What happens: the route is rendered again, and now and then a form
+    stays pending until the next update, such as a keystroke.
+  - What fixes it: a version of Next.js whose React includes #36134
+    (next 16.5.1 has it), or a patch to the vendored React with a test
+    of its own.
+
+**The local e2e failures while checking the timeout (navigation in
+«Gestionar datos»):**
+
+- What failed: the full local e2e on the production image of `030314e`
+  (`09b0c22` changed only this document). Two runs each had one failure,
+  and there was no `pageerror`:
+  - Run 1: 217 passed and 1 failed. `admin-event-reasons.spec.ts:79`
+    pressed Enter on the «Contratación» row link of «Motivos del
+    evento», and the h1 «Contratación» did not appear in 15 s. The list
+    stayed on screen.
+  - Run 2, stopped after its failure: `admin-job-structures.spec.ts:295`
+    pressed Enter on the «Software Engineer» row link of «Clasificaciones
+    de puesto», and the list stayed on screen.
+  - In CI, the same step of `admin-event-reasons` had failed once before,
+    on the 5c branch (job 148768630702, 2026-12-09).
+- Same cause as the timeout above:
+  - The record page has no `loading.tsx` below the Admin Center's, so a
+    link's prefetch brings the route tree with no data for the record
+    (`[null,null]`). The navigation then renders the dynamic response in
+    a transition, step 3 above.
+  - A temporary local test (not committed) opened «Motivos del evento»
+    and pressed Enter on «Abrir Contratación», at most 30 reads a minute
+    (the `api` bucket, D65).
+  - Without the fix, 3 of 80 navigations hung. In each one the URL stayed
+    on the list, `pendingLanes = suspendedLanes = 57344` and
+    `pingedLanes = 0`, and a Flight chunk's `then` called the ping back
+    inside the render.
+  - With the fix of #36134 applied by hand to the served chunk, 0 of 80
+    hung.
+- Not a hang: a first version of that test made more than 30 reads a
+  minute. When it did, the record page answered «Demasiados intentos.»
+  (`limitRead`) and the h1 showed the object's name, so the test timed
+  out. That is the rate limiter working, and those runs were discarded.
+- So step 5 of the check (three full runs in a row, all green) cannot pass
+  on this image while the vendored React lacks #36134. Any navigation or
+  Server Action response that React renders in a transition can hang this
+  way (3 of 80 in that test). Nothing in 5h or in its test data changes
+  that.
+
 ## Known Risk — `users` and the Foundation Catalogs Writable by Any Member of the Tenant
 
 **Status:** resolved by Phase 11 PR 5a (2026-12-09; D66, «Implementation

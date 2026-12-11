@@ -11,6 +11,7 @@ import { createClient } from "@/lib/supabase/server";
 import { formatInstant } from "@/lib/format/dates";
 import type { WorkflowAction, WorkflowRequestStatus } from "./engine";
 import type { TypedTakeActionItem } from "./take-action";
+import { isEcTable, loadPendingChange, type PendingChangeView } from "@/lib/ec/pending-change";
 
 export type InboxRole = "approver" | "contributor" | "cc" | "initiator";
 export type InboxActionName = WorkflowAction;
@@ -65,6 +66,8 @@ export interface RequestDetail {
   log: RequestLogEntry[];
   /** What the session's user may do on it now, the primary one first; the engine checks it again. */
   actions: InboxActionName[];
+  /** D66 (PR 5h): the EC change it carries, for its participants; null for any other request, or for a CC. */
+  change: PendingChangeView | null;
 }
 
 /**
@@ -86,6 +89,7 @@ export interface RequestView {
   ccOnly: boolean;
   log: (RequestLogEntry & { createdLabel: string })[];
   actions: InboxActionName[];
+  change: PendingChangeView | null;
 }
 
 /**
@@ -113,6 +117,7 @@ export function requestView(detail: RequestDetail, timeZone: string): RequestVie
     ccOnly: detail.ccOnly,
     log: detail.log.map((entry) => ({ ...entry, createdLabel: formatInstant(entry.createdAt, timeZone) })),
     actions: detail.actions,
+    change: detail.change,
   };
 }
 
@@ -434,6 +439,9 @@ export async function loadRequest(userId: string, requestId: string): Promise<Re
   if (nameOf.failure) return nameOf;
   const titleOf = await titles(supabase, [request.definition_id]);
   if (titleOf.failure) return titleOf;
+  // D66 (PR 5h): the EC change it carries, read as its participants may (ec_pending_change_values()).
+  const change = isEcTable(request.object_type) ? await loadPendingChange(request.id) : { data: null, failure: null };
+  if (change.failure) return change;
 
   return {
     data: {
@@ -455,6 +463,7 @@ export async function loadRequest(userId: string, requestId: string): Promise<Re
         createdAt: e.created_at,
       })),
       actions: allowedActions(request, userId, live),
+      change: change.data,
     },
     failure: null,
   };
