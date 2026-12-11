@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { createServerClient } from "@supabase/ssr";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { isServerActionRequest, keepSessionDuringAction } from "./action-session";
 import { supabaseServerTarget } from "./server-url";
 
 // D35: one client per request (React's cache): the layout, the page, the
@@ -8,10 +9,10 @@ import { supabaseServerTarget } from "./server-url";
 export const createClient = cache(createRequestClient);
 
 async function createRequestClient() {
-  const cookieStore = await cookies();
+  const [cookieStore, requestHeaders] = await Promise.all([cookies(), headers()]);
   const target = supabaseServerTarget();
 
-  return createServerClient(
+  const client = createServerClient(
     target.url,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
@@ -32,4 +33,8 @@ async function createRequestClient() {
       },
     }
   );
+  // D67: in a Server Action, nothing renews nor writes the session while its token is still valid.
+  // No await before it: the client's INITIAL_SESSION listeners read the session on the next microtask.
+  if (isServerActionRequest(requestHeaders)) keepSessionDuringAction(client);
+  return client;
 }

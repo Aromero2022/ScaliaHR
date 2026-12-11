@@ -22,7 +22,7 @@ import { getClaims } from "@/lib/supabase/claims";
 import { can } from "@/lib/authz/can";
 import { writeAuditLog } from "@/lib/audit/log";
 
-const admin = { userId: "auth-1", email: "a@b.c", tenantId: "t-1", appRole: "owner", aal: "aal2" as const };
+const admin = { userId: "auth-1", email: "a@b.c", tenantId: "t-1", appRole: "owner", aal: "aal2" as const, expiresAt: 2_000_000_000 };
 
 beforeEach(() => {
   vi.clearAllMocks();

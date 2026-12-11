@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { rbpAdminFromClaims, aalFromClaims, mfaStepFor, requiresAal2 } from "@/lib/auth/mfa-policy";
 import { COMPANY_CODE_COOKIE, requestedTenant, tenantAccessAllowed, tenantNotFound } from "@/lib/tenant/host";
 import { REQUEST_ID_HEADER, TENANT_ID_HEADER } from "@/lib/log/request-context";
+import { isServerActionRequest, keepSessionDuringAction } from "./action-session";
 import { supabaseServerTarget } from "./server-url";
 
 // D59 (PR 4): /unsubscribe is an email's link, opened without a session; its token authorizes it.
@@ -33,6 +34,9 @@ export async function updateSession(request: NextRequest) {
       },
     }
   );
+  // D67: a Server Action renews nothing while its token is still valid; the next GET renews it.
+  // Right after creating the client: its INITIAL_SESSION listeners read the session next.
+  if (isServerActionRequest(request.headers)) keepSessionDuringAction(supabase);
 
   // D34: getClaims() checks the JWT's signature against Supabase Auth's public
   // keys (fetched once and cached) and refreshes an expired session, so the
@@ -94,7 +98,11 @@ export async function updateSession(request: NextRequest) {
       url.pathname = mfaStepFor(aal?.nextLevel);
       url.search = "";
       url.searchParams.set("next", pathname);
-      return NextResponse.redirect(url);
+      const mfaStep = NextResponse.redirect(url);
+      // D67: like the tenant refusal, keep a session renewed in this request; dropping its cookies
+      // would leave the browser with a refresh token Auth already rotated.
+      supabaseResponse.cookies.getAll().forEach((cookie) => mfaStep.cookies.set(cookie));
+      return mfaStep;
     }
   }
 

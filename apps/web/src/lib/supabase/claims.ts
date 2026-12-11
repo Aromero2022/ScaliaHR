@@ -8,6 +8,8 @@ export type SessionClaims = {
   tenantId: string | null;
   appRole: string | null;
   aal: "aal1" | "aal2";
+  /** The token's exp, in seconds since the epoch (D67: SessionKeeper's schedule). */
+  expiresAt: number;
 };
 
 // Reads the verified JWT: tenant_id and app_role are written at the claim
@@ -28,7 +30,13 @@ async function readClaims(): Promise<SessionClaims | null> {
     tenantId: typeof claims.tenant_id === "string" ? claims.tenant_id : null,
     appRole: appRoleFromClaims(claims),
     aal: aalFromClaims(claims),
+    expiresAt: claims.exp,
   };
+}
+
+/** Seconds the session's token has left, by this server's clock; 0 once expired. */
+export function tokenSecondsLeft(claims: SessionClaims): number {
+  return Math.max(0, claims.expiresAt - Math.floor(Date.now() / 1000));
 }
 
 export async function requireAuth(): Promise<SessionClaims> {
