@@ -124,3 +124,15 @@ export async function emailOf(outboxId: string): Promise<Email | null> {
     listUnsubscribe: headers["List-Unsubscribe"]?.[0] ?? null,
   };
 }
+
+/**
+ * D66 (PR 5g): removes the demo tenant's notice texts, every version, so the
+ * notices go back to the platform's text. The notices' texts e2e calls it
+ * when it ends, so a test that stops halfway does not leave its text for the
+ * suites after it; scripts/e2e-accounts.mjs does the same before and after
+ * the run. As postgres: the table's guard stops inserts and updates, not a
+ * delete.
+ */
+export async function removeNoticeTexts(): Promise<void> {
+  await withDb((db) => db.query("DELETE FROM public.notification_templates WHERE tenant_id = $1", [DEMO_TENANT]));
+}

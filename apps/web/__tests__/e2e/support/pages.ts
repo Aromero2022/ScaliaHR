@@ -26,7 +26,8 @@ export const PROTECTED_PAGES: { path: string; name: string; roles: Role[] }[] = 
   // D63 (Phase 11, PR 2b).
   { path: "/admin-center/manage-groups", name: "grupos", roles: ["admin"] },
   { path: "/admin-center/user-permissions", name: "permisos-usuario", roles: ["admin"] },
-  { path: "/admin-center/notifications", name: "avisos-empresa", roles: ["admin"] },
+  // D66 (PR 5g): «Avisos de la empresa» spends the reader's «api» bucket (limitRead) on every render, so its
+  // axe, screenshots and zoom are notifications.spec.ts's, with that suite's own administrator.
   { path: "/admin-center/workflows", name: "workflows", roles: ["admin"] },
 ];
 

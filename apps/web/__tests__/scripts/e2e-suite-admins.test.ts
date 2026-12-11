@@ -18,11 +18,15 @@ import { SUITE_ADMIN_KEYS } from "../e2e/support/env";
  * administrator too. A reassignment there changes who approves a request, so
  * a suite that reached it with a shared account could move another suite's
  * inbox and Home counts.
+ *
+ * D66 (PR 5g), stricter: «Avisos de la empresa» joins the spending pages, and
+ * every page of the app that calls limitRead() must be one of those two lists,
+ * so a new spending page cannot be left out of this check.
  */
 
 const E2E_DIR = path.resolve(__dirname, "../e2e");
-/** Pages that spend the «api» bucket on every render (limitRead); «Configurar objetos» since PR 5e. */
-const SPENDING_PAGES = /\/admin-center\/(manage-data|picklists|configure-objects)\b/;
+/** Pages that spend the «api» bucket on every render (limitRead); «Configurar objetos» since PR 5e, «Avisos de la empresa» since PR 5g. */
+const SPENDING_PAGES = /\/admin-center\/(manage-data|picklists|configure-objects|notifications)\b/;
 /** D66 (PR 5f): pages whose writes change another account's work: the stalled requests' reassignment. */
 const REASSIGNING_PAGES = /\/admin-center\/workflows\/stalled\b/;
 /** Files that name every account by design: the list itself and the logins. */
@@ -71,12 +75,25 @@ function violations(sources: Record<string, string>, suites: Record<string, stri
       for (const key of admins) if (key !== own) problems.push(`${file} signs in with ${key}, not its own ${own}`);
       if (!admins.includes(own)) problems.push(`${file} never signs in with its own ${own}`);
     } else {
-      if (SPENDING_PAGES.test(code(source))) problems.push(`${file} opens «Gestionar datos», «Configurar objetos» or the Picklist Center without an administrator of its own`);
+      if (SPENDING_PAGES.test(code(source))) problems.push(`${file} opens a page that spends the «api» bucket without an administrator of its own`);
       if (REASSIGNING_PAGES.test(code(source))) problems.push(`${file} opens the stalled requests without an administrator of its own`);
       for (const key of admins) if (owners.has(key)) problems.push(`${file} uses ${key}, the administrator of ${owners.get(key)?.join(", ")}`);
     }
   }
   return problems;
+}
+
+const APP_DIR = path.resolve(__dirname, "../../src/app");
+
+/** D66 (PR 5g): the route of every page of the app whose code calls limitRead(), its route groups left out. */
+function spendingRoutes(dir = APP_DIR, route = ""): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...spendingRoutes(full, /^\(.*\)$/.test(entry.name) ? route : `${route}/${entry.name}`));
+    else if (entry.name === "page.tsx" && /\blimitRead\(/.test(code(readFileSync(full, "utf-8")))) out.push(route || "/");
+  }
+  return out;
 }
 
 function e2eSources(dir = E2E_DIR, prefix = ""): Record<string, string> {
@@ -92,6 +109,13 @@ function e2eSources(dir = E2E_DIR, prefix = ""): Record<string, string> {
 describe("e2e: one administrator per suite of «Gestionar datos» and the Picklist Center (D66, PR 5c)", () => {
   it("finds no violation in the e2e sources", () => {
     expect(violations(e2eSources(), SUITES)).toEqual([]);
+  });
+
+  it("covers every page that spends the «api» bucket on its render (PR 5g)", () => {
+    const routes = spendingRoutes();
+    // The check reads the pages it guards: the notices' pages are among them.
+    expect(routes).toEqual(expect.arrayContaining(["/admin-center/notifications", "/admin-center/notifications/[event]/[locale]"]));
+    expect(routes.filter((route) => !SPENDING_PAGES.test(route) && !REASSIGNING_PAGES.test(route))).toEqual([]);
   });
 
   it("names the same administrators as support/env.ts, which login.setup.ts signs in", () => {
@@ -143,12 +167,19 @@ describe("e2e: one administrator per suite of «Gestionar datos» and the Pickli
 
     it("a spec that opens those pages without an administrator of its own", () => {
       const sources = { "a.spec.ts": own, "b.spec.ts": lector, "c.spec.ts": 'const GENDER = "/admin-center/picklists/gender";' };
-      expect(violations(sources, map)).toEqual(["c.spec.ts opens «Gestionar datos», «Configurar objetos» or the Picklist Center without an administrator of its own"]);
+      expect(violations(sources, map)).toEqual(["c.spec.ts opens a page that spends the «api» bucket without an administrator of its own"]);
     });
 
     it("a spec that opens «Configurar objetos» without an administrator of its own (PR 5e)", () => {
       const sources = { "a.spec.ts": own, "b.spec.ts": lector, "c.spec.ts": 'await page.goto("/admin-center/configure-objects/location");' };
-      expect(violations(sources, map)).toEqual(["c.spec.ts opens «Gestionar datos», «Configurar objetos» or the Picklist Center without an administrator of its own"]);
+      expect(violations(sources, map)).toEqual(["c.spec.ts opens a page that spends the «api» bucket without an administrator of its own"]);
+    });
+
+    it("a spec that opens «Avisos de la empresa» without an administrator of its own (PR 5g)", () => {
+      const sources = { "a.spec.ts": own, "b.spec.ts": lector, "c.spec.ts": 'await page.goto("/admin-center/notifications/workflow.assigned/es-MX");' };
+      expect(violations(sources, map)).toEqual(["c.spec.ts opens a page that spends the «api» bucket without an administrator of its own"]);
+      // The person's own notices are not that page.
+      expect(violations({ "a.spec.ts": own, "b.spec.ts": lector, "c.spec.ts": 'await page.goto("/profile/notifications");' }, map)).toEqual([]);
     });
 
     it("a spec that opens the stalled requests without an administrator of its own (PR 5f)", () => {
