@@ -91,6 +91,11 @@ function labelOf(table: EcTable, column: string): string {
   return isField(table, column) ? (FIELD_LABEL[table] as Record<string, string>)[column] : column;
 }
 
+/** PR 5h: the table's fields in the forms' order, with their names; a change that waits shows the ones it sets. */
+export function ecFields(table: EcTable): readonly { column: string; label: string }[] {
+  return Object.entries(FIELD_LABEL[table]).map(([column, label]) => ({ column, label }));
+}
+
 /** The field key of a column: the column with its table in front. */
 export function ecFieldKey(table: EcTable, column: string): string {
   return `${table}.${column}`;

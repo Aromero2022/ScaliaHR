@@ -44,6 +44,7 @@ const readBack = (id: string, role: InboxRole | null): RequestReadBack => ({
     ccOnly: false,
     log: [],
     actions: [],
+    change: null,
   },
 });
 import type { TakeActionGroup, TakeActionItem } from "@/lib/workflows/take-action";

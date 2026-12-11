@@ -577,8 +577,6 @@ export const messages = {
     // The request's page: the change its participants approve.
     proposedTitle: "Cambio propuesto",
     effectiveDate: "Fecha efectiva",
-    field: "Dato",
-    value: "Valor propuesto",
     cleared: "(vacío)",
     status: {
       pending: "Se aplicará cuando se apruebe el último paso.",

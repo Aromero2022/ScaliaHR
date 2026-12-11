@@ -9,7 +9,9 @@ import { TextareaField } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import PersonSearch from "@/components/person-search";
 import { useRequestActed } from "@/components/workflows/request-acted";
+import { LoadError } from "@/components/ui/load-error";
 import type { InboxActionName, RequestView } from "@/lib/workflows/inbox";
+import type { PendingChangeView } from "@/lib/ec/pending-change";
 import { actOnRequest, type ActedRequest } from "../actions";
 
 const t = messages.inbox;
@@ -129,6 +131,8 @@ export default function RequestActions({ initial }: { initial: RequestView }) {
           </div>
         </dl>
       </div>
+
+      {view.change && <ProposedChange change={view.change} />}
 
       <section aria-labelledby={SECTION_HEADING} className="rounded-xl border border-line bg-surface p-6">
         {/* tabIndex -1: after an action that leaves some, the dialog's opener may be gone; the focus lands here. */}
@@ -302,5 +306,35 @@ function ActionDialog({
         </form>
       )}
     </Dialog>
+  );
+}
+
+/**
+ * D66 (PR 5h): the EC change the request carries, for its participants: the fields it sets with
+ * their values, its effective date, and what became of it (it is written only on the final
+ * approval; a change that was not applied says why). An action's read-back brings it up to date.
+ */
+function ProposedChange({ change }: { change: PendingChangeView }) {
+  const p = messages.ecPending;
+  return (
+    <section aria-labelledby="request-change" className="rounded-xl border border-line bg-surface p-6">
+      <h2 id="request-change" className="text-lg font-semibold text-fg">
+        {p.proposedTitle}
+      </h2>
+      <p className={`mt-2 text-sm ${change.status === "not_applied" ? "text-danger-fg" : "text-fg-muted"}`}>{change.outcome}</p>
+      {change.labelsError && <LoadError message={change.labelsError} />}
+      <dl className="mt-4 grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
+        <div>
+          <dt className="text-fg-subtle">{p.effectiveDate}</dt>
+          <dd className="mt-1 text-fg">{change.effectiveDate}</dd>
+        </div>
+        {change.rows.map((row) => (
+          <div key={row.field}>
+            <dt className="text-fg-subtle">{row.field}</dt>
+            <dd className="mt-1 wrap-anywhere text-fg">{row.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }

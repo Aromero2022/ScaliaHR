@@ -662,6 +662,16 @@ describe("who reads a change that waits", () => {
     expect(await as(a.t, a.hr, row, [sent.pending_id])).toEqual([{ id: sent.pending_id, status: "cancelled" }]);
   });
 
+  it("participants read the names of the records a change points to, with its values", async () => {
+    const subject = await subjectOf(a);
+    const sent = await submit(a, a.hr, "ec_job_information", subject.userId, { job_title: "Jefa", manager_id: a.viewer.userId, event_reason: "R-PUESTO" }, nextStart());
+    const name = (await db.query<{ n: string }>("SELECT first_name || ' ' || last_name AS n FROM public.users WHERE id = $1", [a.viewer.userId])).rows[0].n;
+    const labels = "SELECT labels FROM public.ec_pending_change_values($1)";
+    expect(await as(a.t, a.approver1, labels, [sent.request_id])).toEqual([{ labels: { manager_id: name } }]);
+    expect(await as(a.t, a.viewer, labels, [sent.request_id])).toEqual([]);
+    await act(a, a.hr, "workflow_cancel", sent.request_id!);
+  });
+
   it("the person does not read a change about them, even holding the key over themselves", async () => {
     // The viewer holds ec.manage_employees view over everyone, themselves included.
     await db.query(

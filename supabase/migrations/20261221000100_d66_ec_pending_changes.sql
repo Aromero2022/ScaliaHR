@@ -503,6 +503,7 @@ RETURNS TABLE (
   object_type    text,
   start_date     date,
   data           jsonb,
+  labels         jsonb,
   status         text,
   outcome_reason text,
   outcome_detail text
@@ -513,7 +514,22 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
   -- The initiator, the approvers and the contributors (D59: a CC never sees the request's log).
-  SELECT c.object_type, c.start_date, c.data, c.status, c.outcome_reason, c.outcome_detail
+  -- labels: the names of the records the change points to, by column, for the same readers as the
+  -- values (compared as text: a value never becomes a cast error).
+  SELECT c.object_type, c.start_date, c.data,
+         jsonb_strip_nulls(jsonb_build_object(
+           'position_id', (SELECT p.title || ' (' || p.position_code || ')' FROM public.positions p
+                           WHERE p.tenant_id = c.tenant_id AND p.id::text = c.data ->> 'position_id'),
+           'department_id', (SELECT d.name FROM public.departments d
+                             WHERE d.tenant_id = c.tenant_id AND d.id::text = c.data ->> 'department_id'),
+           'job_classification_id', (SELECT j.title FROM public.job_classifications j
+                                     WHERE j.tenant_id = c.tenant_id AND j.id::text = c.data ->> 'job_classification_id'),
+           'location_id', (SELECT l.name FROM public.locations l
+                           WHERE l.tenant_id = c.tenant_id AND l.id::text = c.data ->> 'location_id'),
+           'manager_id', (SELECT u.first_name || ' ' || u.last_name FROM public.users u
+                          WHERE u.tenant_id = c.tenant_id AND u.id::text = c.data ->> 'manager_id')
+         )),
+         c.status, c.outcome_reason, c.outcome_detail
   FROM public.ec_pending_changes c
   WHERE c.tenant_id = (SELECT public.requesting_tenant_id())
     AND c.workflow_request_id = p_request_id
