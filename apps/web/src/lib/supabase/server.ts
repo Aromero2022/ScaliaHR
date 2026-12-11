@@ -33,8 +33,8 @@ async function createRequestClient() {
       },
     }
   );
-  // D67: in a Server Action, nothing renews nor writes the session while its token is still valid.
-  // No await before it: the client's INITIAL_SESSION listeners read the session on the next microtask.
+  // D67: in a Server Action, nothing renews nor writes the session while its token has 10 s or more left.
+  // No await before it: the client's INITIAL_SESSION listeners read the session once it initializes.
   if (isServerActionRequest(requestHeaders)) keepSessionDuringAction(client);
   return client;
 }

@@ -83,7 +83,7 @@ describe("startSessionKeeper (D67)", () => {
     keeper.stop();
   });
 
-  it("stops when the session is gone (401 or a redirect): nothing more is asked", async () => {
+  it("stops when the session is gone (401 or a redirect): nothing more is asked until the server measures a token again", async () => {
     const { clock, advance } = fakeClock();
     const renew = answers({ kind: "gone" });
     const keeper = startSessionKeeper(900, clock, renew);
@@ -128,6 +128,58 @@ describe("startSessionKeeper (D67)", () => {
     expect(renew).toHaveBeenCalledTimes(1);
     answer({ kind: "renewed", expiresIn: 900 });
     await flush();
+    keeper.stop();
+  });
+
+  it("update() follows a new measure from the server and keeps the activity seen before it", async () => {
+    const { clock, advance } = fakeClock();
+    const renew = answers({ kind: "renewed", expiresIn: 900 });
+    const keeper = startSessionKeeper(900, clock, renew);
+    keeper.activity();
+    // The layout rendered again (a Server Action that revalidates): 300 s left by the server.
+    advance(60_000);
+    keeper.update(300);
+    advance((300 - RENEW_BEFORE_SECONDS) * 1000 - 1);
+    expect(renew).not.toHaveBeenCalled();
+    advance(1);
+    await flush();
+    expect(renew).toHaveBeenCalledTimes(1);
+    keeper.stop();
+  });
+
+  it("a keeper the session left (gone) resumes when the server measures a token again", async () => {
+    const { clock, advance } = fakeClock();
+    const renew = answers({ kind: "gone" }, { kind: "renewed", expiresIn: 900 });
+    const keeper = startSessionKeeper(900, clock, renew);
+    keeper.activity();
+    advance(DUE_MS);
+    await flush();
+    expect(renew).toHaveBeenCalledTimes(1);
+    // After the MFA step or a new login, the layout renders again with the new token.
+    advance(MIN_GAP_MS);
+    keeper.update(900);
+    keeper.activity();
+    advance(DUE_MS);
+    await flush();
+    expect(renew).toHaveBeenCalledTimes(2);
+    keeper.stop();
+  });
+
+  it("a renewal that throws counts as failed: no rejection left behind, and the next use asks again", async () => {
+    const { clock, advance } = fakeClock();
+    const renew = vi
+      .fn<() => Promise<RenewResult>>()
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValueOnce({ kind: "renewed", expiresIn: 900 });
+    const keeper = startSessionKeeper(900, clock, renew);
+    keeper.activity();
+    advance(DUE_MS);
+    await flush();
+    expect(renew).toHaveBeenCalledTimes(1);
+    advance(MIN_GAP_MS);
+    keeper.activity();
+    await flush();
+    expect(renew).toHaveBeenCalledTimes(2);
     keeper.stop();
   });
 

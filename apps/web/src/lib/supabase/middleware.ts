@@ -34,8 +34,8 @@ export async function updateSession(request: NextRequest) {
       },
     }
   );
-  // D67: a Server Action renews nothing while its token is still valid; the next GET renews it.
-  // Right after creating the client: its INITIAL_SESSION listeners read the session next.
+  // D67: a Server Action renews nothing while its token has 10 s or more left; the next GET renews it.
+  // Right after creating the client, with no await: its INITIAL_SESSION listeners read the session.
   if (isServerActionRequest(request.headers)) keepSessionDuringAction(supabase);
 
   // D34: getClaims() checks the JWT's signature against Supabase Auth's public

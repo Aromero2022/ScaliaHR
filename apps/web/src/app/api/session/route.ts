@@ -1,3 +1,4 @@
+import type { SessionResponse } from "@/lib/auth/session-keeper";
 import { limitApi } from "@/lib/rate-limit";
 import { getClaims, tokenSecondsLeft } from "@/lib/supabase/claims";
 
@@ -15,5 +16,6 @@ export async function GET(): Promise<Response> {
 
   const claims = await getClaims();
   if (!claims) return Response.json({ error: "unauthorized" }, { status: 401, headers: NO_STORE });
-  return Response.json({ expiresIn: tokenSecondsLeft(claims) }, { headers: NO_STORE });
+  // The contract SessionKeeper reads with expiresInFrom (lib/auth/session-keeper.ts).
+  return Response.json({ expiresIn: tokenSecondsLeft(claims) } satisfies SessionResponse, { headers: NO_STORE });
 }

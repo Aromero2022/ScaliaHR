@@ -4,9 +4,9 @@
 // the action's answer, and the React it ships lost the ping
 // (facebook/react#36134), so the form's transition stayed pending for good
 // (D66, «Implementation (Phase 11 PR 5h)»). The token stays valid for its
-// hour: the test only moves the expires_at that auth-js reads in the cookie,
+// 900 s (jwt_expiry): the test only moves the expires_at that auth-js reads in the cookie,
 // which is what makes the server renew.
-import { expect, test, type BrowserContext, type Locator } from "@playwright/test";
+import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { e2eAccounts, storageStatePath } from "./support/env";
 import { openProtected, watchPage } from "./support/pages";
 
@@ -114,36 +114,43 @@ test.describe("Server Action con la sesión por vencer (D67, PR 5i)", () => {
     expect(problems()).toEqual([]);
   });
 
-  test("SessionKeeper renueva la sesión con un GET antes de que venza el token, solo si la persona usa la página", async ({ page }) => {
-    const { demo } = e2eAccounts();
-    const problems = watchPage(page);
-    // The page's clock: the keeper's timer comes due without waiting the token's 15 minutes.
-    await page.clock.install();
-    await openProtected(page, `/employees/${demo.jobChangeEmployeeId}`);
-    const asked: number[] = [];
-    page.on("request", (request) => {
-      if (new URL(request.url()).pathname === "/api/session") asked.push(Date.now());
+  // A key, and a click with no key or pointer event: what a screen reader in browse mode or voice control sends.
+  const USES = [
+    { name: "una tecla", use: (page: Page) => page.keyboard.press("Shift") },
+    { name: "un clic sin tecla ni puntero (lector de pantalla o control por voz)", use: (page: Page) => page.locator("main").dispatchEvent("click") },
+  ];
+  for (const { name, use } of USES) {
+    test(`SessionKeeper renueva la sesión con un GET antes de que venza el token, solo si la persona usa la página: ${name}`, async ({ page }) => {
+      const { demo } = e2eAccounts();
+      const problems = watchPage(page);
+      // The page's clock: the keeper's timer comes due without waiting the token's 15 minutes.
+      await page.clock.install();
+      await openProtected(page, `/employees/${demo.jobChangeEmployeeId}`);
+      const asked: number[] = [];
+      page.on("request", (request) => {
+        if (new URL(request.url()).pathname === "/api/session") asked.push(Date.now());
+      });
+      await moveIntoRenewalWindow(page.context());
+      const before = (await sessionCookie(page.context())).session;
+
+      // Past the due time with no use of the page: an idle page asks nothing.
+      await page.clock.fastForward("16:00");
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+      expect(asked).toEqual([]);
+
+      // The first use asks, and the middleware renews the session on that GET.
+      const answer = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/session");
+      await use(page);
+      const response = await answer;
+      expect(response.status()).toBe(200);
+      expect(await response.headerValue("cache-control")).toBe("private, no-store");
+      expect(((await response.json()) as { expiresIn: number }).expiresIn).toBeGreaterThan(SECONDS_LEFT);
+      expect(await response.headerValue("set-cookie")).toContain("-auth-token");
+      const after = (await sessionCookie(page.context())).session;
+      expect(after.access_token).not.toBe(before.access_token);
+      expect(after.expires_at).toBeGreaterThan(before.expires_at);
+      expect(asked).toHaveLength(1);
+      expect(problems()).toEqual([]);
     });
-    await moveIntoRenewalWindow(page.context());
-    const before = (await sessionCookie(page.context())).session;
-
-    // Past the due time with no key or pointer press: an idle page asks nothing.
-    await page.clock.fastForward("16:00");
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
-    expect(asked).toEqual([]);
-
-    // The first key press asks, and the middleware renews the session on that GET.
-    const answer = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/session");
-    await page.keyboard.press("Shift");
-    const response = await answer;
-    expect(response.status()).toBe(200);
-    expect(await response.headerValue("cache-control")).toBe("private, no-store");
-    expect(((await response.json()) as { expiresIn: number }).expiresIn).toBeGreaterThan(SECONDS_LEFT);
-    expect(await response.headerValue("set-cookie")).toContain("-auth-token");
-    const after = (await sessionCookie(page.context())).session;
-    expect(after.access_token).not.toBe(before.access_token);
-    expect(after.expires_at).toBeGreaterThan(before.expires_at);
-    expect(asked).toHaveLength(1);
-    expect(problems()).toEqual([]);
-  });
+  }
 });

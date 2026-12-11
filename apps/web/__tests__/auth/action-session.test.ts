@@ -120,13 +120,14 @@ describe("sessionToKeep: the stored session a Server Action uses as it is", () =
 });
 
 describe("the contract with auth-js that D67 relies on (auth-js 2.120)", () => {
-  function serverClient(stored: unknown) {
+  function serverClient(stored: unknown, encode: "user-and-tokens" | "tokens-only" = "user-and-tokens") {
     const target = supabaseServerTarget();
     const jar = new Map([[target.cookieName, cookieValue(stored)]]);
     const writes: string[] = [];
     const client = createServerClient(target.url, "anon-key", {
       cookieOptions: { name: target.cookieName },
       cookies: {
+        encode,
         getAll: () => [...jar].map(([name, value]) => ({ name, value })),
         setAll: (cookies) => cookies.forEach(({ name }) => writes.push(name)),
       },
@@ -164,6 +165,19 @@ describe("the contract with auth-js that D67 relies on (auth-js 2.120)", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(renewals).not.toHaveBeenCalled();
     expect(writes).toEqual([]);
+  });
+
+  it("with cookies that keep only the tokens (userStorage), the pin stays off: auth-js renews as before, and the logs say so once", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { client, writes } = serverClient(await session(60), "tokens-only");
+    keepSessionDuringAction(client);
+    keepSessionDuringAction(serverClient(await session(60), "tokens-only").client);
+    await client.auth.getSession();
+    expect(renewals).toHaveBeenCalledWith("refresh_token", "POST");
+    expect(writes).not.toEqual([]);
+    const lines = logged.mock.calls.map(([line]) => String(line)).filter((line) => line.includes("session.action_pin_unavailable"));
+    // Two clients, one line: the first time in this process.
+    expect(lines).toHaveLength(1);
   });
 });
 

@@ -175,6 +175,14 @@ describe("middleware: a Server Action inside the renewal window (D67)", () => {
     expect(count()).toBe(0);
   });
 
+  it("/api/session without a session goes to /login: SessionKeeper reads the redirect as a session gone", async () => {
+    const count = renewals();
+    const res = await visit(new Map(), "/api/session", false);
+    expect(res.status).toBe(307);
+    expect(new URL(res.location!).pathname).toBe("/login");
+    expect(count()).toBe(0);
+  });
+
   it("keeps a session renewed on the way to the MFA step (an administrator at aal1): the redirect carries its cookie", async () => {
     const { cookies, exp } = await storedSession(tenant.admin.email);
     clockAt(exp, -60);
@@ -215,6 +223,24 @@ describe("server client: a Server Action inside the renewal window (D67)", () =>
     expect(error).toBeNull();
     expect(count()).toBeGreaterThan(0);
     expect(serverRequest.writes).toContain(target.cookieName);
+  });
+
+  it("a session ended in Auth (signed out) is still refused by getUser() in an action, as before D67", async () => {
+    const { cookies } = await storedSession(tenant.employee.email);
+    const signOut = createServerClient(target.url, env.anonKey, {
+      cookieOptions: { name: target.cookieName },
+      cookies: { getAll: () => [...cookies].map(([name, value]) => ({ name, value })), setAll: () => undefined },
+    });
+    expect((await signOut.auth.signOut({ scope: "local" })).error).toBeNull();
+    cookies.forEach((value, name) => serverRequest.jar.set(name, value));
+    serverRequest.headers.set("next-action", "7f0e4c2a9b");
+    const count = renewals();
+    const client = await createClient();
+    // D34: getClaims() checks the token alone, so it passes until exp; getUser() asks Auth, which refuses it.
+    const { data, error } = await client.auth.getUser();
+    expect(data.user).toBeNull();
+    expect(error).not.toBeNull();
+    expect(count()).toBe(0);
   });
 
   it("an explicit refreshSession() in an action (the tenant switch) still renews, writes, and is what the next read sees", async () => {

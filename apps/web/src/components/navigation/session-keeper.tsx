@@ -1,50 +1,45 @@
 "use client";
 
-import { useEffect } from "react";
-import { startSessionKeeper, type RenewResult } from "@/lib/auth/session-keeper";
+import { useEffect, useRef } from "react";
+import { renewSessionWith, startSessionKeeper, type SessionKeeper as Keeper } from "@/lib/auth/session-keeper";
 
-/** The route's one number, checked by hand: zod in the browser probes eval, which the CSP refuses (D29). */
-function expiresInOf(body: unknown): number | null {
-  if (typeof body !== "object" || body === null || !("expiresIn" in body)) return null;
-  const { expiresIn } = body;
-  return typeof expiresIn === "number" && Number.isInteger(expiresIn) && expiresIn >= 0 ? expiresIn : null;
-}
+const renewSession = () => renewSessionWith((input, init) => fetch(input, init));
 
-/** Asks /api/session, whose GET the middleware renews inside the 90 s margin (D67). */
-async function renewSession(): Promise<RenewResult> {
-  try {
-    const res = await fetch("/api/session", { cache: "no-store", credentials: "same-origin", redirect: "manual" });
-    // The middleware's redirect (to /login or an MFA step) or a 401: no session to keep from here.
-    if (res.type === "opaqueredirect" || res.status === 401) return { kind: "gone" };
-    if (!res.ok) return { kind: "failed" };
-    const expiresIn = expiresInOf(await res.json());
-    return expiresIn === null ? { kind: "failed" } : { kind: "renewed", expiresIn };
-  } catch {
-    // Offline or no answer: the keeper asks again on the next key or pointer press.
-    return { kind: "failed" };
-  }
-}
+/**
+ * What counts as using the page. A screen reader in browse mode or voice control can activate
+ * a control with a click and no key or pointer event, and dictation can type with no key event.
+ */
+const ACTIVITY_EVENTS = ["keydown", "pointerdown", "click", "input"] as const;
 
 /**
  * D67 (Phase 11 PR 5i): keeps the session renewed while the person uses the page, so a Server
- * Action never meets an expired token. Renders nothing; see src/lib/auth/session-keeper.ts.
+ * Action finds its token valid. Renders nothing; see src/lib/auth/session-keeper.ts. One keeper
+ * for the page's life: a new measure from the layout updates it, keeping its activity.
  */
 export function SessionKeeper({ expiresIn }: { expiresIn: number }) {
+  const firstExpiresIn = useRef(expiresIn);
+  const keeper = useRef<Keeper | null>(null);
+
   useEffect(() => {
-    const keeper = startSessionKeeper(
-      expiresIn,
+    const started = startSessionKeeper(
+      firstExpiresIn.current,
       { now: () => Date.now(), setTimer: (run, ms) => window.setTimeout(run, ms), clearTimer: (id) => window.clearTimeout(id) },
       renewSession,
     );
-    const onActivity = () => keeper.activity();
+    keeper.current = started;
+    const onActivity = () => started.activity();
     const options = { capture: true, passive: true } as const;
-    window.addEventListener("keydown", onActivity, options);
-    window.addEventListener("pointerdown", onActivity, options);
+    ACTIVITY_EVENTS.forEach((type) => window.addEventListener(type, onActivity, options));
     return () => {
-      keeper.stop();
-      window.removeEventListener("keydown", onActivity, options);
-      window.removeEventListener("pointerdown", onActivity, options);
+      started.stop();
+      keeper.current = null;
+      ACTIVITY_EVENTS.forEach((type) => window.removeEventListener(type, onActivity, options));
     };
+  }, []);
+
+  useEffect(() => {
+    keeper.current?.update(expiresIn);
   }, [expiresIn]);
+
   return null;
 }
