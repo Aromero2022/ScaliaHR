@@ -66,8 +66,9 @@ export default async function AuditLogPage() {
               const usr = Array.isArray(a.user) ? a.user[0] : a.user;
               return (
                 <div key={i} className="rounded-lg bg-surface-muted px-4 py-3">
-                  <div className="flex items-center justify-between">
-                    <span className="inline-block rounded-full bg-accent-subtle px-2.5 py-0.5 text-xs font-medium text-accent-fg">
+                  {/* A long action code (NOTIFICATION_TEMPLATE_DRAFT_DISCARDED) wraps, and the date goes below it, at 360 px. */}
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                    <span className="inline-block rounded-full bg-accent-subtle px-2.5 py-0.5 text-xs font-medium text-accent-fg wrap-anywhere">
                       {a.action}
                     </span>
                     <span className="text-xs text-fg-subtle">{formatInstant(a.created_at, timeZone)}</span>

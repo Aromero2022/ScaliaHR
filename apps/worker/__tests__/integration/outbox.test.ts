@@ -236,6 +236,8 @@ afterAll(async () => {
   } finally {
     try {
       await admin.query("DELETE FROM public.notification_outbox WHERE tenant_id = ANY($1)", [[tenantId, suspendedId]]);
+      await admin.query("DELETE FROM public.notification_templates WHERE tenant_id = $1", [tenantId]);
+      await removeRequests();
       await admin.query("DELETE FROM public.notification_preferences WHERE tenant_id = ANY($1)", [[tenantId, suspendedId]]);
       await admin.query("DELETE FROM public.workflow_request_assignees WHERE tenant_id = ANY($1)", [[tenantId, suspendedId]]);
       await admin.query("DELETE FROM public.users WHERE tenant_id = ANY($1)", [[tenantId, suspendedId]]);
@@ -246,6 +248,73 @@ afterAll(async () => {
     }
   }
 });
+
+/**
+ * D66 (PR 5g): a request of a published workflow named `name`, started by the
+ * recipient about another person, on an object: neither id may reach a
+ * message. Written as the platform (the engine's guards and foreign keys are
+ * not the subject here), each about a new person: one open request each.
+ */
+async function addRequest(name: string): Promise<{ requestId: string; objectId: string; subjectId: string }> {
+  const definitionId = randomUUID();
+  const requestId = randomUUID();
+  const objectId = randomUUID();
+  const subjectId = randomUUID();
+  await admin.query("BEGIN");
+  try {
+    await admin.query("SET LOCAL session_replication_role = replica");
+    await admin.query(
+      `INSERT INTO public.workflow_definitions (id, tenant_id, code, name, object_type, status, published_at)
+       VALUES ($1, $2, $3, $4, 'ec_job_information', 'published', now())`,
+      [definitionId, tenantId, `it-${definitionId.slice(0, 8)}`, name],
+    );
+    await admin.query(
+      `INSERT INTO public.workflow_requests (id, tenant_id, definition_id, object_type, object_id, initiator_user_id, subject_user_id)
+       VALUES ($1, $2, $3, 'ec_job_information', $4, $5, $6)`,
+      [requestId, tenantId, definitionId, objectId, recipient.id, subjectId],
+    );
+    await admin.query("COMMIT");
+  } catch (error) {
+    await admin.query("ROLLBACK");
+    throw error;
+  }
+  return { requestId, objectId, subjectId };
+}
+
+async function removeRequests(): Promise<void> {
+  await admin.query("BEGIN");
+  try {
+    await admin.query("SET LOCAL session_replication_role = replica");
+    await admin.query("DELETE FROM public.workflow_requests WHERE tenant_id = $1", [tenantId]);
+    await admin.query("DELETE FROM public.workflow_definitions WHERE tenant_id = $1", [tenantId]);
+    await admin.query("COMMIT");
+  } catch (error) {
+    await admin.query("ROLLBACK");
+    throw error;
+  }
+}
+
+/** Publishes a text of (event, locale) in the test tenant as the platform, retiring the one before; or leaves it a draft. */
+async function addTemplate(event: string, locale: "es-MX" | "en-US", subject: string, body: string, publish = true): Promise<void> {
+  await admin.query("BEGIN");
+  try {
+    const { rows } = await admin.query<{ id: string }>(
+      "INSERT INTO public.notification_templates (tenant_id, event_type, locale, subject, body) VALUES ($1, $2, $3, $4, $5) RETURNING id",
+      [tenantId, event, locale, subject, body],
+    );
+    if (publish) {
+      await admin.query(
+        "UPDATE public.notification_templates SET status = 'retired' WHERE tenant_id = $1 AND event_type = $2 AND locale = $3 AND status = 'published'",
+        [tenantId, event, locale],
+      );
+      await admin.query("UPDATE public.notification_templates SET status = 'published', published_at = now() WHERE id = $1", [rows[0].id]);
+    }
+    await admin.query("COMMIT");
+  } catch (error) {
+    await admin.query("ROLLBACK");
+    throw error;
+  }
+}
 
 async function relayedAt(id: string): Promise<Date | null> {
   const { rows } = await admin.query<{ relayed_at: Date | null }>("SELECT relayed_at FROM public.notification_outbox WHERE id = $1", [id]);
@@ -557,7 +626,8 @@ describe("outbox relay and notification.deliver (D59)", () => {
            WHERE x.grantee = 0 AND x.privilege_type = 'EXECUTE')
        ORDER BY 1`,
     );
-    // D23's backup functions, D20's branding, D59's three and D64's freeze (PR 3c); nothing in any other schema.
+    // D23's backup functions, D20's branding, D59's three, D64's freeze (PR 3c) and D66's published notice text
+    // (PR 5g); nothing in any other schema.
     expect(functions.rows.map((r) => r.name)).toEqual([
       "public.backup_schema_version",
       "public.email_branding",
@@ -565,6 +635,7 @@ describe("outbox relay and notification.deliver (D59)", () => {
       "public.notification_outbox_claim",
       "public.notification_outbox_freeze",
       "public.notification_outbox_mark",
+      "public.notification_template_for",
       "public.tenant_backup_tables",
       "public.tenant_export_rows",
     ]);
@@ -585,12 +656,107 @@ describe("outbox relay and notification.deliver (D59)", () => {
       "SELECT 1 FROM public.workflow_requests LIMIT 1",
       "SELECT 1 FROM public.workflow_request_assignees LIMIT 1",
       "SELECT 1 FROM public.notification_preferences LIMIT 1",
+      "SELECT 1 FROM public.notification_templates LIMIT 1",
+      "SELECT 1 FROM public.workflow_definitions LIMIT 1",
+      "SELECT public.notification_template_publish(gen_random_uuid(), now())",
+      "SELECT public.notification_template_reset('workflow.cc', 'es-MX', gen_random_uuid())",
       "SELECT public.notification_unsubscribe('x', gen_random_uuid(), 'workflow.approved', 0)",
       "SELECT public.tenant_time_zone(gen_random_uuid())",
+      "SELECT public.tenant_email_locale(gen_random_uuid())",
       "SELECT public.workflow_approve(gen_random_uuid(), NULL)",
       "UPDATE public.notification_outbox SET status = 'sent'",
     ]) {
       await expect(workerDb.query(sql), sql).rejects.toMatchObject({ code: "42501" });
     }
+  });
+});
+
+describe("the tenant's published text (D66, PR 5g)", () => {
+  // A workflow name may hold line breaks and angle brackets: it is the tenant's text, filled in and escaped.
+  const WORKFLOW = "Alta <b>de</b> puesto\r\nBcc: espia@example.test";
+
+  it("sends the published version, filled, with the link to the request; one subject line, escaped, without the change's data", async () => {
+    await addTemplate(
+      "workflow.approved",
+      "es-MX",
+      "{{workflow}} aprobada en {{empresa}}",
+      "Hola.\n\nSe aprobó {{workflow}} en {{empresa}}.\nÁbrela aquí: {{liga}}",
+    );
+    const { requestId, objectId, subjectId } = await addRequest(WORKFLOW);
+    const id = await addRow({ requestId });
+    expect(await deliver(id)).toBe("sent");
+    const subject = "Alta <b>de</b> puesto Bcc: espia@example.test aprobada en Outbox";
+    const [found] = (await messagesTo(recipient.email)).filter((m) => m.Subject === subject);
+    expect(found).toBeDefined();
+    mailpitIds.push(found.ID);
+    const headers = await headersOf(found.ID);
+    expect(headers.Bcc).toBeUndefined();
+    expect(headers.Subject).toEqual([subject]);
+    const sent = await message(found.ID);
+    const link = `http://${slug}.localhost:3000/inbox/${requestId}`;
+    // The body's paragraphs and its single line break, as written (the text part travels with CRLF).
+    expect(sent.Text.replace(/\r\n/g, "\n")).toContain(`Hola.\n\nSe aprobó Alta <b>de</b> puesto Bcc: espia@example.test en Outbox.\nÁbrela aquí: ${link}`);
+    expect(sent.HTML).toContain(`href="${link}"`);
+    expect(sent.HTML).not.toContain("<b>de</b>");
+    expect(sent.HTML).toContain("&lt;b&gt;de&lt;/b&gt;");
+    // D59: the event and a link; never the request's object, nor who it is about.
+    for (const part of [sent.Text, sent.HTML, sent.Subject]) {
+      expect(part).not.toContain(objectId);
+      expect(part).not.toContain(subjectId);
+    }
+  });
+
+  it("sends the platform's text when the published one is of another locale, or only a draft", async () => {
+    await addTemplate("workflow.rejected", "en-US", "Rejected at {{empresa}}", "Open {{liga}}");
+    await addTemplate("workflow.sent_back", "es-MX", "Borrador sin publicar", "Borrador {{liga}}", false);
+    for (const [event, subject] of [
+      ["workflow.rejected", "Tu solicitud fue rechazada"],
+      ["workflow.sent_back", "Tu solicitud fue devuelta"],
+    ] as const) {
+      const id = await addRow({ event });
+      expect(await deliver(id)).toBe("sent");
+      const found = (await messagesTo(recipient.email)).filter((m) => m.Subject === subject);
+      expect(found.length, event).toBeGreaterThanOrEqual(1);
+      mailpitIds.push(...found.map((m) => m.ID));
+    }
+    expect((await messagesTo(recipient.email)).filter((m) => m.Subject === "Borrador sin publicar" || m.Subject === "Rejected at Outbox")).toEqual([]);
+  });
+
+  it("sends a tenant in English its published en-US text, and the platform's English text where only es-MX is published", async () => {
+    await addTemplate("workflow.commented", "en-US", "Comment at {{empresa}}", "Read it at {{liga}}");
+    await addTemplate("workflow.commented", "es-MX", "Comentario en {{empresa}}", "Léelo en {{liga}}");
+    await addTemplate("workflow.approved", "es-MX", "Aprobada en {{empresa}}", "Ábrela: {{liga}}");
+    const setLocale = (locale: string) =>
+      admin.query("UPDATE public.system_configurations SET value_json = to_jsonb($2::text) WHERE tenant_id = $1 AND key = 'platform.locale'", [tenantId, locale]);
+    await setLocale("en");
+    try {
+      for (const [event, subject] of [
+        ["workflow.commented", "Comment at Outbox"],
+        ["workflow.approved", "Your request was approved"],
+      ] as const) {
+        const id = await addRow({ event });
+        expect(await deliver(id)).toBe("sent");
+        const found = (await messagesTo(recipient.email)).filter((m) => m.Subject === subject);
+        expect(found.length, event).toBeGreaterThanOrEqual(1);
+        mailpitIds.push(...found.map((m) => m.ID));
+      }
+      expect((await messagesTo(recipient.email)).filter((m) => m.Subject === "Comentario en Outbox" || m.Subject === "Aprobada en Outbox")).toEqual([]);
+    } finally {
+      await setLocale("es");
+    }
+  });
+
+  it("pushes the published title and the link to the request", async () => {
+    await addTemplate("workflow.cc", "es-MX", "Copia: {{workflow}}", "Te copiaron en {{workflow}}: {{liga}}");
+    const { requestId } = await addRequest("Baja voluntaria");
+    const id = await addRow({ channel: "push", event: "workflow.cc", requestId });
+    expect(await deliver(id)).toBe("sent");
+    expect(pushed.at(-1)).toEqual({
+      tenantId,
+      recipientUserId: recipient.id,
+      eventType: "workflow.cc",
+      title: "Copia: Baja voluntaria",
+      url: `http://${slug}.localhost:3000/inbox/${requestId}`,
+    });
   });
 });

@@ -1,4 +1,5 @@
 import { Text } from "@react-email/components";
+import { Fragment } from "react";
 import type { ResolvedBranding } from "../branding.js";
 import type { EmailJob, Locale } from "../contract.js";
 import { messagesFor } from "../messages.js";
@@ -75,9 +76,15 @@ export function Notification({ job, locale, branding }: Props<"notification">) {
       action={data.actionUrl ? { url: data.actionUrl, label: data.actionLabel ?? m.notification.cta } : undefined}
       footerLinks={{ unsubscribeUrl: data.unsubscribeUrl, preferencesUrl: data.preferencesUrl }}
     >
+      {/* A blank line starts a paragraph; a single line break stays one (D66, PR 5g: the tenant's plain text). */}
       {paragraphs.map((p, i) => (
         <Text key={i} style={paragraph}>
-          {p}
+          {p.split("\n").map((line, j) => (
+            <Fragment key={j}>
+              {j > 0 && <br />}
+              {line}
+            </Fragment>
+          ))}
         </Text>
       ))}
     </Layout>

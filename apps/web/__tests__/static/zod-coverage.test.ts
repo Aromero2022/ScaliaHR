@@ -68,6 +68,7 @@ describe("zod in every Server Action (D31)", () => {
       "app/(protected)/admin-center/manage-groups/actions.ts",
       "app/(protected)/admin-center/manage-roles/actions.ts",
       "app/(protected)/admin-center/modules/actions.ts",
+      "app/(protected)/admin-center/notifications/actions.ts",
       "app/(protected)/admin-center/picklists/actions.ts",
       "app/(protected)/admin-center/user-permissions/actions.ts",
       "app/(protected)/admin-center/workflows/actions.ts",

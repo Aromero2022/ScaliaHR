@@ -55,6 +55,7 @@ model Tenant {
   mdf_field_config           mdf_field_config[]
   notification_outbox        notification_outbox[]
   notification_preferences   notification_preferences[]
+  notification_templates     notification_templates[]
   performance_goals          PerformanceGoal[]
   permission_group_criteria  permission_group_criteria[]
   permission_groups          PermissionGroup[]
@@ -140,6 +141,10 @@ model User {
   mdf_field_config                                                                              mdf_field_config[]
   notification_outbox                                                                           notification_outbox[]
   notification_preferences                                                                      notification_preferences[]
+  notification_templates_notification_templates_tenant_id_created_byTousers                     notification_templates[]     @relation("notification_templates_tenant_id_created_byTousers")
+  notification_templates_notification_templates_tenant_id_deleted_byTousers                     notification_templates[]     @relation("notification_templates_tenant_id_deleted_byTousers")
+  notification_templates_notification_templates_tenant_id_published_byTousers                   notification_templates[]     @relation("notification_templates_tenant_id_published_byTousers")
+  notification_templates_notification_templates_tenant_id_updated_byTousers                     notification_templates[]     @relation("notification_templates_tenant_id_updated_byTousers")
   performance_goals                                                                             PerformanceGoal[]
   permission_group_criteria                                                                     permission_group_criteria[]
   permission_groups                                                                             PermissionGroup[]
@@ -2308,6 +2313,42 @@ model workflow_object_types {
   workflow_object_type_modules workflow_object_type_modules?
 
   @@unique([object_type, module], map: "workflow_object_types_module_key")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model notification_templates {
+  id                                                         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id                                                  String    @db.Uuid
+  event_type                                                 String
+  locale                                                     String
+  version                                                    Int
+  status                                                     String    @default("draft")
+  subject                                                    String
+  body                                                       String
+  created_at                                                 DateTime  @default(now()) @db.Timestamptz(6)
+  created_by                                                 String?   @db.Uuid
+  updated_at                                                 DateTime  @default(now()) @db.Timestamptz(6)
+  updated_by                                                 String?   @db.Uuid
+  published_at                                               DateTime? @db.Timestamptz(6)
+  published_by                                               String?   @db.Uuid
+  retired_at                                                 DateTime? @db.Timestamptz(6)
+  deleted_at                                                 DateTime? @db.Timestamptz(6)
+  deleted_by                                                 String?   @db.Uuid
+  users_notification_templates_tenant_id_created_byTousers   User?     @relation("notification_templates_tenant_id_created_byTousers", fields: [tenant_id, created_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "notification_templates_created_by_fkey")
+  users_notification_templates_tenant_id_deleted_byTousers   User?     @relation("notification_templates_tenant_id_deleted_byTousers", fields: [tenant_id, deleted_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "notification_templates_deleted_by_fkey")
+  users_notification_templates_tenant_id_published_byTousers User?     @relation("notification_templates_tenant_id_published_byTousers", fields: [tenant_id, published_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "notification_templates_published_by_fkey")
+  tenants                                                    Tenant    @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users_notification_templates_tenant_id_updated_byTousers   User?     @relation("notification_templates_tenant_id_updated_byTousers", fields: [tenant_id, updated_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "notification_templates_updated_by_fkey")
+
+  @@unique([tenant_id, id], map: "notification_templates_tenant_id_key")
+  @@unique([tenant_id, event_type, locale, version], map: "notification_templates_version_key")
+  @@index([tenant_id, created_by], map: "idx_notification_templates_created_by")
+  @@index([tenant_id, deleted_by], map: "idx_notification_templates_deleted_by")
+  @@index([tenant_id, published_by], map: "idx_notification_templates_published_by")
+  @@index([tenant_id, updated_by], map: "idx_notification_templates_updated_by")
   @@schema("public")
 }
 

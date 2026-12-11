@@ -1,4 +1,4 @@
-// e2e accounts (D44), LOCAL stack only. Fifteen accounts linked to employees of
+// e2e accounts (D44), LOCAL stack only. Seventeen accounts linked to employees of
 // the demo tenant of supabase/seed.sql, created before the Playwright run and
 // deleted after it (with their sessions and MFA factors), so the run repeats
 // without `supabase db reset`.
@@ -54,6 +54,12 @@ export const E2E_ACCOUNTS = {
   // stalled request's step (E2E_STALLED) to Mónica Salazar (e25), whose account no other spec uses.
   adminDetenidas: { email: `admin-detenidas@${E2E_EMAIL_DOMAIN}`, userId: employee(13), appRole: "hr_admin", totp: true, adminGroup: true },
   reasignada: { email: `reasignada@${E2E_EMAIL_DOMAIN}`, userId: employee(25), appRole: "employee", totp: false },
+  // D66 (PR 5g): the notices' texts and the company's defaults (/admin-center/notifications). Ricardo Flores (e14)
+  // is no other suite's account; he starts E2E_PLANTILLA's requests about himself.
+  adminAvisos: { email: `admin-avisos@${E2E_EMAIL_DOMAIN}`, userId: employee(14), appRole: "hr_admin", totp: true, adminGroup: true },
+  // D66 (PR 5g): Elena Martínez (e01), E2E_PLANTILLA's approver. She never signs in: the engine names only a
+  // person who can act, one with an account, and the e2e reads her notices in Mailpit.
+  avisada: { email: `avisada@${E2E_EMAIL_DOMAIN}`, userId: employee(1), appRole: "employee", totp: false },
 };
 
 /**
@@ -69,6 +75,7 @@ export const E2E_SUITE_ADMINS = {
   "admin-job-structures.spec.ts": "adminPuestos",
   "admin-configure-objects.spec.ts": "adminConfigurar",
   "admin-workflows-stalled.spec.ts": "adminDetenidas",
+  "notifications.spec.ts": "adminAvisos",
 };
 
 /**
@@ -192,6 +199,25 @@ export const E2E_STALLED = {
   subject: employee(21),
 };
 
+/**
+ * D66 (PR 5g): the workflow whose critical notice the notices' texts e2e
+ * (notifications.spec.ts) reads in Mailpit, once with the text the
+ * administrator published and once with the platform's. The setup publishes
+ * it and starts nothing; the e2e starts each request as its administrator,
+ * Ricardo Flores (e14): the first about himself, the second about Alejandro
+ * Méndez (e18), since a person has one open request of a workflow at a
+ * time. Its only step is Elena Martínez's
+ * (e01, the `avisada` account, which no other e2e uses and nobody signs in
+ * with), so no other suite's inbox or Home changes; the worker sends to her
+ * address in public.users.
+ */
+export const E2E_PLANTILLA = {
+  code: "e2e-plantilla",
+  name: `${E2E_MARK} Aviso con texto propio`,
+  objectType: "e2e_plantilla",
+  approver: employee(1),
+};
+
 /** Every workflow the e2e creates, for the cleanup. */
 const E2E_WORKFLOW_CODES = [
   E2E_INBOX.code,
@@ -199,6 +225,7 @@ const E2E_WORKFLOW_CODES = [
   ...E2E_LECTOR.workflows.map((w) => w.code),
   E2E_FASE.code,
   E2E_STALLED.code,
+  E2E_PLANTILLA.code,
 ];
 const E2E_OBJECT_TYPES = [
   E2E_INBOX.objectType,
@@ -206,6 +233,7 @@ const E2E_OBJECT_TYPES = [
   ...E2E_LECTOR.workflows.map((w) => w.objectType),
   E2E_FASE.objectType,
   E2E_STALLED.objectType,
+  E2E_PLANTILLA.objectType,
 ];
 
 /**
@@ -220,7 +248,12 @@ export const E2E_NOTICE = { id: "e2e05900-0000-4000-8000-000000000004", event: "
 /**
  * Undoes the notices e2e: its outbox row (by its fixed id), the demo tenant's
  * company defaults (the e2e owns them: the admin sets one) and the e2e
- * accounts' own choices. Runs as postgres.
+ * accounts' own choices. D66 (PR 5g): and the demo tenant's notice texts, every
+ * version (the e2e owns them too: seed.sql writes none), so each run starts
+ * from the platform's. Runs as postgres: the table's guard stops inserts and
+ * updates, not a delete, and postgres bypasses RLS (BYPASSRLS), so FORCE ROW
+ * LEVEL SECURITY does not stop it; the check below fails if any row is left. Their audit entries stay,
+ * as every audit entry does.
  */
 async function cleanupNotifications(db) {
   const people = Object.values(E2E_ACCOUNTS).map((a) => a.userId);
@@ -232,8 +265,9 @@ async function cleanupNotifications(db) {
       "DELETE FROM public.notification_preferences WHERE tenant_id = $1 AND (user_id IS NULL OR user_id = ANY($2::uuid[]))",
       [DEMO_TENANT, people],
     );
+    const templates = await db.query("DELETE FROM public.notification_templates WHERE tenant_id = $1", [DEMO_TENANT]);
     await db.query("COMMIT");
-    removed = { notices: notices.rowCount, preferences: preferences.rowCount };
+    removed = { notices: notices.rowCount, preferences: preferences.rowCount, templates: templates.rowCount };
   } catch (error) {
     await db.query("ROLLBACK").catch(() => {});
     throw error;
@@ -241,11 +275,12 @@ async function cleanupNotifications(db) {
   const { rows: left } = await db.query(
     `SELECT (SELECT count(*) FROM public.notification_outbox WHERE id = $3)::int AS notices,
             (SELECT count(*) FROM public.notification_preferences
-              WHERE tenant_id = $1 AND (user_id IS NULL OR user_id = ANY($2::uuid[])))::int AS preferences`,
+              WHERE tenant_id = $1 AND (user_id IS NULL OR user_id = ANY($2::uuid[])))::int AS preferences,
+            (SELECT count(*) FROM public.notification_templates WHERE tenant_id = $1)::int AS templates`,
     [DEMO_TENANT, people, E2E_NOTICE.id],
   );
-  if (left[0].notices + left[0].preferences > 0) throw new Error(`the notices cleanup left rows behind: ${JSON.stringify(left[0])}`);
-  return { noticeRows: removed.notices, preferenceRows: removed.preferences };
+  if (left[0].notices + left[0].preferences + left[0].templates > 0) throw new Error(`the notices cleanup left rows behind: ${JSON.stringify(left[0])}`);
+  return { noticeRows: removed.notices, preferenceRows: removed.preferences, templateRows: removed.templates };
 }
 
 /** Writes the e2e's sent notice and signs its unsubscribe link. */
@@ -957,6 +992,9 @@ async function setup([dbUrl, supabaseUrl, serviceKey, anonKey]) {
     console.log(`e2e virtual reader ready: ${lector.length} requests for the delegate`);
     const stalled = await seedStalled(db);
     console.log("e2e stalled request ready: one step nobody can approve");
+    // D66 (PR 5g): the workflow only, published with its step; notifications.spec.ts starts its requests.
+    await seedApprovals(db, initiator.auth_uid, { approver: E2E_PLANTILLA.approver, workflows: [E2E_PLANTILLA], requests: [] }, "notice texts'");
+    console.log("e2e notice texts' workflow ready: published, no request yet");
     const unsubscribe = await seedNotice(db);
     console.log("e2e notice ready: one sent email with its unsubscribe link");
     const file = path.join(dir, ACCOUNTS_FILE);
@@ -1064,7 +1102,7 @@ async function main() {
     try {
       const done = await cleanup(db);
       console.log(
-        `e2e cleanup: deleted ${done.accounts} accounts and ${done.factors} MFA factors; undid ${done.jobChanges} job changes, ${done.payChanges} pay changes and ${done.assessments} assessments on demo data; removed ${done.inboxWorkflows} inbox workflow(s), ${done.configWorkflows} Admin Center workflow version(s), ${done.noticeRows} e2e notice(s), ${done.preferenceRows} notice preference(s), ${done.adminMemberships} admin group membership(s), ${done.roles} e2e role(s), ${done.picklists} e2e picklist(s), ${done.orgRecords} e2e organization record(s) and ${done.configVersions} e2e configuration version(s)`,
+        `e2e cleanup: deleted ${done.accounts} accounts and ${done.factors} MFA factors; undid ${done.jobChanges} job changes, ${done.payChanges} pay changes and ${done.assessments} assessments on demo data; removed ${done.inboxWorkflows} inbox workflow(s), ${done.configWorkflows} Admin Center workflow version(s), ${done.noticeRows} e2e notice(s), ${done.preferenceRows} notice preference(s), ${done.templateRows} notice text version(s), ${done.adminMemberships} admin group membership(s), ${done.roles} e2e role(s), ${done.picklists} e2e picklist(s), ${done.orgRecords} e2e organization record(s) and ${done.configVersions} e2e configuration version(s)`,
       );
     } finally {
       await db.end();

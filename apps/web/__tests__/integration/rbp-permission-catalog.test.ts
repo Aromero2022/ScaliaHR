@@ -185,10 +185,10 @@ describe("the RBP permission catalog (D63, PR 2a)", () => {
   it("marks as requiring the Admin Center exactly the hub tools' permissions", async () => {
     const hub = (await catalog()).filter((row) => row.requires_admin_center).map(pair).sort();
     const tools = [...new Set(ADMIN_TOOLS.flatMap((tool) => toolPairs(tool.permission)))];
-    // D66 (PR 5f): admin.manage_notifications at view has no tool yet; PR 5g's notification screen gives it one.
-    const reserved = ["admin.manage_notifications:view"];
-    for (const pairKey of reserved) expect(tools).not.toContain(pairKey);
-    expect(hub).toEqual([...tools, ...reserved].sort());
+    // D66 (PR 5g): none is reserved any more: the notification screen gives admin.manage_notifications at view its
+    // tool (PR 5f had kept that pair aside), so every hub permission is a tool's, and every tool's is the hub's.
+    expect(tools).toContain("admin.manage_notifications:view");
+    expect(hub).toEqual([...tools].sort());
     expect(hub).not.toContain("admin_center.access:view");
   });
 

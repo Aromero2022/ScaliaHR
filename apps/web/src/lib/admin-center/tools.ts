@@ -124,9 +124,11 @@ export const ADMIN_TOOLS: readonly AdminTool[] = [
   // D66 (PR 5f): admin.manage_config split. View reads the workflow configuration; edit writes it and reassigns a
   // stalled step. The notification defaults keep their level (edit) under their own key.
   tool("workflows", "workflows", "workflows", "/admin-center/workflows", { key: "admin.manage_workflows", action: "view", orEdit: true }),
+  // D66 (PR 5g): the notices' texts and the company's defaults. View reads both; edit changes them.
   tool("notification-defaults", "notificaciones", "notifications", "/admin-center/notifications", {
     key: "admin.manage_notifications",
-    action: "edit",
+    action: "view",
+    orEdit: true,
   }),
 ];
 

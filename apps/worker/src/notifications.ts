@@ -1,12 +1,21 @@
 import {
   EmailJobSchema,
+  fillNotificationTemplate,
   isCriticalNotification,
   NOTIFICATION_EVENTS,
+  PLATFORM_TEMPLATES,
   renderEmail,
+  requestLink,
+  resolveBranding,
   signUnsubscribeToken,
+  templateLocaleOf,
+  tenantUrl,
   unsubscribeExpiry,
+  type TenantPath,
   type EmailTransport,
   type NotificationEvent,
+  type TemplateLocale,
+  type TemplateText,
 } from "@scaliahr/email";
 import { z } from "zod";
 import type { SqlRunner } from "./backup.js";
@@ -32,6 +41,11 @@ import { errorFields, log } from "./log.js";
  * or contributor notice whose assignment is no longer live (request.closed), is closed as
  * suppressed and not sent. The critical notice, workflow.assigned, is never
  * turned off.
+ *
+ * D66 (PR 5g): the text is the tenant's published version of the event in its
+ * locale (public.notification_template_for), or the platform's when there is
+ * none; its placeholders are filled with the company's name, the workflow's
+ * name and the link to the request, built from the platform's base URL.
  */
 
 export const NotificationDeliverJob = z.object({ outboxId: z.guid() }).strict();
@@ -103,31 +117,6 @@ export interface NotificationDeps {
 
 type Locale = "es" | "en";
 
-// A notification carries the event and a link, never data of the change: the
-// inbox (D59, PR 3) shows the request to whoever may read it (D47).
-const TEXTS: Record<Locale, Record<NotificationEvent, { title: string; body: string }>> = {
-  es: {
-    "workflow.assigned": { title: "Tienes una solicitud por aprobar", body: "Una solicitud de workflow espera tu aprobación." },
-    "workflow.contributor": { title: "Te invitaron a opinar en una solicitud", body: "Puedes comentar una solicitud de workflow." },
-    "workflow.cc": { title: "Se aprobó un paso de una solicitud", body: "Se aprobó un paso de una solicitud de workflow en la que estás con copia." },
-    "workflow.approved": { title: "Tu solicitud fue aprobada", body: "Tu solicitud de workflow fue aprobada." },
-    "workflow.rejected": { title: "Tu solicitud fue rechazada", body: "Tu solicitud de workflow fue rechazada." },
-    "workflow.sent_back": { title: "Tu solicitud fue devuelta", body: "Tu solicitud de workflow fue devuelta para que la revises." },
-    "workflow.cancelled": { title: "Se canceló una solicitud", body: "Se canceló una solicitud de workflow que esperaba tu aprobación." },
-    "workflow.commented": { title: "Hay un comentario en tu solicitud", body: "Alguien comentó tu solicitud de workflow." },
-  },
-  en: {
-    "workflow.assigned": { title: "You have a request to approve", body: "A workflow request is waiting for your approval." },
-    "workflow.contributor": { title: "You were asked for input on a request", body: "You can comment on a workflow request." },
-    "workflow.cc": { title: "A step of a request was approved", body: "A step was approved on a workflow request you are copied on." },
-    "workflow.approved": { title: "Your request was approved", body: "Your workflow request was approved." },
-    "workflow.rejected": { title: "Your request was rejected", body: "Your workflow request was rejected." },
-    "workflow.sent_back": { title: "Your request was sent back", body: "Your workflow request was sent back for you to review." },
-    "workflow.cancelled": { title: "A request was cancelled", body: "A workflow request that was waiting for your approval was cancelled." },
-    "workflow.commented": { title: "There is a comment on your request", body: "Someone commented on your workflow request." },
-  },
-};
-
 const ACTION_LABEL: Record<Locale, string> = { es: "Abrir ScaliaHR", en: "Open ScaliaHR" };
 // The moment of the event that produced the notice (the outbox row), not of the submission.
 const NOTICE_ON: Record<Locale, (when: string) => string> = {
@@ -156,29 +145,8 @@ export function formatMoment(at: Date, timeZone: string, locale: Locale): string
   }).format(at);
 }
 
-const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-
-/** The pages a notice links to (D59): the inbox, the person's preferences and unsubscribing. */
-export type TenantPath = "/inbox" | "/profile/notifications" | "/unsubscribe" | "/unsubscribe/one-click";
-
-/**
- * A page on the tenant's own subdomain of the app (D21), the only place a
- * link may point (D20): by default the inbox «Mis pendientes» (D59, PR 3). A
- * slug that is not one DNS label is refused, so it can never move the link
- * to another host. The link names no request: the inbox lists what is the
- * person's.
- */
-export function tenantUrl(appBaseUrl: string, slug: string, path: TenantPath = "/inbox"): string {
-  if (!SLUG.test(slug)) throw new Error("tenant slug is not a DNS label");
-  const url = new URL(appBaseUrl);
-  const base = url.hostname;
-  url.hostname = `${slug}.${base}`;
-  if (url.hostname !== `${slug}.${base}`) throw new Error("tenant link left the app's domain");
-  url.pathname = path;
-  url.search = "";
-  url.hash = "";
-  return url.toString();
-}
+/** The tenant's links (D20, D21) live in @scaliahr/email, shared with the web's preview (D66, PR 5g). */
+export { tenantUrl, type TenantPath };
 
 const DeliveryRowSchema = z.object({
   outcome: z.enum(["deliver", "skip", "tenant.suspended", "recipient.inactive", "module.inactive"]),
@@ -186,6 +154,7 @@ const DeliveryRowSchema = z.object({
   tenant_slug: z.string(),
   channel: z.enum(["email", "push"]),
   event_type: z.string(),
+  workflow_request_id: z.guid().nullable(),
   recipient_user_id: z.guid(),
   recipient_email: z.string().nullable(),
   time_zone: z.string().nullable(),
@@ -197,6 +166,37 @@ type DeliveryRow = z.infer<typeof DeliveryRowSchema>;
 
 function isEvent(value: string): value is NotificationEvent {
   return (NOTIFICATION_EVENTS as readonly string[]).includes(value);
+}
+
+const TemplateRowSchema = z
+  .object({ subject: z.string().nullable(), body: z.string().nullable(), workflow_name: z.string().nullable() })
+  .refine((row) => (row.subject === null) === (row.body === null));
+
+/**
+ * D66 (PR 5g): the text to send and the name of the request's workflow. A
+ * notification carries the event and a link, never data of the change (D59):
+ * the inbox shows the request to whoever may read it (D47). Null once the row
+ * is no longer pending.
+ */
+async function readTemplate(
+  db: SqlRunner,
+  outboxId: string,
+  locale: TemplateLocale,
+  event: NotificationEvent,
+): Promise<{ template: TemplateText; workflowName: string | null } | null> {
+  let found: unknown;
+  try {
+    const { rows } = await db.executeSql("SELECT subject, body, workflow_name FROM public.notification_template_for($1, $2)", [outboxId, locale]);
+    found = rows[0];
+  } catch (error) {
+    throw new DeliveryError("db.error", { cause: error });
+  }
+  if (found === undefined) return null;
+  const parsed = TemplateRowSchema.safeParse(found);
+  if (!parsed.success) throw new DeliveryError("db.error", { cause: parsed.error });
+  const { subject, body, workflow_name } = parsed.data;
+  const template = subject !== null && body !== null ? { subject, body } : PLATFORM_TEMPLATES[locale][event];
+  return { template, workflowName: workflow_name };
 }
 
 export async function markOutbox(
@@ -287,13 +287,22 @@ export async function deliverNotification(outboxId: string, deps: NotificationDe
     await markOutbox(deps.db, outboxId, "failed", "tenant.suspended");
     return "failed:tenant.suspended";
   }
-  const locale: Locale = branding.locale === "en" ? "en" : "es";
-  const text = TEXTS[locale][event];
+  const templateLocale = templateLocaleOf(branding.locale);
+  const locale: Locale = templateLocale === "en-US" ? "en" : "es";
+  // Closed meanwhile (expired, or marked by another delivery): nothing is sent.
+  const read = await readTemplate(deps.db, outboxId, templateLocale, event);
+  if (read === null) return "skipped";
   let url: string;
   let preferencesUrl: string;
+  let text: { title: string; body: string };
   try {
-    url = tenantUrl(deps.appBaseUrl, row.tenant_slug);
+    url = requestLink(deps.appBaseUrl, row.tenant_slug, row.workflow_request_id);
     preferencesUrl = tenantUrl(deps.appBaseUrl, row.tenant_slug, "/profile/notifications");
+    text = fillNotificationTemplate(
+      read.template,
+      { companyName: resolveBranding(branding).tenantName, workflowName: read.workflowName, link: url },
+      templateLocale,
+    );
   } catch (error) {
     throw new DeliveryError("render.error", { cause: error });
   }

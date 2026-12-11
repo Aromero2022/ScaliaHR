@@ -165,13 +165,14 @@ describe("notification_preferences: schema and privileges (D59, PR 4)", () => {
     }
   });
 
-  it("lists the same events as the outbox and the shared catalogue, with one critical notice", async () => {
+  it("lists the same events as the outbox, the notice texts and the shared catalogue, with one critical notice", async () => {
     const events = async (name: string) => {
       const { rows: found } = await db.query<{ def: string }>("SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = $1", [name]);
       return [...found[0].def.matchAll(/'(workflow\.[a-z_]+)'/g)].map((m) => m[1]).sort();
     };
     expect(await events("notification_preferences_event_known")).toEqual([...NOTIFICATION_EVENTS].sort());
     expect(await events("notification_outbox_event_type_known")).toEqual([...NOTIFICATION_EVENTS].sort());
+    expect(await events("notification_templates_event_type_known")).toEqual([...NOTIFICATION_EVENTS].sort());
     expect(await events("notification_preferences_critical_on")).toEqual([...CRITICAL_NOTIFICATION_EVENTS]);
   });
 

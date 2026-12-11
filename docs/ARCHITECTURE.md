@@ -13572,6 +13572,211 @@ checks that the code is unchanged. The protected shell's hydration test
 - `admin.manage_notifications` has no screen of its own yet, and its view
   level reads nothing: PR 5g.
 
+### Implementation (Phase 11 PR 5g, 2026-12-11)
+
+PR 5g gives the notices their texts (section (d) «Notifications» and
+decision 15): per event and locale, a subject and a body in plain text,
+versioned like a D59 workflow and PR 5e's field configuration (draft,
+publish and discard), with «Volver al texto de la plataforma», a preview
+on the server and a screen in Admin Center at view or edit. D59's rule
+stays: a notice carries the event and a link, never data of the change,
+and the critical notice (`workflow.assigned`) is always on.
+
+**The rules, in `@scaliahr/email` (`notification-templates.ts`):** one
+place for the app, the worker and the tests. The placeholders are fixed:
+`{{empresa}}` (the company's name) and `{{workflow}}` (the workflow's
+name) in the subject and the body, `{{liga}}` (the link to the request)
+in the body only. A subject is at most 120 UTF-16 units with at most 2
+placeholders; a body at most 2,000 units with at most 8. Lengths count
+UTF-16 code units, as JavaScript does, and the database counts the same
+(a character outside the BMP counts twice). The subject is one line:
+every run of white space, line breaks and U+2028/U+2029 included,
+becomes one space before it is checked, so no header can be injected.
+The body keeps its line breaks (as `\n`; a `\r\n` becomes `\n`); a tab
+becomes a space, and spaces and line breaks at both ends go. Refused,
+with the field and the reason: an empty text, a text over its limit, a
+control character, a format character (Unicode's Cf, listed as
+`FORMAT_CHARS` so the CHECK lists the same: invisible, or it reorders
+the text, as U+202E), U+2028/U+2029, `<` or `>` (no HTML), a web or
+email address (`://`, `www.` or a dot between a character and two
+letters with no space after it, as in `ejemplo.com` or `rh@acme.mx`,
+which mail clients turn into links: the link to the request is the
+platform's, so a tenant cannot write one of its own), an unknown placeholder (named in the
+message) and too many placeholders. `fillNotificationTemplate` fills a
+text in one pass, so a filled name is never read as a placeholder; the
+names lose line breaks and control and format characters and are cut to 120 units,
+and the filled subject is one line of at most 150 units. The worst case
+fits the email contract (title ≤ 150, body ≤ 5,000), which a test
+computes. The platform's texts (`PLATFORM_TEMPLATES`, es-MX and en-US)
+are D59's worker texts unchanged; a test compares them.
+`requestLink()` (`urls.ts`, where `tenantUrl()` moves from the worker,
+which re-exports it) builds `{{liga}}` from the platform's base URL, the
+tenant's slug (one DNS label) and the request's id (a GUID):
+`https://<slug>.<host>/inbox/<request id>`, a page every recipient of the
+request can open; a notice without a request links to the inbox.
+
+**Migration** `20261220000100_d66_notification_templates.sql` (passes
+`supabase db reset`):
+
+- `notification_templates`: one row per version of the text of an event
+  in a locale (`tenant_id`, `event_type`, `locale`, `version`, `status`
+  draft, published or retired, `subject`, `body`, the stamps and
+  `deleted_at`), with one live draft and one published version per
+  (tenant, event, locale) (partial unique indexes) and the rules above as
+  CHECKs, the same corpus run through zod and through the database in one
+  test. ENABLE + FORCE RLS. Read only by holders of
+  `admin.manage_notifications` (view or edit), drafts and published
+  versions alike, through the Data API or `prisma_app`; `service_role`
+  reads it as it reads every tenant table (`rls-isolation.test.ts`
+  requires the platform to read across tenants) and writes nothing.
+  INSERT and UPDATE by column, to `prisma_app` only, with the key (edit)
+  and AAL2: the app never names a version number (the guard assigns it),
+  a status or a stamp. No role deletes: a draft is discarded by
+  `deleted_at`, and a RESTRICTIVE `USING (false)` DELETE policy covers
+  `authenticated`, `prisma_app` and `service_role`. 5a's test of
+  `information_schema` gets no new exception.
+- `notification_template_guard()` (BEFORE INSERT OR UPDATE): assigns the
+  version, freezes the identity, and lets a version that is not a live
+  draft change in one way only, a published one to retired with its text
+  unchanged. A published version never changes, for any role, the owner
+  and the SECURITY DEFINER functions included.
+- `notification_template_publish(id, updated_at)` and
+  `notification_template_reset(event, locale, published_id)`: SECURITY
+  DEFINER with an empty `search_path`, executed only by `prisma_app`.
+  Each checks the session's tenant, `admin.manage_notifications` (edit)
+  and `requesting_aal2()` itself (`notification_template_session()`),
+  locks the pair's versions in order and filters every statement by the
+  tenant. Publishing checks the draft's `updated_at` (a stale page is
+  refused) and retires the published version in the same transaction;
+  going back retires the published version named by the page (a stale
+  one is refused) and keeps a live draft. Each writes its audit entry,
+  `NOTIFICATION_TEMPLATE_PUBLISHED` (old and new text) and
+  `NOTIFICATION_TEMPLATE_RESET` (old text).
+- `notification_template_for(outbox_id, locale)`: the published text of
+  a pending outbox row's event in a locale, with its workflow's name,
+  executed only by `worker_app`. The worker never reads the table: it
+  sees one published text at a time and never a draft.
+- `tenant_email_locale(tenant_id)`: the tenant's `platform.locale`, for
+  the editor, which says in which language the notices go out. SECURITY
+  DEFINER with an empty `search_path`, executed only by `prisma_app`,
+  like D42's `tenant_time_zone()`: `system_configurations` is readable
+  only by the tenant's administrators.
+- Deploy order: this migration before the worker that calls
+  `notification_template_for`, as `notification_outbox_freeze` in PR 3c.
+  Prisma follows with `npm run db:sync`.
+
+**Worker:** its fixed texts are gone. For each outbox row it reads the
+published version of the event in the tenant's locale, or sends the
+platform's text when there is none, and fills it with the company's
+name, the workflow's name and the link; push carries the filled subject
+and the request's link. A row closed between the delivery's read and the
+template's read is skipped. The notification email keeps a single line
+break inside a paragraph (`<br>`), so the text the administrator writes
+and previews is the one sent; React Email writes text, never HTML, so a
+name or a text with `<` stays text.
+
+**App:**
+
+- «Avisos de la empresa» (`/admin-center/notifications`) asks
+  `admin.manage_notifications` at view or edit (a 404 with neither) and
+  reads through `limitRead()`: each notice with its text per locale
+  (published version, live draft or the platform's), the language the
+  emails go out in, and the company's defaults, as the form with edit
+  and as a read-only table with view. The hub, its search and ⌘K list
+  the tool at view or edit, so `admin.manage_notifications:view` is no
+  longer reserved in `rbp-permission-catalog.test.ts`: the test now
+  requires every pair of the hub to be a tool's.
+- The editor (`/admin-center/notifications/[event]/[locale]`): a 404 for
+  an event or a locale outside the closed lists and without the key;
+  with view it is read-only and still previews. Subject and body with
+  their hints, the placeholders, «Vista previa», «Guardar borrador»,
+  «Publicar», «Descartar borrador» and «Volver al texto de la
+  plataforma», the last three behind D43's confirmation dialog.
+  «Publicar» waits while there are unsaved changes: `aria-disabled`, not
+  disabled, so it is still reached and says why. A refusal names the
+  field in the alert, marks it invalid and takes the focus to it; a
+  result is announced by the status region.
+- The Server Actions (`saveTemplateDraftAction`,
+  `discardTemplateDraftAction`, `publishTemplateDraftAction` and
+  `resetTemplateAction`) run `limitWrite()`, zod `.strict()` (the email
+  package's schemas), AAL2 and `can(admin.manage_notifications, edit)`,
+  then the write as `prisma_app` in one transaction with its audit entry
+  and `safeError()` with the request id. The app writes the drafts'
+  entries: `NOTIFICATION_TEMPLATE_DRAFT_CREATED` (the old text is the
+  published one, or null while the platform's is sent),
+  `NOTIFICATION_TEMPLATE_DRAFT_UPDATED` and
+  `NOTIFICATION_TEMPLATE_DRAFT_DISCARDED`. A save of the same text writes
+  nothing and says so. Each answers with the editor as it is now.
+- `previewTemplateAction` runs `limitWrite()`, zod `.strict()`, AAL2 and
+  `can()` (view or edit), and fills the text being edited on the server
+  with sample data: the tenant's name, «Alta de puesto» (or «New
+  position») and a request link with a fixed sample id. It writes
+  nothing, so it has no transaction and no audit entry.
+
+**Transport (D58):** `toPortableTemplates()` gives the published texts
+by (event, locale), without ids or version numbers; drafts and retired
+versions never travel. Simulating and applying a package is Phase 12's.
+
+**Tests against the local database:** `notification-templates.test.ts`
+(privileges by role and column, SECURITY DEFINER and empty `search_path`
+with their grants; tenant isolation; a draft invisible without the key;
+view-only reads and neither writes nor publishes; AAL1 refused; a
+published version immutable, as the platform too; a stale publish and a
+stale reset refused; going back keeps a draft; the audit entries; one
+corpus of texts refused by zod and by the CHECKs, unknown placeholders,
+HTML and a subject with line breaks included; `tenant_email_locale()`),
+`notification-template-actions.test.ts` (the whole flow through the
+Server Actions with the audit's order and texts; refusals that write
+nothing; view, no key and AAL1; another tenant's draft; the preview's
+output), the worker's `outbox.test.ts` with Mailpit (the published
+version is sent, not a draft nor another locale's; a workflow name with
+CRLF and a Bcc line stays in one subject line and adds no header; HTML
+escaped; the request's object and its subject person's ids never
+appear; push carries the published title and the request's link),
+`rls-isolation.test.ts`, `write-privileges.test.ts` (no new exception)
+and `rbp-permission-catalog.test.ts` (stricter).
+
+**Unit and e2e:** the email package's rules, filling and limits, the
+app's schemas and transport, and the hub and editor guards
+(`tools.test.ts`). `notifications.spec.ts` runs with its own
+administrator (`adminAvisos`, Ricardo Flores, e14) in
+`E2E_SUITE_ADMINS`, since both pages spend the reader's «api» bucket on
+every render; their axe, screenshots at 360, 768 and 1280 px in light and
+dark, and zoom (reflow at 640 px and text at 200 %) are this suite's, and
+the company page leaves `PROTECTED_PAGES`. With the keyboard, the
+administrator is refused an unknown placeholder and HTML, previews a
+valid text, saves, publishes and saves a second draft that is not
+published; a request of the setup's workflow `e2e-plantilla` (one step,
+Elena Martínez, e01, whose account `avisada` no other e2e uses and
+nobody signs in with: the engine names only a person who can act) then
+reaches her, and the email
+Mailpit receives carries the published text, the platform's link to that
+request and nothing of the change. After «Volver al texto de la
+plataforma» the next request's email carries the platform's text. The
+setup removes the demo tenant's texts before and after the run, and the
+suite does when it ends. `e2e-suite-admins.test.ts` is stricter:
+«Avisos de la empresa» joins the pages that need an administrator of
+their own, and every page of the app that calls `limitRead()` must be in
+that check's lists, with a negative control. The protected shell's
+hydration test (`shell-hydration.test.ts`) is unchanged.
+
+**Observations, out of this PR's scope:**
+
+- The editor writes the tenant's text in each locale, but the worker
+  sends every notice in the tenant's `platform.locale`, not in each
+  person's language: a per-person language belongs to the phase that
+  adds it, and the editor says which language is sent.
+- A web or email address in a text is refused outright (`://`, `www.`,
+  `ejemplo.com`). The dot rule also refuses an abbreviation written with
+  no space after its dot (`p.ej.`, `1.er`); the message asks for a space
+  after a sentence's dot. So a
+  tenant cannot point to its own intranet or help page; allowing a list
+  of the tenant's domains would need the D20 check of every link the
+  email carries.
+- No registry row (`mdf_objects`) was added: the texts are not a
+  framework object with records, CSV or «Gestionar datos»; they have
+  their own screen, as D59's workflows do.
+
 ## Known Risk — `users` and the Foundation Catalogs Writable by Any Member of the Tenant
 
 **Status:** resolved by Phase 11 PR 5a (2026-12-09; D66, «Implementation
