@@ -85,7 +85,7 @@ describe("the notice editor's input (D66, PR 5g)", () => {
     expect(refusal({ ...base, body: "Hola\u2028mundo" })).toEqual({ error: rules.body.forbidden_char, field: "body" });
     expect(refusal({ ...base, subject: "Hola\u0007" })).toEqual({ error: rules.subject.forbidden_char, field: "subject" });
     // A line break or a line separator in the subject is not refused: the subject becomes one line (no header injection).
-    expect(SaveTemplateDraft.parse({ ...base, subject: "Hola\nBcc: espia@example.test" }).subject).toBe("Hola Bcc: espia@example.test");
+    expect(SaveTemplateDraft.parse({ ...base, subject: "Hola\nBcc: espia" }).subject).toBe("Hola Bcc: espia");
     expect(SaveTemplateDraft.parse({ ...base, subject: "Hola\u2029\r\nmundo" }).subject).toBe("Hola mundo");
   });
 });
