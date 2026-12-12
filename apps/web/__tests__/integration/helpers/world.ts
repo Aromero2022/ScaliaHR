@@ -2,6 +2,7 @@ import { setModules } from "./modules";
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { generateSync } from "otplib";
 import type { IntegrationEnv } from "./env";
 import { userIdSchema, type UserId } from "@/lib/authz/user-id";
 
@@ -39,6 +40,8 @@ export class TestWorld {
   private readonly password = `It-${randomUUID()}`;
   private readonly authIds: string[] = [];
   private readonly tenantIds: string[] = [];
+  /** D68 (PR 6b-1): the TOTP factor of each account that signIn() enrolled, by email. */
+  private readonly factors = new Map<string, { factorId: string; secret: string }>();
 
   constructor(
     private readonly env: IntegrationEnv,
@@ -68,20 +71,19 @@ export class TestWorld {
     return { authId: data.user.id, email };
   }
 
-  // A throwaway client per sign-in: supabase-js keeps the session in memory and
-  // would otherwise send every later "anon" request with this user's token.
+  /**
+   * The person's token, as the app would hold it once signed in.
+   *
+   * D68 (PR 6b-1, decision 17): a token at AAL1 of someone MFA is required of
+   * (rbp_admin, or mfa_all when the tenant requires MFA of everyone) carries no
+   * tenant_id, so signIn() takes the MFA step for them: it enrolls a TOTP
+   * factor the first time and verifies a code, and returns the AAL2 token.
+   * signInAal1() returns the token before that step.
+   */
   async signIn(email: string): Promise<string> {
-    const client = createClient(this.env.supabaseUrl, this.env.anonKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
-    const { data, error } = await client.auth.signInWithPassword({
-      email,
-      password: this.password,
-    });
-    if (error || !data.session) {
-      throw new Error(`signInWithPassword failed for ${email}: ${error?.message}`);
-    }
-    const token = data.session.access_token;
+    const { client, token: aal1 } = await this.passwordSignIn(email);
+    const claims = claimsOf(aal1);
+    const token = claims.rbp_admin === true || claims.mfa_all === true ? await this.totpStep(client, email) : aal1;
 
     // Mirror production: log the authentication event (silently ignored for
     // users without a tenant, where requesting_tenant_id() is NULL).
@@ -96,6 +98,44 @@ export class TestWorld {
     } catch { /* tenantless users */ }
 
     return token;
+  }
+
+  /** The password-only token (AAL1), whatever the person's MFA requirement: the MFA step not taken. */
+  async signInAal1(email: string): Promise<string> {
+    return (await this.passwordSignIn(email)).token;
+  }
+
+  // A throwaway client per sign-in: supabase-js keeps the session in memory and
+  // would otherwise send every later "anon" request with this user's token.
+  private async passwordSignIn(email: string): Promise<{ client: SupabaseClient; token: string }> {
+    const client = createClient(this.env.supabaseUrl, this.env.anonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data, error } = await client.auth.signInWithPassword({
+      email,
+      password: this.password,
+    });
+    if (error || !data.session) {
+      throw new Error(`signInWithPassword failed for ${email}: ${error?.message}`);
+    }
+    return { client, token: data.session.access_token };
+  }
+
+  /** Enrolls a TOTP factor on the first call for this account, then verifies a code: the AAL2 token. */
+  private async totpStep(client: SupabaseClient, email: string): Promise<string> {
+    let factor = this.factors.get(email);
+    if (!factor) {
+      const { data, error } = await client.auth.mfa.enroll({ factorType: "totp", friendlyName: `it-${randomUUID().slice(0, 8)}` });
+      if (error || !data) throw new Error(`mfa.enroll failed for ${email}: ${error?.message}`);
+      factor = { factorId: data.id, secret: data.totp.secret };
+      this.factors.set(email, factor);
+    }
+    const { data, error } = await client.auth.mfa.challengeAndVerify({
+      factorId: factor.factorId,
+      code: generateSync({ secret: factor.secret }),
+    });
+    if (error || !data) throw new Error(`mfa.verify failed for ${email}: ${error?.message}`);
+    return data.access_token;
   }
 
   /** Access and refresh tokens of a fresh sign-in, for code that needs a full session (cookies). */
@@ -161,6 +201,8 @@ export class TestWorld {
     );
     // D64: EC comes with the tenant; the platform licenses the rest.
     await setModules(this.db, id, { pmgm: true, tih: true });
+    // D68 (PR 6b-1): the login policy row, as createTenant and the backfill write it.
+    await this.db.query("INSERT INTO public.tenant_login_policies (tenant_id) VALUES ($1)", [id]);
     // D65 (PR 4b): the system picklists, as createTenant seeds them.
     await this.db.query(`SELECT public.picklists_seed_system($1)`, [id]);
     // D66 (PR 5c): the system event reasons, as createTenant seeds them.
@@ -365,7 +407,7 @@ export class TestWorld {
     try {
       if (rows.length > 0) {
         const ids = rows.map((r) => r.id);
-        for (const table of ["group_members", "ec_personal_information", "ec_job_information"]) {
+        for (const table of ["group_members", "ec_personal_information", "ec_job_information", "account_security_states"]) {
           await this.db.query(`DELETE FROM public."${table}" WHERE user_id = ANY($1::uuid[])`, [ids]);
         }
         await this.db.query("DELETE FROM public.users WHERE id = ANY($1::uuid[])", [ids]);

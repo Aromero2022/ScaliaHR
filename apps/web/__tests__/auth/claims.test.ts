@@ -34,7 +34,17 @@ describe("getClaims", () => {
       tenantId: "t1",
       appRole: "hr_admin",
       aal: "aal2",
+      mfaStep: false,
     });
+  });
+
+  it("marks a step token: below AAL2, of an administrator or under MFA for everyone (D68, decision 17)", async () => {
+    token({ sub: "u1", tenant_id: "", app_role: "employee", aal: "aal1", rbp_admin: true, mfa_all: false });
+    expect(await getClaims()).toMatchObject({ tenantId: "", mfaStep: true });
+    token({ sub: "u1", tenant_id: "", app_role: "employee", aal: "aal1", rbp_admin: false, mfa_all: true });
+    expect(await getClaims()).toMatchObject({ mfaStep: true });
+    token({ sub: "u1", tenant_id: "t1", app_role: "employee", aal: "aal2", rbp_admin: true, mfa_all: true });
+    expect(await getClaims()).toMatchObject({ tenantId: "t1", mfaStep: false });
   });
 
   it("does not read tenant or role from app_metadata", async () => {

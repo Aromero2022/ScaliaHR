@@ -142,9 +142,10 @@ describe("middleware tenant check (D21)", () => {
   });
 
   it("answers 404 before any MFA redirect when the tenant is refused", async () => {
-    session({ ...base, app_role: "owner" });
+    // D68 (item 4): a token that is not a step token keeps D21's order; an employee at AAL1 on an AAL2 path.
+    session({ ...base, app_role: "employee", rbp_admin: false });
     tenantLookup.row = null;
-    const res = await visitHost("other.localhost:3000", "/dashboard");
+    const res = await visitHost("other.localhost:3000", "/admin-center");
     expect(res.status).toBe(404);
     expect(res.headers.get("location")).toBeNull();
     expect(auth.mfa.getAuthenticatorAssuranceLevel).not.toHaveBeenCalled();
@@ -185,5 +186,70 @@ describe("middleware tenant check (D21)", () => {
     tenantLookup.row = { id: "t1", suspended_at: null };
     expect((await visitHost("acme-corp.localhost:3000", "/employees")).status).toBe(200);
     expect(tenantLookup.eq).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe("middleware MFA step on any host (D68, item 4's amendment of D21, decision 17)", () => {
+  async function visitHost(host: string, path: string, cookie?: string) {
+    const headers = new Headers({ host });
+    if (cookie) headers.set("cookie", cookie);
+    return updateSession(new NextRequest(`http://${host}${path}`, { headers }));
+  }
+
+  // What the hook writes for an administrator at AAL1: no tenant_id, rbp_admin true.
+  const adminStep = { sub: "u1", tenant_id: "", app_role: "employee", aal: "aal1", rbp_admin: true, mfa_all: false };
+
+  it.each([
+    ["a subdomain", "acme-corp.localhost:3000", undefined],
+    ["a company code", "localhost:3000", "scalia_company=acme-corp"],
+    ["the app host", "localhost:3000", undefined],
+  ])("sends an administrator's step token on %s to the MFA step, without the tenant lookup", async (_where, host, cookie) => {
+    session(adminStep, "aal2");
+    tenantLookup.row = null;
+    const res = await visitHost(host, "/dashboard", cookie);
+    const to = new URL(res.headers.get("location") ?? "http://x/");
+    expect(to.pathname).toBe("/mfa/verify");
+    expect(to.searchParams.get("next")).toBe("/dashboard");
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it.each(["/mfa/enroll", "/mfa/verify"])("lets the step token reach %s on a subdomain and with a company code", async (path) => {
+    session(adminStep, "aal1");
+    tenantLookup.row = null;
+    expect((await visitHost("acme-corp.localhost:3000", path)).status).toBe(200);
+    expect((await visitHost("localhost:3000", path, "scalia_company=acme-corp")).status).toBe(200);
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it("gives an unknown slug the same answer as a known one", async () => {
+    session(adminStep, "aal1");
+    tenantLookup.row = null;
+    const unknown = await visitHost("no-such-company.localhost:3000", "/employees");
+    tenantLookup.row = { id: "t1", suspended_at: null };
+    const known = await visitHost("acme-corp.localhost:3000", "/employees");
+    expect(unknown.status).toBe(known.status);
+    expect(unknown.headers.get("location")).toBe(known.headers.get("location")?.replace("acme-corp", "no-such-company"));
+  });
+
+  it("sends an employee's AAL1 token to the step when the tenant requires MFA of everyone (mfa_all)", async () => {
+    session({ ...base, tenant_id: "", mfa_all: true, rbp_admin: false }, "aal1");
+    const to = new URL((await visitHost("acme-corp.localhost:3000", "/dashboard")).headers.get("location") ?? "http://x/");
+    expect(to.pathname).toBe("/mfa/enroll");
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it("keeps D21's lookup for the same person once at AAL2", async () => {
+    session({ ...base, aal: "aal2", mfa_all: true, rbp_admin: true }, "aal2");
+    const res = await visitHost("acme-corp.localhost:3000", "/dashboard");
+    expect(res.status).toBe(200);
+    expect(tenantLookup.eq).toHaveBeenCalledWith("slug", "acme-corp");
+
+    tenantLookup.row = { id: "t1", suspended_at: "2026-12-12T00:00:00Z" };
+    expect((await visitHost("acme-corp.localhost:3000", "/dashboard")).status).toBe(404);
+  });
+
+  it("asks nothing more of a token whose mfa_all is not the boolean true", async () => {
+    session({ ...base, mfa_all: "true", rbp_admin: false }, "aal1");
+    expect((await visitHost("acme-corp.localhost:3000", "/dashboard")).status).toBe(200);
   });
 });

@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   aalFromClaims,
   appRoleFromClaims,
+  isMfaStepToken,
+  mfaAllFromClaims,
+  mfaRequiredFromClaims,
   mfaStepFor,
   rbpAdminFromClaims,
   requiresAal2,
@@ -93,3 +96,29 @@ describe("safeNextPath", () => {
     }
   });
 });
+
+describe("mfa_all and the step token (D68, items 4 and 5, decision 17)", () => {
+  it("reads mfa_all only as the boolean true at the claim root", () => {
+    expect(mfaAllFromClaims({ mfa_all: true })).toBe(true);
+    expect(mfaAllFromClaims({ mfa_all: false })).toBe(false);
+    expect(mfaAllFromClaims({ mfa_all: "true" })).toBe(false);
+    expect(mfaAllFromClaims({ app_metadata: { mfa_all: true } })).toBe(false);
+    expect(mfaAllFromClaims(null)).toBe(false);
+  });
+
+  it("requires AAL2 everywhere of an administrator or under MFA for everyone", () => {
+    expect(mfaRequiredFromClaims({ rbp_admin: true, mfa_all: false })).toBe(true);
+    expect(mfaRequiredFromClaims({ rbp_admin: false, mfa_all: true })).toBe(true);
+    expect(mfaRequiredFromClaims({ rbp_admin: false, mfa_all: false })).toBe(false);
+  });
+
+  it("calls a step token only one below AAL2 whose person AAL2 is required of everywhere", () => {
+    expect(isMfaStepToken({ aal: "aal1", rbp_admin: true })).toBe(true);
+    expect(isMfaStepToken({ aal: "aal1", rbp_admin: false, mfa_all: true })).toBe(true);
+    expect(isMfaStepToken({ rbp_admin: false, mfa_all: true })).toBe(true);
+    expect(isMfaStepToken({ aal: "aal2", rbp_admin: true, mfa_all: true })).toBe(false);
+    expect(isMfaStepToken({ aal: "aal1", rbp_admin: false, mfa_all: false })).toBe(false);
+    expect(isMfaStepToken(null)).toBe(false);
+  });
+});
+

@@ -31,7 +31,8 @@ const world = new TestWorld(env, db);
 const { svc, anon } = world;
 
 // D64: every tenant has its EC row in tenant_modules from birth; that real row is the fixture.
-const REAL_ROW_TABLES = new Set(["users", "user_tenant_memberships", "tenant_modules"]);
+// D68 (PR 6b-1): so does its login policy (one row per tenant).
+const REAL_ROW_TABLES = new Set(["users", "user_tenant_memberships", "tenant_modules", "tenant_login_policies"]);
 
 interface TenantCtx {
   tenantId: string;
@@ -72,6 +73,7 @@ async function toCtx(t: TestTenant): Promise<TenantCtx> {
     await storedRow("user_tenant_memberships", "user_id = $1 AND tenant_id = $2", [t.admin.authId, t.id]),
   );
   fixtures.set("tenant_modules", await storedRow("tenant_modules", "tenant_id = $1 AND module = 'ec'", [t.id]));
+  fixtures.set("tenant_login_policies", await storedRow("tenant_login_policies", "tenant_id = $1", [t.id]));
   return { tenantId: t.id, authUserId: t.admin.authId, fixtures, world: t };
 }
 
@@ -91,6 +93,8 @@ const FIXTURE_OVERRIDES: Record<string, Row> = {
   event_reason_labels: { locale: "es-MX", label: "Motivo de prueba" },
   // D66 (PR 5h): the fingerprint is an md5 in hex (a regex CHECK the generic row skips).
   ec_pending_changes: { fingerprint: "0".repeat(32) },
+  // D68 (PR 6b-1): a required change always says why (account_security_states_reason_with_flag).
+  account_security_states: { must_change_password: false, must_change_reason: null },
 };
 
 /**
@@ -187,14 +191,21 @@ afterAll(async () => {
 
 describe("custom_access_token_hook", () => {
   it("runs without error when called directly", async () => {
-    const { rows } = await db.query<{ claims: Record<string, unknown> }>(
-      `SELECT public.custom_access_token_hook(
-         jsonb_build_object('user_id', $1::text, 'claims', jsonb_build_object('sub', $1::text))
-       ) -> 'claims' AS claims`,
-      [tenantA.authUserId],
-    );
+    // D68 (PR 6b-1, decision 17): tenant A's user is its administrator, so the tenant goes into an AAL2 token
+    // only; the AAL1 token carries none (hook-login-policy.test.ts covers every case).
+    const call = (aal: string) =>
+      db.query<{ claims: Record<string, unknown> }>(
+        `SELECT public.custom_access_token_hook(
+           jsonb_build_object('user_id', $1::text, 'claims', jsonb_build_object('sub', $1::text, 'aal', $2::text))
+         ) -> 'claims' AS claims`,
+        [tenantA.authUserId, aal],
+      );
+    const { rows } = await call("aal2");
     expect(rows[0].claims.tenant_id).toBe(tenantA.tenantId);
     expect(rows[0].claims.app_role).toBe("owner");
+    const { rows: aal1 } = await call("aal1");
+    expect(aal1[0].claims.tenant_id).toBe("");
+    expect(aal1[0].claims.rbp_admin).toBe(true);
   });
 
   it("injects tenant_id from user_settings.active_tenant_id", () => {
