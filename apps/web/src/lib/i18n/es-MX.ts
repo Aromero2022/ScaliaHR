@@ -862,6 +862,7 @@ export const messages = {
       hint: "Con ella se muestran las fechas y horas y se calcula «hoy» en los formularios. Las fechas guardadas no cambian.",
       matches: (count: number) => (count === 1 ? "1 zona coincide." : `${count} zonas coinciden.`),
       noMatch: "Ninguna zona coincide. Se muestra solo la zona elegida.",
+      keptFirst: "La zona elegida sigue al inicio de la lista.",
     },
     locale: {
       label: "Idioma de la empresa",

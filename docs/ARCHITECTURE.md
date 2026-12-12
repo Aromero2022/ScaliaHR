@@ -15969,11 +15969,12 @@ to 6: «Configuración de la empresa», the tenant's time zone and language.
     - `system_configurations_company_update`, for `prisma_app` only: the
       two keys, the session's tenant, the key (edit) and
       `requesting_aal2()`.
-    - `system_configurations_company_select`, for `authenticated` and
-      `prisma_app`: the two keys, the session's tenant and the key (view
-      or edit).
-    - The tenant admins' `system_configurations_select` stays until 6b
-      retires «Configuración del sistema» (decision 6).
+    - `system_configurations_select` is the table's one SELECT policy
+      (D25 refuses two permissive policies for one role and action). It
+      now reads the two keys of the session's tenant with the key (view or
+      edit), and every key for the tenant admins of «Configuración del
+      sistema» until 6b retires that page (decision 6) and leaves only the
+      key's part.
   - **Privileges.** `prisma_app` gets UPDATE on `value_json` and
     `updated_at` only. `anon` loses every privilege on the table, and
     `service_role` loses its writes: it reads, as on every tenant table,

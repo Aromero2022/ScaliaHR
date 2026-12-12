@@ -1,7 +1,7 @@
 // D68 (Phase 11, PR 6a): reading «Configuración de la empresa» with the
 // session's Supabase client under RLS, per request (React's cache(), never
 // across requests): the key admin.manage_company_settings (view or edit) reads
-// the two rows (system_configurations_company_select). A read that fails, or a
+// the two rows (system_configurations_select). A read that fails, or a
 // row that is missing or not a string, is logged with the request id and said:
 // the screen never shows a default it would then save over the tenant's value.
 import "server-only";

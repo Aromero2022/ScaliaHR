@@ -133,13 +133,19 @@ describe("system_configurations: schema and privileges (D68, PR 6a)", () => {
     );
     expect(policies.map(({ policyname, cmd, permissive, roles }) => ({ policyname, cmd, permissive, roles }))).toEqual([
       { policyname: "no_hard_delete_authenticated", cmd: "DELETE", permissive: "RESTRICTIVE", roles: ["authenticated"] },
-      { policyname: "system_configurations_company_select", cmd: "SELECT", permissive: "PERMISSIVE", roles: ["authenticated", "prisma_app"] },
       { policyname: "system_configurations_company_update", cmd: "UPDATE", permissive: "PERMISSIVE", roles: ["prisma_app"] },
-      // The tenant admins' list of «Configuración del sistema»: it stays until 6b retires the page (D68, decision 6).
+      // One SELECT policy (D25): the key's two rows, and every key for the tenant admins of «Configuración del
+      // sistema» until 6b retires the page (D68, decision 6).
       { policyname: "system_configurations_select", cmd: "SELECT", permissive: "PERMISSIVE", roles: ["public"] },
     ]);
     expect(policies[0].qual).toBe("false");
-    const update = policies[2];
+    const select = policies[2].qual;
+    expect(select).toContain("requesting_tenant_id()");
+    expect(select).toContain("is_tenant_admin()");
+    expect(select).toContain("'platform.timezone'::text, 'platform.locale'::text");
+    expect(select).toContain("rbp_has_permission('admin.manage_company_settings'::text, 'view'::rbp_action)");
+    expect(select).toContain("rbp_has_permission('admin.manage_company_settings'::text, 'edit'::rbp_action)");
+    const update = policies[1];
     for (const clause of [update.qual, update.with_check]) {
       expect(clause).toContain("requesting_tenant_id()");
       expect(clause).toContain("'platform.timezone'::text, 'platform.locale'::text");

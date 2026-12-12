@@ -30,7 +30,8 @@
 
 -- ─── 1. The rule and the guard ─────────────────────────────────────────────
 
--- The guard's rule for one key and value: the error code, or NULL when the value is valid (or the key has no rule).
+-- The guard's rule for one key and value: the error message (config.invalid_time_zone or config.invalid_locale),
+-- or NULL when the value is valid (or the key has no rule).
 -- The proof below runs it over the stored rows; the guard over every write.
 CREATE FUNCTION public.system_configuration_value_error(p_key text, p_value jsonb)
 RETURNS text
@@ -117,14 +118,16 @@ REVOKE ALL ON public.system_configurations FROM anon;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON public.system_configurations FROM service_role;
 GRANT UPDATE (value_json, updated_at) ON public.system_configurations TO prisma_app;
 
--- The key (view or edit) reads the two rows; the tenant admins' policy (system_configurations_select) stays until
--- 6b retires «Configuración del sistema» (D68, decision 6).
-CREATE POLICY system_configurations_company_select ON public.system_configurations FOR SELECT TO authenticated, prisma_app
+-- The key (view or edit) reads the two rows. One SELECT policy (one permissive policy per role and action, D25):
+-- the tenant admins' reading of every key (20261028080000) stays in it until 6b retires «Configuración del
+-- sistema» (D68, decision 6), and 6b leaves only the key's part.
+ALTER POLICY system_configurations_select ON public.system_configurations
   USING (
     tenant_id = (SELECT public.requesting_tenant_id())
-    AND key IN ('platform.timezone', 'platform.locale')
-    AND ((SELECT public.rbp_has_permission('admin.manage_company_settings', 'view'))
-         OR (SELECT public.rbp_has_permission('admin.manage_company_settings', 'edit')))
+    AND ((SELECT public.is_tenant_admin())
+         OR (key IN ('platform.timezone', 'platform.locale')
+             AND ((SELECT public.rbp_has_permission('admin.manage_company_settings', 'view'))
+                  OR (SELECT public.rbp_has_permission('admin.manage_company_settings', 'edit')))))
   );
 
 CREATE POLICY system_configurations_company_update ON public.system_configurations FOR UPDATE TO prisma_app
@@ -179,7 +182,7 @@ BEGIN
 
   SELECT string_agg(r.role || ' ' || r.priv, ', ')
   INTO v_writes
-  FROM (VALUES ('anon'), ('authenticated'), ('prisma_app'), ('service_role')) AS r0 (role)
+  FROM (VALUES ('anon'), ('authenticated'), ('prisma_app'), ('service_role'), ('worker_app'), ('email_enqueuer')) AS r0 (role)
   CROSS JOIN LATERAL (
     SELECT r0.role, p.priv
     FROM (VALUES ('INSERT'), ('DELETE'), ('TRUNCATE')) AS p (priv)

@@ -54,6 +54,8 @@ async function save() {
   await act(async () => container.querySelector("form")!.requestSubmit());
 }
 const options = () => [...select(t.timeZone.label).options].map((o) => o.value);
+/** The filter's count, the status region right after it. */
+const count = () => container.querySelector('input[type="search"]')!.closest("div")!.parentElement!.querySelector('[role="status"]')!.textContent;
 
 beforeEach(() => {
   action.mockReset();
@@ -107,14 +109,34 @@ describe("«Configuración de la empresa»: the form (D68, PR 6a)", () => {
     expect(options()).toEqual(ZONES);
     await filter("MÉXICO city");
     expect(options()).toEqual(["America/Mexico_City"]);
-    expect(container.textContent).toContain(t.timeZone.matches(1));
+    expect(count()).toBe(t.timeZone.matches(1));
     await filter("Madrid");
-    // The chosen zone stays first, so the value sent is always the one shown.
+    // The chosen zone stays first, so the value sent is always the one shown; the count says it is there.
     expect(options()).toEqual(["America/Mexico_City", "Europe/Madrid"]);
+    expect(count()).toBe(`${t.timeZone.matches(1)} ${t.timeZone.keptFirst}`);
     await filter("Atlantis");
     expect(options()).toEqual(["America/Mexico_City"]);
-    expect(container.textContent).toContain(t.timeZone.noMatch);
+    expect(count()).toBe(t.timeZone.noMatch);
     expect(select(t.timeZone.label).value).toBe("America/Mexico_City");
+    await filter("");
+    expect(count()).toBe("");
+  });
+
+  it("Enter in the filter only filters: it never saves (WCAG 3.2.2)", async () => {
+    action.mockResolvedValue({ success: true, data: { changed: true, timeZoneChanged: true, message: t.saved } });
+    await show();
+    await filter("tokyo");
+    const input = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    await act(async () => input.dispatchEvent(enter));
+    // The browser submits a form on an unprevented Enter in a text field (implicit submission); jsdom does not, so
+    // the prevented default is what this checks.
+    expect(enter.defaultPrevented).toBe(true);
+    expect(action).not.toHaveBeenCalled();
+    // Another key is left alone.
+    const letter = new KeyboardEvent("keydown", { key: "a", bubbles: true, cancelable: true });
+    await act(async () => input.dispatchEvent(letter));
+    expect(letter.defaultPrevented).toBe(false);
   });
 
   it("keeps a stored zone that is not in the list as an option, so saving the language alone sends it unchanged", async () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type FormEvent, type KeyboardEvent } from "react";
 import { updateCompanySettingsAction } from "@/app/(protected)/admin-center/company-settings/actions";
 import { Button } from "@/components/ui/button";
 import { InputField, SelectField } from "@/components/ui/field";
@@ -22,7 +22,7 @@ const t = messages.companySettings;
 function searchable(text: string): string {
   return text
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .replaceAll("_", " ")
     .toLowerCase()
     .trim();
@@ -67,9 +67,23 @@ function EditForm({ settings, zones }: Omit<CompanySettingsFormProps, "canEdit">
   const query = searchable(filter);
   const matching = query ? zones.filter((zone) => searchable(zone).includes(query)) : zones;
   // The chosen zone stays an option (first) when the filter hides it, or when it is not in the list (stored before D68).
-  const options = matching.includes(timeZone) ? matching : [timeZone, ...matching];
+  const kept = !matching.includes(timeZone);
+  const options = kept ? [timeZone, ...matching] : matching;
+  // The count says the matching zones, and that the chosen one is also listed when it is not one of them.
+  const count = !query
+    ? ""
+    : matching.length === 0
+      ? t.timeZone.noMatch
+      : kept
+        ? `${t.timeZone.matches(matching.length)} ${t.timeZone.keptFirst}`
+        : t.timeZone.matches(matching.length);
 
-  async function save(event: React.FormEvent) {
+  // Enter in the filter only filters: it never submits the form (WCAG 3.2.2).
+  function stayInFilter(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "Enter") event.preventDefault();
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaving(true);
     setStatus({});
@@ -99,12 +113,13 @@ function EditForm({ settings, zones }: Omit<CompanySettingsFormProps, "canEdit">
           hint={t.timeZone.filterHint}
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
+          onKeyDown={stayInFilter}
           autoComplete="off"
           className="min-h-11"
         />
         {/* Said as the person types: how many zones the list now shows. */}
         <p role="status" className="mt-1 text-xs text-fg-muted">
-          {query ? (matching.length > 0 ? t.timeZone.matches(matching.length) : t.timeZone.noMatch) : ""}
+          {count}
         </p>
       </div>
       <SelectField label={t.timeZone.label} hint={t.timeZone.hint} value={timeZone} onChange={(e) => setTimeZone(e.target.value)} className="min-h-11">
