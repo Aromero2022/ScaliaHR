@@ -852,6 +852,36 @@ export const messages = {
   },
   // D64 (Phase 11, PR 3b): «Módulos activos», as SuccessFactors' Provisioning splits it: the
   // provider licenses a module, the company turns on or off what it has licensed.
+  // D68 (Phase 11, PR 6a): «Configuración de la empresa», the tenant's time zone and language.
+  companySettings: {
+    viewOnly: "Puedes ver la configuración de la empresa, pero no cambiarla.",
+    timeZone: {
+      filterLabel: "Buscar zona horaria",
+      filterHint: "Escribe parte del nombre, por ejemplo «Mexico» o «Madrid». La lista muestra solo las zonas que coinciden.",
+      label: "Zona horaria",
+      hint: "Con ella se muestran las fechas y horas y se calcula «hoy» en los formularios. Las fechas guardadas no cambian.",
+      matches: (count: number) => (count === 1 ? "1 zona coincide." : `${count} zonas coinciden.`),
+      noMatch: "Ninguna zona coincide. Se muestra solo la zona elegida.",
+    },
+    locale: {
+      label: "Idioma de la empresa",
+      hint: "El idioma de los correos de la empresa a partir del siguiente envío. Las pantallas siguen en español.",
+      names: { es: "Español (México)", en: "English (US)" },
+    },
+    save: "Guardar cambios",
+    saved: "Guardamos la configuración de la empresa.",
+    unchanged: "No hay cambios que guardar.",
+    errors: {
+      needsMfa: "Verifica tu identidad con MFA para cambiar la configuración de la empresa.",
+      noPermission: "No tienes permiso para cambiar la configuración de la empresa.",
+      noSession: "Tu sesión no es válida. Vuelve a iniciar sesión.",
+      invalidInput: "Revisa la zona horaria y el idioma.",
+      invalidTimeZone: "Elige una zona horaria de la lista.",
+      invalidLocale: "Elige un idioma de la lista.",
+      saveError: "No se pudo guardar la configuración de la empresa.",
+      loadError: "No se pudo cargar la configuración de la empresa.",
+    },
+  },
   modulesPage: {
     breadcrumb: "Ruta",
     current: "Módulos activos",
@@ -1153,6 +1183,18 @@ export const messages = {
     stats: { roles: "Roles de Permiso", groups: "Grupos de Permiso", permissions: "Permisos Técnicos", users: "Usuarios Activos" },
     noConfig: "Sin configuraciones registradas.",
     rateLimits: { write: "Acciones de escritura", api: "Rutas HTTP", import: "Importaciones de CSV" },
+    // D68 (PR 6a, item 3): the limits' form with Field and Button.
+    rateLimitForm: {
+      requests: "Solicitudes",
+      seconds: "Cada cuántos segundos",
+      requestsHint: "De 1 a 600.",
+      secondsHint: "De 10 a 3600.",
+      isDefault: "(predeterminado)",
+      save: "Guardar",
+      saved: "Guardado.",
+      saveError: "No se pudo guardar el límite.",
+      platformNote: "Los límites de inicio de sesión, MFA y alta de empresa los fija la plataforma.",
+    },
     auditHeading: "Registro de Auditoría (Reciente)",
     system: "Sistema",
     // D64: a row whose actor is the platform (actor_kind = platform).
@@ -1194,7 +1236,13 @@ export const messages = {
       "system-configuration": {
         name: "Configuración del sistema",
         description: "Los parámetros de la plataforma para tu empresa.",
-        synonyms: ["parámetros", "ajustes", "zona horaria", "idioma", "plataforma"],
+        synonyms: ["parámetros", "ajustes", "plataforma"],
+      },
+      // D68 (PR 6a): the time zone and the language have their own screen; their words moved here.
+      "company-settings": {
+        name: "Configuración de la empresa",
+        description: "La zona horaria y el idioma de tu empresa.",
+        synonyms: ["zona horaria", "idioma", "huso horario", "lenguaje"],
       },
       modules: {
         name: "Módulos activos",

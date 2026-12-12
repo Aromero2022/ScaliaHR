@@ -24,6 +24,9 @@ describe("matchTools (D62)", () => {
     expect(ids("BITACORA")).toEqual(["audit-log"]);
     // D63 (PR 2b): the three RBP tools share the synonym.
     expect(ids("rbp")).toEqual(["manage-roles", "manage-groups", "user-permissions"]);
+    // D68 (PR 6a): the zone and the language live in «Configuración de la empresa», not in «Configuración del sistema».
+    expect(ids("zona horaria")).toEqual(["company-settings"]);
+    expect(ids("IDIOMA")).toEqual(["company-settings"]);
   });
 
   it("puts a name that starts with the search before one that only contains it, and both before a synonym", () => {

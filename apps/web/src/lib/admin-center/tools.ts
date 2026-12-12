@@ -25,6 +25,7 @@ export type AdminModule = "platform" | "workflows" | "notifications";
 export const ADMIN_TOOL_IDS = [
   "rate-limits",
   "system-configuration",
+  "company-settings",
   "modules",
   "picklists",
   "manage-data",
@@ -92,6 +93,12 @@ const CONFIG: AdminToolPermission = { key: "admin.manage_config", action: "edit"
 export const ADMIN_TOOLS: readonly AdminTool[] = [
   tool("rate-limits", "plataforma", "platform", "/admin-center/rate-limits", CONFIG),
   tool("system-configuration", "plataforma", "platform", "/admin-center/system-configuration", CONFIG),
+  // D68 (PR 6a): the tenant's time zone and language. View reads them; edit saves them.
+  tool("company-settings", "plataforma", "platform", "/admin-center/company-settings", {
+    key: "admin.manage_company_settings",
+    action: "view",
+    orEdit: true,
+  }),
   tool("modules", "plataforma", "platform", "/admin-center/modules", { key: "admin.manage_modules", action: "view", orEdit: true }),
   tool("picklists", "plataforma", "platform", "/admin-center/picklists", { key: "admin.manage_picklists", action: "view", orEdit: true }),
   // D66 (PR 5b): the organization's foundation objects. The tool is the platform's (its configuration stays editable with
