@@ -16117,6 +16117,14 @@ to 6: «Configuración de la empresa», the tenant's time zone and language.
   refused through `prisma_app` and the Data API; the guard's refusals for
   the platform and for `prisma_app`, on UPDATE and INSERT; and every zone
   of the list through the rule and a real UPDATE of one row.
+  One more test (17 in all) pins who reads which row of two tenants,
+  each with the two keys and one more: a tenant admin reads every key of
+  its tenant, as before 6a; the key at view or edit reads its tenant's
+  two rows and no other key; `admin.manage_config` alone, a manager and
+  an employee read none; the same through `prisma_app` at AAL1 and AAL2
+  and through the Data API; `anon` is refused. The first CI run of 6a
+  (`cdeb88e`) had a second SELECT policy, which the advisors (D25)
+  refused; `3e3f2d4` merged it into `system_configurations_select`.
 - `company-settings-actions.test.ts` (18): the save and its audit entry;
   one `revalidateTag` when the zone changes and none otherwise; the
   canonical name stored; aliases; the language alone; the refusals

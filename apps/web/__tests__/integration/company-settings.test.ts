@@ -310,6 +310,39 @@ describe("who reads and who writes the two rows (D68, PR 6a)", () => {
     expect(anon.error?.code).toBe("42501");
     expect(await stored(a.id, TZ)).toBe("America/Mexico_City");
   });
+
+  it("who reads which row: a tenant admin every key of its tenant, as before 6a; the key (view or edit) its tenant's two rows; nobody else any", async () => {
+    // Each of a's and b's rows the session sees, as "<a|b> <key>". Both tenants have the two keys and one more.
+    const seen = (rows: { tenant_id: string; key: string }[]) =>
+      rows.map((r) => `${r.tenant_id === a.id ? "a" : r.tenant_id === b.id ? "b" : r.tenant_id} ${r.key}`).sort();
+    const every = (t: "a" | "b") => [`${t} company.branding`, `${t} ${LOCALE}`, `${t} ${TZ}`];
+    const two = (t: "a" | "b") => [`${t} ${LOCALE}`, `${t} ${TZ}`];
+    const readers: [string, TestUser, TestTenant, string[]][] = [
+      // The reading before 6a (20261028080000): the tenant admins, every key of their tenant.
+      ["a's tenant admin", a.admin, a, every("a")],
+      ["b's tenant admin", b.admin, b, every("b")],
+      // 6a's reading: the key, at view or edit, the two rows of its tenant and no other key.
+      ["edit", editorA, a, two("a")],
+      ["view", viewer, a, two("a")],
+      ["b's edit", editorB, b, two("b")],
+      // Nobody else: «Configuración del sistema»'s key alone, a manager, an employee.
+      ["admin.manage_config (edit) alone", configOnly, a, []],
+      ["a manager", a.manager, a, []],
+      ["an employee", a.employee, a, []],
+    ];
+    for (const [who, user, tenant, rows] of readers) {
+      // The reading asks for no AAL, as before 6a; the write does (above).
+      for (const aal of ["aal1", "aal2"] as const) {
+        const read = await asApp(user, tenant.id, async () => (await app.query(READ, [[a.id, b.id]])).rows, aal);
+        expect(seen(read), `${who}, prisma_app, ${aal}`).toEqual(rows);
+      }
+      const api = await user.client.from("system_configurations").select("tenant_id, key").in("tenant_id", [a.id, b.id]);
+      expect(api.error, `${who}, Data API`).toBeNull();
+      expect(seen(api.data ?? []), `${who}, Data API`).toEqual(rows);
+    }
+    const anon = await world.anon.from("system_configurations").select("tenant_id, key").in("tenant_id", [a.id, b.id]);
+    expect(anon.error?.code, "anon").toBe("42501");
+  });
 });
 
 describe("the guard (D68, PR 6a)", () => {
