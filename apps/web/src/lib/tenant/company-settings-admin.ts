@@ -11,6 +11,7 @@
 // rows (20261222000200 and create-tenant.ts).
 import "server-only";
 import { safeError } from "@/lib/errors/safe-error";
+import { canonicalTimeZone } from "@/lib/format/dates";
 import { messages } from "@/lib/i18n/es-MX";
 import { auditContext, errorText, sqlState, type Tx } from "@/lib/rbp/session-write";
 import { asSession, type SessionScope } from "@/lib/workflows/engine";
@@ -92,9 +93,13 @@ export async function updateCompanySettings(
         [COMPANY_SETTING_KEYS.timeZone]: input.timeZone,
         [COMPANY_SETTING_KEYS.locale]: input.locale,
       };
+      // A zone stored under another name of the same zone (Asia/Kolkata, where Intl's canonical name is
+      // Asia/Calcutta) is not a change: a save of the language alone never renames it.
+      const same = (key: Key, before: string | null, after: string) =>
+        before === after || (key === COMPANY_SETTING_KEYS.timeZone && before !== null && canonicalTimeZone(before) === after);
       const changes = (Object.keys(wanted) as Key[])
         .map((key) => ({ key, before: stored(key), after: wanted[key] }))
-        .filter((change) => change.before !== change.after);
+        .filter((change) => !same(change.key, change.before, change.after));
       if (changes.length === 0) return { changed: false, timeZoneChanged: false };
 
       for (const { key, after } of changes) {
