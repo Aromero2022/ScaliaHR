@@ -48,6 +48,7 @@ const { canonicalTimeZone } = await import("@/lib/format/dates");
 const { tenantTimeZoneTag } = await import("@/lib/tenant/get-tenant-time-zone");
 const { messages } = await import("@/lib/i18n/es-MX");
 const { prisma } = await import("@/lib/db/tenant-client");
+const { rateLimitKey } = await import("@/lib/rate-limit");
 
 const t = messages.companySettings;
 const e = t.errors;
@@ -240,11 +241,10 @@ describe("«Configuración de la empresa»: refusals (D68, PR 6a)", () => {
     expect(mockRevalidateTag).not.toHaveBeenCalled();
   });
 
-  it("refuses anything zod does not take: a zone off the list or an abbreviation, another language, an extra field", async () => {
+  it("refuses anything zod does not take: a zone Intl does not know, another language, an extra field", async () => {
     signIn(a, editorA);
     const cases: Array<[unknown, string]> = [
       [{ timeZone: "Mars/Olympus", locale: "es" }, e.invalidTimeZone],
-      [{ timeZone: "UTC", locale: "es" }, e.invalidTimeZone],
       [{ timeZone: "posix/America/Cancun", locale: "es" }, e.invalidTimeZone],
       [{ timeZone: "x".repeat(65), locale: "es" }, e.invalidTimeZone],
       [{ timeZone: "America/Mexico_City", locale: "fr" }, e.invalidLocale],
@@ -380,5 +380,110 @@ describe("«Configuración de la empresa»: the read and D58's transport (D68, P
     ]) {
       expect(PortableCompanySettings.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
     }
+  });
+});
+
+describe("«Configuración de la empresa»: the limiter, two saves at once, a stored zone off the list (D68, PR 6a)", () => {
+  it("spends a write token before anything else: a refused token reads no input, writes, audits and revalidates nothing", async () => {
+    signIn(a, editorA);
+    const bucket = rateLimitKey("write", [a.id, editorA.authId]);
+    await db.query("UPDATE public.tenant_rate_limits SET max_tokens = 1 WHERE tenant_id = $1 AND action = 'write'", [a.id]);
+    await db.query("DELETE FROM public.rate_limits WHERE action = 'write' AND key = $1", [bucket]);
+    try {
+      expect(await updateCompanySettingsAction({ timeZone: "Europe/Madrid", locale: "es" })).toMatchObject({ success: true });
+      mockRevalidateTag.mockReset();
+      const before = await settingsOf(a.id);
+      const entries = (await audits(a.id)).length;
+      const tooMany = { success: false, error: expect.stringMatching(/^Demasiados intentos\. Intenta de nuevo en /) };
+      expect(await updateCompanySettingsAction({ timeZone: "Asia/Tokyo", locale: "en" })).toEqual(tooMany);
+      // The limiter answers before zod: an input zod refuses gets the same answer.
+      expect(await updateCompanySettingsAction(null)).toEqual(tooMany);
+      expect(await settingsOf(a.id)).toEqual(before);
+      expect(await audits(a.id)).toHaveLength(entries);
+      expect(mockRevalidateTag).not.toHaveBeenCalled();
+    } finally {
+      await db.query("UPDATE public.tenant_rate_limits SET max_tokens = 600 WHERE tenant_id = $1 AND action = 'write'", [a.id]);
+      await db.query("DELETE FROM public.rate_limits WHERE action = 'write' AND key = $1", [bucket]);
+    }
+  });
+
+  it("serializes two saves at once (FOR UPDATE): the later one reads what the first wrote, and their entries chain", async () => {
+    const scope = { userId: editorA.authId, tenantId: a.id, aal: "aal2" as const };
+    const entries = (await audits(a.id)).length;
+    const results = await Promise.all([
+      updateCompanySettings(scope, { timeZone: "Asia/Tokyo", locale: "es" }),
+      updateCompanySettings(scope, { timeZone: "Europe/Madrid", locale: "es" }),
+    ]);
+    expect(results).toEqual([
+      { success: true, data: { changed: true, timeZoneChanged: true } },
+      { success: true, data: { changed: true, timeZoneChanged: true } },
+    ]);
+    const zones = (await audits(a.id)).slice(entries).map((row) => row.diff["platform.timezone"] as { before: string; after: string });
+    expect(zones).toHaveLength(2);
+    // Not by created_at (each transaction's start): by what each one read.
+    const first = zones.find((zone) => zone.before === "America/Mexico_City")!;
+    const second = zones.find((zone) => zone !== first)!;
+    expect(first).toBeDefined();
+    expect(second.before).toBe(first.after);
+    expect((await settingsOf(a.id)).timeZone).toBe(second.after);
+  });
+
+  it("keeps a committed save when the revalidation fails: it answers success, and the cache expires on its own", async () => {
+    signIn(a, editorA);
+    mockRevalidateTag.mockImplementationOnce(() => {
+      throw new Error("test: revalidate failed");
+    });
+    expect(await updateCompanySettingsAction({ timeZone: "Asia/Tokyo", locale: "es" })).toEqual({
+      success: true,
+      data: { changed: true, timeZoneChanged: true, message: t.saved },
+    });
+    expect(mockRevalidateTag).toHaveBeenCalledTimes(1);
+    expect((await settingsOf(a.id)).timeZone).toBe("Asia/Tokyo");
+  });
+
+  it("says a save error with the request id, and writes nothing, when the tenant lacks one of the rows", async () => {
+    signIn(a, editorA);
+    const entries = (await audits(a.id)).length;
+    const { rows } = await db.query<{ id: string; created_at: Date }>(
+      "DELETE FROM public.system_configurations WHERE tenant_id = $1 AND key = 'platform.locale' RETURNING id, created_at",
+      [a.id],
+    );
+    expect(rows).toHaveLength(1);
+    try {
+      expect(await updateCompanySettingsAction({ timeZone: "Asia/Tokyo", locale: "en" })).toEqual(refused(e.saveError));
+    } finally {
+      await db.query(
+        "INSERT INTO public.system_configurations (id, tenant_id, key, value_json, created_at) VALUES ($1, $2, 'platform.locale', '\"es\"', $3)",
+        [rows[0].id, a.id, rows[0].created_at],
+      );
+    }
+    expect(await settingsOf(a.id)).toMatchObject({ timeZone: "America/Mexico_City", locale: "es" });
+    expect(await audits(a.id)).toHaveLength(entries);
+    expect(mockRevalidateTag).not.toHaveBeenCalled();
+  });
+
+  it("keeps a stored zone the guard takes and the list leaves out when only the language is saved, and refuses it as a new zone", async () => {
+    signIn(a, editorA);
+    for (const zone of ["Etc/GMT+5", "Etc/UTC"]) {
+      await reset(a.id);
+      await db.query("UPDATE public.system_configurations SET value_json = to_jsonb($2::text) WHERE tenant_id = $1 AND key = 'platform.timezone'", [a.id, zone]);
+      const entries = (await audits(a.id)).length;
+      // The form sends the zone as it read it.
+      expect(await updateCompanySettingsAction({ timeZone: zone, locale: "en" }), zone).toEqual({
+        success: true,
+        data: { changed: true, timeZoneChanged: false, message: t.saved },
+      });
+      expect(await settingsOf(a.id), zone).toMatchObject({ timeZone: zone, locale: "en" });
+      expect((await audits(a.id)).slice(entries).map((row) => row.diff), zone).toEqual([{ "platform.locale": { before: "es", after: "en" } }]);
+    }
+    expect(mockRevalidateTag).not.toHaveBeenCalled();
+    // As a new zone, a name the list leaves out is refused before the write, with its own text and the request id.
+    await reset(a.id);
+    const entries = (await audits(a.id)).length;
+    for (const zone of ["UTC", "Etc/GMT+5"]) {
+      expect(await updateCompanySettingsAction({ timeZone: zone, locale: "en" }), zone).toEqual(refused(e.invalidTimeZone));
+    }
+    expect(await settingsOf(a.id)).toMatchObject({ timeZone: "America/Mexico_City", locale: "es" });
+    expect(await audits(a.id)).toHaveLength(entries);
   });
 });

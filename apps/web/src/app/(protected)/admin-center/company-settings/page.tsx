@@ -44,7 +44,8 @@ export default async function CompanySettingsPage() {
         {read.error !== null ? (
           <LoadError message={read.error} />
         ) : (
-          <CompanySettingsForm settings={read.settings} zones={companyTimeZones()} canEdit={edit.allowed} />
+          // The list of zones goes to the browser only for a form that can change them.
+          <CompanySettingsForm settings={read.settings} zones={edit.allowed ? companyTimeZones() : []} canEdit={edit.allowed} />
         )}
       </div>
     </div>

@@ -15,7 +15,7 @@ import { canonicalTimeZone } from "@/lib/format/dates";
 import { messages } from "@/lib/i18n/es-MX";
 import { auditContext, errorText, sqlState, type Tx } from "@/lib/rbp/session-write";
 import { asSession, type SessionScope } from "@/lib/workflows/engine";
-import { COMPANY_SETTING_KEYS, type UpdateCompanySettingsInput } from "./company-settings";
+import { COMPANY_SETTING_KEYS, isOfferedZone, type UpdateCompanySettingsInput } from "./company-settings";
 
 const t = messages.companySettings.errors;
 
@@ -81,6 +81,7 @@ export async function updateCompanySettings(
         FROM public.system_configurations c
         WHERE c.tenant_id = ${scope.tenantId}::uuid
           AND c.key IN (${COMPANY_SETTING_KEYS.timeZone}, ${COMPANY_SETTING_KEYS.locale})
+        ORDER BY c.key
         FOR UPDATE`;
       if (rows.length === 0) throw new CompanySettingsRefusal(t.noPermission);
       const stored = (key: Key) => {
@@ -101,6 +102,10 @@ export async function updateCompanySettings(
         .map((key) => ({ key, before: stored(key), after: wanted[key] }))
         .filter((change) => !same(change.key, change.before, change.after));
       if (changes.length === 0) return { changed: false, timeZoneChanged: false };
+      // A new zone is one the screen offers; the stored one may be any the guard accepts (it is not a change).
+      if (changes.some(({ key, after }) => key === COMPANY_SETTING_KEYS.timeZone && !isOfferedZone(after))) {
+        throw new CompanySettingsRefusal(t.invalidTimeZone);
+      }
 
       for (const { key, after } of changes) {
         // updated_at is the guard's (now()); the value is stored as a JSON string.

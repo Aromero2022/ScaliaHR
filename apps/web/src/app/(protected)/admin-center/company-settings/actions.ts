@@ -12,17 +12,17 @@ import { updateCompanySettings, type CompanySettingsScope } from "@/lib/tenant/c
 import { tenantTimeZoneTag } from "@/lib/tenant/get-tenant-time-zone";
 
 // D68 (Phase 11, PR 6a): «Configuración de la empresa». In D64's order: a
-// write token (D28), zod (.strict(): a zone of the list in its canonical name
+// write token (D28), zod (.strict(): a zone Intl knows in its canonical name
 // and es or en), a session of the tenant with AAL2, can() for
 // admin.manage_company_settings (edit), then
 // lib/tenant/company-settings-admin.ts writes the changed rows and their audit
-// entry in one transaction (RLS asks the same key and AAL2 again; the guard
-// the same rules). An unexpected failure carries the request id (D27), a
-// refusal its own text.
+// entry in one transaction (a new zone must be one the screen offers; RLS
+// asks the same key and AAL2 again; the guard the same rules). An unexpected
+// failure carries the request id (D27), a refusal its own text.
 //
 // After the commit, when the zone changed, the tenant's cached zone (D42) is
 // revalidated in this process; another web process (D36) shows the old zone
-// for up to TENANT_TIME_ZONE_REVALIDATE_SECONDS (60 s, D68 decision 4). That
+// for at most 60 s (D68 decision 4, TENANT_TIME_ZONE_REVALIDATE_SECONDS). That
 // revalidation renders the page again in this action's response (D59, PR 7),
 // so the screen does not keep it: it loads in full after a saved zone
 // (fullReload), and no other action revalidates (no-mounted-revalidation.test.ts).
@@ -66,7 +66,7 @@ export async function updateCompanySettingsAction(input: unknown): Promise<Compa
     try {
       revalidateTag(tenantTimeZoneTag(auth.ok.tenantId));
     } catch (error) {
-      // The save is committed: the cache expires on its own within 60 s. Logged with the request id, not said.
+      // The save is committed: the cache expires on its own (D68 decision 4). Logged with the request id, not said.
       await safeError("company_settings.revalidate", error, e.saveError);
     }
   }

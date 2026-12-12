@@ -14,7 +14,7 @@
 // order and axe; nothing is saved there. scripts/e2e-accounts.mjs puts the
 // zone and the language back after the run in any case.
 import path from "node:path";
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page, type Request } from "@playwright/test";
 import { expectNoWcagViolations } from "./support/axe";
 import { artifactsDir, storageStatePath } from "./support/env";
 import { withDb } from "./support/local-stack";
@@ -90,9 +90,17 @@ test.describe.serial("Configuración de la empresa (D68, PR 6a)", () => {
       await page.keyboard.press("Tab");
       await expect(filterBox(page)).toBeFocused();
       await page.keyboard.type("tokyo");
-      await expect(main(page).getByRole("status").filter({ hasText: "1 zona coincide." })).toBeVisible();
+      await expect(main(page).getByRole("status").filter({ hasText: "1 zona coincide. La zona elegida sigue al inicio de la lista." })).toBeVisible();
       // The chosen zone stays first, whatever the filter says: the value saved is always the one shown.
       await expect(zoneSelect(page).locator("option")).toHaveText(["America/Mexico City", "Asia/Tokyo"]);
+      // Enter in the filter only filters (WCAG 3.2.2): no Server Action is posted before «Guardar cambios».
+      const posted: string[] = [];
+      const onRequest = (request: Request) => {
+        if (request.method() === "POST") posted.push(request.url());
+      };
+      page.on("request", onRequest);
+      await page.keyboard.press("Enter");
+      await expect(filterBox(page)).toBeFocused();
       await page.keyboard.press("Tab");
       await expect(zoneSelect(page)).toBeFocused();
       await page.keyboard.press("ArrowDown");
@@ -102,6 +110,8 @@ test.describe.serial("Configuración de la empresa (D68, PR 6a)", () => {
       await page.keyboard.press("Tab");
       await expect(saveButton(page)).toBeFocused();
       await expectNoWcagViolations(page, "configuración de la empresa con el filtro");
+      page.off("request", onRequest);
+      expect(posted, "Enter in the filter posted the form").toEqual([]);
       await page.keyboard.press("Enter");
 
       // A saved zone loads the page in full, which says so once it is back.
@@ -174,8 +184,10 @@ test.describe.serial("Configuración de la empresa (D68, PR 6a)", () => {
       // Typing in the filter: its status says how many zones the list shows, once.
       const typed = reader.mark();
       await reader.focusMode(filterBox(page));
-      await reader.type("tokyo", () => expect(main(page).getByRole("status").filter({ hasText: "1 zona coincide." })).toBeVisible());
-      expect(reader.saidSince(typed).filter((p) => /^(polite|assertive):/.test(p))).toEqual(["polite: 1 zona coincide."]);
+      await reader.type("tokyo", () =>
+        expect(main(page).getByRole("status").filter({ hasText: "1 zona coincide. La zona elegida sigue al inicio de la lista." })).toBeVisible(),
+      );
+      expect(reader.saidSince(typed).filter((p) => /^(polite|assertive):/.test(p))).toEqual(["polite: 1 zona coincide. La zona elegida sigue al inicio de la lista."]);
 
       // A save with nothing to change: said in place, nothing written.
       await saveButton(page).focus();
@@ -217,7 +229,7 @@ test.describe.serial("Configuración de la empresa (D68, PR 6a)", () => {
           await expectNoWcagViolations(page, `configuración de la empresa ${width}px (${theme})`);
           await captureFullPage(page, capture(`pantalla-${width}-${theme === "light" ? "claro" : "oscuro"}`));
         }
-        // The controls are 44 px high at every width (WCAG 2.5.8, 9c).
+        // The controls are 44 px high at every width (the 9c rule; WCAG 2.5.8 asks 24 px).
         const controls = [
           ["Buscar zona horaria", filterBox(page)],
           ["Zona horaria", zoneSelect(page)],

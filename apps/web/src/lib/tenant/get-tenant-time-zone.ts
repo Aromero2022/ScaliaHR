@@ -8,14 +8,22 @@ import { DEFAULT_TENANT_TIME_ZONE } from "./platform-defaults";
 
 // D42: the tenant's time zone (system_configurations key platform.timezone),
 // read through public.tenant_time_zone(), which only prisma_app can run: the
-// SELECT policy of system_configurations is for tenant admins, and the cache
-// is filled outside any request. Cached per tenant like the module flags
-// (D35); the Admin Center revalidates tenantTimeZoneTag(id) when the zone is
-// edited (Phase 11). The tenant id always comes from the server: the verified
-// token (getSessionTimeZone) or the subdomain, never from user input.
+// SELECT policy of system_configurations is for tenant admins and, since D68,
+// for the holders of admin.manage_company_settings (the two platform rows),
+// and the cache is filled outside any request. Cached per tenant, as D35 kept
+// the module flags until PR 3c; «Configuración de la empresa» revalidates
+// tenantTimeZoneTag(id) in its own process when the zone is saved (D68). The
+// tenant id always comes from the server: the verified token
+// (getSessionTimeZone) or the subdomain, never from user input.
 
 export const TENANT_TIME_ZONE_FALLBACK = DEFAULT_TENANT_TIME_ZONE;
-export const TENANT_TIME_ZONE_REVALIDATE_SECONDS = 60;
+/**
+ * D68 decision 4: another web process (D36) shows the old zone for at most
+ * 60 s. The entry lives 55 s, and the request that finds it stale still gets
+ * it while the next one gets the new zone, so the old zone stays inside those
+ * 60 s (two-processes.spec.ts measures it).
+ */
+export const TENANT_TIME_ZONE_REVALIDATE_SECONDS = 55;
 
 export function tenantTimeZoneTag(tenantId: string): string {
   return `tenant:${tenantId}:time-zone`;

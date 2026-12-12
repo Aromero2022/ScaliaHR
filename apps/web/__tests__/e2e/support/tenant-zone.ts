@@ -4,9 +4,9 @@
 // the web's, so instantIn() pins the day, the year, the hour, the minute and
 // a.m. or p.m., and lets the month and the spaces be.
 //
-// The web runs as 2 processes (D36), each with the tenant's zone cached for up
-// to 60 s (tenantTimeZoneTag, D68 decision 4); a request on its own connection
-// may reach either. On the stack CI's Docker job starts
+// The web runs as 2 processes (D36), each with the tenant's zone cached for
+// 55 s (TENANT_TIME_ZONE_REVALIDATE_SECONDS), so the old zone stays at most 60 s
+// (D68 decision 4); a request on its own connection may reach either. On the stack CI's Docker job starts
 // (SCALIA_TEST_WEB_PROCESS_HEADER=1), each response says which one answered
 // (lib/log/process-header.ts).
 import { expect, type APIRequestContext } from "@playwright/test";
@@ -56,7 +56,9 @@ export async function storedTimeZone(): Promise<string> {
       DEMO_TENANT,
     ]),
   );
-  return rows[0]?.zone ?? "";
+  const zone = rows[0]?.zone;
+  if (!zone) throw new Error("the demo tenant has no platform.timezone row");
+  return zone;
 }
 
 /**
@@ -64,9 +66,10 @@ export async function storedTimeZone(): Promise<string> {
  * checks it, and no web process revalidates its cached zone.
  */
 export async function writeTimeZone(zone: string): Promise<void> {
-  await withDb((db) =>
+  const { rowCount } = await withDb((db) =>
     db.query(`UPDATE public.system_configurations SET value_json = to_jsonb($2::text) WHERE tenant_id = $1 AND key = 'platform.timezone'`, [DEMO_TENANT, zone]),
   );
+  if (rowCount !== 1) throw new Error(`writeTimeZone(${zone}) changed ${rowCount ?? 0} rows, not 1`);
 }
 
 /**
@@ -91,9 +94,9 @@ export async function untilBothShow(
     const pid = response.headers()[PROCESS_HEADER];
     expect(pid, `the web did not say which process answered: start the stack with SCALIA_TEST_WEB_PROCESS_HEADER=1`).toMatch(/^[1-9][0-9]*$/);
     expect(response.status(), `${path} from process ${pid}`).toBe(200);
-    const process = pid ?? "";
-    seen.add(process);
-    if (!shown.has(process) && shows.test(await response.text())) shown.set(process, Date.now() - since);
+    const answered = pid ?? "";
+    seen.add(answered);
+    if (!shown.has(answered) && shows.test(await response.text())) shown.set(answered, Date.now() - since);
     if (shown.size < 2) await new Promise((resolve) => setTimeout(resolve, 250));
   }
   return shown;

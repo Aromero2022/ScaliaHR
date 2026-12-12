@@ -21,11 +21,11 @@ export type CompanyLocale = (typeof COMPANY_LOCALES)[number];
 /**
  * Zones Intl knows and this Postgres does not, left out of the list (D68).
  * Empty with Node 22's ICU and the local Postgres' tz database;
- * __tests__/integration/company-settings.test.ts sends every listed zone
- * through the database's guard and fails on the first one it refuses, so a
- * new one is added here.
+ * __tests__/integration/company-settings.test.ts sends Intl's zones through
+ * the database's guard and fails unless the ones it refuses are exactly these,
+ * so a new one is added here and a stale one taken out.
  */
-const POSTGRES_UNKNOWN: ReadonlySet<string> = new Set<string>();
+export const POSTGRES_UNKNOWN: ReadonlySet<string> = new Set<string>();
 
 let zones: readonly string[] | null = null;
 
@@ -43,18 +43,28 @@ export function companyTimeZones(): readonly string[] {
 
 let zoneSet: ReadonlySet<string> | null = null;
 
-function isListedZone(zone: string): boolean {
+/**
+ * Whether the screen offers the zone. A new zone must be one of the list
+ * (company-settings-admin.ts checks it); the stored zone need not be: a
+ * value the guard accepts and the list leaves out (Etc/GMT+5, Etc/UTC) stays
+ * as it is when only the language is saved.
+ */
+export function isOfferedZone(zone: string): boolean {
   zoneSet ??= new Set(companyTimeZones());
   return zoneSet.has(zone);
 }
 
-/** A zone of the list, in its canonical name ("america/mexico_city" is stored as "America/Mexico_City"). */
+/**
+ * A zone Intl knows, in its canonical name ("america/mexico_city" is sent as
+ * "America/Mexico_City"). Whether it is a new zone, and so must be offered,
+ * only the stored value tells: company-settings-admin.ts decides it.
+ */
 const CompanyTimeZone = z
   .string({ message: t.invalidTimeZone })
   .max(64, { message: t.invalidTimeZone })
   .transform((value, ctx) => {
     const zone = canonicalTimeZone(value);
-    if (!zone || !isListedZone(zone)) {
+    if (!zone) {
       ctx.addIssue({ code: "custom", message: t.invalidTimeZone });
       return z.NEVER;
     }
@@ -81,17 +91,18 @@ export function companySettingsInputError(error: z.ZodError): string {
 
 /**
  * D58: the two settings as they travel to another instance, as configuration
- * by key. The receiving side reads them with PortableCompanySettings (the same
- * rules as the screen's) and writes them through the same guard.
+ * by key. The receiving side reads them with PortableCompanySettings (the
+ * screen's rules for a new zone and a language) and writes them through the
+ * same guard.
  */
-export interface PortableCompanySettings {
-  "platform.timezone": string;
-  "platform.locale": CompanyLocale;
-}
+/** A package sets the zone, so it names one the screen offers (the rule of a new zone). */
+const OfferedTimeZone = CompanyTimeZone.refine(isOfferedZone, { message: t.invalidTimeZone });
 
 export const PortableCompanySettings = z
-  .object({ [COMPANY_SETTING_KEYS.timeZone]: CompanyTimeZone, [COMPANY_SETTING_KEYS.locale]: CompanyLocaleSchema })
+  .object({ [COMPANY_SETTING_KEYS.timeZone]: OfferedTimeZone, [COMPANY_SETTING_KEYS.locale]: CompanyLocaleSchema })
   .strict();
+/** The package's type, read from its schema so the two never drift. */
+export type PortableCompanySettings = z.output<typeof PortableCompanySettings>;
 
 export function toPortableCompanySettings(settings: CompanySettings): PortableCompanySettings {
   return { [COMPANY_SETTING_KEYS.timeZone]: settings.timeZone, [COMPANY_SETTING_KEYS.locale]: settings.locale };

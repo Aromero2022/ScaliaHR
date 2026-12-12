@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
-import { COMPANY_SETTING_KEYS, companyTimeZones } from "@/lib/tenant/company-settings";
+import { canonicalTimeZone } from "@/lib/format/dates";
+import { COMPANY_SETTING_KEYS, POSTGRES_UNKNOWN, companyTimeZones } from "@/lib/tenant/company-settings";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
 
@@ -340,6 +341,10 @@ describe("the guard (D68, PR 6a)", () => {
       for (const value of ['"fr"', '"ES"', '"es-MX"', '"en-US"', '""', "1", "null"]) {
         expect(await failure(db, SET_VALUE, [a.id, LOCALE, value]), value).toMatchObject({ ...INVALID_LOCALE, detail: LOCALE });
       }
+      // A new row is checked as well.
+      expect(await failure(db, "INSERT INTO public.system_configurations (tenant_id, key, value_json) VALUES ($1, $2, '\"fr\"')", [b.id, LOCALE])).toMatchObject(
+        INVALID_LOCALE,
+      );
       expect(await changed(db, SET_VALUE, [a.id, LOCALE, '"en"'])).toBe(1);
     } finally {
       await db.query("ROLLBACK");
@@ -398,15 +403,18 @@ describe("the zones the screen offers (D68, PR 6a)", () => {
       ).rows.map((r) => r.zone);
     // A zone listed here that the guard refuses goes into POSTGRES_UNKNOWN (lib/tenant/company-settings.ts).
     expect(await refusedOf(listed)).toEqual([]);
-    // Intl's own list, as the screen filters it: whatever the guard refuses is not offered.
-    const intl = Intl.supportedValuesOf("timeZone");
-    const refusedByPostgres = await refusedOf(intl);
+    // Intl's own zones in the list's form (canonical, Area/Location): the ones this Postgres refuses are exactly
+    // POSTGRES_UNKNOWN, and none of them is offered. A stale entry, or a new zone the guard refuses, fails here.
+    const candidates = Intl.supportedValuesOf("timeZone").filter((zone) => zone.includes("/") && canonicalTimeZone(zone) === zone);
+    const refusedByPostgres = await refusedOf(candidates);
+    expect(refusedByPostgres).toEqual([...POSTGRES_UNKNOWN].sort());
     expect(listed.filter((zone) => refusedByPostgres.includes(zone))).toEqual([]);
+    expect([...listed]).toEqual(candidates.filter((zone) => !POSTGRES_UNKNOWN.has(zone)).sort());
     // Each listed zone through a real UPDATE, the trigger's path, in one transaction rolled back.
     await db.query("BEGIN");
     try {
       for (const zone of listed) {
-        await db.query(SET_VALUE, [a.id, TZ, JSON.stringify(zone)]);
+        expect(await changed(db, SET_VALUE, [a.id, TZ, JSON.stringify(zone)]), zone).toBe(1);
       }
     } finally {
       await db.query("ROLLBACK");
