@@ -78,9 +78,10 @@ function EditForm({ settings, zones }: Omit<CompanySettingsFormProps, "canEdit">
         ? `${t.timeZone.matches(matching.length)} ${t.timeZone.keptFirst}`
         : t.timeZone.matches(matching.length);
 
-  // Enter in the filter only filters: it never submits the form (WCAG 3.2.2).
+  // Enter in the filter only filters: it never submits the form (WCAG 3.2.2). An Enter that ends an IME
+  // composition is the IME's.
   function stayInFilter(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key === "Enter") event.preventDefault();
+    if (event.key === "Enter" && !event.nativeEvent.isComposing) event.preventDefault();
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
