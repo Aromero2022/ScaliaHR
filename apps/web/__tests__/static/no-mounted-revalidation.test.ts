@@ -22,6 +22,9 @@ const ALLOWED: Record<string, string> = {
   "app/login/login-form.tsx": "signs in, then goes to /dashboard",
   "app/(protected)/mfa/verify/page.tsx": "verifies the factor, then goes to the next page",
   "components/navigation/app-navigation.tsx": "signs out, then goes to /login",
+  // D68 (PR 6a): a saved zone revalidates the tenant's cached zone (D42) after the commit; the screen that called it
+  // loads in full right after (fullReload in components/company-settings-form.tsx), so the page it renders is not kept.
+  "app/(protected)/admin-center/company-settings/actions.ts": "saved zone: the tenant's cached zone, then a full load",
 };
 
 const CALL = /\b(revalidatePath|revalidateTag)\s*\(|\brouter\.refresh\s*\(/g;
@@ -52,6 +55,10 @@ describe("no action renders the page it was called from again (D59, PR 7)", () =
     for (const rel of ["app/login/login-form.tsx", "app/(protected)/mfa/verify/page.tsx", "components/navigation/app-navigation.tsx"]) {
       expect(files.get(rel), rel).toMatch(/router\.push\(.*\);\s*router\.refresh\(\)/);
     }
+    const companySettings = files.get("app/(protected)/admin-center/company-settings/actions.ts") ?? "";
+    expect(revalidations(companySettings)).toEqual(["revalidateTag"]);
+    expect(companySettings).toMatch(/if \(timeZoneChanged\) \{\s*try \{\s*revalidateTag\(tenantTimeZoneTag\(/);
+    expect(files.get("components/company-settings-form.tsx")).toMatch(/if \(result\.data\.timeZoneChanged\) \{\s*fullReload\(/);
   });
 
   it("catches each call and leaves comments alone (negative control)", () => {

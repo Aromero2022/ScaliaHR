@@ -84,7 +84,18 @@ describe("tenant_time_zone (D42)", () => {
   });
 
   it("falls back for a stored value that is not a zone", async () => {
-    await db.query(`UPDATE public.system_configurations SET value_json = '"Mars/Olympus"' WHERE tenant_id = $1 AND key = 'platform.timezone'`, [b.id]);
+    // D68 (PR 6a): the guard of system_configurations refuses this value from anyone, the platform included; the
+    // fallback is for a row written before the guard. session_replication_role = replica skips the guard for this
+    // one committed UPDATE of this session only (the readers below use other connections).
+    await db.query("BEGIN");
+    try {
+      await db.query("SET LOCAL session_replication_role = replica");
+      await db.query(`UPDATE public.system_configurations SET value_json = '"Mars/Olympus"' WHERE tenant_id = $1 AND key = 'platform.timezone'`, [b.id]);
+      await db.query("COMMIT");
+    } catch (error) {
+      await db.query("ROLLBACK");
+      throw error;
+    }
     try {
       expect(await zoneAsPrismaApp(b.id)).toBe("Mars/Olympus");
       expect(await readTenantTimeZone(b.id)).toEqual({ timeZone: "America/Mexico_City", isFallback: true });

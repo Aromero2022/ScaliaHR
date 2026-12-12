@@ -27,7 +27,8 @@ async function show(settings: RateLimitSetting[]) {
 async function save() {
   await act(async () => container.querySelector("form")!.requestSubmit());
 }
-const label = () => container.querySelector("form span.font-medium")!.textContent;
+// D68 (PR 6a, item 3): each limit is a fieldset; its legend carries the name and the «(predeterminado)» mark.
+const label = () => container.querySelector("form fieldset legend")!.textContent;
 
 beforeEach(() => {
   updateTenantRateLimit.mockReset();

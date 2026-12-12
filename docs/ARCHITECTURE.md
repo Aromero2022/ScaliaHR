@@ -15928,6 +15928,278 @@ The user accepted the 17 recommendations of «Questions for the user» on
 - **c. Question 9: password history.** Not reusing the last N passwords,
   as SuccessFactors does, is pending for Phase 23 in the ROADMAP.
 
+### Implementation (Phase 11 PR 6a, 2026-12-12)
+
+PR 6a builds items 1 to 3 of «The proposal, item by item» with decisions 2
+to 6: «Configuración de la empresa», the tenant's time zone and language.
+
+**Migrations** (both pass `supabase db reset`):
+
+- `20261222000100_d68_company_settings_key.sql`: the key
+  `admin.manage_company_settings` in the catalog (view and edit,
+  `requires_admin_center`, not `sensitive`). Edit goes to Owner, HR
+  Administrator and every live role with `admin.manage_config` (edit), in
+  every tenant. A final DO block fails the migration if one of those roles
+  lacks it, or if a role ends up with the key and without
+  `admin_center.access` (safeguard 4 of D63). `createTenant` and
+  `seed.sql` seed it the same way, before the second migration asks for
+  it.
+- `20261222000200_d68_company_settings_contract.sql`: the contract of
+  `system_configurations`.
+  - **Every tenant has both rows.** A missing `platform.timezone` or
+    `platform.locale` is added with its default (`America/Mexico_City`,
+    `es`), as the platform. The app never inserts.
+  - **The guard.** `system_configurations_guard` (BEFORE INSERT OR
+    UPDATE, SECURITY DEFINER, empty `search_path`) checks every write,
+    the platform's included, with `system_configuration_value_error()`:
+    - `platform.timezone` is a JSON string that names a zone of
+      `pg_timezone_names`. Not an abbreviation of `pg_timezone_abbrevs`
+      (`EST`, `UTC`, `CET`), and not `posix/…`, `right/…` or
+      `posixrules`, which are copies of the tz database with other rules.
+    - `platform.locale` is `"es"` or `"en"`.
+    - A refused value raises 23514 with the code as its message
+      (`config.invalid_time_zone` or `config.invalid_locale`) and the key
+      as its detail.
+    - `id`, `tenant_id`, `key` and `created_at` never change (42501
+      `config.identity_frozen`).
+    - `updated_at` is the database's clock.
+    No role but the owner executes either function.
+  - **Policies.** The insert and update policies of 20261028020000 are
+    dropped (no grant had used them since 20261214000100).
+    - `system_configurations_company_update`, for `prisma_app` only: the
+      two keys, the session's tenant, the key (edit) and
+      `requesting_aal2()`.
+    - `system_configurations_select` is the table's one SELECT policy
+      (D25 refuses two permissive policies for one role and action). It
+      now reads the two keys of the session's tenant with the key (view or
+      edit), and every key for the tenant admins of «Configuración del
+      sistema» until 6b retires that page (decision 6) and leaves only the
+      key's part.
+  - **Privileges.** `prisma_app` gets UPDATE on `value_json` and
+    `updated_at` only. `anon` loses every privilege on the table, and
+    `service_role` loses its writes: it reads, as on every tenant table,
+    and writes nothing. No one has INSERT or DELETE, and every other key
+    (`security.password_policy`, `company.branding`, …) stays unwritable
+    from the app.
+  - **The proof.** A final DO block fails the migration if a tenant lacks
+    a row, a stored value breaks the rule, another write policy is left,
+    or a role (`anon`, `authenticated`, `prisma_app`, `service_role`,
+    `worker_app`, `email_enqueuer`) holds a write it should not. The rule
+    runs once per distinct stored value, not once per tenant: each zone
+    check reads all of `pg_timezone_names` (the performance-optimizer's
+    note: at 1,000 tenants, one read per tenant inside the migration).
+
+**The app.**
+
+- **The list and the rule** (`lib/tenant/company-settings.ts`; the form
+  takes only its types, and the languages from `company-locales.ts`):
+  - `companyTimeZones()` is `Intl.supportedValuesOf("timeZone")`: the
+    names with a «/» that are their own canonical name, sorted, minus the
+    zones Postgres does not know (`POSTGRES_UNKNOWN`). On Node 22 (ICU
+    78.3, tz 2026e; counted on 2026-12-12) that is 418 zones and the set
+    is empty. The integration test sends each one through the database,
+    and fails unless the zones of that form that Postgres refuses are
+    exactly `POSTGRES_UNKNOWN`.
+  - `UpdateCompanySettings` is a `.strict()` zod object. The zone (at most
+    64 characters) is one Intl knows, by its `canonicalTimeZone` name, and
+    the language is `es` or `en`. Whether the zone must be in the list
+    only the stored value tells: a new zone must be (`isOfferedZone`, in
+    the write), and the stored one need not be. A zone the guard takes and
+    the list leaves out (`Etc/GMT+5`, `Etc/UTC`) stays as it is when only
+    the language is saved.
+- **Intl's canonical names are CLDR's, not the tz database's current
+  ones.** `canonicalTimeZone` (D42) gives `Asia/Calcutta` for
+  `Asia/Kolkata` and `Europe/Kiev` for `Europe/Kyiv`, and the list shows
+  those. Postgres knows both spellings, so either is valid and both show
+  the same times. An alias the zod accepts is stored by its canonical
+  name: `EST` is stored as `America/Panama` and `US/Eastern` as
+  `America/New_York`. A save that leaves the zone as it was compares it by
+  its canonical name, so a stored `Asia/Kolkata` is not renamed when only
+  the language changes.
+- **The read** (`lib/tenant/company-settings-read.ts`, server-only):
+  `loadCompanySettings()` reads the two rows through the Supabase client,
+  under RLS. A missing row is an error (`company_settings.load`, with
+  `safeError()` and its request id), never a default.
+- **The write** (`lib/tenant/company-settings-admin.ts`, server-only):
+  `updateCompanySettings(scope, input)`, in one transaction of the
+  session (`asSession`, with AAL2 in the claims):
+  - it locks the two rows (`SELECT … FOR UPDATE`, in key order); none
+    means no permission, and one missing is a save error with its request
+    id;
+  - a new zone the list does not offer is refused before any write;
+  - it writes only the keys that change (`to_jsonb(text)`), and each
+    UPDATE must touch one row;
+  - it writes `COMPANY_SETTINGS_UPDATED` (entity `company_settings`, the
+    tenant's id, the old and new value of each key) in the same
+    transaction;
+  - the guard's codes become their message, and 42501 becomes «no
+    permission».
+- **The Server Action** (`admin-center/company-settings/actions.ts`):
+  `limitWrite()`, zod `.strict()`, AAL2, `can(admin.manage_company_settings,
+  edit)`, then the write. After the commit, and only when the zone
+  changed, `revalidateTag(tenantTimeZoneTag(tenantId))`; a failure there is
+  logged with `safeError()` (`company_settings.revalidate`) and the save
+  stands. `no-mounted-revalidation.test.ts` pins it as the action's only
+  revalidation.
+- **The other web process (decision 4).** `revalidateTag` clears the cache
+  of the process that saved. The other one (D36) keeps the old zone until
+  its entry expires, and the request that finds the entry stale still gets
+  the old zone while the next one gets the new. With the entry at 60 s the
+  e2e measured 60.1 s and 60.2 s, past decision 4's 60 s. The entry now
+  lives 50 s (`TENANT_TIME_ZONE_REVALIDATE_SECONDS`, 60 before): the old
+  zone, plus those requests on a slow machine, stays inside the 60 s. The
+  proposal's text above («60 s» for the entry, under «The reach of the
+  new zone» and in the list of what reads the zone) is the value before
+  6a; the 60 s of decision 4 is the bound.
+  A process with no requests for a while still holds an entry read long
+  before, and `unstable_cache` serves an expired entry once while it
+  refreshes it behind. So the entry carries when it was read, and one
+  read more than 60 s before is not used: that request reads the zone
+  itself (`TENANT_TIME_ZONE_BOUND_MS`, `tenant-time-zone.test.ts`). The
+  bound holds whatever the traffic, not only under the e2e's.
+- **The page** (`/admin-center/company-settings`): the key (view or edit)
+  or `notFound()`, then `limitRead()`. The rest of the Admin Center keeps
+  its reads as they were. View shows the two values (and gets no list of
+  zones); edit shows the form:
+  - a filter (a search field with its count in a status line) narrows the
+    long list of zones. The select keeps the chosen zone first whatever
+    the filter says, so the value saved is the one shown, and the count
+    says so when the chosen zone does not match. The count is said once
+    the typing settles (600 ms, `useSettledAnnouncement`, as ⌘K and the
+    Admin Center's tool search), not on every key: the reader walk heard
+    four counts for «tokyo» before. The count is shown on screen at once
+    (out of the accessibility tree) and said by its own status line, which
+    holds only the count of what is typed now: in the 600 ms after a new
+    key it is empty, never a previous query's count
+    (`company-settings-form.test.ts`). Enter in the filter only filters: it
+    never submits the form (WCAG 3.2.2);
+  - a saved zone loads the page in full (`fullReload`, D59, PR 7): the
+    action's `revalidateTag` renders the page again in its response, and
+    every date on the next page is in the new zone. A saved language alone
+    is said in place.
+  - `ReloadNotice` (D59, PR 7) looks for the notice once, when the page
+    has loaded. Its toast context is a new object whenever the layout
+    renders again, which ran its effect again; this action's
+    `revalidateTag` renders the layout in the page that is about to
+    unload, and that page took the notice `fullReload` had just left for
+    the next load, so the reloaded page said nothing. The first e2e run
+    showed the notice and the second did not; `reload-notice.test.ts`
+    reproduces it (it failed on the code before the change, run on
+    2026-12-12).
+  - The form takes the languages from `lib/tenant/company-locales.ts`,
+    without zod, and only types from `company-settings.ts` (as
+    `lib/picklists/labels.ts`, D65): zod v4 runs `new Function` when it
+    builds an object schema, and the CSP reports it. With the form
+    importing `company-settings.ts`, the keyboard e2e (run on 2026-12-12)
+    saw four «CSP violation: script-src eval», one per load of the page.
+- **The hub and ⌘K.** The tool sits after «Configuración del sistema» in
+  the `plataforma` section. The synonyms «zona horaria» and «idioma» move
+  to it from «Configuración del sistema» (item 2: that tool only records
+  the decision and is retired in 6b).
+- **Transport (D58).** `toPortableCompanySettings()` gives the two keys as
+  configuration, and `PortableCompanySettings` (zod, and its type) checks
+  them on the way in. A package sets the zone, so it must be one the list
+  offers; the target's guard checks both values again.
+- **Item 3.** The rate-limit form is one group per limit, with its legend,
+  two `Field`s (labels always visible, 44 px with `min-h-11`) and one
+  `Button` (D43). What it saves and how it says so did not change.
+
+**Tests against the local database.**
+
+- `company-settings.test.ts` (16): FORCE RLS; the policies; the
+  privileges by role and column (`prisma_app` updates `value_json` and
+  `updated_at` only; `authenticated` and `service_role` read; `anon`,
+  `worker_app` and `email_enqueuer` have nothing; no INSERT, DELETE or
+  TRUNCATE for anyone); the trigger and its functions; reads and writes
+  for the editor, at AAL1, for the viewer, for a role with
+  `admin.manage_config` only and for an employee; the isolation between
+  two tenants; the other keys and the identity columns; INSERT and DELETE
+  refused through `prisma_app` and the Data API; the guard's refusals for
+  the platform and for `prisma_app`, on UPDATE and INSERT; and every zone
+  of the list through the rule and a real UPDATE of one row.
+  One more test (17 in all) pins who reads which row of two tenants,
+  each with the two keys and one more: a tenant admin reads every key of
+  its tenant, as before 6a; the key at view or edit reads its tenant's
+  two rows and no other key; `admin.manage_config` alone, a manager and
+  an employee read none; the same through `prisma_app` at AAL1 and AAL2
+  and through the Data API; `anon` is refused. The first CI run of 6a
+  (`cdeb88e`) had a second SELECT policy, which the advisors (D25)
+  refused; `3e3f2d4` merged it into `system_configurations_select`.
+- `company-settings-actions.test.ts` (18): the save and its audit entry;
+  one `revalidateTag` when the zone changes and none otherwise; the
+  canonical name stored; aliases; the language alone; the refusals
+  (AAL1, viewer, employee, an admin of another tenant); zod; RLS refusals
+  through the write itself; atomicity: a refused zone or language after a
+  valid one, and an audit entry the database refuses, leave neither the
+  change nor its entry; the read; the transport into another tenant;
+  the write limiter, before zod and before any write; two saves at once,
+  whose entries chain (it fails without `FOR UPDATE`); a revalidation that
+  throws after the commit; a missing row; and a stored zone off the list
+  kept on a language save and refused as a new zone.
+- `company-settings-migrations.test.ts` (6): both migrations' backfills
+  and proofs replayed on their own connection and rolled back, and each
+  proof failing on a missing key, a missing row, a stored abbreviation,
+  a test policy or a write grant.
+- The tests pinned by the key: `rbp-permission-catalog`,
+  `rbp-safeguards`, `create-tenant` and `write-privileges` (where
+  `system_configurations` joins `prisma_app`'s writes).
+  `tenant-time-zone.test.ts` writes its unknown zone (`Mars/Olympus`) as a
+  replica (`session_replication_role`), since the guard now refuses it.
+- The privileges test of PR 5a has no new exception.
+
+**Unit and static tests.** The list and zod (`tenant/company-settings`),
+the form (`ui/company-settings-form`: `fullReload` only on a zone change,
+the language in place, the alert, the filter and its count, Enter in the
+filter, a stored alias kept, view only), the hub and ⌘K (`tools`, `search`), the rate-limit form, the zod
+coverage of the actions and the suite admins (the page is one of
+`SPENDING_PAGES`).
+
+**e2e.**
+
+- `admin-company-settings.spec.ts` with its own administrator
+  (`E2E_SUITE_ADMINS`: `adminEmpresa`, Daniel Herrera, e20):
+  - with the keyboard only (the skip link, the filter, the arrow keys in
+    the select, Enter on «Guardar cambios»), the zone goes to Asia/Tokyo
+    and the page says so after loading in full. Enter in the filter posts
+    nothing;
+  - «Registro de auditoría» shows that change's entry at its Tokyo time.
+    The process that saved shows it at once and the other one within 60 s
+    (decision 4), so the check retries for up to 75 s;
+  - the zone goes back to America/Mexico_City, and the suite waits until
+    both processes show it before the next suite runs;
+  - the virtual screen reader walks the form, the filter's count and a
+    save with nothing to change (transcript `configuracion-empresa`).
+    From the zone on it moves by Tab, with the reader following the
+    focus: NVDA's browse mode reads a collapsed select as one line, and
+    the library walks its 418 options one by one;
+  - axe, layout and screenshots at 360, 768 and 1280 px in both themes,
+    reflow at 640 px, text at 200 %, and 44 px controls;
+  - the rate-limit form: 44 px targets, the keyboard order in each group
+    and axe, without saving.
+- `two-processes.spec.ts`, the 60 s case: the zone is written in the
+  database, so neither process revalidates it; each process shows the new
+  zone at most 60 s after the write, and the old zone again the same way.
+  The return also takes at least 40 s in one of them, so the cache is
+  there.
+  Locally (2026-12-12, the production image with its 2 processes): with
+  the entry at 60 s, the new zone at 53.5 s and 60.1 s, and the old one
+  back at 53.5 s and 60.2 s, past decision 4 (the check then allowed
+  70 s). With the entry at 50 s: the new zone at 43.3 s and 48.1 s, and
+  the old one back at 45.5 s and 50.2 s. Each process moves once its
+  entry, filled before the write, expires and a request refreshes it.
+  In the page's own test, after the save back to the demo zone, the
+  process that saved shows it at once (101 ms) and the other at 48.7 s.
+- `scripts/e2e-accounts.mjs` puts both rows back
+  (`cleanupCompanySettings`) after the run, and fails if they differ.
+
+**What it does not cover.**
+
+- A view-only person in the e2e: there is no such account; the unit and
+  integration tests cover it.
+- The language in the e2e: it changes the tenant's emails, which other
+  suites read; the integration tests cover it.
+- The screens stay in es-MX whatever the language (item 1).
+
 ## Known Risk — `users` and the Foundation Catalogs Writable by Any Member of the Tenant
 
 **Status:** resolved by Phase 11 PR 5a (2026-12-09; D66, «Implementation

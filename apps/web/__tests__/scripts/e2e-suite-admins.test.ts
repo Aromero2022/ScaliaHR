@@ -25,8 +25,11 @@ import { SUITE_ADMIN_KEYS } from "../e2e/support/env";
  */
 
 const E2E_DIR = path.resolve(__dirname, "../e2e");
-/** Pages that spend the «api» bucket on every render (limitRead); «Configurar objetos» since PR 5e, «Avisos de la empresa» since PR 5g. */
-const SPENDING_PAGES = /\/admin-center\/(manage-data|picklists|configure-objects|notifications)\b/;
+/**
+ * Pages that spend the «api» bucket on every render (limitRead); «Configurar objetos» since PR 5e, «Avisos de la empresa»
+ * since PR 5g, «Configuración de la empresa» since PR 6a (D68).
+ */
+const SPENDING_PAGES = /\/admin-center\/(manage-data|picklists|configure-objects|notifications|company-settings)\b/;
 /** D66 (PR 5f): pages whose writes change another account's work: the stalled requests' reassignment. */
 const REASSIGNING_PAGES = /\/admin-center\/workflows\/stalled\b/;
 /** Files that name every account by design: the list itself and the logins. */

@@ -66,6 +66,13 @@ vi.mock("@/lib/notifications/preferences", async () => {
 });
 vi.mock("@/components/notifications/preferences-form", () => ({ PreferencesForm: () => "company-defaults-form" }));
 vi.mock("@/components/notifications/template-editor", () => ({ default: () => "template-editor" }));
+// D68 (PR 6a): «Configuración de la empresa» reads the tenant's zone and language.
+vi.mock("@/lib/tenant/company-settings-read", () => ({
+  loadCompanySettings: vi.fn(async () => ({ settings: { timeZone: "America/Mexico_City", locale: "es" }, error: null })),
+}));
+vi.mock("@/components/company-settings-form", () => ({
+  CompanySettingsForm: ({ canEdit }: { canEdit: boolean }) => (canEdit ? "company-settings-edit" : "company-settings-read-only"),
+}));
 // Any query resolves to one row: the guards must refuse before the data matters.
 const query: unknown = new Proxy(() => query, {
   get: (_t, prop) =>
@@ -90,6 +97,7 @@ const PROTECTED = path.resolve(__dirname, "../../src/app/(protected)");
 const PAGES: Record<string, () => Promise<{ default: unknown }>> = {
   "rate-limits": () => import("@/app/(protected)/admin-center/rate-limits/page"),
   "system-configuration": () => import("@/app/(protected)/admin-center/system-configuration/page"),
+  "company-settings": () => import("@/app/(protected)/admin-center/company-settings/page"),
   modules: () => import("@/app/(protected)/admin-center/modules/page"),
   picklists: () => import("@/app/(protected)/admin-center/picklists/page"),
   "manage-data": () => import("@/app/(protected)/admin-center/manage-data/page"),
@@ -297,6 +305,28 @@ describe("usableAdminTools (D62)", () => {
     }
     state.perms = new Set([grantKey("admin_center.access", "view"), grantKey("admin.manage_object_config", "edit")]);
     expect(await openEditor("workflow.assigned", "es-MX")).toBe("NOT_FOUND");
+  });
+
+  it("D68 (PR 6a): opens «Configuración de la empresa» with admin.manage_company_settings at view or edit; view reads without a control that writes", async () => {
+    const { messages } = await import("@/lib/i18n/es-MX");
+    for (const action of ["view", "edit"] as const) {
+      state.perms = new Set([grantKey("admin_center.access", "view"), grantKey("admin.manage_company_settings", action)]);
+      expect((await usableAdminTools("user-1", "tenant-1")).map((tool) => tool.id)).toEqual(["company-settings"]);
+      const Page = (await PAGES["company-settings"]()).default as Guarded;
+      const html = renderToStaticMarkup((await Page({})) as React.ReactElement);
+      if (action === "view") {
+        expect(html).toContain(messages.companySettings.viewOnly);
+        expect(html).toContain("company-settings-read-only");
+        expect(html).not.toContain("company-settings-edit");
+      } else {
+        expect(html).not.toContain(messages.companySettings.viewOnly);
+        expect(html).toContain("company-settings-edit");
+      }
+    }
+    // admin.manage_config (the old «Configuración del sistema») does not open it.
+    state.perms = new Set([grantKey("admin_center.access", "view"), grantKey("admin.manage_config", "edit")]);
+    expect((await usableAdminTools("user-1", "tenant-1")).map((tool) => tool.id)).not.toContain("company-settings");
+    expect(await open("company-settings")).toMatch(/^blocked/);
   });
 
   it("lists only ARCO for a person with only arco.manage", async () => {

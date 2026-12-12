@@ -58,6 +58,9 @@ const pair = (row: { key: string; action: string }) => `${row.key}:${row.action}
 const ADMIN = [
   "admin_center.access:view",
   "admin.manage_billing:edit",
+  // D68 (PR 6a): «Configuración de la empresa» (the time zone and the language).
+  "admin.manage_company_settings:edit",
+  "admin.manage_company_settings:view",
   "admin.manage_config:edit",
   "admin.manage_modules:edit",
   "admin.manage_modules:view",
@@ -126,8 +129,9 @@ describe("the RBP permission catalog (D63, PR 2a)", () => {
     const rows = await catalog();
     // 38 until D66's PR 5c added ec.manage_event_reasons (view and edit); 40 until PR 5d added ec.manage_job_structure;
     // 42 until PR 5e added admin.manage_object_config; 44 until PR 5f split admin.manage_workflows and
-    // admin.manage_notifications (view and edit) from admin.manage_config.
-    expect(rows).toHaveLength(48);
+    // admin.manage_notifications (view and edit) from admin.manage_config; 48 until D68's PR 6a added
+    // admin.manage_company_settings (view and edit).
+    expect(rows).toHaveLength(50);
     const by = (filter: (row: CatalogRow) => boolean) => rows.filter(filter).map(pair).sort();
     expect(by((row) => row.category === "admin")).toEqual([...ADMIN].sort());
     expect(by((row) => row.category === "user" && row.sensitive)).toEqual([...USER_SENSITIVE].sort());
@@ -225,7 +229,7 @@ describe("the RBP permission catalog (D63, PR 2a)", () => {
     expect(anon.error?.code).toBe("42501");
     const read = await tenant.employee.client.from("rbp_permission_catalog").select("key, action");
     expect(read.error).toBeNull();
-    expect(read.data).toHaveLength(48);
+    expect(read.data).toHaveLength(50);
     const write = await tenant.admin.client
       .from("rbp_permission_catalog")
       .insert({ key: "admin.everything", action: "edit", module: "platform", category: "admin" });

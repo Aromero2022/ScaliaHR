@@ -52,6 +52,8 @@ describe("the web-process header (D64, PR 3c)", () => {
     expect(tracked).toEqual(
       [
         ".github/workflows/ci.yml",
+        // D68 (PR 6a): the e2e helper that tells the two processes apart says which variable to set when it is missing.
+        "apps/web/__tests__/e2e/support/tenant-zone.ts",
         "apps/web/__tests__/e2e/two-processes.spec.ts",
         "apps/web/__tests__/headers/web-process-header.test.ts",
         "apps/web/src/lib/log/process-header.ts",

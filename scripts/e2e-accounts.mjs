@@ -1,4 +1,4 @@
-// e2e accounts (D44), LOCAL stack only. Seventeen accounts linked to employees of
+// e2e accounts (D44), LOCAL stack only. Twenty accounts linked to employees of
 // the demo tenant of supabase/seed.sql, created before the Playwright run and
 // deleted after it (with their sessions and MFA factors), so the run repeats
 // without `supabase db reset`.
@@ -64,6 +64,9 @@ export const E2E_ACCOUNTS = {
   // E2E_APROBACION's job changes, which Natalia Jiménez (e19, whose account no other spec uses) approves or rejects.
   adminPendientes: { email: `admin-pendientes@${E2E_EMAIL_DOMAIN}`, userId: employee(16), appRole: "hr_admin", totp: true, adminGroup: true },
   aprobadoraCambios: { email: `aprobadora-cambios@${E2E_EMAIL_DOMAIN}`, userId: employee(19), appRole: "employee", totp: false },
+  // D68 (PR 6a): «Configuración de la empresa» (/admin-center/company-settings), which spends the reader's «api»
+  // bucket on every render. Daniel Herrera (e20) is no other suite's account (E2E_LECTOR only names him as a subject).
+  adminEmpresa: { email: `admin-empresa@${E2E_EMAIL_DOMAIN}`, userId: employee(20), appRole: "hr_admin", totp: true, adminGroup: true },
 };
 
 /**
@@ -81,6 +84,7 @@ export const E2E_SUITE_ADMINS = {
   "admin-workflows-stalled.spec.ts": "adminDetenidas",
   "notifications.spec.ts": "adminAvisos",
   "ec-pending-changes.spec.ts": "adminPendientes",
+  "admin-company-settings.spec.ts": "adminEmpresa",
 };
 
 /**
@@ -533,6 +537,32 @@ async function cleanupModules(db) {
 }
 
 /**
+ * D68 (PR 6a): the company settings e2e changes the demo tenant's time zone and puts it back; a run that stopped
+ * half way is undone here, to seed.sql's values. Runs as postgres: the guard still checks both values. Its audit
+ * entries stay, as every audit entry does. A web process may keep the old zone for up to 60 s (D68, decision 4).
+ */
+export const E2E_COMPANY_SETTINGS = { timeZone: "America/Mexico_City", locale: "es" };
+
+async function cleanupCompanySettings(db) {
+  const { rowCount } = await db.query(
+    `UPDATE public.system_configurations
+        SET value_json = CASE key WHEN 'platform.timezone' THEN to_jsonb($2::text) ELSE to_jsonb($3::text) END
+      WHERE tenant_id = $1 AND key IN ('platform.timezone', 'platform.locale')
+        AND value_json IS DISTINCT FROM CASE key WHEN 'platform.timezone' THEN to_jsonb($2::text) ELSE to_jsonb($3::text) END`,
+    [DEMO_TENANT, E2E_COMPANY_SETTINGS.timeZone, E2E_COMPANY_SETTINGS.locale],
+  );
+  const { rows } = await db.query(
+    "SELECT key, value_json #>> '{}' AS value FROM public.system_configurations WHERE tenant_id = $1 AND key IN ('platform.timezone', 'platform.locale') ORDER BY key",
+    [DEMO_TENANT],
+  );
+  const found = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  if (found["platform.timezone"] !== E2E_COMPANY_SETTINGS.timeZone || found["platform.locale"] !== E2E_COMPANY_SETTINGS.locale) {
+    throw new Error(`the company settings cleanup left ${JSON.stringify(found)}`);
+  }
+  return { companySettings: rowCount ?? 0 };
+}
+
+/**
  * Undoes the inbox and Home e2e: their requests with their log, assignments and notices, then their workflows.
  * D66 (PR 5h): first the changes E2E_APROBACION's requests carried (their key to the request has no cascade). Runs as postgres.
  */
@@ -894,6 +924,7 @@ async function cleanup(db) {
     ...(await cleanupRoles(db)),
     ...(await cleanupGroups(db)),
     ...(await cleanupModules(db)),
+    ...(await cleanupCompanySettings(db)),
     ...(await cleanupPicklists(db)),
     ...(await cleanupOrgData(db)),
     ...(await cleanupObjectConfig(db)),
