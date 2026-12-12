@@ -14404,6 +14404,27 @@ clock; `components/navigation/session-keeper.tsx`;
 - The first and the third end with the update of Next.js. The second is
   by design.
 
+**Pinned versions** (2026-12-12, the user's decision):
+
+- `apps/web/package.json` pins `@supabase/supabase-js` 2.120.0 and
+  `@supabase/ssr` 0.12.7 exactly, without `^`, and the root lockfile
+  matches.
+  - supabase-js 2.120.0 pins its own auth-js to 2.120.0 exactly, so these
+    two lines also fix the auth-js whose private `__loadSession` the pin
+    replaces.
+  - `packages/shared` still asks for `^2.120.0`. The lockfile resolves
+    one copy, 2.120.0, for every workspace.
+- Any update of either package must pass the contract tests of
+  `action-session.test.ts`. That rule covers a Dependabot PR (D33) and a
+  manual one alike.
+  - The unit file, `__tests__/auth/action-session.test.ts`, runs
+    against auth-js's own code, not a mock.
+  - The integration file, `__tests__/integration/action-session.test.ts`,
+    runs against the local Auth.
+  - CI runs both on every PR.
+- If they fail, the update does not merge. It must not go through with
+  the pin off (`session.action_pin_unavailable`).
+
 **Removal (Phase 23).**
 
 - Update to a version of Next.js whose React includes
