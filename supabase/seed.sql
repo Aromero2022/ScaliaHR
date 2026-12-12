@@ -43,6 +43,13 @@ WHERE tenant_id = 'a0000000-0000-0000-0000-000000000001'
   AND module IN ('rcm', 'lms', 'onb', 'comp', 'wfa', 'wfp', 'tme')
   AND licensed;
 
+-- D68 (PR 6b-1): every tenant has its login policy row, with the defaults
+-- (length 8, MFA for administrators, sign-in by email). Without it the hook
+-- fails closed and requires MFA of everyone.
+INSERT INTO public.tenant_login_policies (tenant_id)
+VALUES ('a0000000-0000-0000-0000-000000000001')
+ON CONFLICT (tenant_id) DO NOTHING;
+
 -- ── Foundation objects ──────────────────────────────────────────────────
 INSERT INTO public.legal_entities (id, tenant_id, code, name, country, rfc)
 VALUES ('ae100000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001',

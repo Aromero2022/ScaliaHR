@@ -19,6 +19,12 @@ sql_paths = ["./seed.sql"]
 enabled = true
 site_url = "http://localhost:3000"
 jwt_expiry = 900
+# D68 (item 2, Phase 11 PR 6b-1): the platform's password floor. Auth refuses a
+# shorter or weaker password on every path that sets one (sign-up, the admin
+# API, a change, a recovery); a tenant's policy can only raise it. Phase 23 sets
+# the same two values on the hosted project.
+minimum_password_length = 8
+password_requirements = "lower_upper_letters_digits"
 
 [auth.hook.custom_access_token]
 enabled = true
