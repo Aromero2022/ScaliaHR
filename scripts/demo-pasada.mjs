@@ -432,7 +432,8 @@ async function assertPeopleFree(db) {
 /** Creates one account with its own random password and links it to its person; returns its auth id and password. */
 async function createAccount(db, stack, spec) {
   checkpoint();
-  const password = randomBytes(18).toString("base64url");
+  // D68 (PR 6b-1): Auth's floor asks a lowercase letter, an uppercase one and a digit; the prefix carries one of each.
+  const password = `Pw1-${randomBytes(18).toString("base64url")}`;
   const user = await auth(stack.supabaseUrl, stack.serviceKey, "/admin/users", { body: { email: spec.email, password, email_confirm: true } });
   await db.query("BEGIN");
   try {
