@@ -15422,7 +15422,9 @@ cuentas» describes it:
        person's address in Auth, read through `users.auth_uid` (item
        7a), as «Olvidé mi contraseña» does.
     3. Only when Auth accepts the request does it set
-       `reset_link_sent_at` (rule 3).
+       `reset_link_sent_at` (rule 3). If that write fails, HR sees an
+       error and the action retries only the write, never Auth's call,
+       which the frequency limit would refuse.
     4. When Auth refuses it, it clears the pending mark and shows HR the
        error; the old password keeps working.
   - Anyone can call Auth's public `/recover` for an address and use up
@@ -15430,6 +15432,13 @@ cuentas» describes it:
     a single mark written before the call, a refused request would have
     left the person with no password and no link. (Security review,
     2026-12-12.)
+  - The trigger that records `password_changed_at` (item 4) also clears
+    `hr_recovery_pending_until`, so the mark ends with the new password
+    and does not wait for `otp_expiry`.
+  - If Auth keeps refusing HR's request (someone calling `/recover` for
+    that address again and again), HR may use the temporary password of
+    the steps below for that account too, after a refused request. It is
+    audited as any reset (question 15).
   - No admin call makes the link, so `lib/auth/auth-admin.ts` keeps its
     two calls and the worker never holds the `service_role` key.
     (Security review, 2026-12-12.)
@@ -15556,9 +15565,10 @@ cuentas» describes it:
 - After HR's link to a real address, the old password and an earlier
   refresh token are refused, and the link's session passes.
 - When Auth refuses HR's request, the old password still works and no
-  mark is left. Once `hr_recovery_pending_until` passes, a self-service
-  `recovery` token is refused again in a tenant with self-service
-  off.
+  mark is left. When Auth accepts and the write of `reset_link_sent_at`
+  fails, the retry never calls Auth again. A new password clears
+  `hr_recovery_pending_until`. Once that mark passes, a self-service
+  `recovery` token is refused again in a tenant with self-service off.
 - While a lock lasts, Auth receives a random password, never the typed
   one, and a right and a wrong password get the same answer. 6d records
   the times in its pull request.
@@ -15747,7 +15757,8 @@ request on 2026-12-04 enter PR 6:
     - With a real address, Auth emails the person a one-time link,
       asked for with the `anon` key, and HR never sees a credential. The
       old password and earlier sessions stop until the person sets a new
-      one. Only an account with a
+      one. If Auth keeps refusing the request, HR may use the temporary
+      password for that account too. Otherwise only an account with a
       reserved address gets a temporary password, shown once, valid
       24 h, opening no data until it is changed; the first change after
       it is recorded and the Owners are notified.
