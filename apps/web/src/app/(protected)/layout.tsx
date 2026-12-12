@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { requireAuth } from "@/lib/supabase/claims";
+import { requireAuth, tokenSecondsLeft } from "@/lib/supabase/claims";
 import { getModuleFlags } from "@/lib/tenant/get-module-flags";
 import type { ModuleFlags } from "@/lib/tenant/module-flags";
 import { canMany } from "@/lib/authz/can";
@@ -10,6 +10,7 @@ import type { PaletteTool } from "@/components/navigation/command-palette";
 import { ProtectedShell } from "@/components/navigation/protected-shell";
 import { usableAdminTools } from "@/lib/admin-center/access";
 import { ReloadNotice } from "@/components/navigation/reload-notice";
+import { SessionKeeper } from "@/components/navigation/session-keeper";
 import { CurrentUserUnavailable, getCurrentUser, type CurrentUser } from "@/lib/auth/current-user";
 import { MotionProvider } from "@/components/ui/motion";
 import { ToastProvider } from "@/components/ui/toast";
@@ -76,6 +77,8 @@ export default async function ProtectedLayout({
     <ToastProvider>
     {/* D59 (PR 7): what a saved change that reloaded the page did, said once it has loaded. */}
     <ReloadNotice />
+    {/* D67 (PR 5i): renews the session before its token expires while the person uses the page. */}
+    <SessionKeeper expiresIn={tokenSecondsLeft(claims)} />
     {/* One client element with plain data: see ProtectedShell on why the shell is not markup here. */}
     <ProtectedShell items={items} tools={adminTools} people={items.some((item) => item.href === "/employees")} initialCollapsed={collapsed}>
       {children}

@@ -32,6 +32,8 @@ vi.mock("@/lib/supabase/claims", () => ({
   getClaims: (...args: unknown[]) => mockGetClaims(...args),
   requireAuth: (...args: unknown[]) => mockGetClaims(...args),
   requireAal2: (...args: unknown[]) => mockGetClaims(...args),
+  // D67 (PR 5i): the protected layout hands SessionKeeper the token's seconds left.
+  tokenSecondsLeft: () => 900,
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => session.client }));
 vi.mock("@/lib/log/request-context", () => ({ requestContext: async () => ({ requestId: "req-admin-favorites" }) }));
