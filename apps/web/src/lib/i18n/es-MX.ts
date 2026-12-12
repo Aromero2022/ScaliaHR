@@ -1317,6 +1317,7 @@ export const messages = {
       "admin.manage_modules": { view: "Ver los módulos activos", edit: "Activar y desactivar módulos" },
       "admin.manage_notifications": { view: "Ver la configuración de los avisos", edit: "Configurar los avisos de la empresa" },
       "admin.manage_object_config": { view: "Ver la configuración de los objetos", edit: "Configurar los objetos y Employee Central" },
+      "admin.manage_company_settings": { view: "Ver la configuración de la empresa", edit: "Cambiar la zona horaria y el idioma de la empresa" },
       "admin.manage_picklists": { view: "Ver las picklists", edit: "Editar las picklists y sus valores" },
       "admin.manage_permission_groups": { edit: "Gestionar grupos de permisos" },
       "admin.manage_roles": { edit: "Gestionar roles de permisos" },

@@ -140,6 +140,7 @@ export async function createTenant(input: CreateTenantInput) {
           ('ec.manage_org_structure','edit'),
           ('ec.manage_job_structure','edit'),
           ('admin.manage_object_config', 'edit'),
+          ('admin.manage_company_settings', 'edit'),
           ('pmgm.manage_goal_plans', 'edit'),
           ('sdm.manage_succession',  'edit'),
           ('tih.ontology',           'view'),
