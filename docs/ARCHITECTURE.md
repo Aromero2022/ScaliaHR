@@ -14415,8 +14415,10 @@ clock; `components/navigation/session-keeper.tsx`;
   - `packages/shared` and `apps/mobile` still ask for `^2.120.0`. Today
     the lockfile resolves one copy, 2.120.0, for every workspace. If one
     of those carets moves ahead, npm may install a second copy. The
-    contract tests import the same `@supabase/ssr` as the app, so they
-    run against the copy the server client gets.
+    contract tests import the same `@supabase/ssr` as apps/web, so they
+    run against apps/web's copy, the one the server client gets. apps/web
+    does not use packages/shared's Supabase client, and the pin does not
+    apply to a copy that only shared or mobile load.
 - Any update of either package must pass the contract tests in both
   `action-session.test.ts` files. That rule covers a Dependabot PR (D33)
   and a manual one alike.
@@ -14424,7 +14426,7 @@ clock; `components/navigation/session-keeper.tsx`;
     @supabase/ssr and auth-js. Only Auth's answers are stubbed.
   - The integration file, `__tests__/integration/action-session.test.ts`,
     runs against the local Auth.
-  - CI runs both on every PR.
+  - CI runs both on every PR to main.
 - If they fail, the update does not merge. It must not go through with
   the pin off (`session.action_pin_unavailable`).
 
