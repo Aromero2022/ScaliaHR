@@ -18,16 +18,17 @@ vi.mock("@/lib/navigation/full-reload", () => ({ fullReload: (...a: unknown[]) =
 
 import { CompanySettingsForm } from "@/components/company-settings-form";
 import { messages } from "@/lib/i18n/es-MX";
+import type { CompanySettings } from "@/lib/tenant/company-settings";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const t = messages.companySettings;
 const ZONES = ["America/Mexico_City", "America/Monterrey", "Asia/Tokyo", "Europe/Madrid"];
-const settings = { timeZone: "America/Mexico_City", locale: "es" as const };
+const settings: CompanySettings = { timeZone: "America/Mexico_City", locale: "es" };
 let container: HTMLElement;
 let root: Root;
 
-async function show(canEdit = true, current = settings) {
+async function show(canEdit = true, current: CompanySettings = settings) {
   await act(() => root.render(createElement(CompanySettingsForm, { settings: current, zones: ZONES, canEdit })));
 }
 const select = (label: string) => {
