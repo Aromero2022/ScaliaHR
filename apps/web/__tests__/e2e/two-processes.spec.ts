@@ -7,10 +7,19 @@
 // cluster's primary hands requests to both processes. The module goes off with
 // the administrator's own action on «Módulos activos»; the suspension is the
 // platform's (D21), in the database. Both are undone in `finally`.
+//
+// D68 (Phase 11, PR 6a, decision 4): the tenant's time zone is the one thing
+// a process keeps, for up to 60 s (tenantTimeZoneTag). The zone is written in
+// the database, so no process revalidates it: both show the old zone until
+// their cache expires, and the new one within 60 s (and a request) of the
+// write. «Registro de auditoría» shows its newest entry in the tenant's zone;
+// the test measures when each process first shows it in the new zone, and
+// puts the old zone back the same way.
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 import { withDb } from "./support/local-stack";
 import { storageStatePath } from "./support/env";
 import { openProtected } from "./support/pages";
+import { DEMO_TIME_ZONE, instantIn, newestAuditInstant, storedTimeZone, untilBothShow, writeTimeZone } from "./support/tenant-zone";
 
 const HEADER = "x-scalia-web-process";
 const MODULES = "/admin-center/modules";
@@ -81,6 +90,11 @@ async function switchPerformance(page: Page, to: "on" | "off") {
   }
 }
 
+const AUDIT = "/admin-center/audit-log";
+const OTHER_ZONE = "Asia/Tokyo";
+/** D68 decision 4: up to 60 s with the old zone; then a request that refreshes the cache, and room for the polling. */
+const ZONE_BOUND_MS = 70_000;
+
 const suspend = (on: boolean) =>
   withDb((db) => db.query("UPDATE public.tenants SET suspended_at = CASE WHEN $2 THEN now() END WHERE id = $1", [DEMO_TENANT, on]));
 
@@ -127,6 +141,35 @@ test.describe.serial("La siguiente petición en los 2 procesos (D64, PR 3c)", ()
     } finally {
       if (suspended) await suspend(false);
       await close();
+    }
+  });
+
+  test("la zona horaria de la empresa: los 2 procesos la muestran a más tardar 60 s después", async ({ browser }) => {
+    test.setTimeout(300_000);
+    const { page, close } = await admin(browser);
+    let written = false;
+    try {
+      expect(await storedTimeZone(), "the test starts from the demo zone").toBe(DEMO_TIME_ZONE);
+      const at = await newestAuditInstant();
+      // Both processes show the demo zone, so both have it cached from about now on.
+      await untilBothShow(page.request, AUDIT, instantIn(at, DEMO_TIME_ZONE), { since: Date.now(), timeoutMs: ZONE_BOUND_MS });
+      const since = Date.now();
+      await writeTimeZone(OTHER_ZONE);
+      written = true;
+      const changed = await untilBothShow(page.request, AUDIT, instantIn(at, OTHER_ZONE), { since, timeoutMs: ZONE_BOUND_MS });
+      const backSince = Date.now();
+      await writeTimeZone(DEMO_TIME_ZONE);
+      written = false;
+      const back = await untilBothShow(page.request, AUDIT, instantIn(at, DEMO_TIME_ZONE), { since: backSince, timeoutMs: ZONE_BOUND_MS });
+      const ms = (shown: Map<string, number>) => [...shown.values()].map((m) => `${(m / 1000).toFixed(1)} s`).join(" y ");
+      // untilBothShow fails once ZONE_BOUND_MS pass with a process still on the old zone.
+      test.info().annotations.push({ type: "D68", description: `zona nueva en los 2 procesos a los ${ms(changed)}; de regreso a los ${ms(back)}` });
+    } finally {
+      try {
+        if (written) await writeTimeZone(DEMO_TIME_ZONE);
+      } finally {
+        await close();
+      }
     }
   });
 });
