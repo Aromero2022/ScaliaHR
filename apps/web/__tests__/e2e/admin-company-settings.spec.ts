@@ -27,7 +27,7 @@ const AUDIT = "/admin-center/audit-log";
 const RATE_LIMITS = "/admin-center/rate-limits";
 const NEW_ZONE = "Asia/Tokyo";
 const ACTION = "COMPANY_SETTINGS_UPDATED";
-/** How long to wait for the other process: decision 4's 60 s (D68) and room to spare. The bound itself is two-processes.spec.ts's. */
+/** How long to wait for the other process: the 60 s of D68 decision 4 plus 15 s of margin. two-processes.spec.ts enforces the 60 s. */
 const BOTH_PROCESSES_MS = 75_000;
 
 async function signedIn(browser: Browser) {
@@ -177,8 +177,9 @@ test.describe.serial("Configuración de la empresa (D68, PR 6a)", () => {
       const zone = await reader.nextUntil(/^combobox, Zona horaria/);
       expect(zone).toMatch(/^combobox, Zona horaria, /);
       expect(zone).toContain("Con ella se muestran las fechas y horas y se calcula «hoy» en los formularios. Las fechas guardadas no cambian.");
-      // In browse mode NVDA reads a collapsed select as one line; the library walks its 418 options one by
-      // one. From the zone on, the walk goes as a person fills a form: Tab, with the reader following the focus.
+      // In browse mode NVDA reads a collapsed select as one line; the virtual reader walks each zone option (about
+      // 400, by the runtime's ICU) one by one. From the zone on, the walk goes as a person fills a form: Tab, with
+      // the reader following the focus.
       await reader.focusMode(zoneSelect(page));
       const locale = (await reader.press("Tab")).find((p) => /^combobox, Idioma de la empresa/.test(p));
       expect(locale).toContain("El idioma de los correos de la empresa a partir del siguiente envío. Las pantallas siguen en español.");

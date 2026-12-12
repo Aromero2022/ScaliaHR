@@ -95,7 +95,7 @@ const OTHER_ZONE = "Asia/Tokyo";
 /** D68 decision 4: at most 60 s with the old zone in a process. */
 const ZONE_BOUND_MS = 60_000;
 /**
- * Well under the zone's cache (TENANT_TIME_ZONE_REVALIDATE_SECONDS, 50 s): on the way back, the process that was
+ * Under the zone's cache (TENANT_TIME_ZONE_REVALIDATE_SECONDS, 50 s), most of it: on the way back, the process that was
  * the last to show the new zone had just refreshed its entry, so it keeps the new zone about that long. A process
  * that kept nothing would answer within a second.
  */
@@ -169,7 +169,7 @@ test.describe.serial("La siguiente petición en los 2 procesos (D64, PR 3c)", ()
       const back = await untilBothShow(page.request, AUDIT, instantIn(at, DEMO_TIME_ZONE), { since: backSince, timeoutMs: ZONE_BOUND_MS });
       const ms = (shown: Map<string, number>) => [...shown.values()].map((m) => `${(m / 1000).toFixed(1)} s`).join(" y ");
       test.info().annotations.push({ type: "D68", description: `zona nueva en los 2 procesos a los ${ms(changed)}; de regreso a los ${ms(back)}` });
-      // untilBothShow stops asking once ZONE_BOUND_MS pass; the answer that came in time must also be inside them.
+      // untilBothShow fails once ZONE_BOUND_MS pass; an answer that came in time is still checked against them.
       for (const shown of [changed, back]) {
         for (const m of shown.values()) expect(m, `a process showed the old zone ${m} ms after the write`).toBeLessThanOrEqual(ZONE_BOUND_MS);
       }

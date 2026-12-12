@@ -16047,7 +16047,10 @@ to 6: «Configuración de la empresa», the tenant's time zone and language.
   the old zone while the next one gets the new. With the entry at 60 s the
   e2e measured 60.1 s and 60.2 s, past decision 4's 60 s. The entry now
   lives 50 s (`TENANT_TIME_ZONE_REVALIDATE_SECONDS`, 60 before): the old
-  zone, plus those requests on a slow machine, stays inside the 60 s.
+  zone, plus those requests on a slow machine, stays inside the 60 s. The
+  proposal's text above («60 s» for the entry, under «The reach of the
+  new zone» and in the list of what reads the zone) is the value before
+  6a; the 60 s of decision 4 is the bound.
 - **The page** (`/admin-center/company-settings`): the key (view or edit)
   or `notFound()`, then `limitRead()`. The rest of the Admin Center keeps
   its reads as they were. View shows the two values (and gets no list of
@@ -16055,8 +16058,11 @@ to 6: «Configuración de la empresa», the tenant's time zone and language.
   - a filter (a search field with its count in a status line) narrows the
     long list of zones. The select keeps the chosen zone first whatever
     the filter says, so the value saved is the one shown, and the count
-    says so when the chosen zone does not match. Enter in the filter only
-    filters: it never submits the form (WCAG 3.2.2);
+    says so when the chosen zone does not match. The count is said once
+    the typing settles (600 ms, `useSettledAnnouncement`, as ⌘K and the
+    Admin Center's tool search), not on every key: the reader walk heard
+    four counts for «tokyo» before. Enter in the filter only filters: it
+    never submits the form (WCAG 3.2.2);
   - a saved zone loads the page in full (`fullReload`, D59, PR 7): the
     action's `revalidateTag` renders the page again in its response, and
     every date on the next page is in the new zone. A saved language alone

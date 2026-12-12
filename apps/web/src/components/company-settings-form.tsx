@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent, type KeyboardEvent } from "react";
 import { updateCompanySettingsAction } from "@/app/(protected)/admin-center/company-settings/actions";
+import { useSettledAnnouncement } from "@/components/person-search";
 import { Button } from "@/components/ui/button";
 import { InputField, SelectField } from "@/components/ui/field";
 import { messages } from "@/lib/i18n/es-MX";
@@ -78,6 +79,8 @@ function EditForm({ settings, zones }: Omit<CompanySettingsFormProps, "canEdit">
       : kept
         ? `${t.timeZone.matches(matching.length)} ${t.timeZone.keptFirst}`
         : t.timeZone.matches(matching.length);
+  // Said once the typing settles, not on every key (as ⌘K and the Admin Center's tool search, 9c PR 6b).
+  const announcement = useSettledAnnouncement(count);
 
   // Enter in the filter only filters: it never submits the form (WCAG 3.2.2). An Enter that ends an IME
   // composition is the IME's.
@@ -119,9 +122,9 @@ function EditForm({ settings, zones }: Omit<CompanySettingsFormProps, "canEdit">
           autoComplete="off"
           className="min-h-11"
         />
-        {/* Said as the person types: how many zones the list now shows. */}
+        {/* How many zones the list now shows, once the typing settles; an emptied filter clears it at once. */}
         <p role="status" className="mt-1 text-xs text-fg-muted">
-          {count}
+          {count ? announcement : ""}
         </p>
       </div>
       <SelectField label={t.timeZone.label} hint={t.timeZone.hint} value={timeZone} onChange={(e) => setTimeZone(e.target.value)} className="min-h-11">

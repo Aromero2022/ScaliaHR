@@ -26,7 +26,8 @@
 --    stored value breaks the rule, another write policy is left, or a role
 --    holds a write it should not.
 --
--- The key itself was seeded by 20261222000100, before this file asks for it.
+-- The two rows predate this file (seeded since 20261022040000). The permission
+-- key the policies below ask for was seeded by 20261222000100, before this file.
 
 -- ─── 1. The rule and the guard ─────────────────────────────────────────────
 
@@ -163,7 +164,7 @@ BEGIN
   END IF;
 
   -- The rule once per distinct value, not per tenant: each zone check reads all of pg_timezone_names. The
-  -- materialized CTE keeps the planner from pushing the rule below the DISTINCT.
+  -- materialized CTE keeps the planner from evaluating the rule before the DISTINCT.
   WITH stored AS MATERIALIZED (
     SELECT DISTINCT key, value_json FROM public.system_configurations
   ), refused AS (

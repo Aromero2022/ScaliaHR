@@ -89,15 +89,15 @@ export function companySettingsInputError(error: z.ZodError): string {
   return message === t.invalidTimeZone || message === t.invalidLocale ? message : t.invalidInput;
 }
 
+/** A package sets the zone, so it names one the screen offers (the rule of a new zone). */
+const OfferedTimeZone = CompanyTimeZone.refine(isOfferedZone, { message: t.invalidTimeZone });
+
 /**
  * D58: the two settings as they travel to another instance, as configuration
  * by key. The receiving side reads them with PortableCompanySettings (the
  * screen's rules for a new zone and a language) and writes them through the
  * same guard.
  */
-/** A package sets the zone, so it names one the screen offers (the rule of a new zone). */
-const OfferedTimeZone = CompanyTimeZone.refine(isOfferedZone, { message: t.invalidTimeZone });
-
 export const PortableCompanySettings = z
   .object({ [COMPANY_SETTING_KEYS.timeZone]: OfferedTimeZone, [COMPANY_SETTING_KEYS.locale]: CompanyLocaleSchema })
   .strict();

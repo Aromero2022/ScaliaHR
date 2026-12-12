@@ -104,22 +104,35 @@ describe("«Configuración de la empresa»: the form (D68, PR 6a)", () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(t.errors.saveError);
   });
 
-  it("filters the zones without accents, capitals or underscores, says how many match, and keeps the chosen zone", async () => {
-    await show();
-    expect(options()).toEqual(ZONES);
-    await filter("MÉXICO city");
-    expect(options()).toEqual(["America/Mexico_City"]);
-    expect(count()).toBe(t.timeZone.matches(1));
-    await filter("Madrid");
-    // The chosen zone stays first, so the value sent is always the one shown; the count says it is there.
-    expect(options()).toEqual(["America/Mexico_City", "Europe/Madrid"]);
-    expect(count()).toBe(`${t.timeZone.matches(1)} ${t.timeZone.keptFirst}`);
-    await filter("Atlantis");
-    expect(options()).toEqual(["America/Mexico_City"]);
-    expect(count()).toBe(t.timeZone.noMatch);
-    expect(select(t.timeZone.label).value).toBe("America/Mexico_City");
-    await filter("");
-    expect(count()).toBe("");
+  it("filters the zones without accents, capitals or underscores, says how many match once the typing settles, and keeps the chosen zone", async () => {
+    vi.useFakeTimers();
+    try {
+      const settle = () => act(async () => void vi.advanceTimersByTime(600));
+      await show();
+      expect(options()).toEqual(ZONES);
+      await filter("MÉXICO");
+      await filter("MÉXICO city");
+      expect(options()).toEqual(["America/Mexico_City"]);
+      // Nothing is said while the person types; the count of what they typed last, once.
+      expect(count()).toBe("");
+      await settle();
+      expect(count()).toBe(t.timeZone.matches(1));
+      await filter("Madrid");
+      await settle();
+      // The chosen zone stays first, so the value sent is always the one shown; the count says it is there.
+      expect(options()).toEqual(["America/Mexico_City", "Europe/Madrid"]);
+      expect(count()).toBe(`${t.timeZone.matches(1)} ${t.timeZone.keptFirst}`);
+      await filter("Atlantis");
+      await settle();
+      expect(options()).toEqual(["America/Mexico_City"]);
+      expect(count()).toBe(t.timeZone.noMatch);
+      expect(select(t.timeZone.label).value).toBe("America/Mexico_City");
+      // An emptied filter clears the count at once.
+      await filter("");
+      expect(count()).toBe("");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("Enter in the filter only filters: it never saves (WCAG 3.2.2)", async () => {
