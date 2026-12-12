@@ -14586,8 +14586,8 @@ hardens it.
   - `getTenantTimeZone` (React `cache` plus `unstable_cache`, tag
     `tenantTimeZoneTag(tenantId)`, 60 s). No code calls
     `revalidateTag` on that tag yet;
-  - three of the worker's SQL functions (D59 and D64), which read the row
-    live to date the notices.
+  - `notification_delivery()`, the worker's SQL function (D59, redefined
+    in D64), which reads the row live to date the notices.
 - Readers of the language: `email_branding()` and
   `tenant_email_locale()`. The worker maps it with `templateLocaleOf`
   (`en` gives `en-US`, anything else `es-MX`).
@@ -14719,8 +14719,10 @@ Every page reads through `limitRead()`.
     (edit) gets it with edit. A final DO block fails if one does not, so
     no one who manages configuration today loses access;
   - `rbp-permission-catalog.test.ts` pins it.
-- **Storage: the two rows stay in `system_configurations`.** Six SQL
-  readers and the worker read them, and moving them gains nothing.
+- **Storage: the two rows stay in `system_configurations`.** Four SQL
+  functions read them (`tenant_time_zone()`, `notification_delivery()`,
+  `email_branding()` and `tenant_email_locale()`), and moving them gains
+  nothing.
   The contract changes:
   - UPDATE (`value_json`, `updated_at`) is granted to `prisma_app` only.
     There is no INSERT: the migration first adds any missing row with its
@@ -14802,15 +14804,16 @@ Every page reads through `limitRead()`.
   `security.session_timeout_minutes` and, in older tenants,
   `modules.active`).
 - **Proposal.** 6b retires the tool:
-  - `system-configuration` leaves `ADMIN_TOOL_IDS`, ⌘K and the CHECK of
-    `admin_tool_favorites.tool_id`;
-  - its active favorites are unmarked (`deleted_at`) in the same
-    migration, before the CHECK changes;
+  - `system-configuration` leaves `ADMIN_TOOL_IDS` and ⌘K. The CHECK on
+    `admin_tool_favorites.tool_id` checks only the shape and does not
+    change;
+  - its active favorites are unmarked (`deleted_at`) in 6b's migration,
+    so no live row points to a tool that no longer exists;
   - the route answers with the hub's «not found»;
   - `admin.manage_config` keeps «Límites de solicitudes» only;
   - the rows nothing reads are removed as the platform in 6b's
     migration. No tenant wrote them and no code reads them; the seed
-    stops writing them.
+    stops writing the two it writes (it never wrote `modules.active`).
 - A session timeout per tenant is not proposed: Auth's session limits
   hold for the whole instance.
 - Question 6 offers to keep the list read-only instead.
@@ -14867,8 +14870,8 @@ Every page reads through `limitRead()`.
 - No DELETE for anyone (RESTRICTIVE `USING (false)`).
 - The hook reads it: SELECT on the columns it needs is granted to
   `supabase_auth_admin`, with that role's policy, as the hook already
-  reads `user_settings`. The hook's EXECUTE grant does not change (only
-  `supabase_auth_admin`).
+  reads `user_settings` and `user_tenant_memberships`. The hook's EXECUTE
+  grant does not change (only `supabase_auth_admin`).
 - **The backfill keeps today's behavior:** length 8, no symbol, no
   expiry, MFA for administrators, sign-in by email. The lockout default is
   question 13.
@@ -14916,22 +14919,52 @@ Every page reads through `limitRead()`.
     - `must_change_password` is set, or
     - the policy has a maximum age and `password_changed_at`, or
       `policy_started_at` without a recorded change, is older than it.
-  - The middleware sends every protected path to «Cambiar contraseña»
-    while the claim is true, as it sends a missing factor to
-    `/mfa/enroll`.
-  - The claim is in every token, so it also holds for a session opened
-    with a direct call to Auth.
+  - While the claim is true, the hook writes no `tenant_id`, as it
+    already does for a suspended tenant (D21). RLS then shows the token
+    nothing, whether it is used through the app or in a direct call to
+    the Data API.
+  - The middleware lets such a token reach only «Cambiar contraseña» and
+    sign-out, as it sends a missing factor to `/mfa/enroll`. The page
+    needs no tenant data: it calls Auth with the session, and the
+    trigger below records the change.
+  - A redirect alone would not be enough: a token issued by a direct
+    call to Auth would still read the tenant's rows. (Security review,
+    2026-12-12.)
+  - The hook refuses to issue a token (it returns an error) when
+    `temporary_password_expires_at` has passed and the password was not
+    changed, so an expired temporary password stops at Auth, not only in
+    the app.
+  - When the tenant's policy row is missing, the hook fails closed: MFA
+    for everyone and sign-in by email only. The foreign key, the backfill
+    and `createTenant` keep the row there.
   - After the change, the action renews the session once
     (`refreshSession()`), so the new token drops the claim. D67's pin
     stops only implicit renewals; 6b's tests show this one renewal with
     D67's contract tests.
 - **Recording a change.**
-  - A trigger on `auth.users` (AFTER UPDATE OF `encrypted_password`)
-    records `password_changed_at`, whatever path set the password: the
-    app, a direct call, the admin API or a recovery link.
-  - Its function is SECURITY DEFINER with an empty `search_path`; EXECUTE
-    is revoked from PUBLIC, `anon`, `authenticated` and `prisma_app`.
+  - A trigger on `auth.users` (AFTER UPDATE OF `encrypted_password`,
+    only `WHEN` the hash changed) records `password_changed_at`,
+    whatever path set the password: the app, a direct call, the admin
+    API or a recovery link.
+  - It never raises: an exception handler writes a warning and lets
+    Auth's update go on, because an error there would stop every password
+    change on the instance, for every tenant.
+  - It never clears `must_change_password`. Only the app's
+    password-setting actions («Cambiar contraseña» and «Olvidé mi
+    contraseña») clear it, so a reset by HR keeps the flag it set.
+  - Its function is SECURITY DEFINER with an empty `search_path` and
+    schema-qualified names; EXECUTE is revoked from PUBLIC, `anon`,
+    `authenticated` and `prisma_app`.
+  - If Auth rewrites a stored hash at sign-in (for example to raise its
+    cost), the trigger would count a change that did not happen and
+    restart the maximum age. 6b checks this against the local Auth
+    first. If the two cannot be told apart, the trigger is dropped and
+    expiry counts only the changes the app's actions record.
   - Question 10 asks about this.
+- **«Cambiar contraseña» and MFA.** The action asks for AAL2 when the
+  account has a verified factor. A direct `PUT /user` does not, unless
+  Auth itself requires it; if it does not, the Known Risk «Login Audit
+  Depends on the Client» gets that as gap 5.
 
 **Effect on existing users when the policy hardens.**
 
@@ -14997,6 +15030,11 @@ D58's refresh and transport would also have to exclude.
 - **How it is enforced.**
   - The hook adds a claim, `mfa_all`.
   - `requiresAal2(pathname, rbpAdmin)` takes `rbpAdmin || mfaAll`.
+  - With `everyone`, the hook also writes no `tenant_id` in an AAL1
+    token, as for a required password change above. A session that has
+    not verified its factor then reads nothing, through the app or
+    through a direct call to the Data API. The MFA pages need no tenant
+    data; 6b checks that they work without the claim.
   - The mobile app reads the same claim before 6b closes; 6b checks
     whether it already handles AAL2.
 - **Effect on existing users.**
@@ -15030,7 +15068,11 @@ D58's refresh and transport would also have to exclude.
     or a wrong password. So nobody learns whether a company or a number
     exists (D21).
 - **The lookup.** `login_email_for(p_tenant_slug, p_employee_id)`:
-  - SECURITY DEFINER, empty `search_path`, EXECUTE for `prisma_app` only;
+  - SECURITY DEFINER, empty `search_path`, schema-qualified names;
+    EXECUTE revoked from PUBLIC explicitly and granted to `prisma_app`
+    only;
+  - the action passes the tenant it resolved from the host or the
+    company code (D21), never a value from the form;
   - it returns the email only when the tenant is active and allows
     numbers, and the person is `ACTIVE`, not deleted or anonymized, and
     has an account (`auth_uid`);
@@ -15039,9 +15081,15 @@ D58's refresh and transport would also have to exclude.
 - **The limiter.**
   - `login` keys by the requested tenant and the identifier as typed
     (trimmed, lower case), before the lookup.
-  - Every attempt makes exactly one call to Auth, so a number that does
-    not exist costs about as much as a wrong password. No test measures
-    the time.
+  - Every attempt makes exactly one call to Auth. When the number
+    matches nobody, the call uses an address of the reserved domain that
+    has no account. The answer's time then follows Auth's own answer for
+    an unknown address, as it does for an unknown email today; D68
+    promises no more than that.
+  - 6c measures the two time distributions (a number that exists with a
+    wrong password, and one that does not) and records them in its pull
+    request. CI does not assert them, since a timing assertion would be
+    flaky.
 - **Uniqueness.**
   - A partial unique index on `(tenant_id, lower(btrim(employee_id)))`
     where `deleted_at IS NULL` and `employee_id` is not null.
@@ -15059,6 +15107,14 @@ D58's refresh and transport would also have to exclude.
   - Those accounts are created by Import Employee Data (PR 10) or Phase
     14, with an address in a reserved domain that cannot be delivered
     (`.invalid`, RFC 6761).
+  - The address is random (`<random uuid>@accounts.invalid`), never made
+    from the employee number or the name. Sign-up is open
+    (`enable_signup = true`, for the registration of new companies), so
+    an address anyone could guess could be registered first by someone
+    else.
+  - The import creates each account through Auth's admin API and links
+    the new `auth_uid`. It never links an Auth account that already
+    exists by its address.
   - The worker never sends to that domain; its send path gets a check.
   - 6c does not create accounts.
 - **Audit.**
@@ -15085,17 +15141,32 @@ D58's refresh and transport would also have to exclude.
 
 - **The settings.** Columns `lockout_threshold` (NULL is off; otherwise
   3 to 20 failed attempts) and `lockout_steps_minutes`: 1 to 5 increasing
-  steps of 1 to 1440 minutes, for example 1, 5 and 15.
+  steps of 1 to 60 minutes, for example 1, 5 and 15.
 - **The counting.**
   - After a failed sign-in whose identifier belongs to an account of the
-    requested tenant, `record_login_failure()` counts it.
-  - At the threshold it locks the account for the next step.
-  - A successful sign-in resets the count (`record_login_success()`).
-  - While the lock lasts, the action refuses the attempt before calling
-    Auth, with the same answer as a wrong password, so nobody learns that
-    the account exists.
+    requested tenant, `record_login_failure()` counts it, with one atomic
+    UPDATE.
+  - It counts per account and client IP. At the threshold, that IP is
+    locked out of that account for the next step.
+  - A second, account-wide count with three times the threshold locks the
+    account from every IP. That lock lasts at most 15 minutes, so failing
+    someone's password from many addresses keeps them out for 15 minutes
+    at most, never for hours.
+  - A successful sign-in resets the counts (`record_login_success()`).
+  - While a lock lasts, the action still makes its one call to Auth, with
+    an address of the reserved domain that has no account, and gives the
+    same answer as a wrong password. Nobody learns that the account
+    exists or that it is locked.
+  - The client IP comes from `clientIp()`, which takes the last
+    `X-Forwarded-For` hop. Without a proxy in front (Phase 23) that hop
+    can be forged, so the per-IP count is not yet a barrier.
+- **What it protects, and what it does not.**
+  - It protects the app's sign-in only. A brute force against Auth's API
+    directly meets Auth's own limits per IP (`[auth.rate_limit]`).
+  - The production values of those limits are a Phase 23 gate.
 - **The person is warned by email (D20).**
-  - The email goes out when the account locks, not on every failure.
+  - The email goes out when the account locks, not on every failure, and
+    at most once per account in 24 h.
   - It is a platform security email, not a template the tenant edits: «tu
     cuenta se bloqueó por intentos fallidos; si no fuiste tú, cambia tu
     contraseña».
@@ -15134,9 +15205,21 @@ cuentas» describes it:
   it has no actor.
 - The link comes back to the tenant's host, so Auth's
   `additional_redirect_urls` must allow the tenant hosts: `*.localhost`
-  locally, D57's wildcard in Phase 23.
+  locally, the hosts of `*.hr.<domain>` (D57) in Phase 23, as an exact
+  pattern of the platform's domain.
+- `redirectTo` is built on the server from the slug of the tenant that
+  owns that email in the database (an email is unique in the instance,
+  D57). The `Host` and `X-Forwarded-Host` headers are never used for it.
+- A request made on tenant B's host for an account of tenant A sends
+  nothing and gets the same answer.
+- `/auth/confirm` checks that the session's tenant is the host's tenant,
+  and takes only a relative `next` on the same origin.
 - The switch `self_service_reset_enabled` (default on) turns it off per
-  tenant, as SuccessFactors does.
+  tenant, as SuccessFactors does. The answer when it is off is the same
+  as for an address with no account.
+- A direct call to Auth's `/recover` cannot be stopped by the app. For a
+  tenant with the switch off, the hook refuses a token whose
+  `authentication_method` is `recovery`.
 - An account with a reserved address (item 6) cannot get the link; the
   reset by HR is its path.
 
@@ -15144,23 +15227,40 @@ cuentas» describes it:
 
 - **Who may be reset.**
   - Only an active person of the actor's tenant, never the actor.
-  - Never an account that holds a permission the actor lacks. Otherwise
-    an HR administrator could take over the Owner's account.
+  - The person must be inside the population the actor's grant of the
+    key covers (D63's target population).
+  - The person's permissions must be a strict subset of the actor's. A
+    peer with the same permissions is not enough, or one HR
+    administrator could take over another.
+  - An Owner's account is reset only by another Owner, so the tenant's
+    only Owner can be reset only by the platform (D13, rule 3).
+  - Resetting the factors of an account that holds an
+    administrator-category permission (the hook's `rbp_admin`) needs an
+    Owner.
+  - Resetting the password and the factors of the same account within
+    24 h is refused, except by an Owner. Together they would remove both
+    barriers.
   - The password reset leaves the person's MFA factors in place, so an
     account with MFA still needs its factor.
+  - The `auth_uid` sent to the admin API is read from `users` inside the
+    actor's tenant transaction, never taken from the form.
 - **How.**
   1. The server makes a temporary password from a cryptographic random
      source, meeting the policy.
   2. It sets it with Auth's admin API.
   3. It sets `must_change_password` (reason `reset`), with
-     `temporary_password_expires_at` 72 h later. An unused temporary
-     password is refused at sign-in after that time.
+     `temporary_password_expires_at` 24 h later. After that time the hook
+     refuses the token (see item 4).
   4. It ends the person's sessions by deleting their `auth.sessions`
      rows, which takes their refresh tokens, through a SECURITY DEFINER
      function. An access token already issued keeps working until it
      expires (900 s or less, D34). 6e proves both against the local Auth.
-  5. The temporary password is shown once to the administrator. It is
-     never stored, logged, audited or put in the queue.
+  5. The temporary password is shown once to the administrator, in an
+     answer with `Cache-Control: no-store`. It is never stored, logged,
+     audited, sent to the error reports or put in the queue.
+  6. Until the person changes it, the token has no tenant (item 4), so
+     the administrator who saw the temporary password cannot use it to
+     read the person's data.
 - **Resetting MFA.** «Restablecer MFA» removes the person's factors
   through the admin API. At the next sign-in they enroll again.
 - **The admin API's key.**
@@ -15170,15 +15270,26 @@ cuentas» describes it:
   - A static test fails if another file reads it or if a client bundle
     contains it.
   - The module offers two calls only: set a password and remove factors.
+    Each takes only an `auth_uid` already resolved in the tenant
+    transaction.
+  - The client is created with `persistSession: false` and
+    `autoRefreshToken: false`. The key is never logged, and the static
+    test also checks the client build output.
+  - The web already holds a privileged connection (`adminPrisma`, D30),
+    so the key does not widen what the server process can do. It adds
+    Auth's own checks, such as the floor, to what that process does.
   - The alternative, writing `auth.users.encrypted_password` from a
     SQL function, skips Auth's floor, writes a table Auth owns and puts
     the password in a SQL argument. It is not proposed. Question 14.
 - **Audit.** `USER_PASSWORD_RESET` and `MFA_FACTORS_RESET` (actor and
   person; no password). The person gets an email notice when they have a
-  real address.
+  real address; for an account with a reserved address, the tenant's
+  Owners get it.
 - **Effect on the person.**
   - The old password stops working at once.
-  - Their sessions end within 900 s.
+  - Their sessions end within 900 s. Closing that window would take a
+    check of the session on every request (a query per request, D56);
+    question 14 asks about it.
   - At the next sign-in, with the temporary password, they choose a new
     one before going on.
 
@@ -15187,9 +15298,13 @@ cuentas» describes it:
 - The functions' grants and empty `search_path`.
 - Counting and locking by tenant.
 - An account of another tenant is never counted, unlocked or reset.
-- The permission rule of the reset.
+- The permission rules of the reset: a peer, an Owner by a non-Owner,
+  a person outside the population, and the password and the factors
+  within 24 h.
 - After a reset, the old refresh token is refused.
-- The temporary password expires.
+- The temporary password expires, and the hook then refuses the token.
+- A token with a required change reads no row of the tenant through the
+  Data API.
 
 **e2e for item 7.**
 
@@ -15267,7 +15382,7 @@ request on 2026-12-04 enter PR 6:
 3. **Where the time zone and the language live.** They stay in
    `system_configurations`, with the guard, the column grant and the
    policy limited to the two keys. *Recommended.* Or a typed table, which
-   means rewriting the six SQL readers and the worker's.
+   means rewriting the four SQL functions that read them.
 4. **The other web process.** Accept up to 60 s with the old zone in the
    process that did not save, and prove the convergence in
    `two-processes.spec.ts`. *Recommended:* the zone does not gate an
@@ -15292,9 +15407,11 @@ request on 2026-12-04 enter PR 6:
    policy's start for accounts with no recorded change; no history in
    this phase. *Recommended.*
 10. **Recording a password change.** A trigger on `auth.users`, so every
-    path counts, direct calls included. *Recommended.* Or record only the
-    app's paths. Then a password changed by a direct call would still
-    count as old and expire on its old date.
+    path counts, direct calls included; it never raises and never clears
+    a required change. *Recommended,* if 6b shows that Auth does not
+    rewrite stored hashes at sign-in. Or record only the app's paths.
+    Then a password changed by a direct call would still count as old
+    and expire on its old date.
 11. **MFA for everyone.** From each person's next token, after a
     confirmation that shows how many accounts have no factor.
     *Recommended.* Or a start date chosen by the administrator.
@@ -15304,20 +15421,34 @@ request on 2026-12-04 enter PR 6:
     - The migration fails if a tenant has duplicates, changing nothing.
     - Accounts without an email wait for PR 10.
     *Recommended.*
-13. **The lockout's default.** On for every tenant, with 5 attempts and 1,
-    5 and 15 minutes. *Recommended:* the ROADMAP asks for it, and it
-    changes nothing for anyone who signs in correctly. Or off until each
-    tenant turns it on (today's behavior).
+13. **The lockout's default.** On for every tenant: 5 attempts per
+    account and IP, steps of 1, 5 and 15 minutes, and an account-wide
+    lock of at most 15 minutes after 15 attempts from any address.
+    *Recommended:* the ROADMAP asks for it, and it changes nothing for
+    anyone who signs in correctly. Or off until each tenant turns it on
+    (today's behavior).
 14. **The admin API in the web for 6e.** The `service_role` key in one
     server-only module with two calls, and the sessions ended through
-    `auth.sessions`. *Recommended.* Or no reset by HR and no MFA reset
-    until the platform console (Phase 12) can do them.
+    `auth.sessions`, accepting that an access token already issued works
+    until it expires (900 s or less, D34). *Recommended.* Or also check
+    on every request that the token's session still exists, at the cost
+    of one query per request. Or no reset by HR and no MFA reset until
+    the platform console (Phase 12) can do them.
 15. **The rules of the reset by HR.**
-    - Never oneself, and never an account with a permission the actor
-      lacks.
-    - The temporary password is shown once and expires in 72 h.
+    - Never oneself.
+    - Only inside the actor's population, and only an account whose
+      permissions are a strict subset of the actor's.
+    - An Owner only by another Owner; the factors of an administrator
+      only by an Owner; never the password and the factors of one
+      account within 24 h, except by an Owner.
+    - The temporary password is shown once, expires in 24 h and opens no
+      data until it is changed.
     - The factors stay.
-    *Recommended.*
+    *Recommended.* Or, instead of a temporary password, a one-time
+    recovery link from the admin API (`generateLink`, type `recovery`)
+    that HR hands to the person. HR then never knows a password, but the
+    link lasts only `otp_expiry` (1 h or less), which is short for
+    someone who is not at a device.
 16. **«Olvidé mi contraseña».** On by default, with a switch per tenant,
     and Auth's email through Mailpit until Phase 23. *Recommended.*
 
