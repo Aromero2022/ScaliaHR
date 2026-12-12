@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { notFound } from "next/navigation";
 import { requireAuth, tokenSecondsLeft } from "@/lib/supabase/claims";
 import { getModuleFlags } from "@/lib/tenant/get-module-flags";
 import type { ModuleFlags } from "@/lib/tenant/module-flags";
@@ -12,6 +13,7 @@ import { usableAdminTools } from "@/lib/admin-center/access";
 import { ReloadNotice } from "@/components/navigation/reload-notice";
 import { SessionKeeper } from "@/components/navigation/session-keeper";
 import { CurrentUserUnavailable, getCurrentUser, type CurrentUser } from "@/lib/auth/current-user";
+import { stepTenantRefused } from "@/lib/auth/session-tenant";
 import { MotionProvider } from "@/components/ui/motion";
 import { ToastProvider } from "@/components/ui/toast";
 import { LoadError } from "@/components/ui/load-error";
@@ -31,6 +33,10 @@ export default async function ProtectedLayout({
   children: React.ReactNode;
 }) {
   const claims = await requireAuth();
+  // D68 (item 4's amendment of D21): the middleware lets a token that must take the MFA step reach
+  // it without the tenant lookup. Here, outside the pages' loading boundary (a 404 status), the step
+  // refuses a suspended tenant, looked up through users.auth_uid.
+  if (await stepTenantRefused(claims)) notFound();
 
   let moduleFlags: ModuleFlags | null = null;
   if (claims.tenantId) {

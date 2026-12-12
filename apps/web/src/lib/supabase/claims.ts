@@ -1,6 +1,6 @@
 import { cache } from "react";
 import { createClient } from "./server";
-import { aalFromClaims, appRoleFromClaims, mfaStepFor } from "@/lib/auth/mfa-policy";
+import { aalFromClaims, appRoleFromClaims, isMfaStepToken, mfaStepFor } from "@/lib/auth/mfa-policy";
 
 export type SessionClaims = {
   userId: string;
@@ -8,6 +8,8 @@ export type SessionClaims = {
   tenantId: string | null;
   appRole: string | null;
   aal: "aal1" | "aal2";
+  /** D68 (item 4's amendment of D21): a token that must still take the MFA step (isMfaStepToken). */
+  mfaStep: boolean;
   /** The token's exp, in seconds since the epoch (D67: SessionKeeper's schedule). */
   expiresAt: number;
 };
@@ -30,6 +32,7 @@ async function readClaims(): Promise<SessionClaims | null> {
     tenantId: typeof claims.tenant_id === "string" ? claims.tenant_id : null,
     appRole: appRoleFromClaims(claims),
     aal: aalFromClaims(claims),
+    mfaStep: isMfaStepToken(claims),
     expiresAt: claims.exp,
   };
 }

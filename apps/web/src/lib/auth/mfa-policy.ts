@@ -1,7 +1,7 @@
 // MFA policy shared by the middleware and server components. Pure functions:
 // the inputs are the verified JWT claims, never user.app_metadata, because the
-// custom access token hook writes tenant_id, app_role and rbp_admin at the
-// claim root.
+// custom access token hook writes tenant_id, app_role, rbp_admin and mfa_all at
+// the claim root.
 
 // D63 (G4): AAL2 everywhere is for whoever holds an administrator-category
 // RBP permission, which the hook writes as rbp_admin. These app_roles only
@@ -46,10 +46,33 @@ export function aalFromClaims(claims: Claims): "aal1" | "aal2" {
   return claims?.aal === "aal2" ? "aal2" : "aal1";
 }
 
-/** Holders of an administrator permission need AAL2 everywhere; anyone needs it on AAL2_PATHS. */
-export function requiresAal2(pathname: string, rbpAdmin: boolean): boolean {
+/**
+ * D68 (item 5): the tenant requires MFA of everyone, as written by
+ * custom_access_token_hook. Only the boolean true counts: a token issued
+ * before the hook wrote the claim asks no more than before.
+ */
+export function mfaAllFromClaims(claims: Claims): boolean {
+  return claims?.mfa_all === true;
+}
+
+/** AAL2 everywhere: an administrator permission (D63, G4) or the tenant's MFA for everyone (D68, item 5). */
+export function mfaRequiredFromClaims(claims: Claims): boolean {
+  return rbpAdminFromClaims(claims) || mfaAllFromClaims(claims);
+}
+
+/**
+ * D68 (item 4's amendment of D21, decision 17): a token below AAL2 of someone
+ * AAL2 is required of everywhere. The hook writes no tenant_id in it, so it
+ * skips the tenant lookup and reaches only the MFA step and sign-out, on any host.
+ */
+export function isMfaStepToken(claims: Claims): boolean {
+  return mfaRequiredFromClaims(claims) && aalFromClaims(claims) !== "aal2";
+}
+
+/** Whoever AAL2 is required of everywhere (mfaRequiredFromClaims) needs it on every path; anyone needs it on AAL2_PATHS. */
+export function requiresAal2(pathname: string, mfaRequired: boolean): boolean {
   if (isMfaPath(pathname)) return false;
-  if (rbpAdmin) return true;
+  if (mfaRequired) return true;
   return AAL2_PATHS.some((p) => matchesPath(pathname, p));
 }
 

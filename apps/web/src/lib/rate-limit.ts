@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { headers } from "next/headers";
 import { prisma } from "@/lib/db/tenant-client";
 import { getClaims, type SessionClaims } from "@/lib/supabase/claims";
+import { callerTenantId } from "@/lib/auth/session-tenant";
 import { log } from "@/lib/log/logger";
 import { reportError } from "@/lib/log/report";
 import { requestContext } from "@/lib/log/request-context";
@@ -99,11 +100,16 @@ export function tooManyRequests(result: Refused): Response {
   );
 }
 
-/** The caller's bucket: the signed-in user in their tenant, or the client IP. */
+/**
+ * The caller's bucket: the signed-in user in their tenant, or the client IP.
+ * D68 (PR 6b-1): a step token carries an empty tenant_id (decision 17), which
+ * no longer reaches the ::uuid cast; its tenant comes from users.auth_uid.
+ */
 async function consumeForCaller(action: "write" | "api" | "import"): Promise<RateLimitResult> {
   const claims: SessionClaims | null = await getClaims();
   if (!claims) return consumeRateLimit(action, ["ip", await clientIp()]);
-  return consumeRateLimit(action, [claims.tenantId ?? "", claims.userId], claims.tenantId);
+  const tenantId = await callerTenantId(claims);
+  return consumeRateLimit(action, [tenantId ?? "", claims.userId], tenantId);
 }
 
 /** First line of every write Server Action: the message to return, or null to go on. */

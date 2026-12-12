@@ -1,6 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { rbpAdminFromClaims, aalFromClaims, mfaStepFor, requiresAal2 } from "@/lib/auth/mfa-policy";
+import { aalFromClaims, isMfaStepToken, mfaRequiredFromClaims, mfaStepFor, requiresAal2 } from "@/lib/auth/mfa-policy";
 import { COMPANY_CODE_COOKIE, requestedTenant, tenantAccessAllowed, tenantNotFound } from "@/lib/tenant/host";
 import { REQUEST_ID_HEADER, TENANT_ID_HEADER } from "@/lib/log/request-context";
 import { isServerActionRequest, keepSessionDuringAction } from "./action-session";
@@ -70,7 +70,12 @@ export async function updateSession(request: NextRequest) {
     // D21: the tenant of the subdomain or company code must be the token's
     // tenant and active; every refusal gets the same 404. Anonymous visitors
     // are never told whether a tenant exists: they all get the login redirect.
-    if (!isPublic) {
+    // D68 (item 4 amends D21): a token that must still take the MFA step carries
+    // no tenant_id (decision 17), so the lookup would refuse it before the step.
+    // It skips the lookup and reaches only the MFA step (the redirect below) and
+    // sign-out, on any host; the protected layout refuses a suspended tenant for
+    // it through users.auth_uid. Every other token keeps D21's order.
+    if (!isPublic && !isMfaStepToken(claims)) {
       const requested = requestedTenant(
         request.headers.get("host"),
         request.cookies.get(COMPANY_CODE_COOKIE)?.value,
@@ -91,8 +96,9 @@ export async function updateSession(request: NextRequest) {
       }
     }
 
-    // D63 (G4): AAL2 everywhere for whoever holds an administrator permission (rbp_admin), not by app_role.
-    if (claims && requiresAal2(pathname, rbpAdminFromClaims(claims)) && aalFromClaims(claims) !== "aal2") {
+    // D63 (G4): AAL2 everywhere for whoever holds an administrator permission (rbp_admin), not by app_role;
+    // D68 (item 5): and for everyone when the tenant requires MFA of everyone (mfa_all).
+    if (claims && requiresAal2(pathname, mfaRequiredFromClaims(claims)) && aalFromClaims(claims) !== "aal2") {
       const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
       const url = request.nextUrl.clone();
       url.pathname = mfaStepFor(aal?.nextLevel);
