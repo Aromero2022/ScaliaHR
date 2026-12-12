@@ -55,7 +55,7 @@ describe("tenant time zone (D42)", () => {
     queryRaw.mockResolvedValueOnce([{ time_zone: null }]);
     expect(tenantTimeZoneTag(TENANT)).toBe(`tenant:${TENANT}:time-zone`);
     expect(await getTenantTimeZone(TENANT)).toEqual({ timeZone: TENANT_TIME_ZONE_FALLBACK, isFallback: true });
-    expect(cacheCalls).toEqual([{ keyParts: ["tenant-time-zone", TENANT], options: { tags: [`tenant:${TENANT}:time-zone`], revalidate: 55 } }]);
+    expect(cacheCalls).toEqual([{ keyParts: ["tenant-time-zone", TENANT], options: { tags: [`tenant:${TENANT}:time-zone`], revalidate: 50 } }]);
   });
 
   it("takes the tenant from the verified token, and falls back without one", async () => {

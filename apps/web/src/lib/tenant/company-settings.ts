@@ -1,22 +1,22 @@
 // D68 (Phase 11, PR 6a): «Configuración de la empresa», the tenant's time zone
 // and language (system_configurations platform.timezone and platform.locale).
-// What the server and the browser share: the input's rules (zod), the list of
-// zones the screen offers and the transport (D58). Reading is
+// The input's rules (zod), the list of zones the screen offers and the
+// transport (D58); the browser imports only its types, and the languages from
+// company-locales.ts (zod in the browser trips the CSP). Reading is
 // company-settings-read.ts and writing company-settings-admin.ts, both server
 // only. The database's guard (20261222000200) checks the same rules again on
 // every write, the platform's included.
 import { z } from "zod";
 import { canonicalTimeZone } from "@/lib/format/dates";
 import { messages } from "@/lib/i18n/es-MX";
+import { COMPANY_LOCALES, type CompanyLocale } from "./company-locales";
 
 const t = messages.companySettings.errors;
 
 /** The two rows and their keys in system_configurations. */
 export const COMPANY_SETTING_KEYS = { timeZone: "platform.timezone", locale: "platform.locale" } as const;
 
-/** The languages of the company's emails (D66, PR 5g): the two the platform's texts are written in. */
-export const COMPANY_LOCALES = ["es", "en"] as const;
-export type CompanyLocale = (typeof COMPANY_LOCALES)[number];
+export { COMPANY_LOCALES, type CompanyLocale } from "./company-locales";
 
 /**
  * Zones Intl knows and this Postgres does not, left out of the list (D68).

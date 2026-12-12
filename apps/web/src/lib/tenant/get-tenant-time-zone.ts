@@ -19,11 +19,11 @@ import { DEFAULT_TENANT_TIME_ZONE } from "./platform-defaults";
 export const TENANT_TIME_ZONE_FALLBACK = DEFAULT_TENANT_TIME_ZONE;
 /**
  * D68 decision 4: another web process (D36) shows the old zone for at most
- * 60 s. The entry lives 55 s, and the request that finds it stale still gets
- * it while the next one gets the new zone, so the old zone stays inside those
- * 60 s (two-processes.spec.ts measures it).
+ * 60 s. The entry lives 50 s, and the request that finds it stale still gets
+ * it while the next one gets the new zone; the 10 s left are for those
+ * requests on a slow machine (two-processes.spec.ts measures it).
  */
-export const TENANT_TIME_ZONE_REVALIDATE_SECONDS = 55;
+export const TENANT_TIME_ZONE_REVALIDATE_SECONDS = 50;
 
 export function tenantTimeZoneTag(tenantId: string): string {
   return `tenant:${tenantId}:time-zone`;
@@ -53,7 +53,7 @@ export async function readTenantTimeZone(tenantId: string): Promise<TenantTimeZo
   return toTenantTimeZone(rows[0]?.time_zone ?? null);
 }
 
-/** One read per request, and one per tenant per minute across requests. */
+/** One read per request, and one per tenant every TENANT_TIME_ZONE_REVALIDATE_SECONDS across requests. */
 export const getTenantTimeZone = cache(
   (tenantId: string): Promise<TenantTimeZone> =>
     unstable_cache(() => readTenantTimeZone(tenantId), ["tenant-time-zone", tenantId], {

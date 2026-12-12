@@ -5,7 +5,7 @@
 // a.m. or p.m., and lets the month and the spaces be.
 //
 // The web runs as 2 processes (D36), each with the tenant's zone cached for
-// 55 s (TENANT_TIME_ZONE_REVALIDATE_SECONDS), so the old zone stays at most 60 s
+// 50 s (TENANT_TIME_ZONE_REVALIDATE_SECONDS), so the old zone stays at most 60 s
 // (D68 decision 4); a request on its own connection may reach either. On the stack CI's Docker job starts
 // (SCALIA_TEST_WEB_PROCESS_HEADER=1), each response says which one answered
 // (lib/log/process-header.ts).

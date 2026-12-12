@@ -16043,8 +16043,8 @@ to 6: «Configuración de la empresa», the tenant's time zone and language.
   its entry expires, and the request that finds the entry stale still gets
   the old zone while the next one gets the new. With the entry at 60 s the
   e2e measured 60.1 s and 60.2 s, past decision 4's 60 s. The entry now
-  lives 55 s (`TENANT_TIME_ZONE_REVALIDATE_SECONDS`, 60 before), so the
-  old zone, plus that request, stays inside the 60 s.
+  lives 50 s (`TENANT_TIME_ZONE_REVALIDATE_SECONDS`, 60 before): the old
+  zone, plus those requests on a slow machine, stays inside the 60 s.
 - **The page** (`/admin-center/company-settings`): the key (view or edit)
   or `notFound()`, then `limitRead()`. The rest of the Admin Center keeps
   its reads as they were. View shows the two values (and gets no list of
@@ -16067,6 +16067,12 @@ to 6: «Configuración de la empresa», the tenant's time zone and language.
     showed the notice and the second did not; `reload-notice.test.ts`
     reproduces it (it failed on the code before the change, run on
     2026-12-12).
+  - The form takes the languages from `lib/tenant/company-locales.ts`,
+    without zod, and only types from `company-settings.ts` (as
+    `lib/picklists/labels.ts`, D65): zod v4 runs `new Function` when it
+    builds an object schema, and the CSP reports it. With the form
+    importing `company-settings.ts`, the keyboard e2e (run on 2026-12-12)
+    saw four «CSP violation: script-src eval», one per load of the page.
 - **The hub and ⌘K.** The tool sits after «Configuración del sistema» in
   the `plataforma` section. The synonyms «zona horaria» and «idioma» move
   to it from «Configuración del sistema» (item 2: that tool only records

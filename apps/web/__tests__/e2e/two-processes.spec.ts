@@ -9,7 +9,7 @@
 // platform's (D21), in the database. Both are undone in `finally`.
 //
 // D68 (Phase 11, PR 6a, decision 4): unlike the modules, the tenant's time
-// zone is kept by each process, 55 s (TENANT_TIME_ZONE_REVALIDATE_SECONDS,
+// zone is kept by each process, 50 s (TENANT_TIME_ZONE_REVALIDATE_SECONDS,
 // tenantTimeZoneTag). The zone is written in the database, so no process
 // revalidates it: both show the old zone until their cache expires, and the
 // new one at most 60 s after the write. «Registro de auditoría» shows its
@@ -95,11 +95,11 @@ const OTHER_ZONE = "Asia/Tokyo";
 /** D68 decision 4: at most 60 s with the old zone in a process. */
 const ZONE_BOUND_MS = 60_000;
 /**
- * The zone's cache (TENANT_TIME_ZONE_REVALIDATE_SECONDS, 55 s) less a margin: on the way back, the process that
- * was the last to show the new zone had just refreshed its entry, so it keeps the new zone about that long. A
- * process that kept nothing would answer at once.
+ * Well under the zone's cache (TENANT_TIME_ZONE_REVALIDATE_SECONDS, 50 s): on the way back, the process that was
+ * the last to show the new zone had just refreshed its entry, so it keeps the new zone about that long. A process
+ * that kept nothing would answer within a second.
  */
-const ZONE_CACHE_FLOOR_MS = 50_000;
+const ZONE_CACHE_FLOOR_MS = 40_000;
 
 const suspend = (on: boolean) =>
   withDb((db) => db.query("UPDATE public.tenants SET suspended_at = CASE WHEN $2 THEN now() END WHERE id = $1", [DEMO_TENANT, on]));

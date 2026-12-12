@@ -93,10 +93,10 @@ test.describe.serial("Configuración de la empresa (D68, PR 6a)", () => {
       await expect(main(page).getByRole("status").filter({ hasText: "1 zona coincide. La zona elegida sigue al inicio de la lista." })).toBeVisible();
       // The chosen zone stays first, whatever the filter says: the value saved is always the one shown.
       await expect(zoneSelect(page).locator("option")).toHaveText(["America/Mexico City", "Asia/Tokyo"]);
-      // Enter in the filter only filters (WCAG 3.2.2): no Server Action is posted before «Guardar cambios».
+      // Enter in the filter only filters (WCAG 3.2.2): no Server Action (a POST with Next-Action) before «Guardar cambios».
       const posted: string[] = [];
       const onRequest = (request: Request) => {
-        if (request.method() === "POST") posted.push(request.url());
+        if (request.method() === "POST" && request.headers()["next-action"]) posted.push(request.url());
       };
       page.on("request", onRequest);
       await page.keyboard.press("Enter");

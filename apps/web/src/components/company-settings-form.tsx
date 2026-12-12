@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { InputField, SelectField } from "@/components/ui/field";
 import { messages } from "@/lib/i18n/es-MX";
 import { fullReload } from "@/lib/navigation/full-reload";
-import { COMPANY_LOCALES, type CompanyLocale, type CompanySettings } from "@/lib/tenant/company-settings";
+import { COMPANY_LOCALES, type CompanyLocale } from "@/lib/tenant/company-locales";
+import type { CompanySettings } from "@/lib/tenant/company-settings";
 
 // D68 (Phase 11, PR 6a): «Configuración de la empresa». The zone list comes
 // from the server (companyTimeZones()); the browser formats no date (D42). A
