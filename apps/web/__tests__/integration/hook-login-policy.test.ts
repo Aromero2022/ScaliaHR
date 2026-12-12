@@ -22,7 +22,8 @@ await db.connect();
 const world = new TestWorld(env, db);
 let tenant: TestTenant;
 
-type Amr = { method: string; timestamp?: number };
+// timestamp is unknown so a test can send what the hook must survive (not a number).
+type Amr = { method: string; timestamp?: unknown };
 type Event = { aal?: "aal1" | "aal2"; method?: string; amr?: Amr[] };
 type Setup = [string, unknown[]][];
 type HookResult = { claims?: Record<string, unknown>; error?: { http_code: number; message: string } };
@@ -212,7 +213,31 @@ describe("item 4's refusals", () => {
     expect(refused(await hook(manager.authId, { method: "token_refresh", amr: [] }, [sent]))).toMatch(/Use the recovery link/);
   });
 
-  it("an account without a state row has nothing that triggers rules 1 to 3", async () => {
+  it("an amr timestamp that is not a number neither breaks the hook nor opens a rule: a password sign-in before any instant", async () => {
+    const { employee, manager } = tenant;
+    const sent = state(manager.userId, tenant.id, { reset_link_sent_at: minutesAgo(10) });
+    for (const timestamp of ["soon", "1e309", { at: 1 }, null, true]) {
+      const amr = [{ method: "recovery", timestamp }];
+      expect(refused(await hook(manager.authId, { method: "token_refresh", amr }, [sent])), JSON.stringify(timestamp)).toMatch(
+        /Use the recovery link/,
+      );
+    }
+    // Rule 2 reads the same entry as a password sign-in.
+    const expired = state(employee.userId, tenant.id, {
+      temporary_password_expires_at: minutesAgo(5),
+      must_change_password: true,
+      must_change_reason: "reset",
+    });
+    expect(
+      refused(await hook(employee.authId, { method: "token_refresh", amr: [{ method: "recovery", timestamp: "soon" }] }, [expired])),
+    ).toMatch(/temporary password has expired/);
+    // Without a rule to meet, the token is issued.
+    expect(
+      (await hook(employee.authId, { method: "token_refresh", amr: [{ method: "password", timestamp: "soon" }] })).claims,
+    ).toMatchObject({ tenant_id: tenant.id });
+  });
+
+  it("an account without a state row never meets rules 2 and 3, and passes rule 1 while self-service is on", async () => {
     const { rows } = await db.query("SELECT 1 FROM public.account_security_states WHERE user_id = $1", [tenant.employee.userId]);
     expect(rows).toEqual([]);
     for (const method of ["password", "token_refresh", "recovery"]) {

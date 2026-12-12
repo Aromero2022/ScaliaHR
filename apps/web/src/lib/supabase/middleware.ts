@@ -72,9 +72,10 @@ export async function updateSession(request: NextRequest) {
     // are never told whether a tenant exists: they all get the login redirect.
     // D68 (item 4 amends D21): a token that must still take the MFA step carries
     // no tenant_id (decision 17), so the lookup would refuse it before the step.
-    // It skips the lookup and reaches only the MFA step (the redirect below) and
-    // sign-out, on any host; the protected layout refuses a suspended tenant for
-    // it through users.auth_uid. Every other token keeps D21's order.
+    // It skips the lookup and reaches only the MFA step (the redirect below), on
+    // any host; sign-out runs in the browser (auth.signOut()) and the public
+    // paths stay as they are. The protected layout refuses a suspended tenant
+    // for it through users.auth_uid. Every other token keeps D21's order.
     if (!isPublic && !isMfaStepToken(claims)) {
       const requested = requestedTenant(
         request.headers.get("host"),

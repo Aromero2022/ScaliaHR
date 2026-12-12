@@ -73,8 +73,10 @@ BEGIN
       SET password_changed_at = EXCLUDED.password_changed_at,
           updated_at = EXCLUDED.updated_at;
   EXCEPTION WHEN OTHERS THEN
-    -- The account id and the error code only: never a value of the row.
-    RAISE WARNING 'D68: password change of % not recorded (SQLSTATE %)', NEW.id, SQLSTATE;
+    -- The account id and the error (SQLSTATE and message), never a value of
+    -- auth.users: the row written holds ids and instants, and the message
+    -- leaves out the DETAIL that would quote it.
+    RAISE WARNING 'D68: password change of % not recorded (SQLSTATE %: %)', NEW.id, SQLSTATE, SQLERRM;
   END;
   RETURN NULL;
 END;

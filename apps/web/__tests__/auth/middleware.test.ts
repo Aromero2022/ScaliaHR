@@ -221,7 +221,7 @@ describe("middleware MFA step on any host (D68, item 4's amendment of D21, decis
     expect(from).not.toHaveBeenCalled();
   });
 
-  it("gives an unknown slug the same answer as a known one", async () => {
+  it("gives an unknown slug the same answer as a known one, without asking whether either exists", async () => {
     session(adminStep, "aal1");
     tenantLookup.row = null;
     const unknown = await visitHost("no-such-company.localhost:3000", "/employees");
@@ -229,6 +229,11 @@ describe("middleware MFA step on any host (D68, item 4's amendment of D21, decis
     const known = await visitHost("acme-corp.localhost:3000", "/employees");
     expect(unknown.status).toBe(known.status);
     expect(unknown.headers.get("location")).toBe(known.headers.get("location")?.replace("acme-corp", "no-such-company"));
+    // Both are the step, and no tenant was looked up: the answer cannot tell a slug that exists.
+    const to = new URL(unknown.headers.get("location") ?? "http://x/");
+    expect(to.pathname).toMatch(/^\/mfa\/(enroll|verify)$/);
+    expect(to.searchParams.get("next")).toBe("/employees");
+    expect(from).not.toHaveBeenCalled();
   });
 
   it("sends an employee's AAL1 token to the step when the tenant requires MFA of everyone (mfa_all)", async () => {

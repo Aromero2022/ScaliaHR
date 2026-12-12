@@ -2,17 +2,22 @@ import { cache } from "react";
 import { createClient } from "./server";
 import { aalFromClaims, appRoleFromClaims, isMfaStepToken, mfaStepFor } from "@/lib/auth/mfa-policy";
 
-export type SessionClaims = {
+type ClaimsBase = {
   userId: string;
   email: string;
-  tenantId: string | null;
   appRole: string | null;
-  aal: "aal1" | "aal2";
-  /** D68 (item 4's amendment of D21): a token that must still take the MFA step (isMfaStepToken). */
-  mfaStep: boolean;
   /** The token's exp, in seconds since the epoch (D67: SessionKeeper's schedule). */
   expiresAt: number;
 };
+
+/**
+ * The verified session, built only by readClaims. D68 (item 4's amendment of
+ * D21, decision 17): a step token (isMfaStepToken: AAL2 is required of the
+ * person and the token is below it) is always AAL1 and never has a tenant here,
+ * whatever tenant_id it carries; any other token keeps the hook's tenant_id.
+ */
+export type SessionClaims = ClaimsBase &
+  ({ mfaStep: true; aal: "aal1"; tenantId: null } | { mfaStep: false; aal: "aal1" | "aal2"; tenantId: string | null });
 
 // Reads the verified JWT: tenant_id and app_role are written at the claim
 // root by custom_access_token_hook, aal by Supabase Auth. React's cache()
@@ -26,14 +31,18 @@ async function readClaims(): Promise<SessionClaims | null> {
 
   if (error || !claims?.sub) return null;
 
-  return {
+  const base: ClaimsBase = {
     userId: claims.sub,
     email: claims.email ?? "",
-    tenantId: typeof claims.tenant_id === "string" ? claims.tenant_id : null,
     appRole: appRoleFromClaims(claims),
-    aal: aalFromClaims(claims),
-    mfaStep: isMfaStepToken(claims),
     expiresAt: claims.exp,
+  };
+  if (isMfaStepToken(claims)) return { ...base, mfaStep: true, aal: "aal1", tenantId: null };
+  return {
+    ...base,
+    mfaStep: false,
+    aal: aalFromClaims(claims),
+    tenantId: typeof claims.tenant_id === "string" ? claims.tenant_id : null,
   };
 }
 

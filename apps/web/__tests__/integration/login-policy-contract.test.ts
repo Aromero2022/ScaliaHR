@@ -347,6 +347,19 @@ describe("session_account_tenant(): the person's tenant through users.auth_uid",
     expect(fn).toEqual([{ definer: true, config: ['search_path=""'] }]);
   });
 
+  it("lets prisma_app alone run the lockout steps check, as its UPDATE of the row needs", async () => {
+    const { rows } = await db.query<{ role: string; can: boolean }>(
+      `SELECT r AS role, has_function_privilege(r, 'public.login_policy_lockout_steps_valid(smallint[])', 'EXECUTE') AS can
+         FROM unnest(ARRAY['anon','authenticated','service_role','prisma_app','worker_app','email_enqueuer','supabase_auth_admin']) r
+        ORDER BY 1`,
+    );
+    expect(rows.filter((r) => r.can).map((r) => r.role)).toEqual(["prisma_app"]);
+    const { rows: checked } = await app.query<{ ok: boolean; bad: boolean }>(
+      "SELECT public.login_policy_lockout_steps_valid('{1,5,15}') AS ok, public.login_policy_lockout_steps_valid('{5,1}') AS bad",
+    );
+    expect(checked).toEqual([{ ok: true, bad: false }]);
+  });
+
   it("leaves the trigger functions to no app role", async () => {
     const { rows } = await db.query<{ fn: string; role: string }>(
       `SELECT f AS fn, r AS role FROM unnest(ARRAY[

@@ -538,7 +538,8 @@ Sin tests dedicados.
 | `rbp_holds_admin_permission(uuid, uuid)` | ninguno (la llama el hook) | Si la persona tiene un permiso de categoría admin, para el claim `rbp_admin` (PR 2c, #112, 2026-12-06, D63) |
 | `session_account_tenant()` | prisma_app | Tenant, persona y suspensión de la cuenta de `sub` por `users.auth_uid`, para las rutas del paso MFA, la auditoría y el limitador sin tenant en el token (PR 6b-1, 2026-12-12, D68) |
 | `record_password_change()` y su trigger en `auth.users` | ninguno (trigger) | Registra `password_changed_at` cuando cambia `encrypted_password`; nunca falla la escritura de Auth (WARNING) ni borra un cambio obligatorio (PR 6b-1, 2026-12-12, D68) |
-| `login_policy_lockout_steps_valid(smallint[])`, `tenant_login_policies_started_at()` | ninguno (internas) | El CHECK de los escalones de bloqueo y el trigger que pone `policy_started_at` (PR 6b-1, 2026-12-12, D68) |
+| `login_policy_lockout_steps_valid(smallint[])` | prisma_app (el CHECK la ejecuta con el rol que escribe la fila) | El CHECK de los escalones de bloqueo (PR 6b-1, 2026-12-12, D68) |
+| `tenant_login_policies_started_at()` | ninguno (trigger) | El trigger que pone `policy_started_at` (PR 6b-1, 2026-12-12, D68) |
 | `rbp_module_active`, `rbp_population_user_ids`, `rbp_user_ids` | ninguno (internas) | D47: módulo activo por prefijo de llave y población, definida una sola vez |
 | `tenant_modules_effective`, `tenant_modules_apply` y los triggers de D64 | ninguno (internas) | Valor efectivo de los módulos y su escritura en `tenants.is_*_active` (PR 3a, #115, 2026-12-06, D64) |
 | `platform_write_audit_log(...)` | solo su dueño (la plataforma) | Fila de bitácora con la plataforma como actor (PR 3a, #115, 2026-12-06, D64) |

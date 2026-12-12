@@ -40,9 +40,12 @@ describe("getClaims", () => {
 
   it("marks a step token: below AAL2, of an administrator or under MFA for everyone (D68, decision 17)", async () => {
     token({ sub: "u1", tenant_id: "", app_role: "employee", aal: "aal1", rbp_admin: true, mfa_all: false });
-    expect(await getClaims()).toMatchObject({ tenantId: "", mfaStep: true });
+    expect(await getClaims()).toMatchObject({ tenantId: null, aal: "aal1", mfaStep: true });
     token({ sub: "u1", tenant_id: "", app_role: "employee", aal: "aal1", rbp_admin: false, mfa_all: true });
-    expect(await getClaims()).toMatchObject({ mfaStep: true });
+    expect(await getClaims()).toMatchObject({ tenantId: null, mfaStep: true });
+    // A step token issued before the hook withheld the tenant: the server takes no tenant from it either.
+    token({ sub: "u1", tenant_id: "t1", app_role: "owner", aal: "aal1", rbp_admin: true });
+    expect(await getClaims()).toMatchObject({ tenantId: null, mfaStep: true });
     token({ sub: "u1", tenant_id: "t1", app_role: "employee", aal: "aal2", rbp_admin: true, mfa_all: true });
     expect(await getClaims()).toMatchObject({ tenantId: "t1", mfaStep: false });
   });

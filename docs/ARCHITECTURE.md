@@ -16278,7 +16278,9 @@ GoTrue v2.199.0).**
   `prisma db pull` read the one-to-one relations. The backfill gives
   every tenant a row with today's behavior, and a DO block refuses the
   migration if one is missing. `policy_started_at` is set by a trigger
-  only.
+  only. `prisma_app` may execute `login_policy_lockout_steps_valid()`, the
+  function of the steps CHECK: Postgres checks EXECUTE on it against the
+  role that writes the row, and every UPDATE of 6b-3 rechecks it.
 - **The tenant through `users.auth_uid`** (`20261223000200`).
   `session_account_tenant()` answers the tenant, the person and whether
   the tenant is suspended for the `sub` of the claims. It ignores any
@@ -16287,7 +16289,7 @@ GoTrue v2.199.0).**
 - **Question 10.** The trigger `AFTER UPDATE OF encrypted_password ON
   auth.users`, `WHEN` the hash changed, records `password_changed_at`. It
   never fails Auth's write: on any error it raises a WARNING with the
-  account and the SQLSTATE, never the hash. It never clears a required
+  account, the SQLSTATE and the message, never the hash. It never clears a required
   change, and an account without a person records nothing. The test
   forces a failure with a `CHECK (false) NOT VALID` on the state table
   and sees the new hash kept.
@@ -16301,6 +16303,9 @@ GoTrue v2.199.0).**
     `app_role 'employee'` (question 17).
   - Rules 1 to 3 of item 4 answer `http_code 403`. Their columns have no
     writer until 6d and 6e; the hook test sets them from the database.
+  - An `amr` whose earliest entry has no numeric timestamp counts as a
+    password sign-in before any instant: the hook neither fails on it nor
+    lets a rule pass.
   - `hook-login-policy.test.ts` calls the hook as `postgres` inside
     rolled-back transactions, because the local `postgres` role may not
     `SET ROLE supabase_auth_admin`. One test calls it as
@@ -16310,9 +16315,13 @@ GoTrue v2.199.0).**
     middleware's tenant lookup. The middleware sends it to `/mfa/enroll`
     or `/mfa/verify` on any host: subdomain, company code or app host. An
     unknown slug gets the same answer.
-  - The step routes refuse a suspended tenant in
-    `(protected)/layout.tsx`, through `session_account_tenant()`, and only
-    for a step token. The layout sits outside the `(protected)/loading.tsx`
+  - The step routes refuse a suspended tenant, and an account with no
+    active person and membership, in `(protected)/layout.tsx`, through
+    `session_account_tenant()`, and only for a step token. A failed lookup
+    refuses too (D45).
+  - `SessionClaims` (`lib/supabase/claims.ts`) is a union built only by
+    `readClaims`: a step token is always AAL1 with `tenantId` null on the
+    server, even one issued before this hook that still carries a tenant. The layout sits outside the `(protected)/loading.tsx`
     boundary, so the status is 404 and not a streamed 200.
   - The body is the app's 404 page, not D21's `NOT_FOUND_HTML`: a page
     cannot return a raw response. The middleware cannot make the check
@@ -16322,8 +16331,8 @@ GoTrue v2.199.0).**
   - `auditSessionEvent` writes `AUTH_LOGIN` and the MFA audits in the
     person's tenant. It takes the tenant from `session_account_tenant()`
     and calls `write_audit_log` through `prisma_app` with that tenant in
-    the claims. A suspended tenant or an account without a person writes
-    nothing.
+    the claims. A suspended tenant writes nothing; an account without an
+    active person writes nothing and logs `audit.no_account`.
   - The write limiter (`consumeForCaller`) and `verifyMfa` take their
     bucket's tenant the same way. Before 6b-1 they cast `''` to uuid,
     which errored, and so failed open.
@@ -16335,8 +16344,12 @@ GoTrue v2.199.0).**
   - `hook-login-policy.test.ts` and `password-change-trigger.test.ts`.
   - `aal1-data-api.test.ts`: every table of `public` through the Data
     API.
-  - `session-tenant.test.ts`: the audits, the limiter's bucket and the
-    suspended tenant.
+  - `session-tenant.test.ts`: the audits, the limiter's bucket, the
+    suspended tenant and the ended membership.
+  - `mfa-step.spec.ts` (e2e, its own administrator `adminPasoMfa`): the
+    company code reaches the step, every page sends it back there, the
+    step answers 404 while the tenant is suspended, and the TOTP step
+    lands on the page asked for.
   - `world.signIn()` takes the TOTP step for every actor that must use
     MFA, and `signInAal1()` stops before it.
 - **Versions.** The checks above ran on CLI 3.6.0 (GoTrue v2.199.0). CI

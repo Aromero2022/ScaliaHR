@@ -135,6 +135,7 @@ describe("the trigger on auth.users records every change of the password", () =>
     const notices: string[] = [];
     const onNotice = (msg: { severity?: string; message?: string }) => notices.push(`${msg.severity}: ${msg.message}`);
     db.on("notice", onNotice);
+    const before = await stateOf(member.userId);
     await db.query("BEGIN");
     try {
       // Any write to the state table now fails.
@@ -144,9 +145,12 @@ describe("the trigger on auth.users records every change of the password", () =>
         [member.authId],
       );
       expect(result.rowCount).toBe(1);
-      expect(notices.some((n) => n.startsWith("WARNING") && n.includes(member.authId))).toBe(true);
-      // The warning names the account and the SQLSTATE, never the hash.
+      const warning = notices.find((n) => n.startsWith("WARNING") && n.includes(member.authId));
+      // The warning names the account, the SQLSTATE and the error, never the hash.
+      expect(warning).toMatch(/not recorded \(SQLSTATE 23514: .*"d68_forced_failure"\)/);
       expect(notices.join("\n")).not.toMatch(/\$2a\$/);
+      // Nothing was recorded: the state row is as it was, not half written.
+      expect(await stateOf(member.userId)).toEqual(before);
     } finally {
       await db.query("ROLLBACK");
       db.off("notice", onNotice);

@@ -13,12 +13,14 @@
 --   under either value. RLS then shows it nothing, through the app or in a
 --   direct call to the Data API. The claims rbp_admin and mfa_all stay, so the
 --   middleware sends the person to the MFA step (D21 amended: the step routes
---   skip the tenant lookup). app_role is withheld with the tenant.
+--   skip the tenant lookup). app_role is then 'employee', as for a token
+--   with no tenant.
 -- - Item 4's refusals, in order. The hook returns an error, so Auth issues no
 --   token. claims.amr gives the method and instant of the sign-in that began
 --   the session; on a renewal authentication_method is token_refresh (checked
---   against the local Auth, GoTrue v2.199.0). An account without a row in
---   account_security_states has nothing that triggers rules 1 to 3.
+--   against the local Auth, GoTrue v2.199.0). Rule 1 depends on the tenant's
+--   setting and the token's method; rules 2 and 3 need the account's row in
+--   account_security_states, so an account without one never meets them.
 --   1. A recovery token is refused when the tenant turned self-service off,
 --      unless HR started a recovery whose hr_recovery_pending_until has not
 --      passed.
@@ -28,13 +30,15 @@
 --      reset; only the app's actions clear it). A recovery token passes.
 --   3. After HR sent a recovery link (reset_link_sent_at), a password token,
 --      and any later token of a session that began before that instant, are
---      refused. A recovery session that began after it passes.
+--      refused. A recovery token passes, and so does any later token of a
+--      session that began after that instant.
 --   4. Any other token is issued, without tenant_id at AAL1 when MFA is
 --      required of the person.
 --   Nothing in PR 6b writes the columns of rules 1 to 3 (PR 6d and 6e do), so
 --   in 6b they end no session (adjustment b); the tests set them directly.
---   An amr without a timestamp counts as a session that began before any
---   instant and with a password, so a rule never fails open.
+--   When the earliest entry of amr has no timestamp, or one that is not a
+--   number, the session counts as one that began before any instant and with
+--   a password, so a rule never fails open and the hook never fails on it.
 -- - Grants unchanged: EXECUTE for supabase_auth_admin only. The hook reads the
 --   two tables as its owner (postgres), with no grant to supabase_auth_admin.
 
@@ -115,14 +119,22 @@ BEGIN
       WHERE s.user_id = v_person_id;
     END IF;
 
-    -- The sign-in that began the session: the earliest entry of amr.
-    SELECT (a->>'timestamp')::double precision, a->>'method'
+    -- The sign-in that began the session: the earliest entry of amr. An entry
+    -- without a numeric timestamp sorts first and counts as a password sign-in
+    -- before any instant (see the header).
+    SELECT e.ts, e.method
     INTO v_session_start, v_first_method
-    FROM jsonb_array_elements(CASE WHEN jsonb_typeof(claims->'amr') = 'array' THEN claims->'amr' ELSE '[]'::jsonb END) a
-    ORDER BY (a->>'timestamp')::double precision NULLS FIRST
+    FROM (
+      SELECT CASE WHEN jsonb_typeof(a->'timestamp') = 'number' THEN (a->'timestamp')::double precision END AS ts,
+             a->>'method' AS method
+      FROM jsonb_array_elements(CASE WHEN jsonb_typeof(claims->'amr') = 'array' THEN claims->'amr' ELSE '[]'::jsonb END) a
+    ) e
+    ORDER BY e.ts NULLS FIRST
     LIMIT 1;
-    v_session_start := COALESCE(v_session_start, 0);
-    v_first_method  := COALESCE(v_first_method, 'password');
+    IF v_session_start IS NULL THEN
+      v_session_start := 0;
+      v_first_method  := 'password';
+    END IF;
 
     -- Rule 1.
     IF v_method = 'recovery'

@@ -1,11 +1,18 @@
 // D68 (Phase 11 PR 6b-1, decision 17 and the D21 amendment): an administrator's password alone gives a token
 // with no tenant. With the company code the sign-in still reaches /mfa/verify (the step skips D21's tenant
 // lookup instead of answering 404), any other page sends the step back there, and the TOTP step lands on the
-// page that was asked for, with the tenant. The suite signs in with its own administrator (E2E_SUITE_ADMINS).
+// page that was asked for, with the tenant. A tenant suspended while the step is pending gets a 404 from the
+// step itself (the protected layout reads the tenant through users.auth_uid). The suite signs in with its own
+// administrator (E2E_SUITE_ADMINS).
 import { expect, test } from "@playwright/test";
 import { generateSync } from "otplib";
 import { e2eAccounts, fillSecret, signIn } from "./support/env";
+import { withDb } from "./support/local-stack";
+import { DEMO_TENANT } from "./support/tenant-zone";
 import { watchPage } from "./support/pages";
+
+const suspend = (on: boolean) =>
+  withDb((db) => db.query("UPDATE public.tenants SET suspended_at = CASE WHEN $2 THEN now() END WHERE id = $1", [DEMO_TENANT, on]));
 
 test("admin con código de empresa: solo el paso MFA antes del código, y la página pedida después", async ({ page }) => {
   const problems = watchPage(page);
@@ -20,6 +27,17 @@ test("admin con código de empresa: solo el paso MFA antes del código, y la pá
     expect(response.status(), path).toBe(307);
     expect(response.headers().location, path).toMatch(new RegExp(`/mfa/verify\\?next=${encodeURIComponent(path)}$`));
   }
+
+  // The tenant is suspended while the step is pending: the step routes answer 404, as D21 answers the tenant.
+  await suspend(true);
+  try {
+    for (const path of ["/mfa/verify", "/mfa/enroll"]) {
+      expect((await page.request.get(path, { maxRedirects: 0 })).status(), path).toBe(404);
+    }
+  } finally {
+    await suspend(false);
+  }
+  expect((await page.request.get("/mfa/verify", { maxRedirects: 0 })).status()).toBe(200);
 
   const secret = account.totp?.secret;
   if (!secret) throw new Error("the adminPasoMfa account has no TOTP factor");

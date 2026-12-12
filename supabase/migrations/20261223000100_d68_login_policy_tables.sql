@@ -17,9 +17,12 @@
 -- - No app role reads or writes them yet. PR 6b-3 adds the key
 --   admin.manage_login_policy with its screen, and with it the SELECT (view)
 --   and UPDATE by column (edit and AAL2, prisma_app only) of
---   tenant_login_policies. account_security_states never gets a grant: its
---   writers are SECURITY DEFINER functions only prisma_app runs (the trigger of
---   20261223000200 is the first).
+--   tenant_login_policies. account_security_states never gets a grant for an
+--   app role (only service_role's read, below): its writers are SECURITY
+--   DEFINER functions only prisma_app runs, and the trigger of 20261223000200.
+-- - prisma_app runs login_policy_lockout_steps_valid(): Postgres checks EXECUTE
+--   on a CHECK's function against the role that writes the row, and every
+--   UPDATE of 6b-3 rechecks it, whatever column it changes.
 -- - service_role (the platform's server) reads both, as it reads every tenant
 --   table; it writes neither.
 -- - Nobody deletes a row (RESTRICTIVE USING (false)).
@@ -51,12 +54,16 @@ AS $$
 $$;
 
 REVOKE ALL ON FUNCTION public.login_policy_lockout_steps_valid(smallint[]) FROM PUBLIC, anon, authenticated, service_role;
+-- The CHECK below calls it with the writer's privileges: prisma_app's UPDATE
+-- (PR 6b-3, edit and AAL2) needs it. It only reads its argument.
+GRANT EXECUTE ON FUNCTION public.login_policy_lockout_steps_valid(smallint[]) TO prisma_app;
 
 -- ─── tenant_login_policies ──────────────────────────────────────────────────
 CREATE TABLE public.tenant_login_policies (
   -- Leaves only with its tenant, like the other tenant-scoped tables.
   tenant_id uuid PRIMARY KEY REFERENCES public.tenants (id) ON DELETE CASCADE,
-  -- Item 4. bcrypt reads at most 72 bytes, so 64 characters is the ceiling.
+  -- Item 4: from the floor's 8 up to 64. Auth hashes with bcrypt, which uses
+  -- at most 72 bytes of the password (D68).
   password_min_length smallint NOT NULL DEFAULT 8
     CONSTRAINT tenant_login_policies_min_length CHECK (password_min_length BETWEEN 8 AND 64),
   password_require_symbol boolean NOT NULL DEFAULT false,
@@ -160,9 +167,10 @@ ALTER TABLE public.account_security_states FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON public.account_security_states FROM PUBLIC, anon, authenticated, service_role, prisma_app;
 GRANT SELECT ON public.account_security_states TO service_role;
 
--- No grant and no permissive policy: reached only through its SECURITY
--- DEFINER functions. The policy states it for every command, as rate_limits
--- does (D25).
+-- No grant for an app role (service_role only reads, and bypasses RLS) and no
+-- permissive policy: written only through its SECURITY DEFINER functions and
+-- the trigger of 20261223000200. The policy states it for every command, as
+-- rate_limits does (D25).
 CREATE POLICY account_security_states_no_direct_access ON public.account_security_states
   AS RESTRICTIVE FOR ALL TO PUBLIC USING (false) WITH CHECK (false);
 

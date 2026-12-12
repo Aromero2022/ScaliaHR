@@ -90,7 +90,7 @@ describe("an administrator's step token (decision 17)", () => {
     const before = await audits("AUTH_LOGIN", tenant.admin.userId);
     await expect(signIn({ email: tenant.admin.email, password })).resolves.toEqual({});
     const claims = await getClaims();
-    expect(claims).toMatchObject({ userId: tenant.admin.authId, tenantId: "", aal: "aal1", mfaStep: true });
+    expect(claims).toMatchObject({ userId: tenant.admin.authId, tenantId: null, aal: "aal1", mfaStep: true });
     const after = await audits("AUTH_LOGIN", tenant.admin.userId);
     expect(after.n).toBe(before.n + 1);
     expect(after.agent).toBe("vitest-session-tenant");
@@ -152,6 +152,37 @@ describe("the step refuses a suspended tenant (D68, item 4's amendment of D21)",
       expect(rows[0].n).toBe(0);
     } finally {
       await db.query("UPDATE public.tenants SET suspended_at = NULL WHERE id = $1", [other.id]);
+    }
+  });
+
+  it("refuses the step token of an account whose membership ended after it was issued, and audits nothing", async () => {
+    const other = await world.createTenant();
+    request.cookies = new Map();
+    await expect(signIn({ email: other.admin.email, password })).resolves.toEqual({});
+    const claims = await getClaims();
+    if (!claims) throw new Error("no session after signIn");
+    // A step token has no tenant on the server (decision 17).
+    expect(claims).toMatchObject({ mfaStep: true, tenantId: null });
+
+    await db.query("UPDATE public.user_tenant_memberships SET is_active = false WHERE user_id = $1 AND tenant_id = $2", [
+      other.admin.authId,
+      other.id,
+    ]);
+    try {
+      expect(await stepTenantRefused(claims)).toBe(true);
+      const factor = factors.get(other.admin.email)!;
+      const result = await verifyMfa({ factorId: factor.factorId, code: generateSync({ secret: factor.secret }) });
+      expect(result).toEqual({ error: "No se pudo completar la verificación. Intenta de nuevo." });
+      const { rows } = await db.query(
+        "SELECT count(*)::int AS n FROM public.audit_logs WHERE tenant_id = $1 AND action IN ('MFA_VERIFY', 'MFA_VERIFY_FAILED')",
+        [other.id],
+      );
+      expect(rows[0].n).toBe(0);
+    } finally {
+      await db.query("UPDATE public.user_tenant_memberships SET is_active = true WHERE user_id = $1 AND tenant_id = $2", [
+        other.admin.authId,
+        other.id,
+      ]);
     }
   });
 

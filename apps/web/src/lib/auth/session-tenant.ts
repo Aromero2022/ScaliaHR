@@ -1,5 +1,5 @@
 // D68 (Phase 11 PR 6b-1, items 4 and 5, decision 17): the person's own tenant
-// when the token carries none. A token below AAL2 of someone AAL2 is required of
+// when the token carries none. A token below AAL2 for someone who must have AAL2
 // everywhere has no tenant_id, so the server paths that took the tenant from the
 // token get it from public.session_account_tenant() instead: through
 // users.auth_uid, unique in the instance (D13), and only with an active
@@ -10,17 +10,23 @@ import { cache } from "react";
 import { prisma } from "@/lib/db/tenant-client";
 import { writeAuditLog } from "@/lib/audit/log";
 import { currentUserOrError } from "@/lib/auth/current-user";
+import { log } from "@/lib/log/logger";
 import { reportError } from "@/lib/log/report";
 import { requestContext } from "@/lib/log/request-context";
 import { auditContext } from "@/lib/rbp/session-write";
 import { getClaims, type SessionClaims } from "@/lib/supabase/claims";
 
-export type AccountTenant = { tenantId: string; personId: string; suspended: boolean };
+/** tenantId and personId are public.tenants.id and public.users.id (not the auth uid). */
+type AccountTenant = { tenantId: string; personId: string; suspended: boolean };
 
 type Row = { tenant_id: string; user_id: string; tenant_suspended: boolean };
 
-/** The account's tenant, or null without an active account. Throws when the lookup fails: each caller decides (D45). */
-export const accountTenant = cache(async (authUid: string): Promise<AccountTenant | null> => {
+/**
+ * The tenant of the verified session's account, or null without an active
+ * person and membership. Throws when the lookup fails: each caller decides
+ * (D45). Not exported: its only argument is the uid of a verified token.
+ */
+const accountTenant = cache(async (authUid: string): Promise<AccountTenant | null> => {
   const claims = JSON.stringify({ sub: authUid, role: "authenticated" });
   const rows = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT set_config('request.jwt.claims', ${claims}, true)`;
@@ -33,12 +39,15 @@ export const accountTenant = cache(async (authUid: string): Promise<AccountTenan
 /**
  * D68 (item 4's amendment of D21): the MFA step refuses a suspended tenant
  * itself, because the middleware lets a step token skip the tenant lookup.
- * A failed lookup refuses too (D45: fail closed, logged with the request id).
+ * False for any token that is not a step token. True for a step token whose
+ * tenant is suspended, whose account no longer has an active person and
+ * membership, or whose lookup failed (D45: fail closed, logged with the request id).
  */
 export async function stepTenantRefused(claims: SessionClaims): Promise<boolean> {
   if (!claims.mfaStep) return false;
   try {
-    return (await accountTenant(claims.userId))?.suspended ?? false;
+    const account = await accountTenant(claims.userId);
+    return account === null || account.suspended;
   } catch (error) {
     reportError("auth.step_tenant_lookup", error, await requestContext());
     return true;
@@ -48,7 +57,10 @@ export async function stepTenantRefused(claims: SessionClaims): Promise<boolean>
 /**
  * The tenant whose limits and buckets apply to the caller (D28): the token's,
  * else the account's while it is not suspended. Null when there is none, or when
- * the lookup failed (logged): the caller's bucket is then still their own.
+ * the lookup failed (logged): the caller's bucket is then still their own, under
+ * no tenant. verifyMfa asks stepTenantRefused first, which refuses a step token
+ * whose lookup failed (the failure is cached for the request), so its bucket
+ * never moves to the user-only key that way.
  */
 export async function callerTenantId(claims: SessionClaims): Promise<string | null> {
   if (claims.tenantId) return claims.tenantId;
@@ -56,21 +68,26 @@ export async function callerTenantId(claims: SessionClaims): Promise<string | nu
     const account = await accountTenant(claims.userId);
     return account && !account.suspended ? account.tenantId : null;
   } catch (error) {
-    reportError("auth.caller_tenant_lookup", error, await requestContext());
+    reportError("auth.caller_tenant_lookup", error, await requestContext(), { userId: claims.userId });
     return null;
   }
 }
 
+/** The audit actions about the person's own session that auditSessionEvent writes. */
 export type SessionAuditAction = "AUTH_LOGIN" | "MFA_ENROLL" | "MFA_ENROLL_FAILED" | "MFA_VERIFY" | "MFA_VERIFY_FAILED";
+/** The audited entity: the sign-in's session or the MFA factor. */
+export type SessionAuditEntity = "session" | "mfa_factor";
 
 /**
  * An audit entry about the person's own session: the sign-in and the MFA step.
  * With a tenant in the token it is written as before, with the person's own
- * client. Without one (a step token) it is written through prisma_app for the
- * account's tenant, and not for a suspended tenant, as before. A failure is
- * logged with the request id and does not stop the sign-in (D45).
+ * client. Without one (a step token, or the token of a suspended tenant or of
+ * an account with no active membership) it is written through prisma_app for
+ * the account's tenant; nothing is written for a suspended tenant (as before)
+ * or without an active account (logged). A failure is logged with the request
+ * id and does not stop the sign-in (D45).
  */
-export async function auditSessionEvent(action: SessionAuditAction, entity: "session" | "mfa_factor"): Promise<void> {
+export async function auditSessionEvent(action: SessionAuditAction, entity: SessionAuditEntity): Promise<void> {
   const claims = await getClaims();
   if (!claims) return;
 
@@ -85,7 +102,11 @@ export async function auditSessionEvent(action: SessionAuditAction, entity: "ses
 
   try {
     const account = await accountTenant(claims.userId);
-    if (!account || account.suspended) return;
+    if (!account) {
+      log("warn", "audit.no_account", { action, userId: claims.userId }, await requestContext());
+      return;
+    }
+    if (account.suspended) return;
     const { ip, userAgent } = await auditContext();
     const scoped = JSON.stringify({ sub: claims.userId, tenant_id: account.tenantId, role: "authenticated" });
     await prisma.$transaction(async (tx) => {
