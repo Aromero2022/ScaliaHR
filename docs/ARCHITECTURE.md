@@ -14902,7 +14902,9 @@ only where those items say so.
   - `must_change_password`;
   - `must_change_reason`: `reset`, `expired`, `policy` or `requested`;
   - `temporary_password_expires_at`;
-  - `reset_link_sent_at`, when HR sent a recovery link to a real address
+  - `hr_recovery_pending_until`, written before HR asks Auth for a
+    recovery link and lasting as long as the link (`otp_expiry`), and
+    `reset_link_sent_at`, written only once Auth accepted the request
     (item 7d);
   - the lockout counters of item 7;
   - `updated_at`.
@@ -14985,9 +14987,11 @@ only where those items say so.
     the app.
   - **The hook's refusals, in order:**
     1. A token whose `authentication_method` is `recovery` is refused
-       when the tenant turned self-service off (item 7c), unless the
-       recovery was started by HR (item 7d), which the app records
-       before it asks Auth for the link.
+       when the tenant turned self-service off (item 7c), unless HR
+       started a recovery whose `hr_recovery_pending_until` has not
+       passed (item 7d). The app writes that mark before it asks Auth
+       for the link, and it lasts as long as the link, so it never lets
+       a later self-service recovery through.
     2. An expired temporary password is refused only for a token whose
        `authentication_method` is `password`, and for a renewal of a
        session that began with the temporary password (6b checks what
@@ -15157,6 +15161,10 @@ D58's refresh and transport would also have to exclude.
   - Against the local database: an administrator's AAL1 token, under
     `admins`, reads nothing through the Data API; at AAL2 it reads as
     today.
+  - An administrator, and under `everyone` an employee, whose AAL1 token
+    carries no `tenant_id` can still enroll a factor at `/mfa/enroll`,
+    verify it at `/mfa/verify` and reach AAL2, on a subdomain and with
+    a company code.
 
 #### 6. The sign-in policy per tenant: email, employee number or both (6c)
 
@@ -15407,15 +15415,27 @@ cuentas» describes it:
 - **With a real address, HR never sees a credential.** HR's reset sends
   the person a one-time recovery link, and the person sets their own
   password. HR knows nothing they could sign in with.
-  - The web process records that HR started it (the hook's rule 1),
-    then calls `resetPasswordForEmail` with the `anon` key for the
-    person's address in Auth, read through `users.auth_uid` (item 7a),
-    as «Olvidé mi contraseña» does.
+  - Two steps, so a refused request never locks the person out:
+    1. The web process writes `hr_recovery_pending_until` (the hook's
+       rule 1), lasting `otp_expiry`.
+    2. It calls `resetPasswordForEmail` with the `anon` key for the
+       person's address in Auth, read through `users.auth_uid` (item
+       7a), as «Olvidé mi contraseña» does.
+    3. Only when Auth accepts the request does it set
+       `reset_link_sent_at` (rule 3).
+    4. When Auth refuses it, it clears the pending mark and shows HR the
+       error; the old password keeps working.
+  - Anyone can call Auth's public `/recover` for an address and use up
+    its per-address frequency (and `email_sent`, with custom SMTP). With
+    a single mark written before the call, a refused request would have
+    left the person with no password and no link. (Security review,
+    2026-12-12.)
   - No admin call makes the link, so `lib/auth/auth-admin.ts` keeps its
     two calls and the worker never holds the `service_role` key.
     (Security review, 2026-12-12.)
-  - From that moment the old password and the person's earlier sessions
-    stop. The action sets `reset_link_sent_at`, and the hook refuses a
+  - Once Auth accepted the request, the old password and the person's
+    earlier sessions stop. The action sets `reset_link_sent_at`, and the
+    hook refuses a
     `password` token and the renewal of an earlier session until the
     person sets a new password (item 4, rule 3). An access token already
     issued lasts 900 s or less (D34). A reset made because of a
@@ -15535,6 +15555,10 @@ cuentas» describes it:
 - After a reset, the old refresh token is refused.
 - After HR's link to a real address, the old password and an earlier
   refresh token are refused, and the link's session passes.
+- When Auth refuses HR's request, the old password still works and no
+  mark is left. Once `hr_recovery_pending_until` passes, a self-service
+  `recovery` token is refused again in a tenant with self-service
+  off.
 - While a lock lasts, Auth receives a random password, never the typed
   one, and a right and a wrong password get the same answer. 6d records
   the times in its pull request.
