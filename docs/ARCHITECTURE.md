@@ -14410,15 +14410,18 @@ clock; `components/navigation/session-keeper.tsx`;
   `@supabase/ssr` 0.12.7 exactly, without `^`, and the root lockfile
   matches.
   - supabase-js 2.120.0 pins its own auth-js to 2.120.0 exactly, so these
-    two lines also fix the auth-js whose private `__loadSession` the pin
-    replaces.
-  - `packages/shared` still asks for `^2.120.0`. The lockfile resolves
-    one copy, 2.120.0, for every workspace.
-- Any update of either package must pass the contract tests of
-  `action-session.test.ts`. That rule covers a Dependabot PR (D33) and a
-  manual one alike.
-  - The unit file, `__tests__/auth/action-session.test.ts`, runs
-    against auth-js's own code, not a mock.
+    two lines also set the version of the auth-js whose private
+    `__loadSession` the pin replaces.
+  - `packages/shared` and `apps/mobile` still ask for `^2.120.0`. Today
+    the lockfile resolves one copy, 2.120.0, for every workspace. If one
+    of those carets moves ahead, npm may install a second copy. The
+    contract tests import the same `@supabase/ssr` as the app, so they
+    run against the copy the server client gets.
+- Any update of either package must pass the contract tests in both
+  `action-session.test.ts` files. That rule covers a Dependabot PR (D33)
+  and a manual one alike.
+  - The unit file, `__tests__/auth/action-session.test.ts`, runs the real
+    @supabase/ssr and auth-js. Only Auth's answers are stubbed.
   - The integration file, `__tests__/integration/action-session.test.ts`,
     runs against the local Auth.
   - CI runs both on every PR.
@@ -14436,14 +14439,17 @@ clock; `components/navigation/session-keeper.tsx`;
 **Tests.**
 
 - **Unit:**
-  - `auth/action-session.test.ts` (13) uses @supabase/ssr and auth-js
+  - `auth/action-session.test.ts` (14) uses @supabase/ssr and auth-js
     unmocked, with Auth answered by a stubbed `fetch` and an ES256 key.
     It covers:
     - the header;
     - `sessionToKeep` (the boundary, expired, the earlier of `expires_at`
       and `exp`, what is not a session);
-    - the contract above, and the pin off (with its one log line) when
-      the cookies keep only the tokens;
+    - the contract above;
+    - a session long enough for @supabase/ssr to split its cookie into
+      chunks, read whole and kept with no renewal;
+    - the pin off (with its one log line) when the cookies keep only the
+      tokens;
     - the middleware. With `Next-Action` and a token still valid inside
       the window: no `Set-Cookie` and no renewal. Without it: a renewal
       and its `Set-Cookie`. With a forged token: `/login`.

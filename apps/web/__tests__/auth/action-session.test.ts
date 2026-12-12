@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { createServerClient } from "@supabase/ssr";
+import { createChunks, createServerClient } from "@supabase/ssr";
 import { ACTION_TOKEN_MIN_SECONDS, isServerActionRequest, keepSessionDuringAction, sessionToKeep } from "@/lib/supabase/action-session";
 import { updateSession } from "@/lib/supabase/middleware";
 import { supabaseServerTarget } from "@/lib/supabase/server-url";
@@ -44,7 +44,7 @@ async function session(secondsLeft: number, refreshToken = "refresh-1") {
   };
 }
 
-/** The cookie @supabase/ssr writes for a session (one chunk at this size). */
+/** The value @supabase/ssr writes for a session, before it splits a long one into chunks. */
 function cookieValue(stored: unknown): string {
   return `base64-${b64url(JSON.stringify(stored))}`;
 }
@@ -78,6 +78,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("isServerActionRequest", () => {
@@ -122,7 +123,8 @@ describe("sessionToKeep: the stored session a Server Action uses as it is", () =
 describe("the contract with auth-js that D67 relies on (auth-js 2.120)", () => {
   function serverClient(stored: unknown, encode: "user-and-tokens" | "tokens-only" = "user-and-tokens") {
     const target = supabaseServerTarget();
-    const jar = new Map([[target.cookieName, cookieValue(stored)]]);
+    // As @supabase/ssr stores it: one cookie, or name.0, name.1… once the value passes its chunk size.
+    const jar = new Map(createChunks(target.cookieName, cookieValue(stored)).map(({ name, value }) => [name, value]));
     const writes: string[] = [];
     const client = createServerClient(target.url, "anon-key", {
       cookieOptions: { name: target.cookieName },
@@ -132,7 +134,7 @@ describe("the contract with auth-js that D67 relies on (auth-js 2.120)", () => {
         setAll: (cookies) => cookies.forEach(({ name }) => writes.push(name)),
       },
     });
-    return { client, writes };
+    return { client, writes, cookies: jar.size };
   }
 
   it("every session read goes through the private __loadSession", () => {
@@ -162,6 +164,18 @@ describe("the contract with auth-js that D67 relies on (auth-js 2.120)", () => {
     expect((await client.auth.getClaims()).data?.claims.sub).toBe(SUB);
     expect((await client.from("tenants").select("id, suspended_at").eq("id", "t1").maybeSingle()).data).toEqual({ id: "t1", suspended_at: null });
     // Let the INITIAL_SESSION listeners finish: they read the session too.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(renewals).not.toHaveBeenCalled();
+    expect(writes).toEqual([]);
+  });
+
+  it("with keepSessionDuringAction, a session long enough for @supabase/ssr to split its cookie is read whole and renews nothing", async () => {
+    const short = await session(60);
+    const stored = { ...short, user: { ...short.user, user_metadata: { note: "x".repeat(6000) } } };
+    const { client, writes, cookies } = serverClient(stored);
+    expect(cookies).toBeGreaterThan(1);
+    keepSessionDuringAction(client);
+    expect((await client.auth.getSession()).data.session?.access_token).toBe(stored.access_token);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(renewals).not.toHaveBeenCalled();
     expect(writes).toEqual([]);
