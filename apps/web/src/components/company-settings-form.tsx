@@ -1,0 +1,145 @@
+"use client";
+
+import { useState } from "react";
+import { updateCompanySettingsAction } from "@/app/(protected)/admin-center/company-settings/actions";
+import { Button } from "@/components/ui/button";
+import { InputField, SelectField } from "@/components/ui/field";
+import { messages } from "@/lib/i18n/es-MX";
+import { fullReload } from "@/lib/navigation/full-reload";
+import { COMPANY_LOCALES, type CompanyLocale, type CompanySettings } from "@/lib/tenant/company-settings";
+
+// D68 (Phase 11, PR 6a): «Configuración de la empresa». The zone list comes
+// from the server (companyTimeZones()); the browser formats no date (D42). A
+// filter narrows the long list of zones and the select keeps the chosen zone
+// whatever the filter says, so the value saved is always the one shown. A
+// saved zone loads the page in full (fullReload): the action revalidated the
+// tenant's cached zone, which renders the page again in its response (D59,
+// PR 7), and every date on the next page is in the new zone. A saved language
+// alone changes nothing on screen and is said in place.
+const t = messages.companySettings;
+
+/** "America/Mexico_City" → "america/mexico city", for a filter that ignores case, accents and underscores. */
+function searchable(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replaceAll("_", " ")
+    .toLowerCase()
+    .trim();
+}
+
+/** A zone as the list shows it: the IANA name, with spaces for underscores. */
+function zoneLabel(zone: string): string {
+  return zone.replaceAll("_", " ");
+}
+
+interface CompanySettingsFormProps {
+  settings: CompanySettings;
+  zones: readonly string[];
+  canEdit: boolean;
+}
+
+export function CompanySettingsForm({ settings, zones, canEdit }: CompanySettingsFormProps) {
+  if (!canEdit) {
+    return (
+      <dl className="space-y-4 text-sm">
+        <div>
+          <dt className="font-medium text-fg-muted">{t.timeZone.label}</dt>
+          <dd className="mt-1 text-fg">{zoneLabel(settings.timeZone)}</dd>
+        </div>
+        <div>
+          <dt className="font-medium text-fg-muted">{t.locale.label}</dt>
+          <dd className="mt-1 text-fg">{t.locale.names[settings.locale]}</dd>
+        </div>
+      </dl>
+    );
+  }
+  return <EditForm settings={settings} zones={zones} />;
+}
+
+function EditForm({ settings, zones }: Omit<CompanySettingsFormProps, "canEdit">) {
+  const [filter, setFilter] = useState("");
+  const [timeZone, setTimeZone] = useState(settings.timeZone);
+  const [locale, setLocale] = useState<CompanyLocale>(settings.locale);
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState<{ error?: string; message?: string }>({});
+
+  const query = searchable(filter);
+  const matching = query ? zones.filter((zone) => searchable(zone).includes(query)) : zones;
+  // The chosen zone stays an option (first) when the filter hides it, or when it is not in the list (stored before D68).
+  const options = matching.includes(timeZone) ? matching : [timeZone, ...matching];
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    setStatus({});
+    const result = await updateCompanySettingsAction({ timeZone, locale }).catch(() => ({
+      success: false as const,
+      error: t.errors.saveError,
+    }));
+    if (!result.success) {
+      setStatus({ error: result.error });
+      setSaving(false);
+      return;
+    }
+    if (result.data.timeZoneChanged) {
+      fullReload(result.data.message);
+      return;
+    }
+    setStatus({ message: result.data.message });
+    setSaving(false);
+  }
+
+  return (
+    <form onSubmit={save} className="space-y-5">
+      <div>
+        <InputField
+          type="search"
+          label={t.timeZone.filterLabel}
+          hint={t.timeZone.filterHint}
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          autoComplete="off"
+          className="min-h-11"
+        />
+        {/* Said as the person types: how many zones the list now shows. */}
+        <p role="status" className="mt-1 text-xs text-fg-muted">
+          {query ? (matching.length > 0 ? t.timeZone.matches(matching.length) : t.timeZone.noMatch) : ""}
+        </p>
+      </div>
+      <SelectField label={t.timeZone.label} hint={t.timeZone.hint} value={timeZone} onChange={(e) => setTimeZone(e.target.value)} className="min-h-11">
+        {options.map((zone) => (
+          <option key={zone} value={zone}>
+            {zoneLabel(zone)}
+          </option>
+        ))}
+      </SelectField>
+      <SelectField
+        label={t.locale.label}
+        hint={t.locale.hint}
+        value={locale}
+        onChange={(e) => setLocale(e.target.value === "en" ? "en" : "es")}
+        className="min-h-11"
+      >
+        {COMPANY_LOCALES.map((code) => (
+          <option key={code} value={code} lang={code === "en" ? "en-US" : "es-MX"}>
+            {t.locale.names[code]}
+          </option>
+        ))}
+      </SelectField>
+      <div className="space-y-2">
+        <Button type="submit" loading={saving}>
+          {t.save}
+        </Button>
+        <p role="status" className="text-sm text-success-fg">
+          {status.message ?? ""}
+        </p>
+        {status.error && (
+          <p role="alert" className="text-sm text-danger-fg">
+            {status.error}
+          </p>
+        )}
+      </div>
+    </form>
+  );
+}

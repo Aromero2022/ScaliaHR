@@ -1,0 +1,135 @@
+// @vitest-environment jsdom
+import { createElement, act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * D68 (Phase 11, PR 6a): the form of «Configuración de la empresa». A saved
+ * zone loads the page in full (the action revalidated the tenant's cached
+ * zone, D59), with the message as the notice; a saved language alone, an
+ * unchanged save or a refusal is said in place. The filter narrows the list
+ * and never drops the chosen zone. View shows the values without a control.
+ */
+
+const action = vi.fn();
+const fullReload = vi.fn();
+vi.mock("@/app/(protected)/admin-center/company-settings/actions", () => ({ updateCompanySettingsAction: (...a: unknown[]) => action(...a) }));
+vi.mock("@/lib/navigation/full-reload", () => ({ fullReload: (...a: unknown[]) => fullReload(...a) }));
+
+import { CompanySettingsForm } from "@/components/company-settings-form";
+import { messages } from "@/lib/i18n/es-MX";
+import type { CompanySettings } from "@/lib/tenant/company-settings";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const t = messages.companySettings;
+const ZONES = ["America/Mexico_City", "America/Monterrey", "Asia/Tokyo", "Europe/Madrid"];
+const settings: CompanySettings = { timeZone: "America/Mexico_City", locale: "es" };
+let container: HTMLElement;
+let root: Root;
+
+async function show(canEdit = true, current: CompanySettings = settings) {
+  await act(() => root.render(createElement(CompanySettingsForm, { settings: current, zones: ZONES, canEdit })));
+}
+const select = (label: string) => {
+  const id = [...container.querySelectorAll("label")].find((l) => l.textContent?.startsWith(label))!.htmlFor;
+  return container.querySelector<HTMLSelectElement>(`#${CSS.escape(id)}`)!;
+};
+async function choose(label: string, value: string) {
+  const element = select(label);
+  await act(async () => {
+    element.value = value;
+    element.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+async function filter(text: string) {
+  const input = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  await act(async () => {
+    setter.call(input, text);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+async function save() {
+  await act(async () => container.querySelector("form")!.requestSubmit());
+}
+const options = () => [...select(t.timeZone.label).options].map((o) => o.value);
+
+beforeEach(() => {
+  action.mockReset();
+  fullReload.mockReset();
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+});
+
+describe("«Configuración de la empresa»: the form (D68, PR 6a)", () => {
+  it("sends both settings, and a saved zone loads the page in full with the message", async () => {
+    action.mockResolvedValue({ success: true, data: { changed: true, timeZoneChanged: true, message: t.saved } });
+    await show();
+    await choose(t.timeZone.label, "Asia/Tokyo");
+    await save();
+    expect(action).toHaveBeenCalledWith({ timeZone: "Asia/Tokyo", locale: "es" });
+    expect(fullReload).toHaveBeenCalledWith(t.saved);
+  });
+
+  it("says a saved language in place, without a full load", async () => {
+    action.mockResolvedValue({ success: true, data: { changed: true, timeZoneChanged: false, message: t.saved } });
+    await show();
+    await choose(t.locale.label, "en");
+    await save();
+    expect(action).toHaveBeenCalledWith({ timeZone: "America/Mexico_City", locale: "en" });
+    expect(fullReload).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="status"]:not(:empty)')?.textContent).toBe(t.saved);
+    expect(container.querySelector("button[type=submit]")!.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("says a refusal as an alert, keeps the choice and lets the person try again", async () => {
+    action.mockResolvedValue({ success: false, error: `${t.errors.noPermission} Código: req-1` });
+    await show();
+    await choose(t.timeZone.label, "Europe/Madrid");
+    await save();
+    expect(fullReload).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(`${t.errors.noPermission} Código: req-1`);
+    expect(select(t.timeZone.label).value).toBe("Europe/Madrid");
+    // A call that throws (the network) is said the same way.
+    action.mockRejectedValue(new Error("offline"));
+    await save();
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(t.errors.saveError);
+  });
+
+  it("filters the zones without accents, capitals or underscores, says how many match, and keeps the chosen zone", async () => {
+    await show();
+    expect(options()).toEqual(ZONES);
+    await filter("MÉXICO city");
+    expect(options()).toEqual(["America/Mexico_City"]);
+    expect(container.textContent).toContain(t.timeZone.matches(1));
+    await filter("Madrid");
+    // The chosen zone stays first, so the value sent is always the one shown.
+    expect(options()).toEqual(["America/Mexico_City", "Europe/Madrid"]);
+    await filter("Atlantis");
+    expect(options()).toEqual(["America/Mexico_City"]);
+    expect(container.textContent).toContain(t.timeZone.noMatch);
+    expect(select(t.timeZone.label).value).toBe("America/Mexico_City");
+  });
+
+  it("keeps a stored zone that is not in the list as an option, so saving the language alone sends it unchanged", async () => {
+    action.mockResolvedValue({ success: true, data: { changed: true, timeZoneChanged: false, message: t.saved } });
+    await show(true, { timeZone: "Asia/Kolkata", locale: "es" });
+    expect(options()[0]).toBe("Asia/Kolkata");
+    await choose(t.locale.label, "en");
+    await save();
+    expect(action).toHaveBeenCalledWith({ timeZone: "Asia/Kolkata", locale: "en" });
+  });
+
+  it("shows the values to view without any control that writes", async () => {
+    await show(false, { timeZone: "America/Mexico_City", locale: "en" });
+    expect(container.querySelector("form, select, input, button")).toBeNull();
+    expect(container.textContent).toContain("America/Mexico City");
+    expect(container.textContent).toContain(t.locale.names.en);
+  });
+});

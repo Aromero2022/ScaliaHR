@@ -573,8 +573,9 @@ describe("safeguard 4: a hub tool's permission needs admin_center.access (D63, D
     // and D66's one (ec.manage_org_structure edit, Manage Data); PR 5c's two (ec.manage_event_reasons view and edit,
     // which open Manage Data too); PR 5d's two (ec.manage_job_structure view and edit, which open it as well); PR 5e's
     // two (admin.manage_object_config view and edit, «Configurar objetos»); PR 5f's four (admin.manage_workflows and
-    // admin.manage_notifications, view and edit, split from admin.manage_config).
-    expect(rows.filter((row) => row.requires_admin_center)).toHaveLength(21);
+    // admin.manage_notifications, view and edit, split from admin.manage_config); D68's PR 6a two
+    // (admin.manage_company_settings view and edit, «Configuración de la empresa»).
+    expect(rows.filter((row) => row.requires_admin_center)).toHaveLength(23);
     // A role with that one key, written by the platform (not guarded) so the rule is read alone.
     await db.query("BEGIN");
     try {

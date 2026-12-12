@@ -115,6 +115,9 @@ const PRISMA_APP_WRITES = [
   "performance_goals", "permission_group_criteria",
   "permission_groups", "permission_roles", "picklist_labels", "picklist_value_labels", "picklist_values",
   "picklists", "positions", "role_grants", "role_permissions", "skill_ontology", "succession_nominees",
+  // D68 (PR 6a, 20261222000200_d68_company_settings_contract.sql): value_json and updated_at only, of
+  // platform.timezone and platform.locale only, with admin.manage_company_settings (edit) and AAL2.
+  "system_configurations",
   "talent_pool_entries", "tenant_modules", "tenant_rate_limits", "tenants", "user_settings",
   "workflow_definitions", "workflow_step_participants", "workflow_steps",
 ];
@@ -519,9 +522,11 @@ describe("the catalogs through prisma_app ask the RBP key and AAL2 (D66, PR 5a)"
   });
 
   it("users, the LMS maps and the tables no app path writes have no writer among authenticated and prisma_app", async () => {
+    // system_configurations left this list in D68's PR 6a: prisma_app updates two of its columns (PRISMA_APP_WRITES);
+    // company-settings.test.ts holds the rest of its contract.
     const { rows } = await db.query<{ t: string }>(
       `SELECT t FROM unnest(ARRAY['users', 'lms_tenant_map', 'lms_user_map',
-                                  'system_configurations', 'user_tenant_memberships', 'succession_plans', 'talent_pools']) t
+                                  'user_tenant_memberships', 'succession_plans', 'talent_pools']) t
        WHERE has_table_privilege('prisma_app', 'public.' || t, 'INSERT')
           OR has_table_privilege('prisma_app', 'public.' || t, 'UPDATE')
           OR EXISTS (SELECT 1 FROM information_schema.column_privileges cp

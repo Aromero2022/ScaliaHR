@@ -28,6 +28,8 @@ export const ADMIN_CENTER_ACCESS = { key: "admin_center.access", action: "view" 
 export const RBP_CATALOG: readonly CatalogEntry[] = [
   { key: "admin_center.access", action: "view", module: "platform", category: "admin", requiresAdminCenter: false, sensitive: false },
   { key: "admin.manage_billing", action: "edit", module: "platform", category: "admin", requiresAdminCenter: false, sensitive: false },
+  { key: "admin.manage_company_settings", action: "view", module: "platform", category: "admin", requiresAdminCenter: true, sensitive: false },
+  { key: "admin.manage_company_settings", action: "edit", module: "platform", category: "admin", requiresAdminCenter: true, sensitive: false },
   { key: "admin.manage_config", action: "edit", module: "platform", category: "admin", requiresAdminCenter: true, sensitive: false },
   { key: "admin.manage_modules", action: "view", module: "platform", category: "admin", requiresAdminCenter: true, sensitive: false },
   { key: "admin.manage_modules", action: "edit", module: "platform", category: "admin", requiresAdminCenter: true, sensitive: false },

@@ -297,6 +297,8 @@ describe("createTenant() produces same structure as seed.sql demo tenant", () =>
       "ec.manage_employees:view", "ec.manage_employees:edit",
       // D66 (PR 5f): admin.manage_config keeps rate limits and system configuration; workflows and notices have their own keys.
       "admin.manage_config:edit", "admin.manage_workflows:edit", "admin.manage_notifications:edit",
+      // D68 (PR 6a): «Configuración de la empresa».
+      "admin.manage_company_settings:edit",
     ]) {
       expect(ownerKeys.has(shared)).toBe(true);
       expect(hrKeys.has(shared)).toBe(true);
