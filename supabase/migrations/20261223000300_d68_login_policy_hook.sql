@@ -36,9 +36,12 @@
 --      required of the person.
 --   Nothing in PR 6b writes the columns of rules 1 to 3 (PR 6d and 6e do), so
 --   in 6b they end no session (adjustment b); the tests set them directly.
---   When the earliest entry of amr has no timestamp, or one that is not a
---   number, the session counts as one that began before any instant and with
---   a password, so a rule never fails open and the hook never fails on it.
+--   An amr timestamp counts only when it is a number from 0 to an hour past
+--   now(), read as numeric (no float cast, so no value is out of range). When
+--   the earliest entry has none that counts, the session counts as one that
+--   began before any instant and with a password: a rule never fails open, a
+--   far-future value cannot make a session look newer, and the hook never
+--   fails on it.
 -- - Grants unchanged: EXECUTE for supabase_auth_admin only. The hook reads the
 --   two tables as its owner (postgres), with no grant to supabase_auth_admin.
 
@@ -60,7 +63,7 @@ DECLARE
   v_self_service   boolean := true;
   v_state          public.account_security_states%ROWTYPE;
   v_method         text;
-  v_session_start  double precision;
+  v_session_start  numeric;
   v_first_method   text;
   v_withhold       boolean := false;
 BEGIN
@@ -120,12 +123,16 @@ BEGIN
     END IF;
 
     -- The sign-in that began the session: the earliest entry of amr. An entry
-    -- without a numeric timestamp sorts first and counts as a password sign-in
-    -- before any instant (see the header).
+    -- without a timestamp that counts sorts first and counts as a password
+    -- sign-in before any instant (see the header). The nested CASE keeps the
+    -- numeric cast away from anything that is not a number.
     SELECT e.ts, e.method
     INTO v_session_start, v_first_method
     FROM (
-      SELECT CASE WHEN jsonb_typeof(a->'timestamp') = 'number' THEN (a->'timestamp')::double precision END AS ts,
+      SELECT CASE WHEN jsonb_typeof(a->'timestamp') = 'number' THEN
+               CASE WHEN (a->'timestamp')::numeric BETWEEN 0 AND extract(epoch FROM now()) + 3600
+                    THEN (a->'timestamp')::numeric END
+             END AS ts,
              a->>'method' AS method
       FROM jsonb_array_elements(CASE WHEN jsonb_typeof(claims->'amr') = 'array' THEN claims->'amr' ELSE '[]'::jsonb END) a
     ) e

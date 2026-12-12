@@ -30,6 +30,9 @@ type HookResult = { claims?: Record<string, unknown>; error?: { http_code: numbe
 
 const now = () => Math.floor(Date.now() / 1000);
 
+/** JSON text in which a string "raw:<number>" becomes that bare number, for values JavaScript cannot hold (1e400). */
+const jsonWithRaw = (value: unknown) => JSON.stringify(value).replace(/"raw:([-+.\de]+)"/g, "$1");
+
 /** The hook's answer for one token request, with the rows of `setup` in place for that call only. */
 async function hook(authId: string, event: Event = {}, setup: Setup = []): Promise<HookResult> {
   const method = event.method ?? "password";
@@ -41,7 +44,7 @@ async function hook(authId: string, event: Event = {}, setup: Setup = []): Promi
   await db.query("BEGIN");
   try {
     for (const [sql, params] of setup) await db.query(sql, params);
-    const { rows } = await db.query<{ r: HookResult }>("SELECT public.custom_access_token_hook($1::jsonb) AS r", [JSON.stringify(payload)]);
+    const { rows } = await db.query<{ r: HookResult }>("SELECT public.custom_access_token_hook($1::jsonb) AS r", [jsonWithRaw(payload)]);
     return rows[0].r;
   } finally {
     await db.query("ROLLBACK");
@@ -213,10 +216,12 @@ describe("item 4's refusals", () => {
     expect(refused(await hook(manager.authId, { method: "token_refresh", amr: [] }, [sent]))).toMatch(/Use the recovery link/);
   });
 
-  it("an amr timestamp that is not a number neither breaks the hook nor opens a rule: a password sign-in before any instant", async () => {
+  it("an amr timestamp that does not count neither breaks the hook nor opens a rule: a password sign-in before any instant", async () => {
     const { employee, manager } = tenant;
     const sent = state(manager.userId, tenant.id, { reset_link_sent_at: minutesAgo(10) });
-    for (const timestamp of ["soon", "1e309", { at: 1 }, null, true]) {
+    // Not a number; out of float range; negative; far in the future (it would look newer than the link).
+    const odd = ["soon", "1e309", { at: 1 }, null, true, "raw:1e400", "raw:-1e400", "raw:1e-400", -1, 1e308, now() + 86_400];
+    for (const timestamp of odd) {
       const amr = [{ method: "recovery", timestamp }];
       expect(refused(await hook(manager.authId, { method: "token_refresh", amr }, [sent])), JSON.stringify(timestamp)).toMatch(
         /Use the recovery link/,
