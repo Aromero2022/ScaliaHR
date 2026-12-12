@@ -53,6 +53,16 @@ describe("the notice of a full reload (D59, PR 7)", () => {
     expect(toastText()).toBe("");
   });
 
+  // D68 (PR 6a): an action that revalidates (revalidateTag) renders the layout again in the page that is about to
+  // unload, with a new toast context. That page must not take the notice fullReload has just left for the next load.
+  it("a page that is still open does not take the notice left for the next load when it renders again", async () => {
+    await load();
+    window.sessionStorage.setItem(RELOAD_NOTICE_KEY, "Guardamos la configuración de la empresa.");
+    await load();
+    expect(toastText()).toBe("");
+    expect(window.sessionStorage.getItem(RELOAD_NOTICE_KEY)).toBe("Guardamos la configuración de la empresa.");
+  });
+
   it("without a notice, nothing happens", async () => {
     await load();
     expect(document.activeElement?.id).not.toBe("contenido");
