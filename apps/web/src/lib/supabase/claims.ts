@@ -11,10 +11,12 @@ type ClaimsBase = {
 };
 
 /**
- * The verified session, built only by readClaims. D68 (item 4's amendment of
- * D21, decision 17): a step token (isMfaStepToken: AAL2 is required of the
- * person and the token is below it) is always AAL1 and never has a tenant here,
- * whatever tenant_id it carries; any other token keeps the hook's tenant_id.
+ * The verified session; in the app only readClaims builds it. D68 (item 4's
+ * amendment of D21, decision 17): a step token (isMfaStepToken: AAL2 is
+ * required of the person and the token is below it) is always AAL1 and never
+ * has a tenant here, whatever tenant_id it carries. Any other token keeps the
+ * hook's tenant_id, which is an empty string when the hook resolved no tenant:
+ * callers test tenantId for truthiness, never against null alone.
  */
 export type SessionClaims = ClaimsBase &
   ({ mfaStep: true; aal: "aal1"; tenantId: null } | { mfaStep: false; aal: "aal1" | "aal2"; tenantId: string | null });

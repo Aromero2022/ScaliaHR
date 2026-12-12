@@ -18,9 +18,12 @@
 -- - Item 4's refusals, in order. The hook returns an error, so Auth issues no
 --   token. claims.amr gives the method and instant of the sign-in that began
 --   the session; on a renewal authentication_method is token_refresh (checked
---   against the local Auth, GoTrue v2.199.0). Rule 1 depends on the tenant's
---   setting and the token's method; rules 2 and 3 need the account's row in
---   account_security_states, so an account without one never meets them.
+--   against the local Auth, GoTrue v2.199.0). The rules run only when the
+--   account resolves to a tenant (an active membership in a tenant that is
+--   not suspended). Rule 1 depends on the tenant's setting and the token's
+--   method, and its only exception (HR's recovery window) is in the account's
+--   row; rules 2 and 3 need that row in account_security_states, so an account
+--   without one never meets them and still meets rule 1.
 --   1. A recovery token is refused when the tenant turned self-service off,
 --      unless HR started a recovery whose hr_recovery_pending_until has not
 --      passed.
@@ -34,11 +37,14 @@
 --      session that began after that instant.
 --   4. Any other token is issued, without tenant_id at AAL1 when MFA is
 --      required of the person.
---   Nothing in PR 6b writes the columns of rules 1 to 3 (PR 6d and 6e do), so
---   in 6b they end no session (adjustment b); the tests set them directly.
+--   Nothing in PR 6b writes what rules 1 to 3 read: self-service off,
+--   temporary_password_expires_at, the reason 'reset', hr_recovery_pending_until
+--   and reset_link_sent_at come with PR 6d and 6e (6b-2 sets
+--   must_change_password only with its own reasons). So in 6b they end no
+--   session (adjustment b); the tests set them directly.
 --   An amr timestamp counts only when it is a number from 0 to an hour past
---   now(), read as numeric (no float cast, so no value is out of range). When
---   the earliest entry has none that counts, the session counts as one that
+--   now(), read as numeric (no float cast, so no value is out of range). An
+--   entry without one sorts first, and then the session counts as one that
 --   began before any instant and with a password: a rule never fails open, a
 --   far-future value cannot make a session look newer, and the hook never
 --   fails on it.

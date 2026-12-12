@@ -81,11 +81,11 @@ export type SessionAuditEntity = "session" | "mfa_factor";
 /**
  * An audit entry about the person's own session: the sign-in and the MFA step.
  * With a tenant in the token it is written as before, with the person's own
- * client. Without one (a step token, or the token of a suspended tenant or of
- * an account with no active membership) it is written through prisma_app for
- * the account's tenant; nothing is written for a suspended tenant (as before)
- * or without an active account (logged). A failure is logged with the request
- * id and does not stop the sign-in (D45).
+ * client. Without one (a step token, or any token the hook gave no tenant) it
+ * looks the account up and writes through prisma_app for the account's tenant.
+ * It writes nothing when that tenant is suspended (as before) or when there is
+ * no active account (logged as audit.no_account). A failure is logged with the
+ * request id and does not stop the sign-in (D45).
  */
 export async function auditSessionEvent(action: SessionAuditAction, entity: SessionAuditEntity): Promise<void> {
   const claims = await getClaims();

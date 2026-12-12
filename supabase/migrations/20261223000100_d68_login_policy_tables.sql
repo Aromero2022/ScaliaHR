@@ -62,8 +62,10 @@ GRANT EXECUTE ON FUNCTION public.login_policy_lockout_steps_valid(smallint[]) TO
 CREATE TABLE public.tenant_login_policies (
   -- Leaves only with its tenant, like the other tenant-scoped tables.
   tenant_id uuid PRIMARY KEY REFERENCES public.tenants (id) ON DELETE CASCADE,
-  -- Item 4: from the floor's 8 up to 64. Auth hashes with bcrypt, which uses
-  -- at most 72 bytes of the password (D68).
+  -- Item 4: a minimum of 8 (the floor) to 64 characters (D68). Auth hashes
+  -- with bcrypt, which reads only the first 72 bytes: the cap keeps a minimum
+  -- that an ASCII password meets within them. A password may be longer, and
+  -- bytes past 72 are not hashed; the cap does not change that.
   password_min_length smallint NOT NULL DEFAULT 8
     CONSTRAINT tenant_login_policies_min_length CHECK (password_min_length BETWEEN 8 AND 64),
   password_require_symbol boolean NOT NULL DEFAULT false,

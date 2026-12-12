@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { deflateRawSync } from "node:zlib";
-import { privateDir, runSecrets, scanArtifacts, unzipEntries } from "../../../../scripts/e2e-accounts.mjs";
+import { E2E_ACCOUNTS, E2E_STALLED, privateDir, runSecrets, scanArtifacts, unzipEntries } from "../../../../scripts/e2e-accounts.mjs";
 
 /**
  * D44: the e2e accounts script. Its database work runs against Supabase local
@@ -77,6 +77,15 @@ function artifacts(files: Record<string, string>) {
 }
 
 describe("e2e-accounts (D44)", () => {
+  // The setup refuses to run otherwise («the stalled request's approver or subject already has an account»), which
+  // CI only reaches after building the images. D68 (PR 6b-1) gave e21 an account and found it there.
+  it("gives each account its own person, and none to the stalled request's approver or subject (D66, PR 5f)", () => {
+    const people = Object.values(E2E_ACCOUNTS as Record<string, { userId: string }>).map((account) => account.userId);
+    expect(new Set(people).size).toBe(people.length);
+    expect(people).not.toContain(E2E_STALLED.approver);
+    expect(people).not.toContain(E2E_STALLED.subject);
+  });
+
   it("refuses a non-local Supabase or database before touching anything", () => {
     const env = { ...process.env, E2E_PRIVATE_DIR: temp("d44-private-") };
     const remote = spawnSync("node", [SCRIPT, "setup", "postgresql://postgres:x@127.0.0.1:54322/postgres", "https://abc.supabase.co", "k", "k"], { encoding: "utf-8", env });

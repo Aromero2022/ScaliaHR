@@ -67,9 +67,10 @@ export const E2E_ACCOUNTS = {
   // D68 (PR 6a): «Configuración de la empresa» (/admin-center/company-settings), which spends the reader's «api»
   // bucket on every render. Daniel Herrera (e20) is no other suite's account (E2E_LECTOR only names him as a subject).
   adminEmpresa: { email: `admin-empresa@${E2E_EMAIL_DOMAIN}`, userId: employee(20), appRole: "hr_admin", totp: true, adminGroup: true },
-  // D68 (PR 6b-1): the MFA step of an administrator signing in with the company code (mfa-step.spec.ts). Andrea
-  // Silva (e21) is no other suite's account (E2E_LECTOR and another fixture only name her as a subject).
-  adminPasoMfa: { email: `admin-paso-mfa@${E2E_EMAIL_DOMAIN}`, userId: employee(21), appRole: "hr_admin", totp: true, adminGroup: true },
+  // D68 (PR 6b-1): the MFA step of an administrator signing in with the company code (mfa-step.spec.ts). Carmen
+  // Reyes (e17) is no other suite's account (E2E_INBOX only names her as a subject). Not e21 or e22: the stalled
+  // request needs both without an account.
+  adminPasoMfa: { email: `admin-paso-mfa@${E2E_EMAIL_DOMAIN}`, userId: employee(17), appRole: "hr_admin", totp: true, adminGroup: true },
 };
 
 /**

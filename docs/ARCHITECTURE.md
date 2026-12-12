@@ -16271,8 +16271,8 @@ GoTrue v2.199.0).**
 - **The two tables** (`20261223000100`). Both have ENABLE and FORCE RLS,
   a RESTRICTIVE policy that refuses every DELETE (and, on
   `account_security_states`, every read and write), no grant for anon,
-  authenticated or `prisma_app`, and SELECT for `service_role` only on the
-  policy. Both leave with their tenant (`ON DELETE CASCADE`, like the
+  authenticated or `prisma_app`, and SELECT for `service_role` only, on
+  both. Both leave with their tenant (`ON DELETE CASCADE`, like the
   other 48 tenant-scoped tables). `(tenant_id, updated_by)` and
   `(tenant_id, user_id)` are UNIQUE: true by construction, and it lets
   `prisma db pull` read the one-to-one relations. The backfill gives
