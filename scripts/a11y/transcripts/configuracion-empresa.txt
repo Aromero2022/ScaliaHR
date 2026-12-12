@@ -1,0 +1,48 @@
+# Transcripción del lector de pantalla virtual: configuracion-empresa
+
+» lector iniciado en /admin-center/company-settings
+  document
+» siguiente región: principal
+  main
+» siguiente título
+  heading, Configuración de la empresa, level 1
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  La zona horaria y el idioma de tu empresa.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  form
+» siguiente elemento
+  Buscar zona horaria
+» siguiente elemento
+  searchbox, Buscar zona horaria, Escribe parte del nombre, por ejemplo «Mexico» o «Madrid». La lista muestra solo las zonas que coinciden.
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Escribe parte del nombre, por ejemplo «Mexico» o «Madrid». La lista muestra solo las zonas que coinciden.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  status
+» siguiente elemento
+  Zona horaria
+» siguiente elemento
+  combobox, Zona horaria, America/Mexico_City, Con ella se muestran las fechas y horas y se calcula «hoy» en los formularios. Las fechas guardadas no cambian., has popup listbox, not expanded
+» Enter: modo de foco en el campo
+  (nada)
+» Tab
+  combobox, Idioma de la empresa, es, El idioma de los correos de la empresa a partir del siguiente envío. Las pantallas siguen en español., has popup listbox, not expanded
+» Tab
+  button, Guardar cambios
+» Enter: modo de foco en el campo
+  searchbox, Buscar zona horaria, Escribe parte del nombre, por ejemplo «Mexico» o «Madrid». La lista muestra solo las zonas que coinciden.
+» escribe «tokyo»
+  polite: 1 zona coincide. La zona elegida sigue al inicio de la lista.
+» foco en Guardar cambios
+  button, Guardar cambios
+» Enter
+  (nada)
+» el estado ya se ve
+  polite: No hay cambios que guardar.
