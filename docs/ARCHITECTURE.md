@@ -14965,8 +14965,9 @@ only where those items say so.
   - **This amends D21.** The middleware checks the tenant (D21) before
     the MFA step, and a requested tenant with an empty `tenant_id` in the
     token gets the 404 (`tenantAccessAllowed`). A token that carries
-    `password_change_required`, or `mfa_all` or `rbp_admin` at AAL1
-    (item 5), therefore skips the tenant lookup and may reach only the step routes (the required
+    `password_change_required`, or at AAL1 `mfa_all` or `rbp_admin`
+    (item 5; `rbp_admin` if question 17 closes it in 6b), therefore skips
+    the tenant lookup and may reach only the step routes (the required
     change, `/mfa/enroll`, `/mfa/verify`, `/auth/confirm` and the
     completion of «Olvidé mi contraseña») and sign-out, on any host;
     every other path redirects to the step. Every other token keeps
@@ -15001,12 +15002,17 @@ only where those items say so.
     3. After HR sent a recovery link to a real address
        (`reset_link_sent_at`, item 7d), a `password` token, and the
        renewal of a session that began before that instant, are refused
-       until the person sets a new password (the trigger records
-       `password_changed_at` after it). The link's `recovery` token
-       passes, as in rule 2.
+       until the link is completed. Only the page that sets the new
+       password (item 7c), from a `recovery` session that began after
+       that instant, clears `reset_link_sent_at` and
+       `hr_recovery_pending_until`. A change recorded only by the
+       trigger, such as a `PUT /user` made with an older token, does not
+       end the rule. (Architect review, 2026-12-12.) The link's
+       `recovery` token passes, as in rule 2.
     4. Any other token is issued, without `tenant_id` while a change is
        required, or at AAL1 when MFA is required of that person
-       (`mfa_all`, or `rbp_admin` under either value; item 5).
+       (`mfa_all`; or `rbp_admin` under either value, if question 17
+       closes it in 6b; item 5).
     6b and 6d test each rule and their order.
   - When the tenant's policy row is missing, the hook fails closed: MFA
     for everyone and sign-in by email only. The foreign key, the backfill
@@ -15122,7 +15128,8 @@ D58's refresh and transport would also have to exclude.
     through a direct call to the Data API. `/mfa/enroll` and
     `/mfa/verify` are step routes under item 4's amendment of D21, so the
     middleware lets that token reach them on any host.
-  - **Administrators, under either value.** The hook also writes no
+  - **Administrators, under either value (question 17).** The hook also
+    writes no
     `tenant_id` in an AAL1 token whose `rbp_admin` is true.
     - Today the middleware already sends that person to the MFA step on
       every path (D63 G4), but the token keeps `tenant_id`, and the D47
@@ -15144,11 +15151,18 @@ D58's refresh and transport would also have to exclude.
     instead.
   - For administrators the app does not change: it already asks them
     for AAL2 on every path. What stops is reading the tenant's data with
-    an AAL1 token outside the app. In the repository, 7 integration files
-    sign in an Owner or an HR Administrator with a password (12 calls of
-    `addMember`) and read through the Data API. The world helper then
-    verifies a TOTP factor for them first, as `mfa-flow.test.ts` already
-    does, and 6b adapts them in the same pull request.
+    an AAL1 token outside the app.
+  - In the repository, every test actor whose token has `rbp_admin` true
+    is affected (Architect review, 2026-12-12):
+    - the `admin` of `world.createTenant()`, which holds
+      administrator-category keys and whose client 37 integration files
+      use;
+    - the Owners and HR Administrators that hold such keys among the 12
+      `addMember` calls of 7 files (`ownerByRoleOnly`, `keylessOwner` and
+      `ownerByRole` hold none).
+    - `world.signIn()` then verifies a TOTP factor for them, as
+      `mfa-flow.test.ts` already does, and 6b adapts them in the same
+      pull request.
 - **Factors.** TOTP stays the only factor. A lost factor is reset by an
   administrator (item 7).
 - **Audit:** `LOGIN_POLICY_UPDATED`.
@@ -15158,7 +15172,8 @@ D58's refresh and transport would also have to exclude.
   - The middleware with and without a factor.
   - An employee is sent to enroll after the change.
   - An administrator still needs AAL2 with `admins`.
-  - Against the local database: an administrator's AAL1 token, under
+  - Against the local database (question 17): an administrator's AAL1
+    token, under
     `admins`, reads nothing through the Data API; at AAL2 it reads as
     today.
   - An administrator, and under `everyone` an employee, whose AAL1 token
@@ -15298,10 +15313,20 @@ D58's refresh and transport would also have to exclude.
       would tell. (Architect review, 2026-12-12.)
     - The call still counts in Auth's own per-IP limit, as any failure
       does.
-  - The lock is not a barrier against guessing; the `login` limiter is
-    (5 per 60 s per tenant and email, D28). The lock keeps one place
-    from trying an account again and again, and warns the person.
-    (Security review, 2026-12-12.)
+  - A locked attempt also runs `record_login_failure()`, as an unlocked
+    wrong password does, so both do the same work.
+  - The first steps of the lock are not a barrier against guessing; a
+    limit per account is. (Security review, 2026-12-12.)
+    - As it stands, the `login` limiter (5 per 60 s, D28) does not hold
+      per account: its tenant part comes from the host or the company
+      code (`requestedTenant`), so each made-up subdomain gets a fresh
+      bucket for the same email. (Architect review, 2026-12-12.)
+    - 6d keys `login` by the account the lookup found (`auth.users.id`),
+      or by the identifier typed when none matches, so the count follows
+      the account from any host. D28 records the change.
+    - An Owner, kept out of the account-wide lock, is held by that limit
+      and the per-IP lock. With a guessed password alone, the token reads
+      nothing only if question 17 closes the AAL1 gap in 6b.
   - Only an identifier that matches nobody uses the reserved address (item 6),
     whose time follows Auth's own answer for an unknown address; 6d
     measures both and records them in its pull request.
@@ -15371,6 +15396,9 @@ cuentas» describes it:
   - The worker looks the address up and calls `resetPasswordForEmail`
     with the public `anon` key, the one the browser already has. Auth
     makes the link and sends the email itself.
+  - It uses a plain client (`persistSession: false`, no cookies), never
+    the cookie-bound server client of `lib/supabase/server`; HR's action
+    (7d) uses the same one.
   - So an address with an account answers as fast as one without, and
     the worker never holds the `service_role` key. 6d measures both
     answers.
@@ -15426,15 +15454,20 @@ cuentas» describes it:
        error and the action retries only the write, never Auth's call,
        which the frequency limit would refuse.
     4. When Auth refuses it, it clears the pending mark and shows HR the
-       error; the old password keeps working.
+       error through `safeError()` with the request id; the old password
+       keeps working. The audit entry records the outcome, sent or
+       refused. For a compromise, HR then uses the temporary password
+       below, which cuts the old password at once. Phase 23 sizes
+       `email_sent` with HR's resets included.
   - Anyone can call Auth's public `/recover` for an address and use up
     its per-address frequency (and `email_sent`, with custom SMTP). With
     a single mark written before the call, a refused request would have
     left the person with no password and no link. (Security review,
     2026-12-12.)
-  - The trigger that records `password_changed_at` (item 4) also clears
-    `hr_recovery_pending_until`, so the mark ends with the new password
-    and does not wait for `otp_expiry`.
+  - The completion of the link (rule 3) clears `hr_recovery_pending_until`
+    as well, so the mark ends with the new password and does not wait for
+    `otp_expiry`. The trigger does not clear it: a change made with an
+    older token must not end either mark.
   - If Auth keeps refusing HR's request (someone calling `/recover` for
     that address again and again), HR may use the temporary password of
     the steps below for that account too, after a refused request. It is
@@ -15443,17 +15476,27 @@ cuentas» describes it:
     two calls and the worker never holds the `service_role` key.
     (Security review, 2026-12-12.)
   - Once Auth accepted the request, the old password and the person's
-    earlier sessions stop. The action sets `reset_link_sent_at`, and the
-    hook refuses a
-    `password` token and the renewal of an earlier session until the
-    person sets a new password (item 4, rule 3). An access token already
-    issued lasts 900 s or less (D34). A reset made because of a
-    compromise therefore also cuts the intruder off.
+    earlier sessions stop:
+    - the action sets `reset_link_sent_at`, and the hook refuses a
+      `password` token and the renewal of an earlier session until the
+      link is completed (item 4, rule 3);
+    - the action also deletes the person's `auth.sessions` rows, with the
+      function of step 4 below. A token already issued then has no
+      refresh token and can no longer call Auth, for example `PUT /user`
+      to set a password of its own; it still reads through the Data API
+      until it expires (900 s or less, D34). 6e proves both against the
+      local Auth. (Architect review, 2026-12-12.)
+    - A reset made because of a compromise therefore also cuts the
+      intruder off.
   - If the link expires unused, HR sends another, or the person uses
     «Olvidé mi contraseña» when the tenant has it on.
 - **Without one (a reserved address, item 6), the temporary password.**
   That is the case the ROADMAP calls «reseteo de contraseña por RH sin
-  correo», and the steps below are for it.
+  correo», and the steps of «How» below are for it.
+- **Both paths.** «Who may be reset», the audit `USER_PASSWORD_RESET`
+  and the notices apply to the link as well: one HR administrator cannot
+  cut off an Owner's password with a link either. (Architect review,
+  2026-12-12.)
 
 - **Who may be reset.**
   - Only an active person of the actor's tenant, never the actor.
@@ -15566,8 +15609,10 @@ cuentas» describes it:
   refresh token are refused, and the link's session passes.
 - When Auth refuses HR's request, the old password still works and no
   mark is left. When Auth accepts and the write of `reset_link_sent_at`
-  fails, the retry never calls Auth again. A new password clears
-  `hr_recovery_pending_until`. Once that mark passes, a self-service
+  fails, the retry never calls Auth again. Completing the link clears
+  both marks. A token issued before HR's link cannot set a password, and
+  a password set by it would not lift rule 3. Once
+  `hr_recovery_pending_until` passes, a self-service
   `recovery` token is refused again in a tenant with self-service off.
 - While a lock lasts, Auth receives a random password, never the typed
   one, and a right and a wrong password get the same answer. 6d records
@@ -15575,7 +15620,7 @@ cuentas» describes it:
 - The temporary password expires, and the hook then refuses the token.
 - **A sweep, not one table.** With a token that has a required change,
   with one at AAL1 under MFA for everyone, and with an administrator's at
-  AAL1, the test calls every table of `public`, every function
+  AAL1 (question 17), the test calls every table of `public`, every function
   `authenticated` may run and Storage.
   - The answers allowed are a named list kept in the test, table by
     table (for example the person's own `user_settings`), reviewed in
@@ -15619,7 +15664,8 @@ request:
 - **D21:** the step routes that skip the tenant lookup (item 4), in 6b.
 - **D63 G4:** an administrator's AAL1 token carries no `tenant_id`
   (item 5), in 6b if question 17 says so.
-- **D28:** the `password_reset` limit and its «Accepted for now», in 6d.
+- **D28:** the `password_reset` limit and its «Accepted for now», and
+  the `login` limit keyed by account (item 7a), in 6d.
 - **D57:** today «no trigger copies from `auth.users`»; 6b adds one that
   records password changes (item 4).
 - **D58 and D23:** the classification of the two new tables, and the
@@ -15734,7 +15780,8 @@ request on 2026-12-04 enter PR 6:
     address or a number can keep that person out for 15 minutes at a
     time, again and again, since the IP can be forged until Phase 23
     (D28 accepted 60 s for the limiter). An Owner is never under the
-    account-wide lock. Or off until each tenant turns it on (today's
+    account-wide lock; if question 17 is deferred, that exemption is
+    revisited. Or off until each tenant turns it on (today's
     behavior).
 14. **The admin API in the web for 6e.** The `service_role` key in one
     server-only module with two calls, and the sessions ended by the
@@ -15779,9 +15826,12 @@ request on 2026-12-04 enter PR 6:
     in an AAL1 token whose `rbp_admin` is true, under either MFA value,
     so a password alone reads nothing through the Data API (item 5).
     *Recommended*, in 6b: the app does not change for administrators,
-    and 6b adapts the 7 integration files that sign them in with a
-    password. Or record it as an observation for Phase 23, with the
-    gap open until then.
+    and 6b adds the TOTP step to `world.signIn()` for every test actor
+    with `rbp_admin`, whose clients 37 integration files use. Or record
+    it as an observation for Phase 23, with the gap open until then: a
+    guessed or stolen administrator password reads with that
+    administrator's scope through the Data API, and question 13 revisits
+    the Owner's exemption from the account-wide lock.
 
 ## Known Risk — `users` and the Foundation Catalogs Writable by Any Member of the Tenant
 
