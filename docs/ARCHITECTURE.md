@@ -14530,8 +14530,10 @@ clock; `components/navigation/session-keeper.tsx`;
 
 ## D68 — Company Settings (SuccessFactors Style): the Tenant's Time Zone and Language, Its Password, MFA and Login Policy, and Account Protection
 
-**Status:** proposed (2026-12-12) in Phase 11's PR 6, for the user's
-review before any code. This PR changes only this record and the ROADMAP.
+**Status:** accepted (2026-12-12). Proposed (2026-12-12) in Phase 11's
+PR 6, for the user's review before any code; the user's decisions are in
+«Decisions» at the end of this record, and where they differ from the
+proposal, they win. This PR changes only this record and the ROADMAP.
 Like D66, the scope does not fit one reviewable pull request, so it is
 split (see «Split»). The numbered questions at the end are the user's to
 decide; where the user's decisions differ from this proposal, they win.
@@ -15864,6 +15866,67 @@ request on 2026-12-04 enter PR 6:
     guessed or stolen administrator password reads with that
     administrator's scope through the Data API, and question 13 revisits
     the Owner's exemption from the account-wide lock.
+
+### Decisions
+
+The user accepted the 17 recommendations of «Questions for the user» on
+2026-12-12, with three adjustments from their review (a, b and c below).
+
+1. **The split.** 6a to 6e as proposed, with the four unassigned items in
+   PR 6.
+2. **RBP keys.** Three: `admin.manage_company_settings`,
+   `admin.manage_login_policy` and `admin.manage_user_accounts`
+   (`sensitive`).
+3. **Where the time zone and the language live.** In
+   `system_configurations` (`platform.timezone` and `platform.locale`).
+4. **The other web process.** Up to 60 s with the old zone in the other
+   process is accepted, shown in `two-processes.spec.ts`.
+5. **The languages.** `es` and `en`.
+6. **«Configuración del sistema».** Retired in 6b.
+7. **The platform's floor.** `minimum_password_length = 8` and
+   `password_requirements = "lower_upper_letters_digits"`.
+8. **Existing passwords below a hardened policy.** A required change at
+   the next sign-in through the app.
+9. **Expiry and history.** Expiry off by default, and no password
+   history in this phase (adjustment c).
+10. **Recording a password change.** The trigger on `auth.users`, if 6b
+    shows that Auth does not rewrite the stored hashes at sign-in.
+11. **MFA for everyone.** From each person's next token, with a
+    confirmation that shows how many accounts have no factor.
+12. **Employee numbers.** Unique per tenant, without spaces at either end
+    and without regard to case.
+13. **The lockout's default.** On, with the proposed values
+    (adjustment b).
+14. **The admin API for 6e.** The `service_role` key in one server-only
+    module (adjustment a).
+15. **The rules of the reset by HR.** As proposed.
+16. **«Olvidé mi contraseña».** On, with a token-hash link that lasts
+    15 minutes.
+17. **Administrators at AAL1.** Closed in 6b.
+
+**Adjustments from the user's review.**
+
+- **a. Question 14: the `service_role` module stays on the server.** 6e
+  adds a test that fails when the module (`lib/auth/auth-admin.ts`)
+  enters the client bundle or is imported outside 6e's Server Actions:
+  - `import "server-only"` at the top of the module;
+  - an ESLint rule (`no-restricted-imports` with a list of 6e's action
+    files as the only exceptions) or a test of the import graph that
+    lists every file importing the module and fails on any other;
+  - a check of the build output: neither the module nor the key's name
+    appears in any client chunk.
+  It is the static test of item 7d, «The admin API's key», with these
+  three parts required.
+- **b. Question 13: the lock and the unlock never end open sessions.**
+  - A lock refuses new sign-ins only. The sessions the person already
+    has open keep working and renewing during the lock and after the
+    unlock.
+  - Only the reset by HR ends them, as question 15 says (item 7d).
+  - 6d tests it against the local database: a session opened before the
+    lock renews its token during the lock and after the unlock, and its
+    refresh token is still accepted.
+- **c. Question 9: password history.** Not reusing the last N passwords,
+  as SuccessFactors does, is pending for Phase 23 in the ROADMAP.
 
 ## Known Risk — `users` and the Foundation Catalogs Writable by Any Member of the Tenant
 
