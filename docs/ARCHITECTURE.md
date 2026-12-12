@@ -14917,9 +14917,11 @@ only where those items say so.
   tenant from the token get it from `users.auth_uid = sub` instead, through
   a SECURITY DEFINER function only `prisma_app` runs (`auth_uid` is
   unique, D13). Without it, `AUTH_LOGIN`, the MFA audits
-  (`mfa/actions.ts`), `PASSWORD_CHANGED`, clearing the required change
-  and `limitWrite()`'s key would all stop silently, since they return
-  early without `claims.tenantId`. A test checks that an AAL1 sign-in under
+  (`mfa/actions.ts`), `PASSWORD_CHANGED` and clearing the required change
+  would all stop silently, since they return early without
+  `claims.tenantId`; and `limitWrite()` would key its bucket by
+  `["", userId]` and lose the tenant's own limit (`rate-limit.ts`). A
+  test checks that an AAL1 sign-in under
   MFA for everyone still writes `AUTH_LOGIN` and `MFA_VERIFY_FAILED`.
 
 **What changes for people.**
@@ -15218,7 +15220,9 @@ D58's refresh and transport would also have to exclude.
     can be forged, so the per-IP count is not yet a barrier.
 - **What it protects, and what it does not.**
   - It protects the app's sign-in only. A brute force against Auth's API
-    directly meets Auth's own limits per IP (`[auth.rate_limit]`).
+    directly meets Auth's own limits per IP (`[auth.rate_limit]`), which
+    act only on the hosted project, not locally (`config.toml`; D28), so
+    no local test can show them.
   - The production values of those limits are a Phase 23 gate.
 - **The person is warned by email (D20).**
   - The email goes out when the account locks, not on every failure, and
@@ -15230,7 +15234,7 @@ D58's refresh and transport would also have to exclude.
 - **The lock does not ban the account in Auth.** A ban would also end the
   person's open sessions, and anyone could lock anyone out by failing
   their password. Direct calls to Auth still meet only Auth's own limit
-  per IP (`sign_in_sign_ups`); the Known Risk «Login Audit Depends on the
+  per IP (`sign_in_sign_ups`, hosted only); the Known Risk «Login Audit Depends on the
   Client» gets that as gap 4.
 - **Audit.** `ACCOUNT_LOCKED`, written by the function as the platform
   (as D66's PR 5c writes the platform's entries). Each failure stays a
@@ -15297,8 +15301,8 @@ cuentas» describes it:
     and `app_role` is the Known Risk «Dual Admin Truth»). It is whoever
     holds the three keys of D63's safeguard 3: `admin_center.access`
     (view), `admin.manage_roles` (edit) and `admin.manage_tenant` (edit).
-    The tenant's only Owner can therefore be reset only by the platform
-    (D13, rule 3).
+    The tenant's only Owner can therefore be reset only through the
+    platform console's support access (D13, rule 3; Phase 12).
   - A person without an administrator-category permission is not
     compared key by key with the actor. In the seed, Owner and HR
     Administrator hold no `pmgm.view_team_feedback` while managers do
