@@ -502,6 +502,8 @@ Sin tests dedicados.
 | `rate_limits` | Sin politicas user-facing | Solo service_role | Funciones SECURITY DEFINER |
 | `workflow_object_type_modules` | ENABLE+FORCE | SELECT para authenticated, `prisma_app` y `service_role`; solo migraciones o la plataforma escriben; EC no se permite (CHECK) | Vacía: a qué módulo pertenece un tipo de objeto de workflow; con su módulo apagado, sus solicitudes quedan congeladas (PR 3c, 2026-12-07, D64, D61) |
 | `workflow_object_types` | ENABLE+FORCE | SELECT para authenticated, `prisma_app` y `service_role`; ningún rol de la app escribe (solo migraciones y la plataforma); RESTRICTIVE `USING (false)` para DELETE | La lista cerrada de tipos de objeto que llevan workflow (D66, PR 5f): `ec_job_information`, `ec_compensation` y `ec_personal_information`, con su módulo; `workflow_object_type_modules` la referencia con FK compuesta y la guarda `workflow_definitions_object_type` exige un tipo de la lista en una definición nueva o en un cambio de tipo (`workflow.object_type_not_listed`) |
+| `tenant_login_policies` | ENABLE+FORCE | Ninguna política permisiva todavía: ningún rol de la app la lee ni la escribe (solo `service_role` lee); RESTRICTIVE DELETE `USING (false)` para todos; la lee el hook como `postgres` (PR 6b-1, 2026-12-12, D68) | Una fila por tenant (backfill, `createTenant`, `seed.sql`); CHECKs de D68 (longitud 8–64, vencimiento NULL o 30–365, enumeraciones, escalones de bloqueo en orden); `policy_started_at` lo pone su trigger. SELECT y UPDATE con `admin.manage_login_policy` llegan en el PR 6b-3 |
+| `account_security_states` | ENABLE+FORCE | RESTRICTIVE FOR ALL `USING (false) WITH CHECK (false)`; sin grants para anon, authenticated ni `prisma_app`; la lee el hook como `postgres` y la escribe el trigger de `auth.users` (PR 6b-1, 2026-12-12, D68) | Una fila por cuenta, solo cuando hay algo que guardar; sus escritores SECURITY DEFINER para `prisma_app` llegan en el PR 6b-2 |
 
 ### Rutas
 
@@ -518,7 +520,7 @@ Sin tests dedicados.
 
 | Funcion | Acceso | Proposito |
 |---------|--------|-----------|
-| `custom_access_token_hook(jsonb)` | `supabase_auth_admin` only | Inyecta tenant_id + app_role en JWT — desde el PR 2c, también `rbp_admin` (G4) (PR 2c, #112, 2026-12-06, D63) |
+| `custom_access_token_hook(jsonb)` | `supabase_auth_admin` only | Inyecta tenant_id + app_role en JWT — desde el PR 2c, también `rbp_admin` (G4) (PR 2c, #112, 2026-12-06, D63) — desde el PR 6b-1, también `mfa_all`; sin `tenant_id` (y con `app_role` employee) en un token AAL1 de quien debe usar MFA (decisión 17); rechaza con 403 las reglas 1 a 3 del item 4; sin fila de política, MFA para todos (PR 6b-1, 2026-12-12, D68) |
 | `requesting_tenant_id()` | authenticated, prisma_app | Lee tenant_id del JWT |
 | `is_tenant_admin()` | authenticated, prisma_app | Verifica admin via role_grants v2 |
 | `current_app_user_id()` | authenticated | Mapea auth.uid() a users.id dentro del tenant |
@@ -534,6 +536,9 @@ Sin tests dedicados.
 | `talent_scores(uuid[])` | authenticated | D47: calificaciones propias y de la población de `ec.manage_employees` |
 | `directory_entries(uuid[])` | authenticated | D47: nombre, puesto y departamento vigentes del tenant, con `ec.view_org_chart` (42501 sin ella) |
 | `rbp_holds_admin_permission(uuid, uuid)` | ninguno (la llama el hook) | Si la persona tiene un permiso de categoría admin, para el claim `rbp_admin` (PR 2c, #112, 2026-12-06, D63) |
+| `session_account_tenant()` | prisma_app | Tenant, persona y suspensión de la cuenta de `sub` por `users.auth_uid`, para las rutas del paso MFA, la auditoría y el limitador sin tenant en el token (PR 6b-1, 2026-12-12, D68) |
+| `record_password_change()` y su trigger en `auth.users` | ninguno (trigger) | Registra `password_changed_at` cuando cambia `encrypted_password`; nunca falla la escritura de Auth (WARNING) ni borra un cambio obligatorio (PR 6b-1, 2026-12-12, D68) |
+| `login_policy_lockout_steps_valid(smallint[])`, `tenant_login_policies_started_at()` | ninguno (internas) | El CHECK de los escalones de bloqueo y el trigger que pone `policy_started_at` (PR 6b-1, 2026-12-12, D68) |
 | `rbp_module_active`, `rbp_population_user_ids`, `rbp_user_ids` | ninguno (internas) | D47: módulo activo por prefijo de llave y población, definida una sola vez |
 | `tenant_modules_effective`, `tenant_modules_apply` y los triggers de D64 | ninguno (internas) | Valor efectivo de los módulos y su escritura en `tenants.is_*_active` (PR 3a, #115, 2026-12-06, D64) |
 | `platform_write_audit_log(...)` | solo su dueño (la plataforma) | Fila de bitácora con la plataforma como actor (PR 3a, #115, 2026-12-06, D64) |
