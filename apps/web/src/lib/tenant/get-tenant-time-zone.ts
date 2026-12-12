@@ -26,6 +26,12 @@ export const TENANT_TIME_ZONE_FALLBACK = DEFAULT_TENANT_TIME_ZONE;
  * two-processes.spec.ts measured 43 to 50 s locally (2026-12-12).
  */
 export const TENANT_TIME_ZONE_REVALIDATE_SECONDS = 50;
+/**
+ * D68 decision 4's bound. unstable_cache serves an expired entry once and
+ * refreshes it behind; after a quiet spell that entry can be minutes old, so
+ * one older than this is not used: that request reads the zone itself.
+ */
+export const TENANT_TIME_ZONE_BOUND_MS = 60_000;
 
 export function tenantTimeZoneTag(tenantId: string): string {
   return `tenant:${tenantId}:time-zone`;
@@ -55,14 +61,19 @@ export async function readTenantTimeZone(tenantId: string): Promise<TenantTimeZo
   return toTenantTimeZone(rows[0]?.time_zone ?? null);
 }
 
-/** One read per request, and one per tenant every TENANT_TIME_ZONE_REVALIDATE_SECONDS across requests. */
-export const getTenantTimeZone = cache(
-  (tenantId: string): Promise<TenantTimeZone> =>
-    unstable_cache(() => readTenantTimeZone(tenantId), ["tenant-time-zone", tenantId], {
-      tags: [tenantTimeZoneTag(tenantId)],
-      revalidate: TENANT_TIME_ZONE_REVALIDATE_SECONDS,
-    })(),
-);
+/**
+ * One read per request, and one per tenant every TENANT_TIME_ZONE_REVALIDATE_SECONDS across requests; never an
+ * entry read more than TENANT_TIME_ZONE_BOUND_MS ago (an entry without its time, from before D68, is read again).
+ */
+export const getTenantTimeZone = cache(async (tenantId: string): Promise<TenantTimeZone> => {
+  const entry = await unstable_cache(
+    async () => ({ ...(await readTenantTimeZone(tenantId)), readAt: Date.now() }),
+    ["tenant-time-zone", tenantId],
+    { tags: [tenantTimeZoneTag(tenantId)], revalidate: TENANT_TIME_ZONE_REVALIDATE_SECONDS },
+  )();
+  if (!(Date.now() - entry.readAt <= TENANT_TIME_ZONE_BOUND_MS)) return readTenantTimeZone(tenantId);
+  return { timeZone: entry.timeZone, isFallback: entry.isFallback };
+});
 
 /** The time zone of the signed-in user's tenant, from the verified token. */
 export async function getSessionTimeZone(): Promise<string> {

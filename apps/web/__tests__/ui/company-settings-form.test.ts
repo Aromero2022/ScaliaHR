@@ -54,8 +54,11 @@ async function save() {
   await act(async () => container.querySelector("form")!.requestSubmit());
 }
 const options = () => [...select(t.timeZone.label).options].map((o) => o.value);
-/** The filter's count, the status region right after it. */
-const count = () => container.querySelector('input[type="search"]')!.closest("div")!.parentElement!.querySelector('[role="status"]')!.textContent;
+const filterBlock = () => container.querySelector('input[type="search"]')!.closest("div")!.parentElement!;
+/** The filter's count as said: the status region right after it. */
+const count = () => filterBlock().querySelector('[role="status"]')!.textContent;
+/** The filter's count as shown, hidden from screen readers (the status says it). */
+const shown = () => filterBlock().querySelector('[aria-hidden="true"]')!.textContent;
 
 beforeEach(() => {
   action.mockReset();
@@ -113,11 +116,15 @@ describe("«Configuración de la empresa»: the form (D68, PR 6a)", () => {
       await filter("MÉXICO");
       await filter("MÉXICO city");
       expect(options()).toEqual(["America/Mexico_City"]);
-      // Nothing is said while the person types; the count of what they typed last, once.
+      // Shown at once; said only once the typing settles, the count of what was typed last.
+      expect(shown()).toBe(t.timeZone.matches(1));
       expect(count()).toBe("");
       await settle();
       expect(count()).toBe(t.timeZone.matches(1));
       await filter("Madrid");
+      // A new key never leaves the previous query's count said or shown.
+      expect(shown()).toBe(`${t.timeZone.matches(1)} ${t.timeZone.keptFirst}`);
+      expect(count()).toBe("");
       await settle();
       // The chosen zone stays first, so the value sent is always the one shown; the count says it is there.
       expect(options()).toEqual(["America/Mexico_City", "Europe/Madrid"]);
@@ -127,9 +134,13 @@ describe("«Configuración de la empresa»: the form (D68, PR 6a)", () => {
       expect(options()).toEqual(["America/Mexico_City"]);
       expect(count()).toBe(t.timeZone.noMatch);
       expect(select(t.timeZone.label).value).toBe("America/Mexico_City");
-      // An emptied filter clears the count at once.
+      // An emptied filter clears the count at once, and typing again within 600 ms never brings the old one back.
       await filter("");
-      expect(count()).toBe("");
+      expect([shown(), count()]).toEqual(["", ""]);
+      await filter("Tokyo");
+      expect([shown(), count()]).toEqual([`${t.timeZone.matches(1)} ${t.timeZone.keptFirst}`, ""]);
+      await settle();
+      expect(count()).toBe(`${t.timeZone.matches(1)} ${t.timeZone.keptFirst}`);
     } finally {
       vi.useRealTimers();
     }

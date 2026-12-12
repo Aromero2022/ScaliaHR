@@ -16051,6 +16051,12 @@ to 6: «Configuración de la empresa», the tenant's time zone and language.
   proposal's text above («60 s» for the entry, under «The reach of the
   new zone» and in the list of what reads the zone) is the value before
   6a; the 60 s of decision 4 is the bound.
+  A process with no requests for a while still holds an entry read long
+  before, and `unstable_cache` serves an expired entry once while it
+  refreshes it behind. So the entry carries when it was read, and one
+  read more than 60 s before is not used: that request reads the zone
+  itself (`TENANT_TIME_ZONE_BOUND_MS`, `tenant-time-zone.test.ts`). The
+  bound holds whatever the traffic, not only under the e2e's.
 - **The page** (`/admin-center/company-settings`): the key (view or edit)
   or `notFound()`, then `limitRead()`. The rest of the Admin Center keeps
   its reads as they were. View shows the two values (and gets no list of
@@ -16061,7 +16067,11 @@ to 6: «Configuración de la empresa», the tenant's time zone and language.
     says so when the chosen zone does not match. The count is said once
     the typing settles (600 ms, `useSettledAnnouncement`, as ⌘K and the
     Admin Center's tool search), not on every key: the reader walk heard
-    four counts for «tokyo» before. Enter in the filter only filters: it
+    four counts for «tokyo» before. The count is shown on screen at once
+    (out of the accessibility tree) and said by its own status line, which
+    holds only the count of what is typed now: in the 600 ms after a new
+    key it is empty, never a previous query's count
+    (`company-settings-form.test.ts`). Enter in the filter only filters: it
     never submits the form (WCAG 3.2.2);
   - a saved zone loads the page in full (`fullReload`, D59, PR 7): the
     action's `revalidateTag` renders the page again in its response, and
