@@ -16200,6 +16200,59 @@ coverage of the actions and the suite admins (the page is one of
   suites read; the integration tests cover it.
 - The screens stay in es-MX whatever the language (item 1).
 
+### Implementation (Phase 11 PR 6b)
+
+**Split proposed in 6b-1's pull request, without renumbering** (the user
+decides it there). 6b does not fit one reviewable pull request; the
+proposal is three, each with its whole chain of enforcement (the
+database, the hook, the middleware, the routes and their tests):
+
+- **6b-1, the contract, the hook and MFA.** The Auth floor, the key
+  `admin.manage_login_policy`, both tables, the tenant through
+  `users.auth_uid`, the trigger on `auth.users`, the hook (`mfa_all`,
+  question 17, its refusals and the closed default), the D21 amendment
+  for the MFA step, the audits and the limiter without a tenant in the
+  token, and `world.signIn()` with TOTP.
+- **6b-2, the person's side.** `password_change_required` with its route,
+  «Cambiar contraseña», the check at sign-in (question 8),
+  `lib/auth/password-policy.ts`, `tenant_login_policy()` and the writers
+  of `account_security_states`.
+- **6b-3, the administrator's side.** «Contraseña e inicio de sesión»,
+  the MFA setting with its count (question 11), «Pedir cambio de
+  contraseña a todos», the transport and the retirement of
+  «Configuración del sistema» (question 6).
+
+**Checked against the local Auth before any code (2026-12-12, CLI 3.6.0,
+GoTrue v2.199.0).**
+
+- **Question 10: Auth does not rewrite a stored hash at sign-in.** For an
+  account with Auth's own hash (`$2a$10$`) and one with the hash
+  `seed.sql` writes (`$2a$06$`), `encrypted_password` was the same after a
+  sign-in through the API; only `updated_at` moved. So the trigger goes
+  in, `WHEN OLD.encrypted_password IS DISTINCT FROM
+  NEW.encrypted_password`, and a test pins the result.
+- **The current password.** The CLI maps `[auth.email]
+  require_current_password` to
+  `GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_CURRENT_PASSWORD`, so Auth
+  checks it, in a direct call too (item 4's first option). It also maps
+  `minimum_password_length` and `password_requirements`; before 6b the
+  local Auth had a minimum of 6 and no required characters.
+- **What the hook sees.** Every token carries `claims.aal`,
+  `claims.amr` (the method and instant of the sign-in that began the
+  session) and `authentication_method`: `password` at sign-in (aal1),
+  `token_refresh` on a renewal (the aal kept), `totp` after the factor
+  (aal2). On a renewal the hook therefore knows how and when the session
+  began (item 4, rule 2).
+- **What Auth already enforces.**
+  - `PUT /user` with a password from an AAL1 session of an account with a
+    verified factor answers 401 `insufficient_aal`.
+  - A password change revokes every other session of the person (their
+    refresh token is refused and `GET /user` answers 403); the session
+    that made the change keeps working. It is what item 4 asks of
+    «Cambiar contraseña», so adjustment b is not touched.
+- **The mobile app** reads `tenant_id` only, with no AAL handling; nobody
+  uses it yet. Recorded for its phase.
+
 ## Known Risk — `users` and the Foundation Catalogs Writable by Any Member of the Tenant
 
 **Status:** resolved by Phase 11 PR 5a (2026-12-09; D66, «Implementation
