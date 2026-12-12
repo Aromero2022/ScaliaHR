@@ -162,10 +162,18 @@ BEGIN
     RAISE EXCEPTION 'D68: tenants without a platform setting: %', v_missing;
   END IF;
 
+  -- The rule once per distinct value, not per tenant: each zone check reads all of pg_timezone_names. The
+  -- materialized CTE keeps the planner from pushing the rule below the DISTINCT.
+  WITH stored AS MATERIALIZED (
+    SELECT DISTINCT key, value_json FROM public.system_configurations
+  ), refused AS (
+    SELECT s.key, s.value_json FROM stored s
+    WHERE public.system_configuration_value_error(s.key, s.value_json) IS NOT NULL
+  )
   SELECT string_agg(c.tenant_id::text || ' ' || c.key || '=' || c.value_json::text, '; ')
   INTO v_invalid
   FROM public.system_configurations c
-  WHERE public.system_configuration_value_error(c.key, c.value_json) IS NOT NULL;
+  JOIN refused r ON r.key = c.key AND r.value_json = c.value_json;
   IF v_invalid IS NOT NULL THEN
     RAISE EXCEPTION 'D68: stored platform settings the guard refuses: %', v_invalid;
   END IF;

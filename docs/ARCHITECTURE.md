@@ -15984,12 +15984,15 @@ to 6: «Configuración de la empresa», the tenant's time zone and language.
   - **The proof.** A final DO block fails the migration if a tenant lacks
     a row, a stored value breaks the rule, another write policy is left,
     or a role (`anon`, `authenticated`, `prisma_app`, `service_role`,
-    `worker_app`, `email_enqueuer`) holds a write it should not.
+    `worker_app`, `email_enqueuer`) holds a write it should not. The rule
+    runs once per distinct stored value, not once per tenant: each zone
+    check reads all of `pg_timezone_names` (the performance-optimizer's
+    note: at 1,000 tenants, one read per tenant inside the migration).
 
 **The app.**
 
-- **The list and the rule** (`lib/tenant/company-settings.ts`, shared by
-  the server and the form):
+- **The list and the rule** (`lib/tenant/company-settings.ts`; the form
+  takes only its types, and the languages from `company-locales.ts`):
   - `companyTimeZones()` is `Intl.supportedValuesOf("timeZone")`: the
     names with a «/» that are their own canonical name, sorted, minus the
     zones Postgres does not know (`POSTGRES_UNKNOWN`). On Node 22 (ICU
@@ -16141,20 +16144,27 @@ coverage of the actions and the suite admins (the page is one of
   - the zone goes back to America/Mexico_City, and the suite waits until
     both processes show it before the next suite runs;
   - the virtual screen reader walks the form, the filter's count and a
-    save with nothing to change (transcript `configuracion-empresa`);
+    save with nothing to change (transcript `configuracion-empresa`).
+    From the zone on it moves by Tab, with the reader following the
+    focus: NVDA's browse mode reads a collapsed select as one line, and
+    the library walks its 418 options one by one;
   - axe, layout and screenshots at 360, 768 and 1280 px in both themes,
     reflow at 640 px, text at 200 %, and 44 px controls;
   - the rate-limit form: 44 px targets, the keyboard order in each group
     and axe, without saving.
 - `two-processes.spec.ts`, the 60 s case: the zone is written in the
   database, so neither process revalidates it; each process shows the new
-  zone at most 70 s after the write (60 s of cache and the request that
-  refreshes it), and the old zone again the same way.
-  Locally (2026-12-12, the production image with its 2 processes): the
-  new zone at 53.5 s and 60.1 s, and the old one back at 53.5 s and
-  60.2 s. Each process moves once its entry, filled before the write,
-  expires and a request refreshes it: at most 60 s after the write, plus
-  that request.
+  zone at most 60 s after the write, and the old zone again the same way.
+  The return also takes at least 40 s in one of them, so the cache is
+  there.
+  Locally (2026-12-12, the production image with its 2 processes): with
+  the entry at 60 s, the new zone at 53.5 s and 60.1 s, and the old one
+  back at 53.5 s and 60.2 s, past decision 4 (the check then allowed
+  70 s). With the entry at 50 s: the new zone at 43.3 s and 48.1 s, and
+  the old one back at 45.5 s and 50.2 s. Each process moves once its
+  entry, filled before the write, expires and a request refreshes it.
+  In the page's own test, after the save back to the demo zone, the
+  process that saved shows it at once (101 ms) and the other at 48.7 s.
 - `scripts/e2e-accounts.mjs` puts both rows back
   (`cleanupCompanySettings`) after the run, and fails if they differ.
 

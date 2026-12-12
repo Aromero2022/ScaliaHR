@@ -27,7 +27,7 @@ const AUDIT = "/admin-center/audit-log";
 const RATE_LIMITS = "/admin-center/rate-limits";
 const NEW_ZONE = "Asia/Tokyo";
 const ACTION = "COMPANY_SETTINGS_UPDATED";
-/** 60 s of the other process's cache (D68 decision 4), and room for a request after it. */
+/** How long to wait for the other process: decision 4's 60 s (D68) and room to spare. The bound itself is two-processes.spec.ts's. */
 const BOTH_PROCESSES_MS = 75_000;
 
 async function signedIn(browser: Browser) {
@@ -177,9 +177,12 @@ test.describe.serial("Configuración de la empresa (D68, PR 6a)", () => {
       const zone = await reader.nextUntil(/^combobox, Zona horaria/);
       expect(zone).toMatch(/^combobox, Zona horaria, /);
       expect(zone).toContain("Con ella se muestran las fechas y horas y se calcula «hoy» en los formularios. Las fechas guardadas no cambian.");
-      const locale = await reader.nextUntil(/^combobox, Idioma de la empresa/);
+      // In browse mode NVDA reads a collapsed select as one line; the library walks its 418 options one by
+      // one. From the zone on, the walk goes as a person fills a form: Tab, with the reader following the focus.
+      await reader.focusMode(zoneSelect(page));
+      const locale = (await reader.press("Tab")).find((p) => /^combobox, Idioma de la empresa/.test(p));
       expect(locale).toContain("El idioma de los correos de la empresa a partir del siguiente envío. Las pantallas siguen en español.");
-      expect(await reader.nextUntil(/^button, Guardar cambios$/)).toBe("button, Guardar cambios");
+      expect(await reader.press("Tab")).toContain("button, Guardar cambios");
 
       // Typing in the filter: its status says how many zones the list shows, once.
       const typed = reader.mark();
