@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
@@ -147,6 +147,44 @@ async function databaseSnapshot(): Promise<Record<string, string>> {
     snapshot[name] = rows[0].s;
   }
   return snapshot;
+}
+
+/**
+ * The structure of the whole database, every schema: pg_dump --schema-only, plus the owner, grants
+ * and comment of the three restored schemas, which pg_dump leaves out where they equal the default.
+ */
+async function schemaSnapshot(): Promise<string> {
+  const container = spawnSync("bash", ["-c", "source scripts/lib/local-db-container.sh && local_db_container"], {
+    cwd: REPO,
+    encoding: "utf-8",
+  });
+  if (container.status !== 0) throw new Error(container.stderr);
+  const dump = spawnSync(
+    "docker",
+    ["exec", container.stdout.trim(), "pg_dump", "-U", "supabase_admin", "-d", "postgres", "--schema-only"],
+    { encoding: "utf-8", maxBuffer: 256 * 1024 * 1024 },
+  );
+  if (dump.status !== 0) throw new Error(dump.stderr);
+  const structure = dump.stdout
+    .split("\n")
+    // pg_dump puts a new random key on these psql guards each run.
+    .filter((line) => !/^\\(un)?restrict /.test(line))
+    // Restoring a CHECK regroups its ANDs, ((a AND b) AND c) becoming (a AND b AND c): same constraint.
+    .map((line) => (/CONSTRAINT \S+ CHECK /.test(line) ? line.replace(/[()]/g, "") : line))
+    .join("\n");
+  const { rows } = await admin.query(
+    `SELECT nspname, nspowner::regrole::text AS owner, coalesce(nspacl, acldefault('n', nspowner))::text AS acl,
+            obj_description(oid, 'pg_namespace') AS comment
+       FROM pg_namespace WHERE nspname IN ('public', 'pgboss', 'ops') ORDER BY 1`,
+  );
+  return `${structure}\n${JSON.stringify(rows)}`;
+}
+
+/** A copy of a full backup, so a test can break it without touching the original. */
+function copyBackup(dir: string, name: string): string {
+  const copy = path.join(scratch, name);
+  cpSync(dir, copy, { recursive: true });
+  return copy;
 }
 
 /** The same, without pgboss: a running worker keeps updating its own bookkeeping. */
@@ -378,6 +416,7 @@ describe("full backup and in-place restore (D23)", () => {
     await boss.stop({ graceful: true, timeout: 5_000 });
     await sender.stop({ graceful: false });
     const before = await databaseSnapshot();
+    const structureBefore = await schemaSnapshot();
 
     const backup = script("backup-full.sh", scratch);
     expect(backup.status, backup.output).toBe(0);
@@ -395,7 +434,62 @@ describe("full backup and in-place restore (D23)", () => {
     expect(await databaseSnapshot()).toEqual(before);
     const { rows } = await admin.query("SELECT to_regclass('public.d23_stray') IS NULL AS gone");
     expect(rows[0].gone).toBe(true);
+    // Structure too, in every schema: DROP SCHEMA ... CASCADE also takes the triggers on auth tables
+    // whose function lives in public, and public's USAGE for PUBLIC is not in app.dump.
+    expect(await schemaSnapshot()).toEqual(structureBefore);
   }, 300_000);
+
+  it("leaves the database as it was when a step of the restore fails partway through", async () => {
+    const dir = path.join(scratch, readdirSync(scratch).find((d) => d.startsWith("full-"))!);
+    // A docker whose pg_restore of app.dump fails, as when the container stops halfway, after DROP
+    // SCHEMA, TRUNCATE and the accounts were sent: psql sees its input end at a statement boundary.
+    // Every other call goes to the real docker.
+    const realDocker = spawnSync("bash", ["-c", "command -v docker"], { encoding: "utf-8" }).stdout.trim();
+    const shim = path.join(scratch, "failing-docker");
+    mkdirSync(shim);
+    writeFileSync(
+      path.join(shim, "docker"),
+      [
+        "#!/usr/bin/env bash",
+        'if [[ " $* " == *" pg_restore "* && " $* " != *" -l "* && " $* " != *" --data-only "* ]]; then',
+        '  echo "pg_restore: error: simulated failure" >&2',
+        "  exit 1",
+        "fi",
+        `exec ${JSON.stringify(realDocker)} "$@"`,
+        "",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    const before = await databaseSnapshot();
+    const structureBefore = await schemaSnapshot();
+
+    const result = spawnSync("bash", ["scripts/restore-full.sh", dir], {
+      cwd: REPO,
+      encoding: "utf-8",
+      env: { ...process.env, PATH: `${shim}:${process.env.PATH}` },
+    });
+    const output = `${result.stdout}\n${result.stderr}`;
+    expect(result.status, output).not.toBe(0);
+    expect(output).toContain("Restoring");
+    expect(output).toContain("simulated failure");
+    expect(await databaseSnapshot()).toEqual(before);
+    expect(await schemaSnapshot()).toEqual(structureBefore);
+  }, 300_000);
+
+  it("refuses a backup written before manifest version 2, changing nothing", async () => {
+    const dir = copyBackup(path.join(scratch, readdirSync(scratch).find((d) => d.startsWith("full-"))!), "version-1");
+    const manifestPath = path.join(dir, "manifest.json");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf-8"));
+    delete manifest.version;
+    delete manifest.files["cross-schema.sql"];
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    rmSync(path.join(dir, "cross-schema.sql"));
+    const before = await databaseSnapshot();
+    const restore = script("restore-full.sh", dir);
+    expect(restore.status).not.toBe(0);
+    expect(restore.output).toContain("version-1 backup");
+    expect(await databaseSnapshot()).toEqual(before);
+  }, 120_000);
 
   it("refuses a backup whose dump does not match its checksum, changing nothing", async () => {
     const dir = path.join(scratch, readdirSync(scratch).find((d) => d.startsWith("full-"))!);
