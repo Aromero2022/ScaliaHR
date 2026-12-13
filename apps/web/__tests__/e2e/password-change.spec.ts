@@ -276,7 +276,9 @@ test.describe.serial("Cambio de contraseña (D68, PR 6b-2)", () => {
       await expect(confirmation(page)).toBeFocused();
       await reader.take("el error ya se ve");
       const said = reader.saidSince(sent);
-      expect(said.find((p) => /^Confirma la contraseña nueva, /.test(p))).toContain("Las contraseñas nuevas no coinciden.");
+      expect(said.find((p) => /^Confirma la contraseña nueva, /.test(p))).toBe(
+        "Confirma la contraseña nueva, protegido, Las contraseñas nuevas no coinciden.",
+      );
       // Nothing changed: the state is the one the last change left.
       expect(await securityState()).toEqual({ must: false, reason: null, changed: true });
 
