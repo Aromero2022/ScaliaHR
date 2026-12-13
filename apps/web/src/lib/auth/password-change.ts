@@ -37,7 +37,7 @@ import { createClient } from "@/lib/supabase/server";
 import { sessionPasswordPolicy } from "./login-policy";
 import { passwordChangeAuthFailure } from "./messages";
 import { effectivePasswordPolicy, newPasswordSchema, passwordRuleCodes, type PasswordPolicy, type PasswordRule } from "./password-policy";
-import { inAccountScope, sessionAccount } from "./session-tenant";
+import { inAccountScope, sessionAccount, type AccountTenant } from "./session-tenant";
 
 const t = messages.passwordChange;
 
@@ -72,6 +72,17 @@ export async function changeOwnPassword(
 
   // The MFA step comes first (the middleware sends a step token there); never a change from it.
   if (claims.mfaStep) return fail(t.mfaNeeded, { mfaStep: true });
+
+  // The session's account, read now and before Auth: a suspended tenant or no active person changes nothing (the
+  // action refuses a step token of either already; this holds for any token, one issued before a suspension too).
+  let account: AccountTenant | null;
+  try {
+    account = await sessionAccount(claims);
+  } catch (error) {
+    return fail(await safeError("auth.password_change_account", error, t.error));
+  }
+  if (!account || account.suspended) return fail(t.noSession, { signInAgain: true });
+
   const supabase = await createClient();
   if (claims.aal !== "aal2") {
     const { data: aal, error: aalError } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
@@ -117,12 +128,10 @@ export async function changeOwnPassword(
 
   let notRecorded: string | null = null;
   try {
-    const account = await sessionAccount(claims);
-    if (!account || account.suspended) throw new Error("no active account for the session");
     const { ip, userAgent } = await auditContext();
     const diff = JSON.stringify({ required: claims.passwordChange, others_signed_out: !othersError });
     await inAccountScope(claims, account, async (tx) => {
-      // false: no active account of the session in its tenant, and nothing written.
+      // false: no active account of the session in its tenant (suspended since the check above), nothing written.
       const rows = await tx.$queryRaw<{ recorded: boolean }[]>`SELECT public.account_password_change_recorded() AS recorded`;
       if (rows[0]?.recorded !== true) throw new Error("the change was not recorded for the session's account");
       // The tenant and the actor are NULL: write_audit_log takes both from the claims.

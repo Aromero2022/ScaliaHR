@@ -16,7 +16,8 @@ import { fullNavigate } from "@/lib/navigation/full-reload";
 // next stop of the keyboard. After the change the next page loads in full
 // (fullNavigate): the session was renewed and that page reads it from the
 // start. If it could not be renewed the session ended: the form gives way to
-// a message that takes the focus, with the link to the login.
+// a message that takes the focus, with the link to the login (or, when the
+// change was not recorded either, stays with an alert that has that link).
 const t = messages.passwordChange;
 
 type Values = Record<PasswordChangeField, string>;

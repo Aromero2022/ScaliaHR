@@ -17,7 +17,8 @@
 --     whatever the date of their last change. Expiry is off by default
 --     (password_max_age_days NULL). There is no password history (decision 9:
 --     pending for Phase 23).
--- - While the claim is true the token carries no tenant_id, and app_role is
+-- - While the claim is true the hook writes tenant_id as '' (which
+--   requesting_tenant_id() reads as NULL), and app_role is
 --   'employee', as for a suspended tenant (D21) or rule 4. RLS then shows the
 --   token nothing, through the app or in a direct call to the Data API. The
 --   middleware sends the person to the required change, outside (protected);

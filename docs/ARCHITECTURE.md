@@ -16539,7 +16539,9 @@ included.
   perfil») and the required page share one Server Action,
   `changePassword` (`app/password-change/actions.ts`):
   1. The session (refused for a suspended tenant or an account with no
-     active person, as the step routes), the action's own limiter,
+     active person, as the step routes; for any token, read again before
+     Auth, so a token issued before a suspension changes nothing), the
+     action's own limiter,
      `password_change` (5 in 300 s per tenant and account, fail closed),
      and zod `.strict()`.
   2. The confirmation must match. An account with a verified factor needs

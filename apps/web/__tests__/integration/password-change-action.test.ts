@@ -226,6 +226,25 @@ describe("«Cambiar contraseña» (D68, PR 6b-2, item 4)", () => {
     expect(await signsInWith(user.email, password)).toBe(true);
   });
 
+  it("changes nothing for a suspended tenant, with a token issued before the suspension: refused before Auth", async () => {
+    const user = await signedInMember();
+    await db.query("UPDATE public.tenants SET suspended_at = now() WHERE id = $1", [tenant.id]);
+    try {
+      const next = fresh();
+      await expect(changePassword({ currentPassword: password, newPassword: next, confirmPassword: next })).resolves.toEqual({
+        ok: false,
+        error: t.noSession,
+        signInAgain: true,
+      });
+      expect(await signsInWith(user.email, next)).toBe(false);
+      expect(await signsInWith(user.email, password)).toBe(true);
+      expect(await stateOf(user)).toBeNull();
+      expect(await auditsOf(user, "PASSWORD_CHANGED")).toEqual([]);
+    } finally {
+      await db.query("UPDATE public.tenants SET suspended_at = NULL WHERE id = $1", [tenant.id]);
+    }
+  });
+
   it("spends a token of its own bucket before anything else: the sixth attempt in the window is refused", async () => {
     const user = await signedInMember();
     for (let i = 0; i < 5; i++) {

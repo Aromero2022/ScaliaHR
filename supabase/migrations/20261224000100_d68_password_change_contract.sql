@@ -10,7 +10,7 @@
 -- 1. tenant_login_policy(p_tenant_slug): the policy a password must meet, for
 --    the paths that set or check one («Cambiar contraseña», the required
 --    change, the check at sign-in; «Olvidé mi contraseña» in PR 6d). Like D42's
---    tenant_time_zone(), but the tenant never comes from the caller's choice:
+--    tenant_time_zone(), but the tenant never comes from what a form sends:
 --    - with no slug, it is the tenant of the verified session's account
 --      (session_account_tenant(): `sub` from the claims the server set, through
 --      users.auth_uid);

@@ -26,7 +26,7 @@
 -- calls these three (and get_direct_reports) with such a token.
 
 -- ─── 1. effective_record_at: nobody executes it ─────────────────────────────
-REVOKE EXECUTE ON FUNCTION public.effective_record_at(text, uuid, date) FROM PUBLIC, anon, authenticated, prisma_app;
+REVOKE EXECUTE ON FUNCTION public.effective_record_at(text, uuid, date) FROM PUBLIC, anon, authenticated, service_role, prisma_app;
 
 -- ─── 2. export_user_data: the caller in the token's tenant ──────────────────
 CREATE OR REPLACE FUNCTION public.export_user_data(p_user_id uuid)
