@@ -59,6 +59,7 @@ verify_enabled = true
 [auth.email]
 enable_signup = true
 enable_confirmations = false
+require_current_password = true
 
 # Mailpit receives every email locally (D20). smtp_port exposes its SMTP server
 # on the host for the worker integration tests; the containers use port 1025 on
