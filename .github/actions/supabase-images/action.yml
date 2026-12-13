@@ -2,8 +2,9 @@ name: Supabase images
 description: >
   Keeps the Supabase local images in the Actions cache (D26), so CI does not
   pull them from public.ecr.aws on every run: its anonymous rate limit
-  ("toomanyrequests") broke a run of PR #50. Since CLI 3.6.0 some images
-  (gotrue among them) come from ghcr.io, so both registries are kept.
+  ("toomanyrequests") broke a run of PR #50. The CLI can also get images
+  from ghcr.io (3.6.0 did for gotrue behind a proxy), so both registries are
+  kept.
   mode=restore loads them before `supabase start`; mode=save, at the end of
   the job and only on a cache miss, stores every Supabase image the job
   pulled.
@@ -33,7 +34,8 @@ runs:
       shell: bash
       env:
         EXCLUDED: ${{ inputs.services-excluded }}
-      # One cache per job: each job pulls a different set (db diff adds edge-runtime).
+      # One cache per job: each job pulls a different set (the reset job's db diff
+      # pulls images that supabase start leaves out).
       run: echo "value=supabase-images-${{ runner.os }}-${{ github.job }}-cli-${{ inputs.cli-version }}-$(printf '%s' "$EXCLUDED" | sha256sum | cut -c1-12)" >> "$GITHUB_OUTPUT"
 
     - id: restore

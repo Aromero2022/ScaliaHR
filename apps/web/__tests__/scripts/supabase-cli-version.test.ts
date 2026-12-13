@@ -5,8 +5,9 @@ import path from "node:path";
 /**
  * D26 and «Known Risk — Supabase CLI Version Pinned in CI»: CI and the local
  * scripts run one Supabase CLI, set in `SUPABASE_CLI_VERSION` at the top of
- * ci.yml. A bump that misses a script would run another CLI, with other
- * images and another Auth, locally than in CI.
+ * ci.yml. A bump that missed a script would run a different CLI locally, with
+ * other images and another Auth. db-remote-sync.yml names no version
+ * (`version: latest`), so this test does not cover it.
  */
 
 const REPO = path.resolve(__dirname, "../../../..");

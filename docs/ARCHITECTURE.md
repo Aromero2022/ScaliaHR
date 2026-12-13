@@ -1459,9 +1459,14 @@ GitHub Actions (Principle 8).
 - `SUPABASE_CLI_VERSION` and `SUPABASE_EXCLUDE` are set once at the top of
   `ci.yml`. `local-up.sh` reads `SUPABASE_EXCLUDE` when set; CI also leaves
   Studio out, and developers keep it.
-- Since the move to CLI 3.6.0 on 2026-12-13, some images, GoTrue among
-  them, come from `ghcr.io/supabase/`, and `save` keeps those too («Known
-  Risk — Supabase CLI Version Pinned in CI»).
+- Since the move to CLI 3.6.0 on 2026-12-13, `save` also keeps
+  `ghcr.io/supabase/*`. In CI the images come from `public.ecr.aws`, but in
+  the development container, whose pulls go through a proxy, 3.6.0 got its
+  newer images (GoTrue v2.199.0 among them) from `ghcr.io`; an image the CLI
+  gets from there is cached too. With 3.6.0 the reset job's `db diff` no
+  longer adds `edge-runtime`: that job's cache holds `storage-api` and
+  `realtime`, which `supabase start` leaves out («Known Risk — Supabase CLI
+  Version Pinned in CI»).
 
 ---
 
@@ -16639,8 +16644,8 @@ project, so CI's Auth would not enforce it. The steps above, done with 3.6.0:
 
 Also changed: every script that names the version (`local-up.sh`,
 `local-down.sh`, `e2e.sh`, `d56-ab.sh`, `lib/local-db-container.sh`,
-`demo-pasada.mjs`); the image cache keeps `ghcr.io/supabase/*` too, since
-3.6.0 pulls GoTrue (v2.199.0) and other images from there; and
+`demo-pasada.mjs`); the image cache also keeps `ghcr.io/supabase/*`, where
+3.6.0 got its newer images in the development container (D26); and
 `npm run db:sync` brings the newer Auth's columns into three models of
 `schema.prisma`: `custom_oauth_providers` (`client_auth_method`,
 `client_assertion_audience`), `one_time_tokens` (`link_token_hash` and its
@@ -16658,10 +16663,12 @@ Two guards came with the update:
   `service_role` included. The old Step 2 gave `postgres` and `service_role`
   CREATE on it; `postgres` keeps it as a member of `pg_database_owner`.
 
-The drift check catches a schema that differs from a fresh reset: on a
-database synced by `db-reset-sync.sh`, `GRANT CREATE ON SCHEMA public TO
-anon` made it fail with that grant, and the clean database gave an empty
-diff. pg-delta also compares roles, so a local database where
+The drift check catches a schema that differs from the migrations applied
+to a fresh database: on a database synced by `db-reset-sync.sh`, `GRANT
+CREATE ON SCHEMA public TO anon` made it fail with that grant, and the clean
+database gave an empty diff. CI's first run on 3.6.0 gave the same: «No
+schema drift.» and the 142 migrations. Repeat this check at the next bump:
+the version test keeps the pins equal, not the diff's coverage. pg-delta also compares roles, so a local database where
 `supabase-test-env.sh` created `prisma_test` (the integration suite does)
 reports `CREATE ROLE "prisma_test"`. CI never runs the reset after the
 integration suite; locally, start from a fresh stack or drop that role
@@ -16670,5 +16677,8 @@ first.
 `db-remote-sync.yml` is not pinned: it already used `version: latest`, so
 this risk still applies to it. Its reset runs the same `db-reset-sync.sh`,
 so the first sync of a remote database after this update also recreates
-`public` as above; if the role it connects as cannot do so, Step 2 rolls
-back whole and the sync stops.
+`public` as above. If the role it connects as cannot do so, Step 2 rolls
+back whole and the sync stops. Step 1 runs before it on its own, so the
+migration history is then empty while the schema and its data stay as they
+were: fix the cause and run the reset again, which rebuilds the history, or
+restore the workflow's «Backup current state».

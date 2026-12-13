@@ -148,9 +148,10 @@ describe("rate_limits (D25, D28)", () => {
 
 describe("the public schema (D25)", () => {
   // As Supabase's Postgres image creates it. scripts/db-reset-sync.sh (Step 2)
-  // recreates it the same way, and its drift check compares the result with a
-  // fresh reset, owner, privileges and comment included.
-  it("is owned by pg_database_owner, PUBLIC may only use it and no app role may create objects in it", async () => {
+  // recreates it the same way, and its drift check compares the result with the
+  // migrations applied to a fresh database, owner, privileges and comment
+  // included.
+  it("is owned by pg_database_owner, PUBLIC may only use it and no role of the app or the Data API may create objects in it", async () => {
     const { rows: schema } = await db.query<{ owner: string; comment: string | null; public_privileges: string[] }>(
       `SELECT n.nspowner::regrole::text AS owner,
               obj_description(n.oid, 'pg_namespace') AS comment,

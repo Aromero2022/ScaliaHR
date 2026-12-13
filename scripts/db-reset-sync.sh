@@ -26,7 +26,8 @@ DROP SCHEMA public CASCADE;
 -- owned by pg_database_owner, USAGE for PUBLIC, its standard comment. The
 -- database owner (postgres) creates objects through that role. Step 5's
 -- `supabase db diff` compares the schema's owner, privileges and comment with
--- a fresh database, so any difference here stops the sync.
+-- the migrations applied to a fresh database, so any difference here stops
+-- the sync.
 CREATE SCHEMA public AUTHORIZATION pg_database_owner;
 COMMENT ON SCHEMA public IS 'standard public schema';
 -- Schema-level privileges (matches Supabase defaults)
