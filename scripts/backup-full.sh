@@ -35,7 +35,9 @@ docker exec "$DB" pg_dump -U supabase_admin -d postgres -Fc --data-only \
 # Triggers on tables outside the three schemas whose function lives in them, such as
 # record_password_change on auth.users (D68). The restore's DROP SCHEMA ... CASCADE takes them
 # with their function, and app.dump does not hold them: they belong to the other table.
-# search_path is empty so every name comes out schema-qualified.
+# search_path is empty so every name comes out schema-qualified; clones on partitions
+# (tgparentid) come back with their parent. Triggers are the only such dependents handled: if a
+# migration adds another kind (a view, a policy), backup.test.ts's structure comparison fails.
 docker exec "$DB" psql -U supabase_admin -d postgres -X -q -At -v ON_ERROR_STOP=1 -c "
   SET search_path = '';
   SELECT pg_catalog.pg_get_triggerdef(t.oid) || ';'
@@ -45,6 +47,7 @@ docker exec "$DB" psql -U supabase_admin -d postgres -X -q -At -v ON_ERROR_STOP=
     JOIN pg_catalog.pg_proc p ON p.oid = t.tgfoid
     JOIN pg_catalog.pg_namespace pn ON pn.oid = p.pronamespace
    WHERE NOT t.tgisinternal
+     AND t.tgparentid = 0
      AND cn.nspname NOT IN ('public', 'pgboss', 'ops')
      AND pn.nspname IN ('public', 'pgboss', 'ops')
    ORDER BY 1" > "$OUT/cross-schema.sql"

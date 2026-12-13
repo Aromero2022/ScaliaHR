@@ -28,7 +28,7 @@ manifest_value() {
 [ "$(manifest_value format)" = "scaliahr.full-backup" ] || die "$DIR is not a ScaliaHR full backup"
 FORMAT_VERSION="$(node -e 'console.log(String(require(process.argv[1]).version ?? 1))' "$(cd "$DIR" && pwd)/manifest.json")"
 [ "$FORMAT_VERSION" = "2" ] \
-  || die "$DIR is a version-${FORMAT_VERSION} backup: it has no cross-schema.sql, so its restore would lose the triggers on auth tables. Take a new backup with scripts/backup-full.sh."
+  || die "$DIR is a version-${FORMAT_VERSION} backup and this script restores version 2 only (a version-1 backup has no cross-schema.sql, so its restore would lose the triggers on auth tables). Take a new backup with scripts/backup-full.sh."
 for file in app.dump platform.dump cross-schema.sql; do
   expected="$(node -e 'const m = require(process.argv[1]); console.log(m.files[process.argv[2]] ?? "")' "$(cd "$DIR" && pwd)/manifest.json" "$file")"
   [ -f "$DIR/$file" ] && [ "$(sha256_of "$DIR/$file")" = "$expected" ] || die "$DIR/$file is missing or corrupted (SHA-256 mismatch)"
@@ -45,15 +45,17 @@ fi
 
 DB="$(local_db_container)"
 
-# Schema public is recreated here as initdb leaves it (USAGE for PUBLIC, owner named by app.dump),
-# not by app.dump's own CREATE SCHEMA: pg_dump writes public's grants relative to that default,
-# so its entry would leave PUBLIC without USAGE. The dump's comment and grants then apply on top.
+# Schema public is created here, with the owner app.dump names and initdb's ACL (owner UC, PUBLIC
+# USAGE), instead of by app.dump's own CREATE SCHEMA entry, which is left out. pg_dump writes public's
+# grants as changes from that ACL, whatever pg_init_privs holds, so they only come out right on top
+# of it: the entry alone leaves PUBLIC without USAGE. The dump's comment and grant changes then apply.
 TOC="$(docker exec -i "$DB" pg_restore -l < "$DIR/app.dump")"
 PUBLIC_OWNER="$(printf '%s\n' "$TOC" \
   | awk 'NF == 7 && $4 == "SCHEMA" && $5 == "-" && $6 == "public" { n++; owner = $7 } END { if (n == 1) print owner }')"
 [[ "$PUBLIC_OWNER" =~ ^[a-z_][a-z0-9_]*$ ]] || die "app.dump does not hold exactly one entry for schema public"
 LIST="$(docker exec "$DB" mktemp)"
-trap 'docker exec "$DB" rm -f "$LIST"' EXIT
+# Cleanup never changes the exit status: a failure here must not make a committed restore look failed.
+trap 'docker exec "$DB" rm -f "$LIST" >/dev/null 2>&1 || echo "::warning::could not remove ${LIST} from ${DB}" >&2' EXIT
 printf '%s\n' "$TOC" \
   | awk '!(NF == 7 && $4 == "SCHEMA" && $5 == "-" && $6 == "public")' \
   | docker exec -i "$DB" sh -c 'cat > "$1"' sh "$LIST"

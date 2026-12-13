@@ -1361,42 +1361,57 @@ only):**
   own audit (Phase 12).
 - Storage objects (Phase 11 uploads) are not covered yet.
 
-**Update (2026-12-13, Phase 11, before PR 6b-2): the full restore brings back
-the structure too.** After the worker's full-restore test, the web suite found
-the `record_password_change` trigger (D68, PR 6b-1) gone and `public` without
-USAGE for PUBLIC. CI did not notice: the worker suite runs after the web suite,
-and the test compared data only.
+**Update (2026-12-13, Phase 11, before PR 6b-2, #138): the full restore brings
+back the structure too.** After the worker's full-restore test, the web suite
+found the `record_password_change` trigger (D68, PR 6b-1) gone and `public`
+without USAGE for PUBLIC. CI did not notice: the worker suite runs after the web
+suite, and the test compared data only.
 - Triggers on tables of other schemas whose function lives in `public`,
   `pgboss` or `ops` (today `record_password_change` on `auth.users`) go with
   their function when the restore drops the three schemas, and `app.dump` does
   not hold them. The backup writes them to `cross-schema.sql`
   (`pg_get_triggerdef` under an empty `search_path`, so every name is
-  schema-qualified) and the restore runs it after `app.dump`.
-- `pg_dump` writes `public`'s grants relative to the default initdb gives that
-  schema (USAGE for PUBLIC), so the dump's own `CREATE SCHEMA public` left
-  roles without a grant of their own, such as `email_enqueuer`, without USAGE.
-  The restore now creates `public` itself with that default and the owner
-  `app.dump` names, then restores `app.dump` from its table of contents minus
-  that one entry (`pg_restore -l`, then `-L`). The dump's comment and grants
-  apply on top.
+  schema-qualified; clones on partitions are left to their parent) and the
+  restore runs it after `app.dump`.
+- `pg_dump` writes `public`'s grants as changes from initdb's ACL for it
+  (owner UC, PUBLIC USAGE), whatever `pg_init_privs` holds. The dump's own
+  `CREATE SCHEMA public` gives an owner-only ACL, so those changes left PUBLIC
+  without USAGE, and with it roles that have no grant of their own, such as
+  `email_enqueuer`. The restore now creates `public` itself, with initdb's ACL
+  and the owner `app.dump` names, then restores `app.dump` from its table of
+  contents minus that one entry (`pg_restore -l`, then `-L`). The dump's
+  comment and grant changes apply on top, so a `REVOKE ... FROM PUBLIC` also
+  survives, two backups in a row.
 - `manifest.json` carries `"version": 2` and the SHA-256 of `cross-schema.sql`
-  as well (this replaces "both files" above). The restore refuses a backup
-  without version 2: restoring it would lose those triggers.
+  as well (this replaces "both files" above). The restore refuses any other
+  version: a version-1 backup has no `cross-schema.sql`, and restoring it would
+  lose those triggers.
 - The restore sends `BEGIN` first and `COMMIT` last, after every step that
   writes the SQL has finished. This replaces the `psql --single-transaction`
-  above, which committed whatever had arrived when such a step failed: with
-  the previous script, a `pg_restore` of `app.dump` that stopped at a statement
-  boundary committed the `DROP SCHEMA` (83 of the test's 87 tables gone). A
-  failure still leaves the database as it was.
-- Tests: the full restore also compares the structure of the whole database,
-  before and after (`pg_dump --schema-only` of every schema, plus the owner,
-  grants and comment of the three schemas). A restored CHECK regroups its ANDs,
-  so parentheses are ignored on CHECK lines. A `docker` stand-in on `PATH` that
-  fails the restore of `app.dump` checks that nothing changes, and a version-1
-  backup is refused. The three tests fail with the previous scripts.
+  above, which committed whatever had arrived when such a step failed at a
+  statement boundary: in the test below, run on the previous script, the
+  `DROP SCHEMA` was committed and 83 of the 87 tables it checks were gone
+  (#138). A failure still leaves the database as it was.
+- Tests, against the local stack:
+  - the full restore also compares the structure of the whole database before
+    and after: `pg_dump --schema-only` of every schema, plus the owner, grants
+    and comment of the three schemas. A restored CHECK flattens a boolean chain
+    nested in one of the same operator, so those parentheses, and no others,
+    are ignored;
+  - a `docker` stand-in on `PATH` makes the `pg_restore` of `app.dump` fail
+    after the `DROP SCHEMA`, which it confirms from inside the transaction, and
+    nothing changes;
+  - with USAGE revoked from PUBLIC, two backup-and-restore rounds in a row keep
+    the structure, grants included;
+  - a version-1 backup and a changed `cross-schema.sql` are refused.
 - Not captured: other objects outside the three schemas that depend on them
-  (views, policies, foreign keys). None exists today; if one appears, the
-  structure comparison fails the test.
+  (views, policies, foreign keys). Whatever a migration creates is in the
+  database the test backs up, so the structure comparison fails if one
+  appears.
+- The backup's SHA-256 values sit next to the files: they catch corruption,
+  not tampering. Whoever can write a backup can also make the restore run SQL
+  as `supabase_admin` through `app.dump`. Authenticity enters with the daily
+  backups off this machine (Phase 23).
 
 ---
 
