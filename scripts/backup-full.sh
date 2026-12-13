@@ -37,7 +37,8 @@ docker exec "$DB" pg_dump -U supabase_admin -d postgres -Fc --data-only \
 # with their function, and app.dump does not hold them: they belong to the other table.
 # search_path is empty so every name comes out schema-qualified; clones on partitions
 # (tgparentid) come back with their parent. Triggers are the only such dependents handled: if a
-# migration adds another kind (a view, a policy), backup.test.ts's structure comparison fails.
+# migration adds another kind outside the three schemas (a view, a policy on an auth table),
+# backup.test.ts's structure comparison fails.
 docker exec "$DB" psql -U supabase_admin -d postgres -X -q -At -v ON_ERROR_STOP=1 -c "
   SET search_path = '';
   SELECT pg_catalog.pg_get_triggerdef(t.oid) || ';'

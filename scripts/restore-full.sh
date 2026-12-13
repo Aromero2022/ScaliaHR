@@ -45,10 +45,11 @@ fi
 
 DB="$(local_db_container)"
 
-# Schema public is created here, with the owner app.dump names and initdb's ACL (owner UC, PUBLIC
-# USAGE), instead of by app.dump's own CREATE SCHEMA entry, which is left out. pg_dump writes public's
-# grants as changes from that ACL, whatever pg_init_privs holds, so they only come out right on top
-# of it: the entry alone leaves PUBLIC without USAGE. The dump's comment and grant changes then apply.
+# Schema public is created here, with the owner app.dump names and the ACL initdb gives it (its owner
+# UC, PUBLIC USAGE), instead of by app.dump's own CREATE SCHEMA entry, which is left out. pg_dump
+# writes public's grants as changes from that ACL, also once DROP SCHEMA has removed public's
+# pg_init_privs row, so they only come out right on top of it: the entry alone gives an owner-only
+# ACL and leaves PUBLIC without USAGE. The dump's comment and grant changes then apply.
 TOC="$(docker exec -i "$DB" pg_restore -l < "$DIR/app.dump")"
 PUBLIC_OWNER="$(printf '%s\n' "$TOC" \
   | awk 'NF == 7 && $4 == "SCHEMA" && $5 == "-" && $6 == "public" { n++; owner = $7 } END { if (n == 1) print owner }')"

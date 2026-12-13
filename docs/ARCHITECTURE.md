@@ -1361,20 +1361,21 @@ only):**
   own audit (Phase 12).
 - Storage objects (Phase 11 uploads) are not covered yet.
 
-**Update (2026-12-13, Phase 11, before PR 6b-2, #138): the full restore brings
-back the structure too.** After the worker's full-restore test, the web suite
-found the `record_password_change` trigger (D68, PR 6b-1) gone and `public`
-without USAGE for PUBLIC. CI did not notice: the worker suite runs after the web
-suite, and the test compared data only.
+**Update (2026-12-13, Phase 11, before PR 6b-2, PR #138): the full restore
+brings back the structure too.** In a local run of the web suite after the
+worker's full-restore test, the `record_password_change` trigger (D68, PR 6b-1)
+was gone and `public` had no USAGE for PUBLIC. CI did not notice: there the
+worker suite runs after the web suite, and the test compared data only.
 - Triggers on tables of other schemas whose function lives in `public`,
-  `pgboss` or `ops` (today `record_password_change` on `auth.users`) go with
+  `pgboss` or `ops` (such as `record_password_change` on `auth.users`) go with
   their function when the restore drops the three schemas, and `app.dump` does
   not hold them. The backup writes them to `cross-schema.sql`
   (`pg_get_triggerdef` under an empty `search_path`, so every name is
   schema-qualified; clones on partitions are left to their parent) and the
   restore runs it after `app.dump`.
-- `pg_dump` writes `public`'s grants as changes from initdb's ACL for it
-  (owner UC, PUBLIC USAGE), whatever `pg_init_privs` holds. The dump's own
+- `pg_dump` writes `public`'s grants as changes from the ACL initdb gives it
+  (its owner UC, PUBLIC USAGE), also once `DROP SCHEMA` has removed public's
+  `pg_init_privs` row. The dump's own
   `CREATE SCHEMA public` gives an owner-only ACL, so those changes left PUBLIC
   without USAGE, and with it roles that have no grant of their own, such as
   `email_enqueuer`. The restore now creates `public` itself, with initdb's ACL
@@ -1389,9 +1390,9 @@ suite, and the test compared data only.
 - The restore sends `BEGIN` first and `COMMIT` last, after every step that
   writes the SQL has finished. This replaces the `psql --single-transaction`
   above, which committed whatever had arrived when such a step failed at a
-  statement boundary: in the test below, run on the previous script, the
-  `DROP SCHEMA` was committed and 83 of the 87 tables it checks were gone
-  (#138). A failure still leaves the database as it was.
+  statement boundary: the stand-in test below, run on the previous script,
+  ended with the `DROP SCHEMA` committed and 83 of the 87 tables it checks gone
+  (evidence in PR #138). A failure still leaves the database as it was.
 - Tests, against the local stack:
   - the full restore also compares the structure of the whole database before
     and after: `pg_dump --schema-only` of every schema, plus the owner, grants

@@ -517,7 +517,7 @@ describe("full backup and in-place restore (D23)", () => {
     const dir = fullBackupDir();
     // A docker whose pg_restore of app.dump prints one statement and fails, after DROP SCHEMA,
     // TRUNCATE and the accounts went through: psql's input ends at a statement boundary, with no
-    // COMMIT. The statement reports, from inside the transaction, that public's tables are gone (a
+    // COMMIT. The statement reports, from inside the transaction, that public.tenants is gone (a
     // WARNING: the dumps' SQL sets client_min_messages to warning).
     // Every other call goes to the real docker.
     const realDocker = spawnSync("bash", ["-c", "command -v docker"], { encoding: "utf-8" }).stdout.trim();
