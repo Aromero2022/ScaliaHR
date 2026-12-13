@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Restores a full backup from scripts/backup-full.sh into the LOCAL Supabase
-# database, in place and in a single transaction: if any statement fails,
-# nothing changes (D23).
+# database, in place and in a single transaction: if any statement fails, or a
+# step that writes the SQL fails before the end, nothing changes (D23).
 #
 # Usage: scripts/restore-full.sh <backup-dir>
 #
-# Refuses when the dumps do not match their SHA-256, when the backup's schema
-# version is not the last migration of this checkout (check out the matching
-# commit first), or while the web and worker containers are running
-# (npm run local:down first).
+# Refuses a backup written before manifest version 2 (it lacks cross-schema.sql),
+# when its files do not match their SHA-256, when the backup's schema version is
+# not the last migration of this checkout (check out the matching commit first),
+# or while the web and worker containers are running (npm run local:down first).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -26,7 +26,10 @@ manifest_value() {
     "$(cd "$DIR" && pwd)/manifest.json" "$1"
 }
 [ "$(manifest_value format)" = "scaliahr.full-backup" ] || die "$DIR is not a ScaliaHR full backup"
-for file in app.dump platform.dump; do
+FORMAT_VERSION="$(node -e 'console.log(String(require(process.argv[1]).version ?? 1))' "$(cd "$DIR" && pwd)/manifest.json")"
+[ "$FORMAT_VERSION" = "2" ] \
+  || die "$DIR is a version-${FORMAT_VERSION} backup and this script restores version 2 only (a version-1 backup has no cross-schema.sql, so its restore would lose the triggers on auth tables). Take a new backup with scripts/backup-full.sh."
+for file in app.dump platform.dump cross-schema.sql; do
   expected="$(node -e 'const m = require(process.argv[1]); console.log(m.files[process.argv[2]] ?? "")' "$(cd "$DIR" && pwd)/manifest.json" "$file")"
   [ -f "$DIR/$file" ] && [ "$(sha256_of "$DIR/$file")" = "$expected" ] || die "$DIR/$file is missing or corrupted (SHA-256 mismatch)"
 done
@@ -41,8 +44,29 @@ if [ -n "$(docker ps --filter label=com.docker.compose.project=scaliahr --filter
 fi
 
 DB="$(local_db_container)"
+
+# Schema public is created here, with the owner app.dump names and the ACL initdb gives it (its owner
+# UC, PUBLIC USAGE), instead of by app.dump's own CREATE SCHEMA entry, which is left out. pg_dump
+# writes public's grants as changes from that ACL, also once DROP SCHEMA has removed public's
+# pg_init_privs row, so they only come out right on top of it: the entry alone gives an owner-only
+# ACL and leaves PUBLIC without USAGE. The dump's comment and grant changes then apply.
+TOC="$(docker exec -i "$DB" pg_restore -l < "$DIR/app.dump")"
+PUBLIC_OWNER="$(printf '%s\n' "$TOC" \
+  | awk 'NF == 7 && $4 == "SCHEMA" && $5 == "-" && $6 == "public" { n++; owner = $7 } END { if (n == 1) print owner }')"
+[[ "$PUBLIC_OWNER" =~ ^[a-z_][a-z0-9_]*$ ]] || die "app.dump does not hold exactly one entry for schema public"
+LIST="$(docker exec "$DB" mktemp)"
+# Cleanup never changes the exit status: a failure here must not make a committed restore look failed.
+trap 'docker exec "$DB" rm -f "$LIST" >/dev/null 2>&1 || echo "::warning::could not remove ${LIST} from ${DB}" >&2' EXIT
+printf '%s\n' "$TOC" \
+  | awk '!(NF == 7 && $4 == "SCHEMA" && $5 == "-" && $6 == "public")' \
+  | docker exec -i "$DB" sh -c 'cat > "$1"' sh "$LIST"
+
 echo "Restoring ${DIR} (schema ${BACKUP_VERSION}) into ${DB}..."
+# COMMIT goes last and only once every step above it has run: errexit stops this group at the first
+# failing step, psql reaches the end of its input inside the transaction and the server rolls it back.
+# psql --single-transaction would commit whatever arrived before the failure.
 {
+  echo "BEGIN;"
   echo "SET lock_timeout = '30s';"
   echo "DROP SCHEMA IF EXISTS public, pgboss, ops CASCADE;"
   # Cascades to sessions, tokens and the rest of auth; public is already gone.
@@ -50,8 +74,13 @@ echo "Restoring ${DIR} (schema ${BACKUP_VERSION}) into ${DB}..."
   echo "TRUNCATE supabase_migrations.schema_migrations;"
   # Accounts first: public's foreign keys to auth.users are recreated with app.dump.
   docker exec -i "$DB" pg_restore --data-only --disable-triggers -f - < "$DIR/platform.dump"
-  docker exec -i "$DB" pg_restore -f - < "$DIR/app.dump"
+  echo "CREATE SCHEMA public AUTHORIZATION \"${PUBLIC_OWNER}\";"
+  echo "GRANT USAGE ON SCHEMA public TO PUBLIC;"
+  docker exec -i "$DB" pg_restore -L "$LIST" -f - < "$DIR/app.dump"
+  # Triggers of auth tables that call functions of the three schemas: DROP SCHEMA took them.
+  cat "$DIR/cross-schema.sql"
   echo "NOTIFY pgrst, 'reload schema';"
-} | docker exec -i "$DB" psql -U supabase_admin -d postgres -X -q -v ON_ERROR_STOP=1 --single-transaction
+  echo "COMMIT;"
+} | docker exec -i "$DB" psql -U supabase_admin -d postgres -X -q -v ON_ERROR_STOP=1
 
 echo "Full restore complete. Start the stack again with npm run local:up."

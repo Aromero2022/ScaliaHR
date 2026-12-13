@@ -77,6 +77,7 @@ Crea `.backups/full-<fecha UTC>/` con:
 
 - `app.dump`: esquemas `public`, `pgboss` y `ops`, con estructura, datos y permisos.
 - `platform.dump`: cuentas (`auth.users`, identidades, factores MFA, códigos de recuperación, passkeys) e historial de migraciones.
+- `cross-schema.sql`: triggers de tablas de otros esquemas que llaman a una función de `public`, `pgboss` u `ops`, como `record_password_change` en `auth.users`.
 - `manifest.json`: versión de esquema, fecha y SHA-256 de cada archivo.
 
 Las sesiones no se respaldan: tras una restauración todos inician sesión de nuevo.
@@ -109,6 +110,7 @@ npm run local:up
 
 El script se niega a continuar si:
 
+- el respaldo no es de la versión 2 de `manifest.json` (no trae `cross-schema.sql`): toma uno nuevo con `npm run backup:full`;
 - algún archivo no coincide con su SHA-256;
 - la versión de esquema del respaldo no es la última migración del checkout;
 - `web` o `worker` siguen corriendo.

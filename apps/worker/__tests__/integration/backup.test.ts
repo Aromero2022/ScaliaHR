@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
@@ -147,6 +147,118 @@ async function databaseSnapshot(): Promise<Record<string, string>> {
     snapshot[name] = rows[0].s;
   }
   return snapshot;
+}
+
+/** Why a child process failed, for the error message: its status, signal, spawn error and stderr. */
+function failure(what: string, result: ReturnType<typeof spawnSync>): Error {
+  return new Error(
+    `${what} failed (status ${result.status}, signal ${result.signal}): ${result.error?.message ?? ""} ${result.stderr ?? ""}`,
+  );
+}
+
+let dbContainer: string | undefined;
+/** The local Supabase database container, found once (it runs supabase status). */
+function localDbContainer(): string {
+  if (dbContainer) return dbContainer;
+  const result = spawnSync("bash", ["-c", "source scripts/lib/local-db-container.sh && local_db_container"], {
+    cwd: REPO,
+    encoding: "utf-8",
+  });
+  if (result.status !== 0 || !result.stdout.trim()) throw failure("local_db_container", result);
+  dbContainer = result.stdout.trim();
+  return dbContainer;
+}
+
+type Group = Array<string | Group>;
+
+/**
+ * Restoring a CHECK flattens a boolean chain nested in a chain of the same operator: (((a) AND (b))
+ * AND (c)) comes back as ((a) AND (b) AND (c)). This removes those parentheses and no others, so a
+ * regrouping that changes the meaning, such as ((a) OR (b)) AND (c), still shows. Quoted strings are
+ * skipped.
+ */
+function flattenBooleanChains(line: string): string {
+  let i = 0;
+  const read = (): Group => {
+    const parts: Group = [];
+    let run = "";
+    while (i < line.length) {
+      const c = line[i++]!;
+      if (c === "'") {
+        const end = line.indexOf("'", i);
+        const stop = end === -1 ? line.length : end + 1;
+        run += c + line.slice(i, stop);
+        i = stop;
+      } else if (c === "(") {
+        if (run) parts.push(run);
+        run = "";
+        parts.push(read());
+      } else if (c === ")") {
+        break;
+      } else {
+        run += c;
+      }
+    }
+    if (run) parts.push(run);
+    return parts;
+  };
+  // A chain is group, operator, group, ... with one operator, AND or OR, throughout.
+  const chainOperator = (g: Group): string | null => {
+    const op = g[1];
+    if (g.length < 3 || g.length % 2 === 0 || (op !== " AND " && op !== " OR ")) return null;
+    return g.every((p, k) => (k % 2 === 0 ? typeof p !== "string" : p === op)) ? op : null;
+  };
+  const flatten = (g: Group): Group => {
+    const parts = g.map((p) => (typeof p === "string" ? p : flatten(p)));
+    const op = chainOperator(parts);
+    return op ? parts.flatMap((p) => (typeof p !== "string" && chainOperator(p) === op ? p : [p])) : parts;
+  };
+  const print = (g: Group): string => g.map((p) => (typeof p === "string" ? p : `(${print(p)})`)).join("");
+  return print(flatten(read()));
+}
+
+/**
+ * The structure of the whole database, every schema: pg_dump --schema-only, plus the owner, grants
+ * and comment of the three restored schemas, which pg_dump leaves out where they equal the default.
+ */
+async function schemaSnapshot(): Promise<string> {
+  const dump = spawnSync(
+    "docker",
+    ["exec", localDbContainer(), "pg_dump", "-U", "supabase_admin", "-d", "postgres", "--schema-only"],
+    { encoding: "utf-8", maxBuffer: 256 * 1024 * 1024 },
+  );
+  if (dump.status !== 0) throw failure("pg_dump --schema-only", dump);
+  const structure = dump.stdout
+    .split("\n")
+    // pg_dump puts a new random key on these psql guards each run.
+    .filter((line) => !/^\\(un)?restrict /.test(line))
+    .map((line) => (/CONSTRAINT \S+ CHECK /.test(line) ? flattenBooleanChains(line) : line))
+    .join("\n");
+  const { rows } = await admin.query(
+    `SELECT nspname, nspowner::regrole::text AS owner, coalesce(nspacl, acldefault('n', nspowner))::text AS acl,
+            obj_description(oid, 'pg_namespace') AS comment
+       FROM pg_namespace WHERE nspname IN ('public', 'pgboss', 'ops') ORDER BY 1`,
+  );
+  return `${structure}\n${JSON.stringify(rows)}`;
+}
+
+/** The full backup the first full-restore test writes; the tests after it reuse it. */
+function fullBackupDir(): string {
+  const dir = readdirSync(scratch).find((d) => d.startsWith("full-"));
+  if (!dir) throw new Error("No full backup in the scratch directory: the full-restore test did not write one.");
+  return path.join(scratch, dir);
+}
+
+/** A copy of a full backup, so a test can break it without touching the original. */
+function copyBackup(dir: string, name: string): string {
+  const copy = path.join(scratch, name);
+  cpSync(dir, copy, { recursive: true });
+  return copy;
+}
+
+interface Manifest {
+  version?: number;
+  files: Record<string, string>;
 }
 
 /** The same, without pgboss: a running worker keeps updating its own bookkeeping. */
@@ -378,10 +490,11 @@ describe("full backup and in-place restore (D23)", () => {
     await boss.stop({ graceful: true, timeout: 5_000 });
     await sender.stop({ graceful: false });
     const before = await databaseSnapshot();
+    const structureBefore = await schemaSnapshot();
 
     const backup = script("backup-full.sh", scratch);
     expect(backup.status, backup.output).toBe(0);
-    const dir = path.join(scratch, readdirSync(scratch).find((d) => d.startsWith("full-"))!);
+    const dir = fullBackupDir();
 
     // Disaster: every tenant gone, an account gone, history rewritten, a stray table.
     await admin.query("DELETE FROM public.tenants");
@@ -395,10 +508,102 @@ describe("full backup and in-place restore (D23)", () => {
     expect(await databaseSnapshot()).toEqual(before);
     const { rows } = await admin.query("SELECT to_regclass('public.d23_stray') IS NULL AS gone");
     expect(rows[0].gone).toBe(true);
+    // Structure too, in every schema: DROP SCHEMA ... CASCADE also takes the triggers on auth tables
+    // whose function lives in public, and app.dump alone leaves public without USAGE for PUBLIC.
+    expect(await schemaSnapshot()).toEqual(structureBefore);
   }, 300_000);
 
+  it("leaves the database as it was when the pg_restore of app.dump fails after the DROP", async () => {
+    const dir = fullBackupDir();
+    // A docker whose pg_restore of app.dump prints one statement and fails, after DROP SCHEMA,
+    // TRUNCATE and the accounts went through: psql's input ends at a statement boundary, with no
+    // COMMIT. The statement reports, from inside the transaction, that public.tenants is gone (a
+    // WARNING: the dumps' SQL sets client_min_messages to warning).
+    // Every other call goes to the real docker.
+    const realDocker = spawnSync("bash", ["-c", "command -v docker"], { encoding: "utf-8" }).stdout.trim();
+    expect(realDocker).not.toBe("");
+    const shim = path.join(scratch, "failing-docker");
+    mkdirSync(shim);
+    writeFileSync(
+      path.join(shim, "docker"),
+      [
+        "#!/usr/bin/env bash",
+        'if [[ " $* " == *" pg_restore "* && " $* " != *" -l "* && " $* " != *" --data-only "* ]]; then',
+        "  cat <<'SQL'",
+        "DO $$ BEGIN RAISE WARNING 'd23 stand-in: tenants present=%', to_regclass('public.tenants') IS NOT NULL; END $$;",
+        "SQL",
+        '  echo "pg_restore: error: simulated failure" >&2',
+        "  exit 1",
+        "fi",
+        `exec ${JSON.stringify(realDocker)} "$@"`,
+        "",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    const before = await databaseSnapshot();
+    const structureBefore = await schemaSnapshot();
+
+    const result = spawnSync("bash", ["scripts/restore-full.sh", dir], {
+      cwd: REPO,
+      encoding: "utf-8",
+      env: { ...process.env, PATH: `${shim}:${process.env.PATH}` },
+    });
+    const output = `${result.stdout}\n${result.stderr}`;
+    expect(result.status, output).not.toBe(0);
+    expect(output).toContain("simulated failure");
+    expect(output).toContain("d23 stand-in: tenants present=f");
+    expect(await databaseSnapshot()).toEqual(before);
+    expect(await schemaSnapshot()).toEqual(structureBefore);
+  }, 300_000);
+
+  it("refuses a backup written before manifest version 2, changing nothing", async () => {
+    const dir = copyBackup(fullBackupDir(), "version-1");
+    const manifestPath = path.join(dir, "manifest.json");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf-8")) as Manifest;
+    delete manifest.version;
+    delete manifest.files["cross-schema.sql"];
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    rmSync(path.join(dir, "cross-schema.sql"));
+    const before = await databaseSnapshot();
+    const restore = script("restore-full.sh", dir);
+    expect(restore.status).not.toBe(0);
+    expect(restore.output).toContain("version-1 backup");
+    expect(await databaseSnapshot()).toEqual(before);
+  }, 120_000);
+
+  it("keeps public's grants two backups in a row when PUBLIC had no USAGE", async () => {
+    // pg_dump writes public's grants as changes from initdb's ACL, which the restore recreates: a
+    // REVOKE from PUBLIC must survive a restore, and a backup of that restored database.
+    await admin.query("REVOKE USAGE ON SCHEMA public FROM PUBLIC");
+    try {
+      const structureBefore = await schemaSnapshot();
+      expect(structureBefore).toContain("REVOKE USAGE ON SCHEMA public FROM PUBLIC;");
+      for (const generation of [1, 2]) {
+        const root = path.join(scratch, `generation-${generation}`);
+        const backup = script("backup-full.sh", root);
+        expect(backup.status, backup.output).toBe(0);
+        const restore = script("restore-full.sh", path.join(root, readdirSync(root)[0]!));
+        expect(restore.status, restore.output).toBe(0);
+        expect(await schemaSnapshot()).toEqual(structureBefore);
+      }
+    } finally {
+      await admin.query("GRANT USAGE ON SCHEMA public TO PUBLIC");
+    }
+  }, 300_000);
+
+  it("refuses a cross-schema.sql that does not match its checksum, changing nothing", async () => {
+    // The file runs as SQL with the restore's privileges: a change to it must stop the restore.
+    const dir = copyBackup(fullBackupDir(), "tampered-cross-schema");
+    writeFileSync(path.join(dir, "cross-schema.sql"), "DROP TABLE public.tenants CASCADE;\n", { flag: "a" });
+    const before = await databaseSnapshot();
+    const restore = script("restore-full.sh", dir);
+    expect(restore.status).not.toBe(0);
+    expect(restore.output).toContain("cross-schema.sql is missing or corrupted (SHA-256 mismatch)");
+    expect(await databaseSnapshot()).toEqual(before);
+  }, 120_000);
+
   it("refuses a backup whose dump does not match its checksum, changing nothing", async () => {
-    const dir = path.join(scratch, readdirSync(scratch).find((d) => d.startsWith("full-"))!);
+    const dir = fullBackupDir();
     const before = await databaseSnapshot();
     writeFileSync(path.join(dir, "platform.dump"), "corrupted");
     const restore = script("restore-full.sh", dir);
