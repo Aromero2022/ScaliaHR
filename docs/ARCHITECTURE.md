@@ -1361,6 +1361,43 @@ only):**
   own audit (Phase 12).
 - Storage objects (Phase 11 uploads) are not covered yet.
 
+**Update (2026-12-13, Phase 11, before PR 6b-2): the full restore brings back
+the structure too.** After the worker's full-restore test, the web suite found
+the `record_password_change` trigger (D68, PR 6b-1) gone and `public` without
+USAGE for PUBLIC. CI did not notice: the worker suite runs after the web suite,
+and the test compared data only.
+- Triggers on tables of other schemas whose function lives in `public`,
+  `pgboss` or `ops` (today `record_password_change` on `auth.users`) go with
+  their function when the restore drops the three schemas, and `app.dump` does
+  not hold them. The backup writes them to `cross-schema.sql`
+  (`pg_get_triggerdef` under an empty `search_path`, so every name is
+  schema-qualified) and the restore runs it after `app.dump`.
+- `pg_dump` writes `public`'s grants relative to the default initdb gives that
+  schema (USAGE for PUBLIC), so the dump's own `CREATE SCHEMA public` left
+  roles without a grant of their own, such as `email_enqueuer`, without USAGE.
+  The restore now creates `public` itself with that default and the owner
+  `app.dump` names, then restores `app.dump` from its table of contents minus
+  that one entry (`pg_restore -l`, then `-L`). The dump's comment and grants
+  apply on top.
+- `manifest.json` carries `"version": 2` and the SHA-256 of `cross-schema.sql`
+  as well (this replaces "both files" above). The restore refuses a backup
+  without version 2: restoring it would lose those triggers.
+- The restore sends `BEGIN` first and `COMMIT` last, after every step that
+  writes the SQL has finished. This replaces the `psql --single-transaction`
+  above, which committed whatever had arrived when such a step failed: with
+  the previous script, a `pg_restore` of `app.dump` that stopped at a statement
+  boundary committed the `DROP SCHEMA` (83 of the test's 87 tables gone). A
+  failure still leaves the database as it was.
+- Tests: the full restore also compares the structure of the whole database,
+  before and after (`pg_dump --schema-only` of every schema, plus the owner,
+  grants and comment of the three schemas). A restored CHECK regroups its ANDs,
+  so parentheses are ignored on CHECK lines. A `docker` stand-in on `PATH` that
+  fails the restore of `app.dump` checks that nothing changes, and a version-1
+  backup is refused. The three tests fail with the previous scripts.
+- Not captured: other objects outside the three schemas that depend on them
+  (views, policies, foreign keys). None exists today; if one appears, the
+  structure comparison fails the test.
+
 ---
 
 ## D24 — Local Rollback and Runbook
