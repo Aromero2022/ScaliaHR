@@ -29,7 +29,7 @@ export const PASADA_EMAIL_DOMAIN = "pasada.scaliahr.test";
 const E2E_EMAIL_DOMAIN = "e2e.scaliahr.test";
 export const DEMO_TENANT = "a0000000-0000-0000-0000-000000000001";
 const employee = (n) => `e0000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
-const SUPABASE_CLI_VERSION = "2.122.1";
+const SUPABASE_CLI_VERSION = "3.6.0";
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 /** Who signs in: people of the demo tenant (supabase/seed.sql), the same the e2e uses. */

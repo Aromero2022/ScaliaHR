@@ -452,5 +452,8 @@ describe("the zones the screen offers (D68, PR 6a)", () => {
     } finally {
       await db.query("ROLLBACK");
     }
-  });
+    // About 1,250 guard calls (418 zones, three checks each), and each one reads the whole tz database:
+    // pg_timezone_names is a function scan, built in full even when EXISTS stops at the first match. In CI
+    // the test can pass the suite's 30-second default, hence its own 120 seconds.
+  }, 120_000);
 });

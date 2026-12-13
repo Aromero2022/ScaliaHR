@@ -17,7 +17,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 ARTIFACTS="$REPO_ROOT/apps/web/e2e-artifacts"
 
-SUPABASE_CLI_VERSION="2.122.1"
+SUPABASE_CLI_VERSION="3.6.0"
 supabase_cli() {
   if command -v supabase >/dev/null 2>&1; then
     supabase "$@"

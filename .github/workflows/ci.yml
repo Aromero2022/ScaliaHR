@@ -18,7 +18,7 @@ permissions:
 env:
   # One place for the Supabase CLI version and the services CI leaves out:
   # together they decide which images the cache holds (D26).
-  SUPABASE_CLI_VERSION: 2.122.1
+  SUPABASE_CLI_VERSION: 3.6.0
   SUPABASE_EXCLUDE: realtime,storage-api,imgproxy,edge-runtime,logflare,vector,supavisor,studio
 
 jobs:

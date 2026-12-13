@@ -24,7 +24,7 @@ cd "$REPO_ROOT"
 # shellcheck source=scripts/lib/local-db-guard.sh
 source scripts/lib/local-db-guard.sh
 
-SUPABASE_CLI_VERSION="2.122.1"
+SUPABASE_CLI_VERSION="3.6.0"
 OUT="load/.out"
 # The Supabase CLI names a local stack after its folder (supabase/config.toml
 # has no project_id), so main's worktree gets the checkout's folder name: the

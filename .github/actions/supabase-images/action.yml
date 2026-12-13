@@ -2,9 +2,12 @@ name: Supabase images
 description: >
   Keeps the Supabase local images in the Actions cache (D26), so CI does not
   pull them from public.ecr.aws on every run: its anonymous rate limit
-  ("toomanyrequests") broke a run of PR #50. mode=restore loads them before
-  `supabase start`; mode=save, at the end of the job, stores every Supabase
-  image the job pulled.
+  ("toomanyrequests") broke a run of PR #50. The CLI can also get images
+  from ghcr.io (3.6.0 did for gotrue behind a proxy), so both registries are
+  kept.
+  mode=restore loads them before `supabase start`; mode=save, at the end of
+  the job and only on a cache miss, stores every Supabase image the job
+  pulled.
   The images are pinned by the Supabase CLI version, which is part of the key.
 inputs:
   mode:
@@ -31,7 +34,8 @@ runs:
       shell: bash
       env:
         EXCLUDED: ${{ inputs.services-excluded }}
-      # One cache per job: each job pulls a different set (db diff adds edge-runtime).
+      # One cache per job: each job pulls a different set (the reset job's db diff
+      # pulls images that supabase start leaves out).
       run: echo "value=supabase-images-${{ runner.os }}-${{ github.job }}-cli-${{ inputs.cli-version }}-$(printf '%s' "$EXCLUDED" | sha256sum | cut -c1-12)" >> "$GITHUB_OUTPUT"
 
     - id: restore
@@ -48,7 +52,7 @@ runs:
     - if: inputs.mode == 'save' && inputs.cache-hit != 'true'
       shell: bash
       run: |
-        images="$(docker images --format '{{.Repository}}:{{.Tag}}' | grep '^public\.ecr\.aws/supabase/' | sort)"
+        images="$(docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^(public\.ecr\.aws|ghcr\.io)/supabase/' | sort)"
         echo "Caching:"; printf '  %s\n' $images
         docker save $images -o "$RUNNER_TEMP/supabase-images.tar"
 

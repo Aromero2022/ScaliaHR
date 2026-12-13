@@ -18,6 +18,6 @@ if [ "${1:-}" = "--all" ]; then
   if command -v supabase >/dev/null 2>&1; then
     supabase stop
   else
-    npx --yes supabase@2.122.1 stop
+    npx --yes supabase@3.6.0 stop
   fi
 fi

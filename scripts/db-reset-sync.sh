@@ -22,11 +22,17 @@ DROP SCHEMA IF EXISTS pgboss CASCADE;
 DROP SCHEMA IF EXISTS ops CASCADE;
 DROP SCHEMA IF EXISTS rbp_refresh CASCADE;
 DROP SCHEMA public CASCADE;
-CREATE SCHEMA public;
+-- The schema as Supabase's Postgres image creates it (PostgreSQL 15 and later):
+-- owned by pg_database_owner, USAGE for PUBLIC, its standard comment. The
+-- database owner (postgres) creates objects through that role. Step 5's
+-- `supabase db diff` compares the schema's owner, privileges and comment with
+-- the migrations applied to a fresh database, so any difference here stops
+-- the sync.
+CREATE SCHEMA public AUTHORIZATION pg_database_owner;
+COMMENT ON SCHEMA public IS 'standard public schema';
 -- Schema-level privileges (matches Supabase defaults)
-GRANT USAGE  ON SCHEMA public TO postgres, anon, authenticated, service_role;
-GRANT CREATE ON SCHEMA public TO postgres, service_role;
-GRANT ALL    ON SCHEMA public TO postgres, service_role;
+GRANT USAGE ON SCHEMA public TO PUBLIC;
+GRANT USAGE ON SCHEMA public TO postgres, anon, authenticated, service_role;
 -- Existing objects: ALL to every API role
 GRANT ALL ON ALL TABLES    IN SCHEMA public TO postgres, anon, authenticated, service_role;
 GRANT ALL ON ALL FUNCTIONS IN SCHEMA public TO postgres, anon, authenticated, service_role;
@@ -52,7 +58,9 @@ echo "Verified: schema_migrations is empty."
 
 echo ""
 echo "=== Step 2: Reset public schema ==="
-psql "$DB_URL" <<< "$RESET_PUBLIC_SQL"
+# One transaction that stops at the first error: a failed statement leaves the
+# database as it was, never half reset.
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -1 <<< "$RESET_PUBLIC_SQL"
 echo "Public schema reset with grants applied."
 
 echo ""
