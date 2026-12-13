@@ -16468,24 +16468,33 @@ included.
     With no slug the tenant is the verified session's account, through
     `session_account_tenant()` (`users.auth_uid`); with a slug, the
     tenant of the request's host or company code (for PR 6d, which has no
-    session). It never takes a tenant from a form. It always answers
-    exactly one row, `(min_length, require_symbol)`: a null, unknown,
-    suspended or inactive tenant, or an account with none, gets the
-    platform's floor (decision 7: 8, no symbol), so the answer says
-    nothing about whether a tenant exists. It never reads the old key
+    session); a slug decides even with a session, and the app passes none
+    (`lib/auth/login-policy.ts`). It never takes a tenant from a form. It
+    always answers exactly one row, `(min_length, require_symbol)`: an
+    unknown slug, a suspended tenant, or a session with no active account
+    gets the platform's floor (decision 7: 8, no symbol), so the answer
+    says nothing about whether a tenant exists. The policy comes from
+    `tenant_login_policies` alone, never from the old key
     `security.password_policy`. The maximum age is the hook's alone.
   - `account_require_password_change(p_reason)`: decision 8. It marks only
-    the session's own account and accepts only `'policy'`.
+    the session's own account and accepts only `'policy'`. It answers true
+    when the account is marked afterwards (also when it already was, with
+    its reason kept) and false when the session has no active account.
   - `account_password_change_recorded()`: records the change and clears
     the required change, whatever its reason. It is the only function
     that clears it; the trigger of 6b-1 records the instant and never
-    clears. A static test pins its only caller (`lib/auth/password-change.ts`).
+    clears. A static test pins its only caller (`lib/auth/password-change.ts`),
+    which takes its answer false (no active account, nothing written) as a
+    change not recorded.
   - `request_password_change_all()`: «Pedir cambio de contraseña a
     todos», ready for 6b-3. It needs `admin.manage_login_policy` (edit),
     an AAL2 session and the tenant in the claims, so it refuses every
     caller until 6b-3 adds the key. It marks every active account of the
     caller's tenant except the caller's own (`'requested'`) and answers
-    how many. Nothing in `src` calls it yet (a static test).
+    how many it marked now (one already marked keeps its reason and is not
+    counted). For a suspended tenant, read live, it marks nothing and
+    answers 0. It takes its row locks in the order of the accounts' ids.
+    Nothing in `src` calls it yet (a static test).
   - No writer overwrites a pending reason with another (`ON CONFLICT …
     WHERE NOT must_change_password`): rule 2 needs `'reset'` to stay while
     its change is pending. No writer writes `'expired'`: the hook works
@@ -16500,9 +16509,13 @@ included.
     default (`password_max_age_days` NULL). No password history (decision
     9: Phase 23).
   - While the claim is true the token has no `tenant_id` and `app_role`
-    is `employee`, as for a suspended tenant: RLS shows it nothing,
-    through the app or the Data API (`aal1-data-api.test.ts` sweeps every
-    table of `public`).
+    is `employee`, as for a suspended tenant (the hook writes `tenant_id`
+    as `''`, which `requesting_tenant_id()` reads as NULL): RLS shows it
+    nothing, through the app or the Data API. `aal1-data-api.test.ts`
+    sweeps every table of `public` with such a token, for reads and for
+    the updates `authenticated` may make, with the reasons `policy` and
+    `requested` and with an expired password; the functions it may call
+    are below.
   - A token with no tenant gets the claim false: nothing to withhold.
   - The hook's EXECUTE is unchanged (`supabase_auth_admin` only).
 - **The route of the required change** (`/password-change`, outside
@@ -16542,7 +16555,13 @@ included.
      `PASSWORD_CHANGED` `{required, others_signed_out}`.
   6. `refreshSession()`, so the token drops the claim, and a full load of
      the next page (`fullNavigate`, with its notice). If the renewal
-     fails, the session ends here and the person signs in again.
+     fails, the session ends here: the form gives way to a message that
+     takes the focus, with a link to the login, and no notice is left for
+     a later page.
+  Once Auth took the password nothing is undone or thrown: a failure to
+  end the other sessions is logged, a change not recorded says so, and
+  an answer that does not arrive says the password may have changed. The
+  answer «Tu sesión terminó» links to the login too.
   Any other failure goes through `safeError()` with the request id. The
   person's own rule stands for `can()`: `profile/password/page.tsx` is on
   the authz test's allowlist.
@@ -16553,8 +16572,9 @@ included.
   `PASSWORD_CHANGE_REQUIRED` `{reason: 'policy'}` in one transaction,
   then `refreshSession()` and a full load of `/password-change`. If the
   policy cannot be read, the floor alone is checked and the failure is
-  logged. If the mark or the renewal fails, the session ends there (fail
-  closed). A second sign-in with the change pending marks nothing again.
+  logged. If the mark or the renewal fails, or the session's claims cannot
+  be read right after the sign-in, the session ends there (fail closed).
+  A second sign-in with the change pending marks nothing again.
 - **Adjustment b.** Nothing of 6b-2 ends a session, except «Cambiar
   contraseña», which ends the person's other sessions as item 4 says. An
   open session gets the claim at its next token (within the 900 s of
@@ -16570,7 +16590,23 @@ included.
   out and puts it back (the form's jsdom test and the virtual reader in
   `password-change.spec.ts`). The virtual reader gives a password field
   no role (HTML-AAM), so its transcript reads the field by name and
-  description.
+  description. It also reads a password field's value, which a screen
+  reader does not: the e2e's reader says «protegido» in its place (as
+  NVDA), and no password reaches a transcript or an artifact (the run's
+  secret scan holds it).
+- **The skip link.** `/password-change` has «Saltar al contenido» first,
+  as the protected shell, past the header's «Cerrar sesión».
+- **The functions a token without a tenant may call**
+  (`20261224000300`). RLS stops a pending change's token at every table,
+  but a SECURITY DEFINER function runs past RLS and has to take the
+  tenant from the token itself. Three did not: `effective_record_at`
+  checked neither the tenant nor the caller (the Known Risk «Effective
+  Records Readable Across Tenants» below: nobody executes it any more),
+  and `export_user_data` and `set_manager_assessment` found the caller by
+  `auth_uid` alone (now only in the token's tenant). The test pins the
+  18 such functions `authenticated` may execute, checks that none finds
+  the caller by `auth_uid` without `requesting_tenant_id()`, and calls
+  these with a pending change's token and the MFA step's.
 
 **Choices made with the recommended option** (the user's standing
 instruction of 2026-12-13; each is listed in the pull request):
@@ -16601,18 +16637,25 @@ instruction of 2026-12-13; each is listed in the pull request):
   others signed out, its audit and state; a wrong current password; the
   rule codes without the policy's numbers; the limiter's sixth attempt;
   AAL2 with a factor; the required change; decision 8 and its second
-  sign-in; adjustment b.
+  sign-in; adjustment b; the MFA step's token refused before Auth; and a
+  read and a write Server Action (`listMyPending`,
+  `saveMyNotificationPreferences`) refused with a pending change and
+  working after it.
 - Unit and static: the policy and its floor, the middleware's redirect,
-  the claims, the form (jsdom), the messages, and the callers of each
+  the claims, the form (jsdom), the messages, the steps after Auth took
+  the password (`password-change-after-auth.test.ts`, mocked: a change
+  not recorded, a session not renewed, both), and the callers of each
   function (`password-paths.test.ts`).
 - e2e (`password-change.spec.ts`, its own account `cambioContrasena`,
-  Alejandro Méndez, e18, no other suite's): the tenant's minimum goes
+  e18, no other suite's): the tenant's minimum goes
   above the run's password, the sign-in lands on `/password-change`, every
   page answers 307 there, a password the floor rejects is refused under
   its field, and a valid one lands on the dashboard; then «Cambiar
   contraseña» with the keyboard from «Mi perfil», a wrong current password
   and the change, after which the person's other session (opened on the
-  local Auth, as another device) cannot renew; axe in both themes; the
+  local Auth, as another device) cannot renew (400
+  `refresh_token_not_found`); the skip link on both pages; axe in both
+  themes; the
   virtual screen reader (`scripts/a11y/transcripts/cambiar-contrasena.txt`).
   `scripts/e2e-accounts.mjs` puts the minimum back and clears the e2e's
   security states after any run.
@@ -16628,6 +16671,39 @@ instruction of 2026-12-13; each is listed in the pull request):
   writers of a password; they will use `lib/auth/password-policy.ts`.
 - The same flag in staging and production: `require_current_password`
   joins the Phase 23 checklist.
+
+## Known Risk — Effective Records Readable Across Tenants
+
+**Status:** resolved by Phase 11 PR 6b-2 (2026-12-13; D68,
+«Implementation (Phase 11 PR 6b-2)», «The functions a token without a
+tenant may call»). The text below is the finding as it was registered.
+
+**Severity: critical.** **Found:** 2026-12-13, in the review of PR 6b-2,
+while checking which SECURITY DEFINER functions a token with an empty
+`tenant_id` may call. **Checked against the local database,** as
+`authenticated`, with a random `sub` and another tenant's `tenant_id`:
+a direct read of `ec_compensation` answered no rows, and
+`effective_record_at('ec_compensation', <a person's id>, current_date)`
+answered that person's record.
+
+**Where.** `public.effective_record_at(text, uuid, date)`
+(`20261023050100_ec_effective_dated.sql`, redefined in
+`20261024010000_s1_security_hardening.sql`) is SECURITY DEFINER, so it
+reads past RLS, and checks neither the caller's tenant nor the caller:
+any session of any tenant read a person's job, pay or personal record by
+the person's id. `authenticated` and `prisma_app` held EXECUTE since
+`20261023050100`. Nothing in the app calls it (the pages read through
+RLS).
+
+**Fix.** `20261224000300_d68_definer_functions_token_tenant.sql` revokes
+EXECUTE from PUBLIC, `anon`, `authenticated` and `prisma_app`; its owner
+keeps it. `aal1-data-api.test.ts` pins the list of SECURITY DEFINER
+functions `authenticated` may execute (it is not among them, and a call
+answers 42501) and checks that none finds the caller by `auth_uid`
+without `requesting_tenant_id()`. The same review found two functions
+that did (`export_user_data`, `set_manager_assessment`): a token without
+a tenant could export its own record or write a report's assessment.
+They now find the caller only in the token's tenant.
 
 ## Known Risk — `users` and the Foundation Catalogs Writable by Any Member of the Tenant
 
