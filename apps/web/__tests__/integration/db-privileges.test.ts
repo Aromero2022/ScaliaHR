@@ -146,6 +146,33 @@ describe("rate_limits (D25, D28)", () => {
   });
 });
 
+describe("the public schema (D25)", () => {
+  // As Supabase's Postgres image creates it. scripts/db-reset-sync.sh (Step 2)
+  // recreates it the same way, and its drift check compares the result with a
+  // fresh reset, owner, privileges and comment included.
+  it("is owned by pg_database_owner, PUBLIC may only use it and no app role may create objects in it", async () => {
+    const { rows: schema } = await db.query<{ owner: string; comment: string | null; public_privileges: string[] }>(
+      `SELECT n.nspowner::regrole::text AS owner,
+              obj_description(n.oid, 'pg_namespace') AS comment,
+              ARRAY(SELECT a.privilege_type FROM aclexplode(n.nspacl) a WHERE a.grantee = 0 ORDER BY 1) AS public_privileges
+         FROM pg_namespace n WHERE n.nspname = 'public'`,
+    );
+    expect(schema).toEqual([{ owner: "pg_database_owner", comment: "standard public schema", public_privileges: ["USAGE"] }]);
+
+    const roles = [...APP_ROLES, "service_role", "supabase_auth_admin"];
+    const { rows } = await db.query<{ role: string; can_use: boolean; can_create: boolean }>(
+      `SELECT r.rolname AS role,
+              has_schema_privilege(r.oid, 'public', 'USAGE') AS can_use,
+              has_schema_privilege(r.oid, 'public', 'CREATE') AS can_create
+         FROM pg_roles r WHERE r.rolname = ANY($1::text[]) ORDER BY 1`,
+      [roles],
+    );
+    expect(rows.map((r) => r.role)).toEqual([...roles].sort());
+    expect(rows.filter((r) => r.can_create)).toEqual([]);
+    expect(rows.filter((r) => !r.can_use)).toEqual([]);
+  });
+});
+
 describe("Supabase advisors (D25)", () => {
   it("report no security or performance finding on the local database", () => {
     const run = spawnSync("node", ["scripts/check-advisors.mjs"], { cwd: REPO, encoding: "utf-8" });

@@ -1459,9 +1459,9 @@ GitHub Actions (Principle 8).
 - `SUPABASE_CLI_VERSION` and `SUPABASE_EXCLUDE` are set once at the top of
   `ci.yml`. `local-up.sh` reads `SUPABASE_EXCLUDE` when set; CI also leaves
   Studio out, and developers keep it.
-- Since CLI 3.6.0 (2026-12-13) some images, GoTrue among them, come from
-  `ghcr.io/supabase/`, and `save` keeps those too («Known Risk — Supabase CLI
-  Version Pinned in CI»).
+- Since the move to CLI 3.6.0 on 2026-12-13, some images, GoTrue among
+  them, come from `ghcr.io/supabase/`, and `save` keeps those too («Known
+  Risk — Supabase CLI Version Pinned in CI»).
 
 ---
 
@@ -16613,8 +16613,9 @@ features in the Supabase CLI will not be picked up automatically.
    Supabase image caches are keyed by the CLI version (D26), so the first
    run after a bump pulls the new images and caches them again.
 
-**Update (2026-12-13): pinned at v3.6.0.** By the user's decision, before
-Phase 11 PR 6b-2: «Cambiar contraseña» asks Auth for the current password
+**Update (2026-12-13): pinned at v3.6.0.** This replaces the version in
+«Current state» above, for `ci.yml` and the local scripts. By the user's
+decision, before Phase 11 PR 6b-2: «Cambiar contraseña» asks Auth for the current password
 (D68, item 4), and only CLI 3.x passes `[auth.email]
 require_current_password` to the local Auth container
 (`GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_CURRENT_PASSWORD`). CLI 2.122.1
@@ -16630,7 +16631,9 @@ project, so CI's Auth would not enforce it. The steps above, done with 3.6.0:
    owned by `pg_database_owner`, USAGE for PUBLIC and for `postgres`, `anon`,
    `authenticated` and `service_role`, and the comment «standard public
    schema». `supabase/drift-allowlist.txt` does not change. The reset then
-   ends with no drift, its 142 migrations and every critical object.
+   ends with no drift, its 142 migrations and every critical object. Step 2
+   now runs in one transaction that stops at the first error
+   (`ON_ERROR_STOP`), so a failed statement leaves the database as it was.
 3. `check-schema-drift.sh` passes `--agent no --output-format text`: CLI 3
    prints JSON when it believes an agent runs it.
 
@@ -16642,6 +16645,21 @@ Also changed: every script that names the version (`local-up.sh`,
 `schema.prisma`: `custom_oauth_providers` (`client_auth_method`,
 `client_assertion_audience`), `one_time_tokens` (`link_token_hash` and its
 hash index) and `saml_providers` (`dedicated_scope`). The integration suite
-ran green on 3.6.0's Auth with `require_current_password` off, as in
-`config.toml`; 6b-2 turns it on with its tests. `db-remote-sync.yml` already
-used `version: latest`.
+ran green on 3.6.0's Auth with `require_current_password` unset in
+`config.toml`, so off; 6b-2 turns it on with its tests. From this update on,
+CI runs the CLI and the Auth that D68's checks ran on (the «Versions» note of
+«Implementation (Phase 11 PR 6b-1)» describes CI before it).
+
+Two guards came with the update:
+- `__tests__/scripts/supabase-cli-version.test.ts` fails when a script or
+  workflow names another version than `ci.yml`.
+- `db-privileges.test.ts` pins the `public` schema of a fresh reset: owned by
+  `pg_database_owner`, USAGE only for PUBLIC, and CREATE for no app role,
+  `service_role` included. The old Step 2 gave `postgres` and `service_role`
+  CREATE on it; `postgres` keeps it as a member of `pg_database_owner`.
+
+`db-remote-sync.yml` is not pinned: it already used `version: latest`, so
+this risk still applies to it. Its reset runs the same `db-reset-sync.sh`,
+so the first sync of a remote database after this update also recreates
+`public` as above; if the role it connects as cannot do so, Step 2 rolls
+back whole and the sync stops.
