@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { integrationEnv } from "./helpers/env";
-import { TestWorld, type TestTenant } from "./helpers/world";
+import { TestWorld, claimsOf, type TestTenant } from "./helpers/world";
 
 /**
  * D68 (Phase 11 PR 6b-1, item 5 and decision 17) against the local database:
@@ -104,4 +104,33 @@ describe("a password alone reads nothing of the tenant (decision 17)", () => {
     expect(read.tenants).toBe(1);
     expect(read.users).toBeGreaterThanOrEqual(1);
   });
+});
+
+describe("a pending password change reads nothing of the tenant (6b-2, item 4)", () => {
+  it.each(["policy", "requested"])(
+    "the token of a person whose change is pending (reason %s) reads only their own membership, at AAL1 and at AAL2",
+    async (reason) => {
+      const { employee, admin } = tenant;
+      await db.query(
+        `INSERT INTO public.account_security_states (user_id, tenant_id, must_change_password, must_change_reason)
+         VALUES ($1, $3, true, $4), ($2, $3, true, $4)`,
+        [employee.userId, admin.userId, tenant.id, reason],
+      );
+      try {
+        const employeeToken = await world.signInAal1(employee.email);
+        expect(claimsOf(employeeToken)).toMatchObject({ tenant_id: "", password_change_required: true });
+        expect(await sweep(world.clientFor(employeeToken), tenant.id)).toEqual({ user_tenant_memberships: 1 });
+        // The MFA step does not open the tenant while the change is pending.
+        const adminToken = await world.signIn(admin.email);
+        expect(claimsOf(adminToken)).toMatchObject({ aal: "aal2", tenant_id: "", password_change_required: true });
+        expect(await sweep(world.clientFor(adminToken), tenant.id)).toEqual({ user_tenant_memberships: 1 });
+      } finally {
+        await db.query("DELETE FROM public.account_security_states WHERE user_id IN ($1, $2)", [employee.userId, admin.userId]);
+      }
+      // Once the change is no longer pending, the next token reads as today.
+      const read = await sweep(world.clientFor(await world.signInAal1(employee.email)), tenant.id);
+      expect(read.tenants).toBe(1);
+      expect(read.users).toBeGreaterThanOrEqual(1);
+    },
+  );
 });
