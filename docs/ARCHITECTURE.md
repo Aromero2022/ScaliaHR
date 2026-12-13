@@ -16661,8 +16661,8 @@ Two guards came with the update:
   workflow names another version than `ci.yml`.
 - `db-privileges.test.ts` pins the `public` schema of a fresh reset: owned by
   `pg_database_owner`, USAGE as PUBLIC's only privilege on it, USAGE for the
-  app and Data API roles, and CREATE for none of them, `service_role`
-  included. The old Step 2 gave `postgres` and `service_role`
+  app and Data API roles and `supabase_auth_admin`, and CREATE for none of
+  them, `service_role` included. The old Step 2 gave `postgres` and `service_role`
   CREATE on it; `postgres` keeps it as a member of `pg_database_owner`.
 
 The drift check catches a schema that differs from the migrations applied
@@ -16683,8 +16683,9 @@ so the first sync of a remote database after this update also recreates
 back whole and the sync stops. Step 1 runs before it on its own, so the
 migration history is then empty while the schema and its data stay as they
 were. A new reset, once the cause is fixed, rebuilds the history and, like
-every reset, drops `public` with its data. The only earlier copy is the
-`db-backup-<run_id>` artifact the workflow uploads (`pre-sync-schema.sql`
+every reset, drops `public`, `pgboss`, `ops` and `rbp_refresh` with their
+data. The only copy the workflow makes is the `db-backup-<run_id>` artifact
+it uploads (`pre-sync-schema.sql`
 and `pre-sync-data.sql`): its dump step has `continue-on-error`, so check it
 is not empty before relying on it. The workflow has no restore step; a
 restore is done by hand.
