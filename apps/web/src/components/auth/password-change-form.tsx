@@ -42,11 +42,15 @@ export function PasswordChangeForm({ action, rulesHint, email, doneHref, here }:
   const newRef = useRef<HTMLInputElement>(null);
   const confirmRef = useRef<HTMLInputElement>(null);
 
-  // After the render that tied the error to its field (aria-describedby), so it is read with the field.
+  // After the render that tied the error to its field (aria-describedby), so it is read with the field. Sent with
+  // Enter from that same field, the focus is already there and focus() alone fires nothing a screen reader reads:
+  // it leaves and comes back.
   useEffect(() => {
     if (!failure) return;
     const refs = { currentPassword: currentRef, newPassword: newRef, confirmPassword: confirmRef };
-    (failure.field ? refs[failure.field] : alertRef).current?.focus();
+    const target = (failure.field ? refs[failure.field] : alertRef).current;
+    if (target && document.activeElement === target) target.blur();
+    target?.focus();
   }, [failure]);
 
   async function submit(e: FormEvent<HTMLFormElement>) {

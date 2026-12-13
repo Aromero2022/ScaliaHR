@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { createClient } from "@supabase/supabase-js";
+import { generateSync } from "otplib";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
 
@@ -13,7 +14,8 @@ import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
  * platform's floor in supabase/config.toml (item 2): 8 characters with lower
  * case, upper case and digits, on every path that sets a password. And, from
  * PR 6b-2, require_current_password: the person's own change through Auth
- * carries the current password; the admin API needs none.
+ * carries the current password, and AAL2 when the account has a verified
+ * factor; the admin API needs neither.
  */
 
 const env = integrationEnv();
@@ -224,6 +226,25 @@ describe("the person's own change needs the current password (6b-2, require_curr
     expect((await client.auth.updateUser({ password: multibyte, current_password: password })).error?.code).toBe("validation_failed");
     expect((await client.auth.updateUser({ password: `Aa1${"x".repeat(70)}`, current_password: password })).error?.code).toBe("validation_failed");
     expect(await stateOf(member.userId)).toBeNull();
+  });
+
+  it("Auth refuses the change below AAL2 for an account with a verified factor, in a direct call too", async () => {
+    const withFactor = await world.addMember(tenant.id, "employee");
+    const first = await signInWith(withFactor.email, password);
+    const { data: enrolled, error: enrollError } = await first.client.auth.mfa.enroll({
+      factorType: "totp",
+      friendlyName: `it-${randomUUID().slice(0, 8)}`,
+    });
+    if (enrollError || !enrolled) throw new Error(`mfa.enroll failed: ${enrollError?.message}`);
+    const verified = await first.client.auth.mfa.challengeAndVerify({ factorId: enrolled.id, code: generateSync({ secret: enrolled.totp.secret }) });
+    expect(verified.error).toBeNull();
+
+    // A new sign-in with the password alone: AAL1, with the current password right.
+    const { client } = await signInWith(withFactor.email, password);
+    const { error } = await client.auth.updateUser({ password: `Next-${randomUUID()}`, current_password: password });
+    expect(error?.code).toBe("insufficient_aal");
+    expect(await stateOf(withFactor.userId)).toBeNull();
+    expect((await signInWith(withFactor.email, password)).error).toBeNull();
   });
 
   it("the admin API needs no current password (HR's paths, PR 6d)", async () => {

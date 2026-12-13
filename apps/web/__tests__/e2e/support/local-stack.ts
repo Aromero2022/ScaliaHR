@@ -10,7 +10,7 @@ import pg from "pg";
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
-function localUrl(name: "E2E_DB_URL" | "E2E_MAILPIT_URL"): string {
+function localUrl(name: "E2E_DB_URL" | "E2E_MAILPIT_URL" | "E2E_AUTH_URL"): string {
   const value = process.env[name];
   if (!value) throw new Error(`${name} is not set: run the suite with npm run e2e (scripts/e2e.sh)`);
   const url = new URL(value);
@@ -135,4 +135,30 @@ export async function emailOf(outboxId: string): Promise<Email | null> {
  */
 export async function removeNoticeTexts(): Promise<void> {
   await withDb((db) => db.query("DELETE FROM public.notification_templates WHERE tenant_id = $1", [DEMO_TENANT]));
+}
+
+/**
+ * D68 (PR 6b-2): a session of the person opened on local Auth itself, as another device would: not through the
+ * app's login, whose IP bucket (login_ip, 20 a minute) the login setup has nearly spent. Its refresh token.
+ */
+export async function authSession(email: string, password: string): Promise<string> {
+  const response = await authPost("token?grant_type=password", { email, password });
+  const body = (await response.json()) as { refresh_token?: string };
+  if (!response.ok || !body.refresh_token) throw new Error(`local Auth refused the sign-in (HTTP ${response.status})`);
+  return body.refresh_token;
+}
+
+/** Whether local Auth still renews the session of a refresh token. */
+export async function authRenews(refreshToken: string): Promise<boolean> {
+  return (await authPost("token?grant_type=refresh_token", { refresh_token: refreshToken })).ok;
+}
+
+function authPost(path: string, body: Record<string, string>): Promise<Response> {
+  const key = process.env.E2E_ANON_KEY;
+  if (!key) throw new Error("E2E_ANON_KEY is not set: run the suite with npm run e2e (scripts/e2e.sh)");
+  return fetch(new URL(`auth/v1/${path}`, `${localUrl("E2E_AUTH_URL").replace(/\/$/, "")}/`), {
+    method: "POST",
+    headers: { apikey: key, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
 }

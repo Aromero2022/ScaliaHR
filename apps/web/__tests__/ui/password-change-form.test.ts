@@ -107,6 +107,23 @@ describe("PasswordChangeForm", () => {
     expect(fullNavigate).not.toHaveBeenCalled();
   });
 
+  it("moves the focus to the field again when it was sent from that field, so its error is read", async () => {
+    action.mockResolvedValue({ ok: false, error: t.mismatch, field: "confirmPassword" });
+    await show();
+    await type(t.current, "Actual-12");
+    await type(t.new, "Nueva-123");
+    await type(t.confirm, "Nueva-1239");
+    const confirm = input(t.confirm);
+    confirm.focus();
+    const focused = vi.fn();
+    confirm.addEventListener("focus", focused);
+    // Enter in the field: the form is sent and the focus stays in it.
+    await act(async () => container.querySelector("form")!.requestSubmit());
+    expect(describedBy(confirm)).toEqual([t.mismatch]);
+    expect(document.activeElement).toBe(confirm);
+    expect(focused).toHaveBeenCalledTimes(1);
+  });
+
   it("says which rules the new password failed, after the hint", async () => {
     action.mockResolvedValue({ ok: false, error: t.rulesError, field: "newPassword", rules: ["min_length", "symbol"] });
     await show();

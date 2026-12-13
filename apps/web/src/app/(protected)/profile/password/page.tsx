@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { PasswordChangeForm } from "@/components/auth/password-change-form";
 import { PageLoadError } from "@/components/ui/load-error";
 import { passwordRulesHint, requireMfaStepForPasswordChange } from "@/lib/auth/password-change-page";
@@ -29,10 +28,11 @@ export default async function ProfilePasswordPage() {
 
   return (
     <div className="mx-auto max-w-md space-y-6">
-      <Link href="/profile" className="inline-flex min-h-11 items-center text-sm font-medium text-accent-fg underline-offset-4 hover:underline">
+      {/* A full load, as the link that opened this page (profile/page.tsx). */}
+      <a href="/profile" className="inline-flex min-h-11 items-center text-sm font-medium text-accent-fg underline-offset-4 hover:underline">
         <span aria-hidden="true">←&nbsp;</span>
         {t.back}
-      </Link>
+      </a>
       <div>
         <h1 className="text-2xl font-bold text-fg">{t.heading}</h1>
         <p className="mt-1 text-sm text-fg-muted">{t.subheading}</p>

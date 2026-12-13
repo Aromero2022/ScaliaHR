@@ -51,7 +51,7 @@ export async function checkSignInPassword(password: string): Promise<SignInPolic
 
   try {
     const account = await sessionAccount(claims);
-    // No active account in a tenant that is not suspended: no tenant data to protect, nothing to mark.
+    // No active account, or a suspended tenant: no tenant data to open, so nothing to mark.
     if (!account || account.suspended) return { passwordChange: false };
     const { ip, userAgent } = await auditContext();
     const marked = await inAccountScope(claims, account, async (tx) => {

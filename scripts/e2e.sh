@@ -62,8 +62,11 @@ NOTIFICATION_LINK_SECRET="$(sed -n 's/^NOTIFICATION_LINK_SECRET=//p' .env.docker
 set +e
 # D59 (PR 7): the phase's end-to-end test also reads the local database and
 # Mailpit (apps/web/__tests__/e2e/support/local-stack.ts refuses any other host).
+# D68 (PR 6b-2): and local Auth, with its public anon key, for a session of
+# another device (password-change.spec.ts).
 (cd apps/web && E2E_BASE_URL=http://localhost:3000 E2E_ARTIFACTS_DIR="$ARTIFACTS" \
-  E2E_DB_URL="$DB_URL" E2E_MAILPIT_URL="$(value MAILPIT_URL)" npx playwright test "$@")
+  E2E_DB_URL="$DB_URL" E2E_MAILPIT_URL="$(value MAILPIT_URL)" \
+  E2E_AUTH_URL="$(value API_URL)" E2E_ANON_KEY="$(value ANON_KEY)" npx playwright test "$@")
 e2e_status=$?
 set -e
 
