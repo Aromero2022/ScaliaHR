@@ -14,7 +14,7 @@ import { randomBytes } from "node:crypto";
 import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { expectNoWcagViolations } from "./support/axe";
 import { e2eAccounts, fillSecret, registerSecret, signIn } from "./support/env";
-import { authRenews, authSession, withDb } from "./support/local-stack";
+import { authRenewal, authSession, withDb } from "./support/local-stack";
 import { THEMES, openProtected, setTheme, watchPage } from "./support/pages";
 import { DEMO_TENANT } from "./support/tenant-zone";
 import { installVirtualReader, VirtualReader } from "./support/virtual-reader";
@@ -143,6 +143,13 @@ test.describe.serial("Cambio de contraseña (D68, PR 6b-2)", () => {
       await page.goto("/login");
       await signIn(page, account().email, /\/password-change$/);
       await expect(page.getByRole("heading", { level: 1, name: "Cambia tu contraseña para continuar" })).toBeVisible();
+      // The skip link first, past the header's «Cerrar sesión», then the form.
+      await page.keyboard.press("Tab");
+      await expect(page.getByRole("link", { name: "Saltar al contenido" })).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(page.locator("main#contenido")).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(current(page)).toBeFocused();
       expect(await securityState()).toEqual({ must: true, reason: "policy", changed: false });
       expect(await auditsSince(since)).toEqual([{ action: "PASSWORD_CHANGE_REQUIRED", diff: { reason: "policy" } }]);
 
@@ -232,7 +239,7 @@ test.describe.serial("Cambio de contraseña (D68, PR 6b-2)", () => {
     await expect(toast(page, SAVED)).toBeVisible();
     // Only this browser's session is left (signOut scope 'others'): the other device cannot renew its own.
     expect(await openSessions()).toBe(1);
-    expect(await authRenews(elsewhere)).toBe(false);
+    expect(await authRenewal(elsewhere)).toEqual({ status: 400, code: "refresh_token_not_found" });
     expect(await auditsSince(since)).toEqual([{ action: "PASSWORD_CHANGED", diff: { required: false, others_signed_out: true } }]);
     expect(await securityState()).toEqual({ must: false, reason: null, changed: true });
     expect(problems()).toEqual([]);

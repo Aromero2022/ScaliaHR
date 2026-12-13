@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Button, ButtonLink } from "@/components/ui/button";
+import { Button, ButtonLink, buttonClassName } from "@/components/ui/button";
 import { InputField } from "@/components/ui/field";
 import type { PasswordChangeField, PasswordChangeResult } from "@/lib/auth/password-change";
 import { messages } from "@/lib/i18n/es-MX";
@@ -12,9 +12,11 @@ import { fullNavigate } from "@/lib/navigation/full-reload";
 // password's hint): the policy never travels in an action's answer, which
 // carries rule codes only. An error of one field goes under that field and
 // the focus moves there; any other error is an alert that takes the focus,
-// so the link to the MFA step is the next stop of the keyboard. After the
-// change the next page loads in full (fullNavigate): the session was renewed
-// and that page reads it from the start.
+// so the link to the MFA step (or to the login, once the session ended) is the
+// next stop of the keyboard. After the change the next page loads in full
+// (fullNavigate): the session was renewed and that page reads it from the
+// start. If it could not be renewed the session ended: the form gives way to
+// a message that takes the focus, with the link to the login.
 const t = messages.passwordChange;
 
 type Values = Record<PasswordChangeField, string>;
@@ -37,7 +39,9 @@ export function PasswordChangeForm({ action, rulesHint, email, doneHref, here }:
   const [values, setValues] = useState<Values>({ currentPassword: "", newPassword: "", confirmPassword: "" });
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
+  const [signedOut, setSignedOut] = useState(false);
   const alertRef = useRef<HTMLDivElement>(null);
+  const signedOutRef = useRef<HTMLDivElement>(null);
   const currentRef = useRef<HTMLInputElement>(null);
   const newRef = useRef<HTMLInputElement>(null);
   const confirmRef = useRef<HTMLInputElement>(null);
@@ -53,14 +57,19 @@ export function PasswordChangeForm({ action, rulesHint, email, doneHref, here }:
     target?.focus();
   }, [failure]);
 
+  useEffect(() => {
+    if (signedOut) signedOutRef.current?.focus();
+  }, [signedOut]);
+
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setSaving(true);
     setFailure(null);
-    const result = await action(values).catch((): PasswordChangeResult => ({ ok: false, error: t.error }));
+    const result = await action(values).catch((): PasswordChangeResult => ({ ok: false, error: t.unknownOutcome }));
     if (result.ok) {
-      // Signed out when the session could not be renewed: the login, and the notice after it.
-      fullNavigate(result.signInAgain ? "/login" : doneHref, t.saved);
+      // No notice left for a later page: the login does not show it, and the next sign-in would.
+      if (result.signInAgain) setSignedOut(true);
+      else fullNavigate(doneHref, t.saved);
       return;
     }
     setSaving(false);
@@ -75,6 +84,20 @@ export function PasswordChangeForm({ action, rulesHint, email, doneHref, here }:
 
   const set = (field: PasswordChangeField) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setValues((current) => ({ ...current, [field]: e.target.value }));
+
+  if (signedOut) {
+    return (
+      <div
+        ref={signedOutRef}
+        tabIndex={-1}
+        role="status"
+        className="space-y-3 rounded-lg border border-success-line bg-success-subtle px-4 py-3 text-sm text-success-fg focus:outline-none"
+      >
+        <p>{t.savedSignInAgain}</p>
+        <SignInLink />
+      </div>
+    );
+  }
 
   return (
     <form onSubmit={submit} noValidate className="space-y-5">
@@ -92,6 +115,7 @@ export function PasswordChangeForm({ action, rulesHint, email, doneHref, here }:
               {t.mfaLink}
             </ButtonLink>
           )}
+          {failure.signInAgain && <SignInLink />}
         </div>
       )}
       {/* For password managers: the account whose password this form changes. */}
@@ -137,5 +161,14 @@ export function PasswordChangeForm({ action, rulesHint, email, doneHref, here }:
         {saving ? t.submitting : t.submit}
       </Button>
     </form>
+  );
+}
+
+/** A full load of the login (D59): there is no session to keep. */
+function SignInLink() {
+  return (
+    <a href="/login" className={buttonClassName("secondary")}>
+      {t.signInLink}
+    </a>
   );
 }

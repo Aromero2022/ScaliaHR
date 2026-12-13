@@ -48,6 +48,8 @@ process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = env.anonKey;
 const { signIn } = await import("@/app/login/actions");
 const { changePassword } = await import("@/app/password-change/actions");
 const { verifyMfa } = await import("@/app/(protected)/mfa/actions");
+const { listMyPending } = await import("@/app/(protected)/inbox/actions");
+const { saveMyNotificationPreferences } = await import("@/app/(protected)/profile/notifications/actions");
 const { rateLimitKey } = await import("@/lib/rate-limit");
 const { getClaims } = await import("@/lib/supabase/claims");
 const { messages } = await import("@/lib/i18n/es-MX");
@@ -272,6 +274,27 @@ describe("«Cambiar contraseña» (D68, PR 6b-2, item 4)", () => {
     expect(await getClaims()).toMatchObject({ aal: "aal2", tenantId: tenant.id });
     expect(await signsInWith(user.email, next)).toBe(true);
   }, 60_000);
+
+  it("refuses the change from the MFA step's token (MFA for everyone, no factor yet): Auth keeps the password, nothing is recorded", async () => {
+    const user = await world.addMember(tenant.id, "employee");
+    await db.query("UPDATE public.tenant_login_policies SET mfa_required_for = 'everyone' WHERE tenant_id = $1", [tenant.id]);
+    try {
+      await expect(signIn({ email: user.email, password })).resolves.toEqual({});
+      expect(await getClaims()).toMatchObject({ userId: user.authId, tenantId: null, aal: "aal1", mfaStep: true });
+      const next = fresh();
+      await expect(changePassword({ currentPassword: password, newPassword: next, confirmPassword: next })).resolves.toEqual({
+        ok: false,
+        error: t.mfaNeeded,
+        mfaStep: true,
+      });
+      expect(await signsInWith(user.email, password)).toBe(true);
+      expect(await signsInWith(user.email, next)).toBe(false);
+      expect(await stateOf(user)).toBeNull();
+      expect(await auditsOf(user, "PASSWORD_CHANGED")).toEqual([]);
+    } finally {
+      await db.query("UPDATE public.tenant_login_policies SET mfa_required_for = 'admins' WHERE tenant_id = $1", [tenant.id]);
+    }
+  });
 });
 
 describe("the required change of password (D68, PR 6b-2, item 4)", () => {
@@ -298,6 +321,31 @@ describe("the required change of password (D68, PR 6b-2, item 4)", () => {
       { entity: "password", diff: { required: true, others_signed_out: true }, agent: "vitest-password-change" },
     ]);
     expect(reported).toEqual([]);
+  });
+
+  it("opens no Server Action while pending: a read and a write of the person's own are refused, and work after the change", async () => {
+    const user = await world.addMember(tenant.id, "employee");
+    await db.query(
+      `INSERT INTO public.account_security_states (user_id, tenant_id, must_change_password, must_change_reason)
+       VALUES ($1, $2, true, 'requested')`,
+      [user.userId, tenant.id],
+    );
+    await expect(signIn({ email: user.email, password })).resolves.toEqual({ passwordChange: true });
+    const choices = [{ eventType: "workflow.approved", channel: "email", choice: "off" }];
+    const prefsOf = async () =>
+      (await db.query("SELECT 1 FROM public.notification_preferences WHERE tenant_id = $1 AND user_id = $2", [tenant.id, user.userId])).rows;
+
+    await expect(listMyPending()).resolves.toEqual({ success: false, error: messages.workflowErrors.noSession });
+    await expect(saveMyNotificationPreferences(choices)).resolves.toEqual({ error: messages.workflowErrors.noSession });
+    expect(await prefsOf()).toEqual([]);
+    expect(await auditsOf(user, "NOTIFICATION_PREFERENCES_UPDATED")).toEqual([]);
+
+    await clearBucket(user);
+    const next = fresh();
+    await expect(changePassword({ currentPassword: password, newPassword: next, confirmPassword: next })).resolves.toMatchObject({ ok: true });
+    await expect(listMyPending()).resolves.toEqual({ success: true, data: { items: [], truncated: false } });
+    await expect(saveMyNotificationPreferences(choices)).resolves.toEqual({});
+    expect(await prefsOf()).toHaveLength(1);
   });
 });
 

@@ -16,31 +16,43 @@
 --      users.auth_uid);
 --    - with a slug, it is the tenant of the request's host or company code, for
 --      a path with no session yet (PR 6d).
---    It always answers exactly one row with the same two columns. A null,
---    unknown, suspended or inactive tenant, or an account with none, gets the
+--    With a slug, the slug decides even if there is a session: the app passes
+--    one only on a path with no session (lib/auth/login-policy.ts passes none).
+--    It always answers exactly one row with the same two columns. An unknown
+--    slug, a suspended tenant, or a session with no active account gets the
 --    platform's floor (decision 7: 8 characters, no symbol), so an answer says
---    nothing about whether a tenant exists. It reads only tenant_login_policies,
---    never the old system_configurations key security.password_policy. Only the
---    columns those paths need: the maximum age is the hook's alone.
+--    nothing about whether a tenant exists. The policy comes from
+--    tenant_login_policies alone (tenants and the session's account only find
+--    the tenant), never from the old system_configurations key
+--    security.password_policy. Only the columns those paths need: the maximum
+--    age is the hook's alone.
 --
 -- 2. account_require_password_change(p_reason): decision 8. At sign-in through
 --    the app, a password that falls short of the policy marks the person's own
 --    account with the reason 'policy'. It refuses any other reason: 'requested'
 --    is request_password_change_all()'s and 'reset' is HR's (PR 6d). Expiry
 --    writes no reason: the hook works it out from the dates (20261224000200).
+--    It answers true when the account is marked afterwards, also when it was
+--    already (its pending reason stays), and false when the session has no
+--    active account; the check at sign-in (lib/auth/sign-in-policy.ts) audits
+--    only on true, and only a token without the claim gets that far.
 --
 -- 3. account_password_change_recorded(): after Auth accepted the person's new
 --    password, records the change and clears the required change, whatever its
 --    reason. The trigger on auth.users records the instant too, but never
 --    clears the flag (20261223000200); this is the only function that does.
---    Its only caller is the change action (a static test pins it).
+--    It answers false, writing nothing, when the session has no active account.
+--    Its only caller is lib/auth/password-change.ts (a static test pins it),
+--    which treats false as a change not recorded.
 --
 -- 4. request_password_change_all(): «Pedir cambio de contraseña a todos»,
 --    ready for PR 6b-3, which calls it from its screen with its audit entry
 --    PASSWORD_CHANGE_REQUESTED_ALL. It needs admin.manage_login_policy (edit),
 --    which PR 6b-3 adds to the catalog, an AAL2 session and the tenant in the
 --    claims; until then it refuses every caller. It marks every active account
---    of the tenant except the caller's own, and answers how many it marked.
+--    of the tenant except the caller's own, and answers how many it marked
+--    now (an account already marked keeps its reason and is not counted). For
+--    a suspended tenant it marks nothing and answers 0.
 --
 -- The writers act only on the account of the session that calls them (2 and 3)
 -- or on the caller's own tenant (4), and do nothing for a suspended tenant.
@@ -173,6 +185,10 @@ BEGIN
     RAISE EXCEPTION 'D68: asking everyone to change their password needs admin.manage_login_policy (edit) at AAL2'
       USING ERRCODE = '42501';
   END IF;
+  -- Read live, not from the claims: a tenant suspended after the token was issued.
+  IF EXISTS (SELECT 1 FROM public.tenants t WHERE t.id = v_tenant_id AND t.suspended_at IS NOT NULL) THEN
+    RETURN 0;
+  END IF;
 
   WITH accounts AS (
     SELECT u.id, u.tenant_id
@@ -191,6 +207,7 @@ BEGIN
       (user_id, tenant_id, must_change_password, must_change_reason, updated_at)
     SELECT a.id, a.tenant_id, true, 'requested', pg_catalog.now()
     FROM accounts a
+    ORDER BY a.id -- one order of row locks for two calls at once
     ON CONFLICT (user_id) DO UPDATE
       SET must_change_password = true,
           must_change_reason = 'requested',

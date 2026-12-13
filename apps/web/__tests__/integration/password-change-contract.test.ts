@@ -273,6 +273,11 @@ describe("request_password_change_all(): ready for PR 6b-3, refused until its ke
     expect(await call(owner(), setup)).toMatchObject({ rows: [{ marked: 0 }], states: [] });
   });
 
+  it("with the key, marks nothing for a suspended tenant (read live, not from the claims)", async () => {
+    const setup: Setup = [...withKey(), ["UPDATE public.tenants SET suspended_at = now() WHERE id = $1", [tenant.id]]];
+    expect(await call(owner(), setup)).toMatchObject({ error: null, rows: [{ marked: 0 }], states: [] });
+  });
+
   it("with the key, still refuses at AAL1, without the tenant claim, and to a person without the key", async () => {
     expect(await call({ ...owner(), aal: "aal1" }, withKey())).toMatchObject({ error: "42501", states: [] });
     expect(await call({ ...owner(), tenant_id: "" }, withKey())).toMatchObject({ error: "42501", states: [] });

@@ -13,7 +13,8 @@
 //   entry PASSWORD_CHANGE_REQUIRED {reason: 'policy'} in one transaction, then
 //   refreshSession(), so the token carries the claim before any page loads. If
 //   the mark or the refresh fails, the session ends here (fail closed): a
-//   password below the policy never opens the tenant's data.
+//   password below the policy never opens the tenant's data. So does a session
+//   whose claims cannot be read right after the sign-in.
 // Nothing here ends another session (adjustment b): those get the claim at
 // their next token.
 import "server-only";
@@ -31,8 +32,16 @@ import { inAccountScope, sessionAccount } from "./session-tenant";
 export type SignInPolicyResult = { passwordChange: boolean } | { error: string };
 
 export async function checkSignInPassword(password: string): Promise<SignInPolicyResult> {
+  const supabase = await createClient();
+  const failClosed = async (event: string, error: unknown) => {
+    const signOutError = await supabase.auth.signOut({ scope: "local" }).then(({ error }) => error, (error: unknown) => error);
+    if (signOutError) reportError("auth.sign_in_policy_sign_out", signOutError, await requestContext());
+    return { error: await safeError(event, error, messages.passwordChange.signInError) };
+  };
+
+  // Right after a sign-in that succeeded: no claims means the session cannot be read, and it is not kept.
   const claims = await getClaims();
-  if (!claims) return { passwordChange: false };
+  if (!claims) return failClosed("auth.sign_in_policy_claims", new Error("no claims after the sign-in"));
   if (claims.passwordChange) return { passwordChange: true };
 
   let tenantPolicy: PasswordPolicy | null = null;
@@ -42,12 +51,6 @@ export async function checkSignInPassword(password: string): Promise<SignInPolic
     reportError("auth.sign_in_policy_read", error, await requestContext());
   }
   if (failedPasswordRules(password, effectivePasswordPolicy(tenantPolicy)).length === 0) return { passwordChange: false };
-
-  const supabase = await createClient();
-  const failClosed = async (event: string, error: unknown) => {
-    await supabase.auth.signOut({ scope: "local" });
-    return { error: await safeError(event, error, messages.passwordChange.signInError) };
-  };
 
   try {
     const account = await sessionAccount(claims);

@@ -16,7 +16,7 @@ const t = messages.passwordChange;
 
 export async function changePassword(input: unknown): Promise<PasswordChangeResult> {
   const claims = await getClaims();
-  if (!claims || (await stepTenantRefused(claims))) return { ok: false, error: t.noSession };
+  if (!claims || (await stepTenantRefused(claims))) return { ok: false, error: t.noSession, signInAgain: true };
 
   const tenantId = await callerTenantId(claims);
   const limited = await consumeRateLimit("password_change", [tenantId ?? "", claims.userId], tenantId);

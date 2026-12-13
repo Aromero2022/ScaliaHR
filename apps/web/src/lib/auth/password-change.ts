@@ -55,7 +55,7 @@ export type PasswordChangeField = "currentPassword" | "newPassword" | "confirmPa
 
 export type PasswordChangeResult =
   | { ok: true; signInAgain: boolean }
-  | { ok: false; error: string; field?: PasswordChangeField; rules?: PasswordRule[]; mfaStep?: true };
+  | { ok: false; error: string; field?: PasswordChangeField; rules?: PasswordRule[]; mfaStep?: true; signInAgain?: true };
 
 const fail = (error: string, extra: Omit<Extract<PasswordChangeResult, { ok: false }>, "ok" | "error"> = {}): PasswordChangeResult => ({
   ok: false,
@@ -107,9 +107,12 @@ export async function changeOwnPassword(
     }
   }
 
-  // From here the password is changed: a failure below is reported and said, never undone.
+  // From here the password is changed: a failure below is reported and said, never undone, and never thrown (the
+  // form would say «No se pudo cambiar la contraseña» of a password that changed).
   const ctx = await requestContext();
-  const { error: othersError } = await supabase.auth.signOut({ scope: "others" });
+  const othersError = await supabase.auth
+    .signOut({ scope: "others" })
+    .then(({ error }) => error, (error: unknown) => error);
   if (othersError) reportError("auth.password_change_sign_out_others", othersError, ctx);
 
   let notRecorded: string | null = null;
@@ -119,7 +122,9 @@ export async function changeOwnPassword(
     const { ip, userAgent } = await auditContext();
     const diff = JSON.stringify({ required: claims.passwordChange, others_signed_out: !othersError });
     await inAccountScope(claims, account, async (tx) => {
-      await tx.$queryRaw`SELECT public.account_password_change_recorded()::text AS recorded`;
+      // false: no active account of the session in its tenant, and nothing written.
+      const rows = await tx.$queryRaw<{ recorded: boolean }[]>`SELECT public.account_password_change_recorded() AS recorded`;
+      if (rows[0]?.recorded !== true) throw new Error("the change was not recorded for the session's account");
       // The tenant and the actor are NULL: write_audit_log takes both from the claims.
       await tx.$queryRaw`
         SELECT public.write_audit_log(NULL::uuid, NULL::uuid, 'PASSWORD_CHANGED', 'password', NULL::text, ${diff}::jsonb,
@@ -129,11 +134,13 @@ export async function changeOwnPassword(
     notRecorded = await safeError("auth.password_change_record", error, t.notRecorded);
   }
 
-  const { error: refreshError } = await supabase.auth.refreshSession();
+  const refreshError = await supabase.auth.refreshSession().then(({ error }) => error, (error: unknown) => error);
   if (refreshError) {
+    // The session is not renewed: it ends here, and the person signs in again with the new password.
     reportError("auth.password_change_refresh", refreshError, ctx);
-    await supabase.auth.signOut({ scope: "local" });
-    return notRecorded ? fail(notRecorded) : { ok: true, signInAgain: true };
+    const localError = await supabase.auth.signOut({ scope: "local" }).then(({ error }) => error, (error: unknown) => error);
+    if (localError) reportError("auth.password_change_sign_out_local", localError, ctx);
+    return notRecorded ? fail(notRecorded, { signInAgain: true }) : { ok: true, signInAgain: true };
   }
   return notRecorded ? fail(notRecorded) : { ok: true, signInAgain: false };
 }

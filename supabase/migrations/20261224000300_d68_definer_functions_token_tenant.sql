@@ -1,9 +1,9 @@
--- D68 (Phase 11 PR 6b-2, item 4): a token that carries no tenant_id opens no
+-- D68 (Phase 11 PR 6b-2, item 4): a token whose tenant_id is empty opens no
 -- data through the Data API, functions included.
 --
 -- While a change of password is pending (and, since PR 6b-1, while the MFA
--- step is pending: decision 17) the hook writes no tenant_id, and RLS shows
--- that token nothing. A SECURITY DEFINER function runs past RLS, so it has to
+-- step is pending: decision 17) the hook writes tenant_id as '', which
+-- requesting_tenant_id() reads as NULL, and RLS shows that token nothing. A SECURITY DEFINER function runs past RLS, so it has to
 -- take the tenant from the token itself (requesting_tenant_id()), as
 -- anonymize_user, get_direct_reports and upsert_self_assessment do. Three did
 -- not:
@@ -20,9 +20,10 @@
 --
 -- 2 and 3 now find the caller only in the token's tenant, and refuse a token
 -- without one as an unknown caller; their bodies are otherwise those of
--- 20261024010000 and 20261210000100. integration/aal1-data-api.test.ts calls
--- every SECURITY DEFINER function authenticated may execute with such a token,
--- and pins their list.
+-- 20261024010000 and 20261210000100. integration/aal1-data-api.test.ts pins
+-- the list of SECURITY DEFINER functions authenticated may execute, checks
+-- that none finds the caller by auth_uid without the token's tenant, and
+-- calls these three (and get_direct_reports) with such a token.
 
 -- ─── 1. effective_record_at: nobody executes it ─────────────────────────────
 REVOKE EXECUTE ON FUNCTION public.effective_record_at(text, uuid, date) FROM PUBLIC, anon, authenticated, prisma_app;

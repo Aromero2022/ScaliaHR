@@ -7,8 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * D68 (Phase 11 PR 6b-2, item 4): the form of «Cambiar contraseña» and of the
  * required change. The rules are the new password's hint; an error of one
  * field goes under it and takes the focus; any other error is an alert that
- * takes the focus, with the link to the MFA step when the action asks for it.
- * After the change the next page loads in full with the notice.
+ * takes the focus, with the link to the MFA step when the action asks for it
+ * and to the login when the session ended. After the change the next page
+ * loads in full with the notice, or a message with the link to the login
+ * takes the form's place when the session could not be renewed.
  */
 
 const action = vi.fn();
@@ -88,11 +90,28 @@ describe("PasswordChangeForm", () => {
     expect(fullNavigate).toHaveBeenCalledWith("/profile", t.saved);
   });
 
-  it("goes to the login when the session could not be renewed", async () => {
+  it("says the change and links to the login when the session could not be renewed, leaving no notice for later", async () => {
     action.mockResolvedValue({ ok: true, signInAgain: true });
     await show();
     await fillAndSave();
-    expect(fullNavigate).toHaveBeenCalledWith("/login", t.saved);
+    expect(fullNavigate).not.toHaveBeenCalled();
+    expect(container.querySelector("form")).toBeNull();
+    const status = container.querySelector<HTMLElement>('[role="status"]')!;
+    expect(status.textContent).toContain(t.savedSignInAgain);
+    expect(document.activeElement).toBe(status);
+    const link = status.querySelector("a")!;
+    expect(link.textContent).toBe(t.signInLink);
+    expect(link.getAttribute("href")).toBe("/login");
+  });
+
+  it("links to the login in the alert when the session ended", async () => {
+    action.mockResolvedValue({ ok: false, error: t.noSession, signInAgain: true });
+    await show();
+    await fillAndSave();
+    const alert = container.querySelector<HTMLElement>('[role="alert"]')!;
+    expect(alert.textContent).toContain(t.noSession);
+    expect(document.activeElement).toBe(alert);
+    expect([...alert.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([[t.signInLink, "/login"]]);
   });
 
   it("puts a field's error under that field and moves the focus there", async () => {
@@ -145,11 +164,11 @@ describe("PasswordChangeForm", () => {
     expect(link.getAttribute("href")).toBe("/mfa/verify?next=%2Fprofile%2Fpassword");
   });
 
-  it("says the generic error when the action itself fails, and the button works again", async () => {
+  it("says the change may have happened when the action's answer does not arrive, and the button works again", async () => {
     action.mockRejectedValue(new Error("network"));
     await show();
     await fillAndSave();
-    expect(container.querySelector('[role="alert"]')!.textContent).toBe(t.error);
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe(t.unknownOutcome);
     const button = container.querySelector<HTMLButtonElement>('button[type="submit"]')!;
     expect(button.disabled).toBe(false);
     expect(button.textContent).toContain(t.submit);

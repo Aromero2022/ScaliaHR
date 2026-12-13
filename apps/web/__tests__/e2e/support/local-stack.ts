@@ -7,6 +7,7 @@
 // row's id). scripts/e2e.sh passes both URLs from `supabase status`; anything
 // but a loopback host is refused. Nothing read here goes into a step title.
 import pg from "pg";
+import { z } from "zod";
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
@@ -143,15 +144,24 @@ export async function removeNoticeTexts(): Promise<void> {
  */
 export async function authSession(email: string, password: string): Promise<string> {
   const response = await authPost("token?grant_type=password", { email, password });
-  const body = (await response.json()) as { refresh_token?: string };
-  if (!response.ok || !body.refresh_token) throw new Error(`local Auth refused the sign-in (HTTP ${response.status})`);
-  return body.refresh_token;
+  const body = TokenAnswer.safeParse(await response.json().catch(() => null));
+  if (!response.ok || !body.success) throw new Error(`local Auth refused the sign-in (HTTP ${response.status})`);
+  return body.data.refresh_token;
 }
 
-/** Whether local Auth still renews the session of a refresh token. */
-export async function authRenews(refreshToken: string): Promise<boolean> {
-  return (await authPost("token?grant_type=refresh_token", { refresh_token: refreshToken })).ok;
+/**
+ * Local Auth's answer to renewing the session of a refresh token: its status, and its error code when it refuses
+ * (a revoked session: 400 refresh_token_not_found), so a limit or a failure of Auth never reads as a closed session.
+ */
+export async function authRenewal(refreshToken: string): Promise<{ status: number; code: string | null }> {
+  const response = await authPost("token?grant_type=refresh_token", { refresh_token: refreshToken });
+  if (response.ok) return { status: response.status, code: null };
+  const body = AuthRefusal.safeParse(await response.json().catch(() => null));
+  return { status: response.status, code: body.success ? body.data.error_code : null };
 }
+
+const TokenAnswer = z.object({ refresh_token: z.string().min(1) });
+const AuthRefusal = z.object({ error_code: z.string() });
 
 function authPost(path: string, body: Record<string, string>): Promise<Response> {
   const key = process.env.E2E_ANON_KEY;
