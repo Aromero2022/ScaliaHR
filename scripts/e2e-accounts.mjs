@@ -1,4 +1,4 @@
-// e2e accounts (D44), LOCAL stack only. Twenty accounts linked to employees of
+// e2e accounts (D44), LOCAL stack only. Twenty-two accounts linked to employees of
 // the demo tenant of supabase/seed.sql, created before the Playwright run and
 // deleted after it (with their sessions and MFA factors), so the run repeats
 // without `supabase db reset`.

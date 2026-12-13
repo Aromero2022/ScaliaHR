@@ -16683,7 +16683,11 @@ instruction of 2026-12-13; each is listed in the pull request):
   - the renewed token carries the tenant.
 
   With a restore that skips `cross-schema.sql` (#138), the test fails:
-  the trigger is gone and the change is not recorded.
+  the trigger is gone and the change is not recorded. This was checked
+  once by hand on 2026-12-13, with that step taken out of
+  `restore-full.sh`: the state read `{ changed: false, must: true }`
+  where the test expects `{ changed: true, must: true }`. The test also
+  fails when it runs without the full restore before it, in the same run.
 - The e2e's account is the suite's own administrator. `cambioContrasena`
   is in `E2E_SUITE_ADMINS`, as `hr_admin` with TOTP and in All
   Administrators, which `e2e-suite-admins.test.ts` checks. Auth asks AAL2
