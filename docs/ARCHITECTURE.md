@@ -16638,6 +16638,10 @@ Also changed: every script that names the version (`local-up.sh`,
 `local-down.sh`, `e2e.sh`, `d56-ab.sh`, `lib/local-db-container.sh`,
 `demo-pasada.mjs`); the image cache keeps `ghcr.io/supabase/*` too, since
 3.6.0 pulls GoTrue (v2.199.0) and other images from there; and
-`schema.prisma` gets the three Auth tables of the newer Auth
-(`custom_oauth_providers`, `one_time_tokens`, `saml_providers`).
-`db-remote-sync.yml` already used `version: latest`.
+`npm run db:sync` brings the newer Auth's columns into three models of
+`schema.prisma`: `custom_oauth_providers` (`client_auth_method`,
+`client_assertion_audience`), `one_time_tokens` (`link_token_hash` and its
+hash index) and `saml_providers` (`dedicated_scope`). The integration suite
+ran green on 3.6.0's Auth with `require_current_password` off, as in
+`config.toml`; 6b-2 turns it on with its tests. `db-remote-sync.yml` already
+used `version: latest`.
