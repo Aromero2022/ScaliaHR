@@ -16662,6 +16662,36 @@ instruction of 2026-12-13; each is listed in the pull request):
   `scripts/e2e-accounts.mjs` puts the minimum back and clears the e2e's
   security states after any run.
 
+**Added for the user's list of 2026-12-13.**
+
+- `password-change-action.test.ts` pins gap 4 against the local Auth. A
+  direct call asks only the platform's floor: with the tenant at 12
+  characters and a symbol, the person's own `PUT /user` (with the current
+  password) takes an 8-character password with the floor's three classes.
+  The trigger records it, and nothing asks for another change yet. The
+  next sign-in through the app marks it (reason `policy`), and the token
+  carries the required change.
+- `apps/worker/__tests__/integration/backup.test.ts` (D23): the required
+  change still works after the full restore in place. A person in a
+  tenant of its own is marked before the backup. After the restore, on
+  the local Auth:
+  - the sign-in gets `password_change_required` and no tenant;
+  - Auth takes the change with the current password, and the trigger on
+    `auth.users` records it;
+  - `account_password_change_recorded()`, as `prisma_app` with the
+    account's claims, clears the change;
+  - the renewed token carries the tenant.
+
+  With a restore that skips `cross-schema.sql` (#138), the test fails:
+  the trigger is gone and the change is not recorded.
+- The e2e's account is the suite's own administrator. `cambioContrasena`
+  is in `E2E_SUITE_ADMINS`, as `hr_admin` with TOTP and in All
+  Administrators, which `e2e-suite-admins.test.ts` checks. Auth asks AAL2
+  to change the password of an account with a factor. So the required
+  change waits behind the MFA step (`/mfa/verify?next=/password-change`),
+  and «Cambiar contraseña» runs at AAL2. `password-change-action.test.ts`
+  keeps the path of an account without a factor.
+
 **What it does not cover.**
 
 - A sign-in straight to Auth's API skips decision 8, and a direct
