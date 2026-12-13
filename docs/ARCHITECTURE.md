@@ -16658,6 +16658,15 @@ Two guards came with the update:
   `service_role` included. The old Step 2 gave `postgres` and `service_role`
   CREATE on it; `postgres` keeps it as a member of `pg_database_owner`.
 
+The drift check catches a schema that differs from a fresh reset: on a
+database synced by `db-reset-sync.sh`, `GRANT CREATE ON SCHEMA public TO
+anon` made it fail with that grant, and the clean database gave an empty
+diff. pg-delta also compares roles, so a local database where
+`supabase-test-env.sh` created `prisma_test` (the integration suite does)
+reports `CREATE ROLE "prisma_test"`. CI never runs the reset after the
+integration suite; locally, start from a fresh stack or drop that role
+first.
+
 `db-remote-sync.yml` is not pinned: it already used `version: latest`, so
 this risk still applies to it. Its reset runs the same `db-reset-sync.sh`,
 so the first sync of a remote database after this update also recreates
