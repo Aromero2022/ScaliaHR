@@ -1459,6 +1459,9 @@ GitHub Actions (Principle 8).
 - `SUPABASE_CLI_VERSION` and `SUPABASE_EXCLUDE` are set once at the top of
   `ci.yml`. `local-up.sh` reads `SUPABASE_EXCLUDE` when set; CI also leaves
   Studio out, and developers keep it.
+- Since CLI 3.6.0 (2026-12-13) some images, GoTrue among them, come from
+  `ghcr.io/supabase/`, and `save` keeps those too («Known Risk — Supabase CLI
+  Version Pinned in CI»).
 
 ---
 
@@ -16609,3 +16612,32 @@ features in the Supabase CLI will not be picked up automatically.
 3. Verify all three CI jobs pass before merging the version bump. The
    Supabase image caches are keyed by the CLI version (D26), so the first
    run after a bump pulls the new images and caches them again.
+
+**Update (2026-12-13): pinned at v3.6.0.** By the user's decision, before
+Phase 11 PR 6b-2: «Cambiar contraseña» asks Auth for the current password
+(D68, item 4), and only CLI 3.x passes `[auth.email]
+require_current_password` to the local Auth container
+(`GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_CURRENT_PASSWORD`). CLI 2.122.1
+reads the key without a warning and knows it only as a setting of the hosted
+project, so CI's Auth would not enforce it. The steps above, done with 3.6.0:
+
+1. After a clean `db reset`, `supabase db diff` finds no difference. Its
+   default engine is now pg-delta, bundled with the CLI; `--use-migra`
+   fetches a package from npm inside the `edge-runtime` container.
+2. After `db-reset-sync.sh`, pg-delta reported the `public` schema's owner,
+   privileges and comment, which the older diff did not compare. Step 2 of
+   the script now recreates `public` as Supabase's Postgres image does:
+   owned by `pg_database_owner`, USAGE for PUBLIC and for `postgres`, `anon`,
+   `authenticated` and `service_role`, and the comment «standard public
+   schema». `supabase/drift-allowlist.txt` does not change. The reset then
+   ends with no drift, its 142 migrations and every critical object.
+3. `check-schema-drift.sh` passes `--agent no --output-format text`: CLI 3
+   prints JSON when it believes an agent runs it.
+
+Also changed: every script that names the version (`local-up.sh`,
+`local-down.sh`, `e2e.sh`, `d56-ab.sh`, `lib/local-db-container.sh`,
+`demo-pasada.mjs`); the image cache keeps `ghcr.io/supabase/*` too, since
+3.6.0 pulls GoTrue (v2.199.0) and other images from there; and
+`schema.prisma` gets the three Auth tables of the newer Auth
+(`custom_oauth_providers`, `one_time_tokens`, `saml_providers`).
+`db-remote-sync.yml` already used `version: latest`.

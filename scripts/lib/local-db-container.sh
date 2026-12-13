@@ -14,7 +14,7 @@ local_db_container() {
   if command -v supabase >/dev/null 2>&1; then
     status="$(supabase status --output env)"
   else
-    status="$(npx --yes supabase@2.122.1 status --output env)"
+    status="$(npx --yes supabase@3.6.0 status --output env)"
   fi || {
     echo "::error::supabase status failed — is the local stack running? (supabase start)" >&2
     return 1

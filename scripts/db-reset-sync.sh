@@ -22,11 +22,16 @@ DROP SCHEMA IF EXISTS pgboss CASCADE;
 DROP SCHEMA IF EXISTS ops CASCADE;
 DROP SCHEMA IF EXISTS rbp_refresh CASCADE;
 DROP SCHEMA public CASCADE;
-CREATE SCHEMA public;
+-- The schema as Supabase's Postgres image creates it (PostgreSQL 15 and later):
+-- owned by pg_database_owner, USAGE for PUBLIC, its standard comment. The
+-- database owner (postgres) creates objects through that role. CLI 3.6.0's
+-- `supabase db diff` (pg-delta) compares the schema's owner, privileges and
+-- comment, which the older diff did not.
+CREATE SCHEMA public AUTHORIZATION pg_database_owner;
+COMMENT ON SCHEMA public IS 'standard public schema';
 -- Schema-level privileges (matches Supabase defaults)
-GRANT USAGE  ON SCHEMA public TO postgres, anon, authenticated, service_role;
-GRANT CREATE ON SCHEMA public TO postgres, service_role;
-GRANT ALL    ON SCHEMA public TO postgres, service_role;
+GRANT USAGE ON SCHEMA public TO PUBLIC;
+GRANT USAGE ON SCHEMA public TO postgres, anon, authenticated, service_role;
 -- Existing objects: ALL to every API role
 GRANT ALL ON ALL TABLES    IN SCHEMA public TO postgres, anon, authenticated, service_role;
 GRANT ALL ON ALL FUNCTIONS IN SCHEMA public TO postgres, anon, authenticated, service_role;

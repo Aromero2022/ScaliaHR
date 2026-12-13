@@ -23,7 +23,7 @@ cd "$REPO_ROOT"
 # shellcheck source=scripts/lib/local-db-guard.sh
 source scripts/lib/local-db-guard.sh
 
-SUPABASE_CLI_VERSION="2.122.1"
+SUPABASE_CLI_VERSION="3.6.0"
 ENV_FILE=".env.docker"
 
 log() { printf '\n==> %s\n' "$*"; }

@@ -2,9 +2,10 @@ name: Supabase images
 description: >
   Keeps the Supabase local images in the Actions cache (D26), so CI does not
   pull them from public.ecr.aws on every run: its anonymous rate limit
-  ("toomanyrequests") broke a run of PR #50. mode=restore loads them before
-  `supabase start`; mode=save, at the end of the job, stores every Supabase
-  image the job pulled.
+  ("toomanyrequests") broke a run of PR #50. Since CLI 3.6.0 some images
+  (gotrue among them) come from ghcr.io, so both registries are kept.
+  mode=restore loads them before `supabase start`; mode=save, at the end of
+  the job, stores every Supabase image the job pulled.
   The images are pinned by the Supabase CLI version, which is part of the key.
 inputs:
   mode:
@@ -48,7 +49,7 @@ runs:
     - if: inputs.mode == 'save' && inputs.cache-hit != 'true'
       shell: bash
       run: |
-        images="$(docker images --format '{{.Repository}}:{{.Tag}}' | grep '^public\.ecr\.aws/supabase/' | sort)"
+        images="$(docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^(public\.ecr\.aws|ghcr\.io)/supabase/' | sort)"
         echo "Caching:"; printf '  %s\n' $images
         docker save $images -o "$RUNNER_TEMP/supabase-images.tar"
 
