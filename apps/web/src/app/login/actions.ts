@@ -7,15 +7,18 @@ import { COMPANY_CODE_COOKIE, TenantSlug, requestedTenant } from "@/lib/tenant/h
 import { clientIp, consumeRateLimit, limitWrite, rateLimitMessage } from "@/lib/rate-limit";
 import { signInErrorMessage } from "@/lib/auth/messages";
 import { auditSessionEvent } from "@/lib/auth/session-tenant";
+import { checkSignInPassword } from "@/lib/auth/sign-in-policy";
 import { log } from "@/lib/log/logger";
 import { requestContext } from "@/lib/log/request-context";
 
 const CompanyCode = z.string().trim().toLowerCase().pipe(z.union([z.literal(""), TenantSlug]));
 
-const Credentials = z.object({
-  email: z.string().trim().toLowerCase().pipe(z.email().max(254)),
-  password: z.string().min(1).max(256),
-});
+const Credentials = z
+  .object({
+    email: z.string().trim().toLowerCase().pipe(z.email().max(254)),
+    password: z.string().min(1).max(256),
+  })
+  .strict();
 
 /**
  * D21: on the app host the company code picks the tenant the session must
@@ -49,7 +52,7 @@ export async function rememberCompanyCode(input: unknown): Promise<{ error?: str
  * from the account (requested tenant + email); either one empty, or the
  * limiter unreachable, refuses the attempt before Supabase Auth sees it.
  */
-export async function signIn(input: unknown): Promise<{ error?: string }> {
+export async function signIn(input: unknown): Promise<{ error?: string; passwordChange?: true }> {
   const parsed = Credentials.safeParse(input);
   if (!parsed.success) return { error: signInErrorMessage({ status: 400 }) };
   const { email, password } = parsed.data;
@@ -72,5 +75,10 @@ export async function signIn(input: unknown): Promise<{ error?: string }> {
 
   // D68 (PR 6b-1): with a step token (decision 17) the tenant comes from users.auth_uid.
   await auditSessionEvent("AUTH_LOGIN", "session");
-  return {};
+
+  // D68 (PR 6b-2, decision 8): a password below the tenant's policy asks for a change before going on.
+  // The answer says only that a change is due, never which rule or policy.
+  const checked = await checkSignInPassword(password);
+  if ("error" in checked) return { error: checked.error };
+  return checked.passwordChange ? { passwordChange: true } : {};
 }

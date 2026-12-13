@@ -14,6 +14,9 @@ import * as path from "path";
  *                  theirs; no RBP key applies, since everyone may have items
  *   profile/notifications/* – each person's own notices (D59, PR 4): RLS lets
  *                  them read and write only their own rows, like the profile
+ *   profile/password/page.tsx – each person's own password (D68, PR 6b-2): the
+ *                  action (app/password-change/actions.ts) takes no id and
+ *                  changes only the session's own account
  *   admin-center/page.tsx – the hub (D62): its layout calls can() for
  *                  admin_center.access, and the page lists the tools of
  *                  usableAdminTools (canMany per tool and action); each tool's
@@ -30,6 +33,7 @@ const ALLOWLIST = new Set([
   "inbox/actions.ts",
   "profile/notifications/page.tsx",
   "profile/notifications/actions.ts",
+  "profile/password/page.tsx",
   "admin-center/page.tsx",
 ]);
 

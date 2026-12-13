@@ -12,15 +12,19 @@
 // focus on the page's content. Storage that is blocked loses only the notice.
 export const RELOAD_NOTICE_KEY = "scalia:reload-notice";
 
+/** Leaves `notice` for the page about to load (blocked storage loses only the notice). */
+function keepNotice(notice: string | undefined): void {
+  if (!notice) return;
+  try {
+    window.sessionStorage.setItem(RELOAD_NOTICE_KEY, notice);
+  } catch {
+    // Blocked storage: the page still loads with the change, without the toast.
+  }
+}
+
 /** Loads the page again in full; `notice` is said once it has loaded. */
 export function fullReload(notice?: string): void {
-  if (notice) {
-    try {
-      window.sessionStorage.setItem(RELOAD_NOTICE_KEY, notice);
-    } catch {
-      // Blocked storage: the page still loads with the change, without the toast.
-    }
-  }
+  keepNotice(notice);
   window.location.reload();
 }
 
@@ -38,8 +42,11 @@ export function takeReloadNotice(): string | null {
 /**
  * A full navigation to `href`, not Next's router: for a link to the page that
  * is already open with another query (D59, PR 7: Next 15.5's router sometimes
- * never commits it).
+ * never commits it), and (D68, PR 6b-2) after a sign-in or a change of password
+ * that renewed the session, so the next page reads it from the start. `notice`
+ * is said once that page has loaded (by ReloadNotice, in the protected layout).
  */
-export function fullNavigate(href: string): void {
+export function fullNavigate(href: string, notice?: string): void {
+  keepNotice(notice);
   window.location.assign(href);
 }

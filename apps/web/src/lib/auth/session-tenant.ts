@@ -13,11 +13,11 @@ import { currentUserOrError } from "@/lib/auth/current-user";
 import { log } from "@/lib/log/logger";
 import { reportError } from "@/lib/log/report";
 import { requestContext } from "@/lib/log/request-context";
-import { auditContext } from "@/lib/rbp/session-write";
+import { auditContext, type Tx } from "@/lib/rbp/session-write";
 import { getClaims, type SessionClaims } from "@/lib/supabase/claims";
 
 /** tenantId and personId are public.tenants.id and public.users.id (not the auth uid). */
-type AccountTenant = { tenantId: string; personId: string; suspended: boolean };
+export type AccountTenant = { tenantId: string; personId: string; suspended: boolean };
 
 type Row = { tenant_id: string; user_id: string; tenant_suspended: boolean };
 
@@ -37,14 +37,15 @@ const accountTenant = cache(async (authUid: string): Promise<AccountTenant | nul
 });
 
 /**
- * D68 (item 4's amendment of D21): the MFA step refuses a suspended tenant
- * itself, because the middleware lets a step token skip the tenant lookup.
- * False for any token that is not a step token. True for a step token whose
- * tenant is suspended, whose account no longer has an active person and
- * membership, or whose lookup failed (D45: fail closed, logged with the request id).
+ * D68 (item 4's amendment of D21): the step routes refuse a suspended tenant
+ * themselves, because the middleware lets a step token skip the tenant lookup:
+ * a token that must take the MFA step, or (PR 6b-2) one with a required change
+ * of password. False for any other token. True for a step token whose tenant is
+ * suspended, whose account no longer has an active person and membership, or
+ * whose lookup failed (D45: fail closed, logged with the request id).
  */
 export async function stepTenantRefused(claims: SessionClaims): Promise<boolean> {
-  if (!claims.mfaStep) return false;
+  if (!claims.mfaStep && !claims.passwordChange) return false;
   try {
     const account = await accountTenant(claims.userId);
     return account === null || account.suspended;
@@ -52,6 +53,30 @@ export async function stepTenantRefused(claims: SessionClaims): Promise<boolean>
     reportError("auth.step_tenant_lookup", error, await requestContext());
     return true;
   }
+}
+
+/**
+ * D68 (PR 6b-2): the verified session's own account, for the paths that write
+ * about it (the change of password and the check at sign-in). Null without an
+ * active person and membership; throws when the lookup fails (D45).
+ */
+export async function sessionAccount(claims: SessionClaims): Promise<AccountTenant | null> {
+  return accountTenant(claims.userId);
+}
+
+/**
+ * D68 (PR 6b-2): a prisma_app transaction whose claims are the session's
+ * account in its own tenant, whatever tenant_id the token carries (none while a
+ * step is pending). The functions of 20261224000100 and write_audit_log() take
+ * the account, the tenant and the actor from these claims, never from an
+ * argument, so a write and its audit entry go in one transaction.
+ */
+export async function inAccountScope<T>(claims: SessionClaims, account: AccountTenant, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  const scoped = JSON.stringify({ sub: claims.userId, tenant_id: account.tenantId, role: "authenticated" });
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('request.jwt.claims', ${scoped}, true)`;
+    return fn(tx);
+  });
 }
 
 /**

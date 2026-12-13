@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { rememberCompanyCode, signIn } from "./actions";
+import { PASSWORD_CHANGE_PATH } from "@/lib/auth/mfa-policy";
+import { fullNavigate } from "@/lib/navigation/full-reload";
 import { messages } from "@/lib/i18n/es-MX";
 import { Button } from "@/components/ui/button";
 import { InputField } from "@/components/ui/field";
@@ -31,11 +33,14 @@ export default function LoginForm({ showCompanyCode, demoHint = null }: { showCo
       }
     }
 
-    const result = await signIn({ email, password }).catch(() => ({ error: t.genericError }));
+    const result: Awaited<ReturnType<typeof signIn>> = await signIn({ email, password }).catch(() => ({ error: t.genericError }));
 
     if (result.error) {
       setError(result.error);
       setLoading(false);
+    } else if (result.passwordChange) {
+      // D68 (PR 6b-2, decision 8): a full load, so the first page reads the token that carries the claim.
+      fullNavigate(PASSWORD_CHANGE_PATH);
     } else {
       router.push("/dashboard");
       router.refresh();

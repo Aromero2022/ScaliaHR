@@ -69,6 +69,27 @@ export function isMfaStepToken(claims: Claims): boolean {
   return mfaRequiredFromClaims(claims) && aalFromClaims(claims) !== "aal2";
 }
 
+/**
+ * D68 (Phase 11 PR 6b-2, item 4): the required change of password, its own
+ * route outside (protected). The hook writes password_change_required, always a
+ * boolean, and no tenant_id while it is true. Only the boolean true counts: a
+ * token issued before the hook wrote the claim asks nothing more.
+ */
+export const PASSWORD_CHANGE_PATH = "/password-change";
+
+export function passwordChangeRequiredFromClaims(claims: Claims): boolean {
+  return claims?.password_change_required === true;
+}
+
+/**
+ * Where a token with a required change may go besides the public paths: the
+ * change itself and the MFA step (Auth asks AAL2 to change the password of an
+ * account with a verified factor). Every other path redirects to the change.
+ */
+export function isPasswordChangeStepPath(pathname: string): boolean {
+  return matchesPath(pathname, PASSWORD_CHANGE_PATH) || isMfaPath(pathname);
+}
+
 /** Whoever AAL2 is required of everywhere (mfaRequiredFromClaims) needs it on every path; anyone needs it on AAL2_PATHS. */
 export function requiresAal2(pathname: string, mfaRequired: boolean): boolean {
   if (isMfaPath(pathname)) return false;

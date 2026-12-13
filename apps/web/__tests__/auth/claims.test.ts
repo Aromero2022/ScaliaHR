@@ -35,7 +35,21 @@ describe("getClaims", () => {
       appRole: "hr_admin",
       aal: "aal2",
       mfaStep: false,
+      passwordChange: false,
     });
+  });
+
+  it("withholds the tenant while a change of password is required (D68, PR 6b-2)", async () => {
+    // Only the boolean true counts, and the server takes no tenant from such a token at either level.
+    token({ sub: "u1", tenant_id: "t1", app_role: "employee", aal: "aal1", password_change_required: true });
+    expect(await getClaims()).toMatchObject({ tenantId: null, aal: "aal1", mfaStep: false, passwordChange: true });
+    token({ sub: "u1", tenant_id: "t1", app_role: "employee", aal: "aal2", password_change_required: true });
+    expect(await getClaims()).toMatchObject({ tenantId: null, aal: "aal2", mfaStep: false, passwordChange: true });
+    token({ sub: "u1", tenant_id: "t1", app_role: "employee", aal: "aal1", password_change_required: "true" });
+    expect(await getClaims()).toMatchObject({ tenantId: "t1", passwordChange: false });
+    // A step token keeps being one: the MFA step comes first, and it says the change is pending.
+    token({ sub: "u1", tenant_id: "", app_role: "owner", aal: "aal1", rbp_admin: true, password_change_required: true });
+    expect(await getClaims()).toMatchObject({ tenantId: null, mfaStep: true, passwordChange: true });
   });
 
   it("marks a step token: below AAL2, of an administrator or under MFA for everyone (D68, decision 17)", async () => {

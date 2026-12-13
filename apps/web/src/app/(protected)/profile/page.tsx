@@ -92,10 +92,16 @@ export default async function ProfilePage() {
             {t.subheading}
           </p>
         </div>
-        {/* D59 (PR 4): the person's notices. */}
-        <ButtonLink href="/profile/notifications" variant="secondary">
-          {messages.notifications.profileLink}
-        </ButtonLink>
+        <div className="flex flex-wrap gap-3">
+          {/* D59 (PR 4): the person's notices. */}
+          <ButtonLink href="/profile/notifications" variant="secondary">
+            {messages.notifications.profileLink}
+          </ButtonLink>
+          {/* D68 (Phase 11 PR 6b-2): the person's own change of password. */}
+          <ButtonLink href="/profile/password" variant="secondary">
+            {messages.passwordChange.profileLink}
+          </ButtonLink>
+        </div>
       </div>
 
       {/* Avatar + headline */}
