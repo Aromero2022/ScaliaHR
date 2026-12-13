@@ -387,6 +387,23 @@ describe("at sign-in, a password below the tenant's policy (D68, PR 6b-2, decisi
     expect(reported).toEqual([]);
   });
 
+  it("a direct call to Auth asks only the platform's floor (gap 4), and the next sign-in through the app marks it", async () => {
+    const user = await world.addMember(tenant.id, "employee");
+    await setPolicy(tenant.id, 12, true);
+    // Meets the floor (8, lower, upper, digit) but not the tenant's 12 characters with a symbol.
+    const belowPolicy = ["Abcd", "1234"].join("");
+    const direct = anonClient();
+    expect((await direct.auth.signInWithPassword({ email: user.email, password })).error).toBeNull();
+    expect((await direct.auth.updateUser({ password: belowPolicy, current_password: password })).error).toBeNull();
+    expect(await signsInWith(user.email, belowPolicy)).toBe(true);
+    // The trigger on auth.users records it; no app path ran, so nothing asks for a change yet.
+    expect(await stateOf(user)).toEqual({ must_change_password: false, must_change_reason: null, changed: true });
+
+    await expect(signIn({ email: user.email, password: belowPolicy })).resolves.toEqual({ passwordChange: true });
+    expect(await stateOf(user)).toEqual({ must_change_password: true, must_change_reason: "policy", changed: true });
+    expect(await getClaims()).toMatchObject({ userId: user.authId, tenantId: null, passwordChange: true });
+  });
+
   it("asks nothing of a password that meets the policy", async () => {
     const user = await world.addMember(tenant.id, "employee");
     await setPolicy(tenant.id, 39, true);

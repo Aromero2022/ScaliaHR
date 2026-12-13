@@ -1,7 +1,8 @@
 // D68 (Phase 11 PR 6b-2, item 4, decisions 7 and 8): the password change end to end, with this suite's own
-// account (Alejandro Méndez, cambioContrasena), whose password it changes. First the required change: the demo
-// tenant's minimum goes above the run's password, so the sign-in marks the account (reason policy) and lands on
-// /password-change, outside (protected), and every other page sends the token back there. There a password the
+// administrator (Alejandro Méndez, cambioContrasena, in E2E_SUITE_ADMINS, with TOTP), whose password it changes.
+// First the required change: the demo tenant's minimum goes above the run's password, so the sign-in marks the
+// account (reason policy); the MFA step comes first (Auth asks AAL2 to change the password of an account with a
+// factor), then /password-change, outside (protected), and every other page sends the token back there. There a password the
 // platform's floor rejects is refused under its field, and a valid one lands on the dashboard. Then «Cambiar
 // contraseña» from «Mi perfil» with the keyboard: a wrong current password, then the change, which closes the
 // person's other session. Last, the virtual screen reader on the form and its error. axe on each screen, both
@@ -12,6 +13,7 @@
 // exactly 5 (two, two and one), in order, with one worker.
 import { randomBytes } from "node:crypto";
 import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
+import { generateSync } from "otplib";
 import { expectNoWcagViolations } from "./support/axe";
 import { e2eAccounts, fillSecret, registerSecret, signIn } from "./support/env";
 import { authRenewal, authSession, withDb } from "./support/local-stack";
@@ -111,7 +113,7 @@ async function openSessions(): Promise<number> {
 test.describe.serial("Cambio de contraseña (D68, PR 6b-2)", () => {
   /**
    * One browser for the suite, signed in once through the login form (decision 8 happens there): the login setup
-   * has spent 19 of the 20 sign-ins a minute an IP gets (login_ip), so the person's other device signs in on
+   * spends the 20 sign-ins a minute an IP gets (login_ip, this account's among them), so the person's other device signs in on
    * local Auth itself (authSession). Each test goes on from the page the one before left.
    */
   let context: BrowserContext;
@@ -141,7 +143,13 @@ test.describe.serial("Cambio de contraseña (D68, PR 6b-2)", () => {
     await setMinLength(RAISED_MIN);
     try {
       await page.goto("/login");
-      await signIn(page, account().email, /\/password-change$/);
+      // The sign-in goes to the change, which waits behind the MFA step: a token below AAL2 reaches only the step.
+      await signIn(page, account().email, /\/mfa\/verify\?next=%2Fpassword-change$/);
+      const secret = account().totp?.secret;
+      if (!secret) throw new Error("the cambioContrasena account has no TOTP factor");
+      await fillSecret(page.getByLabel("Código TOTP"), generateSync({ secret }));
+      await page.getByRole("button", { name: "Continuar" }).click();
+      await page.waitForURL(/\/password-change$/, { timeout: 20_000 });
       await expect(page.getByRole("heading", { level: 1, name: "Cambia tu contraseña para continuar" })).toBeVisible();
       // The skip link first, past the header's «Cerrar sesión», then the form.
       await page.keyboard.press("Tab");

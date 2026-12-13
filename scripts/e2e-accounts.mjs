@@ -73,8 +73,9 @@ export const E2E_ACCOUNTS = {
   adminPasoMfa: { email: `admin-paso-mfa@${E2E_EMAIL_DOMAIN}`, userId: employee(17), appRole: "hr_admin", totp: true, adminGroup: true },
   // D68 (PR 6b-2): the required change of password and «Cambiar contraseña» (password-change.spec.ts), which change
   // this account's password. Alejandro Méndez (e18) is no other suite's account (E2E_HOME and E2E_PLANTILLA only
-  // name him as a subject).
-  cambioContrasena: { email: `cambio-contrasena@${E2E_EMAIL_DOMAIN}`, userId: employee(18), appRole: "employee", totp: false },
+  // name him as a subject). The suite's own administrator (E2E_SUITE_ADMINS), with TOTP: the required change waits
+  // behind the MFA step, and «Cambiar contraseña» runs at AAL2, which Auth asks of an account with a factor.
+  cambioContrasena: { email: `cambio-contrasena@${E2E_EMAIL_DOMAIN}`, userId: employee(18), appRole: "hr_admin", totp: true, adminGroup: true },
 };
 
 /**
@@ -94,6 +95,7 @@ export const E2E_SUITE_ADMINS = {
   "ec-pending-changes.spec.ts": "adminPendientes",
   "admin-company-settings.spec.ts": "adminEmpresa",
   "mfa-step.spec.ts": "adminPasoMfa",
+  "password-change.spec.ts": "cambioContrasena",
 };
 
 /**

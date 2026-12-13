@@ -35,6 +35,7 @@ export const SUITE_ADMIN_KEYS = [
   "adminPendientes",
   "adminEmpresa",
   "adminPasoMfa",
+  "cambioContrasena",
 ] as const;
 export type SuiteAdminKey = (typeof SUITE_ADMIN_KEYS)[number];
 type Account = { email: string; userId: string; totp?: { secret: string } };
