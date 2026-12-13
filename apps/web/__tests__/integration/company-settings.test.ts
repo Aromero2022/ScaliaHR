@@ -452,5 +452,7 @@ describe("the zones the screen offers (D68, PR 6a)", () => {
     } finally {
       await db.query("ROLLBACK");
     }
-  });
+    // About 1,250 calls to the guard, and each one reads every file of the tz database (pg_timezone_names):
+    // 19 to 28 seconds in CI, and once more than 30, the suite's default.
+  }, 120_000);
 });
