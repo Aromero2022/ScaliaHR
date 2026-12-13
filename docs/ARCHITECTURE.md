@@ -16288,6 +16288,10 @@ database, the hook, the middleware, the routes and their tests):
   contraseña a todos», the transport and the retirement of
   «Configuración del sistema» (question 6).
 
+**The split, decided (2026-12-13).** The user accepted the three pull
+requests above, as #136 proposed them. 6b-1 merged as #136 (`6e9755f`);
+6b-2 and 6b-3 follow in that order, each with its own section below.
+
 **Checked against the local Auth before any code (2026-12-12, CLI 3.6.0,
 GoTrue v2.199.0).**
 
