@@ -1460,10 +1460,11 @@ GitHub Actions (Principle 8).
   `ci.yml`. `local-up.sh` reads `SUPABASE_EXCLUDE` when set; CI also leaves
   Studio out, and developers keep it.
 - Since the move to CLI 3.6.0 on 2026-12-13, `save` also keeps
-  `ghcr.io/supabase/*`. In CI the images come from `public.ecr.aws`, but in
-  the development container, whose pulls go through a proxy, 3.6.0 got its
-  newer images (GoTrue v2.199.0 among them) from `ghcr.io`; an image the CLI
-  gets from there is cached too. With 3.6.0 the reset job's `db diff` no
+  `ghcr.io/supabase/*`. In the reset job's CI cache every image came from
+  `public.ecr.aws`, but in the development container, whose pulls go through
+  a proxy (the likely cause, not verified), 3.6.0 got its newer images
+  (GoTrue v2.199.0 among them) from `ghcr.io`; an image the CLI gets from
+  there is cached too. With 3.6.0 the reset job's `db diff` no
   longer adds `edge-runtime`: that job's cache holds `storage-api` and
   `realtime`, which `supabase start` leaves out («Known Risk — Supabase CLI
   Version Pinned in CI»).
@@ -16659,8 +16660,9 @@ Two guards came with the update:
 - `__tests__/scripts/supabase-cli-version.test.ts` fails when a script or
   workflow names another version than `ci.yml`.
 - `db-privileges.test.ts` pins the `public` schema of a fresh reset: owned by
-  `pg_database_owner`, USAGE only for PUBLIC, and CREATE for no app role,
-  `service_role` included. The old Step 2 gave `postgres` and `service_role`
+  `pg_database_owner`, USAGE as PUBLIC's only privilege on it, USAGE for the
+  app and Data API roles, and CREATE for none of them, `service_role`
+  included. The old Step 2 gave `postgres` and `service_role`
   CREATE on it; `postgres` keeps it as a member of `pg_database_owner`.
 
 The drift check catches a schema that differs from the migrations applied
@@ -16680,5 +16682,9 @@ so the first sync of a remote database after this update also recreates
 `public` as above. If the role it connects as cannot do so, Step 2 rolls
 back whole and the sync stops. Step 1 runs before it on its own, so the
 migration history is then empty while the schema and its data stay as they
-were: fix the cause and run the reset again, which rebuilds the history, or
-restore the workflow's «Backup current state».
+were. A new reset, once the cause is fixed, rebuilds the history and, like
+every reset, drops `public` with its data. The only earlier copy is the
+`db-backup-<run_id>` artifact the workflow uploads (`pre-sync-schema.sql`
+and `pre-sync-data.sql`): its dump step has `continue-on-error`, so check it
+is not empty before relying on it. The workflow has no restore step; a
+restore is done by hand.
