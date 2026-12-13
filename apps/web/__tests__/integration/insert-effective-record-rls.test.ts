@@ -27,6 +27,8 @@ beforeAll(async () => {
   await db.query(`SELECT public.picklists_seed_system($1)`, [tid]);
   // D66 (PR 5c): the event reasons are records of «Motivo del evento» now, as createTenant seeds them.
   await db.query(`SELECT public.event_reasons_seed_system($1)`, [tid]);
+  // D68 (PR 6b-1): the login policy row, as createTenant writes it (without it the hook asks MFA of everyone).
+  await db.query(`INSERT INTO public.tenant_login_policies (tenant_id) VALUES ($1)`, [tid]);
 
   const mkMember = async (name: string, appRole: string) => {
     const { authId, email } = await world.createAuthUser();

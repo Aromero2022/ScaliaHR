@@ -30,6 +30,7 @@ model Tenant {
   is_tih_active              Boolean                      @default(false)
   is_pos_mgmt_active         Boolean                      @default(false)
   suspended_at               DateTime?                    @db.Timestamptz(6)
+  account_security_states    account_security_states[]
   admin_tool_favorites       admin_tool_favorites[]
   arco_requests              arco_requests[]
   audit_logs                 AuditLog[]
@@ -69,6 +70,7 @@ model Tenant {
   succession_plans           SuccessionPlan[]
   system_configurations      SystemConfiguration[]
   talent_pools               TalentPool[]
+  tenant_login_policies      tenant_login_policies?
   tenant_modules             tenant_modules[]
   tenant_rate_limits         tenant_rate_limits[]
   user_settings              user_settings[]
@@ -104,6 +106,7 @@ model User {
   created_at                                                                                    DateTime                     @default(now()) @db.Timestamptz(6)
   updated_at                                                                                    DateTime                     @default(now()) @updatedAt @db.Timestamptz(6)
   position_id                                                                                   String?                      @db.Uuid
+  account_security_states                                                                       account_security_states?
   admin_tool_favorites                                                                          admin_tool_favorites[]
   arco_requests_arco_requests_tenant_id_requester_idTousers                                     arco_requests[]              @relation("arco_requests_tenant_id_requester_idTousers")
   arco_requests_arco_requests_tenant_id_subject_idTousers                                       arco_requests[]              @relation("arco_requests_tenant_id_subject_idTousers")
@@ -160,6 +163,7 @@ model User {
   role_permissions                                                                              RolePermission[]
   succession_nominees                                                                           SuccessionNominee[]
   talent_pool_entries                                                                           TalentPoolEntry[]
+  tenant_login_policies                                                                         tenant_login_policies?
   tenant_modules                                                                                tenant_modules[]
   departments                                                                                   Department?                  @relation(fields: [tenant_id, department_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "users_department_id_fkey")
   job_informations                                                                              JobInformation?              @relation(fields: [tenant_id, job_info_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "users_job_info_id_fkey")
@@ -2384,6 +2388,47 @@ model ec_pending_changes {
   @@unique([tenant_id, id])
   @@index([tenant_id, initiator_user_id], map: "ec_pending_changes_initiator_idx")
   @@index([tenant_id, subject_user_id], map: "ec_pending_changes_subject_idx")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model account_security_states {
+  user_id                       String    @id @db.Uuid
+  tenant_id                     String    @db.Uuid
+  password_changed_at           DateTime? @db.Timestamptz(6)
+  must_change_password          Boolean   @default(false)
+  must_change_reason            String?
+  temporary_password_expires_at DateTime? @db.Timestamptz(6)
+  hr_recovery_pending_until     DateTime? @db.Timestamptz(6)
+  reset_link_sent_at            DateTime? @db.Timestamptz(6)
+  updated_at                    DateTime  @default(now()) @db.Timestamptz(6)
+  tenants                       Tenant    @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                         User      @relation(fields: [tenant_id, user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "account_security_states_user_fkey")
+
+  @@unique([tenant_id, user_id], map: "account_security_states_tenant_user_key")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model tenant_login_policies {
+  tenant_id                  String    @id @db.Uuid
+  password_min_length        Int       @default(8) @db.SmallInt
+  password_require_symbol    Boolean   @default(false)
+  password_max_age_days      Int?      @db.SmallInt
+  policy_started_at          DateTime? @db.Timestamptz(6)
+  mfa_required_for           String    @default("admins")
+  login_identifier           String    @default("email")
+  lockout_threshold          Int?      @default(5) @db.SmallInt
+  lockout_steps_minutes      Int[]     @default([1, 5, 15]) @db.SmallInt
+  self_service_reset_enabled Boolean   @default(true)
+  updated_at                 DateTime  @default(now()) @db.Timestamptz(6)
+  updated_by                 String?   @db.Uuid
+  tenants                    Tenant    @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                      User?     @relation(fields: [tenant_id, updated_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "tenant_login_policies_updated_by_fkey")
+
+  @@unique([tenant_id, updated_by], map: "tenant_login_policies_tenant_updated_by_key")
   @@schema("public")
 }
 

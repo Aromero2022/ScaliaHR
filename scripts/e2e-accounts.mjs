@@ -67,6 +67,10 @@ export const E2E_ACCOUNTS = {
   // D68 (PR 6a): «Configuración de la empresa» (/admin-center/company-settings), which spends the reader's «api»
   // bucket on every render. Daniel Herrera (e20) is no other suite's account (E2E_LECTOR only names him as a subject).
   adminEmpresa: { email: `admin-empresa@${E2E_EMAIL_DOMAIN}`, userId: employee(20), appRole: "hr_admin", totp: true, adminGroup: true },
+  // D68 (PR 6b-1): the MFA step of an administrator signing in with the company code (mfa-step.spec.ts). Carmen
+  // Reyes (e17) is no other suite's account (E2E_INBOX only names her as a subject). Not e21 or e22: the stalled
+  // request needs both without an account.
+  adminPasoMfa: { email: `admin-paso-mfa@${E2E_EMAIL_DOMAIN}`, userId: employee(17), appRole: "hr_admin", totp: true, adminGroup: true },
 };
 
 /**
@@ -85,6 +89,7 @@ export const E2E_SUITE_ADMINS = {
   "notifications.spec.ts": "adminAvisos",
   "ec-pending-changes.spec.ts": "adminPendientes",
   "admin-company-settings.spec.ts": "adminEmpresa",
+  "mfa-step.spec.ts": "adminPasoMfa",
 };
 
 /**
@@ -1004,7 +1009,9 @@ async function setup([dbUrl, supabaseUrl, serviceKey, anonKey]) {
     const taken = rows.filter((r) => r.auth_uid !== null);
     if (taken.length > 0) throw new Error(`demo employees already linked to another account: ${taken.map((r) => r.id).join(", ")}`);
 
-    const password = randomBytes(24).toString("base64url");
+    // D68 (PR 6b-1): Auth's floor asks a lowercase letter, an uppercase one and a digit; base64url alone
+    // misses one of them now and then, so the prefix carries one of each.
+    const password = `Pw1-${randomBytes(24).toString("base64url")}`;
     const accounts = {};
     for (const [key, spec] of Object.entries(E2E_ACCOUNTS)) {
       const user = await auth(supabaseUrl, serviceKey, "/admin/users", {

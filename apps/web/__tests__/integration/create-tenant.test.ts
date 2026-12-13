@@ -207,6 +207,30 @@ describe("createTenant() produces same structure as seed.sql demo tenant", () =>
     expect(await getTenantTimeZone(createdTenantId)).toEqual({ timeZone: "America/Mexico_City", isFallback: false });
   });
 
+  it("D68 (PR 6b-1): writes the login policy row with the defaults, so the hook does not fail closed", async () => {
+    if (!createdTenantId) throw new Error("createTenant did not produce a tenant");
+    const { rows } = await db.query(
+      `SELECT password_min_length, password_require_symbol, password_max_age_days, policy_started_at,
+              mfa_required_for, login_identifier, lockout_threshold, lockout_steps_minutes, self_service_reset_enabled, updated_by
+         FROM public.tenant_login_policies WHERE tenant_id = $1`,
+      [createdTenantId],
+    );
+    expect(rows).toEqual([
+      {
+        password_min_length: 8,
+        password_require_symbol: false,
+        password_max_age_days: null,
+        policy_started_at: null,
+        mfa_required_for: "admins",
+        login_identifier: "email",
+        lockout_threshold: 5,
+        lockout_steps_minutes: [1, 5, 15],
+        self_service_reset_enabled: true,
+        updated_by: null,
+      },
+    ]);
+  });
+
   it("D65 (PR 4b): seeds the system picklists, es-MX labels, MXN and USD the only active currencies; seeding again changes nothing", async () => {
     const snapshot = async () =>
       (

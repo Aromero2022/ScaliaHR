@@ -16200,6 +16200,161 @@ coverage of the actions and the suite admins (the page is one of
   suites read; the integration tests cover it.
 - The screens stay in es-MX whatever the language (item 1).
 
+### Implementation (Phase 11 PR 6b)
+
+**Split proposed in 6b-1's pull request, without renumbering** (the user
+decides it there). 6b does not fit one reviewable pull request; the
+proposal is three, each with its whole chain of enforcement (the
+database, the hook, the middleware, the routes and their tests):
+
+- **6b-1, the contract, the hook and MFA.** The Auth floor, both tables
+  (readable by no app role yet: only the hook reads them, as `postgres`),
+  the tenant through
+  `users.auth_uid`, the trigger on `auth.users`, the hook (`mfa_all`,
+  question 17, its refusals and the closed default), the D21 amendment
+  for the MFA step, the audits and the limiter without a tenant in the
+  token, and `world.signIn()` with TOTP.
+- **6b-2, the person's side.** `password_change_required` with its route,
+  «Cambiar contraseña», the check at sign-in (question 8),
+  `lib/auth/password-policy.ts`, `tenant_login_policy()` and the writers
+  of `account_security_states`.
+- **6b-3, the administrator's side.** The key `admin.manage_login_policy`
+  with its SELECT and UPDATE policies on `tenant_login_policies`, and its
+  screen «Contraseña e inicio de sesión» in the same pull request, since
+  the catalog test pins every Admin Center key to a hub tool;
+  the MFA setting with its count (question 11), «Pedir cambio de
+  contraseña a todos», the transport and the retirement of
+  «Configuración del sistema» (question 6).
+
+**Checked against the local Auth before any code (2026-12-12, CLI 3.6.0,
+GoTrue v2.199.0).**
+
+- **Question 10: Auth does not rewrite a stored hash at sign-in.** For an
+  account with Auth's own hash (`$2a$10$`) and one with the hash
+  `seed.sql` writes (`$2a$06$`), `encrypted_password` was the same after a
+  sign-in through the API; only `updated_at` moved. So the trigger goes
+  in, `WHEN OLD.encrypted_password IS DISTINCT FROM
+  NEW.encrypted_password`, and a test pins the result.
+- **The current password.** The CLI maps `[auth.email]
+  require_current_password` to
+  `GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_CURRENT_PASSWORD`, so Auth
+  checks it, in a direct call too (item 4's first option). It also maps
+  `minimum_password_length` and `password_requirements`; before 6b the
+  local Auth had a minimum of 6 and no required characters.
+- **What the hook sees.** Every token carries `claims.aal`,
+  `claims.amr` (the method and instant of the sign-in that began the
+  session) and `authentication_method`: `password` at sign-in (aal1),
+  `token_refresh` on a renewal (the aal kept), `totp` after the factor
+  (aal2). On a renewal the hook therefore knows how and when the session
+  began (item 4, rule 2).
+- **What Auth already enforces.**
+  - `PUT /user` with a password from an AAL1 session of an account with a
+    verified factor answers 401 `insufficient_aal`.
+  - A password change revokes every other session of the person (their
+    refresh token is refused and `GET /user` answers 403); the session
+    that made the change keeps working. It is what item 4 asks of
+    «Cambiar contraseña», so adjustment b is not touched.
+- **The mobile app** reads `tenant_id` only, with no AAL handling; nobody
+  uses it yet. Recorded for its phase.
+
+**What 6b-1 does (2026-12-12).**
+
+- **The platform floor.** `supabase/config.toml` sets
+  `minimum_password_length = 8` and `password_requirements =
+  "lower_upper_letters_digits"` (the Auth container reads them as
+  `GOTRUE_PASSWORD_MIN_LENGTH` and `GOTRUE_PASSWORD_REQUIRED_CHARACTERS`).
+  `password-change-trigger.test.ts` pins `weak_password` for seven
+  characters and for a missing upper, lower or digit, through the admin
+  API and through the person's own update. The scripts that make test and
+  demo passwords now meet it. The same two values in staging and
+  production are on the Phase 23 checklist.
+- **The two tables** (`20261223000100`). Both have ENABLE and FORCE RLS,
+  a RESTRICTIVE policy that refuses every DELETE (and, on
+  `account_security_states`, every read and write), no grant for anon,
+  authenticated or `prisma_app`, and SELECT for `service_role` only, on
+  both. Both leave with their tenant (`ON DELETE CASCADE`, like the
+  other 48 tenant-scoped tables). `(tenant_id, updated_by)` and
+  `(tenant_id, user_id)` are UNIQUE: true by construction, and it lets
+  `prisma db pull` read the one-to-one relations. The backfill gives
+  every tenant a row with today's behavior, and a DO block refuses the
+  migration if one is missing. `policy_started_at` is set by a trigger
+  only. `prisma_app` may execute `login_policy_lockout_steps_valid()`, the
+  function of the steps CHECK: Postgres checks EXECUTE on it against the
+  role that writes the row, and every UPDATE of 6b-3 rechecks it.
+- **The tenant through `users.auth_uid`** (`20261223000200`).
+  `session_account_tenant()` answers the tenant, the person and whether
+  the tenant is suspended for the `sub` of the claims. It ignores any
+  `tenant_id` in them. It is SECURITY DEFINER with an empty
+  `search_path`, and only `prisma_app` may execute it.
+- **Question 10.** The trigger `AFTER UPDATE OF encrypted_password ON
+  auth.users`, `WHEN` the hash changed, records `password_changed_at`. It
+  never fails Auth's write: on any error it raises a WARNING with the
+  account, the SQLSTATE and the message, never the hash. It never clears a required
+  change, and an account without a person records nothing. The test
+  forces a failure with a `CHECK (false) NOT VALID` on the state table
+  and sees the new hash kept.
+- **The hook** (`20261223000300`).
+  - It reads both tables as `postgres`, and `supabase_auth_admin` still
+    has no privilege on them. Its EXECUTE is unchanged:
+    `postgres=X/postgres,supabase_auth_admin=X/postgres`.
+  - `mfa_all` is true under «everyone», and also when the tenant has no
+    policy row (it fails closed).
+  - An AAL1 token with `rbp_admin` or `mfa_all` gets `tenant_id ''` and
+    `app_role 'employee'` (question 17).
+  - Rules 1 to 3 of item 4 answer `http_code 403`. Their columns have no
+    writer until 6d and 6e; the hook test sets them from the database.
+  - An `amr` whose earliest entry has no numeric timestamp counts as a
+    password sign-in before any instant: the hook neither fails on it nor
+    lets a rule pass.
+  - `hook-login-policy.test.ts` calls the hook as `postgres` inside
+    rolled-back transactions, because the local `postgres` role may not
+    `SET ROLE supabase_auth_admin`. One test calls it as
+    `supabase_auth_admin` on its own connection, as Auth does.
+- **The D21 amendment for the MFA step.**
+  - A step token (AAL1 with `rbp_admin` or `mfa_all`) skips the
+    middleware's tenant lookup. The middleware sends it to `/mfa/enroll`
+    or `/mfa/verify` on any host: subdomain, company code or app host. An
+    unknown slug gets the same answer.
+  - The step routes refuse a suspended tenant, and an account with no
+    active person and membership, in `(protected)/layout.tsx`, through
+    `session_account_tenant()`, and only for a step token. A failed lookup
+    refuses too (D45).
+  - `SessionClaims` (`lib/supabase/claims.ts`) is a union built only by
+    `readClaims`: a step token is always AAL1 with `tenantId` null on the
+    server, even one issued before this hook that still carries a tenant. The layout sits outside the `(protected)/loading.tsx`
+    boundary, so the status is 404 and not a streamed 200.
+  - The body is the app's 404 page, not D21's `NOT_FOUND_HTML`: a page
+    cannot return a raw response. The middleware cannot make the check
+    itself, because it runs on the edge without Prisma, and doing it there
+    would need a function executable by `authenticated`.
+- **Server paths with no tenant in the token** (`lib/auth/session-tenant.ts`).
+  - `auditSessionEvent` writes `AUTH_LOGIN` and the MFA audits in the
+    person's tenant. It takes the tenant from `session_account_tenant()`
+    and calls `write_audit_log` through `prisma_app` with that tenant in
+    the claims. A suspended tenant writes nothing; an account without an
+    active person writes nothing and logs `audit.no_account`.
+  - The write limiter (`consumeForCaller`) and `verifyMfa` take their
+    bucket's tenant the same way. Before 6b-1 they cast `''` to uuid,
+    which errored, and so failed open.
+- **`createTenant`, `seed.sql` and `load/seed.mjs`** write the policy row
+  of a new tenant.
+- **Tests against the local database.**
+  - `login-policy-contract.test.ts`: the CHECKs, the trigger, the
+    privileges, the policies, the Data API and the backfill.
+  - `hook-login-policy.test.ts` and `password-change-trigger.test.ts`.
+  - `aal1-data-api.test.ts`: every table of `public` through the Data
+    API.
+  - `session-tenant.test.ts`: the audits, the limiter's bucket, the
+    suspended tenant and the ended membership.
+  - `mfa-step.spec.ts` (e2e, its own administrator `adminPasoMfa`): the
+    company code reaches the step, every page sends it back there, the
+    step answers 404 while the tenant is suspended, and the TOTP step
+    lands on the page asked for.
+  - `world.signIn()` takes the TOTP step for every actor that must use
+    MFA, and `signInAal1()` stops before it.
+- **Versions.** The checks above ran on CLI 3.6.0 (GoTrue v2.199.0). CI
+  pins CLI 2.122.1, so CI runs the same integration tests on its own Auth.
+
 ## Known Risk — `users` and the Foundation Catalogs Writable by Any Member of the Tenant
 
 **Status:** resolved by Phase 11 PR 5a (2026-12-09; D66, «Implementation

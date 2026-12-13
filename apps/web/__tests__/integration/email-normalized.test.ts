@@ -146,7 +146,7 @@ describe("public.users.email in one form (D57)", () => {
 
   it("relies on GoTrue storing a new account's email in lower case", async () => {
     const mixed = `IT-${randomUUID()}@Example.Test`;
-    const { data, error } = await svc.auth.admin.createUser({ email: mixed, password: randomUUID(), email_confirm: true });
+    const { data, error } = await svc.auth.admin.createUser({ email: mixed, password: `It-${randomUUID()}`, email_confirm: true });
     expect(error).toBeNull();
     extraAuthIds.push(data.user!.id);
     const { rows } = await db.query("SELECT email FROM auth.users WHERE id = $1", [data.user!.id]);

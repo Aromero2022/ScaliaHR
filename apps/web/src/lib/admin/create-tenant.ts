@@ -88,6 +88,12 @@ export async function createTenant(input: CreateTenantInput) {
                (${tid}::uuid, 'platform.locale', ${JSON.stringify(DEFAULT_TENANT_LOCALE)}::jsonb)
       `);
 
+      // D68 (PR 6b-1): the tenant's login policy, with the defaults (MFA for administrators). Without
+      // the row the access token hook fails closed: MFA for everyone.
+      await tx.$executeRaw(Prisma.sql`
+        INSERT INTO public.tenant_login_policies (tenant_id) VALUES (${tid}::uuid)
+      `);
+
       await tx.$executeRaw(Prisma.sql`
         INSERT INTO public.permission_roles (tenant_id, name, description, is_admin_role)
         VALUES

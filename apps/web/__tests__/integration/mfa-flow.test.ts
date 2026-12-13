@@ -3,7 +3,7 @@ import pg from "pg";
 import { createClient } from "@supabase/supabase-js";
 import { generateSync } from "otplib";
 import { integrationEnv } from "./helpers/env";
-import { TestWorld, claimsOf } from "./helpers/world";
+import { TestWorld, claimsOf, type TestTenant } from "./helpers/world";
 import {
   aalFromClaims,
   appRoleFromClaims,
@@ -33,10 +33,25 @@ function freshClient(token?: string) {
   return createClient(env.supabaseUrl, env.anonKey, opts);
 }
 
+/**
+ * D68 (PR 6b-1): an administrator with no factor yet. The world's own admin
+ * already took the MFA step in world.signIn() (decision 17), so the tests that
+ * walk the first enrollment use a member put in the Admins group afterwards.
+ */
+async function adminWithoutFactor(tenant: TestTenant): Promise<string> {
+  const admin = await world.addMember(tenant.id, "employee");
+  await db.query("INSERT INTO group_members (tenant_id, group_id, user_id) VALUES ($1, $2, $3)", [
+    tenant.id,
+    tenant.adminGroupId,
+    admin.userId,
+  ]);
+  return admin.email;
+}
+
 describe("MFA integration flow", () => {
   it("enrolls TOTP, verifies with valid code, and reaches AAL2", async () => {
     const tenant = await world.createTenant();
-    const email = tenant.admin.email;
+    const email = await adminWithoutFactor(tenant);
 
     const client = createClient(env.supabaseUrl, env.anonKey, {
       auth: { persistSession: false, autoRefreshToken: false },
@@ -54,6 +69,10 @@ describe("MFA integration flow", () => {
     const aal1Claims = claimsOf(signIn.session!.access_token);
     expect(aalFromClaims(aal1Claims)).toBe("aal1");
     expect(appRoleFromClaims(aal1Claims)).toBeTruthy();
+    // D68 (decision 17): an administrator's AAL1 token carries no tenant, only the step's claims.
+    expect(aal1Claims.tenant_id).toBe("");
+    expect(aal1Claims.rbp_admin).toBe(true);
+    expect(aal1Claims.mfa_all).toBe(false);
 
     // Enroll TOTP factor
     const { data: enroll, error: enrollErr } = await client.auth.mfa.enroll({
@@ -155,7 +174,7 @@ describe("MFA integration flow", () => {
 
   it("rejects an invalid TOTP code and session stays AAL1", async () => {
     const tenant = await world.createTenant();
-    const email = tenant.admin.email;
+    const email = await adminWithoutFactor(tenant);
 
     const client = createClient(env.supabaseUrl, env.anonKey, {
       auth: { persistSession: false, autoRefreshToken: false },
@@ -194,7 +213,7 @@ describe("MFA integration flow", () => {
 
   it("after verified factor, new session mfaStepFor directs to /mfa/verify", async () => {
     const tenant = await world.createTenant();
-    const email = tenant.admin.email;
+    const email = await adminWithoutFactor(tenant);
     const pw = (world as unknown as { password: string }).password;
 
     // Session 1: enroll + verify so the factor is marked verified
@@ -234,6 +253,8 @@ describe("MFA integration flow", () => {
     expect(assurance!.currentLevel).toBe("aal1");
     expect(assurance!.nextLevel).toBe("aal2");
     expect(mfaStepFor(assurance!.nextLevel)).toBe("/mfa/verify");
+    // D68 (decision 17): with a verified factor, the new session's AAL1 token still carries no tenant.
+    expect(claimsOf(s2.session!.access_token).tenant_id).toBe("");
   });
 
   it("non-admin employee at AAL1 is accepted on /dashboard but rejected on /admin-center", () => {
@@ -263,6 +284,8 @@ describe("MFA integration flow", () => {
     expect(ownerClaims.app_role).toBe("owner");
     expect(ownerClaims.rbp_admin).toBe(false);
     expect(requiresAal2("/dashboard", rbpAdminFromClaims(ownerClaims))).toBe(false);
+    // D68: without an administrator permission (and MFA for administrators only), AAL1 keeps the tenant.
+    expect(ownerClaims.tenant_id).toBe(tenant.id);
 
     // A membership with no person row in the tenant holds no RBP permission
     // either (group_members points at users): false, as G4 decides, not app_role.
@@ -278,16 +301,23 @@ describe("MFA integration flow", () => {
     expect(noPersonClaims.rbp_admin).toBe(false);
 
     // The world's administrator holds administrator keys through the Admins group.
-    expect((await signInClaims(tenant.admin.email)).rbp_admin).toBe(true);
+    // D68 (decision 17): its AAL1 token carries no tenant.
+    const adminClaims = await signInClaims(tenant.admin.email);
+    expect(adminClaims.rbp_admin).toBe(true);
+    expect(adminClaims.tenant_id).toBe("");
 
     // A role whose only administrator-category key is ec.manage_compensation counts too.
     const payroll = await world.addMember(tenant.id, "employee");
     const role = await world.createCustomRole(tenant.id, [["ec.manage_compensation", "edit"]], "all");
     await world.grantRoleTo(tenant.id, role, payroll.userId);
-    expect((await signInClaims(payroll.email)).rbp_admin).toBe(true);
+    const payrollClaims = await signInClaims(payroll.email);
+    expect(payrollClaims.rbp_admin).toBe(true);
+    expect(payrollClaims.tenant_id).toBe("");
 
     // Out of the group: the next token no longer carries it.
     await db.query("DELETE FROM group_members WHERE tenant_id = $1 AND user_id = $2", [tenant.id, payroll.userId]);
-    expect((await signInClaims(payroll.email)).rbp_admin).toBe(false);
+    const revokedClaims = await signInClaims(payroll.email);
+    expect(revokedClaims.rbp_admin).toBe(false);
+    expect(revokedClaims.tenant_id).toBe(tenant.id);
   });
 });

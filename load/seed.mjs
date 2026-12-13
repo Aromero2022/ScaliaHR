@@ -179,6 +179,13 @@ async function seedTenant(db, supabaseUrl, serviceKey, spec) {
       [tenantId],
     );
   }
+  // D68 (PR 6b-1): the tenant's login policy, as createTenant writes it. Without the row the access
+  // token hook fails closed (MFA for everyone) and the load accounts would read nothing at AAL1.
+  // D56 also runs this against main's database, which may not have the table yet.
+  const { rows: [{ policies }] } = await db.query(
+    "SELECT to_regclass('public.tenant_login_policies') IS NOT NULL AS policies",
+  );
+  if (policies) await db.query("INSERT INTO public.tenant_login_policies (tenant_id) VALUES ($1)", [tenantId]);
   const employeesGroup = await cloneRbp(db, tenantId);
   const emails = Array.from({ length: spec.users }, (_, i) => `${spec.slug}-${i + 1}@${LOAD_EMAIL_DOMAIN}`);
   const authIds = await createAccounts(supabaseUrl, serviceKey, emails);
