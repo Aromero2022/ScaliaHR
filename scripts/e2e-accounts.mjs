@@ -1,4 +1,4 @@
-// e2e accounts (D44), LOCAL stack only. Twenty-two accounts linked to employees of
+// e2e accounts (D44), LOCAL stack only. Twenty-three accounts linked to employees of
 // the demo tenant of supabase/seed.sql, created before the Playwright run and
 // deleted after it (with their sessions and MFA factors), so the run repeats
 // without `supabase db reset`.
@@ -76,6 +76,10 @@ export const E2E_ACCOUNTS = {
   // name him as a subject). The suite's own administrator (E2E_SUITE_ADMINS), with TOTP: the required change waits
   // behind the MFA step, and «Cambiar contraseña» runs at AAL2, which Auth asks of an account with a factor.
   cambioContrasena: { email: `cambio-contrasena@${E2E_EMAIL_DOMAIN}`, userId: employee(18), appRole: "hr_admin", totp: true, adminGroup: true },
+  // D68 (PR 6b-3): «Contraseña e inicio de sesión» (/admin-center/login-policy), which spends the reader's «api» bucket
+  // on every render and changes the demo tenant's policy. Isabel Torres (e15) is no other suite's account (E2E_INBOX and
+  // E2E_APROBACION only name her as a subject); e21 and e22 stay without one for the stalled request.
+  adminAcceso: { email: `admin-acceso@${E2E_EMAIL_DOMAIN}`, userId: employee(15), appRole: "hr_admin", totp: true, adminGroup: true },
 };
 
 /**
@@ -96,6 +100,7 @@ export const E2E_SUITE_ADMINS = {
   "admin-company-settings.spec.ts": "adminEmpresa",
   "mfa-step.spec.ts": "adminPasoMfa",
   "password-change.spec.ts": "cambioContrasena",
+  "admin-login-policy.spec.ts": "adminAcceso",
 };
 
 /**
@@ -578,19 +583,32 @@ async function cleanupCompanySettings(db) {
  * its account's password; a run that stopped half way is undone here. The minimum goes back to the backfill's 8,
  * and the e2e's people lose their security state (seed.sql gives them none), so the next run's account starts
  * with no required change and no recorded one. Runs as postgres.
+ *
+ * D68 (PR 6b-3): «Contraseña e inicio de sesión» also changes the symbol, the expiry and MFA for everyone, and asks
+ * everyone of the demo tenant to change their password; all four settings go back to the backfill's defaults, and
+ * every pending change of the demo tenant with the reason «requested» (the only one that request writes) is
+ * withdrawn, on any account: seed.sql asks none.
  */
 const E2E_PASSWORD_MIN_LENGTH = 8;
 
 async function cleanupPasswordChange(db) {
   const { rowCount: policy } = await db.query(
-    "UPDATE public.tenant_login_policies SET password_min_length = $2 WHERE tenant_id = $1 AND password_min_length <> $2",
+    `UPDATE public.tenant_login_policies
+        SET password_min_length = $2, password_require_symbol = false, password_max_age_days = NULL, mfa_required_for = 'admins'
+      WHERE tenant_id = $1
+        AND (password_min_length <> $2 OR password_require_symbol OR password_max_age_days IS NOT NULL OR mfa_required_for <> 'admins')`,
     [DEMO_TENANT, E2E_PASSWORD_MIN_LENGTH],
   );
   const { rowCount: states } = await db.query(
     "DELETE FROM public.account_security_states WHERE tenant_id = $1 AND user_id = ANY($2::uuid[])",
     [DEMO_TENANT, Object.values(E2E_ACCOUNTS).map((a) => a.userId)],
   );
-  return { passwordPolicy: policy ?? 0, securityStates: states ?? 0 };
+  const { rowCount: requested } = await db.query(
+    `UPDATE public.account_security_states SET must_change_password = false, must_change_reason = NULL, updated_at = now()
+      WHERE tenant_id = $1 AND must_change_reason = 'requested'`,
+    [DEMO_TENANT],
+  );
+  return { passwordPolicy: policy ?? 0, securityStates: states ?? 0, requestedChanges: requested ?? 0 };
 }
 
 /**

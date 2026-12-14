@@ -934,6 +934,82 @@ export const messages = {
       loadError: "No se pudo cargar la configuración de la empresa.",
     },
   },
+  // D68 (Phase 11 PR 6b-3, items 4 and 5): «Contraseña e inicio de sesión».
+  loginPolicy: {
+    viewOnly: "Puedes ver la política de contraseña e inicio de sesión, pero no cambiarla.",
+    password: {
+      heading: "Reglas de contraseña",
+      floor: "Mínimo de la plataforma para todas las empresas: 8 caracteres con al menos una mayúscula, una minúscula y un número. Aquí solo puedes subirlo.",
+      minLength: "Largo mínimo",
+      minLengthHint: "De 8 a 64 caracteres.",
+      requireSymbol: "Pedir también un símbolo (un carácter que no sea letra ni número)",
+      expires: "Las contraseñas vencen",
+      expiresHint: "Apagado, una contraseña no vence. Al encenderlo, los días cuentan desde hoy para quien no la ha cambiado.",
+      maxAgeDays: "Días antes de que venza",
+      maxAgeDaysHint: "De 30 a 365 días. Al vencer, la persona la cambia en su siguiente inicio de sesión.",
+      never: "No vencen",
+      days: (days: number) => (days === 1 ? "1 día" : `${days} días`),
+      symbolYes: "Sí",
+      symbolNo: "No",
+      apiLimit:
+        "Estas reglas se revisan en la app: al cambiar la contraseña y en cada inicio de sesión, donde quien ya no las cumple debe cambiarla. Una llamada directa a la API de autenticación solo exige el mínimo de la plataforma.",
+    },
+    mfa: {
+      heading: "Verificación en dos pasos (MFA)",
+      legend: "Quién debe usar MFA",
+      admins: "Solo las personas con permisos de administración",
+      everyone: "Todas las personas de la empresa",
+      hint: "El cambio aplica desde el siguiente token de cada persona (15 minutos como máximo). Las sesiones abiertas no se cierran.",
+      confirmTitle: "Pedir MFA a todas las personas",
+      loading: "Contando las cuentas sin factor…",
+      withoutFactor: (count: number) =>
+        count === 0
+          ? "Todas las cuentas activas ya tienen un factor de MFA."
+          : count === 1
+            ? "1 cuenta activa todavía no tiene un factor de MFA. Desde su siguiente token deberá registrar uno antes de entrar."
+            : `${count} cuentas activas todavía no tienen un factor de MFA. Desde su siguiente token deberán registrar uno antes de entrar.`,
+      withFactor: "Quien ya tiene un factor deberá verificarlo en su siguiente token.",
+      confirm: "Pedir MFA a todos y guardar",
+    },
+    save: "Guardar cambios",
+    saved: "Guardamos la política de contraseña e inicio de sesión.",
+    unchanged: "No hay cambios que guardar.",
+    cancel: "Cancelar",
+    requestAll: {
+      heading: "Pedir a todos cambiar de contraseña",
+      description:
+        "Cada cuenta activa de tu empresa, menos la tuya, deberá cambiar de contraseña en su siguiente token (15 minutos como máximo) antes de seguir.",
+      open: "Pedir a todos cambiar de contraseña",
+      confirmTitle: "Pedir a todos cambiar de contraseña",
+      loading: "Contando las cuentas…",
+      reach: (count: number) =>
+        count === 0
+          ? "No hay cuentas a las que pedir el cambio: las demás cuentas activas ya tienen un cambio pendiente."
+          : count === 1
+            ? "Se pedirá el cambio a 1 cuenta. Tu cuenta no cambia."
+            : `Se pedirá el cambio a ${count} cuentas. Tu cuenta no cambia.`,
+      confirm: "Pedir el cambio",
+      done: (count: number) =>
+        count === 0
+          ? "No había cuentas a las que pedir el cambio."
+          : count === 1
+            ? "Pedimos el cambio de contraseña a 1 cuenta."
+            : `Pedimos el cambio de contraseña a ${count} cuentas.`,
+    },
+    errors: {
+      needsMfa: "Verifica tu identidad con MFA para cambiar la política de contraseña e inicio de sesión.",
+      noPermission: "No tienes permiso para cambiar la política de contraseña e inicio de sesión.",
+      noSession: "Tu sesión no es válida. Vuelve a iniciar sesión.",
+      invalidInput: "Revisa los valores de la política.",
+      invalidMinLength: "El largo mínimo debe ser un número entero de 8 a 64.",
+      invalidMaxAge: "Los días antes de que venza deben ser un número entero de 30 a 365.",
+      invalidMfa: "Elige quién debe usar MFA.",
+      saveError: "No se pudo guardar la política de contraseña e inicio de sesión.",
+      loadError: "No se pudo cargar la política de contraseña e inicio de sesión.",
+      requestError: "No se pudo pedir el cambio de contraseña.",
+      countError: "No se pudo contar las cuentas. Intenta de nuevo.",
+    },
+  },
   modulesPage: {
     breadcrumb: "Ruta",
     current: "Módulos activos",
@@ -1233,7 +1309,6 @@ export const messages = {
     heading: "Administración",
     subheading: "Panel de administración — permisos por rol y configuración de la plataforma",
     stats: { roles: "Roles de Permiso", groups: "Grupos de Permiso", permissions: "Permisos Técnicos", users: "Usuarios Activos" },
-    noConfig: "Sin configuraciones registradas.",
     rateLimits: { write: "Acciones de escritura", api: "Rutas HTTP", import: "Importaciones de CSV" },
     // D68 (PR 6a, item 3): the limits' form with Field and Button.
     rateLimitForm: {
@@ -1284,11 +1359,6 @@ export const messages = {
         name: "Límites de solicitudes",
         description: "Cuántas acciones y consultas puede hacer cada persona en cada ventana de tiempo.",
         synonyms: ["límites", "peticiones", "solicitudes por minuto", "abuso", "protección de la API", "rate limit"],
-      },
-      "system-configuration": {
-        name: "Configuración del sistema",
-        description: "Los parámetros de la plataforma para tu empresa.",
-        synonyms: ["parámetros", "ajustes", "plataforma"],
       },
       // D68 (PR 6a): the time zone and the language have their own screen; their words moved here.
       "company-settings": {
@@ -1346,6 +1416,12 @@ export const messages = {
         name: "Registro de auditoría",
         description: "Los cambios más recientes y quién los hizo.",
         synonyms: ["auditoría", "bitácora", "historial de cambios", "registro de cambios", "logs"],
+      },
+      // D68 (PR 6b-3): the password rules, MFA for everyone and the request to change passwords.
+      "login-policy": {
+        name: "Contraseña e inicio de sesión",
+        description: "Las reglas de contraseña de tu empresa, quién debe usar MFA y el cambio de contraseña para todos.",
+        synonyms: ["contraseña", "política de contraseñas", "MFA", "autenticación", "vencimiento", "seguridad de acceso", "password"],
       },
       arco: {
         name: "Derechos ARCO",
@@ -1414,6 +1490,10 @@ export const messages = {
       "admin_center.access": { view: "Acceder a Administración" },
       "admin.manage_billing": { edit: "Administrar la facturación" },
       "admin.manage_config": { edit: "Administrar la configuración del sistema" },
+      "admin.manage_login_policy": {
+        view: "Ver la política de contraseña e inicio de sesión",
+        edit: "Cambiar la política de contraseña y MFA, y pedir a todos cambiar de contraseña",
+      },
       "admin.manage_modules": { view: "Ver los módulos activos", edit: "Activar y desactivar módulos" },
       "admin.manage_notifications": { view: "Ver la configuración de los avisos", edit: "Configurar los avisos de la empresa" },
       "admin.manage_object_config": { view: "Ver la configuración de los objetos", edit: "Configurar los objetos y Employee Central" },

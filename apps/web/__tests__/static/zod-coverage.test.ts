@@ -65,6 +65,7 @@ describe("zod in every Server Action (D31)", () => {
       "app/(protected)/admin-center/arco/actions.ts",
       "app/(protected)/admin-center/company-settings/actions.ts",
       "app/(protected)/admin-center/configure-objects/actions.ts",
+      "app/(protected)/admin-center/login-policy/actions.ts",
       "app/(protected)/admin-center/manage-data/actions.ts",
       "app/(protected)/admin-center/manage-groups/actions.ts",
       "app/(protected)/admin-center/manage-roles/actions.ts",

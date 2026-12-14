@@ -31,8 +31,8 @@ describe("the paths that touch a password (D68, PR 6b-2)", () => {
     expect(callers(/\baccount_require_password_change\b/)).toEqual(["lib/auth/sign-in-policy.ts"]);
   });
 
-  it("does not call the administrator's request yet (PR 6b-3 does, from its screen)", () => {
-    expect(callers(/\brequest_password_change_all\b/)).toEqual([]);
+  it("asks everyone to change only from the administrator's screen (PR 6b-3)", () => {
+    expect(callers(/\brequest_password_change_all\b/)).toEqual(["lib/auth/login-policy-admin.ts"]);
   });
 
   it("reads the tenant's policy in one module, imported by the change, the check at sign-in and the pages' helper", () => {

@@ -1,11 +1,35 @@
 // D44: the real logins of the suite. Each one keeps its browser session
 // in E2E_PRIVATE_DIR for the other tests, so the run signs in once per account
 // (the login limit is 5 per minute per account, D28).
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { generateSync } from "otplib";
 import { expectNoWcagViolations } from "./support/axe";
 import { SUITE_ADMIN_KEYS, e2eAccounts, fillSecret, signIn, storageStatePath } from "./support/env";
 import { THEMES, setTheme, watchPage } from "./support/pages";
+
+/**
+ * D68 (PR 6b-3): the setup signs in 21 accounts, one more than the 20 a minute an IP gets (login_ip, D28, a fixed
+ * window). When the login form refuses with the limiter's own text, the setup waits the seconds that text gives, from
+ * the moment it signed in, and signs in once more. Any other failure fails the login as before.
+ */
+async function signInWithinIpLimit(page: Page, email: string, landing: RegExp): Promise<void> {
+  const tried = Date.now();
+  try {
+    await signIn(page, email, landing);
+  } catch (error) {
+    const refusal = await page
+      .getByText(/^Demasiados intentos\. Intenta de nuevo en \d+ segundos\.$/)
+      .textContent({ timeout: 1_000 })
+      .catch(() => null);
+    const seconds = Number(/\d+/.exec(refusal ?? "")?.[0]);
+    if (!refusal || !Number.isInteger(seconds)) throw error;
+    const left = tried + (seconds + 1) * 1_000 - Date.now();
+    // The test gets the wait on top of its own time, so a wait near the whole window does not time it out.
+    test.info().setTimeout(test.info().timeout + Math.max(left, 0) + 30_000);
+    if (left > 0) await page.waitForTimeout(left);
+    await signIn(page, email, landing);
+  }
+}
 
 test("login de empleada: llega al inicio sin MFA", async ({ page }) => {
   const problems = watchPage(page);
@@ -17,7 +41,7 @@ test("login de empleada: llega al inicio sin MFA", async ({ page }) => {
   }
   await setTheme(page, "light");
 
-  await signIn(page, e2eAccounts().accounts.empleada.email, /\/dashboard$/);
+  await signInWithinIpLimit(page, e2eAccounts().accounts.empleada.email, /\/dashboard$/);
   await expect(page.locator("main h1")).toBeVisible();
   // An employee is not asked for MFA, but the Admin Center still is (AAL2 path).
   // Asked without rendering it: the enrollment page would create a factor.
@@ -33,7 +57,7 @@ test("login de admin con MFA: verifica el código TOTP y entra a Administración
   const admin = e2eAccounts().accounts.admin;
   await page.goto("/login");
   // hr_admin needs AAL2 everywhere; with a verified factor the next step is the verification.
-  await signIn(page, admin.email, /\/mfa\/verify\?next=%2Fdashboard$/);
+  await signInWithinIpLimit(page, admin.email, /\/mfa\/verify\?next=%2Fdashboard$/);
   await expect(page.getByRole("heading", { name: "Verificar identidad" })).toBeVisible();
   for (const theme of THEMES) {
     await setTheme(page, theme);
@@ -62,7 +86,7 @@ for (const key of SUITE_ADMIN_KEYS) {
     const problems = watchPage(page);
     const account = e2eAccounts().accounts[key];
     await page.goto("/login");
-    await signIn(page, account.email, /\/mfa\/verify\?next=%2Fdashboard$/);
+    await signInWithinIpLimit(page, account.email, /\/mfa\/verify\?next=%2Fdashboard$/);
     await expect(page.getByRole("heading", { name: "Verificar identidad" })).toBeVisible();
     const secret = account.totp?.secret;
     if (!secret) throw new Error(`the ${key} account has no TOTP factor`);
@@ -84,7 +108,7 @@ for (const key of ["aprobador", "delegada", "jefe", "reasignada", "aprobadoraCam
   test(`login de ${key}: llega al inicio sin MFA`, async ({ page }) => {
     const problems = watchPage(page);
     await page.goto("/login");
-    await signIn(page, e2eAccounts().accounts[key].email, /\/dashboard$/);
+    await signInWithinIpLimit(page, e2eAccounts().accounts[key].email, /\/dashboard$/);
     await expect(page.locator("main h1")).toBeVisible();
     expect(problems()).toEqual([]);
     await page.context().storageState({ path: storageStatePath(key) });
