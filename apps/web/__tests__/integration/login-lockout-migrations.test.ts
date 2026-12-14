@@ -208,15 +208,15 @@ describe("20261227000300: the lockout's settings (D68, PR 6d-1)", () => {
 });
 
 describe("audit_logs_actor_guard: ACCOUNT_LOCKED as the platform (D64, amended by D68 PR 6d-1)", () => {
-  const PROBE = "public.d68_probe_platform_audit(text)";
+  const PROBE = "public.d68_probe_platform_audit(text, text)";
 
   beforeAll(async () => {
     // A function owned by postgres, as record_login_failure is, that prisma_app may call.
     await db.query(`
-      CREATE FUNCTION ${PROBE.replace("(text)", "(p_action text)")}
+      CREATE FUNCTION ${PROBE.replace("(text, text)", "(p_action text, p_entity text DEFAULT 'user')")}
       RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $$
         INSERT INTO public.audit_logs (tenant_id, user_id, actor_kind, action, entity, entity_id, diff)
-        VALUES ('${a.id}', NULL, 'platform', p_action, 'user', 'probe', '{}'::jsonb);
+        VALUES ('${a.id}', NULL, 'platform', p_action, p_entity, 'probe', '{}'::jsonb);
       $$`);
     await db.query(`REVOKE ALL ON FUNCTION ${PROBE} FROM PUBLIC`);
     await db.query(`GRANT EXECUTE ON FUNCTION ${PROBE} TO prisma_app`);
@@ -226,16 +226,21 @@ describe("audit_logs_actor_guard: ACCOUNT_LOCKED as the platform (D64, amended b
     await db.query(`DROP FUNCTION IF EXISTS ${PROBE}`);
   });
 
-  it("lets a function owned by postgres write ACCOUNT_LOCKED as the platform, and refuses it any other action", async () => {
+  it("lets a function owned by postgres write ACCOUNT_LOCKED on a user as the platform, and refuses it any other action or entity", async () => {
     await app.query("BEGIN");
     try {
       await app.query("SELECT public.d68_probe_platform_audit('ACCOUNT_LOCKED')");
-      await expect(app.query("SELECT public.d68_probe_platform_audit('ACCOUNT_UNLOCKED')")).rejects.toMatchObject({
+    } finally {
+      await app.query("ROLLBACK");
+    }
+    for (const [action, entity] of [
+      ["ACCOUNT_UNLOCKED", "user"],
+      ["ACCOUNT_LOCKED", "tenant"],
+    ]) {
+      await expect(app.query("SELECT public.d68_probe_platform_audit($1, $2)", [action, entity]), `${action} on ${entity}`).rejects.toMatchObject({
         code: "42501",
         message: "audit.platform_actor_only",
       });
-    } finally {
-      await app.query("ROLLBACK");
     }
   });
 

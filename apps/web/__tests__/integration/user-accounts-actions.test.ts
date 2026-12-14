@@ -46,6 +46,7 @@ vi.mock("react", async () => {
 const { unlockAccountAction } = await import("@/app/(protected)/admin-center/user-accounts/actions");
 const { loadLockedAccounts, unlockAccount } = await import("@/lib/auth/user-accounts-admin");
 const { messages } = await import("@/lib/i18n/es-MX");
+const { rateLimitKey } = await import("@/lib/rate-limit");
 const { prisma } = await import("@/lib/db/tenant-client");
 
 const e = messages.userAccounts.errors;
@@ -186,6 +187,19 @@ describe("«Cuentas de usuario»: the list (locked_accounts)", () => {
     expect((await loadLockedAccounts(scopeOf(a, editorA))).accounts?.map((account) => account.userId)).toEqual([a.employee.userId]);
   });
 
+  it("lists nothing while the tenant's lockout is off, as login_locked then applies no lock; turned on again, a lock not yet ended is listed again", async () => {
+    await lockIp(a.employee, "198.51.100.8");
+    await lockAccount(a, a.manager);
+    await db.query("UPDATE public.tenant_login_policies SET lockout_threshold = NULL WHERE tenant_id = $1", [a.id]);
+    expect(await locked(a.employee, "198.51.100.8")).toBe(false);
+    expect(await loadLockedAccounts(scopeOf(a, editorA))).toEqual({ error: null, accounts: [] });
+    await db.query("UPDATE public.tenant_login_policies SET lockout_threshold = 3 WHERE tenant_id = $1", [a.id]);
+    expect(await locked(a.employee, "198.51.100.8")).toBe(true);
+    expect((await loadLockedAccounts(scopeOf(a, editorA))).accounts?.map((account) => account.userId).sort()).toEqual(
+      [a.employee.userId, a.manager.userId].sort(),
+    );
+  });
+
   it("refuses the list without the key, to the tenant's admin role without it, at AAL1 and to the Data API", async () => {
     await lockIp(a.employee, "198.51.100.3");
     for (const scope of [
@@ -240,7 +254,16 @@ describe("«Cuentas de usuario»: the unlock (unlockAccountAction)", () => {
     expect(await unlockAccountAction({ userId: a.manager.userId })).toEqual({ success: true, data: { unlocked: true } });
     expect(await unlocks(a.id)).toEqual([expect.objectContaining({ entity_id: a.manager.userId, diff: { account: false, addresses: 1 } })]);
     await lockAccount(a, a.admin);
+    const owner = await holds(a.admin);
     expect(await unlockAccountAction({ userId: a.admin.userId })).toEqual({ success: true, data: { unlocked: false } });
+    expect(await unlocks(a.id)).toHaveLength(1);
+    // Nothing that applied was locked, so nothing changed: no count cleared without its audit entry.
+    expect(await holds(a.admin)).toEqual(owner);
+    // The same for an account with counts and no lock.
+    await app.query("SELECT * FROM public.record_login_failure($1, $2)", [a.manager.email, hashOf("198.51.100.6")]);
+    const counted = await holds(a.manager);
+    expect(await unlockAccountAction({ userId: a.manager.userId })).toEqual({ success: true, data: { unlocked: false } });
+    expect(await holds(a.manager)).toEqual(counted);
     expect(await unlocks(a.id)).toHaveLength(1);
   });
 
@@ -264,6 +287,29 @@ describe("«Cuentas de usuario»: the unlock (unlockAccountAction)", () => {
     const after = await auth.refreshSession({ refresh_token: during.data.session!.refresh_token });
     expect(after.error).toBeNull();
     expect(claimsOf(after.data.session!.access_token)).toMatchObject({ sub: person.authId, tenant_id: a.id });
+  });
+
+  it("spends a write token before anything else: a refused token unlocks nothing and audits nothing (D28)", async () => {
+    await lockIp(a.manager, "198.51.100.7");
+    signIn(a, editorA);
+    const bucket = rateLimitKey("write", [a.id, editorA.authId]);
+    await db.query("UPDATE public.tenant_rate_limits SET max_tokens = 1 WHERE tenant_id = $1 AND action = 'write'", [a.id]);
+    await db.query("DELETE FROM public.rate_limits WHERE action = 'write' AND key = $1", [bucket]);
+    try {
+      // The limiter answers before zod: an input zod refuses spends the one token.
+      expect(await unlockAccountAction({ userId: "not-a-guid" })).toMatchObject({ success: false });
+      const before = await holds(a.manager);
+      expect(await unlockAccountAction({ userId: a.manager.userId })).toEqual({
+        success: false,
+        error: expect.stringMatching(/^Demasiados intentos\. Intenta de nuevo en /),
+      });
+      expect(await holds(a.manager)).toEqual(before);
+      expect(await locked(a.manager, "198.51.100.7")).toBe(true);
+      expect(await unlocks(a.id)).toEqual([]);
+    } finally {
+      await db.query("UPDATE public.tenant_rate_limits SET max_tokens = 600 WHERE tenant_id = $1 AND action = 'write'", [a.id]);
+      await db.query("DELETE FROM public.rate_limits WHERE action = 'write' AND key = $1", [bucket]);
+    }
   });
 
   it("changes nothing for view, no key, the tenant's admin role without the key, AAL1 or what zod refuses", async () => {

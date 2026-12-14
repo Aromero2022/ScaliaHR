@@ -22,9 +22,13 @@ import { TestWorld, claimsOf, type TestTenant, type TestUser } from "./helpers/w
  *   FAILED_SIGN_IN_FLOOR_MS, no session. The person learns of it by email (at
  *   most once in 24 h, without a link); ACCOUNT_LOCKED is audited as the
  *   platform.
- * - An identifier of no account writes nothing. A limiter's refusal (D28) and
- *   an Auth failure that is not a refusal of the credentials are not counted.
+ * - An identifier of no account writes nothing, nor does an email the tenant's
+ *   policy refuses (it can never sign in). A limiter's refusal (D28) and an
+ *   Auth failure that is not a refusal of the credentials are not counted.
  *   With the lockout off nothing is counted and a stored lock does not apply.
+ * - When the lockout cannot answer: a lock check that fails refuses (fails
+ *   closed); a count or a reset that fails is reported and changes no answer.
+ *   The answer never waits past the floor for the count.
  * - The functions and the table: SECURITY DEFINER, empty search_path,
  *   prisma_app alone executes the ones the app calls, nobody the helpers; the
  *   table denies every direct access.
@@ -58,6 +62,7 @@ process.env.EMAIL_ENQUEUE_DATABASE_URL = enqueuerUrl;
 const { signIn } = await import("@/app/login/actions");
 const { FAILED_SIGN_IN_FLOOR_MS, RESERVED_ACCOUNT_DOMAIN } = await import("@/lib/auth/sign-in-identifier");
 const { rateLimitKey } = await import("@/lib/rate-limit");
+const { jsonLogReporter, setErrorReporter } = await import("@/lib/log/report");
 const { prisma } = await import("@/lib/db/tenant-client");
 
 const db = new pg.Client({ connectionString: env.dbUrl });
@@ -68,6 +73,7 @@ const world = new TestWorld(env, db);
 const password = (world as unknown as { password: string }).password;
 
 const FAILED = "Correo, número de empleado o contraseña incorrectos.";
+const CHECK_FAILED = /^No se pudo iniciar sesión\. Intenta de nuevo\. Código: req-[0-9a-f-]{36}$/;
 const LIMITED = /^Demasiados intentos\. Intenta de nuevo en \d+ segundos\.$/;
 const ROLES = ["anon", "authenticated", "service_role", "prisma_app", "worker_app", "email_enqueuer", "supabase_auth_admin"];
 const WRONG = "wrong-password";
@@ -495,18 +501,36 @@ describe("signIn with the lockout (D68, PR 6d-1)", () => {
     }
     // The attempts during the lock were not counted.
     expect(await ipRow(victim.userId, x)).toMatchObject({ failures: 0, lock_step: 1, locked: true });
+
+    // The whole account locked (3·T = 9 counted failures from any IP): a new address meets it alike.
+    await failures(3, newIp());
+    await failures(3, newIp());
+    expect(await stateOf(victim.userId)).toMatchObject({ locked: true });
+    for (const identifier of [victim.email, "EMP-L1"]) {
+      const what = `the whole account locked, the right password, from a new IP, by ${identifier}`;
+      const { result, ms } = await attempt(identifier, password, newIp());
+      expect(result, what).toEqual({ error: FAILED });
+      expect(sessionClaims(), what).toBeNull();
+      expect(sent(), what).toEqual([{ email: victim.email, password: expect.not.stringMatching(`^${password}$`) }]);
+      expect(ms, what).toBeGreaterThanOrEqual(FAILED_SIGN_IN_FLOOR_MS - 5);
+    }
   });
 
-  it("counts the email a tenant refuses (sign-in by number only) as a failure of that account", async () => {
+  it("never counts an email the tenant refuses (sign-in by number only): it can never sign in, so it writes nothing, as an identifier of no account", async () => {
     await db.query("UPDATE public.tenant_login_policies SET login_identifier = 'employee_id' WHERE tenant_id = $1", [a.id]);
     const x = newIp();
-    for (let i = 0; i < 3; i++) {
-      const { result } = await attempt(victim.email, password, x);
+    const before = await tableCounts();
+    for (let i = 0; i < 4; i++) {
+      const { result, ms } = await attempt(victim.email, password, x);
       expect(result).toEqual({ error: FAILED });
+      expect(ms).toBeGreaterThanOrEqual(FAILED_SIGN_IN_FLOOR_MS - 5);
     }
-    expect(await ipRow(victim.userId, x)).toMatchObject({ lock_step: 1, locked: true });
+    expect(await tableCounts()).toEqual(before);
+    expect(await ipRow(victim.userId, x)).toBeNull();
+    expect(await notices(victim.email)).toEqual([]);
+    // The number, which the policy lets in, was never locked by them.
     const { result } = await attempt("EMP-L1", password, x);
-    expect(result).toEqual({ error: FAILED });
+    expect(result).toEqual({});
   });
 
   it("never counts a limiter's refusal (D28) nor an Auth failure that is not a refusal of the credentials", async () => {
@@ -559,5 +583,91 @@ describe("signIn with the lockout (D68, PR 6d-1)", () => {
     from(x, b);
     await expect(signIn({ identifier: b.employee.email, password })).resolves.toEqual({});
     expect(await stateOf(b.employee.userId)).toBeNull();
+  });
+});
+
+describe("signIn when the lockout cannot answer (D68, PR 6d-1)", () => {
+  const reports: string[] = [];
+
+  beforeAll(() => {
+    setErrorReporter({ report: (event) => void reports.push(event) });
+  });
+  afterAll(() => {
+    setErrorReporter(jsonLogReporter);
+  });
+  beforeEach(() => {
+    reports.length = 0;
+  });
+
+  /** Runs `fn` while prisma_app cannot execute `fn`, as if the function were broken. */
+  async function withoutExecute<T>(fn: string, body: () => Promise<T>): Promise<T> {
+    await db.query(`REVOKE EXECUTE ON FUNCTION ${fn} FROM prisma_app`);
+    try {
+      return await body();
+    } finally {
+      await db.query(`GRANT EXECUTE ON FUNCTION ${fn} TO prisma_app`);
+    }
+  }
+
+  it("refuses when whether a lock applies is unknown (fails closed): no call to Auth, the request id in the text, after the floor", async () => {
+    await withoutExecute("public.login_locked(text, text)", async () => {
+      for (const identifier of [victim.email, "EMP-L1"]) {
+        const { result, ms } = await attempt(identifier, password, newIp());
+        expect(result.error, identifier).toMatch(CHECK_FAILED);
+        expect(sent(), identifier).toEqual([]);
+        expect(ms, identifier).toBeGreaterThanOrEqual(FAILED_SIGN_IN_FLOOR_MS - 5);
+      }
+    });
+    expect(reports).toEqual(["auth.lockout_check_failed", "auth.lockout_check_failed"]);
+  });
+
+  it("answers a failure it cannot count as any wrong password, and reports it; nothing is kept", async () => {
+    const x = newIp();
+    await withoutExecute("public.record_login_failure(text, text)", async () => {
+      const { result, ms } = await attempt(victim.email, WRONG, x);
+      expect(result).toEqual({ error: FAILED });
+      expect(ms).toBeGreaterThanOrEqual(FAILED_SIGN_IN_FLOOR_MS - 5);
+    });
+    expect(reports).toEqual(["auth.lockout_record_failed"]);
+    expect(await ipRow(victim.userId, x)).toBeNull();
+  });
+
+  it("signs in when the count cannot be reset, and reports it; the count stays until its window ends", async () => {
+    const x = newIp();
+    await failures(1, x);
+    await withoutExecute("public.record_login_success(text, text)", async () => {
+      const { result } = await attempt(victim.email, password, x);
+      expect(result).toEqual({});
+    });
+    expect(reports).toEqual(["auth.lockout_reset_failed"]);
+    expect(await ipRow(victim.userId, x)).toMatchObject({ failures: 1 });
+  });
+
+  it("answers at the floor when counting is slow, and the count lands after the answer", async () => {
+    const x = newIp();
+    await db.query("INSERT INTO public.account_security_states (user_id, tenant_id) VALUES ($1, $2) ON CONFLICT (user_id) DO NOTHING", [
+      victim.userId,
+      a.id,
+    ]);
+    // Another transaction holds the account's row, so record_login_failure waits on it for 2 s.
+    const blocker = new pg.Client({ connectionString: env.dbUrl });
+    await blocker.connect();
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query("SELECT 1 FROM public.account_security_states WHERE user_id = $1 FOR UPDATE", [victim.userId]);
+      const released = new Promise<void>((resolve, reject) => {
+        setTimeout(() => blocker.query("COMMIT").then(() => resolve(), reject), 2_000);
+      });
+      const { result, ms } = await attempt(victim.email, WRONG, x);
+      expect(result).toEqual({ error: FAILED });
+      expect(ms).toBeGreaterThanOrEqual(FAILED_SIGN_IN_FLOOR_MS - 5);
+      expect(ms, "the answer does not wait for the count past the floor").toBeLessThan(1_500);
+      await released;
+      await expect.poll(async () => (await ipRow(victim.userId, x))?.failures, { timeout: 5_000 }).toBe(1);
+      expect(await stateOf(victim.userId)).toMatchObject({ login_failures: 1 });
+    } finally {
+      await blocker.end();
+    }
+    expect(reports).toEqual([]);
   });
 });

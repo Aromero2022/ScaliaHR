@@ -28,8 +28,9 @@
 --    users.auth_uid; the employee number was already scoped by the requested
 --    tenant when the app looked the address up).
 --
--- 3. The functions, all SECURITY DEFINER with an empty search_path, owned by
---    postgres and executable by prisma_app alone:
+-- 3. The functions, all SECURITY DEFINER with an empty search_path and owned
+--    by postgres; the five below executable by prisma_app alone, the two
+--    helpers (login_lockout_account, login_lockout_is_owner) by no role:
 --    - login_locked(email, ip_hash): whether this attempt meets a lock;
 --    - record_login_failure(email, ip_hash): counts one failure; when a lock
 --      starts it writes ACCOUNT_LOCKED as the platform, and returns one row
@@ -37,18 +38,20 @@
 --      email (once in 24 h), else none;
 --    - record_login_success(email, ip_hash);
 --    - locked_accounts(): the locked accounts of the caller's tenant, with
---      admin.manage_user_accounts (view or edit) and AAL2;
---    - unlock_account(user_id, ip, user_agent): clears every lock and count of
---      an account of the caller's tenant, with the key (edit) and AAL2, and
---      writes ACCOUNT_UNLOCKED.
+--      admin.manage_user_accounts (view or edit) and AAL2; none while the
+--      tenant's lockout is off, as login_locked then applies none;
+--    - unlock_account(user_id, ip, user_agent): when the account has a lock
+--      that applies, clears every lock and count of it (an account of the
+--      caller's tenant, with the key at edit and AAL2) and writes
+--      ACCOUNT_UNLOCKED; with nothing locked it changes nothing.
 --    A lock never ends a session the person already has (adjustment b): the
 --    functions touch no Auth table.
 --
 -- 4. audit_logs_actor_guard (D64) lets a postgres-owned function write
 --    ACCOUNT_LOCKED as the platform. A sign-in has no session and no user of
 --    the tenant acting, and prisma_app is not the platform; the exception is
---    that one action, written with no user, by a function running as postgres
---    (current_user), which no app role can become.
+--    that one action on a user, written with no user, by a function running as
+--    postgres (current_user), which no app role can become.
 
 -- ─── 1. The account-wide state ───────────────────────────────────────────────
 
@@ -209,17 +212,26 @@ BEGIN
   v_owner := public.login_lockout_is_owner(v_account.tenant_id, v_account.user_id);
   v_last := v_account.steps[pg_catalog.array_upper(v_account.steps, 1)];
 
+  -- While the whole account is locked an attempt counts nowhere, so it adds no row for a new address either:
+  -- X-Forwarded-For comes from the client (D28), and each address sent would otherwise keep one.
+  IF NOT v_owner AND EXISTS (
+    SELECT 1 FROM public.account_security_states s
+    WHERE s.user_id = v_account.user_id AND s.locked_until > v_now
+  ) THEN
+    RETURN;
+  END IF;
+
   -- A row idle for a day holds no lock (the longest lasts 60 minutes) and its step starts again: it goes,
   -- so addresses sent once do not pile up (rate_limit_consume prunes its windows the same way, D28).
   DELETE FROM public.account_login_failures
   WHERE user_id = v_account.user_id AND last_failure_at < v_now - interval '1 day';
 
-  INSERT INTO public.account_login_failures (user_id, tenant_id, ip_hash, last_failure_at)
+  -- Inserted or updated, the row is locked by this one statement: another failure pruning it in between
+  -- waits for this transaction instead of leaving nothing to read.
+  INSERT INTO public.account_login_failures AS f (user_id, tenant_id, ip_hash, last_failure_at)
   VALUES (v_account.user_id, v_account.tenant_id, p_ip_hash, v_now)
-  ON CONFLICT (user_id, ip_hash) DO NOTHING;
-  SELECT * INTO STRICT v_ip FROM public.account_login_failures
-  WHERE user_id = v_account.user_id AND ip_hash = p_ip_hash
-  FOR UPDATE;
+  ON CONFLICT (user_id, ip_hash) DO UPDATE SET last_failure_at = f.last_failure_at
+  RETURNING * INTO STRICT v_ip;
 
   INSERT INTO public.account_security_states (user_id, tenant_id)
   VALUES (v_account.user_id, v_account.tenant_id)
@@ -361,20 +373,33 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
+  -- With the tenant's lockout off no lock applies (login_locked), so none is listed.
+  IF NOT EXISTS (
+    SELECT 1 FROM public.tenant_login_policies p
+    WHERE p.tenant_id = v_tenant_id AND p.lockout_threshold IS NOT NULL
+  ) THEN
+    RETURN;
+  END IF;
+
+  -- From the locks, not from every user of the tenant: the Owner check runs on the locked accounts alone.
   RETURN QUERY
-  SELECT u.id, u.first_name::text, u.last_name::text, u.employee_id::text,
-         CASE WHEN s.locked_until > now() AND NOT public.login_lockout_is_owner(u.tenant_id, u.id)
-              THEN s.locked_until END,
-         ip.until, coalesce(ip.n, 0)
-  FROM public.users u
-  LEFT JOIN public.account_security_states s ON s.user_id = u.id
-  LEFT JOIN LATERAL (
-    SELECT max(f.locked_until) AS until, count(*)::integer AS n
+  WITH ip AS (
+    SELECT f.user_id, max(f.locked_until) AS until, count(*)::integer AS n
     FROM public.account_login_failures f
-    WHERE f.user_id = u.id AND f.locked_until > now()
-  ) ip ON true
-  WHERE u.tenant_id = v_tenant_id
-    AND ((s.locked_until > now() AND NOT public.login_lockout_is_owner(u.tenant_id, u.id)) OR ip.n > 0)
+    WHERE f.tenant_id = v_tenant_id AND f.locked_until > now()
+    GROUP BY f.user_id
+  ), account AS (
+    SELECT s.user_id, s.locked_until
+    FROM public.account_security_states s
+    WHERE s.tenant_id = v_tenant_id AND s.locked_until > now()
+      AND NOT public.login_lockout_is_owner(v_tenant_id, s.user_id)
+  )
+  SELECT u.id, u.first_name::text, u.last_name::text, u.employee_id::text,
+         account.locked_until, ip.until, coalesce(ip.n, 0)
+  FROM (SELECT ip.user_id FROM ip UNION SELECT account.user_id FROM account) l
+  JOIN public.users u ON u.id = l.user_id AND u.tenant_id = v_tenant_id
+  LEFT JOIN account ON account.user_id = l.user_id
+  LEFT JOIN ip ON ip.user_id = l.user_id
   ORDER BY u.last_name, u.first_name, u.id;
 END;
 $$;
@@ -412,6 +437,11 @@ BEGIN
            WHERE f.user_id = p_user_id AND f.locked_until > now())
   INTO v_account, v_addresses;
 
+  -- Nothing locked: nothing changes and nothing is audited.
+  IF NOT v_account AND v_addresses = 0 THEN
+    RETURN false;
+  END IF;
+
   UPDATE public.account_login_failures
      SET failures = 0, window_started_at = NULL, lock_step = 0, locked_until = NULL
    WHERE tenant_id = v_tenant_id AND user_id = p_user_id
@@ -421,9 +451,6 @@ BEGIN
    WHERE tenant_id = v_tenant_id AND user_id = p_user_id
      AND (login_failures <> 0 OR login_failures_since IS NOT NULL OR locked_until IS NOT NULL);
 
-  IF NOT v_account AND v_addresses = 0 THEN
-    RETURN false;
-  END IF;
   -- The tenant and the actor come from the session's claims (write_audit_log), never from the caller.
   PERFORM public.write_audit_log(NULL, NULL, 'ACCOUNT_UNLOCKED', 'user', p_user_id::text,
     pg_catalog.jsonb_build_object('account', v_account, 'addresses', v_addresses), p_ip, p_user_agent);
@@ -445,7 +472,7 @@ BEGIN
   IF NEW.actor_kind = 'platform'
      AND NOT public.rbp_writer_is_platform()
      -- D68 (PR 6d-1): record_login_failure() runs as its owner, postgres, which no app role can become.
-     AND NOT (TG_OP = 'INSERT' AND NEW.action = 'ACCOUNT_LOCKED' AND current_user = 'postgres') THEN
+     AND NOT (TG_OP = 'INSERT' AND NEW.action = 'ACCOUNT_LOCKED' AND NEW.entity = 'user' AND current_user = 'postgres') THEN
     RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'audit.platform_actor_only';
   END IF;
   RETURN NEW;
