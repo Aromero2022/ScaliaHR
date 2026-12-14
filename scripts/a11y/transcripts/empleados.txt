@@ -19,7 +19,7 @@
 » siguiente elemento
   status
 » siguiente elemento
-  25 resultados.
+  27 resultados.
 » siguiente elemento
   end of status
 » siguiente elemento
@@ -166,6 +166,64 @@
   end of cell, Ver perfil de Laura Díaz
 » siguiente elemento
   end of row, Laura Díaz laura.diaz@acme.dev Backend Lead Backend EMP-006 Activo Ver perfil de Laura Díaz
+» siguiente elemento
+  row, Óscar Domínguez oscar.dominguez@acme.dev Office Coordinator Executive EMP-027 Activo Ver perfil de Óscar Domínguez
+» siguiente elemento
+  cell, Óscar Domínguez oscar.dominguez@acme.dev
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Óscar
+» siguiente elemento
+  Domínguez
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  oscar.dominguez@acme.dev
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  end of cell, Óscar Domínguez oscar.dominguez@acme.dev
+» siguiente elemento
+  cell, Office Coordinator
+» siguiente elemento
+  Office Coordinator
+» siguiente elemento
+  end of cell, Office Coordinator
+» siguiente elemento
+  cell, Executive
+» siguiente elemento
+  Executive
+» siguiente elemento
+  end of cell, Executive
+» siguiente elemento
+  cell, EMP-027
+» siguiente elemento
+  EMP-027
+» siguiente elemento
+  end of cell, EMP-027
+» siguiente elemento
+  cell, Activo
+» siguiente elemento
+  Activo
+» siguiente elemento
+  end of cell, Activo
+» siguiente elemento
+  cell, Ver perfil de Óscar Domínguez
+» siguiente elemento
+  link, Ver perfil de Óscar Domínguez
+» siguiente elemento
+  Ver perfil
+» siguiente elemento
+  de Óscar Domínguez
+» siguiente elemento
+  end of link, Ver perfil de Óscar Domínguez
+» siguiente elemento
+  end of cell, Ver perfil de Óscar Domínguez
+» siguiente elemento
+  end of row, Óscar Domínguez oscar.dominguez@acme.dev Office Coordinator Executive EMP-027 Activo Ver perfil de Óscar Domínguez
 » siguiente elemento
   row, Lucía Flores lucia.flores@acme.dev HR Specialist Human Resources EMP-010 Activo Ver perfil de Lucía Flores
 » siguiente elemento
@@ -863,6 +921,64 @@
 » siguiente elemento
   end of row, Gabriela Morales gabriela.morales@acme.dev Frontend Developer Frontend EMP-011 Activo Ver perfil de Gabriela Morales
 » siguiente elemento
+  row, Ximena Navarro ximena.navarro@acme.dev People Operations Analyst Executive EMP-026 Activo Ver perfil de Ximena Navarro
+» siguiente elemento
+  cell, Ximena Navarro ximena.navarro@acme.dev
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Ximena
+» siguiente elemento
+  Navarro
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  ximena.navarro@acme.dev
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  end of cell, Ximena Navarro ximena.navarro@acme.dev
+» siguiente elemento
+  cell, People Operations Analyst
+» siguiente elemento
+  People Operations Analyst
+» siguiente elemento
+  end of cell, People Operations Analyst
+» siguiente elemento
+  cell, Executive
+» siguiente elemento
+  Executive
+» siguiente elemento
+  end of cell, Executive
+» siguiente elemento
+  cell, EMP-026
+» siguiente elemento
+  EMP-026
+» siguiente elemento
+  end of cell, EMP-026
+» siguiente elemento
+  cell, Activo
+» siguiente elemento
+  Activo
+» siguiente elemento
+  end of cell, Activo
+» siguiente elemento
+  cell, Ver perfil de Ximena Navarro
+» siguiente elemento
+  link, Ver perfil de Ximena Navarro
+» siguiente elemento
+  Ver perfil
+» siguiente elemento
+  de Ximena Navarro
+» siguiente elemento
+  end of link, Ver perfil de Ximena Navarro
+» siguiente elemento
+  end of cell, Ver perfil de Ximena Navarro
+» siguiente elemento
+  end of row, Ximena Navarro ximena.navarro@acme.dev People Operations Analyst Executive EMP-026 Activo Ver perfil de Ximena Navarro
+» siguiente elemento
   row, Luis Ortiz luis.ortiz@acme.dev Executive Assistant Executive EMP-024 Activo Ver perfil de Luis Ortiz
 » siguiente elemento
   cell, Luis Ortiz luis.ortiz@acme.dev
@@ -1095,6 +1211,78 @@
 » siguiente elemento
   end of row, Carlos Ruiz carlos.ruiz@acme.dev CTO Engineering EMP-002 Activo Ver perfil de Carlos Ruiz
 » siguiente elemento
+  end of rowgroup
+» siguiente elemento
+  end of table, Empleados
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Mostrando 1–20 de 27
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  ← Anterior
+» siguiente elemento
+  1
+» siguiente elemento
+  /
+» siguiente elemento
+  2
+» siguiente elemento
+  link, Siguiente →
+» activar (carga una página nueva)
+  (nada)
+» lector iniciado en /employees?page=2
+  document
+» siguiente región: principal
+  main
+» siguiente elemento
+  heading, Empleados, level 1
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Directorio de empleados activos
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  Buscar empleados
+» siguiente elemento
+  searchbox, Buscar empleados, placeholder Buscar por nombre, correo o número de empleado…
+» siguiente elemento
+  status
+» siguiente elemento
+  27 resultados.
+» siguiente elemento
+  end of status
+» siguiente elemento
+  table, Empleados
+» siguiente elemento
+  rowgroup
+» siguiente elemento
+  row, Empleado Puesto Departamento Número de empleado Estado Acciones
+» siguiente elemento
+  columnheader, Empleado
+» siguiente elemento
+  columnheader, Puesto
+» siguiente elemento
+  columnheader, Departamento
+» siguiente elemento
+  columnheader, Número de empleado
+» siguiente elemento
+  columnheader, Estado
+» siguiente elemento
+  columnheader, Acciones
+» siguiente elemento
+  Acciones
+» siguiente elemento
+  end of columnheader, Acciones
+» siguiente elemento
+  end of row, Empleado Puesto Departamento Número de empleado Estado Acciones
+» siguiente elemento
+  end of rowgroup
+» siguiente elemento
+  rowgroup
+» siguiente elemento
   row, Fernando Ruiz fernando.ruiz@acme.dev Frontend Developer Frontend EMP-012 Activo Ver perfil de Fernando Ruiz
 » siguiente elemento
   cell, Fernando Ruiz fernando.ruiz@acme.dev
@@ -1210,78 +1398,6 @@
   end of cell, Ver perfil de Mónica Salazar
 » siguiente elemento
   end of row, Mónica Salazar monica.salazar@acme.dev Tech Lead Engineering EMP-025 Activo Ver perfil de Mónica Salazar
-» siguiente elemento
-  end of rowgroup
-» siguiente elemento
-  end of table, Empleados
-» siguiente elemento
-  paragraph
-» siguiente elemento
-  Mostrando 1–20 de 25
-» siguiente elemento
-  end of paragraph
-» siguiente elemento
-  ← Anterior
-» siguiente elemento
-  1
-» siguiente elemento
-  /
-» siguiente elemento
-  2
-» siguiente elemento
-  link, Siguiente →
-» activar (carga una página nueva)
-  (nada)
-» lector iniciado en /employees?page=2
-  document
-» siguiente región: principal
-  main
-» siguiente elemento
-  heading, Empleados, level 1
-» siguiente elemento
-  paragraph
-» siguiente elemento
-  Directorio de empleados activos
-» siguiente elemento
-  end of paragraph
-» siguiente elemento
-  Buscar empleados
-» siguiente elemento
-  searchbox, Buscar empleados, placeholder Buscar por nombre, correo o número de empleado…
-» siguiente elemento
-  status
-» siguiente elemento
-  25 resultados.
-» siguiente elemento
-  end of status
-» siguiente elemento
-  table, Empleados
-» siguiente elemento
-  rowgroup
-» siguiente elemento
-  row, Empleado Puesto Departamento Número de empleado Estado Acciones
-» siguiente elemento
-  columnheader, Empleado
-» siguiente elemento
-  columnheader, Puesto
-» siguiente elemento
-  columnheader, Departamento
-» siguiente elemento
-  columnheader, Número de empleado
-» siguiente elemento
-  columnheader, Estado
-» siguiente elemento
-  columnheader, Acciones
-» siguiente elemento
-  Acciones
-» siguiente elemento
-  end of columnheader, Acciones
-» siguiente elemento
-  end of row, Empleado Puesto Departamento Número de empleado Estado Acciones
-» siguiente elemento
-  end of rowgroup
-» siguiente elemento
-  rowgroup
 » siguiente elemento
   row, Pedro Sánchez pedro.sanchez@acme.dev Frontend Lead Frontend EMP-005 Activo Ver perfil de Pedro Sánchez
 » siguiente elemento
@@ -1579,7 +1695,7 @@
 » siguiente elemento
   paragraph
 » siguiente elemento
-  Mostrando 21–25 de 25
+  Mostrando 21–27 de 27
 » siguiente elemento
   end of paragraph
 » siguiente elemento
