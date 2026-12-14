@@ -223,7 +223,7 @@ function subdomainLogin(): string {
 /** What the suite's administrator signs in with: its address, its employee number and the run's password. */
 function adminSignIn() {
   const { accounts, password } = e2eAccounts();
-  return { email: accounts.adminAcceso.email, number: "EMP-015", password, totp: accounts.adminAcceso.totp };
+  return { email: accounts.adminAcceso.email, number: ADMIN_ACCESO_NUMBER, password, totp: accounts.adminAcceso.totp };
 }
 
 /** A browser with no session, for the login form. */
@@ -272,8 +272,8 @@ async function signInsSince(since: Date): Promise<unknown[]> {
   return rows.map((r) => r.diff);
 }
 
-/** seed.sql's number for adminSinFactor (e23); scripts/e2e-accounts.mjs gives it back after the run as well. */
-const ADMIN_SIN_FACTOR_NUMBER = "EMP-023";
+/** seed.sql's number for adminAcceso (e15), this suite's own administrator; scripts/e2e-accounts.mjs gives it back after the run as well. */
+const ADMIN_ACCESO_NUMBER = "EMP-015";
 
 /** Sets or clears a demo employee's number, as postgres (no screen writes it before PR 10). */
 async function setEmployeeNumber(userId: string, number: string | null): Promise<void> {
@@ -624,7 +624,7 @@ test.describe.serial("Contraseña e inicio de sesión (D68, PR 6b-3 y 6c)", () =
     browser,
   }) => {
     const admin = await signedIn(browser);
-    const { userId } = e2eAccounts().accounts.adminSinFactor;
+    const { userId } = e2eAccounts().accounts.adminAcceso;
     try {
       await setEmployeeNumber(userId, null);
       expect(await countAsAdmin("login_policy_accounts_without_number")).toBe(1);
@@ -645,7 +645,7 @@ test.describe.serial("Contraseña e inicio de sesión (D68, PR 6b-3 y 6c)", () =
     } finally {
       // The number and the policy first, each whatever the step before it did: the next suites read them.
       try {
-        await setEmployeeNumber(userId, ADMIN_SIN_FACTOR_NUMBER);
+        await setEmployeeNumber(userId, ADMIN_ACCESO_NUMBER);
       } finally {
         try {
           await restorePolicy();
