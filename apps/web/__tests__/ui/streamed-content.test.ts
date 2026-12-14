@@ -46,6 +46,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(() => root.unmount());
   document.body.replaceChildren();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -70,6 +71,17 @@ describe("streamedContentRevealed", () => {
 
   it("resolves anyway after the longest wait, for a boundary that never arrives", async () => {
     waitingBoundary();
+    const done = vi.fn();
+    void streamedContentRevealed().then(done);
+    await elapse(STREAMED_CONTENT_WAIT_MS - 100);
+    expect(done).not.toHaveBeenCalled();
+    await elapse(200);
+    expect(done).toHaveBeenCalled();
+  });
+
+  it("resolves after the longest wait in a background tab too, where no animation frame runs", async () => {
+    waitingBoundary();
+    vi.stubGlobal("requestAnimationFrame", () => 0);
     const done = vi.fn();
     void streamedContentRevealed().then(done);
     await elapse(STREAMED_CONTENT_WAIT_MS - 100);
@@ -105,7 +117,6 @@ describe("the providers above every protected page", () => {
     });
     await elapse(0);
     expect(seen).toEqual([false, true]);
-    vi.unstubAllGlobals();
   });
 
   it("the toast's context keeps one value when a toast is shown", async () => {

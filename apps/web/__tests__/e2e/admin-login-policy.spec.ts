@@ -643,9 +643,16 @@ test.describe.serial("Contraseña e inicio de sesión (D68, PR 6b-3 y 6c)", () =
       expect(await auditsSince(since)).toEqual([]);
       expect(admin.problems()).toEqual([]);
     } finally {
-      await admin.done();
-      await setEmployeeNumber(userId, ADMIN_SIN_FACTOR_NUMBER);
-      await restorePolicy();
+      // The number and the policy first, each whatever the step before it did: the next suites read them.
+      try {
+        await setEmployeeNumber(userId, ADMIN_SIN_FACTOR_NUMBER);
+      } finally {
+        try {
+          await restorePolicy();
+        } finally {
+          await admin.done();
+        }
+      }
     }
     expect(await countAsAdmin("login_policy_accounts_without_number"), "every account has its number again").toBe(0);
   });

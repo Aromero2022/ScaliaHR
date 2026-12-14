@@ -5377,8 +5377,10 @@ streamed content is on screen.**
   toast provider's context value, a new object on every render.
 - **The fix.** `streamedContentRevealed()` in `motion.tsx` resolves when no
   boundary is waiting (no `template[id^="B:"]`), checking every animation
-  frame, or after 3 s (`STREAMED_CONTENT_WAIT_MS`); the features load after
-  it, still with `import()` and still out of the initial JS. The toast
+  frame, or, by a timer, after 3 s (`STREAMED_CONTENT_WAIT_MS`), so a
+  background tab, where frames do not run, is not held either; the
+  features load after it, still with `import()` and still out of the
+  initial JS. The toast
   provider's value is memoized, so showing a toast changes no context.
 - **Measured** locally on the production image, 25 full loads of a
   picklist's page with a pending notice (D70) and 25 without: before, 9 and
@@ -5386,7 +5388,8 @@ streamed content is on screen.**
   waiting); after, 0 and 0.
 - **Tests.** `ui/streamed-content.test.ts` (jsdom): the wait resolves at
   once with nothing waiting, waits while a boundary waits, and stops at
-  3 s; `useMotionOn()` stays false while a boundary waits; the toast
+  3 s, with animation frames and without them; `useMotionOn()` stays false
+  while a boundary waits; the toast
   context keeps one value across a toast. Both provider tests fail against
   the earlier code. The e2e's `watchPage` reports, as a console error, a
   heading that is on screen and in React's hidden copy at the same time, so
@@ -16982,7 +16985,11 @@ the login form and one more setting on «Contraseña e inicio de sesión».
    JavaScript's `trim()` removes the Unicode spaces and Postgres's
    `btrim()` only the ASCII one, so a number with one of them would be
    trimmed by the form and not by the index; refusing them in both
-   places makes the app and the database take the same numbers.
+   places makes the app and the database take the same numbers. The
+   form also refuses a lone surrogate (U+D800 to U+DFFF), which no UTF-8
+   column can hold. The characters are written as `\u` escapes in the
+   migration and in the form's rule, never as the invisible characters
+   themselves.
 2. **The column.** `users_employee_id_format`, a CHECK with that format
    (NULL stays allowed), and `d68_users_employee_id_per_tenant`, a unique
    index on `(tenant_id, lower(btrim(employee_id)))` where the number is not
