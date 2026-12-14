@@ -5340,6 +5340,43 @@ web 1593, worker 46, email 34. `next build`, `check:prod-build`,
 and no axe or Playwright in the image. The captures of the steps and of the
 dashboard at 360, 768 and 1280 px are in `docs/capturas/9c-pr6d/`.
 
+**Amended (Phase 11 PR 6c, 2026-12-14): the features load once the page's
+streamed content is on screen.**
+- **What failed.** `main`'s e2e at `c549c2d` (the Docker job's second
+  attempt, the one re-run D56 allows) failed in `admin-picklists.spec.ts`
+  at line 176: `getByText` found «Esta picklist todavía no tiene valores.»
+  twice (strict mode). The other four jobs were green.
+- **Why.** React 19, as Next 15.5 bundles it, reveals streamed Suspense
+  boundaries from a queue: a boundary whose content has arrived is marked
+  as waiting and shown on the next animation frame, or up to 300 ms after
+  the last reveal; until then its content sits in `<div hidden id="S:n">`
+  and a `<template id="B:n">` marks its place. The client treats a waiting
+  boundary as pending, and a context change that reaches it renders it on
+  the client at once, while the server's copy is still in the hidden div.
+  For a moment the page is there twice, once hidden. Locators by role skip
+  hidden elements; `getByText` does not.
+- **The trigger.** `MotionProvider`'s own change once the features loaded
+  after hydration (LazyMotion's context and `loaded`) and, second, the
+  toast provider's context value, a new object on every render.
+- **The fix.** `streamedContentRevealed()` in `motion.tsx` resolves when no
+  boundary is waiting (no `template[id^="B:"]`), checking every animation
+  frame, or after 3 s (`STREAMED_CONTENT_WAIT_MS`); the features load after
+  it, still with `import()` and still out of the initial JS. The toast
+  provider's value is memoized, so showing a toast changes no context.
+- **Measured** locally on the production image, 25 full loads of a
+  picklist's page with a pending notice (D70) and 25 without: before, 9 and
+  13 showed the page twice (seen at 207 to 289 ms, with two boundaries
+  waiting); after, 0 and 0.
+- **Tests.** `ui/streamed-content.test.ts` (jsdom): the wait resolves at
+  once with nothing waiting, waits while a boundary waits, and stops at
+  3 s; `useMotionOn()` stays false while a boundary waits; the toast
+  context keeps one value across a toast. Both provider tests fail against
+  the earlier code. The e2e's `watchPage` reports, as a console error, a
+  heading that is on screen and in React's hidden copy at the same time, so
+  a page shown twice fails the suite that saw it, whatever locator it uses.
+- **Limit.** Content that takes more than 3 s to be revealed lets the
+  features load first; a context change could then still reach it.
+
 ## D52 — ECC Agents in the Loops: One Stage Each, Reviewers Only Report
 
 **Decision:** `CLAUDE.md` has a section, "Agentes ECC en los loops
@@ -17379,6 +17416,13 @@ removed without being shown, and a notice is rendered as text.
   picklist and a created workflow now check theirs, and the deleted draft's
   is checked on the list, after its row (before, it was read before the
   list, as Phase 11 PR 0 had to).
+
+**Amended (Phase 11 PR 6c, 2026-12-14).** A pending notice is one of the
+two ways `main`'s e2e at `c549c2d` saw a page twice, not the cause: the
+measurement found the double page as often without a notice (D51's
+amendment). The toast provider's context now holds one value, so showing
+the notice changes no context; `ReloadNotice` still looks for the notice
+once (D68, PR 6a) and keeps that guard.
 
 ## Known Risk — Effective Records Readable Across Tenants
 
