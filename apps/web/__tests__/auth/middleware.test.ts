@@ -258,3 +258,49 @@ describe("middleware MFA step on any host (D68, item 4's amendment of D21, decis
     expect((await visitHost("acme-corp.localhost:3000", "/dashboard")).status).toBe(200);
   });
 });
+
+describe("middleware: the required change of password (D68, PR 6b-2, item 4)", () => {
+  async function visitHost(host: string, path: string) {
+    return updateSession(new NextRequest(`http://${host}${path}`, { headers: new Headers({ host }) }));
+  }
+
+  // What the hook writes while a change is pending: no tenant_id, password_change_required true.
+  const pending = { ...base, tenant_id: "", password_change_required: true };
+
+  it.each(["/dashboard", "/employees/e1?tab=job", "/profile/password", "/admin-center", "/api/colleagues"])(
+    "sends %s to the change, without the tenant lookup and without the query",
+    async (path) => {
+      session(pending, "aal1");
+      const to = new URL((await visitHost("acme-corp.localhost:3000", path)).headers.get("location") ?? "http://x/");
+      expect(to.pathname).toBe("/password-change");
+      expect(to.search).toBe("");
+      expect(from).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["/password-change", "/mfa/verify", "/mfa/enroll", "/login"])("lets the token reach %s", async (path) => {
+    session(pending, "aal1");
+    expect((await visitHost("acme-corp.localhost:3000", path)).status).toBe(200);
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it("sends a step token to the MFA step first, back to the change after it", async () => {
+    session({ ...pending, rbp_admin: true }, "aal2");
+    const to = new URL((await visitHost("acme-corp.localhost:3000", "/password-change")).headers.get("location") ?? "http://x/");
+    expect(to.pathname).toBe("/mfa/verify");
+    expect(to.searchParams.get("next")).toBe("/password-change");
+  });
+
+  it("keeps the redirect at AAL2 too", async () => {
+    session({ ...pending, aal: "aal2" }, "aal2");
+    expect(new URL((await visitHost("acme-corp.localhost:3000", "/dashboard")).headers.get("location") ?? "http://x/").pathname).toBe(
+      "/password-change",
+    );
+  });
+
+  it("asks nothing of a token whose password_change_required is not the boolean true: D21's lookup runs", async () => {
+    session({ ...base, password_change_required: "true" }, "aal1");
+    expect((await visitHost("acme-corp.localhost:3000", "/dashboard")).status).toBe(200);
+    expect(tenantLookup.eq).toHaveBeenCalledWith("slug", "acme-corp");
+  });
+});

@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   aalFromClaims,
   appRoleFromClaims,
+  PASSWORD_CHANGE_PATH,
   isMfaStepToken,
+  isPasswordChangeStepPath,
   mfaAllFromClaims,
   mfaRequiredFromClaims,
   mfaStepFor,
+  passwordChangeRequiredFromClaims,
   rbpAdminFromClaims,
   requiresAal2,
   safeNextPath,
@@ -122,3 +125,27 @@ describe("mfa_all and the step token (D68, items 4 and 5, decision 17)", () => {
   });
 });
 
+describe("the required change of password (D68, PR 6b-2)", () => {
+  it("counts only the boolean true of password_change_required", () => {
+    expect(passwordChangeRequiredFromClaims({ password_change_required: true })).toBe(true);
+    expect(passwordChangeRequiredFromClaims({ password_change_required: false })).toBe(false);
+    expect(passwordChangeRequiredFromClaims({ password_change_required: "true" })).toBe(false);
+    expect(passwordChangeRequiredFromClaims({ app_metadata: { password_change_required: true } })).toBe(false);
+    expect(passwordChangeRequiredFromClaims({})).toBe(false);
+    expect(passwordChangeRequiredFromClaims(null)).toBe(false);
+  });
+
+  it("lets such a token reach only the change itself and the MFA step", () => {
+    expect(PASSWORD_CHANGE_PATH).toBe("/password-change");
+    expect(isPasswordChangeStepPath("/password-change")).toBe(true);
+    expect(isPasswordChangeStepPath("/mfa/verify")).toBe(true);
+    expect(isPasswordChangeStepPath("/mfa/enroll")).toBe(true);
+    expect(isPasswordChangeStepPath("/profile/password")).toBe(false);
+    expect(isPasswordChangeStepPath("/password-changes")).toBe(false);
+    expect(isPasswordChangeStepPath("/dashboard")).toBe(false);
+  });
+
+  it("comes back to the change after the MFA step", () => {
+    expect(safeNextPath(PASSWORD_CHANGE_PATH)).toBe("/password-change");
+  });
+});

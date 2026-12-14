@@ -1,6 +1,6 @@
 import { cache } from "react";
 import { createClient } from "./server";
-import { aalFromClaims, appRoleFromClaims, isMfaStepToken, mfaStepFor } from "@/lib/auth/mfa-policy";
+import { aalFromClaims, appRoleFromClaims, isMfaStepToken, mfaStepFor, passwordChangeRequiredFromClaims } from "@/lib/auth/mfa-policy";
 
 type ClaimsBase = {
   userId: string;
@@ -14,12 +14,18 @@ type ClaimsBase = {
  * The verified session; in the app only readClaims builds it. D68 (item 4's
  * amendment of D21, decision 17): a step token (isMfaStepToken: AAL2 is
  * required of the person and the token is below it) is always AAL1 and never
- * has a tenant here, whatever tenant_id it carries. Any other token keeps the
- * hook's tenant_id, which is an empty string when the hook resolved no tenant:
- * callers test tenantId for truthiness, never against null alone.
+ * has a tenant here, whatever tenant_id it carries. Nor does a token with a
+ * required change of password (passwordChange, PR 6b-2), at either level. Any
+ * other token keeps the hook's tenant_id, which is an empty string when the
+ * hook resolved no tenant: callers test tenantId for truthiness, never against
+ * null alone.
  */
 export type SessionClaims = ClaimsBase &
-  ({ mfaStep: true; aal: "aal1"; tenantId: null } | { mfaStep: false; aal: "aal1" | "aal2"; tenantId: string | null });
+  (
+    | { mfaStep: true; passwordChange: boolean; aal: "aal1"; tenantId: null }
+    | { mfaStep: false; passwordChange: true; aal: "aal1" | "aal2"; tenantId: null }
+    | { mfaStep: false; passwordChange: false; aal: "aal1" | "aal2"; tenantId: string | null }
+  );
 
 // Reads the verified JWT: tenant_id and app_role are written at the claim
 // root by custom_access_token_hook, aal by Supabase Auth. React's cache()
@@ -39,10 +45,13 @@ async function readClaims(): Promise<SessionClaims | null> {
     appRole: appRoleFromClaims(claims),
     expiresAt: claims.exp,
   };
-  if (isMfaStepToken(claims)) return { ...base, mfaStep: true, aal: "aal1", tenantId: null };
+  const passwordChange = passwordChangeRequiredFromClaims(claims);
+  if (isMfaStepToken(claims)) return { ...base, mfaStep: true, passwordChange, aal: "aal1", tenantId: null };
+  if (passwordChange) return { ...base, mfaStep: false, passwordChange: true, aal: aalFromClaims(claims), tenantId: null };
   return {
     ...base,
     mfaStep: false,
+    passwordChange: false,
     aal: aalFromClaims(claims),
     tenantId: typeof claims.tenant_id === "string" ? claims.tenant_id : null,
   };

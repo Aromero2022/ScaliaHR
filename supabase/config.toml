@@ -59,6 +59,10 @@ verify_enabled = true
 [auth.email]
 enable_signup = true
 enable_confirmations = false
+# D68 (Phase 11 PR 6b-2): a person's own change of password through Auth
+# (PUT /user) must carry the current password; the admin API needs none. Phase
+# 23 sets the same on the hosted project.
+require_current_password = true
 
 # Mailpit receives every email locally (D20). smtp_port exposes its SMTP server
 # on the host for the worker integration tests; the containers use port 1025 on

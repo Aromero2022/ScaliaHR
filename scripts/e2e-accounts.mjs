@@ -1,4 +1,4 @@
-// e2e accounts (D44), LOCAL stack only. Twenty accounts linked to employees of
+// e2e accounts (D44), LOCAL stack only. Twenty-two accounts linked to employees of
 // the demo tenant of supabase/seed.sql, created before the Playwright run and
 // deleted after it (with their sessions and MFA factors), so the run repeats
 // without `supabase db reset`.
@@ -71,6 +71,11 @@ export const E2E_ACCOUNTS = {
   // Reyes (e17) is no other suite's account (E2E_INBOX only names her as a subject). Not e21 or e22: the stalled
   // request needs both without an account.
   adminPasoMfa: { email: `admin-paso-mfa@${E2E_EMAIL_DOMAIN}`, userId: employee(17), appRole: "hr_admin", totp: true, adminGroup: true },
+  // D68 (PR 6b-2): the required change of password and «Cambiar contraseña» (password-change.spec.ts), which change
+  // this account's password. Alejandro Méndez (e18) is no other suite's account (E2E_HOME and E2E_PLANTILLA only
+  // name him as a subject). The suite's own administrator (E2E_SUITE_ADMINS), with TOTP: the required change waits
+  // behind the MFA step, and «Cambiar contraseña» runs at AAL2, which Auth asks of an account with a factor.
+  cambioContrasena: { email: `cambio-contrasena@${E2E_EMAIL_DOMAIN}`, userId: employee(18), appRole: "hr_admin", totp: true, adminGroup: true },
 };
 
 /**
@@ -90,6 +95,7 @@ export const E2E_SUITE_ADMINS = {
   "ec-pending-changes.spec.ts": "adminPendientes",
   "admin-company-settings.spec.ts": "adminEmpresa",
   "mfa-step.spec.ts": "adminPasoMfa",
+  "password-change.spec.ts": "cambioContrasena",
 };
 
 /**
@@ -568,6 +574,26 @@ async function cleanupCompanySettings(db) {
 }
 
 /**
+ * D68 (PR 6b-2): the password change e2e raises the demo tenant's minimum length and puts it back, and changes
+ * its account's password; a run that stopped half way is undone here. The minimum goes back to the backfill's 8,
+ * and the e2e's people lose their security state (seed.sql gives them none), so the next run's account starts
+ * with no required change and no recorded one. Runs as postgres.
+ */
+const E2E_PASSWORD_MIN_LENGTH = 8;
+
+async function cleanupPasswordChange(db) {
+  const { rowCount: policy } = await db.query(
+    "UPDATE public.tenant_login_policies SET password_min_length = $2 WHERE tenant_id = $1 AND password_min_length <> $2",
+    [DEMO_TENANT, E2E_PASSWORD_MIN_LENGTH],
+  );
+  const { rowCount: states } = await db.query(
+    "DELETE FROM public.account_security_states WHERE tenant_id = $1 AND user_id = ANY($2::uuid[])",
+    [DEMO_TENANT, Object.values(E2E_ACCOUNTS).map((a) => a.userId)],
+  );
+  return { passwordPolicy: policy ?? 0, securityStates: states ?? 0 };
+}
+
+/**
  * Undoes the inbox and Home e2e: their requests with their log, assignments and notices, then their workflows.
  * D66 (PR 5h): first the changes E2E_APROBACION's requests carried (their key to the request has no cascade). Runs as postgres.
  */
@@ -930,6 +956,7 @@ async function cleanup(db) {
     ...(await cleanupGroups(db)),
     ...(await cleanupModules(db)),
     ...(await cleanupCompanySettings(db)),
+    ...(await cleanupPasswordChange(db)),
     ...(await cleanupPicklists(db)),
     ...(await cleanupOrgData(db)),
     ...(await cleanupObjectConfig(db)),

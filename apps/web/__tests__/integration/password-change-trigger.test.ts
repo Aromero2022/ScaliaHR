@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { createClient } from "@supabase/supabase-js";
+import { generateSync } from "otplib";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
 
@@ -11,7 +12,10 @@ import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
  * records a change of the hash as a change of the password, whatever path made
  * it. It never fails Auth's update and never clears a required change. Also the
  * platform's floor in supabase/config.toml (item 2): 8 characters with lower
- * case, upper case and digits, on every path that sets a password.
+ * case, upper case and digits, on every path that sets a password. And, from
+ * PR 6b-2, require_current_password: the person's own change through Auth
+ * carries the current password, and AAL2 when the account has a verified
+ * factor; the admin API needs neither.
  */
 
 const env = integrationEnv();
@@ -95,7 +99,8 @@ describe("the trigger on auth.users records every change of the password", () =>
     expect(error).toBeNull();
     const started = Date.now();
     const next = `Own-${randomUUID()}`;
-    const { error: changeError } = await client.auth.updateUser({ password: next });
+    // require_current_password (6b-2): the person's own change carries the current password.
+    const { error: changeError } = await client.auth.updateUser({ password: next, current_password: password });
     expect(changeError).toBeNull();
     const state = await stateOf(member.userId);
     expect(state?.changed?.getTime()).toBeGreaterThanOrEqual(started - 5_000);
@@ -184,7 +189,7 @@ describe("the platform's floor (item 2, supabase/config.toml)", () => {
 
     const member = await world.addMember(tenant.id, "employee");
     const { client } = await signInWith(member.email, password);
-    const { error } = await client.auth.updateUser({ password: weak });
+    const { error } = await client.auth.updateUser({ password: weak, current_password: password });
     expect(error?.code).toBe("weak_password");
   });
 
@@ -192,5 +197,59 @@ describe("the platform's floor (item 2, supabase/config.toml)", () => {
     const { authId } = await world.createAuthUser();
     const svc = createClient(env.supabaseUrl, env.serviceKey, options);
     expect((await svc.auth.admin.updateUserById(authId, { password: "Abcdef12" })).error).toBeNull();
+  });
+});
+
+describe("the person's own change needs the current password (6b-2, require_current_password)", () => {
+  let member: TestUser;
+
+  beforeAll(async () => {
+    member = await world.addMember(tenant.id, "employee");
+  });
+
+  it.each([
+    ["without the current password", undefined, "current_password_required"],
+    ["with a wrong current password", "Wrong-Password-1", "current_password_invalid"],
+  ])("Auth refuses the change %s, and nothing is recorded", async (_case, current, code) => {
+    const { client } = await signInWith(member.email, password);
+    const { error } = await client.auth.updateUser({ password: `Next-${randomUUID()}`, ...(current ? { current_password: current } : {}) });
+    expect(error?.code).toBe(code);
+    expect(await stateOf(member.userId)).toBeNull();
+    expect((await signInWith(member.email, password)).error).toBeNull();
+  });
+
+  it("Auth refuses the same password, and a password over 72 bytes (bcrypt's limit) counted in bytes", async () => {
+    const { client } = await signInWith(member.email, password);
+    expect((await client.auth.updateUser({ password, current_password: password })).error?.code).toBe("same_password");
+    // 40 characters, 80 bytes in UTF-8.
+    const multibyte = `Aa1${"é".repeat(37)}`;
+    expect((await client.auth.updateUser({ password: multibyte, current_password: password })).error?.code).toBe("validation_failed");
+    expect((await client.auth.updateUser({ password: `Aa1${"x".repeat(70)}`, current_password: password })).error?.code).toBe("validation_failed");
+    expect(await stateOf(member.userId)).toBeNull();
+  });
+
+  it("Auth refuses the change below AAL2 for an account with a verified factor, in a direct call too", async () => {
+    const withFactor = await world.addMember(tenant.id, "employee");
+    const first = await signInWith(withFactor.email, password);
+    const { data: enrolled, error: enrollError } = await first.client.auth.mfa.enroll({
+      factorType: "totp",
+      friendlyName: `it-${randomUUID().slice(0, 8)}`,
+    });
+    if (enrollError || !enrolled) throw new Error(`mfa.enroll failed: ${enrollError?.message}`);
+    const verified = await first.client.auth.mfa.challengeAndVerify({ factorId: enrolled.id, code: generateSync({ secret: enrolled.totp.secret }) });
+    expect(verified.error).toBeNull();
+
+    // A new sign-in with the password alone: AAL1, with the current password right.
+    const { client } = await signInWith(withFactor.email, password);
+    const { error } = await client.auth.updateUser({ password: `Next-${randomUUID()}`, current_password: password });
+    expect(error?.code).toBe("insufficient_aal");
+    expect(await stateOf(withFactor.userId)).toBeNull();
+    expect((await signInWith(withFactor.email, password)).error).toBeNull();
+  });
+
+  it("the admin API needs no current password (HR's paths, PR 6d)", async () => {
+    const svc = createClient(env.supabaseUrl, env.serviceKey, options);
+    const { authId } = await world.createAuthUser();
+    expect((await svc.auth.admin.updateUserById(authId, { password: `Adm-${randomUUID()}` })).error).toBeNull();
   });
 });

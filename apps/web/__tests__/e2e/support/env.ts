@@ -15,6 +15,7 @@ export type AccountKey =
   | "reasignada"
   | "avisada"
   | "aprobadoraCambios"
+  | "cambioContrasena"
   | SuiteAdminKey;
 /**
  * D66 (PR 5c): the administrator of each suite that reads «Gestionar datos» or the Picklist Center, as
@@ -34,6 +35,7 @@ export const SUITE_ADMIN_KEYS = [
   "adminPendientes",
   "adminEmpresa",
   "adminPasoMfa",
+  "cambioContrasena",
 ] as const;
 export type SuiteAdminKey = (typeof SUITE_ADMIN_KEYS)[number];
 type Account = { email: string; userId: string; totp?: { secret: string } };
@@ -107,14 +109,15 @@ export async function fillSecret(field: Locator, value: string): Promise<void> {
  * failing expect() copies the page into the report as an ARIA snapshot, and
  * that snapshot shows what a password field holds. So the wait is
  * waitForURL(), which adds no snapshot, and if the page stays on /login the
- * password field is emptied before anything else can fail.
+ * password field is emptied before anything else can fail. The password is
+ * the run's, unless `secret` gives the one a test changed it to.
  */
-export async function signIn(page: Page, email: string, landing: RegExp): Promise<void> {
+export async function signIn(page: Page, email: string, landing: RegExp, secret = e2eAccounts().password): Promise<void> {
   const form = page.locator("form");
   await form.getByLabel("Código de empresa (opcional)").fill("acme-corp");
   await form.getByLabel("Correo electrónico").fill(email);
   const password = form.getByLabel("Contraseña");
-  await fillSecret(password, e2eAccounts().password);
+  await fillSecret(password, secret);
   await form.getByRole("button", { name: "Iniciar sesión" }).click();
   try {
     await page.waitForURL(landing, { timeout: 15_000 });

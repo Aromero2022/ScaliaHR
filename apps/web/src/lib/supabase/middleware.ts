@@ -1,6 +1,15 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { aalFromClaims, isMfaStepToken, mfaRequiredFromClaims, mfaStepFor, requiresAal2 } from "@/lib/auth/mfa-policy";
+import {
+  PASSWORD_CHANGE_PATH,
+  aalFromClaims,
+  isMfaStepToken,
+  isPasswordChangeStepPath,
+  mfaRequiredFromClaims,
+  mfaStepFor,
+  passwordChangeRequiredFromClaims,
+  requiresAal2,
+} from "@/lib/auth/mfa-policy";
 import { COMPANY_CODE_COOKIE, requestedTenant, tenantAccessAllowed, tenantNotFound } from "@/lib/tenant/host";
 import { REQUEST_ID_HEADER, TENANT_ID_HEADER } from "@/lib/log/request-context";
 import { isServerActionRequest, keepSessionDuringAction } from "./action-session";
@@ -76,7 +85,10 @@ export async function updateSession(request: NextRequest) {
     // any host; sign-out runs in the browser (auth.signOut()) and the public
     // paths stay as they are. The protected layout refuses a suspended tenant
     // for it through users.auth_uid. Every other token keeps D21's order.
-    if (!isPublic && !isMfaStepToken(claims)) {
+    // PR 6b-2: so does a token with a required change of password, which the
+    // hook also gives no tenant_id; the change's page refuses a suspended tenant.
+    const passwordChange = passwordChangeRequiredFromClaims(claims);
+    if (!isPublic && !isMfaStepToken(claims) && !passwordChange) {
       const requested = requestedTenant(
         request.headers.get("host"),
         request.cookies.get(COMPANY_CODE_COOKIE)?.value,
@@ -95,6 +107,19 @@ export async function updateSession(request: NextRequest) {
         supabaseResponse.cookies.getAll().forEach((cookie) => refused.cookies.set(cookie));
         return refused;
       }
+    }
+
+    // D68 (PR 6b-2, item 4): a required change of password before anything else but the MFA step
+    // (a step token is sent there below first) and the public paths. A redirect alone is not the
+    // guarantee: the token has no tenant_id, so RLS shows it nothing anyway.
+    if (claims && passwordChange && !isMfaStepToken(claims) && !isPublic && !isPasswordChangeStepPath(pathname)) {
+      const url = request.nextUrl.clone();
+      url.pathname = PASSWORD_CHANGE_PATH;
+      url.search = "";
+      const change = NextResponse.redirect(url);
+      // D67: keep a session renewed in this request, as the other redirects do.
+      supabaseResponse.cookies.getAll().forEach((cookie) => change.cookies.set(cookie));
+      return change;
     }
 
     // D63 (G4): AAL2 everywhere for whoever holds an administrator permission (rbp_admin), not by app_role;

@@ -1,0 +1,48 @@
+# Transcripción del lector de pantalla virtual: cambiar-contrasena
+
+» lector iniciado en /profile/password
+  document
+» siguiente región: principal
+  main
+» siguiente elemento
+  link, Volver a Mi perfil
+» siguiente título
+  heading, Cambiar contraseña, level 1
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Elige una contraseña nueva. Al guardarla se cierran tus otras sesiones abiertas.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  form
+» siguiente elemento
+  Contraseña actual
+» siguiente elemento
+  Contraseña actual
+» siguiente elemento
+  Contraseña nueva
+» siguiente elemento
+  Contraseña nueva, Debe tener al menos 8 caracteres, una letra minúscula (a-z), una letra mayúscula (A-Z), un número (0-9) y como máximo 72 caracteres (menos si usas acentos o emojis).
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Debe tener al menos 8 caracteres, una letra minúscula (a-z), una letra mayúscula (A-Z), un número (0-9) y como máximo 72 caracteres (menos si usas acentos o emojis).
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  Confirma la contraseña nueva
+» siguiente elemento
+  Confirma la contraseña nueva
+» siguiente elemento
+  button, Guardar contraseña
+» Enter: modo de foco en el campo
+  Contraseña actual
+» Tab
+  Contraseña nueva, Debe tener al menos 8 caracteres, una letra minúscula (a-z), una letra mayúscula (A-Z), un número (0-9) y como máximo 72 caracteres (menos si usas acentos o emojis).
+» Tab
+  Confirma la contraseña nueva
+» Enter
+  (nada)
+» el error ya se ve
+  Confirma la contraseña nueva, protegido, Las contraseñas nuevas no coinciden.

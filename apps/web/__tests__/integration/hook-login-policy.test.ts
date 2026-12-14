@@ -168,11 +168,13 @@ describe("item 4's refusals", () => {
     expect(
       refused(await hook(employee.authId, { method: "token_refresh", amr: [{ method: "password", timestamp: began }] }, [expired])),
     ).toMatch(/temporary password has expired/);
-    // A recovery token, and a session that began with one, pass.
-    expect((await hook(employee.authId, { method: "recovery" }, [expired])).claims).toMatchObject({ tenant_id: tenant.id });
+    // A recovery token, and a session that began with one, pass: issued, with the
+    // change still pending, so without the tenant until it is made (6b-2).
+    const pending = { tenant_id: "", password_change_required: true };
+    expect((await hook(employee.authId, { method: "recovery" }, [expired])).claims).toMatchObject(pending);
     expect(
       (await hook(employee.authId, { method: "token_refresh", amr: [{ method: "recovery", timestamp: began }] }, [expired])).claims,
-    ).toMatchObject({ tenant_id: tenant.id });
+    ).toMatchObject(pending);
   });
 
   it("rule 2: not before it expires, nor once the change is no longer pending or is pending for another reason", async () => {
@@ -183,8 +185,10 @@ describe("item 4's refusals", () => {
       { temporary_password_expires_at: minutesAgo(5), must_change_password: true, must_change_reason: "policy" },
     ];
     for (const columns of cases) {
+      // Issued; while a change is pending, without the tenant (6b-2).
       expect((await hook(employee.authId, {}, [state(employee.userId, tenant.id, columns)])).claims, JSON.stringify(columns)).toMatchObject({
-        tenant_id: tenant.id,
+        tenant_id: columns.must_change_password ? "" : tenant.id,
+        password_change_required: columns.must_change_password,
       });
     }
   });
@@ -248,6 +252,95 @@ describe("item 4's refusals", () => {
     for (const method of ["password", "token_refresh", "recovery"]) {
       expect((await hook(tenant.employee.authId, { method })).claims, method).toMatchObject({ tenant_id: tenant.id });
     }
+  });
+});
+
+describe("the required change: password_change_required (6b-2, item 4, decision 9)", () => {
+  const daysAgo = (d: number, extraMinutes = 0) => new Date(Date.now() - d * 86_400_000 - extraMinutes * 60_000).toISOString();
+
+  /**
+   * Expiry on, with policy_started_at at the given instant. The trigger sets it
+   * to now() whenever expiry is turned on and replaces any value sent, so the
+   * test turns it off inside the rolled-back transaction (the hook only reads).
+   */
+  const expiry = (days: number, startedAt: string): Setup => [
+    ["ALTER TABLE public.tenant_login_policies DISABLE TRIGGER tenant_login_policies_started_at", []],
+    [`UPDATE public.tenant_login_policies SET password_max_age_days = $2, policy_started_at = $3 WHERE tenant_id = $1`, [tenant.id, days, startedAt]],
+  ];
+
+  const withheld = { tenant_id: "", app_role: "employee", password_change_required: true };
+
+  it("is false, and the token keeps its tenant, with no state row and expiry off (the default)", async () => {
+    const { rows } = await db.query("SELECT password_max_age_days FROM public.tenant_login_policies WHERE tenant_id = $1", [tenant.id]);
+    expect(rows).toEqual([{ password_max_age_days: null }]);
+    expect((await hook(tenant.employee.authId)).claims).toMatchObject({ tenant_id: tenant.id, password_change_required: false });
+  });
+
+  it.each(["policy", "requested", "reset"])("withholds the tenant and the role while the change is pending (reason %s), at AAL1 and AAL2", async (reason) => {
+    const { manager, admin } = tenant;
+    const pending = (userId: string) => state(userId, tenant.id, { must_change_password: true, must_change_reason: reason });
+    expect((await hook(manager.authId, {}, [pending(manager.userId)])).claims).toMatchObject(withheld);
+    expect((await hook(manager.authId, { method: "token_refresh" }, [pending(manager.userId)])).claims).toMatchObject(withheld);
+    // The MFA step does not open the tenant either: the change comes first.
+    expect((await hook(admin.authId, { aal: "aal2", method: "totp" }, [pending(admin.userId)])).claims).toMatchObject({ ...withheld, rbp_admin: true });
+  });
+
+  it("is false once the change is recorded, even with an old recorded change and expiry off", async () => {
+    const { employee } = tenant;
+    const changed = state(employee.userId, tenant.id, { must_change_password: false, password_changed_at: daysAgo(3650) });
+    expect((await hook(employee.authId, {}, [changed])).claims).toMatchObject({ tenant_id: tenant.id, password_change_required: false });
+  });
+
+  it("counts expiry from policy_started_at for an account with no recorded change, on both sides of the limit", async () => {
+    const { employee } = tenant;
+    expect((await hook(employee.authId, {}, expiry(30, daysAgo(30, 1)))).claims).toMatchObject(withheld);
+    expect((await hook(employee.authId, {}, expiry(30, daysAgo(30, -1)))).claims).toMatchObject({
+      tenant_id: tenant.id,
+      password_change_required: false,
+    });
+    // A state row without password_changed_at counts the same way.
+    const noChange = state(employee.userId, tenant.id, { hr_recovery_pending_until: null });
+    expect((await hook(employee.authId, {}, [...expiry(30, daysAgo(31)), noChange])).claims).toMatchObject(withheld);
+  });
+
+  it("counts from the recorded change when it is later than the policy's start, on both sides of the limit", async () => {
+    const { employee } = tenant;
+    const changed = (at: string) => state(employee.userId, tenant.id, { password_changed_at: at });
+    expect((await hook(employee.authId, {}, [...expiry(30, daysAgo(200)), changed(daysAgo(30, 1))])).claims).toMatchObject(withheld);
+    expect((await hook(employee.authId, {}, [...expiry(30, daysAgo(200)), changed(daysAgo(30, -1))])).claims).toMatchObject({
+      tenant_id: tenant.id,
+      password_change_required: false,
+    });
+  });
+
+  it("does not expire anyone on the day expiry is turned on, whatever the date of their last change", async () => {
+    const { employee } = tenant;
+    // Through the trigger, as the screen of PR 6b-3 will do it: policy_started_at is now().
+    const turnedOn = policy(tenant.id, "password_max_age_days = 30");
+    const changed = state(employee.userId, tenant.id, { password_changed_at: daysAgo(400) });
+    expect((await hook(employee.authId, {}, [turnedOn, changed])).claims).toMatchObject({ tenant_id: tenant.id, password_change_required: false });
+    expect((await hook(tenant.manager.authId, {}, [turnedOn])).claims).toMatchObject({ tenant_id: tenant.id, password_change_required: false });
+  });
+
+  it("is false for a token with no tenant: a person without one, and a suspended tenant", async () => {
+    const { authId } = await world.createAuthUser();
+    expect((await hook(authId)).claims).toMatchObject({ tenant_id: "", password_change_required: false });
+    const { employee } = tenant;
+    const suspended: Setup = [
+      [`UPDATE public.tenants SET suspended_at = now() WHERE id = $1`, [tenant.id]],
+      state(employee.userId, tenant.id, { must_change_password: true, must_change_reason: "policy" }),
+    ];
+    expect((await hook(employee.authId, {}, suspended)).claims).toMatchObject({ tenant_id: "", password_change_required: false });
+  });
+
+  it("does not change item 4's refusals: a pending change for another reason never meets rule 2", async () => {
+    const { employee } = tenant;
+    const policyPending = state(employee.userId, tenant.id, {
+      temporary_password_expires_at: minutesAgo(5),
+      must_change_password: true,
+      must_change_reason: "policy",
+    });
+    expect((await hook(employee.authId, {}, [policyPending])).claims).toMatchObject(withheld);
   });
 });
 

@@ -99,7 +99,9 @@ export class VirtualReader {
       const log = await state.reader.spokenPhraseLog();
       const fresh = log.slice(state.heard);
       state.heard = log.length;
-      return fresh;
+      // The library says a password field's value; NVDA says «protegido», and no password goes to a transcript.
+      const secrets = new Set([...document.querySelectorAll<HTMLInputElement>('input[type="password"]')].map((i) => i.value).filter(Boolean));
+      return secrets.size ? fresh.map((phrase) => phrase.split(", ").map((part) => (secrets.has(part) ? "protegido" : part)).join(", ")) : fresh;
     });
     this.steps.push({ step, said });
     return said;

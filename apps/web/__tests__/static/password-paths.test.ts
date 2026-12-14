@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+import { sourceFiles } from "./source-exports";
+
+/**
+ * D68 (Phase 11 PR 6b-2, item 4 and decisions 7 and 8): who in the app may
+ * touch the state of an account's password, and how.
+ *
+ * - account_password_change_recorded() clears a required change: only the
+ *   change of password calls it.
+ * - account_require_password_change() marks one: only the check at sign-in.
+ * - request_password_change_all() ships ready for PR 6b-3: nothing calls it yet.
+ * - tenant_login_policy() is read in one module, and the policy leaves the
+ *   server only as the pages' text: no Server Action file reads it.
+ * - Every call that sets a password through Auth builds its rules with
+ *   password-policy.ts.
+ */
+
+const files = sourceFiles();
+const callers = (pattern: RegExp) =>
+  files
+    .filter(({ source }) => pattern.test(source))
+    .map(({ rel }) => rel)
+    .sort();
+
+describe("the paths that touch a password (D68, PR 6b-2)", () => {
+  it("clears a required change only from the change of password", () => {
+    expect(callers(/\baccount_password_change_recorded\b/)).toEqual(["lib/auth/password-change.ts"]);
+  });
+
+  it("marks a required change only from the check at sign-in", () => {
+    expect(callers(/\baccount_require_password_change\b/)).toEqual(["lib/auth/sign-in-policy.ts"]);
+  });
+
+  it("does not call the administrator's request yet (PR 6b-3 does, from its screen)", () => {
+    expect(callers(/\brequest_password_change_all\b/)).toEqual([]);
+  });
+
+  it("reads the tenant's policy in one module, imported by the change, the check at sign-in and the pages' helper", () => {
+    expect(callers(/\btenant_login_policy\b/)).toEqual(["lib/auth/login-policy.ts"]);
+    expect(callers(/from\s+["'](?:\.\/login-policy|@\/lib\/auth\/login-policy)["']/)).toEqual([
+      "lib/auth/password-change-page.ts",
+      "lib/auth/password-change.ts",
+      "lib/auth/sign-in-policy.ts",
+    ]);
+  });
+
+  it("builds the rules of every password set through Auth with password-policy.ts", () => {
+    const setters = callers(/\bauth\.(?:admin\.)?(?:updateUser|createUser|updateUserById)\(/);
+    expect(setters).toEqual(["lib/auth/password-change.ts"]);
+    for (const rel of setters) {
+      const source = files.find((file) => file.rel === rel)!.source;
+      expect(source, rel).toMatch(/from\s+["'](?:\.\/password-policy|@\/lib\/auth\/password-policy)["']/);
+      expect(source, rel).toMatch(/\bnewPasswordSchema\(/);
+    }
+  });
+});

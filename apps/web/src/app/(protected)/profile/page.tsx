@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { LoadError, PageLoadError } from "@/components/ui/load-error";
 import { safeError } from "@/lib/errors/safe-error";
 import { queryErrorMessage } from "@/lib/errors/query-error";
-import { ButtonLink } from "@/components/ui/button";
+import { ButtonLink, buttonClassName } from "@/components/ui/button";
 
 const t = messages.profile;
 const fields = messages.fields;
@@ -92,10 +92,17 @@ export default async function ProfilePage() {
             {t.subheading}
           </p>
         </div>
-        {/* D59 (PR 4): the person's notices. */}
-        <ButtonLink href="/profile/notifications" variant="secondary">
-          {messages.notifications.profileLink}
-        </ButtonLink>
+        <div className="flex flex-wrap gap-3">
+          {/* D59 (PR 4): the person's notices. */}
+          <ButtonLink href="/profile/notifications" variant="secondary">
+            {messages.notifications.profileLink}
+          </ButtonLink>
+          {/* D68 (Phase 11 PR 6b-2): the person's own change of password, as a full load: through the client router
+              Next 15.5 left it on this page 2 of 20 times (D59, PR 7: such a link loads in full). */}
+          <a href="/profile/password" className={buttonClassName("secondary")}>
+            {messages.passwordChange.profileLink}
+          </a>
+        </div>
       </div>
 
       {/* Avatar + headline */}

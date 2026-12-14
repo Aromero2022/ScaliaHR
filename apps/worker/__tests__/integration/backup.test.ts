@@ -7,6 +7,7 @@ import path from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import pg from "pg";
 import type { PgBoss } from "pg-boss";
+import { z } from "zod";
 import { createBoss } from "../../src/boss.js";
 import type { TenantExport } from "../../src/backup.js";
 import { QUEUES } from "../../src/queues.js";
@@ -114,6 +115,80 @@ async function createFixture(f: Fixture) {
        (tenant_id, object_type, subject_user_id, initiator_user_id, workflow_request_id, start_date, data, fingerprint)
      VALUES ($1, 'ec_job_information', $2, $3, $4, DATE '2027-01-01', '{"job_title":"Gerente","event_reason":"R-RESPALDO"}', md5(''))`,
     [f.tenantId, f.userIds[1], f.userIds[1], request.rows[0].id],
+  );
+}
+
+/**
+ * D68 (PR 6b-2): a person with a password and a required change, made before the full backup, so the full
+ * restore brings the change back and it still works against the local Auth. In a tenant of its own (c), so the
+ * export of tenant a keeps its counts; its Auth account comes from Auth's admin API.
+ */
+const c: Fixture = { tenantId: randomUUID(), authId: "", userIds: [randomUUID()] };
+const pending = { email: `pending-${c.tenantId.slice(0, 8)}@example.test`, password: `It-${randomUUID()}` };
+/** Set by the full restore below, so the check of the required change cannot pass in a run that skipped it. */
+let fullRestoreDone = false;
+const authUrl = localUrl("SUPABASE_URL");
+const anonKey = process.env.SUPABASE_ANON_KEY ?? "";
+const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
+const prismaAppUrl = localUrl("PRISMA_APP_TEST_DB_URL");
+const Session = z.object({ access_token: z.string().min(1), refresh_token: z.string().min(1) });
+const Claims = z.object({ tenant_id: z.string(), password_change_required: z.boolean() });
+
+/** A call to the local Auth's API, its answer parsed by the caller. */
+async function gotrue(pathname: string, body: unknown, options: { method?: string; bearer?: string } = {}) {
+  if (!anonKey || !serviceKey) throw new Error("the keys of SUPABASE_URL are missing: source scripts/supabase-test-env.sh first.");
+  const response = await fetch(`${authUrl}/auth/v1${pathname}`, {
+    method: options.method ?? "POST",
+    headers: { apikey: anonKey, authorization: `Bearer ${options.bearer ?? anonKey}`, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const text = await response.text();
+  try {
+    return { status: response.status, body: JSON.parse(text) as unknown };
+  } catch {
+    throw new Error(`local Auth answered ${pathname} with HTTP ${response.status} and no JSON`);
+  }
+}
+
+async function passwordSession(email: string, password: string) {
+  const answer = await gotrue("/token?grant_type=password", { email, password });
+  expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+  return Session.parse(answer.body);
+}
+
+function claimsOf(accessToken: string) {
+  return Claims.parse(JSON.parse(Buffer.from(accessToken.split(".")[1]!, "base64url").toString("utf-8")));
+}
+
+async function securityState(userId: string) {
+  const { rows } = await admin.query<{ changed: boolean; must: boolean }>(
+    "SELECT password_changed_at IS NOT NULL AS changed, must_change_password AS must FROM public.account_security_states WHERE user_id = $1",
+    [userId],
+  );
+  return rows[0] ?? null;
+}
+
+async function createPendingAccount() {
+  const created = await gotrue("/admin/users", { email: pending.email, password: pending.password, email_confirm: true }, { bearer: serviceKey });
+  expect(created.status, JSON.stringify(created.body)).toBe(200);
+  c.authId = z.object({ id: z.string().uuid() }).parse(created.body).id;
+  const slug = `it-${c.tenantId.slice(0, 8)}`;
+  await admin.query("INSERT INTO public.tenants (id, name, slug) VALUES ($1, $2, $3)", [c.tenantId, `Backup ${slug}`, slug]);
+  await admin.query(
+    `INSERT INTO public.users (id, tenant_id, auth_uid, email, first_name, last_name, status)
+     VALUES ($1, $2, $3, $4, 'Pending', 'Backup', 'ACTIVE')`,
+    [c.userIds[0], c.tenantId, c.authId, pending.email],
+  );
+  await admin.query(
+    "INSERT INTO public.user_tenant_memberships (user_id, tenant_id, app_role, is_active) VALUES ($1, $2, 'employee', true)",
+    [c.authId, c.tenantId],
+  );
+  // The defaults (without a row the hook fails closed and asks MFA of everyone, PR 6b-1).
+  await admin.query("INSERT INTO public.tenant_login_policies (tenant_id) VALUES ($1) ON CONFLICT (tenant_id) DO NOTHING", [c.tenantId]);
+  await admin.query(
+    `INSERT INTO public.account_security_states (user_id, tenant_id, must_change_password, must_change_reason)
+     VALUES ($1, $2, true, 'requested')`,
+    [c.userIds[0], c.tenantId],
   );
 }
 
@@ -298,6 +373,7 @@ beforeAll(async () => {
   await worker.connect();
   await createFixture(a);
   await createFixture(b);
+  await createPendingAccount();
   boss = await startWorker({
     databaseUrl: workerUrl,
     email: { smtp: { host: "127.0.0.1", port: 1 }, from: "no-reply@scaliahr.localhost", appBaseUrl: "http://localhost:3000", linkSecret: "test-link-secret-0000000000000000000000000000000" },
@@ -310,25 +386,36 @@ beforeAll(async () => {
 afterAll(async () => {
   await sender?.stop({ graceful: false });
   await boss?.stop({ graceful: true, timeout: 5_000 });
-  for (const f of [a, b]) {
-    await admin.query("BEGIN");
-    await admin.query("SET LOCAL session_replication_role = replica");
-    for (const t of ["talent_pool_entries", "succession_nominees"]) {
-      await admin.query(`DELETE FROM public.${t} WHERE user_id = ANY($1::uuid[])`, [f.userIds]);
+  // Each fixture in its own transaction: one that fails is rolled back and reported, and the others are still removed.
+  const failures: unknown[] = [];
+  try {
+    for (const f of [a, b, c]) {
+      try {
+        await admin.query("BEGIN");
+        await admin.query("SET LOCAL session_replication_role = replica");
+        for (const t of ["talent_pool_entries", "succession_nominees"]) {
+          await admin.query(`DELETE FROM public.${t} WHERE user_id = ANY($1::uuid[])`, [f.userIds]);
+        }
+        const { rows } = await admin.query<{ table_name: string }>(
+          "SELECT table_name FROM public.tenant_backup_tables() WHERE parent_table IS NULL AND table_name <> 'tenants'",
+        );
+        for (const { table_name } of rows) {
+          await admin.query(`DELETE FROM public.${table_name} WHERE tenant_id = $1`, [f.tenantId]);
+        }
+        await admin.query("DELETE FROM public.tenants WHERE id = $1", [f.tenantId]);
+        await admin.query("COMMIT");
+      } catch (error) {
+        failures.push(error);
+        await admin.query("ROLLBACK").catch((rollback: unknown) => failures.push(rollback));
+      }
+      if (f.authId) await admin.query("DELETE FROM auth.users WHERE id = $1", [f.authId]).catch((error: unknown) => failures.push(error));
     }
-    const { rows } = await admin.query<{ table_name: string }>(
-      "SELECT table_name FROM public.tenant_backup_tables() WHERE parent_table IS NULL AND table_name <> 'tenants'",
-    );
-    for (const { table_name } of rows) {
-      await admin.query(`DELETE FROM public.${table_name} WHERE tenant_id = $1`, [f.tenantId]);
-    }
-    await admin.query("DELETE FROM public.tenants WHERE id = $1", [f.tenantId]);
-    await admin.query("COMMIT");
-    await admin.query("DELETE FROM auth.users WHERE id = $1", [f.authId]);
+  } finally {
+    await admin.end();
+    await worker.end();
+    rmSync(scratch, { recursive: true, force: true });
   }
-  await admin.end();
-  await worker.end();
-  rmSync(scratch, { recursive: true, force: true });
+  if (failures.length > 0) throw new AggregateError(failures, "the backup fixtures were not all removed");
 });
 
 describe("what a tenant export covers (D23)", () => {
@@ -511,7 +598,45 @@ describe("full backup and in-place restore (D23)", () => {
     // Structure too, in every schema: DROP SCHEMA ... CASCADE also takes the triggers on auth tables
     // whose function lives in public, and app.dump alone leaves public without USAGE for PUBLIC.
     expect(await schemaSnapshot()).toEqual(structureBefore);
+    fullRestoreDone = true;
   }, 300_000);
+
+  it("keeps the required change of password working after it (D68, PR 6b-2): the hook, the trigger on auth.users and the recording", async () => {
+    expect(fullRestoreDone, "runs right after the full restore above, in the same run").toBe(true);
+    // The test above restored the whole database from a backup taken after beforeAll marked this account, and
+    // its disaster deleted every tenant first: the required change below came back with the restore.
+    expect(await securityState(c.userIds[0]!)).toEqual({ changed: false, must: true });
+    const session = await passwordSession(pending.email, pending.password);
+    expect(claimsOf(session.access_token)).toEqual(expect.objectContaining({ tenant_id: "", password_change_required: true }));
+
+    const next = `It-${randomUUID()}`;
+    const changed = await gotrue("/user", { password: next, current_password: pending.password }, { method: "PUT", bearer: session.access_token });
+    expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+    // The trigger on auth.users records the change and leaves the required change to the app's recording.
+    expect(await securityState(c.userIds[0]!)).toEqual({ changed: true, must: true });
+
+    // What lib/auth/password-change.ts does after Auth took the password: prisma_app, with the account's claims.
+    const app = new pg.Client({ connectionString: prismaAppUrl });
+    await app.connect();
+    try {
+      await app.query("BEGIN");
+      await app.query("SELECT set_config('request.jwt.claims', $1, true)", [
+        JSON.stringify({ sub: c.authId, tenant_id: c.tenantId, role: "authenticated" }),
+      ]);
+      const { rows } = await app.query<{ recorded: boolean }>("SELECT public.account_password_change_recorded() AS recorded");
+      await app.query("COMMIT");
+      expect(rows[0]?.recorded).toBe(true);
+    } finally {
+      await app.end();
+    }
+    expect(await securityState(c.userIds[0]!)).toEqual({ changed: true, must: false });
+
+    const renewed = await gotrue("/token?grant_type=refresh_token", { refresh_token: session.refresh_token });
+    expect(renewed.status, JSON.stringify(renewed.body)).toBe(200);
+    expect(claimsOf(Session.parse(renewed.body).access_token)).toEqual(
+      expect.objectContaining({ tenant_id: c.tenantId, password_change_required: false }),
+    );
+  }, 60_000);
 
   it("leaves the database as it was when the pg_restore of app.dump fails after the DROP", async () => {
     const dir = fullBackupDir();

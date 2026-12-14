@@ -1,0 +1,70 @@
+import type { Metadata } from "next";
+import { notFound, redirect } from "next/navigation";
+import { PasswordChangeForm } from "@/components/auth/password-change-form";
+import { SignOutButton } from "@/components/navigation/app-navigation";
+import { LoadError } from "@/components/ui/load-error";
+import { PASSWORD_CHANGE_PATH } from "@/lib/auth/mfa-policy";
+import { passwordRulesHint, requireMfaStepForPasswordChange } from "@/lib/auth/password-change-page";
+import { stepTenantRefused } from "@/lib/auth/session-tenant";
+import { safeError } from "@/lib/errors/safe-error";
+import { messages } from "@/lib/i18n/es-MX";
+import { requireAuth } from "@/lib/supabase/claims";
+import { changePassword } from "./actions";
+
+// D68 (Phase 11 PR 6b-2, item 4): the required change of password, outside
+// (protected). While the token carries password_change_required it has no
+// tenant and opens no data: the middleware sends every other path here, and
+// this page has no menu and reads nothing of the tenant but the rules of its
+// passwords (through the person's account, lib/auth/login-policy.ts). A token
+// without the claim has nothing to do here. The step refuses a suspended
+// tenant, as the MFA step does.
+const t = messages.passwordChange;
+
+export const metadata: Metadata = { title: `${t.requiredHeading} · ${messages.app.name}` };
+
+export default async function RequiredPasswordChangePage() {
+  const claims = await requireAuth();
+  if (!claims.passwordChange) redirect("/dashboard");
+  if (await stepTenantRefused(claims)) notFound();
+  await requireMfaStepForPasswordChange(claims, PASSWORD_CHANGE_PATH);
+
+  let rulesHint: string | null = null;
+  let loadError: string | null = null;
+  try {
+    rulesHint = await passwordRulesHint(claims);
+  } catch (error) {
+    loadError = await safeError("auth.password_change_page", error, messages.common.pageLoadError);
+  }
+
+  return (
+    <div className="min-h-dvh bg-canvas">
+      {/* As in protected-shell: the header's «Cerrar sesión» comes before the form. */}
+      <a
+        href="#contenido"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:rounded-lg focus:bg-surface focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-fg focus:shadow-lg"
+      >
+        Saltar al contenido
+      </a>
+      <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-surface px-4 md:px-6">
+        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-sm font-bold text-on-accent" aria-hidden="true">
+          S
+        </div>
+        <span className="text-lg font-bold text-fg">{messages.app.name}</span>
+        <div className="ml-auto">
+          <SignOutButton />
+        </div>
+      </header>
+      <main id="contenido" tabIndex={-1} className="mx-auto max-w-md space-y-6 px-4 py-12 focus:outline-none">
+        <div>
+          <h1 className="text-2xl font-bold text-fg">{t.requiredHeading}</h1>
+          <p className="mt-1 text-sm text-fg-muted">{t.requiredIntro}</p>
+        </div>
+        {rulesHint === null ? (
+          <LoadError message={loadError ?? messages.common.pageLoadError} />
+        ) : (
+          <PasswordChangeForm action={changePassword} rulesHint={rulesHint} email={claims.email} doneHref="/dashboard" here={PASSWORD_CHANGE_PATH} />
+        )}
+      </main>
+    </div>
+  );
+}

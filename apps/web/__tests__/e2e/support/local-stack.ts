@@ -7,10 +7,11 @@
 // row's id). scripts/e2e.sh passes both URLs from `supabase status`; anything
 // but a loopback host is refused. Nothing read here goes into a step title.
 import pg from "pg";
+import { z } from "zod";
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
-function localUrl(name: "E2E_DB_URL" | "E2E_MAILPIT_URL"): string {
+function localUrl(name: "E2E_DB_URL" | "E2E_MAILPIT_URL" | "E2E_AUTH_URL"): string {
   const value = process.env[name];
   if (!value) throw new Error(`${name} is not set: run the suite with npm run e2e (scripts/e2e.sh)`);
   const url = new URL(value);
@@ -135,4 +136,39 @@ export async function emailOf(outboxId: string): Promise<Email | null> {
  */
 export async function removeNoticeTexts(): Promise<void> {
   await withDb((db) => db.query("DELETE FROM public.notification_templates WHERE tenant_id = $1", [DEMO_TENANT]));
+}
+
+/**
+ * D68 (PR 6b-2): a session of the person opened on local Auth itself, as another device would: not through the
+ * app's login, whose IP bucket (login_ip, 20 a minute) the login setup has nearly spent. Its refresh token.
+ */
+export async function authSession(email: string, password: string): Promise<string> {
+  const response = await authPost("token?grant_type=password", { email, password });
+  const body = TokenAnswer.safeParse(await response.json().catch(() => null));
+  if (!response.ok || !body.success) throw new Error(`local Auth refused the sign-in (HTTP ${response.status})`);
+  return body.data.refresh_token;
+}
+
+/**
+ * Local Auth's answer to renewing the session of a refresh token: its status, and its error code when it refuses
+ * (a revoked session: 400 refresh_token_not_found), so a limit or a failure of Auth never reads as a closed session.
+ */
+export async function authRenewal(refreshToken: string): Promise<{ status: number; code: string | null }> {
+  const response = await authPost("token?grant_type=refresh_token", { refresh_token: refreshToken });
+  if (response.ok) return { status: response.status, code: null };
+  const body = AuthRefusal.safeParse(await response.json().catch(() => null));
+  return { status: response.status, code: body.success ? body.data.error_code : null };
+}
+
+const TokenAnswer = z.object({ refresh_token: z.string().min(1) });
+const AuthRefusal = z.object({ error_code: z.string() });
+
+function authPost(path: string, body: Record<string, string>): Promise<Response> {
+  const key = process.env.E2E_ANON_KEY;
+  if (!key) throw new Error("E2E_ANON_KEY is not set: run the suite with npm run e2e (scripts/e2e.sh)");
+  return fetch(new URL(`auth/v1/${path}`, `${localUrl("E2E_AUTH_URL").replace(/\/$/, "")}/`), {
+    method: "POST",
+    headers: { apikey: key, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
 }
