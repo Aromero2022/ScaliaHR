@@ -16747,7 +16747,7 @@ and no decision named until now.
    1. decodes the value once with `decodeURIComponent` (a malformed
       encoding falls back);
    2. accepts at most 2,048 characters;
-   3. accepts one "/" and then only the unreserved characters of
+   3. accepts a leading "/" and then only the unreserved characters of
       RFC 3986 and its reserved ones but "[" and "]". So no "%" is left
       (anything still encoded
       after one decode, double encoding included), and there is no
@@ -16779,7 +16779,8 @@ and no decision named until now.
    - `components/auth/password-change-form.tsx`: the link to
      `/mfa/verify` when Auth asks for the step.
    - The login reads no destination; the sign-in goes to
-     `/password-change` or `/dashboard`, and the middleware adds `next`.
+     `/password-change` or `/dashboard`, and only the middleware's MFA
+     redirect adds `next`.
 
 **Why not the alternatives.**
 
@@ -16870,13 +16871,19 @@ which the page then authorizes as always.
   `password-change-page.test.ts` (`requireMfaStepForPasswordChange` sends
   `next=%2Fdashboard` for a hostile path, and keeps `/password-change` and
   `/profile/password`).
+- The pages, rendered (`__tests__/ui/mfa-next-forward.test.ts`): verify
+  without a factor forwards to enroll, and enroll with one forwards to
+  verify, with `next=%2Fdashboard` for a hostile value, the path itself for
+  a path of this origin and no `next` for none; after the step, verify
+  navigates to `/dashboard` for a hostile value.
 - `__tests__/static/next-path.test.ts`: every `next=` built in `src`
   and every `searchParams.set("next", …)` goes through `safeNextPath`,
   only the two MFA pages read `searchParams.get("next")`, and only
   `next-path.ts` exports the function.
-- Without the fix (main's source with these tests), 50 of them fail: 40
-  attack inputs, the two pinned decode behaviors, one per producer and
-  the four static checks.
+- Without the fix (main's source with these tests), 62 of them fail: 40
+  of the 59 attack inputs (main already refused the other 19), the two
+  tests of the one decode, one per producer outside the pages (four),
+  12 of the 18 page tests and the four static checks.
 - e2e, `mfa-step.spec.ts` (its own administrator, `adminPasoMfa`): the
   step taken from `/mfa/verify?next=/%09/evil.com` ends on `/dashboard` of
   the same origin, with axe on the page and any request to evil.com

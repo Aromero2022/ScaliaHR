@@ -14,14 +14,14 @@ const NEXT_PATH_MAX_LENGTH = 2048;
 // RFC 2606): a path relative to it keeps its origin the same way it keeps the browser's.
 const SAME_ORIGIN_BASE = "https://same-origin.invalid";
 
-// One "/" and then only RFC 3986's unreserved characters and its reserved ones but "[" and "]". So no "%"
+// A leading "/" and then only RFC 3986's unreserved characters and its reserved ones but "[" and "]". So no "%"
 // (nothing encoded is left), no backslash, space or control character, and nothing outside ASCII (a Unicode
 // look-alike of "/"); and, with only these, the canonical check below gives the same answer in every URL parser.
 const NEXT_PATH_CHARS = /^\/[A-Za-z0-9._~!$&'()*+,;=:@/?#-]*$/;
 
 /**
- * Resolved against SAME_ORIGIN_BASE, the path keeps that origin, in canonical form (no dot segments), and is
- * not an MFA step. zod runs this refine even when the regex failed, so `new URL` can get any string: the
+ * Resolved against SAME_ORIGIN_BASE, the path keeps that origin, comes back unchanged by the URL parser (no dot
+ * segments, no re-encoding), and is not an MFA step. zod runs this refine even when the regex failed, so `new URL` can get any string: the
  * catch keeps a value it cannot parse a refusal, not an exception.
  */
 function isCanonicalSameOriginPath(path: string): boolean {
