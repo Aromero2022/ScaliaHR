@@ -114,7 +114,7 @@ async function clearBucket(user: TestUser): Promise<void> {
 /** A member signed in through the app's own sign-in, with a fresh password bucket. */
 async function signedInMember(): Promise<TestUser> {
   const user = await world.addMember(tenant.id, "employee");
-  await expect(signIn({ email: user.email, password })).resolves.toEqual({});
+  await expect(signIn({ identifier: user.email, password })).resolves.toEqual({});
   await clearBucket(user);
   return user;
 }
@@ -272,7 +272,7 @@ describe("«Cambiar contraseña» (D68, PR 6b-2, item 4)", () => {
     const { error: verifyError } = await own.auth.mfa.challengeAndVerify({ factorId: enrolled.id, code: generateSync({ secret: enrolled.totp.secret }) });
     if (verifyError) throw new Error(`mfa.verify failed: ${verifyError.message}`);
 
-    await expect(signIn({ email: user.email, password })).resolves.toEqual({});
+    await expect(signIn({ identifier: user.email, password })).resolves.toEqual({});
     await clearBucket(user);
     expect(await getClaims()).toMatchObject({ aal: "aal1", mfaStep: false });
     const next = fresh();
@@ -298,7 +298,7 @@ describe("«Cambiar contraseña» (D68, PR 6b-2, item 4)", () => {
     const user = await world.addMember(tenant.id, "employee");
     await db.query("UPDATE public.tenant_login_policies SET mfa_required_for = 'everyone' WHERE tenant_id = $1", [tenant.id]);
     try {
-      await expect(signIn({ email: user.email, password })).resolves.toEqual({});
+      await expect(signIn({ identifier: user.email, password })).resolves.toEqual({});
       expect(await getClaims()).toMatchObject({ userId: user.authId, tenantId: null, aal: "aal1", mfaStep: true });
       const next = fresh();
       await expect(changePassword({ currentPassword: password, newPassword: next, confirmPassword: next })).resolves.toEqual({
@@ -324,7 +324,7 @@ describe("the required change of password (D68, PR 6b-2, item 4)", () => {
        VALUES ($1, $2, true, 'requested')`,
       [user.userId, tenant.id],
     );
-    await expect(signIn({ email: user.email, password })).resolves.toEqual({ passwordChange: true });
+    await expect(signIn({ identifier: user.email, password })).resolves.toEqual({ passwordChange: true });
     expect(await getClaims()).toMatchObject({ userId: user.authId, tenantId: null, passwordChange: true });
     await clearBucket(user);
 
@@ -349,7 +349,7 @@ describe("the required change of password (D68, PR 6b-2, item 4)", () => {
        VALUES ($1, $2, true, 'requested')`,
       [user.userId, tenant.id],
     );
-    await expect(signIn({ email: user.email, password })).resolves.toEqual({ passwordChange: true });
+    await expect(signIn({ identifier: user.email, password })).resolves.toEqual({ passwordChange: true });
     const choices = [{ eventType: "workflow.approved", channel: "email", choice: "off" }];
     const prefsOf = async () =>
       (await db.query("SELECT 1 FROM public.notification_preferences WHERE tenant_id = $1 AND user_id = $2", [tenant.id, user.userId])).rows;
@@ -373,7 +373,7 @@ describe("at sign-in, a password below the tenant's policy (D68, PR 6b-2, decisi
     const user = await world.addMember(tenant.id, "employee");
     // The world's password has 39 characters.
     await setPolicy(tenant.id, 40);
-    await expect(signIn({ email: user.email, password })).resolves.toEqual({ passwordChange: true });
+    await expect(signIn({ identifier: user.email, password })).resolves.toEqual({ passwordChange: true });
     expect(await stateOf(user)).toEqual({ must_change_password: true, must_change_reason: "policy", changed: false });
     expect(await auditsOf(user, "PASSWORD_CHANGE_REQUIRED")).toEqual([
       { entity: "password", diff: { reason: "policy" }, agent: "vitest-password-change" },
@@ -382,7 +382,7 @@ describe("at sign-in, a password below the tenant's policy (D68, PR 6b-2, decisi
 
     // Signed in again while pending: the token already says so, nothing is marked or audited twice.
     request.cookies = new Map();
-    await expect(signIn({ email: user.email, password })).resolves.toEqual({ passwordChange: true });
+    await expect(signIn({ identifier: user.email, password })).resolves.toEqual({ passwordChange: true });
     expect(await auditsOf(user, "PASSWORD_CHANGE_REQUIRED")).toHaveLength(1);
     expect(reported).toEqual([]);
   });
@@ -399,7 +399,7 @@ describe("at sign-in, a password below the tenant's policy (D68, PR 6b-2, decisi
     // The trigger on auth.users records it; no app path ran, so nothing asks for a change yet.
     expect(await stateOf(user)).toEqual({ must_change_password: false, must_change_reason: null, changed: true });
 
-    await expect(signIn({ email: user.email, password: belowPolicy })).resolves.toEqual({ passwordChange: true });
+    await expect(signIn({ identifier: user.email, password: belowPolicy })).resolves.toEqual({ passwordChange: true });
     expect(await stateOf(user)).toEqual({ must_change_password: true, must_change_reason: "policy", changed: true });
     expect(await getClaims()).toMatchObject({ userId: user.authId, tenantId: null, passwordChange: true });
   });
@@ -407,7 +407,7 @@ describe("at sign-in, a password below the tenant's policy (D68, PR 6b-2, decisi
   it("asks nothing of a password that meets the policy", async () => {
     const user = await world.addMember(tenant.id, "employee");
     await setPolicy(tenant.id, 39, true);
-    await expect(signIn({ email: user.email, password })).resolves.toEqual({});
+    await expect(signIn({ identifier: user.email, password })).resolves.toEqual({});
     expect(await stateOf(user)).toBeNull();
     expect(await getClaims()).toMatchObject({ tenantId: tenant.id, passwordChange: false });
   });
@@ -416,7 +416,7 @@ describe("at sign-in, a password below the tenant's policy (D68, PR 6b-2, decisi
     const user = await world.addMember(tenant.id, "employee");
     const earlier = await world.session(user.email);
     await setPolicy(tenant.id, 40);
-    await expect(signIn({ email: user.email, password })).resolves.toEqual({ passwordChange: true });
+    await expect(signIn({ identifier: user.email, password })).resolves.toEqual({ passwordChange: true });
     const { data, error } = await anonClient().auth.refreshSession({ refresh_token: earlier.refresh_token });
     expect(error).toBeNull();
     // Its renewed token carries the required change too, from the hook.

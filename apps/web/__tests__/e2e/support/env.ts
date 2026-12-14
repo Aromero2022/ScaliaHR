@@ -116,7 +116,7 @@ export async function fillSecret(field: Locator, value: string): Promise<void> {
 export async function signIn(page: Page, email: string, landing: RegExp, secret = e2eAccounts().password): Promise<void> {
   const form = page.locator("form");
   await form.getByLabel("Código de empresa (opcional)").fill("acme-corp");
-  await form.getByLabel("Correo electrónico").fill(email);
+  await form.getByLabel("Correo o número de empleado").fill(email);
   const password = form.getByLabel("Contraseña");
   await fillSecret(password, secret);
   await form.getByRole("button", { name: "Iniciar sesión" }).click();

@@ -13,11 +13,17 @@ const t = messages.login;
 
 export default function LoginForm({ showCompanyCode, demoHint = null }: { showCompanyCode: boolean; demoHint?: string | null }) {
   const [companyCode, setCompanyCode] = useState("");
-  const [email, setEmail] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const router = useRouter();
+  // D68 (PR 6c): an employee number signs in only with the tenant named first (D21), by the subdomain or by a
+  // company code typed here. The field says what it takes from that alone, never from the tenant's policy,
+  // so the page still reads nothing about any tenant; the server applies the policy. On the app host the
+  // submit stores the code typed first (rememberCompanyCode; an empty field clears a remembered one), so the
+  // tenant the server reads is always the one this field shows.
+  const withTenant = !showCompanyCode || companyCode.trim() !== "";
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -33,7 +39,7 @@ export default function LoginForm({ showCompanyCode, demoHint = null }: { showCo
       }
     }
 
-    const result: Awaited<ReturnType<typeof signIn>> = await signIn({ email, password }).catch(() => ({ error: t.genericError }));
+    const result: Awaited<ReturnType<typeof signIn>> = await signIn({ identifier, password }).catch(() => ({ error: t.genericError }));
 
     if (result.error) {
       setError(result.error);
@@ -68,7 +74,7 @@ export default function LoginForm({ showCompanyCode, demoHint = null }: { showCo
           </h2>
 
           {error && (
-            <div className="mb-4 rounded-lg border border-danger-line bg-danger-subtle px-4 py-3 text-sm text-danger-fg">
+            <div role="alert" className="mb-4 rounded-lg border border-danger-line bg-danger-subtle px-4 py-3 text-sm text-danger-fg">
               {error}
             </div>
           )}
@@ -85,13 +91,15 @@ export default function LoginForm({ showCompanyCode, demoHint = null }: { showCo
               />
             )}
             <InputField
-              label={t.email}
-              type="email"
+              label={withTenant ? t.identifier : t.email}
+              type={withTenant ? "text" : "email"}
               autoComplete="username"
+              autoCapitalize="none"
+              spellCheck={false}
               required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder={t.emailPlaceholder}
+              value={identifier}
+              onChange={(e) => setIdentifier(e.target.value)}
+              placeholder={withTenant ? t.identifierPlaceholder : t.emailPlaceholder}
             />
             <InputField
               label={t.password}

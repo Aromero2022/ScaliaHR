@@ -1200,6 +1200,14 @@ answer. Those routes refuse a suspended tenant themselves (404), through
 `users.auth_uid` (`session_account_tenant()`). D68's implementation
 sections have the details.
 
+**Amended (D68, Phase 11 PR 6c, 2026-12-14).** An employee number is
+unique only within its tenant, so it signs in only with the tenant this
+decision resolves (the subdomain, or the company code on the app host),
+never one typed in the form; without one, only an email signs in. The
+login page still reads no tenant: its field says «Correo o número de
+empleado» whenever a tenant is requested, whatever that tenant's policy,
+and the server answers every failure with one message.
+
 ---
 
 ## D22 — Safe Migrations: Production Mode and Expand/Contract
@@ -1768,6 +1776,15 @@ literal or string concatenation.
   a token. Supabase Auth's `/recover` keeps its native per-user and email limits.
 - Each limited call adds one database round trip; `write` and `api` also read
   the session claims.
+
+**Amended (D68, Phase 11 PR 6c, 2026-12-14).** The `login` bucket is keyed
+by the email alone, or by the requested tenant and the employee number
+(both trimmed, lower case), so one number in two tenants has two buckets
+and an email keeps one across hosts. The key is hashed like every other
+(`rateLimitKey`); no number, email or slug is stored. Every failed sign-in
+after the limiters answers no sooner than 500 ms after them, so the time
+does not tell an existing account apart. A direct call to Auth's API skips
+both, as above.
 
 ---
 
@@ -7342,6 +7359,14 @@ clientes"; Phase 23, CI/CD (the platform's environments); and two rows of
 the compliance table, the refresh without real personal data from the source
 and the transport only between environments of the same customer (the same
 `coalesce(parent_tenant_id, id)`).
+
+**Amended (D68, Phase 11 PR 6c, 2026-12-14).** Two duties for Phase 12.
+The refresh keeps the target's users and copies the source's, so a person
+in both would arrive twice with the same employee number; the unique index
+`d68_users_employee_id_per_tenant` refuses that, so the refresh must merge
+or rename them first. The transport carries `login_identifier`; the
+receiving side must refuse `employee_id` while an active account of its
+tenant has no number, as the screen does.
 
 ---
 
@@ -16975,6 +17000,240 @@ them; `scripts/e2e-accounts.mjs` does it again after the run.
   so.
 - The columns of 6c and 6d stay unwritable until their pull requests.
 
+### Implementation (Phase 11 PR 6c, 2026-12-14)
+
+Item 6 with decision 12, after the User ID / Username of SuccessFactors,
+unique per company. One migration, one lookup module, the login action,
+the login form and one more setting on «Contraseña e inicio de sesión».
+
+**The migration** (`20261226000100`).
+
+1. **The check.** Before anything changes, a block counts, per tenant, the
+   numbers outside the format and the rows that repeat a number of their
+   tenant (among rows not deleted, without regard to case or surrounding
+   spaces). If there are any, the migration fails with those counts in its
+   DETAIL and the rule in its HINT, and changes nothing: duplicates are
+   reported, never resolved. The format: 1 to 64 characters (code points),
+   no spaces at either end, no control characters (U+0001 to U+001F and
+   U+007F to U+009F), no Unicode space or zero-width character (U+00A0,
+   U+1680, U+2000 to U+200D, U+2028, U+2029, U+202F, U+205F, U+2060,
+   U+3000, U+FEFF) and no `@`, so a number is never read as an email.
+   JavaScript's `trim()` removes the Unicode spaces and Postgres's
+   `btrim()` only the ASCII one, so a number with one of them would be
+   trimmed by the form and not by the index; refusing them in both
+   places makes the app and the database take the same numbers. The
+   form also refuses a lone surrogate (U+D800 to U+DFFF), which no UTF-8
+   column can hold. The characters are written as `\u` escapes in the
+   migration and in the form's rule, never as the invisible characters
+   themselves.
+2. **The column.** `users_employee_id_format`, a CHECK with that format
+   (NULL stays allowed), and `d68_users_employee_id_per_tenant`, a unique
+   index on `(tenant_id, lower(btrim(employee_id)))` where the number is not
+   null and the row is not deleted. D22: the writers of `employee_id` today
+   are `seed.sql` (`EMP-NNN`), `load/seed.mjs` (`TAG-NNNNN`), `createTenant`
+   (NULL) and `link-owner.sh` (`OWN-NNNN`); no screen writes it until PR 10's
+   connectors.
+3. **Three functions**, each SECURITY DEFINER with an empty `search_path`,
+   EXECUTE revoked from PUBLIC, `anon`, `authenticated` and `service_role`
+   and granted to `prisma_app` alone:
+   - `login_email_for(p_tenant_slug, p_employee_id)` returns the address of
+     the Auth account, or NULL. Both arguments are trimmed and compared in
+     lower case. It answers only when the tenant exists, is not suspended
+     and allows numbers (`employee_id` or `both`), and the person has that
+     number, is not deleted or anonymized, is not `INACTIVE` or
+     `TERMINATED`, has an active membership and an account that is not an
+     SSO account. The address is Auth's, not `users.email`.
+   - `login_email_allowed(p_email)` is false when the address belongs to a
+     (non-SSO) account of a tenant whose policy is `employee_id`.
+   - `login_policy_accounts_without_number()` counts the active accounts of
+     the caller's tenant that sign in with a password (not SSO, which
+     neither lookup returns) and have no number, with the guard of 6b-3's two
+     counts: 42501 without a tenant, a caller, AAL2 or the key (edit), and
+     0 for a suspended tenant.
+4. **The contract.** `prisma_app` may also update `login_identifier`,
+   under 6b-3's UPDATE policy (the key at edit, AAL2, `updated_by` the
+   caller's). The table's CHECK keeps the three values.
+5. **The proof.** The migration fails if the CHECK or the index is missing
+   or differs from its definition, if `prisma_app`'s column privileges on
+   `tenant_login_policies` are not exactly the six columns, if any other
+   role can write the table, or if a function is executable by anyone but
+   `prisma_app`, has a `search_path`, is not SECURITY DEFINER or is not
+   owned by `postgres`.
+
+**The sign-in** (`lib/auth/sign-in-identifier.ts`, server-only, imported
+only by the login action; a static test pins both).
+
+- zod `.strict()` takes `{ identifier, password }` and nothing else. An
+  identifier with `@` is an email (lower case, at most 254 characters);
+  any other is an employee number with the column's format.
+- The tenant comes from the host or the company code (D21), never from
+  the form. With an email the tenant plays no part, as before.
+- The limiters run first and fail closed: `login_ip` by IP, then `login`
+  by the email alone, or by the requested tenant and the number (both
+  trimmed, lower case). D28's change of the `login` key lands here, not in
+  6d.
+- Every attempt that passes the limiters and whose lookup answers makes
+  exactly one call to Auth:
+  - a number with no tenant, or one that matches nobody, signs in with a
+    random address of the reserved domain (`<uuid>@accounts.invalid`),
+    which has no account;
+  - an email the policy refuses signs in with a random password, so Auth
+    answers it as a wrong password.
+- The same message for every refusal of the credentials past the
+  limiters: «Correo, número de empleado o contraseña incorrectos.» when a
+  tenant was requested, «Correo o
+  contraseña incorrectos.» on the app host without a company code (where
+  only an email can sign in). An unknown number, another tenant's number,
+  a policy that leaves the identifier out, a suspended tenant, a person
+  who may not sign in and a wrong password all get it. A limiter's
+  refusal (429) and a failure of the lookup or of Auth itself keep their
+  own texts: they say nothing about the account.
+- **The time.** Measured against the local Auth before the change (25
+  attempts each, all `400 invalid_credentials`): an unknown address p50
+  3.0 ms and p95 5.4 ms, a reserved address 2.8 ms and 3.3 ms, a wrong
+  password 71.9 ms and 82.4 ms, a random password 74.5 ms and 83.1 ms. The
+  gap is the password hash, so item 6's «follows Auth's own answer» would
+  tell an existing account apart. Every failure after the limiters now
+  answers no sooner than 500 ms after them (`FAILED_SIGN_IN_FLOOR_MS`),
+  well above both; the integration test asserts at least 495 ms for each
+  failure. Measured after the change through the real action (local, 25
+  attempts each, p50 and p95): an unknown number 505.1 and 550.1 ms, a
+  number with a wrong password 503.9 and 508.0 ms, another tenant's number
+  504.2 and 505.0 ms, a number where only the email signs in 504.2 and
+  506.9 ms, an email where only the number signs in 504.3 and 505.5 ms. A
+  sign-in that succeeds takes 133.7 and 180.3 ms; it needs the password.
+- A lookup that fails refuses with `safeError` and the request id, makes
+  no call to Auth, and waits the same floor. A call to Auth that throws
+  instead of answering (a network failure) does the same after it: no
+  session and no `AUTH_LOGIN`.
+- `AUTH_LOGIN` records the kind of identifier (`email` or `employee_id`),
+  never its value; a failure is the `auth.login_failed` log line with its
+  status, the kind and what the lookup found (`email_allowed`,
+  `email_refused`, `number_matched`, `number_unmatched` or
+  `number_without_tenant`), never the value: `info` for Auth's 400 and
+  `warn` for anything else. Everything after Auth stays as 6b left it: the hook
+  with the tenant, the required change, the MFA step and AAL2, and
+  decision 17.
+
+**The login form.** The field says what it takes from the context alone:
+«Correo o número de empleado» (type `text`) on a tenant's subdomain, or
+on the app host once a company code is typed; «Correo electrónico» (type
+`email`) otherwise. It does not follow the tenant's policy, because the
+login page never reads the tenant: `tenant-host.test.ts` requires the
+same page for an existing and a nonexistent subdomain, and a label by
+policy would tell them apart (and tell anyone each company's policy). The
+server applies the policy, with the one message, which the form shows in
+a `role="alert"` (WCAG 4.1.3). On the app host the submit first stores the
+typed company code, or clears a remembered one when the field is empty,
+so the server's tenant is always the one the field shows.
+
+**The screen.** «Contraseña e inicio de sesión» gains «Inicio de sesión»:
+«Solo con su correo», «Solo con su número de empleado» or «Con su correo o
+con su número de empleado», with how many active accounts have no number.
+The count is read only with the key at edit (`limitRead()`); view shows
+the value and no count.
+The same action saves it: `limitWrite()`, zod `.strict()`, AAL2, `can()`
+with the key (edit), one transaction with `LOGIN_POLICY_UPDATED` (before
+and after), `safeError()` with the request id, and the full reload with
+its notice (D70). The change to «Solo con su número de empleado» is
+refused, with the count, while an active account has none, and nothing is
+written; once saved, saving the other settings keeps it. The screen says,
+in view and in edit, that a direct call to Auth's API still takes the
+email. D58:
+`toPortableLoginPolicy()` carries `login_identifier`; the receiving side
+must refuse `employee_id` while an account of its tenant has no number.
+
+**Clarifications of item 6.**
+
+- A person `ON_LEAVE` signs in by number; `INACTIVE` and `TERMINATED` do
+  not. Item 6 said `ACTIVE`; on leave is still an employee who may need
+  the portal. By email nothing changed: a suspended tenant's or an
+  inactive person's sign-in still reaches Auth and is then handled as
+  today (D21's 404, D57).
+- «Solo con su número de empleado» is a rule of the app's form, not a
+  boundary: a direct call to Auth's API with the email and password still
+  signs in (gap 6 of the Known Risk «Login Audit Depends on the Client»).
+- SSO accounts sign in through their provider; neither lookup returns
+  them.
+- One pull request, not two: the planner found it reviewable at 6b-3's
+  size.
+- Item 6 said CI would not assert the times. 6c asserts no distribution
+  either: it asserts the floor (at least 495 ms for each failure), which
+  does not depend on the machine's speed. The answer's time no longer
+  follows Auth's own answer; the measurement above shows why.
+- Item 6's format said «1 to 64 characters, with no control characters».
+  6c also refuses Unicode spaces and zero-width characters and counts the
+  length in code points (the migration's first point says why).
+
+**Tests.** Against the local database and Auth:
+
+- `login-employee-number.test.ts`, the lookups and the real action, two
+  tenants:
+  - the address is Auth's; case and spaces do not matter; one number in
+    two tenants gives each its own; nothing without the tenant or with an
+    unknown one; nothing for a policy that leaves numbers out, a suspended
+    tenant, `INACTIVE`, `TERMINATED`, deleted, anonymized, an inactive
+    membership or no account; `ON_LEAVE` signs in;
+  - only `prisma_app` executes the functions; `authenticated` and the Data
+    API get 42501; the index refuses a duplicate in another case (23505)
+    and the CHECK a bad format (23514);
+  - sign-in by number on the subdomain and with the company code, with
+    the tenant in the token and `AUTH_LOGIN` `{ identifier: "employee_id" }`;
+    seven kinds of failure, each with the one message, one call to Auth
+    and at least the floor; «solo número» refuses the email and «solo
+    correo» the number, alike; the limiter by tenant and number (another
+    tenant's same number is its own bucket) and by email across hosts;
+    fails closed when either function cannot run; the required change,
+    the administrator's step token (decision 17) and MFA for everyone
+    after a sign-in by number; no number, email or slug in a limiter key.
+  Also: a code of no tenant, an unknown email and a wrong password for an
+  email, with the same message; Unicode spaces, zero-width characters and
+  65 code points refused by the CHECK (64 taken); SSO accounts left out of
+  both lookups; Auth throwing instead of answering.
+- `login-policy-actions.test.ts`: the count and its exclusions (SSO
+  included), the refusal with nothing written, both other values saved
+  and audited, the refusals (AAL1, the viewer, another tenant, zod, a
+  forged value), and the count's own 42501 in SQL without a tenant, at
+  AAL1, for the viewer and for another tenant.
+- `login-policy-migrations.test.ts`: the check's detail and hint on
+  duplicates and bad formats (Unicode spaces and zero-width characters
+  among them), and the proof's failures.
+- `login-policy-contract.test.ts`: the six columns, the database and the
+  schema taking the same values.
+
+Unit tests: the schema, the bucket and the target with the lookups mocked
+(`sign-in-identifier.test.ts`, with what each lookup found), the login
+form's field in its three contexts, its `role="alert"` and the company
+code cleared before the sign-in (`login-form.test.ts`), the tool reading
+the count with edit only (`admin-center/tools.test.ts`), and a static test that only
+`sign-in-identifier.ts` calls the lookups and only the login action imports
+it. The e2e (`admin-login-policy.spec.ts`, `adminAcceso`, its suite's own
+account in `E2E_SUITE_ADMINS`) saves the three values from the screen with
+their audit entries and signs the same account in: by its number in lower
+case on `acme-corp.localhost`, through the MFA step to the tenant's
+dashboard; by its number with the company code; the identifier each policy
+leaves out, an unknown number and a wrong password, with the same message.
+Axe reads the screen with each value, the form on the subdomain and with
+the company code, and each refusal. `scripts/e2e-accounts.mjs` puts the
+policy back to email after the run.
+
+**What it does not cover** (observations, with their phase):
+
+- `link-owner.sh` gives the owner `OWN-NNNN`; one that matches an existing
+  number fails with 23505, loudly. PR 12 or later.
+- A tenant created in the app has no numbers until PR 10's import gives
+  them, so it cannot choose «solo número» before.
+- The worker's refusal to send to `accounts.invalid` comes with the
+  accounts that use it (PR 10); 6c creates none.
+- A database outside the local stack with bad or repeated numbers fails
+  this migration until they are fixed; the remote development database was
+  not checked (it needs the user's go-ahead).
+- The refusal of «solo número» counts, then saves; an account given no
+  number between the two, or after, cannot sign in until it gets one. No
+  screen or action writes `employee_id` yet (`createTenant` writes NULL for a
+  tenant whose policy is email), so the race needs PR 10's import, which
+  must keep the count's rule when it writes numbers. PR 10.
+
 ## D69 — Every Post-MFA Destination (`next`) Is a Canonical Path of the Same Origin, Checked in One Function
 
 **Status:** accepted (2026-12-14). A Phase 11 security PR of its own,
@@ -17737,6 +17996,15 @@ own `PUT /user` without the current password (`require_current_password`)
 and, for an account with a verified factor, below AAL2
 (`insufficient_aal`), in a direct call too; `password-change-trigger.test.ts`
 pins both against the local Auth.
+
+**Gap 6 (D68, Phase 11 PR 6c, 2026-12-14): «Solo con su número de
+empleado» holds on the app's form only.** The policy is applied by the
+login action; a direct call to Auth's API with the email and the password
+still signs in, and answers at Auth's own speed, without the 500 ms floor.
+The hook, the required change and the MFA step still apply to that
+session. The screen says so. Auth cannot close it: it signs in by email
+or phone only, so the app turns a number into the account's address, and
+Auth sees the same call whichever the person typed.
 
 ## Known Risk — Supabase CLI Version Pinned in CI
 

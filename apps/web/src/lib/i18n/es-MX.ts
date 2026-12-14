@@ -118,6 +118,8 @@ export const messages = {
     companyCodePlaceholder: "acme-corp",
     email: "Correo electrónico",
     emailPlaceholder: "tu@empresa.com",
+    identifier: "Correo o número de empleado",
+    identifierPlaceholder: "tu@empresa.com o tu número",
     password: "Contraseña",
     passwordPlaceholder: "••••••••",
     submit: "Iniciar sesión",
@@ -971,6 +973,22 @@ export const messages = {
       withFactor: "Quien ya tiene un factor deberá verificarlo en su siguiente token.",
       confirm: "Pedir MFA a todos y guardar",
     },
+    signIn: {
+      heading: "Inicio de sesión",
+      legend: "Con qué inician sesión las personas",
+      email: "Solo con su correo",
+      employee_id: "Solo con su número de empleado",
+      both: "Con su correo o con su número de empleado",
+      hint: "El número de empleado sirve en el subdominio de tu empresa o escribiendo su código de empresa al iniciar sesión.",
+      apiLimit:
+        "Con «Solo con su número de empleado», el correo deja de servir en la pantalla de inicio de sesión; una llamada directa a la API de autenticación todavía lo acepta.",
+      withoutNumber: (count: number) =>
+        count === 0
+          ? "Todas las cuentas activas tienen número de empleado."
+          : count === 1
+            ? "1 cuenta activa no tiene número de empleado. Mientras sea así, no se podrá guardar «Solo con su número de empleado»."
+            : `${count} cuentas activas no tienen número de empleado. Mientras sea así, no se podrá guardar «Solo con su número de empleado».`,
+    },
     save: "Guardar cambios",
     saved: "Guardamos la política de contraseña e inicio de sesión.",
     unchanged: "No hay cambios que guardar.",
@@ -1004,6 +1022,11 @@ export const messages = {
       invalidMinLength: "El largo mínimo debe ser un número entero de 8 a 64.",
       invalidMaxAge: "Los días antes de que venza deben ser un número entero de 30 a 365.",
       invalidMfa: "Elige quién debe usar MFA.",
+      invalidIdentifier: "Elige con qué inician sesión las personas.",
+      accountsWithoutNumber: (count: number) =>
+        count === 1
+          ? "No se puede pedir solo el número de empleado: 1 cuenta activa no tiene número."
+          : `No se puede pedir solo el número de empleado: ${count} cuentas activas no tienen número.`,
       saveError: "No se pudo guardar la política de contraseña e inicio de sesión.",
       loadError: "No se pudo cargar la política de contraseña e inicio de sesión.",
       requestError: "No se pudo pedir el cambio de contraseña.",

@@ -231,25 +231,25 @@ describe("login Server Action (D28)", () => {
   it("refuses the sixth attempt on one account, even with the right password", async () => {
     const email = tenant.manager.email;
     for (let i = 0; i < 5; i++) {
-      await expect(signIn({ email, password: "wrong-password" })).resolves.toEqual({ error: WRONG });
+      await expect(signIn({ identifier: email, password: "wrong-password" })).resolves.toEqual({ error: WRONG });
     }
-    const sixth = await signIn({ email, password });
+    const sixth = await signIn({ identifier: email, password });
     expect(sixth.error).toMatch(LIMITED);
     expect([...request.cookies.keys()].some((name) => name.includes("auth-token"))).toBe(false);
   });
 
   it("limits one client IP across accounts", async () => {
     for (let i = 0; i < 20; i++) {
-      await expect(signIn({ email: `nobody-${randomUUID()}@example.test`, password: "x" })).resolves.toEqual({ error: WRONG });
+      await expect(signIn({ identifier: `nobody-${randomUUID()}@example.test`, password: "x" })).resolves.toEqual({ error: WRONG });
     }
-    const next = await signIn({ email: tenant.employee.email, password });
+    const next = await signIn({ identifier: tenant.employee.email, password });
     expect(next.error).toMatch(LIMITED);
   });
 
   it("fails closed when the limiter cannot answer", async () => {
     await db.query("REVOKE EXECUTE ON FUNCTION public.rate_limit_consume(text, text, integer, integer, uuid) FROM prisma_app");
     try {
-      const result = await signIn({ email: tenant.employee.email, password });
+      const result = await signIn({ identifier: tenant.employee.email, password });
       expect(result.error).toBe("No se pudo procesar la solicitud. Intenta de nuevo en 30 segundos.");
     } finally {
       await db.query("GRANT EXECUTE ON FUNCTION public.rate_limit_consume(text, text, integer, integer, uuid) TO prisma_app");
@@ -265,7 +265,7 @@ describe("login Server Action (D28)", () => {
         )
       ).rows[0].n;
     const before = await logins();
-    await expect(signIn({ email: tenant.employee.email, password })).resolves.toEqual({});
+    await expect(signIn({ identifier: tenant.employee.email, password })).resolves.toEqual({});
     expect([...request.cookies.keys()].some((name) => name.includes("auth-token"))).toBe(true);
     expect(await logins()).toBe(before + 1);
   });
@@ -278,7 +278,7 @@ describe("login Server Action (D28)", () => {
 
 describe("MFA Server Action (D28)", () => {
   async function signedInWithFactor(user: { email: string }) {
-    await expect(signIn({ email: user.email, password })).resolves.toEqual({});
+    await expect(signIn({ identifier: user.email, password })).resolves.toEqual({});
     const client = createClient(env.supabaseUrl, env.anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
     await client.auth.signInWithPassword({ email: user.email, password });
     const { data, error } = await client.auth.mfa.enroll({ factorType: "totp", friendlyName: `d28-${randomUUID()}` });

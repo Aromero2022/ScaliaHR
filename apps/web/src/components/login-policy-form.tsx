@@ -10,8 +10,10 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { InputField } from "@/components/ui/field";
 import {
+  LOGIN_IDENTIFIERS,
   LOGIN_POLICY_MAX_AGE_DAYS,
   LOGIN_POLICY_MIN_LENGTH,
+  type LoginIdentifier,
   type LoginPolicySettings,
   type MfaRequiredFor,
 } from "@/lib/auth/login-policy-values";
@@ -30,7 +32,9 @@ import { fullReload } from "@/lib/navigation/full-reload";
 // page: an invalid save goes to the first wrong field, a refused one back to
 // the button that tried it, which names the refusal (aria-describedby). What a
 // save from the MFA confirmation says is shown once it has closed, never to the
-// page its modal keeps inert.
+// page its modal keeps inert. What signs in (PR 6c) shows, with the page, how
+// many active accounts have no employee number: the action refuses the change to
+// «Solo con su número de empleado» if that count is above 0 when it is saved.
 const t = messages.loginPolicy;
 
 const CARD = "space-y-5 rounded-xl border border-line bg-surface p-6";
@@ -44,16 +48,21 @@ function wholeIn(text: string, { min, max }: { min: number; max: number }): numb
   return value >= min && value <= max ? value : null;
 }
 
+/** The active accounts without an employee number, read with the page for an editor, or why they could not be. */
+export type WithoutNumber = { count: number; error?: never } | { count?: never; error: string };
+
 interface LoginPolicyFormProps {
   settings: LoginPolicySettings;
   canEdit: boolean;
+  /** Read only for an editor; null for a reader. */
+  withoutNumber: WithoutNumber | null;
 }
 
-export function LoginPolicyForm({ settings, canEdit }: LoginPolicyFormProps) {
-  if (!canEdit) return <ReadOnly settings={settings} />;
+export function LoginPolicyForm({ settings, canEdit, withoutNumber }: LoginPolicyFormProps) {
+  if (!canEdit || withoutNumber === null) return <ReadOnly settings={settings} />;
   return (
     <>
-      <EditForm settings={settings} />
+      <EditForm settings={settings} withoutNumber={withoutNumber} />
       <RequestAll />
     </>
   );
@@ -81,8 +90,13 @@ function ReadOnly({ settings }: { settings: LoginPolicySettings }) {
           <dt className="font-medium text-fg-muted">{t.mfa.legend}</dt>
           <dd className="mt-1 text-fg">{t.mfa[settings.mfaRequiredFor]}</dd>
         </div>
+        <div>
+          <dt className="font-medium text-fg-muted">{t.signIn.legend}</dt>
+          <dd className="mt-1 text-fg">{t.signIn[settings.loginIdentifier]}</dd>
+        </div>
       </dl>
       <p className="text-sm text-fg-muted">{t.password.apiLimit}</p>
+      <p className="text-sm text-fg-muted">{t.signIn.apiLimit}</p>
     </div>
   );
 }
@@ -96,13 +110,14 @@ type SaveOutcome = "reloading" | "unchanged" | "failed";
 /** What the form says under «Guardar cambios»: a refusal, or that nothing changed. */
 type Status = { error?: string; message?: string };
 
-function EditForm({ settings }: { settings: LoginPolicySettings }) {
+function EditForm({ settings, withoutNumber }: { settings: LoginPolicySettings; withoutNumber: WithoutNumber }) {
   const mfaName = useId();
   const [minLength, setMinLength] = useState(String(settings.minLength));
   const [requireSymbol, setRequireSymbol] = useState(settings.requireSymbol);
   const [expires, setExpires] = useState(settings.maxAgeDays !== null);
   const [maxAgeDays, setMaxAgeDays] = useState(String(settings.maxAgeDays ?? 90));
   const [mfaRequiredFor, setMfaRequiredFor] = useState<MfaRequiredFor>(settings.mfaRequiredFor);
+  const [loginIdentifier, setLoginIdentifier] = useState<LoginIdentifier>(settings.loginIdentifier);
   const [fieldErrors, setFieldErrors] = useState<{
     minLength?: string;
     maxAgeDays?: string;
@@ -147,7 +162,7 @@ function EditForm({ settings }: { settings: LoginPolicySettings }) {
     setStatus({});
   }
 
-  /** The four settings as the action takes them, or null after saying in place which field is wrong. */
+  /** The five settings as the action takes them, or null after saying in place which field is wrong. */
   function input(): LoginPolicySettings | null {
     const length = wholeIn(minLength, LOGIN_POLICY_MIN_LENGTH);
     const days = expires ? wholeIn(maxAgeDays, LOGIN_POLICY_MAX_AGE_DAYS) : null;
@@ -165,6 +180,7 @@ function EditForm({ settings }: { settings: LoginPolicySettings }) {
       requireSymbol,
       maxAgeDays: days,
       mfaRequiredFor,
+      loginIdentifier,
     };
   }
 
@@ -312,6 +328,38 @@ function EditForm({ settings }: { settings: LoginPolicySettings }) {
               {t.mfa.hint}
             </p>
           </fieldset>
+        </section>
+
+        <section aria-labelledby={`${mfaName}-sign-in`} className={CARD}>
+          <h2 id={`${mfaName}-sign-in`} className="text-base font-semibold text-fg">
+            {t.signIn.heading}
+          </h2>
+          <fieldset aria-describedby={`${mfaName}-sign-in-hint ${mfaName}-sign-in-count`}>
+            <legend className="mb-1 text-sm font-medium text-fg-muted">{t.signIn.legend}</legend>
+            {LOGIN_IDENTIFIERS.map((value) => (
+              <label key={value} className="flex min-h-11 items-center gap-3 text-sm text-fg">
+                <input
+                  type="radio"
+                  name={`${mfaName}-sign-in`}
+                  value={value}
+                  checked={loginIdentifier === value}
+                  onChange={() => {
+                    setLoginIdentifier(value);
+                    edited();
+                  }}
+                  className={RADIO}
+                />
+                <span>{t.signIn[value]}</span>
+              </label>
+            ))}
+            <p id={`${mfaName}-sign-in-hint`} className="mt-1 text-xs text-fg-subtle">
+              {t.signIn.hint}
+            </p>
+            <p id={`${mfaName}-sign-in-count`} className={withoutNumber.error === undefined ? "mt-2 text-sm text-fg-muted" : "mt-2 text-sm text-danger-fg"}>
+              {withoutNumber.error ?? t.signIn.withoutNumber(withoutNumber.count)}
+            </p>
+          </fieldset>
+          <p className="rounded-lg bg-surface-muted px-4 py-3 text-sm text-fg-muted">{t.signIn.apiLimit}</p>
         </section>
 
         <div className="space-y-2">

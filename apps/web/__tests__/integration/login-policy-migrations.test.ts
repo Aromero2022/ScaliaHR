@@ -25,6 +25,13 @@ import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
  *   Manager (D68 item 8). The tenant admins' reading of every key through
  *   is_tenant_admin() ends: the user's decision («su policy SELECT queda solo
  *   con la llave»).
+ *
+ * D68 (Phase 11 PR 6c, decision 12): 20261226000100's check of the employee
+ * numbers already stored passes on clean data and fails on a number outside
+ * the format or repeated in its tenant, with counts per tenant and no value;
+ * its proof holds as the migrations leave the database and fails on what it
+ * pins. 20261225000200's proof runs on the state it was written for, with the
+ * 6c grant of login_identifier revoked.
  */
 
 const env = integrationEnv();
@@ -49,6 +56,17 @@ const RETIRE_FILE = "20261225000300_d68_retire_system_configuration.sql";
 const KEY = { backfill: backfillOf(read(KEY_FILE), KEY_FILE), proof: from(read(KEY_FILE), "-- ─── The proof", KEY_FILE) };
 const RETIRE = { all: read(RETIRE_FILE), proof: from(read(RETIRE_FILE), "-- ─── 5. The proof", RETIRE_FILE) };
 const CONTRACT_PROOF = from(read(CONTRACT_FILE), "-- ─── 3. The proof", CONTRACT_FILE);
+const NUMBER_FILE = "20261226000100_d68_employee_number_sign_in.sql";
+const NUMBER = {
+  check: (() => {
+    const match = /-- check:begin\n([\s\S]*?)-- check:end/.exec(read(NUMBER_FILE));
+    if (!match) throw new Error(`${NUMBER_FILE}: the check markers are gone`);
+    return match[1]!;
+  })(),
+  proof: from(read(NUMBER_FILE), "-- ─── 4. The proof", NUMBER_FILE),
+};
+/** 6c's grant (20261226000100), revoked to run 6b-3's proof on the state it was written for. */
+const REVOKE_6C_GRANT = "REVOKE UPDATE (login_identifier) ON public.tenant_login_policies FROM prisma_app";
 /** 6a's SELECT policy (20261222000200): the state 20261225000300 starts from. */
 const POLICY_6A = (() => {
   const file = "20261222000200_d68_company_settings_contract.sql";
@@ -263,24 +281,143 @@ describe("20261225000100: the key and its backfill (D68, PR 6b-3)", () => {
 });
 
 describe("20261225000200: its proof (D68, PR 6b-3)", () => {
-  it("holds on the database as the migrations leave it", async () => {
+  it("holds on the database as 6b-3 left it (6c's grant of login_identifier revoked), and refuses 6c's grant", async () => {
     await inRolledBack(async (tx) => {
+      // As the migrations leave it, 6b-3's proof sees the column 6c granted: what it was written to refuse.
+      expect(await failure(tx, CONTRACT_PROOF)).toMatch(/^D68: privileges on tenant_login_policies that no app role may hold: .*prisma_app UPDATE/);
+      await tx.query(REVOKE_6C_GRANT);
       expect(await failure(tx, CONTRACT_PROOF)).toBeNull();
     });
   });
 
   it("fails when a count is missing, or prisma_app lacks its SELECT or the UPDATE of one of its five columns", async () => {
     await inRolledBack(async (tx) => {
+      await tx.query(REVOKE_6C_GRANT);
       await tx.query("DROP FUNCTION public.login_policy_accounts_without_mfa()");
       expect(await failure(tx, CONTRACT_PROOF)).toBe("D68: 1 functions named as the counts of the login policy, not 2");
     });
     await inRolledBack(async (tx) => {
+      await tx.query(REVOKE_6C_GRANT);
       await tx.query("REVOKE UPDATE (updated_by) ON public.tenant_login_policies FROM prisma_app");
       expect(await failure(tx, CONTRACT_PROOF)).toBe("D68: prisma_app lacks on tenant_login_policies: UPDATE (updated_by)");
     });
     await inRolledBack(async (tx) => {
+      await tx.query(REVOKE_6C_GRANT);
       await tx.query("REVOKE SELECT ON public.tenant_login_policies FROM prisma_app");
       expect(await failure(tx, CONTRACT_PROOF)).toBe("D68: prisma_app lacks on tenant_login_policies: SELECT");
+    });
+  });
+});
+
+describe("20261226000100: the employee numbers already stored, and its proof (D68, PR 6c, decision 12)", () => {
+  /** The error the check raises, with its detail, or null. */
+  async function checked(tx: pg.Client): Promise<{ message: string; detail?: string; hint?: string } | null> {
+    await tx.query("SAVEPOINT s");
+    try {
+      await tx.query(NUMBER.check);
+      await tx.query("RELEASE SAVEPOINT s");
+      return null;
+    } catch (error) {
+      await tx.query("ROLLBACK TO SAVEPOINT s");
+      const { message, detail, hint } = error as pg.DatabaseError;
+      return { message, detail, hint };
+    }
+  }
+
+  /** The state before the migration, in the transaction: neither the CHECK nor the index. */
+  async function beforeIt(tx: pg.Client): Promise<void> {
+    await tx.query("DROP INDEX public.d68_users_employee_id_per_tenant");
+    await tx.query("ALTER TABLE public.users DROP CONSTRAINT users_employee_id_format");
+  }
+
+  async function number(tx: pg.Client, userId: string, value: string | null, deleted = false): Promise<void> {
+    await tx.query("UPDATE public.users SET employee_id = $2, deleted_at = CASE WHEN $3 THEN now() END WHERE id = $1", [
+      userId,
+      value,
+      deleted,
+    ]);
+  }
+
+  it("passes on every tenant of the local database, and on numbers that differ, or repeat only across tenants or with a deleted row", async () => {
+    await inRolledBack(async (tx) => {
+      expect(await checked(tx)).toBeNull();
+      await beforeIt(tx);
+      await number(tx, a.admin.userId, "MIG-1");
+      await number(tx, a.manager.userId, "MIG-2");
+      await number(tx, a.employee.userId, "mig-1", true);
+      await number(tx, owner.userId, "Ñúñez 01");
+      expect(await checked(tx)).toBeNull();
+    });
+  });
+
+  it("fails on numbers repeated in a tenant without regard to case, or outside the format, counted per tenant and never shown", async () => {
+    await inRolledBack(async (tx) => {
+      await beforeIt(tx);
+      await number(tx, a.admin.userId, "SECRET-7");
+      await number(tx, a.manager.userId, "secret-7");
+      await number(tx, a.employee.userId, " SECRET-8");
+      await number(tx, owner.userId, "SECRET@9");
+      await number(tx, viewer.userId, "SECRET\u00859");
+      expect(await checked(tx)).toEqual({
+        message: "D68 (6c): employee numbers to fix before sign-in by number; nothing was changed",
+        detail: `Rows outside the format, per tenant: ${a.id}: 3. Rows repeating a number of their tenant, per tenant: ${a.id}: 2.`,
+        hint:
+          "The format is 1 to 64 characters, no surrounding spaces, no control characters, no Unicode space or " +
+          'zero-width character, no "@"; a number is unique per tenant without regard to case among rows not deleted.',
+      });
+    });
+    await inRolledBack(async (tx) => {
+      await beforeIt(tx);
+      await number(tx, a.admin.userId, "X".repeat(65));
+      await number(tx, a.manager.userId, "");
+      // A Unicode space at an end (JavaScript's trim takes it off, btrim does not) or a zero-width one inside.
+      await number(tx, a.employee.userId, "\u00a0MIG-3");
+      await number(tx, owner.userId, "MIG\u200b4");
+      await number(tx, viewer.userId, "MIG-5\ufeff");
+      expect((await checked(tx))?.detail).toBe(
+        `Rows outside the format, per tenant: ${a.id}: 5. Rows repeating a number of their tenant, per tenant: none.`,
+      );
+    });
+  });
+
+  it("holds its proof as the migrations leave it, and fails without the CHECK, without the index, with a function run by another role or a column more", async () => {
+    await inRolledBack(async (tx) => {
+      expect(await failure(tx, NUMBER.proof)).toBeNull();
+    });
+    await inRolledBack(async (tx) => {
+      await tx.query("ALTER TABLE public.users DROP CONSTRAINT users_employee_id_format");
+      expect(await failure(tx, NUMBER.proof)).toBe("D68 (6c): users.employee_id has no validated format CHECK, or it differs");
+    });
+    await inRolledBack(async (tx) => {
+      await tx.query("ALTER TABLE public.users DROP CONSTRAINT users_employee_id_format");
+      await tx.query(
+        "ALTER TABLE public.users ADD CONSTRAINT users_employee_id_format CHECK (employee_id IS NULL OR char_length(employee_id) BETWEEN 1 AND 64)",
+      );
+      expect(await failure(tx, NUMBER.proof)).toBe("D68 (6c): users.employee_id has no validated format CHECK, or it differs");
+    });
+    await inRolledBack(async (tx) => {
+      await tx.query("DROP INDEX public.d68_users_employee_id_per_tenant");
+      await tx.query("CREATE UNIQUE INDEX d68_users_employee_id_per_tenant ON public.users (tenant_id, employee_id) WHERE employee_id IS NOT NULL");
+      expect(await failure(tx, NUMBER.proof)).toBe("D68 (6c): the unique index of employee numbers per tenant is missing or differs");
+    });
+    await inRolledBack(async (tx) => {
+      await tx.query("GRANT EXECUTE ON FUNCTION public.login_email_for(text, text) TO authenticated");
+      expect(await failure(tx, NUMBER.proof)).toBe(
+        "D68 (6c): the functions of sign-in by number break their contract: login_email_for: executable beyond prisma_app",
+      );
+    });
+    await inRolledBack(async (tx) => {
+      await tx.query("ALTER FUNCTION public.login_email_allowed(text) RESET search_path");
+      expect(await failure(tx, NUMBER.proof)).toBe(
+        "D68 (6c): the functions of sign-in by number break their contract: login_email_allowed: search_path is not empty",
+      );
+    });
+    await inRolledBack(async (tx) => {
+      await tx.query("GRANT UPDATE (lockout_threshold) ON public.tenant_login_policies TO prisma_app");
+      expect(await failure(tx, NUMBER.proof)).toBe(
+        "D68 (6c): prisma_app updates these columns of tenant_login_policies: " +
+          "lockout_threshold, login_identifier, mfa_required_for, password_max_age_days, password_min_length, password_require_symbol, updated_by",
+      );
     });
   });
 });

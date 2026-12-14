@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { ToolPageHeader } from "@/components/admin-center/tool-page-header";
-import { LoginPolicyForm } from "@/components/login-policy-form";
+import { LoginPolicyForm, type WithoutNumber } from "@/components/login-policy-form";
 import { LoadError, PageLoadError } from "@/components/ui/load-error";
 import { getCurrentUser } from "@/lib/auth/current-user";
-import { loadLoginPolicy } from "@/lib/auth/login-policy-admin";
+import { loadLoginPolicy, readLoginPolicyCount } from "@/lib/auth/login-policy-admin";
 import { can } from "@/lib/authz/can";
 import { messages } from "@/lib/i18n/es-MX";
 import { limitRead } from "@/lib/rate-limit";
@@ -17,7 +17,9 @@ import { requireAuth } from "@/lib/supabase/claims";
 // admin.manage_login_policy at view reads it, edit saves it and asks everyone
 // to change their password. The row is read as prisma_app with the session's
 // claims (the SELECT policy asks the key too). Every read spends a read token
-// (limitRead, D28).
+// (limitRead, D28). For an editor the page also counts the active accounts
+// without an employee number (PR 6c), which «Solo con su número de empleado»
+// needs at 0; the function asks the key (edit) and AAL2 itself.
 const tool = messages.adminCenter.tools["login-policy"];
 const t = messages.loginPolicy;
 
@@ -41,6 +43,18 @@ export default async function LoginPolicyPage() {
     tenantId: claims.tenantId,
     ...(claims.aal === "aal2" ? { aal: "aal2" as const } : {}),
   });
+  let withoutNumber: WithoutNumber | null = null;
+  if (edit.allowed && read.error === null) {
+    if (claims.aal !== "aal2") {
+      withoutNumber = { error: t.errors.needsMfa };
+    } else {
+      const counted = await readLoginPolicyCount(
+        { userId: claims.userId, tenantId: claims.tenantId, aal: "aal2" },
+        "accounts_without_number",
+      );
+      withoutNumber = counted.success ? { count: counted.data.count } : { error: counted.error };
+    }
+  }
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -51,7 +65,7 @@ export default async function LoginPolicyPage() {
           <LoadError message={read.error} />
         </div>
       ) : (
-        <LoginPolicyForm settings={read.settings} canEdit={edit.allowed} />
+        <LoginPolicyForm settings={read.settings} canEdit={edit.allowed} withoutNumber={withoutNumber} />
       )}
     </div>
   );

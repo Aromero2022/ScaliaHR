@@ -1,13 +1,20 @@
-// D68 (Phase 11 PR 6b-3, items 4 and 5): the reads and writes of «Contraseña e
+// D68 (Phase 11 PR 6b-3 and 6c, items 4 to 6): the reads and writes of «Contraseña e
 // inicio de sesión». Each runs through prisma_app with the session's claims
 // (asSession), so the database decides who may do what
 // (20261225000200):
 // - the policy's row is read with admin.manage_login_policy (view or edit);
-// - it is updated with the key (edit) and AAL2, five columns only, and
-//   updated_by is the caller's (the policy's WITH CHECK); the CHECKs of
-//   20261223000100 check the bounds again;
-// - request_password_change_all() (20261224000100) and the two counts ask the
+// - it is updated with the key (edit) and AAL2, six columns only (login_identifier
+//   since 20261226000100), and updated_by is the caller's (the policy's WITH
+//   CHECK); the CHECKs of 20261223000100 check the bounds again;
+// - request_password_change_all() (20261224000100) and the three counts ask the
 //   key (edit) and AAL2 themselves.
+// The change to «Solo con su número de empleado» is refused if, at that moment,
+// login_policy_accounts_without_number() (in the same transaction) counts an
+// account with no number that signs in with a password: not SSO, with an
+// active membership, not deleted or anonymized, and neither INACTIVE nor
+// TERMINATED (a suspended tenant counts none). Those people could no longer
+// sign in. It is checked on the change only; an account left without a number
+// later is PR 10's (D68).
 // Every write and its audit entry share one transaction: a refused write leaves
 // neither. Nothing is inserted or deleted: every tenant has its row (the
 // backfill of 20261223000100 and createTenant).
@@ -18,6 +25,7 @@ import { messages } from "@/lib/i18n/es-MX";
 import { auditContext, sqlState, type Tx } from "@/lib/rbp/session-write";
 import { asSession, type SessionScope } from "@/lib/workflows/engine";
 import {
+  LOGIN_IDENTIFIERS,
   LOGIN_POLICY_COLUMNS,
   LOGIN_POLICY_MAX_AGE_DAYS,
   LOGIN_POLICY_MIN_LENGTH,
@@ -60,6 +68,7 @@ const PolicyRow = z
     password_require_symbol: z.boolean(),
     password_max_age_days: z.number().int().min(LOGIN_POLICY_MAX_AGE_DAYS.min).max(LOGIN_POLICY_MAX_AGE_DAYS.max).nullable(),
     mfa_required_for: z.enum(MFA_REQUIRED_FOR),
+    login_identifier: z.enum(LOGIN_IDENTIFIERS),
   })
   .strict();
 
@@ -70,6 +79,7 @@ function toSettings(row: unknown): LoginPolicySettings {
     requireSymbol: parsed.password_require_symbol,
     maxAgeDays: parsed.password_max_age_days,
     mfaRequiredFor: parsed.mfa_required_for,
+    loginIdentifier: parsed.login_identifier,
   };
 }
 
@@ -77,10 +87,10 @@ async function readRow(tx: Tx, tenantId: string, lock: boolean): Promise<LoginPo
   // FOR UPDATE reads only the row the UPDATE policy lets this session change: none without the key (edit) or AAL2.
   const rows = lock
     ? await tx.$queryRaw<unknown[]>`
-        SELECT password_min_length, password_require_symbol, password_max_age_days, mfa_required_for
+        SELECT password_min_length, password_require_symbol, password_max_age_days, mfa_required_for, login_identifier
         FROM public.tenant_login_policies WHERE tenant_id = ${tenantId}::uuid FOR UPDATE`
     : await tx.$queryRaw<unknown[]>`
-        SELECT password_min_length, password_require_symbol, password_max_age_days, mfa_required_for
+        SELECT password_min_length, password_require_symbol, password_max_age_days, mfa_required_for, login_identifier
         FROM public.tenant_login_policies WHERE tenant_id = ${tenantId}::uuid`;
   if (rows.length > 1) throw new Error(`login policy: ${rows.length} rows for tenant ${tenantId}`);
   return rows.length === 1 ? toSettings(rows[0]) : null;
@@ -113,8 +123,25 @@ export async function loadLoginPolicy(scope: SessionScope): Promise<LoginPolicyR
   }
 }
 
+/** One of the counts of the screen (20261225000200, 20261226000100), read in the caller's transaction. */
+async function count(tx: Tx, which: LoginPolicyCount): Promise<number> {
+  let rows: { n: number }[];
+  switch (which) {
+    case "password_change_reach":
+      rows = await tx.$queryRaw`SELECT public.login_policy_password_change_reach() AS n`;
+      break;
+    case "accounts_without_mfa":
+      rows = await tx.$queryRaw`SELECT public.login_policy_accounts_without_mfa() AS n`;
+      break;
+    case "accounts_without_number":
+      rows = await tx.$queryRaw`SELECT public.login_policy_accounts_without_number() AS n`;
+      break;
+  }
+  return z.number().int().min(0).parse(rows[0]?.n);
+}
+
 /**
- * Saves the four settings. Nothing is written, and nothing is audited, when
+ * Saves the five settings. Nothing is written, and nothing is audited, when
  * all already are as asked; otherwise LOGIN_POLICY_UPDATED records the old and
  * the new value of each changed column.
  */
@@ -130,6 +157,10 @@ export async function updateLoginPolicy(
         .filter((field) => before[field] !== input[field])
         .map((field) => [LOGIN_POLICY_COLUMNS[field], { before: before[field], after: input[field] }] as const);
       if (changes.length === 0) return { changed: false };
+      if (input.loginIdentifier === "employee_id" && before.loginIdentifier !== "employee_id") {
+        const without = await count(tx, "accounts_without_number");
+        if (without > 0) throw new LoginPolicyRefusal(t.accountsWithoutNumber(without));
+      }
 
       // updated_at and, when expiry turns on, policy_started_at are the trigger's (20261223000100).
       const updated = await tx.$executeRaw`
@@ -138,6 +169,7 @@ export async function updateLoginPolicy(
                password_require_symbol = ${input.requireSymbol},
                password_max_age_days = ${input.maxAgeDays}::smallint,
                mfa_required_for = ${input.mfaRequiredFor},
+               login_identifier = ${input.loginIdentifier},
                updated_by = public.current_app_user_id()
          WHERE tenant_id = ${scope.tenantId}::uuid`;
       // Zero rows means the policy hid the row (the key or AAL2 lost): an error, never a silent no-op.
@@ -180,24 +212,18 @@ export async function requestPasswordChangeAll(scope: LoginPolicyScope): Promise
   }
 }
 
-/** The count a confirmation shows, read when it opens: nothing is written. */
+/** A count the screen shows (a confirmation's when it opens, the accounts without a number with the page): nothing is written. */
 export async function readLoginPolicyCount(
   scope: LoginPolicyScope,
-  count: LoginPolicyCount,
+  which: LoginPolicyCount,
 ): Promise<LoginPolicyResult<{ count: number }>> {
   try {
-    const value = await asSession(scope, async (tx) => {
-      const rows =
-        count === "password_change_reach"
-          ? await tx.$queryRaw<{ n: number }[]>`SELECT public.login_policy_password_change_reach() AS n`
-          : await tx.$queryRaw<{ n: number }[]>`SELECT public.login_policy_accounts_without_mfa() AS n`;
-      return z.number().int().min(0).parse(rows[0]?.n);
-    });
+    const value = await asSession(scope, (tx) => count(tx, which));
     return { success: true, data: { count: value } };
   } catch (error) {
     return {
       success: false,
-      error: await loginPolicyError(`login_policy.count.${count}`, error, t.countError),
+      error: await loginPolicyError(`login_policy.count.${which}`, error, t.countError),
     };
   }
 }
