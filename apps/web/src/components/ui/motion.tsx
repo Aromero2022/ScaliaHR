@@ -22,6 +22,30 @@ export function useMotionOn(): boolean {
   return useContext(MotionOnContext);
 }
 
+/** The longest wait for the page's streamed content before the animation features load anyway. */
+export const STREAMED_CONTENT_WAIT_MS = 3000;
+
+/**
+ * Resolves once no Suspense boundary of the server's HTML waits to be revealed:
+ * React streams each boundary's content after its fallback and reveals it from
+ * a queue (one frame, or up to 300 ms after the last reveal), marking the place
+ * with a `<template id="B:…">` until then. A context that changes while a
+ * boundary still waits makes React render that boundary on the client and
+ * throw the server's HTML away; the server's copy stays hidden in the document
+ * until the queue reaches it (two copies of the page at once, one hidden).
+ * After `maxMs` it resolves anyway (a boundary that never arrives).
+ */
+export function streamedContentRevealed(maxMs = STREAMED_CONTENT_WAIT_MS): Promise<void> {
+  const started = performance.now();
+  return new Promise((resolve) => {
+    const check = () => {
+      if (document.querySelector('template[id^="B:"]') === null || performance.now() - started >= maxMs) resolve();
+      else requestAnimationFrame(check);
+    };
+    check();
+  });
+}
+
 /** Motion for the protected pages: one provider, under the protected layout only. */
 export function MotionProvider({ children }: { children: ReactNode }) {
   const reduce = useReducedMotion();
@@ -34,8 +58,14 @@ export function MotionProvider({ children }: { children: ReactNode }) {
   // after the one here, so they are in place before React renders with
   // `loaded`. If the chunk fails, `loaded` stays false; LazyMotion's chain,
   // which has no catch, reports the rejection in the console.
+  // Loading them changes this provider's contexts (LazyMotion's and `loaded`),
+  // so they wait for the page's streamed content to be revealed first
+  // (streamedContentRevealed): a change that reaches a boundary still waiting
+  // renders the page twice (Phase 11 PR 6c, main's e2e at c549c2d).
   const loadFeatures = () => {
-    const features = import("./motion-features").then((mod) => mod.default);
+    const features = streamedContentRevealed()
+      .then(() => import("./motion-features"))
+      .then((mod) => mod.default);
     features.then(
       () => setLoaded(true),
       () => undefined,
