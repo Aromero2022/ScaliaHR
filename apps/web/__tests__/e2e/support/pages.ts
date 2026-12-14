@@ -70,6 +70,8 @@ export function watchPage(page: Page): () => string[] {
     // D51, amended in Phase 11 PR 6c: a page shown twice, once on screen and once in the copy React keeps hidden
     // (div#S:n) while its streamed boundary waits to be revealed. A context change that reaches such a boundary
     // renders it on the client at once (main's e2e at c549c2d failed on it in strict mode). Reported once per document.
+    // It holds while no loading fallback repeats its page's h1 (none does): a fallback that did would be on screen
+    // with the same heading while the streamed page waits, which this would report.
     let reported = false;
     new MutationObserver(() => {
       if (reported) return;

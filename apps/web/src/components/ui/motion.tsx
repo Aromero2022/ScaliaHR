@@ -33,14 +33,22 @@ export const STREAMED_CONTENT_WAIT_MS = 3000;
  * boundary still waits makes React render that boundary on the client and
  * throw the server's HTML away; the server's copy stays hidden in the document
  * until the queue reaches it (two copies of the page at once, one hidden).
- * After `maxMs` it resolves anyway (a boundary that never arrives).
+ * After `maxMs` it resolves anyway, by a timer, so a background tab (where
+ * frames do not run) is not held either; a boundary revealed later than that
+ * can still be shown twice.
  */
 export function streamedContentRevealed(maxMs = STREAMED_CONTENT_WAIT_MS): Promise<void> {
-  const started = performance.now();
   return new Promise((resolve) => {
+    let frame = 0;
+    const done = () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(done, maxMs);
     const check = () => {
-      if (document.querySelector('template[id^="B:"]') === null || performance.now() - started >= maxMs) resolve();
-      else requestAnimationFrame(check);
+      if (document.querySelector('template[id^="B:"]') === null) done();
+      else frame = requestAnimationFrame(check);
     };
     check();
   });
