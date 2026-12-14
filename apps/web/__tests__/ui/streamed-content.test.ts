@@ -6,7 +6,7 @@ import { MotionProvider, STREAMED_CONTENT_WAIT_MS, streamedContentRevealed, useM
 import { ToastProvider, useToast } from "@/components/ui/toast";
 
 /**
- * Phase 11 PR 6c (main's e2e at c549c2d): React reveals each streamed Suspense
+ * D51, amended in Phase 11 (main's e2e at c549c2d): React reveals each streamed Suspense
  * boundary from a queue, and a context that changes while one still waits
  * makes React render it on the client while the server's copy stays hidden in
  * the document: the page twice for a moment, which a strict locator of the e2e

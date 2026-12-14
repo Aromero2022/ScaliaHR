@@ -69,7 +69,7 @@ export function MotionProvider({ children }: { children: ReactNode }) {
   // Loading them changes this provider's contexts (LazyMotion's and `loaded`),
   // so they wait for the page's streamed content to be revealed first
   // (streamedContentRevealed): a change that reaches a boundary still waiting
-  // renders the page twice (Phase 11 PR 6c, main's e2e at c549c2d).
+  // renders the page twice (D51, amended in Phase 11; main's e2e at c549c2d).
   const loadFeatures = () => {
     const features = streamedContentRevealed()
       .then(() => import("./motion-features"))

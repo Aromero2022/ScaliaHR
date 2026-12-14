@@ -12,10 +12,10 @@ import { hasPendingNotice } from "@/lib/navigation/full-reload";
  *
  * D68 (PR 6a): the notice is looked for once, when the page has loaded. The
  * toast context once changed whenever the layout rendered again, which ran
- * this effect again (it holds one value since Phase 11 PR 6c; the guard stays);
- * an action that revalidates (revalidateTag) renders it in the page that is
- * about to unload, and that page must not take the notice fullReload has just
- * left for the next load.
+ * this effect again (it holds one value since D51's Phase 11 amendment; the
+ * guard stays); an action that revalidates (revalidateTag) renders it in the
+ * page that is about to unload, and that page must not take the notice
+ * fullReload has just left for the next load.
  *
  * D70 (Phase 11): the notice is the destination's (takePendingNotice): the page
  * that left it never says it, even when it renders the destination itself

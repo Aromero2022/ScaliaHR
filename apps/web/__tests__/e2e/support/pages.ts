@@ -67,7 +67,7 @@ export function watchPage(page: Page): () => string[] {
     document.addEventListener("securitypolicyviolation", (e) => {
       console.error(`CSP violation: ${e.violatedDirective} ${e.blockedURI}`);
     });
-    // D51, amended in Phase 11 PR 6c: a page shown twice, once on screen and once in the copy React keeps hidden
+    // D51, amended in Phase 11: a page shown twice, once on screen and once in the copy React keeps hidden
     // (div#S:n) while its streamed boundary waits to be revealed. A context change that reaches such a boundary
     // renders it on the client at once (main's e2e at c549c2d failed on it in strict mode). Reported once per document.
     // It holds while no loading fallback repeats its page's h1 (none does): a fallback that did would be on screen

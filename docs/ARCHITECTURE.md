@@ -5340,12 +5340,19 @@ web 1593, worker 46, email 34. `next build`, `check:prod-build`,
 and no axe or Playwright in the image. The captures of the steps and of the
 dashboard at 360, 768 and 1280 px are in `docs/capturas/9c-pr6d/`.
 
-**Amended (Phase 11 PR 6c, 2026-12-14): the features load once the page's
+**Amended (Phase 11, own PR, 2026-12-14): the features load once the page's
 streamed content is on screen.**
 - **What failed.** `main`'s e2e at `c549c2d` (the Docker job's second
   attempt, the one re-run D56 allows) failed in `admin-picklists.spec.ts`
   at line 176: `getByText` found «Esta picklist todavía no tiene valores.»
-  twice (strict mode). The other four jobs were green.
+  twice (strict mode). The other four jobs were green. The first attempt
+  had failed on the runner's port for `supabase_inbucket` (the
+  environment).
+- **Not a second mount.** The list (`picklist-list.tsx`) is not on the page
+  that failed: creating a picklist leaves the list with a full load of the
+  picklist's own page (`fullNavigate`, D70). Of the two copies, one was in
+  `main`, rendered by React; the other in `<div hidden id="S:1">`, the
+  server's HTML, outside React's tree. Never two visible copies.
 - **Why.** React 19, as Next 15.5 bundles it, reveals streamed Suspense
   boundaries from a queue: a boundary whose content has arrived is marked
   as waiting and shown on the next animation frame, or up to 300 ms after
@@ -5358,6 +5365,12 @@ streamed content is on screen.**
 - **The trigger.** `MotionProvider`'s own change once the features loaded
   after hydration (LazyMotion's context and `loaded`) and, second, the
   toast provider's context value, a new object on every render.
+- **Where it comes from.** Latent since 9c PR 6d (#87), which loads the
+  features after hydration. D70 (#141) exposed it in this test: creating a
+  picklist now ends in a full load with streamed HTML, where before the
+  router fetched the page (an RSC payload, with no hidden copy). #142 does
+  not touch that path (no change to the protected layout, the providers or
+  the Picklist Center).
 - **The fix.** `streamedContentRevealed()` in `motion.tsx` resolves when no
   boundary is waiting (no `template[id^="B:"]`), checking every animation
   frame, or, by a timer, after 3 s (`STREAMED_CONTENT_WAIT_MS`), so a
@@ -5368,7 +5381,17 @@ streamed content is on screen.**
 - **Measured** locally on the production image, 25 full loads of a
   picklist's page with a pending notice (D70) and 25 without: before, 9 and
   13 showed the page twice (seen at 207 to 289 ms, with two boundaries
-  waiting); after, 0 and 0.
+  waiting); after, 0 and 0. Again on `main` at `c549c2d`, 25 times each,
+  the creation as the test does it (from the list, D70's full load, line
+  176's assertion): 16 failed as in CI, and 2 with the destination held
+  6 s (`slowNavigation`); each time one copy was in `main` and the other in
+  `div#S:1`, with two boundaries in React's queue, 130 to 363 ms after the
+  load began. The same page by a full load of its own, with no notice: 8
+  showed it twice. `admin-picklists.spec.ts` repeated 25 times (the
+  limiter's buckets emptied between runs, so the account's own limit did
+  not stop it): 6 failed at line 176 with CI's error. Before #141
+  (`93cc8a6`), where the creation went through the router: 0 of 25, the
+  spec 25 of 25 green, and the full load of its own 15 of 25 twice.
 - **Tests.** `ui/streamed-content.test.ts` (jsdom): the wait resolves at
   once with nothing waiting, waits while a boundary waits, and stops at
   3 s, with animation frames and without them; `useMotionOn()` stays false
@@ -17420,11 +17443,11 @@ removed without being shown, and a notice is rendered as text.
   is checked on the list, after its row (before, it was read before the
   list, as Phase 11 PR 0 had to).
 
-**Amended (Phase 11 PR 6c, 2026-12-14).** A pending notice is one of the
+**Amended (Phase 11, own PR, 2026-12-14).** A pending notice is one of the
 two ways `main`'s e2e at `c549c2d` saw a page twice, not the cause: the
-measurement found the double page as often without a notice (D51's
-amendment). The toast provider's context now holds one value, so showing
-the notice changes no context; `ReloadNotice` still looks for the notice
+measurement found the double page with and without a notice (9 and 13 of
+25 loads; D51's amendment). The toast provider's context now holds one
+value, so showing the notice changes no context; `ReloadNotice` still looks for the notice
 once (D68, PR 6a) and keeps that guard.
 
 ## Known Risk — Effective Records Readable Across Tenants
