@@ -1,5 +1,6 @@
 "use server";
 
+import type { AuthError } from "@supabase/supabase-js";
 import { cookies, headers } from "next/headers";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
@@ -86,12 +87,26 @@ export async function signIn(input: unknown): Promise<{ error?: string; password
     return failedAfter(startedAt, { error: await safeError("auth.login_lookup_failed", error, signInErrorMessage(null)) });
   }
 
-  const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword(target);
-  if (error) {
-    // The kind of identifier, never its value nor the address it was looked up to.
-    log("info", "auth.login_failed", { status: error.status, identifier: identifier.kind }, await requestContext());
-    return failedAfter(startedAt, { error: signInErrorMessage(error, tenant !== null) });
+  const { lookup, ...credentials } = target;
+  let authError: AuthError | null;
+  try {
+    const supabase = await createClient();
+    authError = (await supabase.auth.signInWithPassword(credentials)).error;
+  } catch (error) {
+    // Auth threw instead of answering (its network, say): refused, through the floor like any other failure.
+    return failedAfter(startedAt, { error: await safeError("auth.login_call_failed", error, signInErrorMessage(null)) });
+  }
+  if (authError) {
+    // The kind of identifier and what its lookup found, never its value nor the address it was looked up to.
+    // A 400 is the expected failure (a wrong address or password); any other status (Auth's own limiter, Auth
+    // failing) is worth a warning.
+    log(
+      authError.status === 400 ? "info" : "warn",
+      "auth.login_failed",
+      { status: authError.status, identifier: identifier.kind, lookup },
+      await requestContext(),
+    );
+    return failedAfter(startedAt, { error: signInErrorMessage(authError, tenant !== null) });
   }
 
   // D68 (PR 6b-1): with a step token (decision 17) the tenant comes from users.auth_uid.

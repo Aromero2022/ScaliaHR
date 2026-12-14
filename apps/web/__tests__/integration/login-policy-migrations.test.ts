@@ -362,16 +362,20 @@ describe("20261226000100: the employee numbers already stored, and its proof (D6
         message: "D68 (6c): employee numbers to fix before sign-in by number; nothing was changed",
         detail: `Rows outside the format, per tenant: ${a.id}: 3. Rows repeating a number of their tenant, per tenant: ${a.id}: 2.`,
         hint:
-          'The format is 1 to 64 characters, no surrounding spaces, no control characters, no "@"; a number is unique ' +
-          "per tenant without regard to case among rows not deleted.",
+          "The format is 1 to 64 characters, no surrounding spaces, no control characters, no Unicode space or " +
+          'zero-width character, no "@"; a number is unique per tenant without regard to case among rows not deleted.',
       });
     });
     await inRolledBack(async (tx) => {
       await beforeIt(tx);
       await number(tx, a.admin.userId, "X".repeat(65));
       await number(tx, a.manager.userId, "");
+      // A Unicode space at an end (JavaScript's trim takes it off, btrim does not) or a zero-width one inside.
+      await number(tx, a.employee.userId, "\u00a0MIG-3");
+      await number(tx, owner.userId, "MIG\u200b4");
+      await number(tx, viewer.userId, "MIG-5\ufeff");
       expect((await checked(tx))?.detail).toBe(
-        `Rows outside the format, per tenant: ${a.id}: 2. Rows repeating a number of their tenant, per tenant: none.`,
+        `Rows outside the format, per tenant: ${a.id}: 5. Rows repeating a number of their tenant, per tenant: none.`,
       );
     });
   });

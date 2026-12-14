@@ -8,10 +8,16 @@
 --    with those counts, changing nothing (decision 12). Never the values
 --    themselves, and never a silent fix. Then:
 --    - a CHECK of the format: NULL, or 1 to 64 characters with no surrounding
---      spaces, no control character (U+0001-U+001F, U+007F-U+009F, written
+--      spaces, no control character (U+0001-U+001F, U+007F-U+009F), no
+--      Unicode space or zero-width character (U+00A0, U+1680, U+2000-U+200D,
+--      U+2028, U+2029, U+202F, U+205F, U+2060, U+3000, U+FEFF; all written
 --      out so the rule does not hang on the database's locale) and no "@" (the
 --      form reads an identifier with "@" as an email, so such a number could
---      never sign in); the sign-in's zod takes the same characters;
+--      never sign in). The form trims Unicode spaces (JavaScript's trim) and
+--      the database only ASCII spaces (btrim): with none of the others stored
+--      anywhere, a stored number is always the one typed. The sign-in's zod
+--      takes the same characters and counts the length the same way (code
+--      points, as char_length does);
 --    - a partial unique index on (tenant_id, lower(btrim(employee_id))) for
 --      the rows not deleted: unique per tenant, without regard to case.
 --    D22: both narrow what users.employee_id takes, and no write path of the
@@ -40,8 +46,9 @@
 --      sign-in never matches; that also lets the address use Auth's unique
 --      partial index instead of reading every account.
 --    - login_policy_accounts_without_number(): how many active accounts of the
---      caller's tenant have no number; «Contraseña e inicio de sesión» shows
---      it and refuses «solo número» while it is above 0. Like the two counts
+--      caller's tenant that sign in with a password (not SSO) have no number;
+--      «Contraseña e inicio de sesión» shows it and refuses the change to
+--      «solo número» while it is above 0. Like the two counts
 --      of 20261225000200, it refuses (42501) a caller without
 --      admin.manage_login_policy (edit), at AAL1 or without a tenant in the
 --      claims, and answers 0 for a suspended tenant.
@@ -70,7 +77,7 @@ BEGIN
     WHERE u.employee_id IS NOT NULL
       AND (char_length(u.employee_id) NOT BETWEEN 1 AND 64
            OR u.employee_id <> btrim(u.employee_id)
-           OR u.employee_id ~ '[\u0001-\u001f\u007f-\u009f@]')
+           OR u.employee_id ~ '[\u0001-\u001f\u007f-\u009f   -‍    ⁠　﻿@]')
     GROUP BY u.tenant_id
   ) AS f;
 
@@ -93,8 +100,8 @@ BEGIN
     RAISE EXCEPTION 'D68 (6c): employee numbers to fix before sign-in by number; nothing was changed'
       USING DETAIL = 'Rows outside the format, per tenant: ' || coalesce(v_format, 'none')
                      || '. Rows repeating a number of their tenant, per tenant: ' || coalesce(v_duplicates, 'none') || '.',
-            HINT = 'The format is 1 to 64 characters, no surrounding spaces, no control characters, no "@"; a number is unique '
-                   || 'per tenant without regard to case among rows not deleted.';
+            HINT = 'The format is 1 to 64 characters, no surrounding spaces, no control characters, no Unicode space or '
+                   || 'zero-width character, no "@"; a number is unique per tenant without regard to case among rows not deleted.';
   END IF;
 END;
 $$;
@@ -104,7 +111,7 @@ ALTER TABLE public.users ADD CONSTRAINT users_employee_id_format CHECK (
   employee_id IS NULL
   OR (char_length(employee_id) BETWEEN 1 AND 64
       AND employee_id = btrim(employee_id)
-      AND employee_id !~ '[\u0001-\u001f\u007f-\u009f@]')
+      AND employee_id !~ '[\u0001-\u001f\u007f-\u009f   -‍    ⁠　﻿@]')
 );
 
 CREATE UNIQUE INDEX d68_users_employee_id_per_tenant
@@ -192,14 +199,18 @@ BEGIN
     RETURN 0;
   END IF;
 
-  -- Every active account of the tenant, the caller's included (login_email_for's rule): with numbers alone,
-  -- each of them could no longer sign in.
+  -- Every active account of the tenant that signs in with a password, the caller's included (login_email_for's
+  -- rule): with numbers alone, each of them could no longer sign in. An SSO account (is_sso_user) never signs
+  -- in with a password, so a missing number does not lock it out and it is not counted.
   SELECT count(*)::integer INTO v_without
   FROM public.users u
   JOIN public.user_tenant_memberships m
     ON m.user_id = u.auth_uid
    AND m.tenant_id = u.tenant_id
    AND m.is_active
+  JOIN auth.users au
+    ON au.id = u.auth_uid
+   AND NOT au.is_sso_user
   WHERE u.tenant_id = v_tenant_id
     AND u.employee_id IS NULL
     AND u.deleted_at IS NULL
@@ -231,7 +242,7 @@ BEGIN
       AND c.convalidated
       AND pg_catalog.pg_get_constraintdef(c.oid) =
           'CHECK (((employee_id IS NULL) OR (((char_length(employee_id) >= 1) AND (char_length(employee_id) <= 64)) '
-          || 'AND (employee_id = btrim(employee_id)) AND (employee_id !~ ''[\u0001-\u001f\u007f-\u009f@]''::text))))'
+          || 'AND (employee_id = btrim(employee_id)) AND (employee_id !~ ''[\u0001-\u001f\u007f-\u009f   -‍    ⁠　﻿@]''::text))))'
   ) THEN
     RAISE EXCEPTION 'D68 (6c): users.employee_id has no validated format CHECK, or it differs';
   END IF;

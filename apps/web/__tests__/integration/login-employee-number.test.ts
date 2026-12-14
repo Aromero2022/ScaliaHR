@@ -270,6 +270,20 @@ describe("the lookups (20261226000100)", () => {
     expect(await emailAllowed(a.employee.email)).toBe(true);
   });
 
+  it("leave out SSO accounts, which Auth's password sign-in never matches: no address by number, no refusal by email", async () => {
+    await setPolicy(a.id, "login_identifier", "employee_id");
+    expect(await emailFor(a.slug, "EMP-A1")).toBe(a.employee.email);
+    expect(await emailAllowed(a.employee.email)).toBe(false);
+    await db.query("UPDATE auth.users SET is_sso_user = true WHERE id = $1", [a.employee.authId]);
+    try {
+      expect(await emailFor(a.slug, "EMP-A1")).toBeNull();
+      expect(await emailAllowed(a.employee.email)).toBe(true);
+    } finally {
+      await db.query("UPDATE auth.users SET is_sso_user = false WHERE id = $1", [a.employee.authId]);
+    }
+    expect(await emailFor(a.slug, "EMP-A1")).toBe(a.employee.email);
+  });
+
   it("are SECURITY DEFINER, owned by postgres, STABLE, with an empty search_path, and run by prisma_app only", async () => {
     const { rows } = await db.query(
       `SELECT p.oid::regprocedure::text AS fn, p.prosecdef AS definer, pg_get_userbyid(p.proowner) AS owner, p.provolatile AS volatility,
@@ -311,10 +325,28 @@ describe("the lookups (20261226000100)", () => {
     expect(await number(b.admin.userId, "emp-a1")).toBeNull();
     // A deleted row does not hold its number.
     expect(await number(gone.userId, "EMP-A1")).toBeNull();
-    for (const value of ["", " X", "X ", "A\tB", "A\u0085B", "A\u007fB", "a@b", "X".repeat(65)]) {
+    for (const value of [
+      "",
+      " X",
+      "X ",
+      "A\tB",
+      "A\u0085B",
+      "A\u007fB",
+      "a@b",
+      "X".repeat(65),
+      // Unicode spaces and zero-width characters, at an end or inside: the form's trim and btrim differ on them.
+      "\u00a0X",
+      "X\u3000",
+      "A\u2007B",
+      "A\u200bB",
+      "A\u2060B",
+      "\ufeffX",
+      "\u{1F600}".repeat(65),
+    ]) {
       expect(await number(b.admin.userId, value), JSON.stringify(value)).toBe("23514");
     }
-    for (const value of ["X".repeat(64), "Ñúñez 01", "7"]) {
+    // 64 characters, counted in code points as the sign-in's zod counts them.
+    for (const value of ["X".repeat(64), "\u{1F600}".repeat(64), "Ñúñez 01", "7"]) {
       expect(await number(b.admin.userId, value), value).toBeNull();
     }
     await setNumber(b.admin.userId, null);
@@ -365,6 +397,7 @@ describe("signIn by number (D68, PR 6c)", () => {
 
   it("answers every failure in a tenant's context with one text, one call to Auth and no sooner than the floor", async () => {
     const reserved = expect.stringMatching(new RegExp(`@${RESERVED_ACCOUNT_DOMAIN.replace(".", "\\.")}$`));
+    const unknownEmail = `nobody-${randomUUID()}@example.test`;
     const cases: [string, () => Promise<void>, string, { email: unknown; password: unknown }][] = [
       ["an unknown number", async () => onSubdomain(a), "NOBODY-1", { email: reserved, password }],
       ["a wrong password", async () => onSubdomain(a), "EMP-A1", { email: a.employee.email, password: "wrong-password" }],
@@ -405,11 +438,16 @@ describe("signIn by number (D68, PR 6c)", () => {
         "EMP-A1",
         { email: reserved, password },
       ],
+      // A company code no tenant has: the same text, the reserved address.
+      ["a company code of no tenant", async () => onAppHost(`nadie-${randomInt(1_000_000_000)}`), "EMP-A1", { email: reserved, password }],
+      // The email's own failures in the same context say the same.
+      ["an unknown email", async () => onSubdomain(a), unknownEmail, { email: unknownEmail, password }],
+      ["a wrong password for an email", async () => onSubdomain(a), a.employee.email, { email: a.employee.email, password: "wrong-password" }],
     ];
     for (const [what, arrange, identifier, call] of cases) {
       await arrange();
       authCalls.mockClear();
-      const typed = what === "a wrong password" ? "wrong-password" : password;
+      const typed = what.startsWith("a wrong password") ? "wrong-password" : password;
       const { result, ms } = await timed(() => signIn({ identifier, password: typed }));
       expect(result, what).toEqual({ error: IN_TENANT });
       expect(sessionClaims(), what).toBeNull();
@@ -494,6 +532,20 @@ describe("signIn by number (D68, PR 6c)", () => {
         await db.query(`GRANT EXECUTE ON FUNCTION ${fn} TO prisma_app`);
       }
     }
+  });
+
+  it("fails closed when Auth throws instead of answering: no session, no audit, the request id in the text, after the floor", async () => {
+    onSubdomain(a);
+    authCalls.mockRejectedValueOnce(new Error("fetch failed"));
+    const { result, ms } = await timed(() => signIn({ identifier: "EMP-A1", password }));
+    expect(result.error).toMatch(LOOKUP_FAILED);
+    expect(sent()).toEqual([{ email: a.employee.email, password }]);
+    expect(sessionClaims()).toBeNull();
+    expect(await logins(a.id, a.employee.userId)).toEqual([]);
+    expect(ms).toBeGreaterThanOrEqual(FAILED_SIGN_IN_FLOOR_MS - 5);
+    // The next attempt reaches the real Auth again.
+    onSubdomain(a);
+    await expect(signIn({ identifier: "EMP-A1", password })).resolves.toEqual({});
   });
 
   it("keeps 6b by number: the password change below the policy, decision 17's step token, MFA for everyone", async () => {

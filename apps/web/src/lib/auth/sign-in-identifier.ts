@@ -32,13 +32,14 @@ const Email = z
   .pipe(z.email().max(254))
   .transform((email) => ({ kind: "email" as const, email }));
 
-// users.employee_id's CHECK (20261226000100): 1 to 64 characters, no control character (U+0000-U+001F,
-// U+007F-U+009F) and no "@"; the trim is the field's.
+// users.employee_id's CHECK (20261226000100): 1 to 64 characters, counted as char_length counts them (code
+// points, not UTF-16 units), no control character (U+0000-U+001F, U+007F-U+009F), no Unicode space or
+// zero-width character and no "@". The trim is the field's: JavaScript's trim takes Unicode spaces off the
+// ends, which the database's btrim would not, so none of them may be stored anywhere in a number.
 const EmployeeNumber = z
   .string()
-  .min(1)
-  .max(64)
-  .regex(/^[^@\u0000-\u001f\u007f-\u009f]+$/u)
+  .regex(/^[^@\u0000-\u001f\u007f-\u009f\u00a0\u1680\u2000-\u200d\u2028\u2029\u202f\u205f\u2060\u3000\ufeff]+$/u)
+  .refine((number) => [...number].length <= 64)
   .transform((number) => ({ kind: "employee_id" as const, number }));
 
 /** What the sign-in form sends. */
@@ -63,23 +64,34 @@ export function loginBucket(identifier: SignInIdentifier, requestedTenant: strin
   return [(requestedTenant ?? "").trim().toLowerCase(), identifier.number.toLowerCase()];
 }
 
-/** The address and password the one call to Auth uses. */
+/**
+ * What the lookup found, for the server's log line of a failed attempt only (never the answer, which says the
+ * same for all of them): an email the policy allows or refuses, a number that matched, that matched nobody,
+ * or that had no tenant to be looked up in.
+ */
+export type SignInLookup = "email_allowed" | "email_refused" | "number_matched" | "number_unmatched" | "number_without_tenant";
+
+/** The address and password the one call to Auth uses, and what the lookup found. */
 export async function signInTarget(
   identifier: SignInIdentifier,
   password: string,
   requestedTenant: string | null,
-): Promise<{ email: string; password: string }> {
+): Promise<{ email: string; password: string; lookup: SignInLookup }> {
   if (identifier.kind === "email") {
     const rows = await prisma.$queryRaw<{ allowed: unknown }[]>`
       SELECT public.login_email_allowed(${identifier.email}) AS allowed`;
     const allowed = z.boolean().parse(rows[0]?.allowed);
-    return { email: identifier.email, password: allowed ? password : randomBytes(32).toString("base64url") };
+    return allowed
+      ? { email: identifier.email, password, lookup: "email_allowed" }
+      : { email: identifier.email, password: randomBytes(32).toString("base64url"), lookup: "email_refused" };
   }
-  let email: string | null = null;
-  if (requestedTenant !== null) {
-    const rows = await prisma.$queryRaw<{ email: unknown }[]>`
-      SELECT public.login_email_for(${requestedTenant}, ${identifier.number}) AS email`;
-    email = z.string().min(1).nullable().parse(rows[0]?.email ?? null);
+  if (requestedTenant === null) {
+    return { email: `${randomUUID()}@${RESERVED_ACCOUNT_DOMAIN}`, password, lookup: "number_without_tenant" };
   }
-  return { email: email ?? `${randomUUID()}@${RESERVED_ACCOUNT_DOMAIN}`, password };
+  const rows = await prisma.$queryRaw<{ email: unknown }[]>`
+    SELECT public.login_email_for(${requestedTenant}, ${identifier.number}) AS email`;
+  const email = z.string().min(1).nullable().parse(rows[0]?.email ?? null);
+  return email === null
+    ? { email: `${randomUUID()}@${RESERVED_ACCOUNT_DOMAIN}`, password, lookup: "number_unmatched" }
+    : { email, password, lookup: "number_matched" };
 }

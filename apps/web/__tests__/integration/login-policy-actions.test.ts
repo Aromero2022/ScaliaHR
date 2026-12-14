@@ -615,7 +615,7 @@ describe("«Contraseña e inicio de sesión»: correo, número o ambos (D68, PR 
     }
   });
 
-  it("leaves out of the count an account that is deleted, anonymized, inactive, terminated or without an active membership", async () => {
+  it("leaves out of the count an account that is deleted, anonymized, inactive, terminated, SSO or without an active membership", async () => {
     const count = async (setup?: [string, unknown[]]): Promise<number> => {
       await db.query("BEGIN");
       try {
@@ -639,11 +639,33 @@ describe("«Contraseña e inicio de sesión»: correo, número o ambos (D68, PR 
         "UPDATE public.user_tenant_memberships SET is_active = false WHERE user_id = $1 AND tenant_id = $2",
         [a.employee.authId, a.id],
       ] as [string, unknown[]],
+      // An SSO account never signs in with a password: «solo número» does not lock it out (login_email_for's rule).
+      ["UPDATE auth.users SET is_sso_user = true WHERE id = $1", [a.employee.authId]] as [string, unknown[]],
     ]) {
       expect(await count(setup), setup[0]).toBe(4);
     }
     // On leave still signs in (decision 3): it counts.
     expect(await count(person("status = 'ON_LEAVE'"))).toBe(5);
+  });
+
+  it("refuses the count in SQL (42501) without a tenant in the claims, at AAL1, or to a caller without the key at edit", async () => {
+    const sqlstate = async (claims: Record<string, unknown>): Promise<string | null> => {
+      await db.query("BEGIN");
+      try {
+        await db.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ role: "authenticated", ...claims })]);
+        await db.query("SELECT public.login_policy_accounts_without_number()");
+        return null;
+      } catch (error) {
+        return (error as { code?: string }).code ?? "unknown";
+      } finally {
+        await db.query("ROLLBACK");
+      }
+    };
+    expect(await sqlstate({ sub: editorA.authId, tenant_id: a.id, aal: "aal2" })).toBeNull();
+    expect(await sqlstate({ sub: editorA.authId, aal: "aal2" })).toBe("42501");
+    expect(await sqlstate({ sub: editorA.authId, tenant_id: a.id, aal: "aal1" })).toBe("42501");
+    expect(await sqlstate({ sub: viewer.authId, tenant_id: a.id, aal: "aal2" })).toBe("42501");
+    expect(await sqlstate({ sub: editorA.authId, tenant_id: b.id, aal: "aal2" })).toBe("42501");
   });
 
   it("refuses «solo número» while an active account has no number, writing and auditing nothing", async () => {

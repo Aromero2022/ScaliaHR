@@ -30,6 +30,14 @@ describe("SignInCredentials (zod .strict())", () => {
     expect(identifierOf(" EMP-001 ").data?.identifier).toEqual({ kind: "employee_id", number: "EMP-001" });
     expect(identifierOf("Ñúñez 01").data?.identifier).toEqual({ kind: "employee_id", number: "Ñúñez 01" });
     expect(identifierOf("X".repeat(64)).success).toBe(true);
+    // The field's trim takes Unicode spaces off the ends (none can be stored, so the number typed is the one stored).
+    expect(identifierOf("\u00a0EMP-001\u3000\ufeff").data?.identifier).toEqual({ kind: "employee_id", number: "EMP-001" });
+  });
+
+  it("counts the length in code points, as char_length does in the CHECK", () => {
+    // 64 characters outside the BMP: 128 UTF-16 units, 64 code points.
+    expect(identifierOf("\u{1F600}".repeat(64)).data?.identifier).toEqual({ kind: "employee_id", number: "\u{1F600}".repeat(64) });
+    expect(identifierOf("\u{1F600}".repeat(65)).success).toBe(false);
   });
 
   it("refuses what the CHECK of users.employee_id refuses, and an «@» that is no email", () => {
@@ -42,6 +50,18 @@ describe("SignInCredentials (zod .strict())", () => {
       "EMP\u007f001",
       "EMP\u0085001",
       "EMP\u009f001",
+      // Unicode spaces and zero-width characters, anywhere: JavaScript's trim and the database's btrim differ on them.
+      "EMP\u00a0001",
+      "EMP\u1680001",
+      "EMP\u2007001",
+      "EMP\u200b001",
+      "EMP\u200d001",
+      "EMP\u2028001",
+      "EMP\u202f001",
+      "EMP\u205f001",
+      "EMP\u2060001",
+      "EMP\u3000001",
+      "EMP\ufeff001",
       "a@b",
       "@EMP-001",
       "EMP-001@",
@@ -83,6 +103,7 @@ describe("signInTarget", () => {
     await expect(signInTarget({ kind: "email", email: "ana@empresa.mx" }, "secreto", "acme-corp")).resolves.toEqual({
       email: "ana@empresa.mx",
       password: "secreto",
+      lookup: "email_allowed",
     });
     expect(lastLookup()).toEqual({ sql: expect.stringContaining("public.login_email_allowed(?)"), values: ["ana@empresa.mx"] });
   });
@@ -95,6 +116,7 @@ describe("signInTarget", () => {
     expect(first.password).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(first.password).not.toBe("secreto");
     expect(second.password).not.toBe(first.password);
+    expect(first.lookup).toBe("email_refused");
   });
 
   it("looks a number up in the requested tenant only, and sends a reserved address when it matches nobody", async () => {
@@ -102,18 +124,24 @@ describe("signInTarget", () => {
     await expect(signInTarget({ kind: "employee_id", number: "EMP-001" }, "secreto", "acme-corp")).resolves.toEqual({
       email: "ana@empresa.mx",
       password: "secreto",
+      lookup: "number_matched",
     });
     expect(lastLookup()).toEqual({ sql: expect.stringContaining("public.login_email_for(?, ?)"), values: ["acme-corp", "EMP-001"] });
 
     queryRaw.mockResolvedValue([{ email: null }]);
     const unknown = await signInTarget({ kind: "employee_id", number: "EMP-999" }, "secreto", "acme-corp");
-    expect(unknown).toEqual({ email: expect.stringMatching(/^[0-9a-f-]{36}@accounts\.invalid$/), password: "secreto" });
+    expect(unknown).toEqual({
+      email: expect.stringMatching(/^[0-9a-f-]{36}@accounts\.invalid$/),
+      password: "secreto",
+      lookup: "number_unmatched",
+    });
     expect(RESERVED_ACCOUNT_DOMAIN).toBe("accounts.invalid");
 
     queryRaw.mockClear();
     const noTenant = await signInTarget({ kind: "employee_id", number: "EMP-001" }, "secreto", null);
     expect(noTenant.email).toMatch(/@accounts\.invalid$/);
     expect(noTenant.email).not.toBe(unknown.email);
+    expect(noTenant.lookup).toBe("number_without_tenant");
     expect(queryRaw).not.toHaveBeenCalled();
   });
 
