@@ -6,10 +6,15 @@ import { TestWorld, type TestTenant } from "./helpers/world";
 /**
  * D68 (Phase 11 PR 6b-1, item 4): the contract of tenant_login_policies and
  * account_security_states against the local database: their CHECKs, the date
- * the database sets, RLS, who holds which privilege (in 6b-1 no app role reads
- * them: only the hook, as postgres), no DELETE for anyone, the backfill, and
- * session_account_tenant(), the person's tenant through users.auth_uid.
+ * the database sets, RLS, who holds which privilege (in 6b-1 no app role read
+ * them: only the hook, as postgres; since 6b-3 prisma_app reads
+ * tenant_login_policies and updates five of its columns, and nothing else
+ * changed), no DELETE for anyone, the backfill, and session_account_tenant(),
+ * the person's tenant through users.auth_uid.
  */
+
+/** D68 (PR 6b-3, 20261225000200): the columns of tenant_login_policies prisma_app may update. */
+const PRISMA_APP_UPDATES = ["mfa_required_for", "password_max_age_days", "password_min_length", "password_require_symbol", "updated_by"];
 
 const env = integrationEnv();
 const db = new pg.Client({ connectionString: env.dbUrl });
@@ -194,7 +199,7 @@ describe("RLS and privileges", () => {
     expect(rows).toEqual(TABLES.map((relname) => ({ relname, relrowsecurity: true, relforcerowsecurity: true })));
   });
 
-  it("gives no app role a privilege on either table, by table or by column; service_role only reads", async () => {
+  it("gives no app role a privilege on either table, by table or by column, but prisma_app's read and five columns of tenant_login_policies (6b-3); service_role only reads", async () => {
     const roles = ["anon", "authenticated", "prisma_app", "worker_app", "email_enqueuer", "supabase_auth_admin", "authenticator", "service_role"];
     const { rows } = await db.query<{ role: string; table: string; privileges: string[] }>(
       `SELECT r AS role, t AS table,
@@ -203,22 +208,46 @@ describe("RLS and privileges", () => {
       [roles, TABLES, ALL_PRIVILEGES],
     );
     for (const row of rows) {
-      expect(row.privileges, `${row.role} on ${row.table}`).toEqual(row.role === "service_role" ? ["SELECT"] : []);
+      const reads = row.role === "service_role" || (row.role === "prisma_app" && row.table === "tenant_login_policies");
+      expect(row.privileges, `${row.role} on ${row.table}`).toEqual(reads ? ["SELECT"] : []);
     }
-    const { rows: columns } = await db.query(
+    // By column: prisma_app's SELECT of every column (its table grant) and UPDATE of exactly five; nobody else any.
+    const { rows: columns } = await db.query<{ grantee: string; table_name: string; column_name: string; privilege_type: string }>(
       `SELECT grantee, table_name, column_name, privilege_type FROM information_schema.column_privileges
-        WHERE table_schema = 'public' AND table_name = ANY($1) AND grantee = ANY($2) AND grantee <> 'service_role'`,
+        WHERE table_schema = 'public' AND table_name = ANY($1) AND grantee = ANY($2) AND grantee <> 'service_role'
+        ORDER BY 1, 2, 4, 3`,
       [TABLES, roles],
     );
-    expect(columns).toEqual([]);
+    const { rows: all } = await db.query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'tenant_login_policies' ORDER BY 1`,
+    );
+    const grant = (privilege_type: string) => (column_name: string) => ({
+      grantee: "prisma_app",
+      table_name: "tenant_login_policies",
+      column_name,
+      privilege_type,
+    });
+    expect(columns).toEqual([...all.map((c) => c.column_name).map(grant("SELECT")), ...PRISMA_APP_UPDATES.map(grant("UPDATE"))]);
   });
 
-  it("lets nobody delete a row: a RESTRICTIVE policy, and no other policy for app roles", async () => {
+  it("lets nobody delete a row: a RESTRICTIVE policy, and no other policy but prisma_app's SELECT and UPDATE of 6b-3", async () => {
     const { rows } = await db.query(
       `SELECT tablename, policyname, permissive, cmd, roles::text[] AS roles, qual, with_check FROM pg_policies
-        WHERE schemaname = 'public' AND tablename = ANY($1) ORDER BY tablename`,
+        WHERE schemaname = 'public' AND tablename = ANY($1) ORDER BY tablename, policyname`,
       [TABLES],
     );
+    // 6b-3's two: the tenant's row with the key (view or edit); the UPDATE with the key (edit), AAL2 and the caller as
+    // updated_by. Their behavior is login-policy-admin.test.ts's; here, that they are the only ones.
+    const [select, update] = rows.splice(2, 2);
+    expect(select).toMatchObject({ policyname: "tenant_login_policies_select", permissive: "PERMISSIVE", cmd: "SELECT", roles: ["prisma_app"], with_check: null });
+    expect(select.qual).toContain("rbp_has_permission('admin.manage_login_policy'::text, 'view'::rbp_action)");
+    expect(update).toMatchObject({ policyname: "tenant_login_policies_update", permissive: "PERMISSIVE", cmd: "UPDATE", roles: ["prisma_app"] });
+    for (const text of [update.qual, update.with_check]) {
+      expect(text).toContain("rbp_has_permission('admin.manage_login_policy'::text, 'edit'::rbp_action)");
+      expect(text).toContain("requesting_aal2()");
+      expect(text).not.toContain("'view'");
+    }
+    expect(update.with_check).toContain("updated_by = ( SELECT current_app_user_id()");
     expect(rows).toEqual([
       {
         tablename: "account_security_states",
@@ -253,11 +282,24 @@ describe("RLS and privileges", () => {
     }
   });
 
-  it("lets prisma_app neither read nor write them", async () => {
-    expect(await attempt(app, "SELECT 1 FROM public.tenant_login_policies")).toBe("42501");
+  it("lets prisma_app neither read nor write account_security_states, nor insert, delete or update another column of tenant_login_policies", async () => {
     expect(await attempt(app, "SELECT 1 FROM public.account_security_states")).toBe("42501");
-    expect(await attempt(app, "UPDATE public.tenant_login_policies SET password_min_length = 12")).toBe("42501");
     expect(await attempt(app, "INSERT INTO public.tenant_login_policies (tenant_id) VALUES ($1)", [tenant.id])).toBe("42501");
+    expect(await attempt(app, "DELETE FROM public.tenant_login_policies")).toBe("42501");
+    for (const column of ["login_identifier", "lockout_threshold", "self_service_reset_enabled", "policy_started_at", "updated_at", "tenant_id"]) {
+      const value = { login_identifier: "'email'", lockout_threshold: "5", self_service_reset_enabled: "true", policy_started_at: "now()", updated_at: "now()", tenant_id: "tenant_id" }[column];
+      expect(await attempt(app, `UPDATE public.tenant_login_policies SET ${column} = ${value}`), column).toBe("42501");
+    }
+  });
+
+  it("shows prisma_app no row, and lets it update none, without the claims of a session that holds the key", async () => {
+    await app.query("BEGIN");
+    try {
+      expect((await app.query("SELECT tenant_id FROM public.tenant_login_policies")).rows).toEqual([]);
+      expect((await app.query("UPDATE public.tenant_login_policies SET password_min_length = 12")).rowCount).toBe(0);
+    } finally {
+      await app.query("ROLLBACK");
+    }
   });
 });
 

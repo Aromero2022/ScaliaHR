@@ -12,8 +12,8 @@ import { TestWorld, type TestTenant } from "./helpers/world";
  * - account_require_password_change('policy') and
  *   account_password_change_recorded(): the session's own account only, never a
  *   pending reason overwritten, nothing for a suspended tenant.
- * - request_password_change_all(): refused to everyone until PR 6b-3 adds its
- *   key; with the key, the caller's tenant only, never the caller.
+ * - request_password_change_all(): only with PR 6b-3's key at edit (view only
+ *   is refused); the caller's tenant only, never the caller.
  *
  * The functions are SECURITY DEFINER, owned by postgres: each call runs as
  * postgres (the local postgres role may not SET ROLE prisma_app) with the claims
@@ -224,28 +224,26 @@ describe("account_password_change_recorded(): the change is recorded and the req
   });
 });
 
-describe("request_password_change_all(): ready for PR 6b-3, refused until its key exists", () => {
+describe("request_password_change_all(): only with PR 6b-3's key at edit", () => {
   const call = (claims: Claims, setup: Setup = []) =>
     asApp<{ marked: number }>(claims, "SELECT public.request_password_change_all() AS marked", [], setup);
   const owner = () => ({ sub: tenant.admin.authId, tenant_id: tenant.id, aal: "aal2" });
-  /** PR 6b-3's key, in the catalog and given to the tenant's Owner role, for this call only. */
-  const withKey = (): Setup => [
+  /** PR 6b-3's key, given to the tenant's admin role at `action`, for this call only. */
+  const withKey = (action: "view" | "edit" = "edit"): Setup => [
     [
-      `INSERT INTO public.rbp_permission_catalog (key, action, module, category, requires_admin_center, sensitive)
-       VALUES ('admin.manage_login_policy', 'view', 'platform', 'admin', true, false),
-              ('admin.manage_login_policy', 'edit', 'platform', 'admin', true, false)`,
-      [],
-    ],
-    [
-      `INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action) VALUES ($1, $2, 'admin.manage_login_policy', 'edit')`,
-      [tenant.id, tenant.adminRoleId],
+      `INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action) VALUES ($1, $2, 'admin.manage_login_policy', $3)`,
+      [tenant.id, tenant.adminRoleId, action],
     ],
   ];
 
-  it("refuses everyone today: the key is not in the catalog yet", async () => {
-    const { rows } = await db.query("SELECT 1 FROM public.rbp_permission_catalog WHERE key = 'admin.manage_login_policy'");
+  it("refuses without the key, and with the key at view only", async () => {
+    const { rows } = await db.query(
+      "SELECT 1 FROM public.role_permissions WHERE role_id = $1 AND permission_key = 'admin.manage_login_policy'",
+      [tenant.adminRoleId],
+    );
     expect(rows).toEqual([]);
     expect(await call(owner())).toMatchObject({ error: "42501", states: [] });
+    expect(await call(owner(), withKey("view"))).toMatchObject({ error: "42501", states: [] });
   });
 
   it("with the key, marks every active account of the caller's tenant except the caller, never overwriting a pending reason", async () => {
@@ -325,12 +323,17 @@ describe("who may run them (D42's pattern, CLAUDE.md)", () => {
     await expect(app.query("SELECT 1 FROM public.account_security_states LIMIT 1")).rejects.toMatchObject({ code: "42501" });
   });
 
-  it("gives no app role a new privilege on account_security_states or tenant_login_policies", async () => {
+  it("gives no app role a privilege on account_security_states, and on tenant_login_policies only PR 6b-3's to prisma_app", async () => {
     const { rows } = await db.query(
-      `SELECT DISTINCT grantee, table_name FROM information_schema.column_privileges
+      `SELECT DISTINCT grantee, table_name, privilege_type FROM information_schema.column_privileges
         WHERE table_schema = 'public' AND table_name IN ('account_security_states', 'tenant_login_policies')
-          AND grantee IN ('anon', 'authenticated', 'prisma_app', 'worker_app', 'email_enqueuer', 'supabase_auth_admin')`,
+          AND grantee IN ('anon', 'authenticated', 'prisma_app', 'worker_app', 'email_enqueuer', 'supabase_auth_admin')
+        ORDER BY 1, 2, 3`,
     );
-    expect(rows).toEqual([]);
+    // PR 6b-3's screen reads the row and changes five columns of it (login-policy-contract.test.ts pins which).
+    expect(rows).toEqual([
+      { grantee: "prisma_app", table_name: "tenant_login_policies", privilege_type: "SELECT" },
+      { grantee: "prisma_app", table_name: "tenant_login_policies", privilege_type: "UPDATE" },
+    ]);
   });
 });

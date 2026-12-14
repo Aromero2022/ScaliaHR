@@ -31,6 +31,8 @@ export const RBP_CATALOG: readonly CatalogEntry[] = [
   { key: "admin.manage_company_settings", action: "view", module: "platform", category: "admin", requiresAdminCenter: true, sensitive: false },
   { key: "admin.manage_company_settings", action: "edit", module: "platform", category: "admin", requiresAdminCenter: true, sensitive: false },
   { key: "admin.manage_config", action: "edit", module: "platform", category: "admin", requiresAdminCenter: true, sensitive: false },
+  { key: "admin.manage_login_policy", action: "view", module: "platform", category: "admin", requiresAdminCenter: true, sensitive: false },
+  { key: "admin.manage_login_policy", action: "edit", module: "platform", category: "admin", requiresAdminCenter: true, sensitive: false },
   { key: "admin.manage_modules", action: "view", module: "platform", category: "admin", requiresAdminCenter: true, sensitive: false },
   { key: "admin.manage_modules", action: "edit", module: "platform", category: "admin", requiresAdminCenter: true, sensitive: false },
   { key: "admin.manage_notifications", action: "view", module: "platform", category: "admin", requiresAdminCenter: true, sensitive: false },

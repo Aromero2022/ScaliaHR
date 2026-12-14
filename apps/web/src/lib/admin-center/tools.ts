@@ -24,7 +24,6 @@ export type AdminModule = "platform" | "workflows" | "notifications";
 
 export const ADMIN_TOOL_IDS = [
   "rate-limits",
-  "system-configuration",
   "company-settings",
   "modules",
   "picklists",
@@ -34,6 +33,7 @@ export const ADMIN_TOOL_IDS = [
   "manage-groups",
   "user-permissions",
   "audit-log",
+  "login-policy",
   "arco",
   "workflows",
   "notification-defaults",
@@ -92,7 +92,6 @@ const CONFIG: AdminToolPermission = { key: "admin.manage_config", action: "edit"
 
 export const ADMIN_TOOLS: readonly AdminTool[] = [
   tool("rate-limits", "plataforma", "platform", "/admin-center/rate-limits", CONFIG),
-  tool("system-configuration", "plataforma", "platform", "/admin-center/system-configuration", CONFIG),
   // D68 (PR 6a): the tenant's time zone and language. View reads them; edit saves them.
   tool("company-settings", "plataforma", "platform", "/admin-center/company-settings", {
     key: "admin.manage_company_settings",
@@ -127,6 +126,13 @@ export const ADMIN_TOOLS: readonly AdminTool[] = [
     action: "view",
   }),
   tool("audit-log", "seguridad", "platform", "/admin-center/audit-log", { key: "admin.view_audit_logs", action: "view" }),
+  // D68 (PR 6b-3): the tenant's password rules and who must use MFA. View reads them; edit saves them and asks
+  // everyone to change their password.
+  tool("login-policy", "seguridad", "platform", "/admin-center/login-policy", {
+    key: "admin.manage_login_policy",
+    action: "view",
+    orEdit: true,
+  }),
   tool("arco", "proteccion-datos", "platform", "/admin-center/arco", { key: "arco.manage", action: "view" }),
   // D66 (PR 5f): admin.manage_config split. View reads the workflow configuration; edit writes it and reassigns a
   // stalled step. The notification defaults keep their level (edit) under their own key.

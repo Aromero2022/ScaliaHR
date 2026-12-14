@@ -14,7 +14,9 @@ describe("matchTools (D62)", () => {
 
   it("matches the name without accents or capitals", () => {
     expect(ids("LIMITES")).toEqual(["rate-limits"]);
-    expect(ids("configuracion del sistema")).toEqual(["system-configuration"]);
+    // D68 (PR 6b-3): «Configuración del sistema» is retired; nothing answers to its name.
+    expect(ids("configuracion del sistema")).toEqual([]);
+    expect(ids("CONTRASEÑA E INICIO")).toEqual(["login-policy"]);
     expect(ids("auditoría")).toContain("audit-log");
   });
 
@@ -27,6 +29,9 @@ describe("matchTools (D62)", () => {
     // D68 (PR 6a): the zone and the language live in «Configuración de la empresa», not in «Configuración del sistema».
     expect(ids("zona horaria")).toEqual(["company-settings"]);
     expect(ids("IDIOMA")).toEqual(["company-settings"]);
+    // D68 (PR 6b-3): the password rules and MFA live in «Contraseña e inicio de sesión».
+    expect(ids("politica de contrasenas")).toEqual(["login-policy"]);
+    expect(ids("mfa")).toEqual(["login-policy"]);
   });
 
   it("puts a name that starts with the search before one that only contains it, and both before a synonym", () => {

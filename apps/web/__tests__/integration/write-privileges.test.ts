@@ -118,7 +118,11 @@ const PRISMA_APP_WRITES = [
   // D68 (PR 6a, 20261222000200_d68_company_settings_contract.sql): value_json and updated_at only, of
   // platform.timezone and platform.locale only, with admin.manage_company_settings (edit) and AAL2.
   "system_configurations",
-  "talent_pool_entries", "tenant_modules", "tenant_rate_limits", "tenants", "user_settings",
+  "talent_pool_entries",
+  // D68 (PR 6b-3, 20261225000200_d68_login_policy_contract.sql): five columns (the password rules, mfa_required_for
+  // and updated_by), with admin.manage_login_policy (edit) and AAL2.
+  "tenant_login_policies",
+  "tenant_modules", "tenant_rate_limits", "tenants", "user_settings",
   "workflow_definitions", "workflow_step_participants", "workflow_steps",
 ];
 

@@ -37,7 +37,7 @@ let editorA: TestUser;
 let editorB: TestUser;
 /** admin.manage_company_settings (view) only, in tenant a. */
 let viewer: TestUser;
-/** admin.manage_config (edit), the old «Configuración del sistema», without the new key, in tenant a. */
+/** admin.manage_config (edit), the key of «Límites de solicitudes» and of the retired «Configuración del sistema», without the new key, in tenant a. */
 let configOnly: TestUser;
 
 const TZ = COMPANY_SETTING_KEYS.timeZone;
@@ -135,14 +135,14 @@ describe("system_configurations: schema and privileges (D68, PR 6a)", () => {
     expect(policies.map(({ policyname, cmd, permissive, roles }) => ({ policyname, cmd, permissive, roles }))).toEqual([
       { policyname: "no_hard_delete_authenticated", cmd: "DELETE", permissive: "RESTRICTIVE", roles: ["authenticated"] },
       { policyname: "system_configurations_company_update", cmd: "UPDATE", permissive: "PERMISSIVE", roles: ["prisma_app"] },
-      // One SELECT policy (D25): the key's two rows, and every key for the tenant admins of «Configuración del
-      // sistema» until 6b retires the page (D68, decision 6).
+      // One SELECT policy (D25): the key's two rows only. PR 6b-3 retired «Configuración del sistema» and, with
+      // it, the tenant admins' reading of every key (D68, decision 6).
       { policyname: "system_configurations_select", cmd: "SELECT", permissive: "PERMISSIVE", roles: ["public"] },
     ]);
     expect(policies[0].qual).toBe("false");
     const select = policies[2].qual;
     expect(select).toContain("requesting_tenant_id()");
-    expect(select).toContain("is_tenant_admin()");
+    expect(select).not.toContain("is_tenant_admin()");
     expect(select).toContain("'platform.timezone'::text, 'platform.locale'::text");
     expect(select).toContain("rbp_has_permission('admin.manage_company_settings'::text, 'view'::rbp_action)");
     expect(select).toContain("rbp_has_permission('admin.manage_company_settings'::text, 'edit'::rbp_action)");
@@ -311,21 +311,20 @@ describe("who reads and who writes the two rows (D68, PR 6a)", () => {
     expect(await stored(a.id, TZ)).toBe("America/Mexico_City");
   });
 
-  it("who reads which row: a tenant admin every key of its tenant, as before 6a; the key (view or edit) its tenant's two rows; nobody else any", async () => {
+  it("who reads which row: the key (view or edit) its tenant's two rows; nobody else any, a tenant admin without the key included (6b-3)", async () => {
     // Each of a's and b's rows the session sees, as "<a|b> <key>". Both tenants have the two keys and one more.
     const seen = (rows: { tenant_id: string; key: string }[]) =>
       rows.map((r) => `${r.tenant_id === a.id ? "a" : r.tenant_id === b.id ? "b" : r.tenant_id} ${r.key}`).sort();
-    const every = (t: "a" | "b") => [`${t} company.branding`, `${t} ${LOCALE}`, `${t} ${TZ}`];
     const two = (t: "a" | "b") => [`${t} ${LOCALE}`, `${t} ${TZ}`];
     const readers: [string, TestUser, TestTenant, string[]][] = [
-      // The reading before 6a (20261028080000): the tenant admins, every key of their tenant.
-      ["a's tenant admin", a.admin, a, every("a")],
-      ["b's tenant admin", b.admin, b, every("b")],
       // 6a's reading: the key, at view or edit, the two rows of its tenant and no other key.
       ["edit", editorA, a, two("a")],
       ["view", viewer, a, two("a")],
       ["b's edit", editorB, b, two("b")],
-      // Nobody else: «Configuración del sistema»'s key alone, a manager, an employee.
+      // Nobody else: a tenant admin without the key (every key of its tenant until 6b-3 retired «Configuración del
+      // sistema», D68 decision 6), that tool's key alone, a manager, an employee.
+      ["a's tenant admin without the key", a.admin, a, []],
+      ["b's tenant admin without the key", b.admin, b, []],
       ["admin.manage_config (edit) alone", configOnly, a, []],
       ["a manager", a.manager, a, []],
       ["an employee", a.employee, a, []],

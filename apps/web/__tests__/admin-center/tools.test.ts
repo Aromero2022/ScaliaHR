@@ -73,6 +73,16 @@ vi.mock("@/lib/tenant/company-settings-read", () => ({
 vi.mock("@/components/company-settings-form", () => ({
   CompanySettingsForm: ({ canEdit }: { canEdit: boolean }) => (canEdit ? "company-settings-edit" : "company-settings-read-only"),
 }));
+// D68 (PR 6b-3): «Contraseña e inicio de sesión» reads the tenant's policy as prisma_app.
+vi.mock("@/lib/auth/login-policy-admin", () => ({
+  loadLoginPolicy: vi.fn(async () => ({
+    settings: { minLength: 8, requireSymbol: false, maxAgeDays: null, mfaRequiredFor: "admins" },
+    error: null,
+  })),
+}));
+vi.mock("@/components/login-policy-form", () => ({
+  LoginPolicyForm: ({ canEdit }: { canEdit: boolean }) => (canEdit ? "login-policy-edit" : "login-policy-read-only"),
+}));
 // Any query resolves to one row: the guards must refuse before the data matters.
 const query: unknown = new Proxy(() => query, {
   get: (_t, prop) =>
@@ -96,7 +106,6 @@ const { usableAdminTools } = await import("@/lib/admin-center/access");
 const PROTECTED = path.resolve(__dirname, "../../src/app/(protected)");
 const PAGES: Record<string, () => Promise<{ default: unknown }>> = {
   "rate-limits": () => import("@/app/(protected)/admin-center/rate-limits/page"),
-  "system-configuration": () => import("@/app/(protected)/admin-center/system-configuration/page"),
   "company-settings": () => import("@/app/(protected)/admin-center/company-settings/page"),
   modules: () => import("@/app/(protected)/admin-center/modules/page"),
   picklists: () => import("@/app/(protected)/admin-center/picklists/page"),
@@ -106,6 +115,7 @@ const PAGES: Record<string, () => Promise<{ default: unknown }>> = {
   "manage-groups": () => import("@/app/(protected)/admin-center/manage-groups/page"),
   "user-permissions": () => import("@/app/(protected)/admin-center/user-permissions/page"),
   "audit-log": () => import("@/app/(protected)/admin-center/audit-log/page"),
+  "login-policy": () => import("@/app/(protected)/admin-center/login-policy/page"),
   arco: () => import("@/app/(protected)/admin-center/arco/page"),
   workflows: () => import("@/app/(protected)/admin-center/workflows/page"),
   "notification-defaults": () => import("@/app/(protected)/admin-center/notifications/page"),
@@ -327,6 +337,40 @@ describe("usableAdminTools (D62)", () => {
     state.perms = new Set([grantKey("admin_center.access", "view"), grantKey("admin.manage_config", "edit")]);
     expect((await usableAdminTools("user-1", "tenant-1")).map((tool) => tool.id)).not.toContain("company-settings");
     expect(await open("company-settings")).toMatch(/^blocked/);
+  });
+
+  it("D68 (PR 6b-3): opens «Contraseña e inicio de sesión» with admin.manage_login_policy at view or edit; view reads without a control that writes", async () => {
+    const { messages } = await import("@/lib/i18n/es-MX");
+    for (const action of ["view", "edit"] as const) {
+      state.perms = new Set([grantKey("admin_center.access", "view"), grantKey("admin.manage_login_policy", action)]);
+      expect((await usableAdminTools("user-1", "tenant-1")).map((tool) => tool.id)).toEqual(["login-policy"]);
+      const Page = (await PAGES["login-policy"]()).default as Guarded;
+      const html = renderToStaticMarkup((await Page({})) as React.ReactElement);
+      if (action === "view") {
+        expect(html).toContain(messages.loginPolicy.viewOnly);
+        expect(html).toContain("login-policy-read-only");
+        expect(html).not.toContain("login-policy-edit");
+      } else {
+        expect(html).not.toContain(messages.loginPolicy.viewOnly);
+        expect(html).toContain("login-policy-edit");
+      }
+    }
+    // Neither the Admin Center's other keys nor admin.manage_config open it.
+    state.perms = new Set([
+      grantKey("admin_center.access", "view"),
+      grantKey("admin.manage_config", "edit"),
+      grantKey("admin.manage_company_settings", "edit"),
+    ]);
+    expect((await usableAdminTools("user-1", "tenant-1")).map((tool) => tool.id)).not.toContain("login-policy");
+    expect(await open("login-policy")).toMatch(/^blocked/);
+  });
+
+  it("D68 (PR 6b-3): «Configuración del sistema» is retired: no tool, no page, and admin.manage_config opens «Límites de solicitudes» only", async () => {
+    expect(ADMIN_TOOL_IDS as readonly string[]).not.toContain("system-configuration");
+    expect(adminToolIdSchema.safeParse("system-configuration").success).toBe(false);
+    expect(existsSync(path.join(PROTECTED, "admin-center/system-configuration"))).toBe(false);
+    state.perms = new Set([grantKey("admin_center.access", "view"), grantKey("admin.manage_config", "edit")]);
+    expect((await usableAdminTools("user-1", "tenant-1")).map((tool) => tool.id)).toEqual(["rate-limits"]);
   });
 
   it("lists only ARCO for a person with only arco.manage", async () => {
