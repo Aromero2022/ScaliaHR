@@ -7,7 +7,9 @@ import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
 
 /**
  * D68 (Phase 11 PR 6b-3): two of its migrations run again against every tenant
- * of the local database, inside a transaction that is rolled back.
+ * of the local database, inside a transaction that is rolled back, and the
+ * proof of the third (20261225000200, whose contract login-policy-contract.test.ts
+ * pins) fails on what it must find.
  *
  * - 20261225000100: every live Owner and HR Administrator role gets
  *   admin.manage_login_policy (edit); no other role gets anything, a role
@@ -20,7 +22,7 @@ import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
  *   that managed the configuration without it. Whoever could open the raw
  *   list still reads, through RLS, every row of it that stays; company.branding
  *   keeps email_branding() as its reader and gets its screen in PR 7's Theme
- *   Manager (D68 item 2). The tenant admins' reading of every key through
+ *   Manager (D68 item 8). The tenant admins' reading of every key through
  *   is_tenant_admin() ends: the user's decision («su policy SELECT queda solo
  *   con la llave»).
  */
@@ -42,9 +44,11 @@ function from(sql: string, marker: string, file: string): string {
 }
 
 const KEY_FILE = "20261225000100_d68_login_policy_key.sql";
+const CONTRACT_FILE = "20261225000200_d68_login_policy_contract.sql";
 const RETIRE_FILE = "20261225000300_d68_retire_system_configuration.sql";
 const KEY = { backfill: backfillOf(read(KEY_FILE), KEY_FILE), proof: from(read(KEY_FILE), "-- ─── The proof", KEY_FILE) };
 const RETIRE = { all: read(RETIRE_FILE), proof: from(read(RETIRE_FILE), "-- ─── 5. The proof", RETIRE_FILE) };
+const CONTRACT_PROOF = from(read(CONTRACT_FILE), "-- ─── 3. The proof", CONTRACT_FILE);
 /** 6a's SELECT policy (20261222000200): the state 20261225000300 starts from. */
 const POLICY_6A = (() => {
   const file = "20261222000200_d68_company_settings_contract.sql";
@@ -104,7 +108,9 @@ async function readsAs(tx: pg.Client, user: TestUser): Promise<string[]> {
   ]);
   await tx.query("SET LOCAL ROLE authenticated");
   try {
-    const { rows } = await tx.query<{ key: string }>("SELECT key FROM public.system_configurations WHERE tenant_id = $1 ORDER BY key", [a.id]);
+    const { rows } = await tx.query<{ key: string }>("SELECT key FROM public.system_configurations WHERE tenant_id = $1 ORDER BY key", [
+      a.id,
+    ]);
     return rows.map((r) => r.key);
   } finally {
     await tx.query("RESET ROLE");
@@ -125,26 +131,60 @@ beforeAll(async () => {
   // The tenant admin role of the test world, named as the platform names it.
   await db.query("UPDATE public.permission_roles SET name = 'HR Administrator' WHERE id = $1", [a.adminRoleId]);
 
-  ownerRole = await world.createCustomRole(a.id, [["admin_center.access", "view"], ["admin.manage_config", "edit"]], "all");
+  ownerRole = await world.createCustomRole(
+    a.id,
+    [
+      ["admin_center.access", "view"],
+      ["admin.manage_config", "edit"],
+    ],
+    "all",
+  );
   await db.query("UPDATE public.permission_roles SET is_admin_role = true WHERE id = $1", [ownerRole.roleId]);
   owner = await world.addMember(a.id, "employee");
   await world.grantRoleTo(a.id, ownerRole, owner.userId);
 
-  configRole = await world.createCustomRole(a.id, [["admin_center.access", "view"], ["admin.manage_config", "edit"]], "self");
+  configRole = await world.createCustomRole(
+    a.id,
+    [
+      ["admin_center.access", "view"],
+      ["admin.manage_config", "edit"],
+    ],
+    "self",
+  );
   configUser = await world.addMember(a.id, "employee");
   await world.grantRoleTo(a.id, configRole, configUser.userId);
 
   configWithKeyRoleId = (
     await world.createCustomRole(
       a.id,
-      [["admin_center.access", "view"], ["admin.manage_config", "edit"], ["admin.manage_company_settings", "edit"]],
+      [
+        ["admin_center.access", "view"],
+        ["admin.manage_config", "edit"],
+        ["admin.manage_company_settings", "edit"],
+      ],
       "self",
     )
   ).roleId;
-  deletedRoleId = (await world.createCustomRole(a.id, [["admin_center.access", "view"], ["admin.manage_config", "edit"]], "self")).roleId;
+  deletedRoleId = (
+    await world.createCustomRole(
+      a.id,
+      [
+        ["admin_center.access", "view"],
+        ["admin.manage_config", "edit"],
+      ],
+      "self",
+    )
+  ).roleId;
   await db.query("UPDATE public.permission_roles SET deleted_at = now() WHERE id = $1", [deletedRoleId]);
 
-  const viewerRole = await world.createCustomRole(a.id, [["admin_center.access", "view"], ["admin.manage_company_settings", "view"]], "self");
+  const viewerRole = await world.createCustomRole(
+    a.id,
+    [
+      ["admin_center.access", "view"],
+      ["admin.manage_company_settings", "view"],
+    ],
+    "self",
+  );
   viewer = await world.addMember(a.id, "employee");
   await world.grantRoleTo(a.id, viewerRole, viewer.userId);
 
@@ -206,8 +246,41 @@ describe("20261225000100: the key and its backfill (D68, PR 6b-3)", () => {
   it("the proof fails when an HR Administrator misses the key", async () => {
     await inRolledBack(async (tx) => {
       await tx.query(KEY.backfill);
-      await tx.query("DELETE FROM public.role_permissions WHERE role_id = $1 AND permission_key = 'admin.manage_login_policy'", [a.adminRoleId]);
+      await tx.query("DELETE FROM public.role_permissions WHERE role_id = $1 AND permission_key = 'admin.manage_login_policy'", [
+        a.adminRoleId,
+      ]);
       expect(await failure(tx, KEY.proof)).toMatch(/^D68: roles without admin\.manage_login_policy \(edit\): .*HR Administrator/);
+    });
+  });
+
+  it("the proof fails when the catalog lacks a level of the key", async () => {
+    await inRolledBack(async (tx) => {
+      await tx.query("DELETE FROM public.role_permissions WHERE permission_key = 'admin.manage_login_policy' AND action = 'view'");
+      await tx.query("DELETE FROM public.rbp_permission_catalog WHERE key = 'admin.manage_login_policy' AND action = 'view'");
+      expect(await failure(tx, KEY.proof)).toBe("D68: admin.manage_login_policy in the catalog with edit, not view and edit");
+    });
+  });
+});
+
+describe("20261225000200: its proof (D68, PR 6b-3)", () => {
+  it("holds on the database as the migrations leave it", async () => {
+    await inRolledBack(async (tx) => {
+      expect(await failure(tx, CONTRACT_PROOF)).toBeNull();
+    });
+  });
+
+  it("fails when a count is missing, or prisma_app lacks its SELECT or the UPDATE of one of its five columns", async () => {
+    await inRolledBack(async (tx) => {
+      await tx.query("DROP FUNCTION public.login_policy_accounts_without_mfa()");
+      expect(await failure(tx, CONTRACT_PROOF)).toBe("D68: 1 functions named as the counts of the login policy, not 2");
+    });
+    await inRolledBack(async (tx) => {
+      await tx.query("REVOKE UPDATE (updated_by) ON public.tenant_login_policies FROM prisma_app");
+      expect(await failure(tx, CONTRACT_PROOF)).toBe("D68: prisma_app lacks on tenant_login_policies: UPDATE (updated_by)");
+    });
+    await inRolledBack(async (tx) => {
+      await tx.query("REVOKE SELECT ON public.tenant_login_policies FROM prisma_app");
+      expect(await failure(tx, CONTRACT_PROOF)).toBe("D68: prisma_app lacks on tenant_login_policies: SELECT");
     });
   });
 });
@@ -224,7 +297,11 @@ describe("20261225000300: «Configuración del sistema» retired (D68, PR 6b-3, 
       [configUser, "system-configuration"],
       [owner, "company-settings"],
     ] as const) {
-      await tx.query("INSERT INTO public.admin_tool_favorites (tenant_id, user_id, tool_id) VALUES ($1, $2, $3)", [a.id, user.userId, tool]);
+      await tx.query("INSERT INTO public.admin_tool_favorites (tenant_id, user_id, tool_id) VALUES ($1, $2, $3)", [
+        a.id,
+        user.userId,
+        tool,
+      ]);
     }
   }
 
@@ -246,7 +323,9 @@ describe("20261225000300: «Configuración del sistema» retired (D68, PR 6b-3, 
       expect(byUser(await favorites(tx))).toEqual(
         ["company-settings owner live", "system-configuration config deleted", "system-configuration owner deleted"].sort(),
       );
-      const { rows } = await tx.query<{ key: string }>("SELECT key FROM public.system_configurations WHERE tenant_id = $1 ORDER BY key", [a.id]);
+      const { rows } = await tx.query<{ key: string }>("SELECT key FROM public.system_configurations WHERE tenant_id = $1 ORDER BY key", [
+        a.id,
+      ]);
       expect(rows.map((r) => r.key)).toEqual(["company.branding", "platform.locale", "platform.timezone"]);
       const { rows: anywhere } = await tx.query("SELECT 1 FROM public.system_configurations WHERE key = ANY($1::text[])", [RETIRED_KEYS]);
       expect(anywhere).toEqual([]);
@@ -273,7 +352,13 @@ describe("20261225000300: «Configuración del sistema» retired (D68, PR 6b-3, 
       // Who opens which screen: the raw list asked admin.manage_config (edit) and showed what the policy let the
       // person read; «Configuración de la empresa» asks admin.manage_company_settings and shows the platform rows.
       const people: { who: string; user: TestUser; rawList: boolean; companyBefore: boolean; companyAfter: boolean }[] = [
-        { who: "an administrator role that managed the configuration", user: owner, rawList: true, companyBefore: false, companyAfter: true },
+        {
+          who: "an administrator role that managed the configuration",
+          user: owner,
+          rawList: true,
+          companyBefore: false,
+          companyAfter: true,
+        },
         { who: "a custom role that managed the configuration", user: configUser, rawList: true, companyBefore: false, companyAfter: true },
         { who: "the company settings key (view)", user: viewer, rawList: false, companyBefore: true, companyAfter: true },
         { who: "an employee", user: a.employee, rawList: false, companyBefore: false, companyAfter: false },
@@ -304,7 +389,10 @@ describe("20261225000300: «Configuración del sistema» retired (D68, PR 6b-3, 
       expect(lost).toEqual([[], [], [], [], []]);
       // «Configuración de la empresa» shows the platform rows to whoever has the key now, the raw list's readers included.
       for (const { who, companyAfter } of people) {
-        expect(platform.every((key) => now.get(who)!.includes(key)), who).toBe(companyAfter);
+        expect(
+          platform.every((key) => now.get(who)!.includes(key)),
+          who,
+        ).toBe(companyAfter);
       }
       // company.branding stays, read by email_branding() as its owner, for the tenant's emails.
       const { rows: branding } = await tx.query("SELECT primary_color FROM public.email_branding($1)", [a.id]);
@@ -315,7 +403,10 @@ describe("20261225000300: «Configuración del sistema» retired (D68, PR 6b-3, 
   it("the proof fails on a live favorite, a retired row, the admins' part of the policy, a SELECT policy without the rows that stay, or a role that managed the configuration without the key", async () => {
     await inRolledBack(async (tx) => {
       await tx.query(RETIRE.all);
-      await tx.query("INSERT INTO public.admin_tool_favorites (tenant_id, user_id, tool_id) VALUES ($1, $2, 'system-configuration')", [a.id, owner.userId]);
+      await tx.query("INSERT INTO public.admin_tool_favorites (tenant_id, user_id, tool_id) VALUES ($1, $2, 'system-configuration')", [
+        a.id,
+        owner.userId,
+      ]);
       expect(await failure(tx, RETIRE.proof)).toBe("D68: 1 live favorites of «Configuración del sistema»");
     });
     await inRolledBack(async (tx) => {
@@ -326,7 +417,9 @@ describe("20261225000300: «Configuración del sistema» retired (D68, PR 6b-3, 
     await inRolledBack(async (tx) => {
       await tx.query(RETIRE.all);
       await tx.query(POLICY_6A);
-      expect(await failure(tx, RETIRE.proof)).toMatch(/^D68: the tenant admins still read every key of system_configurations: system_configurations_select SELECT /);
+      expect(await failure(tx, RETIRE.proof)).toMatch(
+        /^D68: the tenant admins still read every key of system_configurations: system_configurations_select SELECT /,
+      );
     });
     await inRolledBack(async (tx) => {
       await tx.query(RETIRE.all);
@@ -337,17 +430,25 @@ describe("20261225000300: «Configuración del sistema» retired (D68, PR 6b-3, 
                   AND ((SELECT public.rbp_has_permission('admin.manage_company_settings', 'view'))
                        OR (SELECT public.rbp_has_permission('admin.manage_company_settings', 'edit'))))`,
       );
-      expect(await failure(tx, RETIRE.proof)).toMatch(/^D68: system_configurations_select does not ask admin\.manage_company_settings for the rows that stay: /);
+      expect(await failure(tx, RETIRE.proof)).toMatch(
+        /^D68: system_configurations_select does not ask admin\.manage_company_settings for the rows that stay: /,
+      );
     });
     await inRolledBack(async (tx) => {
       await tx.query(RETIRE.all);
       await tx.query("DROP POLICY system_configurations_select ON public.system_configurations");
-      expect(await failure(tx, RETIRE.proof)).toBe("D68: system_configurations_select does not ask admin.manage_company_settings for the rows that stay: no policy");
+      expect(await failure(tx, RETIRE.proof)).toBe(
+        "D68: system_configurations_select does not ask admin.manage_company_settings for the rows that stay: no policy",
+      );
     });
     await inRolledBack(async (tx) => {
       await tx.query(RETIRE.all);
-      await tx.query("DELETE FROM public.role_permissions WHERE role_id = $1 AND permission_key = 'admin.manage_company_settings'", [configRole.roleId]);
-      expect(await failure(tx, RETIRE.proof)).toMatch(/^D68: roles that managed the configuration and cannot read the rows that stay: .*Custom /);
+      await tx.query("DELETE FROM public.role_permissions WHERE role_id = $1 AND permission_key = 'admin.manage_company_settings'", [
+        configRole.roleId,
+      ]);
+      expect(await failure(tx, RETIRE.proof)).toMatch(
+        /^D68: roles that managed the configuration and cannot read the rows that stay: .*Custom /,
+      );
     });
   });
 });

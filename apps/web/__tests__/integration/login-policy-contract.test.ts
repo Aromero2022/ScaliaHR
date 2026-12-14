@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
+import { LOGIN_POLICY_MAX_AGE_DAYS, LOGIN_POLICY_MIN_LENGTH, UpdateLoginPolicy } from "@/lib/auth/login-policy-settings";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld, type TestTenant } from "./helpers/world";
 
@@ -10,7 +11,9 @@ import { TestWorld, type TestTenant } from "./helpers/world";
  * them: only the hook, as postgres; since 6b-3 prisma_app reads
  * tenant_login_policies and updates five of its columns, and nothing else
  * changed), no DELETE for anyone, the backfill, and session_account_tenant(),
- * the person's tenant through users.auth_uid.
+ * the person's tenant through users.auth_uid. Since 6b-3 also: the app's
+ * bounds (zod) are the CHECKs' own, prisma_app's UPDATE takes no updated_by
+ * but the caller's, and the two counts of the screen keep their contract.
  */
 
 /** D68 (PR 6b-3, 20261225000200): the columns of tenant_login_policies prisma_app may update. */
@@ -86,6 +89,64 @@ describe("tenant_login_policies: the CHECKs", () => {
     ["lockout_steps_minutes = '{1,2,3,4,60}'", null],
   ])("%s → %s", async (set, expected) => {
     expect(await update(set)).toBe(expected);
+  });
+});
+
+describe("tenant_login_policies: the app's bounds are the CHECKs' own (6b-3)", () => {
+  const VALID = { minLength: 8, requireSymbol: false, maxAgeDays: null, mfaRequiredFor: "admins" } as const;
+  const update = (set: string) => attempt(db, `UPDATE public.tenant_login_policies SET ${set} WHERE tenant_id = $1`, [tenant.id]);
+
+  it("takes and refuses the same minimum lengths and expiries as the database", async () => {
+    expect(LOGIN_POLICY_MIN_LENGTH).toEqual({ min: 8, max: 64 });
+    expect(LOGIN_POLICY_MAX_AGE_DAYS).toEqual({ min: 30, max: 365 });
+    for (const minLength of [7, 8, 64, 65]) {
+      const zod = UpdateLoginPolicy.safeParse({ ...VALID, minLength }).success;
+      expect(zod, `zod and the CHECK, password_min_length = ${minLength}`).toBe((await update(`password_min_length = ${minLength}`)) === null);
+    }
+    for (const maxAgeDays of [29, 30, 365, 366, null]) {
+      const zod = UpdateLoginPolicy.safeParse({ ...VALID, maxAgeDays }).success;
+      expect(zod, `zod and the CHECK, password_max_age_days = ${maxAgeDays}`).toBe(
+        (await update(`password_max_age_days = ${maxAgeDays ?? "NULL"}`)) === null,
+      );
+    }
+  });
+});
+
+describe("tenant_login_policies: prisma_app's UPDATE takes the caller as updated_by only (6b-3)", () => {
+  it("refuses another person's id in updated_by (WITH CHECK), and takes the caller's", async () => {
+    const own = await world.createTenant();
+    const editor = await world.addMember(own.id, "employee");
+    await world.grantRoleTo(
+      own.id,
+      await world.createCustomRole(own.id, [["admin_center.access", "view"], ["admin.manage_login_policy", "edit"]], "self"),
+      editor.userId,
+    );
+    // Its own prisma_app connection: once a transaction set the claims, the session keeps them as an empty string,
+    // which the shared connection's tests without claims would read.
+    const session = new pg.Client({ connectionString: prismaAppUrl });
+    await session.connect();
+    const as = async (updatedBy: string): Promise<string | number> => {
+      await session.query("BEGIN");
+      try {
+        const claims = JSON.stringify({ sub: editor.authId, tenant_id: own.id, role: "authenticated", aal: "aal2" });
+        await session.query("SELECT set_config('request.jwt.claims', $1, true)", [claims]);
+        const { rowCount } = await session.query(
+          "UPDATE public.tenant_login_policies SET password_min_length = 9, updated_by = $2 WHERE tenant_id = $1",
+          [own.id, updatedBy],
+        );
+        return rowCount ?? 0;
+      } catch (error) {
+        return (error as { code?: string }).code ?? "unknown";
+      } finally {
+        await session.query("ROLLBACK");
+      }
+    };
+    try {
+      expect(await as(own.admin.userId), "another person of the tenant").toBe("42501");
+      expect(await as(editor.userId), "the caller").toBe(1);
+    } finally {
+      await session.end();
+    }
   });
 });
 
@@ -237,7 +298,7 @@ describe("RLS and privileges", () => {
       [TABLES],
     );
     // 6b-3's two: the tenant's row with the key (view or edit); the UPDATE with the key (edit), AAL2 and the caller as
-    // updated_by. Their behavior is login-policy-admin.test.ts's; here, that they are the only ones.
+    // updated_by. Their behavior is login-policy-actions.test.ts's; here, that they are the only ones.
     const [select, update] = rows.splice(2, 2);
     expect(select).toMatchObject({ policyname: "tenant_login_policies_select", permissive: "PERMISSIVE", cmd: "SELECT", roles: ["prisma_app"], with_check: null });
     expect(select.qual).toContain("rbp_has_permission('admin.manage_login_policy'::text, 'view'::rbp_action)");
@@ -387,6 +448,29 @@ describe("session_account_tenant(): the person's tenant through users.auth_uid",
       "SELECT prosecdef AS definer, proconfig AS config FROM pg_proc WHERE oid = 'public.session_account_tenant()'::regprocedure",
     );
     expect(fn).toEqual([{ definer: true, config: ['search_path=""'] }]);
+  });
+
+  it("keeps the two counts of the screen (6b-3) SECURITY DEFINER, owned by postgres, STABLE, with an empty search_path and run by prisma_app only", async () => {
+    const counts = ["public.login_policy_accounts_without_mfa()", "public.login_policy_password_change_reach()"];
+    const { rows } = await db.query(
+      `SELECT p.oid::regprocedure::text AS fn, p.prosecdef AS definer, pg_get_userbyid(p.proowner) AS owner, p.provolatile AS volatility,
+              p.prorettype::regtype::text AS returns, p.proconfig AS config,
+              ARRAY(SELECT r FROM unnest(ARRAY['anon','authenticated','service_role','prisma_app','worker_app','email_enqueuer','supabase_auth_admin']) r
+                     WHERE has_function_privilege(r, p.oid, 'EXECUTE') ORDER BY 1) AS executors
+         FROM pg_proc p WHERE p.oid::regprocedure::text = ANY($1) ORDER BY 1`,
+      [counts.map((c) => c.replace("public.", ""))],
+    );
+    expect(rows).toEqual(
+      counts.map((c) => ({
+        fn: c.replace("public.", ""),
+        definer: true,
+        owner: "postgres",
+        volatility: "s",
+        returns: "integer",
+        config: ['search_path=""'],
+        executors: ["prisma_app"],
+      })),
+    );
   });
 
   it("lets prisma_app alone run the lockout steps check, as its UPDATE of the row needs", async () => {

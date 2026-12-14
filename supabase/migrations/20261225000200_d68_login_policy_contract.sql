@@ -1,7 +1,8 @@
 -- D68 (Phase 11 PR 6b-3, items 4 and 5, decisions 6, 11 and 17): the
 -- administrator's side of tenant_login_policies. 6b-1 left the table readable
--- by no app role (the hook reads it as its owner, postgres); this file opens
--- it to prisma_app only, for «Contraseña e inicio de sesión»:
+-- by service_role only among the API and app roles (the hook reads it as its
+-- owner, postgres); this file opens it to prisma_app only, for «Contraseña e
+-- inicio de sesión»:
 --
 -- 1. prisma_app reads the tenant's row with admin.manage_login_policy (view or
 --    edit), and updates five columns only, with the key (edit) and AAL2: the
@@ -33,8 +34,9 @@
 --      next token.
 --
 -- 3. The proof at the end fails the migration if RLS is off, another policy is
---    left, a role holds a privilege it should not, account_security_states
---    gained a grant, or the functions or the hook's grants differ.
+--    left, a role holds a privilege it should not or prisma_app lacks one of
+--    its own, account_security_states gained a grant, or the functions or the
+--    hook's grants differ.
 --
 -- The key the policies ask for was seeded by 20261225000100, before this file.
 
@@ -165,6 +167,7 @@ DECLARE
   v_privileges text;
   v_states text;
   v_functions text;
+  v_count integer;
   v_hook text;
 BEGIN
   IF NOT EXISTS (
@@ -211,6 +214,21 @@ BEGIN
     RAISE EXCEPTION 'D68: privileges on tenant_login_policies that no app role may hold: %', v_privileges;
   END IF;
 
+  -- And prisma_app holds its own: the row's SELECT and the UPDATE of each of the five columns.
+  SELECT string_agg(g.priv, ', ')
+  INTO v_privileges
+  FROM (
+    SELECT 'SELECT' AS priv WHERE NOT has_table_privilege('prisma_app', 'public.tenant_login_policies', 'SELECT')
+    UNION ALL
+    SELECT 'UPDATE (' || c.col || ')'
+    FROM (VALUES ('password_min_length'), ('password_require_symbol'), ('password_max_age_days'),
+                 ('mfa_required_for'), ('updated_by')) AS c (col)
+    WHERE NOT has_column_privilege('prisma_app', 'public.tenant_login_policies', c.col, 'UPDATE')
+  ) AS g;
+  IF v_privileges IS NOT NULL THEN
+    RAISE EXCEPTION 'D68: prisma_app lacks on tenant_login_policies: %', v_privileges;
+  END IF;
+
   -- account_security_states is still reached only through its functions (6b-1, 6b-2).
   SELECT string_agg(r.role || ' ' || p.priv, ', ')
   INTO v_states
@@ -222,7 +240,16 @@ BEGIN
     RAISE EXCEPTION 'D68: account_security_states gained a grant: %', v_states;
   END IF;
 
-  -- Both counts: SECURITY DEFINER, owned by postgres, empty search_path, executed by prisma_app only.
+  -- Both counts exist, once each: SECURITY DEFINER, owned by postgres, empty search_path, executed by prisma_app only.
+  SELECT count(*)::integer
+  INTO v_count
+  FROM pg_catalog.pg_proc p
+  WHERE p.pronamespace = 'public'::regnamespace
+    AND p.proname IN ('login_policy_password_change_reach', 'login_policy_accounts_without_mfa');
+  IF v_count <> 2 THEN
+    RAISE EXCEPTION 'D68: % functions named as the counts of the login policy, not 2', v_count;
+  END IF;
+
   SELECT string_agg(f.proname || ': ' || f.problem, '; ')
   INTO v_functions
   FROM (

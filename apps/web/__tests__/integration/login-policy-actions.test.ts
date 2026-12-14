@@ -401,6 +401,34 @@ describe("«Pedir a todos cambiar de contraseña» and its count (D68, PR 6b-3, 
     }
   });
 
+  it("leaves out of both counts an account that is deleted, anonymized, inactive or terminated", async () => {
+    /** Both counts as editorA's session calls them, after `setup`, in a transaction that is rolled back. */
+    const counts = async (setup?: string): Promise<{ reach: number; without: number }> => {
+      await db.query("BEGIN");
+      try {
+        if (setup) await db.query(setup, [a.employee.userId]);
+        const claims = JSON.stringify({ sub: editorA.authId, tenant_id: a.id, role: "authenticated", aal: "aal2" });
+        await db.query("SELECT set_config('request.jwt.claims', $1, true)", [claims]);
+        const { rows } = await db.query<{ reach: number; without: number }>(
+          "SELECT public.login_policy_password_change_reach() AS reach, public.login_policy_accounts_without_mfa() AS without",
+        );
+        return rows[0]!;
+      } finally {
+        await db.query("ROLLBACK");
+      }
+    };
+    // a: the world's admin (a factor), the manager, the employee, the viewer and the caller (none of them).
+    expect(await counts()).toEqual({ reach: 4, without: 4 });
+    for (const setup of [
+      "UPDATE public.users SET deleted_at = now() WHERE id = $1",
+      "UPDATE public.users SET is_anonymized = true WHERE id = $1",
+      "UPDATE public.users SET status = 'INACTIVE' WHERE id = $1",
+      "UPDATE public.users SET status = 'TERMINATED' WHERE id = $1",
+    ]) {
+      expect(await counts(setup), setup).toEqual({ reach: 3, without: 3 });
+    }
+  });
+
   it("counts and marks nothing for a suspended tenant (read live)", async () => {
     await db.query("UPDATE public.tenants SET suspended_at = now() WHERE id = $1", [a.id]);
     try {

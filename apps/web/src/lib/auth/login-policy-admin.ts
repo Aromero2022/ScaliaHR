@@ -19,6 +19,8 @@ import { auditContext, sqlState, type Tx } from "@/lib/rbp/session-write";
 import { asSession, type SessionScope } from "@/lib/workflows/engine";
 import {
   LOGIN_POLICY_COLUMNS,
+  LOGIN_POLICY_MAX_AGE_DAYS,
+  LOGIN_POLICY_MIN_LENGTH,
   MFA_REQUIRED_FOR,
   type LoginPolicyCount,
   type LoginPolicySettings,
@@ -54,9 +56,9 @@ async function loginPolicyError(event: string, error: unknown, fallback: string)
 // tenant_login_policies' CHECKs keep these bounds; anything else is a bug, never a guess.
 const PolicyRow = z
   .object({
-    password_min_length: z.number().int().min(8).max(64),
+    password_min_length: z.number().int().min(LOGIN_POLICY_MIN_LENGTH.min).max(LOGIN_POLICY_MIN_LENGTH.max),
     password_require_symbol: z.boolean(),
-    password_max_age_days: z.number().int().min(30).max(365).nullable(),
+    password_max_age_days: z.number().int().min(LOGIN_POLICY_MAX_AGE_DAYS.min).max(LOGIN_POLICY_MAX_AGE_DAYS.max).nullable(),
     mfa_required_for: z.enum(MFA_REQUIRED_FOR),
   })
   .strict();
@@ -154,9 +156,10 @@ export async function updateLoginPolicy(
 
 /**
  * «Pedir a todos cambiar de contraseña»: request_password_change_all() marks
- * every active account of the tenant but the caller's, and
- * PASSWORD_CHANGE_REQUESTED_ALL records how many it marked, in the same
- * transaction. Each marked person changes the password at the next token.
+ * every active account of the tenant but the caller's and those whose change
+ * is already pending (their reason stays), and PASSWORD_CHANGE_REQUESTED_ALL
+ * records how many it marked, in the same transaction. Each marked person
+ * changes the password at the next token.
  */
 export async function requestPasswordChangeAll(scope: LoginPolicyScope): Promise<LoginPolicyResult<{ marked: number }>> {
   try {

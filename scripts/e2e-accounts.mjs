@@ -586,7 +586,8 @@ async function cleanupCompanySettings(db) {
  *
  * D68 (PR 6b-3): «Contraseña e inicio de sesión» also changes the symbol, the expiry and MFA for everyone, and asks
  * everyone of the demo tenant to change their password; all four settings go back to the backfill's defaults, and
- * a request it left on an account outside the e2e's is withdrawn (seed.sql asks none).
+ * every pending change of the demo tenant with the reason «requested» (the only one that request writes) is
+ * withdrawn, on any account: seed.sql asks none.
  */
 const E2E_PASSWORD_MIN_LENGTH = 8;
 

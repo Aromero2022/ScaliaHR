@@ -34,14 +34,23 @@ WHERE pr.deleted_at IS NULL
 -- backfill:end
 
 -- ─── The proof ───────────────────────────────────────────────────────────────
--- Every live Owner and HR Administrator role holds admin.manage_login_policy
--- (edit); and safeguard 4 holds for every role.
+-- The key is in the catalog with view and edit; every live Owner and HR
+-- Administrator role holds it (edit); and safeguard 4 holds for every role.
 
 DO $$
 DECLARE
+  v_levels text;
   v_missing text;
   v_bad text;
 BEGIN
+  SELECT string_agg(c.action::text, ', ' ORDER BY c.action::text)
+  INTO v_levels
+  FROM public.rbp_permission_catalog c
+  WHERE c.key = 'admin.manage_login_policy';
+  IF v_levels IS DISTINCT FROM 'edit, view' THEN
+    RAISE EXCEPTION 'D68: admin.manage_login_policy in the catalog with %, not view and edit', coalesce(v_levels, 'no level');
+  END IF;
+
   SELECT string_agg(pr.tenant_id::text || ' ' || pr.name, '; ')
   INTO v_missing
   FROM public.permission_roles pr

@@ -11,8 +11,9 @@ import { limitRead } from "@/lib/rate-limit";
 import { requireAuth } from "@/lib/supabase/claims";
 
 // D68 (Phase 11 PR 6b-3): «Contraseña e inicio de sesión», the tenant's
-// password rules and who must use MFA. The Admin Center's layout already asks
-// for AAL2 and admin_center.access; this page is its own guard (D41):
+// password rules and who must use MFA. The middleware already asks for AAL2
+// on every Admin Center path (mfa-policy.ts, AAL2_PATHS) and the Admin
+// Center's layout for admin_center.access; this page is its own guard (D41):
 // admin.manage_login_policy at view reads it, edit saves it and asks everyone
 // to change their password. The row is read as prisma_app with the session's
 // claims (the SELECT policy asks the key too). Every read spends a read token

@@ -178,7 +178,8 @@ describe("MFA for everyone (D68, PR 6b-3, item 5, decision 11)", () => {
     expect(renewed.error).toBeNull();
     expect(claimsOf(renewed.data.session!.access_token)).toMatchObject({ tenant_id: "", mfa_all: true, aal: "aal1" });
     const refused = await world.clientFor(renewed.data.session!.access_token).from("users").select("id").eq("id", member.userId);
-    expect(refused.data ?? []).toEqual([]);
+    // Read, not refused: the token is valid, and without its tenant RLS lets it read nothing.
+    expect(refused).toMatchObject({ error: null, data: [] });
 
     // Turned off again, the next token carries the tenant at AAL1 as before.
     await save({ mfaRequiredFor: "admins", minLength: 9 });
