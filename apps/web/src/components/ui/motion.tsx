@@ -22,6 +22,38 @@ export function useMotionOn(): boolean {
   return useContext(MotionOnContext);
 }
 
+/** The longest wait for the page's streamed content before the animation features load anyway. */
+export const STREAMED_CONTENT_WAIT_MS = 3000;
+
+/**
+ * Resolves once no Suspense boundary of the server's HTML waits to be revealed:
+ * React streams each boundary's content after its fallback and reveals it from
+ * a queue (one frame, or up to 300 ms after the last reveal), marking the place
+ * with a `<template id="B:…">` until then. A context that changes while a
+ * boundary still waits makes React render that boundary on the client and
+ * throw the server's HTML away; the server's copy stays hidden in the document
+ * until the queue reaches it (two copies of the page at once, one hidden).
+ * After `maxMs` it resolves anyway, by a timer, so a background tab (where
+ * frames do not run) is not held either; a boundary revealed later than that
+ * can still be shown twice.
+ */
+export function streamedContentRevealed(maxMs = STREAMED_CONTENT_WAIT_MS): Promise<void> {
+  return new Promise((resolve) => {
+    let frame = 0;
+    const done = () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(done, maxMs);
+    const check = () => {
+      if (document.querySelector('template[id^="B:"]') === null) done();
+      else frame = requestAnimationFrame(check);
+    };
+    check();
+  });
+}
+
 /** Motion for the protected pages: one provider, under the protected layout only. */
 export function MotionProvider({ children }: { children: ReactNode }) {
   const reduce = useReducedMotion();
@@ -34,8 +66,14 @@ export function MotionProvider({ children }: { children: ReactNode }) {
   // after the one here, so they are in place before React renders with
   // `loaded`. If the chunk fails, `loaded` stays false; LazyMotion's chain,
   // which has no catch, reports the rejection in the console.
+  // Loading them changes this provider's contexts (LazyMotion's and `loaded`),
+  // so they wait for the page's streamed content to be revealed first
+  // (streamedContentRevealed): a change that reaches a boundary still waiting
+  // renders the page twice (D51, amended in Phase 11; main's e2e at c549c2d).
   const loadFeatures = () => {
-    const features = import("./motion-features").then((mod) => mod.default);
+    const features = streamedContentRevealed()
+      .then(() => import("./motion-features"))
+      .then((mod) => mod.default);
     features.then(
       () => setLoaded(true),
       () => undefined,
