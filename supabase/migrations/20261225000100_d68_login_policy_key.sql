@@ -8,13 +8,14 @@
 -- (requires_admin_center).
 --
 -- D68 seeds it with edit for the roles named Owner and HR Administrator, here
--- for the existing tenants and in create-tenant.ts and seed.sql for new ones,
--- before any policy asks for it (20261225000200 comes after this file). Unlike
--- 6a's key, it does not follow admin.manage_config: no screen showed or edited
--- the password rules before (the rows «Configuración del sistema» listed were
--- read by nothing), and edit can mark every account of the tenant. The proof at
--- the end fails the migration if a role misses the key, or if a role would hold
--- it without the Admin Center (safeguard 4).
+-- for the existing tenants, in create-tenant.ts for new ones and in seed.sql
+-- for the demo tenant, before any policy asks for it (20261225000200 comes
+-- after this file). Unlike 6a's key, it does not follow admin.manage_config:
+-- no screen showed or edited the password rules before (the rows
+-- «Configuración del sistema» listed were read by nothing), and edit can mark
+-- every account of the tenant. The proof at the end fails the migration if a
+-- role misses the key, or if a role would hold it without the Admin Center
+-- (safeguard 4).
 
 INSERT INTO public.rbp_permission_catalog (key, action, module, category, requires_admin_center, sensitive) VALUES
   ('admin.manage_login_policy', 'view', 'platform', 'admin', true, false),

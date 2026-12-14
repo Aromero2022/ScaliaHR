@@ -28,7 +28,9 @@ import { fullReload } from "@/lib/navigation/full-reload";
 // stored; one that changed nothing is said in place. A count that answers
 // after its confirmation was closed is dropped. The focus never falls to the
 // page: an invalid save goes to the first wrong field, a refused one back to
-// the button that tried it.
+// the button that tried it, which names the refusal (aria-describedby). What a
+// save from the MFA confirmation says is shown once it has closed, never to the
+// page its modal keeps inert.
 const t = messages.loginPolicy;
 
 const CARD = "space-y-5 rounded-xl border border-line bg-surface p-6";
@@ -91,6 +93,9 @@ type Count = { state: "loading" } | { state: "ready"; count: number } | { state:
 /** How a save ended: the page reloads with its notice, nothing changed (said in place), or refused. */
 type SaveOutcome = "reloading" | "unchanged" | "failed";
 
+/** What the form says under «Guardar cambios»: a refusal, or that nothing changed. */
+type Status = { error?: string; message?: string };
+
 function EditForm({ settings }: { settings: LoginPolicySettings }) {
   const mfaName = useId();
   const [minLength, setMinLength] = useState(String(settings.minLength));
@@ -103,7 +108,10 @@ function EditForm({ settings }: { settings: LoginPolicySettings }) {
     maxAgeDays?: string;
   }>({});
   const [saving, setSaving] = useState(false);
-  const [status, setStatus] = useState<{ error?: string; message?: string }>({});
+  const [status, setStatus] = useState<Status>({});
+  // What a save from the MFA confirmation said, held until the confirmation has closed: while it is open the
+  // rest of the page is inert, and a message put there then might never be read out.
+  const [afterClose, setAfterClose] = useState<Status | null>(null);
   // The MFA confirmation: open with its count while it is read, null when closed.
   const [mfaCount, setMfaCount] = useState<Count | null>(null);
   // Which read of the MFA count is current: closing the confirmation moves it on, so a late answer is dropped.
@@ -120,6 +128,13 @@ function EditForm({ settings }: { settings: LoginPolicySettings }) {
   useEffect(() => {
     if (status.error && !saving && mfaCount === null) saveRef.current?.focus();
   }, [status.error, saving, mfaCount]);
+  // The confirmation has closed (the Dialog's own effect ran first): now its save's message goes in.
+  useEffect(() => {
+    if (afterClose && mfaCount === null) {
+      setStatus(afterClose);
+      setAfterClose(null);
+    }
+  }, [afterClose, mfaCount]);
 
   function closeMfa() {
     mfaRead.current += 1;
@@ -153,7 +168,8 @@ function EditForm({ settings }: { settings: LoginPolicySettings }) {
     };
   }
 
-  async function save(values: LoginPolicySettings): Promise<SaveOutcome> {
+  /** Saves, and hands what to say under the button to `say`: at once from the form, after closing from the confirmation. */
+  async function save(values: LoginPolicySettings, say: (status: Status) => void): Promise<SaveOutcome> {
     setSaving(true);
     setStatus({});
     const result = await updateLoginPolicyAction(values).catch(() => ({
@@ -161,7 +177,7 @@ function EditForm({ settings }: { settings: LoginPolicySettings }) {
       error: t.errors.saveError,
     }));
     if (!result.success) {
-      setStatus({ error: result.error });
+      say({ error: result.error });
       setSaving(false);
       return "failed";
     }
@@ -169,7 +185,7 @@ function EditForm({ settings }: { settings: LoginPolicySettings }) {
       fullReload(result.data.message);
       return "reloading";
     }
-    setStatus({ message: result.data.message });
+    say({ message: result.data.message });
     setSaving(false);
     return "unchanged";
   }
@@ -192,13 +208,13 @@ function EditForm({ settings }: { settings: LoginPolicySettings }) {
       setMfaCount(read.success ? { state: "ready", count: read.data.count } : { state: "error", error: read.error });
       return;
     }
-    await save(values);
+    await save(values, setStatus);
   }
 
   async function confirmMfa() {
     const values = input();
     // Only a save that reloads the page keeps the confirmation open; otherwise the form says what happened.
-    if (!values || (await save(values)) !== "reloading") closeMfa();
+    if (!values || (await save(values, setAfterClose)) !== "reloading") closeMfa();
   }
 
   return (
@@ -299,14 +315,19 @@ function EditForm({ settings }: { settings: LoginPolicySettings }) {
         </section>
 
         <div className="space-y-2">
-          <Button ref={saveRef} type="submit" loading={saving && mfaCount === null}>
+          <Button
+            ref={saveRef}
+            type="submit"
+            loading={saving && mfaCount === null}
+            aria-describedby={status.error ? `${mfaName}-error` : status.message ? `${mfaName}-status` : undefined}
+          >
             {t.save}
           </Button>
-          <p role="status" className="text-sm text-success-fg">
+          <p id={`${mfaName}-status`} role="status" className="text-sm text-success-fg">
             {status.message ?? ""}
           </p>
           {status.error && (
-            <p role="alert" className="text-sm text-danger-fg">
+            <p id={`${mfaName}-error`} role="alert" className="text-sm text-danger-fg">
               {status.error}
             </p>
           )}
@@ -344,6 +365,7 @@ function EditForm({ settings }: { settings: LoginPolicySettings }) {
 
 function RequestAll() {
   const headingId = useId();
+  const errorId = useId();
   const [reach, setReach] = useState<Count | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -413,7 +435,7 @@ function RequestAll() {
               </p>
             )}
             {error && (
-              <p role="alert" className="text-sm text-danger-fg">
+              <p id={errorId} role="alert" className="text-sm text-danger-fg">
                 {error}
               </p>
             )}
@@ -422,6 +444,7 @@ function RequestAll() {
                 ref={confirmRef}
                 className="flex-1"
                 onClick={confirm}
+                aria-describedby={error ? errorId : undefined}
                 loading={sending}
                 disabled={reach.state !== "ready" || reach.count === 0}
               >

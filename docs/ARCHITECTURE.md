@@ -16723,11 +16723,12 @@ Edit goes to every live Owner and HR Administrator role, here and in
 edit can mark every account of the tenant. The migration ends with its
 proof: it fails if an Owner or HR Administrator role misses the key, or
 if safeguard 4 breaks. Decision 17 holds for it as for every
-administrator key: `rbp-admin-claim.test.ts` walks the catalog, so an
-AAL1 token of a role that holds only this key gets no `tenant_id`.
+administrator key: `rbp-admin-claim.test.ts` walks the catalog, so every
+administrator key, this one included, turns `rbp_admin` on, and the hook
+then withholds `tenant_id` from an AAL1 token.
 
 **The contract** (`20261225000200`). 6b-1 left `tenant_login_policies`
-readable by no app role. Now `prisma_app` (and only it) gets:
+readable by no app role but `service_role`. Now `prisma_app` (and only it) gets:
 
 - SELECT with the key (view or edit) in the session's tenant;
 - UPDATE of five columns with the key (edit) and AAL2:

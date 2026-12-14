@@ -253,11 +253,12 @@ test.describe.serial("Contraseña e inicio de sesión (D68, PR 6b-3)", () => {
       await expect(main(page)).toContainText("Una llamada directa a la API de autenticación solo exige el mínimo de la plataforma.");
       await axeBothThemes(page, "contraseña e inicio de sesión");
 
-      // Out of bounds is said in place, and nothing is written.
+      // Out of bounds is said in place, the focus goes to that field, and nothing is written.
       const since = await dbNow();
       await minLength(page).fill("7");
       await press(page, saveButton(page));
       await expect(main(page).getByText("El largo mínimo debe ser un número entero de 8 a 64.")).toBeVisible();
+      await expect(minLength(page)).toBeFocused();
       await expectNoWcagViolations(page, "contraseña e inicio de sesión con un error (light)");
 
       await minLength(page).fill("12");

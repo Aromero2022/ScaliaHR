@@ -12,8 +12,10 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
  * contraseña» asks first with the count it reaches, and cannot confirm at 0.
  * View shows the values without a control. Both say what a direct call to
  * Auth asks (D68's limit). The focus never falls to the page: an invalid save
- * goes to the first wrong field, a refused one back to its button; a count
- * that answers after its confirmation closed is dropped.
+ * goes to the first wrong field, a refused one back to its button, which names
+ * the refusal; a count that answers after its confirmation closed is dropped.
+ * What a save from the MFA confirmation says goes in only once it has closed,
+ * never into the page its modal keeps inert.
  */
 
 const update = vi.fn();
@@ -72,6 +74,13 @@ async function save() {
 }
 const statusText = () => container.querySelector("form [role='status']")!.textContent;
 const alertText = () => container.querySelector("form [role='alert']")?.textContent ?? null;
+/** The text a button's aria-describedby points at, or null without one. */
+const describedBy = (b: HTMLElement) => {
+  const id = b.getAttribute("aria-describedby");
+  return id === null ? null : (document.getElementById(id)?.textContent ?? "");
+};
+// What the form said under its button each time a confirmation closed: the page is inert until then.
+let saidAtClose: string[] = [];
 
 beforeAll(() => {
   const proto = HTMLDialogElement.prototype as HTMLDialogElement & { showModal: () => void; close: () => void };
@@ -80,6 +89,7 @@ beforeAll(() => {
   };
   proto.close = function (this: HTMLDialogElement) {
     if (!this.hasAttribute("open")) return;
+    saidAtClose.push((alertText() ?? "") + (statusText() ?? ""));
     this.removeAttribute("open");
     setTimeout(() => this.dispatchEvent(new Event("close")), 0);
   };
@@ -87,6 +97,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   for (const mock of [update, requestAll, readCount, fullReload]) mock.mockReset();
+  saidAtClose = [];
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -122,8 +133,10 @@ describe("«Contraseña e inicio de sesión»: saving the rules (D68, PR 6b-3)",
   it("says in place that nothing changed, and a refusal, without reloading; a refusal gives the focus back to the save", async () => {
     update.mockResolvedValue({ success: true, data: { changed: false, message: t.unchanged } });
     await show();
+    expect(button(t.save, container)!.hasAttribute("aria-describedby"), "nothing said yet").toBe(false);
     await save();
     expect(statusText()).toBe(t.unchanged);
+    expect(describedBy(button(t.save, container)!)).toBe(t.unchanged);
     expect(fullReload).not.toHaveBeenCalled();
     await click(choice(t.password.requireSymbol));
     expect(statusText(), "a change clears the last save's message").toBe("");
@@ -131,6 +144,7 @@ describe("«Contraseña e inicio de sesión»: saving the rules (D68, PR 6b-3)",
     await save();
     expect(alertText()).toBe(t.errors.needsMfa);
     expect(document.activeElement).toBe(button(t.save, container));
+    expect(describedBy(button(t.save, container)!), "the focused button names the refusal").toBe(t.errors.needsMfa);
     expect(fullReload).not.toHaveBeenCalled();
     await type(field(t.password.minLength), "10");
     expect(alertText(), "a change clears the refusal").toBeNull();
@@ -215,6 +229,9 @@ describe("MFA for everyone: the confirmation (D68, PR 6b-3, decision 11)", () =>
     await click(button(t.mfa.confirm, openDialog()!)!);
     expect(openDialog()).toBeNull();
     expect(alertText()).toBe(t.errors.noPermission);
+    expect(saidAtClose.filter(Boolean), "the refusal goes in only after the confirmation closed").toEqual([]);
+    expect(document.activeElement).toBe(button(t.save, container));
+    expect(describedBy(button(t.save, container)!)).toBe(t.errors.noPermission);
     expect(fullReload).not.toHaveBeenCalled();
   });
 
@@ -241,6 +258,8 @@ describe("MFA for everyone: the confirmation (D68, PR 6b-3, decision 11)", () =>
     await click(button(t.mfa.confirm, openDialog()!)!);
     expect(openDialog()).toBeNull();
     expect(statusText()).toBe(t.unchanged);
+    expect(saidAtClose, "the message goes in only after the confirmation closed").toEqual([""]);
+    expect(describedBy(button(t.save, container)!)).toBe(t.unchanged);
     expect(fullReload).not.toHaveBeenCalled();
   });
 
@@ -288,6 +307,7 @@ describe("«Pedir a todos cambiar de contraseña» (D68, PR 6b-3, item 4)", () =
     await click(button(t.requestAll.confirm, openDialog()!)!);
     expect(openDialog()!.querySelector("[role='alert']")!.textContent).toBe(t.errors.requestError);
     expect(document.activeElement, "the focus goes back to the confirm, enabled again").toBe(button(t.requestAll.confirm, openDialog()!));
+    expect(describedBy(button(t.requestAll.confirm, openDialog()!)!), "and it names the refusal").toBe(t.errors.requestError);
     expect(fullReload).not.toHaveBeenCalled();
     expect(requestAll).toHaveBeenCalledTimes(1);
   });
