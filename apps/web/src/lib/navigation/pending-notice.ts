@@ -1,15 +1,18 @@
 import { z } from "zod/mini";
-import { PENDING_NOTICE_KEY } from "./full-reload";
+import { NOTICE_MAX_LENGTH, PENDING_NOTICE_KEY } from "./full-reload";
 
 // D70 (Phase 11): the check of a pending notice read back from storage. A module of its own, loaded by ReloadNotice
 // only when a notice waits (hasPendingNotice), so the pages that write one (the login form included) and the
-// protected pages with none to say carry no zod. zod/mini, as D69's next path.
+// protected pages with none to say carry no zod. zod/mini, as safeNextPath (D69).
 
 /** What a saved change leaves for the page it goes to (D70). */
 const pendingNotice = z.strictObject({
   /** What the toast says: a short sentence, never personal data. */
-  text: z.string().check(z.minLength(1), z.maxLength(500)),
-  /** The destination's pathname (no query, no hash): only that page says it. */
+  text: z.string().check(z.minLength(1), z.maxLength(NOTICE_MAX_LENGTH)),
+  /**
+   * The destination's pathname, as the writer takes it (URL.pathname: no query, no hash). Checked here only to start
+   * with "/": it is said only where it equals this page's pathname.
+   */
   path: z.string().check(z.startsWith("/")),
   /** The leaving document's performance.timeOrigin (finite), compared only for equality: that document never says it. */
   from: z.number(),

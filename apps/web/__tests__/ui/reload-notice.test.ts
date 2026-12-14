@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ReloadNotice } from "@/components/navigation/reload-notice";
 import { ToastProvider } from "@/components/ui/toast";
-import { PENDING_NOTICE_KEY, dropPendingNotice } from "@/lib/navigation/full-reload";
+import { NOTICE_MAX_LENGTH, PENDING_NOTICE_KEY, dropPendingNotice } from "@/lib/navigation/full-reload";
 import { takePendingNotice } from "@/lib/navigation/pending-notice";
 
 // The check ReloadNotice loads on demand, watched: with nothing waiting it is never loaded.
@@ -136,6 +136,28 @@ describe("the destination's pending notice (D70)", () => {
     await load();
     expect(toastText()).toContain("Tu contraseña se cambió y se cerraron tus otras sesiones.");
     expect(stored()).toBeNull();
+  });
+
+  // The order of the checks: the leaving document keeps its notice whatever page it is for (it may render another
+  // page itself before it unloads, as /password-change renders /dashboard), and only then is the path compared.
+  it("a notice this document left for another page stays for the page about to load", async () => {
+    leave("Creamos Familia A.", { path: "/admin-center/manage-data/job_family/otro", from: performance.timeOrigin });
+    await load();
+    expect(toastText()).toBe("");
+    expect(stored()).not.toBeNull();
+  });
+
+  it("a notice of the longest length is said", async () => {
+    leave("x".repeat(NOTICE_MAX_LENGTH));
+    await load();
+    expect(toastText()).toContain("x".repeat(NOTICE_MAX_LENGTH));
+  });
+
+  it("the text is said as text, never as markup", async () => {
+    leave("Creamos <b>Familia</b> A.");
+    await load();
+    expect(toastText()).toContain("Creamos <b>Familia</b> A.");
+    expect(container.querySelector("[role='status'] b")).toBeNull();
   });
 
   it("left for another page: dropped there, never said (and not kept for later)", async () => {

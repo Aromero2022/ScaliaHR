@@ -18,9 +18,9 @@ import { hasPendingNotice } from "@/lib/navigation/full-reload";
  *
  * D70 (Phase 11): the notice is the destination's (takePendingNotice): the page
  * that left it never says it, even when it renders the destination itself
- * before it unloads. It is said once the destination's whole document has
- * arrived (DOMContentLoaded: the streamed parts included), so the toast's time
- * starts on that page. The focus goes to the content only if nothing has it
+ * before it unloads. It is said once the destination's whole document has been
+ * parsed (readyState past "loading", else DOMContentLoaded: the streamed parts
+ * included), so the toast's time starts on that page. The focus goes to the content only if nothing has it
  * yet: the notice never takes it from where the person already is. Its check
  * (zod) loads only when something waits under the notice's key, so a page with
  * nothing to say loads none of it; a layout that left before it loaded takes
@@ -33,12 +33,7 @@ export function ReloadNotice() {
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
-    const leave = () => {
-      mounted.current = false;
-      document.removeEventListener("DOMContentLoaded", say);
-    };
-    if (looked.current) return leave;
-    function say() {
+    const say = () => {
       looked.current = true;
       if (!hasPendingNotice()) return;
       void import("@/lib/navigation/pending-notice").then(({ takePendingNotice }) => {
@@ -49,7 +44,12 @@ export function ReloadNotice() {
         if (!focused || focused === document.body) document.getElementById("contenido")?.focus({ preventScroll: true });
         toast.success(notice);
       });
-    }
+    };
+    const leave = () => {
+      mounted.current = false;
+      document.removeEventListener("DOMContentLoaded", say);
+    };
+    if (looked.current) return leave;
     if (document.readyState !== "loading") say();
     else document.addEventListener("DOMContentLoaded", say, { once: true });
     return leave;

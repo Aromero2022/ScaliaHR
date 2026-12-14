@@ -148,25 +148,27 @@ function CreatePicklistDialog({ open, onClose, parents }: { open: boolean; onClo
     const labelEs = String(data.get("labelEs") ?? "");
     setSaving(true);
     setFailure(null);
+    let result: Awaited<ReturnType<typeof createPicklistAction>>;
     try {
-      const result = await createPicklistAction({
+      result = await createPicklistAction({
         code: String(data.get("code") ?? ""),
         labels: { "es-MX": labelEs, "en-US": String(data.get("labelEn") ?? "") },
         parentPicklistId: String(data.get("parentPicklistId") ?? "") || null,
       });
-      if (!result.success) {
-        setFailure(result.field ? { error: result.error, field: result.field } : { error: result.error });
-        setSaving(false);
-        return;
-      }
-      // D70: the picklist's page says it was created, once it has loaded. The Dialog stays busy until that page
-      // replaces this one: a second submit is not possible.
-      fullNavigate(`/admin-center/picklists/${result.data.code}`, p.created(labelEs.trim()));
     } catch {
       // No answer: the picklist may exist already; reloading the list says.
       setFailure({ error: p.errors.viewStale });
       setSaving(false);
+      return;
     }
+    if (!result.success) {
+      setFailure(result.field ? { error: result.error, field: result.field } : { error: result.error });
+      setSaving(false);
+      return;
+    }
+    // D70: the picklist's page says it was created, once it has loaded. The Dialog stays busy until that page
+    // replaces this one: a second submit is not possible.
+    fullNavigate(`/admin-center/picklists/${result.data.code}`, p.created(labelEs.trim()));
   }
 
   return (

@@ -17013,8 +17013,10 @@ list (D66, PR 5f), and the workflow editor's new version and deleted draft.
      focus, keeps it. `preventScroll` leaves the scroll where it is.
    - `TOAST_MS` does not change.
 6. What is read back from storage is checked with a `zod/mini` strict
-   object: `text` of 1 to 500 characters, `path` starting with "/", `from`
-   a finite number, nothing else (CLAUDE.md: «Toda entrada externa se
+   object: `text` of 1 to 500 characters (`NOTICE_MAX_LENGTH`, shared with
+   the writer; today's notices carry at most one label of at most 200),
+   `path` starting with "/" (it is said only where it equals the page's
+   pathname), `from` a number, nothing else (CLAUDE.md: «Toda entrada externa se
    valida con Zod»). The writer (`full-reload.ts`) carries no zod: the
    login form and every action that saves import it, and D69 kept zod off
    /login. The check is a module of its own that `ReloadNotice` loads on
@@ -17109,9 +17111,31 @@ removed without being shown, and a notice is rendered as text.
 - Signing out somewhere other than the menu (a revoked membership's
   redirect, an expired session) does not run `dropPendingNotice`; the next
   protected page drops a notice that is not its own.
+- A full load that does not happen also leaves what started it busy: the
+  Dialog, or «Crear versión nueva», stays as it was until the person loads
+  the page again; the change was saved. The same holds for D59's
+  `fullReload` since PR 7. A page restored from the back-forward cache
+  would come back busy too; the protected pages answer `no-store`, which
+  keeps them out of it in Chrome today. Observation for PR 12.
+- A destination that redirects (to another pathname) drops the notice: it
+  was not left for that page. A `fullNavigate` that does not unload the
+  document (a link to a fragment of the same page) would leave the notice
+  waiting for that page's next load; no call does that.
+- `fullNavigate` takes any `href`. Every call passes a fixed path of the
+  app with one segment from the action's answer (an id or a code), so none
+  can leave the origin; a check of the origin is an observation for PR 12.
+- A check that cannot load (its chunk fails) loses only the toast. Its
+  error is not caught: it reaches the console, and the e2e's `pageerror`
+  count, rather than being hidden.
 
 **Tests.**
 
+- `__tests__/ui/notice-after-save.test.ts`: «Nuevo workflow», «Crear
+  versión nueva», «Eliminar borrador» and a record created from an MDF list
+  call `fullNavigate` (or `fullReload`) with their page and notice, show no
+  toast on the page they leave, and stay busy; an error stays in the
+  Dialog. `__tests__/navigation/navigation-dom.test.ts`: signing out from
+  the menu drops a waiting notice before Auth signs out.
 - `__tests__/navigation/full-reload.test.ts`: what `fullNavigate` and
   `fullReload` leave (the destination's pathname without query or hash, a
   relative `href` read against the page, this document's `from`), nothing
@@ -17120,8 +17144,10 @@ removed without being shown, and a notice is rendered as text.
 - `__tests__/ui/reload-notice.test.ts` keeps D59's and D68's cases and
   adds D70's:
   - the document that left the notice does not take it, even on its path,
-    and the next document does;
+    and the next document does; it keeps it even when it is for another
+    page (the order of the checks);
   - a notice for another page is dropped;
+  - a notice of 500 characters is said, and its text is said as text;
   - seven values that are not a notice are dropped without a toast (the
     plain text of the old format among them);
   - nothing is said before `DOMContentLoaded`;
@@ -17140,9 +17166,14 @@ removed without being shown, and a notice is rendered as text.
   no test case tells it apart.
 - `__tests__/ui/picklist-list.test.ts`: a created picklist calls
   `fullNavigate` with its page and notice, and its Dialog stays busy.
-- `__tests__/static/notice-before-navigation.test.ts`: no source shows a
-  toast and then navigates with the router. It finds the five old shapes
-  and fails against main's source.
+- `__tests__/static/notice-before-navigation.test.ts`, with the TypeScript
+  AST: no function shows a toast and then navigates (the router's push,
+  replace or back, `location`, `fullNavigate` or `fullReload`), whatever
+  lies between them. Against main's source it finds the five old shapes
+  (in four files) and nothing else; it also finds eight other ways of
+  writing it and passes five shapes that are not it. It checks that
+  `full-reload.ts` imports only types and that only `ReloadNotice` loads
+  the check, with `import()`.
 - e2e with a forced slow navigation (`support/slow-navigation.ts`): the
   destination answers after 6 s, longer than a toast lives.
   - `password-change.spec.ts`, the required change: only the full load of

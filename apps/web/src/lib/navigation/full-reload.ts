@@ -18,9 +18,16 @@ import type { PendingNotice } from "./pending-notice";
 // carries the destination's pathname, so only that page says it, and the
 // document that left it, which never says it (it is about to unload, even when
 // it renders the destination itself first). This module only writes it, and
-// carries no zod: the login form and every action that saves import it. The
-// check of what is read back (pending-notice.ts) loads only when a notice waits.
+// carries no zod: every component that saves, and the login form, imports it.
+// The check of what is read back (pending-notice.ts) loads only when a notice
+// waits. It imports only types (static/notice-before-navigation.test.ts).
 export const PENDING_NOTICE_KEY = "scalia:pending-notice";
+
+/**
+ * The longest notice the check accepts (D70). Today's are one sentence with at most one label, and labels are at
+ * most 200 characters (D65, D66), so none comes near it.
+ */
+export const NOTICE_MAX_LENGTH = 500;
 
 /** Leaves `notice` for the page at `href` (blocked storage loses only the notice). */
 function keepNotice(notice: string | undefined, href: string): void {

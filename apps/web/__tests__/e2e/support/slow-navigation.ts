@@ -24,7 +24,10 @@ export async function slowNavigation(
   const match = (url: URL) => destination(url.pathname);
   const hold = async (route: Route) => {
     if (held(route.request())) await new Promise((resolve) => setTimeout(resolve, SLOW_NAVIGATION_MS));
-    await route.continue();
+    // A test that failed meanwhile has closed its page: the answer has nowhere to go.
+    await route.continue().catch((error: unknown) => {
+      if (!page.isClosed()) throw error;
+    });
   };
   await page.route(match, hold);
   return () => page.unroute(match, hold);

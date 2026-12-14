@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PENDING_NOTICE_KEY, fullNavigate, fullReload, hasPendingNotice } from "@/lib/navigation/full-reload";
+import type { PendingNotice } from "@/lib/navigation/pending-notice";
 
 /**
  * D70 (Phase 11): what fullReload and fullNavigate leave for the page they go
- * to. A plain window (jsdom's location cannot be replaced): the storage, the
- * page the person is on and the two ways of leaving it.
+ * to. A stubbed window, not jsdom (whose location cannot be replaced): the
+ * storage, the page the person is on and the two ways of leaving it.
  */
 
 let storage: Map<string, string>;
@@ -35,7 +36,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const left = () => JSON.parse(storage.get(PENDING_NOTICE_KEY) ?? "null");
+const left = (): PendingNotice | null => JSON.parse(storage.get(PENDING_NOTICE_KEY) ?? "null") as PendingNotice | null;
 
 describe("the notice a full load leaves (D70)", () => {
   it("fullNavigate leaves it for the destination's pathname (no query, no hash), from this document", () => {
@@ -46,7 +47,7 @@ describe("the notice a full load leaves (D70)", () => {
 
   it("a relative href is read against the page the person is on", () => {
     fullNavigate("abc", "Creamos Familia A.");
-    expect(left().path).toBe("/admin-center/manage-data/abc");
+    expect(left()?.path).toBe("/admin-center/manage-data/abc");
   });
 
   it("fullReload leaves it for the page that reloads", () => {
@@ -72,7 +73,7 @@ describe("the notice a full load leaves (D70)", () => {
     expect(reload).toHaveBeenCalledOnce();
   });
 
-  it("hasPendingNotice says whether something waits under the key, without reading it; blocked storage holds nothing", () => {
+  it("hasPendingNotice says whether something waits under the key, without parsing it; blocked storage holds nothing", () => {
     expect(hasPendingNotice()).toBe(false);
     storage.set(PENDING_NOTICE_KEY, "{");
     expect(hasPendingNotice()).toBe(true);

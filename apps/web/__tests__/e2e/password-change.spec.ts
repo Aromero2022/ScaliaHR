@@ -191,15 +191,18 @@ test.describe.serial("Cambio de contraseña (D68, PR 6b-2)", () => {
       // (the action's answer renders /password-change again, and its guard redirects there): the notice is said by
       // the page that loads, not by the one that leaves.
       const next = newPassword();
-      const release = await slowNavigation(page, (pathname) => pathname === "/dashboard", { router: false });
       const leaving = await page.evaluate(() => performance.timeOrigin);
-      const loaded = page.waitForResponse(
-        (r) => r.request().resourceType() === "document" && new URL(r.url()).pathname === "/dashboard",
-        { timeout: 20_000 },
-      );
-      await fillAndSend(page, { current: e2eAccounts().password, next, confirm: next });
-      await loaded;
-      await release();
+      const release = await slowNavigation(page, (pathname) => pathname === "/dashboard", { router: false });
+      try {
+        await Promise.all([
+          page.waitForResponse((r) => r.request().resourceType() === "document" && new URL(r.url()).pathname === "/dashboard", {
+            timeout: 20_000,
+          }),
+          fillAndSend(page, { current: e2eAccounts().password, next, confirm: next }),
+        ]);
+      } finally {
+        await release();
+      }
       await page.waitForURL(/\/dashboard$/, { timeout: 20_000 });
       password = next;
       await expect(toast(page, SAVED)).toBeVisible();
