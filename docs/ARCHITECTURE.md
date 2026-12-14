@@ -16709,6 +16709,184 @@ instruction of 2026-12-13; each is listed in the pull request):
 - The same flag in staging and production: `require_current_password`
   joins the Phase 23 checklist.
 
+### Implementation (Phase 11 PR 6b-3, 2026-12-14)
+
+The administrator's side of items 4 and 5, with decisions 6, 11 and 17,
+after Password & Login Policy Settings in SuccessFactors' Admin Center.
+Three migrations, one screen, three Server Actions.
+
+**The key** (`20261225000100`). `admin.manage_login_policy`, view and edit,
+module platform, category admin, `requires_admin_center`, not sensitive.
+Edit goes to every live Owner and HR Administrator role, here and in
+`createTenant` and `seed.sql`. Unlike 6a's key it does not follow
+`admin.manage_config`: no screen showed the password rules before, and
+edit can mark every account of the tenant. The migration ends with its
+proof: it fails if an Owner or HR Administrator role misses the key, or
+if safeguard 4 breaks. Decision 17 holds for it as for every
+administrator key: `rbp-admin-claim.test.ts` walks the catalog, so an
+AAL1 token of a role that holds only this key gets no `tenant_id`.
+
+**The contract** (`20261225000200`). 6b-1 left `tenant_login_policies`
+readable by no app role. Now `prisma_app` (and only it) gets:
+
+- SELECT with the key (view or edit) in the session's tenant;
+- UPDATE of five columns with the key (edit) and AAL2:
+  `password_min_length`, `password_require_symbol`,
+  `password_max_age_days`, `mfa_required_for` and `updated_by`. The WITH
+  CHECK asks `updated_by = current_app_user_id()`.
+
+There is one permissive policy per command (D25). Nobody gets INSERT, and
+DELETE keeps 6b-1's RESTRICTIVE policy. The table's CHECKs stay the last
+word on the bounds (8 to 64, 30 to 365, `admins` or `everyone`); zod
+`.strict()` in the action says the same first. `anon` and `authenticated`
+keep no privilege, so the Data API still refuses the table whatever the
+token. The 5a privilege test has no new exception, and the D25 advisors
+report nothing. The columns of 6c and 6d (sign-in identifier, lockout,
+self-service reset) stay unwritable until their pull requests.
+
+The two confirmations read their count from two functions. Each is
+SECURITY DEFINER, has an empty `search_path`, and only `prisma_app`
+executes it. Each refuses (42501) a caller without the key (edit), at
+AAL1 or without a tenant, and answers 0 for a suspended tenant.
+
+- `login_policy_password_change_reach()` counts the accounts that
+  `request_password_change_all()` (6b-2) would mark now: the active
+  accounts of the caller's tenant, except the caller's own and those whose
+  change is already pending. A test pins that both agree.
+- `login_policy_accounts_without_mfa()` counts the active accounts of the
+  caller's tenant that have no verified factor.
+
+`request_password_change_all()` (6b-2) already asked for this key (edit),
+which did not exist until now; view cannot mark anyone.
+
+**The screen** (`/admin-center/login-policy`, «Contraseña e inicio de
+sesión»). The tool is in the Seguridad section of the hub, in its search
+and in ⌘K, only with the key (`tools.ts`, `orEdit`). The page is its own
+guard (D41): without the key, view or edit, it is a 404. Every render
+spends a read token (`limitRead`). With view only, the page shows the
+values without a form.
+
+With edit:
+
+- **The rules.** The minimum length, a symbol and expiry. Expiry is off
+  by default; turned on, it counts from that day (decision 9). The page
+  says the platform's floor (8 characters with upper case, lower case and
+  a digit), which a tenant can only raise. It also says D68's limit: a
+  direct call to the Auth API only asks for that floor.
+- **Who must use MFA.** Administrators only or everyone. Turning
+  everyone on opens a confirmation first. It shows how many active
+  accounts still have no factor, read when it opens, and nothing is saved
+  until it is confirmed (decision 11). It applies from each person's next
+  token, so no open session is cut beyond what D68 says: an issued token
+  keeps its claims until it expires.
+- **«Pedir a todos cambiar de contraseña».** It opens a confirmation that
+  says how many accounts it reaches. Confirmed, it calls
+  `request_password_change_all()`. With nobody to reach, the confirmation
+  says so and its button stays disabled.
+
+A save that changed something, and a confirmed request, load the page in
+full with their notice (`fullReload`, D70); a save with nothing to change
+says so in place. The browser bundle carries no zod: the form imports
+`login-policy-values.ts` only.
+
+**The Server Actions** (`admin-center/login-policy/actions.ts`). The two
+writes spend a write token (`limitWrite`). Then they check zod
+`.strict()`, a session of the tenant at AAL2 and `can()` with the key
+(edit). The write and its audit entry share one transaction, and an error
+goes through `safeError()` with the request id. The counts spend a read
+token (`limitRead`) and need the same key.
+
+- `LOGIN_POLICY_UPDATED` records the before and after of each changed
+  column, and only those. A save with nothing to change writes nothing
+  and records nothing.
+- `PASSWORD_CHANGE_REQUESTED_ALL` records how many accounts were marked.
+
+**The transport** (D58). `toPortableLoginPolicy()` carries the four
+settings by column name and nothing else: no `policy_started_at`,
+`updated_at` or `updated_by`. The destination's trigger sets
+`policy_started_at` when expiry turns on there.
+
+**«Configuración del sistema» retired** (`20261225000300`, decision 6).
+Its rows now have a screen or no reader:
+
+- `platform.timezone` and `platform.locale` are in «Configuración de la
+  empresa» (6a);
+- the password rules are in «Contraseña e inicio de sesión», on
+  `tenant_login_policies`;
+- `company.branding` has no writer and is read only by `email_branding()`,
+  as its owner. Its screen is the Theme Manager's (PR 7). It is the one
+  row whose raw display goes with the tool.
+
+The migration, as the platform:
+
+1. sets `deleted_at` on every live favorite of the tool;
+2. gives `admin.manage_company_settings` (view) to every live role with
+   `admin.manage_config` (edit) and neither level of that key, so whoever
+   read the time zone and the language in the raw list still reads them;
+3. deletes `security.password_policy`, `security.session_timeout_minutes`
+   and `modules.active`, which nothing reads;
+4. leaves `system_configurations_select` with the key's part only.
+
+Its proof fails the migration if a live favorite, a retired row or the
+tenant admins' part of the policy is left, or if a role that managed the
+configuration cannot read the two platform rows. The tool is out of
+`ADMIN_TOOL_IDS` and ⌘K, and its route is gone, so its address is a 404.
+
+**Tests.** Against the local database and Auth:
+
+- `login-policy-actions.test.ts` exercises the real actions with two
+  tenants:
+  - without the key nothing is read or written, view writes nothing, and
+    edit at AAL1 writes nothing;
+  - the employee and the tenant admin without the key are refused;
+  - one tenant neither reads nor changes another's policy;
+  - the CHECKs answer as invalid input;
+  - a failing audit rolls the write back;
+  - the counts are the tenant's (an unverified factor and the other
+    tenant's factors do not count);
+  - turning MFA on cuts no `auth.sessions` row;
+  - the limiter refuses, and two saves serialize.
+- `login-policy-sign-in.test.ts` uses real sign-ins:
+  - raising the rules makes the next sign-in through the app ask for the
+    change of whoever no longer meets them (reason `policy`, 6b-2);
+  - turning expiry on asks nobody;
+  - MFA for everyone: a token issued before keeps its tenant until it
+    expires; the next sign-in, and the next refresh, ask for the MFA step
+    and read nothing until it is passed.
+- `login-policy-migrations.test.ts` applies the migrations from the
+  state before them:
+  - each one's before and after, its backfill and its proof's failures;
+  - no role loses a row that still exists and a screen shows (the only
+    raw row that goes is `company.branding`'s, and `email_branding()`
+    still reads it).
+- `login-policy-contract.test.ts`, `password-change-contract.test.ts`
+  and `company-settings.test.ts` became stricter. They pin exact column
+  privileges, the shape of the two policies, the refusal of view, and
+  that the tenant admins no longer read `system_configurations`.
+
+Unit tests cover the form (`login-policy-form.test.ts`) and the schemas
+and transport (`login-policy-settings.test.ts`). The e2e
+(`admin-login-policy.spec.ts`) runs with its own account in
+`E2E_SUITE_ADMINS` (`adminAcceso`, Isabel Torres, `hr_admin` with TOTP).
+It covers:
+
+- the tool in the hub's search and in ⌘K, and the retired tool in
+  neither, with its address a 404;
+- a save by keyboard with its notice and its audit entry;
+- both confirmations, with the count the database gives the same
+  session, cancelled and then confirmed;
+- axe on the screen and both dialogs, in both themes.
+
+The suite puts the policy and every security state back as it found
+them; `scripts/e2e-accounts.mjs` does it again after the run.
+
+**What it does not cover.**
+
+- A direct call to Auth's API still only meets the platform's floor (the
+  Known Risk «Login Audit Depends on the Client», gap 4); the screen says
+  so.
+- The columns of 6c and 6d stay unwritable until their pull requests.
+
 ## D69 — Every Post-MFA Destination (`next`) Is a Canonical Path of the Same Origin, Checked in One Function
 
 **Status:** accepted (2026-12-14). A Phase 11 security PR of its own,
