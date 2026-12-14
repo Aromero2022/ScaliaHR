@@ -347,7 +347,7 @@ FROM (
     ('ec.manage_positions', 'edit'), ('ec.manage_org_structure', 'edit'),
     ('ec.manage_job_structure', 'edit'), ('admin.manage_object_config', 'edit'),
     ('admin.manage_workflows', 'edit'), ('admin.manage_notifications', 'edit'),
-    ('admin.manage_company_settings', 'edit'),
+    ('admin.manage_company_settings', 'edit'), ('admin.manage_login_policy', 'edit'),
     ('pmgm.manage_goal_plans', 'edit'), ('sdm.manage_succession', 'edit'),
     ('tih.ontology', 'view'), ('tih.ontology', 'edit'),
     ('tih.job_requirements', 'view'), ('tih.job_requirements', 'edit'),
@@ -405,10 +405,8 @@ ON CONFLICT DO NOTHING;
 INSERT INTO public.system_configurations (id, tenant_id, key, value_json)
 SELECT md5('acme:cfg:' || v.key)::uuid, 'a0000000-0000-0000-0000-000000000001', v.key, v.value_json::jsonb
 FROM (VALUES
-  ('platform.locale',                  '"es"'),
-  ('platform.timezone',                '"America/Mexico_City"'),
-  ('security.password_policy',         '{"min_length":8,"require_uppercase":true,"require_number":true,"require_special":false,"max_age_days":90}'),
-  ('security.session_timeout_minutes', '30')
+  ('platform.locale',   '"es"'),
+  ('platform.timezone', '"America/Mexico_City"')
 ) AS v(key, value_json)
 ON CONFLICT DO NOTHING;
 
