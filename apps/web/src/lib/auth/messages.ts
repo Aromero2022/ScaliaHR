@@ -3,9 +3,16 @@
 
 type AuthLikeError = { status?: number } | null | undefined;
 
-export function signInErrorMessage(error: AuthLikeError): string {
+/**
+ * D68 (PR 6c): with a requested tenant (a subdomain or a company code, D21) the
+ * field takes an email or an employee number, and every failed sign-in says the
+ * same: an unknown number, a wrong password, a policy that refuses the number
+ * or the email, a suspended tenant or an inactive person. Without one, only an
+ * email signs in, and the text names only the email.
+ */
+export function signInErrorMessage(error: AuthLikeError, withTenant = false): string {
   if (error?.status === 429) return "Demasiados intentos. Espera un momento y vuelve a intentarlo.";
-  if (error?.status === 400) return "Correo o contraseña incorrectos.";
+  if (error?.status === 400) return withTenant ? "Correo, número de empleado o contraseña incorrectos." : "Correo o contraseña incorrectos.";
   return "No se pudo iniciar sesión. Intenta de nuevo.";
 }
 

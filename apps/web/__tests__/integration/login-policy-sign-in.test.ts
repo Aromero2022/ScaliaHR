@@ -126,7 +126,7 @@ afterAll(async () => {
 describe("raised rules: the next sign-in asks for a change (D68, PR 6b-3 with 6b-2's decision 8)", () => {
   it("asks whoever no longer meets the saved rules, at the next sign-in through the app, and nobody before it", async () => {
     const below = await world.addMember(tenant.id, "employee");
-    await expect(signIn({ email: below.email, password })).resolves.toEqual({});
+    await expect(signIn({ identifier: below.email, password })).resolves.toEqual({});
     expect(await stateOf(below)).toBeNull();
 
     // The world's password has 39 characters: 40 is above it.
@@ -134,7 +134,7 @@ describe("raised rules: the next sign-in asks for a change (D68, PR 6b-3 with 6b
     // Saving asks nobody by itself: the check runs at the sign-in.
     expect(await stateOf(below)).toBeNull();
     newRequest();
-    await expect(signIn({ email: below.email, password })).resolves.toEqual({ passwordChange: true });
+    await expect(signIn({ identifier: below.email, password })).resolves.toEqual({ passwordChange: true });
     expect(await stateOf(below)).toEqual({ must_change_password: true, must_change_reason: "policy" });
     expect(await getClaims()).toMatchObject({ userId: below.authId, tenantId: null, passwordChange: true });
   });
@@ -142,7 +142,7 @@ describe("raised rules: the next sign-in asks for a change (D68, PR 6b-3 with 6b
   it("asks nothing of a password that meets the saved rules (39 characters with a symbol)", async () => {
     const meets = await world.addMember(tenant.id, "employee");
     await save({ minLength: 39, requireSymbol: true });
-    await expect(signIn({ email: meets.email, password })).resolves.toEqual({});
+    await expect(signIn({ identifier: meets.email, password })).resolves.toEqual({});
     expect(await stateOf(meets)).toBeNull();
     expect(await getClaims()).toMatchObject({ tenantId: tenant.id, passwordChange: false });
   });
@@ -150,7 +150,7 @@ describe("raised rules: the next sign-in asks for a change (D68, PR 6b-3 with 6b
   it("turning expiry on asks nobody for a change on the day it starts", async () => {
     const member = await world.addMember(tenant.id, "employee");
     await save({ maxAgeDays: 30 });
-    await expect(signIn({ email: member.email, password })).resolves.toEqual({});
+    await expect(signIn({ identifier: member.email, password })).resolves.toEqual({});
     expect(await stateOf(member)).toBeNull();
     expect(await getClaims()).toMatchObject({ tenantId: tenant.id, passwordChange: false });
   });
@@ -170,7 +170,7 @@ describe("MFA for everyone (D68, PR 6b-3, item 5, decision 11)", () => {
     expect(own).toMatchObject({ error: null, data: [{ id: member.userId }] });
 
     // The next sign-in through the app: a token without the tenant, the MFA step first.
-    await expect(signIn({ email: member.email, password })).resolves.toEqual({});
+    await expect(signIn({ identifier: member.email, password })).resolves.toEqual({});
     expect(await getClaims()).toMatchObject({ userId: member.authId, mfaStep: true, tenantId: null, aal: "aal1" });
 
     // No session is cut: the earlier one still renews, and its next token asks for the step too.

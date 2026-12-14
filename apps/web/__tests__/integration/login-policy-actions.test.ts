@@ -65,8 +65,8 @@ let editorB: TestUser;
 /** admin.manage_login_policy (view) only, in tenant a. */
 let viewer: TestUser;
 
-const DEFAULTS = { minLength: 8, requireSymbol: false, maxAgeDays: null, mfaRequiredFor: "admins" } as const;
-const STRICTER = { minLength: 12, requireSymbol: true, maxAgeDays: 90, mfaRequiredFor: "everyone" } as const;
+const DEFAULTS = { minLength: 8, requireSymbol: false, maxAgeDays: null, mfaRequiredFor: "admins", loginIdentifier: "email" } as const;
+const STRICTER = { minLength: 12, requireSymbol: true, maxAgeDays: 90, mfaRequiredFor: "everyone", loginIdentifier: "email" } as const;
 
 function signIn(tenant: TestTenant, user: TestUser, aal: "aal1" | "aal2" = "aal2") {
   session.client = user.client;
@@ -514,6 +514,7 @@ describe("«Contraseña e inicio de sesión»: the read, D58's transport and the
       password_require_symbol: true,
       password_max_age_days: 90,
       mfa_required_for: "everyone",
+      login_identifier: "email",
     });
     const parsed = PortableLoginPolicy.parse(JSON.parse(JSON.stringify(portable)));
     const written = await updateLoginPolicy(scopeOf(b, editorB), {
@@ -521,6 +522,7 @@ describe("«Contraseña e inicio de sesión»: the read, D58's transport and the
       requireSymbol: parsed.password_require_symbol,
       maxAgeDays: parsed.password_max_age_days,
       mfaRequiredFor: parsed.mfa_required_for,
+      loginIdentifier: parsed.login_identifier,
     });
     expect(written).toEqual({ success: true, data: { changed: true } });
     // b's own start of expiry: the receiving database's now(), not a's.

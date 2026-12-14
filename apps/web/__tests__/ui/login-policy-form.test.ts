@@ -29,19 +29,19 @@ vi.mock("@/app/(protected)/admin-center/login-policy/actions", () => ({
 }));
 vi.mock("@/lib/navigation/full-reload", () => ({ fullReload: (...a: unknown[]) => fullReload(...a) }));
 
-import { LoginPolicyForm } from "@/components/login-policy-form";
+import { LoginPolicyForm, type WithoutNumber } from "@/components/login-policy-form";
 import { messages } from "@/lib/i18n/es-MX";
 import type { LoginPolicySettings } from "@/lib/auth/login-policy-values";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const t = messages.loginPolicy;
-const DEFAULTS: LoginPolicySettings = { minLength: 8, requireSymbol: false, maxAgeDays: null, mfaRequiredFor: "admins" };
+const DEFAULTS: LoginPolicySettings = { minLength: 8, requireSymbol: false, maxAgeDays: null, mfaRequiredFor: "admins", loginIdentifier: "email" };
 let container: HTMLElement;
 let root: Root;
 
-async function show(canEdit = true, settings: LoginPolicySettings = DEFAULTS) {
-  await act(() => root.render(createElement(LoginPolicyForm, { settings, canEdit })));
+async function show(canEdit = true, settings: LoginPolicySettings = DEFAULTS, withoutNumber: WithoutNumber = { count: 0 }) {
+  await act(() => root.render(createElement(LoginPolicyForm, { settings, canEdit, withoutNumber: canEdit ? withoutNumber : null })));
 }
 const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
 
@@ -116,7 +116,7 @@ describe("«Contraseña e inicio de sesión»: saving the rules (D68, PR 6b-3)",
     await click(choice(t.password.expires));
     await type(field(t.password.maxAgeDays), "60");
     await save();
-    expect(update).toHaveBeenCalledWith({ minLength: 12, requireSymbol: true, maxAgeDays: 60, mfaRequiredFor: "admins" });
+    expect(update).toHaveBeenCalledWith({ minLength: 12, requireSymbol: true, maxAgeDays: 60, mfaRequiredFor: "admins", loginIdentifier: "email" });
     expect(fullReload).toHaveBeenCalledWith(t.saved);
     expect(statusText()).toBe("");
   });
@@ -327,11 +327,11 @@ describe("«Pedir a todos cambiar de contraseña» (D68, PR 6b-3, item 4)", () =
 });
 
 describe("view only (D68, PR 6b-3)", () => {
-  it("shows the four values and the limit, with no control and no request to everyone", async () => {
-    await show(false, { minLength: 12, requireSymbol: true, maxAgeDays: 90, mfaRequiredFor: "everyone" });
+  it("shows the five values and the limit, with no control and no request to everyone", async () => {
+    await show(false, { minLength: 12, requireSymbol: true, maxAgeDays: 90, mfaRequiredFor: "everyone", loginIdentifier: "both" });
     expect(container.querySelector("form, input, button")).toBeNull();
     const text = container.textContent!;
-    for (const value of ["12", t.password.symbolYes, t.password.days(90), t.mfa.everyone, t.password.apiLimit]) {
+    for (const value of ["12", t.password.symbolYes, t.password.days(90), t.mfa.everyone, t.signIn.both, t.password.apiLimit]) {
       expect(text, value).toContain(value);
     }
     await show(false, DEFAULTS);

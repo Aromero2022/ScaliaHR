@@ -110,9 +110,14 @@ export type SessionAuditEntity = "session" | "mfa_factor";
  * looks the account up and writes through prisma_app for the account's tenant.
  * It writes nothing when that tenant is suspended (as before) or when there is
  * no active account (logged as audit.no_account). A failure is logged with the
- * request id and does not stop the sign-in (D45).
+ * request id and does not stop the sign-in (D45). `details` goes in the entry's
+ * diff: the sign-in's kind of identifier (D68, PR 6c), never its value.
  */
-export async function auditSessionEvent(action: SessionAuditAction, entity: SessionAuditEntity): Promise<void> {
+export async function auditSessionEvent(
+  action: SessionAuditAction,
+  entity: SessionAuditEntity,
+  details: Record<string, string> | null = null,
+): Promise<void> {
   const claims = await getClaims();
   if (!claims) return;
 
@@ -121,7 +126,7 @@ export async function auditSessionEvent(action: SessionAuditAction, entity: Sess
     // already logged with the request id by getCurrentUser.
     const { user: bizUser } = await currentUserOrError();
     if (!bizUser) return;
-    await writeAuditLog({ tenantId: claims.tenantId, actorId: bizUser.id, action, entity });
+    await writeAuditLog({ tenantId: claims.tenantId, actorId: bizUser.id, action, entity, ...(details ? { diff: details } : {}) });
     return;
   }
 
@@ -138,8 +143,8 @@ export async function auditSessionEvent(action: SessionAuditAction, entity: Sess
       await tx.$executeRaw`SELECT set_config('request.jwt.claims', ${scoped}, true)`;
       // The tenant and the actor are NULL: write_audit_log takes both from the claims, never from its caller.
       await tx.$queryRaw`
-        SELECT public.write_audit_log(NULL::uuid, NULL::uuid, ${action}, ${entity}, NULL::text, NULL::jsonb,
-          ${ip}::inet, ${userAgent}::text)::text AS id`;
+        SELECT public.write_audit_log(NULL::uuid, NULL::uuid, ${action}, ${entity}, NULL::text,
+          ${details === null ? null : JSON.stringify(details)}::jsonb, ${ip}::inet, ${userAgent}::text)::text AS id`;
     });
   } catch (error) {
     reportError("audit.write_failed", error, await requestContext(), { action });

@@ -88,7 +88,7 @@ beforeEach(() => {
 describe("an administrator's step token (decision 17)", () => {
   it("signs in at AAL1 without a tenant in the token, and AUTH_LOGIN lands in the account's tenant", async () => {
     const before = await audits("AUTH_LOGIN", tenant.admin.userId);
-    await expect(signIn({ email: tenant.admin.email, password })).resolves.toEqual({});
+    await expect(signIn({ identifier: tenant.admin.email, password })).resolves.toEqual({});
     const claims = await getClaims();
     expect(claims).toMatchObject({ userId: tenant.admin.authId, tenantId: null, aal: "aal1", mfaStep: true });
     const after = await audits("AUTH_LOGIN", tenant.admin.userId);
@@ -98,7 +98,7 @@ describe("an administrator's step token (decision 17)", () => {
   });
 
   it("spends the write bucket of the account's tenant, with no failed check", async () => {
-    await expect(signIn({ email: tenant.admin.email, password })).resolves.toEqual({});
+    await expect(signIn({ identifier: tenant.admin.email, password })).resolves.toEqual({});
     const key = rateLimitKey("write", [tenant.id, tenant.admin.authId]);
     await db.query("DELETE FROM public.rate_limits WHERE action = 'write' AND key = $1", [key]);
     expect(await limitWrite()).toBeNull();
@@ -108,7 +108,7 @@ describe("an administrator's step token (decision 17)", () => {
   });
 
   it("audits the MFA step in the account's tenant: a failed code and a valid one", async () => {
-    await expect(signIn({ email: tenant.admin.email, password })).resolves.toEqual({});
+    await expect(signIn({ identifier: tenant.admin.email, password })).resolves.toEqual({});
     const factor = factors.get(tenant.admin.email);
     if (!factor) throw new Error("world.signIn() enrolled no factor for the administrator");
     const failedBefore = await audits("MFA_VERIFY_FAILED", tenant.admin.userId);
@@ -123,7 +123,7 @@ describe("an administrator's step token (decision 17)", () => {
   });
 
   it("audits an enrollment reported by the page in the account's tenant", async () => {
-    await expect(signIn({ email: tenant.admin.email, password })).resolves.toEqual({});
+    await expect(signIn({ identifier: tenant.admin.email, password })).resolves.toEqual({});
     const before = await audits("MFA_ENROLL", tenant.admin.userId);
     await logMfaEnroll();
     expect((await audits("MFA_ENROLL", tenant.admin.userId)).n).toBe(before.n + 1);
@@ -134,7 +134,7 @@ describe("the step refuses a suspended tenant (D68, item 4's amendment of D21)",
   it("refuses the step token of a tenant suspended after it was issued, and audits nothing", async () => {
     const other = await world.createTenant();
     request.cookies = new Map();
-    await expect(signIn({ email: other.admin.email, password })).resolves.toEqual({});
+    await expect(signIn({ identifier: other.admin.email, password })).resolves.toEqual({});
     const claims = await getClaims();
     if (!claims) throw new Error("no session after signIn");
     expect(await stepTenantRefused(claims)).toBe(false);
@@ -158,7 +158,7 @@ describe("the step refuses a suspended tenant (D68, item 4's amendment of D21)",
   it("refuses the step token of an account whose membership ended after it was issued, and audits nothing", async () => {
     const other = await world.createTenant();
     request.cookies = new Map();
-    await expect(signIn({ email: other.admin.email, password })).resolves.toEqual({});
+    await expect(signIn({ identifier: other.admin.email, password })).resolves.toEqual({});
     const claims = await getClaims();
     if (!claims) throw new Error("no session after signIn");
     // A step token has no tenant on the server (decision 17).
@@ -187,7 +187,7 @@ describe("the step refuses a suspended tenant (D68, item 4's amendment of D21)",
   });
 
   it("does not look a token up that is not a step token: D21's lookup in the middleware already ran", async () => {
-    await expect(signIn({ email: tenant.employee.email, password })).resolves.toEqual({});
+    await expect(signIn({ identifier: tenant.employee.email, password })).resolves.toEqual({});
     const claims = await getClaims();
     expect(claims).toMatchObject({ tenantId: tenant.id, mfaStep: false });
     expect(await stepTenantRefused(claims!)).toBe(false);

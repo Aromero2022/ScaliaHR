@@ -7,18 +7,20 @@ import { COMPANY_CODE_COOKIE, TenantSlug, requestedTenant } from "@/lib/tenant/h
 import { clientIp, consumeRateLimit, limitWrite, rateLimitMessage } from "@/lib/rate-limit";
 import { signInErrorMessage } from "@/lib/auth/messages";
 import { auditSessionEvent } from "@/lib/auth/session-tenant";
+import { FAILED_SIGN_IN_FLOOR_MS, loginBucket, SignInCredentials, signInTarget } from "@/lib/auth/sign-in-identifier";
 import { checkSignInPassword } from "@/lib/auth/sign-in-policy";
+import { safeError } from "@/lib/errors/safe-error";
 import { log } from "@/lib/log/logger";
 import { requestContext } from "@/lib/log/request-context";
 
 const CompanyCode = z.string().trim().toLowerCase().pipe(z.union([z.literal(""), TenantSlug]));
 
-const Credentials = z
-  .object({
-    email: z.string().trim().toLowerCase().pipe(z.email().max(254)),
-    password: z.string().min(1).max(256),
-  })
-  .strict();
+/** D68 (PR 6c): a failed attempt answers no sooner than FAILED_SIGN_IN_FLOOR_MS after its lookup began. */
+async function failedAfter<T>(startedAt: number, result: T): Promise<T> {
+  const wait = startedAt + FAILED_SIGN_IN_FLOOR_MS - performance.now();
+  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+  return result;
+}
 
 /**
  * D21: on the app host the company code picks the tenant the session must
@@ -49,32 +51,51 @@ export async function rememberCompanyCode(input: unknown): Promise<{ error?: str
 /**
  * D28: the password sign-in runs on the server so the limiter cannot be
  * skipped by the login form. One token per attempt from the client IP and one
- * from the account (requested tenant + email); either one empty, or the
- * limiter unreachable, refuses the attempt before Supabase Auth sees it.
+ * from the account (loginBucket: an email by itself, an employee number by the
+ * requested tenant and the number); either one empty, or the limiter
+ * unreachable, refuses the attempt before Supabase Auth sees it.
+ *
+ * D68 (PR 6c): the identifier is an email or an employee number. The tenant a
+ * number is looked up in is the one the host or the company code names (D21),
+ * never a value of the form, and the middleware still checks the token's
+ * tenant afterwards. Every attempt makes exactly one call to Auth
+ * (signInTarget), and every failure in a context gets the same text, no
+ * sooner than FAILED_SIGN_IN_FLOOR_MS.
  */
 export async function signIn(input: unknown): Promise<{ error?: string; passwordChange?: true }> {
-  const parsed = Credentials.safeParse(input);
-  if (!parsed.success) return { error: signInErrorMessage({ status: 400 }) };
-  const { email, password } = parsed.data;
+  const tenant = requestedTenant((await headers()).get("host"), (await cookies()).get(COMPANY_CODE_COOKIE)?.value);
+  const failed = signInErrorMessage({ status: 400 }, tenant !== null);
+  const parsed = SignInCredentials.safeParse(input);
+  if (!parsed.success) return { error: failed };
+  const { identifier, password } = parsed.data;
 
-  const tenant = requestedTenant((await headers()).get("host"), (await cookies()).get(COMPANY_CODE_COOKIE)?.value) ?? "";
   for (const [action, parts] of [
     ["login_ip", [await clientIp()]],
-    ["login", [tenant, email]],
+    ["login", loginBucket(identifier, tenant)],
   ] as const) {
     const result = await consumeRateLimit(action, parts);
     if (!result.allowed) return { error: rateLimitMessage(result) };
   }
 
+  const startedAt = performance.now();
+  let target: Awaited<ReturnType<typeof signInTarget>>;
+  try {
+    target = await signInTarget(identifier, password, tenant);
+  } catch (error) {
+    // The lookup could not answer: refused, as the limiter refuses when it cannot answer.
+    return failedAfter(startedAt, { error: await safeError("auth.login_lookup_failed", error, signInErrorMessage(null)) });
+  }
+
   const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  const { error } = await supabase.auth.signInWithPassword(target);
   if (error) {
-    log("info", "auth.login_failed", { status: error.status }, await requestContext());
-    return { error: signInErrorMessage(error) };
+    // The kind of identifier, never its value nor the address it was looked up to.
+    log("info", "auth.login_failed", { status: error.status, identifier: identifier.kind }, await requestContext());
+    return failedAfter(startedAt, { error: signInErrorMessage(error, tenant !== null) });
   }
 
   // D68 (PR 6b-1): with a step token (decision 17) the tenant comes from users.auth_uid.
-  await auditSessionEvent("AUTH_LOGIN", "session");
+  await auditSessionEvent("AUTH_LOGIN", "session", { identifier: identifier.kind });
 
   // D68 (PR 6b-2, decision 8): a password below the tenant's policy asks for a change before going on.
   // The answer says only that a change is due, never which rule or policy.

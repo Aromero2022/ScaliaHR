@@ -1,0 +1,85 @@
+// D68 (Phase 11 PR 6c, item 6, decision 12): what the sign-in form's
+// identifier may hold, and the address Auth is asked about. An identifier with
+// "@" is an email; any other is an employee number, which signs in only with
+// the tenant the request names (D21: the subdomain or the company code). The
+// two lookups are SECURITY DEFINER functions only prisma_app executes
+// (20261226000100); the address they return never leaves the server. Every
+// attempt makes exactly one call to Auth:
+// - an email the tenant does not allow (numbers alone) is asked with a fresh
+//   random password, so it fails as a wrong password does;
+// - a number that matches nobody, or that has no tenant to match in, is asked
+//   with an address of the reserved domain, which never holds an account.
+import "server-only";
+import { randomBytes, randomUUID } from "node:crypto";
+import { z } from "zod";
+import { prisma } from "@/lib/db/tenant-client";
+
+/** RFC 6761: a domain that never resolves, so none of its addresses can receive mail or be registered by a guess. */
+export const RESERVED_ACCOUNT_DOMAIN = "accounts.invalid";
+
+/**
+ * How soon, at the earliest, a failed attempt that got past the limiters
+ * answers, counted from its lookup. Auth answers an address with no account in
+ * about 3 ms and checks a password (bcrypt) in about 75 ms (local stack,
+ * 2026-12-14): without a floor, the time alone would tell an existing number or
+ * email from one that is not there, or that the policy refuses.
+ */
+export const FAILED_SIGN_IN_FLOOR_MS = 500;
+
+const Email = z
+  .string()
+  .toLowerCase()
+  .pipe(z.email().max(254))
+  .transform((email) => ({ kind: "email" as const, email }));
+
+// users.employee_id's CHECK (20261226000100): 1 to 64 characters, no control character (U+0000-U+001F,
+// U+007F-U+009F) and no "@"; the trim is the field's.
+const EmployeeNumber = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[^@\u0000-\u001f\u007f-\u009f]+$/u)
+  .transform((number) => ({ kind: "employee_id" as const, number }));
+
+/** What the sign-in form sends. */
+export const SignInCredentials = z
+  .object({
+    identifier: z.string().trim().pipe(z.union([Email, EmployeeNumber])),
+    password: z.string().min(1).max(256),
+  })
+  .strict();
+export type SignInIdentifier = z.output<typeof SignInCredentials>["identifier"];
+/** The kind of identifier, the only part of it an audit entry or a log line carries. */
+export type SignInIdentifierKind = SignInIdentifier["kind"];
+
+/**
+ * The parts of the `login` bucket (D28), chosen before any lookup so a refusal
+ * never tells whether something matched: an email by itself (unique in the
+ * instance, D57), a number by the requested tenant and the number, both in
+ * lower case.
+ */
+export function loginBucket(identifier: SignInIdentifier, requestedTenant: string | null): string[] {
+  if (identifier.kind === "email") return [identifier.email];
+  return [(requestedTenant ?? "").trim().toLowerCase(), identifier.number.toLowerCase()];
+}
+
+/** The address and password the one call to Auth uses. */
+export async function signInTarget(
+  identifier: SignInIdentifier,
+  password: string,
+  requestedTenant: string | null,
+): Promise<{ email: string; password: string }> {
+  if (identifier.kind === "email") {
+    const rows = await prisma.$queryRaw<{ allowed: unknown }[]>`
+      SELECT public.login_email_allowed(${identifier.email}) AS allowed`;
+    const allowed = z.boolean().parse(rows[0]?.allowed);
+    return { email: identifier.email, password: allowed ? password : randomBytes(32).toString("base64url") };
+  }
+  let email: string | null = null;
+  if (requestedTenant !== null) {
+    const rows = await prisma.$queryRaw<{ email: unknown }[]>`
+      SELECT public.login_email_for(${requestedTenant}, ${identifier.number}) AS email`;
+    email = z.string().min(1).nullable().parse(rows[0]?.email ?? null);
+  }
+  return { email: email ?? `${randomUUID()}@${RESERVED_ACCOUNT_DOMAIN}`, password };
+}

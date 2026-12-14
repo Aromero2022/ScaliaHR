@@ -1,4 +1,4 @@
-// D68 (Phase 11 PR 6b-3, items 4 and 5): «Contraseña e inicio de sesión», the
+// D68 (Phase 11 PR 6b-3 and 6c, items 4 to 6): «Contraseña e inicio de sesión», the
 // rules of what the screen sends (zod, .strict()) and the policy's transport
 // (D58). The database checks the same bounds again (tenant_login_policies'
 // CHECKs, 20261223000100), whoever writes. The browser imports only
@@ -6,7 +6,13 @@
 // only.
 import { z } from "zod";
 import { messages } from "@/lib/i18n/es-MX";
-import { LOGIN_POLICY_MAX_AGE_DAYS, LOGIN_POLICY_MIN_LENGTH, MFA_REQUIRED_FOR, type LoginPolicySettings } from "./login-policy-values";
+import {
+  LOGIN_IDENTIFIERS,
+  LOGIN_POLICY_MAX_AGE_DAYS,
+  LOGIN_POLICY_MIN_LENGTH,
+  MFA_REQUIRED_FOR,
+  type LoginPolicySettings,
+} from "./login-policy-values";
 
 export * from "./login-policy-values";
 
@@ -29,13 +35,18 @@ const MfaRequiredForSchema = z.enum(MFA_REQUIRED_FOR, {
   message: t.invalidMfa,
 });
 
-/** What the screen saves: the four settings, nothing else. */
+const LoginIdentifierSchema = z.enum(LOGIN_IDENTIFIERS, {
+  message: t.invalidIdentifier,
+});
+
+/** What the screen saves: the five settings, nothing else. */
 export const UpdateLoginPolicy = z
   .object({
     minLength: MinLength,
     requireSymbol: z.boolean({ message: t.invalidInput }),
     maxAgeDays: MaxAgeDays,
     mfaRequiredFor: MfaRequiredForSchema,
+    loginIdentifier: LoginIdentifierSchema,
   })
   .strict();
 export type UpdateLoginPolicyInput = z.infer<typeof UpdateLoginPolicy>;
@@ -43,12 +54,15 @@ export type UpdateLoginPolicyInput = z.infer<typeof UpdateLoginPolicy>;
 /** «Pedir a todos cambiar de contraseña» sends its confirmation and nothing else. */
 export const RequestPasswordChangeAll = z.object({ confirmed: z.literal(true) }).strict();
 
-/** The two counts the confirmations show before anything is written. */
-export const LOGIN_POLICY_COUNTS = ["password_change_reach", "accounts_without_mfa"] as const;
+/**
+ * The counts the screen shows: the two the confirmations read before anything
+ * is written, and the accounts without an employee number (PR 6c).
+ */
+export const LOGIN_POLICY_COUNTS = ["password_change_reach", "accounts_without_mfa", "accounts_without_number"] as const;
 export type LoginPolicyCount = (typeof LOGIN_POLICY_COUNTS)[number];
 export const ReadLoginPolicyCount = z.object({ count: z.enum(LOGIN_POLICY_COUNTS) }).strict();
 
-const READABLE = new Set<string>([t.invalidMinLength, t.invalidMaxAge, t.invalidMfa]);
+const READABLE = new Set<string>([t.invalidMinLength, t.invalidMaxAge, t.invalidMfa, t.invalidIdentifier]);
 
 /** The first zod message the person can read, or the generic one. */
 export function loginPolicyInputError(error: z.ZodError): string {
@@ -62,15 +76,19 @@ export const LOGIN_POLICY_COLUMNS = {
   requireSymbol: "password_require_symbol",
   maxAgeDays: "password_max_age_days",
   mfaRequiredFor: "mfa_required_for",
+  loginIdentifier: "login_identifier",
 } as const satisfies Record<keyof LoginPolicySettings, string>;
 
 /**
  * D58: the policy as it travels to another instance, as configuration by
  * column. policy_started_at never travels (the receiving database sets it when
  * expiry turns on, so DEV's date never lands in PRD), nor do updated_at and
- * updated_by. The columns of items 6 and 7 join when 6c and 6d make them
- * editable. The receiving side reads it with PortableLoginPolicy, the screen's
- * rules, and writes it through the same CHECKs.
+ * updated_by. login_identifier joined with 6c: the receiving side must refuse
+ * «employee_id» while an active account of its tenant has no number, as
+ * updateLoginPolicy does. The columns of item 7 join when 6d makes them
+ * editable. The
+ * receiving side reads it with PortableLoginPolicy, the screen's rules, and
+ * writes it through the same CHECKs.
  */
 export const PortableLoginPolicy = z
   .object({
@@ -78,6 +96,7 @@ export const PortableLoginPolicy = z
     [LOGIN_POLICY_COLUMNS.requireSymbol]: z.boolean(),
     [LOGIN_POLICY_COLUMNS.maxAgeDays]: MaxAgeDays,
     [LOGIN_POLICY_COLUMNS.mfaRequiredFor]: MfaRequiredForSchema,
+    [LOGIN_POLICY_COLUMNS.loginIdentifier]: LoginIdentifierSchema,
   })
   .strict();
 /** The package's type, read from its schema so the two never drift. */
@@ -89,5 +108,6 @@ export function toPortableLoginPolicy(settings: LoginPolicySettings): PortableLo
     [LOGIN_POLICY_COLUMNS.requireSymbol]: settings.requireSymbol,
     [LOGIN_POLICY_COLUMNS.maxAgeDays]: settings.maxAgeDays,
     [LOGIN_POLICY_COLUMNS.mfaRequiredFor]: settings.mfaRequiredFor,
+    [LOGIN_POLICY_COLUMNS.loginIdentifier]: settings.loginIdentifier,
   };
 }
