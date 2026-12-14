@@ -9,6 +9,7 @@ import type { SessionClaims } from "@/lib/supabase/claims";
 import { createClient } from "@/lib/supabase/server";
 import { sessionPasswordPolicy } from "./login-policy";
 import { mfaStepFor } from "./mfa-policy";
+import { safeNextPath } from "./next-path";
 import { effectivePasswordPolicy, passwordRulesFor } from "./password-policy";
 
 const t = messages.passwordChange;
@@ -24,7 +25,7 @@ export async function requireMfaStepForPasswordChange(claims: SessionClaims, her
   if (claims.aal === "aal2") return;
   const supabase = await createClient();
   const { data } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-  const next = `?next=${encodeURIComponent(here)}`;
+  const next = `?next=${encodeURIComponent(safeNextPath(here))}`;
   if (claims.mfaStep) redirect(`${mfaStepFor(data?.nextLevel)}${next}`);
   if (data?.nextLevel === "aal2" && data.currentLevel !== "aal2") redirect(`/mfa/verify${next}`);
 }

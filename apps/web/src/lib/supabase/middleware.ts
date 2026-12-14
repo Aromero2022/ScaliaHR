@@ -10,6 +10,7 @@ import {
   passwordChangeRequiredFromClaims,
   requiresAal2,
 } from "@/lib/auth/mfa-policy";
+import { safeNextPath } from "@/lib/auth/next-path";
 import { COMPANY_CODE_COOKIE, requestedTenant, tenantAccessAllowed, tenantNotFound } from "@/lib/tenant/host";
 import { REQUEST_ID_HEADER, TENANT_ID_HEADER } from "@/lib/log/request-context";
 import { isServerActionRequest, keepSessionDuringAction } from "./action-session";
@@ -129,7 +130,8 @@ export async function updateSession(request: NextRequest) {
       const url = request.nextUrl.clone();
       url.pathname = mfaStepFor(aal?.nextLevel);
       url.search = "";
-      url.searchParams.set("next", pathname);
+      // D69: the destination goes through the same check as on the MFA pages; a path it refuses becomes /dashboard.
+      url.searchParams.set("next", safeNextPath(pathname));
       const mfaStep = NextResponse.redirect(url);
       // D67: like the tenant refusal, keep a session renewed in this request; dropping its cookies
       // would leave the browser with a refresh token Auth already rotated.

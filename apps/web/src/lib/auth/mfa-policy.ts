@@ -104,9 +104,3 @@ export function requiresAal2(pathname: string, mfaRequired: boolean): boolean {
 export function mfaStepFor(nextLevel: string | null | undefined): "/mfa/verify" | "/mfa/enroll" {
   return nextLevel === "aal2" ? "/mfa/verify" : "/mfa/enroll";
 }
-
-/** Only same-origin absolute paths are accepted as post-MFA destinations. */
-export function safeNextPath(next: string | null | undefined, fallback = "/dashboard"): string {
-  if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return fallback;
-  return isMfaPath(next) ? fallback : next;
-}

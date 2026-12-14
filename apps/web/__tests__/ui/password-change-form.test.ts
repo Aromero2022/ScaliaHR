@@ -27,10 +27,8 @@ const HINT = "Debe tener al menos 12 caracteres, una letra minúscula (a-z) y un
 let container: HTMLElement;
 let root: Root;
 
-async function show() {
-  await act(() =>
-    root.render(createElement(PasswordChangeForm, { action, rulesHint: HINT, email: "ana@example.test", doneHref: "/profile", here: "/profile/password" })),
-  );
+async function show(here = "/profile/password") {
+  await act(() => root.render(createElement(PasswordChangeForm, { action, rulesHint: HINT, email: "ana@example.test", doneHref: "/profile", here })));
 }
 const input = (label: string) => {
   const id = [...container.querySelectorAll("label")].find((l) => l.textContent?.startsWith(label))!.htmlFor;
@@ -162,6 +160,13 @@ describe("PasswordChangeForm", () => {
     const link = alert.querySelector("a")!;
     expect(link.textContent).toBe(t.mfaLink);
     expect(link.getAttribute("href")).toBe("/mfa/verify?next=%2Fprofile%2Fpassword");
+  });
+
+  it("links the MFA step back only to a path of this origin (D69)", async () => {
+    action.mockResolvedValue({ ok: false, error: t.mfaNeeded, mfaStep: true });
+    await show("/\t/evil.test");
+    await fillAndSave();
+    expect(container.querySelector('[role="alert"] a')!.getAttribute("href")).toBe("/mfa/verify?next=%2Fdashboard");
   });
 
   it("says the change may have happened when the action's answer does not arrive, and the button works again", async () => {

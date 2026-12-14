@@ -15515,7 +15515,8 @@ cuentas» describes it:
 - A request made on tenant B's host for an account of tenant A sends
   nothing and gets the same answer.
 - `/auth/confirm` checks that the person's tenant is the host's tenant,
-  and takes only a relative `next` on the same origin. The person's
+  and takes only a relative `next` on the same origin (PR 6d will take
+  it through `safeNextPath`, the one check of every `next`, D69). The person's
   tenant comes from `users.auth_uid` (item 4), not from the token, which
   carries none in a tenant with MFA for everyone (a recovery session is
   AAL1) or while a change is required.
@@ -16707,6 +16708,218 @@ instruction of 2026-12-13; each is listed in the pull request):
   writers of a password; they will use `lib/auth/password-policy.ts`.
 - The same flag in staging and production: `require_current_password`
   joins the Phase 23 checklist.
+
+## D69 — Every Post-MFA Destination (`next`) Is a Canonical Path of the Same Origin, Checked in One Function
+
+**Status:** accepted (2026-12-14). A Phase 11 security PR of its own,
+after PR 6b-2 (#139) and before PR 6b-3, by the user's decision. It
+hardens `safeNextPath`, which came with Phase 9b PR 4 (D29 to D33, #54)
+and no decision named until now.
+
+**Problem.**
+
+- `/mfa/verify?next=/%09/evil.com` ended on evil.com after the TOTP step.
+  - The page reads `next` with `searchParams.get()`, which decodes it
+    once: `%09` becomes a tab.
+  - The old check refused only a value that did not start with "/" or
+    started with "//" or "/\". "/<tab>/evil.com" passed.
+  - The browser's URL parser drops tabs and newlines, so the router got
+    "//evil.com": the same scheme, another host.
+- The same held for a newline or a carriage return ("/%0a", "/%0d"), and
+  for a tab before a backslash ("/%09%5Cevil.com": the browser reads "\"
+  as "/"). Other values that are not a canonical path of the app also
+  passed, harmless in today's browsers but not refused: an encoded slash
+  left after the page's decode, dot segments, a Unicode look-alike of "/".
+- The verify and enroll pages forwarded the raw `next` to each other
+  unchecked. The other producers (the middleware's MFA redirect,
+  `requireAal2`, `requireMfaStepForPasswordChange` and the
+  «Cambiar contraseña» form's link to the step) built it without a check.
+  Only the last navigation of each page went through `safeNextPath`.
+- OWASP A01 (Broken Access Control) counts an unvalidated redirect
+  (CWE-601). Here it needs a signed-in person to open a crafted link, and
+  then sends them, after a real MFA step, to a page that looks like the
+  app.
+
+**Decision.**
+
+1. `safeNextPath(next)` in `lib/auth/next-path.ts` is the one check of
+   every post-MFA destination. It:
+   1. decodes the value once with `decodeURIComponent` (a malformed
+      encoding falls back);
+   2. accepts at most 2,048 characters;
+   3. accepts a leading "/" and then only the unreserved characters of
+      RFC 3986 and its reserved ones but "[" and "]". So no "%" is left
+      (anything still encoded
+      after one decode, double encoding included), and there is no
+      backslash, space, control character or non-ASCII character
+      (U+FF0F, U+2215 and the other look-alikes of "/" and "\");
+   4. refuses "//" anywhere;
+   5. resolves the path with `new URL(path, "https://same-origin.invalid")`
+      and accepts it only when the origin stays the same and
+      `pathname + search + hash` is the path itself (canonical: no dot
+      segments, nothing the parser would rewrite);
+   6. refuses an MFA step (`isMfaPath` on the resolved pathname, so
+      "/mfa/verify?x=1" and "/mfa/verify/" are refused too);
+   7. returns the decoded path, the one it checked.
+2. Anything else gives `DEFAULT_NEXT_PATH` (`/dashboard`), with no
+   visible error: the step still ends on a page of the app. There is no
+   other default to pass.
+3. The checks run as a zod schema (CLAUDE.md: «Toda entrada externa se
+   valida con Zod»), built with `zod/mini`. `safeParse` never throws, and
+   the refine catches what `new URL()` could throw: zod 4 runs it even
+   when the regex failed, so it can get any string.
+4. Nothing reads or builds `next` any other way:
+   - `(protected)/mfa/verify/page.tsx` and `(protected)/mfa/enroll/page.tsx`:
+     the navigation after the step, and the forward to the other step
+     (checked before it is forwarded; no `next` stays no `next`);
+   - `lib/supabase/middleware.ts`: the MFA redirect sets
+     `safeNextPath(pathname)`;
+   - `lib/supabase/claims.ts` (`requireAal2`) and
+     `lib/auth/password-change-page.ts` (`requireMfaStepForPasswordChange`);
+   - `components/auth/password-change-form.tsx`: the link to
+     `/mfa/verify` when Auth asks for the step.
+   - The login reads no destination; the sign-in goes to
+     `/password-change` or `/dashboard`, and only the middleware's MFA
+     redirect adds `next`.
+
+**Why not the alternatives.**
+
+- A longer list of refused prefixes: each parser quirk (tabs, backslashes,
+  encodings, look-alikes) would need its own entry. An allowlist of
+  characters plus the canonical check refuses them as a class.
+- The origin from `Host`, `X-Forwarded-Host` or an `APP_BASE_URL`: the
+  function runs in the browser, the middleware (Edge) and the server, and
+  a header can be forged. A path relative to any base keeps that base's
+  origin in the same way, so a fixed base that never resolves (RFC 2606)
+  answers the question without reading the request.
+- A list of allowed routes: every new page would need an entry, and the
+  canonical same-origin path is already the whole guarantee.
+- An error page for a refused value: the person just took the MFA step;
+  the default page is the useful answer, and an error would tell a
+  prober which values pass.
+
+**Mechanism.**
+
+- `next-path.ts` is pure: no `server-only`, no env, no host. It is a
+  module of its own, apart from `mfa-policy.ts`, so the login form, which
+  imports only `PASSWORD_CHANGE_PATH` from the MFA policy, carries no zod.
+- The client pages that check `next` now load zod 4's core, a chunk
+  (16.3 kB gzip) that `/admin-center/notifications/[event]/[locale]`
+  already loaded. First Load JS against main: `/login` 134 kB, unchanged;
+  `/mfa/verify` 175 to 192 kB, `/mfa/enroll` 205 to 222 kB,
+  `/password-change` 210 to 227 kB and `/profile/password` 134 to 151 kB.
+  The classic `zod` build added 23 kB to each, `/login` included. Both
+  are under the growth budget of D51 (30 kB).
+- "Decode once" is the second decode at the pages (`searchParams.get()`
+  decoded first) and the first in the middleware (`request.nextUrl.pathname`
+  arrives still encoded, already stripped of tabs and newlines, with "\"
+  turned into "/"). Either way a "%" left after it is refused.
+- The allowed characters are the ones every URL parser leaves as they
+  are, so the canonical check gives the same answer in Node (Vitest), the
+  Edge runtime and the browser.
+
+**Relation to other decisions.**
+
+- D21 and D57: the result is a path, so the person stays on the host the
+  request came in on (a tenant's subdomain or the app's host). Sending
+  someone to another host (the tenant switch of Phase 12, the custom
+  domains of Phase 23) needs a mechanism of its own, not `next`.
+- D34 and D67: the middleware's MFA redirect still clears the query,
+  sets `next` and copies the renewed cookies. Only the value changes.
+- D68, item 7c: `/auth/confirm` does not exist yet; PR 6d will take its
+  `next` through this function.
+- D63 (G4) and D68 (items 4 and 5): the step itself does not change.
+
+**Security.** No migration, no privilege and no `service_role`. The worst
+a hostile `next` can now do is pick a page of the app on the same host,
+which the page then authorizes as always.
+
+**What it does not cover.**
+
+- A legitimate destination that needs encoding or has non-ASCII
+  characters falls back to `/dashboard`. Today none exists: the dynamic
+  segments are UUIDs and ASCII codes (`PICKLIST_CODE`, `RECORD_CODE`,
+  `VALUE_CODE`), and the middleware forwards the path without its query.
+  A literal "%" in a query (`?q=100%25`, decoded at the page to
+  `?q=100%`) falls back too, and an encoded "/" inside a segment comes
+  back decoded (`/admin-center%2Fmanage-roles` gives
+  `/admin-center/manage-roles`), on the same origin.
+- A refused value is not logged: the fallback is silent by design, and
+  reporting refusals belongs to the observability of Phase 23.
+- A same-origin route that itself redirects elsewhere (`/lms/launch`
+  goes to the configured Moodle host, D5) stays what it is: it is not an
+  open redirect, since its target is not the request's.
+
+**Tests.**
+
+- `__tests__/auth/mfa-policy.test.ts`: the attack inputs, each falling
+  back without throwing (the tab, newline and carriage return, decoded
+  and encoded in lower and upper case; space, NUL and DEL; "///", "/%2F/",
+  "%2F%2F", backslashes raw and encoded, "//" inside the path, dot
+  segments; `javascript:`, `data:`, `http:` and `HTTPS:` in mixed case,
+  partly encoded; double encoding; malformed and lone "%"; U+FF0F,
+  U+2215, U+2044, U+FF3C and U+FE68, raw and encoded; the MFA steps with
+  a query, a trailing slash or partly encoded; an empty query; longer
+  than 2,048). The valid paths stay as they are (`/`, `/password-change`,
+  a query and a hash, a UUID, 2,048 characters), and an encoded valid
+  path comes back decoded.
+- The producers: `middleware.test.ts` (the redirect's `next` for
+  "/%2F%2Fevil.test", "/%09/evil.test", "/%EF%BC%8Fevil.test" and
+  "/%5Cevil.test" is `/dashboard`; a UUID path stays), `claims.test.ts`
+  (`requireAal2("//evil.test")` sends `next=%2Fdashboard`) and
+  `password-change-form.test.ts` (the link to the step), and
+  `password-change-page.test.ts` (`requireMfaStepForPasswordChange` sends
+  `next=%2Fdashboard` for a hostile path, and keeps `/password-change` and
+  `/profile/password`).
+- The pages, rendered (`__tests__/ui/mfa-next-forward.test.ts`): verify
+  without a factor forwards to enroll, and enroll with one forwards to
+  verify, with `next=%2Fdashboard` for a hostile value, the path itself for
+  a path of this origin and no `next` for none; after the step, verify
+  navigates to `/dashboard` for a hostile value.
+- `__tests__/static/next-path.test.ts`: every `next=` built in `src`
+  and every `searchParams.set("next", …)` goes through `safeNextPath`,
+  only the two MFA pages read `searchParams.get("next")`, and only
+  `next-path.ts` exports the function.
+- Without the fix (main's source with these tests), 62 of them fail: 40
+  of the 59 attack inputs (main already refused the other 19), the two
+  tests of the one decode, one per producer outside the pages (four),
+  12 of the 18 page tests and the four static checks.
+- e2e, `mfa-step.spec.ts` (its own administrator, `adminPasoMfa`): the
+  step taken from `/mfa/verify?next=/%09/evil.com` ends on `/dashboard` of
+  the same origin, with axe on the page and any request to evil.com
+  answered locally and recorded (none). In the same test, not one of its
+  own: local Auth refuses a TOTP code already used in its 30 s window,
+  and another sign-in would spend the per-IP limit (D28). Against main
+  the test ended on `http://evil.com/`.
+
+**CI evidence (PR #140).** Run 49194281051, head `674b59d`. Secret scan,
+Lint · Types · Tests · Build, Database migrations and DB reset sync test
+passed on attempt 1. The `docker` job took three attempts:
+- Attempt 1: the e2e failed one test, `admin-job-structures.spec.ts:76`
+  (232 passed, 3 did not run). The record was created and its page
+  opened. The 5 s notice is shown before `router.push` (`mdf-list.tsx`),
+  the navigation took 5,405 ms, and the helper missed the notice. The
+  same test failed the same way on attempt 1 of #139: the second time in
+  a row. Its fix goes in a pull request of its own after #140, not in
+  this one.
+- Attempt 2, the re-run: the step "Playwright browser for the e2e (D44)"
+  failed on the runner before any test ran. `apt-get update` in
+  `npx playwright install --with-deps chromium` got `403 Forbidden` from
+  packages.microsoft.com ("is no longer signed") and exited with code 100.
+  No r was measured.
+- Attempt 3, a re-run the user authorized because attempt 2 ran no test:
+  all green. The e2e had 236 passed (22.2 min), 0 pageerror. The web logged
+  "no 22P02 in the web's 208 log lines", and D36's first pass passed. The
+  job was red only at "D56 A/B ratio of the four k6 passes":
+  `D56-ab: ratio r=0.9898 limit=1.20 main_ms="86.60,79.42" pr_ms="89.06,75.67" scope=applies event=pull_request attempt=3 verdict="attempt 3: only one re-run counts"`.
+- A re-run authorized after a failure of the environment counts toward
+  D56's cap like any other re-run, because the cap counts the `docker`
+  job's attempts, not their causes (D56, **What the cap counts**). Here
+  the one allowed re-run, attempt 2, failed on the runner before D56
+  measured. A further attempt fails as "tope de una repetición" whatever
+  r is, and only a new head measures again. The new head is the commit
+  that adds this section. D56 still applies to it: its scope is the pull
+  request's whole diff against main, which changes the images.
 
 ## Known Risk — Effective Records Readable Across Tenants
 
