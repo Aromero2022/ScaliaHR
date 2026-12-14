@@ -1,0 +1,126 @@
+// @vitest-environment jsdom
+import { createElement, act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * D68 (Phase 11 PR 6c, item 6): the login form's identifier field. An employee
+ * number signs in only once the company is named (D21): on a tenant subdomain
+ * the host names it, so the field asks for an email or a number from the start;
+ * on the app host it asks for an email until a company code is typed. The page
+ * never reads the tenant (tenant-host.test.ts), so the field cannot follow the
+ * tenant's policy: the server applies it, with one message for every refusal.
+ * The form sends the identifier as typed, under one key.
+ */
+
+const signIn = vi.fn();
+const rememberCompanyCode = vi.fn();
+vi.mock("@/app/login/actions", () => ({
+  signIn: (...a: unknown[]) => signIn(...a),
+  rememberCompanyCode: (...a: unknown[]) => rememberCompanyCode(...a),
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
+vi.mock("@/lib/navigation/full-reload", () => ({ fullNavigate: vi.fn() }));
+
+import LoginForm from "@/app/login/login-form";
+import { messages } from "@/lib/i18n/es-MX";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const t = messages.login;
+let container: HTMLElement;
+let root: Root;
+
+async function show(showCompanyCode: boolean) {
+  await act(() => root.render(createElement(LoginForm, { showCompanyCode })));
+}
+const labels = () => [...container.querySelectorAll("label")].map((l) => l.textContent?.replace(/\s*\*$/, "").trim());
+const field = (label: string) => {
+  const id = [...container.querySelectorAll("label")].find((l) => l.textContent?.startsWith(label))!.htmlFor;
+  return container.querySelector<HTMLInputElement>(`#${CSS.escape(id)}`)!;
+};
+async function type(label: string, value: string) {
+  const element = field(label);
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  await act(async () => {
+    setter.call(element, value);
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+/** What the identifier field shows: its label, type and placeholder, and what browsers may do with it. */
+const identifierField = () => {
+  const element = container.querySelector<HTMLInputElement>('input[autocomplete="username"]')!;
+  const label = [...container.querySelectorAll("label")].find((l) => l.htmlFor === element.id)?.textContent?.replace(/\s*\*$/, "").trim();
+  return {
+    label,
+    type: element.type,
+    placeholder: element.placeholder,
+    autocomplete: element.getAttribute("autocomplete"),
+    autocapitalize: element.getAttribute("autocapitalize"),
+    spellcheck: element.getAttribute("spellcheck"),
+    required: element.required,
+  };
+};
+const forEmail = { label: t.email, type: "email", placeholder: t.emailPlaceholder };
+const forEither = { label: t.identifier, type: "text", placeholder: t.identifierPlaceholder };
+const browserHints = { autocomplete: "username", autocapitalize: "none", spellcheck: "false", required: true };
+
+beforeEach(() => {
+  signIn.mockReset().mockResolvedValue({ error: "Correo, número de empleado o contraseña incorrectos." });
+  rememberCompanyCode.mockReset().mockResolvedValue({});
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+afterEach(async () => {
+  await act(() => root.unmount());
+  container.remove();
+});
+
+describe("the identifier field (D68, PR 6c)", () => {
+  it("asks for an email or a number on a tenant subdomain, with no company code field", async () => {
+    await show(false);
+    expect(labels()).toEqual([t.identifier, t.password]);
+    expect(identifierField()).toEqual({ ...forEither, ...browserHints });
+  });
+
+  it("asks for an email on the app host until a company code is typed, and again once it is cleared", async () => {
+    await show(true);
+    expect(labels()).toEqual([t.companyCode, t.email, t.password]);
+    expect(identifierField()).toEqual({ ...forEmail, ...browserHints });
+
+    await type(t.companyCode, "   ");
+    expect(identifierField()).toEqual({ ...forEmail, ...browserHints });
+
+    await type(t.companyCode, "acme-corp");
+    expect(identifierField()).toEqual({ ...forEither, ...browserHints });
+
+    await type(t.companyCode, "");
+    expect(identifierField()).toEqual({ ...forEmail, ...browserHints });
+  });
+
+  it("keeps what was typed when the label changes, and sends it under one key with the password", async () => {
+    await show(true);
+    await type(t.email, "EMP-001");
+    await type(t.companyCode, "acme-corp");
+    expect(field(t.identifier).value).toBe("EMP-001");
+    await type(t.password, "secreto-123");
+    await act(async () => container.querySelector("form")!.requestSubmit());
+
+    expect(rememberCompanyCode).toHaveBeenCalledWith("acme-corp");
+    expect(signIn.mock.calls).toEqual([[{ identifier: "EMP-001", password: "secreto-123" }]]);
+    expect(container.textContent).toContain("Correo, número de empleado o contraseña incorrectos.");
+  });
+
+  it("does not sign in when the company code is refused", async () => {
+    rememberCompanyCode.mockResolvedValue({ error: "Código de empresa no válido." });
+    await show(true);
+    await type(t.companyCode, "Acme Corp");
+    await type(t.identifier, "EMP-001");
+    await type(t.password, "secreto-123");
+    await act(async () => container.querySelector("form")!.requestSubmit());
+
+    expect(signIn).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Código de empresa no válido.");
+  });
+});
