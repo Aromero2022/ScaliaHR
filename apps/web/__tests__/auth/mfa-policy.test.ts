@@ -98,6 +98,98 @@ describe("safeNextPath", () => {
       expect(safeNextPath(next)).toBe("/dashboard");
     }
   });
+
+  // D69: what the page gets from searchParams.get("next"), already decoded once, and the raw forms.
+  const hostile: Array<[string, string]> = [
+    ["tab after the slash (the reported case, decoded by searchParams)", "/\t/evil.com"],
+    ["tab after the slash, encoded", "/%09/evil.com"],
+    ["newline, decoded", "/\n/evil.com"],
+    ["newline, lower case", "/%0a/evil.com"],
+    ["newline, upper case", "/%0A/evil.com"],
+    ["carriage return, decoded", "/\r/evil.com"],
+    ["carriage return, lower case", "/%0d/evil.com"],
+    ["carriage return, upper case", "/%0D/evil.com"],
+    ["space after the slash", "/ /evil.com"],
+    ["space after the slash, encoded", "/%20/evil.com"],
+    ["space first, encoded", "%20/evil.com"],
+    ["tab first, encoded", "%09/evil.com"],
+    ["NUL", "/\u0000/evil.com"],
+    ["DEL", "/\u007f/evil.com"],
+    ["three slashes", "///evil.com"],
+    ["slash and an encoded slash, lower case", "/%2f/evil.com"],
+    ["slash and an encoded slash, upper case", "/%2F/evil.com"],
+    ["two encoded slashes", "%2F%2Fevil.com"],
+    ["two encoded slashes, lower case", "%2f%2fevil.com"],
+    ["a backslash", "\\evil.com"],
+    ["two backslashes", "\\\\evil.com"],
+    ["slash and an encoded backslash, lower case", "/%5cevil.com"],
+    ["slash and an encoded backslash, upper case", "/%5Cevil.com"],
+    ["double slash inside the path", "/dashboard//evil.com"],
+    ["dot segments to a double slash", "/..//evil.com"],
+    ["a dot segment", "/./dashboard"],
+    ["an encoded dot segment", "/%2e%2e/dashboard"],
+    ["javascript:", "javascript:alert(1)"],
+    ["JavaScript: in mixed case", "JaVaScRiPt:alert(1)"],
+    ["javascript: partly encoded", "%6Aavascript:alert(1)"],
+    ["data:", "data:text/html,<script>alert(1)</script>"],
+    ["http:", "http://evil.com"],
+    ["HTTPS: in upper case", "HTTPS://evil.com"],
+    ["a scheme without slashes", "https:evil.com"],
+    ["double encoding of two slashes", "/%252F%252Fevil.com"],
+    ["double encoding of the tab", "/%2509/evil.com"],
+    ["double encoding of a backslash", "/%255Cevil.com"],
+    ["a percent sign left after decoding once", "/dashboard%25"],
+    ["malformed percent encoding", "/%E0%A4%A"],
+    ["a lone percent sign", "/%"],
+    ["fullwidth solidus (U+FF0F)", "/／evil.com"],
+    ["fullwidth solidus, encoded", "/%EF%BC%8Fevil.com"],
+    ["division slash (U+2215)", "/∕evil.com"],
+    ["fraction slash (U+2044)", "/⁄evil.com"],
+    ["fullwidth reverse solidus (U+FF3C)", "/＼evil.com"],
+    ["small reverse solidus (U+FE68)", "/﹨evil.com"],
+    ["two fullwidth solidi", "／／evil.com"],
+    ["a non-ASCII letter", "/empleadós"],
+    ["the MFA step with a hostile next of its own", "/mfa/verify?next=//evil.com"],
+    ["the MFA step with a query", "/mfa/verify?x=1"],
+    ["the MFA step with a trailing slash", "/mfa/verify/"],
+    ["the MFA step, partly encoded", "/%6Dfa/verify"],
+    ["the MFA enrollment below its path", "/mfa/enroll/x"],
+    ["a backslash after the slash", "/\\/evil.com"],
+    ["a caret, outside RFC 3986", "/dashboard^"],
+    ["an empty query", "/dashboard?"],
+    ["an empty string", ""],
+    ["longer than 2048 characters", `/${"a".repeat(2048)}`],
+  ];
+
+  it.each(hostile)("falls back to /dashboard, without throwing: %s", (_, next) => {
+    expect(safeNextPath(next)).toBe("/dashboard");
+  });
+
+  it("falls back to the default it is given", () => {
+    expect(safeNextPath("/\t/evil.com", "/profile")).toBe("/profile");
+    expect(safeNextPath(undefined, "/profile")).toBe("/profile");
+  });
+
+  it("keeps a same-origin path, with its query and hash, and decodes it once", () => {
+    for (const next of [
+      "/",
+      "/dashboard",
+      "/dashboard#x",
+      "/password-change",
+      "/profile/password",
+      "/admin-center/picklists/COUNTRY",
+      "/employees/123e4567-e89b-12d3-a456-426614174000",
+      "/employees?person=123e4567-e89b-12d3-a456-426614174000",
+      "/inbox?type=ec_change#pendientes",
+      "/employees?q=ana&page=2",
+      `/${"a".repeat(2047)}`,
+    ]) {
+      expect(safeNextPath(next)).toBe(next);
+    }
+    expect(safeNextPath("%2Fadmin-center%2Fmanage-roles")).toBe("/admin-center/manage-roles");
+    // The decoded path is what comes back, the one that was checked.
+    expect(safeNextPath("/%64ashboard")).toBe("/dashboard");
+  });
 });
 
 describe("mfa_all and the step token (D68, items 4 and 5, decision 17)", () => {

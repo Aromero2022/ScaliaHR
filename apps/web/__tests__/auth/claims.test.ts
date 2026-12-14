@@ -98,4 +98,9 @@ describe("requireAal2", () => {
     token(null);
     await expect(requireAal2("/admin-center")).rejects.toThrow("REDIRECT /login");
   });
+
+  it("sends a destination that is not a path of this origin as /dashboard (D69)", async () => {
+    token({ sub: "u1", app_role: "employee", aal: "aal1" }, "aal2");
+    await expect(requireAal2("//evil.test")).rejects.toThrow(/^REDIRECT \/mfa\/verify\?next=%2Fdashboard$/);
+  });
 });

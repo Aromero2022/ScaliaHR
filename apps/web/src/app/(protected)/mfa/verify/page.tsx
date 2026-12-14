@@ -19,8 +19,9 @@ export default function MfaVerifyPage() {
     async function loadFactor() {
       const { data, error } = await supabase.auth.mfa.listFactors();
       if (error || !data.totp.length) {
+        // D69: a destination is forwarded only once checked.
         const next = searchParams.get("next");
-        router.push(next ? `/mfa/enroll?next=${encodeURIComponent(next)}` : "/mfa/enroll");
+        router.push(next ? `/mfa/enroll?next=${encodeURIComponent(safeNextPath(next))}` : "/mfa/enroll");
         return;
       }
       setFactorId(data.totp[0].id);

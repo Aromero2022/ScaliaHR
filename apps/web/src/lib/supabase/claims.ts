@@ -1,6 +1,6 @@
 import { cache } from "react";
 import { createClient } from "./server";
-import { aalFromClaims, appRoleFromClaims, isMfaStepToken, mfaStepFor, passwordChangeRequiredFromClaims } from "@/lib/auth/mfa-policy";
+import { aalFromClaims, appRoleFromClaims, isMfaStepToken, mfaStepFor, passwordChangeRequiredFromClaims, safeNextPath } from "@/lib/auth/mfa-policy";
 
 type ClaimsBase = {
   userId: string;
@@ -79,7 +79,7 @@ export async function requireAal2(next: string): Promise<SessionClaims> {
     const supabase = await createClient();
     const { data } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
     const { redirect } = await import("next/navigation");
-    return redirect(`${mfaStepFor(data?.nextLevel)}?next=${encodeURIComponent(next)}`) as never;
+    return redirect(`${mfaStepFor(data?.nextLevel)}?next=${encodeURIComponent(safeNextPath(next))}`) as never;
   }
 
   return claims;

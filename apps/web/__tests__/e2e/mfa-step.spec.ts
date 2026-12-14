@@ -2,10 +2,11 @@
 // with no tenant. With the company code the sign-in still reaches /mfa/verify (the step skips D21's tenant
 // lookup instead of answering 404), any other page sends the step back there, and the TOTP step lands on the
 // page that was asked for, with the tenant. A tenant suspended while the step is pending gets a 404 from the
-// step itself (the protected layout reads the tenant through users.auth_uid). The suite signs in with its own
-// administrator (E2E_SUITE_ADMINS).
+// step itself (the protected layout reads the tenant through users.auth_uid). A hostile `next` lands on
+// /dashboard of this same origin (D69). The suite signs in with its own administrator (E2E_SUITE_ADMINS).
 import { expect, test } from "@playwright/test";
 import { generateSync } from "otplib";
+import { expectNoWcagViolations } from "./support/axe";
 import { e2eAccounts, fillSecret, signIn } from "./support/env";
 import { withDb } from "./support/local-stack";
 import { DEMO_TENANT } from "./support/tenant-zone";
@@ -39,11 +40,30 @@ test("admin con código de empresa: solo el paso MFA antes del código, y la pá
   }
   expect((await page.request.get("/mfa/verify", { maxRedirects: 0 })).status()).toBe(200);
 
+  // D69: the step is taken with a hostile `next` and ends on the default page of this same origin, with no
+  // visible error. The page reads `next` decoded once, and the browser's URL parser drops a tab, so
+  // "/%09/evil.com" was "//evil.com" to the router: another host. A request to that host is answered here and
+  // recorded, so the test never leaves the local stack. In this test and not in one of its own: Auth refuses a
+  // TOTP code already used in its window, and another sign-in would spend the per-IP limit (D28).
+  const origin = new URL(page.url()).origin;
+  const elsewhere: string[] = [];
+  await page.route(
+    (url) => url.hostname === "evil.com",
+    (route) => {
+      elsewhere.push(route.request().url());
+      return route.fulfill({ status: 200, contentType: "text/plain", body: "fuera del origen" });
+    },
+  );
+  await page.goto("/mfa/verify?next=/%09/evil.com");
+  await expect(page.getByRole("heading", { name: "Verificar identidad" })).toBeVisible();
+  await expectNoWcagViolations(page, "mfa-verify (next hostil)");
+
   const secret = account.totp?.secret;
   if (!secret) throw new Error("the adminPasoMfa account has no TOTP factor");
   await fillSecret(page.getByLabel("Código TOTP"), generateSync({ secret }));
   await page.getByRole("button", { name: "Continuar" }).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page).toHaveURL((url) => url.origin === origin && url.pathname === "/dashboard" && url.search === "");
+  expect(elsewhere).toEqual([]);
 
   // After the step the token carries the tenant again: the Admin Center opens.
   await page.goto("/admin-center");
@@ -51,3 +71,4 @@ test("admin con código de empresa: solo el paso MFA antes del código, y la pá
   await expect(page.locator("main h1")).toBeVisible();
   expect(problems()).toEqual([]);
 });
+

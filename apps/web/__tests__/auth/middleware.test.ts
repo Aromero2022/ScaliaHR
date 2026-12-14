@@ -68,6 +68,16 @@ describe("middleware MFA policy", () => {
     expect(to?.searchParams.get("next")).toBe("/dashboard");
   });
 
+  it("keeps as the destination only a path of this origin, the rest as /dashboard (D69)", async () => {
+    session({ ...base, app_role: "owner" }, "aal1");
+    for (const path of ["/%2F%2Fevil.test", "/%09/evil.test", "/%EF%BC%8Fevil.test", "/%5Cevil.test"]) {
+      expect((await visit(path))?.searchParams.get("next"), path).toBe("/dashboard");
+    }
+    expect((await visit("/employees/123e4567-e89b-12d3-a456-426614174000"))?.searchParams.get("next")).toBe(
+      "/employees/123e4567-e89b-12d3-a456-426614174000",
+    );
+  });
+
   it("sends an hr_admin at aal1 with a verified factor to verify", async () => {
     session({ ...base, app_role: "hr_admin" }, "aal2");
     expect((await visit("/employees"))?.pathname).toBe("/mfa/verify");
