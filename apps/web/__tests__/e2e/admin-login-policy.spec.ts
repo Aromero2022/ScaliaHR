@@ -26,6 +26,13 @@
 // suite gives the number back (scripts/e2e-accounts.mjs does too). The
 // attempts stay under D28's limits: four on the account's number, nine from
 // this IP.
+//
+// D68 (Phase 11, PR 6d-1): the lockout, with the same account. The
+// administrator saves 4 attempts and 2, 10 and 30 minutes from the screen
+// (audited, axe), sees out-of-bounds values refused in place, turns the
+// lockout off (the minutes stay as stored) and back on, and leaves the demo's
+// 5 and 1, 5, 15. The lock itself and «Cuentas de usuario» are
+// admin-user-accounts.spec.ts's.
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { generateSync } from "otplib";
 import { expectNoWcagViolations } from "./support/axe";
@@ -60,6 +67,9 @@ const mfaFor = (page: Page, who: "admins" | "everyone") =>
   });
 const saveButton = (page: Page) => main(page).getByRole("button", { name: "Guardar cambios" });
 const requestAllButton = (page: Page) => main(page).getByRole("button", { name: "Pedir a todos cambiar de contraseña" });
+const lockoutOn = (page: Page) => main(page).getByRole("checkbox", { name: "Bloquear el acceso tras varios intentos fallidos" });
+const lockoutThreshold = (page: Page) => main(page).getByRole("textbox", { name: "Intentos fallidos antes del bloqueo" });
+const lockoutSteps = (page: Page) => main(page).getByRole("textbox", { name: "Minutos de cada bloqueo" });
 const toast = (page: Page, text: string) => page.locator("[data-toast]").filter({ hasText: text });
 
 async function press(page: Page, control: Locator, key = "Enter") {
@@ -84,14 +94,33 @@ async function axeBothThemes(page: Page, scan: string) {
   await setTheme(page, "light");
 }
 
-type Policy = { minLength: number; symbol: boolean; maxAgeDays: number | null; startedAt: boolean; mfa: string; loginIdentifier: string };
-const DEMO_POLICY: Policy = { minLength: 8, symbol: false, maxAgeDays: null, startedAt: false, mfa: "admins", loginIdentifier: "email" };
+type Policy = {
+  minLength: number;
+  symbol: boolean;
+  maxAgeDays: number | null;
+  startedAt: boolean;
+  mfa: string;
+  loginIdentifier: string;
+  lockoutThreshold: number | null;
+  lockoutSteps: number[];
+};
+const DEMO_POLICY: Policy = {
+  minLength: 8,
+  symbol: false,
+  maxAgeDays: null,
+  startedAt: false,
+  mfa: "admins",
+  loginIdentifier: "email",
+  lockoutThreshold: 5,
+  lockoutSteps: [1, 5, 15],
+};
 
 async function storedPolicy(): Promise<Policy> {
   const { rows } = await withDb((db) =>
     db.query<Policy>(
       `SELECT password_min_length AS "minLength", password_require_symbol AS symbol, password_max_age_days AS "maxAgeDays",
-              policy_started_at IS NOT NULL AS "startedAt", mfa_required_for AS mfa, login_identifier AS "loginIdentifier"
+              policy_started_at IS NOT NULL AS "startedAt", mfa_required_for AS mfa, login_identifier AS "loginIdentifier",
+              lockout_threshold AS "lockoutThreshold", lockout_steps_minutes::int[] AS "lockoutSteps"
          FROM public.tenant_login_policies WHERE tenant_id = $1`,
       [DEMO_TENANT],
     ),
@@ -106,7 +135,7 @@ const restorePolicy = () =>
     db.query(
       `UPDATE public.tenant_login_policies
           SET password_min_length = 8, password_require_symbol = false, password_max_age_days = NULL, mfa_required_for = 'admins',
-              login_identifier = 'email'
+              login_identifier = 'email', lockout_threshold = 5, lockout_steps_minutes = '{1,5,15}'
         WHERE tenant_id = $1`,
       [DEMO_TENANT],
     ),
@@ -382,7 +411,7 @@ test.describe.serial("Contraseña e inicio de sesión (D68, PR 6b-3 y 6c)", () =
       await expect(minLength(page)).toHaveValue("12");
       await expect(symbol(page)).toBeChecked();
       await expect(maxAgeDays(page)).toHaveValue("90");
-      expect(await storedPolicy()).toEqual({ minLength: 12, symbol: true, maxAgeDays: 90, startedAt: true, mfa: "admins", loginIdentifier: "email" });
+      expect(await storedPolicy()).toEqual({ ...DEMO_POLICY, minLength: 12, symbol: true, maxAgeDays: 90, startedAt: true });
       expect(await auditsSince(since)).toEqual([
         {
           action: "LOGIN_POLICY_UPDATED",
@@ -506,6 +535,79 @@ test.describe.serial("Contraseña e inicio de sesión (D68, PR 6b-3 y 6c)", () =
       await restoreSecurityStates(snapshot);
     }
     expect(await securityStates(), "every account's security state is back as it was").toEqual(snapshot);
+  });
+
+  test("bloqueo por intentos fallidos (PR 6d-1): con el teclado guarda 4 intentos y 2, 10 y 30 minutos, rechaza en su lugar lo que sale de los límites, se apaga sin perder los minutos y vuelve a los de la demo", async ({
+    browser,
+  }) => {
+    const admin = await signedIn(browser);
+    const { page } = admin;
+    try {
+      const since = await dbNow();
+      await openProtected(page, PAGE);
+      await expect(main(page).getByRole("heading", { level: 2, name: "Bloqueo por intentos fallidos" })).toBeVisible();
+      await expect(lockoutOn(page)).toBeChecked();
+      await expect(lockoutThreshold(page)).toHaveValue("5");
+      await expect(lockoutSteps(page)).toHaveValue("1, 5, 15");
+      // The screen says the lock never shows on the login page.
+      await expect(main(page)).toContainText("La pantalla de inicio de sesión nunca dice que una cuenta está bloqueada");
+
+      // Out of bounds is said in place, the focus goes to the field, and nothing is written.
+      await lockoutThreshold(page).fill("2");
+      await press(page, saveButton(page));
+      await expect(main(page).getByText("Los intentos antes del bloqueo deben ser un número entero de 3 a 20.")).toBeVisible();
+      await expect(lockoutThreshold(page)).toBeFocused();
+      await lockoutThreshold(page).fill("4");
+      await lockoutSteps(page).fill("30, 10");
+      await press(page, saveButton(page));
+      await expect(
+        main(page).getByText("Los minutos de bloqueo deben ser de 1 a 5 números enteros de 1 a 60, separados por comas y de menor a mayor."),
+      ).toBeVisible();
+      await expect(lockoutSteps(page)).toBeFocused();
+      await axeBothThemes(page, "contraseña e inicio de sesión con un error en el bloqueo");
+      expect(await storedPolicy()).toEqual(DEMO_POLICY);
+
+      await lockoutSteps(page).fill("2, 10, 30");
+      await pressAndReload(page, saveButton(page));
+      await expect(toast(page, SAVED)).toBeVisible();
+      await expect(lockoutThreshold(page)).toHaveValue("4");
+      await expect(lockoutSteps(page)).toHaveValue("2, 10, 30");
+      expect(await storedPolicy()).toEqual({ ...DEMO_POLICY, lockoutThreshold: 4, lockoutSteps: [2, 10, 30] });
+
+      // Off: the attempts and the minutes leave the screen, and the minutes stay as stored for when it comes back.
+      await press(page, lockoutOn(page), "Space");
+      await expect(lockoutThreshold(page)).toHaveCount(0);
+      await expect(lockoutSteps(page)).toHaveCount(0);
+      await pressAndReload(page, saveButton(page));
+      await expect(toast(page, SAVED)).toBeVisible();
+      await expect(lockoutOn(page)).not.toBeChecked();
+      await axeBothThemes(page, "contraseña e inicio de sesión con el bloqueo apagado");
+      expect(await storedPolicy()).toEqual({ ...DEMO_POLICY, lockoutThreshold: null, lockoutSteps: [2, 10, 30] });
+
+      // Back on, with the demo's values.
+      await press(page, lockoutOn(page), "Space");
+      await expect(lockoutSteps(page)).toHaveValue("2, 10, 30");
+      await lockoutThreshold(page).fill("5");
+      await lockoutSteps(page).fill("1, 5, 15");
+      await pressAndReload(page, saveButton(page));
+      await expect(toast(page, SAVED)).toBeVisible();
+      expect(await storedPolicy()).toEqual(DEMO_POLICY);
+      expect(await auditsSince(since)).toEqual([
+        {
+          action: "LOGIN_POLICY_UPDATED",
+          diff: { lockout_threshold: { before: 5, after: 4 }, lockout_steps_minutes: { before: [1, 5, 15], after: [2, 10, 30] } },
+        },
+        { action: "LOGIN_POLICY_UPDATED", diff: { lockout_threshold: { before: 4, after: null } } },
+        {
+          action: "LOGIN_POLICY_UPDATED",
+          diff: { lockout_threshold: { before: null, after: 5 }, lockout_steps_minutes: { before: [2, 10, 30], after: [1, 5, 15] } },
+        },
+      ]);
+      expect(admin.problems()).toEqual([]);
+    } finally {
+      await admin.done();
+      await restorePolicy();
+    }
   });
   test("«ambos» se guarda desde la pantalla y se audita; el número entra en el subdominio por el paso MFA a su empresa y con el código de empresa; uno que no existe recibe el mensaje de siempre", async ({
     browser,

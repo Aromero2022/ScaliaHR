@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   LOGIN_POLICY_COLUMNS,
+  LOGIN_POLICY_LOCKOUT_STEPS,
+  LOGIN_POLICY_LOCKOUT_THRESHOLD,
   LOGIN_POLICY_MAX_AGE_DAYS,
   LOGIN_POLICY_MIN_LENGTH,
   PortableLoginPolicy,
@@ -26,12 +28,17 @@ const VALID = {
   maxAgeDays: 90,
   mfaRequiredFor: "everyone",
   loginIdentifier: "email",
+  lockoutThreshold: 5,
+  lockoutStepsMinutes: [1, 5, 15],
 };
 
 describe("UpdateLoginPolicy (zod .strict())", () => {
-  it("takes the five settings within the database's bounds", () => {
+  it("takes the seven settings within the database's bounds", () => {
     expect(LOGIN_POLICY_MIN_LENGTH).toEqual({ min: 8, max: 64 });
     expect(LOGIN_POLICY_MAX_AGE_DAYS).toEqual({ min: 30, max: 365 });
+    // PR 6d-1: tenant_login_policies_lockout_threshold and login_policy_lockout_steps_valid (20261223000100).
+    expect(LOGIN_POLICY_LOCKOUT_THRESHOLD).toEqual({ min: 3, max: 20 });
+    expect(LOGIN_POLICY_LOCKOUT_STEPS).toEqual({ minSteps: 1, maxSteps: 5, min: 1, max: 60 });
     for (const input of [
       VALID,
       { ...VALID, minLength: 8, maxAgeDays: 30, mfaRequiredFor: "admins" },
@@ -39,6 +46,9 @@ describe("UpdateLoginPolicy (zod .strict())", () => {
       { ...VALID, maxAgeDays: null, requireSymbol: false },
       { ...VALID, loginIdentifier: "employee_id" },
       { ...VALID, loginIdentifier: "both" },
+      { ...VALID, lockoutThreshold: null },
+      { ...VALID, lockoutThreshold: 3, lockoutStepsMinutes: [60] },
+      { ...VALID, lockoutThreshold: 20, lockoutStepsMinutes: [1, 2, 3, 4, 60] },
     ]) {
       expect(UpdateLoginPolicy.parse(input), JSON.stringify(input)).toEqual(input);
     }
@@ -56,6 +66,20 @@ describe("UpdateLoginPolicy (zod .strict())", () => {
       [{ ...VALID, mfaRequiredFor: "all" }, e.invalidMfa],
       [{ ...VALID, loginIdentifier: "username" }, e.invalidIdentifier],
       [{ ...VALID, loginIdentifier: "EMAIL" }, e.invalidIdentifier],
+      [{ ...VALID, lockoutThreshold: 2 }, e.invalidLockoutThreshold],
+      [{ ...VALID, lockoutThreshold: 21 }, e.invalidLockoutThreshold],
+      [{ ...VALID, lockoutThreshold: 5.5 }, e.invalidLockoutThreshold],
+      [{ ...VALID, lockoutThreshold: "5" }, e.invalidLockoutThreshold],
+      [{ ...VALID, lockoutStepsMinutes: [] }, e.invalidLockoutSteps],
+      [{ ...VALID, lockoutStepsMinutes: [0] }, e.invalidLockoutSteps],
+      [{ ...VALID, lockoutStepsMinutes: [61] }, e.invalidLockoutSteps],
+      [{ ...VALID, lockoutStepsMinutes: [5, 5] }, e.invalidLockoutSteps],
+      [{ ...VALID, lockoutStepsMinutes: [15, 5] }, e.invalidLockoutSteps],
+      [{ ...VALID, lockoutStepsMinutes: [1, 2, 3, 4, 5, 6] }, e.invalidLockoutSteps],
+      [{ ...VALID, lockoutStepsMinutes: [1.5] }, e.invalidLockoutSteps],
+      [{ ...VALID, lockoutStepsMinutes: ["5"] }, e.invalidLockoutSteps],
+      [{ ...VALID, lockoutStepsMinutes: "1, 5, 15" }, e.invalidLockoutSteps],
+      [{ ...VALID, lockoutStepsMinutes: undefined }, e.invalidLockoutSteps],
       [{ ...VALID, requireSymbol: "true" }, e.invalidInput],
       [{ ...VALID, tenantId: "00000000-0000-0000-0000-000000000000" }, e.invalidInput],
       [{ ...VALID, policyStartedAt: "2020-01-01" }, e.invalidInput],
@@ -96,6 +120,8 @@ describe("D58: the policy's transport", () => {
       maxAgeDays: 90,
       mfaRequiredFor: "everyone",
       loginIdentifier: "both",
+      lockoutThreshold: 8,
+      lockoutStepsMinutes: [2, 10, 30],
     });
     expect(portable).toEqual({
       password_min_length: 12,
@@ -103,6 +129,8 @@ describe("D58: the policy's transport", () => {
       password_max_age_days: 90,
       mfa_required_for: "everyone",
       login_identifier: "both",
+      lockout_threshold: 8,
+      lockout_steps_minutes: [2, 10, 30],
     });
     expect(Object.keys(portable).sort()).toEqual(Object.values(LOGIN_POLICY_COLUMNS).sort());
     expect(PortableLoginPolicy.parse(JSON.parse(JSON.stringify(portable)))).toEqual(portable);
@@ -115,13 +143,23 @@ describe("D58: the policy's transport", () => {
       maxAgeDays: null,
       mfaRequiredFor: "admins",
       loginIdentifier: "email",
+      lockoutThreshold: null,
+      lockoutStepsMinutes: [1, 5, 15],
     });
     for (const bad of [
       { ...portable, policy_started_at: "2020-01-01T00:00:00Z" },
       { ...portable, updated_at: "2020-01-01T00:00:00Z" },
       { ...portable, updated_by: "00000000-0000-0000-0000-000000000000" },
-      // 6d's columns travel once 6d makes them editable.
-      { ...portable, lockout_threshold: 5 },
+      // 6d-2's column travels once 6d-2 makes it editable.
+      { ...portable, self_service_reset_enabled: false },
+      // PR 6d-1: the lockout's bounds, the same as the screen's.
+      { ...portable, lockout_threshold: 2 },
+      { ...portable, lockout_threshold: 21 },
+      { ...portable, lockout_steps_minutes: [] },
+      { ...portable, lockout_steps_minutes: [5, 5] },
+      { ...portable, lockout_steps_minutes: [1, 2, 3, 4, 5, 6] },
+      { ...portable, lockout_steps_minutes: [61] },
+      { password_min_length: 12, password_require_symbol: true, password_max_age_days: null, mfa_required_for: "admins", login_identifier: "email" },
       { ...portable, login_identifier: "username" },
       { ...portable, password_min_length: 7 },
       { ...portable, password_max_age_days: 29 },

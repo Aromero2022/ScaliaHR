@@ -1,11 +1,12 @@
-// D68 (Phase 11 PR 6b-3 and 6c, items 4 to 6): the reads and writes of «Contraseña e
+// D68 (Phase 11 PR 6b-3, 6c and 6d-1, items 4 to 7a): the reads and writes of «Contraseña e
 // inicio de sesión». Each runs through prisma_app with the session's claims
 // (asSession), so the database decides who may do what
 // (20261225000200):
 // - the policy's row is read with admin.manage_login_policy (view or edit);
-// - it is updated with the key (edit) and AAL2, six columns only (login_identifier
-//   since 20261226000100), and updated_by is the caller's (the policy's WITH
-//   CHECK); the CHECKs of 20261223000100 check the bounds again;
+// - it is updated with the key (edit) and AAL2, eight columns only (login_identifier
+//   since 20261226000100, the lockout's two since 20261227000300), and updated_by
+//   is the caller's (the policy's WITH CHECK); the CHECKs of 20261223000100 check
+//   the bounds again;
 // - request_password_change_all() (20261224000100) and the three counts ask the
 //   key (edit) and AAL2 themselves.
 // The change to «Solo con su número de empleado» is refused if, at that moment,
@@ -27,8 +28,10 @@ import { asSession, type SessionScope } from "@/lib/workflows/engine";
 import {
   LOGIN_IDENTIFIERS,
   LOGIN_POLICY_COLUMNS,
+  LOGIN_POLICY_LOCKOUT_THRESHOLD,
   LOGIN_POLICY_MAX_AGE_DAYS,
   LOGIN_POLICY_MIN_LENGTH,
+  lockoutStepsValid,
   MFA_REQUIRED_FOR,
   type LoginPolicyCount,
   type LoginPolicySettings,
@@ -69,6 +72,8 @@ const PolicyRow = z
     password_max_age_days: z.number().int().min(LOGIN_POLICY_MAX_AGE_DAYS.min).max(LOGIN_POLICY_MAX_AGE_DAYS.max).nullable(),
     mfa_required_for: z.enum(MFA_REQUIRED_FOR),
     login_identifier: z.enum(LOGIN_IDENTIFIERS),
+    lockout_threshold: z.number().int().min(LOGIN_POLICY_LOCKOUT_THRESHOLD.min).max(LOGIN_POLICY_LOCKOUT_THRESHOLD.max).nullable(),
+    lockout_steps_minutes: z.array(z.number()).refine(lockoutStepsValid),
   })
   .strict();
 
@@ -80,17 +85,27 @@ function toSettings(row: unknown): LoginPolicySettings {
     maxAgeDays: parsed.password_max_age_days,
     mfaRequiredFor: parsed.mfa_required_for,
     loginIdentifier: parsed.login_identifier,
+    lockoutThreshold: parsed.lockout_threshold,
+    lockoutStepsMinutes: parsed.lockout_steps_minutes,
   };
+}
+
+/** Whether a setting holds the same value: the lockout's steps are a list, compared item by item. */
+function sameValue(a: LoginPolicySettings[keyof LoginPolicySettings], b: LoginPolicySettings[keyof LoginPolicySettings]): boolean {
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((value, i) => value === b[i]);
+  return a === b;
 }
 
 async function readRow(tx: Tx, tenantId: string, lock: boolean): Promise<LoginPolicySettings | null> {
   // FOR UPDATE reads only the row the UPDATE policy lets this session change: none without the key (edit) or AAL2.
   const rows = lock
     ? await tx.$queryRaw<unknown[]>`
-        SELECT password_min_length, password_require_symbol, password_max_age_days, mfa_required_for, login_identifier
+        SELECT password_min_length, password_require_symbol, password_max_age_days, mfa_required_for, login_identifier,
+               lockout_threshold, lockout_steps_minutes
         FROM public.tenant_login_policies WHERE tenant_id = ${tenantId}::uuid FOR UPDATE`
     : await tx.$queryRaw<unknown[]>`
-        SELECT password_min_length, password_require_symbol, password_max_age_days, mfa_required_for, login_identifier
+        SELECT password_min_length, password_require_symbol, password_max_age_days, mfa_required_for, login_identifier,
+               lockout_threshold, lockout_steps_minutes
         FROM public.tenant_login_policies WHERE tenant_id = ${tenantId}::uuid`;
   if (rows.length > 1) throw new Error(`login policy: ${rows.length} rows for tenant ${tenantId}`);
   return rows.length === 1 ? toSettings(rows[0]) : null;
@@ -141,7 +156,7 @@ async function count(tx: Tx, which: LoginPolicyCount): Promise<number> {
 }
 
 /**
- * Saves the five settings. Nothing is written, and nothing is audited, when
+ * Saves the seven settings. Nothing is written, and nothing is audited, when
  * all already are as asked; otherwise LOGIN_POLICY_UPDATED records the old and
  * the new value of each changed column.
  */
@@ -154,7 +169,7 @@ export async function updateLoginPolicy(
       const before = await readRow(tx, scope.tenantId, true);
       if (!before) throw new LoginPolicyRefusal(t.noPermission);
       const changes = (Object.keys(LOGIN_POLICY_COLUMNS) as (keyof LoginPolicySettings)[])
-        .filter((field) => before[field] !== input[field])
+        .filter((field) => !sameValue(before[field], input[field]))
         .map((field) => [LOGIN_POLICY_COLUMNS[field], { before: before[field], after: input[field] }] as const);
       if (changes.length === 0) return { changed: false };
       if (input.loginIdentifier === "employee_id" && before.loginIdentifier !== "employee_id") {
@@ -170,6 +185,8 @@ export async function updateLoginPolicy(
                password_max_age_days = ${input.maxAgeDays}::smallint,
                mfa_required_for = ${input.mfaRequiredFor},
                login_identifier = ${input.loginIdentifier},
+               lockout_threshold = ${input.lockoutThreshold}::smallint,
+               lockout_steps_minutes = ${input.lockoutStepsMinutes}::smallint[],
                updated_by = public.current_app_user_id()
          WHERE tenant_id = ${scope.tenantId}::uuid`;
       // Zero rows means the policy hid the row (the key or AAL2 lost): an error, never a silent no-op.

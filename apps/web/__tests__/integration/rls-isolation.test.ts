@@ -95,6 +95,8 @@ const FIXTURE_OVERRIDES: Record<string, Row> = {
   ec_pending_changes: { fingerprint: "0".repeat(32) },
   // D68 (PR 6b-1): a required change always says why (account_security_states_reason_with_flag).
   account_security_states: { must_change_password: false, must_change_reason: null },
+  // D68 (PR 6d-1): the client IP is kept as a base64url SHA-256 (account_login_failures_ip_hash).
+  account_login_failures: { ip_hash: "A".repeat(43), lock_step: 0 },
 };
 
 /**

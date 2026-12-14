@@ -1,4 +1,4 @@
-// e2e accounts (D44), LOCAL stack only. Twenty-three accounts linked to employees of
+// e2e accounts (D44), LOCAL stack only. Twenty-five accounts linked to employees of
 // the demo tenant of supabase/seed.sql, created before the Playwright run and
 // deleted after it (with their sessions and MFA factors), so the run repeats
 // without `supabase db reset`.
@@ -80,6 +80,11 @@ export const E2E_ACCOUNTS = {
   // on every render and changes the demo tenant's policy. Isabel Torres (e15) is no other suite's account (E2E_INBOX and
   // E2E_APROBACION only name her as a subject); e21 and e22 stay without one for the stalled request.
   adminAcceso: { email: `admin-acceso@${E2E_EMAIL_DOMAIN}`, userId: employee(15), appRole: "hr_admin", totp: true, adminGroup: true },
+  // D68 (PR 6d-1): «Cuentas de usuario» (/admin-center/user-accounts), which spends the reader's «api» bucket on every
+  // render. Ximena Navarro (e26) and Óscar Domínguez (e27) were added to seed.sql for this suite: she unlocks, he is the
+  // account the suite locks through the login form. Neither is any other suite's account; he never gets a stored session.
+  adminCuentas: { email: `admin-cuentas@${E2E_EMAIL_DOMAIN}`, userId: employee(26), appRole: "hr_admin", totp: true, adminGroup: true },
+  bloqueada: { email: `bloqueada@${E2E_EMAIL_DOMAIN}`, userId: employee(27), appRole: "employee", totp: false },
 };
 
 /**
@@ -101,6 +106,7 @@ export const E2E_SUITE_ADMINS = {
   "mfa-step.spec.ts": "adminPasoMfa",
   "password-change.spec.ts": "cambioContrasena",
   "admin-login-policy.spec.ts": "adminAcceso",
+  "admin-user-accounts.spec.ts": "adminCuentas",
 };
 
 /**
@@ -592,6 +598,11 @@ async function cleanupCompanySettings(db) {
  * D68 (PR 6c): the same screen changes how people sign in (email, number or both); it goes back to the backfill's
  * email, which every other suite signs in with. That suite also clears the employee number of its own administrator
  * (adminAcceso) to see «solo número» refused; the number comes back as seed.sql has it.
+ *
+ * D68 (PR 6d-1): the same screen changes the lockout (attempts and minutes), and «Cuentas de usuario» lowers the
+ * attempts to lock an account through the login form; both go back to the backfill's 5 and {1,5,15}. The e2e's
+ * people lose their counted failures and locks too: per address in account_login_failures, and per account with
+ * their security state.
  */
 const E2E_PASSWORD_MIN_LENGTH = 8;
 const ADMIN_ACCESO_NUMBER = "EMP-015";
@@ -600,11 +611,15 @@ async function cleanupPasswordChange(db) {
   const { rowCount: policy } = await db.query(
     `UPDATE public.tenant_login_policies
         SET password_min_length = $2, password_require_symbol = false, password_max_age_days = NULL, mfa_required_for = 'admins',
-            login_identifier = 'email'
+            login_identifier = 'email', lockout_threshold = 5, lockout_steps_minutes = '{1,5,15}'
       WHERE tenant_id = $1
         AND (password_min_length <> $2 OR password_require_symbol OR password_max_age_days IS NOT NULL OR mfa_required_for <> 'admins'
-             OR login_identifier <> 'email')`,
+             OR login_identifier <> 'email' OR lockout_threshold IS DISTINCT FROM 5 OR lockout_steps_minutes <> '{1,5,15}')`,
     [DEMO_TENANT, E2E_PASSWORD_MIN_LENGTH],
+  );
+  const { rowCount: failures } = await db.query(
+    "DELETE FROM public.account_login_failures WHERE tenant_id = $1 AND user_id = ANY($2::uuid[])",
+    [DEMO_TENANT, Object.values(E2E_ACCOUNTS).map((a) => a.userId)],
   );
   const { rowCount: states } = await db.query(
     "DELETE FROM public.account_security_states WHERE tenant_id = $1 AND user_id = ANY($2::uuid[])",
@@ -619,7 +634,13 @@ async function cleanupPasswordChange(db) {
     "UPDATE public.users SET employee_id = $3 WHERE tenant_id = $1 AND id = $2 AND employee_id IS DISTINCT FROM $3",
     [DEMO_TENANT, E2E_ACCOUNTS.adminAcceso.userId, ADMIN_ACCESO_NUMBER],
   );
-  return { passwordPolicy: policy ?? 0, securityStates: states ?? 0, requestedChanges: requested ?? 0, employeeNumbers: numbers ?? 0 };
+  return {
+    passwordPolicy: policy ?? 0,
+    loginFailures: failures ?? 0,
+    securityStates: states ?? 0,
+    requestedChanges: requested ?? 0,
+    employeeNumbers: numbers ?? 0,
+  };
 }
 
 /**

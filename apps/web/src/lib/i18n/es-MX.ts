@@ -989,6 +989,21 @@ export const messages = {
             ? "1 cuenta activa no tiene número de empleado. Mientras sea así, no se podrá guardar «Solo con su número de empleado»."
             : `${count} cuentas activas no tienen número de empleado. Mientras sea así, no se podrá guardar «Solo con su número de empleado».`,
     },
+    lockout: {
+      heading: "Bloqueo por intentos fallidos",
+      enabled: "Bloquear el acceso tras varios intentos fallidos",
+      enabledHint: "Apagado, solo queda el límite de la plataforma: 5 intentos por minuto.",
+      threshold: "Intentos fallidos antes del bloqueo",
+      thresholdHint: "De 3 a 20 intentos dentro de 15 minutos desde una misma dirección.",
+      steps: "Minutos de cada bloqueo",
+      stepsHint: "De 1 a 5 duraciones de 1 a 60 minutos, de menor a mayor y separadas por comas. Cada bloqueo seguido usa la siguiente y la última se repite.",
+      account:
+        "Sumando todas las direcciones, 3 veces ese número de intentos en 15 minutos bloquean la cuenta completa hasta 15 minutos; a quien tiene los permisos de dueño de la empresa solo se le bloquea la dirección desde la que fallan. La pantalla de inicio de sesión nunca dice que una cuenta está bloqueada: la persona recibe un correo, y RH puede desbloquearla en «Cuentas de usuario».",
+      off: "Apagado",
+      // At least 3 attempts (LOGIN_POLICY_LOCKOUT_THRESHOLD), so always in the plural.
+      attempts: (count: number) => `${count} intentos`,
+      minutes: (steps: readonly number[]) => (steps.length === 1 && steps[0] === 1 ? "1 minuto" : `${steps.join(", ")} minutos`),
+    },
     save: "Guardar cambios",
     saved: "Guardamos la política de contraseña e inicio de sesión.",
     unchanged: "No hay cambios que guardar.",
@@ -1023,6 +1038,8 @@ export const messages = {
       invalidMaxAge: "Los días antes de que venza deben ser un número entero de 30 a 365.",
       invalidMfa: "Elige quién debe usar MFA.",
       invalidIdentifier: "Elige con qué inician sesión las personas.",
+      invalidLockoutThreshold: "Los intentos antes del bloqueo deben ser un número entero de 3 a 20.",
+      invalidLockoutSteps: "Los minutos de bloqueo deben ser de 1 a 5 números enteros de 1 a 60, separados por comas y de menor a mayor.",
       accountsWithoutNumber: (count: number) =>
         count === 1
           ? "No se puede pedir solo el número de empleado: 1 cuenta activa no tiene número."
@@ -1031,6 +1048,34 @@ export const messages = {
       loadError: "No se pudo cargar la política de contraseña e inicio de sesión.",
       requestError: "No se pudo pedir el cambio de contraseña.",
       countError: "No se pudo contar las cuentas. Intenta de nuevo.",
+    },
+  },
+  userAccounts: {
+    viewOnly: "Puedes ver las cuentas bloqueadas, pero no desbloquearlas.",
+    heading: "Cuentas bloqueadas",
+    intro:
+      "Una cuenta se bloquea tras varios intentos fallidos, según «Contraseña e inicio de sesión». Desbloquearla borra sus bloqueos y sus intentos contados; las sesiones abiertas no cambian.",
+    empty: "No hay cuentas bloqueadas.",
+    name: "Persona",
+    employeeId: "Número de empleado",
+    lockedUntil: "Bloqueada hasta",
+    actions: "Acciones",
+    noNumber: "Sin número",
+    wholeAccount: (until: string) => `${until}, desde todas las direcciones`,
+    addresses: (until: string, count: number) =>
+      count === 1 ? `${until}, desde 1 dirección` : `${until}, desde ${count} direcciones`,
+    unlock: "Desbloquear",
+    unlockLabel: (name: string) => `Desbloquear la cuenta de ${name}`,
+    unlocked: (name: string) => `Desbloqueamos la cuenta de ${name}.`,
+    notLocked: (name: string) => `La cuenta de ${name} ya no estaba bloqueada.`,
+    errors: {
+      needsMfa: "Verifica tu identidad con MFA para ver o desbloquear cuentas.",
+      noPermission: "No tienes permiso para desbloquear esta cuenta.",
+      noPermissionView: "No tienes permiso para ver las cuentas bloqueadas.",
+      noSession: "Tu sesión no es válida. Vuelve a iniciar sesión.",
+      invalidInput: "Elige una cuenta de la lista.",
+      loadError: "No se pudieron cargar las cuentas bloqueadas.",
+      unlockError: "No se pudo desbloquear la cuenta.",
     },
   },
   modulesPage: {
@@ -1443,8 +1488,13 @@ export const messages = {
       // D68 (PR 6b-3): the password rules, MFA for everyone and the request to change passwords.
       "login-policy": {
         name: "Contraseña e inicio de sesión",
-        description: "Las reglas de contraseña de tu empresa, quién debe usar MFA y el cambio de contraseña para todos.",
-        synonyms: ["contraseña", "política de contraseñas", "MFA", "autenticación", "vencimiento", "seguridad de acceso", "password"],
+        description: "Las reglas de contraseña de tu empresa, quién debe usar MFA, el bloqueo por intentos fallidos y el cambio de contraseña para todos.",
+        synonyms: ["contraseña", "política de contraseñas", "MFA", "autenticación", "vencimiento", "seguridad de acceso", "password", "bloqueo"],
+      },
+      "user-accounts": {
+        name: "Cuentas de usuario",
+        description: "Las cuentas bloqueadas por intentos fallidos de inicio de sesión, y su desbloqueo.",
+        synonyms: ["bloqueo", "cuenta bloqueada", "desbloquear", "intentos fallidos", "inicio de sesión", "acceso", "lockout"],
       },
       arco: {
         name: "Derechos ARCO",
@@ -1525,6 +1575,7 @@ export const messages = {
       "admin.manage_permission_groups": { edit: "Gestionar grupos de permisos" },
       "admin.manage_roles": { edit: "Gestionar roles de permisos" },
       "admin.manage_tenant": { edit: "Administrar los datos de la empresa" },
+      "admin.manage_user_accounts": { view: "Ver las cuentas bloqueadas", edit: "Desbloquear cuentas de usuario" },
       "admin.manage_workflows": { view: "Ver la configuración de los workflows", edit: "Configurar los workflows y reasignar sus pasos" },
       "admin.view_audit_logs": { view: "Ver la bitácora de auditoría" },
       "admin.view_user_permissions": { view: "Ver permisos de usuario" },

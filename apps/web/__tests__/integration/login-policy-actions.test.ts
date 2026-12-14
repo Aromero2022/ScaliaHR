@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { UpdateLoginPolicyInput } from "@/lib/auth/login-policy-settings";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
 
@@ -69,8 +70,24 @@ let editorB: TestUser;
 /** admin.manage_login_policy (view) only, in tenant a. */
 let viewer: TestUser;
 
-const DEFAULTS = { minLength: 8, requireSymbol: false, maxAgeDays: null, mfaRequiredFor: "admins", loginIdentifier: "email" } as const;
-const STRICTER = { minLength: 12, requireSymbol: true, maxAgeDays: 90, mfaRequiredFor: "everyone", loginIdentifier: "email" } as const;
+const DEFAULTS: UpdateLoginPolicyInput = {
+  minLength: 8,
+  requireSymbol: false,
+  maxAgeDays: null,
+  mfaRequiredFor: "admins",
+  loginIdentifier: "email",
+  lockoutThreshold: 5,
+  lockoutStepsMinutes: [1, 5, 15],
+};
+const STRICTER: UpdateLoginPolicyInput = {
+  minLength: 12,
+  requireSymbol: true,
+  maxAgeDays: 90,
+  mfaRequiredFor: "everyone",
+  loginIdentifier: "email",
+  lockoutThreshold: 3,
+  lockoutStepsMinutes: [5, 30, 60],
+};
 
 function signIn(tenant: TestTenant, user: TestUser, aal: "aal1" | "aal2" = "aal2") {
   session.client = user.client;
@@ -85,14 +102,16 @@ interface PolicyRow {
   password_max_age_days: number | null;
   mfa_required_for: string;
   login_identifier: string;
+  lockout_threshold: number | null;
+  lockout_steps_minutes: number[];
   updated_by: string | null;
   started: boolean;
 }
 
 async function policyOf(tenantId: string): Promise<PolicyRow> {
   const { rows } = await db.query<PolicyRow>(
-    `SELECT password_min_length, password_require_symbol, password_max_age_days, mfa_required_for, login_identifier, updated_by::text,
-            policy_started_at IS NOT NULL AS started
+    `SELECT password_min_length, password_require_symbol, password_max_age_days, mfa_required_for, login_identifier,
+            lockout_threshold, lockout_steps_minutes, updated_by::text, policy_started_at IS NOT NULL AS started
        FROM public.tenant_login_policies WHERE tenant_id = $1`,
     [tenantId],
   );
@@ -136,7 +155,8 @@ async function reset(tenantId: string): Promise<void> {
   await db.query(
     `UPDATE public.tenant_login_policies
         SET password_min_length = 8, password_require_symbol = false, password_max_age_days = NULL,
-            mfa_required_for = 'admins', login_identifier = 'email', updated_by = NULL
+            mfa_required_for = 'admins', login_identifier = 'email', lockout_threshold = 5,
+            lockout_steps_minutes = '{1,5,15}', updated_by = NULL
       WHERE tenant_id = $1`,
     [tenantId],
   );
@@ -182,7 +202,7 @@ afterAll(async () => {
 });
 
 describe("«Contraseña e inicio de sesión»: saving (D68, PR 6b-3, item 4)", () => {
-  it("saves the four settings with their audit entry (before and after) in one transaction, and the screen reads them", async () => {
+  it("saves the seven settings with their audit entry (before and after) in one transaction, and the screen reads them", async () => {
     signIn(a, editorA);
     const bBefore = await policyOf(b.id);
     expect(await updateLoginPolicyAction(STRICTER)).toEqual({ success: true, data: { changed: true, message: t.saved } });
@@ -192,6 +212,8 @@ describe("«Contraseña e inicio de sesión»: saving (D68, PR 6b-3, item 4)", (
       password_max_age_days: 90,
       mfa_required_for: "everyone",
       login_identifier: "email",
+      lockout_threshold: 3,
+      lockout_steps_minutes: [5, 30, 60],
       updated_by: editorA.userId,
       // The trigger sets it when expiry turns on (20261223000100), never the app.
       started: true,
@@ -208,6 +230,8 @@ describe("«Contraseña e inicio de sesión»: saving (D68, PR 6b-3, item 4)", (
           password_require_symbol: { before: false, after: true },
           password_max_age_days: { before: null, after: 90 },
           mfa_required_for: { before: "admins", after: "everyone" },
+          lockout_threshold: { before: 5, after: 3 },
+          lockout_steps_minutes: { before: [1, 5, 15], after: [5, 30, 60] },
         },
         ip: "203.0.113.69",
         user_agent: "vitest-login-policy",
@@ -233,7 +257,27 @@ describe("«Contraseña e inicio de sesión»: saving (D68, PR 6b-3, item 4)", (
     expect(await policyOf(a.id)).toMatchObject({ started: false });
   });
 
-  it("writes nothing and audits nothing when all four already are as asked", async () => {
+  it("turns the lockout off and on again (PR 6d-1): off keeps the steps, and each save audits only what changed", async () => {
+    signIn(a, editorA);
+    expect(await updateLoginPolicyAction({ ...DEFAULTS, lockoutThreshold: null })).toMatchObject({ success: true, data: { changed: true } });
+    expect(await policyOf(a.id)).toMatchObject({ lockout_threshold: null, lockout_steps_minutes: [1, 5, 15], updated_by: editorA.userId });
+    expect(await updateLoginPolicyAction({ ...DEFAULTS, lockoutThreshold: 20, lockoutStepsMinutes: [1, 2, 3, 4, 60] })).toMatchObject({
+      success: true,
+      data: { changed: true },
+    });
+    expect(await policyOf(a.id)).toMatchObject({ lockout_threshold: 20, lockout_steps_minutes: [1, 2, 3, 4, 60] });
+    // The same list again is no change: compared item by item, never as the same array.
+    expect(await updateLoginPolicyAction({ ...DEFAULTS, lockoutThreshold: 20, lockoutStepsMinutes: [1, 2, 3, 4, 60] })).toEqual({
+      success: true,
+      data: { changed: false, message: t.unchanged },
+    });
+    expect((await audits(a.id)).map((row) => row.diff)).toEqual([
+      { lockout_threshold: { before: 5, after: null } },
+      { lockout_threshold: { before: null, after: 20 }, lockout_steps_minutes: { before: [1, 5, 15], after: [1, 2, 3, 4, 60] } },
+    ]);
+  });
+
+  it("writes nothing and audits nothing when all seven already are as asked", async () => {
     signIn(a, editorA);
     expect(await updateLoginPolicyAction(DEFAULTS)).toEqual({ success: true, data: { changed: false, message: t.unchanged } });
     expect(await policyOf(a.id)).toMatchObject({ password_min_length: 8, updated_by: null });
@@ -270,6 +314,11 @@ describe("«Contraseña e inicio de sesión»: refusals (D68, PR 6b-3)", () => {
       [{ ...DEFAULTS, maxAgeDays: 29 }, e.invalidMaxAge],
       [{ ...DEFAULTS, maxAgeDays: 366 }, e.invalidMaxAge],
       [{ ...DEFAULTS, mfaRequiredFor: "all" }, e.invalidMfa],
+      [{ ...DEFAULTS, lockoutThreshold: 2 }, e.invalidLockoutThreshold],
+      [{ ...DEFAULTS, lockoutThreshold: 21 }, e.invalidLockoutThreshold],
+      [{ ...DEFAULTS, lockoutStepsMinutes: [] }, e.invalidLockoutSteps],
+      [{ ...DEFAULTS, lockoutStepsMinutes: [15, 5] }, e.invalidLockoutSteps],
+      [{ ...DEFAULTS, lockoutStepsMinutes: [61] }, e.invalidLockoutSteps],
       [{ ...DEFAULTS, requireSymbol: "yes" }, e.invalidInput],
       [{ ...DEFAULTS, tenantId: b.id }, e.invalidInput],
       [{ ...DEFAULTS, policyStartedAt: "2020-01-01" }, e.invalidInput],
@@ -310,6 +359,14 @@ describe("«Contraseña e inicio de sesión»: refusals (D68, PR 6b-3)", () => {
       { ...DEFAULTS, minLength: 65 },
       { ...DEFAULTS, maxAgeDays: 29 },
       { ...DEFAULTS, mfaRequiredFor: "nobody" },
+      // PR 6d-1: tenant_login_policies_lockout_threshold and login_policy_lockout_steps_valid.
+      { ...DEFAULTS, lockoutThreshold: 2 },
+      { ...DEFAULTS, lockoutThreshold: 21 },
+      { ...DEFAULTS, lockoutStepsMinutes: [] },
+      { ...DEFAULTS, lockoutStepsMinutes: [5, 5] },
+      { ...DEFAULTS, lockoutStepsMinutes: [1, 2, 3, 4, 5, 6] },
+      { ...DEFAULTS, lockoutStepsMinutes: [0] },
+      { ...DEFAULTS, lockoutStepsMinutes: [61] },
     ]) {
       expect(await updateLoginPolicy(scopeOf(a, editorA), forged(input)), JSON.stringify(input)).toEqual(refused(e.invalidInput));
     }
@@ -521,6 +578,8 @@ describe("«Contraseña e inicio de sesión»: the read, D58's transport and the
       password_max_age_days: 90,
       mfa_required_for: "everyone",
       login_identifier: "email",
+      lockout_threshold: 3,
+      lockout_steps_minutes: [5, 30, 60],
     });
     const parsed = PortableLoginPolicy.parse(JSON.parse(JSON.stringify(portable)));
     const written = await updateLoginPolicy(scopeOf(b, editorB), {
@@ -529,6 +588,8 @@ describe("«Contraseña e inicio de sesión»: the read, D58's transport and the
       maxAgeDays: parsed.password_max_age_days,
       mfaRequiredFor: parsed.mfa_required_for,
       loginIdentifier: parsed.login_identifier,
+      lockoutThreshold: parsed.lockout_threshold,
+      lockoutStepsMinutes: parsed.lockout_steps_minutes,
     });
     expect(written).toEqual({ success: true, data: { changed: true } });
     // b's own start of expiry: the receiving database's now(), not a's.
@@ -538,13 +599,23 @@ describe("«Contraseña e inicio de sesión»: the read, D58's transport and the
       [a.id, b.id],
     );
     expect(rows).toEqual([{ later: true }]);
-    expect(await policyOf(b.id)).toMatchObject({ password_min_length: 12, password_require_symbol: true, password_max_age_days: 90, mfa_required_for: "everyone" });
+    expect(await policyOf(b.id)).toMatchObject({
+      password_min_length: 12,
+      password_require_symbol: true,
+      password_max_age_days: 90,
+      mfa_required_for: "everyone",
+      lockout_threshold: 3,
+      lockout_steps_minutes: [5, 30, 60],
+    });
     for (const bad of [
       { ...portable, policy_started_at: "2020-01-01T00:00:00Z" },
       { ...portable, updated_by: editorA.userId },
       { ...portable, password_min_length: 7 },
       { ...portable, password_max_age_days: 400 },
       { ...portable, mfa_required_for: "all" },
+      { ...portable, lockout_threshold: 2 },
+      { ...portable, lockout_steps_minutes: [30, 5] },
+      { ...portable, self_service_reset_enabled: false },
       { password_min_length: 12 },
     ]) {
       expect(PortableLoginPolicy.safeParse(bad).success, JSON.stringify(bad)).toBe(false);

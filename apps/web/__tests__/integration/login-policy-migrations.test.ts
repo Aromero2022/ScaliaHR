@@ -32,6 +32,10 @@ import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
  * its proof holds as the migrations leave the database and fails on what it
  * pins. 20261225000200's proof runs on the state it was written for, with the
  * 6c grant of login_identifier revoked.
+ *
+ * D68 (Phase 11 PR 6d-1): 20261227000300 grants prisma_app the UPDATE of the
+ * lockout's two columns; 6b-3's and 6c's proofs run with it revoked, and each
+ * refuses it as the migrations leave the database.
  */
 
 const env = integrationEnv();
@@ -67,6 +71,8 @@ const NUMBER = {
 };
 /** 6c's grant (20261226000100), revoked to run 6b-3's proof on the state it was written for. */
 const REVOKE_6C_GRANT = "REVOKE UPDATE (login_identifier) ON public.tenant_login_policies FROM prisma_app";
+/** 6d-1's grant (20261227000300), revoked to run 6b-3's and 6c's proofs on the state each was written for. */
+const REVOKE_6D1_GRANT = "REVOKE UPDATE (lockout_threshold, lockout_steps_minutes) ON public.tenant_login_policies FROM prisma_app";
 /** 6a's SELECT policy (20261222000200): the state 20261225000300 starts from. */
 const POLICY_6A = (() => {
   const file = "20261222000200_d68_company_settings_contract.sql";
@@ -281,28 +287,37 @@ describe("20261225000100: the key and its backfill (D68, PR 6b-3)", () => {
 });
 
 describe("20261225000200: its proof (D68, PR 6b-3)", () => {
-  it("holds on the database as 6b-3 left it (6c's grant of login_identifier revoked), and refuses 6c's grant", async () => {
+  it("holds on the database as 6b-3 left it (6c's and 6d-1's grants revoked), and refuses either grant", async () => {
     await inRolledBack(async (tx) => {
-      // As the migrations leave it, 6b-3's proof sees the column 6c granted: what it was written to refuse.
+      // As the migrations leave it, 6b-3's proof sees the columns 6c and 6d-1 granted: what it was written to refuse.
       expect(await failure(tx, CONTRACT_PROOF)).toMatch(/^D68: privileges on tenant_login_policies that no app role may hold: .*prisma_app UPDATE/);
       await tx.query(REVOKE_6C_GRANT);
+      expect(await failure(tx, CONTRACT_PROOF)).toMatch(/^D68: privileges on tenant_login_policies that no app role may hold: .*prisma_app UPDATE/);
+      await tx.query(REVOKE_6D1_GRANT);
       expect(await failure(tx, CONTRACT_PROOF)).toBeNull();
+    });
+    await inRolledBack(async (tx) => {
+      await tx.query(REVOKE_6D1_GRANT);
+      expect(await failure(tx, CONTRACT_PROOF)).toMatch(/^D68: privileges on tenant_login_policies that no app role may hold: .*prisma_app UPDATE/);
     });
   });
 
   it("fails when a count is missing, or prisma_app lacks its SELECT or the UPDATE of one of its five columns", async () => {
     await inRolledBack(async (tx) => {
       await tx.query(REVOKE_6C_GRANT);
+      await tx.query(REVOKE_6D1_GRANT);
       await tx.query("DROP FUNCTION public.login_policy_accounts_without_mfa()");
       expect(await failure(tx, CONTRACT_PROOF)).toBe("D68: 1 functions named as the counts of the login policy, not 2");
     });
     await inRolledBack(async (tx) => {
       await tx.query(REVOKE_6C_GRANT);
+      await tx.query(REVOKE_6D1_GRANT);
       await tx.query("REVOKE UPDATE (updated_by) ON public.tenant_login_policies FROM prisma_app");
       expect(await failure(tx, CONTRACT_PROOF)).toBe("D68: prisma_app lacks on tenant_login_policies: UPDATE (updated_by)");
     });
     await inRolledBack(async (tx) => {
       await tx.query(REVOKE_6C_GRANT);
+      await tx.query(REVOKE_6D1_GRANT);
       await tx.query("REVOKE SELECT ON public.tenant_login_policies FROM prisma_app");
       expect(await failure(tx, CONTRACT_PROOF)).toBe("D68: prisma_app lacks on tenant_login_policies: SELECT");
     });
@@ -382,13 +397,21 @@ describe("20261226000100: the employee numbers already stored, and its proof (D6
 
   it("holds its proof as the migrations leave it, and fails without the CHECK, without the index, with a function run by another role or a column more", async () => {
     await inRolledBack(async (tx) => {
+      // As the migrations leave it, 6c's proof sees the columns 6d-1 granted: what it was written to refuse.
+      expect(await failure(tx, NUMBER.proof)).toBe(
+        "D68 (6c): prisma_app updates these columns of tenant_login_policies: lockout_steps_minutes, lockout_threshold, " +
+          "login_identifier, mfa_required_for, password_max_age_days, password_min_length, password_require_symbol, updated_by",
+      );
+      await tx.query(REVOKE_6D1_GRANT);
       expect(await failure(tx, NUMBER.proof)).toBeNull();
     });
     await inRolledBack(async (tx) => {
+      await tx.query(REVOKE_6D1_GRANT);
       await tx.query("ALTER TABLE public.users DROP CONSTRAINT users_employee_id_format");
       expect(await failure(tx, NUMBER.proof)).toBe("D68 (6c): users.employee_id has no validated format CHECK, or it differs");
     });
     await inRolledBack(async (tx) => {
+      await tx.query(REVOKE_6D1_GRANT);
       await tx.query("ALTER TABLE public.users DROP CONSTRAINT users_employee_id_format");
       await tx.query(
         "ALTER TABLE public.users ADD CONSTRAINT users_employee_id_format CHECK (employee_id IS NULL OR char_length(employee_id) BETWEEN 1 AND 64)",
@@ -396,23 +419,27 @@ describe("20261226000100: the employee numbers already stored, and its proof (D6
       expect(await failure(tx, NUMBER.proof)).toBe("D68 (6c): users.employee_id has no validated format CHECK, or it differs");
     });
     await inRolledBack(async (tx) => {
+      await tx.query(REVOKE_6D1_GRANT);
       await tx.query("DROP INDEX public.d68_users_employee_id_per_tenant");
       await tx.query("CREATE UNIQUE INDEX d68_users_employee_id_per_tenant ON public.users (tenant_id, employee_id) WHERE employee_id IS NOT NULL");
       expect(await failure(tx, NUMBER.proof)).toBe("D68 (6c): the unique index of employee numbers per tenant is missing or differs");
     });
     await inRolledBack(async (tx) => {
+      await tx.query(REVOKE_6D1_GRANT);
       await tx.query("GRANT EXECUTE ON FUNCTION public.login_email_for(text, text) TO authenticated");
       expect(await failure(tx, NUMBER.proof)).toBe(
         "D68 (6c): the functions of sign-in by number break their contract: login_email_for: executable beyond prisma_app",
       );
     });
     await inRolledBack(async (tx) => {
+      await tx.query(REVOKE_6D1_GRANT);
       await tx.query("ALTER FUNCTION public.login_email_allowed(text) RESET search_path");
       expect(await failure(tx, NUMBER.proof)).toBe(
         "D68 (6c): the functions of sign-in by number break their contract: login_email_allowed: search_path is not empty",
       );
     });
     await inRolledBack(async (tx) => {
+      await tx.query(REVOKE_6D1_GRANT);
       await tx.query("GRANT UPDATE (lockout_threshold) ON public.tenant_login_policies TO prisma_app");
       expect(await failure(tx, NUMBER.proof)).toBe(
         "D68 (6c): prisma_app updates these columns of tenant_login_policies: " +

@@ -76,7 +76,15 @@ vi.mock("@/components/company-settings-form", () => ({
 // D68 (PR 6b-3): «Contraseña e inicio de sesión» reads the tenant's policy as prisma_app.
 vi.mock("@/lib/auth/login-policy-admin", () => ({
   loadLoginPolicy: vi.fn(async () => ({
-    settings: { minLength: 8, requireSymbol: false, maxAgeDays: null, mfaRequiredFor: "admins", loginIdentifier: "email" },
+    settings: {
+      minLength: 8,
+      requireSymbol: false,
+      maxAgeDays: null,
+      mfaRequiredFor: "admins",
+      loginIdentifier: "email",
+      lockoutThreshold: 5,
+      lockoutStepsMinutes: [1, 5, 15],
+    },
     error: null,
   })),
   // D68 (PR 6c): the count of active accounts without a number, read only for whoever can edit.
@@ -84,6 +92,12 @@ vi.mock("@/lib/auth/login-policy-admin", () => ({
 }));
 vi.mock("@/components/login-policy-form", () => ({
   LoginPolicyForm: ({ canEdit }: { canEdit: boolean }) => (canEdit ? "login-policy-edit" : "login-policy-read-only"),
+}));
+// D68 (PR 6d-1): «Cuentas de usuario» reads the tenant's locked accounts through locked_accounts().
+vi.mock("@/lib/auth/user-accounts-admin", () => ({ loadLockedAccounts: vi.fn(async () => ({ accounts: [], error: null })) }));
+vi.mock("@/lib/tenant/get-tenant-time-zone", () => ({ getTenantTimeZone: vi.fn(async () => ({ timeZone: "America/Mexico_City", isFallback: false })) }));
+vi.mock("@/components/user-accounts-list", () => ({
+  UserAccountsList: ({ canEdit }: { canEdit: boolean }) => (canEdit ? "user-accounts-edit" : "user-accounts-read-only"),
 }));
 // Any query resolves to one row: the guards must refuse before the data matters.
 const query: unknown = new Proxy(() => query, {
@@ -118,6 +132,7 @@ const PAGES: Record<string, () => Promise<{ default: unknown }>> = {
   "user-permissions": () => import("@/app/(protected)/admin-center/user-permissions/page"),
   "audit-log": () => import("@/app/(protected)/admin-center/audit-log/page"),
   "login-policy": () => import("@/app/(protected)/admin-center/login-policy/page"),
+  "user-accounts": () => import("@/app/(protected)/admin-center/user-accounts/page"),
   arco: () => import("@/app/(protected)/admin-center/arco/page"),
   workflows: () => import("@/app/(protected)/admin-center/workflows/page"),
   "notification-defaults": () => import("@/app/(protected)/admin-center/notifications/page"),
@@ -370,6 +385,48 @@ describe("usableAdminTools (D62)", () => {
     ]);
     expect((await usableAdminTools("user-1", "tenant-1")).map((tool) => tool.id)).not.toContain("login-policy");
     expect(await open("login-policy")).toMatch(/^blocked/);
+  });
+
+  it("D68 (PR 6d-1): opens «Cuentas de usuario» with admin.manage_user_accounts at view or edit; view lists without a control that unlocks", async () => {
+    const { messages } = await import("@/lib/i18n/es-MX");
+    const { loadLockedAccounts } = await import("@/lib/auth/user-accounts-admin");
+    for (const action of ["view", "edit"] as const) {
+      vi.mocked(loadLockedAccounts).mockClear();
+      state.perms = new Set([grantKey("admin_center.access", "view"), grantKey("admin.manage_user_accounts", action)]);
+      expect((await usableAdminTools("user-1", "tenant-1")).map((tool) => tool.id)).toEqual(["user-accounts"]);
+      const Page = (await PAGES["user-accounts"]()).default as Guarded;
+      const html = renderToStaticMarkup((await Page({})) as React.ReactElement);
+      expect(loadLockedAccounts).toHaveBeenCalledWith({ userId: "auth-1", tenantId: "tenant-1", aal: "aal2" });
+      if (action === "view") {
+        expect(html).toContain(messages.userAccounts.viewOnly);
+        expect(html).toContain("user-accounts-read-only");
+        expect(html).not.toContain("user-accounts-edit");
+      } else {
+        expect(html).not.toContain(messages.userAccounts.viewOnly);
+        expect(html).toContain("user-accounts-edit");
+      }
+    }
+    // At AAL1 the page reads nothing and says why (the middleware sends AAL1 to the second factor first).
+    vi.mocked(loadLockedAccounts).mockClear();
+    claims.aal = "aal1";
+    try {
+      const Page = (await PAGES["user-accounts"]()).default as Guarded;
+      const html = renderToStaticMarkup((await Page({})) as React.ReactElement);
+      expect(html).toContain(messages.userAccounts.errors.needsMfa);
+      expect(html).not.toContain("user-accounts-edit");
+      expect(loadLockedAccounts).not.toHaveBeenCalled();
+    } finally {
+      claims.aal = "aal2";
+    }
+    // Neither «Contraseña e inicio de sesión» nor the Admin Center's other keys open it.
+    state.perms = new Set([
+      grantKey("admin_center.access", "view"),
+      grantKey("admin.manage_login_policy", "edit"),
+      grantKey("admin.manage_config", "edit"),
+      grantKey("admin.manage_roles", "edit"),
+    ]);
+    expect((await usableAdminTools("user-1", "tenant-1")).map((tool) => tool.id)).not.toContain("user-accounts");
+    expect(await open("user-accounts")).toMatch(/^blocked/);
   });
 
   it("D68 (PR 6b-3): «Configuración del sistema» is retired: no tool, no page, and admin.manage_config opens «Límites de solicitudes» only", async () => {

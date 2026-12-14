@@ -1,4 +1,4 @@
-// D68 (Phase 11 PR 6b-3 and 6c, items 4 to 6): the values «Contraseña e inicio de
+// D68 (Phase 11 PR 6b-3, 6c and 6d-1, items 4 to 7a): the values «Contraseña e inicio de
 // sesión» edits and their bounds, the same as tenant_login_policies' CHECKs
 // (20261223000100). No zod and no I/O: the browser's form imports this module
 // (zod in the browser trips the CSP); the rules live in
@@ -15,7 +15,22 @@ export type MfaRequiredFor = (typeof MFA_REQUIRED_FOR)[number];
 export const LOGIN_IDENTIFIERS = ["email", "employee_id", "both"] as const;
 export type LoginIdentifier = (typeof LOGIN_IDENTIFIERS)[number];
 
-/** The five columns of tenant_login_policies this screen edits, as the app names them. */
+/** lockout_threshold (D68 item 7a, PR 6d-1): off (null), or 3 to 20 failures in 15 minutes. */
+export const LOGIN_POLICY_LOCKOUT_THRESHOLD = { min: 3, max: 20 } as const;
+/** lockout_steps_minutes: 1 to 5 increasing steps of 1 to 60 minutes (login_policy_lockout_steps_valid). */
+export const LOGIN_POLICY_LOCKOUT_STEPS = { minSteps: 1, maxSteps: 5, min: 1, max: 60 } as const;
+
+/** Whether `steps` holds 1 to 5 whole numbers of 1 to 60, each above the one before. */
+export function lockoutStepsValid(steps: readonly number[]): boolean {
+  const { minSteps, maxSteps, min, max } = LOGIN_POLICY_LOCKOUT_STEPS;
+  return (
+    steps.length >= minSteps &&
+    steps.length <= maxSteps &&
+    steps.every((minutes, i) => Number.isInteger(minutes) && minutes >= min && minutes <= max && (i === 0 || minutes > steps[i - 1]!))
+  );
+}
+
+/** The seven columns of tenant_login_policies this screen edits, as the app names them. */
 export interface LoginPolicySettings {
   minLength: number;
   requireSymbol: boolean;
@@ -23,4 +38,8 @@ export interface LoginPolicySettings {
   maxAgeDays: number | null;
   mfaRequiredFor: MfaRequiredFor;
   loginIdentifier: LoginIdentifier;
+  /** null: the lockout is off. */
+  lockoutThreshold: number | null;
+  /** The minutes of each lock in a row; the last one repeats. */
+  lockoutStepsMinutes: number[];
 }

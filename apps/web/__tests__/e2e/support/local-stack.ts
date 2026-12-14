@@ -101,22 +101,25 @@ export const outcome = (row: OutboxRow): string => (row.errorCode ? `${row.statu
 
 export type Email = { to: string[]; subject: string; text: string; listUnsubscribe: string | null };
 
-/** The email Mailpit received for an outbox row (its Message-ID carries the row's id), or null if none. */
-export async function emailOf(outboxId: string): Promise<Email | null> {
+type MailpitSummary = { ID: string; MessageID: string; Created: string };
+
+async function mailpitSearch(query: string): Promise<MailpitSummary[]> {
   const base = localUrl("E2E_MAILPIT_URL");
-  const search = await fetch(`${base}/api/v1/search?query=${encodeURIComponent(`message-id:"${outboxId}"`)}`, { redirect: "error" });
+  const search = await fetch(`${base}/api/v1/search?query=${encodeURIComponent(query)}`, { redirect: "error" });
   if (!search.ok) throw new Error(`Mailpit search answered ${search.status}`);
-  const found = (await search.json()) as { messages: { ID: string; MessageID: string }[] };
-  const summary = found.messages.find((m) => m.MessageID.startsWith(outboxId));
-  if (!summary) return null;
+  return ((await search.json()) as { messages: MailpitSummary[] }).messages;
+}
+
+async function mailpitEmail(id: string): Promise<Email> {
+  const base = localUrl("E2E_MAILPIT_URL");
   const json = async <T>(path: string): Promise<T> => {
     const response = await fetch(`${base}${path}`, { redirect: "error" });
     if (!response.ok) throw new Error(`Mailpit ${path.split("/").slice(0, 4).join("/")} answered ${response.status}`);
     return (await response.json()) as T;
   };
   const [message, headers] = await Promise.all([
-    json<{ To: { Address: string }[] | null; Subject: string; Text: string }>(`/api/v1/message/${summary.ID}`),
-    json<Record<string, string[]>>(`/api/v1/message/${summary.ID}/headers`),
+    json<{ To: { Address: string }[] | null; Subject: string; Text: string }>(`/api/v1/message/${id}`),
+    json<Record<string, string[]>>(`/api/v1/message/${id}/headers`),
   ]);
   return {
     to: (message.To ?? []).map((t) => t.Address),
@@ -124,6 +127,23 @@ export async function emailOf(outboxId: string): Promise<Email | null> {
     text: message.Text,
     listUnsubscribe: headers["List-Unsubscribe"]?.[0] ?? null,
   };
+}
+
+/** The email Mailpit received for an outbox row (its Message-ID carries the row's id), or null if none. */
+export async function emailOf(outboxId: string): Promise<Email | null> {
+  const summary = (await mailpitSearch(`message-id:"${outboxId}"`)).find((m) => m.MessageID.startsWith(outboxId));
+  return summary ? mailpitEmail(summary.ID) : null;
+}
+
+/**
+ * D68 (PR 6d-1): the emails Mailpit received for an address with a subject since a moment, oldest first. For the
+ * emails of an email.send job (the lock warning), which have no outbox row to find them by. The moment is the
+ * database's clock, a second earlier, as Mailpit's and the database's clocks are the same machine's.
+ */
+export async function emailsTo(address: string, subject: string, since: Date): Promise<Email[]> {
+  const found = await mailpitSearch(`to:"${address}" subject:"${subject}"`);
+  const recent = found.filter((m) => Date.parse(m.Created) >= since.getTime() - 1_000).reverse();
+  return Promise.all(recent.map((m) => mailpitEmail(m.ID)));
 }
 
 /**

@@ -407,7 +407,7 @@ export class TestWorld {
     try {
       if (rows.length > 0) {
         const ids = rows.map((r) => r.id);
-        for (const table of ["group_members", "ec_personal_information", "ec_job_information", "account_security_states"]) {
+        for (const table of ["group_members", "ec_personal_information", "ec_job_information", "account_login_failures", "account_security_states"]) {
           await this.db.query(`DELETE FROM public."${table}" WHERE user_id = ANY($1::uuid[])`, [ids]);
         }
         await this.db.query("DELETE FROM public.users WHERE id = ANY($1::uuid[])", [ids]);

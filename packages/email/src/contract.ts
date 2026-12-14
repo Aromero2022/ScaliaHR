@@ -37,6 +37,20 @@ export const PasswordResetJob = z.object({
   }),
 });
 
+// D68 (Phase 11, PR 6d-1): the account was locked after failed sign-ins. It
+// goes by email only: the login page answers a locked account as a wrong
+// password (no enumeration). No link: the self-service reset comes in PR 6d-2.
+export const AccountLockedJob = z.object({
+  ...Base,
+  template: z.literal("account_locked"),
+  data: z
+    .object({
+      // A lockout step lasts 1 to 60 minutes (login_policy_lockout_steps_valid).
+      lockedForMinutes: z.number().int().min(1).max(60),
+    })
+    .strict(),
+});
+
 export const NotificationJob = z.object({
   ...Base,
   template: z.literal("notification"),
@@ -56,7 +70,12 @@ export const NotificationJob = z.object({
     }),
 });
 
-export const EmailJobSchema = z.discriminatedUnion("template", [InvitationJob, PasswordResetJob, NotificationJob]);
+export const EmailJobSchema = z.discriminatedUnion("template", [
+  InvitationJob,
+  PasswordResetJob,
+  AccountLockedJob,
+  NotificationJob,
+]);
 
 export type EmailJob = z.infer<typeof EmailJobSchema>;
 export type EmailJobInput = z.input<typeof EmailJobSchema>;

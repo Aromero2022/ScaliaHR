@@ -34,6 +34,7 @@ export const ADMIN_TOOL_IDS = [
   "user-permissions",
   "audit-log",
   "login-policy",
+  "user-accounts",
   "arco",
   "workflows",
   "notification-defaults",
@@ -130,6 +131,12 @@ export const ADMIN_TOOLS: readonly AdminTool[] = [
   // everyone to change their password.
   tool("login-policy", "seguridad", "platform", "/admin-center/login-policy", {
     key: "admin.manage_login_policy",
+    action: "view",
+    orEdit: true,
+  }),
+  // D68 (PR 6d-1): the accounts locked after failed sign-ins. View lists them; edit unlocks them.
+  tool("user-accounts", "seguridad", "platform", "/admin-center/user-accounts", {
+    key: "admin.manage_user_accounts",
     action: "view",
     orEdit: true,
   }),

@@ -1,4 +1,4 @@
-// D68 (Phase 11 PR 6b-3 and 6c, items 4 to 6): «Contraseña e inicio de sesión», the
+// D68 (Phase 11 PR 6b-3, 6c and 6d-1, items 4 to 7a): «Contraseña e inicio de sesión», the
 // rules of what the screen sends (zod, .strict()) and the policy's transport
 // (D58). The database checks the same bounds again (tenant_login_policies'
 // CHECKs, 20261223000100), whoever writes. The browser imports only
@@ -8,8 +8,11 @@ import { z } from "zod";
 import { messages } from "@/lib/i18n/es-MX";
 import {
   LOGIN_IDENTIFIERS,
+  LOGIN_POLICY_LOCKOUT_STEPS,
+  LOGIN_POLICY_LOCKOUT_THRESHOLD,
   LOGIN_POLICY_MAX_AGE_DAYS,
   LOGIN_POLICY_MIN_LENGTH,
+  lockoutStepsValid,
   MFA_REQUIRED_FOR,
   type LoginPolicySettings,
 } from "./login-policy-values";
@@ -39,7 +42,19 @@ const LoginIdentifierSchema = z.enum(LOGIN_IDENTIFIERS, {
   message: t.invalidIdentifier,
 });
 
-/** What the screen saves: the five settings, nothing else. */
+const LockoutThreshold = z
+  .number({ message: t.invalidLockoutThreshold })
+  .int({ message: t.invalidLockoutThreshold })
+  .min(LOGIN_POLICY_LOCKOUT_THRESHOLD.min, { message: t.invalidLockoutThreshold })
+  .max(LOGIN_POLICY_LOCKOUT_THRESHOLD.max, { message: t.invalidLockoutThreshold })
+  .nullable();
+
+const LockoutSteps = z
+  .array(z.number({ message: t.invalidLockoutSteps }), { message: t.invalidLockoutSteps })
+  .max(LOGIN_POLICY_LOCKOUT_STEPS.maxSteps, { message: t.invalidLockoutSteps })
+  .refine(lockoutStepsValid, { message: t.invalidLockoutSteps });
+
+/** What the screen saves: the seven settings, nothing else. */
 export const UpdateLoginPolicy = z
   .object({
     minLength: MinLength,
@@ -47,6 +62,8 @@ export const UpdateLoginPolicy = z
     maxAgeDays: MaxAgeDays,
     mfaRequiredFor: MfaRequiredForSchema,
     loginIdentifier: LoginIdentifierSchema,
+    lockoutThreshold: LockoutThreshold,
+    lockoutStepsMinutes: LockoutSteps,
   })
   .strict();
 export type UpdateLoginPolicyInput = z.infer<typeof UpdateLoginPolicy>;
@@ -62,7 +79,14 @@ export const LOGIN_POLICY_COUNTS = ["password_change_reach", "accounts_without_m
 export type LoginPolicyCount = (typeof LOGIN_POLICY_COUNTS)[number];
 export const ReadLoginPolicyCount = z.object({ count: z.enum(LOGIN_POLICY_COUNTS) }).strict();
 
-const READABLE = new Set<string>([t.invalidMinLength, t.invalidMaxAge, t.invalidMfa, t.invalidIdentifier]);
+const READABLE = new Set<string>([
+  t.invalidMinLength,
+  t.invalidMaxAge,
+  t.invalidMfa,
+  t.invalidIdentifier,
+  t.invalidLockoutThreshold,
+  t.invalidLockoutSteps,
+]);
 
 /** The first zod message the person can read, or the generic one. */
 export function loginPolicyInputError(error: z.ZodError): string {
@@ -77,6 +101,8 @@ export const LOGIN_POLICY_COLUMNS = {
   maxAgeDays: "password_max_age_days",
   mfaRequiredFor: "mfa_required_for",
   loginIdentifier: "login_identifier",
+  lockoutThreshold: "lockout_threshold",
+  lockoutStepsMinutes: "lockout_steps_minutes",
 } as const satisfies Record<keyof LoginPolicySettings, string>;
 
 /**
@@ -86,7 +112,8 @@ export const LOGIN_POLICY_COLUMNS = {
  * updated_by. login_identifier joined with 6c: the receiving side must refuse
  * «employee_id» while an active account of its tenant has no number, as
  * updateLoginPolicy does. The columns of item 7 join when 6d makes them
- * editable. The receiving side reads it with PortableLoginPolicy, the screen's
+ * editable: the lockout's two with 6d-1, self_service_reset_enabled with
+ * 6d-2. The receiving side reads it with PortableLoginPolicy, the screen's
  * rules, and writes it through the same CHECKs.
  */
 export const PortableLoginPolicy = z
@@ -96,6 +123,8 @@ export const PortableLoginPolicy = z
     [LOGIN_POLICY_COLUMNS.maxAgeDays]: MaxAgeDays,
     [LOGIN_POLICY_COLUMNS.mfaRequiredFor]: MfaRequiredForSchema,
     [LOGIN_POLICY_COLUMNS.loginIdentifier]: LoginIdentifierSchema,
+    [LOGIN_POLICY_COLUMNS.lockoutThreshold]: LockoutThreshold,
+    [LOGIN_POLICY_COLUMNS.lockoutStepsMinutes]: LockoutSteps,
   })
   .strict();
 /** The package's type, read from its schema so the two never drift. */
@@ -108,5 +137,7 @@ export function toPortableLoginPolicy(settings: LoginPolicySettings): PortableLo
     [LOGIN_POLICY_COLUMNS.maxAgeDays]: settings.maxAgeDays,
     [LOGIN_POLICY_COLUMNS.mfaRequiredFor]: settings.mfaRequiredFor,
     [LOGIN_POLICY_COLUMNS.loginIdentifier]: settings.loginIdentifier,
+    [LOGIN_POLICY_COLUMNS.lockoutThreshold]: settings.lockoutThreshold,
+    [LOGIN_POLICY_COLUMNS.lockoutStepsMinutes]: [...settings.lockoutStepsMinutes],
   };
 }

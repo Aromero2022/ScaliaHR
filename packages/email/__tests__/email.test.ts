@@ -29,6 +29,12 @@ const reset = job({
   to: "ana@acme.test",
   data: { resetUrl: "http://localhost:3000/reset/t2", expiresInMinutes: 30 },
 });
+const locked = job({
+  template: "account_locked",
+  tenantId,
+  to: "ana@acme.test",
+  data: { lockedForMinutes: 15 },
+});
 const notification = job({
   template: "notification",
   tenantId,
@@ -59,6 +65,29 @@ describe("templates", () => {
     const en = await renderEmail({ ...reset, locale: "en" }, { tenantName: "Acme Corp" }, APP);
     expect(en.subject).toBe("Reset your Acme Corp password");
     expect(en.html).toContain('href="http://localhost:3000/reset/t2"');
+  });
+
+  it("renders the locked account notice in both languages, with no link (D68, PR 6d-1)", async () => {
+    const es = await renderEmail(locked, { tenantName: "Acme Corp" }, APP);
+    expect(es.subject).toBe("Tu cuenta de Acme Corp se bloqueó");
+    expect(es.text).toContain("Tu cuenta en Acme Corp se bloqueó por varios intentos fallidos de inicio de sesión.");
+    expect(es.text).toContain("Podrás volver a intentarlo en 15 minutos");
+    expect(es.text).toContain("Si no fuiste tú, cambia tu contraseña");
+    expect(es.html).not.toMatch(/<a\s/);
+    expect(es.text).not.toMatch(/https?:\/\//);
+    const en = await renderEmail({ ...locked, locale: "en" }, { tenantName: "Acme Corp" }, APP);
+    expect(en.subject).toBe("Your Acme Corp account was locked");
+    expect(en.text).toContain("You can try again in 15 minutes");
+  });
+
+  it("says one minute in the singular, the first step of the default lockout", async () => {
+    const one = { ...locked, data: { lockedForMinutes: 1 } };
+    const es = await renderEmail(one, { tenantName: "Acme Corp" }, APP);
+    expect(es.text).toContain("Podrás volver a intentarlo en 1 minuto, o antes");
+    expect(es.text).not.toContain("1 minutos");
+    const en = await renderEmail({ ...one, locale: "en" }, { tenantName: "Acme Corp" }, APP);
+    expect(en.text).toContain("You can try again in 1 minute, or sooner");
+    expect(en.text).not.toContain("1 minutes");
   });
 
   it("renders a notification with one paragraph per block and a default action label", async () => {
@@ -185,6 +214,9 @@ describe("job contract", () => {
     { template: "welcome", tenantId, to: "a@b.test", data: {} },
     { template: "password_reset", tenantId: "nope", to: "a@b.test", data: { resetUrl: "http://localhost:3000/r" } },
     { template: "password_reset", tenantId, to: "a@b.test", data: { resetUrl: "ftp://localhost/r" } },
+    { template: "account_locked", tenantId, to: "a@b.test", data: { lockedForMinutes: 0 } },
+    { template: "account_locked", tenantId, to: "a@b.test", data: { lockedForMinutes: 61 } },
+    { template: "account_locked", tenantId, to: "a@b.test", data: { lockedForMinutes: 5, resetUrl: "http://localhost:3000/r" } },
     { template: "notification", tenantId, to: "a@b.test", data: { title: "T", body: "B", actionLabel: "Go" } },
     { template: "notification", tenantId, to: "a@b.test", locale: "fr", data: { title: "T", body: "B" } },
   ])("rejects an invalid job %#", (input) => {
