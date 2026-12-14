@@ -96,6 +96,7 @@ function ReadOnly({ settings }: { settings: LoginPolicySettings }) {
         </div>
       </dl>
       <p className="text-sm text-fg-muted">{t.password.apiLimit}</p>
+      <p className="text-sm text-fg-muted">{t.signIn.apiLimit}</p>
     </div>
   );
 }
@@ -358,6 +359,7 @@ function EditForm({ settings, withoutNumber }: { settings: LoginPolicySettings; 
               {withoutNumber.error ?? t.signIn.withoutNumber(withoutNumber.count)}
             </p>
           </fieldset>
+          <p className="rounded-lg bg-surface-muted px-4 py-3 text-sm text-fg-muted">{t.signIn.apiLimit}</p>
         </section>
 
         <div className="space-y-2">

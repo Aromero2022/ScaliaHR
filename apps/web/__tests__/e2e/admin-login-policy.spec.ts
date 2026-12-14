@@ -20,7 +20,10 @@
 // the MFA step to its company, and with the company code on the app host. The
 // identifier the policy leaves out, a number that does not exist and a wrong
 // password all get the same message. Axe reads the login form on the subdomain,
-// on the app host before and after the company code, and each refusal. The
+// on the app host before and after the company code, and each refusal (one of
+// them in both themes). While one active account has no number, the change to
+// «solo número» is refused in place with the count and nothing is written; the
+// suite gives the number back (scripts/e2e-accounts.mjs does too). The
 // attempts stay under D28's limits: four on the account's number, nine from
 // this IP.
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
@@ -206,7 +209,7 @@ const IDENTIFIER = "Correo o número de empleado";
 const SAME_REFUSAL = "Correo, número de empleado o contraseña incorrectos.";
 const signInMethod = (page: Page, value: "email" | "employee_id" | "both") =>
   main(page).getByRole("radio", {
-    name: { email: "Con su correo", employee_id: "Solo con su número de empleado", both: "Con su correo o con su número de empleado" }[value],
+    name: { email: "Solo con su correo", employee_id: "Solo con su número de empleado", both: "Con su correo o con su número de empleado" }[value],
     exact: true,
   });
 
@@ -267,6 +270,17 @@ async function signInsSince(since: Date): Promise<unknown[]> {
     ),
   );
   return rows.map((r) => r.diff);
+}
+
+/** seed.sql's number for adminSinFactor (e23); scripts/e2e-accounts.mjs gives it back after the run as well. */
+const ADMIN_SIN_FACTOR_NUMBER = "EMP-023";
+
+/** Sets or clears a demo employee's number, as postgres (no screen writes it before PR 10). */
+async function setEmployeeNumber(userId: string, number: string | null): Promise<void> {
+  const { rowCount } = await withDb((db) =>
+    db.query("UPDATE public.users SET employee_id = $3 WHERE tenant_id = $1 AND id = $2", [DEMO_TENANT, userId, number]),
+  );
+  if (rowCount !== 1) throw new Error(`employee ${userId} not found in the demo tenant`);
 }
 
 /** Saves one way to sign in from the screen; the page reloads and says so (D70). */
@@ -521,7 +535,8 @@ test.describe.serial("Contraseña e inicio de sesión (D68, PR 6b-3 y 6c)", () =
       await expect(page.locator("form").getByLabel(IDENTIFIER)).toHaveAttribute("type", "text");
       await axeBothThemes(page, "login en el subdominio");
       await signInOnSubdomain(page, "NO-EXISTE-15", account.password, null);
-      await expectNoWcagViolations(page, "login en el subdominio con un número que no existe (light)");
+      await expect(page.locator("form").getByRole("alert")).toHaveText(SAME_REFUSAL);
+      await axeBothThemes(page, "login en el subdominio con un número que no existe");
 
       // The number in another case, through the administrator's MFA step (decision 17), to the company's dashboard.
       await signInOnSubdomain(page, account.number.toLowerCase(), account.password, MFA_STEP);
@@ -537,6 +552,7 @@ test.describe.serial("Contraseña e inicio de sesión (D68, PR 6b-3 y 6c)", () =
         await host.page.goto("/login");
         const form = host.page.locator("form");
         await expect(form.getByLabel("Correo electrónico")).toHaveAttribute("type", "email");
+        await axeBothThemes(host.page, "login en el host de la app sin código de empresa");
         await form.getByLabel("Código de empresa (opcional)").fill(DEMO_SLUG);
         await expect(form.getByLabel(IDENTIFIER)).toHaveAttribute("type", "text");
         await axeBothThemes(host.page, "login con el código de empresa escrito");
@@ -602,5 +618,35 @@ test.describe.serial("Contraseña e inicio de sesión (D68, PR 6b-3 y 6c)", () =
       for (const attempt of attempts) await attempt.done();
       await restorePolicy();
     }
+  });
+
+  test("con una cuenta activa sin número, el cambio a «solo número» se rechaza en la pantalla con el conteo y no se escribe nada", async ({
+    browser,
+  }) => {
+    const admin = await signedIn(browser);
+    const { userId } = e2eAccounts().accounts.adminSinFactor;
+    try {
+      await setEmployeeNumber(userId, null);
+      expect(await countAsAdmin("login_policy_accounts_without_number")).toBe(1);
+      const since = await dbNow();
+      const { page } = admin;
+      await openProtected(page, PAGE);
+      await expect(main(page).getByRole("group", { name: "Con qué inician sesión las personas" })).toContainText(
+        "1 cuenta activa no tiene número de empleado. Mientras sea así, no se podrá guardar «Solo con su número de empleado».",
+      );
+      await press(page, signInMethod(page, "employee_id"), "Space");
+      await press(page, saveButton(page));
+      await expect(main(page).getByRole("alert")).toHaveText("No se puede pedir solo el número de empleado: 1 cuenta activa no tiene número.");
+      await expect(saveButton(page)).toBeFocused();
+      await axeBothThemes(page, "contraseña e inicio de sesión: «solo número» rechazado con una cuenta sin número");
+      expect(await storedPolicy()).toEqual(DEMO_POLICY);
+      expect(await auditsSince(since)).toEqual([]);
+      expect(admin.problems()).toEqual([]);
+    } finally {
+      await admin.done();
+      await setEmployeeNumber(userId, ADMIN_SIN_FACTOR_NUMBER);
+      await restorePolicy();
+    }
+    expect(await countAsAdmin("login_policy_accounts_without_number"), "every account has its number again").toBe(0);
   });
 });

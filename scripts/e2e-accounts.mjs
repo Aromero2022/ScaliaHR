@@ -590,9 +590,11 @@ async function cleanupCompanySettings(db) {
  * withdrawn, on any account: seed.sql asks none.
  *
  * D68 (PR 6c): the same screen changes how people sign in (email, number or both); it goes back to the backfill's
- * email, which every other suite signs in with.
+ * email, which every other suite signs in with. That suite also clears adminSinFactor's employee number to see
+ * «solo número» refused; the number comes back as seed.sql has it.
  */
 const E2E_PASSWORD_MIN_LENGTH = 8;
+const ADMIN_SIN_FACTOR_NUMBER = "EMP-023";
 
 async function cleanupPasswordChange(db) {
   const { rowCount: policy } = await db.query(
@@ -613,7 +615,11 @@ async function cleanupPasswordChange(db) {
       WHERE tenant_id = $1 AND must_change_reason = 'requested'`,
     [DEMO_TENANT],
   );
-  return { passwordPolicy: policy ?? 0, securityStates: states ?? 0, requestedChanges: requested ?? 0 };
+  const { rowCount: numbers } = await db.query(
+    "UPDATE public.users SET employee_id = $3 WHERE tenant_id = $1 AND id = $2 AND employee_id IS DISTINCT FROM $3",
+    [DEMO_TENANT, E2E_ACCOUNTS.adminSinFactor.userId, ADMIN_SIN_FACTOR_NUMBER],
+  );
+  return { passwordPolicy: policy ?? 0, securityStates: states ?? 0, requestedChanges: requested ?? 0, employeeNumbers: numbers ?? 0 };
 }
 
 /**

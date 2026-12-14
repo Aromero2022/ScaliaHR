@@ -76,9 +76,11 @@ vi.mock("@/components/company-settings-form", () => ({
 // D68 (PR 6b-3): «Contraseña e inicio de sesión» reads the tenant's policy as prisma_app.
 vi.mock("@/lib/auth/login-policy-admin", () => ({
   loadLoginPolicy: vi.fn(async () => ({
-    settings: { minLength: 8, requireSymbol: false, maxAgeDays: null, mfaRequiredFor: "admins" },
+    settings: { minLength: 8, requireSymbol: false, maxAgeDays: null, mfaRequiredFor: "admins", loginIdentifier: "email" },
     error: null,
   })),
+  // D68 (PR 6c): the count of active accounts without a number, read only for whoever can edit.
+  readLoginPolicyCount: vi.fn(async () => ({ success: true, data: { count: 0 } })),
 }));
 vi.mock("@/components/login-policy-form", () => ({
   LoginPolicyForm: ({ canEdit }: { canEdit: boolean }) => (canEdit ? "login-policy-edit" : "login-policy-read-only"),
@@ -341,7 +343,9 @@ describe("usableAdminTools (D62)", () => {
 
   it("D68 (PR 6b-3): opens «Contraseña e inicio de sesión» with admin.manage_login_policy at view or edit; view reads without a control that writes", async () => {
     const { messages } = await import("@/lib/i18n/es-MX");
+    const { readLoginPolicyCount } = await import("@/lib/auth/login-policy-admin");
     for (const action of ["view", "edit"] as const) {
+      vi.mocked(readLoginPolicyCount).mockClear();
       state.perms = new Set([grantKey("admin_center.access", "view"), grantKey("admin.manage_login_policy", action)]);
       expect((await usableAdminTools("user-1", "tenant-1")).map((tool) => tool.id)).toEqual(["login-policy"]);
       const Page = (await PAGES["login-policy"]()).default as Guarded;
@@ -350,9 +354,12 @@ describe("usableAdminTools (D62)", () => {
         expect(html).toContain(messages.loginPolicy.viewOnly);
         expect(html).toContain("login-policy-read-only");
         expect(html).not.toContain("login-policy-edit");
+        // PR 6c: whoever only reads never runs the count (it refuses without the edit key).
+        expect(readLoginPolicyCount).not.toHaveBeenCalled();
       } else {
         expect(html).not.toContain(messages.loginPolicy.viewOnly);
         expect(html).toContain("login-policy-edit");
+        expect(readLoginPolicyCount).toHaveBeenCalledWith(expect.objectContaining({ aal: "aal2" }), "accounts_without_number");
       }
     }
     // Neither the Admin Center's other keys nor admin.manage_config open it.

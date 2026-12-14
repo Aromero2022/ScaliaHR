@@ -109,7 +109,19 @@ describe("the identifier field (D68, PR 6c)", () => {
 
     expect(rememberCompanyCode).toHaveBeenCalledWith("acme-corp");
     expect(signIn.mock.calls).toEqual([[{ identifier: "EMP-001", password: "secreto-123" }]]);
-    expect(container.textContent).toContain("Correo, número de empleado o contraseña incorrectos.");
+    // The refusal is announced as it appears (WCAG 4.1.3).
+    expect(container.querySelector("[role='alert']")?.textContent).toBe("Correo, número de empleado o contraseña incorrectos.");
+  });
+
+  it("clears a remembered company code when the field is empty, so the server's tenant is the one the field shows", async () => {
+    await show(true);
+    await type(t.email, "ana@empresa.mx");
+    await type(t.password, "secreto-123");
+    await act(async () => container.querySelector("form")!.requestSubmit());
+
+    expect(rememberCompanyCode.mock.calls).toEqual([[""]]);
+    expect(rememberCompanyCode.mock.invocationCallOrder[0]).toBeLessThan(signIn.mock.invocationCallOrder[0]!);
+    expect(signIn.mock.calls).toEqual([[{ identifier: "ana@empresa.mx", password: "secreto-123" }]]);
   });
 
   it("does not sign in when the company code is refused", async () => {

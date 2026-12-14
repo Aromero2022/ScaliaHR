@@ -86,9 +86,8 @@ export const LOGIN_POLICY_COLUMNS = {
  * updated_by. login_identifier joined with 6c: the receiving side must refuse
  * «employee_id» while an active account of its tenant has no number, as
  * updateLoginPolicy does. The columns of item 7 join when 6d makes them
- * editable. The
- * receiving side reads it with PortableLoginPolicy, the screen's rules, and
- * writes it through the same CHECKs.
+ * editable. The receiving side reads it with PortableLoginPolicy, the screen's
+ * rules, and writes it through the same CHECKs.
  */
 export const PortableLoginPolicy = z
   .object({

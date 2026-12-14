@@ -20,7 +20,9 @@ export default function LoginForm({ showCompanyCode, demoHint = null }: { showCo
   const router = useRouter();
   // D68 (PR 6c): an employee number signs in only with the tenant named first (D21), by the subdomain or by a
   // company code typed here. The field says what it takes from that alone, never from the tenant's policy,
-  // so the page still reads nothing about any tenant; the server applies the policy.
+  // so the page still reads nothing about any tenant; the server applies the policy. On the app host the
+  // submit stores the code typed first (rememberCompanyCode; an empty field clears a remembered one), so the
+  // tenant the server reads is always the one this field shows.
   const withTenant = !showCompanyCode || companyCode.trim() !== "";
 
   async function handleSubmit(e: React.FormEvent) {
@@ -72,7 +74,7 @@ export default function LoginForm({ showCompanyCode, demoHint = null }: { showCo
           </h2>
 
           {error && (
-            <div className="mb-4 rounded-lg border border-danger-line bg-danger-subtle px-4 py-3 text-sm text-danger-fg">
+            <div role="alert" className="mb-4 rounded-lg border border-danger-line bg-danger-subtle px-4 py-3 text-sm text-danger-fg">
               {error}
             </div>
           )}

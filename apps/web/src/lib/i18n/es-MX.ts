@@ -976,16 +976,18 @@ export const messages = {
     signIn: {
       heading: "Inicio de sesión",
       legend: "Con qué inician sesión las personas",
-      email: "Con su correo",
+      email: "Solo con su correo",
       employee_id: "Solo con su número de empleado",
       both: "Con su correo o con su número de empleado",
-      hint: "El número de empleado sirve en el subdominio de tu empresa o escribiendo su código de empresa al iniciar sesión. Con «Solo con su número de empleado», el correo deja de servir en la pantalla de inicio de sesión; una llamada directa a la API de autenticación todavía lo acepta.",
+      hint: "El número de empleado sirve en el subdominio de tu empresa o escribiendo su código de empresa al iniciar sesión.",
+      apiLimit:
+        "Con «Solo con su número de empleado», el correo deja de servir en la pantalla de inicio de sesión; una llamada directa a la API de autenticación todavía lo acepta.",
       withoutNumber: (count: number) =>
         count === 0
           ? "Todas las cuentas activas tienen número de empleado."
           : count === 1
-            ? "1 cuenta activa no tiene número de empleado. Mientras sea así, no se puede elegir «Solo con su número de empleado»."
-            : `${count} cuentas activas no tienen número de empleado. Mientras sea así, no se puede elegir «Solo con su número de empleado».`,
+            ? "1 cuenta activa no tiene número de empleado. Mientras sea así, no se podrá guardar «Solo con su número de empleado»."
+            : `${count} cuentas activas no tienen número de empleado. Mientras sea así, no se podrá guardar «Solo con su número de empleado».`,
     },
     save: "Guardar cambios",
     saved: "Guardamos la política de contraseña e inicio de sesión.",
