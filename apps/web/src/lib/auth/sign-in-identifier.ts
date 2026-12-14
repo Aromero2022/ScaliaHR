@@ -35,10 +35,11 @@ const Email = z
 // users.employee_id's CHECK (20261226000100): 1 to 64 characters, counted as char_length counts them (code
 // points, not UTF-16 units), no control character (U+0000-U+001F, U+007F-U+009F), no Unicode space or
 // zero-width character and no "@". The trim is the field's: JavaScript's trim takes Unicode spaces off the
-// ends, which the database's btrim would not, so none of them may be stored anywhere in a number.
+// ends, which the database's btrim would not, so none of them may be stored anywhere in a number. A lone
+// surrogate (U+D800-U+DFFF) is refused too: no UTF-8 column can hold it.
 const EmployeeNumber = z
   .string()
-  .regex(/^[^@\u0000-\u001f\u007f-\u009f\u00a0\u1680\u2000-\u200d\u2028\u2029\u202f\u205f\u2060\u3000\ufeff]+$/u)
+  .regex(/^[^@\u0000-\u001f\u007f-\u009f\u00a0\u1680\u2000-\u200d\u2028\u2029\u202f\u205f\u2060\u3000\ufeff\ud800-\udfff]+$/u)
   .refine((number) => [...number].length <= 64)
   .transform((number) => ({ kind: "employee_id" as const, number }));
 

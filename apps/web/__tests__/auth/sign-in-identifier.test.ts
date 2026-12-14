@@ -62,6 +62,9 @@ describe("SignInCredentials (zod .strict())", () => {
       "EMP\u2060001",
       "EMP\u3000001",
       "EMP\ufeff001",
+      // A lone surrogate, which no UTF-8 column can hold.
+      "EMP\ud800001",
+      "EMP\udfff",
       "a@b",
       "@EMP-001",
       "EMP-001@",

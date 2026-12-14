@@ -77,7 +77,7 @@ BEGIN
     WHERE u.employee_id IS NOT NULL
       AND (char_length(u.employee_id) NOT BETWEEN 1 AND 64
            OR u.employee_id <> btrim(u.employee_id)
-           OR u.employee_id ~ '[\u0001-\u001f\u007f-\u009f   -‍    ⁠　﻿@]')
+           OR u.employee_id ~ '[\u0001-\u001f\u007f-\u009f\u00a0\u1680\u2000-\u200d\u2028\u2029\u202f\u205f\u2060\u3000\ufeff@]')
     GROUP BY u.tenant_id
   ) AS f;
 
@@ -111,7 +111,7 @@ ALTER TABLE public.users ADD CONSTRAINT users_employee_id_format CHECK (
   employee_id IS NULL
   OR (char_length(employee_id) BETWEEN 1 AND 64
       AND employee_id = btrim(employee_id)
-      AND employee_id !~ '[\u0001-\u001f\u007f-\u009f   -‍    ⁠　﻿@]')
+      AND employee_id !~ '[\u0001-\u001f\u007f-\u009f\u00a0\u1680\u2000-\u200d\u2028\u2029\u202f\u205f\u2060\u3000\ufeff@]')
 );
 
 CREATE UNIQUE INDEX d68_users_employee_id_per_tenant
@@ -242,7 +242,7 @@ BEGIN
       AND c.convalidated
       AND pg_catalog.pg_get_constraintdef(c.oid) =
           'CHECK (((employee_id IS NULL) OR (((char_length(employee_id) >= 1) AND (char_length(employee_id) <= 64)) '
-          || 'AND (employee_id = btrim(employee_id)) AND (employee_id !~ ''[\u0001-\u001f\u007f-\u009f   -‍    ⁠　﻿@]''::text))))'
+          || 'AND (employee_id = btrim(employee_id)) AND (employee_id !~ ''[\u0001-\u001f\u007f-\u009f\u00a0\u1680\u2000-\u200d\u2028\u2029\u202f\u205f\u2060\u3000\ufeff@]''::text))))'
   ) THEN
     RAISE EXCEPTION 'D68 (6c): users.employee_id has no validated format CHECK, or it differs';
   END IF;
