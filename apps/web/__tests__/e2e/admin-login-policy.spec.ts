@@ -52,6 +52,14 @@ async function press(page: Page, control: Locator, key = "Enter") {
   await page.keyboard.press(key);
 }
 
+/**
+ * Presses a control whose save reloads the page (D70) and waits for that load, so the toast checked next is the
+ * new page's and never one an earlier save left on screen.
+ */
+async function pressAndReload(page: Page, control: Locator) {
+  await Promise.all([page.waitForEvent("load", { timeout: 15_000 }), press(page, control)]);
+}
+
 /** Axe on the page as it is, in both themes; it ends in the light one. */
 async function axeBothThemes(page: Page, scan: string) {
   for (const theme of THEMES) {
@@ -104,8 +112,10 @@ async function auditsSince(since: Date): Promise<{ action: string; diff: unknown
 }
 
 /**
- * A count function of the policy screen as the administrator's own session
- * calls it: prisma_app, the session's claims at AAL2, nothing written.
+ * A count function of the policy screen with the administrator's own session's
+ * claims at AAL2, nothing written. As postgres (the local postgres role may not
+ * SET ROLE prisma_app): the function is SECURITY DEFINER, so it runs as its
+ * owner whoever calls it, and answers from the claims alone.
  */
 async function countAsAdmin(fn: "login_policy_accounts_without_mfa" | "login_policy_password_change_reach"): Promise<number> {
   return withDb(async (db) => {
@@ -118,7 +128,6 @@ async function countAsAdmin(fn: "login_policy_accounts_without_mfa" | "login_pol
     try {
       const claims = JSON.stringify({ sub: who[0].sub, tenant_id: DEMO_TENANT, role: "authenticated", aal: "aal2" });
       await db.query("SELECT set_config('request.jwt.claims', $1, true)", [claims]);
-      await db.query("SET LOCAL ROLE prisma_app");
       const { rows } = await db.query<{ n: number }>(`SELECT public.${fn}()::int AS n`);
       return rows[0].n;
     } finally {
@@ -216,10 +225,11 @@ test.describe.serial("Contraseña e inicio de sesión (D68, PR 6b-3)", () => {
       await page.waitForURL((u) => u.pathname === PAGE, { timeout: 15_000 });
       await expect(page.getByRole("heading", { level: 1, name: TOOL })).toBeVisible();
 
-      // The retired page's address answers 404, and its page says so.
-      const retired = await page.goto(RETIRED);
-      expect(retired?.status(), `${RETIRED} status`).toBe(404);
-      await expect(page.getByRole("heading", { name: "404" })).toBeVisible();
+      // The retired page's address answers 404, and its page says so. A request with the admin's session, not a
+      // navigation: the browser logs every 404 navigation as a console error, and the page must stay without one.
+      const retired = await page.request.get(RETIRED, { maxRedirects: 0 });
+      expect(retired.status(), `${RETIRED} status`).toBe(404);
+      expect(await retired.text(), `${RETIRED} body`).toMatch(/<h1[^>]*>404<\/h1>/);
       expect(admin.problems()).toEqual([]);
     } finally {
       await admin.done();
@@ -255,8 +265,8 @@ test.describe.serial("Contraseña e inicio de sesión (D68, PR 6b-3)", () => {
       await expect(symbol(page)).toBeChecked();
       await press(page, expires(page), "Space");
       await expect(maxAgeDays(page)).toHaveValue("90");
-      await press(page, saveButton(page));
-      await expect(toast(page, SAVED)).toBeVisible({ timeout: 15_000 });
+      await pressAndReload(page, saveButton(page));
+      await expect(toast(page, SAVED)).toBeVisible();
       await expect(minLength(page)).toHaveValue("12");
       await expect(symbol(page)).toBeChecked();
       await expect(maxAgeDays(page)).toHaveValue("90");
@@ -281,8 +291,8 @@ test.describe.serial("Contraseña e inicio de sesión (D68, PR 6b-3)", () => {
       await minLength(page).fill("8");
       await press(page, symbol(page), "Space");
       await press(page, expires(page), "Space");
-      await press(page, saveButton(page));
-      await expect(toast(page, SAVED)).toBeVisible({ timeout: 15_000 });
+      await pressAndReload(page, saveButton(page));
+      await expect(toast(page, SAVED)).toBeVisible();
       expect(await storedPolicy()).toEqual(DEMO_POLICY);
       expect(admin.problems()).toEqual([]);
     } finally {
@@ -321,8 +331,8 @@ test.describe.serial("Contraseña e inicio de sesión (D68, PR 6b-3)", () => {
 
       await press(page, saveButton(page));
       await expect(dialog.getByRole("status")).toContainText(counted);
-      await press(page, dialog.getByRole("button", { name: "Pedir MFA a todos y guardar" }));
-      await expect(toast(page, SAVED)).toBeVisible({ timeout: 15_000 });
+      await pressAndReload(page, dialog.getByRole("button", { name: "Pedir MFA a todos y guardar" }));
+      await expect(toast(page, SAVED)).toBeVisible();
       await expect(mfaFor(page, "everyone")).toBeChecked();
       expect((await storedPolicy()).mfa).toBe("everyone");
       expect(await auditsSince(since)).toEqual([
@@ -331,8 +341,8 @@ test.describe.serial("Contraseña e inicio de sesión (D68, PR 6b-3)", () => {
 
       // Back to the administrators only: no confirmation that way.
       await press(page, mfaFor(page, "admins"), "Space");
-      await press(page, saveButton(page));
-      await expect(toast(page, SAVED)).toBeVisible({ timeout: 15_000 });
+      await pressAndReload(page, saveButton(page));
+      await expect(toast(page, SAVED)).toBeVisible();
       await expect(dialog).toHaveCount(0);
       expect(await storedPolicy()).toEqual(DEMO_POLICY);
       expect(admin.problems()).toEqual([]);
@@ -365,8 +375,8 @@ test.describe.serial("Contraseña e inicio de sesión (D68, PR 6b-3)", () => {
 
       await press(page, requestAllButton(page));
       await expect(dialog.getByRole("status")).toHaveText(`Se pedirá el cambio a ${reach} cuentas. Tu cuenta no cambia.`);
-      await press(page, dialog.getByRole("button", { name: "Pedir el cambio" }));
-      await expect(toast(page, `Pedimos el cambio de contraseña a ${reach} cuentas.`)).toBeVisible({ timeout: 15_000 });
+      await pressAndReload(page, dialog.getByRole("button", { name: "Pedir el cambio" }));
+      await expect(toast(page, `Pedimos el cambio de contraseña a ${reach} cuentas.`)).toBeVisible();
 
       const before = new Set(snapshot.filter((s) => s.must_change_password).map((s) => s.user_id));
       const marked = (await securityStates()).filter(
