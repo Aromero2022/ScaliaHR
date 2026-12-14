@@ -8,7 +8,8 @@ import { messages } from "@/lib/i18n/es-MX";
 import type { SessionClaims } from "@/lib/supabase/claims";
 import { createClient } from "@/lib/supabase/server";
 import { sessionPasswordPolicy } from "./login-policy";
-import { mfaStepFor, safeNextPath } from "./mfa-policy";
+import { mfaStepFor } from "./mfa-policy";
+import { safeNextPath } from "./next-path";
 import { effectivePasswordPolicy, passwordRulesFor } from "./password-policy";
 
 const t = messages.passwordChange;

@@ -15515,8 +15515,8 @@ cuentas» describes it:
 - A request made on tenant B's host for an account of tenant A sends
   nothing and gets the same answer.
 - `/auth/confirm` checks that the person's tenant is the host's tenant,
-  and takes only a relative `next` on the same origin (since D69, through
-  `safeNextPath`, the one check of every `next`). The person's
+  and takes only a relative `next` on the same origin (PR 6d will take
+  it through `safeNextPath`, the one check of every `next`, D69). The person's
   tenant comes from `users.auth_uid` (item 4), not from the token, which
   carries none in a tenant with MFA for everyone (a recovery session is
   AAL1) or while a change is required.
@@ -16742,14 +16742,14 @@ and no decision named until now.
 
 **Decision.**
 
-1. `safeNextPath(next, fallback = "/dashboard")` in
-   `lib/auth/mfa-policy.ts` is the one check of every post-MFA
-   destination. It:
+1. `safeNextPath(next)` in `lib/auth/next-path.ts` is the one check of
+   every post-MFA destination. It:
    1. decodes the value once with `decodeURIComponent` (a malformed
       encoding falls back);
    2. accepts at most 2,048 characters;
-   3. accepts one "/" and then only the unreserved and reserved
-      characters of RFC 3986. So no "%" is left (anything still encoded
+   3. accepts one "/" and then only the unreserved characters of
+      RFC 3986 and its reserved ones but "[" and "]". So no "%" is left
+      (anything still encoded
       after one decode, double encoding included), and there is no
       backslash, space, control character or non-ASCII character
       (U+FF0F, U+2215 and the other look-alikes of "/" and "\");
@@ -16761,11 +16761,13 @@ and no decision named until now.
    6. refuses an MFA step (`isMfaPath` on the resolved pathname, so
       "/mfa/verify?x=1" and "/mfa/verify/" are refused too);
    7. returns the decoded path, the one it checked.
-2. Anything else gives `fallback`, with no visible error: the step still
-   ends on a page of the app.
+2. Anything else gives `DEFAULT_NEXT_PATH` (`/dashboard`), with no
+   visible error: the step still ends on a page of the app. There is no
+   other default to pass.
 3. The checks run as a zod schema (CLAUDE.md: «Toda entrada externa se
-   valida con Zod»). `safeParse` never throws, and the refine catches
-   what `new URL()` could throw.
+   valida con Zod»), built with `zod/mini`. `safeParse` never throws, and
+   the refine catches what `new URL()` could throw: zod 4 runs it even
+   when the regex failed, so it can get any string.
 4. Nothing reads or builds `next` any other way:
    - `(protected)/mfa/verify/page.tsx` and `(protected)/mfa/enroll/page.tsx`:
      the navigation after the step, and the forward to the other step
@@ -16797,8 +16799,16 @@ and no decision named until now.
 
 **Mechanism.**
 
-- `mfa-policy.ts` stays pure: no `server-only`, no env, no host. zod
-  is already in the middleware's and the client's bundles (D30).
+- `next-path.ts` is pure: no `server-only`, no env, no host. It is a
+  module of its own, apart from `mfa-policy.ts`, so the login form, which
+  imports only `PASSWORD_CHANGE_PATH` from the MFA policy, carries no zod.
+- The client pages that check `next` now load zod 4's core, a chunk
+  (16.3 kB gzip) that `/admin-center/notifications/[event]/[locale]`
+  already loaded. First Load JS against main: `/login` 134 kB, unchanged;
+  `/mfa/verify` 175 to 192 kB, `/mfa/enroll` 205 to 222 kB,
+  `/password-change` 210 to 227 kB and `/profile/password` 134 to 151 kB.
+  The classic `zod` build added 23 kB to each, `/login` included. Both
+  are under the growth budget of D51 (30 kB).
 - "Decode once" is the second decode at the pages (`searchParams.get()`
   decoded first) and the first in the middleware (`request.nextUrl.pathname`
   arrives still encoded, already stripped of tabs and newlines, with "\"
@@ -16815,8 +16825,8 @@ and no decision named until now.
   domains of Phase 23) needs a mechanism of its own, not `next`.
 - D34 and D67: the middleware's MFA redirect still clears the query,
   sets `next` and copies the renewed cookies. Only the value changes.
-- D68, item 7c: `/auth/confirm` (PR 6d) takes its `next` through this
-  function.
+- D68, item 7c: `/auth/confirm` does not exist yet; PR 6d will take its
+  `next` through this function.
 - D63 (G4) and D68 (items 4 and 5): the step itself does not change.
 
 **Security.** No migration, no privilege and no `service_role`. The worst
@@ -16829,6 +16839,12 @@ which the page then authorizes as always.
   characters falls back to `/dashboard`. Today none exists: the dynamic
   segments are UUIDs and ASCII codes (`PICKLIST_CODE`, `RECORD_CODE`,
   `VALUE_CODE`), and the middleware forwards the path without its query.
+  A literal "%" in a query (`?q=100%25`, decoded at the page to
+  `?q=100%`) falls back too, and an encoded "/" inside a segment comes
+  back decoded (`/admin-center%2Fmanage-roles` gives
+  `/admin-center/manage-roles`), on the same origin.
+- A refused value is not logged: the fallback is silent by design, and
+  reporting refusals belongs to the observability of Phase 23.
 - A same-origin route that itself redirects elsewhere (`/lms/launch`
   goes to the configured Moodle host, D5) stays what it is: it is not an
   open redirect, since its target is not the request's.
@@ -16850,8 +16866,17 @@ which the page then authorizes as always.
   "/%2F%2Fevil.test", "/%09/evil.test", "/%EF%BC%8Fevil.test" and
   "/%5Cevil.test" is `/dashboard`; a UUID path stays), `claims.test.ts`
   (`requireAal2("//evil.test")` sends `next=%2Fdashboard`) and
-  `password-change-form.test.ts` (the link to the step).
-- Without the fix, 45 of these fail.
+  `password-change-form.test.ts` (the link to the step), and
+  `password-change-page.test.ts` (`requireMfaStepForPasswordChange` sends
+  `next=%2Fdashboard` for a hostile path, and keeps `/password-change` and
+  `/profile/password`).
+- `__tests__/static/next-path.test.ts`: every `next=` built in `src`
+  and every `searchParams.set("next", …)` goes through `safeNextPath`,
+  only the two MFA pages read `searchParams.get("next")`, and only
+  `next-path.ts` exports the function.
+- Without the fix (main's source with these tests), 50 of them fail: 40
+  attack inputs, the two pinned decode behaviors, one per producer and
+  the four static checks.
 - e2e, `mfa-step.spec.ts` (its own administrator, `adminPasoMfa`): the
   step taken from `/mfa/verify?next=/%09/evil.com` ends on `/dashboard` of
   the same origin, with axe on the page and any request to evil.com

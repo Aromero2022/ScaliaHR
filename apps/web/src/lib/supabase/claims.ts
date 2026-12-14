@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { createClient } from "./server";
-import { aalFromClaims, appRoleFromClaims, isMfaStepToken, mfaStepFor, passwordChangeRequiredFromClaims, safeNextPath } from "@/lib/auth/mfa-policy";
+import { aalFromClaims, appRoleFromClaims, isMfaStepToken, mfaStepFor, passwordChangeRequiredFromClaims } from "@/lib/auth/mfa-policy";
+import { safeNextPath } from "@/lib/auth/next-path";
 
 type ClaimsBase = {
   userId: string;

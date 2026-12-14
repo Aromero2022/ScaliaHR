@@ -11,8 +11,8 @@ import {
   passwordChangeRequiredFromClaims,
   rbpAdminFromClaims,
   requiresAal2,
-  safeNextPath,
 } from "@/lib/auth/mfa-policy";
+import { DEFAULT_NEXT_PATH, safeNextPath } from "@/lib/auth/next-path";
 
 describe("appRoleFromClaims", () => {
   it("reads app_role from the claim root", () => {
@@ -166,9 +166,16 @@ describe("safeNextPath", () => {
     expect(safeNextPath(next)).toBe("/dashboard");
   });
 
-  it("falls back to the default it is given", () => {
-    expect(safeNextPath("/\t/evil.com", "/profile")).toBe("/profile");
-    expect(safeNextPath(undefined, "/profile")).toBe("/profile");
+  it("falls back to one default, /dashboard, for a missing value too", () => {
+    expect(DEFAULT_NEXT_PATH).toBe("/dashboard");
+    expect(safeNextPath(undefined)).toBe("/dashboard");
+  });
+
+  // D69, what it does not cover: the decode is the second one at the pages, so a destination that needs
+  // encoding falls back, and an encoded "/" inside a segment comes back decoded, on the same origin.
+  it("refuses a literal percent sign in the query, and decodes an encoded slash in a segment", () => {
+    expect(safeNextPath("/employees?q=100%25")).toBe("/dashboard");
+    expect(safeNextPath("/admin-center%2Fmanage-roles")).toBe("/admin-center/manage-roles");
   });
 
   it("keeps a same-origin path, with its query and hash, and decodes it once", () => {

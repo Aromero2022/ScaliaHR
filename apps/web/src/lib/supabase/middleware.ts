@@ -9,8 +9,8 @@ import {
   mfaStepFor,
   passwordChangeRequiredFromClaims,
   requiresAal2,
-  safeNextPath,
 } from "@/lib/auth/mfa-policy";
+import { safeNextPath } from "@/lib/auth/next-path";
 import { COMPANY_CODE_COOKIE, requestedTenant, tenantAccessAllowed, tenantNotFound } from "@/lib/tenant/host";
 import { REQUEST_ID_HEADER, TENANT_ID_HEADER } from "@/lib/log/request-context";
 import { isServerActionRequest, keepSessionDuringAction } from "./action-session";

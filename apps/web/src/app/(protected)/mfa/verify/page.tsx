@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useRouter, useSearchParams } from "next/navigation";
-import { safeNextPath } from "@/lib/auth/mfa-policy";
+import { safeNextPath } from "@/lib/auth/next-path";
 import { verifyMfa } from "../actions";
 
 export default function MfaVerifyPage() {

@@ -71,4 +71,3 @@ test("admin con código de empresa: solo el paso MFA antes del código, y la pá
   await expect(page.locator("main h1")).toBeVisible();
   expect(problems()).toEqual([]);
 });
-

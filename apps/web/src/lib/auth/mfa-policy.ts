@@ -2,7 +2,6 @@
 // the inputs are the verified JWT claims, never user.app_metadata, because the
 // custom access token hook writes tenant_id, app_role, rbp_admin and mfa_all at
 // the claim root.
-import { z } from "zod";
 
 // D63 (G4): AAL2 everywhere is for whoever holds an administrator-category
 // RBP permission, which the hook writes as rbp_admin. These app_roles only
@@ -104,48 +103,4 @@ export function requiresAal2(pathname: string, mfaRequired: boolean): boolean {
  */
 export function mfaStepFor(nextLevel: string | null | undefined): "/mfa/verify" | "/mfa/enroll" {
   return nextLevel === "aal2" ? "/mfa/verify" : "/mfa/enroll";
-}
-
-/** D69: the longest destination accepted, once decoded; a longer one falls back. */
-const NEXT_PATH_MAX_LENGTH = 2048;
-
-// D69: the base a destination is resolved against. It is only parsed, never fetched (.invalid never
-// resolves, RFC 2606): a path relative to it keeps its origin the same way it keeps the browser's.
-const SAME_ORIGIN_BASE = "https://same-origin.invalid";
-
-// D69: one "/" and then only RFC 3986's unreserved and reserved characters. So no "%" (nothing encoded is
-// left), no backslash, space or control character, and nothing outside ASCII (a Unicode look-alike of "/");
-// and, with only these, the canonical check below gives the same answer in every URL parser.
-const NEXT_PATH_CHARS = /^\/[A-Za-z0-9._~!$&'()*+,;=:@/?#-]*$/;
-
-/** D69: resolved against any origin, the path keeps it, in canonical form (no dot segments), and is not an MFA step. */
-function isCanonicalSameOriginPath(path: string): boolean {
-  if (path.includes("//")) return false;
-  try {
-    const url = new URL(path, SAME_ORIGIN_BASE);
-    return url.origin === SAME_ORIGIN_BASE && `${url.pathname}${url.search}${url.hash}` === path && !isMfaPath(url.pathname);
-  } catch {
-    return false;
-  }
-}
-
-const nextPathSchema = z.string().max(NEXT_PATH_MAX_LENGTH).regex(NEXT_PATH_CHARS).refine(isCanonicalSameOriginPath);
-
-/**
- * D69: the one check of every post-MFA destination (`next`), wherever it is read or built. It decodes the value
- * once, then accepts only a canonical path of this same origin (NEXT_PATH_CHARS, isCanonicalSameOriginPath) and
- * returns that decoded path. Anything else gives `fallback`, with no error: the step still ends on a page of the
- * app. The pages pass the value of searchParams.get(), already decoded once, so this is its second decode; the
- * middleware passes the pathname still encoded. Either way, a "%" left after this decode is refused.
- */
-export function safeNextPath(next: string | null | undefined, fallback = "/dashboard"): string {
-  if (!next) return fallback;
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(next);
-  } catch {
-    return fallback;
-  }
-  const result = nextPathSchema.safeParse(decoded);
-  return result.success ? result.data : fallback;
 }

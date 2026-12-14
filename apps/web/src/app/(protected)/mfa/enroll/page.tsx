@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useRouter, useSearchParams } from "next/navigation";
-import { safeNextPath } from "@/lib/auth/mfa-policy";
+import { safeNextPath } from "@/lib/auth/next-path";
 import { logMfaEnroll, logMfaEnrollFailed } from "../actions";
 import { mfaErrorMessage } from "@/lib/auth/messages";
 import { messages } from "@/lib/i18n/es-MX";

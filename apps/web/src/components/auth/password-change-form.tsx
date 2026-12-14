@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button, ButtonLink, buttonClassName } from "@/components/ui/button";
 import { InputField } from "@/components/ui/field";
 import type { PasswordChangeField, PasswordChangeResult } from "@/lib/auth/password-change";
-import { safeNextPath } from "@/lib/auth/mfa-policy";
+import { safeNextPath } from "@/lib/auth/next-path";
 import { messages } from "@/lib/i18n/es-MX";
 import { fullNavigate } from "@/lib/navigation/full-reload";
 
