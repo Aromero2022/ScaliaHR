@@ -18,6 +18,7 @@ import { expectNoWcagViolations } from "./support/axe";
 import { e2eAccounts, fillSecret, registerSecret, signIn } from "./support/env";
 import { authRenewal, authSession, withDb } from "./support/local-stack";
 import { THEMES, openProtected, setTheme, watchPage } from "./support/pages";
+import { slowNavigation } from "./support/slow-navigation";
 import { DEMO_TENANT } from "./support/tenant-zone";
 import { installVirtualReader, VirtualReader } from "./support/virtual-reader";
 
@@ -186,11 +187,26 @@ test.describe.serial("Cambio de contraseña (D68, PR 6b-2)", () => {
       await expectNoWcagViolations(page, "cambio obligatorio con la contraseña rechazada");
       expect(await securityState()).toEqual({ must: true, reason: "policy", changed: false });
 
+      // D70: the full load of /dashboard answers slowly. Meanwhile the page that is leaving renders /dashboard itself
+      // (the action's answer renders /password-change again, and its guard redirects there): the notice is said by
+      // the page that loads, not by the one that leaves.
       const next = newPassword();
-      await fillAndSend(page, { current: e2eAccounts().password, next, confirm: next });
+      const leaving = await page.evaluate(() => performance.timeOrigin);
+      const release = await slowNavigation(page, (pathname) => pathname === "/dashboard", { router: false });
+      try {
+        await Promise.all([
+          page.waitForResponse((r) => r.request().resourceType() === "document" && new URL(r.url()).pathname === "/dashboard", {
+            timeout: 20_000,
+          }),
+          fillAndSend(page, { current: e2eAccounts().password, next, confirm: next }),
+        ]);
+      } finally {
+        await release();
+      }
       await page.waitForURL(/\/dashboard$/, { timeout: 20_000 });
       password = next;
       await expect(toast(page, SAVED)).toBeVisible();
+      expect(await page.evaluate(() => performance.timeOrigin), "the page that loaded says the notice").not.toBe(leaving);
       expect(await securityState()).toEqual({ must: false, reason: null, changed: true });
       expect(await auditsSince(since)).toEqual([
         { action: "PASSWORD_CHANGE_REQUIRED", diff: { reason: "policy" } },

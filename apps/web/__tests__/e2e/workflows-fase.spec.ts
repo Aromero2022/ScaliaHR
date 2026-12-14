@@ -206,6 +206,8 @@ test.describe.serial("Fase 10 de punta a punta, en local con el worker (D59, PR 
       await page.keyboard.press("Enter");
       await page.waitForURL(/\/admin-center\/workflows\/[0-9a-f-]{36}$/, { timeout: 15_000 });
       await expect(page.getByRole("heading", { level: 1, name: NAME })).toBeVisible({ timeout: 15_000 });
+      // D70: the new workflow's own page says it was created.
+      await toast(page, "Creamos el borrador.");
 
       // One step: the direct manager, the dialog's first choice.
       await press(page, page.getByRole("main").getByRole("button", { name: "Agregar paso", exact: true }));

@@ -15,6 +15,7 @@ import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore }
 import { clsx } from "clsx";
 import { createClient } from "@/lib/supabase/client";
 import { focusableIn, trapTab } from "@/lib/navigation/focus-trap";
+import { dropPendingNotice } from "@/lib/navigation/full-reload";
 import { isActivePath, sidebarCookie, splitDock } from "@/lib/navigation/shell";
 import {
   AdminIcon,
@@ -241,6 +242,8 @@ function ShortLabel({ text }: { text: string }) {
 function useSignOut() {
   const router = useRouter();
   return async () => {
+    // D70: a notice still waiting for its page is not left to whoever signs in next in this tab.
+    dropPendingNotice();
     await createClient().auth.signOut();
     router.push("/login");
     router.refresh();

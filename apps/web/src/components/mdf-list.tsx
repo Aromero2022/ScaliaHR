@@ -1,15 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { messages } from "@/lib/i18n/es-MX";
 import { Button } from "@/components/ui/button";
 import { BADGE_TONES } from "@/components/ui/badge";
 import { InputField, SelectField } from "@/components/ui/field";
 import { Table, type Column } from "@/components/ui/table";
-import { useToast } from "@/components/ui/toast";
-import { fullReload } from "@/lib/navigation/full-reload";
+import { fullNavigate, fullReload } from "@/lib/navigation/full-reload";
 import { mdfObjectName } from "@/lib/mdf/labels";
 import type { MdfObjectCode } from "@/lib/mdf/registry";
 import type { MdfRecordSummary } from "@/lib/mdf/admin-view";
@@ -71,8 +69,6 @@ export default function MdfList({ object, records, inUseIds, canEdit, options, t
   const [announced, setAnnounced] = useState("");
   const [creating, setCreating] = useState(false);
   const focusCreate = useRef(false);
-  const router = useRouter();
-  const toast = useToast();
   const name = mdfObjectName(object);
 
   // A cancelled Dialog gives the focus back to «Crear» itself (D65, «Value toggle focus»).
@@ -167,11 +163,10 @@ export default function MdfList({ object, records, inUseIds, canEdit, options, t
           }}
           onSaved={(result, label) => {
             const created = result.data.record;
-            // The Dialog stays busy until the new page replaces this one: a second submit is not possible.
-            if (created) {
-              toast.success(m.created(label));
-              router.push(recordHref(object, created.id));
-            } else fullReload(m.created(label));
+            // D70: the new record's page says it was created, once it has loaded. The Dialog stays busy until the
+            // new page replaces this one: a second submit is not possible.
+            if (created) fullNavigate(recordHref(object, created.id), m.created(label));
+            else fullReload(m.created(label));
           }}
           onLost={() => undefined}
           holdAfterSave

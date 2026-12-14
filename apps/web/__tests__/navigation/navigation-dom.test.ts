@@ -25,9 +25,11 @@ vi.mock("next/navigation", () => ({
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => createElement("a", { href, ...rest }, children),
 }));
-vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: { signOut: vi.fn() } }) }));
+const signOut = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: { signOut } }) }));
 
 import { AppNavigation, SignOutButton } from "@/components/navigation/app-navigation";
+import { PENDING_NOTICE_KEY } from "@/lib/navigation/full-reload";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -260,6 +262,20 @@ describe("header sign-out on mobile (D41)", () => {
     // jsdom lays out nothing (every box is 0): the position is clamped to 4 px inside the window.
     expect(tooltip.style.left).toBe("4px");
     expect(Number.parseFloat(tooltip.style.top)).toBeGreaterThanOrEqual(4);
+  });
+});
+
+describe("sign-out (D70)", () => {
+  it("drops a notice still waiting before Auth signs out, so whoever signs in next in this tab never sees it", async () => {
+    window.sessionStorage.setItem(PENDING_NOTICE_KEY, JSON.stringify({ text: "Creamos Familia A.", path: "/dashboard", from: 1 }));
+    let atSignOut: string | null | undefined;
+    signOut.mockImplementationOnce(async () => {
+      atSignOut = window.sessionStorage.getItem(PENDING_NOTICE_KEY);
+    });
+    await render(createElement(SignOutButton));
+    await act(async () => container.querySelector("button")!.click());
+    expect(signOut).toHaveBeenCalledOnce();
+    expect(atSignOut).toBeNull();
   });
 });
 

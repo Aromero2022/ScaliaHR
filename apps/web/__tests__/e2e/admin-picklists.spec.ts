@@ -174,6 +174,8 @@ test.describe.serial("Picklist Center (D65, PR 4a)", () => {
       await page.keyboard.press("Enter");
       await expect(page.getByRole("heading", { level: 1, name: `Lista e2e ${RUN}` })).toBeVisible({ timeout: 15_000 });
       await expect(page.getByText("Esta picklist todavía no tiene valores.")).toBeVisible();
+      // D70: the picklist's own page says it was created.
+      await toast(page, `Creamos la picklist Lista e2e ${RUN}.`);
 
       expect(admin.problems()).toEqual([]);
     } finally {

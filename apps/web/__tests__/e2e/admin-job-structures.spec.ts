@@ -17,6 +17,7 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 import { expectNoWcagViolations } from "./support/axe";
 import { artifactsDir, storageStatePath } from "./support/env";
 import { HEIGHTS, THEMES, WIDTHS, captureFullPage, layoutProblems, openProtected, setTheme, watchPage } from "./support/pages";
+import { slowNavigation } from "./support/slow-navigation";
 
 const HUB = "/admin-center/manage-data";
 const FAMILIES = "/admin-center/manage-data/job_family";
@@ -58,7 +59,14 @@ const row = (page: Page, list: string, name: string) =>
 const capture = (name: string, width: number, theme: string) =>
   path.join(artifactsDir(), "captures", "estructura-de-puestos", `${name}-${width}-${theme === "light" ? "claro" : "oscuro"}.png`);
 
-/** Creates a record from its list's «Crear …» Dialog with the keyboard; `more` fills the object's own fields. */
+/** A record's own page in «Gestionar datos»: /admin-center/manage-data/<object>/<id>. */
+const RECORD_PAGE = /^\/admin-center\/manage-data\/[^/]+\/[^/]+$/;
+
+/**
+ * Creates a record from its list's «Crear …» Dialog with the keyboard; `more` fills the object's own fields.
+ * D70: the new record's page answers slowly (slowNavigation), and the notice is waited for on that page, once its
+ * heading is there.
+ */
 async function create(page: Page, object: string, code: string, name: string, more: (dialog: ReturnType<Page["getByRole"]>) => Promise<void>) {
   await press(page, `Crear ${object.toLowerCase()}`);
   const dialog = page.getByRole("dialog", { name: `Nuevo registro: ${object}` });
@@ -66,10 +74,15 @@ async function create(page: Page, object: string, code: string, name: string, mo
   await fill(dialog, "Código", code);
   await fill(dialog, "Nombre en español", name);
   await more(dialog);
-  await dialog.getByRole("button", { name: "Crear registro" }).focus();
-  await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible({ timeout: 15_000 });
-  await toast(page, `Creamos ${name}.`);
+  const release = await slowNavigation(page, (pathname) => RECORD_PAGE.test(pathname), { router: true });
+  try {
+    await dialog.getByRole("button", { name: "Crear registro" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { level: 1, name })).toBeVisible({ timeout: 15_000 });
+    await toast(page, `Creamos ${name}.`);
+  } finally {
+    await release();
+  }
 }
 
 test.describe.serial("Estructura de puestos en Gestionar datos (D66, PR 5d)", () => {

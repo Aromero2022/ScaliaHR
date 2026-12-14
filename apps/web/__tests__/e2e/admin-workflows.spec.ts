@@ -70,6 +70,8 @@ test.describe.serial("Workflows en Administración (D59, PR 6)", () => {
       await dialog.getByRole("button", { name: "Crear borrador" }).click();
       await page.waitForURL(VERSION_URL, { timeout: 15_000 });
       await expect(page.getByRole("heading", { level: 1, name: NAME })).toBeVisible({ timeout: 15_000 });
+      // D70: the new workflow's own page says it was created.
+      await toast(page, "Creamos el borrador.");
       await expect(page.getByRole("main")).toContainText("Versión 1");
       await expect(page.getByRole("main")).toContainText("Este borrador aún no tiene pasos.");
 
@@ -302,16 +304,13 @@ test.describe.serial("Workflows en Administración (D59, PR 6)", () => {
       const dialog = await openDialog(page, "Eliminar borrador", "Eliminar borrador", "workflows eliminar (light)");
       await expect(dialog.getByRole("button", { name: "Conservar" })).toBeFocused();
       await dialog.getByRole("button", { name: "Eliminar borrador" }).click();
-      // The toast comes with the action's answer, before the list. The list can take until the toast
-      // closes (5 s) or the pointer goes over it: Next's router sometimes holds the navigation that
-      // follows the action until the page renders again (Phase 11, PR 0: about 150 ms, and 5.1 s in
-      // some runs; D61). The old toast's text stayed in the live region while it faded, so reading
-      // it after the list passed.
-      await toast(page, "Eliminamos el borrador.");
+      // D70: the list loads in full and says it, once it has loaded; the notice is not shown before the
+      // list (Phase 11, PR 0 and D61 waited for it there).
       await page.waitForURL((u) => u.pathname === LIST, { timeout: 15_000 });
       const row = page.getByRole("row").filter({ hasText: CODE });
       await expect(row).toContainText("Versión 2: Publicada");
       await expect(row).not.toContainText("Versión 3");
+      await toast(page, "Eliminamos el borrador.");
       // The deleted draft's own address is now a page that does not exist.
       await page.goto(String(href));
       await expect(page.getByRole("heading", { name: "404" })).toBeVisible();
