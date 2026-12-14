@@ -14,12 +14,15 @@ import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
  *   that manages the configuration included; the proof fails when one misses it.
  * - 20261225000300 (decision 6, «Configuración del sistema» retired): from the
  *   state before it (6a's SELECT policy, the rows nothing reads, live
- *   favorites), it unmarks the favorites, removes the rows, leaves the SELECT
- *   policy with the key's part only and gives the company settings key (view)
- *   to every role that managed the configuration without it. No role loses a
- *   row that still exists and a screen shows, but company.branding: shown only
- *   by the retired raw list (no app path writes it), it stays for
- *   email_branding() and gets its screen in PR 7's Theme Manager (D68 item 2).
+ *   favorites), it sets deleted_at on the favorites, removes the rows, leaves
+ *   the SELECT policy with the key's part only (the two platform rows and
+ *   company.branding) and gives the company settings key (view) to every role
+ *   that managed the configuration without it. Whoever could open the raw
+ *   list still reads, through RLS, every row of it that stays; company.branding
+ *   keeps email_branding() as its reader and gets its screen in PR 7's Theme
+ *   Manager (D68 item 2). The tenant admins' reading of every key through
+ *   is_tenant_admin() ends: the user's decision («su policy SELECT queda solo
+ *   con la llave»).
  */
 
 const env = integrationEnv();
@@ -233,7 +236,7 @@ describe("20261225000300: «Configuración del sistema» retired (D68, PR 6b-3, 
     return rows;
   }
 
-  it("before → after: unmarks the tool's favorites, removes the rows nothing reads, and gives the readers of the raw list the key (view)", async () => {
+  it("before → after: sets deleted_at on the tool's favorites, removes the rows nothing reads, and gives the readers of the raw list the key (view)", async () => {
     await inRolledBack(async (tx) => {
       await before(tx);
       await tx.query(RETIRE.all);
@@ -262,10 +265,11 @@ describe("20261225000300: «Configuración del sistema» retired (D68, PR 6b-3, 
     });
   });
 
-  it("no role loses a row that still exists and a screen shows; only company.branding's raw JSON goes until PR 7", async () => {
+  it("no role loses a row that still exists: whoever could open the raw list reads every row of it that stays, company.branding included", async () => {
     await inRolledBack(async (tx) => {
       await before(tx);
       const platform = ["platform.locale", "platform.timezone"];
+      const stays = ["company.branding", ...platform];
       // Who opens which screen: the raw list asked admin.manage_config (edit) and showed what the policy let the
       // person read; «Configuración de la empresa» asks admin.manage_company_settings and shows the platform rows.
       const people: { who: string; user: TestUser; rawList: boolean; companyBefore: boolean; companyAfter: boolean }[] = [
@@ -285,26 +289,30 @@ describe("20261225000300: «Configuración del sistema» retired (D68, PR 6b-3, 
 
       const now = new Map<string, string[]>();
       for (const { who, user } of people) now.set(who, await readsAs(tx, user));
-      // Every role that managed the configuration reads the two platform rows now; the admins' reading of every key ends.
-      expect([...now.values()]).toEqual([platform, platform, platform, [], []]);
+      // Every role that managed the configuration, and the key's holders, read the rows that stay; the tenant admins'
+      // reading of every key through is_tenant_admin() ends (decision 6: the policy keeps the key's part only).
+      expect([...now.values()]).toEqual([stays, stays, stays, [], []]);
 
       const { rows } = await tx.query<{ key: string }>("SELECT key FROM public.system_configurations WHERE tenant_id = $1", [a.id]);
       const remaining = new Set(rows.map((r) => r.key));
-      const lost = people.map(({ who, rawList, companyBefore, companyAfter }) => {
+      expect([...remaining].sort()).toEqual(stays);
+      // What a screen showed each person before, and still exists, against what RLS lets that person read now.
+      const lost = people.map(({ who, rawList, companyBefore }) => {
         const shownBefore = rawList ? was.get(who)! : companyBefore ? was.get(who)!.filter((key) => platform.includes(key)) : [];
-        const shownAfter = companyAfter ? now.get(who)! : [];
-        return shownBefore.filter((key) => remaining.has(key) && !shownAfter.includes(key));
+        return shownBefore.filter((key) => remaining.has(key) && !now.get(who)!.includes(key));
       });
-      // company.branding: no app path writes it (no screen, seed or createTenant); its screen is PR 7's Theme
-      // Manager (D68 item 2). Nothing else a screen showed is lost.
-      expect(lost).toEqual([["company.branding"], [], [], [], []]);
-      // It stays, read by email_branding() as its owner, for the tenant's emails.
+      expect(lost).toEqual([[], [], [], [], []]);
+      // «Configuración de la empresa» shows the platform rows to whoever has the key now, the raw list's readers included.
+      for (const { who, companyAfter } of people) {
+        expect(platform.every((key) => now.get(who)!.includes(key)), who).toBe(companyAfter);
+      }
+      // company.branding stays, read by email_branding() as its owner, for the tenant's emails.
       const { rows: branding } = await tx.query("SELECT primary_color FROM public.email_branding($1)", [a.id]);
       expect(branding).toEqual([{ primary_color: "#123456" }]);
     });
   });
 
-  it("the proof fails on a live favorite, a retired row, the admins' part of the policy, or a role that managed the configuration without the key", async () => {
+  it("the proof fails on a live favorite, a retired row, the admins' part of the policy, a SELECT policy without the rows that stay, or a role that managed the configuration without the key", async () => {
     await inRolledBack(async (tx) => {
       await tx.query(RETIRE.all);
       await tx.query("INSERT INTO public.admin_tool_favorites (tenant_id, user_id, tool_id) VALUES ($1, $2, 'system-configuration')", [a.id, owner.userId]);
@@ -322,8 +330,24 @@ describe("20261225000300: «Configuración del sistema» retired (D68, PR 6b-3, 
     });
     await inRolledBack(async (tx) => {
       await tx.query(RETIRE.all);
+      // The key's part without company.branding: a role that read it in the raw list would lose it.
+      await tx.query(
+        `ALTER POLICY system_configurations_select ON public.system_configurations
+           USING (tenant_id = (SELECT public.requesting_tenant_id()) AND key IN ('platform.timezone', 'platform.locale')
+                  AND ((SELECT public.rbp_has_permission('admin.manage_company_settings', 'view'))
+                       OR (SELECT public.rbp_has_permission('admin.manage_company_settings', 'edit'))))`,
+      );
+      expect(await failure(tx, RETIRE.proof)).toMatch(/^D68: system_configurations_select does not ask admin\.manage_company_settings for the rows that stay: /);
+    });
+    await inRolledBack(async (tx) => {
+      await tx.query(RETIRE.all);
+      await tx.query("DROP POLICY system_configurations_select ON public.system_configurations");
+      expect(await failure(tx, RETIRE.proof)).toBe("D68: system_configurations_select does not ask admin.manage_company_settings for the rows that stay: no policy");
+    });
+    await inRolledBack(async (tx) => {
+      await tx.query(RETIRE.all);
       await tx.query("DELETE FROM public.role_permissions WHERE role_id = $1 AND permission_key = 'admin.manage_company_settings'", [configRole.roleId]);
-      expect(await failure(tx, RETIRE.proof)).toMatch(/^D68: roles that managed the configuration and cannot read the platform rows: .*Custom /);
+      expect(await failure(tx, RETIRE.proof)).toMatch(/^D68: roles that managed the configuration and cannot read the rows that stay: .*Custom /);
     });
   });
 });

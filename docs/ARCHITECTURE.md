@@ -16813,23 +16813,30 @@ Its rows now have a screen or no reader:
   empresa» (6a);
 - the password rules are in «Contraseña e inicio de sesión», on
   `tenant_login_policies`;
-- `company.branding` has no writer and is read only by `email_branding()`,
-  as its owner. Its screen is the Theme Manager's (PR 7). It is the one
-  row whose raw display goes with the tool.
+- `company.branding` has no writer. `email_branding()` reads it as its
+  owner, and the SELECT policy keeps it readable with
+  `admin.manage_company_settings`, so whoever read it in the raw list
+  still can. Its screen is the Theme Manager's (PR 7).
 
 The migration, as the platform:
 
 1. sets `deleted_at` on every live favorite of the tool;
 2. gives `admin.manage_company_settings` (view) to every live role with
    `admin.manage_config` (edit) and neither level of that key, so whoever
-   read the time zone and the language in the raw list still reads them;
+   read the raw list still reads every row of it that stays;
 3. deletes `security.password_policy`, `security.session_timeout_minutes`
    and `modules.active`, which nothing reads;
-4. leaves `system_configurations_select` with the key's part only.
+4. leaves `system_configurations_select` with the key's part only:
+   `platform.timezone`, `platform.locale` and `company.branding`, with
+   `admin.manage_company_settings` (view or edit). The tenant admins'
+   reading of every key through `is_tenant_admin()` ends, as decision 6
+   says: the Data API showed them every key, and the screen only with
+   `admin.manage_config` (edit), which step 2 covers.
 
 Its proof fails the migration if a live favorite, a retired row or the
-tenant admins' part of the policy is left, or if a role that managed the
-configuration cannot read the two platform rows. The tool is out of
+tenant admins' part of the policy is left, if the SELECT policy is
+missing or does not ask the key for the three rows, or if a role that
+managed the configuration has no level of the key. The tool is out of
 `ADMIN_TOOL_IDS` and ⌘K, and its route is gone, so its address is a 404.
 
 **Tests.** Against the local database and Auth:
@@ -16853,16 +16860,20 @@ configuration cannot read the two platform rows. The tool is out of
   - MFA for everyone: a token issued before keeps its tenant until it
     expires; the next sign-in, and the next refresh, ask for the MFA step
     and read nothing until it is passed.
-- `login-policy-migrations.test.ts` applies the migrations from the
-  state before them:
+- `login-policy-migrations.test.ts` applies `20261225000100` and
+  `20261225000300` from the state before them:
   - each one's before and after, its backfill and its proof's failures;
-  - no role loses a row that still exists and a screen shows (the only
-    raw row that goes is `company.branding`'s, and `email_branding()`
-    still reads it).
-- `login-policy-contract.test.ts`, `password-change-contract.test.ts`
-  and `company-settings.test.ts` became stricter. They pin exact column
-  privileges, the shape of the two policies, the refusal of view, and
-  that the tenant admins no longer read `system_configurations`.
+  - no role loses a row that still exists: whoever could open the raw
+    list reads, through RLS, every row of it that stays,
+    `company.branding` included, and `email_branding()` still reads it.
+- `login-policy-contract.test.ts` pins `20261225000200`'s contract.
+  It, `password-change-contract.test.ts` and `company-settings.test.ts`
+  became stricter. They pin exact column privileges, the shape of the
+  two policies, the refusal of view, and that the tenant admins no
+  longer read `system_configurations` without the key.
+  `company-settings.test.ts` now expects the key's holders to read
+  `company.branding` too, and still to write only the two platform
+  rows.
 
 Unit tests cover the form (`login-policy-form.test.ts`) and the schemas
 and transport (`login-policy-settings.test.ts`). The e2e
