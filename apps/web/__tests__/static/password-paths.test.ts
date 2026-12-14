@@ -13,6 +13,9 @@ import { sourceFiles } from "./source-exports";
  *   server only as the pages' text: no Server Action file reads it.
  * - Every call that sets a password through Auth builds its rules with
  *   password-policy.ts.
+ * - D68 (PR 6c): the two lookups of the sign-in by number are called from one
+ *   module, which only the sign-in action imports, so no other path turns a
+ *   number into an address.
  */
 
 const files = sourceFiles();
@@ -52,5 +55,13 @@ describe("the paths that touch a password (D68, PR 6b-2)", () => {
       expect(source, rel).toMatch(/from\s+["'](?:\.\/password-policy|@\/lib\/auth\/password-policy)["']/);
       expect(source, rel).toMatch(/\bnewPasswordSchema\(/);
     }
+  });
+});
+
+describe("the lookups of the sign-in by number (D68, PR 6c)", () => {
+  it("are called from one module, and only the sign-in action imports it", () => {
+    expect(callers(/\blogin_email_for\b/)).toEqual(["lib/auth/sign-in-identifier.ts"]);
+    expect(callers(/\blogin_email_allowed\b/)).toEqual(["lib/auth/sign-in-identifier.ts"]);
+    expect(callers(/from\s+["'](?:\.\/sign-in-identifier|@\/lib\/auth\/sign-in-identifier)["']/)).toEqual(["app/login/actions.ts"]);
   });
 });
