@@ -588,15 +588,20 @@ async function cleanupCompanySettings(db) {
  * everyone of the demo tenant to change their password; all four settings go back to the backfill's defaults, and
  * every pending change of the demo tenant with the reason «requested» (the only one that request writes) is
  * withdrawn, on any account: seed.sql asks none.
+ *
+ * D68 (PR 6c): the same screen changes how people sign in (email, number or both); it goes back to the backfill's
+ * email, which every other suite signs in with.
  */
 const E2E_PASSWORD_MIN_LENGTH = 8;
 
 async function cleanupPasswordChange(db) {
   const { rowCount: policy } = await db.query(
     `UPDATE public.tenant_login_policies
-        SET password_min_length = $2, password_require_symbol = false, password_max_age_days = NULL, mfa_required_for = 'admins'
+        SET password_min_length = $2, password_require_symbol = false, password_max_age_days = NULL, mfa_required_for = 'admins',
+            login_identifier = 'email'
       WHERE tenant_id = $1
-        AND (password_min_length <> $2 OR password_require_symbol OR password_max_age_days IS NOT NULL OR mfa_required_for <> 'admins')`,
+        AND (password_min_length <> $2 OR password_require_symbol OR password_max_age_days IS NOT NULL OR mfa_required_for <> 'admins'
+             OR login_identifier <> 'email')`,
     [DEMO_TENANT, E2E_PASSWORD_MIN_LENGTH],
   );
   const { rowCount: states } = await db.query(

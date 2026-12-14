@@ -12,9 +12,21 @@
 // marks). Axe reads the screen and both dialogs in both themes. The suite puts
 // the policy and every account's security state back as it found them; after
 // the run scripts/e2e-accounts.mjs does it in any case.
+//
+// D68 (Phase 11, PR 6c): «Inicio de sesión», with the same account. The
+// administrator saves «ambos», «solo número» and «solo correo» from the screen
+// (each audited, axe on each), and the same account signs in through the login
+// form: by its employee number in any case on the tenant's subdomain, through
+// the MFA step to its company, and with the company code on the app host. The
+// identifier the policy leaves out, a number that does not exist and a wrong
+// password all get the same message. Axe reads the login form on the subdomain,
+// on the app host before and after the company code, and each refusal. The
+// attempts stay under D28's limits: four on the account's number, nine from
+// this IP.
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
+import { generateSync } from "otplib";
 import { expectNoWcagViolations } from "./support/axe";
-import { e2eAccounts, storageStatePath } from "./support/env";
+import { e2eAccounts, fillSecret, storageStatePath } from "./support/env";
 import { withDb } from "./support/local-stack";
 import { openProtected, setTheme, THEMES, watchPage } from "./support/pages";
 import { DEMO_TENANT } from "./support/tenant-zone";
@@ -69,14 +81,14 @@ async function axeBothThemes(page: Page, scan: string) {
   await setTheme(page, "light");
 }
 
-type Policy = { minLength: number; symbol: boolean; maxAgeDays: number | null; startedAt: boolean; mfa: string };
-const DEMO_POLICY: Policy = { minLength: 8, symbol: false, maxAgeDays: null, startedAt: false, mfa: "admins" };
+type Policy = { minLength: number; symbol: boolean; maxAgeDays: number | null; startedAt: boolean; mfa: string; loginIdentifier: string };
+const DEMO_POLICY: Policy = { minLength: 8, symbol: false, maxAgeDays: null, startedAt: false, mfa: "admins", loginIdentifier: "email" };
 
 async function storedPolicy(): Promise<Policy> {
   const { rows } = await withDb((db) =>
     db.query<Policy>(
       `SELECT password_min_length AS "minLength", password_require_symbol AS symbol, password_max_age_days AS "maxAgeDays",
-              policy_started_at IS NOT NULL AS "startedAt", mfa_required_for AS mfa
+              policy_started_at IS NOT NULL AS "startedAt", mfa_required_for AS mfa, login_identifier AS "loginIdentifier"
          FROM public.tenant_login_policies WHERE tenant_id = $1`,
       [DEMO_TENANT],
     ),
@@ -90,7 +102,8 @@ const restorePolicy = () =>
   withDb((db) =>
     db.query(
       `UPDATE public.tenant_login_policies
-          SET password_min_length = 8, password_require_symbol = false, password_max_age_days = NULL, mfa_required_for = 'admins'
+          SET password_min_length = 8, password_require_symbol = false, password_max_age_days = NULL, mfa_required_for = 'admins',
+              login_identifier = 'email'
         WHERE tenant_id = $1`,
       [DEMO_TENANT],
     ),
@@ -117,7 +130,9 @@ async function auditsSince(since: Date): Promise<{ action: string; diff: unknown
  * SET ROLE prisma_app): the function is SECURITY DEFINER, so it runs as its
  * owner whoever calls it, and answers from the claims alone.
  */
-async function countAsAdmin(fn: "login_policy_accounts_without_mfa" | "login_policy_password_change_reach"): Promise<number> {
+async function countAsAdmin(
+  fn: "login_policy_accounts_without_mfa" | "login_policy_password_change_reach" | "login_policy_accounts_without_number",
+): Promise<number> {
   return withDb(async (db) => {
     const { rows: who } = await db.query<{ sub: string }>(
       "SELECT auth_uid::text AS sub FROM public.users WHERE id = $1 AND auth_uid IS NOT NULL",
@@ -184,7 +199,89 @@ async function restoreSecurityStates(snapshot: SecurityState[]) {
   });
 }
 
-test.describe.serial("Contraseña e inicio de sesión (D68, PR 6b-3)", () => {
+// ─── D68 (PR 6c): sign in by employee number ─────────────────────────────────
+
+const DEMO_SLUG = "acme-corp";
+const IDENTIFIER = "Correo o número de empleado";
+const SAME_REFUSAL = "Correo, número de empleado o contraseña incorrectos.";
+const signInMethod = (page: Page, value: "email" | "employee_id" | "both") =>
+  main(page).getByRole("radio", {
+    name: { email: "Con su correo", employee_id: "Solo con su número de empleado", both: "Con su correo o con su número de empleado" }[value],
+    exact: true,
+  });
+
+/** The login page on the demo tenant's subdomain (acme-corp.localhost), which names the company by itself (D21). */
+function subdomainLogin(): string {
+  const base = new URL(test.info().project.use.baseURL ?? "http://localhost:3000");
+  base.hostname = `${DEMO_SLUG}.${base.hostname}`;
+  return new URL("/login", base).href;
+}
+
+/** What the suite's administrator signs in with: its address, its employee number and the run's password. */
+function adminSignIn() {
+  const { accounts, password } = e2eAccounts();
+  return { email: accounts.adminAcceso.email, number: "EMP-015", password, totp: accounts.adminAcceso.totp };
+}
+
+/** A browser with no session, for the login form. */
+async function signedOut(browser: Browser) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const problems = watchPage(page);
+  return { page, problems, done: () => context.close() };
+}
+
+/**
+ * Fills the login form on the page it is on and waits for the page it lands on, or, with `landing` null, for the
+ * one refusal. Each attempt starts on a fresh login page, so the refusal checked is this attempt's. The password
+ * field is emptied before anything else can fail: an ARIA snapshot would show what it holds (env.ts signIn).
+ */
+async function attemptSignIn(page: Page, identifier: string, secret: string, landing: RegExp | null): Promise<void> {
+  const form = page.locator("form");
+  await form.getByLabel(IDENTIFIER).fill(identifier);
+  const password = form.getByLabel("Contraseña");
+  await fillSecret(password, secret);
+  await form.getByRole("button", { name: "Iniciar sesión" }).click();
+  try {
+    if (landing) await page.waitForURL(landing, { timeout: 15_000 });
+    else await form.getByText(SAME_REFUSAL, { exact: true }).waitFor({ timeout: 15_000 });
+  } finally {
+    if (new URL(page.url()).pathname === "/login") await fillSecret(password, "");
+  }
+}
+
+/** Opens the subdomain's login page and tries one sign-in there (see attemptSignIn). */
+async function signInOnSubdomain(page: Page, identifier: string, secret: string, landing: RegExp | null): Promise<void> {
+  await page.goto(subdomainLogin());
+  await expect(page.locator("form").getByLabel("Código de empresa (opcional)")).toHaveCount(0);
+  await attemptSignIn(page, identifier, secret, landing);
+}
+
+/** The administrator's sign-ins audited since a moment (AUTH_LOGIN, only after Auth took the password), oldest first. */
+async function signInsSince(since: Date): Promise<unknown[]> {
+  const { rows } = await withDb((db) =>
+    db.query<{ diff: unknown }>(
+      `SELECT diff FROM public.audit_logs
+        WHERE tenant_id = $1 AND user_id = $2 AND action = 'AUTH_LOGIN' AND created_at >= $3 ORDER BY created_at`,
+      [DEMO_TENANT, e2eAccounts().accounts.adminAcceso.userId, since],
+    ),
+  );
+  return rows.map((r) => r.diff);
+}
+
+/** Saves one way to sign in from the screen; the page reloads and says so (D70). */
+async function saveSignInMethod(page: Page, value: "email" | "employee_id" | "both"): Promise<void> {
+  await press(page, signInMethod(page, value), "Space");
+  await expect(signInMethod(page, value)).toBeChecked();
+  await pressAndReload(page, saveButton(page));
+  await expect(toast(page, SAVED)).toBeVisible();
+  await expect(signInMethod(page, value)).toBeChecked();
+  expect((await storedPolicy()).loginIdentifier).toBe(value);
+}
+
+const MFA_STEP = /\/mfa\/verify\?next=%2Fdashboard$/;
+
+test.describe.serial("Contraseña e inicio de sesión (D68, PR 6b-3 y 6c)", () => {
   test.beforeAll(async () => {
     expect(await storedPolicy(), "the suite starts from the demo policy").toEqual(DEMO_POLICY);
   });
@@ -271,7 +368,7 @@ test.describe.serial("Contraseña e inicio de sesión (D68, PR 6b-3)", () => {
       await expect(minLength(page)).toHaveValue("12");
       await expect(symbol(page)).toBeChecked();
       await expect(maxAgeDays(page)).toHaveValue("90");
-      expect(await storedPolicy()).toEqual({ minLength: 12, symbol: true, maxAgeDays: 90, startedAt: true, mfa: "admins" });
+      expect(await storedPolicy()).toEqual({ minLength: 12, symbol: true, maxAgeDays: 90, startedAt: true, mfa: "admins", loginIdentifier: "email" });
       expect(await auditsSince(since)).toEqual([
         {
           action: "LOGIN_POLICY_UPDATED",
@@ -395,5 +492,115 @@ test.describe.serial("Contraseña e inicio de sesión (D68, PR 6b-3)", () => {
       await restoreSecurityStates(snapshot);
     }
     expect(await securityStates(), "every account's security state is back as it was").toEqual(snapshot);
+  });
+  test("«ambos» se guarda desde la pantalla y se audita; el número entra en el subdominio por el paso MFA a su empresa y con el código de empresa; uno que no existe recibe el mensaje de siempre", async ({
+    browser,
+  }) => {
+    test.setTimeout(120_000);
+    const admin = await signedIn(browser);
+    const visitor = await signedOut(browser);
+    const account = adminSignIn();
+    try {
+      const withoutNumber = await countAsAdmin("login_policy_accounts_without_number");
+      expect(withoutNumber, "every account of the run has its employee's number").toBe(0);
+      const since = await dbNow();
+      await openProtected(admin.page, PAGE);
+      await expect(signInMethod(admin.page, "email")).toBeChecked();
+      await expect(main(admin.page).getByRole("group", { name: "Con qué inician sesión las personas" })).toContainText(
+        "Todas las cuentas activas tienen número de empleado.",
+      );
+      await saveSignInMethod(admin.page, "both");
+      await axeBothThemes(admin.page, "contraseña e inicio de sesión con «ambos»");
+      expect(await auditsSince(since)).toEqual([
+        { action: "LOGIN_POLICY_UPDATED", diff: { login_identifier: { before: "email", after: "both" } } },
+      ]);
+
+      // On the subdomain the form asks for an email or a number from the start, with no company code.
+      const { page } = visitor;
+      await page.goto(subdomainLogin());
+      await expect(page.locator("form").getByLabel(IDENTIFIER)).toHaveAttribute("type", "text");
+      await axeBothThemes(page, "login en el subdominio");
+      await signInOnSubdomain(page, "NO-EXISTE-15", account.password, null);
+      await expectNoWcagViolations(page, "login en el subdominio con un número que no existe (light)");
+
+      // The number in another case, through the administrator's MFA step (decision 17), to the company's dashboard.
+      await signInOnSubdomain(page, account.number.toLowerCase(), account.password, MFA_STEP);
+      if (!account.totp) throw new Error("the adminAcceso account has no TOTP factor");
+      await fillSecret(page.getByLabel("Código TOTP"), generateSync({ secret: account.totp.secret }));
+      await page.getByRole("button", { name: "Continuar" }).click();
+      await expect(page).toHaveURL((url) => url.origin === new URL(subdomainLogin()).origin && url.pathname === "/dashboard");
+      await expect(page.locator("main h1")).toBeVisible();
+
+      // On the app host the field asks for an email until the company code is typed.
+      const host = await signedOut(browser);
+      try {
+        await host.page.goto("/login");
+        const form = host.page.locator("form");
+        await expect(form.getByLabel("Correo electrónico")).toHaveAttribute("type", "email");
+        await form.getByLabel("Código de empresa (opcional)").fill(DEMO_SLUG);
+        await expect(form.getByLabel(IDENTIFIER)).toHaveAttribute("type", "text");
+        await axeBothThemes(host.page, "login con el código de empresa escrito");
+        await attemptSignIn(host.page, account.number, account.password, MFA_STEP);
+        expect(host.problems()).toEqual([]);
+      } finally {
+        await host.done();
+      }
+      expect(await signInsSince(since)).toEqual([{ identifier: "employee_id" }, { identifier: "employee_id" }]);
+      expect(admin.problems()).toEqual([]);
+      expect(visitor.problems()).toEqual([]);
+    } finally {
+      await admin.done();
+      await visitor.done();
+      await restorePolicy();
+    }
+  });
+
+  test("«solo número» y «solo correo»: el identificador que la política deja fuera recibe el mismo mensaje que un número que no existe y que una contraseña incorrecta", async ({
+    browser,
+  }) => {
+    test.setTimeout(120_000);
+    const admin = await signedIn(browser);
+    const account = adminSignIn();
+    const attempts: { problems: () => string[]; done: () => Promise<void> }[] = [];
+    /** A new browser with no session on the subdomain's login page, one per attempt that lands somewhere else. */
+    const visitor = async () => {
+      const opened = await signedOut(browser);
+      attempts.push(opened);
+      return opened.page;
+    };
+    try {
+      const since = await dbNow();
+      await openProtected(admin.page, PAGE);
+      await saveSignInMethod(admin.page, "employee_id");
+      await expectNoWcagViolations(admin.page, "contraseña e inicio de sesión con «solo número» (light)");
+
+      // Only the number: the address, a number that does not exist and another account's wrong password say the same.
+      const refused = await visitor();
+      await signInOnSubdomain(refused, account.email, account.password, null);
+      await expectNoWcagViolations(refused, "login con «solo número» y el correo (light)");
+      await signInOnSubdomain(refused, "NO-EXISTE-16", account.password, null);
+      await signInOnSubdomain(refused, "EMP-001", `${account.password}-x`, null);
+      await signInOnSubdomain(await visitor(), account.number, account.password, MFA_STEP);
+
+      // Back to the email only, from the screen: now the number is what gets the same message, and the address signs in.
+      await saveSignInMethod(admin.page, "email");
+      const byNumber = await visitor();
+      await signInOnSubdomain(byNumber, account.number, account.password, null);
+      await expectNoWcagViolations(byNumber, "login con «solo correo» y el número (light)");
+      await signInOnSubdomain(await visitor(), account.email, account.password, MFA_STEP);
+
+      expect(await auditsSince(since)).toEqual([
+        { action: "LOGIN_POLICY_UPDATED", diff: { login_identifier: { before: "email", after: "employee_id" } } },
+        { action: "LOGIN_POLICY_UPDATED", diff: { login_identifier: { before: "employee_id", after: "email" } } },
+      ]);
+      expect(await signInsSince(since)).toEqual([{ identifier: "employee_id" }, { identifier: "email" }]);
+      expect(await storedPolicy()).toEqual(DEMO_POLICY);
+      expect(admin.problems()).toEqual([]);
+      expect(attempts.flatMap((a) => a.problems())).toEqual([]);
+    } finally {
+      await admin.done();
+      for (const attempt of attempts) await attempt.done();
+      await restorePolicy();
+    }
   });
 });

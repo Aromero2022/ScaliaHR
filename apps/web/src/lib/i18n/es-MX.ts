@@ -979,7 +979,7 @@ export const messages = {
       email: "Con su correo",
       employee_id: "Solo con su número de empleado",
       both: "Con su correo o con su número de empleado",
-      hint: "El número de empleado sirve en el subdominio de tu empresa o escribiendo su código de empresa al iniciar sesión. Con «Solo con su número de empleado», el correo deja de servir para entrar.",
+      hint: "El número de empleado sirve en el subdominio de tu empresa o escribiendo su código de empresa al iniciar sesión. Con «Solo con su número de empleado», el correo deja de servir en la pantalla de inicio de sesión; una llamada directa a la API de autenticación todavía lo acepta.",
       withoutNumber: (count: number) =>
         count === 0
           ? "Todas las cuentas activas tienen número de empleado."
