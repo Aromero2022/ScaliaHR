@@ -4,7 +4,7 @@
 // the tenant the request names (D21: the subdomain or the company code). The
 // two lookups are SECURITY DEFINER functions only prisma_app executes
 // (20261226000100); the address they return never leaves the server. Every
-// attempt makes exactly one call to Auth:
+// attempt whose lookup answers makes exactly one call to Auth:
 // - an email the tenant does not allow (numbers alone) is asked with a fresh
 //   random password, so it fails as a wrong password does;
 // - a number that matches nobody, or that has no tenant to match in, is asked

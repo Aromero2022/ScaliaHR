@@ -17193,7 +17193,7 @@ policy back to email after the run.
   not checked (it needs the user's go-ahead).
 - The refusal of «solo número» counts, then saves; an account given no
   number between the two, or after, cannot sign in until it gets one. No
-  writer of `employee_id` exists yet (`createTenant` writes NULL for a
+  screen or action writes `employee_id` yet (`createTenant` writes NULL for a
   tenant whose policy is email), so the race needs PR 10's import, which
   must keep the count's rule when it writes numbers. PR 10.
 
@@ -17680,8 +17680,8 @@ removed without being shown, and a notice is rendered as text.
 
 **Amended (Phase 11 PR 6c, 2026-12-14).** A pending notice is one of the
 two ways `main`'s e2e at `c549c2d` saw a page twice, not the cause: the
-measurement found the double page as often without a notice (D51's
-amendment). The toast provider's context now holds one value, so showing
+measurement found the double page with and without a notice (9 and 13 of
+25 loads; D51's amendment). The toast provider's context now holds one value, so showing
 the notice changes no context; `ReloadNotice` still looks for the notice
 once (D68, PR 6a) and keeps that guard.
 

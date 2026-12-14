@@ -59,9 +59,11 @@ export async function rememberCompanyCode(input: unknown): Promise<{ error?: str
  * D68 (PR 6c): the identifier is an email or an employee number. The tenant a
  * number is looked up in is the one the host or the company code names (D21),
  * never a value of the form, and the middleware still checks the token's
- * tenant afterwards. Every attempt makes exactly one call to Auth
- * (signInTarget), and every failure in a context gets the same text, no
- * sooner than FAILED_SIGN_IN_FLOOR_MS.
+ * tenant afterwards. Every attempt whose lookup answers makes exactly one call
+ * to Auth (signInTarget), and every refusal of the credentials in a context
+ * gets the same text; a lookup that fails, or a call to Auth that throws,
+ * refuses with safeError. None of them answers sooner than
+ * FAILED_SIGN_IN_FLOOR_MS.
  */
 export async function signIn(input: unknown): Promise<{ error?: string; passwordChange?: true }> {
   const tenant = requestedTenant((await headers()).get("host"), (await cookies()).get(COMPANY_CODE_COOKIE)?.value);
