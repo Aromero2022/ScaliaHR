@@ -11,7 +11,9 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
  * factor read when the confirmation opens; «Pedir a todos cambiar de
  * contraseña» asks first with the count it reaches, and cannot confirm at 0.
  * View shows the values without a control. Both say what a direct call to
- * Auth asks (D68's limit).
+ * Auth asks (D68's limit). The focus never falls to the page: an invalid save
+ * goes to the first wrong field, a refused one back to its button; a count
+ * that answers after its confirmation closed is dropped.
  */
 
 const update = vi.fn();
@@ -117,35 +119,49 @@ describe("«Contraseña e inicio de sesión»: saving the rules (D68, PR 6b-3)",
     expect(update).toHaveBeenCalledWith({ ...DEFAULTS, maxAgeDays: null });
   });
 
-  it("says in place that nothing changed, and a refusal, without reloading", async () => {
+  it("says in place that nothing changed, and a refusal, without reloading; a refusal gives the focus back to the save", async () => {
     update.mockResolvedValue({ success: true, data: { changed: false, message: t.unchanged } });
     await show();
     await save();
     expect(statusText()).toBe(t.unchanged);
     expect(fullReload).not.toHaveBeenCalled();
+    await click(choice(t.password.requireSymbol));
+    expect(statusText(), "a change clears the last save's message").toBe("");
     update.mockResolvedValue({ success: false, error: t.errors.needsMfa });
     await save();
     expect(alertText()).toBe(t.errors.needsMfa);
+    expect(document.activeElement).toBe(button(t.save, container));
     expect(fullReload).not.toHaveBeenCalled();
+    await type(field(t.password.minLength), "10");
+    expect(alertText(), "a change clears the refusal").toBeNull();
     update.mockRejectedValue(new Error("network"));
     await save();
     expect(alertText()).toBe(t.errors.saveError);
   });
 
-  it("says which number is out of bounds next to it, and sends nothing", async () => {
+  it("says which number is out of bounds next to it, puts the focus on it, and sends nothing", async () => {
     await show();
     for (const text of ["7", "65", "12.5", "doce", ""]) {
       await type(field(t.password.minLength), text);
+      await act(async () => button(t.save, container)!.focus());
       await save();
       expect(container.textContent, text).toContain(t.errors.invalidMinLength);
+      expect(document.activeElement, text).toBe(field(t.password.minLength));
     }
     await type(field(t.password.minLength), "10");
+    expect(container.textContent, "a change clears the field's error").not.toContain(t.errors.invalidMinLength);
     await click(choice(t.password.expires));
     for (const text of ["29", "366", "-1"]) {
       await type(field(t.password.maxAgeDays), text);
+      await act(async () => button(t.save, container)!.focus());
       await save();
       expect(container.textContent, text).toContain(t.errors.invalidMaxAge);
+      expect(document.activeElement, text).toBe(field(t.password.maxAgeDays));
     }
+    // Both wrong: the first one gets the focus.
+    await type(field(t.password.minLength), "7");
+    await save();
+    expect(document.activeElement).toBe(field(t.password.minLength));
     expect(update).not.toHaveBeenCalled();
   });
 
@@ -165,8 +181,8 @@ describe("MFA for everyone: the confirmation (D68, PR 6b-3, decision 11)", () =>
     expect(readCount).toHaveBeenCalledWith({ count: "accounts_without_mfa" });
     expect(update).not.toHaveBeenCalled();
     const dialog = openDialog()!;
-    expect(dialog.textContent).toContain(t.mfa.withoutFactor(7));
-    expect(dialog.textContent).toContain(t.mfa.withFactor);
+    // Both sentences in the one live region, so the second is read out with the count.
+    expect(dialog.querySelector("[role='status']")!.textContent).toBe(t.mfa.withoutFactor(7) + t.mfa.withFactor);
     await click(button(t.cancel, dialog)!);
     expect(openDialog()).toBeNull();
     expect(update).not.toHaveBeenCalled();
@@ -199,6 +215,32 @@ describe("MFA for everyone: the confirmation (D68, PR 6b-3, decision 11)", () =>
     await click(button(t.mfa.confirm, openDialog()!)!);
     expect(openDialog()).toBeNull();
     expect(alertText()).toBe(t.errors.noPermission);
+    expect(fullReload).not.toHaveBeenCalled();
+  });
+
+  it("drops a count that answers after the confirmation was closed", async () => {
+    let answer: (value: unknown) => void = () => {};
+    readCount.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await show();
+    await click(choice(t.mfa.everyone));
+    await save();
+    expect(openDialog()!.querySelector("[role='status']")!.textContent).toBe(t.mfa.loading);
+    await click(button(t.cancel, openDialog()!)!);
+    await act(async () => answer({ success: true, data: { count: 4 } }));
+    await settle();
+    expect(openDialog()).toBeNull();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("a confirmed save that changed nothing closes the confirmation and says so in place", async () => {
+    readCount.mockResolvedValue({ success: true, data: { count: 1 } });
+    update.mockResolvedValue({ success: true, data: { changed: false, message: t.unchanged } });
+    await show();
+    await click(choice(t.mfa.everyone));
+    await save();
+    await click(button(t.mfa.confirm, openDialog()!)!);
+    expect(openDialog()).toBeNull();
+    expect(statusText()).toBe(t.unchanged);
     expect(fullReload).not.toHaveBeenCalled();
   });
 
@@ -245,8 +287,22 @@ describe("«Pedir a todos cambiar de contraseña» (D68, PR 6b-3, item 4)", () =
     await click(button(t.requestAll.open)!);
     await click(button(t.requestAll.confirm, openDialog()!)!);
     expect(openDialog()!.querySelector("[role='alert']")!.textContent).toBe(t.errors.requestError);
+    expect(document.activeElement, "the focus goes back to the confirm, enabled again").toBe(button(t.requestAll.confirm, openDialog()!));
     expect(fullReload).not.toHaveBeenCalled();
     expect(requestAll).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a reach that answers after the confirmation was closed", async () => {
+    let answer: (value: unknown) => void = () => {};
+    readCount.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await show();
+    await click(button(t.requestAll.open)!);
+    expect(openDialog()!.querySelector("[role='status']")!.textContent).toBe(t.requestAll.loading);
+    await click(button(t.cancel, openDialog()!)!);
+    await act(async () => answer({ success: true, data: { count: 9 } }));
+    await settle();
+    expect(openDialog()).toBeNull();
+    expect(requestAll).not.toHaveBeenCalled();
   });
 });
 

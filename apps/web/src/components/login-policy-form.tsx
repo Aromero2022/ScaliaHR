@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
   readLoginPolicyCountAction,
   requestPasswordChangeAllAction,
@@ -25,7 +25,10 @@ import { fullReload } from "@/lib/navigation/full-reload";
 // active accounts have no factor) and «Pedir a todos cambiar de contraseña»
 // (how many it reaches). A write that changed something loads the page in full
 // with its notice (fullReload, D70), so the screen shows what the database
-// stored; one that changed nothing is said in place.
+// stored; one that changed nothing is said in place. A count that answers
+// after its confirmation was closed is dropped. The focus never falls to the
+// page: an invalid save goes to the first wrong field, a refused one back to
+// the button that tried it.
 const t = messages.loginPolicy;
 
 const CARD = "space-y-5 rounded-xl border border-line bg-surface p-6";
@@ -85,6 +88,9 @@ function ReadOnly({ settings }: { settings: LoginPolicySettings }) {
 /** A count read when a confirmation opens. */
 type Count = { state: "loading" } | { state: "ready"; count: number } | { state: "error"; error: string };
 
+/** How a save ended: the page reloads with its notice, nothing changed (said in place), or refused. */
+type SaveOutcome = "reloading" | "unchanged" | "failed";
+
 function EditForm({ settings }: { settings: LoginPolicySettings }) {
   const mfaName = useId();
   const [minLength, setMinLength] = useState(String(settings.minLength));
@@ -100,6 +106,31 @@ function EditForm({ settings }: { settings: LoginPolicySettings }) {
   const [status, setStatus] = useState<{ error?: string; message?: string }>({});
   // The MFA confirmation: open with its count while it is read, null when closed.
   const [mfaCount, setMfaCount] = useState<Count | null>(null);
+  // Which read of the MFA count is current: closing the confirmation moves it on, so a late answer is dropped.
+  const mfaRead = useRef(0);
+  const formRef = useRef<HTMLFormElement>(null);
+  const saveRef = useRef<HTMLButtonElement>(null);
+  const [invalidSubmits, setInvalidSubmits] = useState(0);
+
+  // An invalid save: the focus goes to the first field that says what is wrong.
+  useEffect(() => {
+    if (invalidSubmits > 0) formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [invalidSubmits]);
+  // A refused save: the focus goes back to «Guardar cambios», enabled again, next to the alert.
+  useEffect(() => {
+    if (status.error && !saving && mfaCount === null) saveRef.current?.focus();
+  }, [status.error, saving, mfaCount]);
+
+  function closeMfa() {
+    mfaRead.current += 1;
+    setMfaCount(null);
+  }
+
+  /** A field changed: its error and the last save's message no longer apply. */
+  function edited(field?: "minLength" | "maxAgeDays") {
+    if (field) setFieldErrors((errors) => ({ ...errors, [field]: undefined }));
+    setStatus({});
+  }
 
   /** The four settings as the action takes them, or null after saying in place which field is wrong. */
   function input(): LoginPolicySettings | null {
@@ -110,7 +141,10 @@ function EditForm({ settings }: { settings: LoginPolicySettings }) {
       ...(expires && days === null ? { maxAgeDays: t.errors.invalidMaxAge } : {}),
     };
     setFieldErrors(errors);
-    if (length === null || (expires && days === null)) return null;
+    if (length === null || (expires && days === null)) {
+      setInvalidSubmits((n) => n + 1);
+      return null;
+    }
     return {
       minLength: length,
       requireSymbol,
@@ -119,7 +153,7 @@ function EditForm({ settings }: { settings: LoginPolicySettings }) {
     };
   }
 
-  async function save(values: LoginPolicySettings) {
+  async function save(values: LoginPolicySettings): Promise<SaveOutcome> {
     setSaving(true);
     setStatus({});
     const result = await updateLoginPolicyAction(values).catch(() => ({
@@ -129,15 +163,15 @@ function EditForm({ settings }: { settings: LoginPolicySettings }) {
     if (!result.success) {
       setStatus({ error: result.error });
       setSaving(false);
-      return false;
+      return "failed";
     }
     if (result.data.changed) {
       fullReload(result.data.message);
-      return true;
+      return "reloading";
     }
     setStatus({ message: result.data.message });
     setSaving(false);
-    return true;
+    return "unchanged";
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -146,6 +180,7 @@ function EditForm({ settings }: { settings: LoginPolicySettings }) {
     if (!values) return;
     // Turning MFA on for everyone asks first, with the count of accounts that have no factor.
     if (settings.mfaRequiredFor === "admins" && values.mfaRequiredFor === "everyone") {
+      const current = (mfaRead.current += 1);
       setMfaCount({ state: "loading" });
       const read = await readLoginPolicyCountAction({
         count: "accounts_without_mfa",
@@ -153,6 +188,7 @@ function EditForm({ settings }: { settings: LoginPolicySettings }) {
         success: false as const,
         error: t.errors.countError,
       }));
+      if (current !== mfaRead.current) return;
       setMfaCount(read.success ? { state: "ready", count: read.data.count } : { state: "error", error: read.error });
       return;
     }
@@ -161,15 +197,13 @@ function EditForm({ settings }: { settings: LoginPolicySettings }) {
 
   async function confirmMfa() {
     const values = input();
-    if (!values) return;
-    const saved = await save(values);
-    // A refused save closes the confirmation so the form shows its error; a saved one reloads the page.
-    if (!saved) setMfaCount(null);
+    // Only a save that reloads the page keeps the confirmation open; otherwise the form says what happened.
+    if (!values || (await save(values)) !== "reloading") closeMfa();
   }
 
   return (
     <>
-      <form onSubmit={submit} className="space-y-6" noValidate>
+      <form ref={formRef} onSubmit={submit} className="space-y-6" noValidate>
         <section aria-labelledby={`${mfaName}-password`} className={CARD}>
           <h2 id={`${mfaName}-password`} className="text-base font-semibold text-fg">
             {t.password.heading}
@@ -181,12 +215,23 @@ function EditForm({ settings }: { settings: LoginPolicySettings }) {
             error={fieldErrors.minLength}
             inputMode="numeric"
             value={minLength}
-            onChange={(e) => setMinLength(e.target.value)}
+            onChange={(e) => {
+              setMinLength(e.target.value);
+              edited("minLength");
+            }}
             autoComplete="off"
             className="min-h-11 max-w-40"
           />
           <label className="flex min-h-11 items-center gap-3 text-sm text-fg">
-            <input type="checkbox" checked={requireSymbol} onChange={(e) => setRequireSymbol(e.target.checked)} className={CHECK} />
+            <input
+              type="checkbox"
+              checked={requireSymbol}
+              onChange={(e) => {
+                setRequireSymbol(e.target.checked);
+                edited();
+              }}
+              className={CHECK}
+            />
             <span>{t.password.requireSymbol}</span>
           </label>
           <div className="space-y-3">
@@ -194,7 +239,10 @@ function EditForm({ settings }: { settings: LoginPolicySettings }) {
               <input
                 type="checkbox"
                 checked={expires}
-                onChange={(e) => setExpires(e.target.checked)}
+                onChange={(e) => {
+                  setExpires(e.target.checked);
+                  edited("maxAgeDays");
+                }}
                 aria-describedby={`${mfaName}-expires-hint`}
                 className={CHECK}
               />
@@ -210,7 +258,10 @@ function EditForm({ settings }: { settings: LoginPolicySettings }) {
                 error={fieldErrors.maxAgeDays}
                 inputMode="numeric"
                 value={maxAgeDays}
-                onChange={(e) => setMaxAgeDays(e.target.value)}
+                onChange={(e) => {
+                  setMaxAgeDays(e.target.value);
+                  edited("maxAgeDays");
+                }}
                 autoComplete="off"
                 className="min-h-11 max-w-40"
               />
@@ -232,7 +283,10 @@ function EditForm({ settings }: { settings: LoginPolicySettings }) {
                   name={mfaName}
                   value={value}
                   checked={mfaRequiredFor === value}
-                  onChange={() => setMfaRequiredFor(value)}
+                  onChange={() => {
+                    setMfaRequiredFor(value);
+                    edited();
+                  }}
                   className={RADIO}
                 />
                 <span>{t.mfa[value]}</span>
@@ -245,7 +299,7 @@ function EditForm({ settings }: { settings: LoginPolicySettings }) {
         </section>
 
         <div className="space-y-2">
-          <Button type="submit" loading={saving && mfaCount === null}>
+          <Button ref={saveRef} type="submit" loading={saving && mfaCount === null}>
             {t.save}
           </Button>
           <p role="status" className="text-sm text-success-fg">
@@ -259,13 +313,15 @@ function EditForm({ settings }: { settings: LoginPolicySettings }) {
         </div>
       </form>
 
-      <Dialog open={mfaCount !== null} onClose={() => setMfaCount(null)} title={t.mfa.confirmTitle} busy={saving}>
+      <Dialog open={mfaCount !== null} onClose={closeMfa} title={t.mfa.confirmTitle} busy={saving}>
         {mfaCount && (
           <div className="space-y-5">
-            <p role="status" className="text-sm text-fg">
-              {mfaCount.state === "loading" ? t.mfa.loading : mfaCount.state === "ready" ? t.mfa.withoutFactor(mfaCount.count) : ""}
-            </p>
-            {mfaCount.state === "ready" && <p className="text-sm text-fg-muted">{t.mfa.withFactor}</p>}
+            <div role="status" className="space-y-5 text-sm">
+              <p className="text-fg">
+                {mfaCount.state === "loading" ? t.mfa.loading : mfaCount.state === "ready" ? t.mfa.withoutFactor(mfaCount.count) : ""}
+              </p>
+              {mfaCount.state === "ready" && <p className="text-fg-muted">{t.mfa.withFactor}</p>}
+            </div>
             {mfaCount.state === "error" && (
               <p role="alert" className="text-sm text-danger-fg">
                 {mfaCount.error}
@@ -275,7 +331,7 @@ function EditForm({ settings }: { settings: LoginPolicySettings }) {
               <Button className="flex-1" onClick={confirmMfa} loading={saving} disabled={mfaCount.state !== "ready"}>
                 {t.mfa.confirm}
               </Button>
-              <Button variant="secondary" onClick={() => setMfaCount(null)} disabled={saving}>
+              <Button variant="secondary" onClick={closeMfa} disabled={saving}>
                 {t.cancel}
               </Button>
             </div>
@@ -291,8 +347,22 @@ function RequestAll() {
   const [reach, setReach] = useState<Count | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Which read of the reach is current: closing the confirmation moves it on, so a late answer is dropped.
+  const reachRead = useRef(0);
+  const confirmRef = useRef<HTMLButtonElement>(null);
+
+  // A refused request: the focus goes back to «Pedir el cambio», enabled again, next to the alert.
+  useEffect(() => {
+    if (error && !sending) confirmRef.current?.focus();
+  }, [error, sending]);
+
+  function close() {
+    reachRead.current += 1;
+    setReach(null);
+  }
 
   async function open() {
+    const current = (reachRead.current += 1);
     setError(null);
     setReach({ state: "loading" });
     const read = await readLoginPolicyCountAction({
@@ -301,6 +371,7 @@ function RequestAll() {
       success: false as const,
       error: t.errors.countError,
     }));
+    if (current !== reachRead.current) return;
     setReach(read.success ? { state: "ready", count: read.data.count } : { state: "error", error: read.error });
   }
 
@@ -330,7 +401,7 @@ function RequestAll() {
       <Button variant="secondary" onClick={open}>
         {t.requestAll.open}
       </Button>
-      <Dialog open={reach !== null} onClose={() => setReach(null)} title={t.requestAll.confirmTitle} busy={sending}>
+      <Dialog open={reach !== null} onClose={close} title={t.requestAll.confirmTitle} busy={sending}>
         {reach && (
           <div className="space-y-5">
             <p role="status" className="text-sm text-fg">
@@ -347,10 +418,16 @@ function RequestAll() {
               </p>
             )}
             <div className="flex flex-wrap gap-3 pt-1">
-              <Button className="flex-1" onClick={confirm} loading={sending} disabled={reach.state !== "ready" || reach.count === 0}>
+              <Button
+                ref={confirmRef}
+                className="flex-1"
+                onClick={confirm}
+                loading={sending}
+                disabled={reach.state !== "ready" || reach.count === 0}
+              >
                 {t.requestAll.confirm}
               </Button>
-              <Button variant="secondary" onClick={() => setReach(null)} disabled={sending}>
+              <Button variant="secondary" onClick={close} disabled={sending}>
                 {t.cancel}
               </Button>
             </div>
