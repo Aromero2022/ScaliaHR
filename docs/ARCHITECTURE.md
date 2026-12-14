@@ -16921,6 +16921,244 @@ passed on attempt 1. The `docker` job took three attempts:
   that adds this section. D56 still applies to it: its scope is the pull
   request's whole diff against main, which changes the images.
 
+## D70 — A Saved Change's Notice Is Said by the Page It Goes To (a Pending Notice)
+
+**Status:** accepted (2026-12-14). A Phase 11 PR of its own, after D69's
+(#140) and before PR 6b-3, by the user's decision. The reference is
+SuccessFactors: the confirmation of a save shows on the page the person
+lands on.
+
+**Problem.** Two real cases of one defect: the notice (D43's toast, 5 s,
+`TOAST_MS`) was shown by the page that was leaving, so it could be gone
+before the person saw the page they were sent to.
+
+1. The required password change (D68, PR 6b-2). On attempt 1 of #140's head
+   `e7c5f16`, `password-change.spec.ts:137` found no
+   «Tu contraseña se cambió y se cerraron tus otras sesiones.» on
+   /dashboard. It was a defect of the product, not of the test: the person
+   did not see the confirmation either. The cause was confirmed locally,
+   with the full load of /dashboard held 2 s (document 1797227013550 is the
+   page that was leaving):
+   - At 648 ms the form leaves the notice (`fullNavigate`) and asks for the
+     full load.
+   - The action renewed the session cookie, so its answer renders
+     /password-change again. Its guard (`if (!claims.passwordChange)
+     redirect("/dashboard")`, `app/password-change/page.tsx:27`) moves the
+     same leaving page to /dashboard by the router (797 ms).
+   - That page now mounts the protected layout, whose `ReloadNotice` takes
+     the notice (803 ms) and shows it (820 ms) on the page about to unload.
+   - The real page loads at 2,894 ms and finds nothing: its status region
+     is empty.
+2. A record created from an MDF list (D66, PR 5d), in
+   `admin-job-structures.spec.ts`. `mdf-list.tsx` showed the toast and
+   then called `router.push` to the new record. The 5 s ran on the list
+   while the navigation took 5,405 ms (attempt 1 of #140's head `674b59d`;
+   the same failure on attempt 1 of #139). Next 15.5's router can also hold
+   a navigation for good (D66, «navigation hangs»: 3 of 80).
+
+The same shape, a toast and then `router.push`, was in four more places: a
+picklist created from its list (D65, PR 4b), a workflow created from the
+list (D66, PR 5f), and the workflow editor's new version and deleted draft.
+
+**Decision.**
+
+1. A saved change that then goes to another page goes there with a full
+   load and leaves the notice for it: `fullNavigate(href, notice)`, or
+   `fullReload(notice)` when it stays on the same page (D59, PR 7). It never
+   shows a toast and then navigates with the router. The five places
+   above now use `fullNavigate`:
+   - `mdf-list.tsx`, the record's page (and `fullReload` when the action
+     returns no record, as before);
+   - `picklist-list.tsx`, the picklist's page;
+   - `workflows/create-workflow.tsx`, the new workflow's page;
+   - `workflows/workflow-editor.tsx`: the new version's page, and the list
+     after a deleted draft.
+   The six places that already used `fullReload` or `fullNavigate` with a
+   notice keep their calls: `action-modal.tsx`, `personal-info-steps.tsx`,
+   `company-settings-form.tsx`, `mdf-csv.tsx`, `picklist-csv.tsx` and
+   `auth/password-change-form.tsx`.
+2. The notice is pending until its page says it. `lib/navigation/full-reload.ts`
+   keeps it in `sessionStorage` under `scalia:pending-notice` (a new key, so
+   a page of the build before this one never reads the new format) as
+   `{ text, path, from }`:
+   - `path`: the destination's pathname (`new URL(href, location.href)`,
+     without query or hash). Only that page says it.
+   - `from`: the leaving document's `performance.timeOrigin`, compared only
+     for equality. That document never says it, even when it renders the
+     destination itself before it unloads (case 1).
+3. `takePendingNotice()` (`lib/navigation/pending-notice.ts`) runs its
+   checks in this order:
+   1. what is not a notice (the zod check fails: the plain text of the
+      format before this one, text that is not JSON, an extra field) is
+      removed;
+   2. a notice this document left stays where it is, for the next page;
+   3. a notice left for another page is removed: no other page ever says
+      it, and it does not wait for a later load;
+   4. otherwise the page takes it (it is removed) and says it.
+4. `ReloadNotice` (in the protected layout, as before) looks once the
+   destination's document has arrived: at once if `document.readyState` is
+   past "loading", otherwise on `DOMContentLoaded`. By then the whole HTML
+   stream has been parsed, the streamed parts (Suspense) included, so the
+   toast's 5 s start on that page. It still looks once per layout (D68,
+   PR 6a), and the listener goes with the layout. It loads the check
+   (`pending-notice.ts`) only when something waits under the key
+   (`hasPendingNotice`), and a layout that left before the check loaded
+   takes nothing.
+5. Accessible as D43 and D59 make it:
+   - The notice is the toast: one `role="status"` live region; nothing
+     moves the focus to it.
+   - As after any full load (D59), the focus goes to the page's content
+     (`#contenido`), but now only if nothing has the focus yet (the body):
+     a person who already moved in the page, or a page that placed its own
+     focus, keeps it. `preventScroll` leaves the scroll where it is.
+   - `TOAST_MS` does not change.
+6. What is read back from storage is checked with a `zod/mini` strict
+   object: `text` of 1 to 500 characters, `path` starting with "/", `from`
+   a finite number, nothing else (CLAUDE.md: «Toda entrada externa se
+   valida con Zod»). The writer (`full-reload.ts`) carries no zod: the
+   login form and every action that saves import it, and D69 kept zod off
+   /login. The check is a module of its own that `ReloadNotice` loads on
+   demand, so a protected page with no notice to say loads none of it.
+   React renders the text as text.
+7. No personal data in a notice: what was done and the name of what was
+   created, a version number or a count (records, picklists, workflows,
+   the password message without the password). Signing out from the menu
+   drops a notice still waiting (`dropPendingNotice`), so the next person
+   in the same tab never sees it.
+8. While a full load is on its way, what started it stays busy: the
+   Dialogs of the four creations (their `busy` holds until the page
+   unloads; the MDF list's `holdAfterSave` as before), and
+   «Crear versión nueva», which keeps its loading state (`leaving`). After
+   a deleted draft the editor's Dialog is not closed (no `onDone`): the
+   draft no longer exists, and nothing on that page can be used until the
+   list replaces it.
+
+**Why not the alternatives.**
+
+- Keep the router's soft navigation and take the notice when the path
+  changes: the path commits with the route's `loading.tsx` skeleton, so the
+  page would need a signal of "my content is here", and the router can
+  hold the navigation for good (D66). A hung navigation would leave the
+  notice waiting.
+- A marker component in each destination page: every destination must
+  carry it, and a forgotten one loses the notice without a sign. It would
+  still need the router to commit, and `from` for case 1.
+- The notice in the URL (`?aviso=`): its text would go to the history and
+  the logs, it would be said again on a reload or after Back, and removing
+  it needs another navigation.
+- A module-level "this document is leaving" flag instead of `from`: it
+  works only if the page that leaves and the layout that takes share one
+  instance of the module. `from` makes the notice say which document left
+  it, and the unit tests can set it.
+- Waiting for `load`: it also waits for images, fonts and frames. A slow
+  avatar would hold the notice back for nothing.
+- A longer toast, or longer waits in the tests: the navigation can take
+  any time; the notice has to start on the page it is about.
+
+**Mechanism.**
+
+- `full-reload.ts` writes (`fullReload`, `fullNavigate`, `hasPendingNotice`,
+  `dropPendingNotice`) and imports only the notice's type from
+  `pending-notice.ts`, which checks and takes it (zod 4's core, the
+  16.3 kB gzip chunk D69 measured). `ReloadNotice` imports the check with
+  `import()`, so Next puts it in a chunk of its own.
+- First Load JS of the production build against main's (CI run
+  49219604653): `/login` 134 kB, unchanged, and the protected layout loads
+  no zod chunk. `/admin-center/picklists/[code]` 159 to 160 kB,
+  `/inbox/[requestId]` 157 to 158 kB, `/password-change` 227 to 228 kB and
+  `/skills-hub` 135 to 136 kB. The three lists that no longer show a toast
+  themselves (`/admin-center/manage-data/[object]` 162 to 143 kB,
+  `/admin-center/picklists` 157 to 139 kB, `/admin-center/workflows` 153
+  to 135 kB) no longer import `toast.tsx` and its motion library; the
+  protected layout still loads them, so what the browser downloads for
+  these pages does not shrink.
+- The first version of this PR checked the notice in `full-reload.ts`:
+  zod then reached `/login` (134 to 151 kB) and every protected page
+  through the layout. That is why the check is a module of its own.
+
+**Relation to other decisions.**
+
+- D43: the toast and its live region do not change.
+- D59, PR 7: `fullReload`, `fullNavigate` and `ReloadNotice` came from
+  there; the notice now names its page and the document that left it.
+- D66: the router's navigation hangs are why the four creations now load
+  their page in full. Going back to the router after the Next update
+  (Phase 23, D67) is an observation for then.
+- D68, PR 6a: the layout still looks once. Its case (a revalidating action
+  renders the layout again on the page that is leaving) is now also
+  covered by `from`.
+- D68, PR 6b-2: the password change's `fullNavigate` to /dashboard or
+  /profile does not change; case 1 is fixed by `from`.
+- D69: `zod/mini`, and no zod on /login.
+
+**Security.** No migration, no privilege, no `service_role`. The stored
+notice is the person's own tab storage; a value that is not a notice is
+removed without being shown, and a notice is rendered as text.
+
+**What it does not cover.**
+
+- A full load that does not happen (Stop, Esc or Back before the answer):
+  the notice waits. The next protected page to load in that tab drops it,
+  unless that page is its own; then it is said there, once.
+- A duplicated tab copies `sessionStorage`: if its first page is the
+  destination, it says the notice too.
+- A page outside the protected layout (/login, /password-change,
+  /unsubscribe) says no notice; none is sent to one. After a password
+  change that asks to sign in again, the form says so on its own page
+  (D68).
+- Signing out somewhere other than the menu (a revoked membership's
+  redirect, an expired session) does not run `dropPendingNotice`; the next
+  protected page drops a notice that is not its own.
+
+**Tests.**
+
+- `__tests__/navigation/full-reload.test.ts`: what `fullNavigate` and
+  `fullReload` leave (the destination's pathname without query or hash, a
+  relative `href` read against the page, this document's `from`), nothing
+  without a notice, blocked storage still navigates, and `hasPendingNotice`
+  (blocked storage holds nothing).
+- `__tests__/ui/reload-notice.test.ts` keeps D59's and D68's cases and
+  adds D70's:
+  - the document that left the notice does not take it, even on its path,
+    and the next document does;
+  - a notice for another page is dropped;
+  - seven values that are not a notice are dropped without a toast (the
+    plain text of the old format among them);
+  - nothing is said before `DOMContentLoaded`;
+  - a focus already placed stays where it is;
+  - in StrictMode the notice is said once, before and after the document
+    has arrived;
+  - a layout that unmounted before the document arrived, or before its
+    check loaded, takes nothing;
+  - with nothing waiting the check is never loaded;
+  - signing out drops a waiting notice.
+  With each rule removed in turn, at least one test fails: the `from`
+  check, the path check, the removal, the pathname, the wait for the
+  document, the focus guard, the listener's cleanup, the strict object,
+  the `hasPendingNotice` gate and the `mounted` ref (dropped, set after
+  the look-once return, or kept on cleanup). The look-once ref is D68's and only saves reads: with `from`
+  no test case tells it apart.
+- `__tests__/ui/picklist-list.test.ts`: a created picklist calls
+  `fullNavigate` with its page and notice, and its Dialog stays busy.
+- `__tests__/static/notice-before-navigation.test.ts`: no source shows a
+  toast and then navigates with the router. It finds the five old shapes
+  and fails against main's source.
+- e2e with a forced slow navigation (`support/slow-navigation.ts`): the
+  destination answers after 6 s, longer than a toast lives.
+  - `password-change.spec.ts`, the required change: only the full load of
+    /dashboard is held (the leaving page's own router fetch is not), the
+    test waits for that document, and the notice must be on a document
+    other than the one that left it.
+  - `admin-job-structures.spec.ts`, `create()`: the new record's page is
+    held, the full load and the router's fetch alike; the notice is waited
+    for once the record's heading is there.
+  - Against main both fail: no notice on /dashboard, and «Creamos Familia
+    e2e ….» gone before the record's page arrived.
+- The e2e helpers wait for the notice on the destination: a created
+  picklist and a created workflow now check theirs, and the deleted draft's
+  is checked on the list, after its row (before, it was read before the
+  list, as Phase 11 PR 0 had to).
+
 ## Known Risk — Effective Records Readable Across Tenants
 
 **Status:** resolved by Phase 11 PR 6b-2 (2026-12-13; D68,
