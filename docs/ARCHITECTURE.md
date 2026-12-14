@@ -16892,6 +16892,35 @@ which the page then authorizes as always.
   and another sign-in would spend the per-IP limit (D28). Against main
   the test ended on `http://evil.com/`.
 
+**CI evidence (PR #140).** Run 49194281051, head `674b59d`. Secret scan,
+Lint · Types · Tests · Build, Database migrations and DB reset sync test
+passed on attempt 1. The `docker` job took three attempts:
+- Attempt 1: the e2e failed one test, `admin-job-structures.spec.ts:76`
+  (232 passed, 3 did not run). The record was created and its page
+  opened. The 5 s notice is shown before `router.push` (`mdf-list.tsx`),
+  the navigation took 5,405 ms, and the helper missed the notice. The
+  same test failed the same way on attempt 1 of #139: the second time in
+  a row. Its fix goes in a pull request of its own after #140, not in
+  this one.
+- Attempt 2, the re-run: the step "Playwright browser for the e2e (D44)"
+  failed on the runner before any test ran. `apt-get update` in
+  `npx playwright install --with-deps chromium` got `403 Forbidden` from
+  packages.microsoft.com ("is no longer signed") and exited with code 100.
+  No r was measured.
+- Attempt 3, a re-run the user authorized because attempt 2 ran no test:
+  all green. The e2e had 236 passed (22.2 min), 0 pageerror. The web logged
+  "no 22P02 in the web's 208 log lines", and D36's first pass passed. The
+  job was red only at "D56 A/B ratio of the four k6 passes":
+  `D56-ab: ratio r=0.9898 limit=1.20 main_ms="86.60,79.42" pr_ms="89.06,75.67" scope=applies event=pull_request attempt=3 verdict="attempt 3: only one re-run counts"`.
+- A re-run authorized after a failure of the environment counts toward
+  D56's cap like any other re-run, because the cap counts the `docker`
+  job's attempts, not their causes (D56, **What the cap counts**). Here
+  the one allowed re-run, attempt 2, failed on the runner before D56
+  measured. A further attempt fails as "tope de una repetición" whatever
+  r is, and only a new head measures again. The new head is the commit
+  that adds this section. D56 still applies to it: its scope is the pull
+  request's whole diff against main, which changes the images.
+
 ## Known Risk — Effective Records Readable Across Tenants
 
 **Status:** resolved by Phase 11 PR 6b-2 (2026-12-13; D68,
