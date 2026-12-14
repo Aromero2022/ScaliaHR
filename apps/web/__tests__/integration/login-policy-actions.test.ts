@@ -21,6 +21,10 @@ import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
  * - A refused write leaves neither the change nor its audit entry. Nothing
  *   crosses tenants. D58's transport reads with the same zod and writes
  *   through the same CHECKs, without policy_started_at.
+ * - D68 (PR 6c): the way people sign in (correo, número o ambos) saves and is
+ *   audited as the other settings; «solo número» is refused, with nothing
+ *   written, while an active account of the tenant has no number, which the
+ *   screen counts with the same rules as the sign-in.
  */
 
 const env = integrationEnv();
@@ -80,13 +84,14 @@ interface PolicyRow {
   password_require_symbol: boolean;
   password_max_age_days: number | null;
   mfa_required_for: string;
+  login_identifier: string;
   updated_by: string | null;
   started: boolean;
 }
 
 async function policyOf(tenantId: string): Promise<PolicyRow> {
   const { rows } = await db.query<PolicyRow>(
-    `SELECT password_min_length, password_require_symbol, password_max_age_days, mfa_required_for, updated_by::text,
+    `SELECT password_min_length, password_require_symbol, password_max_age_days, mfa_required_for, login_identifier, updated_by::text,
             policy_started_at IS NOT NULL AS started
        FROM public.tenant_login_policies WHERE tenant_id = $1`,
     [tenantId],
@@ -131,7 +136,7 @@ async function reset(tenantId: string): Promise<void> {
   await db.query(
     `UPDATE public.tenant_login_policies
         SET password_min_length = 8, password_require_symbol = false, password_max_age_days = NULL,
-            mfa_required_for = 'admins', updated_by = NULL
+            mfa_required_for = 'admins', login_identifier = 'email', updated_by = NULL
       WHERE tenant_id = $1`,
     [tenantId],
   );
@@ -186,6 +191,7 @@ describe("«Contraseña e inicio de sesión»: saving (D68, PR 6b-3, item 4)", (
       password_require_symbol: true,
       password_max_age_days: 90,
       mfa_required_for: "everyone",
+      login_identifier: "email",
       updated_by: editorA.userId,
       // The trigger sets it when expiry turns on (20261223000100), never the app.
       started: true,
@@ -582,5 +588,135 @@ describe("«Contraseña e inicio de sesión»: the read, D58's transport and the
     // The second entry starts where the first ended, whichever ran first.
     expect(diffs[1]!.before).toBe(diffs[0]!.after);
     expect((await policyOf(a.id)).password_min_length).toBe(diffs[1]!.after);
+  });
+});
+
+describe("«Contraseña e inicio de sesión»: correo, número o ambos (D68, PR 6c, item 6)", () => {
+  /** a's active accounts: the world's admin, manager and employee, the viewer and the caller. */
+  const accounts = () => [a.admin, a.manager, a.employee, viewer, editorA];
+
+  async function numbers(users: TestUser[], value: (i: number) => string | null): Promise<void> {
+    for (const [i, user] of users.entries()) {
+      await db.query("UPDATE public.users SET employee_id = $2 WHERE id = $1", [user.userId, value(i)]);
+    }
+  }
+
+  it("counts the tenant's active accounts without a number, the caller's included, and no other tenant's", async () => {
+    try {
+      signIn(a, editorA);
+      expect(await readLoginPolicyCountAction({ count: "accounts_without_number" })).toEqual({ success: true, data: { count: 5 } });
+      await numbers([a.employee, b.employee, b.manager], (i) => `CNT-${i}`);
+      expect(await readLoginPolicyCountAction({ count: "accounts_without_number" })).toEqual({ success: true, data: { count: 4 } });
+      signIn(b, editorB);
+      // b: the world's admin, manager and employee, and its editor; the manager and the employee have a number now.
+      expect(await readLoginPolicyCountAction({ count: "accounts_without_number" })).toEqual({ success: true, data: { count: 2 } });
+    } finally {
+      await numbers([a.employee, b.employee, b.manager], () => null);
+    }
+  });
+
+  it("leaves out of the count an account that is deleted, anonymized, inactive, terminated or without an active membership", async () => {
+    const count = async (setup?: [string, unknown[]]): Promise<number> => {
+      await db.query("BEGIN");
+      try {
+        if (setup) await db.query(...setup);
+        const claims = JSON.stringify({ sub: editorA.authId, tenant_id: a.id, role: "authenticated", aal: "aal2" });
+        await db.query("SELECT set_config('request.jwt.claims', $1, true)", [claims]);
+        const { rows } = await db.query<{ n: number }>("SELECT public.login_policy_accounts_without_number() AS n");
+        return rows[0]!.n;
+      } finally {
+        await db.query("ROLLBACK");
+      }
+    };
+    const person = (set: string): [string, unknown[]] => [`UPDATE public.users SET ${set} WHERE id = $1`, [a.employee.userId]];
+    expect(await count()).toBe(5);
+    for (const setup of [
+      person("deleted_at = now()"),
+      person("is_anonymized = true"),
+      person("status = 'INACTIVE'"),
+      person("status = 'TERMINATED'"),
+      [
+        "UPDATE public.user_tenant_memberships SET is_active = false WHERE user_id = $1 AND tenant_id = $2",
+        [a.employee.authId, a.id],
+      ] as [string, unknown[]],
+    ]) {
+      expect(await count(setup), setup[0]).toBe(4);
+    }
+    // On leave still signs in (decision 3): it counts.
+    expect(await count(person("status = 'ON_LEAVE'"))).toBe(5);
+  });
+
+  it("refuses «solo número» while an active account has no number, writing and auditing nothing", async () => {
+    try {
+      signIn(a, editorA);
+      expect(await updateLoginPolicyAction({ ...DEFAULTS, loginIdentifier: "employee_id" })).toEqual(refused(e.accountsWithoutNumber(5)));
+      await numbers(accounts().slice(0, 4), (i) => `ONLY-${i}`);
+      expect(await updateLoginPolicyAction({ ...DEFAULTS, loginIdentifier: "employee_id" })).toEqual(refused(e.accountsWithoutNumber(1)));
+      expect(await policyOf(a.id)).toMatchObject({ login_identifier: "email", updated_by: null });
+      expect(await audits(a.id)).toEqual([]);
+    } finally {
+      await numbers(accounts(), () => null);
+    }
+  });
+
+  it("saves «ambos» and, once every account has a number, «solo número», each with its audit entry; other settings still save after", async () => {
+    try {
+      signIn(a, editorA);
+      expect(await updateLoginPolicyAction({ ...DEFAULTS, loginIdentifier: "both" })).toEqual({
+        success: true,
+        data: { changed: true, message: t.saved },
+      });
+      await numbers(accounts(), (i) => `ALL-${i}`);
+      expect(await readLoginPolicyCountAction({ count: "accounts_without_number" })).toEqual({ success: true, data: { count: 0 } });
+      expect(await updateLoginPolicyAction({ ...DEFAULTS, loginIdentifier: "employee_id" })).toMatchObject({ success: true, data: { changed: true } });
+      expect(await policyOf(a.id)).toMatchObject({ login_identifier: "employee_id", updated_by: editorA.userId });
+      expect((await audits(a.id)).map((row) => row.diff)).toEqual([
+        { login_identifier: { before: "email", after: "both" } },
+        { login_identifier: { before: "both", after: "employee_id" } },
+      ]);
+      expect(await loadLoginPolicy(scopeOf(a, editorA))).toEqual({ settings: { ...DEFAULTS, loginIdentifier: "employee_id" }, error: null });
+      // Already «solo número»: a person added without a number since does not stop another setting from saving.
+      await numbers([a.employee], () => null);
+      expect(await updateLoginPolicyAction({ ...DEFAULTS, loginIdentifier: "employee_id", minLength: 10 })).toMatchObject({ success: true });
+      expect(await policyOf(a.id)).toMatchObject({ login_identifier: "employee_id", password_min_length: 10 });
+      expect(await policyOf(b.id)).toMatchObject({ login_identifier: "email", updated_by: null });
+    } finally {
+      await numbers(accounts(), () => null);
+    }
+  });
+
+  it("refuses the count and the change to view, AAL1 and another tenant, and a value zod or the CHECK refuses", async () => {
+    signIn(a, editorA, "aal1");
+    expect(await readLoginPolicyCountAction({ count: "accounts_without_number" })).toEqual({ success: false, error: e.needsMfa });
+    expect(await updateLoginPolicyAction({ ...DEFAULTS, loginIdentifier: "both" })).toEqual({ success: false, error: e.needsMfa });
+    signIn(a, viewer);
+    expect(await readLoginPolicyCountAction({ count: "accounts_without_number" })).toEqual({ success: false, error: e.noPermission });
+    expect(await updateLoginPolicyAction({ ...DEFAULTS, loginIdentifier: "both" })).toEqual({ success: false, error: e.noPermission });
+    expect(await readLoginPolicyCount(scopeOf(a, viewer), "accounts_without_number")).toEqual(refused(e.noPermission));
+    expect(await updateLoginPolicy(scopeOf(a, viewer), { ...DEFAULTS, loginIdentifier: "both" })).toEqual(refused(e.noPermission));
+    const intoB = { userId: editorA.authId, tenantId: b.id, aal: "aal2" as const };
+    expect(await readLoginPolicyCount(intoB, "accounts_without_number")).toEqual(refused(e.noPermission));
+    expect(await updateLoginPolicy(intoB, { ...DEFAULTS, loginIdentifier: "both" })).toEqual(refused(e.noPermission));
+    signIn(a, editorA);
+    for (const loginIdentifier of ["username", "EMAIL", "", null]) {
+      expect(await updateLoginPolicyAction({ ...DEFAULTS, loginIdentifier }), String(loginIdentifier)).toEqual({
+        success: false,
+        error: e.invalidIdentifier,
+      });
+    }
+    const forged = { ...DEFAULTS, loginIdentifier: "phone" } as unknown as Parameters<typeof updateLoginPolicy>[1];
+    expect(await updateLoginPolicy(scopeOf(a, editorA), forged)).toEqual(refused(e.invalidInput));
+    expect(await policyOf(a.id)).toMatchObject({ login_identifier: "email", updated_by: null });
+    expect(await policyOf(b.id)).toMatchObject({ login_identifier: "email", updated_by: null });
+    expect(await audits(a.id)).toEqual([]);
+  });
+
+  it("counts nothing for a suspended tenant", async () => {
+    await db.query("UPDATE public.tenants SET suspended_at = now() WHERE id = $1", [a.id]);
+    try {
+      expect(await readLoginPolicyCount(scopeOf(a, editorA), "accounts_without_number")).toEqual({ success: true, data: { count: 0 } });
+    } finally {
+      await db.query("UPDATE public.tenants SET suspended_at = NULL WHERE id = $1", [a.id]);
+    }
   });
 });
