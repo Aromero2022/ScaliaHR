@@ -341,6 +341,17 @@ describe("the lookups (20261226000100)", () => {
       "A\u200bB",
       "A\u2060B",
       "\ufeffX",
+      // With the cases above: each single character of the CHECK's class and both ends of each of its ranges.
+      "A\u0001B",
+      "A\u001fB",
+      "A\u009fB",
+      "A\u1680B",
+      "A\u2000B",
+      "A\u200dB",
+      "A\u2028B",
+      "A\u2029B",
+      "A\u202fB",
+      "A\u205fB",
       "\u{1F600}".repeat(65),
     ]) {
       expect(await number(b.admin.userId, value), JSON.stringify(value)).toBe("23514");

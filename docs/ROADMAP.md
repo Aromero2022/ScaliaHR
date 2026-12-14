@@ -476,7 +476,7 @@ Desglose decidido por el usuario el 2026-12-04:
 - **PR 8 — Manage Home Page** (la sección «Home Page» de abajo).
 - **PR 9 — DPCS.**
 - **PR 10 — Import Employee Data.**
-  - Al escribir números de empleado mantiene la regla de «Solo con su número de empleado» (D68, PR 6c): el 6c la revisa solo al cambiar la política, así que una cuenta activa que quede sin número en un tenant con «solo número» no puede entrar hasta tener uno.
+  - Al escribir números de empleado mantiene la regla de «Solo con su número de empleado» (D68, PR 6c): el 6c la revisa solo al cambiar la política, así que una cuenta activa que quede sin número en un tenant con «solo número» no puede entrar por el formulario hasta tener uno.
 - **PR 11 — Dato sensible y auditoría:** el permiso «Ver dato sensible» (la sección «Datos sensibles» de abajo) y el reporte de auditoría.
 - **PR 12 — Pruebas y cierre.**
 - Sin PR asignado en la decisión del 2026-12-04, para decisión del usuario: la política de login por cliente, el reseteo de contraseña por RH, la sección «Protección de cuentas», «Tomar Acción para…» y la ficha directa desde ⌘K, el filtro de `/inbox?type=` en la consulta, el formulario de límites de solicitudes con `Field` y `Button`, y lo de D57 (el acceso a otras apps Scalia y si Scalia es encargado o responsable).

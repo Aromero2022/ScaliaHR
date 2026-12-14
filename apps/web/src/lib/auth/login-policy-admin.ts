@@ -10,9 +10,11 @@
 //   key (edit) and AAL2 themselves.
 // The change to «Solo con su número de empleado» is refused if, at that moment,
 // login_policy_accounts_without_number() (in the same transaction) counts an
-// account with no number: active, not SSO, in a tenant that is not suspended.
-// Those people could no longer sign in. It is checked on the change only; an
-// account left without a number later is PR 10's (D68).
+// account with no number that signs in with a password: not SSO, with an
+// active membership, not deleted or anonymized, and neither INACTIVE nor
+// TERMINATED (a suspended tenant counts none). Those people could no longer
+// sign in. It is checked on the change only; an account left without a number
+// later is PR 10's (D68).
 // Every write and its audit entry share one transaction: a refused write leaves
 // neither. Nothing is inserted or deleted: every tenant has its row (the
 // backfill of 20261223000100 and createTenant).

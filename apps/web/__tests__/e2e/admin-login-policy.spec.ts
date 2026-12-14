@@ -636,7 +636,10 @@ test.describe.serial("Contraseña e inicio de sesión (D68, PR 6b-3 y 6c)", () =
       );
       await press(page, signInMethod(page, "employee_id"), "Space");
       await press(page, saveButton(page));
-      await expect(main(page).getByRole("alert")).toHaveText("No se puede pedir solo el número de empleado: 1 cuenta activa no tiene número.");
+      // A refused write carries the request id (safeError, D27), as login-policy-actions.test.ts expects.
+      await expect(main(page).getByRole("alert")).toHaveText(
+        /^No se puede pedir solo el número de empleado: 1 cuenta activa no tiene número\. Código: [0-9a-f-]{36}$/,
+      );
       await expect(saveButton(page)).toBeFocused();
       await axeBothThemes(page, "contraseña e inicio de sesión: «solo número» rechazado con una cuenta sin número");
       expect(await storedPolicy()).toEqual(DEMO_POLICY);

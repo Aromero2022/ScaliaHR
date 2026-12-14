@@ -19,10 +19,12 @@ export const RESERVED_ACCOUNT_DOMAIN = "accounts.invalid";
 
 /**
  * How soon, at the earliest, a failed attempt that got past the limiters
- * answers, counted from its lookup. Auth answers an address with no account in
- * about 3 ms and checks a password (bcrypt) in about 75 ms (local stack,
- * 2026-12-14): without a floor, the time alone would tell an existing number or
- * email from one that is not there, or that the policy refuses.
+ * answers, counted from its lookup. Auth answers an address with no account
+ * much sooner than it checks a password (bcrypt): without a floor, the time
+ * alone would tell an existing number or email from one that is not there, or
+ * that the policy refuses. 500 ms is well above both (D68 has the
+ * measurements); it is a floor, so an Auth slower than that would show the
+ * gap again.
  */
 export const FAILED_SIGN_IN_FLOOR_MS = 500;
 

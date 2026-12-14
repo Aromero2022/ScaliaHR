@@ -17072,7 +17072,8 @@ only by the login action; a static test pins both).
   by the email alone, or by the requested tenant and the number (both
   trimmed, lower case). D28's change of the `login` key lands here, not in
   6d.
-- Every attempt that passes the limiters makes exactly one call to Auth:
+- Every attempt that passes the limiters and whose lookup answers makes
+  exactly one call to Auth:
   - a number with no tenant, or one that matches nobody, signs in with a
     random address of the reserved domain (`<uuid>@accounts.invalid`),
     which has no account;

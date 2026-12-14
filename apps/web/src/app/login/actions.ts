@@ -62,8 +62,9 @@ export async function rememberCompanyCode(input: unknown): Promise<{ error?: str
  * tenant afterwards. Every attempt whose lookup answers makes exactly one call
  * to Auth (signInTarget), and every refusal of the credentials in a context
  * gets the same text; a lookup that fails, or a call to Auth that throws,
- * refuses with safeError. None of them answers sooner than
- * FAILED_SIGN_IN_FLOOR_MS.
+ * refuses with safeError. Past the limiters, none of them answers sooner
+ * than FAILED_SIGN_IN_FLOOR_MS; a malformed identifier and a limiter's
+ * refusal answer at once, and neither depends on whether the account exists.
  */
 export async function signIn(input: unknown): Promise<{ error?: string; passwordChange?: true }> {
   const tenant = requestedTenant((await headers()).get("host"), (await cookies()).get(COMPANY_CODE_COOKIE)?.value);

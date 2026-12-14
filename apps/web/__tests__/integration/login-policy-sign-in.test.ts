@@ -3,6 +3,7 @@ import pg from "pg";
 import { createClient } from "@supabase/supabase-js";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
+import type { UpdateLoginPolicyInput } from "@/lib/auth/login-policy-settings";
 
 /**
  * D68 (Phase 11 PR 6b-3, items 4 and 5, decisions 8 and 11): what a change the
@@ -56,7 +57,7 @@ let tenant: TestTenant;
 /** admin.manage_login_policy (edit): the administrator who saves the policy. */
 let editor: TestUser;
 
-const DEFAULTS = { minLength: 8, requireSymbol: false, maxAgeDays: null, mfaRequiredFor: "admins", loginIdentifier: "email" } as const;
+const DEFAULTS: UpdateLoginPolicyInput = { minLength: 8, requireSymbol: false, maxAgeDays: null, mfaRequiredFor: "admins", loginIdentifier: "email" };
 
 function claimsOf(token: string): Record<string, unknown> {
   return JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString()) as Record<string, unknown>;
@@ -67,8 +68,8 @@ function anonClient() {
 }
 
 /** The administrator's save, as the screen's action runs it once the key and AAL2 are checked. */
-async function save(settings: Partial<Record<keyof typeof DEFAULTS, unknown>>): Promise<void> {
-  const result = await updateLoginPolicy({ userId: editor.authId, tenantId: tenant.id, aal: "aal2" }, { ...DEFAULTS, ...settings } as never);
+async function save(settings: Partial<UpdateLoginPolicyInput>): Promise<void> {
+  const result = await updateLoginPolicy({ userId: editor.authId, tenantId: tenant.id, aal: "aal2" }, { ...DEFAULTS, ...settings });
   expect(result).toEqual({ success: true, data: { changed: true } });
 }
 
