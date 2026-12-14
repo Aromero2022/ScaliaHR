@@ -56,7 +56,7 @@ let tenant: TestTenant;
 /** admin.manage_login_policy (edit): the administrator who saves the policy. */
 let editor: TestUser;
 
-const DEFAULTS = { minLength: 8, requireSymbol: false, maxAgeDays: null, mfaRequiredFor: "admins" } as const;
+const DEFAULTS = { minLength: 8, requireSymbol: false, maxAgeDays: null, mfaRequiredFor: "admins", loginIdentifier: "email" } as const;
 
 function claimsOf(token: string): Record<string, unknown> {
   return JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString()) as Record<string, unknown>;
