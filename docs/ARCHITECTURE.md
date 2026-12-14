@@ -17337,7 +17337,12 @@ typed is right. The login page never says an account is locked.
 - The answer waits for the count within the floor, never past it: when a
   lock starts (its audit entry, its email) after the floor, the answer
   leaves at the floor and the count ends after it, so an existing account
-  never answers later than one that does not exist.
+  never answers later than one that does not exist. The web is a long-lived
+  Node server (`output: "standalone"` in Docker), so a count that outlasts
+  the answer still ends; a host that freezes work once the answer leaves
+  would need Next's `after()` for it (Phase 23, if the host changes). The
+  count reports its own errors; if the reporter itself throws, the answer
+  stays that of any wrong password.
 - When `login_locked` cannot answer, the attempt is refused with
   `safeError()` («No se pudo iniciar sesión. Intenta de nuevo.» and the
   request id), with no call to Auth and through the floor
@@ -17396,7 +17401,7 @@ lock and after the unlock, through Auth itself
 
 **Tests.** Against the local database and Auth:
 
-- `login-lockout.test.ts` (17): the functions' definer settings and grants;
+- `login-lockout.test.ts` (18): the functions' definer settings and grants;
   the table's RLS and privileges, the Data API and `prisma_app` refused; no
   trace for an unknown identifier; the count per account by email and by
   number; the steps 1, 5, 15, 15 and no count during a lock; the fixed
@@ -17406,8 +17411,11 @@ lock and after the unlock, through Auth itself
   Auth); `email_refused` never counted; the limiters and Auth's 429 and 500
   not counted; the lockout off; two tenants; each function refused in turn
   (the check refuses through the floor with no call to Auth, the count and
-  the reset leave the answer and log it) and a count held 2 s by a lock on
-  its row, answered at the floor and finished after it.
+  the reset leave the answer and log it; a reporter that throws leaves it
+  too) and a count held 2 s by a lock on its row, answered at the floor and
+  finished after it. Each attempt waits for its count before the test reads
+  the database, so a count that ends after the answer cannot make a test
+  flaky.
 - `user-accounts-actions.test.ts` (10): the list with view and edit and its
   refusals; the unlock and its audit; address locks alone; the Owner; the
   refusals (view, no key, admin role without it, AAL1, zod, another tenant,
@@ -17447,7 +17455,8 @@ to 5 and {1, 5, 15} and clears the e2e accounts' counts after the run.
   keyed hash (HMAC with a server secret) is for Phase 23.
 - `lock_notified_at` is set before the email is queued: if the queue fails
   (logged as `auth.lockout_notice_failed`), the person is not warned again
-  until 24 hours later. Phase 23, with the real provider.
+  until 24 hours later. Phase 23, with the real provider and an alert on
+  that event.
 - The window is fixed at 15 minutes; a configurable window needs one more
   column and its bounds. Not asked for; Phase 23 if a client asks.
 - Without a proxy the client IP comes from `X-Forwarded-For` (D28), so the
@@ -17477,6 +17486,20 @@ to 5 and {1, 5, 15} and clears the e2e accounts' counts after the run.
 - Types: the IP hash is a plain string, not a branded type, and the
   unlock's labels repeat for two people of one name (the number tells them
   apart in the row). PR 12.
+- An Owner's account is never locked whole, so failures against an Owner
+  with a new `X-Forwarded-For` each add a row (one a day per address, pruned
+  with the next failure); D28's limiters bound the rate. Phase 23, with the
+  proxy.
+- `unlock_account` takes no row lock: a lock written while it runs may be
+  missing from its audit entry, or start just after it. Nothing is lost.
+  PR 12.
+- An account deleted or anonymized with a lock still stored is listed and
+  can be unlocked (in its tenant). PR 12.
+- The migration's proof does not pin the audit guard's exception; the
+  migrations test does. PR 12.
+- A row of `record_login_failure` that does not parse is logged as
+  `auth.lockout_record_failed`, though the count was written; an event of
+  its own would tell them apart. PR 12.
 
 ## D69 — Every Post-MFA Destination (`next`) Is a Canonical Path of the Same Origin, Checked in One Function
 

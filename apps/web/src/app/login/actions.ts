@@ -42,8 +42,8 @@ async function failedAfter<T>(startedAt: number, result: T): Promise<T> {
  * D68 (PR 6d-1): counts a refused attempt toward the lockout and, when it
  * starts a lock, warns the person by email (the login page never says it).
  * Neither changes the answer: only an existing account reaches the writes, so
- * an error here is reported in the server's log, never shown. It never
- * rejects, so the answer can leave without waiting for it.
+ * an error here is reported in the server's log, never shown. It rejects only
+ * if the reporter itself throws (signIn then keeps its answer).
  */
 async function countFailure(email: string, ipHash: string, context: LogContext): Promise<void> {
   let notice: LockNotice | null;
@@ -175,8 +175,12 @@ export async function signIn(input: unknown): Promise<{ error?: string; password
     // counts nowhere, as an identifier of no account.
     if (authError.status === 400 && lookup !== "email_refused") {
       // The answer waits for the count within the floor, never past it: a lock starting (its audit entry and
-      // its email) must not make an existing account answer later than one that does not exist.
-      await Promise.race([countFailure(credentials.email, ipHash, context), floor(startedAt)]);
+      // its email) must not make an existing account answer later than one that does not exist. The web is a
+      // long-lived Node server (standalone), so a count that outlasts the answer still ends.
+      // countFailure reports its own errors; it rejects only if the reporter itself throws, and then there is
+      // nothing left to report with, while the answer must still be any wrong password's.
+      const counting = countFailure(credentials.email, ipHash, context).catch(() => undefined);
+      await Promise.race([counting, floor(startedAt)]);
     }
     return failedAfter(startedAt, { error: signInErrorMessage(authError, tenant !== null) });
   }

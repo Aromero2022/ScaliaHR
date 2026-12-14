@@ -21,11 +21,13 @@
 --    - 3·T failures from any IP lock the account from every IP for
 --      least(15, the last step) minutes, never for an Owner (whoever holds RBP
 --      safeguard 3's three keys);
---    - an attempt during a lock is not counted (it runs the same statements);
+--    - an attempt during a lock is not counted: while the whole account is
+--      locked, record_login_failure returns before touching any row; while
+--      only that IP is locked, only its last_failure_at moves;
 --    - a successful sign-in resets that IP's count and the account-wide one.
 --    An identifier that matches no account writes nothing: the account is
---    found as 6c finds it (auth.users.email, unique in the instance, D57, then
---    users.auth_uid; the employee number was already scoped by the requested
+--    found as 6c finds it (auth.users.email, unique in the instance, D57, not
+--    an SSO user, then users.auth_uid; the employee number was already scoped by the requested
 --    tenant when the app looked the address up).
 --
 -- 3. The functions, all SECURITY DEFINER with an empty search_path and owned
@@ -41,17 +43,19 @@
 --      admin.manage_user_accounts (view or edit) and AAL2; none while the
 --      tenant's lockout is off, as login_locked then applies none;
 --    - unlock_account(user_id, ip, user_agent): when the account has a lock
---      that applies, clears every lock and count of it (an account of the
---      caller's tenant, with the key at edit and AAL2) and writes
---      ACCOUNT_UNLOCKED; with nothing locked it changes nothing.
+--      stored (an address's, or its own unless it is an Owner's), clears every
+--      lock and count of it (an account of the caller's tenant, with the key
+--      at edit and AAL2) and writes ACCOUNT_UNLOCKED; with nothing locked it
+--      changes nothing.
 --    A lock never ends a session the person already has (adjustment b): the
 --    functions touch no Auth table.
 --
 -- 4. audit_logs_actor_guard (D64) lets a postgres-owned function write
 --    ACCOUNT_LOCKED as the platform. A sign-in has no session and no user of
 --    the tenant acting, and prisma_app is not the platform; the exception is
---    that one action on a user, written with no user, by a function running as
---    postgres (current_user), which no app role can become.
+--    that one action on a user, inserted by a function running as postgres
+--    (current_user), which no app role can become; record_login_failure, the
+--    only such function prisma_app may execute, writes it with no user.
 
 -- ─── 1. The account-wide state ───────────────────────────────────────────────
 
@@ -418,7 +422,8 @@ DECLARE
   v_account boolean;
   v_addresses integer;
 BEGIN
-  -- An account of another tenant, or none, is refused as a missing key is: the answer tells nothing.
+  -- An account of another tenant, or none, is refused as a missing key is: the answer tells nothing of
+  -- other tenants.
   IF v_tenant_id IS NULL
      OR public.current_app_user_id() IS NULL
      OR NOT public.requesting_aal2()

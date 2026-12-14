@@ -49,6 +49,35 @@ vi.mock("next/headers", () => ({
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
+/**
+ * The count after a refusal (record_login_failure, then the email) may end after the answer, which leaves at
+ * the floor: attempt() waits for it, so what a test reads after an attempt is what that attempt wrote. The
+ * functions called are the real ones; only their promises are tracked.
+ */
+const inFlight = new Set<Promise<unknown>>();
+function track<T>(promise: Promise<T>): Promise<T> {
+  inFlight.add(promise);
+  const done = () => void inFlight.delete(promise);
+  promise.then(done, done);
+  return promise;
+}
+vi.mock("@/lib/auth/sign-in-lockout", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/auth/sign-in-lockout")>();
+  return { ...actual, recordLoginFailure: (...args: Parameters<typeof actual.recordLoginFailure>) => track(actual.recordLoginFailure(...args)) };
+});
+vi.mock("@/lib/email", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/email")>();
+  return { ...actual, enqueueEmail: (...args: Parameters<typeof actual.enqueueEmail>) => track(actual.enqueueEmail(...args)) };
+});
+/** Resolves once no count of an earlier attempt is still running (its email included). */
+async function settle(): Promise<void> {
+  while (inFlight.size > 0) {
+    await Promise.allSettled([...inFlight]);
+    // Lets the count go on to its email, if it has one, before looking again.
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
 const env = integrationEnv();
 const enqueuerUrl = process.env.EMAIL_ENQUEUER_TEST_DB_URL;
 if (!enqueuerUrl) {
@@ -122,7 +151,9 @@ async function attempt(identifier: string, typed: string, ip: string): Promise<{
   authCalls.mockClear();
   const started = performance.now();
   const result = await signIn({ identifier, password: typed });
-  return { result, ms: performance.now() - started };
+  const ms = performance.now() - started;
+  await settle();
+  return { result, ms };
 }
 
 /** `n` refused attempts from `ip`, alternating the email and the number of the victim. */
@@ -588,9 +619,10 @@ describe("signIn with the lockout (D68, PR 6d-1)", () => {
 
 describe("signIn when the lockout cannot answer (D68, PR 6d-1)", () => {
   const reports: string[] = [];
+  const collect = { report: (event: string) => void reports.push(event) };
 
   beforeAll(() => {
-    setErrorReporter({ report: (event) => void reports.push(event) });
+    setErrorReporter(collect);
   });
   afterAll(() => {
     setErrorReporter(jsonLogReporter);
@@ -630,6 +662,23 @@ describe("signIn when the lockout cannot answer (D68, PR 6d-1)", () => {
     });
     expect(reports).toEqual(["auth.lockout_record_failed"]);
     expect(await ipRow(victim.userId, x)).toBeNull();
+  });
+
+  it("keeps the answer of any wrong password when even the reporter fails while counting", async () => {
+    setErrorReporter({
+      report: () => {
+        throw new Error("the reporter is down");
+      },
+    });
+    try {
+      await withoutExecute("public.record_login_failure(text, text)", async () => {
+        const { result, ms } = await attempt(victim.email, WRONG, newIp());
+        expect(result).toEqual({ error: FAILED });
+        expect(ms).toBeGreaterThanOrEqual(FAILED_SIGN_IN_FLOOR_MS - 5);
+      });
+    } finally {
+      setErrorReporter(collect);
+    }
   });
 
   it("signs in when the count cannot be reset, and reports it; the count stays until its window ends", async () => {
