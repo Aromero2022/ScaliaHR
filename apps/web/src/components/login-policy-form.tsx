@@ -33,8 +33,8 @@ import { fullReload } from "@/lib/navigation/full-reload";
 // the button that tried it, which names the refusal (aria-describedby). What a
 // save from the MFA confirmation says is shown once it has closed, never to the
 // page its modal keeps inert. What signs in (PR 6c) shows, with the page, how
-// many active accounts have no employee number: the action refuses «Solo con su
-// número de empleado» while there is one.
+// many active accounts have no employee number: the action refuses the change to
+// «Solo con su número de empleado» if that count is above 0 when it is saved.
 const t = messages.loginPolicy;
 
 const CARD = "space-y-5 rounded-xl border border-line bg-surface p-6";

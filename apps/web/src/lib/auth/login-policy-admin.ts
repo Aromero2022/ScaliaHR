@@ -8,9 +8,11 @@
 //   CHECK); the CHECKs of 20261223000100 check the bounds again;
 // - request_password_change_all() (20261224000100) and the three counts ask the
 //   key (edit) and AAL2 themselves.
-// «Solo número de empleado» is refused while an active account of the tenant has
-// no number (login_policy_accounts_without_number(), in the same transaction):
-// those people could no longer sign in.
+// The change to «Solo con su número de empleado» is refused if, at that moment,
+// login_policy_accounts_without_number() (in the same transaction) counts an
+// account with no number: active, not SSO, in a tenant that is not suspended.
+// Those people could no longer sign in. It is checked on the change only; an
+// account left without a number later is PR 10's (D68).
 // Every write and its audit entry share one transaction: a refused write leaves
 // neither. Nothing is inserted or deleted: every tenant has its row (the
 // backfill of 20261223000100 and createTenant).
