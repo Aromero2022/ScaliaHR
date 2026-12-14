@@ -48,11 +48,11 @@ export async function setTheme(page: Page, theme: (typeof THEMES)[number]): Prom
 }
 
 /**
- * Console errors, uncaught errors, CSP violations and a page rendered twice
- * (see below), from the moment this is called. The one thing left out is the browser's own request
- * for /favicon.ico: the app has no favicon yet (the tenant's arrives with the
- * Theme Manager, Phase 11), and only full Chrome asks for it, not the headless
- * shell CI runs.
+ * Console errors, uncaught errors, CSP violations and a page whose h1 is
+ * rendered twice (see below), from the moment this is called. The one thing
+ * left out is the browser's own request for /favicon.ico: the app has no
+ * favicon yet (the tenant's arrives with the Theme Manager, Phase 11), and only
+ * full Chrome asks for it, not the headless shell CI runs.
  */
 export function watchPage(page: Page): () => string[] {
   const problems: string[] = [];
@@ -70,6 +70,7 @@ export function watchPage(page: Page): () => string[] {
     // D51, amended in Phase 11: a page shown twice, once on screen and once in the copy React keeps hidden
     // (div#S:n) while its streamed boundary waits to be revealed. A context change that reaches such a boundary
     // renders it on the client at once (main's e2e at c549c2d failed on it in strict mode). Reported once per document.
+    // It compares h1 text only: streamed content that does not hold the page's h1 is not checked.
     // It holds while no loading fallback repeats its page's h1 (none does): a fallback that did would be on screen
     // with the same heading while the streamed page waits, which this would report.
     let reported = false;

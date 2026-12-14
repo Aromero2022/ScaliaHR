@@ -5378,28 +5378,41 @@ streamed content is on screen.**
   features load after it, still with `import()` and still out of the
   initial JS. The toast
   provider's value is memoized, so showing a toast changes no context.
-- **Measured** locally on the production image, 25 full loads of a
-  picklist's page with a pending notice (D70) and 25 without: before, 9 and
-  13 showed the page twice (seen at 207 to 289 ms, with two boundaries
-  waiting); after, 0 and 0. Again on `main` at `c549c2d`, 25 times each,
-  the creation as the test does it (from the list, D70's full load, line
-  176's assertion): 16 failed as in CI, and 2 with the destination held
-  6 s (`slowNavigation`); each time one copy was in `main` and the other in
-  `div#S:1`, with two boundaries in React's queue, 130 to 363 ms after the
-  load began. The same page by a full load of its own, with no notice: 8
-  showed it twice. `admin-picklists.spec.ts` repeated 25 times (the
-  limiter's buckets emptied between runs, so the account's own limit did
-  not stop it): 6 failed at line 176 with CI's error. Before #141
-  (`93cc8a6`), where the creation went through the router: 0 of 25, the
-  spec 25 of 25 green, and the full load of its own 15 of 25 twice.
+- **Measured** locally on the production image, in four runs.
+  - On the build of Phase 11 PR 6c's branch, whose providers were `main`'s:
+    25 full loads of a picklist's page with a pending notice (D70) and 25
+    without. Before the fix, 9 and 13 showed the page twice (seen at 207 to
+    289 ms, with two boundaries waiting). With the fix's first form (the
+    animation frames, before the 3 s timer), 0 and 0.
+  - On `main` at `c549c2d`, 25 times each. The creation as the test does it
+    (from the list, D70's full load, line 176's assertion): 16 failed as in
+    CI. The same with the destination held 6 s (`slowNavigation`): 2 failed,
+    and once more the page was there twice without failing. Each time one
+    copy was in `main` and the other in `div#S:1`, with two boundaries in
+    React's queue, 130 to 363 ms after the load began. The same page by a
+    full load of its own, with no notice: 8 showed it twice, none failing
+    an assertion. `admin-picklists.spec.ts` repeated 25 times (the
+    limiter's buckets emptied between runs, so the account's own limit did
+    not stop it): 6 failed at line 176 with CI's error, and 1 at line 91 (a
+    link opened with Enter did not navigate within 5 s; its cause was not
+    established).
+  - Before #141 (`93cc8a6`), where the creation went through the router:
+    the creation 0 of 25 twice, the spec 25 of 25 green, and the full load
+    of its own 15 of 25 twice.
+  - On `main` with this fix, the runs that ended before the local Docker
+    daemon stopped: 16 of 16 without the page twice (6 creations, 5 with
+    the destination held, 5 full loads of its own); the spec's 25 runs did
+    not run.
 - **Tests.** `ui/streamed-content.test.ts` (jsdom): the wait resolves at
   once with nothing waiting, waits while a boundary waits, and stops at
   3 s, with animation frames and without them; `useMotionOn()` stays false
   while a boundary waits; the toast
   context keeps one value across a toast. Both provider tests fail against
-  the earlier code. The e2e's `watchPage` reports, as a console error, a
-  heading that is on screen and in React's hidden copy at the same time, so
-  a page shown twice fails the suite that saw it, whatever locator it uses.
+  the earlier code. The e2e's `watchPage` reports, as a console error, an
+  `h1` whose text is on screen and in React's hidden copy at the same time,
+  so a page shown twice with its `h1` fails the spec that saw it, whatever
+  locator the test uses. It compares `h1` text only, and only specs that
+  call `watchPage` have it.
 - **Limit.** Content that takes more than 3 s to be revealed lets the
   features load first; a context change could then still reach it.
 
@@ -17443,12 +17456,13 @@ removed without being shown, and a notice is rendered as text.
   is checked on the list, after its row (before, it was read before the
   list, as Phase 11 PR 0 had to).
 
-**Amended (Phase 11, own PR, 2026-12-14).** A pending notice is one of the
-two ways `main`'s e2e at `c549c2d` saw a page twice, not the cause: the
-measurement found the double page with and without a notice (9 and 13 of
-25 loads; D51's amendment). The toast provider's context now holds one
-value, so showing the notice changes no context; `ReloadNotice` still looks for the notice
-once (D68, PR 6a) and keeps that guard.
+**Amended (Phase 11, own PR, 2026-12-14).** A pending notice is not needed
+for the page `main`'s e2e at `c549c2d` saw twice: the measurement found it
+with and without a notice (9 and 13 of 25 loads; D51's amendment). With a
+notice, the toast that shows it was one of the triggers, since the toast
+provider's context value was a new object on every render. It now holds one
+value, so showing the notice changes no context; `ReloadNotice` still looks
+for the notice once (D68, PR 6a) and keeps that guard.
 
 ## Known Risk — Effective Records Readable Across Tenants
 
