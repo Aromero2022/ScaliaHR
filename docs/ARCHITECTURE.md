@@ -5357,6 +5357,43 @@ web 1593, worker 46, email 34. `next build`, `check:prod-build`,
 and no axe or Playwright in the image. The captures of the steps and of the
 dashboard at 360, 768 and 1280 px are in `docs/capturas/9c-pr6d/`.
 
+**Amended (Phase 11 PR 6c, 2026-12-14): the features load once the page's
+streamed content is on screen.**
+- **What failed.** `main`'s e2e at `c549c2d` (the Docker job's second
+  attempt, the one re-run D56 allows) failed in `admin-picklists.spec.ts`
+  at line 176: `getByText` found «Esta picklist todavía no tiene valores.»
+  twice (strict mode). The other four jobs were green.
+- **Why.** React 19, as Next 15.5 bundles it, reveals streamed Suspense
+  boundaries from a queue: a boundary whose content has arrived is marked
+  as waiting and shown on the next animation frame, or up to 300 ms after
+  the last reveal; until then its content sits in `<div hidden id="S:n">`
+  and a `<template id="B:n">` marks its place. The client treats a waiting
+  boundary as pending, and a context change that reaches it renders it on
+  the client at once, while the server's copy is still in the hidden div.
+  For a moment the page is there twice, once hidden. Locators by role skip
+  hidden elements; `getByText` does not.
+- **The trigger.** `MotionProvider`'s own change once the features loaded
+  after hydration (LazyMotion's context and `loaded`) and, second, the
+  toast provider's context value, a new object on every render.
+- **The fix.** `streamedContentRevealed()` in `motion.tsx` resolves when no
+  boundary is waiting (no `template[id^="B:"]`), checking every animation
+  frame, or after 3 s (`STREAMED_CONTENT_WAIT_MS`); the features load after
+  it, still with `import()` and still out of the initial JS. The toast
+  provider's value is memoized, so showing a toast changes no context.
+- **Measured** locally on the production image, 25 full loads of a
+  picklist's page with a pending notice (D70) and 25 without: before, 9 and
+  13 showed the page twice (seen at 207 to 289 ms, with two boundaries
+  waiting); after, 0 and 0.
+- **Tests.** `ui/streamed-content.test.ts` (jsdom): the wait resolves at
+  once with nothing waiting, waits while a boundary waits, and stops at
+  3 s; `useMotionOn()` stays false while a boundary waits; the toast
+  context keeps one value across a toast. Both provider tests fail against
+  the earlier code. The e2e's `watchPage` reports, as a console error, a
+  heading that is on screen and in React's hidden copy at the same time, so
+  a page shown twice fails the suite that saw it, whatever locator it uses.
+- **Limit.** Content that takes more than 3 s to be revealed lets the
+  features load first; a context change could then still reach it.
+
 ## D52 — ECC Agents in the Loops: One Stage Each, Reviewers Only Report
 
 **Decision:** `CLAUDE.md` has a section, "Agentes ECC en los loops
@@ -16937,9 +16974,15 @@ the login form and one more setting on «Contraseña e inicio de sesión».
    tenant (among rows not deleted, without regard to case or surrounding
    spaces). If there are any, the migration fails with those counts in its
    DETAIL and the rule in its HINT, and changes nothing: duplicates are
-   reported, never resolved. The format: 1 to 64 characters, no spaces at
-   either end, no control characters (U+0001 to U+001F and U+007F to
-   U+009F) and no `@`, so a number is never read as an email.
+   reported, never resolved. The format: 1 to 64 characters (code points),
+   no spaces at either end, no control characters (U+0001 to U+001F and
+   U+007F to U+009F), no Unicode space or zero-width character (U+00A0,
+   U+1680, U+2000 to U+200D, U+2028, U+2029, U+202F, U+205F, U+2060,
+   U+3000, U+FEFF) and no `@`, so a number is never read as an email.
+   JavaScript's `trim()` removes the Unicode spaces and Postgres's
+   `btrim()` only the ASCII one, so a number with one of them would be
+   trimmed by the form and not by the index; refusing them in both
+   places makes the app and the database take the same numbers.
 2. **The column.** `users_employee_id_format`, a CHECK with that format
    (NULL stays allowed), and `d68_users_employee_id_per_tenant`, a unique
    index on `(tenant_id, lower(btrim(employee_id)))` where the number is not
@@ -16960,7 +17003,8 @@ the login form and one more setting on «Contraseña e inicio de sesión».
    - `login_email_allowed(p_email)` is false when the address belongs to a
      (non-SSO) account of a tenant whose policy is `employee_id`.
    - `login_policy_accounts_without_number()` counts the active accounts of
-     the caller's tenant with no number, with the guard of 6b-3's two
+     the caller's tenant that sign in with a password (not SSO, which
+     neither lookup returns) and have no number, with the guard of 6b-3's two
      counts: 42501 without a tenant, a caller, AAL2 or the key (edit), and
      0 for a suspended tenant.
 4. **The contract.** `prisma_app` may also update `login_identifier`,
@@ -16991,12 +17035,15 @@ only by the login action; a static test pins both).
     which has no account;
   - an email the policy refuses signs in with a random password, so Auth
     answers it as a wrong password.
-- The same message for every failure: «Correo, número de empleado o
-  contraseña incorrectos.» when a tenant was requested, «Correo o
+- The same message for every refusal of the credentials past the
+  limiters: «Correo, número de empleado o contraseña incorrectos.» when a
+  tenant was requested, «Correo o
   contraseña incorrectos.» on the app host without a company code (where
   only an email can sign in). An unknown number, another tenant's number,
   a policy that leaves the identifier out, a suspended tenant, a person
-  who may not sign in and a wrong password all get it.
+  who may not sign in and a wrong password all get it. A limiter's
+  refusal (429) and a failure of the lookup or of Auth itself keep their
+  own texts: they say nothing about the account.
 - **The time.** Measured against the local Auth before the change (25
   attempts each, all `400 invalid_credentials`): an unknown address p50
   3.0 ms and p95 5.4 ms, a reserved address 2.8 ms and 3.3 ms, a wrong
@@ -17012,10 +17059,15 @@ only by the login action; a static test pins both).
   506.9 ms, an email where only the number signs in 504.3 and 505.5 ms. A
   sign-in that succeeds takes 133.7 and 180.3 ms; it needs the password.
 - A lookup that fails refuses with `safeError` and the request id, makes
-  no call to Auth, and waits the same floor.
+  no call to Auth, and waits the same floor. A call to Auth that throws
+  instead of answering (a network failure) does the same after it: no
+  session and no `AUTH_LOGIN`.
 - `AUTH_LOGIN` records the kind of identifier (`email` or `employee_id`),
   never its value; a failure is the `auth.login_failed` log line with its
-  status and kind. Everything after Auth stays as 6b left it: the hook
+  status, the kind and what the lookup found (`email_allowed`,
+  `email_refused`, `number_matched`, `number_unmatched` or
+  `number_without_tenant`), never the value: `info` for Auth's 400 and
+  `warn` for anything else. Everything after Auth stays as 6b left it: the hook
   with the tenant, the required change, the MFA step and AAL2, and
   decision 17.
 
@@ -17026,17 +17078,24 @@ on the app host once a company code is typed; «Correo electrónico» (type
 login page never reads the tenant: `tenant-host.test.ts` requires the
 same page for an existing and a nonexistent subdomain, and a label by
 policy would tell them apart (and tell anyone each company's policy). The
-server applies the policy, with the one message.
+server applies the policy, with the one message, which the form shows in
+a `role="alert"` (WCAG 4.1.3). On the app host the submit first stores the
+typed company code, or clears a remembered one when the field is empty,
+so the server's tenant is always the one the field shows.
 
 **The screen.** «Contraseña e inicio de sesión» gains «Inicio de sesión»:
-«Con su correo», «Solo con su número de empleado» or «Con su correo o con
-su número de empleado», with how many active accounts have no number.
+«Solo con su correo», «Solo con su número de empleado» or «Con su correo o
+con su número de empleado», with how many active accounts have no number.
+The count is read only with the key at edit (`limitRead()`); view shows
+the value and no count.
 The same action saves it: `limitWrite()`, zod `.strict()`, AAL2, `can()`
 with the key (edit), one transaction with `LOGIN_POLICY_UPDATED` (before
 and after), `safeError()` with the request id, and the full reload with
-its notice (D70). «Solo con su número de empleado» is refused, with the
-count, while an active account has none, and nothing is written. The
-screen says that a direct call to Auth's API still takes the email. D58:
+its notice (D70). The change to «Solo con su número de empleado» is
+refused, with the count, while an active account has none, and nothing is
+written; once saved, saving the other settings keeps it. The screen says,
+in view and in edit, that a direct call to Auth's API still takes the
+email. D58:
 `toPortableLoginPolicy()` carries `login_identifier`; the receiving side
 must refuse `employee_id` while an account of its tenant has no number.
 
@@ -17054,6 +17113,13 @@ must refuse `employee_id` while an account of its tenant has no number.
   them.
 - One pull request, not two: the planner found it reviewable at 6b-3's
   size.
+- Item 6 said CI would not assert the times. 6c asserts no distribution
+  either: it asserts the floor (at least 495 ms for each failure), which
+  does not depend on the machine's speed. The answer's time no longer
+  follows Auth's own answer; the measurement above shows why.
+- Item 6's format said «1 to 64 characters, with no control characters».
+  6c also refuses Unicode spaces and zero-width characters and counts the
+  length in code points (the migration's first point says why).
 
 **Tests.** Against the local database and Auth:
 
@@ -17076,17 +17142,26 @@ must refuse `employee_id` while an account of its tenant has no number.
     fails closed when either function cannot run; the required change,
     the administrator's step token (decision 17) and MFA for everyone
     after a sign-in by number; no number, email or slug in a limiter key.
-- `login-policy-actions.test.ts`: the count and its exclusions, the
-  refusal with nothing written, both other values saved and audited, and
-  the refusals (AAL1, the viewer, another tenant, zod, a forged value).
+  Also: a code of no tenant, an unknown email and a wrong password for an
+  email, with the same message; Unicode spaces, zero-width characters and
+  65 code points refused by the CHECK (64 taken); SSO accounts left out of
+  both lookups; Auth throwing instead of answering.
+- `login-policy-actions.test.ts`: the count and its exclusions (SSO
+  included), the refusal with nothing written, both other values saved
+  and audited, the refusals (AAL1, the viewer, another tenant, zod, a
+  forged value), and the count's own 42501 in SQL without a tenant, at
+  AAL1, for the viewer and for another tenant.
 - `login-policy-migrations.test.ts`: the check's detail and hint on
-  duplicates and bad formats, and the proof's failures.
+  duplicates and bad formats (Unicode spaces and zero-width characters
+  among them), and the proof's failures.
 - `login-policy-contract.test.ts`: the six columns, the database and the
   schema taking the same values.
 
 Unit tests: the schema, the bucket and the target with the lookups mocked
-(`sign-in-identifier.test.ts`), the login form's field in its three
-contexts (`login-form.test.ts`), and a static test that only
+(`sign-in-identifier.test.ts`, with what each lookup found), the login
+form's field in its three contexts, its `role="alert"` and the company
+code cleared before the sign-in (`login-form.test.ts`), the tool reading
+the count with edit only (`admin-center/tools.test.ts`), and a static test that only
 `sign-in-identifier.ts` calls the lookups and only the login action imports
 it. The e2e (`admin-login-policy.spec.ts`, `adminAcceso`, its suite's own
 account in `E2E_SUITE_ADMINS`) saves the three values from the screen with
@@ -17109,6 +17184,11 @@ policy back to email after the run.
 - A database outside the local stack with bad or repeated numbers fails
   this migration until they are fixed; the remote development database was
   not checked (it needs the user's go-ahead).
+- The refusal of «solo número» counts, then saves; an account given no
+  number between the two, or after, cannot sign in until it gets one. No
+  writer of `employee_id` exists yet (`createTenant` writes NULL for a
+  tenant whose policy is email), so the race needs PR 10's import, which
+  must keep the count's rule when it writes numbers. PR 10.
 
 ## D69 — Every Post-MFA Destination (`next`) Is a Canonical Path of the Same Origin, Checked in One Function
 
@@ -17590,6 +17670,13 @@ removed without being shown, and a notice is rendered as text.
   picklist and a created workflow now check theirs, and the deleted draft's
   is checked on the list, after its row (before, it was read before the
   list, as Phase 11 PR 0 had to).
+
+**Amended (Phase 11 PR 6c, 2026-12-14).** A pending notice is one of the
+two ways `main`'s e2e at `c549c2d` saw a page twice, not the cause: the
+measurement found the double page as often without a notice (D51's
+amendment). The toast provider's context now holds one value, so showing
+the notice changes no context; `ReloadNotice` still looks for the notice
+once (D68, PR 6a) and keeps that guard.
 
 ## Known Risk — Effective Records Readable Across Tenants
 
