@@ -1,11 +1,10 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { InputField, SelectField, TextareaField } from "@/components/ui/field";
-import { useToast } from "@/components/ui/toast";
+import { fullNavigate } from "@/lib/navigation/full-reload";
 import { messages } from "@/lib/i18n/es-MX";
 import type { ConfigResult } from "@/lib/workflows/config";
 
@@ -48,8 +47,6 @@ function CreateDialog({
   onClose: () => void;
   create: (input: unknown) => Promise<ConfigResult<{ definitionId: string }>>;
 }) {
-  const router = useRouter();
-  const toast = useToast();
   const [error, setError] = useState<string | null>(null);
   // Created: the dialog waits for the new draft's page, with nothing left to press.
   const [created, setCreated] = useState(false);
@@ -84,8 +81,8 @@ function CreateDialog({
         return;
       }
       setCreated(true);
-      toast.success(c.done);
-      router.push(`/admin-center/workflows/${result.data.definitionId}`);
+      // D70: the new workflow's page says it, once it has loaded.
+      fullNavigate(`/admin-center/workflows/${result.data.definitionId}`, c.done);
     });
   }
 

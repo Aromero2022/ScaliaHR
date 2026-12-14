@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import {
   addWorkflowParticipant,
@@ -22,6 +21,7 @@ import { InputField, SelectField, TextareaField } from "@/components/ui/field";
 import { Table, type Column } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
 import { ENUM_LABELS, enumLabel, messages } from "@/lib/i18n/es-MX";
+import { fullNavigate } from "@/lib/navigation/full-reload";
 import type { ConfigResult, ParticipantRow, StepRow, Target, WorkflowView } from "@/lib/workflows/config";
 import { AssigneeFields, readAssignee, type AssigneeInitial } from "./assignee-fields";
 
@@ -117,7 +117,6 @@ function focusFirst(ids: string[]): void {
  * changes the version, and a draft is shown as it is.
  */
 export function WorkflowEditor({ initial, canEdit }: { initial: WorkflowView; canEdit: boolean }) {
-  const router = useRouter();
   const toast = useToast();
   const [data, setData] = useState(initial);
   const [dialog, setDialog] = useState<DialogState | null>(null);
@@ -125,6 +124,8 @@ export function WorkflowEditor({ initial, canEdit }: { initial: WorkflowView; ca
   const [error, setError] = useState<string | null>(null);
   const [moved, setMoved] = useState("");
   const [pending, startTransition] = useTransition();
+  // D70: the new version's page is loading in full; until it replaces this one, «Nueva versión» stays busy.
+  const [leaving, setLeaving] = useState(false);
   const focusAfter = useRef<string[] | null>(null);
   const { definition } = data;
   const isDraft = definition.status === "draft";
@@ -222,9 +223,10 @@ export function WorkflowEditor({ initial, canEdit }: { initial: WorkflowView; ca
     run(
       ["new-version"],
       () => createWorkflowVersion({ code: definition.code }),
+      // D70: the new version's page says it, once it has loaded.
       (created) => {
-        toast.success(t.newVersionDone(created.version));
-        router.push(`${LIST}/${created.definitionId}`);
+        setLeaving(true);
+        fullNavigate(`${LIST}/${created.definitionId}`, t.newVersionDone(created.version));
       },
     );
   }
@@ -277,7 +279,7 @@ export function WorkflowEditor({ initial, canEdit }: { initial: WorkflowView; ca
         ) : data.draft ? (
           <ButtonLink href={`${LIST}/${data.draft.id}`}>{t.actions.openDraft(data.draft.version)}</ButtonLink>
         ) : definition.status === "published" && canEdit ? (
-          <Button id="new-version" onClick={newVersion} loading={pending}>
+          <Button id="new-version" onClick={newVersion} loading={pending || leaving}>
             {t.actions.newVersion}
           </Button>
         ) : data.published ? (
@@ -512,7 +514,6 @@ function EditorDialog({
   onStale: () => Promise<string | null>;
   onDone: (focus?: string[], view?: WorkflowView | null) => void;
 }) {
-  const router = useRouter();
   const toast = useToast();
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<Outcome | null>(null);
@@ -537,10 +538,15 @@ function EditorDialog({
   useEffect(() => {
     if (!done || pending || reported.current) return;
     reported.current = true;
+    // D70: to another page (a deleted draft goes to the list), that page says it once it has loaded; the Dialog
+    // stays busy until it replaces this one.
+    if (done.to) {
+      fullNavigate(done.to, done.message);
+      return;
+    }
     toast.success(done.message);
-    if (done.to) router.push(done.to);
     onDone(done.focus, done.view);
-  }, [done, pending, toast, router, onDone]);
+  }, [done, pending, toast, onDone]);
 
   function submit<T>(action: () => Promise<ConfigResult<T>>, success: (data: T) => Outcome) {
     setError(null);

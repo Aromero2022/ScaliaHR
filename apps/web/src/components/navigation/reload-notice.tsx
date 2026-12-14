@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useToast } from "@/components/ui/toast";
-import { takeReloadNotice } from "@/lib/navigation/full-reload";
+import { hasPendingNotice } from "@/lib/navigation/full-reload";
 
 /**
  * D59 (PR 7): after a full reload that a saved change asked for (fullReload),
@@ -15,17 +15,44 @@ import { takeReloadNotice } from "@/lib/navigation/full-reload";
  * this effect again; an action that revalidates (revalidateTag) renders it in
  * the page that is about to unload, and that page must not take the notice
  * fullReload has just left for the next load.
+ *
+ * D70 (Phase 11): the notice is the destination's (takePendingNotice): the page
+ * that left it never says it, even when it renders the destination itself
+ * before it unloads. It is said once the destination's whole document has
+ * arrived (DOMContentLoaded: the streamed parts included), so the toast's time
+ * starts on that page. The focus goes to the content only if nothing has it
+ * yet: the notice never takes it from where the person already is. Its check
+ * (zod) loads only when something waits under the notice's key, so a page with
+ * nothing to say loads none of it; a layout that left before it loaded takes
+ * nothing, and a check that cannot load loses only the toast (its error goes
+ * to the console, unhandled).
  */
 export function ReloadNotice() {
   const toast = useToast();
   const looked = useRef(false);
+  const mounted = useRef(false);
   useEffect(() => {
-    if (looked.current) return;
-    looked.current = true;
-    const notice = takeReloadNotice();
-    if (notice === null) return;
-    document.getElementById("contenido")?.focus();
-    toast.success(notice);
+    mounted.current = true;
+    const leave = () => {
+      mounted.current = false;
+      document.removeEventListener("DOMContentLoaded", say);
+    };
+    if (looked.current) return leave;
+    function say() {
+      looked.current = true;
+      if (!hasPendingNotice()) return;
+      void import("@/lib/navigation/pending-notice").then(({ takePendingNotice }) => {
+        if (!mounted.current) return;
+        const notice = takePendingNotice();
+        if (notice === null) return;
+        const focused = document.activeElement;
+        if (!focused || focused === document.body) document.getElementById("contenido")?.focus({ preventScroll: true });
+        toast.success(notice);
+      });
+    }
+    if (document.readyState !== "loading") say();
+    else document.addEventListener("DOMContentLoaded", say, { once: true });
+    return leave;
   }, [toast]);
   return null;
 }

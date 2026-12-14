@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { messages } from "@/lib/i18n/es-MX";
 import { Button } from "@/components/ui/button";
@@ -10,7 +9,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { InputField, SelectField } from "@/components/ui/field";
 import { LoadError } from "@/components/ui/load-error";
 import { Table, type Column } from "@/components/ui/table";
-import { useToast } from "@/components/ui/toast";
+import { fullNavigate } from "@/lib/navigation/full-reload";
 import type { PicklistSummary } from "@/lib/picklists/admin-view";
 import type { PicklistField, PicklistStatus } from "@/lib/picklists/model";
 import { createPicklistAction } from "@/app/(protected)/admin-center/picklists/actions";
@@ -126,8 +125,6 @@ export default function PicklistList({ picklists, loadError, canEdit }: Props) {
 
 function CreatePicklistDialog({ open, onClose, parents }: { open: boolean; onClose: () => void; parents: PicklistSummary[] }) {
   const f = p.form;
-  const router = useRouter();
-  const toast = useToast();
   const [failure, setFailure] = useState<{ error: string; field?: PicklistField } | null>(null);
   const [saving, setSaving] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
@@ -162,9 +159,9 @@ function CreatePicklistDialog({ open, onClose, parents }: { open: boolean; onClo
         setSaving(false);
         return;
       }
-      toast.success(p.created(labelEs.trim()));
-      // The Dialog stays busy until the new page replaces this one: a second submit is not possible.
-      router.push(`/admin-center/picklists/${result.data.code}`);
+      // D70: the picklist's page says it was created, once it has loaded. The Dialog stays busy until that page
+      // replaces this one: a second submit is not possible.
+      fullNavigate(`/admin-center/picklists/${result.data.code}`, p.created(labelEs.trim()));
     } catch {
       // No answer: the picklist may exist already; reloading the list says.
       setFailure({ error: p.errors.viewStale });
