@@ -103,6 +103,7 @@ describe("safeNextPath", () => {
   const hostile: Array<[string, string]> = [
     ["tab after the slash (the reported case, decoded by searchParams)", "/\t/evil.com"],
     ["tab after the slash, encoded", "/%09/evil.com"],
+    ["tab before a backslash, decoded (the browser reads \\ as /)", "/\t\\evil.com"],
     ["newline, decoded", "/\n/evil.com"],
     ["newline, lower case", "/%0a/evil.com"],
     ["newline, upper case", "/%0A/evil.com"],
