@@ -2,7 +2,7 @@
 
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useMotionOn } from "@/components/ui/motion";
 import { messages } from "@/lib/i18n/es-MX";
 
@@ -41,12 +41,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     const id = next.current++;
     setToasts((all) => [...all, { id, text: message }]);
   }, []);
-  // One value for the provider's life: showing a toast changes no context. A change that reaches a page whose
-  // streamed content React has not revealed yet renders that page twice (motion.tsx, streamedContentRevealed).
-  const value = useMemo(() => ({ success }), [success]);
 
   return (
-    <ToastContext.Provider value={value}>
+    <ToastContext.Provider value={{ success }}>
       {children}
       <div role="status" aria-live="polite" className="sr-only">
         {toasts.map((t) => (
