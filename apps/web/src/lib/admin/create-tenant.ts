@@ -149,6 +149,7 @@ export async function createTenant(input: CreateTenantInput) {
           ('admin.manage_company_settings', 'edit'),
           ('admin.manage_login_policy', 'edit'),
           ('admin.manage_user_accounts', 'edit'),
+          ('admin.reset_user_access', 'edit'),
           ('pmgm.manage_goal_plans', 'edit'),
           ('sdm.manage_succession',  'edit'),
           ('tih.ontology',           'view'),
