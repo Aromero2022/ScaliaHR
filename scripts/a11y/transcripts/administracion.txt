@@ -273,7 +273,7 @@
 » siguiente elemento
   paragraph
 » siguiente elemento
-  Las cuentas bloqueadas por intentos fallidos de inicio de sesión, y su desbloqueo.
+  Las cuentas bloqueadas por intentos fallidos de inicio de sesión y su desbloqueo, y las contraseñas temporales.
 » siguiente elemento
   end of paragraph
 » siguiente elemento
