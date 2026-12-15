@@ -140,6 +140,8 @@ describe("item 4's refusals", () => {
     expect(r.error?.http_code).toBe(403);
     return r.error!.message;
   };
+  // D68 (PR 6d-2): a session begun by a recovery link is issued without the tenant until a password is set in it.
+  const resetPending = { tenant_id: "", password_change_required: true, password_reset: true };
 
   it("rule 1: refuses a recovery token when self-service is off, unless HR started a recovery that has not run out", async () => {
     const off = policy(tenant.id, "self_service_reset_enabled = false");
@@ -150,10 +152,18 @@ describe("item 4's refusals", () => {
     ).toMatch(/recovery is not available/);
     expect(
       (await hook(employee.authId, { method: "recovery" }, [off, state(employee.userId, tenant.id, { hr_recovery_pending_until: minutesAhead(30) })])).claims,
-    ).toMatchObject({ tenant_id: tenant.id });
+    ).toMatchObject(resetPending);
     // On (today's default), and a password token with it off: issued.
-    expect((await hook(employee.authId, { method: "recovery" })).claims).toMatchObject({ tenant_id: tenant.id });
-    expect((await hook(employee.authId, {}, [off])).claims).toMatchObject({ tenant_id: tenant.id });
+    expect((await hook(employee.authId, { method: "recovery" })).claims).toMatchObject(resetPending);
+    expect((await hook(employee.authId, {}, [off])).claims).toMatchObject({ tenant_id: tenant.id, password_reset: false });
+    // D68 (PR 6d-2): Auth reports otp for a link verified by its token_hash, and the rule reads it as a recovery.
+    expect(refused(await hook(employee.authId, { method: "otp" }, [off]))).toMatch(/recovery is not available/);
+    expect((await hook(employee.authId, { method: "otp" })).claims).toMatchObject(resetPending);
+    // The rule reads the token's own method, as for recovery: the refresh of a session a link opened before the
+    // switch is issued, still without the tenant until a password is set in it.
+    expect(
+      (await hook(employee.authId, { method: "token_refresh", amr: [{ method: "otp", timestamp: now() - 60 }] }, [off])).claims,
+    ).toMatchObject(resetPending);
   });
 
   it("rule 2: an expired temporary password stops password tokens and the rest of a session that began with one", async () => {
@@ -170,7 +180,7 @@ describe("item 4's refusals", () => {
     ).toMatch(/temporary password has expired/);
     // A recovery token, and a session that began with one, pass: issued, with the
     // change still pending, so without the tenant until it is made (6b-2).
-    const pending = { tenant_id: "", password_change_required: true };
+    const pending = { tenant_id: "", password_change_required: true, password_reset: true };
     expect((await hook(employee.authId, { method: "recovery" }, [expired])).claims).toMatchObject(pending);
     expect(
       (await hook(employee.authId, { method: "token_refresh", amr: [{ method: "recovery", timestamp: began }] }, [expired])).claims,
@@ -206,11 +216,39 @@ describe("item 4's refusals", () => {
         await hook(manager.authId, { aal: "aal2", method: "totp", amr: [{ method: "totp", timestamp: now() }, { method: "password", timestamp: now() - 3600 }] }, [sent]),
       ),
     ).toMatch(/Use the recovery link/);
-    // The recovery itself, and a session that began after the link (with the recovery), pass.
-    expect((await hook(manager.authId, { method: "recovery" }, [sent])).claims).toMatchObject({ tenant_id: tenant.id });
+    // The recovery itself, and a session that began after the link (with the recovery, or otp as Auth reports a
+    // token_hash), pass: issued without the tenant until a password is set in that session (D68, PR 6d-2).
+    expect((await hook(manager.authId, { method: "recovery" }, [sent])).claims).toMatchObject(resetPending);
     expect(
       (await hook(manager.authId, { method: "token_refresh", amr: [{ method: "recovery", timestamp: now() - 60 }] }, [sent])).claims,
-    ).toMatchObject({ tenant_id: tenant.id });
+    ).toMatchObject(resetPending);
+    expect(
+      (await hook(manager.authId, { method: "token_refresh", amr: [{ method: "otp", timestamp: now() - 60 }] }, [sent])).claims,
+    ).toMatchObject(resetPending);
+  });
+
+  it("a session begun by a recovery link (recovery or otp) reads nothing until a password is set in it (D68, PR 6d-2)", async () => {
+    const { employee } = tenant;
+    const began = now() - 600;
+    const changedAt = (secondsAfterStart: number) =>
+      state(employee.userId, tenant.id, { password_changed_at: new Date((began + secondsAfterStart) * 1000).toISOString() });
+    for (const method of ["recovery", "otp"]) {
+      const amr = [{ method, timestamp: began }];
+      // A password set before the session began does not count; one set in it does, and the tenant returns.
+      expect((await hook(employee.authId, { method: "token_refresh", amr }, [changedAt(-60)])).claims, method).toMatchObject(resetPending);
+      expect((await hook(employee.authId, { method: "token_refresh", amr }, [changedAt(60)])).claims, method).toMatchObject({
+        tenant_id: tenant.id,
+        password_change_required: false,
+        password_reset: false,
+      });
+    }
+    // A session begun with a password never gets the claim, nor one with a later totp step.
+    expect((await hook(employee.authId, { method: "token_refresh", amr: [{ method: "password", timestamp: began }] })).claims).toMatchObject({
+      tenant_id: tenant.id,
+      password_reset: false,
+    });
+    const totpStep = { aal: "aal2" as const, method: "totp", amr: [{ method: "totp", timestamp: now() }, { method: "password", timestamp: began }] };
+    expect((await hook(employee.authId, totpStep)).claims).toMatchObject({ tenant_id: tenant.id, password_reset: false });
   });
 
   it("rule 3: an amr without a timestamp counts as a session that began before any instant (never fails open)", async () => {
@@ -249,9 +287,11 @@ describe("item 4's refusals", () => {
   it("an account without a state row never meets rules 2 and 3, and passes rule 1 while self-service is on", async () => {
     const { rows } = await db.query("SELECT 1 FROM public.account_security_states WHERE user_id = $1", [tenant.employee.userId]);
     expect(rows).toEqual([]);
-    for (const method of ["password", "token_refresh", "recovery"]) {
+    for (const method of ["password", "token_refresh"]) {
       expect((await hook(tenant.employee.authId, { method })).claims, method).toMatchObject({ tenant_id: tenant.id });
     }
+    // A recovery is issued (rule 1 passes), without the tenant until a password is set in it (D68, PR 6d-2).
+    expect((await hook(tenant.employee.authId, { method: "recovery" })).claims).toMatchObject(resetPending);
   });
 });
 
