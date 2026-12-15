@@ -1,13 +1,13 @@
 import { Text } from "@react-email/components";
 import { Fragment } from "react";
 import type { ResolvedBranding } from "../branding.js";
-import type { EmailJob, Locale } from "../contract.js";
+import type { Locale, RenderableEmail } from "../contract.js";
 import { messagesFor } from "../messages.js";
 import { Layout, paragraph } from "./Layout.js";
 
-type Job<T extends EmailJob["template"]> = Extract<EmailJob, { template: T }>;
+type Job<T extends RenderableEmail["template"]> = Extract<RenderableEmail, { template: T }>;
 
-interface Props<T extends EmailJob["template"]> {
+interface Props<T extends RenderableEmail["template"]> {
   job: Job<T>;
   locale: Locale;
   branding: ResolvedBranding;

@@ -28,14 +28,44 @@ export const InvitationJob = z.object({
   }),
 });
 
-export const PasswordResetJob = z.object({
+/**
+ * D68 (Phase 11 PR 6d-2): how long a recovery link lasts, in minutes. Auth's
+ * otp_expiry in supabase/config.toml is the same, in seconds (900); a test
+ * holds the two together.
+ */
+export const RESET_LINK_MINUTES = 15;
+
+/**
+ * The reset email as the worker renders it, never a job: it carries the live
+ * link, which is never written to a queue (D68, PR 6d-2, decision 16 as
+ * amended; D20). The worker builds it in memory from password_reset_request.
+ */
+export const PasswordResetEmail = z.object({
   ...Base,
   template: z.literal("password_reset"),
   data: z.object({
     resetUrl: HttpUrl,
-    expiresInMinutes: z.number().int().min(5).max(1440).default(60),
+    expiresInMinutes: z.number().int().min(5).max(1440).default(RESET_LINK_MINUTES),
   }),
 });
+export type PasswordResetEmail = z.infer<typeof PasswordResetEmail>;
+
+/**
+ * D68 (Phase 11 PR 6d-2): «Olvidé mi contraseña». The request only: the
+ * account, never the address typed, a link or a token. The worker looks the
+ * address up, has Auth make the link and sends it at once. requestId ties the
+ * worker's log lines to the web request (D27); requestedAt lets the worker
+ * drop a request that waited too long.
+ */
+export const PasswordResetRequestJob = z
+  .object({
+    template: z.literal("password_reset_request"),
+    tenantId: z.guid(),
+    userId: z.guid(),
+    requestId: z.string().trim().min(1).max(128),
+    requestedAt: z.iso.datetime(),
+  })
+  .strict();
 
 // D68 (Phase 11, PR 6d-1): the account was locked after failed sign-ins. It
 // goes by email only: the login page answers a locked account as a wrong
@@ -70,9 +100,10 @@ export const NotificationJob = z.object({
     }),
 });
 
+// The jobs of email.send. No member carries a reset link (D68, PR 6d-2).
 export const EmailJobSchema = z.discriminatedUnion("template", [
   InvitationJob,
-  PasswordResetJob,
+  PasswordResetRequestJob,
   AccountLockedJob,
   NotificationJob,
 ]);
@@ -80,3 +111,7 @@ export const EmailJobSchema = z.discriminatedUnion("template", [
 export type EmailJob = z.infer<typeof EmailJobSchema>;
 export type EmailJobInput = z.input<typeof EmailJobSchema>;
 export type EmailTemplate = EmailJob["template"];
+export type PasswordResetRequestJob = z.infer<typeof PasswordResetRequestJob>;
+
+/** What renderEmail renders: an email.send job that is an email, or the reset email the worker builds. */
+export type RenderableEmail = Exclude<EmailJob, PasswordResetRequestJob> | PasswordResetEmail;

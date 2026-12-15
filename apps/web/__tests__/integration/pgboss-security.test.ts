@@ -218,10 +218,10 @@ describe("pgboss isolation (D17)", () => {
 
 describe("email_enqueuer (D20)", () => {
   const job = (overrides: Record<string, unknown> = {}) => ({
-    template: "password_reset" as const,
+    template: "invitation" as const,
     tenantId: randomUUID(),
     to: "it@example.test",
-    data: { resetUrl: "http://localhost:3000/reset/t" },
+    data: { acceptUrl: "http://localhost:3000/invite/t" },
     ...overrides,
   });
 
@@ -245,12 +245,30 @@ describe("email_enqueuer (D20)", () => {
     const id = await emailQueue.enqueue(job());
     enqueuedIds.push(id);
     const { rows } = await admin.query("SELECT name, state, data->>'template' AS template FROM pgboss.job WHERE id = $1", [id]);
-    expect(rows).toEqual([{ name: "email.send", state: "created", template: "password_reset" }]);
+    expect(rows).toEqual([{ name: "email.send", state: "created", template: "invitation" }]);
   });
 
   it("rejects an invalid job before it reaches the database", async () => {
     await expect(emailQueue.enqueue(job({ to: "not-an-email" }))).rejects.toThrow();
     await expect(emailQueue.enqueue(job({ template: "welcome" }))).rejects.toThrow();
+  });
+
+  it("never takes a job that carries a reset link (D68, PR 6d-2)", async () => {
+    await expect(
+      emailQueue.enqueue(job({ template: "password_reset", data: { resetUrl: "http://localhost:3000/reset/t" } })),
+    ).rejects.toThrow();
+    const request = {
+      template: "password_reset_request" as const,
+      tenantId: randomUUID(),
+      userId: randomUUID(),
+      requestId: "it-request",
+      requestedAt: new Date().toISOString(),
+    };
+    await expect(emailQueue.enqueue({ ...request, resetUrl: "http://localhost:3000/reset/t" } as never)).rejects.toThrow();
+    const id = await emailQueue.enqueue(request);
+    enqueuedIds.push(id);
+    const { rows } = await admin.query("SELECT data FROM pgboss.job WHERE id = $1", [id]);
+    expect(rows).toEqual([{ data: request }]);
   });
 
   it("cannot enqueue on any other queue", async () => {

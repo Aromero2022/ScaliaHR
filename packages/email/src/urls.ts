@@ -21,9 +21,16 @@ const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * The pages a notice links to (D59): the inbox, one request in it (D66, PR
- * 5g: the {{liga}} placeholder), the person's preferences and unsubscribing.
+ * 5g: the {{liga}} placeholder), the person's preferences and unsubscribing;
+ * and the confirmation of a recovery link (D68, PR 6d-2: recoveryLink).
  */
-export type TenantPath = "/inbox" | `/inbox/${string}` | "/profile/notifications" | "/unsubscribe" | "/unsubscribe/one-click";
+export type TenantPath =
+  | "/inbox"
+  | `/inbox/${string}`
+  | "/profile/notifications"
+  | "/unsubscribe"
+  | "/unsubscribe/one-click"
+  | "/auth/confirm";
 
 /**
  * A page on the tenant's own subdomain of the app (D21), the only place a
@@ -52,4 +59,20 @@ export function tenantUrl(appBaseUrl: string, slug: string, path: TenantPath = "
  */
 export function requestLink(appBaseUrl: string, slug: string, requestId: string | null): string {
   return requestId === null ? tenantUrl(appBaseUrl, slug) : tenantUrl(appBaseUrl, slug, `/inbox/${requestId}`);
+}
+
+// Auth's recovery token hash: SHA-224 in hexadecimal. A PKCE token (pkce_…) or anything else is refused.
+const RECOVERY_TOKEN_HASH = /^[0-9a-f]{56}$/;
+
+/**
+ * D68 (Phase 11 PR 6d-2): the recovery link, on the account's own tenant
+ * subdomain (D21). The token goes in the fragment, which no browser sends
+ * to a server: it stays out of access logs and Referer headers, and
+ * /auth/confirm reads it in the page and posts it in a Server Action's body.
+ */
+export function recoveryLink(appBaseUrl: string, slug: string, tokenHash: string): string {
+  if (!RECOVERY_TOKEN_HASH.test(tokenHash)) throw new Error("recovery token hash is not a SHA-224 hex digest");
+  const url = new URL(tenantUrl(appBaseUrl, slug, "/auth/confirm"));
+  url.hash = tokenHash;
+  return url.toString();
 }
