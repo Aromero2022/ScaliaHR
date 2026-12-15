@@ -26,6 +26,7 @@ const SENT =
   "Si la cuenta existe, te enviamos un enlace para restablecer tu contraseña. Revisa tu correo: el enlace vence en 15 minutos y sirve una sola vez.";
 const RESET_SAVED = "Tu contraseña se restableció y se cerraron tus otras sesiones.";
 const LINK_INVALID = "El enlace no es válido o ya venció. Pide uno nuevo.";
+const CONFIRM_INTRO = "Usa este enlace para elegir una contraseña nueva. Sirve una sola vez.";
 /** The link the worker sends: the tenant's subdomain of the app, the token in the fragment (packages/email recoveryLink). */
 const LINK = /http:\/\/acme-corp\.localhost:3000\/auth\/confirm#[0-9a-f]{56}/;
 
@@ -129,9 +130,12 @@ async function ask(page: Page, identifier: string): Promise<void> {
   await expect(sent).toBeFocused();
 }
 
-/** Opens the link as the person's browser would, without putting it in a step title. */
-async function openLink(page: Page, link: string, landing: (url: URL) => boolean): Promise<void> {
-  await Promise.all([page.waitForURL(landing, { timeout: 30_000 }), page.evaluate((target) => window.location.assign(target), link)]);
+/** Opens the link as the person's browser would, without putting it in a step title; it lands on /auth/confirm. */
+async function openLink(page: Page, link: string): Promise<void> {
+  const onConfirm = (url: URL) => url.hostname === "acme-corp.localhost" && url.pathname === "/auth/confirm";
+  await Promise.all([page.waitForURL(onConfirm, { timeout: 30_000 }), page.evaluate((target) => window.location.assign(target), link)]);
+  // The token left the address bar at once.
+  await expect.poll(() => new URL(page.url()).hash).toBe("");
 }
 
 test.describe.serial("Olvidé mi contraseña (D68, PR 6d-2)", () => {
@@ -198,13 +202,38 @@ test.describe.serial("Olvidé mi contraseña (D68, PR 6d-2)", () => {
     expect(problems()).toEqual([]);
   });
 
-  test("el enlace: el paso MFA, la contraseña nueva sin la actual, el desbloqueo y las otras sesiones cerradas", async () => {
+  test("el enlace: sin gastarse al cargarse, el paso MFA, la contraseña nueva sin la actual, el desbloqueo y las otras sesiones cerradas", async ({ browser }) => {
     test.setTimeout(180_000);
     expect(link, "the request ran first").not.toBe("");
     // Another device's session, opened on local Auth itself before the reset (the lock is the app's, not Auth's).
     const elsewhere = await authSession(account().email, e2eAccounts().password);
 
-    await openLink(page, link, (url) => url.hostname === "acme-corp.localhost" && url.pathname === "/mfa/verify");
+    // A mail scanner loads the page and runs it, and presses nothing: the link is not spent (decision 16), no session
+    // begins, and the person's press below still works.
+    const sessionsBefore = await openSessions();
+    const scanner = await browser.newContext();
+    try {
+      const scan = await scanner.newPage();
+      await openLink(scan, link);
+      await expect(scan.getByRole("button", { name: "Continuar" })).toBeVisible();
+      await scan.waitForLoadState("networkidle");
+    } finally {
+      await scanner.close();
+    }
+    expect(await openSessions()).toBe(sessionsBefore);
+
+    // The person opens it and presses «Continuar»: the confirm page, with axe in both themes, then the MFA step.
+    await openLink(page, link);
+    await expect(page.getByText(CONFIRM_INTRO)).toBeVisible();
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await expectNoWcagViolations(page, `confirmar el enlace de restablecimiento (${theme})`);
+    }
+    await setTheme(page, "light");
+    await Promise.all([
+      page.waitForURL((url) => url.hostname === "acme-corp.localhost" && url.pathname === "/mfa/verify", { timeout: 30_000 }),
+      page.getByRole("button", { name: "Continuar" }).click(),
+    ]);
     expect(new URL(page.url()).searchParams.get("next")).toBe("/password-change");
     const secret = account().totp?.secret;
     if (!secret) throw new Error("the olvideContrasena account has no TOTP factor");
@@ -257,12 +286,13 @@ test.describe.serial("Olvidé mi contraseña (D68, PR 6d-2)", () => {
       const other = await fresh.newPage();
       const otherProblems = watchPage(other);
       await other.goto("/login");
-      await openLink(other, link, (url) => url.hostname === "acme-corp.localhost" && url.pathname === "/auth/confirm");
+      await openLink(other, link);
+      await other.getByRole("button", { name: "Continuar" }).press("Enter");
       const alert = other.getByRole("alert").filter({ hasText: LINK_INVALID });
       await expect(alert).toBeVisible({ timeout: 15_000 });
       await expect(alert).toBeFocused();
-      // The token left the address bar at once.
-      expect(new URL(other.url()).hash).toBe("");
+      // A spent link leaves no button to press again.
+      await expect(other.getByRole("button", { name: "Continuar" })).toHaveCount(0);
       for (const theme of THEMES) {
         await setTheme(other, theme);
         await expectNoWcagViolations(other, `enlace de restablecimiento no válido (${theme})`);
