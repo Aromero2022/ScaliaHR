@@ -37,7 +37,9 @@
 // D68 (Phase 11, PR 6d-2): the stored policy includes the switch of
 // «¿Olvidaste tu contraseña?», which every save here leaves on. The switch's own
 // test is password-reset.spec.ts's, with that suite's administrator: this series
-// spends 28 of adminAcceso's «api» reads (30 a minute) and had no room for it.
+// spends 28 of adminAcceso's 30 «api» reads in one 60 s window (limitRead, a
+// fixed window that the first read opens), and the switch's test made the 31st.
+// A new test here that loads the page or counts needs another account.
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { generateSync } from "otplib";
 import { expectNoWcagViolations } from "./support/axe";

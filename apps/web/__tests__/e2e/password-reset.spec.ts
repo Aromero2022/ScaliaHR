@@ -11,14 +11,18 @@
 // The link is a secret of the run (scripts/e2e-accounts.mjs scans the artifacts for it): it is opened with
 // window.location.assign() and never put in a step title, and the email's text is only searched, never printed.
 // The limiters (lib/rate-limit.ts): this suite asks two links from one IP (password_reset_ip, 10 in 15 minutes),
-// one per identifier (password_reset, 3), and opens the link twice (password_reset_confirm, 10 in 5 minutes).
+// one for each identifier typed (password_reset, 3 in 15 minutes, keyed as the sign-in's loginBucket), and presses
+// «Continuar» on the link twice (password_reset_confirm, 10 in 5 minutes, spent by the press and not by the page
+// load, so the scanner's load spends nothing).
 //
 // First, the switch of «¿Olvidaste tu contraseña?» in «Contraseña e inicio de sesión», with the same administrator's
 // stored session (the reset below ends it): on by default, named and described by what the link does, turned off and
 // back on with the keyboard, each save audited with the rest of the policy as it was, and axe in both themes with it
-// off and on. It is here and not in admin-login-policy.spec.ts because that page spends the reader's «api» bucket
-// (30 a minute) on every render, and that suite's series already spends 28 of adminAcceso's. What a request answers
-// with the switch off is integration/password-reset.test.ts's.
+// off and on. It is here and not in admin-login-policy.spec.ts because that page's load and its count action spend
+// the reader's «api» bucket (limitRead: 30 in a fixed 60 s window that the first read opens), and that suite's series
+// spends 28 of adminAcceso's 30 in one window: this test's 3 made the 31st, the page load that starts «con una cuenta
+// activa sin número…», answer «Demasiados intentos». What a request answers with the switch off is
+// integration/password-reset.test.ts's.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { generateSync } from "otplib";
@@ -159,6 +163,21 @@ async function press(page: Page, control: Locator, key = "Enter"): Promise<void>
 }
 
 /** The demo tenant's policy: the switch, and every other column but the bookkeeping, which a save must leave as it was. */
+const DEMO_POLICY = {
+  enabled: true,
+  rest: {
+    tenant_id: DEMO_TENANT,
+    password_min_length: 8,
+    password_require_symbol: false,
+    password_max_age_days: null,
+    policy_started_at: null,
+    mfa_required_for: "admins",
+    login_identifier: "email",
+    lockout_threshold: 5,
+    lockout_steps_minutes: [1, 5, 15],
+  },
+};
+
 async function storedPolicy(): Promise<{ enabled: boolean; rest: unknown }> {
   const { rows } = await withDb((db) =>
     db.query<{ enabled: boolean; rest: unknown }>(
@@ -204,8 +223,8 @@ test.describe("«¿Olvidaste tu contraseña?» en «Contraseña e inicio de sesi
     const adminPage = await admin.newPage();
     const adminProblems = watchPage(adminPage);
     try {
-      const before = await storedPolicy();
-      expect(before.enabled).toBe(true);
+      // The suite starts from the demo's policy, as admin-login-policy.spec.ts and scripts/e2e-accounts.mjs leave it.
+      expect(await storedPolicy()).toEqual(DEMO_POLICY);
       const since = await dbNow();
       await openProtected(adminPage, POLICY_PAGE);
       await expect(main(adminPage).getByRole("heading", { level: 2, name: "Restablecer la contraseña" })).toBeVisible();
@@ -219,7 +238,7 @@ test.describe("«¿Olvidaste tu contraseña?» en «Contraseña e inicio de sesi
       await saveAndReload(adminPage);
       await expect(resetSwitch(adminPage)).not.toBeChecked();
       await axeBothThemes(adminPage, "contraseña e inicio de sesión con «¿Olvidaste tu contraseña?» apagado");
-      expect(await storedPolicy()).toEqual({ enabled: false, rest: before.rest });
+      expect(await storedPolicy()).toEqual({ ...DEMO_POLICY, enabled: false });
 
       // Back on, from the screen.
       await press(adminPage, resetSwitch(adminPage), "Space");
@@ -227,17 +246,21 @@ test.describe("«¿Olvidaste tu contraseña?» en «Contraseña e inicio de sesi
       await saveAndReload(adminPage);
       await expect(resetSwitch(adminPage)).toBeChecked();
       await axeBothThemes(adminPage, "contraseña e inicio de sesión con «¿Olvidaste tu contraseña?» encendido");
-      expect(await storedPolicy()).toEqual(before);
+      expect(await storedPolicy()).toEqual(DEMO_POLICY);
       expect(await policyAudits(since)).toEqual([
         { action: "LOGIN_POLICY_UPDATED", diff: { self_service_reset_enabled: { before: true, after: false } } },
         { action: "LOGIN_POLICY_UPDATED", diff: { self_service_reset_enabled: { before: false, after: true } } },
       ]);
       expect(adminProblems()).toEqual([]);
     } finally {
-      await admin.close();
-      await withDb((db) =>
-        db.query("UPDATE public.tenant_login_policies SET self_service_reset_enabled = true WHERE tenant_id = $1", [DEMO_TENANT]),
-      );
+      // The switch back on whatever closing the browser does: the reset below needs it.
+      try {
+        await admin.close();
+      } finally {
+        await withDb((db) =>
+          db.query("UPDATE public.tenant_login_policies SET self_service_reset_enabled = true WHERE tenant_id = $1", [DEMO_TENANT]),
+        );
+      }
     }
   });
 });

@@ -18042,8 +18042,9 @@ page loads `/dashboard` in full with its notice (D70).
   the policy as it was and axe in both themes, and `scripts/e2e-accounts.mjs`
   leaves it on. It is not in `admin-login-policy.spec.ts`: that series spends
   28 of `adminAcceso`'s «api» reads (30 a minute, a window that opens on the
-  first read), and the switch's 3 more made the 31st, the page of the next
-  test, «Demasiados intentos» in a full run.
+  first read), and the switch's 3 more made the 31st, the page load that
+  starts «con una cuenta activa sin número…» in `admin-login-policy.spec.ts`,
+  «Demasiados intentos» in a full run.
 
 The link is a registered secret and is opened with `location.assign`, so
 it is in no step title, trace or report. After a local run, no container
