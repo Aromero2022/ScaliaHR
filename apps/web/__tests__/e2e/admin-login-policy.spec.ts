@@ -350,8 +350,12 @@ test.describe.serial("Contraseña e inicio de sesión (D68, PR 6b-3 y 6c)", () =
       const search = main(page).getByRole("combobox", { name: "Buscar herramientas" });
       const listbox = main(page).getByRole("listbox", { name: "Buscar herramientas" });
       await search.fill("contraseña e inicio");
-      await expect(main(page).getByRole("status").filter({ hasText: "1 herramienta encontrada." })).toBeVisible();
+      // D68 (PR 6e-1): «Cuentas de usuario» also holds the temporary password and names the sign-in, as
+      // matchTools in search.test.ts pins: exactly these two tools.
+      await expect(main(page).getByRole("status").filter({ hasText: "2 herramientas encontradas." })).toBeVisible();
+      await expect(listbox.getByRole("option")).toHaveCount(2);
       await expect(listbox.getByRole("option", { name: new RegExp(TOOL) })).toBeVisible();
+      await expect(listbox.getByRole("option", { name: /Cuentas de usuario/ })).toBeVisible();
       await search.fill("configuración del sistema");
       await expect(main(page).getByRole("status").filter({ hasText: "Ninguna herramienta coincide." })).toBeVisible();
       await search.fill("");
