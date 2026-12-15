@@ -82,6 +82,26 @@ export const AccountLockedJob = z.object({
     .strict(),
 });
 
+// D68 (Phase 11, PR 6e-1): the notice to the tenant's Owners about a temporary password set by HR for an account
+// without a real address, and about the first change after it. No password and no link, ever (decision 15).
+export const AccountPasswordResetNoticeJob = z.object({
+  ...Base,
+  template: z.literal("account_password_reset_notice"),
+  data: z
+    .object({
+      event: z.enum(["temporary_password_set", "changed_after_reset"]),
+      personName: z.string().trim().min(1).max(200),
+      employeeId: z.string().trim().min(1).max(64).nullable(),
+      // Who set it; null for the change, which the person makes.
+      actorName: z.string().trim().min(1).max(200).nullable(),
+    })
+    .strict()
+    .refine((d) => (d.event === "temporary_password_set") === (d.actorName !== null), {
+      message: "actorName goes with temporary_password_set only",
+      path: ["actorName"],
+    }),
+});
+
 export const NotificationJob = z.object({
   ...Base,
   template: z.literal("notification"),
@@ -106,6 +126,7 @@ export const EmailJobSchema = z.discriminatedUnion("template", [
   InvitationJob,
   PasswordResetRequestJobSchema,
   AccountLockedJob,
+  AccountPasswordResetNoticeJob,
   NotificationJob,
 ]);
 

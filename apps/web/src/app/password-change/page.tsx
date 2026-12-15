@@ -4,7 +4,7 @@ import { PasswordChangeForm } from "@/components/auth/password-change-form";
 import { SignOutButton } from "@/components/navigation/app-navigation";
 import { LoadError } from "@/components/ui/load-error";
 import { PASSWORD_CHANGE_PATH } from "@/lib/auth/mfa-policy";
-import { passwordRulesHint, requireMfaStepForPasswordChange } from "@/lib/auth/password-change-page";
+import { passwordRulesHint, requireMfaStepForPasswordChange, temporaryPasswordNotice } from "@/lib/auth/password-change-page";
 import { stepTenantRefused } from "@/lib/auth/session-tenant";
 import { safeError } from "@/lib/errors/safe-error";
 import { messages } from "@/lib/i18n/es-MX";
@@ -18,7 +18,8 @@ import { changePassword } from "./actions";
 // passwords (through the person's account, lib/auth/login-policy.ts). A token
 // without the claim has nothing to do here. The step refuses a suspended
 // tenant, as the MFA step does. D68 (PR 6d-2): after a reset link the same
-// page asks for no current password.
+// page asks for no current password. D68 (PR 6e-1): after HR's temporary
+// password it says so, and when that password expires.
 const t = messages.passwordChange;
 
 export const metadata: Metadata = { title: `${t.requiredHeading} · ${messages.app.name}` };
@@ -33,6 +34,7 @@ export default async function RequiredPasswordChangePage() {
 
   let rulesHint: string | null = null;
   let loadError: string | null = null;
+  const notice = reset ? null : await temporaryPasswordNotice(claims);
   try {
     rulesHint = await passwordRulesHint(claims);
   } catch (error) {
@@ -62,6 +64,7 @@ export default async function RequiredPasswordChangePage() {
           <h1 className="text-2xl font-bold text-fg">{reset ? t.resetHeading : t.requiredHeading}</h1>
           <p className="mt-1 text-sm text-fg-muted">{reset ? t.resetIntro : t.requiredIntro}</p>
         </div>
+        {notice && <p className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg">{notice}</p>}
         {rulesHint === null ? (
           <LoadError message={loadError ?? messages.common.pageLoadError} />
         ) : (

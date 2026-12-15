@@ -154,6 +154,19 @@ describe("each template reaches Mailpit (D20)", () => {
     expect(messages[0].Text).toContain("You can try again in 15 minutes");
   });
 
+  it("the Owners' notice of a temporary password, with no link (D68, PR 6e-1)", async () => {
+    const { messages } = await deliver({
+      template: "account_password_reset_notice",
+      tenantId: tenants.plain,
+      locale: "es",
+      data: { event: "temporary_password_set", personName: "Rosa Pérez", employeeId: "EMP-030", actorName: "Ana Torres" },
+    });
+    expect(messages).toHaveLength(1);
+    expect(messages[0].Subject).toBe("Se creó una contraseña temporal en Mailpit Plain");
+    expect(messages[0].Text).toContain("Ana Torres creó una contraseña temporal para Rosa Pérez (número de empleado EMP-030)");
+    expect(messages[0].HTML).not.toMatch(/<a\s/);
+  });
+
   it("generic notification, with the job's locale over the tenant's", async () => {
     const { messages } = await deliver({
       template: "notification",

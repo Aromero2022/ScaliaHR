@@ -19,7 +19,7 @@
 » siguiente elemento
   status
 » siguiente elemento
-  28 resultados.
+  30 resultados.
 » siguiente elemento
   end of status
 » siguiente elemento
@@ -282,6 +282,64 @@
   end of cell, Ver perfil de Óscar Domínguez
 » siguiente elemento
   end of row, Óscar Domínguez oscar.dominguez@acme.dev Office Coordinator Executive EMP-027 Activo Ver perfil de Óscar Domínguez
+» siguiente elemento
+  row, Paola Estrada paola.estrada@acme.dev People Operations Analyst Executive EMP-029 Activo Ver perfil de Paola Estrada
+» siguiente elemento
+  cell, Paola Estrada paola.estrada@acme.dev
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Paola
+» siguiente elemento
+  Estrada
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  paola.estrada@acme.dev
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  end of cell, Paola Estrada paola.estrada@acme.dev
+» siguiente elemento
+  cell, People Operations Analyst
+» siguiente elemento
+  People Operations Analyst
+» siguiente elemento
+  end of cell, People Operations Analyst
+» siguiente elemento
+  cell, Executive
+» siguiente elemento
+  Executive
+» siguiente elemento
+  end of cell, Executive
+» siguiente elemento
+  cell, EMP-029
+» siguiente elemento
+  EMP-029
+» siguiente elemento
+  end of cell, EMP-029
+» siguiente elemento
+  cell, Activo
+» siguiente elemento
+  Activo
+» siguiente elemento
+  end of cell, Activo
+» siguiente elemento
+  cell, Ver perfil de Paola Estrada
+» siguiente elemento
+  link, Ver perfil de Paola Estrada
+» siguiente elemento
+  Ver perfil
+» siguiente elemento
+  de Paola Estrada
+» siguiente elemento
+  end of link, Ver perfil de Paola Estrada
+» siguiente elemento
+  end of cell, Ver perfil de Paola Estrada
+» siguiente elemento
+  end of row, Paola Estrada paola.estrada@acme.dev People Operations Analyst Executive EMP-029 Activo Ver perfil de Paola Estrada
 » siguiente elemento
   row, Lucía Flores lucia.flores@acme.dev HR Specialist Human Resources EMP-010 Activo Ver perfil de Lucía Flores
 » siguiente elemento
@@ -805,6 +863,64 @@
 » siguiente elemento
   end of row, Elena Martínez elena.martinez@acme.dev CEO Executive EMP-001 Activo Ver perfil de Elena Martínez
 » siguiente elemento
+  row, Julio Medina julio.medina@acme.dev Maintenance Technician Executive EMP-030 Activo Ver perfil de Julio Medina
+» siguiente elemento
+  cell, Julio Medina julio.medina@acme.dev
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Julio
+» siguiente elemento
+  Medina
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  julio.medina@acme.dev
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  end of cell, Julio Medina julio.medina@acme.dev
+» siguiente elemento
+  cell, Maintenance Technician
+» siguiente elemento
+  Maintenance Technician
+» siguiente elemento
+  end of cell, Maintenance Technician
+» siguiente elemento
+  cell, Executive
+» siguiente elemento
+  Executive
+» siguiente elemento
+  end of cell, Executive
+» siguiente elemento
+  cell, EMP-030
+» siguiente elemento
+  EMP-030
+» siguiente elemento
+  end of cell, EMP-030
+» siguiente elemento
+  cell, Activo
+» siguiente elemento
+  Activo
+» siguiente elemento
+  end of cell, Activo
+» siguiente elemento
+  cell, Ver perfil de Julio Medina
+» siguiente elemento
+  link, Ver perfil de Julio Medina
+» siguiente elemento
+  Ver perfil
+» siguiente elemento
+  de Julio Medina
+» siguiente elemento
+  end of link, Ver perfil de Julio Medina
+» siguiente elemento
+  end of cell, Ver perfil de Julio Medina
+» siguiente elemento
+  end of row, Julio Medina julio.medina@acme.dev Maintenance Technician Executive EMP-030 Activo Ver perfil de Julio Medina
+» siguiente elemento
   row, Alejandro Méndez alejandro.mendez@acme.dev Sales Executive Sales EMP-018 Activo Ver perfil de Alejandro Méndez
 » siguiente elemento
   cell, Alejandro Méndez alejandro.mendez@acme.dev
@@ -1095,6 +1211,78 @@
 » siguiente elemento
   end of row, Luis Ortiz luis.ortiz@acme.dev Executive Assistant Executive EMP-024 Activo Ver perfil de Luis Ortiz
 » siguiente elemento
+  end of rowgroup
+» siguiente elemento
+  end of table, Empleados
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Mostrando 1–20 de 30
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  ← Anterior
+» siguiente elemento
+  1
+» siguiente elemento
+  /
+» siguiente elemento
+  2
+» siguiente elemento
+  link, Siguiente →
+» activar (carga una página nueva)
+  (nada)
+» lector iniciado en /employees?page=2
+  document
+» siguiente región: principal
+  main
+» siguiente elemento
+  heading, Empleados, level 1
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Directorio de empleados activos
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  Buscar empleados
+» siguiente elemento
+  searchbox, Buscar empleados, placeholder Buscar por nombre, correo o número de empleado…
+» siguiente elemento
+  status
+» siguiente elemento
+  30 resultados.
+» siguiente elemento
+  end of status
+» siguiente elemento
+  table, Empleados
+» siguiente elemento
+  rowgroup
+» siguiente elemento
+  row, Empleado Puesto Departamento Número de empleado Estado Acciones
+» siguiente elemento
+  columnheader, Empleado
+» siguiente elemento
+  columnheader, Puesto
+» siguiente elemento
+  columnheader, Departamento
+» siguiente elemento
+  columnheader, Número de empleado
+» siguiente elemento
+  columnheader, Estado
+» siguiente elemento
+  columnheader, Acciones
+» siguiente elemento
+  Acciones
+» siguiente elemento
+  end of columnheader, Acciones
+» siguiente elemento
+  end of row, Empleado Puesto Departamento Número de empleado Estado Acciones
+» siguiente elemento
+  end of rowgroup
+» siguiente elemento
+  rowgroup
+» siguiente elemento
   row, José Ramírez jose.ramirez@acme.dev Payroll Specialist Human Resources EMP-022 Activo Ver perfil de José Ramírez
 » siguiente elemento
   cell, José Ramírez jose.ramirez@acme.dev
@@ -1210,78 +1398,6 @@
   end of cell, Ver perfil de Carmen Reyes
 » siguiente elemento
   end of row, Carmen Reyes carmen.reyes@acme.dev Sales Executive Sales EMP-017 Activo Ver perfil de Carmen Reyes
-» siguiente elemento
-  end of rowgroup
-» siguiente elemento
-  end of table, Empleados
-» siguiente elemento
-  paragraph
-» siguiente elemento
-  Mostrando 1–20 de 28
-» siguiente elemento
-  end of paragraph
-» siguiente elemento
-  ← Anterior
-» siguiente elemento
-  1
-» siguiente elemento
-  /
-» siguiente elemento
-  2
-» siguiente elemento
-  link, Siguiente →
-» activar (carga una página nueva)
-  (nada)
-» lector iniciado en /employees?page=2
-  document
-» siguiente región: principal
-  main
-» siguiente elemento
-  heading, Empleados, level 1
-» siguiente elemento
-  paragraph
-» siguiente elemento
-  Directorio de empleados activos
-» siguiente elemento
-  end of paragraph
-» siguiente elemento
-  Buscar empleados
-» siguiente elemento
-  searchbox, Buscar empleados, placeholder Buscar por nombre, correo o número de empleado…
-» siguiente elemento
-  status
-» siguiente elemento
-  28 resultados.
-» siguiente elemento
-  end of status
-» siguiente elemento
-  table, Empleados
-» siguiente elemento
-  rowgroup
-» siguiente elemento
-  row, Empleado Puesto Departamento Número de empleado Estado Acciones
-» siguiente elemento
-  columnheader, Empleado
-» siguiente elemento
-  columnheader, Puesto
-» siguiente elemento
-  columnheader, Departamento
-» siguiente elemento
-  columnheader, Número de empleado
-» siguiente elemento
-  columnheader, Estado
-» siguiente elemento
-  columnheader, Acciones
-» siguiente elemento
-  Acciones
-» siguiente elemento
-  end of columnheader, Acciones
-» siguiente elemento
-  end of row, Empleado Puesto Departamento Número de empleado Estado Acciones
-» siguiente elemento
-  end of rowgroup
-» siguiente elemento
-  rowgroup
 » siguiente elemento
   row, Carlos Ruiz carlos.ruiz@acme.dev CTO Engineering EMP-002 Activo Ver perfil de Carlos Ruiz
 » siguiente elemento
@@ -1753,7 +1869,7 @@
 » siguiente elemento
   paragraph
 » siguiente elemento
-  Mostrando 21–28 de 28
+  Mostrando 21–30 de 30
 » siguiente elemento
   end of paragraph
 » siguiente elemento

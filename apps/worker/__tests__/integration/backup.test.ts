@@ -625,7 +625,7 @@ describe("full backup and in-place restore (D23)", () => {
       await app.query("SELECT set_config('request.jwt.claims', $1, true)", [
         JSON.stringify({ sub: c.authId, tenant_id: c.tenantId, role: "authenticated" }),
       ]);
-      const { rows } = await app.query<{ recorded: boolean }>("SELECT public.account_password_change_recorded() AS recorded");
+      const { rows } = await app.query<{ recorded: boolean }>("SELECT recorded FROM public.account_password_change_recorded(NULL, NULL)");
       await app.query("COMMIT");
       expect(rows[0]?.recorded).toBe(true);
     } finally {

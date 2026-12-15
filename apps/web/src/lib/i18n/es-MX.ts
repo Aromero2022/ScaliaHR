@@ -216,6 +216,9 @@ export const messages = {
     resetIntro: "Abriste el enlace para restablecer tu contraseña. Al guardarla se cierran tus otras sesiones abiertas y, si tu cuenta estaba bloqueada, se desbloquea.",
     resetSaved: "Tu contraseña se restableció y se cerraron tus otras sesiones.",
     resetSavedSignInAgain: "Tu contraseña se restableció y se cerraron tus sesiones. Inicia sesión de nuevo con la contraseña nueva.",
+    // D68 (PR 6e-1): the required change after a temporary password from HR.
+    temporaryNotice: (when: string) =>
+      `Iniciaste sesión con una contraseña temporal que vence el ${when}. Elige una contraseña nueva para continuar.`,
   },
   dashboard: {
     noProfile: "No se encontró perfil de usuario. Contacta al administrador.",
@@ -1114,6 +1117,58 @@ export const messages = {
       loadError: "No se pudieron cargar las cuentas bloqueadas.",
       unlockError: "No se pudo desbloquear la cuenta.",
     },
+    // D68 (Phase 11 PR 6e-1): the person with admin.reset_user_access (view) but not manage_user_accounts.
+    resetViewOnly: "Puedes ver esta herramienta, pero no crear contraseñas temporales.",
+  },
+  // D68 (Phase 11 PR 6e-1, decision 15): a temporary password for a person with no email of their own.
+  temporaryPassword: {
+    heading: "Contraseña temporal",
+    intro:
+      "Para una persona sin correo propio, que inicia sesión con el número de empleado. La contraseña temporal se muestra una sola vez y vence en 24 horas; con ella, la persona solo puede elegir una contraseña nueva antes de ver cualquier dato.",
+    person: "Persona",
+    create: "Crear contraseña temporal",
+    dialogTitle: (name: string) => `Crear una contraseña temporal para ${name}`,
+    effectsLead: "Al confirmar:",
+    effects: [
+      "La contraseña que tiene ahora deja de funcionar y se cierran todas las sesiones que tenga abiertas.",
+      "La contraseña temporal vence en 24 horas y solo sirve para elegir una nueva.",
+      "Los Owners de tu empresa reciben un aviso por correo, sin la contraseña.",
+    ],
+    confirm: "Crear contraseña temporal",
+    cancel: "Cancelar",
+    resultHeading: (name: string) => `Contraseña temporal de ${name}`,
+    resultPasswordLabel: "Contraseña temporal",
+    showOnce: "Dásela a la persona en privado. No se vuelve a mostrar y no queda guardada: se cierra solo con «Listo».",
+    expires: (when: string) => `Vence el ${when}.`,
+    ownersNotNotified: "No se pudo enviar el aviso a los Owners. Avísales tú de esta contraseña temporal.",
+    done: "Listo",
+    created: (name: string) => `Creamos una contraseña temporal para ${name}.`,
+    errors: {
+      needsMfa: "Verifica tu identidad con MFA para crear una contraseña temporal.",
+      noPermission: "No tienes permiso para crear una contraseña temporal para esta persona.",
+      noSession: "Tu sesión no es válida. Vuelve a iniciar sesión.",
+      invalidInput: "Elige a una persona de la búsqueda.",
+      error: "No se pudo crear la contraseña temporal.",
+      // Auth did not answer: the password may or may not have changed, and nothing is shown.
+      unknown: "No se pudo confirmar la contraseña temporal. Crea otra; la anterior, si llegó a ponerse, no se mostró a nadie.",
+      // Auth changed the password, but its record failed: nothing is shown, and HR makes another one.
+      notRecorded: "La contraseña de la persona cambió, pero no se pudo registrar. Crea otra contraseña temporal.",
+      codes: {
+        "reset.self": "No puedes crear una contraseña temporal para tu propia cuenta. Cambia tu contraseña desde Mi perfil.",
+        "reset.outside_population": "No puedes restablecer el acceso de esta persona: está fuera de las personas que tu rol alcanza.",
+        "reset.person_inactive": "Esta persona no está activa en tu empresa.",
+        "reset.no_account": "Esta persona no tiene una cuenta que inicie sesión con contraseña.",
+        "reset.owner_only": "Solo un Owner puede crear una contraseña temporal para una persona con permisos de administración.",
+        "reset.sensitive_key": "Esta persona tiene permisos sensibles que tú no tienes. Pide a un Owner que lo haga.",
+        "reset.real_email":
+          "Esta persona tiene un correo propio: puede restablecer la contraseña con «¿Olvidaste tu contraseña?» en el inicio de sesión.",
+        "reset.number_sign_in_off":
+          "Tu empresa solo permite iniciar sesión con correo, así que esta persona no podría usar la contraseña temporal. Cámbialo en «Contraseña e inicio de sesión».",
+        "reset.in_progress":
+          "Hay otra contraseña temporal en curso para esta persona. Espera dos minutos y vuelve a intentarlo si no se creó.",
+        "reset.not_set": "No se pudo confirmar la contraseña temporal. Crea otra; la anterior, si llegó a ponerse, no se mostró a nadie.",
+      },
+    },
   },
   modulesPage: {
     breadcrumb: "Ruta",
@@ -1530,8 +1585,19 @@ export const messages = {
       },
       "user-accounts": {
         name: "Cuentas de usuario",
-        description: "Las cuentas bloqueadas por intentos fallidos de inicio de sesión, y su desbloqueo.",
-        synonyms: ["bloqueo", "cuenta bloqueada", "desbloquear", "intentos fallidos", "inicio de sesión", "acceso", "lockout"],
+        description: "Las cuentas bloqueadas por intentos fallidos de inicio de sesión y su desbloqueo, y las contraseñas temporales.",
+        synonyms: [
+          "bloqueo",
+          "cuenta bloqueada",
+          "desbloquear",
+          "intentos fallidos",
+          "inicio de sesión",
+          "acceso",
+          "lockout",
+          "contraseña temporal",
+          "restablecer contraseña",
+          "reset password",
+        ],
       },
       arco: {
         name: "Derechos ARCO",
@@ -1613,6 +1679,7 @@ export const messages = {
       "admin.manage_roles": { edit: "Gestionar roles de permisos" },
       "admin.manage_tenant": { edit: "Administrar los datos de la empresa" },
       "admin.manage_user_accounts": { view: "Ver las cuentas bloqueadas", edit: "Desbloquear cuentas de usuario" },
+      "admin.reset_user_access": { view: "Ver el restablecimiento de acceso", edit: "Restablecer el acceso de otras personas" },
       "admin.manage_workflows": { view: "Ver la configuración de los workflows", edit: "Configurar los workflows y reasignar sus pasos" },
       "admin.view_audit_logs": { view: "Ver la bitácora de auditoría" },
       "admin.view_user_permissions": { view: "Ver permisos de usuario" },

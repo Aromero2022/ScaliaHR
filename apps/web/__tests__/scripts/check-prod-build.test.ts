@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -13,12 +14,14 @@ import {
   initialJsReport,
   isForbiddenRoute,
   parseArgs,
+  serviceRoleInClientBuild,
   testToolsInBuild,
 } from "../../../../scripts/check-prod-build.mjs";
 
 /**
  * D32: CI runs scripts/check-prod-build.mjs on the production build; it fails
- * on any debug or test route and on browser source maps (D29).
+ * on any debug or test route and on browser source maps (D29), and on the
+ * service_role key or its admin client in what the browser downloads (D68, PR 6e-1).
  */
 
 const REPO = path.resolve(__dirname, "../../../..");
@@ -35,6 +38,8 @@ function fakeBuild(
   const dir = mkdtempSync(path.join(tmpdir(), "d32-next-"));
   dirs.push(dir);
   mkdirSync(path.join(dir, "server"), { recursive: true });
+  // Every next build has its client bundle; serviceRoleInClientBuild fails without one.
+  mkdirSync(path.join(dir, "static"), { recursive: true });
   writeFileSync(path.join(dir, "app-path-routes-manifest.json"), JSON.stringify(appRoutes));
   writeFileSync(path.join(dir, "server/pages-manifest.json"), JSON.stringify({ "/_app": "pages/_app.js", ...pages }));
   for (const file of [...files, ...Object.keys(contents)]) {
@@ -120,6 +125,52 @@ describe("check-prod-build (D32)", () => {
     ], { "static/chunks/app.js": "export const axes = 1;" });
     expect(testToolsInBuild(clean)).toEqual([]);
     expect(run(clean).status).toBe(0);
+  });
+
+  it("fails when the service_role key, its variable or the admin client reach what the browser downloads (D68, PR 6e-1)", () => {
+    // Values made up at run time, never literals: a JWT of each role (unsigned) and a secret key's shape.
+    const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    const jwt = (role: string) => `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ role, iss: "supabase-demo" })}.${randomBytes(16).toString("base64url")}`;
+    const secretKey = `sb_secret_${randomBytes(24).toString("base64url")}`;
+    const leaky = fakeBuild({ "/page": "/" }, {}, [], {
+      "static/chunks/app/admin.js": 'process.env.SUPABASE_SERVICE_ROLE_KEY;headers:{"X-Client-Info":"scalia-auth-admin"}',
+      "static/chunks/app/key.js": `const k="${secretKey}";`,
+      "static/chunks/app/token.js": `const t="${jwt("service_role")}";`,
+      "server/app/login.html": `<script>self.k="${jwt("service_role")}"</script>`,
+      "server/app/login.rsc": `0:["${jwt("service_role")}"]`,
+    });
+    expect(serviceRoleInClientBuild(leaky)).toEqual([
+      "static/chunks/app/admin.js: SUPABASE_SERVICE_ROLE_KEY",
+      "static/chunks/app/admin.js: scalia-auth-admin",
+      "static/chunks/app/key.js: a secret key",
+      "static/chunks/app/token.js: a service_role JWT",
+      "server/app/login.html: a service_role JWT",
+      "server/app/login.rsc: a service_role JWT",
+    ]);
+    const result = run(leaky);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("service_role key or admin client in what the browser downloads");
+    // The report names the file and the kind, never the value.
+    expect(result.stderr).not.toContain(secretKey);
+    expect(result.stderr).not.toContain(jwt("service_role").split(".")[1]);
+
+    // supabase-js' own check of the bare prefix, the anon key's JWT and the server's own code are not leaks.
+    const clean = fakeBuild({ "/page": "/" }, {}, [], {
+      "static/chunks/supabase.js": 'tS=e=>e.startsWith("sb_publishable_")||e.startsWith("sb_secret_")',
+      "server/app/login.html": `<script>self.k="${jwt("anon")}"</script>`,
+      "server/app/admin-center/user-accounts/page.js": 'process.env.SUPABASE_SERVICE_ROLE_KEY;"scalia-auth-admin"',
+    });
+    expect(serviceRoleInClientBuild(clean)).toEqual([]);
+    expect(run(clean).status).toBe(0);
+  });
+
+  it("fails when the build has no client bundle to read, instead of passing on nothing (D68, PR 6e-1)", () => {
+    const empty = fakeBuild({ "/page": "/" });
+    rmSync(path.join(empty, "static"), { recursive: true });
+    expect(serviceRoleInClientBuild(empty)).toEqual(["static: missing, so the client bundle could not be read"]);
+    const result = run(empty);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("static: missing");
   });
 
   it("fails when there is no build", () => {

@@ -18,6 +18,9 @@ import { sourceFiles } from "./source-exports";
  *   number into an address.
  * - D68 (PR 6d-2): the lookup behind «Olvidé mi contraseña» lives in that same
  *   module, and only the change of password records a finished reset.
+ * - D68 (PR 6e-1): HR's temporary password is prepared, recorded and abandoned
+ *   only from its own module, and the change screen's notice only from the
+ *   pages' helper.
  */
 
 const files = sourceFiles();
@@ -46,12 +49,15 @@ describe("the paths that touch a password (D68, PR 6b-2)", () => {
       "lib/auth/password-change-page.ts",
       "lib/auth/password-change.ts",
       "lib/auth/sign-in-policy.ts",
+      // D68 (PR 6e-1): HR's temporary password meets the person's tenant's policy.
+      "lib/auth/temporary-password-admin.ts",
     ]);
   });
 
   it("builds the rules of every password set through Auth with password-policy.ts", () => {
     const setters = callers(/\bauth\.(?:admin\.)?(?:updateUser|createUser|updateUserById)\(/);
-    expect(setters).toEqual(["lib/auth/password-change.ts"]);
+    // D68 (PR 6e-1): auth-admin.ts sets HR's temporary password, the one call of the service_role key.
+    expect(setters).toEqual(["lib/auth/auth-admin.ts", "lib/auth/password-change.ts"]);
     for (const rel of setters) {
       const source = files.find((file) => file.rel === rel)!.source;
       expect(source, rel).toMatch(/from\s+["'](?:\.\/password-policy|@\/lib\/auth\/password-policy)["']/);
@@ -80,5 +86,25 @@ describe("the reset of a forgotten password (D68, PR 6d-2)", () => {
   it("never reads the link or prepares a reset from the web", () => {
     expect(callers(/\bpassword_reset_(?:token|prepare|account)\s*\(/)).toEqual([]);
     expect(callers(/\bsend_email_hook\s*\(/)).toEqual([]);
+  });
+});
+
+describe("HR's temporary password (D68, PR 6e-1)", () => {
+  it("is prepared, recorded and abandoned only from its own module", () => {
+    expect(callers(/\btemporary_password_(?:prepare|set|abandon)\b/)).toEqual(["lib/auth/temporary-password-admin.ts"]);
+  });
+
+  it("never calls the database's own checks or the Owners' addresses from the web", () => {
+    expect(callers(/\btemporary_password_(?:check|owner_emails|exempt_keys)\b/)).toEqual([]);
+  });
+
+  it("tells the change screen about it only from the pages' helper", () => {
+    expect(callers(/\baccount_temporary_password_notice\b/)).toEqual(["lib/auth/password-change-page.ts"]);
+  });
+
+  it("generates the password in one module, used only by the reset", () => {
+    expect(callers(/from\s+["'](?:\.\/temporary-password|@\/lib\/auth\/temporary-password)["']/)).toEqual([
+      "lib/auth/temporary-password-admin.ts",
+    ]);
   });
 });

@@ -134,11 +134,13 @@ export const ADMIN_TOOLS: readonly AdminTool[] = [
     action: "view",
     orEdit: true,
   }),
-  // D68 (PR 6d-1): the accounts locked after failed sign-ins. View lists them; edit unlocks them.
+  // D68 (PR 6d-1): the accounts locked after failed sign-ins. View lists them; edit unlocks them. PR 6e-1: HR's reset
+  // lives on the same page under its own key, admin.reset_user_access, which opens the tool on its own.
   tool("user-accounts", "seguridad", "platform", "/admin-center/user-accounts", {
     key: "admin.manage_user_accounts",
     action: "view",
     orEdit: true,
+    alternatives: [{ key: "admin.reset_user_access", action: "view", orEdit: true }],
   }),
   tool("arco", "proteccion-datos", "platform", "/admin-center/arco", { key: "arco.manage", action: "view" }),
   // D66 (PR 5f): admin.manage_config split. View reads the workflow configuration; edit writes it and reassigns a

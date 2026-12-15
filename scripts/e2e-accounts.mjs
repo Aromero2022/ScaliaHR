@@ -1,4 +1,4 @@
-// e2e accounts (D44), LOCAL stack only. Twenty-five accounts linked to employees of
+// e2e accounts (D44), LOCAL stack only. Accounts linked to employees of
 // the demo tenant of supabase/seed.sql, created before the Playwright run and
 // deleted after it (with their sessions and MFA factors), so the run repeats
 // without `supabase db reset`.
@@ -9,7 +9,7 @@
 // unsubscribe link (D59, PR 4) and the browser sessions live only in E2E_PRIVATE_DIR: mode 700, outside the repository and
 // outside the artifacts. Nothing here prints them. `scan` fails if any of them
 // shows up in the artifacts, including inside the HTML report's embedded zip.
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { inflateRawSync } from "node:zlib";
@@ -90,7 +90,17 @@ export const E2E_ACCOUNTS = {
   // this suite and is no other suite's account. The suite's own administrator (E2E_SUITE_ADMINS), with TOTP: the
   // link's session takes the MFA step before the new password, which Auth asks at AAL2 of an account with a factor.
   olvideContrasena: { email: `olvide-contrasena@${E2E_EMAIL_DOMAIN}`, userId: employee(28), appRole: "hr_admin", totp: true, adminGroup: true },
+  // D68 (PR 6e-1): HR's temporary password (admin-temporary-password.spec.ts). Paola Estrada (e29) makes it in
+  // «Cuentas de usuario», the suite's own administrator (E2E_SUITE_ADMINS) with TOTP; Julio Medina (e30) signs in
+  // with it by employee number and sets his own. Both were added to seed.sql for this suite and are no other suite's
+  // accounts. His address is a reserved one (6c, `<random>@accounts.invalid`), made at setup: an account with no
+  // email of its own is the only kind HR's temporary password is for (6e-2 sends a link to the others).
+  adminReseteo: { email: `admin-reseteo@${E2E_EMAIL_DOMAIN}`, userId: employee(29), appRole: "hr_admin", totp: true, adminGroup: true },
+  temporal: { email: null, reservedAddress: true, userId: employee(30), appRole: "employee", totp: false },
 };
+
+/** The domain of 6c's reserved addresses: an account that signs in by employee number only. */
+const RESERVED_ADDRESS_DOMAIN = "accounts.invalid";
 
 /**
  * D66 (PR 5c): the suite each of those administrators belongs to. No other spec signs in with them, and none
@@ -113,6 +123,7 @@ export const E2E_SUITE_ADMINS = {
   "admin-login-policy.spec.ts": "adminAcceso",
   "admin-user-accounts.spec.ts": "adminCuentas",
   "password-reset.spec.ts": "olvideContrasena",
+  "admin-temporary-password.spec.ts": "adminReseteo",
 };
 
 /**
@@ -1020,7 +1031,15 @@ async function cleanup(db) {
     ...(await cleanupOrgData(db)),
     ...(await cleanupObjectConfig(db)),
   };
-  const { rows } = await db.query("SELECT id FROM auth.users WHERE email LIKE $1", [`%@${E2E_EMAIL_DOMAIN}`]);
+  // D68 (PR 6e-1): the accounts of the e2e's domain, and the reserved address of an e2e employee (its own random one).
+  const reserved = Object.values(E2E_ACCOUNTS).filter((a) => a.reservedAddress).map((a) => a.userId);
+  const { rows } = await db.query(
+    `SELECT id FROM auth.users WHERE email LIKE $1
+     UNION
+     SELECT au.id FROM auth.users au JOIN public.users u ON u.auth_uid = au.id
+      WHERE u.tenant_id = $3 AND u.id = ANY($4::uuid[]) AND au.email LIKE $2`,
+    [`%@${E2E_EMAIL_DOMAIN}`, `%@${RESERVED_ADDRESS_DOMAIN}`, DEMO_TENANT, reserved],
+  );
   const ids = rows.map((r) => r.id);
   if (ids.length === 0) return { accounts: 0, factors: 0, ...demo };
   const { rows: factors } = await db.query("SELECT count(*)::int AS n FROM auth.mfa_factors WHERE user_id = ANY($1::uuid[])", [ids]);
@@ -1100,8 +1119,9 @@ async function setup([dbUrl, supabaseUrl, serviceKey, anonKey]) {
     const password = `Pw1-${randomBytes(24).toString("base64url")}`;
     const accounts = {};
     for (const [key, spec] of Object.entries(E2E_ACCOUNTS)) {
+      const email = spec.reservedAddress ? `${randomUUID()}@${RESERVED_ADDRESS_DOMAIN}` : spec.email;
       const user = await auth(supabaseUrl, serviceKey, "/admin/users", {
-        body: { email: spec.email, password, email_confirm: true },
+        body: { email, password, email_confirm: true },
       });
       await db.query("BEGIN");
       try {
@@ -1109,7 +1129,7 @@ async function setup([dbUrl, supabaseUrl, serviceKey, anonKey]) {
           "UPDATE public.users SET auth_uid = $1 WHERE id = $2 AND tenant_id = $3 AND auth_uid IS NULL",
           [user.id, spec.userId, DEMO_TENANT],
         );
-        if (linked.rowCount !== 1) throw new Error(`could not link ${spec.email}`);
+        if (linked.rowCount !== 1) throw new Error(`could not link ${email}`);
         await db.query(
           "INSERT INTO public.user_tenant_memberships (user_id, tenant_id, app_role) VALUES ($1, $2, $3)",
           [user.id, DEMO_TENANT, spec.appRole],
@@ -1124,11 +1144,14 @@ async function setup([dbUrl, supabaseUrl, serviceKey, anonKey]) {
         await db.query("COMMIT");
       } catch (error) {
         await db.query("ROLLBACK");
+        // D68 (PR 6e-1): the cleanup finds a reserved address through its employee's link only, so an account left
+        // unlinked here would outlive every run: it goes now.
+        if (spec.reservedAddress) await db.query("DELETE FROM auth.users WHERE id = $1", [user.id]);
         throw error;
       }
-      accounts[key] = { email: spec.email, userId: spec.userId };
-      if (spec.totp) Object.assign(accounts[key], { totp: await enrollTotp(supabaseUrl, anonKey, spec.email, password) });
-      console.log(`e2e account ready: ${spec.email} (${spec.appRole}${spec.adminGroup ? ", All Administrators" : ""}${spec.totp ? ", TOTP" : ""})`);
+      accounts[key] = { email, userId: spec.userId };
+      if (spec.totp) Object.assign(accounts[key], { totp: await enrollTotp(supabaseUrl, anonKey, email, password) });
+      console.log(`e2e account ready: ${email} (${spec.appRole}${spec.adminGroup ? ", All Administrators" : ""}${spec.totp ? ", TOTP" : ""})`);
     }
     // D46: the skill the employee assesses, with a seed-shaped id.
     await db.query(

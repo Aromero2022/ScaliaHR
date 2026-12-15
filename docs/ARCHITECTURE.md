@@ -4981,6 +4981,19 @@ security PR between PR 5 and PR 6 of Phase 9c, after D46.
 - Managers now read the goals (`pmgm.manage_team_goals`) and the non-private
   feedback (`pmgm.view_team_feedback`) of their direct reports, which their
   role already granted and the policies did not allow.
+- D68 (PR 6e-1, user's decision of 2026-12-15), the cost of HR's reset of a
+  manager: HR may set a temporary password for a person whose sensitive
+  keys HR lacks only for five keys, `pmgm.view_team_feedback`,
+  `ec.view_team_profiles`, `pmgm.manage_team_goals`,
+  `sdm.nominate_successors` and `tih.manager_assessment`, which the seed's
+  Manager role holds and Owner and HR Administrator do not. Whoever takes
+  over a manager's account that way reads and acts as that manager over
+  their reports: the non-private feedback, the team's profiles and goals,
+  the successor nominations and the manager's assessment. HR still never
+  reads PRIVATE feedback through its own keys. The traces are
+  `USER_PASSWORD_RESET`, `PASSWORD_CHANGED_AFTER_RESET` and the Owners'
+  emails; any other sensitive key of the person still refuses the reset
+  (`reset.sensitive_key`).
 - `syncLmsUsers()` and `getEmployeeCompletions()` read `lms_user_map` with the
   session's client. Nothing in the app calls them yet; when something does,
   the caller needs `admin.manage_roles` (or the worker, D17).
@@ -18128,6 +18141,293 @@ phase):
   the membership, which the rule reads), and Auth refuses a banned
   account's link anyway. If a later phase bans in Auth, the rule reads it
   too.
+
+### Implementation (Phase 11 PR 6e-1, 2026-12-15)
+
+Item 7d, decisions 14 and 15, with the user's decisions of 2026-12-15:
+HR sets a temporary password for an account without a real address (a
+reserved `<uuid>@accounts.invalid`, item 6), in «Cuentas de usuario».
+Like Reset User Passwords in SuccessFactors.
+
+**The user's decisions of 2026-12-15.**
+
+- **The split.** 6e does not fit in one reviewable PR, so it is three,
+  not renumbered: 6e-1 (this one, the temporary password without email), 6e-2
+  (the one-time link to a real address, through 6d-2's worker and hook
+  with a rule of its own for HR) and 6e-3 (the MFA reset, through
+  SECURITY DEFINER functions, without `service_role`). The ROADMAP records
+  it.
+- **Accounts with a real address.** Decision 15 stands: HR never sees
+  their credential. They get 6e-2's link, and 6e-1 refuses them
+  (`reset.real_email`).
+- **How the password is set.** Auth's admin API, one call. Auth applies
+  its own floor and ends the person's sessions itself.
+- **Managers.** The exemption of decision 15 grows from
+  `pmgm.view_team_feedback` to five keys, with `ec.view_team_profiles`,
+  `pmgm.manage_team_goals`, `sdm.nominate_successors` and
+  `tih.manager_assessment`: the seed's Manager role holds all five and
+  Owner and HR Administrator none, so without them HR could reset no
+  manager. The cost is in D47.
+- **A tenant that signs in by email only.** Refused with a message
+  (`reset.number_sign_in_off`): the person could not use the password.
+- **«Funciona una vez».** Pending: the user skipped the question, and a
+  skip is not a yes. Until they answer, this PR changes nothing in the
+  hook: the temporary password works for several sign-ins within its
+  24 h, and each one reaches only the required change. The other reading,
+  a single sign-in, is a new rule in the hook (a later PR).
+
+**The amendment: two transactions, not one.** The architect's review found
+that one transaction deadlocks: Auth's own UPDATE of `auth.users` fires
+`record_password_change` (20261223000200), which waits on the person's row
+of `account_security_states` while our transaction holds it and waits on
+Auth. So the reset is:
+
+```
+HR     «Crear contraseña temporal» ─> setTemporaryPasswordAction
+web    limitWrite, zod .strict(), AAL2 from the claims, can(edit)
+db  1  temporary_password_prepare: the checks, a pending mark (when, by whom); commit
+web    the password, from the tenant's policy
+Auth   admin PUT /admin/users/<id> {password}: Auth's floor, its trigger
+       stamps password_changed_at, every session of the person ends
+db  2  temporary_password_set: the checks again, proof that Auth changed
+       the password after this actor's mark (same actor, within 2 min);
+       USER_PASSWORD_RESET, the required change (reason 'reset', 24 h),
+       the unlock; commit
+       or temporary_password_abandon(refused | unknown | not_recorded)
+worker one notice to each Owner, after the commit
+HR     the password once, in the answer; «Listo» ─> a toast (D70)
+```
+
+**The migrations.**
+
+1. `20261229000100_d68_reset_user_access_key.sql`: the key
+   `admin.reset_user_access` (view and edit), category admin, module
+   platform, `requires_admin_center` and `sensitive`. It amends decision 2,
+   which left 6e in `admin.manage_user_accounts`. Every live Owner and HR
+   Administrator role gets it (edit), as `create-tenant.ts` and the seed
+   do for new tenants. Its tool is «Cuentas de usuario» (6d-1), which it
+   now opens too. The migration proves the rows and safeguard 4.
+2. `20261229000200_d68_temporary_password.sql`:
+   - `account_security_states` gains `temporary_password_pending_at` and
+     `_pending_by` (with a CHECK that both are set or neither) and
+     `temporary_password_audit_id`, the reset's entry. No grant to an app
+     role, as the table's other columns.
+   - `temporary_password_exempt_keys()`, `temporary_password_check(user)`
+     and `temporary_password_owner_emails(tenant)`, internal (no role may
+     execute them).
+   - `temporary_password_prepare`, `_set` and `_abandon`, and the
+     redefined `account_password_change_recorded(inet, text)` and the new
+     `account_temporary_password_notice()`: SECURITY DEFINER, empty
+     `search_path`, EXECUTE for `prisma_app` alone.
+   - The checks take the tenant's RBP lock (6301, shared) and lock the
+     person's `users` row, so a change of roles in between cannot slip
+     through. A refusal is P0001 with a code the action translates:
+     `reset.self`, `reset.outside_population`, `reset.person_inactive`,
+     `reset.no_account`, `reset.owner_only`, `reset.sensitive_key`,
+     `reset.real_email`, `reset.number_sign_in_off`, `reset.not_set`. The
+     missing key, the key at view, AAL1, another tenant's person and an
+     unknown id are all 42501, one answer, so another tenant reads as a
+     missing key.
+   - Who: an active person of the actor's tenant, never the actor, inside
+     a population of the actor's grant (edit). An account with an
+     administrator-category permission only by an Owner (safeguard 3's
+     three keys). Any other account only by an actor who holds each of the
+     person's sensitive permissions for at least the same population
+     (D63's G2), except the five exempt keys.
+   - `account_password_change_recorded` returns a row now
+     (`recorded`, `reset_entry`, `person_name`, `employee_id`,
+     `owner_emails`): after HR's reason 'reset' it also writes
+     `PASSWORD_CHANGED_AFTER_RESET` with the reset's entry, through
+     `write_audit_log()`, so the claims must carry the account's own
+     tenant, as `inAccountScope()` sets them; under another tenant's
+     claims it refuses (42501) and nothing changes. The caller keeps
+     writing `PASSWORD_CHANGED`. The web, the worker's backup test and the
+     contract tests call it with the new signature.
+   - The hook is unchanged: its rule 2 already refuses an expired
+     temporary password (403), and a pending change withholds the tenant
+     (`''`) and sets `password_change_required`.
+
+**The admin module** (`lib/auth/auth-admin.ts`, adjustment a). The only
+module that reads `SUPABASE_SERVICE_ROLE_KEY`, at call time, never at
+import. `import "server-only"`; one export, `setAuthUserPassword`, and one
+call, `auth.admin.updateUserById(authUid, { password })`, with
+`X-Client-Info: scalia-auth-admin`. Its answer is `set`, `refused`,
+`unknown` or `not_configured`; the key, the password and Auth's error text
+are never logged or returned. The `auth_uid` comes from the first
+transaction, never from a form. Local and CI: `scripts/local-up.sh`
+exports the key from `supabase status`, and `docker-compose.yml` passes it
+to the web only, with the `:-` form, so a stack without it starts and the
+reset answers `auth_not_configured`.
+
+**The three tests of adjustment a:**
+
+- `import "server-only"` at the top of the module (and of the generator
+  and of `temporary-password-admin.ts`).
+- `__tests__/static/auth-admin.test.ts` (12): the module is the only file
+  that names the key's variable; the 6e-1 Server Action is its only
+  importer, reached only after the token, zod, AAL2 and `can()` at edit,
+  from a file that exports only that action; it exports one function,
+  calls the admin API once and logs nothing secret; the generator uses
+  `node:crypto`, and no client component imports the reset's modules.
+- `scripts/check-prod-build.mjs`, after `next build` in CI: no file the
+  browser downloads (`.next/static/**`, and the prerendered `html`, `rsc`
+  and `body` of `server/app` and `server/pages`) names the key's variable
+  or the module's client header, holds a `sb_secret_` value, or holds a
+  JWT whose `role` is `service_role`. supabase-js carries the bare prefix
+  `sb_secret_` in its own client code, so the scan matches a value after
+  it, not the prefix. Its test builds the leaky fixtures from values made
+  at run time and checks that the error names the files, never the
+  values.
+
+**The generator** (`lib/auth/temporary-password.ts`, server-only):
+`randomInt` from `node:crypto`, at least 16 characters and more if the
+policy asks, within Auth's 72 bytes; without the characters that look
+alike, and with symbols from every Spanish keyboard only when the policy
+requires one. It throws if a change to the policy's rules made it fail.
+
+**The action and the screen.**
+
+- `admin-center/user-accounts/reset/actions.ts`,
+  `setTemporaryPasswordAction`: `limitWrite()`, zod `.strict()`
+  (`{ personId: z.guid() }`), the tenant and AAL2 from the claims,
+  `can()` with the key (edit), then `setTemporaryPassword()`
+  (`lib/auth/temporary-password-admin.ts`), whose errors are `safeError()`
+  with the request id. A refusal names its reason; a failure after Auth
+  answered says whether the password may have changed («Crea otra»).
+- «Cuentas de usuario» shows the region «Contraseña temporal» with the
+  key (view reads, edit acts): the person search, the confirmation dialog
+  that says what happens (the old password stops and the sessions end;
+  the temporary one lasts 24 h and only serves to choose a new one; the
+  Owners get an email without it) and the
+  dialog that shows the password once, focused, with «Listo». After
+  «Listo» the toast says it was done (D70); the page holds no password.
+- The person signs in with their number and the password and lands on
+  the required change, with a notice that HR set it and when it expires
+  (`account_temporary_password_notice()`); nothing else opens until the
+  change.
+- The Owners get an email for the reset and another for the first change
+  after it (`account_password_reset_notice`, two events), with who, whom
+  (name and employee number) and when, and no password and no link,
+  through `email_enqueuer` after each commit. A failed enqueue is
+  reported with the request id; the reset stands.
+
+**Tests**, against the local database and Auth:
+
+- `temporary-password-contract.test.ts` (17): who may (key, view, AAL1,
+  no tenant, suspended, another tenant, the actor, the population, an
+  inactive person, an account without a password, the Owner rule, the
+  sensitive keys and the five exemptions, the real address and the
+  email-only tenant); `_set` only after Auth changed the password and
+  after this actor's recent mark; a key lost between the two steps;
+  `_abandon`'s outcomes; the change after the reset and the notice; who
+  may execute what.
+- `temporary-password-actions.test.ts` (7), the Server Action with the
+  real Auth: the password meets a policy of 20 with a symbol; the old
+  password and the earlier refresh token are refused and the person has no
+  session left; the first sign-in reaches only the required change (no
+  tenant in the claims); after the change the tenant is back, the
+  temporary password is refused and the new one works; the audit chain;
+  the Owners' two notices; no table of `public`, `auth` or `pgboss`, no
+  log line and no report holds either password. An expired temporary
+  password is refused (403). Every refusal changes nothing. Auth's refusal,
+  no key, an unknown answer, a late success and a stale mark each end as
+  designed.
+- `password-change-contract.test.ts`: the reason 'reset' under another
+  tenant's claims is refused and leaves the pending change.
+- The catalog (56 pairs) and safeguard 4 (29 hub pairs) count the key.
+- e2e `admin-temporary-password.spec.ts` with axe in both themes, with its
+  own account `adminReseteo` in `E2E_SUITE_ADMINS` and the person
+  `temporal` (EMP-030, a reserved address made at run time): HR creates
+  it, reads it once, the person signs in with the number, is held at the
+  change, changes it, and the Owners' two emails arrive in Mailpit.
+
+**What it does not cover** (observations, with their phase):
+
+- **«Funciona una vez»** is pending the user's answer (above).
+- **Auth's own security notifications.** Auth v2.199 can email «your
+  password changed»; this instance sends nothing through Auth (6d-2's
+  hook refuses every other type with 422), so the person's notice is the
+  change screen's, and the Owners' is ours. Phase 23 reviews it with
+  Resend.
+- **An access token already issued** works until it expires (900 s or
+  less, D34), as decision 14 accepted; the refresh tokens end at once.
+- **6e-2 and 6e-3** follow, each with its own PR, after the user's
+  «aprobado» of this one.
+
+**Corrections after the stage 3 review (2026-12-15).** The text above
+stands; where it says less than what was built, this says what holds.
+
+- **No key on the server.** «the reset answers `auth_not_configured`»: that
+  is the log event. Auth is not called, the attempt is audited as
+  `refused`, no password changes, and HR reads the generic error with the
+  request id.
+- **`temporary_password_abandon()`** writes the outcome only while this
+  actor's own mark is under two minutes old; otherwise it writes nothing,
+  answers false, and the web reports `temporary_password.abandon_unrecorded`.
+  The record (`temporary_password_set`) is called once, never retried: a
+  first call that committed and lost its answer would make a retry fail
+  and tell HR that a reset in force was not recorded.
+- **One attempt at a time** (`reset.in_progress`). While a mark under two
+  minutes old exists, another prepare for the same person, by anyone,
+  this actor's own other tab included, is refused and never overwrites
+  it, so each attempt keeps its own proof and its own audit entry. HR
+  reads «Hay otra contraseña temporal en curso para esta persona…».
+- **Lock order.** `temporary_password_set()` takes the person's rows of
+  `account_login_failures` before `account_security_states`, the order of
+  `record_login_failure()` and `unlock_account()`, so a failed sign-in
+  during HR's step waits instead of deadlocking. It locks the person's
+  address rows in `ip_hash` order and counts the locked ones under that
+  lock, so the audit's `unlocked` is what it cleared. The check locks the
+  person's `users` row `FOR NO KEY UPDATE`, which leaves the `KEY SHARE`
+  of a foreign key's check free. A test with two connections holds the
+  address's row, starts the record, and then takes the state row with
+  `NOWAIT`; with the earlier order (state row first) it fails.
+- **The dialog that shows the password** closes only with «Listo»: no X,
+  Esc does nothing, and if the browser closes it anyway (a second Esc the
+  page cannot hold back) it opens again (`Dialog`'s `dismissible={false}`).
+  The password is shown in groups of four, and is the description of the
+  focused group, so a screen reader reads it on opening. A network failure
+  of the action reads as the unknown outcome («no sabemos si…»), never as
+  a refusal; only a refused input marks the search field invalid.
+- **The Owners' notice** never throws after a commit: any failure,
+  `requestContext()` included, is reported and answers false, so the
+  reset or the person's change stands as recorded.
+- **The build check** fails when the build has no `.next/static`, instead
+  of passing on nothing read; its test also holds a `service_role` JWT in
+  `static/chunks`. The importer test resolves relative paths too
+  (`../auth/auth-admin`), with a positive control.
+- **Tests added:** `reset.in_progress` in the contract and through the
+  action; the tenant's Owner as the person (`reset.owner_only`); the five
+  exempt keys pinned; claims that name another tenant (42501); the lock
+  order; each failure path asserts the password is in no report (its error
+  and fields included), log line, audit entry or table; a positive control
+  of the table search; the temporary session's token reads no `users` row
+  through the Data API, and the person's own token after the change does.
+
+**More observations** (not built here, with their phase):
+
+- **A «Copiar» button** for the password needs an amendment of decision 15
+  (shown once, never stored): the clipboard outlives the dialog. Next PR
+  of 6e, if the user wants it.
+- **A throttle per person** (many resets of one account by one HR): the
+  write limiter is per tenant and `reset.in_progress` keeps attempts
+  apart; Phase 23 (abuse limits).
+- **`rbp_holds_admin_permission()`** does not read the role's or the
+  grant's `deleted_at` in every join; the RBP phase reviews it.
+- **`account_password_reset_completed()`** (6d-2) leaves
+  `temporary_password_audit_id` as it was; 6e-2 clears it when its link
+  is used.
+- **The real AAL2 path** of the action (a token at AAL1 that steps up) is
+  proven by the e2e, not by the integration tests, which set the claims.
+- **`lock_notified_at`** and 6d-2's `recovery_*` are not cleared by the
+  temporary password, as `unlock_account()` does not clear them; a
+  reserved address never gets 6d-2's link.
+- **Two address rows of one person** can still cross between a failed
+  sign-in (which first deletes the person's idle rows, then writes its
+  own) and `unlock_account()`, `account_password_reset_completed()` or
+  this record; Postgres aborts one with 40P01. It needs an idle row with a
+  lock step and another address at once. Taking the rows in `ip_hash`
+  order in `record_login_failure()` too closes it; PR 12.
 
 ## D69 — Every Post-MFA Destination (`next`) Is a Canonical Path of the Same Origin, Checked in One Function
 

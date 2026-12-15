@@ -83,6 +83,35 @@ export function AccountLocked({ job, locale, branding }: Props<"account_locked">
   );
 }
 
+export function accountPasswordResetNoticeSubject(job: Job<"account_password_reset_notice">, locale: Locale, branding: ResolvedBranding): string {
+  const { m, t } = messagesFor(locale);
+  const n = m.account_password_reset_notice;
+  return t(job.data.event === "temporary_password_set" ? n.subjectSet : n.subjectChanged, { tenant: branding.tenantName });
+}
+
+export function AccountPasswordResetNotice({ job, locale, branding }: Props<"account_password_reset_notice">) {
+  const { m, t } = messagesFor(locale);
+  const n = m.account_password_reset_notice;
+  const { data } = job;
+  const values = { tenant: branding.tenantName, person: data.personName, number: data.employeeId ?? "", actor: data.actorName ?? "" };
+  const set = data.event === "temporary_password_set";
+  const body = set
+    ? t(data.employeeId ? n.bodySetNumber : n.bodySet, values)
+    : t(data.employeeId ? n.bodyChangedNumber : n.bodyChanged, values);
+  return (
+    <Layout
+      locale={locale}
+      branding={branding}
+      preview={accountPasswordResetNoticeSubject(job, locale, branding)}
+      heading={set ? n.headingSet : n.headingChanged}
+    >
+      <Text style={paragraph}>{body}</Text>
+      {set && <Text style={paragraph}>{n.detailSet}</Text>}
+      <Text style={paragraph}>{t(n.why, values)}</Text>
+    </Layout>
+  );
+}
+
 export function Notification({ job, locale, branding }: Props<"notification">) {
   const { m } = messagesFor(locale);
   const { data } = job;

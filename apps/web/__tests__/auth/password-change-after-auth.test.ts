@@ -19,6 +19,7 @@ const auth = {
 const recorded = vi.fn();
 const completed = vi.fn();
 const reportError = vi.fn();
+const notifyOwners = vi.fn();
 
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => ({ auth })) }));
 vi.mock("@/lib/auth/login-policy", () => ({ sessionPasswordPolicy: vi.fn(async () => null) }));
@@ -34,6 +35,7 @@ vi.mock("@/lib/auth/session-tenant", () => ({
     }),
   ),
 }));
+vi.mock("@/lib/auth/temporary-password-admin", () => ({ notifyOwnersOfReset: (...args: unknown[]) => notifyOwners(...args) }));
 vi.mock("@/lib/rbp/session-write", () => ({ auditContext: vi.fn(async () => ({ ip: null, userAgent: null })) }));
 vi.mock("@/lib/log/request-context", () => ({ requestContext: vi.fn(async () => ({ requestId: "req-1" })) }));
 vi.mock("@/lib/log/report", () => ({ reportError: (...args: unknown[]) => reportError(...args) }));
@@ -47,13 +49,18 @@ const t = messages.passwordChange;
 const claims = { userId: "auth-1", tenantId: "t1", aal: "aal2", mfaStep: false, passwordChange: false } as SessionClaims;
 const input = { currentPassword: "Actual-12", newPassword: "Nueva-123", confirmPassword: "Nueva-123" };
 const events = () => reportError.mock.calls.map(([event]) => event);
+/** account_password_change_recorded()'s row: the reset's fields are null unless HR's temporary password came first. */
+const row = (recordedValue: boolean, reset: Partial<{ reset_entry: string; person_name: string; employee_id: string; owner_emails: string[] }> = {}) => [
+  { recorded: recordedValue, reset_entry: null, person_name: null, employee_id: null, owner_emails: null, ...reset },
+];
 
 beforeEach(() => {
   vi.clearAllMocks();
   auth.updateUser.mockResolvedValue({ error: null });
   auth.signOut.mockResolvedValue({ error: null });
   auth.refreshSession.mockResolvedValue({ error: null });
-  recorded.mockResolvedValue([{ recorded: true }]);
+  recorded.mockResolvedValue(row(true));
+  notifyOwners.mockResolvedValue(true);
   completed.mockResolvedValue([{ completed: true }]);
 });
 
@@ -65,7 +72,7 @@ describe("changeOwnPassword, after Auth took the new password", () => {
   });
 
   it("says the change was not recorded when the contract answers false, and keeps the session", async () => {
-    recorded.mockResolvedValue([{ recorded: false }]);
+    recorded.mockResolvedValue(row(false));
     await expect(changeOwnPassword(claims, input)).resolves.toEqual({ ok: false, error: `${t.notRecorded} (req-1)` });
     expect(auth.signOut).not.toHaveBeenCalledWith({ scope: "local" });
   });
@@ -89,6 +96,37 @@ describe("changeOwnPassword, after Auth took the new password", () => {
     await expect(changeOwnPassword(claims, input)).resolves.toEqual({ ok: true, signInAgain: false });
     expect(events()).toEqual(["auth.password_change_sign_out_others"]);
     expect(recorded).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells no Owner about an ordinary change (D68, PR 6e-1)", async () => {
+    await expect(changeOwnPassword(claims, input)).resolves.toEqual({ ok: true, signInAgain: false });
+    expect(notifyOwners).not.toHaveBeenCalled();
+  });
+
+  it("tells the Owners after the change that follows HR's temporary password, with no actor (D68, PR 6e-1)", async () => {
+    const entry = crypto.randomUUID();
+    recorded.mockResolvedValue(row(true, { reset_entry: entry, person_name: "Julio Medina", employee_id: "0030", owner_emails: ["owner@example.test"] }));
+    await expect(changeOwnPassword(claims, input)).resolves.toEqual({ ok: true, signInAgain: false });
+    expect(notifyOwners).toHaveBeenCalledTimes(1);
+    expect(notifyOwners).toHaveBeenCalledWith("t1", ["owner@example.test"], {
+      event: "changed_after_reset",
+      personName: "Julio Medina",
+      employeeId: "0030",
+      actorName: null,
+    });
+  });
+
+  it("keeps the change when the Owners' notice is not sent: the answer is still success (D68, PR 6e-1)", async () => {
+    recorded.mockResolvedValue(row(true, { reset_entry: crypto.randomUUID(), person_name: "Julio Medina", owner_emails: [] }));
+    notifyOwners.mockResolvedValue(false);
+    await expect(changeOwnPassword(claims, input)).resolves.toEqual({ ok: true, signInAgain: false });
+    expect(notifyOwners).toHaveBeenCalledWith("t1", [], expect.objectContaining({ event: "changed_after_reset" }));
+  });
+
+  it("says the change was not recorded when the database answers a row of another shape", async () => {
+    recorded.mockResolvedValue([{ recorded: true }]);
+    await expect(changeOwnPassword(claims, input)).resolves.toEqual({ ok: false, error: `${t.notRecorded} (req-1)` });
+    expect(notifyOwners).not.toHaveBeenCalled();
   });
 });
 

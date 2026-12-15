@@ -84,6 +84,10 @@ SUPABASE_NETWORK="$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Net
 [ -n "$SUPABASE_NETWORK" ] || die "Could not find the Supabase Docker network of ${DB_CONTAINER}."
 export SUPABASE_NETWORK
 export NEXT_PUBLIC_SUPABASE_ANON_KEY="$ANON_KEY"
+# D68 (PR 6e-1): the web's Auth admin key, at run time only (docker-compose.yml).
+SUPABASE_SERVICE_ROLE_KEY="$(status_value SERVICE_ROLE_KEY)"
+[ -n "$SUPABASE_SERVICE_ROLE_KEY" ] || die "supabase status gave no SERVICE_ROLE_KEY."
+export SUPABASE_SERVICE_ROLE_KEY
 
 MAILPIT_PORT="$(printf '%s' "$MAILPIT_URL" | sed -E 's#^.*:([0-9]+)/?$#\1#')"
 MAILPIT_HOST="$(docker ps --filter "publish=${MAILPIT_PORT}" --format '{{.Names}}' | head -1)"
