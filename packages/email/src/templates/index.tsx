@@ -63,6 +63,26 @@ export function PasswordReset({ job, locale, branding }: Props<"password_reset">
   );
 }
 
+export function accountLockedSubject(locale: Locale, branding: ResolvedBranding): string {
+  const { m, t } = messagesFor(locale);
+  return t(m.account_locked.subject, { tenant: branding.tenantName });
+}
+
+export function AccountLocked({ job, locale, branding }: Props<"account_locked">) {
+  const { m, t } = messagesFor(locale);
+  return (
+    <Layout locale={locale} branding={branding} preview={accountLockedSubject(locale, branding)} heading={m.account_locked.heading}>
+      <Text style={paragraph}>{t(m.account_locked.body, { tenant: branding.tenantName })}</Text>
+      <Text style={paragraph}>
+        {job.data.lockedForMinutes === 1
+          ? m.account_locked.durationOne
+          : t(m.account_locked.duration, { minutes: job.data.lockedForMinutes })}
+      </Text>
+      <Text style={paragraph}>{m.account_locked.notYou}</Text>
+    </Layout>
+  );
+}
+
 export function Notification({ job, locale, branding }: Props<"notification">) {
   const { m } = messagesFor(locale);
   const { data } = job;

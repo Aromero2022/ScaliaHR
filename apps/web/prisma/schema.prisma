@@ -30,6 +30,7 @@ model Tenant {
   is_tih_active              Boolean                      @default(false)
   is_pos_mgmt_active         Boolean                      @default(false)
   suspended_at               DateTime?                    @db.Timestamptz(6)
+  account_login_failures     account_login_failures[]
   account_security_states    account_security_states[]
   admin_tool_favorites       admin_tool_favorites[]
   arco_requests              arco_requests[]
@@ -106,6 +107,7 @@ model User {
   created_at                                                                                    DateTime                     @default(now()) @db.Timestamptz(6)
   updated_at                                                                                    DateTime                     @default(now()) @updatedAt @db.Timestamptz(6)
   position_id                                                                                   String?                      @db.Uuid
+  account_login_failures                                                                        account_login_failures[]
   account_security_states                                                                       account_security_states?
   admin_tool_favorites                                                                          admin_tool_favorites[]
   arco_requests_arco_requests_tenant_id_requester_idTousers                                     arco_requests[]              @relation("arco_requests_tenant_id_requester_idTousers")
@@ -2408,6 +2410,10 @@ model account_security_states {
   hr_recovery_pending_until     DateTime? @db.Timestamptz(6)
   reset_link_sent_at            DateTime? @db.Timestamptz(6)
   updated_at                    DateTime  @default(now()) @db.Timestamptz(6)
+  login_failures                Int       @default(0) @db.SmallInt
+  login_failures_since          DateTime? @db.Timestamptz(6)
+  locked_until                  DateTime? @db.Timestamptz(6)
+  lock_notified_at              DateTime? @db.Timestamptz(6)
   tenants                       Tenant    @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   users                         User      @relation(fields: [tenant_id, user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "account_security_states_user_fkey")
 
@@ -2434,6 +2440,25 @@ model tenant_login_policies {
   users                      User?     @relation(fields: [tenant_id, updated_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "tenant_login_policies_updated_by_fkey")
 
   @@unique([tenant_id, updated_by], map: "tenant_login_policies_tenant_updated_by_key")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model account_login_failures {
+  user_id           String    @db.Uuid
+  tenant_id         String    @db.Uuid
+  ip_hash           String
+  failures          Int       @default(0) @db.SmallInt
+  window_started_at DateTime? @db.Timestamptz(6)
+  lock_step         Int       @default(0) @db.SmallInt
+  locked_until      DateTime? @db.Timestamptz(6)
+  last_failure_at   DateTime  @default(now()) @db.Timestamptz(6)
+  tenants           Tenant    @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users             User      @relation(fields: [tenant_id, user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "account_login_failures_user_fkey")
+
+  @@id([user_id, ip_hash])
+  @@index([tenant_id, user_id], map: "account_login_failures_tenant_user")
   @@schema("public")
 }
 

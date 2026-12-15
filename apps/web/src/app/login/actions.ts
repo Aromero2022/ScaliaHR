@@ -9,18 +9,59 @@ import { clientIp, consumeRateLimit, limitWrite, rateLimitMessage } from "@/lib/
 import { signInErrorMessage } from "@/lib/auth/messages";
 import { auditSessionEvent } from "@/lib/auth/session-tenant";
 import { FAILED_SIGN_IN_FLOOR_MS, loginBucket, SignInCredentials, signInTarget } from "@/lib/auth/sign-in-identifier";
+import {
+  lockedCredentials,
+  lockoutIpHash,
+  loginLocked,
+  recordLoginFailure,
+  recordLoginSuccess,
+  type LockNotice,
+} from "@/lib/auth/sign-in-lockout";
 import { checkSignInPassword } from "@/lib/auth/sign-in-policy";
+import { enqueueEmail } from "@/lib/email";
 import { safeError } from "@/lib/errors/safe-error";
-import { log } from "@/lib/log/logger";
+import { log, type LogContext } from "@/lib/log/logger";
+import { reportError } from "@/lib/log/report";
 import { requestContext } from "@/lib/log/request-context";
 
 const CompanyCode = z.string().trim().toLowerCase().pipe(z.union([z.literal(""), TenantSlug]));
 
+/** Resolves when FAILED_SIGN_IN_FLOOR_MS have passed since `startedAt`. */
+function floor(startedAt: number): Promise<void> {
+  const wait = startedAt + FAILED_SIGN_IN_FLOOR_MS - performance.now();
+  return wait > 0 ? new Promise((resolve) => setTimeout(resolve, wait)) : Promise.resolve();
+}
+
 /** D68 (PR 6c): a failed attempt answers no sooner than FAILED_SIGN_IN_FLOOR_MS after its lookup began. */
 async function failedAfter<T>(startedAt: number, result: T): Promise<T> {
-  const wait = startedAt + FAILED_SIGN_IN_FLOOR_MS - performance.now();
-  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+  await floor(startedAt);
   return result;
+}
+
+/**
+ * D68 (PR 6d-1): counts a refused attempt toward the lockout and, when it
+ * starts a lock, warns the person by email (the login page never says it).
+ * Neither changes the answer: only an existing account reaches the writes, so
+ * an error here is reported in the server's log, never shown. It rejects only
+ * if the reporter itself throws (signIn then keeps its answer).
+ */
+async function countFailure(email: string, ipHash: string, context: LogContext): Promise<void> {
+  let notice: LockNotice | null;
+  try {
+    notice = await recordLoginFailure(email, ipHash);
+  } catch (error) {
+    // Fails open for the count alone: the attempt is still refused, and this line is what says so.
+    reportError("auth.lockout_record_failed", error, context);
+    return;
+  }
+  if (!notice) return;
+  try {
+    // The worker renders it in the tenant's locale; the address is the account's, never what was typed.
+    await enqueueEmail({ template: "account_locked", tenantId: notice.tenantId, to: email, data: { lockedForMinutes: notice.minutes } });
+  } catch (error) {
+    // lock_notified_at is already set: the person gets no other warning for 24 h (an observation of D68).
+    reportError("auth.lockout_notice_failed", error, context, { tenantId: notice.tenantId });
+  }
 }
 
 /**
@@ -65,6 +106,16 @@ export async function rememberCompanyCode(input: unknown): Promise<{ error?: str
  * refuses with safeError. Past the limiters, none of them answers sooner
  * than FAILED_SIGN_IN_FLOOR_MS; a malformed identifier and a limiter's
  * refusal answer at once, and neither depends on whether the account exists.
+ *
+ * D68 (PR 6d-1, item 7a): the lockout runs after the limiters, which it does
+ * not replace (D28): a limiter's refusal is never counted. An attempt that
+ * meets a lock still makes its one call to Auth, with a random password, and
+ * gets the same text in the same time as a wrong password; the person learns
+ * of the lock by email. A refusal of the credentials (Auth's 400) is counted,
+ * unless the tenant's policy refuses the email typed, and the answer never
+ * waits for the count past the floor; a sign-in resets the counts of its IP
+ * and account. When whether a lock applies is unknown the attempt is refused;
+ * a count or a reset that fails leaves the answer as it is, in the server's log.
  */
 export async function signIn(input: unknown): Promise<{ error?: string; passwordChange?: true }> {
   const tenant = requestedTenant((await headers()).get("host"), (await cookies()).get(COMPANY_CODE_COOKIE)?.value);
@@ -73,8 +124,9 @@ export async function signIn(input: unknown): Promise<{ error?: string; password
   if (!parsed.success) return { error: failed };
   const { identifier, password } = parsed.data;
 
+  const ip = await clientIp();
   for (const [action, parts] of [
-    ["login_ip", [await clientIp()]],
+    ["login_ip", [ip]],
     ["login", loginBucket(identifier, tenant)],
   ] as const) {
     const result = await consumeRateLimit(action, parts);
@@ -82,6 +134,7 @@ export async function signIn(input: unknown): Promise<{ error?: string; password
   }
 
   const startedAt = performance.now();
+  const ipHash = lockoutIpHash(ip);
   let target: Awaited<ReturnType<typeof signInTarget>>;
   try {
     target = await signInTarget(identifier, password, tenant);
@@ -89,27 +142,54 @@ export async function signIn(input: unknown): Promise<{ error?: string; password
     // The lookup could not answer: refused, as the limiter refuses when it cannot answer.
     return failedAfter(startedAt, { error: await safeError("auth.login_lookup_failed", error, signInErrorMessage(null)) });
   }
+  let locked: boolean;
+  try {
+    locked = await loginLocked(target.email, ipHash);
+  } catch (error) {
+    // Whether a lock applies is unknown: refused the same way, under its own event.
+    return failedAfter(startedAt, { error: await safeError("auth.lockout_check_failed", error, signInErrorMessage(null)) });
+  }
 
   const { lookup, ...credentials } = target;
   let authError: AuthError | null;
   try {
     const supabase = await createClient();
-    authError = (await supabase.auth.signInWithPassword(credentials)).error;
+    authError = (await supabase.auth.signInWithPassword(locked ? lockedCredentials(credentials.email) : credentials)).error;
   } catch (error) {
     // Auth threw instead of answering (its network, say): refused, through the floor like any other failure.
     return failedAfter(startedAt, { error: await safeError("auth.login_call_failed", error, signInErrorMessage(null)) });
   }
   if (authError) {
+    const context = await requestContext();
     // The kind of identifier and what its lookup found, never its value nor the address it was looked up to.
     // A 400 is the expected failure (a wrong address or password); any other status (Auth's own limiter, Auth
     // failing) is worth a warning.
     log(
       authError.status === 400 ? "info" : "warn",
       "auth.login_failed",
-      { status: authError.status, identifier: identifier.kind, lookup },
-      await requestContext(),
+      { status: authError.status, identifier: identifier.kind, lookup, locked },
+      context,
     );
+    // Only a refusal of the credentials counts: Auth's own limiter or an Auth failure says nothing about them.
+    // An email the tenant's policy refuses (6c) can never sign in, so it is no attempt on the account: it
+    // counts nowhere, as an identifier of no account.
+    if (authError.status === 400 && lookup !== "email_refused") {
+      // The answer waits for the count within the floor, never past it: a lock starting (its audit entry and
+      // its email) must not make an existing account answer later than one that does not exist. The web is a
+      // long-lived Node server (standalone), so a count that outlasts the answer still ends.
+      // countFailure reports its own errors; it rejects only if the reporter itself throws, and then there is
+      // nothing left to report with, while the answer must still be any wrong password's.
+      const counting = countFailure(credentials.email, ipHash, context).catch(() => undefined);
+      await Promise.race([counting, floor(startedAt)]);
+    }
     return failedAfter(startedAt, { error: signInErrorMessage(authError, tenant !== null) });
+  }
+
+  try {
+    await recordLoginSuccess(credentials.email, ipHash);
+  } catch (error) {
+    // The session exists already; a count left behind only ends with its window.
+    reportError("auth.lockout_reset_failed", error, await requestContext(), { identifier: identifier.kind, lookup });
   }
 
   // D68 (PR 6b-1): with a step token (decision 17) the tenant comes from users.auth_uid.

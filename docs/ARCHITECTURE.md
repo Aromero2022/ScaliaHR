@@ -1786,6 +1786,15 @@ after the limiters answers no sooner than 500 ms after them, so the time
 does not tell an existing account apart. A direct call to Auth's API skips
 both, as above.
 
+**Amended (D68, Phase 11 PR 6d-1, 2026-12-14).** The account lockout
+coexists with the 60-second `login` bucket and with `login_ip`; it does not
+replace them. They run first and fail closed, and they stop floods of any
+identifier, known or not, before the database is asked about an account.
+The lockout runs after them and only on accounts, over a fixed 15-minute
+window, with steps of minutes and an email to the person. A refusal by a
+bucket is never counted as a failed attempt. The order and the rules are in
+D68, «Implementation (Phase 11 PR 6d)».
+
 ---
 
 ## D29 — Content-Security-Policy with Nonces
@@ -11029,6 +11038,17 @@ the database, and work in progress frozen.
   nothing today (the registry is empty) and is an observation for the phase
   that maps the first type.
 
+**Amended (D68, Phase 11 PR 6d-1, 2026-12-14).** `audit_logs_actor_guard`
+lets through one more platform row: an INSERT of action `ACCOUNT_LOCKED` on
+entity `user` while `current_user` is `postgres`. A lock is decided during a sign-in, with
+no session and no user of the tenant acting, by `record_login_failure`,
+which is SECURITY DEFINER and owned by `postgres`, so the row has no user
+and `actor_kind = 'platform'`. No app role can become `postgres`. Any other
+platform row still needs `platform_write_audit_log()`, and an unlock, done
+by a person, is written as that person (`ACCOUNT_UNLOCKED` as the platform
+is refused with `audit.platform_actor_only`). Tested in
+`login-lockout-migrations.test.ts`.
+
 ## D65 — The Picklist Center: the Tenant's Lists of Values by External Code (SuccessFactors Style)
 
 **Status:** accepted (2026-12-07). Proposed (2026-12-07) in Phase 11's PR 4,
@@ -17233,6 +17253,253 @@ policy back to email after the run.
   screen or action writes `employee_id` yet (`createTenant` writes NULL for a
   tenant whose policy is email), so the race needs PR 10's import, which
   must keep the count's rule when it writes numbers. PR 10.
+
+### Implementation (Phase 11 PR 6d)
+
+**The split.** Item 7a to 7c did not fit one reviewable pull request, so
+PR 6d is split, without renumbering, as proposed in its draft pull request:
+
+- **6d-1 — The lockout and its unlock.** Items 7a and 7b with decision 13
+  and adjustment b: the lockout counted per account, its settings on
+  «Contraseña e inicio de sesión», the email to the person, «Cuentas de
+  usuario» with `admin.manage_user_accounts` and the unlock. This section.
+- **6d-2 — «Olvidé mi contraseña».** Item 7c with decision 16: the reset
+  link of one use (15 minutes), the same answer and time for every
+  address, its limiter by identifier and by IP, the tenant's policy (6b-2)
+  on the new password, the other sessions ended, and the unlock on reset.
+  Its own pull request, opened only with the user's go-ahead.
+
+**The migrations.**
+
+1. `20261227000100` — the key `admin.manage_user_accounts` (view, edit;
+   module `platform`, category admin, `requires_admin_center`, `sensitive`),
+   seeded with edit to Owner and HR Administrator in every tenant (and in
+   `createTenant` and `seed.sql`), with a proof that fails if a role misses
+   it or holds it without the Admin Center (RBP safeguard 4).
+2. `20261227000200` — the lockout:
+   - `account_security_states` gains `login_failures`,
+     `login_failures_since`, `locked_until` and `lock_notified_at`;
+   - `account_login_failures`, one row per account and client IP: the IP as
+     a base64url SHA-256 hash (CHECK of 43 characters, never the address),
+     its failures in the window, its lock step (0 to 5) and its lock;
+     ENABLE + FORCE RLS, one RESTRICTIVE policy `USING (false) WITH CHECK
+     (false)` for every command, no grant to an app role but `service_role`'s
+     SELECT, no DELETE for `authenticated`;
+   - `login_locked`, `record_login_failure`, `record_login_success`,
+     `locked_accounts` and `unlock_account`, SECURITY DEFINER with an empty
+     `search_path`, owned by `postgres`, EXECUTE for `prisma_app` alone; the
+     helpers `login_lockout_account` and `login_lockout_is_owner` for no one;
+   - the amendment of `audit_logs_actor_guard` (D64) for `ACCOUNT_LOCKED`;
+   - a proof that fails if any of the above changes.
+3. `20261227000300` — `prisma_app` may also update `lockout_threshold` and
+   `lockout_steps_minutes`, under 6b-3's UPDATE policy; the proof pins the
+   eight columns and no other writer. The CHECKs of 6b-1 bound them (3 to
+   20 or NULL; 1 to 5 increasing steps of 1 to 60 minutes) and zod
+   `.strict()` takes the same bounds.
+
+**The rules** (decision 13: on by default, 5 attempts, steps of 1, 5 and
+15 minutes).
+
+- Counted per account, never per identifier typed: the functions find the
+  account by the Auth address the one call to Auth uses (6c's lookup), so
+  the email and the employee number of one person add up. An address of no
+  account writes nothing: no row, no audit, no email.
+- A fixed window of 15 minutes. T failures from one IP lock that IP out of
+  the account for the next step (S[1], then S[2], up to the last, which
+  repeats). The step starts again after a day without failures from that
+  IP, after a sign-in from it, or after an unlock.
+- 3·T failures from any IP in the window lock the whole account for
+  least(15, the last step) minutes. Never an Owner's whole account (whoever
+  holds RBP safeguard 3's three keys), so nobody can lock the tenant out of
+  its own administration; an Owner's IP is locked as anyone's.
+- An attempt during a lock is not counted, from the locked IP or, while the
+  whole account is locked, from any. A sign-in resets its IP's count and the
+  account's. Rows of an account idle more than a day go when its
+  next failure is counted.
+- Only Auth's 400 counts (a refusal of the credentials). An email the
+  tenant's policy refuses (6c, `email_refused`) is never counted: it can
+  never sign in, so it is no attempt on the account, and it behaves as an
+  identifier of no account. A limiter's refusal (429 before Auth), Auth's
+  own limiter and Auth failing are never counted.
+- `lockout_threshold` NULL turns it off: nothing is counted and a stored
+  lock does not apply; D28's limiters stay.
+
+**The sign-in** (`app/login/actions.ts`, `lib/auth/sign-in-lockout.ts`). In
+order: `login_ip`, `login` (D28), the lookup (6c), `login_locked`, one call
+to Auth, then `record_login_failure` on a 400 or `record_login_success`, and
+6c's floor. A locked attempt still makes its one call to Auth, with the
+account's address and a random password, so it fails as a wrong password
+does, with the same text («Correo, número de empleado o contraseña
+incorrectos.», or «Correo o contraseña incorrectos.» where no tenant is
+named) and no sooner than `FAILED_SIGN_IN_FLOOR_MS`, even when the password
+typed is right. The login page never says an account is locked.
+
+- The answer waits for the count within the floor, never past it: when a
+  lock starts (its audit entry, its email) after the floor, the answer
+  leaves at the floor and the count ends after it, so an existing account
+  never answers later than one that does not exist. The web is a long-lived
+  Node server (`output: "standalone"` in Docker), so a count that outlasts
+  the answer still ends; a host that freezes work once the answer leaves
+  would need Next's `after()` for it (Phase 23, if the host changes). The
+  count reports its own errors; if the reporter itself throws, the answer
+  stays that of any wrong password.
+- When `login_locked` cannot answer, the attempt is refused with
+  `safeError()` («No se pudo iniciar sesión. Intenta de nuevo.» and the
+  request id), with no call to Auth and through the floor
+  (`auth.lockout_check_failed`): whether a lock applies is unknown, so it
+  fails closed, as the limiters do.
+- When `record_login_failure` or `record_login_success` fails, the answer
+  stays as it is and the server's log says so
+  (`auth.lockout_record_failed`, `auth.lockout_reset_failed`): the count
+  fails open, behind D28's limiters, which fail closed.
+
+**D28's 60-second limit coexists.** The lockout does not replace the
+`login` bucket (5 a minute per identifier) nor `login_ip` (20 a minute per
+IP): they run first, fail closed and stop floods of any identifier, known
+or not, before the database is asked about an account; the lockout acts on
+accounts only, over a longer window, with steps. A bucket's refusal is
+never counted as a failure.
+
+**The email.** `record_login_failure` returns one row (the tenant and the
+lock's minutes) when a lock starts, for an IP or the whole account, and the
+person was not warned in the last 24 hours; it sets `lock_notified_at` in
+the same transaction. The action queues `account_locked` (`@scaliahr/email`)
+to the account's address, never the identifier typed: «Tu cuenta de
+{tenant} se bloqueó», how long, that HR can unlock it, and what to do if it
+was not them. No link: the self-service reset is 6d-2's. «1 minuto» in the
+singular.
+
+**Who wrote the lock.** A sign-in has no session and no user of the tenant
+acting, and `prisma_app` is not the platform, so `ACCOUNT_LOCKED` is
+written with no user and `actor_kind = 'platform'` by
+`record_login_failure`, which runs as `postgres`. D64's guard gains that
+one exception: an INSERT of action `ACCOUNT_LOCKED` on entity `user` when
+`current_user` is `postgres`. No app role can become `postgres`; any other platform row still
+needs `platform_write_audit_log()`, which no app role may execute, and
+`ACCOUNT_UNLOCKED` as the platform is refused (`audit.platform_actor_only`).
+`diff`: `{ scope: "ip" | "account", minutes }`.
+
+**«Cuentas de usuario»** (`/admin-center/user-accounts`, Seguridad in the
+hub and ⌘K). With the key at view: the locked accounts of the tenant, each
+with its name, number and until when («desde todas las direcciones» or
+«desde N direcciones»), in the tenant's zone, read through
+`locked_accounts()` with `limitRead()` and AAL2; an Owner's account-wide
+lock, which never applies, is left out, and nothing is listed while the
+tenant's lockout is off, since no stored lock applies then. With edit, «Desbloquear»:
+`unlockAccountAction` with `limitWrite()`, zod `.strict()` (`z.guid()`),
+AAL2, `can()` with the key (edit), and `unlock_account()`, which clears
+every lock and count of the account and writes `ACCOUNT_UNLOCKED` (who,
+when, IP, user agent, `{ account, addresses }`) in one transaction;
+`safeError()` with the request id; the page loads in full with its notice
+(D70). Another tenant's account and an id of no account are refused as a
+missing key is. Nothing locked: no change and no audit.
+
+**Adjustment b.** A lock refuses new sign-ins only; the functions touch no
+Auth table. A session opened before the lock renews its token during the
+lock and after the unlock, through Auth itself
+(`user-accounts-actions.test.ts`).
+
+**Tests.** Against the local database and Auth:
+
+- `login-lockout.test.ts` (18): the functions' definer settings and grants;
+  the table's RLS and privileges, the Data API and `prisma_app` refused; no
+  trace for an unknown identifier; the count per account by email and by
+  number; the steps 1, 5, 15, 15 and no count during a lock; the fixed
+  window and the day's reset; the account-wide lock at 3·T and one email in
+  24 h; the Owner; an account locked from one IP, an account locked from
+  all, an unknown one and a wrong password alike (text, floor, one call to
+  Auth); `email_refused` never counted; the limiters and Auth's 429 and 500
+  not counted; the lockout off; two tenants; each function refused in turn
+  (the check refuses through the floor with no call to Auth, the count and
+  the reset leave the answer and log it; a reporter that throws leaves it
+  too) and a count held 2 s by a lock on its row, answered at the floor and
+  finished after it. Each attempt waits for its count before the test reads
+  the database, so a count that ends after the answer cannot make a test
+  flaky.
+- `user-accounts-actions.test.ts` (10): the list with view and edit and its
+  refusals; the unlock and its audit; address locks alone; the Owner; the
+  refusals (view, no key, admin role without it, AAL1, zod, another tenant,
+  an unknown id); the database's own refusals; the open session renewed
+  during the lock and after the unlock; nothing listed nor locked while
+  the lockout is off; the limiter refusing the unlock, with no change and
+  no audit; an Owner's counts left as they were by an unlock of nothing.
+- `login-lockout-migrations.test.ts` (19): the key's catalog, backfill and
+  proof; the lockout's proof holding and failing for twelve changes; the
+  settings' proof; the guard (a postgres-owned function writes
+  `ACCOUNT_LOCKED` on a user, not `ACCOUNT_UNLOCKED` nor `ACCOUNT_LOCKED`
+  on a tenant; `prisma_app` neither).
+- `login-policy-actions`, `login-policy-contract`, `login-policy-migrations`
+  and `login-policy-sign-in`: the two settings saved, audited, refused out
+  of bounds and carried by the transport.
+- `rls-isolation`, `db-privileges` and `write-privileges` with the new
+  table; no new exception in 5a's privileges test.
+
+Unit: the email in both languages and «1 minuto»; the form's lockout
+section; the tool and its page (`admin-center/tools.test.ts`); zod coverage
+of the new action. E2E: `admin-user-accounts.spec.ts` with its own
+administrator (`adminCuentas`, e26) and its own account to lock
+(`bloqueada`, e27): three wrong passwords and then the right one through
+the login form, the same message and the floor, no word of a lock on the
+screen, the email in Mailpit, the lock audited as the platform; the
+administrator finds the tool in the hub, unlocks with the keyboard, the
+page reloads and says so, the audit says who; the person signs in. Axe on
+the refusal and on the list in both themes. `admin-login-policy.spec.ts`
+saves, refuses, turns off and restores the lockout from the screen, with
+its audit entries and axe. `scripts/e2e-accounts.mjs` puts the lockout back
+to 5 and {1, 5, 15} and clears the e2e accounts' counts after the run.
+
+**What it does not cover** (observations, with their phase):
+
+- The IP hash is unkeyed, as D28's keys: whoever can read the table
+  (`service_role` alone) could find an IPv4 address by trying them all. A
+  keyed hash (HMAC with a server secret) is for Phase 23.
+- `lock_notified_at` is set before the email is queued: if the queue fails
+  (logged as `auth.lockout_notice_failed`), the person is not warned again
+  until 24 hours later. Phase 23, with the real provider and an alert on
+  that event.
+- The window is fixed at 15 minutes; a configurable window needs one more
+  column and its bounds. Not asked for; Phase 23 if a client asks.
+- Without a proxy the client IP comes from `X-Forwarded-For` (D28), so the
+  per-IP lock is a first barrier; the account-wide lock is not affected.
+  Anyone who knows an email can lock that person's account for up to 15
+  minutes with 3·T failures; the email tells the person, HR can unlock it,
+  and an Owner is never locked out. Phase 23 with the proxy.
+- A direct call to Auth's API skips the lockout and the email (gap 6 of the
+  Known Risk «Login Audit Depends on the Client»).
+- Check, then act: attempts that read `login_locked` before a lock is
+  written each make their call to Auth, so a burst can try a few more
+  passwords than T. D28's limiters bound it (5 a minute per identifier, 20
+  per IP). Phase 23, with the proxy's limits.
+- A right password resets the counts before the second factor: whoever
+  holds the password but not the factor resets them, and MFA still stops
+  them. Phase 23.
+- Every 400 of Auth's password grant counts, not only `invalid_credentials`
+  (an address not confirmed, say). Phase 23.
+- The audit's IP (`auditContext`) and the lockout's (`clientIp`) take
+  `X-Forwarded-For` from different hops; behind one proxy they agree.
+  Phase 23, with the proxy.
+- No test makes the email's queue fail, nor runs attempts in parallel on
+  one account (the row locks serialize them). PR 12.
+- The listing and the counts use the primary keys and a tenant index; a
+  tenant with many locked accounts may want partial indexes on
+  `locked_until`. Phase 23, with k6.
+- Types: the IP hash is a plain string, not a branded type, and the
+  unlock's labels repeat for two people of one name (the number tells them
+  apart in the row). PR 12.
+- An Owner's account is never locked whole, so failures against an Owner
+  with a new `X-Forwarded-For` each add a row (one a day per address, pruned
+  with the next failure); D28's limiters bound the rate. Phase 23, with the
+  proxy.
+- `unlock_account` takes no row lock: a lock written while it runs may be
+  missing from its audit entry, or start just after it. Nothing is lost.
+  PR 12.
+- An account deleted or anonymized with a lock still stored is listed and
+  can be unlocked (in its tenant). PR 12.
+- The migration's proof does not pin the audit guard's exception; the
+  migrations test does. PR 12.
+- A row of `record_login_failure` that does not parse is logged as
+  `auth.lockout_record_failed`, though the count was written; an event of
+  its own would tell them apart. PR 12.
 
 ## D69 — Every Post-MFA Destination (`next`) Is a Canonical Path of the Same Origin, Checked in One Function
 

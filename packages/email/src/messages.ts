@@ -33,6 +33,14 @@ const MESSAGES = {
       expiry: "El enlace vence en {minutes} minutos.",
       notYou: "Si no lo solicitaste, ignora este correo: tu contraseña no cambia.",
     },
+    account_locked: {
+      subject: "Tu cuenta de {tenant} se bloqueó",
+      heading: "Tu cuenta se bloqueó",
+      body: "Tu cuenta en {tenant} se bloqueó por varios intentos fallidos de inicio de sesión.",
+      duration: "Podrás volver a intentarlo en {minutes} minutos, o antes si el área de Recursos Humanos desbloquea tu cuenta.",
+      durationOne: "Podrás volver a intentarlo en 1 minuto, o antes si el área de Recursos Humanos desbloquea tu cuenta.",
+      notYou: "Si no fuiste tú, cambia tu contraseña en cuanto vuelvas a entrar.",
+    },
     notification: {
       cta: "Ver en ScaliaHR",
     },
@@ -62,6 +70,14 @@ const MESSAGES = {
       cta: "Reset password",
       expiry: "The link expires in {minutes} minutes.",
       notYou: "If you did not ask for this, ignore this email: your password stays the same.",
+    },
+    account_locked: {
+      subject: "Your {tenant} account was locked",
+      heading: "Your account was locked",
+      body: "Your {tenant} account was locked after several failed sign-in attempts.",
+      duration: "You can try again in {minutes} minutes, or sooner if Human Resources unlocks your account.",
+      durationOne: "You can try again in 1 minute, or sooner if Human Resources unlocks your account.",
+      notYou: "If it was not you, change your password as soon as you sign in again.",
     },
     notification: {
       cta: "View in ScaliaHR",

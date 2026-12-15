@@ -36,7 +36,15 @@ import type { LoginPolicySettings } from "@/lib/auth/login-policy-values";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const t = messages.loginPolicy;
-const DEFAULTS: LoginPolicySettings = { minLength: 8, requireSymbol: false, maxAgeDays: null, mfaRequiredFor: "admins", loginIdentifier: "email" };
+const DEFAULTS: LoginPolicySettings = {
+  minLength: 8,
+  requireSymbol: false,
+  maxAgeDays: null,
+  mfaRequiredFor: "admins",
+  loginIdentifier: "email",
+  lockoutThreshold: 5,
+  lockoutStepsMinutes: [1, 5, 15],
+};
 let container: HTMLElement;
 let root: Root;
 
@@ -116,7 +124,15 @@ describe("«Contraseña e inicio de sesión»: saving the rules (D68, PR 6b-3)",
     await click(choice(t.password.expires));
     await type(field(t.password.maxAgeDays), "60");
     await save();
-    expect(update).toHaveBeenCalledWith({ minLength: 12, requireSymbol: true, maxAgeDays: 60, mfaRequiredFor: "admins", loginIdentifier: "email" });
+    expect(update).toHaveBeenCalledWith({
+      minLength: 12,
+      requireSymbol: true,
+      maxAgeDays: 60,
+      mfaRequiredFor: "admins",
+      loginIdentifier: "email",
+      lockoutThreshold: 5,
+      lockoutStepsMinutes: [1, 5, 15],
+    });
     expect(fullReload).toHaveBeenCalledWith(t.saved);
     expect(statusText()).toBe("");
   });
@@ -326,17 +342,105 @@ describe("«Pedir a todos cambiar de contraseña» (D68, PR 6b-3, item 4)", () =
   });
 });
 
+describe("the lockout (D68, PR 6d-1, item 7a)", () => {
+  it("sends the attempts and the minutes as typed, spaces or not around the commas", async () => {
+    update.mockResolvedValue({ success: true, data: { changed: true, message: t.saved } });
+    await show();
+    expect(choice(t.lockout.enabled).checked, "on by default (decision 13)").toBe(true);
+    expect(field(t.lockout.steps).value).toBe("1, 5, 15");
+    await type(field(t.lockout.threshold), "8");
+    await type(field(t.lockout.steps), "2,10 , 30");
+    await save();
+    expect(update).toHaveBeenCalledWith({ ...DEFAULTS, lockoutThreshold: 8, lockoutStepsMinutes: [2, 10, 30] });
+    expect(fullReload).toHaveBeenCalledWith(t.saved);
+  });
+
+  it("off, sends no attempts and the minutes as they were stored, whatever the fields held", async () => {
+    update.mockResolvedValue({ success: true, data: { changed: true, message: t.saved } });
+    await show(true, { ...DEFAULTS, lockoutStepsMinutes: [2, 4] });
+    await type(field(t.lockout.steps), "nada");
+    await click(choice(t.lockout.enabled));
+    expect(container.querySelector("form")!.textContent).not.toContain(t.lockout.threshold);
+    expect(container.querySelector("form")!.textContent).not.toContain(t.lockout.steps);
+    await save();
+    expect(update).toHaveBeenCalledWith({ ...DEFAULTS, lockoutThreshold: null, lockoutStepsMinutes: [2, 4] });
+  });
+
+  it("turned on from off, starts from 5 attempts and the stored minutes", async () => {
+    update.mockResolvedValue({ success: true, data: { changed: true, message: t.saved } });
+    await show(true, { ...DEFAULTS, lockoutThreshold: null, lockoutStepsMinutes: [3, 9] });
+    expect(choice(t.lockout.enabled).checked).toBe(false);
+    await click(choice(t.lockout.enabled));
+    expect(field(t.lockout.threshold).value).toBe("5");
+    expect(field(t.lockout.steps).value).toBe("3, 9");
+    await save();
+    expect(update).toHaveBeenCalledWith({ ...DEFAULTS, lockoutThreshold: 5, lockoutStepsMinutes: [3, 9] });
+  });
+
+  it("says which value is out of bounds next to it, puts the focus on it, and sends nothing", async () => {
+    await show();
+    for (const text of ["2", "21", "5.5", "cinco", ""]) {
+      await type(field(t.lockout.threshold), text);
+      await act(async () => button(t.save, container)!.focus());
+      await save();
+      expect(container.textContent, text).toContain(t.errors.invalidLockoutThreshold);
+      expect(document.activeElement, text).toBe(field(t.lockout.threshold));
+    }
+    await type(field(t.lockout.threshold), "5");
+    expect(container.textContent, "a change clears the field's error").not.toContain(t.errors.invalidLockoutThreshold);
+    for (const text of ["", "0", "61", "5, 5", "15, 5", "1, 2, 3, 4, 5, 6", "1,,5", "1.5", "1 5", "-1"]) {
+      await type(field(t.lockout.steps), text);
+      await act(async () => button(t.save, container)!.focus());
+      await save();
+      expect(container.textContent, text).toContain(t.errors.invalidLockoutSteps);
+      expect(document.activeElement, text).toBe(field(t.lockout.steps));
+    }
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("says what the account-wide lock does and that the login page never tells", async () => {
+    await show();
+    expect(container.textContent).toContain(t.lockout.account);
+  });
+});
+
 describe("view only (D68, PR 6b-3)", () => {
-  it("shows the five values and the limit, with no control and no request to everyone", async () => {
-    await show(false, { minLength: 12, requireSymbol: true, maxAgeDays: 90, mfaRequiredFor: "everyone", loginIdentifier: "both" });
+  it("shows the seven values and the limit, with no control and no request to everyone", async () => {
+    await show(false, {
+      minLength: 12,
+      requireSymbol: true,
+      maxAgeDays: 90,
+      mfaRequiredFor: "everyone",
+      loginIdentifier: "both",
+      lockoutThreshold: 8,
+      lockoutStepsMinutes: [2, 10, 30],
+    });
     expect(container.querySelector("form, input, button")).toBeNull();
     const text = container.textContent!;
-    for (const value of ["12", t.password.symbolYes, t.password.days(90), t.mfa.everyone, t.signIn.both, t.password.apiLimit]) {
+    for (const value of [
+      "12",
+      t.password.symbolYes,
+      t.password.days(90),
+      t.mfa.everyone,
+      t.signIn.both,
+      t.password.apiLimit,
+      t.lockout.attempts(8),
+      t.lockout.minutes([2, 10, 30]),
+      t.lockout.account,
+    ]) {
       expect(text, value).toContain(value);
     }
-    await show(false, DEFAULTS);
+    await show(false, { ...DEFAULTS, lockoutThreshold: null });
     expect(container.textContent).toContain(t.password.never);
     expect(container.textContent).toContain(t.password.symbolNo);
+    expect(container.textContent).toContain(t.lockout.off);
+    expect(container.textContent, "no minutes while the lockout is off").not.toContain(t.lockout.steps);
     expect(container.textContent).not.toContain(t.requestAll.heading);
+  });
+
+  it("says the minutes in the singular only for a single step of one minute (PR 6d-1)", () => {
+    expect(t.lockout.minutes([1])).toBe("1 minuto");
+    expect(t.lockout.minutes([1, 5, 15])).toBe("1, 5, 15 minutos");
+    expect(t.lockout.minutes([2])).toBe("2 minutos");
   });
 });

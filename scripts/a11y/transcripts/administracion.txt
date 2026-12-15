@@ -197,7 +197,7 @@
 » siguiente elemento
   list
 » siguiente elemento
-  listitem, level 1, position 1, set size 5
+  listitem, level 1, position 1, set size 6
 » siguiente elemento
   link, Gestionar roles
 » siguiente elemento
@@ -209,9 +209,9 @@
 » siguiente elemento
   button, Favorito: Gestionar roles, not pressed
 » siguiente elemento
-  end of listitem, level 1, position 1, set size 5
+  end of listitem, level 1, position 1, set size 6
 » siguiente elemento
-  listitem, level 1, position 2, set size 5
+  listitem, level 1, position 2, set size 6
 » siguiente elemento
   link, Gestionar grupos
 » siguiente elemento
@@ -223,9 +223,9 @@
 » siguiente elemento
   button, Favorito: Gestionar grupos, not pressed
 » siguiente elemento
-  end of listitem, level 1, position 2, set size 5
+  end of listitem, level 1, position 2, set size 6
 » siguiente elemento
-  listitem, level 1, position 3, set size 5
+  listitem, level 1, position 3, set size 6
 » siguiente elemento
   link, Ver permisos de usuario
 » siguiente elemento
@@ -237,9 +237,9 @@
 » siguiente elemento
   button, Favorito: Ver permisos de usuario, not pressed
 » siguiente elemento
-  end of listitem, level 1, position 3, set size 5
+  end of listitem, level 1, position 3, set size 6
 » siguiente elemento
-  listitem, level 1, position 4, set size 5
+  listitem, level 1, position 4, set size 6
 » siguiente elemento
   link, Registro de auditoría
 » siguiente elemento
@@ -251,21 +251,35 @@
 » siguiente elemento
   button, Favorito: Registro de auditoría, not pressed
 » siguiente elemento
-  end of listitem, level 1, position 4, set size 5
+  end of listitem, level 1, position 4, set size 6
 » siguiente elemento
-  listitem, level 1, position 5, set size 5
+  listitem, level 1, position 5, set size 6
 » siguiente elemento
   link, Contraseña e inicio de sesión
 » siguiente elemento
   paragraph
 » siguiente elemento
-  Las reglas de contraseña de tu empresa, quién debe usar MFA y el cambio de contraseña para todos.
+  Las reglas de contraseña de tu empresa, quién debe usar MFA, el bloqueo por intentos fallidos y el cambio de contraseña para todos.
 » siguiente elemento
   end of paragraph
 » siguiente elemento
   button, Favorito: Contraseña e inicio de sesión, not pressed
 » siguiente elemento
-  end of listitem, level 1, position 5, set size 5
+  end of listitem, level 1, position 5, set size 6
+» siguiente elemento
+  listitem, level 1, position 6, set size 6
+» siguiente elemento
+  link, Cuentas de usuario
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Las cuentas bloqueadas por intentos fallidos de inicio de sesión, y su desbloqueo.
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  button, Favorito: Cuentas de usuario, not pressed
+» siguiente elemento
+  end of listitem, level 1, position 6, set size 6
 » siguiente elemento
   end of list
 » siguiente elemento

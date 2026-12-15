@@ -44,6 +44,8 @@ export const RBP_CATALOG: readonly CatalogEntry[] = [
   { key: "admin.manage_permission_groups", action: "edit", module: "platform", category: "admin", requiresAdminCenter: true, sensitive: false },
   { key: "admin.manage_roles", action: "edit", module: "platform", category: "admin", requiresAdminCenter: true, sensitive: false },
   { key: "admin.manage_tenant", action: "edit", module: "platform", category: "admin", requiresAdminCenter: false, sensitive: false },
+  { key: "admin.manage_user_accounts", action: "view", module: "platform", category: "admin", requiresAdminCenter: true, sensitive: true },
+  { key: "admin.manage_user_accounts", action: "edit", module: "platform", category: "admin", requiresAdminCenter: true, sensitive: true },
   { key: "admin.manage_workflows", action: "view", module: "platform", category: "admin", requiresAdminCenter: true, sensitive: false },
   { key: "admin.manage_workflows", action: "edit", module: "platform", category: "admin", requiresAdminCenter: true, sensitive: false },
   { key: "admin.view_audit_logs", action: "view", module: "platform", category: "admin", requiresAdminCenter: true, sensitive: false },

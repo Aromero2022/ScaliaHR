@@ -2,7 +2,15 @@ import { render } from "@react-email/components";
 import type { ReactElement } from "react";
 import { resolveBranding, type TenantBranding } from "./branding.js";
 import type { EmailJob, Locale } from "./contract.js";
-import { Invitation, invitationSubject, Notification, PasswordReset, passwordResetSubject } from "./templates/index.js";
+import {
+  AccountLocked,
+  accountLockedSubject,
+  Invitation,
+  invitationSubject,
+  Notification,
+  PasswordReset,
+  passwordResetSubject,
+} from "./templates/index.js";
 import { assertAppUrl } from "./urls.js";
 
 export interface RenderedEmail {
@@ -37,6 +45,11 @@ export async function renderEmail(job: EmailJob, tenant: TenantBranding | null, 
       const safe = { ...job, data: { ...job.data, resetUrl: assertAppUrl(job.data.resetUrl, options.appBaseUrl) } };
       element = <PasswordReset job={safe} locale={locale} branding={branding} />;
       subject = passwordResetSubject(locale, branding);
+      break;
+    }
+    case "account_locked": {
+      element = <AccountLocked job={job} locale={locale} branding={branding} />;
+      subject = accountLockedSubject(locale, branding);
       break;
     }
     case "notification": {

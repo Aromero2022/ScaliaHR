@@ -11,8 +11,10 @@ import { Dialog } from "@/components/ui/dialog";
 import { InputField } from "@/components/ui/field";
 import {
   LOGIN_IDENTIFIERS,
+  LOGIN_POLICY_LOCKOUT_THRESHOLD,
   LOGIN_POLICY_MAX_AGE_DAYS,
   LOGIN_POLICY_MIN_LENGTH,
+  lockoutStepsValid,
   type LoginIdentifier,
   type LoginPolicySettings,
   type MfaRequiredFor,
@@ -35,6 +37,8 @@ import { fullReload } from "@/lib/navigation/full-reload";
 // page its modal keeps inert. What signs in (PR 6c) shows, with the page, how
 // many active accounts have no employee number: the action refuses the change to
 // «Solo con su número de empleado» if that count is above 0 when it is saved.
+// The lockout (PR 6d-1) is a switch, its attempts and its minutes, written as a
+// list separated by commas; off, the minutes stay as they were stored.
 const t = messages.loginPolicy;
 
 const CARD = "space-y-5 rounded-xl border border-line bg-surface p-6";
@@ -46,6 +50,14 @@ function wholeIn(text: string, { min, max }: { min: number; max: number }): numb
   if (!/^\d{1,3}$/.test(text.trim())) return null;
   const value = Number(text.trim());
   return value >= min && value <= max ? value : null;
+}
+
+/** The minutes of each lock from a field's text («1, 5, 15»), or null when they are not 1 to 5 increasing whole numbers of 1 to 60. */
+function lockoutSteps(text: string): number[] | null {
+  const parts = text.split(",").map((part) => part.trim());
+  if (parts.some((part) => !/^\d{1,2}$/.test(part))) return null;
+  const steps = parts.map(Number);
+  return lockoutStepsValid(steps) ? steps : null;
 }
 
 /** The active accounts without an employee number, read with the page for an editor, or why they could not be. */
@@ -94,9 +106,20 @@ function ReadOnly({ settings }: { settings: LoginPolicySettings }) {
           <dt className="font-medium text-fg-muted">{t.signIn.legend}</dt>
           <dd className="mt-1 text-fg">{t.signIn[settings.loginIdentifier]}</dd>
         </div>
+        <div>
+          <dt className="font-medium text-fg-muted">{t.lockout.threshold}</dt>
+          <dd className="mt-1 text-fg">{settings.lockoutThreshold === null ? t.lockout.off : t.lockout.attempts(settings.lockoutThreshold)}</dd>
+        </div>
+        {settings.lockoutThreshold !== null && (
+          <div>
+            <dt className="font-medium text-fg-muted">{t.lockout.steps}</dt>
+            <dd className="mt-1 text-fg">{t.lockout.minutes(settings.lockoutStepsMinutes)}</dd>
+          </div>
+        )}
       </dl>
       <p className="text-sm text-fg-muted">{t.password.apiLimit}</p>
       <p className="text-sm text-fg-muted">{t.signIn.apiLimit}</p>
+      <p className="text-sm text-fg-muted">{t.lockout.account}</p>
     </div>
   );
 }
@@ -118,9 +141,14 @@ function EditForm({ settings, withoutNumber }: { settings: LoginPolicySettings; 
   const [maxAgeDays, setMaxAgeDays] = useState(String(settings.maxAgeDays ?? 90));
   const [mfaRequiredFor, setMfaRequiredFor] = useState<MfaRequiredFor>(settings.mfaRequiredFor);
   const [loginIdentifier, setLoginIdentifier] = useState<LoginIdentifier>(settings.loginIdentifier);
+  const [lockout, setLockout] = useState(settings.lockoutThreshold !== null);
+  const [lockoutThreshold, setLockoutThreshold] = useState(String(settings.lockoutThreshold ?? 5));
+  const [lockoutStepsText, setLockoutStepsText] = useState(settings.lockoutStepsMinutes.join(", "));
   const [fieldErrors, setFieldErrors] = useState<{
     minLength?: string;
     maxAgeDays?: string;
+    lockoutThreshold?: string;
+    lockoutSteps?: string;
   }>({});
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<Status>({});
@@ -157,21 +185,26 @@ function EditForm({ settings, withoutNumber }: { settings: LoginPolicySettings; 
   }
 
   /** A field changed: its error and the last save's message no longer apply. */
-  function edited(field?: "minLength" | "maxAgeDays") {
+  function edited(field?: "minLength" | "maxAgeDays" | "lockoutThreshold" | "lockoutSteps") {
     if (field) setFieldErrors((errors) => ({ ...errors, [field]: undefined }));
     setStatus({});
   }
 
-  /** The five settings as the action takes them, or null after saying in place which field is wrong. */
+  /** The seven settings as the action takes them, or null after saying in place which field is wrong. */
   function input(): LoginPolicySettings | null {
     const length = wholeIn(minLength, LOGIN_POLICY_MIN_LENGTH);
     const days = expires ? wholeIn(maxAgeDays, LOGIN_POLICY_MAX_AGE_DAYS) : null;
+    const threshold = lockout ? wholeIn(lockoutThreshold, LOGIN_POLICY_LOCKOUT_THRESHOLD) : null;
+    // Off, the minutes are not shown: what is stored goes back unchanged.
+    const steps = lockout ? lockoutSteps(lockoutStepsText) : settings.lockoutStepsMinutes;
     const errors = {
       ...(length === null ? { minLength: t.errors.invalidMinLength } : {}),
       ...(expires && days === null ? { maxAgeDays: t.errors.invalidMaxAge } : {}),
+      ...(lockout && threshold === null ? { lockoutThreshold: t.errors.invalidLockoutThreshold } : {}),
+      ...(steps === null ? { lockoutSteps: t.errors.invalidLockoutSteps } : {}),
     };
     setFieldErrors(errors);
-    if (length === null || (expires && days === null)) {
+    if (length === null || (expires && days === null) || (lockout && threshold === null) || steps === null) {
       setInvalidSubmits((n) => n + 1);
       return null;
     }
@@ -181,6 +214,8 @@ function EditForm({ settings, withoutNumber }: { settings: LoginPolicySettings; 
       maxAgeDays: days,
       mfaRequiredFor,
       loginIdentifier,
+      lockoutThreshold: threshold,
+      lockoutStepsMinutes: steps,
     };
   }
 
@@ -360,6 +395,61 @@ function EditForm({ settings, withoutNumber }: { settings: LoginPolicySettings; 
             </p>
           </fieldset>
           <p className="rounded-lg bg-surface-muted px-4 py-3 text-sm text-fg-muted">{t.signIn.apiLimit}</p>
+        </section>
+
+        <section aria-labelledby={`${mfaName}-lockout`} className={CARD}>
+          <h2 id={`${mfaName}-lockout`} className="text-base font-semibold text-fg">
+            {t.lockout.heading}
+          </h2>
+          <div className="space-y-3">
+            <label className="flex min-h-11 items-center gap-3 text-sm text-fg">
+              <input
+                type="checkbox"
+                checked={lockout}
+                onChange={(e) => {
+                  setLockout(e.target.checked);
+                  setFieldErrors((errors) => ({ ...errors, lockoutThreshold: undefined, lockoutSteps: undefined }));
+                  setStatus({});
+                }}
+                aria-describedby={`${mfaName}-lockout-hint`}
+                className={CHECK}
+              />
+              <span>{t.lockout.enabled}</span>
+            </label>
+            <p id={`${mfaName}-lockout-hint`} className="text-xs text-fg-subtle">
+              {t.lockout.enabledHint}
+            </p>
+            {lockout && (
+              <>
+                <InputField
+                  label={t.lockout.threshold}
+                  hint={t.lockout.thresholdHint}
+                  error={fieldErrors.lockoutThreshold}
+                  inputMode="numeric"
+                  value={lockoutThreshold}
+                  onChange={(e) => {
+                    setLockoutThreshold(e.target.value);
+                    edited("lockoutThreshold");
+                  }}
+                  autoComplete="off"
+                  className="min-h-11 max-w-40"
+                />
+                <InputField
+                  label={t.lockout.steps}
+                  hint={t.lockout.stepsHint}
+                  error={fieldErrors.lockoutSteps}
+                  value={lockoutStepsText}
+                  onChange={(e) => {
+                    setLockoutStepsText(e.target.value);
+                    edited("lockoutSteps");
+                  }}
+                  autoComplete="off"
+                  className="min-h-11 max-w-60"
+                />
+              </>
+            )}
+          </div>
+          <p className="rounded-lg bg-surface-muted px-4 py-3 text-sm text-fg-muted">{t.lockout.account}</p>
         </section>
 
         <div className="space-y-2">
