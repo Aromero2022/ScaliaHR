@@ -34,7 +34,7 @@ export async function deliverEmail(data: unknown, deps: EmailDeps, retryCount = 
   return "sent";
 }
 
-/** Reads branding through public.email_branding (D20); worker_app's other public functions are the reset's (D68, PR 6d-2). */
+/** Reads branding through public.email_branding (D20). worker_app may also run password_reset_prepare and password_reset_token (D68, PR 6d-2). */
 export function brandingFromDb(boss: PgBoss): BrandingLookup {
   return async (tenantId) => {
     const { rows } = await boss.getDb().executeSql(

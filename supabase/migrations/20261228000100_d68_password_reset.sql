@@ -35,9 +35,10 @@
 --    the slug, and the marker set by compare-and-set (ready true). No row when
 --    the account may not get a link; ready false, with no address, while a
 --    marker is pending, while the hook's acceptance is under 60 s old, or when
---    Auth recorded a recovery for the account in the last 60 s (Auth's own
---    max_frequency is 60 s on the hosted project): a first attempt is then a
---    repeat whose link stands, and a retry waits for the window.
+--    Auth recorded a recovery for the account in the last 60 s (meant to
+--    match Auth's max_frequency on the hosted project, a Phase 23 check): a
+--    first attempt is then a repeat whose link stands, and a retry waits for
+--    the window.
 --
 -- 5. send_email_hook(event), Auth's Send Email Hook, supabase_auth_admin only:
 --    - recovery: accepted while the marker is set and the account may get a

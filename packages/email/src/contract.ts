@@ -69,7 +69,8 @@ export const PasswordResetRequestJob = z
 
 // D68 (Phase 11, PR 6d-1): the account was locked after failed sign-ins. It
 // goes by email only: the login page answers a locked account as a wrong
-// password (no enumeration). No link: the self-service reset comes in PR 6d-2.
+// password (no enumeration). No link: the self-service reset is a request of
+// its own (PasswordResetRequestJob, PR 6d-2).
 export const AccountLockedJob = z.object({
   ...Base,
   template: z.literal("account_locked"),
