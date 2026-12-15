@@ -16,6 +16,8 @@ import { sourceFiles } from "./source-exports";
  * - D68 (PR 6c): the two lookups of the sign-in by number are called from one
  *   module, which only the sign-in action imports, so no other path turns a
  *   number into an address.
+ * - D68 (PR 6d-2): the lookup behind «Olvidé mi contraseña» lives in that same
+ *   module, and only the change of password records a finished reset.
  */
 
 const files = sourceFiles();
@@ -63,5 +65,20 @@ describe("the lookups of the sign-in by number (D68, PR 6c)", () => {
     expect(callers(/\blogin_email_for\b/)).toEqual(["lib/auth/sign-in-identifier.ts"]);
     expect(callers(/\blogin_email_allowed\b/)).toEqual(["lib/auth/sign-in-identifier.ts"]);
     expect(callers(/from\s+["'](?:\.\/sign-in-identifier|@\/lib\/auth\/sign-in-identifier)["']/)).toEqual(["app/login/actions.ts"]);
+  });
+});
+
+describe("the reset of a forgotten password (D68, PR 6d-2)", () => {
+  it("looks up the account only from the sign-in's module", () => {
+    expect(callers(/\bpassword_reset_target\b/)).toEqual(["lib/auth/sign-in-identifier.ts"]);
+  });
+
+  it("records a finished reset only from the change of password", () => {
+    expect(callers(/\baccount_password_reset_completed\b/)).toEqual(["lib/auth/password-change.ts"]);
+  });
+
+  it("never reads the link or prepares a reset from the web", () => {
+    expect(callers(/\bpassword_reset_(?:token|prepare|account)\s*\(/)).toEqual([]);
+    expect(callers(/\bsend_email_hook\s*\(/)).toEqual([]);
   });
 });

@@ -82,6 +82,16 @@ export function passwordChangeRequiredFromClaims(claims: Claims): boolean {
 }
 
 /**
+ * D68 (Phase 11 PR 6d-2): the required change comes from a reset link (the
+ * session began with it and no password was set in it yet). The hook writes
+ * password_reset with password_change_required; the change then asks for no
+ * current password. Only the boolean true counts.
+ */
+export function passwordResetFromClaims(claims: Claims): boolean {
+  return passwordChangeRequiredFromClaims(claims) && claims?.password_reset === true;
+}
+
+/**
  * Where a token with a required change may go besides the public paths: the
  * change itself and the MFA step (Auth asks AAL2 to change the password of an
  * account with a verified factor). Every other path redirects to the change.

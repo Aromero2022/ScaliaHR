@@ -19,14 +19,15 @@ import { fullNavigate } from "@/lib/navigation/full-reload";
 // start. If it could not be renewed the session ended: the form gives way to
 // a message that takes the focus, with the link to the login (or, when the
 // change was not recorded either, stays with an alert that has that link).
+// D68 (PR 6d-2): after a reset link (`reset`) there is no current password.
 const t = messages.passwordChange;
 
 type Values = Record<PasswordChangeField, string>;
 type Failure = Extract<PasswordChangeResult, { ok: false }>;
 
 interface PasswordChangeFormProps {
-  /** The page's Server Action (changeOwnPassword behind it). */
-  action: (input: Values) => Promise<PasswordChangeResult>;
+  /** The page's Server Action (changeOwnPassword behind it; resetOwnPassword after a reset link). */
+  action: (input: Values | Omit<Values, "currentPassword">) => Promise<PasswordChangeResult>;
   /** The tenant's rules over the platform's floor, as a sentence (passwordRulesHint). */
   rulesHint: string;
   /** The account's email, for password managers (a hidden username field). */
@@ -35,9 +36,11 @@ interface PasswordChangeFormProps {
   doneHref: string;
   /** This page, where the MFA step comes back to. */
   here: string;
+  /** D68 (PR 6d-2): after a reset link: no current password, and the reset's own messages. */
+  reset?: boolean;
 }
 
-export function PasswordChangeForm({ action, rulesHint, email, doneHref, here }: PasswordChangeFormProps) {
+export function PasswordChangeForm({ action, rulesHint, email, doneHref, here, reset = false }: PasswordChangeFormProps) {
   const [values, setValues] = useState<Values>({ currentPassword: "", newPassword: "", confirmPassword: "" });
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -67,11 +70,12 @@ export function PasswordChangeForm({ action, rulesHint, email, doneHref, here }:
     e.preventDefault();
     setSaving(true);
     setFailure(null);
-    const result = await action(values).catch((): PasswordChangeResult => ({ ok: false, error: t.unknownOutcome }));
+    const input = reset ? { newPassword: values.newPassword, confirmPassword: values.confirmPassword } : values;
+    const result = await action(input).catch((): PasswordChangeResult => ({ ok: false, error: t.unknownOutcome }));
     if (result.ok) {
       // No notice left for a later page: the login does not show it, and the next sign-in would.
       if (result.signInAgain) setSignedOut(true);
-      else fullNavigate(doneHref, t.saved);
+      else fullNavigate(doneHref, reset ? t.resetSaved : t.saved);
       return;
     }
     setSaving(false);
@@ -95,7 +99,7 @@ export function PasswordChangeForm({ action, rulesHint, email, doneHref, here }:
         role="status"
         className="space-y-3 rounded-lg border border-success-line bg-success-subtle px-4 py-3 text-sm text-success-fg focus:outline-none"
       >
-        <p>{t.savedSignInAgain}</p>
+        <p>{reset ? t.resetSavedSignInAgain : t.savedSignInAgain}</p>
         <SignInLink />
       </div>
     );
@@ -122,18 +126,20 @@ export function PasswordChangeForm({ action, rulesHint, email, doneHref, here }:
       )}
       {/* For password managers: the account whose password this form changes. */}
       <input type="email" name="username" autoComplete="username" value={email} readOnly hidden />
-      <InputField
-        ref={currentRef}
-        label={t.current}
-        type="password"
-        name="current-password"
-        autoComplete="current-password"
-        required
-        maxLength={256}
-        value={values.currentPassword}
-        onChange={set("currentPassword")}
-        error={fieldError("currentPassword")}
-      />
+      {!reset && (
+        <InputField
+          ref={currentRef}
+          label={t.current}
+          type="password"
+          name="current-password"
+          autoComplete="current-password"
+          required
+          maxLength={256}
+          value={values.currentPassword}
+          onChange={set("currentPassword")}
+          error={fieldError("currentPassword")}
+        />
+      )}
       <InputField
         ref={newRef}
         label={t.new}

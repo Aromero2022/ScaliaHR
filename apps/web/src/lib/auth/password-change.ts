@@ -25,6 +25,12 @@
 //    The form then loads that page in full. If the refresh fails, the session
 //    ends here and the person signs in with the new password.
 // The passwords never reach a log, an audit entry or the answer.
+//
+// D68 (PR 6d-2): resetOwnPassword is the same path for a session that began
+// with a reset link (claims.passwordReset): no current password (step 6 sets
+// the new one alone; Auth allows it in that session), and step 8 calls
+// account_password_reset_completed() instead, which also unlocks the account
+// (6d-1) and writes PASSWORD_RESET_COMPLETED itself, only from that session.
 import "server-only";
 import { z } from "zod";
 import { safeError } from "@/lib/errors/safe-error";
@@ -50,6 +56,14 @@ export const PasswordChangeInput = z
   })
   .strict();
 
+/** D68 (PR 6d-2): what the form sends after a reset link: no current password. */
+export const PasswordResetInput = z
+  .object({
+    newPassword: z.string().min(1).max(256),
+    confirmPassword: z.string().max(256),
+  })
+  .strict();
+
 /** The field an error belongs to, so the form can put it next to the field and move the focus there. */
 export type PasswordChangeField = "currentPassword" | "newPassword" | "confirmPassword";
 
@@ -63,15 +77,32 @@ const fail = (error: string, extra: Omit<Extract<PasswordChangeResult, { ok: fal
   ...extra,
 });
 
+type NewPassword =
+  | ({ kind: "change" } & z.infer<typeof PasswordChangeInput>)
+  | ({ kind: "reset"; currentPassword?: undefined } & z.infer<typeof PasswordResetInput>);
+
 /** Steps 4-9, for the session's own account, after the action's session, limiter and zod (steps 1-3). */
-export async function changeOwnPassword(
-  claims: SessionClaims,
-  { currentPassword, newPassword, confirmPassword }: z.infer<typeof PasswordChangeInput>,
-): Promise<PasswordChangeResult> {
+export async function changeOwnPassword(claims: SessionClaims, input: z.infer<typeof PasswordChangeInput>): Promise<PasswordChangeResult> {
+  return setOwnPassword(claims, { kind: "change", ...input });
+}
+
+/** D68 (PR 6d-2): steps 4-9 after a reset link, with no current password, only in the session the link began. */
+export async function resetOwnPassword(claims: SessionClaims, input: z.infer<typeof PasswordResetInput>): Promise<PasswordChangeResult> {
+  return setOwnPassword(claims, { kind: "reset", ...input });
+}
+
+async function setOwnPassword(claims: SessionClaims, input: NewPassword): Promise<PasswordChangeResult> {
+  const { currentPassword, newPassword, confirmPassword } = input;
   if (newPassword !== confirmPassword) return fail(t.mismatch, { field: "confirmPassword" });
 
   // The MFA step comes first (the middleware sends a step token there); never a change from it.
   if (claims.mfaStep) return fail(t.mfaNeeded, { mfaStep: true });
+
+  // A reset only from the session its link began: the hook says so (password_reset), and the database checks the
+  // session again when the reset is recorded (account_password_reset_completed).
+  if (input.kind === "reset" && !(claims.passwordChange && claims.passwordReset === true && claims.sessionId)) {
+    return fail(t.noSession, { signInAgain: true });
+  }
 
   // The session's account, read now and before Auth: a suspended tenant or no active person changes nothing (the
   // action refuses a step token of either already; this holds for any token, one issued before a suspension too).
@@ -98,12 +129,17 @@ export async function changeOwnPassword(
   }
   const checked = newPasswordSchema(policy).safeParse(newPassword);
   if (!checked.success) return fail(t.rulesError, { field: "newPassword", rules: passwordRuleCodes(checked.error) });
-  if (newPassword === currentPassword) return fail(t.sameAsCurrent, { field: "newPassword" });
+  if (input.kind === "change" && newPassword === currentPassword) return fail(t.sameAsCurrent, { field: "newPassword" });
 
-  const { error: authError } = await supabase.auth.updateUser({ password: newPassword, current_password: currentPassword });
+  // After a reset link Auth sets the password with no current one (the session began with the link).
+  const { error: authError } = await supabase.auth.updateUser(
+    input.kind === "change" ? { password: newPassword, current_password: input.currentPassword } : { password: newPassword },
+  );
   if (authError) {
     switch (passwordChangeAuthFailure(authError)) {
       case "wrong_current":
+        // After a reset link the form has no current password: Auth asking for one is an error of the server.
+        if (input.kind === "reset") return fail(await safeError("auth.password_reset_current_required", authError, t.error));
         return fail(t.wrongCurrent, { field: "currentPassword" });
       case "same_password":
         return fail(t.sameAsCurrent, { field: "newPassword" });
@@ -129,18 +165,28 @@ export async function changeOwnPassword(
   let notRecorded: string | null = null;
   try {
     const { ip, userAgent } = await auditContext();
-    const diff = JSON.stringify({ required: claims.passwordChange, others_signed_out: !othersError });
-    await inAccountScope(claims, account, async (tx) => {
-      // false: no active account of the session in its tenant (suspended since the check above), nothing written.
-      const rows = await tx.$queryRaw<{ recorded: boolean }[]>`SELECT public.account_password_change_recorded() AS recorded`;
-      if (rows[0]?.recorded !== true) throw new Error("the change was not recorded for the session's account");
-      // The tenant and the actor are NULL: write_audit_log takes both from the claims.
-      await tx.$queryRaw`
-        SELECT public.write_audit_log(NULL::uuid, NULL::uuid, 'PASSWORD_CHANGED', 'password', NULL::text, ${diff}::jsonb,
-          ${ip}::inet, ${userAgent}::text)::text AS id`;
-    });
+    if (input.kind === "reset") {
+      // D68 (PR 6d-2): clears the required change and the lockout, and writes PASSWORD_RESET_COMPLETED, in one
+      // call; it refuses (42501) unless this session began with the link and the password was set in it.
+      await inAccountScope(claims, account, async (tx) => {
+        const rows = await tx.$queryRaw<{ completed: boolean }[]>`
+          SELECT public.account_password_reset_completed(${claims.sessionId}::uuid, ${ip}::inet, ${userAgent}::text) AS completed`;
+        if (rows[0]?.completed !== true) throw new Error("the reset was not recorded for the session's account");
+      });
+    } else {
+      const diff = JSON.stringify({ required: claims.passwordChange, others_signed_out: !othersError });
+      await inAccountScope(claims, account, async (tx) => {
+        // false: no active account of the session in its tenant (suspended since the check above), nothing written.
+        const rows = await tx.$queryRaw<{ recorded: boolean }[]>`SELECT public.account_password_change_recorded() AS recorded`;
+        if (rows[0]?.recorded !== true) throw new Error("the change was not recorded for the session's account");
+        // The tenant and the actor are NULL: write_audit_log takes both from the claims.
+        await tx.$queryRaw`
+          SELECT public.write_audit_log(NULL::uuid, NULL::uuid, 'PASSWORD_CHANGED', 'password', NULL::text, ${diff}::jsonb,
+            ${ip}::inet, ${userAgent}::text)::text AS id`;
+      });
+    }
   } catch (error) {
-    notRecorded = await safeError("auth.password_change_record", error, t.notRecorded);
+    notRecorded = await safeError(input.kind === "reset" ? "auth.password_reset_record" : "auth.password_change_record", error, t.notRecorded);
   }
 
   const refreshError = await supabase.auth.refreshSession().then(({ error }) => error, (error: unknown) => error);

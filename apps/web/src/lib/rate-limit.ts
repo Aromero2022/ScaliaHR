@@ -12,8 +12,8 @@ import { tooManyRequestsText, waitText } from "@/lib/rate-limit-message";
  * D28 — every attempt spends a token of public.rate_limit_consume(), called
  * through prisma_app so it works before a session exists and no Data API
  * client can touch the buckets. Login, MFA, tenant creation, the
- * unsubscribe link (D59, PR 4) and the change of password (D68, PR 6b-2)
- * fail closed:
+ * unsubscribe link (D59, PR 4), the change of password (D68, PR 6b-2) and
+ * the password reset's request and link (D68, PR 6d-2) fail closed:
  * if the limiter cannot answer, the attempt is refused. The rest fail open,
  * so a database hiccup does not stop ordinary work.
  */
@@ -37,6 +37,13 @@ export const RATE_LIMITS = {
   // D68 (PR 6b-2): «Cambiar contraseña» and the required change, per signed-in person. Its own bucket:
   // each attempt has Auth check the current password, so it fails closed and refills slowly.
   password_change: { maxTokens: 5, windowSeconds: 300, failClosed: true },
+  // D68 (PR 6d-2): «Olvidé mi contraseña», before a session: per client IP, and per account as the sign-in's
+  // `login` bucket names it (loginBucket). Each request may email a link, so both fail closed and refill
+  // slowly; the database adds its own 60 s between two links of one account (password_reset_prepare).
+  password_reset_ip: { maxTokens: 10, windowSeconds: 900, failClosed: true },
+  password_reset: { maxTokens: 3, windowSeconds: 900, failClosed: true },
+  // D68 (PR 6d-2): opening a reset link (/auth/confirm), per client IP. Each attempt asks Auth to verify a token.
+  password_reset_confirm: { maxTokens: 10, windowSeconds: 300, failClosed: true },
 } as const satisfies Record<string, Policy>;
 
 export type RateLimitAction = keyof typeof RATE_LIMITS;
