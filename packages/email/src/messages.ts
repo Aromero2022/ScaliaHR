@@ -41,6 +41,19 @@ const MESSAGES = {
       durationOne: "Podrás volver a intentarlo en 1 minuto, o antes si el área de Recursos Humanos desbloquea tu cuenta.",
       notYou: "Si no fuiste tú, cambia tu contraseña en cuanto vuelvas a entrar.",
     },
+    account_password_reset_notice: {
+      subjectSet: "Se creó una contraseña temporal en {tenant}",
+      headingSet: "Se creó una contraseña temporal",
+      bodySet: "{actor} creó una contraseña temporal para {person} en {tenant}.",
+      bodySetNumber: "{actor} creó una contraseña temporal para {person} (número de empleado {number}) en {tenant}.",
+      detailSet: "La contraseña temporal vence en 24 horas. Al iniciar sesión con ella, la persona tiene que elegir una contraseña nueva antes de ver cualquier dato.",
+      subjectChanged: "Se cambió una contraseña temporal en {tenant}",
+      headingChanged: "Se cambió una contraseña temporal",
+      bodyChanged: "Se puso una contraseña nueva en la cuenta de {person} en {tenant}, con la contraseña temporal que creó Recursos Humanos.",
+      bodyChangedNumber:
+        "Se puso una contraseña nueva en la cuenta de {person} (número de empleado {number}) en {tenant}, con la contraseña temporal que creó Recursos Humanos.",
+      why: "Recibes este aviso porque administras {tenant} en ScaliaHR. Si no reconoces este cambio, revisa la bitácora de auditoría.",
+    },
     notification: {
       cta: "Ver en ScaliaHR",
     },
@@ -78,6 +91,19 @@ const MESSAGES = {
       duration: "You can try again in {minutes} minutes, or sooner if Human Resources unlocks your account.",
       durationOne: "You can try again in 1 minute, or sooner if Human Resources unlocks your account.",
       notYou: "If it was not you, change your password as soon as you sign in again.",
+    },
+    account_password_reset_notice: {
+      subjectSet: "A temporary password was created in {tenant}",
+      headingSet: "A temporary password was created",
+      bodySet: "{actor} created a temporary password for {person} in {tenant}.",
+      bodySetNumber: "{actor} created a temporary password for {person} (employee number {number}) in {tenant}.",
+      detailSet: "The temporary password expires in 24 hours. Signing in with it, the person has to choose a new password before seeing any data.",
+      subjectChanged: "A temporary password was changed in {tenant}",
+      headingChanged: "A temporary password was changed",
+      bodyChanged: "A new password was set on the account of {person} in {tenant}, with the temporary password that Human Resources created.",
+      bodyChangedNumber:
+        "A new password was set on the account of {person} (employee number {number}) in {tenant}, with the temporary password that Human Resources created.",
+      why: "You get this notice because you administer {tenant} in ScaliaHR. If you do not recognize this change, check the audit log.",
     },
     notification: {
       cta: "View in ScaliaHR",

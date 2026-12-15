@@ -41,6 +41,19 @@ const locked = job({
   to: "ana@acme.test",
   data: { lockedForMinutes: 15 },
 });
+// D68 (PR 6e-1): the Owners' notices about a temporary password. Made-up names; no password and no link.
+const temporarySet = job({
+  template: "account_password_reset_notice",
+  tenantId,
+  to: "owner@acme.test",
+  data: { event: "temporary_password_set", personName: "Rosa Pérez", employeeId: "EMP-030", actorName: "Ana Torres" },
+});
+const temporaryChanged = job({
+  template: "account_password_reset_notice",
+  tenantId,
+  to: "owner@acme.test",
+  data: { event: "changed_after_reset", personName: "Rosa Pérez", employeeId: null, actorName: null },
+});
 const notification = job({
   template: "notification",
   tenantId,
@@ -94,6 +107,30 @@ describe("templates", () => {
     const en = await renderEmail({ ...one, locale: "en" }, { tenantName: "Acme Corp" }, APP);
     expect(en.text).toContain("You can try again in 1 minute, or sooner");
     expect(en.text).not.toContain("1 minutes");
+  });
+
+  it("renders the Owners' notice of a temporary password in both languages, with no link (D68, PR 6e-1)", async () => {
+    const es = await renderEmail(temporarySet, { tenantName: "Acme Corp" }, APP);
+    expect(es.subject).toBe("Se creó una contraseña temporal en Acme Corp");
+    expect(es.text).toContain("Ana Torres creó una contraseña temporal para Rosa Pérez (número de empleado EMP-030) en Acme Corp.");
+    expect(es.text).toContain("La contraseña temporal vence en 24 horas.");
+    expect(es.text).toContain("Recibes este aviso porque administras Acme Corp en ScaliaHR.");
+    expect(es.html).not.toMatch(/<a\s/);
+    expect(es.text).not.toMatch(/https?:\/\//);
+    const en = await renderEmail({ ...temporarySet, locale: "en" }, { tenantName: "Acme Corp" }, APP);
+    expect(en.subject).toBe("A temporary password was created in Acme Corp");
+    expect(en.text).toContain("Ana Torres created a temporary password for Rosa Pérez (employee number EMP-030) in Acme Corp.");
+  });
+
+  it("renders the Owners' notice of the first change after a temporary password, without a number when there is none", async () => {
+    const es = await renderEmail(temporaryChanged, { tenantName: "Acme Corp" }, APP);
+    expect(es.subject).toBe("Se cambió una contraseña temporal en Acme Corp");
+    expect(es.text).toContain("Se puso una contraseña nueva en la cuenta de Rosa Pérez en Acme Corp");
+    expect(es.text).not.toContain("número de empleado");
+    expect(es.text).not.toContain("vence en 24 horas");
+    expect(es.html).not.toMatch(/<a\s/);
+    const en = await renderEmail({ ...temporaryChanged, locale: "en" }, { tenantName: "Acme Corp" }, APP);
+    expect(en.subject).toBe("A temporary password was changed in Acme Corp");
   });
 
   it("renders a notification with one paragraph per block and a default action label", async () => {
@@ -224,6 +261,15 @@ describe("job contract", () => {
     { template: "account_locked", tenantId, to: "a@b.test", data: { lockedForMinutes: 0 } },
     { template: "account_locked", tenantId, to: "a@b.test", data: { lockedForMinutes: 61 } },
     { template: "account_locked", tenantId, to: "a@b.test", data: { lockedForMinutes: 5, resetUrl: "http://localhost:3000/r" } },
+    // D68 (PR 6e-1): the Owners' notice takes no other field (a password or a link), and its actor goes with the set only.
+    ...[
+      { event: "temporary_password_set", personName: "R", employeeId: null, actorName: "A", password: "x" },
+      { event: "temporary_password_set", personName: "R", employeeId: null, actorName: "A", url: "http://localhost:3000/r" },
+      { event: "temporary_password_set", personName: "R", employeeId: null, actorName: null },
+      { event: "changed_after_reset", personName: "R", employeeId: null, actorName: "A" },
+      { event: "reset", personName: "R", employeeId: null, actorName: null },
+      { event: "changed_after_reset", personName: " ", employeeId: null, actorName: null },
+    ].map((data) => ({ template: "account_password_reset_notice", tenantId, to: "a@b.test", data })),
     { template: "notification", tenantId, to: "a@b.test", data: { title: "T", body: "B", actionLabel: "Go" } },
     { template: "notification", tenantId, to: "a@b.test", locale: "fr", data: { title: "T", body: "B" } },
   ])("rejects an invalid job %#", (input) => {
