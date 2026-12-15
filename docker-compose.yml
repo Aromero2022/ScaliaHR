@@ -71,6 +71,10 @@ services:
       NOTIFICATION_LINK_SECRET: ${NOTIFICATION_LINK_SECRET:?set it in .env.docker}
       # Per-tenant exports (D23); copy them out with docker cp (docs/RUNBOOK.md).
       BACKUP_DIR: /backups
+      # D68 (PR 6d-2): «Olvidé mi contraseña» asks Auth (Kong on the Supabase
+      # network) for the link with the public anon key; never service_role.
+      AUTH_URL: http://kong:8000
+      SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:?set it in .env.docker}
     volumes:
       - backups:/backups
     networks:

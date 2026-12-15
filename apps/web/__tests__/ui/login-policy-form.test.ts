@@ -44,6 +44,7 @@ const DEFAULTS: LoginPolicySettings = {
   loginIdentifier: "email",
   lockoutThreshold: 5,
   lockoutStepsMinutes: [1, 5, 15],
+  selfServiceResetEnabled: true,
 };
 let container: HTMLElement;
 let root: Root;
@@ -132,6 +133,7 @@ describe("«Contraseña e inicio de sesión»: saving the rules (D68, PR 6b-3)",
       loginIdentifier: "email",
       lockoutThreshold: 5,
       lockoutStepsMinutes: [1, 5, 15],
+      selfServiceResetEnabled: true,
     });
     expect(fullReload).toHaveBeenCalledWith(t.saved);
     expect(statusText()).toBe("");
@@ -404,8 +406,51 @@ describe("the lockout (D68, PR 6d-1, item 7a)", () => {
   });
 });
 
+describe("«¿Olvidaste tu contraseña?» (D68, PR 6d-2, item 7c, decision 16)", () => {
+  it("shows the switch on by default, described by what the link does, and sends it off; the page loads in full", async () => {
+    update.mockResolvedValue({ success: true, data: { changed: true, message: t.saved } });
+    await show();
+    const toggle = choice(t.selfServiceReset.enabled);
+    expect(toggle.checked, "on by default (decision 16)").toBe(true);
+    expect(describedBy(toggle), "the checkbox names its hint").toBe(t.selfServiceReset.hint);
+    const section = toggle.closest("section")!;
+    expect(document.getElementById(section.getAttribute("aria-labelledby")!)!.textContent).toBe(t.selfServiceReset.heading);
+    await click(toggle);
+    expect(toggle.checked).toBe(false);
+    await save();
+    expect(update).toHaveBeenCalledWith({ ...DEFAULTS, selfServiceResetEnabled: false });
+    expect(fullReload).toHaveBeenCalledWith(t.saved);
+  });
+
+  it("shows it off as stored and sends it on", async () => {
+    update.mockResolvedValue({ success: true, data: { changed: true, message: t.saved } });
+    await show(true, { ...DEFAULTS, selfServiceResetEnabled: false });
+    expect(choice(t.selfServiceReset.enabled).checked).toBe(false);
+    await click(choice(t.selfServiceReset.enabled));
+    await save();
+    expect(update).toHaveBeenCalledWith(DEFAULTS);
+  });
+
+  it("a change of the switch clears the last save's message and refusal; a refusal gives the focus back to the save", async () => {
+    update.mockResolvedValue({ success: true, data: { changed: false, message: t.unchanged } });
+    await show();
+    await save();
+    expect(statusText()).toBe(t.unchanged);
+    await click(choice(t.selfServiceReset.enabled));
+    expect(statusText(), "a change clears the last save's message").toBe("");
+    update.mockResolvedValue({ success: false, error: t.errors.noPermission });
+    await save();
+    expect(update).toHaveBeenLastCalledWith({ ...DEFAULTS, selfServiceResetEnabled: false });
+    expect(alertText()).toBe(t.errors.noPermission);
+    expect(document.activeElement).toBe(button(t.save, container));
+    expect(fullReload).not.toHaveBeenCalled();
+    await click(choice(t.selfServiceReset.enabled));
+    expect(alertText(), "a change clears the refusal").toBeNull();
+  });
+});
+
 describe("view only (D68, PR 6b-3)", () => {
-  it("shows the seven values and the limit, with no control and no request to everyone", async () => {
+  it("shows the eight values and the limit, with no control and no request to everyone", async () => {
     await show(false, {
       minLength: 12,
       requireSymbol: true,
@@ -414,6 +459,7 @@ describe("view only (D68, PR 6b-3)", () => {
       loginIdentifier: "both",
       lockoutThreshold: 8,
       lockoutStepsMinutes: [2, 10, 30],
+      selfServiceResetEnabled: false,
     });
     expect(container.querySelector("form, input, button")).toBeNull();
     const text = container.textContent!;
@@ -427,9 +473,16 @@ describe("view only (D68, PR 6b-3)", () => {
       t.lockout.attempts(8),
       t.lockout.minutes([2, 10, 30]),
       t.lockout.account,
+      t.selfServiceReset.hint,
     ]) {
       expect(text, value).toContain(value);
     }
+    // PR 6d-2: the switch, said next to its own label.
+    const switchValue = () =>
+      [...container.querySelectorAll("dt")].find((dt) => dt.textContent === t.selfServiceReset.enabled)!.nextElementSibling!.textContent;
+    expect(switchValue()).toBe(t.selfServiceReset.no);
+    await show(false, DEFAULTS);
+    expect(switchValue()).toBe(t.selfServiceReset.yes);
     await show(false, { ...DEFAULTS, lockoutThreshold: null });
     expect(container.textContent).toContain(t.password.never);
     expect(container.textContent).toContain(t.password.symbolNo);

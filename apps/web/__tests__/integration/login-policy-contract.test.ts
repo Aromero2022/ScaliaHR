@@ -21,13 +21,15 @@ import { TestWorld, type TestTenant } from "./helpers/world";
  * bounds (zod) are the CHECKs' own, prisma_app's UPDATE takes no updated_by
  * but the caller's, and the two counts of the screen keep their contract.
  * Since 6c prisma_app also updates login_identifier, under the same policy,
- * and since 6d-1 lockout_threshold and lockout_steps_minutes.
+ * since 6d-1 lockout_threshold and lockout_steps_minutes, and since 6d-2
+ * self_service_reset_enabled.
  */
 
 /**
  * D68: the columns of tenant_login_policies prisma_app may update: five since
- * 6b-3 (20261225000200), login_identifier since 6c (20261226000100), and the
- * lockout's two since 6d-1 (20261227000300).
+ * 6b-3 (20261225000200), login_identifier since 6c (20261226000100), the
+ * lockout's two since 6d-1 (20261227000300), and self_service_reset_enabled
+ * since 6d-2 (20261228000200).
  */
 const PRISMA_APP_UPDATES = [
   "lockout_steps_minutes",
@@ -37,6 +39,7 @@ const PRISMA_APP_UPDATES = [
   "password_max_age_days",
   "password_min_length",
   "password_require_symbol",
+  "self_service_reset_enabled",
   "updated_by",
 ];
 
@@ -113,7 +116,7 @@ describe("tenant_login_policies: the CHECKs", () => {
   });
 });
 
-describe("tenant_login_policies: the app's bounds are the CHECKs' own (6b-3, 6c, 6d-1)", () => {
+describe("tenant_login_policies: the app's bounds are the CHECKs' own (6b-3, 6c, 6d-1, 6d-2)", () => {
   const VALID = {
     minLength: 8,
     requireSymbol: false,
@@ -122,6 +125,7 @@ describe("tenant_login_policies: the app's bounds are the CHECKs' own (6b-3, 6c,
     loginIdentifier: "email",
     lockoutThreshold: 5,
     lockoutStepsMinutes: [1, 5, 15],
+    selfServiceResetEnabled: true,
   } as const;
   const update = (set: string) => attempt(db, `UPDATE public.tenant_login_policies SET ${set} WHERE tenant_id = $1`, [tenant.id]);
 
@@ -166,6 +170,16 @@ describe("tenant_login_policies: the app's bounds are the CHECKs' own (6b-3, 6c,
       );
     }
     await update("lockout_threshold = 5, lockout_steps_minutes = '{1,5,15}'");
+  });
+
+  it("takes and refuses the same switch of «¿Olvidaste tu contraseña?» as the database (6d-2): on, off, never NULL", async () => {
+    for (const selfServiceResetEnabled of [true, false, null]) {
+      const zod = UpdateLoginPolicy.safeParse({ ...VALID, selfServiceResetEnabled }).success;
+      expect(zod, `zod and NOT NULL, self_service_reset_enabled = ${selfServiceResetEnabled}`).toBe(
+        (await update(`self_service_reset_enabled = ${selfServiceResetEnabled ?? "NULL"}`)) === null,
+      );
+    }
+    expect(await update("self_service_reset_enabled = NULL")).toBe("23502");
   });
 });
 
@@ -317,7 +331,7 @@ describe("RLS and privileges", () => {
     expect(rows).toEqual(TABLES.map((relname) => ({ relname, relrowsecurity: true, relforcerowsecurity: true })));
   });
 
-  it("gives no app role a privilege on either table, by table or by column, but prisma_app's read and the screen's columns of tenant_login_policies (6b-3, 6c, 6d-1); service_role only reads", async () => {
+  it("gives no app role a privilege on either table, by table or by column, but prisma_app's read and the screen's columns of tenant_login_policies (6b-3, 6c, 6d-1, 6d-2); service_role only reads", async () => {
     const roles = ["anon", "authenticated", "prisma_app", "worker_app", "email_enqueuer", "supabase_auth_admin", "authenticator", "service_role"];
     const { rows } = await db.query<{ role: string; table: string; privileges: string[] }>(
       `SELECT r AS role, t AS table,
@@ -404,10 +418,10 @@ describe("RLS and privileges", () => {
     expect(await attempt(app, "SELECT 1 FROM public.account_security_states")).toBe("42501");
     expect(await attempt(app, "INSERT INTO public.tenant_login_policies (tenant_id) VALUES ($1)", [tenant.id])).toBe("42501");
     expect(await attempt(app, "DELETE FROM public.tenant_login_policies")).toBe("42501");
-    // login_identifier left this list in 6c and lockout_threshold in 6d-1: prisma_app updates them, and only the UPDATE
-    // policy decides which row (next test).
-    for (const column of ["self_service_reset_enabled", "policy_started_at", "updated_at", "tenant_id"]) {
-      const value = { self_service_reset_enabled: "true", policy_started_at: "now()", updated_at: "now()", tenant_id: "tenant_id" }[column];
+    // login_identifier left this list in 6c, lockout_threshold in 6d-1 and self_service_reset_enabled in 6d-2: prisma_app
+    // updates them, and only the UPDATE policy decides which row (next test).
+    for (const column of ["policy_started_at", "updated_at", "tenant_id"]) {
+      const value = { policy_started_at: "now()", updated_at: "now()", tenant_id: "tenant_id" }[column];
       expect(await attempt(app, `UPDATE public.tenant_login_policies SET ${column} = ${value}`), column).toBe("42501");
     }
   });
@@ -418,6 +432,7 @@ describe("RLS and privileges", () => {
       expect((await app.query("SELECT tenant_id FROM public.tenant_login_policies")).rows).toEqual([]);
       expect((await app.query("UPDATE public.tenant_login_policies SET password_min_length = 12")).rowCount).toBe(0);
       expect((await app.query("UPDATE public.tenant_login_policies SET login_identifier = 'both'")).rowCount).toBe(0);
+      expect((await app.query("UPDATE public.tenant_login_policies SET self_service_reset_enabled = false")).rowCount).toBe(0);
     } finally {
       await app.query("ROLLBACK");
     }

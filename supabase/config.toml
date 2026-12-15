@@ -30,6 +30,15 @@ password_requirements = "lower_upper_letters_digits"
 enabled = true
 uri = "pg-functions://postgres/public/custom_access_token_hook"
 
+# D68 (Phase 11 PR 6d-2, decision 16 as amended; D20): Auth sends no email of
+# its own. The hook accepts a recovery only while the worker's marker is set
+# (Auth then sends nothing and the worker sends the link through the email
+# adapter) and refuses every other type. Phase 23 sets the same hook on the
+# hosted project.
+[auth.hook.send_email]
+enabled = true
+uri = "pg-functions://postgres/public/send_email_hook"
+
 [auth.sessions]
 timebox = "24h"
 inactivity_timeout = "1h"
@@ -63,6 +72,12 @@ enable_confirmations = false
 # (PUT /user) must carry the current password; the admin API needs none. Phase
 # 23 sets the same on the hosted project.
 require_current_password = true
+# D68 (Phase 11 PR 6d-2, decision 16): a recovery link lasts 15 minutes and is
+# used once. Its token hash is made from the address and this one-time code, so
+# the code has the most digits Auth allows. Both are the instance's, so they
+# also apply to HR's link (6e); Phase 23 sets the same on the hosted project.
+otp_length = 10
+otp_expiry = 900
 
 # Mailpit receives every email locally (D20). smtp_port exposes its SMTP server
 # on the host for the worker integration tests; the containers use port 1025 on

@@ -9,6 +9,7 @@ import {
   mfaRequiredFromClaims,
   mfaStepFor,
   passwordChangeRequiredFromClaims,
+  passwordResetFromClaims,
   rbpAdminFromClaims,
   requiresAal2,
 } from "@/lib/auth/mfa-policy";
@@ -247,5 +248,19 @@ describe("the required change of password (D68, PR 6b-2)", () => {
 
   it("comes back to the change after the MFA step", () => {
     expect(safeNextPath(PASSWORD_CHANGE_PATH)).toBe("/password-change");
+  });
+});
+
+describe("the change that comes from a reset link (D68, PR 6d-2)", () => {
+  it("counts only the boolean true of password_reset, and only with a required change", () => {
+    expect(passwordResetFromClaims({ password_change_required: true, password_reset: true })).toBe(true);
+    expect(passwordResetFromClaims({ password_change_required: true, password_reset: false })).toBe(false);
+    expect(passwordResetFromClaims({ password_change_required: true, password_reset: "true" })).toBe(false);
+    expect(passwordResetFromClaims({ password_change_required: true })).toBe(false);
+    // Without the required change the claim alone asks for nothing.
+    expect(passwordResetFromClaims({ password_reset: true })).toBe(false);
+    expect(passwordResetFromClaims({ password_change_required: "true", password_reset: true })).toBe(false);
+    expect(passwordResetFromClaims({ app_metadata: { password_change_required: true, password_reset: true } })).toBe(false);
+    expect(passwordResetFromClaims(null)).toBe(false);
   });
 });

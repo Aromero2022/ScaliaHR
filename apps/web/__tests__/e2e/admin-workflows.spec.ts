@@ -109,6 +109,10 @@ test.describe.serial("Workflows en Administración (D59, PR 6)", () => {
       // First now, it cannot go up: the focus is on its «Bajar».
       await expect(page.getByRole("button", { name: "Bajar el paso 1" })).toBeFocused();
       await expect(page.getByRole("button", { name: "Subir el paso 1" })).toBeDisabled();
+      // The scan is of the draft, not of the CC's toast on its way out: it leaves after TOAST_MS (5 s,
+      // components/ui/toast.tsx), and its fade is motion's own animation, which the axe helper does not wait for (a
+      // half-faded toast fails color-contrast).
+      await expect(page.locator("[data-toast]")).toHaveCount(0, { timeout: 10_000 });
       await expectNoWcagViolations(page, "workflows borrador (light)");
 
       // Publish version 1.

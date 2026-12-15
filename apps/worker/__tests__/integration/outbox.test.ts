@@ -200,6 +200,8 @@ beforeAll(async () => {
     databaseUrl: workerUrl,
     email: { smtp: { host: "127.0.0.1", port: smtpPort }, from: "no-reply@scaliahr.localhost", appBaseUrl: APP, linkSecret: "test-link-secret-0000000000000000000000000000000" },
     backupDir: "/nonexistent",
+    // Unused here: no job in this suite asks Auth for a recovery link (D68).
+    auth: { url: "http://127.0.0.1:1", anonKey: "unused-anon-key-for-tests-0000" },
   };
   const push = {
     send: async (message: PushMessage) => {
@@ -626,8 +628,8 @@ describe("outbox relay and notification.deliver (D59)", () => {
            WHERE x.grantee = 0 AND x.privilege_type = 'EXECUTE')
        ORDER BY 1`,
     );
-    // D23's backup functions, D20's branding, D59's three, D64's freeze (PR 3c) and D66's published notice text
-    // (PR 5g); nothing in any other schema.
+    // D23's backup functions, D20's branding, D59's three, D64's freeze (PR 3c), D66's published notice text
+    // (PR 5g) and D68's two steps of a reset link (PR 6d-2); nothing in any other schema.
     expect(functions.rows.map((r) => r.name)).toEqual([
       "public.backup_schema_version",
       "public.email_branding",
@@ -636,6 +638,8 @@ describe("outbox relay and notification.deliver (D59)", () => {
       "public.notification_outbox_freeze",
       "public.notification_outbox_mark",
       "public.notification_template_for",
+      "public.password_reset_prepare",
+      "public.password_reset_token",
       "public.tenant_backup_tables",
       "public.tenant_export_rows",
     ]);

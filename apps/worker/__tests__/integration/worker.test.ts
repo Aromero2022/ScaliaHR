@@ -59,6 +59,8 @@ describe("worker against the local queue (D17)", () => {
         // Unused here: system.ping never sends email.
         email: { smtp: { host: "127.0.0.1", port: 1 }, from: "no-reply@scaliahr.localhost", appBaseUrl: "http://localhost:3000", linkSecret: "test-link-secret-0000000000000000000000000000000" },
         backupDir: "/nonexistent",
+        // Unused here: no job in this suite asks Auth for a recovery link (D68).
+        auth: { url: "http://127.0.0.1:1", anonKey: "unused-anon-key-for-tests-0000" },
       },
       { superviseIntervalSeconds: 1, maintenanceIntervalSeconds: 1, monitorIntervalSeconds: 1 },
     );

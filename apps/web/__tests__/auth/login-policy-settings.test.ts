@@ -30,10 +30,11 @@ const VALID = {
   loginIdentifier: "email",
   lockoutThreshold: 5,
   lockoutStepsMinutes: [1, 5, 15],
+  selfServiceResetEnabled: true,
 };
 
 describe("UpdateLoginPolicy (zod .strict())", () => {
-  it("takes the seven settings within the database's bounds", () => {
+  it("takes the eight settings within the database's bounds", () => {
     expect(LOGIN_POLICY_MIN_LENGTH).toEqual({ min: 8, max: 64 });
     expect(LOGIN_POLICY_MAX_AGE_DAYS).toEqual({ min: 30, max: 365 });
     // PR 6d-1: tenant_login_policies_lockout_threshold and login_policy_lockout_steps_valid (20261223000100).
@@ -49,6 +50,8 @@ describe("UpdateLoginPolicy (zod .strict())", () => {
       { ...VALID, lockoutThreshold: null },
       { ...VALID, lockoutThreshold: 3, lockoutStepsMinutes: [60] },
       { ...VALID, lockoutThreshold: 20, lockoutStepsMinutes: [1, 2, 3, 4, 60] },
+      // PR 6d-2: «¿Olvidaste tu contraseña?» off.
+      { ...VALID, selfServiceResetEnabled: false },
     ]) {
       expect(UpdateLoginPolicy.parse(input), JSON.stringify(input)).toEqual(input);
     }
@@ -81,6 +84,13 @@ describe("UpdateLoginPolicy (zod .strict())", () => {
       [{ ...VALID, lockoutStepsMinutes: "1, 5, 15" }, e.invalidLockoutSteps],
       [{ ...VALID, lockoutStepsMinutes: undefined }, e.invalidLockoutSteps],
       [{ ...VALID, requireSymbol: "true" }, e.invalidInput],
+      // PR 6d-2: the switch is a boolean, and it is always sent.
+      [{ ...VALID, selfServiceResetEnabled: "false" }, e.invalidInput],
+      [{ ...VALID, selfServiceResetEnabled: "true" }, e.invalidInput],
+      [{ ...VALID, selfServiceResetEnabled: 0 }, e.invalidInput],
+      [{ ...VALID, selfServiceResetEnabled: 1 }, e.invalidInput],
+      [{ ...VALID, selfServiceResetEnabled: null }, e.invalidInput],
+      [{ ...VALID, selfServiceResetEnabled: undefined }, e.invalidInput],
       [{ ...VALID, tenantId: "00000000-0000-0000-0000-000000000000" }, e.invalidInput],
       [{ ...VALID, policyStartedAt: "2020-01-01" }, e.invalidInput],
       [{ minLength: 12 }, e.invalidInput],
@@ -122,6 +132,7 @@ describe("D58: the policy's transport", () => {
       loginIdentifier: "both",
       lockoutThreshold: 8,
       lockoutStepsMinutes: [2, 10, 30],
+      selfServiceResetEnabled: false,
     });
     expect(portable).toEqual({
       password_min_length: 12,
@@ -131,6 +142,8 @@ describe("D58: the policy's transport", () => {
       login_identifier: "both",
       lockout_threshold: 8,
       lockout_steps_minutes: [2, 10, 30],
+      // PR 6d-2: the switch travels, off as it was.
+      self_service_reset_enabled: false,
     });
     expect(Object.keys(portable).sort()).toEqual(Object.values(LOGIN_POLICY_COLUMNS).sort());
     expect(PortableLoginPolicy.parse(JSON.parse(JSON.stringify(portable)))).toEqual(portable);
@@ -145,13 +158,19 @@ describe("D58: the policy's transport", () => {
       loginIdentifier: "email",
       lockoutThreshold: null,
       lockoutStepsMinutes: [1, 5, 15],
+      selfServiceResetEnabled: true,
     });
+    expect(PortableLoginPolicy.parse({ ...portable, self_service_reset_enabled: false }).self_service_reset_enabled).toBe(false);
+    const withoutSwitch = Object.fromEntries(Object.entries(portable).filter(([column]) => column !== "self_service_reset_enabled"));
     for (const bad of [
       { ...portable, policy_started_at: "2020-01-01T00:00:00Z" },
       { ...portable, updated_at: "2020-01-01T00:00:00Z" },
       { ...portable, updated_by: "00000000-0000-0000-0000-000000000000" },
-      // 6d-2's column travels once 6d-2 makes it editable.
-      { ...portable, self_service_reset_enabled: false },
+      // PR 6d-2: the switch travels as a boolean, and a package without it is refused.
+      { ...portable, self_service_reset_enabled: "false" },
+      { ...portable, self_service_reset_enabled: null },
+      { ...portable, self_service_reset_enabled: 0 },
+      withoutSwitch,
       // PR 6d-1: the lockout's bounds, the same as the screen's.
       { ...portable, lockout_threshold: 2 },
       { ...portable, lockout_threshold: 21 },

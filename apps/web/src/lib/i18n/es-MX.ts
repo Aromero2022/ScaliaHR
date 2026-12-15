@@ -126,6 +126,30 @@ export const messages = {
     submitting: "Iniciando sesión…",
     genericError: "No se pudo iniciar sesión. Intenta de nuevo.",
     demoHint: (hint: string) => `Demo: ${hint}`,
+    // D68 (PR 6d-2): the link to «Olvidé mi contraseña».
+    forgotLink: "¿Olvidaste tu contraseña?",
+  },
+  // D68 (Phase 11 PR 6d-2): «Olvidé mi contraseña» and its link. The answer to a request is always `sent`,
+  // whether or not the account exists, is locked or may get a link; only the format and the limiter refuse.
+  passwordReset: {
+    title: "Restablecer contraseña",
+    heading: "Restablece tu contraseña",
+    intro: "Escribe tu correo o tu número de empleado. Si la cuenta existe, te enviamos un enlace para elegir una contraseña nueva.",
+    introEmail: "Escribe tu correo. Si la cuenta existe, te enviamos un enlace para elegir una contraseña nueva.",
+    submit: "Enviar enlace",
+    submitting: "Enviando…",
+    sent: "Si la cuenta existe, te enviamos un enlace para restablecer tu contraseña. Revisa tu correo: el enlace vence en 15 minutos y sirve una sola vez.",
+    invalidInput: "Escribe un correo o un número de empleado válido.",
+    // The action's answer did not arrive (the network): nothing is known about the request.
+    notSent: "No se pudo enviar la solicitud. Intenta de nuevo.",
+    back: "Volver a iniciar sesión",
+    // /auth/confirm, where the email's link opens. The link is used only when «Continuar» is pressed (decision 16).
+    confirmIntro: "Usa este enlace para elegir una contraseña nueva. Sirve una sola vez.",
+    confirm: "Continuar",
+    checking: "Verificando el enlace…",
+    linkInvalid: "El enlace no es válido o ya venció. Pide uno nuevo.",
+    linkError: "No se pudo verificar el enlace. Intenta de nuevo.",
+    requestAgain: "Pedir un enlace nuevo",
   },
   mfaEnroll: {
     factorName: "App de autenticación",
@@ -187,6 +211,11 @@ export const messages = {
     unknownOutcome: "No se pudo confirmar si tu contraseña se cambió. Si la próxima vez no te acepta la actual, usa la nueva.",
     notRecorded: "Tu contraseña se cambió, pero no se pudo registrar el cambio. Si se te vuelve a pedir, usa la nueva como contraseña actual.",
     signInError: "No se pudo completar el inicio de sesión. Intenta de nuevo.",
+    // D68 (PR 6d-2): the same page after a reset link, with no current password.
+    resetHeading: "Elige tu contraseña nueva",
+    resetIntro: "Abriste el enlace para restablecer tu contraseña. Al guardarla se cierran tus otras sesiones abiertas y, si tu cuenta estaba bloqueada, se desbloquea.",
+    resetSaved: "Tu contraseña se restableció y se cerraron tus otras sesiones.",
+    resetSavedSignInAgain: "Tu contraseña se restableció y se cerraron tus sesiones. Inicia sesión de nuevo con la contraseña nueva.",
   },
   dashboard: {
     noProfile: "No se encontró perfil de usuario. Contacta al administrador.",
@@ -1003,6 +1032,14 @@ export const messages = {
       // At least 3 attempts (LOGIN_POLICY_LOCKOUT_THRESHOLD), so always in the plural.
       attempts: (count: number) => `${count} intentos`,
       minutes: (steps: readonly number[]) => (steps.length === 1 && steps[0] === 1 ? "1 minuto" : `${steps.join(", ")} minutos`),
+    },
+    // D68 (PR 6d-2, item 7c, decision 16): the switch of «¿Olvidaste tu contraseña?», on by default.
+    selfServiceReset: {
+      heading: "Restablecer la contraseña",
+      enabled: "Permitir que cada persona restablezca la contraseña con «¿Olvidaste tu contraseña?»",
+      hint: "El enlace llega al correo de la propia cuenta, vence en 15 minutos y sirve una sola vez. Apagado, no se envía ningún enlace: «¿Olvidaste tu contraseña?» responde lo mismo que a un correo sin cuenta.",
+      yes: "Sí",
+      no: "No",
     },
     save: "Guardar cambios",
     saved: "Guardamos la política de contraseña e inicio de sesión.",

@@ -65,8 +65,11 @@ async function headersOf(id: string): Promise<(name: string) => string[] | undef
   return (name) => Object.entries(headers).find(([key]) => key.toLowerCase() === name.toLowerCase())?.[1];
 }
 
+/** The email.send jobs that name their recipient, without it (a password_reset_request names an account). */
+type AddressedJob = EmailJobInput extends infer J ? (J extends { to: string } ? Omit<J, "to"> : never) : never;
+
 /** Enqueues through the web producer and returns what Mailpit received. */
-async function deliver(job: Omit<EmailJobInput, "to">): Promise<{ to: string; messages: MailpitMessage[] }> {
+async function deliver(job: AddressedJob): Promise<{ to: string; messages: MailpitMessage[] }> {
   const to = `it-${randomUUID()}@example.test`;
   const id = await queue.enqueue({ ...job, to } as EmailJobInput);
   expect(await finalState(id)).toBe("completed");
@@ -98,6 +101,8 @@ beforeAll(async () => {
     databaseUrl: workerUrl,
     email: { smtp: { host: "127.0.0.1", port: smtpPort }, from: "no-reply@scaliahr.localhost", appBaseUrl: APP, linkSecret: "test-link-secret-0000000000000000000000000000000" },
     backupDir: "/nonexistent",
+    // Unused here: no job in this suite is a password_reset_request (D68).
+    auth: { url: "http://127.0.0.1:1", anonKey: "unused-anon-key-for-tests-0000" },
   });
 });
 
@@ -135,16 +140,18 @@ describe("each template reaches Mailpit (D20)", () => {
     expect(m.Text).toContain("Elena te invitó a unirte a Mailpit Branded en ScaliaHR.");
   });
 
-  it("password reset, with the ScaliaHR brand when the tenant has none", async () => {
+  // The reset email is never queued with its link (D68, PR 6d-2): the job names the account, and
+  // password-reset.test.ts covers that path through Auth to Mailpit.
+  it("locked account notice, with the ScaliaHR brand when the tenant has none", async () => {
     const { messages } = await deliver({
-      template: "password_reset",
+      template: "account_locked",
       tenantId: tenants.plain,
-      data: { resetUrl: `${APP}/reset/xyz`, expiresInMinutes: 30 },
+      data: { lockedForMinutes: 15 },
     });
     expect(messages).toHaveLength(1);
-    expect(messages[0].Subject).toBe("Reset your Mailpit Plain password");
+    expect(messages[0].Subject).toBe("Your Mailpit Plain account was locked");
     expect(messages[0].HTML).toContain("#4F46E5");
-    expect(messages[0].Text).toContain("The link expires in 30 minutes.");
+    expect(messages[0].Text).toContain("You can try again in 15 minutes");
   });
 
   it("generic notification, with the job's locale over the tenant's", async () => {
@@ -200,9 +207,9 @@ describe("tenants that cannot receive email (D21)", () => {
     ["nonexistent", () => randomUUID()],
   ])("drops the email of a %s tenant without sending anything", async (_label, tenantId) => {
     const { messages } = await deliver({
-      template: "password_reset",
+      template: "account_locked",
       tenantId: tenantId(),
-      data: { resetUrl: `${APP}/reset/xyz` },
+      data: { lockedForMinutes: 5 },
     });
     expect(messages).toEqual([]);
   });

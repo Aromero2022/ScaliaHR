@@ -115,6 +115,13 @@ export default function LoginForm({ showCompanyCode, demoHint = null }: { showCo
             </Button>
           </div>
 
+          {/* D68 (PR 6d-2): after the submit, so the keyboard reaches «Iniciar sesión» first. */}
+          <p className="mt-4 text-center text-sm">
+            <a href="/login/forgot" className="inline-flex min-h-11 items-center font-medium text-accent-fg underline underline-offset-4">
+              {t.forgotLink}
+            </a>
+          </p>
+
           {/* D41: only on a local stack, from the server variable SCALIA_DEMO_LOGIN_HINT. */}
           {demoHint && (
             <p data-demo-login-hint="" className="mt-4 text-center text-xs text-fg-subtle">

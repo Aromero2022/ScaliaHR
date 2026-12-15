@@ -17,7 +17,8 @@ import { changePassword } from "./actions";
 // this page has no menu and reads nothing of the tenant but the rules of its
 // passwords (through the person's account, lib/auth/login-policy.ts). A token
 // without the claim has nothing to do here. The step refuses a suspended
-// tenant, as the MFA step does.
+// tenant, as the MFA step does. D68 (PR 6d-2): after a reset link the same
+// page asks for no current password.
 const t = messages.passwordChange;
 
 export const metadata: Metadata = { title: `${t.requiredHeading} · ${messages.app.name}` };
@@ -27,6 +28,8 @@ export default async function RequiredPasswordChangePage() {
   if (!claims.passwordChange) redirect("/dashboard");
   if (await stepTenantRefused(claims)) notFound();
   await requireMfaStepForPasswordChange(claims, PASSWORD_CHANGE_PATH);
+  // D68 (PR 6d-2): the session began with a reset link: no current password.
+  const reset = !claims.mfaStep && claims.passwordReset === true;
 
   let rulesHint: string | null = null;
   let loadError: string | null = null;
@@ -56,13 +59,20 @@ export default async function RequiredPasswordChangePage() {
       </header>
       <main id="contenido" tabIndex={-1} className="mx-auto max-w-md space-y-6 px-4 py-12 focus:outline-none">
         <div>
-          <h1 className="text-2xl font-bold text-fg">{t.requiredHeading}</h1>
-          <p className="mt-1 text-sm text-fg-muted">{t.requiredIntro}</p>
+          <h1 className="text-2xl font-bold text-fg">{reset ? t.resetHeading : t.requiredHeading}</h1>
+          <p className="mt-1 text-sm text-fg-muted">{reset ? t.resetIntro : t.requiredIntro}</p>
         </div>
         {rulesHint === null ? (
           <LoadError message={loadError ?? messages.common.pageLoadError} />
         ) : (
-          <PasswordChangeForm action={changePassword} rulesHint={rulesHint} email={claims.email} doneHref="/dashboard" here={PASSWORD_CHANGE_PATH} />
+          <PasswordChangeForm
+            action={changePassword}
+            rulesHint={rulesHint}
+            email={claims.email}
+            doneHref="/dashboard"
+            here={PASSWORD_CHANGE_PATH}
+            reset={reset}
+          />
         )}
       </main>
     </div>

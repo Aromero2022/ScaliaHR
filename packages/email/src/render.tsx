@@ -1,7 +1,7 @@
 import { render } from "@react-email/components";
 import type { ReactElement } from "react";
 import { resolveBranding, type TenantBranding } from "./branding.js";
-import type { EmailJob, Locale } from "./contract.js";
+import type { Locale, RenderableEmail } from "./contract.js";
 import {
   AccountLocked,
   accountLockedSubject,
@@ -25,10 +25,11 @@ export interface RenderOptions {
 }
 
 /**
- * Renders a validated job with the tenant's branding. Locale: the job's, then
- * the tenant's platform locale, then Spanish.
+ * Renders a validated job, or the reset email the worker builds, with the
+ * tenant's branding. Locale: the job's, then the tenant's platform locale,
+ * then Spanish.
  */
-export async function renderEmail(job: EmailJob, tenant: TenantBranding | null, options: RenderOptions): Promise<RenderedEmail> {
+export async function renderEmail(job: RenderableEmail, tenant: TenantBranding | null, options: RenderOptions): Promise<RenderedEmail> {
   const branding = resolveBranding(tenant);
   const locale: Locale = job.locale ?? branding.locale ?? "es";
   let element: ReactElement;

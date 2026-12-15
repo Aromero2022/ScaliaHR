@@ -15,6 +15,7 @@ import { reportError } from "@/lib/log/report";
 import { requestContext } from "@/lib/log/request-context";
 import { auditContext, type Tx } from "@/lib/rbp/session-write";
 import { getClaims, type SessionClaims } from "@/lib/supabase/claims";
+import { TenantSlug } from "@/lib/tenant/host";
 
 /** tenantId and personId are public.tenants.id and public.users.id (not the auth uid). */
 export type AccountTenant = { tenantId: string; personId: string; suspended: boolean };
@@ -62,6 +63,27 @@ export async function stepTenantRefused(claims: SessionClaims): Promise<boolean>
  */
 export async function sessionAccount(claims: SessionClaims): Promise<AccountTenant | null> {
   return accountTenant(claims.userId);
+}
+
+/**
+ * D68 (PR 6d-2, D21): whether a session Auth has just begun from a reset link
+ * (verifyOtp's user, so a verified uid) may go on on this request's host: its
+ * account is active, its tenant is not suspended and, when the host or the
+ * company code names a tenant, it is the account's. The slug is compared
+ * under RLS as the account's tenant (tenants shows each session only its own).
+ * Throws when a lookup fails: the caller refuses (D45).
+ */
+export async function recoveryTenantAllowed(authUid: string, requested: string | null): Promise<boolean> {
+  const account = await accountTenant(authUid);
+  if (!account || account.suspended) return false;
+  if (requested === null) return true;
+  if (!TenantSlug.safeParse(requested).success) return false;
+  const scoped = JSON.stringify({ sub: authUid, tenant_id: account.tenantId, role: "authenticated" });
+  const rows = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('request.jwt.claims', ${scoped}, true)`;
+    return tx.$queryRaw<{ id: string }[]>`SELECT id::text FROM public.tenants WHERE slug = ${requested}`;
+  });
+  return rows.length === 1 && rows[0].id === account.tenantId;
 }
 
 /**

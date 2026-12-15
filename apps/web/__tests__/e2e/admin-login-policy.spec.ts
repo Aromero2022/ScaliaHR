@@ -33,6 +33,13 @@
 // lockout off (the minutes stay as stored) and back on, and leaves the demo's
 // 5 and 1, 5, 15. The lock itself and «Cuentas de usuario» are
 // admin-user-accounts.spec.ts's.
+//
+// D68 (Phase 11, PR 6d-2): the stored policy includes the switch of
+// «¿Olvidaste tu contraseña?», which every save here leaves on. The switch's own
+// test is password-reset.spec.ts's, with that suite's administrator: this series
+// spends 28 of adminAcceso's 30 «api» reads in one 60 s window (limitRead, a
+// fixed window that the first read opens), and the switch's test made the 31st.
+// A new test here that loads the page or counts needs another account.
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { generateSync } from "otplib";
 import { expectNoWcagViolations } from "./support/axe";
@@ -103,6 +110,7 @@ type Policy = {
   loginIdentifier: string;
   lockoutThreshold: number | null;
   lockoutSteps: number[];
+  selfServiceReset: boolean;
 };
 const DEMO_POLICY: Policy = {
   minLength: 8,
@@ -113,6 +121,7 @@ const DEMO_POLICY: Policy = {
   loginIdentifier: "email",
   lockoutThreshold: 5,
   lockoutSteps: [1, 5, 15],
+  selfServiceReset: true,
 };
 
 async function storedPolicy(): Promise<Policy> {
@@ -120,7 +129,8 @@ async function storedPolicy(): Promise<Policy> {
     db.query<Policy>(
       `SELECT password_min_length AS "minLength", password_require_symbol AS symbol, password_max_age_days AS "maxAgeDays",
               policy_started_at IS NOT NULL AS "startedAt", mfa_required_for AS mfa, login_identifier AS "loginIdentifier",
-              lockout_threshold AS "lockoutThreshold", lockout_steps_minutes::int[] AS "lockoutSteps"
+              lockout_threshold AS "lockoutThreshold", lockout_steps_minutes::int[] AS "lockoutSteps",
+              self_service_reset_enabled AS "selfServiceReset"
          FROM public.tenant_login_policies WHERE tenant_id = $1`,
       [DEMO_TENANT],
     ),
@@ -135,7 +145,8 @@ const restorePolicy = () =>
     db.query(
       `UPDATE public.tenant_login_policies
           SET password_min_length = 8, password_require_symbol = false, password_max_age_days = NULL, mfa_required_for = 'admins',
-              login_identifier = 'email', lockout_threshold = 5, lockout_steps_minutes = '{1,5,15}'
+              login_identifier = 'email', lockout_threshold = 5, lockout_steps_minutes = '{1,5,15}',
+              self_service_reset_enabled = true
         WHERE tenant_id = $1`,
       [DEMO_TENANT],
     ),
@@ -609,6 +620,7 @@ test.describe.serial("Contraseña e inicio de sesión (D68, PR 6b-3 y 6c)", () =
       await restorePolicy();
     }
   });
+
   test("«ambos» se guarda desde la pantalla y se audita; el número entra en el subdominio por el paso MFA a su empresa y con el código de empresa; uno que no existe recibe el mensaje de siempre", async ({
     browser,
   }) => {

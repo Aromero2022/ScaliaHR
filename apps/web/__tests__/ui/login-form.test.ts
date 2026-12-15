@@ -135,4 +135,12 @@ describe("the identifier field (D68, PR 6c)", () => {
     expect(signIn).not.toHaveBeenCalled();
     expect(container.textContent).toContain("Código de empresa no válido.");
   });
+
+  it("links to «Olvidé mi contraseña» after the submit button, as a full load (D68, PR 6d-2)", async () => {
+    await show(false);
+    const link = container.querySelector<HTMLAnchorElement>('a[href="/login/forgot"]')!;
+    expect(link.textContent).toBe(t.forgotLink);
+    const submit = container.querySelector('button[type="submit"]')!;
+    expect(submit.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
 });

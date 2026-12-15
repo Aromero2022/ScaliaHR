@@ -1,5 +1,6 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
 import type { AuthError } from "@supabase/supabase-js";
 import { cookies, headers } from "next/headers";
 import { z } from "zod";
@@ -8,7 +9,14 @@ import { COMPANY_CODE_COOKIE, TenantSlug, requestedTenant } from "@/lib/tenant/h
 import { clientIp, consumeRateLimit, limitWrite, rateLimitMessage } from "@/lib/rate-limit";
 import { signInErrorMessage } from "@/lib/auth/messages";
 import { auditSessionEvent } from "@/lib/auth/session-tenant";
-import { FAILED_SIGN_IN_FLOOR_MS, loginBucket, SignInCredentials, signInTarget } from "@/lib/auth/sign-in-identifier";
+import {
+  FAILED_SIGN_IN_FLOOR_MS,
+  loginBucket,
+  PasswordResetRequestInput,
+  passwordResetTarget,
+  SignInCredentials,
+  signInTarget,
+} from "@/lib/auth/sign-in-identifier";
 import {
   lockedCredentials,
   lockoutIpHash,
@@ -20,16 +28,24 @@ import {
 import { checkSignInPassword } from "@/lib/auth/sign-in-policy";
 import { enqueueEmail } from "@/lib/email";
 import { safeError } from "@/lib/errors/safe-error";
+import { messages } from "@/lib/i18n/es-MX";
 import { log, type LogContext } from "@/lib/log/logger";
 import { reportError } from "@/lib/log/report";
 import { requestContext } from "@/lib/log/request-context";
 
 const CompanyCode = z.string().trim().toLowerCase().pipe(z.union([z.literal(""), TenantSlug]));
 
-/** Resolves when FAILED_SIGN_IN_FLOOR_MS have passed since `startedAt`. */
-function floor(startedAt: number): Promise<void> {
-  const wait = startedAt + FAILED_SIGN_IN_FLOOR_MS - performance.now();
-  return wait > 0 ? new Promise((resolve) => setTimeout(resolve, wait)) : Promise.resolve();
+/**
+ * Resolves when FAILED_SIGN_IN_FLOOR_MS have passed since `startedAt`, a performance.now() reading. It
+ * checks performance.now() and waits again until the time is up, because a timer may fire before
+ * performance.now() reaches it (Node schedules timers on libuv's loop clock, which counts whole
+ * milliseconds).
+ */
+async function floor(startedAt: number): Promise<void> {
+  const until = startedAt + FAILED_SIGN_IN_FLOOR_MS;
+  while (performance.now() < until) {
+    await new Promise((resolve) => setTimeout(resolve, Math.ceil(until - performance.now())));
+  }
 }
 
 /** D68 (PR 6c): a failed attempt answers no sooner than FAILED_SIGN_IN_FLOOR_MS after its lookup began. */
@@ -200,4 +216,63 @@ export async function signIn(input: unknown): Promise<{ error?: string; password
   const checked = await checkSignInPassword(password);
   if ("error" in checked) return { error: checked.error };
   return checked.passwordChange ? { passwordChange: true } : {};
+}
+
+/**
+ * D68 (Phase 11 PR 6d-2, decision 16 as amended): «Olvidé mi contraseña». The
+ * identifier is the sign-in's (an email, or an employee number within the
+ * tenant the host or the company code names, D21), under the tenant's policy
+ * (6c). Its own limiters, per client IP and per account as the sign-in names
+ * it (loginBucket), both fail closed (D28). Past them the answer is always
+ * `sent`, no sooner than FAILED_SIGN_IN_FLOOR_MS after the lookup began:
+ * whether the account exists, is locked, may not get a link, or the lookup or
+ * the queue failed (then only the server's log says so, with the request id).
+ * The job names the account and the request, never the address typed or a
+ * link: the worker sends the link to the account's own address (decision 16,
+ * amended). Nothing is written here, so there is no audit entry; the reset is
+ * audited when it is completed (PASSWORD_RESET_COMPLETED).
+ */
+export async function requestPasswordReset(input: unknown): Promise<{ sent?: true; error?: string }> {
+  const tenant = requestedTenant((await headers()).get("host"), (await cookies()).get(COMPANY_CODE_COOKIE)?.value);
+  const parsed = PasswordResetRequestInput.safeParse(input);
+  if (!parsed.success) return { error: messages.passwordReset.invalidInput };
+  const { identifier } = parsed.data;
+
+  const ip = await clientIp();
+  for (const [action, parts] of [
+    ["password_reset_ip", [ip]],
+    ["password_reset", loginBucket(identifier, tenant)],
+  ] as const) {
+    const result = await consumeRateLimit(action, parts);
+    if (!result.allowed) return { error: rateLimitMessage(result) };
+  }
+
+  const startedAt = performance.now();
+  // The middleware sets the request id; without one the job still carries an id the logs share.
+  const requested = await requestContext();
+  const context = { ...requested, requestId: requested.requestId ?? randomUUID() };
+  const queueing = (async () => {
+    try {
+      const target = await passwordResetTarget(identifier, tenant);
+      if (target) {
+        await enqueueEmail({
+          template: "password_reset_request",
+          tenantId: target.tenantId,
+          userId: target.userId,
+          requestId: context.requestId,
+          requestedAt: new Date().toISOString(),
+        });
+      }
+      // The kind of identifier and whether a request was queued, never its value nor the account.
+      log("info", "auth.password_reset_requested", { identifier: identifier.kind, queued: target !== null }, context);
+    } catch (error) {
+      reportError("auth.password_reset_request_failed", error, context, { identifier: identifier.kind });
+    }
+    // reportError rejects only if the reporter itself throws; the answer is still `sent`.
+  })().catch(() => undefined);
+  // The user's condition 3: the lookup and the queue wait within the floor, never past it, as signIn's count
+  // does. A cold queue or a slow pool must not make an existing account answer later than one that does not
+  // exist; what outlasts the answer still ends (the web is a long-lived Node server, standalone).
+  await Promise.race([queueing, floor(startedAt)]);
+  return failedAfter(startedAt, { sent: true });
 }

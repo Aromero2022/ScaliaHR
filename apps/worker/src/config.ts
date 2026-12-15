@@ -15,7 +15,25 @@ const EnvSchema = z.object({
   NOTIFICATION_LINK_SECRET: NotificationLinkSecret,
   // Where per-tenant exports are written (D23): a volume locally, storage in Phase 23.
   BACKUP_DIR: z.string().startsWith("/", "must be an absolute path"),
+  // D68 (PR 6d-2): Auth, for «Olvidé mi contraseña»: its URL (Kong on the Supabase network) and the public anon
+  // key, the one the browser already has. Never the service_role key.
+  AUTH_URL: z.url({ protocol: /^https?$/ }),
+  SUPABASE_ANON_KEY: z.string().trim().min(20).refine(isPublicKey, "must be the public anon key"),
 });
+
+// The anon key is a JWT whose role is "anon" (or a publishable key): a service_role or secret key is refused,
+// so a wrong value in the environment cannot give the worker Auth's admin powers.
+function isPublicKey(key: string): boolean {
+  if (key.startsWith("sb_publishable_")) return true;
+  const payload = key.split(".")[1];
+  if (!payload) return false;
+  try {
+    const claims: unknown = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    return typeof claims === "object" && claims !== null && (claims as { role?: unknown }).role === "anon";
+  } catch {
+    return false;
+  }
+}
 
 export interface WorkerConfig {
   databaseUrl: string;
@@ -26,6 +44,7 @@ export interface WorkerConfig {
     linkSecret: string;
   };
   backupDir: string;
+  auth: { url: string; anonKey: string };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
@@ -47,5 +66,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
       linkSecret: data.NOTIFICATION_LINK_SECRET,
     },
     backupDir: data.BACKUP_DIR,
+    auth: { url: data.AUTH_URL, anonKey: data.SUPABASE_ANON_KEY },
   };
 }

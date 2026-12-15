@@ -1,12 +1,13 @@
-// D68 (Phase 11 PR 6b-3, 6c and 6d-1, items 4 to 7a): the reads and writes of «Contraseña e
+// D68 (Phase 11 PR 6b-3, 6c, 6d-1 and 6d-2, items 4 to 7c): the reads and writes of «Contraseña e
 // inicio de sesión». Each runs through prisma_app with the session's claims
 // (asSession), so the database decides who may do what
 // (20261225000200):
 // - the policy's row is read with admin.manage_login_policy (view or edit);
-// - it is updated with the key (edit) and AAL2, eight columns only (login_identifier
-//   since 20261226000100, the lockout's two since 20261227000300), and updated_by
-//   is the caller's (the policy's WITH CHECK); the CHECKs of 20261223000100 check
-//   the bounds again;
+// - it is updated with the key (edit) and AAL2, nine columns only (login_identifier
+//   since 20261226000100, the lockout's two since 20261227000300,
+//   self_service_reset_enabled since 20261228000200), and updated_by is the
+//   caller's (the policy's WITH CHECK); the CHECKs of 20261223000100 check the
+//   bounds again;
 // - request_password_change_all() (20261224000100) and the three counts ask the
 //   key (edit) and AAL2 themselves.
 // The change to «Solo con su número de empleado» is refused if, at that moment,
@@ -74,6 +75,7 @@ const PolicyRow = z
     login_identifier: z.enum(LOGIN_IDENTIFIERS),
     lockout_threshold: z.number().int().min(LOGIN_POLICY_LOCKOUT_THRESHOLD.min).max(LOGIN_POLICY_LOCKOUT_THRESHOLD.max).nullable(),
     lockout_steps_minutes: z.array(z.number()).refine(lockoutStepsValid),
+    self_service_reset_enabled: z.boolean(),
   })
   .strict();
 
@@ -87,6 +89,7 @@ function toSettings(row: unknown): LoginPolicySettings {
     loginIdentifier: parsed.login_identifier,
     lockoutThreshold: parsed.lockout_threshold,
     lockoutStepsMinutes: parsed.lockout_steps_minutes,
+    selfServiceResetEnabled: parsed.self_service_reset_enabled,
   };
 }
 
@@ -101,11 +104,11 @@ async function readRow(tx: Tx, tenantId: string, lock: boolean): Promise<LoginPo
   const rows = lock
     ? await tx.$queryRaw<unknown[]>`
         SELECT password_min_length, password_require_symbol, password_max_age_days, mfa_required_for, login_identifier,
-               lockout_threshold, lockout_steps_minutes
+               lockout_threshold, lockout_steps_minutes, self_service_reset_enabled
         FROM public.tenant_login_policies WHERE tenant_id = ${tenantId}::uuid FOR UPDATE`
     : await tx.$queryRaw<unknown[]>`
         SELECT password_min_length, password_require_symbol, password_max_age_days, mfa_required_for, login_identifier,
-               lockout_threshold, lockout_steps_minutes
+               lockout_threshold, lockout_steps_minutes, self_service_reset_enabled
         FROM public.tenant_login_policies WHERE tenant_id = ${tenantId}::uuid`;
   if (rows.length > 1) throw new Error(`login policy: ${rows.length} rows for tenant ${tenantId}`);
   return rows.length === 1 ? toSettings(rows[0]) : null;
@@ -156,7 +159,7 @@ async function count(tx: Tx, which: LoginPolicyCount): Promise<number> {
 }
 
 /**
- * Saves the seven settings. Nothing is written, and nothing is audited, when
+ * Saves the eight settings. Nothing is written, and nothing is audited, when
  * all already are as asked; otherwise LOGIN_POLICY_UPDATED records the old and
  * the new value of each changed column.
  */
@@ -187,6 +190,7 @@ export async function updateLoginPolicy(
                login_identifier = ${input.loginIdentifier},
                lockout_threshold = ${input.lockoutThreshold}::smallint,
                lockout_steps_minutes = ${input.lockoutStepsMinutes}::smallint[],
+               self_service_reset_enabled = ${input.selfServiceResetEnabled},
                updated_by = public.current_app_user_id()
          WHERE tenant_id = ${scope.tenantId}::uuid`;
       // Zero rows means the policy hid the row (the key or AAL2 lost): an error, never a silent no-op.

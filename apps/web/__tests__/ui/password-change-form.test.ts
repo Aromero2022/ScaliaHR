@@ -27,8 +27,8 @@ const HINT = "Debe tener al menos 12 caracteres, una letra minúscula (a-z) y un
 let container: HTMLElement;
 let root: Root;
 
-async function show(here = "/profile/password") {
-  await act(() => root.render(createElement(PasswordChangeForm, { action, rulesHint: HINT, email: "ana@example.test", doneHref: "/profile", here })));
+async function show(here = "/profile/password", reset = false) {
+  await act(() => root.render(createElement(PasswordChangeForm, { action, rulesHint: HINT, email: "ana@example.test", doneHref: "/profile", here, reset })));
 }
 const input = (label: string) => {
   const id = [...container.querySelectorAll("label")].find((l) => l.textContent?.startsWith(label))!.htmlFor;
@@ -177,5 +177,54 @@ describe("PasswordChangeForm", () => {
     const button = container.querySelector<HTMLButtonElement>('button[type="submit"]')!;
     expect(button.disabled).toBe(false);
     expect(button.textContent).toContain(t.submit);
+  });
+});
+
+describe("PasswordChangeForm after a reset link (D68, PR 6d-2)", () => {
+  async function fillNew() {
+    await type(t.new, "Nueva-123");
+    await type(t.confirm, "Nueva-123");
+    await act(async () => container.querySelector("form")!.requestSubmit());
+  }
+
+  it("asks for no current password and sends only the new one twice", async () => {
+    action.mockResolvedValue({ ok: true, signInAgain: false });
+    await show("/password-change", true);
+    const labels = [...container.querySelectorAll("label")].map((l) => l.textContent);
+    expect(labels.some((text) => text?.startsWith(t.current))).toBe(false);
+    expect(container.querySelector('input[autocomplete="current-password"]')).toBeNull();
+    expect(input(t.new)).toMatchObject({ type: "password", autocomplete: "new-password", required: true });
+    expect(describedBy(input(t.new))).toEqual([HINT]);
+    await fillNew();
+    expect(action).toHaveBeenCalledWith({ newPassword: "Nueva-123", confirmPassword: "Nueva-123" });
+    expect(fullNavigate).toHaveBeenCalledWith("/profile", t.resetSaved);
+  });
+
+  it("says the reset and links to the login when the session could not be renewed", async () => {
+    action.mockResolvedValue({ ok: true, signInAgain: true });
+    await show("/password-change", true);
+    await fillNew();
+    expect(fullNavigate).not.toHaveBeenCalled();
+    const status = container.querySelector<HTMLElement>('[role="status"]')!;
+    expect(status.textContent).toContain(t.resetSavedSignInAgain);
+    expect(document.activeElement).toBe(status);
+    expect(status.querySelector("a")).not.toBeNull();
+  });
+
+  it("puts an error of the new password under it, as in a change", async () => {
+    action.mockResolvedValue({ ok: false, error: t.rulesError, field: "newPassword" });
+    await show("/password-change", true);
+    await fillNew();
+    expect(document.activeElement).toBe(input(t.new));
+    expect(describedBy(input(t.new))).toContain(t.rulesError);
+  });
+
+  it("shows an error for the current password, which a reset has no field for, in the alert that takes the focus", async () => {
+    action.mockResolvedValue({ ok: false, error: t.wrongCurrent, field: "currentPassword" });
+    await show("/password-change", true);
+    await fillNew();
+    const alert = container.querySelector<HTMLElement>('[role="alert"]')!;
+    expect(alert.textContent).toContain(t.wrongCurrent);
+    expect(document.activeElement).toBe(alert);
   });
 });

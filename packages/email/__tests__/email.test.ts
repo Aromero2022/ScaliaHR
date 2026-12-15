@@ -1,9 +1,14 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_BRANDING,
   EmailJobSchema,
+  PasswordResetEmailSchema,
+  PasswordResetRequestJobSchema,
+  RESET_LINK_MINUTES,
   assertAppUrl,
   contrastRatio,
+  recoveryLink,
   renderEmail,
   resolveBranding,
   type EmailJob,
@@ -23,7 +28,8 @@ const invitation = job({
   to: "ana@acme.test",
   data: { acceptUrl: "http://acme-corp.localhost:3000/invite/t1", inviterName: "Elena", inviteeName: "Ana" },
 });
-const reset = job({
+// Never a job (D68, PR 6d-2): the worker builds it in memory.
+const reset = PasswordResetEmailSchema.parse({
   template: "password_reset",
   tenantId,
   to: "ana@acme.test",
@@ -212,8 +218,9 @@ describe("job contract", () => {
   it.each([
     { template: "invitation", tenantId, to: "not-an-email", data: { acceptUrl: "http://localhost:3000/i" } },
     { template: "welcome", tenantId, to: "a@b.test", data: {} },
-    { template: "password_reset", tenantId: "nope", to: "a@b.test", data: { resetUrl: "http://localhost:3000/r" } },
-    { template: "password_reset", tenantId, to: "a@b.test", data: { resetUrl: "ftp://localhost/r" } },
+    // D68 (PR 6d-2): no email.send job carries a reset link, however well formed.
+    { template: "password_reset", tenantId, to: "a@b.test", data: { resetUrl: "http://localhost:3000/r" } },
+    { template: "password_reset", tenantId, to: "a@b.test", data: { resetUrl: "http://localhost:3000/r", expiresInMinutes: 15 } },
     { template: "account_locked", tenantId, to: "a@b.test", data: { lockedForMinutes: 0 } },
     { template: "account_locked", tenantId, to: "a@b.test", data: { lockedForMinutes: 61 } },
     { template: "account_locked", tenantId, to: "a@b.test", data: { lockedForMinutes: 5, resetUrl: "http://localhost:3000/r" } },
@@ -221,5 +228,83 @@ describe("job contract", () => {
     { template: "notification", tenantId, to: "a@b.test", locale: "fr", data: { title: "T", body: "B" } },
   ])("rejects an invalid job %#", (input) => {
     expect(EmailJobSchema.safeParse(input).success).toBe(false);
+  });
+});
+
+describe("password reset (D68, PR 6d-2)", () => {
+  const request = {
+    template: "password_reset_request",
+    tenantId,
+    userId: "e0000000-0000-0000-0000-000000000001",
+    requestId: "req-1",
+    requestedAt: "2026-12-15T00:00:00.000Z",
+  } as const;
+  const tokenHash = "a".repeat(56);
+
+  it("the request job carries the account only, and email.send accepts it", () => {
+    expect(EmailJobSchema.parse(request)).toEqual(request);
+  });
+
+  it.each([
+    ["to", { to: "typed@example.test" }],
+    ["data", { data: { resetUrl: "http://localhost:3000/r" } }],
+    ["resetUrl", { resetUrl: "http://localhost:3000/r" }],
+    ["token", { token: tokenHash }],
+    ["locale", { locale: "es" }],
+  ])("the request job refuses an extra %s", (_key, extra) => {
+    expect(PasswordResetRequestJobSchema.safeParse({ ...request, ...extra }).success).toBe(false);
+    expect(EmailJobSchema.safeParse({ ...request, ...extra }).success).toBe(false);
+  });
+
+  it.each([
+    ["tenantId", "nope"],
+    ["userId", "nope"],
+    ["requestId", ""],
+    ["requestId", "x".repeat(129)],
+    ["requestedAt", "yesterday"],
+  ])("the request job refuses an invalid %s", (key, value) => {
+    expect(PasswordResetRequestJobSchema.safeParse({ ...request, [key]: value }).success).toBe(false);
+  });
+
+  it.each(["tenantId", "userId", "requestId", "requestedAt"])("the request job refuses a missing %s", (key) => {
+    const partial: Record<string, unknown> = { ...request };
+    delete partial[key];
+    expect(PasswordResetRequestJobSchema.safeParse(partial).success).toBe(false);
+  });
+
+  it("the reset email defaults to RESET_LINK_MINUTES and refuses bad links", () => {
+    const parsed = PasswordResetEmailSchema.parse({ template: "password_reset", tenantId, to: "a@b.test", data: { resetUrl: "http://localhost:3000/r" } });
+    expect(parsed.data.expiresInMinutes).toBe(RESET_LINK_MINUTES);
+    expect(PasswordResetEmailSchema.safeParse({ ...parsed, tenantId: "nope" }).success).toBe(false);
+    expect(PasswordResetEmailSchema.safeParse({ ...parsed, data: { resetUrl: "ftp://localhost/r" } }).success).toBe(false);
+  });
+
+  it("RESET_LINK_MINUTES is Auth's otp_expiry in supabase/config.toml", () => {
+    const config = readFileSync(new URL("../../../supabase/config.toml", import.meta.url), "utf8");
+    const expiry = /^otp_expiry\s*=\s*(\d+)\s*$/m.exec(config);
+    expect(expiry?.[1]).toBe(String(RESET_LINK_MINUTES * 60));
+  });
+
+  it("the link goes to the tenant's /auth/confirm with the token in the fragment only", () => {
+    const link = new URL(recoveryLink("http://localhost:3000", "acme-corp", tokenHash));
+    expect(link.origin).toBe("http://acme-corp.localhost:3000");
+    expect(link.pathname).toBe("/auth/confirm");
+    expect(link.search).toBe("");
+    expect(link.hash).toBe(`#${tokenHash}`);
+  });
+
+  it.each([
+    ["too short", "a".repeat(55)],
+    ["too long", "a".repeat(57)],
+    ["upper case", "A".repeat(56)],
+    ["a PKCE token", `pkce_${"a".repeat(51)}`],
+    ["with a query", `${"a".repeat(50)}?x=1&y`],
+  ])("the link refuses a token hash that is %s", (_label, hash) => {
+    expect(() => recoveryLink("http://localhost:3000", "acme-corp", hash)).toThrow(/SHA-224/);
+  });
+
+  it("the error of a refused token hash never repeats it", () => {
+    const hash = `${"b".repeat(55)}Z`;
+    expect(() => recoveryLink("http://localhost:3000", "acme-corp", hash)).toThrow(expect.objectContaining({ message: expect.not.stringContaining(hash) }));
   });
 });
