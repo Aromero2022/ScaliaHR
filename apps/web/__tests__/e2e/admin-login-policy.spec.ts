@@ -34,11 +34,10 @@
 // 5 and 1, 5, 15. The lock itself and «Cuentas de usuario» are
 // admin-user-accounts.spec.ts's.
 //
-// D68 (Phase 11, PR 6d-2): the switch of «¿Olvidaste tu contraseña?», with the
-// same account. It shows on by default, named and described by what the link
-// does; the administrator turns it off and back on with the keyboard (each save
-// audited, axe in both themes with it off and on), and leaves the demo's on.
-// What a request answers with it off is integration/password-reset.test.ts's.
+// D68 (Phase 11, PR 6d-2): the stored policy includes the switch of
+// «¿Olvidaste tu contraseña?», which every save here leaves on. The switch's own
+// test is password-reset.spec.ts's, with that suite's administrator: this series
+// spends 28 of adminAcceso's «api» reads (30 a minute) and had no room for it.
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { generateSync } from "otplib";
 import { expectNoWcagViolations } from "./support/axe";
@@ -76,8 +75,6 @@ const requestAllButton = (page: Page) => main(page).getByRole("button", { name: 
 const lockoutOn = (page: Page) => main(page).getByRole("checkbox", { name: "Bloquear el acceso tras varios intentos fallidos" });
 const lockoutThreshold = (page: Page) => main(page).getByRole("textbox", { name: "Intentos fallidos antes del bloqueo" });
 const lockoutSteps = (page: Page) => main(page).getByRole("textbox", { name: "Minutos de cada bloqueo" });
-const selfServiceReset = (page: Page) =>
-  main(page).getByRole("checkbox", { name: "Permitir que cada persona restablezca la contraseña con «¿Olvidaste tu contraseña?»" });
 const toast = (page: Page, text: string) => page.locator("[data-toast]").filter({ hasText: text });
 
 async function press(page: Page, control: Locator, key = "Enter") {
@@ -614,47 +611,6 @@ test.describe.serial("Contraseña e inicio de sesión (D68, PR 6b-3 y 6c)", () =
           action: "LOGIN_POLICY_UPDATED",
           diff: { lockout_threshold: { before: null, after: 5 }, lockout_steps_minutes: { before: [2, 10, 30], after: [1, 5, 15] } },
         },
-      ]);
-      expect(admin.problems()).toEqual([]);
-    } finally {
-      await admin.done();
-      await restorePolicy();
-    }
-  });
-
-  test("«¿Olvidaste tu contraseña?» (PR 6d-2): encendido por omisión, con el teclado se apaga y se vuelve a encender, y cada cambio se audita", async ({
-    browser,
-  }) => {
-    const admin = await signedIn(browser);
-    const { page } = admin;
-    try {
-      const since = await dbNow();
-      await openProtected(page, PAGE);
-      await expect(main(page).getByRole("heading", { level: 2, name: "Restablecer la contraseña" })).toBeVisible();
-      await expect(selfServiceReset(page)).toBeChecked();
-      await expect(selfServiceReset(page)).toHaveAccessibleDescription(
-        /^El enlace llega al correo de la propia cuenta, vence en 15 minutos y sirve una sola vez\. Apagado, no se envía ningún enlace/,
-      );
-
-      await press(page, selfServiceReset(page), "Space");
-      await expect(selfServiceReset(page)).not.toBeChecked();
-      await pressAndReload(page, saveButton(page));
-      await expect(toast(page, SAVED)).toBeVisible();
-      await expect(selfServiceReset(page)).not.toBeChecked();
-      await axeBothThemes(page, "contraseña e inicio de sesión con «¿Olvidaste tu contraseña?» apagado");
-      expect(await storedPolicy()).toEqual({ ...DEMO_POLICY, selfServiceReset: false });
-
-      // Back on, from the screen.
-      await press(page, selfServiceReset(page), "Space");
-      await expect(selfServiceReset(page)).toBeChecked();
-      await pressAndReload(page, saveButton(page));
-      await expect(toast(page, SAVED)).toBeVisible();
-      await expect(selfServiceReset(page)).toBeChecked();
-      await axeBothThemes(page, "contraseña e inicio de sesión con «¿Olvidaste tu contraseña?» encendido");
-      expect(await storedPolicy()).toEqual(DEMO_POLICY);
-      expect(await auditsSince(since)).toEqual([
-        { action: "LOGIN_POLICY_UPDATED", diff: { self_service_reset_enabled: { before: true, after: false } } },
-        { action: "LOGIN_POLICY_UPDATED", diff: { self_service_reset_enabled: { before: false, after: true } } },
       ]);
       expect(admin.problems()).toEqual([]);
     } finally {

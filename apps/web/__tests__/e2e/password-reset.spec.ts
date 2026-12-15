@@ -12,13 +12,20 @@
 // window.location.assign() and never put in a step title, and the email's text is only searched, never printed.
 // The limiters (lib/rate-limit.ts): this suite asks two links from one IP (password_reset_ip, 10 in 15 minutes),
 // one per identifier (password_reset, 3), and opens the link twice (password_reset_confirm, 10 in 5 minutes).
+//
+// First, the switch of «¿Olvidaste tu contraseña?» in «Contraseña e inicio de sesión», with the same administrator's
+// stored session (the reset below ends it): on by default, named and described by what the link does, turned off and
+// back on with the keyboard, each save audited with the rest of the policy as it was, and axe in both themes with it
+// off and on. It is here and not in admin-login-policy.spec.ts because that page spends the reader's «api» bucket
+// (30 a minute) on every render, and that suite's series already spends 28 of adminAcceso's. What a request answers
+// with the switch off is integration/password-reset.test.ts's.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { generateSync } from "otplib";
 import { expectNoWcagViolations } from "./support/axe";
-import { e2eAccounts, fillSecret, registerSecret } from "./support/env";
+import { e2eAccounts, fillSecret, registerSecret, storageStatePath } from "./support/env";
 import { authRenewal, authSession, emailsTo, withDb } from "./support/local-stack";
-import { THEMES, setTheme, watchPage } from "./support/pages";
+import { THEMES, openProtected, setTheme, watchPage } from "./support/pages";
 import { DEMO_TENANT } from "./support/tenant-zone";
 
 const SUBJECT = "Restablece tu contraseña de Acme Corp";
@@ -137,6 +144,103 @@ async function openLink(page: Page, link: string): Promise<void> {
   // The token left the address bar at once.
   await expect.poll(() => new URL(page.url()).hash).toBe("");
 }
+
+// ─── The switch of «¿Olvidaste tu contraseña?», by this suite's administrator ───────────
+
+const POLICY_PAGE = "/admin-center/login-policy";
+const POLICY_SAVED = "Guardamos la política de contraseña e inicio de sesión.";
+const resetSwitch = (page: Page) =>
+  main(page).getByRole("checkbox", { name: "Permitir que cada persona restablezca la contraseña con «¿Olvidaste tu contraseña?»" });
+const saveButton = (page: Page) => main(page).getByRole("button", { name: "Guardar cambios" });
+
+async function press(page: Page, control: Locator, key = "Enter"): Promise<void> {
+  await control.focus();
+  await page.keyboard.press(key);
+}
+
+/** The demo tenant's policy: the switch, and every other column but the bookkeeping, which a save must leave as it was. */
+async function storedPolicy(): Promise<{ enabled: boolean; rest: unknown }> {
+  const { rows } = await withDb((db) =>
+    db.query<{ enabled: boolean; rest: unknown }>(
+      `SELECT self_service_reset_enabled AS enabled, to_jsonb(p) - 'self_service_reset_enabled' - 'updated_at' - 'updated_by' AS rest
+         FROM public.tenant_login_policies p WHERE tenant_id = $1`,
+      [DEMO_TENANT],
+    ),
+  );
+  return rows[0];
+}
+
+/** The login policy's audit entries since a moment, oldest first. */
+async function policyAudits(since: Date): Promise<{ action: string; diff: unknown }[]> {
+  const { rows } = await withDb((db) =>
+    db.query<{ action: string; diff: unknown }>(
+      `SELECT action, diff FROM public.audit_logs
+        WHERE tenant_id = $1 AND action = 'LOGIN_POLICY_UPDATED' AND created_at >= $2 ORDER BY created_at`,
+      [DEMO_TENANT, since],
+    ),
+  );
+  return rows;
+}
+
+/** Presses «Guardar cambios», whose save reloads the page (D70), and waits for that load and its toast. */
+async function saveAndReload(page: Page): Promise<void> {
+  await Promise.all([page.waitForEvent("load", { timeout: 15_000 }), press(page, saveButton(page))]);
+  await expect(toast(page, POLICY_SAVED)).toBeVisible();
+}
+
+/** Axe on the page as it is, in both themes; it ends in the light one. */
+async function axeBothThemes(page: Page, scan: string): Promise<void> {
+  for (const theme of THEMES) {
+    await setTheme(page, theme);
+    await expectNoWcagViolations(page, `${scan} (${theme})`);
+  }
+  await setTheme(page, "light");
+}
+
+// Before the serial describe below: its reset ends this account's other sessions, the stored one included.
+test.describe("«¿Olvidaste tu contraseña?» en «Contraseña e inicio de sesión» (D68, PR 6d-2)", () => {
+  test("encendido por omisión, con el teclado se apaga y se vuelve a encender, y cada cambio se audita", async ({ browser }) => {
+    const admin = await browser.newContext({ storageState: storageStatePath("olvideContrasena") });
+    const adminPage = await admin.newPage();
+    const adminProblems = watchPage(adminPage);
+    try {
+      const before = await storedPolicy();
+      expect(before.enabled).toBe(true);
+      const since = await dbNow();
+      await openProtected(adminPage, POLICY_PAGE);
+      await expect(main(adminPage).getByRole("heading", { level: 2, name: "Restablecer la contraseña" })).toBeVisible();
+      await expect(resetSwitch(adminPage)).toBeChecked();
+      await expect(resetSwitch(adminPage)).toHaveAccessibleDescription(
+        /^El enlace llega al correo de la propia cuenta, vence en 15 minutos y sirve una sola vez\. Apagado, no se envía ningún enlace/,
+      );
+
+      await press(adminPage, resetSwitch(adminPage), "Space");
+      await expect(resetSwitch(adminPage)).not.toBeChecked();
+      await saveAndReload(adminPage);
+      await expect(resetSwitch(adminPage)).not.toBeChecked();
+      await axeBothThemes(adminPage, "contraseña e inicio de sesión con «¿Olvidaste tu contraseña?» apagado");
+      expect(await storedPolicy()).toEqual({ enabled: false, rest: before.rest });
+
+      // Back on, from the screen.
+      await press(adminPage, resetSwitch(adminPage), "Space");
+      await expect(resetSwitch(adminPage)).toBeChecked();
+      await saveAndReload(adminPage);
+      await expect(resetSwitch(adminPage)).toBeChecked();
+      await axeBothThemes(adminPage, "contraseña e inicio de sesión con «¿Olvidaste tu contraseña?» encendido");
+      expect(await storedPolicy()).toEqual(before);
+      expect(await policyAudits(since)).toEqual([
+        { action: "LOGIN_POLICY_UPDATED", diff: { self_service_reset_enabled: { before: true, after: false } } },
+        { action: "LOGIN_POLICY_UPDATED", diff: { self_service_reset_enabled: { before: false, after: true } } },
+      ]);
+      expect(adminProblems()).toEqual([]);
+    } finally {
+      await admin.close();
+      await withDb((db) =>
+        db.query("UPDATE public.tenant_login_policies SET self_service_reset_enabled = true WHERE tenant_id = $1", [DEMO_TENANT]),
+      );
+    }
+  });
+});
 
 test.describe.serial("Olvidé mi contraseña (D68, PR 6d-2)", () => {
   let context: BrowserContext;

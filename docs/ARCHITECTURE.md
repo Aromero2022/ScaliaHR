@@ -18037,9 +18037,13 @@ page loads `/dashboard` in full with its notice (D70).
   each time and the other tenant untouched; `login-policy-contract.test.ts`
   holds zod and the column's NOT NULL to the same values;
   `login-policy-migrations.test.ts` holds 20261228000200's proof;
-  `admin-login-policy.spec.ts` turns it off and on with the keyboard, with
-  its audit and axe in both themes, and `scripts/e2e-accounts.mjs` leaves it
-  on.
+  `password-reset.spec.ts`, first and with its own administrator's stored
+  session, turns it off and on with the keyboard, with its audit, the rest of
+  the policy as it was and axe in both themes, and `scripts/e2e-accounts.mjs`
+  leaves it on. It is not in `admin-login-policy.spec.ts`: that series spends
+  28 of `adminAcceso`'s «api» reads (30 a minute, a window that opens on the
+  first read), and the switch's 3 more made the 31st, the page of the next
+  test, «Demasiados intentos» in a full run.
 
 The link is a registered secret and is opened with `location.assign`, so
 it is in no step title, trace or report. After a local run, no container
