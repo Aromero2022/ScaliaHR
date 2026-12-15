@@ -863,6 +863,64 @@
 » siguiente elemento
   end of row, Elena Martínez elena.martinez@acme.dev CEO Executive EMP-001 Activo Ver perfil de Elena Martínez
 » siguiente elemento
+  row, Julio Medina julio.medina@acme.dev Maintenance Technician Executive EMP-030 Activo Ver perfil de Julio Medina
+» siguiente elemento
+  cell, Julio Medina julio.medina@acme.dev
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Julio
+» siguiente elemento
+  Medina
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  julio.medina@acme.dev
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  end of cell, Julio Medina julio.medina@acme.dev
+» siguiente elemento
+  cell, Maintenance Technician
+» siguiente elemento
+  Maintenance Technician
+» siguiente elemento
+  end of cell, Maintenance Technician
+» siguiente elemento
+  cell, Executive
+» siguiente elemento
+  Executive
+» siguiente elemento
+  end of cell, Executive
+» siguiente elemento
+  cell, EMP-030
+» siguiente elemento
+  EMP-030
+» siguiente elemento
+  end of cell, EMP-030
+» siguiente elemento
+  cell, Activo
+» siguiente elemento
+  Activo
+» siguiente elemento
+  end of cell, Activo
+» siguiente elemento
+  cell, Ver perfil de Julio Medina
+» siguiente elemento
+  link, Ver perfil de Julio Medina
+» siguiente elemento
+  Ver perfil
+» siguiente elemento
+  de Julio Medina
+» siguiente elemento
+  end of link, Ver perfil de Julio Medina
+» siguiente elemento
+  end of cell, Ver perfil de Julio Medina
+» siguiente elemento
+  end of row, Julio Medina julio.medina@acme.dev Maintenance Technician Executive EMP-030 Activo Ver perfil de Julio Medina
+» siguiente elemento
   row, Alejandro Méndez alejandro.mendez@acme.dev Sales Executive Sales EMP-018 Activo Ver perfil de Alejandro Méndez
 » siguiente elemento
   cell, Alejandro Méndez alejandro.mendez@acme.dev
@@ -1153,64 +1211,6 @@
 » siguiente elemento
   end of row, Luis Ortiz luis.ortiz@acme.dev Executive Assistant Executive EMP-024 Activo Ver perfil de Luis Ortiz
 » siguiente elemento
-  row, José Ramírez jose.ramirez@acme.dev Payroll Specialist Human Resources EMP-022 Activo Ver perfil de José Ramírez
-» siguiente elemento
-  cell, José Ramírez jose.ramirez@acme.dev
-» siguiente elemento
-  paragraph
-» siguiente elemento
-  José
-» siguiente elemento
-  Ramírez
-» siguiente elemento
-  end of paragraph
-» siguiente elemento
-  paragraph
-» siguiente elemento
-  jose.ramirez@acme.dev
-» siguiente elemento
-  end of paragraph
-» siguiente elemento
-  end of cell, José Ramírez jose.ramirez@acme.dev
-» siguiente elemento
-  cell, Payroll Specialist
-» siguiente elemento
-  Payroll Specialist
-» siguiente elemento
-  end of cell, Payroll Specialist
-» siguiente elemento
-  cell, Human Resources
-» siguiente elemento
-  Human Resources
-» siguiente elemento
-  end of cell, Human Resources
-» siguiente elemento
-  cell, EMP-022
-» siguiente elemento
-  EMP-022
-» siguiente elemento
-  end of cell, EMP-022
-» siguiente elemento
-  cell, Activo
-» siguiente elemento
-  Activo
-» siguiente elemento
-  end of cell, Activo
-» siguiente elemento
-  cell, Ver perfil de José Ramírez
-» siguiente elemento
-  link, Ver perfil de José Ramírez
-» siguiente elemento
-  Ver perfil
-» siguiente elemento
-  de José Ramírez
-» siguiente elemento
-  end of link, Ver perfil de José Ramírez
-» siguiente elemento
-  end of cell, Ver perfil de José Ramírez
-» siguiente elemento
-  end of row, José Ramírez jose.ramirez@acme.dev Payroll Specialist Human Resources EMP-022 Activo Ver perfil de José Ramírez
-» siguiente elemento
   end of rowgroup
 » siguiente elemento
   end of table, Empleados
@@ -1283,43 +1283,43 @@
 » siguiente elemento
   rowgroup
 » siguiente elemento
-  row, Héctor Rangel hector.rangel@acme.dev Maintenance Technician Executive EMP-030 Activo Ver perfil de Héctor Rangel
+  row, José Ramírez jose.ramirez@acme.dev Payroll Specialist Human Resources EMP-022 Activo Ver perfil de José Ramírez
 » siguiente elemento
-  cell, Héctor Rangel hector.rangel@acme.dev
+  cell, José Ramírez jose.ramirez@acme.dev
 » siguiente elemento
   paragraph
 » siguiente elemento
-  Héctor
+  José
 » siguiente elemento
-  Rangel
+  Ramírez
 » siguiente elemento
   end of paragraph
 » siguiente elemento
   paragraph
 » siguiente elemento
-  hector.rangel@acme.dev
+  jose.ramirez@acme.dev
 » siguiente elemento
   end of paragraph
 » siguiente elemento
-  end of cell, Héctor Rangel hector.rangel@acme.dev
+  end of cell, José Ramírez jose.ramirez@acme.dev
 » siguiente elemento
-  cell, Maintenance Technician
+  cell, Payroll Specialist
 » siguiente elemento
-  Maintenance Technician
+  Payroll Specialist
 » siguiente elemento
-  end of cell, Maintenance Technician
+  end of cell, Payroll Specialist
 » siguiente elemento
-  cell, Executive
+  cell, Human Resources
 » siguiente elemento
-  Executive
+  Human Resources
 » siguiente elemento
-  end of cell, Executive
+  end of cell, Human Resources
 » siguiente elemento
-  cell, EMP-030
+  cell, EMP-022
 » siguiente elemento
-  EMP-030
+  EMP-022
 » siguiente elemento
-  end of cell, EMP-030
+  end of cell, EMP-022
 » siguiente elemento
   cell, Activo
 » siguiente elemento
@@ -1327,19 +1327,19 @@
 » siguiente elemento
   end of cell, Activo
 » siguiente elemento
-  cell, Ver perfil de Héctor Rangel
+  cell, Ver perfil de José Ramírez
 » siguiente elemento
-  link, Ver perfil de Héctor Rangel
+  link, Ver perfil de José Ramírez
 » siguiente elemento
   Ver perfil
 » siguiente elemento
-  de Héctor Rangel
+  de José Ramírez
 » siguiente elemento
-  end of link, Ver perfil de Héctor Rangel
+  end of link, Ver perfil de José Ramírez
 » siguiente elemento
-  end of cell, Ver perfil de Héctor Rangel
+  end of cell, Ver perfil de José Ramírez
 » siguiente elemento
-  end of row, Héctor Rangel hector.rangel@acme.dev Maintenance Technician Executive EMP-030 Activo Ver perfil de Héctor Rangel
+  end of row, José Ramírez jose.ramirez@acme.dev Payroll Specialist Human Resources EMP-022 Activo Ver perfil de José Ramírez
 » siguiente elemento
   row, Carmen Reyes carmen.reyes@acme.dev Sales Executive Sales EMP-017 Activo Ver perfil de Carmen Reyes
 » siguiente elemento
