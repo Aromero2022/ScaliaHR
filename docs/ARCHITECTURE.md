@@ -1979,6 +1979,15 @@ MIT (Principle 8). Phase 9b, PR 4.
   with `npm audit` in every phase. The same holds for the Expo-controlled
   packages.
 
+**Update (2026-12-14, user's decision): the scan reads every branch.** The
+checkout's `fetch-depth: 0` fetches every branch of the repository, and
+gitleaks' `git` mode reads the history of all of them, not only the pull
+request's: a throwaway repository with a token committed on a branch that was
+not checked out reports it (the pinned image, 2026-12-15). So a secret on any
+branch fails «Secret scan» on every pull request. The user deleted the old
+branches. The scope and `.gitleaks.toml` stay as they are; PR 12 of Phase 11
+records it with its other observations.
+
 ---
 
 ## D34 — Middleware Session Check Without a Call to Auth
