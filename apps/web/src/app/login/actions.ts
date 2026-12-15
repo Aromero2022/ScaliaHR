@@ -244,21 +244,28 @@ export async function requestPasswordReset(input: unknown): Promise<{ sent?: tru
   // The middleware sets the request id; without one the job still carries an id the logs share.
   const requested = await requestContext();
   const context = { ...requested, requestId: requested.requestId ?? randomUUID() };
-  try {
-    const target = await passwordResetTarget(identifier, tenant);
-    if (target) {
-      await enqueueEmail({
-        template: "password_reset_request",
-        tenantId: target.tenantId,
-        userId: target.userId,
-        requestId: context.requestId,
-        requestedAt: new Date().toISOString(),
-      });
+  const queueing = (async () => {
+    try {
+      const target = await passwordResetTarget(identifier, tenant);
+      if (target) {
+        await enqueueEmail({
+          template: "password_reset_request",
+          tenantId: target.tenantId,
+          userId: target.userId,
+          requestId: context.requestId,
+          requestedAt: new Date().toISOString(),
+        });
+      }
+      // The kind of identifier and whether a request was queued, never its value nor the account.
+      log("info", "auth.password_reset_requested", { identifier: identifier.kind, queued: target !== null }, context);
+    } catch (error) {
+      reportError("auth.password_reset_request_failed", error, context, { identifier: identifier.kind });
     }
-    // The kind of identifier and whether a request was queued, never its value nor the account.
-    log("info", "auth.password_reset_requested", { identifier: identifier.kind, queued: target !== null }, context);
-  } catch (error) {
-    reportError("auth.password_reset_request_failed", error, context, { identifier: identifier.kind });
-  }
+    // reportError rejects only if the reporter itself throws; the answer is still `sent`.
+  })().catch(() => undefined);
+  // The user's condition 3: the lookup and the queue wait within the floor, never past it, as signIn's count
+  // does. A cold queue or a slow pool must not make an existing account answer later than one that does not
+  // exist; what outlasts the answer still ends (the web is a long-lived Node server, standalone).
+  await Promise.race([queueing, floor(startedAt)]);
   return failedAfter(startedAt, { sent: true });
 }

@@ -176,11 +176,11 @@ async function ask(identifier: string, tenant: TestTenant | null = a): Promise<{
 
 /** The worker's three steps, as worker_app: the marker, Auth's /recover with the public key, the token once. */
 async function issueLink(user: TestUser, tenant: TestTenant = a): Promise<string> {
-  const prepared = await worker.query<{ email: string; tenant_slug: string }>("SELECT * FROM public.password_reset_prepare($1, $2)", [
-    tenant.id,
-    user.userId,
-  ]);
-  expect(prepared.rows, "prepare").toEqual([{ email: user.email, tenant_slug: tenant.slug }]);
+  const prepared = await worker.query<{ email: string; tenant_slug: string; ready: boolean }>(
+    "SELECT * FROM public.password_reset_prepare($1, $2)",
+    [tenant.id, user.userId],
+  );
+  expect(prepared.rows, "prepare").toEqual([{ email: user.email, tenant_slug: tenant.slug, ready: true }]);
   const res = await recover(user.email);
   expect(res.status, "recover").toBe(200);
   const { rows } = await worker.query<{ token: string | null }>("SELECT public.password_reset_token($1, $2) AS token", [tenant.id, user.userId]);
@@ -531,6 +531,28 @@ describe("Auth's Send Email Hook (D68, PR 6d-2): every type answered on purpose"
     expect(rows[0].n).toBe(0);
     expect(await mailpitCount(ana.email)).toBe(0);
     expect(await mailpitCount(`nuevo-${ana.email}`)).toBe(0);
+
+    // /signup and /resend: sign-up is open with no confirmation (enable_confirmations = false, D68), so Auth
+    // sends nothing and never calls the hook. A signup's email would reach the hook's 422 (the hook's own test).
+    const newcomer = `alta-${randomUUID()}@example.test`;
+    const signup = await call("signup", { method: "POST", body: JSON.stringify({ email: newcomer, password: `Alta-${randomUUID()}` }) });
+    const created = (await signup.json()) as { user?: { id: string } };
+    try {
+      expect(signup.status).toBe(200);
+      const resent = await Promise.all(
+        [
+          { type: "signup", email: newcomer },
+          { type: "signup", email: ana.email },
+          { type: "email_change", email: ana.email },
+        ].map(async (body) => (await call("resend", { method: "POST", body: JSON.stringify(body) })).status),
+      );
+      expect(resent).toEqual([200, 200, 200]);
+      expect(await mailpitCount(newcomer)).toBe(0);
+      expect(await mailpitCount(ana.email)).toBe(0);
+      expect(await authUser(ana.authId)).toEqual(before);
+    } finally {
+      if (created.user) await call(`admin/users/${created.user.id}`, { method: "DELETE", key: env.serviceKey, token: env.serviceKey });
+    }
   });
 
   it("is executable by supabase_auth_admin only, SECURITY DEFINER with an empty search_path, as every function of the reset", async () => {
@@ -569,17 +591,24 @@ describe("Auth's Send Email Hook (D68, PR 6d-2): every type answered on purpose"
 });
 
 describe("the worker's steps as worker_app (D68, PR 6d-2)", () => {
-  it("prepare refuses a second marker and a second link within 60 s; the token is read once", async () => {
+  it("prepare answers «wait» to a second marker and a second link within 60 s; the token is read once", async () => {
     const ana = await member(a);
+    const wait = [{ email: null, tenant_slug: null, ready: false }];
     await worker.query("SELECT * FROM public.password_reset_prepare($1, $2)", [a.id, ana.userId]);
-    expect((await worker.query("SELECT * FROM public.password_reset_prepare($1, $2)", [a.id, ana.userId])).rows).toEqual([]);
+    // A marker is pending: no address, and no second marker.
+    expect((await worker.query("SELECT * FROM public.password_reset_prepare($1, $2)", [a.id, ana.userId])).rows).toEqual(wait);
     expect((await recover(ana.email)).status).toBe(200);
     const first = await worker.query<{ token: string | null }>("SELECT public.password_reset_token($1, $2) AS token", [a.id, ana.userId]);
     expect(first.rows[0]!.token).toMatch(TOKEN_HASH);
     const second = await worker.query<{ token: string | null }>("SELECT public.password_reset_token($1, $2) AS token", [a.id, ana.userId]);
     expect(second.rows[0]!.token).toBeNull();
-    // Auth recorded a recovery less than 60 s ago: the link sent stands.
-    expect((await worker.query("SELECT * FROM public.password_reset_prepare($1, $2)", [a.id, ana.userId])).rows).toEqual([]);
+    // Auth recorded a recovery less than 60 s ago: the link sent stands (a retry waits for the window).
+    expect((await worker.query("SELECT * FROM public.password_reset_prepare($1, $2)", [a.id, ana.userId])).rows).toEqual(wait);
+    // The window has passed (Auth's stamp moved back, as the clock would): ready again, with the address.
+    await db.query("UPDATE auth.users SET recovery_sent_at = recovery_sent_at - interval '61 seconds' WHERE id = $1", [ana.authId]);
+    expect((await worker.query("SELECT * FROM public.password_reset_prepare($1, $2)", [a.id, ana.userId])).rows).toEqual([
+      { email: ana.email, tenant_slug: a.slug, ready: true },
+    ]);
     // Another tenant's id with this person's id: nothing.
     expect((await worker.query("SELECT * FROM public.password_reset_prepare($1, $2)", [b.id, ana.userId])).rows).toEqual([]);
   });
@@ -747,10 +776,17 @@ describe("what stays behind (D68, PR 6d-2)", () => {
     expect(await open(token)).toEqual({ ok: true });
     const chosen = fresh();
     expect(await changePassword({ newPassword: chosen, confirmPassword: chosen })).toEqual({ ok: true, signInAgain: false });
-    const { rows } = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM pgboss.job WHERE data::text LIKE $1 OR output::text LIKE $1", [
-      `%${token}%`,
-    ]);
-    expect(rows[0]!.n).toBe(0);
+    // Every table of pg-boss's schema (a partitioned table with its partitions), not only pgboss.job: the queue
+    // keeps no archive table today, and a later version that adds one is scanned too.
+    const { rows: tables } = await db.query<{ name: string }>(
+      `SELECT c.relname::text AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'pgboss' AND c.relkind IN ('r', 'p') AND NOT c.relispartition`,
+    );
+    expect(tables.map((t) => t.name)).toContain("job");
+    for (const { name } of tables) {
+      const { rows } = await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM pgboss."${name}" x WHERE x::text LIKE $1`, [`%${token}%`]);
+      expect(rows[0]!.n, name).toBe(0);
+    }
     const audits = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM public.audit_logs WHERE diff::text LIKE $1 OR diff::text LIKE $2", [
       `%${token}%`,
       `%${chosen}%`,
@@ -758,5 +794,33 @@ describe("what stays behind (D68, PR 6d-2)", () => {
     expect(audits.rows[0]!.n).toBe(0);
     expect(logged.filter((line) => line.includes(token) || line.includes(chosen))).toEqual([]);
     expect(JSON.stringify(reported)).not.toContain(token);
+  });
+
+  it("Postgres logs no statement or parameter that could carry the hook's payload or the token", async () => {
+    // Auth calls send_email_hook with the token in its argument, and the worker reads the token as a result: the
+    // database's own log keeps neither while these stay as they are (DDL only, no durations, no sampling, no bound
+    // parameters on an error, pgaudit off). Turning any of them on is a decision of its own (Phase 23).
+    const { rows } = await db.query<{ name: string; setting: string }>(
+      `SELECT name, setting FROM pg_settings
+        WHERE name IN ('log_statement', 'log_min_duration_statement', 'log_min_duration_sample', 'log_transaction_sample_rate',
+                       'log_parameter_max_length_on_error', 'pgaudit.log')
+        ORDER BY name`,
+    );
+    const settings = Object.fromEntries(rows.map((r) => [r.name, r.setting]));
+    expect(["none", "ddl"]).toContain(settings.log_statement);
+    expect(settings).toMatchObject({
+      log_min_duration_statement: "-1",
+      log_min_duration_sample: "-1",
+      log_transaction_sample_rate: "0",
+      log_parameter_max_length_on_error: "0",
+    });
+    expect(settings["pgaudit.log"] ?? "none").toBe("none");
+    // Nor does a role or a database turn one of them on for itself (Auth's own role sets log_statement to none).
+    const { rows: overrides } = await db.query<{ item: string }>(
+      `SELECT item FROM pg_db_role_setting, unnest(setconfig) AS item
+        WHERE split_part(item, '=', 1) IN ('log_statement', 'log_min_duration_statement', 'log_min_duration_sample',
+                                           'log_transaction_sample_rate', 'log_parameter_max_length_on_error', 'pgaudit.log')`,
+    );
+    expect(overrides.map((r) => r.item).filter((item) => item !== "log_statement=none")).toEqual([]);
   });
 });

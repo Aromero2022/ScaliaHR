@@ -144,7 +144,6 @@ export const messages = {
     notSent: "No se pudo enviar la solicitud. Intenta de nuevo.",
     back: "Volver a iniciar sesión",
     // /auth/confirm, where the email's link opens. The link is used only when «Continuar» is pressed (decision 16).
-    checkingTitle: "Verificando el enlace",
     confirmIntro: "Usa este enlace para elegir una contraseña nueva. Sirve una sola vez.",
     confirm: "Continuar",
     checking: "Verificando el enlace…",

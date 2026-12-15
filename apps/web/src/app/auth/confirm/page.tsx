@@ -6,7 +6,8 @@ import ConfirmRecovery from "./confirm-recovery";
 // path (/auth). The token is in the address's fragment, which the browser
 // never sends: the page reads it and hands it to confirmRecovery.
 export const metadata: Metadata = {
-  title: `${messages.passwordReset.checkingTitle} · ${messages.app.name}`,
+  // The heading's text: nothing is checked until the person presses «Continuar».
+  title: `${messages.passwordReset.heading} · ${messages.app.name}`,
   // Nothing here is for a search engine, and the address held a token.
   robots: { index: false, follow: false },
 };

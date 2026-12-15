@@ -218,4 +218,13 @@ describe("PasswordChangeForm after a reset link (D68, PR 6d-2)", () => {
     expect(document.activeElement).toBe(input(t.new));
     expect(describedBy(input(t.new))).toContain(t.rulesError);
   });
+
+  it("shows an error for the current password, which a reset has no field for, in the alert that takes the focus", async () => {
+    action.mockResolvedValue({ ok: false, error: t.wrongCurrent, field: "currentPassword" });
+    await show("/password-change", true);
+    await fillNew();
+    const alert = container.querySelector<HTMLElement>('[role="alert"]')!;
+    expect(alert.textContent).toContain(t.wrongCurrent);
+    expect(document.activeElement).toBe(alert);
+  });
 });

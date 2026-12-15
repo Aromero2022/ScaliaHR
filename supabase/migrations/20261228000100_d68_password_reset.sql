@@ -32,9 +32,13 @@
 --    only when it answers a row, and answers the same either way.
 --
 -- 4. password_reset_prepare(tenant, user), worker_app only: the address and
---    the slug, and the marker set by compare-and-set: refused while a marker
---    is pending, or when Auth recorded a recovery for the account in the last
---    60 s (Auth's own max_frequency is 60 s on the hosted project).
+--    the slug, and the marker set by compare-and-set (ready true). No row when
+--    the account may not get a link; ready false, with no address, while a
+--    marker is pending, while the hook's acceptance is under 60 s old, or when
+--    Auth recorded a recovery for the account in the last 60 s (meant to
+--    match Auth's max_frequency on the hosted project, a Phase 23 check): a
+--    first attempt is then a repeat whose link stands, and a retry waits for
+--    the window.
 --
 -- 5. send_email_hook(event), Auth's Send Email Hook, supabase_auth_admin only:
 --    - recovery: accepted while the marker is set and the account may get a
@@ -118,8 +122,9 @@ STABLE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
-  -- An email: Auth's address is unique in the instance (D57) and stored in lower case. When the request names a
-  -- tenant, the account must be of it; a tenant that signs in by number only takes no email (6c).
+  -- A request names one identifier: with both, or neither, no row. An email: Auth's address is unique in the
+  -- instance (D57) and stored in lower case. When the request names a tenant, the account must be of it; a tenant
+  -- that signs in by number only takes no email (6c).
   SELECT a.user_id, a.tenant_id
   FROM auth.users au
   CROSS JOIN LATERAL public.password_reset_account(au.id) a
@@ -127,6 +132,7 @@ AS $$
     ON p.tenant_id = a.tenant_id
    AND p.login_identifier IN ('email', 'both')
   WHERE p_email IS NOT NULL
+    AND p_employee_id IS NULL
     AND au.email = lower(btrim(p_email))
     AND (p_tenant_slug IS NULL OR a.tenant_slug = lower(btrim(p_tenant_slug)))
   UNION ALL
@@ -143,6 +149,7 @@ AS $$
    AND u.auth_uid IS NOT NULL
   CROSS JOIN LATERAL public.password_reset_account(u.auth_uid) a
   WHERE p_employee_id IS NOT NULL
+    AND p_email IS NULL
     AND p_tenant_slug IS NOT NULL
     AND t.slug = lower(btrim(p_tenant_slug))
     AND a.user_id = u.id;
@@ -153,7 +160,7 @@ GRANT EXECUTE ON FUNCTION public.password_reset_target(text, text, text) TO pris
 
 -- ─── 4. The worker's marker ──────────────────────────────────────────────────
 CREATE FUNCTION public.password_reset_prepare(p_tenant_id uuid, p_user_id uuid)
-RETURNS TABLE (email text, tenant_slug text)
+RETURNS TABLE (email text, tenant_slug text, ready boolean)
 LANGUAGE plpgsql
 VOLATILE
 SECURITY DEFINER
@@ -174,11 +181,12 @@ BEGIN
     RETURN;
   END IF;
 
-  -- Auth recorded a recovery for the account in the last 60 s: the link already sent stands.
+  -- Auth recorded a recovery for the account in the last 60 s: the link already sent stands, or a retry waits.
   IF EXISTS (
     SELECT 1 FROM auth.users au
     WHERE au.id = v_auth AND au.recovery_sent_at > pg_catalog.now() - interval '60 seconds'
   ) THEN
+    RETURN QUERY SELECT NULL::text, NULL::text, false;
     RETURN;
   END IF;
 
@@ -190,10 +198,12 @@ BEGIN
     WHERE NOT COALESCE(s.recovery_requested_until > pg_catalog.now(), false)
       AND NOT COALESCE(s.recovery_accepted_at > pg_catalog.now() - interval '60 seconds', false);
   IF NOT FOUND THEN
+    -- A marker is pending, or the hook accepted one less than 60 s ago.
+    RETURN QUERY SELECT NULL::text, NULL::text, false;
     RETURN;
   END IF;
 
-  RETURN QUERY SELECT v_email, v_slug;
+  RETURN QUERY SELECT v_email, v_slug, true;
 END;
 $$;
 
@@ -234,6 +244,9 @@ BEGIN
   RETURN pg_catalog.jsonb_build_object('error', pg_catalog.jsonb_build_object(
     'http_code', 422, 'message', 'This email is not sent.'));
 EXCEPTION WHEN OTHERS THEN
+  -- The SQLSTATE alone reaches Postgres's log (never the error's text, which could quote the payload): Auth logs
+  -- only the fixed answer.
+  RAISE WARNING 'send_email_hook failed: %', SQLSTATE;
   RETURN pg_catalog.jsonb_build_object('error', pg_catalog.jsonb_build_object(
     'http_code', 500, 'message', 'The email could not be prepared.'));
 END;

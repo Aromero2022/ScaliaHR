@@ -111,6 +111,31 @@ describe("confirmRecovery (D68, PR 6d-2)", () => {
     expect(safeError.mock.calls[0]![0]).toBe("auth.password_reset_verify");
   });
 
+  it.each([
+    ["no status (Auth unreachable)", undefined],
+    ["status 0", 0],
+    ["429", 429],
+    ["500", 500],
+    ["503", 503],
+  ])("keeps the button when Auth answers an error with %s: the link may still work", async (_label, status) => {
+    auth.verifyOtp.mockImplementation(async () => ({ data: { user: null, session: null }, error: { status, code: "unexpected_failure" } }));
+    await expect(confirmRecovery({ tokenHash: TOKEN })).resolves.toEqual({ ok: false, error: `${t.linkError} Código: req-1`, retry: true });
+    expect(safeError.mock.calls[0]![0]).toBe("auth.password_reset_verify");
+    expect(log).not.toHaveBeenCalledWith("info", "auth.password_reset_link_refused", expect.anything(), expect.anything());
+    expect(recoveryTenantAllowed).not.toHaveBeenCalled();
+  });
+
+  it("ends the session when reading the request's host or cookies fails after Auth opened it", async () => {
+    const { headers } = await import("next/headers");
+    vi.mocked(headers).mockImplementationOnce(async () => {
+      throw new Error("headers unavailable");
+    });
+    await expect(confirmRecovery({ tokenHash: TOKEN })).resolves.toEqual({ ok: false, error: t.linkInvalid, retry: false });
+    expect(recoveryTenantAllowed).not.toHaveBeenCalled();
+    expect(auth.signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(reportError.mock.calls.map(([event]) => event)).toEqual(["auth.password_reset_tenant_lookup"]);
+  });
+
   it("ends the session another tenant's link began, with the same text as a refused link", async () => {
     recoveryTenantAllowed.mockImplementation(async () => false);
     await expect(confirmRecovery({ tokenHash: TOKEN })).resolves.toEqual({ ok: false, error: t.linkInvalid, retry: false });

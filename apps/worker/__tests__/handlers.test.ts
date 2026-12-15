@@ -1,0 +1,68 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { PgBoss } from "pg-boss";
+import type { WorkerConfig } from "../src/config.js";
+import { registerHandlers } from "../src/handlers.js";
+import { QUEUES } from "../src/queues.js";
+
+// D68 (PR 6d-2): the email.send handler reads the job's metadata and hands
+// pg-boss's retry count to the reset, so a retry inside the account's 60 s
+// fails (and is tried again) where a first attempt is dropped as a repeat.
+
+type Handler = (jobs: unknown[]) => Promise<unknown>;
+
+const config: WorkerConfig = {
+  databaseUrl: "postgresql://worker@127.0.0.1:54322/postgres",
+  email: { smtp: { host: "127.0.0.1", port: 54325 }, from: "no-reply@scaliahr.localhost", appBaseUrl: "http://localhost:3000", linkSecret: "x".repeat(32) },
+  backupDir: "/nonexistent",
+  auth: { url: "http://127.0.0.1:54321", anonKey: "anon-key" },
+};
+
+async function emailHandler() {
+  const work = new Map<string, { options: unknown; handler: Handler }>();
+  const sql = vi.fn(async (text: string) =>
+    text.includes("password_reset_prepare") ? { rows: [{ email: null, tenant_slug: null, ready: false }] } : { rows: [] },
+  );
+  const boss = {
+    work: vi.fn(async (name: string, ...rest: unknown[]) => {
+      const handler = rest.at(-1) as Handler;
+      work.set(name, { options: rest.length > 1 ? rest[0] : undefined, handler });
+      return name;
+    }),
+    on: vi.fn(),
+    getDb: () => ({ executeSql: sql }),
+  } as unknown as PgBoss;
+  await registerHandlers(boss, config);
+  return { ...work.get(QUEUES.email)!, sql };
+}
+
+const job = (retryCount: number) => ({
+  id: `job-${retryCount}`,
+  retryCount,
+  data: {
+    template: "password_reset_request",
+    tenantId: "a0000000-0000-0000-0000-000000000001",
+    userId: "e0000000-0000-0000-0000-000000000001",
+    requestId: "req-7",
+    requestedAt: new Date().toISOString(),
+  },
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("the email.send handler (D68, PR 6d-2)", () => {
+  it("asks pg-boss for the job's metadata", async () => {
+    const { options } = await emailHandler();
+    expect(options).toEqual({ includeMetadata: true });
+  });
+
+  it("drops a first attempt that finds a recent link, and fails a retry that does, so pg-boss tries again", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { handler, sql } = await emailHandler();
+    await expect(handler([job(0)])).resolves.toBeUndefined();
+    await expect(handler([job(1)])).rejects.toThrow("password reset failed at wait");
+    expect(sql).toHaveBeenCalledTimes(2);
+  });
+});

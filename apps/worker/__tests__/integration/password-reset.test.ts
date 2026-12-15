@@ -8,12 +8,18 @@
 // to the account's own address with the tenant's brand and a link that Auth
 // accepts once; no live link stays in pg-boss (every table of its schema) or in
 // the worker's log lines; a stale request, a repeat within 60 s and an account
-// whose tenant turned self-service off send nothing.
+// whose tenant turned self-service off send nothing; a retry after a failed
+// send waits for the account's 60 s, then sends a new link that works; and the
+// real queue gives the handler its attempt count, with the retries the wait
+// assumes.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import type { PgBoss } from "pg-boss";
+import { createSmtpTransport, type PasswordResetRequestJob } from "@scaliahr/email";
 import { createEmailQueue } from "../../../web/src/lib/email/index.js";
+import { brandingFromDb } from "../../src/email.js";
+import { deliverPasswordReset, type PasswordResetDeps } from "../../src/password-reset.js";
 import { QUEUES } from "../../src/queues.js";
 import { startWorker } from "../../src/worker.js";
 
@@ -215,7 +221,8 @@ afterAll(async () => {
       });
     }
     const ids = Object.values(tenants);
-    await admin.query("DELETE FROM pgboss.job WHERE name = 'email.send' AND data->>'tenantId' = ANY($1::text[])", [ids]);
+    // A job that failed its last attempt leaves a copy on the dead-letter queue.
+    await admin.query("DELETE FROM pgboss.job WHERE name IN ('email.send', 'system.dead_letter') AND data->>'tenantId' = ANY($1::text[])", [ids]);
     const { rows } = await admin.query<{ name: string }>(
       `SELECT c.relname::text AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
          JOIN pg_attribute a ON a.attrelid = c.oid
@@ -286,8 +293,116 @@ describe("«Olvidé mi contraseña» through the worker (D68, PR 6d-2)", () => {
     const ana = await account(tenants.open);
     await request(ana, tenants.open);
     const again = await request(ana, tenants.open);
-    expect(linesOf("password_reset.dropped", again.requestId)).toEqual([expect.objectContaining({ reason: "not_prepared" })]);
+    expect(linesOf("password_reset.dropped", again.requestId)).toEqual([
+      expect.objectContaining({ level: "info", reason: "recent", retry: 0 }),
+    ]);
     expect(await mailTo(ana.email)).toHaveLength(1);
+  });
+
+  it("a retry after a failed send waits for the account's 60 s, then sends a new link that works", async () => {
+    // The worker's own steps as worker_app, with pg-boss's retries played by hand: an SMTP that refuses three
+    // times (attempt 0), the retry pg-boss runs 30 to 60 s later (attempt 1), and the next one after the window.
+    const ana = await account(tenants.open);
+    const job: PasswordResetRequestJob = {
+      template: "password_reset_request",
+      tenantId: tenants.open,
+      userId: ana.userId,
+      requestId: `req-${randomUUID()}`,
+      requestedAt: new Date().toISOString(),
+    };
+    const smtp = createSmtpTransport({ host: "127.0.0.1", port: smtpPort });
+    const deps: PasswordResetDeps = {
+      sql: (sql, params) => worker.getDb().executeSql(sql, params),
+      auth: { url: supabaseUrl, anonKey },
+      branding: brandingFromDb(worker),
+      transport: smtp,
+      from: FROM,
+      appBaseUrl: APP,
+      sleep: async () => {},
+    };
+    try {
+      const refusing = { ...smtp, send: async () => Promise.reject(new Error("421 try again later")) };
+      await expect(deliverPasswordReset(job, { ...deps, transport: refusing }, 0)).rejects.toThrow("password reset failed at send");
+      const undelivered = (await recoveryOf(ana)).recovery_token;
+      expect(undelivered).toMatch(/^[0-9a-f]{56}$/);
+
+      // Within the window: the retry fails again (pg-boss tries later) instead of completing as dropped.
+      await expect(deliverPasswordReset(job, deps, 1)).rejects.toThrow("password reset failed at wait");
+      expect(linesOf("password_reset.failed", job.requestId).map((line) => [line.level, line.stage, line.retry])).toEqual([
+        ["error", "send", 0],
+        ["warn", "wait", 1],
+      ]);
+      expect(await mailTo(ana.email)).toEqual([]);
+
+      // The window has passed (Auth's stamp moved back, as the clock would): a new link, sent and working.
+      await admin.query("UPDATE auth.users SET recovery_sent_at = recovery_sent_at - interval '61 seconds' WHERE id = $1", [ana.authId]);
+      await expect(deliverPasswordReset(job, deps, 2)).resolves.toBe("sent");
+      const messages = await mailTo(ana.email);
+      expect(messages).toHaveLength(1);
+      const token = LINK.exec(messages[0]!.HTML)![2]!;
+      expect(token).not.toBe(undelivered);
+      expect((await recoveryOf(ana)).recovery_token).toBe(token);
+      expect((await verify(undelivered)).status).toBe(403);
+      expect((await verify(token)).status).toBe(200);
+      expect(logged.filter((line) => line.includes(token) || line.includes(undelivered) || line.includes(ana.email))).toEqual([]);
+    } finally {
+      await smtp.close();
+    }
+  });
+
+  it("email.send retries five times from 30 s with backoff, as the «wait» above assumes", async () => {
+    // A retry that waits must land after the account's 60 s: the first comes 30 to 60 s after a failure and the
+    // second 60 to 120 s after that, both within RESET_REQUEST_MAX_AGE_MS. Shorter delays would spend every retry
+    // inside the window and the person would get no link.
+    const { rows } = await admin.query("SELECT retry_limit, retry_delay, retry_backoff, dead_letter FROM pgboss.queue WHERE name = 'email.send'");
+    expect(rows).toEqual([{ retry_limit: 5, retry_delay: 30, retry_backoff: true, dead_letter: "system.dead_letter" }]);
+  });
+
+  it("pg-boss gives the handler its attempt count: a retry within the window fails «wait», it does not complete as dropped", async () => {
+    // Through the real queue and handler. Attempt 0 fails at prepare (worker_app may not run it for that moment);
+    // by attempt 1 the account has a fresh link, so it must fail at "wait". Without pg-boss's count, attempt 1 would
+    // look like a first one and complete as a «recent» drop.
+    const bea = await account(tenants.open);
+    const requestId = `req-${randomUUID()}`;
+    const data: PasswordResetRequestJob = {
+      template: "password_reset_request",
+      tenantId: tenants.open,
+      userId: bea.userId,
+      requestId,
+      requestedAt: new Date().toISOString(),
+    };
+    const prepare = "public.password_reset_prepare(uuid, uuid)";
+    const failed = () => linesOf("password_reset.failed", requestId).map((line) => [line.level, line.stage, line.retry]);
+    const poll = async <T>(read: () => Promise<T> | T, done: (value: T) => boolean): Promise<T> => {
+      const deadline = Date.now() + 30_000;
+      while (Date.now() < deadline) {
+        const value = await read();
+        if (done(value)) return value;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      throw new Error(`job for ${requestId} did not get there`);
+    };
+    await admin.query(`REVOKE EXECUTE ON FUNCTION ${prepare} FROM worker_app`);
+    let granted = false;
+    try {
+      // The job's own options shorten the queue's retries: two attempts, four seconds apart.
+      const id = await worker.send(QUEUES.email, data, { retryLimit: 1, retryDelay: 4, retryBackoff: false });
+      expect(id).toEqual(expect.any(String));
+      await poll(failed, (lines) => lines.length > 0);
+      await admin.query("UPDATE auth.users SET recovery_sent_at = now() WHERE id = $1", [bea.authId]);
+      await admin.query(`GRANT EXECUTE ON FUNCTION ${prepare} TO worker_app`);
+      granted = true;
+      const job = await poll(() => worker.getJobById(QUEUES.email, id!), (found) => !!found && ["completed", "failed"].includes(found.state));
+      expect(job).toMatchObject({ state: "failed", retryCount: 1 });
+      expect(failed()).toEqual([
+        ["error", "prepare", 0],
+        ["warn", "wait", 1],
+      ]);
+      expect(linesOf("password_reset.dropped", requestId)).toEqual([]);
+      expect(await mailTo(bea.email)).toEqual([]);
+    } finally {
+      if (!granted) await admin.query(`GRANT EXECUTE ON FUNCTION ${prepare} TO worker_app`);
+    }
   });
 
   it("sends nothing to an account whose tenant turned self-service off", async () => {
