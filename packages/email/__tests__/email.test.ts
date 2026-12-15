@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_BRANDING,
   EmailJobSchema,
-  PasswordResetEmail,
-  PasswordResetRequestJob,
+  PasswordResetEmailSchema,
+  PasswordResetRequestJobSchema,
   RESET_LINK_MINUTES,
   assertAppUrl,
   contrastRatio,
@@ -29,7 +29,7 @@ const invitation = job({
   data: { acceptUrl: "http://acme-corp.localhost:3000/invite/t1", inviterName: "Elena", inviteeName: "Ana" },
 });
 // Never a job (D68, PR 6d-2): the worker builds it in memory.
-const reset = PasswordResetEmail.parse({
+const reset = PasswordResetEmailSchema.parse({
   template: "password_reset",
   tenantId,
   to: "ana@acme.test",
@@ -252,7 +252,7 @@ describe("password reset (D68, PR 6d-2)", () => {
     ["token", { token: tokenHash }],
     ["locale", { locale: "es" }],
   ])("the request job refuses an extra %s", (_key, extra) => {
-    expect(PasswordResetRequestJob.safeParse({ ...request, ...extra }).success).toBe(false);
+    expect(PasswordResetRequestJobSchema.safeParse({ ...request, ...extra }).success).toBe(false);
     expect(EmailJobSchema.safeParse({ ...request, ...extra }).success).toBe(false);
   });
 
@@ -263,20 +263,20 @@ describe("password reset (D68, PR 6d-2)", () => {
     ["requestId", "x".repeat(129)],
     ["requestedAt", "yesterday"],
   ])("the request job refuses an invalid %s", (key, value) => {
-    expect(PasswordResetRequestJob.safeParse({ ...request, [key]: value }).success).toBe(false);
+    expect(PasswordResetRequestJobSchema.safeParse({ ...request, [key]: value }).success).toBe(false);
   });
 
   it.each(["tenantId", "userId", "requestId", "requestedAt"])("the request job refuses a missing %s", (key) => {
     const partial: Record<string, unknown> = { ...request };
     delete partial[key];
-    expect(PasswordResetRequestJob.safeParse(partial).success).toBe(false);
+    expect(PasswordResetRequestJobSchema.safeParse(partial).success).toBe(false);
   });
 
   it("the reset email defaults to RESET_LINK_MINUTES and refuses bad links", () => {
-    const parsed = PasswordResetEmail.parse({ template: "password_reset", tenantId, to: "a@b.test", data: { resetUrl: "http://localhost:3000/r" } });
+    const parsed = PasswordResetEmailSchema.parse({ template: "password_reset", tenantId, to: "a@b.test", data: { resetUrl: "http://localhost:3000/r" } });
     expect(parsed.data.expiresInMinutes).toBe(RESET_LINK_MINUTES);
-    expect(PasswordResetEmail.safeParse({ ...parsed, tenantId: "nope" }).success).toBe(false);
-    expect(PasswordResetEmail.safeParse({ ...parsed, data: { resetUrl: "ftp://localhost/r" } }).success).toBe(false);
+    expect(PasswordResetEmailSchema.safeParse({ ...parsed, tenantId: "nope" }).success).toBe(false);
+    expect(PasswordResetEmailSchema.safeParse({ ...parsed, data: { resetUrl: "ftp://localhost/r" } }).success).toBe(false);
   });
 
   it("RESET_LINK_MINUTES is Auth's otp_expiry in supabase/config.toml", () => {

@@ -40,7 +40,7 @@ export const RESET_LINK_MINUTES = 15;
  * link, which is never written to a queue (D68, PR 6d-2, decision 16 as
  * amended; D20). The worker builds it in memory from password_reset_request.
  */
-export const PasswordResetEmail = z.object({
+export const PasswordResetEmailSchema = z.object({
   ...Base,
   template: z.literal("password_reset"),
   data: z.object({
@@ -48,7 +48,7 @@ export const PasswordResetEmail = z.object({
     expiresInMinutes: z.number().int().min(5).max(1440).default(RESET_LINK_MINUTES),
   }),
 });
-export type PasswordResetEmail = z.infer<typeof PasswordResetEmail>;
+export type PasswordResetEmail = z.infer<typeof PasswordResetEmailSchema>;
 
 /**
  * D68 (Phase 11 PR 6d-2): «Olvidé mi contraseña». The request only: the
@@ -57,7 +57,7 @@ export type PasswordResetEmail = z.infer<typeof PasswordResetEmail>;
  * worker's log lines to the web request (D27); requestedAt lets the worker
  * drop a request that waited too long.
  */
-export const PasswordResetRequestJob = z
+export const PasswordResetRequestJobSchema = z
   .object({
     template: z.literal("password_reset_request"),
     tenantId: z.guid(),
@@ -104,7 +104,7 @@ export const NotificationJob = z.object({
 // The jobs of email.send. No member carries a reset link (D68, PR 6d-2).
 export const EmailJobSchema = z.discriminatedUnion("template", [
   InvitationJob,
-  PasswordResetRequestJob,
+  PasswordResetRequestJobSchema,
   AccountLockedJob,
   NotificationJob,
 ]);
@@ -112,7 +112,7 @@ export const EmailJobSchema = z.discriminatedUnion("template", [
 export type EmailJob = z.infer<typeof EmailJobSchema>;
 export type EmailJobInput = z.input<typeof EmailJobSchema>;
 export type EmailTemplate = EmailJob["template"];
-export type PasswordResetRequestJob = z.infer<typeof PasswordResetRequestJob>;
+export type PasswordResetRequestJob = z.infer<typeof PasswordResetRequestJobSchema>;
 
 /** What renderEmail renders: an email.send job that is an email, or the reset email the worker builds. */
 export type RenderableEmail = Exclude<EmailJob, PasswordResetRequestJob> | PasswordResetEmail;

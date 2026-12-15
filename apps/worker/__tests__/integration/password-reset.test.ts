@@ -385,8 +385,8 @@ describe("«Olvidé mi contraseña» through the worker (D68, PR 6d-2)", () => {
     await admin.query(`REVOKE EXECUTE ON FUNCTION ${prepare} FROM worker_app`);
     let granted = false;
     try {
-      // The job's own options shorten the queue's retries: two attempts, two seconds apart.
-      const id = await worker.send(QUEUES.email, data, { retryLimit: 1, retryDelay: 2, retryBackoff: false });
+      // The job's own options shorten the queue's retries: two attempts, four seconds apart.
+      const id = await worker.send(QUEUES.email, data, { retryLimit: 1, retryDelay: 4, retryBackoff: false });
       expect(id).toEqual(expect.any(String));
       await poll(failed, (lines) => lines.length > 0);
       await admin.query("UPDATE auth.users SET recovery_sent_at = now() WHERE id = $1", [bea.authId]);
