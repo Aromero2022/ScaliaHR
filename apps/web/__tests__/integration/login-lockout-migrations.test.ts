@@ -19,7 +19,10 @@ import { TestWorld, type TestTenant } from "./helpers/world";
  *   privilege but service_role's SELECT, no grant to PUBLIC, seven functions,
  *   each SECURITY DEFINER, owned by postgres, with an empty search_path and
  *   executable by prisma_app alone (the helpers by nobody).
- * - 20261227000300: its proof holds and fails on a column more or less.
+ * - 20261227000300: its proof holds and fails on a column more or less. It runs
+ *   with 6d-2's grant of self_service_reset_enabled (20261228000200) revoked,
+ *   the state it was written for, and refuses that grant as the migrations
+ *   leave the database.
  * - audit_logs_actor_guard: a function owned by postgres may write
  *   ACCOUNT_LOCKED as the platform; any other action, and any app role on its
  *   own, is still refused.
@@ -47,6 +50,8 @@ const SETTINGS_FILE = "20261227000300_d68_lockout_settings_contract.sql";
 const KEY = { backfill: backfillOf(read(KEY_FILE), KEY_FILE), proof: from(read(KEY_FILE), "-- ─── The proof", KEY_FILE) };
 const LOCKOUT_PROOF = from(read(LOCKOUT_FILE), "-- ─── 7. The proof", LOCKOUT_FILE);
 const SETTINGS_PROOF = from(read(SETTINGS_FILE), "-- ─── The proof", SETTINGS_FILE);
+/** 6d-2's grant (20261228000200), revoked to run 6d-1's proof on the state it was written for. */
+const REVOKE_6D2_GRANT = "REVOKE UPDATE (self_service_reset_enabled) ON public.tenant_login_policies FROM prisma_app";
 
 const db = new pg.Client({ connectionString: env.dbUrl });
 const app = new pg.Client({ connectionString: env.prismaAppDbUrl });
@@ -181,19 +186,28 @@ describe("20261227000200: the lockout's proof (D68, PR 6d-1)", () => {
 });
 
 describe("20261227000300: the lockout's settings (D68, PR 6d-1)", () => {
-  it("holds as the migrations leave the database, and fails on a column more or less, or another role that writes", async () => {
+  it("holds as 6d-1 left the database (6d-2's grant revoked), and fails on a column more or less, or another role that writes", async () => {
     await inRolledBack(async (tx) => {
-      expect(await failure(tx, SETTINGS_PROOF)).toBeNull();
-    });
-    await inRolledBack(async (tx) => {
-      await tx.query("GRANT UPDATE (self_service_reset_enabled) ON public.tenant_login_policies TO prisma_app");
+      // As the migrations leave it, 6d-1's proof sees the column 6d-2 granted: a column more, what it was written to refuse.
       expect(await failure(tx, SETTINGS_PROOF)).toBe(
         "D68 (6d-1): prisma_app updates these columns of tenant_login_policies: lockout_steps_minutes, lockout_threshold, " +
           "login_identifier, mfa_required_for, password_max_age_days, password_min_length, password_require_symbol, " +
           "self_service_reset_enabled, updated_by",
       );
+      await tx.query(REVOKE_6D2_GRANT);
+      expect(await failure(tx, SETTINGS_PROOF)).toBeNull();
     });
     await inRolledBack(async (tx) => {
+      await tx.query(REVOKE_6D2_GRANT);
+      await tx.query("GRANT UPDATE (policy_started_at) ON public.tenant_login_policies TO prisma_app");
+      expect(await failure(tx, SETTINGS_PROOF)).toBe(
+        "D68 (6d-1): prisma_app updates these columns of tenant_login_policies: lockout_steps_minutes, lockout_threshold, " +
+          "login_identifier, mfa_required_for, password_max_age_days, password_min_length, password_require_symbol, " +
+          "policy_started_at, updated_by",
+      );
+    });
+    await inRolledBack(async (tx) => {
+      await tx.query(REVOKE_6D2_GRANT);
       await tx.query("REVOKE UPDATE (lockout_steps_minutes) ON public.tenant_login_policies FROM prisma_app");
       expect(await failure(tx, SETTINGS_PROOF)).toBe(
         "D68 (6d-1): prisma_app updates these columns of tenant_login_policies: lockout_threshold, login_identifier, " +
@@ -201,6 +215,7 @@ describe("20261227000300: the lockout's settings (D68, PR 6d-1)", () => {
       );
     });
     await inRolledBack(async (tx) => {
+      await tx.query(REVOKE_6D2_GRANT);
       await tx.query("GRANT UPDATE (lockout_threshold) ON public.tenant_login_policies TO authenticated");
       expect(await failure(tx, SETTINGS_PROOF)).toBe("D68 (6d-1): roles other than prisma_app write tenant_login_policies: authenticated UPDATE");
     });

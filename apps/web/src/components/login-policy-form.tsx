@@ -39,6 +39,7 @@ import { fullReload } from "@/lib/navigation/full-reload";
 // «Solo con su número de empleado» if that count is above 0 when it is saved.
 // The lockout (PR 6d-1) is a switch, its attempts and its minutes, written as a
 // list separated by commas; off, the minutes stay as they were stored.
+// «¿Olvidaste tu contraseña?» (PR 6d-2) is a switch, saved and audited with the rest.
 const t = messages.loginPolicy;
 
 const CARD = "space-y-5 rounded-xl border border-line bg-surface p-6";
@@ -116,10 +117,15 @@ function ReadOnly({ settings }: { settings: LoginPolicySettings }) {
             <dd className="mt-1 text-fg">{t.lockout.minutes(settings.lockoutStepsMinutes)}</dd>
           </div>
         )}
+        <div>
+          <dt className="font-medium text-fg-muted">{t.selfServiceReset.enabled}</dt>
+          <dd className="mt-1 text-fg">{settings.selfServiceResetEnabled ? t.selfServiceReset.yes : t.selfServiceReset.no}</dd>
+        </div>
       </dl>
       <p className="text-sm text-fg-muted">{t.password.apiLimit}</p>
       <p className="text-sm text-fg-muted">{t.signIn.apiLimit}</p>
       <p className="text-sm text-fg-muted">{t.lockout.account}</p>
+      <p className="text-sm text-fg-muted">{t.selfServiceReset.hint}</p>
     </div>
   );
 }
@@ -144,6 +150,7 @@ function EditForm({ settings, withoutNumber }: { settings: LoginPolicySettings; 
   const [lockout, setLockout] = useState(settings.lockoutThreshold !== null);
   const [lockoutThreshold, setLockoutThreshold] = useState(String(settings.lockoutThreshold ?? 5));
   const [lockoutStepsText, setLockoutStepsText] = useState(settings.lockoutStepsMinutes.join(", "));
+  const [selfServiceReset, setSelfServiceReset] = useState(settings.selfServiceResetEnabled);
   const [fieldErrors, setFieldErrors] = useState<{
     minLength?: string;
     maxAgeDays?: string;
@@ -190,7 +197,7 @@ function EditForm({ settings, withoutNumber }: { settings: LoginPolicySettings; 
     setStatus({});
   }
 
-  /** The seven settings as the action takes them, or null after saying in place which field is wrong. */
+  /** The eight settings as the action takes them, or null after saying in place which field is wrong. */
   function input(): LoginPolicySettings | null {
     const length = wholeIn(minLength, LOGIN_POLICY_MIN_LENGTH);
     const days = expires ? wholeIn(maxAgeDays, LOGIN_POLICY_MAX_AGE_DAYS) : null;
@@ -216,6 +223,7 @@ function EditForm({ settings, withoutNumber }: { settings: LoginPolicySettings; 
       loginIdentifier,
       lockoutThreshold: threshold,
       lockoutStepsMinutes: steps,
+      selfServiceResetEnabled: selfServiceReset,
     };
   }
 
@@ -450,6 +458,30 @@ function EditForm({ settings, withoutNumber }: { settings: LoginPolicySettings; 
             )}
           </div>
           <p className="rounded-lg bg-surface-muted px-4 py-3 text-sm text-fg-muted">{t.lockout.account}</p>
+        </section>
+
+        <section aria-labelledby={`${mfaName}-self-service`} className={CARD}>
+          <h2 id={`${mfaName}-self-service`} className="text-base font-semibold text-fg">
+            {t.selfServiceReset.heading}
+          </h2>
+          <div className="space-y-3">
+            <label className="flex min-h-11 items-center gap-3 text-sm text-fg">
+              <input
+                type="checkbox"
+                checked={selfServiceReset}
+                onChange={(e) => {
+                  setSelfServiceReset(e.target.checked);
+                  edited();
+                }}
+                aria-describedby={`${mfaName}-self-service-hint`}
+                className={CHECK}
+              />
+              <span>{t.selfServiceReset.enabled}</span>
+            </label>
+            <p id={`${mfaName}-self-service-hint`} className="text-xs text-fg-subtle">
+              {t.selfServiceReset.hint}
+            </p>
+          </div>
         </section>
 
         <div className="space-y-2">

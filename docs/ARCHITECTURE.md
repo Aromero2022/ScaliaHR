@@ -17714,6 +17714,22 @@ has no new exception. The worker's function allowlist
 (`outbox.test.ts`) gains `password_reset_prepare` and
 `password_reset_token`, the two grants this PR intends.
 
+**The switch** (`20261228000200_d68_self_service_reset_setting.sql`, item
+7c). «Contraseña e inicio de sesión» gains «Restablecer la contraseña», a
+checkbox on by default. The migration grants `prisma_app` UPDATE on
+`self_service_reset_enabled` alone, under the UPDATE policy of 6b-3 (the key
+at edit and AAL2), and its proof pins the nine columns `prisma_app` updates
+and no other writer. The column joins the screen's zod (`.strict()`),
+`LOGIN_POLICY_COLUMNS` and the policy's transport (D58). It is saved by the
+same Server Action and audited in the same `LOGIN_POLICY_UPDATED` entry,
+with its before and after. Off, `password_reset_account` gives no account of
+the tenant a link, so the hook's rule 1 refuses the recovery and the request
+gets the answer of an address with no account. 6d-1's proof
+(20261227000300) still holds on the state it was written for, and its test
+shows it refuses 6d-2's grant as a column more. HR's reset (decision 15) is
+6e's; until then, with the switch off, a person who forgot the password has
+no way back on their own.
+
 **Auth's settings** (`supabase/config.toml`, local; Phase 23 sets the
 same on the hosted project):
 
@@ -17896,6 +17912,14 @@ page loads `/dashboard` in full with its notice (D70).
     password no longer signs in.
   - **The same link again.** The focused alert, no button, and «Pedir un
     enlace nuevo».
+- The switch: `login-policy-actions.test.ts` turns it off and on through
+  the action, and `password_reset_account` follows it, with one audit entry
+  each time and the other tenant untouched; `login-policy-contract.test.ts`
+  holds zod and the column's NOT NULL to the same values;
+  `login-policy-migrations.test.ts` holds 20261228000200's proof;
+  `admin-login-policy.spec.ts` turns it off and on with the keyboard, with
+  its audit and axe in both themes, and `scripts/e2e-accounts.mjs` leaves it
+  on.
 
 The link is a registered secret and is opened with `location.assign`, so
 it is in no step title, trace or report. After a local run, no container

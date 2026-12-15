@@ -1034,6 +1034,14 @@ export const messages = {
       attempts: (count: number) => `${count} intentos`,
       minutes: (steps: readonly number[]) => (steps.length === 1 && steps[0] === 1 ? "1 minuto" : `${steps.join(", ")} minutos`),
     },
+    // D68 (PR 6d-2, item 7c, decision 16): the switch of «¿Olvidaste tu contraseña?», on by default.
+    selfServiceReset: {
+      heading: "Restablecer la contraseña",
+      enabled: "Permitir que cada persona restablezca la contraseña con «¿Olvidaste tu contraseña?»",
+      hint: "El enlace llega al correo de la propia cuenta, vence en 15 minutos y sirve una sola vez. Apagado, no se envía ningún enlace: «¿Olvidaste tu contraseña?» responde lo mismo que a un correo sin cuenta.",
+      yes: "Sí",
+      no: "No",
+    },
     save: "Guardar cambios",
     saved: "Guardamos la política de contraseña e inicio de sesión.",
     unchanged: "No hay cambios que guardar.",

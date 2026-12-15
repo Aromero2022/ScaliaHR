@@ -609,6 +609,8 @@ async function cleanupCompanySettings(db) {
  * attempts to lock an account through the login form; both go back to the backfill's 5 and {1,5,15}. The e2e's
  * people lose their counted failures and locks too: per address in account_login_failures, and per account with
  * their security state.
+ *
+ * D68 (PR 6d-2): the same screen turns «¿Olvidaste tu contraseña?» off and on; it goes back to the backfill's on.
  */
 const E2E_PASSWORD_MIN_LENGTH = 8;
 const ADMIN_ACCESO_NUMBER = "EMP-015";
@@ -617,10 +619,11 @@ async function cleanupPasswordChange(db) {
   const { rowCount: policy } = await db.query(
     `UPDATE public.tenant_login_policies
         SET password_min_length = $2, password_require_symbol = false, password_max_age_days = NULL, mfa_required_for = 'admins',
-            login_identifier = 'email', lockout_threshold = 5, lockout_steps_minutes = '{1,5,15}'
+            login_identifier = 'email', lockout_threshold = 5, lockout_steps_minutes = '{1,5,15}', self_service_reset_enabled = true
       WHERE tenant_id = $1
         AND (password_min_length <> $2 OR password_require_symbol OR password_max_age_days IS NOT NULL OR mfa_required_for <> 'admins'
-             OR login_identifier <> 'email' OR lockout_threshold IS DISTINCT FROM 5 OR lockout_steps_minutes <> '{1,5,15}')`,
+             OR login_identifier <> 'email' OR lockout_threshold IS DISTINCT FROM 5 OR lockout_steps_minutes <> '{1,5,15}'
+             OR NOT self_service_reset_enabled)`,
     [DEMO_TENANT, E2E_PASSWORD_MIN_LENGTH],
   );
   const { rowCount: failures } = await db.query(

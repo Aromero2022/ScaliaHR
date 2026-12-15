@@ -1,4 +1,4 @@
-// D68 (Phase 11 PR 6b-3, 6c and 6d-1, items 4 to 7a): «Contraseña e inicio de sesión», the
+// D68 (Phase 11 PR 6b-3, 6c, 6d-1 and 6d-2, items 4 to 7c): «Contraseña e inicio de sesión», the
 // rules of what the screen sends (zod, .strict()) and the policy's transport
 // (D58). The database checks the same bounds again (tenant_login_policies'
 // CHECKs, 20261223000100), whoever writes. The browser imports only
@@ -54,7 +54,7 @@ const LockoutSteps = z
   .max(LOGIN_POLICY_LOCKOUT_STEPS.maxSteps, { message: t.invalidLockoutSteps })
   .refine(lockoutStepsValid, { message: t.invalidLockoutSteps });
 
-/** What the screen saves: the seven settings, nothing else. */
+/** What the screen saves: the eight settings, nothing else. */
 export const UpdateLoginPolicy = z
   .object({
     minLength: MinLength,
@@ -64,6 +64,7 @@ export const UpdateLoginPolicy = z
     loginIdentifier: LoginIdentifierSchema,
     lockoutThreshold: LockoutThreshold,
     lockoutStepsMinutes: LockoutSteps,
+    selfServiceResetEnabled: z.boolean({ message: t.invalidInput }),
   })
   .strict();
 export type UpdateLoginPolicyInput = z.infer<typeof UpdateLoginPolicy>;
@@ -103,6 +104,7 @@ export const LOGIN_POLICY_COLUMNS = {
   loginIdentifier: "login_identifier",
   lockoutThreshold: "lockout_threshold",
   lockoutStepsMinutes: "lockout_steps_minutes",
+  selfServiceResetEnabled: "self_service_reset_enabled",
 } as const satisfies Record<keyof LoginPolicySettings, string>;
 
 /**
@@ -111,7 +113,7 @@ export const LOGIN_POLICY_COLUMNS = {
  * expiry turns on, so DEV's date never lands in PRD), nor do updated_at and
  * updated_by. login_identifier joined with 6c: the receiving side must refuse
  * «employee_id» while an active account of its tenant has no number, as
- * updateLoginPolicy does. The columns of item 7 join when 6d makes them
+ * updateLoginPolicy does. The columns of item 7 joined as 6d made them
  * editable: the lockout's two with 6d-1, self_service_reset_enabled with
  * 6d-2. The receiving side reads it with PortableLoginPolicy, the screen's
  * rules, and writes it through the same CHECKs.
@@ -125,6 +127,7 @@ export const PortableLoginPolicy = z
     [LOGIN_POLICY_COLUMNS.loginIdentifier]: LoginIdentifierSchema,
     [LOGIN_POLICY_COLUMNS.lockoutThreshold]: LockoutThreshold,
     [LOGIN_POLICY_COLUMNS.lockoutStepsMinutes]: LockoutSteps,
+    [LOGIN_POLICY_COLUMNS.selfServiceResetEnabled]: z.boolean(),
   })
   .strict();
 /** The package's type, read from its schema so the two never drift. */
@@ -139,5 +142,6 @@ export function toPortableLoginPolicy(settings: LoginPolicySettings): PortableLo
     [LOGIN_POLICY_COLUMNS.loginIdentifier]: settings.loginIdentifier,
     [LOGIN_POLICY_COLUMNS.lockoutThreshold]: settings.lockoutThreshold,
     [LOGIN_POLICY_COLUMNS.lockoutStepsMinutes]: [...settings.lockoutStepsMinutes],
+    [LOGIN_POLICY_COLUMNS.selfServiceResetEnabled]: settings.selfServiceResetEnabled,
   };
 }

@@ -26,6 +26,9 @@ import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
  *   audited as the other settings; «solo número» is refused, with nothing
  *   written, while an active account of the tenant has no number, which the
  *   screen counts with the same rules as the sign-in.
+ * - D68 (PR 6d-2): the switch of «¿Olvidaste tu contraseña?» saves, audits,
+ *   travels and is refused as the other settings, and password_reset_account
+ *   (the one rule of who may get a link) follows it.
  */
 
 const env = integrationEnv();
@@ -78,6 +81,7 @@ const DEFAULTS: UpdateLoginPolicyInput = {
   loginIdentifier: "email",
   lockoutThreshold: 5,
   lockoutStepsMinutes: [1, 5, 15],
+  selfServiceResetEnabled: true,
 };
 const STRICTER: UpdateLoginPolicyInput = {
   minLength: 12,
@@ -87,6 +91,7 @@ const STRICTER: UpdateLoginPolicyInput = {
   loginIdentifier: "email",
   lockoutThreshold: 3,
   lockoutStepsMinutes: [5, 30, 60],
+  selfServiceResetEnabled: false,
 };
 
 function signIn(tenant: TestTenant, user: TestUser, aal: "aal1" | "aal2" = "aal2") {
@@ -104,6 +109,7 @@ interface PolicyRow {
   login_identifier: string;
   lockout_threshold: number | null;
   lockout_steps_minutes: number[];
+  self_service_reset_enabled: boolean;
   updated_by: string | null;
   started: boolean;
 }
@@ -111,7 +117,8 @@ interface PolicyRow {
 async function policyOf(tenantId: string): Promise<PolicyRow> {
   const { rows } = await db.query<PolicyRow>(
     `SELECT password_min_length, password_require_symbol, password_max_age_days, mfa_required_for, login_identifier,
-            lockout_threshold, lockout_steps_minutes, updated_by::text, policy_started_at IS NOT NULL AS started
+            lockout_threshold, lockout_steps_minutes, self_service_reset_enabled, updated_by::text,
+            policy_started_at IS NOT NULL AS started
        FROM public.tenant_login_policies WHERE tenant_id = $1`,
     [tenantId],
   );
@@ -156,7 +163,7 @@ async function reset(tenantId: string): Promise<void> {
     `UPDATE public.tenant_login_policies
         SET password_min_length = 8, password_require_symbol = false, password_max_age_days = NULL,
             mfa_required_for = 'admins', login_identifier = 'email', lockout_threshold = 5,
-            lockout_steps_minutes = '{1,5,15}', updated_by = NULL
+            lockout_steps_minutes = '{1,5,15}', self_service_reset_enabled = true, updated_by = NULL
       WHERE tenant_id = $1`,
     [tenantId],
   );
@@ -202,7 +209,7 @@ afterAll(async () => {
 });
 
 describe("«Contraseña e inicio de sesión»: saving (D68, PR 6b-3, item 4)", () => {
-  it("saves the seven settings with their audit entry (before and after) in one transaction, and the screen reads them", async () => {
+  it("saves the eight settings with their audit entry (before and after) in one transaction, and the screen reads them", async () => {
     signIn(a, editorA);
     const bBefore = await policyOf(b.id);
     expect(await updateLoginPolicyAction(STRICTER)).toEqual({ success: true, data: { changed: true, message: t.saved } });
@@ -214,6 +221,7 @@ describe("«Contraseña e inicio de sesión»: saving (D68, PR 6b-3, item 4)", (
       login_identifier: "email",
       lockout_threshold: 3,
       lockout_steps_minutes: [5, 30, 60],
+      self_service_reset_enabled: false,
       updated_by: editorA.userId,
       // The trigger sets it when expiry turns on (20261223000100), never the app.
       started: true,
@@ -232,6 +240,7 @@ describe("«Contraseña e inicio de sesión»: saving (D68, PR 6b-3, item 4)", (
           mfa_required_for: { before: "admins", after: "everyone" },
           lockout_threshold: { before: 5, after: 3 },
           lockout_steps_minutes: { before: [1, 5, 15], after: [5, 30, 60] },
+          self_service_reset_enabled: { before: true, after: false },
         },
         ip: "203.0.113.69",
         user_agent: "vitest-login-policy",
@@ -277,7 +286,38 @@ describe("«Contraseña e inicio de sesión»: saving (D68, PR 6b-3, item 4)", (
     ]);
   });
 
-  it("writes nothing and audits nothing when all seven already are as asked", async () => {
+  it("turns «¿Olvidaste tu contraseña?» off and on again (PR 6d-2): who may get a link follows it, and each save audits only the switch", async () => {
+    /** The accounts of a the reset's one rule lets get a link (20261228000100), as postgres: no role may run it. */
+    const resettable = async () =>
+      (
+        await db.query<{ user_id: string }>("SELECT user_id::text FROM public.password_reset_account($1)", [a.employee.authId])
+      ).rows;
+    signIn(a, editorA);
+    expect(await resettable(), "on by default (decision 16)").toEqual([{ user_id: a.employee.userId }]);
+    expect(await updateLoginPolicyAction({ ...DEFAULTS, selfServiceResetEnabled: false })).toEqual({
+      success: true,
+      data: { changed: true, message: t.saved },
+    });
+    expect(await policyOf(a.id)).toMatchObject({ self_service_reset_enabled: false, updated_by: editorA.userId });
+    expect(await resettable(), "off, no account of the tenant gets a link").toEqual([]);
+    expect(await loadLoginPolicy(scopeOf(a, editorA))).toEqual({ settings: { ...DEFAULTS, selfServiceResetEnabled: false }, error: null });
+    // The other tenant keeps its own switch.
+    expect(await policyOf(b.id)).toMatchObject({ self_service_reset_enabled: true, updated_by: null });
+    expect(await updateLoginPolicyAction({ ...DEFAULTS, selfServiceResetEnabled: false })).toEqual({
+      success: true,
+      data: { changed: false, message: t.unchanged },
+    });
+    expect(await updateLoginPolicyAction(DEFAULTS)).toMatchObject({ success: true, data: { changed: true } });
+    expect(await policyOf(a.id)).toMatchObject({ self_service_reset_enabled: true });
+    expect(await resettable()).toEqual([{ user_id: a.employee.userId }]);
+    expect((await audits(a.id)).map((row) => row.diff)).toEqual([
+      { self_service_reset_enabled: { before: true, after: false } },
+      { self_service_reset_enabled: { before: false, after: true } },
+    ]);
+    expect(await audits(b.id)).toEqual([]);
+  });
+
+  it("writes nothing and audits nothing when all eight already are as asked", async () => {
     signIn(a, editorA);
     expect(await updateLoginPolicyAction(DEFAULTS)).toEqual({ success: true, data: { changed: false, message: t.unchanged } });
     expect(await policyOf(a.id)).toMatchObject({ password_min_length: 8, updated_by: null });
@@ -299,7 +339,13 @@ describe("«Contraseña e inicio de sesión»: refusals (D68, PR 6b-3)", () => {
     }
     mockGetClaims.mockResolvedValue({ userId: editorA.authId, email: editorA.email, tenantId: null, appRole: null, aal: "aal2" });
     expect(await updateLoginPolicyAction(STRICTER)).toEqual({ success: false, error: e.noSession });
-    expect(await policyOf(a.id)).toMatchObject({ password_min_length: 8, mfa_required_for: "admins", updated_by: null });
+    // STRICTER turns «¿Olvidaste tu contraseña?» off (PR 6d-2): refused with the rest.
+    expect(await policyOf(a.id)).toMatchObject({
+      password_min_length: 8,
+      mfa_required_for: "admins",
+      self_service_reset_enabled: true,
+      updated_by: null,
+    });
     expect(await audits(a.id)).toEqual([]);
     expect(await pending(a.id)).toEqual([]);
   });
@@ -320,6 +366,11 @@ describe("«Contraseña e inicio de sesión»: refusals (D68, PR 6b-3)", () => {
       [{ ...DEFAULTS, lockoutStepsMinutes: [15, 5] }, e.invalidLockoutSteps],
       [{ ...DEFAULTS, lockoutStepsMinutes: [61] }, e.invalidLockoutSteps],
       [{ ...DEFAULTS, requireSymbol: "yes" }, e.invalidInput],
+      // PR 6d-2: the switch is a boolean, always sent.
+      [{ ...DEFAULTS, selfServiceResetEnabled: "false" }, e.invalidInput],
+      [{ ...DEFAULTS, selfServiceResetEnabled: 0 }, e.invalidInput],
+      [{ ...DEFAULTS, selfServiceResetEnabled: null }, e.invalidInput],
+      [{ ...DEFAULTS, selfServiceResetEnabled: undefined }, e.invalidInput],
       [{ ...DEFAULTS, tenantId: b.id }, e.invalidInput],
       [{ ...DEFAULTS, policyStartedAt: "2020-01-01" }, e.invalidInput],
       [null, e.invalidInput],
@@ -347,7 +398,7 @@ describe("«Contraseña e inicio de sesión»: refusals (D68, PR 6b-3)", () => {
     expect(await requestPasswordChangeAll(aal1)).toEqual(refused(e.noPermission));
     expect(await readLoginPolicyCount(scopeOf(a, viewer), "accounts_without_mfa")).toEqual(refused(e.noPermission));
     expect(await readLoginPolicyCount(aal1, "password_change_reach")).toEqual(refused(e.noPermission));
-    expect(await policyOf(a.id)).toMatchObject({ password_min_length: 8, updated_by: null });
+    expect(await policyOf(a.id)).toMatchObject({ password_min_length: 8, self_service_reset_enabled: true, updated_by: null });
     expect(await audits(a.id)).toEqual([]);
     expect(await pending(a.id)).toEqual([]);
   });
@@ -380,7 +431,7 @@ describe("«Contraseña e inicio de sesión»: refusals (D68, PR 6b-3)", () => {
     expect(await updateLoginPolicy(intoB, STRICTER)).toEqual(refused(e.noPermission));
     expect(await requestPasswordChangeAll(intoB)).toEqual(refused(e.noPermission));
     expect(await readLoginPolicyCount(intoB, "accounts_without_mfa")).toEqual(refused(e.noPermission));
-    expect(await policyOf(b.id)).toMatchObject({ password_min_length: 8, updated_by: null });
+    expect(await policyOf(b.id)).toMatchObject({ password_min_length: 8, self_service_reset_enabled: true, updated_by: null });
     expect(await pending(b.id)).toEqual([]);
     signIn(b, editorB);
     expect(await updateLoginPolicyAction({ ...DEFAULTS, minLength: 14 })).toMatchObject({ success: true });
@@ -406,7 +457,13 @@ describe("«Contraseña e inicio de sesión»: a refused write leaves neither th
       await db.query("DROP TRIGGER IF EXISTS test_refuse_login_policy_audit ON public.audit_logs");
       await db.query("DROP FUNCTION IF EXISTS public.test_refuse_login_policy_audit()");
     }
-    expect(await policyOf(a.id)).toMatchObject({ password_min_length: 8, mfa_required_for: "admins", updated_by: null, started: false });
+    expect(await policyOf(a.id)).toMatchObject({
+      password_min_length: 8,
+      mfa_required_for: "admins",
+      self_service_reset_enabled: true,
+      updated_by: null,
+      started: false,
+    });
     expect(await audits(a.id)).toEqual([]);
     expect(await pending(a.id)).toEqual([]);
   });
@@ -580,6 +637,8 @@ describe("«Contraseña e inicio de sesión»: the read, D58's transport and the
       login_identifier: "email",
       lockout_threshold: 3,
       lockout_steps_minutes: [5, 30, 60],
+      // PR 6d-2: the switch travels, off as a left it.
+      self_service_reset_enabled: false,
     });
     const parsed = PortableLoginPolicy.parse(JSON.parse(JSON.stringify(portable)));
     const written = await updateLoginPolicy(scopeOf(b, editorB), {
@@ -590,6 +649,7 @@ describe("«Contraseña e inicio de sesión»: the read, D58's transport and the
       loginIdentifier: parsed.login_identifier,
       lockoutThreshold: parsed.lockout_threshold,
       lockoutStepsMinutes: parsed.lockout_steps_minutes,
+      selfServiceResetEnabled: parsed.self_service_reset_enabled,
     });
     expect(written).toEqual({ success: true, data: { changed: true } });
     // b's own start of expiry: the receiving database's now(), not a's.
@@ -606,7 +666,10 @@ describe("«Contraseña e inicio de sesión»: the read, D58's transport and the
       mfa_required_for: "everyone",
       lockout_threshold: 3,
       lockout_steps_minutes: [5, 30, 60],
+      self_service_reset_enabled: false,
     });
+    // Written through the same path: b's own audit entry holds the switch.
+    expect((await audits(b.id)).map((row) => row.diff.self_service_reset_enabled)).toEqual([{ before: true, after: false }]);
     for (const bad of [
       { ...portable, policy_started_at: "2020-01-01T00:00:00Z" },
       { ...portable, updated_by: editorA.userId },
@@ -615,7 +678,9 @@ describe("«Contraseña e inicio de sesión»: the read, D58's transport and the
       { ...portable, mfa_required_for: "all" },
       { ...portable, lockout_threshold: 2 },
       { ...portable, lockout_steps_minutes: [30, 5] },
-      { ...portable, self_service_reset_enabled: false },
+      { ...portable, self_service_reset_enabled: "false" },
+      { ...portable, self_service_reset_enabled: null },
+      Object.fromEntries(Object.entries(portable).filter(([column]) => column !== "self_service_reset_enabled")),
       { password_min_length: 12 },
     ]) {
       expect(PortableLoginPolicy.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
