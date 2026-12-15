@@ -140,7 +140,8 @@ describe("each template reaches Mailpit (D20)", () => {
     expect(m.Text).toContain("Elena te invitó a unirte a Mailpit Branded en ScaliaHR.");
   });
 
-  // The reset email is never a job (D68, PR 6d-2): password-reset.test.ts sends it through Auth.
+  // The reset email is never queued with its link (D68, PR 6d-2): the job names the account, and
+  // password-reset.test.ts covers that path through Auth to Mailpit.
   it("locked account notice, with the ScaliaHR brand when the tenant has none", async () => {
     const { messages } = await deliver({
       template: "account_locked",

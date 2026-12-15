@@ -9,6 +9,8 @@
 //   random password, so it fails as a wrong password does;
 // - a number that matches nobody, or that has no tenant to match in, is asked
 //   with an address of the reserved domain, which never holds an account.
+// D68 (PR 6d-2): «Olvidé mi contraseña» names its account the same way, with
+// password_reset_target (prisma_app only), in this module too.
 import "server-only";
 import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -45,13 +47,18 @@ const EmployeeNumber = z
   .refine((number) => [...number].length <= 64)
   .transform((number) => ({ kind: "employee_id" as const, number }));
 
+const Identifier = z.string().trim().pipe(z.union([Email, EmployeeNumber]));
+
 /** What the sign-in form sends. */
 export const SignInCredentials = z
   .object({
-    identifier: z.string().trim().pipe(z.union([Email, EmployeeNumber])),
+    identifier: Identifier,
     password: z.string().min(1).max(256),
   })
   .strict();
+
+/** D68 (PR 6d-2): what «Olvidé mi contraseña» sends: the sign-in's identifier, and nothing else. */
+export const PasswordResetRequestInput = z.object({ identifier: Identifier }).strict();
 export type SignInIdentifier = z.output<typeof SignInCredentials>["identifier"];
 /** The kind of identifier, the only part of it an audit entry or a log line carries. */
 export type SignInIdentifierKind = SignInIdentifier["kind"];
@@ -97,4 +104,26 @@ export async function signInTarget(
   return email === null
     ? { email: `${randomUUID()}@${RESERVED_ACCOUNT_DOMAIN}`, password, lookup: "number_unmatched" }
     : { email, password, lookup: "number_matched" };
+}
+
+const ResetTarget = z.array(z.object({ user_id: z.guid(), tenant_id: z.guid() })).max(1);
+
+/**
+ * D68 (PR 6d-2): the account a reset request names, found as the sign-in finds
+ * it (an email by itself, a number only within the requested tenant), under
+ * the tenant's identifier policy, and only when it may get a link
+ * (public.password_reset_target, prisma_app only). Null for every other case,
+ * which the request answers the same way. Throws when the lookup fails.
+ */
+export async function passwordResetTarget(
+  identifier: SignInIdentifier,
+  requestedTenant: string | null,
+): Promise<{ tenantId: string; userId: string } | null> {
+  const email = identifier.kind === "email" ? identifier.email : null;
+  const number = identifier.kind === "employee_id" ? identifier.number : null;
+  const rows = await prisma.$queryRaw<{ user_id: unknown; tenant_id: unknown }[]>`
+    SELECT user_id::text, tenant_id::text
+    FROM public.password_reset_target(${requestedTenant}::text, ${email}::text, ${number}::text)`;
+  const row = ResetTarget.parse(rows)[0];
+  return row ? { tenantId: row.tenant_id, userId: row.user_id } : null;
 }

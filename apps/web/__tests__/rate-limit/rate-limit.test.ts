@@ -152,3 +152,11 @@ describe("limitImport (D65, PR 4c)", () => {
     await expect(limitImport()).resolves.toBe(rateLimitMessage({ allowed: false, retryAfter: 30, reason: "unavailable" }));
   });
 });
+
+describe("«Olvidé mi contraseña» (D68, PR 6d-2)", () => {
+  it("spends per IP and per identifier on the request and per IP on the link, and all three fail closed", () => {
+    expect(RATE_LIMITS.password_reset_ip).toEqual({ maxTokens: 10, windowSeconds: 900, failClosed: true });
+    expect(RATE_LIMITS.password_reset).toEqual({ maxTokens: 3, windowSeconds: 900, failClosed: true });
+    expect(RATE_LIMITS.password_reset_confirm).toEqual({ maxTokens: 10, windowSeconds: 300, failClosed: true });
+  });
+});

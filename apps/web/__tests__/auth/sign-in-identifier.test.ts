@@ -11,9 +11,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const queryRaw = vi.fn();
 vi.mock("@/lib/db/tenant-client", () => ({ prisma: { $queryRaw: (...args: unknown[]) => queryRaw(...args) } }));
 
-const { FAILED_SIGN_IN_FLOOR_MS, RESERVED_ACCOUNT_DOMAIN, SignInCredentials, loginBucket, signInTarget } = await import(
-  "@/lib/auth/sign-in-identifier"
-);
+const {
+  FAILED_SIGN_IN_FLOOR_MS,
+  PasswordResetRequestInput,
+  RESERVED_ACCOUNT_DOMAIN,
+  SignInCredentials,
+  loginBucket,
+  passwordResetTarget,
+  signInTarget,
+} = await import("@/lib/auth/sign-in-identifier");
 
 const identifierOf = (identifier: unknown) => SignInCredentials.safeParse({ identifier, password: "secreto" });
 /** The SQL text and the values of the lookup the last call ran. */
@@ -159,5 +165,51 @@ describe("signInTarget", () => {
 
   it("answers a failure no sooner than half a second", () => {
     expect(FAILED_SIGN_IN_FLOOR_MS).toBe(500);
+  });
+});
+
+describe("the request of a reset link (D68, PR 6d-2)", () => {
+  const T = "11111111-1111-4111-8111-111111111111";
+  const U = "22222222-2222-4222-8222-222222222222";
+
+  it("takes the sign-in's identifier and nothing else (zod .strict())", () => {
+    expect(PasswordResetRequestInput.safeParse({ identifier: " Ana@Empresa.MX " }).data).toEqual({
+      identifier: { kind: "email", email: "ana@empresa.mx" },
+    });
+    expect(PasswordResetRequestInput.safeParse({ identifier: "EMP-001" }).data).toEqual({ identifier: { kind: "employee_id", number: "EMP-001" } });
+    for (const input of [
+      {},
+      { identifier: "" },
+      { identifier: "X".repeat(65) },
+      { identifier: "ana@empresa.mx", email: "otra@empresa.mx" },
+      { identifier: "ana@empresa.mx", password: "x" },
+      { identifier: 7 },
+      null,
+    ]) {
+      expect(PasswordResetRequestInput.safeParse(input).success, JSON.stringify(input)).toBe(false);
+    }
+  });
+
+  it("asks password_reset_target with the email or the number, never both, and the requested tenant", async () => {
+    queryRaw.mockResolvedValue([{ user_id: U, tenant_id: T }]);
+    await expect(passwordResetTarget({ kind: "email", email: "ana@empresa.mx" }, null)).resolves.toEqual({ tenantId: T, userId: U });
+    expect(lastLookup().sql).toContain("public.password_reset_target(");
+    expect(lastLookup().values).toEqual([null, "ana@empresa.mx", null]);
+    await passwordResetTarget({ kind: "employee_id", number: "EMP-001" }, "acme");
+    expect(lastLookup().values).toEqual(["acme", null, "EMP-001"]);
+  });
+
+  it("answers null when no account may get a link, and lets a failed lookup or an unexpected answer throw", async () => {
+    queryRaw.mockRejectedValue(new Error("db down"));
+    await expect(passwordResetTarget({ kind: "email", email: "ana@empresa.mx" }, null)).rejects.toThrow("db down");
+    queryRaw.mockResolvedValue([
+      { user_id: U, tenant_id: T },
+      { user_id: U, tenant_id: T },
+    ]);
+    await expect(passwordResetTarget({ kind: "email", email: "ana@empresa.mx" }, null)).rejects.toThrow();
+    queryRaw.mockResolvedValue([{ user_id: "not-a-uuid", tenant_id: T }]);
+    await expect(passwordResetTarget({ kind: "email", email: "ana@empresa.mx" }, null)).rejects.toThrow();
+    queryRaw.mockResolvedValue([]);
+    await expect(passwordResetTarget({ kind: "email", email: "nadie@empresa.mx" }, null)).resolves.toBeNull();
   });
 });

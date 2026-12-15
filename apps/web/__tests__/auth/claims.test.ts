@@ -52,6 +52,29 @@ describe("getClaims", () => {
     expect(await getClaims()).toMatchObject({ tenantId: null, mfaStep: true, passwordChange: true });
   });
 
+  it("says when the required change comes from a reset link, and carries the session id (D68, PR 6d-2)", async () => {
+    token({ sub: "u1", tenant_id: "t1", app_role: "employee", aal: "aal1", password_change_required: true, password_reset: true, session_id: "s1" });
+    expect(await getClaims()).toMatchObject({ tenantId: null, mfaStep: false, passwordChange: true, passwordReset: true, sessionId: "s1" });
+    // Only the boolean true counts.
+    token({ sub: "u1", tenant_id: "t1", app_role: "employee", aal: "aal1", password_change_required: true, password_reset: "true" });
+    expect(await getClaims()).toMatchObject({ passwordChange: true, passwordReset: false });
+    // Without the required change the claim is ignored: the tenant is kept and nothing says reset.
+    token({ sub: "u1", tenant_id: "t1", app_role: "employee", aal: "aal1", password_reset: true, session_id: "s1" });
+    const plain = await getClaims();
+    expect(plain).toMatchObject({ tenantId: "t1", passwordChange: false, sessionId: "s1" });
+    expect(plain).not.toHaveProperty("passwordReset");
+    // A step token stays one, and says nothing of a reset.
+    token({ sub: "u1", tenant_id: "", app_role: "owner", aal: "aal1", rbp_admin: true, password_change_required: true, password_reset: true });
+    const step = await getClaims();
+    expect(step).toMatchObject({ mfaStep: true, passwordChange: true });
+    expect(step).not.toHaveProperty("passwordReset");
+    // No session id unless the token carries a non-empty string.
+    for (const session_id of [undefined, "", 7]) {
+      token({ sub: "u1", tenant_id: "t1", app_role: "employee", aal: "aal1", session_id });
+      expect(await getClaims()).not.toHaveProperty("sessionId");
+    }
+  });
+
   it("marks a step token: below AAL2, of an administrator or under MFA for everyone (D68, decision 17)", async () => {
     token({ sub: "u1", tenant_id: "", app_role: "employee", aal: "aal1", rbp_admin: true, mfa_all: false });
     expect(await getClaims()).toMatchObject({ tenantId: null, aal: "aal1", mfaStep: true });

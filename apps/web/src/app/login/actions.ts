@@ -1,5 +1,6 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
 import type { AuthError } from "@supabase/supabase-js";
 import { cookies, headers } from "next/headers";
 import { z } from "zod";
@@ -8,7 +9,14 @@ import { COMPANY_CODE_COOKIE, TenantSlug, requestedTenant } from "@/lib/tenant/h
 import { clientIp, consumeRateLimit, limitWrite, rateLimitMessage } from "@/lib/rate-limit";
 import { signInErrorMessage } from "@/lib/auth/messages";
 import { auditSessionEvent } from "@/lib/auth/session-tenant";
-import { FAILED_SIGN_IN_FLOOR_MS, loginBucket, SignInCredentials, signInTarget } from "@/lib/auth/sign-in-identifier";
+import {
+  FAILED_SIGN_IN_FLOOR_MS,
+  loginBucket,
+  PasswordResetRequestInput,
+  passwordResetTarget,
+  SignInCredentials,
+  signInTarget,
+} from "@/lib/auth/sign-in-identifier";
 import {
   lockedCredentials,
   lockoutIpHash,
@@ -20,6 +28,7 @@ import {
 import { checkSignInPassword } from "@/lib/auth/sign-in-policy";
 import { enqueueEmail } from "@/lib/email";
 import { safeError } from "@/lib/errors/safe-error";
+import { messages } from "@/lib/i18n/es-MX";
 import { log, type LogContext } from "@/lib/log/logger";
 import { reportError } from "@/lib/log/report";
 import { requestContext } from "@/lib/log/request-context";
@@ -200,4 +209,56 @@ export async function signIn(input: unknown): Promise<{ error?: string; password
   const checked = await checkSignInPassword(password);
   if ("error" in checked) return { error: checked.error };
   return checked.passwordChange ? { passwordChange: true } : {};
+}
+
+/**
+ * D68 (Phase 11 PR 6d-2, decision 16 as amended): «Olvidé mi contraseña». The
+ * identifier is the sign-in's (an email, or an employee number within the
+ * tenant the host or the company code names, D21), under the tenant's policy
+ * (6c). Its own limiters, per client IP and per account as the sign-in names
+ * it (loginBucket), both fail closed (D28). Past them the answer is always
+ * `sent`, no sooner than FAILED_SIGN_IN_FLOOR_MS after the lookup began:
+ * whether the account exists, is locked, may not get a link, or the lookup or
+ * the queue failed (then only the server's log says so, with the request id).
+ * The job names the account and the request, never the address typed or a
+ * link: the worker sends the link to the account's own address (decision 16,
+ * amended). Nothing is written here, so there is no audit entry; the reset is
+ * audited when it is completed (PASSWORD_RESET_COMPLETED).
+ */
+export async function requestPasswordReset(input: unknown): Promise<{ sent?: true; error?: string }> {
+  const tenant = requestedTenant((await headers()).get("host"), (await cookies()).get(COMPANY_CODE_COOKIE)?.value);
+  const parsed = PasswordResetRequestInput.safeParse(input);
+  if (!parsed.success) return { error: messages.passwordReset.invalidInput };
+  const { identifier } = parsed.data;
+
+  const ip = await clientIp();
+  for (const [action, parts] of [
+    ["password_reset_ip", [ip]],
+    ["password_reset", loginBucket(identifier, tenant)],
+  ] as const) {
+    const result = await consumeRateLimit(action, parts);
+    if (!result.allowed) return { error: rateLimitMessage(result) };
+  }
+
+  const startedAt = performance.now();
+  // The middleware sets the request id; without one the job still carries an id the logs share.
+  const requested = await requestContext();
+  const context = { ...requested, requestId: requested.requestId ?? randomUUID() };
+  try {
+    const target = await passwordResetTarget(identifier, tenant);
+    if (target) {
+      await enqueueEmail({
+        template: "password_reset_request",
+        tenantId: target.tenantId,
+        userId: target.userId,
+        requestId: context.requestId,
+        requestedAt: new Date().toISOString(),
+      });
+    }
+    // The kind of identifier and whether a request was queued, never its value nor the account.
+    log("info", "auth.password_reset_requested", { identifier: identifier.kind, queued: target !== null }, context);
+  } catch (error) {
+    reportError("auth.password_reset_request_failed", error, context, { identifier: identifier.kind });
+  }
+  return failedAfter(startedAt, { sent: true });
 }

@@ -1,6 +1,13 @@
 import { cache } from "react";
 import { createClient } from "./server";
-import { aalFromClaims, appRoleFromClaims, isMfaStepToken, mfaStepFor, passwordChangeRequiredFromClaims } from "@/lib/auth/mfa-policy";
+import {
+  aalFromClaims,
+  appRoleFromClaims,
+  isMfaStepToken,
+  mfaStepFor,
+  passwordChangeRequiredFromClaims,
+  passwordResetFromClaims,
+} from "@/lib/auth/mfa-policy";
 import { safeNextPath } from "@/lib/auth/next-path";
 
 type ClaimsBase = {
@@ -9,6 +16,8 @@ type ClaimsBase = {
   appRole: string | null;
   /** The token's exp, in seconds since the epoch (D67: SessionKeeper's schedule). */
   expiresAt: number;
+  /** Auth's session id (D68, PR 6d-2: a reset is completed only from the session its link began). */
+  sessionId?: string;
 };
 
 /**
@@ -16,7 +25,8 @@ type ClaimsBase = {
  * amendment of D21, decision 17): a step token (isMfaStepToken: AAL2 is
  * required of the person and the token is below it) is always AAL1 and never
  * has a tenant here, whatever tenant_id it carries. Nor does a token with a
- * required change of password (passwordChange, PR 6b-2), at either level. Any
+ * required change of password (passwordChange, PR 6b-2), at either level;
+ * passwordReset (PR 6d-2) says that change comes from a reset link. Any
  * other token keeps the hook's tenant_id, which is an empty string when the
  * hook resolved no tenant: callers test tenantId for truthiness, never against
  * null alone.
@@ -24,7 +34,7 @@ type ClaimsBase = {
 export type SessionClaims = ClaimsBase &
   (
     | { mfaStep: true; passwordChange: boolean; aal: "aal1"; tenantId: null }
-    | { mfaStep: false; passwordChange: true; aal: "aal1" | "aal2"; tenantId: null }
+    | { mfaStep: false; passwordChange: true; passwordReset?: boolean; aal: "aal1" | "aal2"; tenantId: null }
     | { mfaStep: false; passwordChange: false; aal: "aal1" | "aal2"; tenantId: string | null }
   );
 
@@ -45,10 +55,13 @@ async function readClaims(): Promise<SessionClaims | null> {
     email: claims.email ?? "",
     appRole: appRoleFromClaims(claims),
     expiresAt: claims.exp,
+    ...(typeof claims.session_id === "string" && claims.session_id !== "" ? { sessionId: claims.session_id } : {}),
   };
   const passwordChange = passwordChangeRequiredFromClaims(claims);
   if (isMfaStepToken(claims)) return { ...base, mfaStep: true, passwordChange, aal: "aal1", tenantId: null };
-  if (passwordChange) return { ...base, mfaStep: false, passwordChange: true, aal: aalFromClaims(claims), tenantId: null };
+  if (passwordChange) {
+    return { ...base, mfaStep: false, passwordChange: true, passwordReset: passwordResetFromClaims(claims), aal: aalFromClaims(claims), tenantId: null };
+  }
   return {
     ...base,
     mfaStep: false,
