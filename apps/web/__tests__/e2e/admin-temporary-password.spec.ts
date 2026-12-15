@@ -1,6 +1,6 @@
 // D68 (Phase 11, PR 6e-1, decision 15): HR's temporary password end to end.
 // This suite's own administrator (E2E_SUITE_ADMINS: Paola Estrada,
-// adminReseteo) makes it in «Cuentas de usuario» for Héctor Rangel's account
+// adminReseteo) makes it in «Cuentas de usuario» for Julio Medina's account
 // (temporal), which has no email of its own (a reserved address, 6c), which
 // no other suite uses and which keeps no stored session.
 //
@@ -36,7 +36,7 @@ import { DEMO_TENANT } from "./support/tenant-zone";
 
 const PAGE = "/admin-center/user-accounts";
 const REQUIRED = "/password-change";
-const PERSON = "Héctor Rangel";
+const PERSON = "Julio Medina";
 const PERSON_NUMBER = "EMP-030";
 const ADMIN = "Paola Estrada";
 /** seed.sql's demo tenant; the Owners' notices name it. */
@@ -173,7 +173,7 @@ test.describe.serial("Contraseña temporal de RH (D68, PR 6e-1)", () => {
       // The person, with the keyboard: type, Down to the first match, Enter; then the button.
       const search = section.getByRole("combobox", { name: "Persona" });
       await search.focus();
-      await page.keyboard.type("Héctor");
+      await page.keyboard.type("Julio");
       await expect(section.getByRole("option", { name: new RegExp(`^${PERSON}`) })).toBeVisible({ timeout: 10_000 });
       await page.keyboard.press("ArrowDown");
       await page.keyboard.press("Enter");

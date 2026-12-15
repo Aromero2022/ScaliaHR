@@ -91,7 +91,7 @@ export const E2E_ACCOUNTS = {
   // link's session takes the MFA step before the new password, which Auth asks at AAL2 of an account with a factor.
   olvideContrasena: { email: `olvide-contrasena@${E2E_EMAIL_DOMAIN}`, userId: employee(28), appRole: "hr_admin", totp: true, adminGroup: true },
   // D68 (PR 6e-1): HR's temporary password (admin-temporary-password.spec.ts). Paola Estrada (e29) makes it in
-  // «Cuentas de usuario», the suite's own administrator (E2E_SUITE_ADMINS) with TOTP; Héctor Rangel (e30) signs in
+  // «Cuentas de usuario», the suite's own administrator (E2E_SUITE_ADMINS) with TOTP; Julio Medina (e30) signs in
   // with it by employee number and sets his own. Both were added to seed.sql for this suite and are no other suite's
   // accounts. His address is a reserved one (6c, `<random>@accounts.invalid`), made at setup: an account with no
   // email of its own is the only kind HR's temporary password is for (6e-2 sends a link to the others).

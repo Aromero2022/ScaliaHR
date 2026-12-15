@@ -105,19 +105,19 @@ describe("changeOwnPassword, after Auth took the new password", () => {
 
   it("tells the Owners after the change that follows HR's temporary password, with no actor (D68, PR 6e-1)", async () => {
     const entry = crypto.randomUUID();
-    recorded.mockResolvedValue(row(true, { reset_entry: entry, person_name: "Héctor Rangel", employee_id: "0030", owner_emails: ["owner@example.test"] }));
+    recorded.mockResolvedValue(row(true, { reset_entry: entry, person_name: "Julio Medina", employee_id: "0030", owner_emails: ["owner@example.test"] }));
     await expect(changeOwnPassword(claims, input)).resolves.toEqual({ ok: true, signInAgain: false });
     expect(notifyOwners).toHaveBeenCalledTimes(1);
     expect(notifyOwners).toHaveBeenCalledWith("t1", ["owner@example.test"], {
       event: "changed_after_reset",
-      personName: "Héctor Rangel",
+      personName: "Julio Medina",
       employeeId: "0030",
       actorName: null,
     });
   });
 
   it("keeps the change when the Owners' notice is not sent: the answer is still success (D68, PR 6e-1)", async () => {
-    recorded.mockResolvedValue(row(true, { reset_entry: crypto.randomUUID(), person_name: "Héctor Rangel", owner_emails: [] }));
+    recorded.mockResolvedValue(row(true, { reset_entry: crypto.randomUUID(), person_name: "Julio Medina", owner_emails: [] }));
     notifyOwners.mockResolvedValue(false);
     await expect(changeOwnPassword(claims, input)).resolves.toEqual({ ok: true, signInAgain: false });
     expect(notifyOwners).toHaveBeenCalledWith("t1", [], expect.objectContaining({ event: "changed_after_reset" }));

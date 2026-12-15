@@ -181,7 +181,7 @@ FROM (VALUES
   (27, 'oscar.dominguez@acme.dev',   'Óscar',     'Domínguez', '2024-06-01', 1, NULL),
   (28, 'renata.campos@acme.dev',     'Renata',    'Campos',    '2024-07-01', 1, NULL),
   (29, 'paola.estrada@acme.dev',     'Paola',     'Estrada',   '2024-08-01', 1, NULL),
-  (30, 'hector.rangel@acme.dev',     'Héctor',    'Rangel',    '2024-09-01', 1, NULL)
+  (30, 'julio.medina@acme.dev',      'Julio',     'Medina',    '2024-09-01', 1, NULL)
 ) AS v(n, email, first_name, last_name, hire_date, dept, pos)
 ON CONFLICT DO NOTHING;
 
@@ -322,7 +322,7 @@ FROM (VALUES
   (27, '2024-06-01', 'Óscar',     'Domínguez', '1996-09-03', 'M', NULL, '+52 33 1357 2468'),
   (28, '2024-07-01', 'Renata',    'Campos',    '1995-06-21', 'F', NULL, '+52 55 1122 3344'),
   (29, '2024-08-01', 'Paola',     'Estrada',   '1993-10-08', 'F', NULL, '+52 55 5566 7788'),
-  (30, '2024-09-01', 'Héctor',    'Rangel',    '1990-01-30', 'M', NULL, '+52 33 9988 7766')
+  (30, '2024-09-01', 'Julio',     'Medina',    '1990-01-30', 'M', NULL, '+52 33 9988 7766')
 ) AS v(n, start_date, first_name, last_name, dob, gender, national_id, phone)
 ON CONFLICT DO NOTHING;
 
