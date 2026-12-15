@@ -531,6 +531,28 @@ describe("Auth's Send Email Hook (D68, PR 6d-2): every type answered on purpose"
     expect(rows[0].n).toBe(0);
     expect(await mailpitCount(ana.email)).toBe(0);
     expect(await mailpitCount(`nuevo-${ana.email}`)).toBe(0);
+
+    // /signup and /resend: sign-up is open with no confirmation (enable_confirmations = false, D68), so Auth
+    // sends nothing and never calls the hook. A signup's email would reach the hook's 422 (the hook's own test).
+    const newcomer = `alta-${randomUUID()}@example.test`;
+    const signup = await call("signup", { method: "POST", body: JSON.stringify({ email: newcomer, password: `Alta-${randomUUID()}` }) });
+    const created = (await signup.json()) as { user?: { id: string } };
+    try {
+      expect(signup.status).toBe(200);
+      const resent = await Promise.all(
+        [
+          { type: "signup", email: newcomer },
+          { type: "signup", email: ana.email },
+          { type: "email_change", email: ana.email },
+        ].map(async (body) => (await call("resend", { method: "POST", body: JSON.stringify(body) })).status),
+      );
+      expect(resent).toEqual([200, 200, 200]);
+      expect(await mailpitCount(newcomer)).toBe(0);
+      expect(await mailpitCount(ana.email)).toBe(0);
+      expect(await authUser(ana.authId)).toEqual(before);
+    } finally {
+      if (created.user) await call(`admin/users/${created.user.id}`, { method: "DELETE", key: env.serviceKey, token: env.serviceKey });
+    }
   });
 
   it("is executable by supabase_auth_admin only, SECURITY DEFINER with an empty search_path, as every function of the reset", async () => {

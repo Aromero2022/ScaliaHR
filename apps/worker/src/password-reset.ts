@@ -82,6 +82,19 @@ function dropped(job: PasswordResetRequestJob, reason: PasswordResetDropReason):
 }
 
 export async function deliverPasswordReset(job: PasswordResetRequestJob, deps: PasswordResetDeps): Promise<"sent" | "dropped"> {
+  try {
+    return await deliver(job, deps);
+  } catch (error) {
+    // The handler's job.failed names the job only: this line ties the failure (Auth's hook or Auth failing at
+    // /recover included) to the web's request id (D27; the user's condition 4). The stage and Auth's status, never
+    // the error's text.
+    const fields = error instanceof PasswordResetError ? { stage: error.stage, status: error.status } : {};
+    log("error", "password_reset.failed", { tenantId: job.tenantId, requestId: job.requestId, ...fields });
+    throw error;
+  }
+}
+
+async function deliver(job: PasswordResetRequestJob, deps: PasswordResetDeps): Promise<"sent" | "dropped"> {
   const now = deps.now ?? Date.now;
   const doFetch = deps.fetch ?? fetch;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));

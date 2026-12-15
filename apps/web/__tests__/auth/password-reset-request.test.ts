@@ -111,6 +111,38 @@ describe("requestPasswordReset (D68, PR 6d-2)", () => {
     ]);
   });
 
+  it("answers at the floor, never later, when the lookup or the queue is slow, and the request still goes out", async () => {
+    // The user's condition 3: a cold queue (PgBoss.start) or a slow pool delays only an existing account. The
+    // answer waits for it within the floor, never past it.
+    let release: () => void = () => undefined;
+    enqueueEmail.mockImplementation(() => new Promise<string>((resolve) => (release = () => resolve("job-1"))));
+    const slow = await timed({ identifier: "ana@empresa.mx" });
+    expect(slow.answer).toEqual({ sent: true });
+    expect(slow.ms).toBeGreaterThanOrEqual(FAILED_SIGN_IN_FLOOR_MS - 5);
+    expect(slow.ms, "the answer does not wait for the queue").toBeLessThan(FAILED_SIGN_IN_FLOOR_MS + 250);
+    expect(enqueueEmail).toHaveBeenCalledTimes(1);
+    expect(log).not.toHaveBeenCalled();
+    release();
+    await vi.waitFor(() =>
+      expect(log).toHaveBeenCalledWith("info", "auth.password_reset_requested", { identifier: "email", queued: true }, { requestId: REQUEST_ID }),
+    );
+
+    passwordResetTarget.mockImplementation(() => new Promise(() => undefined));
+    const stuck = await timed({ identifier: "ana@empresa.mx" });
+    expect(stuck.answer).toEqual({ sent: true });
+    expect(stuck.ms, "a lookup that never ends does not hold the answer").toBeLessThan(FAILED_SIGN_IN_FLOOR_MS + 250);
+  });
+
+  it("answers the same when even the error's report throws", async () => {
+    enqueueEmail.mockImplementation(async () => {
+      throw new Error("pg-boss is down");
+    });
+    reportError.mockImplementationOnce(() => {
+      throw new Error("the logger is gone");
+    });
+    await expect(requestPasswordReset({ identifier: "ana@empresa.mx" })).resolves.toEqual({ sent: true });
+  });
+
   it("gives the job a request id of its own when the request has none", async () => {
     requestContext.mockImplementation(async () => ({}));
     await requestPasswordReset({ identifier: "ana@empresa.mx" });

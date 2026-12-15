@@ -23,7 +23,9 @@ import { COMPANY_CODE_COOKIE, requestedTenant } from "@/lib/tenant/host";
 // cookies (one use; Auth refuses a used, expired or unknown token), and D21:
 // the session's account must belong to the tenant the host or the company
 // code names, or the session it just began ends here. Every refusal of the
-// link gets the same text; a failure of Auth or of a lookup is safeError's.
+// link gets the same text; a failure of Auth is safeError's, and a failed
+// tenant lookup fails closed (refused, its session ended, logged with the
+// request id).
 // The session that opens has the required change of password (the hook's
 // password_reset): the page then loads /password-change in full. `retry` says
 // whether the same link may still work (the limiter or Auth failing): the page

@@ -33,7 +33,7 @@ export async function deliverEmail(data: unknown, deps: EmailDeps): Promise<"sen
   return "sent";
 }
 
-/** Reads branding through public.email_branding (D20), the only public object worker_app can use. */
+/** Reads branding through public.email_branding (D20); worker_app's other public functions are the reset's (D68, PR 6d-2). */
 export function brandingFromDb(boss: PgBoss): BrandingLookup {
   return async (tenantId) => {
     const { rows } = await boss.getDb().executeSql(

@@ -277,6 +277,17 @@ lives in the dashboard, not in the database, so the reset does not change it.
 
 If the run fails, keep the hook disabled, fix the cause, and run the sync again.
 
+**Amended (D68, Phase 11 PR 6d-2, 2026-12-15): the Send Email Hook.** The
+hosted project gets a second hook, «Send Email» (`public.send_email_hook`,
+Phase 23). A reset drops its function too, and while it is enabled and
+missing Auth fails every email it would send, so steps 1 and 3 disable and
+re-enable it with the access-token hook. Disabled, it fails open: Auth
+sends its own emails (its templates and limits, no tenant branding, no app
+limiter), and a magic-link session, which Auth could then send, is `otp`
+like a recovery, which the access-token hook reads as one. So it is never
+left disabled outside a sync, and Phase 23's checklist confirms both hooks
+are on.
+
 ### What happens when the seed fails on the remote
 
 `supabase/seed.sql` runs inside a single transaction (`BEGIN … COMMIT`). If any
@@ -837,6 +848,15 @@ delivery-log webhooks.
 in Supabase Auth for invitations, account confirmation, and password reset
 emails.
 
+**Amended (D68, Phase 11 PR 6d-2, 2026-12-15).** Auth sends no password
+reset email through its SMTP: its Send Email Hook refuses every type but a
+recovery the worker prepared, and the worker sends that email through
+`lib/email`, which is Resend in Phase 23 (D20's amendment). Auth's custom
+SMTP is then only for what a later decision gives back to Auth. Resend
+keeps the emails it sends, the live link included, for its log's
+retention, and its click tracking would rewrite the link: Phase 23 turns
+click tracking off and sets the shortest retention it allows.
+
 **Email module (`lib/email`):**
 - React Email templates, multi-language, branded per tenant.
 - Webhooks from Resend feed a per-tenant delivery log (sent, delivered,
@@ -1153,7 +1173,14 @@ The last item of «Accepted for now» changes for recovery: no Supabase
 template is used, and no `generateLink` is needed for this flow. Signup
 confirmations are off. Invitations (Phase 12) and HR's reset (6e) go
 through the same hook, so they too must be prepared by the worker or be
-refused. Resend delivers these emails in Phase 23, with click tracking
+refused. That is not automatic for invitations: the admin API's
+`generateLink` never calls the Send Email Hook, and an invitation's
+session is `otp` too, which the access-token hook reads as a recovery
+(the required change, and rule 1 refusing it where self-service is off).
+Phase 12 decides the invitation's path with both in view. A reset is
+delivered at most once, not at least once as the other templates: a
+retried job finds `password_reset_prepare`'s 60 s refusal, and a job
+older than 5 minutes is dropped; the person asks again. Resend delivers these emails in Phase 23, with click tracking
 off. Details in D68, «Implementation (Phase 11 PR 6d-2)».
 
 ---
@@ -16215,12 +16242,22 @@ and Auth («Implementation (Phase 11 PR 6d-2)»):
    invite, magic link, email change, reauthentication, the notifications,
    and any type Auth adds) is refused with 422, a controlled error. None
    is lost in silence. There is one test per type and per Auth endpoint.
+   `/signup` and `/resend` send nothing locally: sign-up has no
+   confirmation (`enable_confirmations = false`), so Auth never calls the
+   hook for them, and the test checks that nothing reaches Mailpit.
 3. **Enqueueing takes well under `FAILED_SIGN_IN_FLOOR_MS`.** «Olvidé mi
    contraseña» answers the same, in the same time, whether or not the
-   account exists (a timing test).
-4. **A failure answers the same.** When the lookup or the queue fails, the
-   screen says the same («si la cuenta existe, te enviamos un enlace»),
-   and the error goes only to the server's log, with the request id.
+   account exists (a timing test). The lookup and the queue wait within
+   the floor and never past it, as the sign-in's count does: a cold queue
+   or a slow pool cannot make an existing account answer later. What
+   outlasts the answer still ends (the web is a long-lived Node server). A
+   unit test holds it with a queue and a lookup that never answer.
+4. **A failure answers the same.** When Auth's hook, the lookup or the
+   queue fails, the screen says the same («si la cuenta existe, te
+   enviamos un enlace»), and the error goes only to the server's log, with
+   the request id: the web's `auth.password_reset_request_failed`, and the
+   worker's `password_reset.failed` with the stage and Auth's status (the
+   hook failing at `/recover` reaches the worker as Auth's 5xx).
 5. **The hook's grants.** It is SECURITY DEFINER with an empty
    `search_path` and EXECUTE for `supabase_auth_admin` alone. The email is
    9a's `password_reset` template with the tenant's branding.
@@ -16233,6 +16270,30 @@ The rest of decision 16 stays as it was:
 - opened with a confirm button, «Continuar», so a mail scanner that loads
   the page does not spend it.
 
+What the amendment replaces of item c (item c stays as the record of the
+proposal):
+
+- The link is `/auth/confirm#<token hash>` on the tenant's host, built by
+  the worker, with the hash in the fragment. Item c's
+  `/auth/confirm?token_hash=…&type=recovery`, Auth's recovery template in
+  `supabase/templates`, `redirectTo` and `additional_redirect_urls` are
+  not used.
+- The worker does not call `resetPasswordForEmail`: it calls `/recover`
+  under the marker and sends the email itself. Item c's sizing of Auth's
+  `email_sent` for these emails does not apply; whether the hosted
+  project counts a recovery the hook handles toward `email_sent` or
+  `max_frequency` is a Phase 23 check.
+- The action does not «answer at once»: it answers at the floor, with the
+  lookup and the queue raced against it (condition 3).
+- «A direct call to Auth's `/recover` cannot be stopped by the app» no
+  longer holds: the hook refuses every recovery the worker did not
+  prepare, with 403 (gap 7 in the Known Risks says what that answer
+  tells apart).
+- Adjustment b (question 13) says only HR's reset ends open sessions.
+  The self-service reset now ends them too: completing it ends the
+  account's other sessions, clears the required change and ends a lock
+  (6d-1), as the user asked for 6d-2. A lock alone still ends no session.
+
 Resend delivers these emails in Phase 23 (ROADMAP). Reviewed by the
 architect agent before this PR's draft (the table in the PR's body).
 
@@ -16242,6 +16303,18 @@ ask Auth's public `/recover` for the person's link as decision 15 is
 written: it goes through the same path, the worker's marker and the email
 adapter. `otp_expiry` (900 s) and `otp_length` (10) belong to the instance,
 so they hold for HR's link too.
+
+Two consequences for 6e's design, found in the architect's review:
+
+- `password_reset_account`, the one rule of who may get a link, requires
+  `self_service_reset_enabled`. The hook's marker comes from it, so HR's
+  reset needs its own rule (or a reason passed to the marker), or the
+  hook refuses it exactly in the tenants that turned self-service off.
+- Decision 15's steps are synchronous (HR learns whether Auth accepted,
+  `reset_link_sent_at` is set then, HR sees a `safeError` on a refusal).
+  Through the worker the send is asynchronous, so 6e either waits for the
+  worker's outcome or says «se pidió el enlace» and shows the outcome
+  later.
 
 ### Implementation (Phase 11 PR 6a, 2026-12-12)
 
@@ -17819,8 +17892,10 @@ nothing until the person presses «Continuar» (decision 16).
 Every refusal of the link gets the same text, «El enlace no es válido o
 ya venció. Pide uno nuevo.», with «Pedir un enlace nuevo». `retry` keeps
 the button only when the same link may still work (the limiter, or Auth
-failing). A failure of Auth or of a lookup gets `safeError()`'s text with
-the request id.
+failing). A failure of Auth gets `safeError()`'s text with the request id.
+A failure of the tenant's lookup fails closed: the link is refused as
+another tenant's would be, its session ends, and the error goes to the log
+with the request id.
 
 **The new password.** Once the link opens, its session has no tenant and
 the required change. The middleware sends it to `/mfa/verify` when the
@@ -17960,6 +18035,28 @@ phase):
     project;
   - signup sends nothing (confirmations are off), and the hook would
     refuse it if they were on.
+  - From the architect's review (2026-12-15):
+    - `password_reset_token` reads Auth's own columns
+      (`auth.users.recovery_token`, `recovery_sent_at`). Supabase upgrades
+      the hosted Auth itself, and the CLI pin covers local only: if Auth
+      stores the token elsewhere, every reset is dropped as `no_token`.
+      Phase 23 raises `no_token`, a refusal after the worker prepared the
+      request, and a 429 to `warn` with an alert, and the smoke test of
+      each deploy sends one reset.
+    - The hosted project's statement or parameter logging (pgaudit, or
+      `log_statement`) would record the hook's argument, which carries the
+      token hash: Phase 23 keeps both off for `supabase_auth_admin`'s
+      calls of the hook.
+    - A concrete answer to the enumeration of gap 7 on the public
+      `<ref>.supabase.co` host, where the app's proxy cannot shield
+      `/recover` (Auth's own limits, or a custom domain with a rule).
+- **Someone can race the marker.** For the 10 s the worker's marker
+  lasts, a public `/recover` for that address is accepted too, so a
+  caller who calls it in a loop can win the race: the person's email is
+  then not sent (the hook accepts once, so the worker's own call is
+  refused and dropped as `auth_refused`) and
+  they ask again after 60 s. No token leaks. Low; Phase 23 with the
+  enumeration answer above.
 
 ## D69 — Every Post-MFA Destination (`next`) Is a Canonical Path of the Same Origin, Checked in One Function
 

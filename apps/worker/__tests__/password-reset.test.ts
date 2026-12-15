@@ -168,6 +168,10 @@ describe("deliverPasswordReset (D68, PR 6d-2)", () => {
     const f = fakes({ status });
     await expect(deliverPasswordReset(job, f.deps)).rejects.toThrow(`password reset failed at recover (${status})`);
     expect(f.sent).toEqual([]);
+    // Condition 4: the failure reaches the log with the web's request id, the stage and Auth's status.
+    expect(lines.map((line) => JSON.parse(line))).toEqual([
+      expect.objectContaining({ level: "error", event: "password_reset.failed", tenantId: job.tenantId, requestId: "req-42", stage: "recover", status }),
+    ]);
   });
 
   it("fails with a fixed message when Auth cannot be reached", async () => {
@@ -182,6 +186,9 @@ describe("deliverPasswordReset (D68, PR 6d-2)", () => {
     const error = await failure(deliverPasswordReset(job, f.deps));
     expect(error.message).toBe("password reset failed at prepare");
     expectNoSecret(error.message);
+    expect(lines.map((line) => JSON.parse(line))).toEqual([
+      expect.objectContaining({ event: "password_reset.failed", requestId: "req-42", stage: "prepare" }),
+    ]);
   });
 
   it.each([
@@ -234,6 +241,12 @@ describe("deliverPasswordReset (D68, PR 6d-2)", () => {
     const error = await failure(deliverPasswordReset(job, f.deps));
     expect(error.message).toBe("password reset failed at send");
     expect(f.sleep).toHaveBeenCalledTimes(2);
+    expect(lines.map((line) => JSON.parse(line).event)).toEqual([
+      "password_reset.send_failed",
+      "password_reset.send_failed",
+      "password_reset.send_failed",
+      "password_reset.failed",
+    ]);
     expectNoSecret(error.message, String(error.stack));
   });
 });
