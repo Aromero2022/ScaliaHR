@@ -815,5 +815,12 @@ describe("what stays behind (D68, PR 6d-2)", () => {
       log_parameter_max_length_on_error: "0",
     });
     expect(settings["pgaudit.log"] ?? "none").toBe("none");
+    // Nor does a role or a database turn one of them on for itself (Auth's own role sets log_statement to none).
+    const { rows: overrides } = await db.query<{ item: string }>(
+      `SELECT item FROM pg_db_role_setting, unnest(setconfig) AS item
+        WHERE split_part(item, '=', 1) IN ('log_statement', 'log_min_duration_statement', 'log_min_duration_sample',
+                                           'log_transaction_sample_rate', 'log_parameter_max_length_on_error', 'pgaudit.log')`,
+    );
+    expect(overrides.map((r) => r.item).filter((item) => item !== "log_statement=none")).toEqual([]);
   });
 });

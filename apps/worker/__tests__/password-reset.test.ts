@@ -191,14 +191,14 @@ describe("deliverPasswordReset (D68, PR 6d-2)", () => {
     expect(JSON.parse(lines[0])).toMatchObject({ level: "warn", event: "password_reset.dropped", reason, retry: 1 });
   });
 
-  it.each([400, 401, 403, 422, 429])("drops the request when Auth answers %i, with the status and a warning, without reading a token", async (status) => {
+  it.each([400, 401, 403, 422])("drops the request when Auth answers %i, with the status and a warning, without reading a token", async (status) => {
     const f = fakes({ status });
     await expect(deliverPasswordReset(job, f.deps)).resolves.toBe("dropped");
     expect(f.calls.some((call) => call.startsWith("token"))).toBe(false);
     expect(JSON.parse(lines[0])).toMatchObject({ level: "warn", event: "password_reset.dropped", reason: "auth_refused", status });
   });
 
-  it.each([500, 503])("fails with a fixed message when Auth answers %i, so pg-boss retries", async (status) => {
+  it.each([429, 500, 503])("fails with a fixed message when Auth answers %i, so pg-boss retries", async (status) => {
     const f = fakes({ status });
     await expect(deliverPasswordReset(job, f.deps)).rejects.toThrow(`password reset failed at recover (${status})`);
     expect(f.sent).toEqual([]);

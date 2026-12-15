@@ -12,9 +12,10 @@
 // 3. Auth's public /recover with the anon key, on a plain fetch (no session,
 //    no cookies, no service_role). Auth makes the token and calls
 //    send_email_hook, which accepts while the marker is set and sends nothing.
-//    A 4xx is dropped with its status (a refusal, or Auth's per-address
-//    frequency); a 5xx or a network failure is retried by pg-boss while the
-//    request is fresh.
+//    A 4xx other than 429 is dropped with its status (a refusal). A 429
+//    (Auth's per-address frequency, when another /recover came first, or a
+//    limit on the worker's address), a 5xx or a network failure is retried
+//    by pg-boss while the request is fresh; the retry waits for the 60 s.
 // 4. password_reset_token (worker_app only): the live token, once.
 // 5. The link on the tenant's own subdomain, rendered with the tenant's
 //    branding and sent to the account's address at once. A failed send is
@@ -155,7 +156,8 @@ async function deliver(job: PasswordResetRequestJob, deps: PasswordResetDeps, re
     await response.body?.cancel();
     return response.status;
   });
-  if (status >= 400 && status < 500) return dropped(job, retryCount, "auth_refused", status);
+  // A 429 does not refuse this account: Auth asks to wait, so the job fails and pg-boss tries it again.
+  if (status >= 400 && status < 500 && status !== 429) return dropped(job, retryCount, "auth_refused", status);
   if (status < 200 || status >= 300) throw new PasswordResetError("recover", status);
 
   const token = await stage("token", async () => {

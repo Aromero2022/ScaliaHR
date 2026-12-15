@@ -14829,8 +14829,10 @@ clock; `components/navigation/session-keeper.tsx`;
 (`/auth/confirm`) is a Server Action that begins a session: Auth's
 `verifyOtp` is an explicit change, like `signIn` and the MFA
 verification, so its answer writes the new session's cookies. When the
-link belongs to another tenant, the action also ends the session it just
-began (`signOut`), so the answer clears those cookies. No
+action refuses a link that Auth accepted (another tenant's, an inactive
+account's, a suspended tenant's, or one whose tenant could not be
+checked), it also ends the session it just began (`signOut`), so the
+answer clears those cookies. No
 other action changes: the contract's tests send no recovery link, and
 the session that a link begins renews like any other once the page loads.
 
@@ -17879,9 +17881,11 @@ nothing more.
 3. `POST {AUTH_URL}/auth/v1/recover` goes out with the anon key, on a
    plain fetch: no session, no cookies, no `service_role`. The worker's
    config refuses any key whose role is not `anon` (or a publishable key).
-   - A 4xx is dropped (`auth_refused`), with Auth's status.
-   - A 5xx or a network failure is retried by pg-boss while the request is
-     fresh.
+   - A 4xx other than 429 is dropped (`auth_refused`), with Auth's status.
+   - A 429 (Auth's per-address frequency, when another `/recover` came
+     first, or a limit on the worker's address), a 5xx or a network
+     failure is retried by pg-boss while the request is fresh; the retry
+     waits for the account's 60 s.
 4. `password_reset_token` returns the token.
 5. The worker builds the link on the tenant's subdomain (`recoveryLink`,
    with the token in the fragment). It renders 9a's `password_reset`
@@ -17978,9 +17982,10 @@ page loads `/dashboard` in full with its notice (D70).
   - **No job, log line or report of the file holds a live link**
     (condition 1). Every table of pg-boss's schema is scanned, and
     Postgres's own log settings are pinned (DDL only, no durations, no
-    sampling, no parameters on an error, pgaudit off), so the hook's
-    argument and the token stay out of its log.
-- `apps/worker/__tests__/integration/password-reset.test.ts` (5), through
+    sampling, no parameters on an error, pgaudit off; no role or
+    database turns one on for itself), so the hook's argument and the
+    token stay out of its log.
+- `apps/worker/__tests__/integration/password-reset.test.ts` (7), through
   Auth to Mailpit:
   - The branded email goes to the real address, with the link on the
     tenant's subdomain, and its token is Auth's.
@@ -17993,6 +17998,10 @@ page loads `/dashboard` in full with its notice (D70).
     neither does a tenant with self-service off.
   - A retry after a failed send waits for the account's 60 s, then sends
     a new link that works, and the undelivered one is refused.
+  - `email.send` keeps the retries the wait assumes (five, from 30 s, with
+    backoff), and the real queue hands the handler its attempt count: a
+    retry within the window fails at «wait» instead of completing as a
+    drop (the test fails when the handler leaves the count out).
 - `apps/worker/__tests__/handlers.test.ts`: the `email.send` handler asks
   for the job's metadata and hands the retry count down.
 - `hook-login-policy.test.ts` (28), stricter: rule 1 with `otp`, the
@@ -18089,12 +18098,15 @@ phase):
 - **Someone can race the marker.** For the 10 s the worker's marker
   lasts, a public `/recover` for that address is accepted too, so a
   caller who calls it in a loop can win the race: the person's email is
-  then not sent (the hook accepts once, so the worker's own call is
-  refused and dropped as `auth_refused`, a warning with Auth's status)
-  and they ask again after 60 s. No token leaks. Low; Phase 23 with the
+  then not sent at once (the hook accepts once, so the worker's own call
+  is refused: a 429, Auth's per-address frequency, is retried after the
+  account's 60 s and sends a new link; any other refusal is dropped as
+  `auth_refused`, a warning with Auth's status, and they ask again after
+  60 s). No token leaks. Low; Phase 23 with the
   enumeration answer above.
 - **Someone can spend a person's three requests.** The `password_reset`
-  bucket is keyed by the identifier alone (D28), so three requests from
+  bucket is keyed by the account as the `login` bucket names it (the
+  email, or the tenant and the number; D28), not by the IP, so three requests from
   three IPs within 15 minutes refuse the person's own until the window
   ends. Nothing leaks: the refusal says how long to wait, whatever the
   account. Medium; Phase 23 with the enumeration answer (a challenge
