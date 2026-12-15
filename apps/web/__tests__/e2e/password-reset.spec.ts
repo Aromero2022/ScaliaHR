@@ -1,0 +1,282 @@
+// D68 (Phase 11 PR 6d-2, decision 16 as amended): «Olvidé mi contraseña» end to end on the local stack, with this
+// suite's own administrator (Renata Campos, olvideContrasena, in E2E_SUITE_ADMINS, with TOTP), whose password it
+// resets. The account starts locked (6d-1), as failed sign-ins would leave it, here written in the database. From
+// the login, with the keyboard, «¿Olvidaste tu contraseña?» opens the request: an address with no account and the
+// account's own get the same answer, and only the account gets an email, from the worker through Mailpit, with the
+// link on the tenant's subdomain. The link's session takes the MFA step (Auth asks AAL2 to set the password of an
+// account with a factor), then the step of the required change asks no current password; the new one lands on the
+// dashboard, unlocks the account, ends the other sessions and is audited. The same link then says it is not valid,
+// with the way to ask for another. axe on each screen, both themes on the request and the new password.
+//
+// The link is a secret of the run (scripts/e2e-accounts.mjs scans the artifacts for it): it is opened with
+// window.location.assign() and never put in a step title, and the email's text is only searched, never printed.
+// The limiters (lib/rate-limit.ts): this suite asks two links from one IP (password_reset_ip, 10 in 15 minutes),
+// one per identifier (password_reset, 3), and opens the link twice (password_reset_confirm, 10 in 5 minutes).
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { generateSync } from "otplib";
+import { expectNoWcagViolations } from "./support/axe";
+import { e2eAccounts, fillSecret, registerSecret } from "./support/env";
+import { authRenewal, authSession, emailsTo, withDb } from "./support/local-stack";
+import { THEMES, setTheme, watchPage } from "./support/pages";
+import { DEMO_TENANT } from "./support/tenant-zone";
+
+const SUBJECT = "Restablece tu contraseña de Acme Corp";
+const SENT =
+  "Si la cuenta existe, te enviamos un enlace para restablecer tu contraseña. Revisa tu correo: el enlace vence en 15 minutos y sirve una sola vez.";
+const RESET_SAVED = "Tu contraseña se restableció y se cerraron tus otras sesiones.";
+const LINK_INVALID = "El enlace no es válido o ya venció. Pide uno nuevo.";
+/** The link the worker sends: the tenant's subdomain of the app, the token in the fragment (packages/email recoveryLink). */
+const LINK = /http:\/\/acme-corp\.localhost:3000\/auth\/confirm#[0-9a-f]{56}/;
+
+const account = () => e2eAccounts().accounts.olvideContrasena;
+const main = (page: Page) => page.getByRole("main");
+const field = (page: Page, name: string) => main(page).getByRole("textbox", { name, exact: true });
+const toast = (page: Page, text: string) => page.locator("[data-toast]").filter({ hasText: text });
+
+/** A password every policy here accepts: 44 characters with a lowercase and an uppercase letter and a digit. */
+function newPassword(): string {
+  const value = `Pw1-${randomBytes(30).toString("base64url")}`;
+  registerSecret(value);
+  return value;
+}
+
+/** The database's clock: Mailpit's emails are compared with it (emailsTo). */
+async function dbNow(): Promise<Date> {
+  const { rows } = await withDb((db) => db.query<{ now: Date }>("SELECT now() AS now"));
+  return rows[0].now;
+}
+
+/** Locks the account as 6d-1 does after failed sign-ins: the whole account and one address. */
+async function lock(): Promise<void> {
+  const ipHash = createHash("sha256").update(JSON.stringify(["account_lockout", "192.0.2.10"])).digest("base64url");
+  await withDb(async (db) => {
+    await db.query(
+      `INSERT INTO public.account_security_states (user_id, tenant_id, locked_until, login_failures)
+       VALUES ($1, $2, now() + interval '15 minutes', 15)
+       ON CONFLICT (user_id) DO UPDATE SET locked_until = EXCLUDED.locked_until, login_failures = EXCLUDED.login_failures`,
+      [account().userId, DEMO_TENANT],
+    );
+    await db.query(
+      `INSERT INTO public.account_login_failures (tenant_id, user_id, ip_hash, failures, last_failure_at, lock_step, locked_until)
+       VALUES ($1, $2, $3, 5, now(), 1, now() + interval '5 minutes')`,
+      [DEMO_TENANT, account().userId, ipHash],
+    );
+  });
+}
+
+async function securityState(): Promise<Record<string, unknown> | null> {
+  const { rows } = await withDb((db) =>
+    db.query(
+      `SELECT must_change_password AS must, locked_until IS NOT NULL AS locked, login_failures AS failures,
+              password_changed_at IS NOT NULL AS changed, recovery_requested_until IS NULL AND recovery_accepted_at IS NULL AS marks_cleared
+         FROM public.account_security_states WHERE tenant_id = $1 AND user_id = $2`,
+      [DEMO_TENANT, account().userId],
+    ),
+  );
+  return rows[0] ?? null;
+}
+
+async function addressLocks(): Promise<{ failures: number; locked: boolean }[]> {
+  const { rows } = await withDb((db) =>
+    db.query<{ failures: number; locked: boolean }>(
+      "SELECT failures, locked_until IS NOT NULL AS locked FROM public.account_login_failures WHERE tenant_id = $1 AND user_id = $2",
+      [DEMO_TENANT, account().userId],
+    ),
+  );
+  return rows;
+}
+
+async function resetAudits(since: Date): Promise<unknown[]> {
+  const { rows } = await withDb((db) =>
+    db.query<{ diff: unknown }>(
+      `SELECT diff FROM public.audit_logs
+        WHERE tenant_id = $1 AND user_id = $2 AND action = 'PASSWORD_RESET_COMPLETED' AND created_at >= $3 ORDER BY created_at`,
+      [DEMO_TENANT, account().userId, since],
+    ),
+  );
+  return rows.map((r) => r.diff);
+}
+
+async function openSessions(): Promise<number> {
+  const { rows } = await withDb((db) =>
+    db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM auth.sessions s JOIN public.users u ON u.auth_uid = s.user_id
+        WHERE u.tenant_id = $1 AND u.id = $2`,
+      [DEMO_TENANT, account().userId],
+    ),
+  );
+  return rows[0].n;
+}
+
+/** The emails Mailpit received for an address since a moment, waiting up to 30 s for at least `count`. */
+async function emailsFor(address: string, since: Date, count: number) {
+  const deadline = Date.now() + 30_000;
+  for (;;) {
+    const found = await emailsTo(address, SUBJECT, since);
+    if (found.length >= count || Date.now() > deadline) return found;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+}
+
+/** Sends the request form: the company code, then the identifier, and Enter. */
+async function ask(page: Page, identifier: string): Promise<void> {
+  await page.getByLabel("Código de empresa (opcional)").fill("acme-corp");
+  await page.getByLabel("Correo o número de empleado").fill(identifier);
+  await page.keyboard.press("Enter");
+  const sent = page.getByRole("status").filter({ hasText: SENT });
+  await expect(sent).toBeVisible({ timeout: 15_000 });
+  await expect(sent).toBeFocused();
+}
+
+/** Opens the link as the person's browser would, without putting it in a step title. */
+async function openLink(page: Page, link: string, landing: (url: URL) => boolean): Promise<void> {
+  await Promise.all([page.waitForURL(landing, { timeout: 30_000 }), page.evaluate((target) => window.location.assign(target), link)]);
+}
+
+test.describe.serial("Olvidé mi contraseña (D68, PR 6d-2)", () => {
+  let context: BrowserContext;
+  let page: Page;
+  let problems: () => string[];
+  let since: Date;
+  let link = "";
+
+  test.beforeAll(async ({ browser }) => {
+    context = await browser.newContext();
+    page = await context.newPage();
+    problems = watchPage(page);
+  });
+
+  test.afterAll(async () => {
+    await context?.close();
+  });
+
+  test("desde el login con el teclado: la misma respuesta exista o no la cuenta, y el correo solo a la cuenta", async () => {
+    test.setTimeout(180_000);
+    since = await dbNow();
+    await lock();
+    expect(await securityState()).toMatchObject({ locked: true, failures: 15, changed: false });
+
+    await page.goto("/login");
+    // From the top of the page, Tab until the link has the focus; Enter follows it.
+    const forgot = page.getByRole("link", { name: "¿Olvidaste tu contraseña?" });
+    for (let i = 0; i < 20 && !(await forgot.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
+    await expect(forgot).toBeFocused();
+    await page.keyboard.press("Enter");
+    await page.waitForURL(/\/login\/forgot$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Restablece tu contraseña" })).toBeVisible();
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await expectNoWcagViolations(page, `olvidé mi contraseña (${theme})`);
+    }
+    await setTheme(page, "light");
+
+    // An address with no account first, then the account's own: the same answer, with the focus on it.
+    const nobody = `nadie-${randomUUID()}@e2e.scaliahr.test`;
+    await ask(page, nobody);
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await expectNoWcagViolations(page, `olvidé mi contraseña, enviado (${theme})`);
+    }
+    await setTheme(page, "light");
+    await page.goto("/login/forgot");
+    await ask(page, account().email);
+
+    // The worker sends one email, to the account's own address, with the link on the tenant's subdomain.
+    const emails = await emailsFor(account().email, since, 1);
+    expect(emails).toHaveLength(1);
+    expect(emails[0].to).toEqual([account().email]);
+    const found = LINK.exec(emails[0].text);
+    expect(found !== null, "the email carries a link on acme-corp's subdomain").toBe(true);
+    link = found![0];
+    registerSecret(link);
+    expect(emails[0].text.includes("El enlace vence en 15 minutos."), "the email says how long the link lasts").toBe(true);
+    // Nothing went to the address with no account.
+    expect(await emailsTo(nobody, SUBJECT, since)).toEqual([]);
+    // The request changed nothing of the account: still locked, no password set.
+    expect(await securityState()).toMatchObject({ locked: true, changed: false });
+    expect(problems()).toEqual([]);
+  });
+
+  test("el enlace: el paso MFA, la contraseña nueva sin la actual, el desbloqueo y las otras sesiones cerradas", async () => {
+    test.setTimeout(180_000);
+    expect(link, "the request ran first").not.toBe("");
+    // Another device's session, opened on local Auth itself before the reset (the lock is the app's, not Auth's).
+    const elsewhere = await authSession(account().email, e2eAccounts().password);
+
+    await openLink(page, link, (url) => url.hostname === "acme-corp.localhost" && url.pathname === "/mfa/verify");
+    expect(new URL(page.url()).searchParams.get("next")).toBe("/password-change");
+    const secret = account().totp?.secret;
+    if (!secret) throw new Error("the olvideContrasena account has no TOTP factor");
+    await fillSecret(page.getByLabel("Código TOTP"), generateSync({ secret }));
+    await page.getByRole("button", { name: "Continuar" }).click();
+    await page.waitForURL((url) => url.hostname === "acme-corp.localhost" && url.pathname === "/password-change", { timeout: 20_000 });
+
+    await expect(page.getByRole("heading", { level: 1, name: "Elige tu contraseña nueva" })).toBeVisible();
+    // A reset asks no current password.
+    await expect(field(page, "Contraseña actual")).toHaveCount(0);
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+      await expectNoWcagViolations(page, `contraseña nueva tras el enlace (${theme})`);
+    }
+    await setTheme(page, "light");
+
+    // The two new ones differ: the error goes under the confirmation, which takes the focus.
+    const next = newPassword();
+    const confirmation = field(page, "Confirma la contraseña nueva");
+    await fillSecret(field(page, "Contraseña nueva"), next);
+    await fillSecret(confirmation, `${next}x`);
+    await confirmation.press("Enter");
+    await expect(confirmation).toHaveAttribute("aria-invalid", "true", { timeout: 15_000 });
+    await expect(confirmation).toBeFocused();
+    await expect(confirmation).toHaveAccessibleDescription(/Las contraseñas nuevas no coinciden\./);
+    await expectNoWcagViolations(page, "contraseña nueva con la confirmación distinta");
+    expect(await securityState()).toMatchObject({ locked: true, changed: false });
+
+    await fillSecret(confirmation, next);
+    await confirmation.press("Enter");
+    await page.waitForURL((url) => url.hostname === "acme-corp.localhost" && url.pathname === "/dashboard", { timeout: 20_000 });
+    await expect(toast(page, RESET_SAVED)).toBeVisible();
+
+    // Unlocked, the marks gone, the password recorded; the other device's session is closed and the old password
+    // no longer signs in.
+    expect(await securityState()).toEqual({ must: false, locked: false, failures: 0, changed: true, marks_cleared: true });
+    expect(await addressLocks()).toEqual([{ failures: 0, locked: false }]);
+    expect(await resetAudits(since)).toEqual([{ required_cleared: false, unlocked: true }]);
+    expect(await authRenewal(elsewhere)).toEqual({ status: 400, code: "refresh_token_not_found" });
+    expect(await openSessions()).toBe(1);
+    await expect(authSession(account().email, e2eAccounts().password)).rejects.toThrow(/local Auth refused the sign-in/);
+    expect(problems()).toEqual([]);
+  });
+
+  test("el mismo enlace ya no sirve: el aviso con el foco y «Pedir un enlace nuevo»", async ({ browser }) => {
+    test.setTimeout(120_000);
+    expect(link, "the request ran first").not.toBe("");
+    const fresh = await browser.newContext();
+    try {
+      const other = await fresh.newPage();
+      const otherProblems = watchPage(other);
+      await other.goto("/login");
+      await openLink(other, link, (url) => url.hostname === "acme-corp.localhost" && url.pathname === "/auth/confirm");
+      const alert = other.getByRole("alert").filter({ hasText: LINK_INVALID });
+      await expect(alert).toBeVisible({ timeout: 15_000 });
+      await expect(alert).toBeFocused();
+      // The token left the address bar at once.
+      expect(new URL(other.url()).hash).toBe("");
+      for (const theme of THEMES) {
+        await setTheme(other, theme);
+        await expectNoWcagViolations(other, `enlace de restablecimiento no válido (${theme})`);
+      }
+      await setTheme(other, "light");
+      await other.getByRole("link", { name: "Pedir un enlace nuevo" }).click();
+      await other.waitForURL((url) => url.pathname === "/login/forgot");
+      await expect(other.getByRole("heading", { level: 1, name: "Restablece tu contraseña" })).toBeVisible();
+      // Opening it again changed nothing: one reset, one session.
+      expect(await resetAudits(since)).toHaveLength(1);
+      expect(await openSessions()).toBe(1);
+      expect(otherProblems()).toEqual([]);
+    } finally {
+      await fresh.close();
+    }
+  });
+});

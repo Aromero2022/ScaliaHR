@@ -85,6 +85,11 @@ export const E2E_ACCOUNTS = {
   // account the suite locks through the login form. Neither is any other suite's account; he never gets a stored session.
   adminCuentas: { email: `admin-cuentas@${E2E_EMAIL_DOMAIN}`, userId: employee(26), appRole: "hr_admin", totp: true, adminGroup: true },
   bloqueada: { email: `bloqueada@${E2E_EMAIL_DOMAIN}`, userId: employee(27), appRole: "employee", totp: false },
+  // D68 (PR 6d-2): «Olvidé mi contraseña» (password-reset.spec.ts), which locks this account in the database, asks a
+  // link from the login, opens it from Mailpit and sets a new password. Renata Campos (e28) was added to seed.sql for
+  // this suite and is no other suite's account. The suite's own administrator (E2E_SUITE_ADMINS), with TOTP: the
+  // link's session takes the MFA step before the new password, which Auth asks at AAL2 of an account with a factor.
+  olvideContrasena: { email: `olvide-contrasena@${E2E_EMAIL_DOMAIN}`, userId: employee(28), appRole: "hr_admin", totp: true, adminGroup: true },
 };
 
 /**
@@ -107,6 +112,7 @@ export const E2E_SUITE_ADMINS = {
   "password-change.spec.ts": "cambioContrasena",
   "admin-login-policy.spec.ts": "adminAcceso",
   "admin-user-accounts.spec.ts": "adminCuentas",
+  "password-reset.spec.ts": "olvideContrasena",
 };
 
 /**
