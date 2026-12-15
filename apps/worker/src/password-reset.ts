@@ -4,12 +4,17 @@
 //    arrives long after the person asked is worse than none.
 // 2. password_reset_prepare (worker_app only): the account's own address and
 //    its tenant's slug, and Auth's marker (10 s). No row: the account may not
-//    get a link now (not eligible, or a link sent in the last 60 s), dropped.
+//    get a link, dropped. Not ready (a link made, or on its way, in the last
+//    60 s): a first attempt is a repeat whose link stands, dropped; a retry
+//    follows a failure of this job after Auth may have made a link it never
+//    delivered, so it fails with stage "wait" and pg-boss tries it again after
+//    its backoff (30 to 60 s, then 60 to 120 s), once the window has passed.
 // 3. Auth's public /recover with the anon key, on a plain fetch (no session,
 //    no cookies, no service_role). Auth makes the token and calls
 //    send_email_hook, which accepts while the marker is set and sends nothing.
-//    A 4xx is dropped (a refusal, or Auth's per-address frequency); a 5xx or
-//    a network failure is retried by pg-boss while the request is fresh.
+//    A 4xx is dropped with its status (a refusal, or Auth's per-address
+//    frequency); a 5xx or a network failure is retried by pg-boss while the
+//    request is fresh.
 // 4. password_reset_token (worker_app only): the live token, once.
 // 5. The link on the tenant's own subdomain, rendered with the tenant's
 //    branding and sent to the account's address at once. A failed send is
@@ -54,17 +59,24 @@ export interface PasswordResetDeps {
   sleep?: (ms: number) => Promise<void>;
 }
 
-export type PasswordResetDropReason = "stale" | "not_prepared" | "auth_refused" | "no_token" | "no_tenant";
+export type PasswordResetDropReason = "stale" | "not_prepared" | "recent" | "auth_refused" | "no_token" | "no_tenant";
 
 /** Thrown with a fixed message, so pg-boss's output and the log never hold a link or an address. */
 export class PasswordResetError extends Error {
-  constructor(readonly stage: "prepare" | "recover" | "token" | "render" | "send", readonly status?: number) {
+  constructor(readonly stage: "prepare" | "wait" | "recover" | "token" | "render" | "send", readonly status?: number) {
     super(`password reset failed at ${stage}${status === undefined ? "" : ` (${status})`}`);
     this.name = "PasswordResetError";
   }
 }
 
-const Prepared = z.array(z.object({ email: z.email(), tenant_slug: z.string().min(1) })).max(1);
+const Prepared = z
+  .array(
+    z.union([
+      z.object({ ready: z.literal(true), email: z.email(), tenant_slug: z.string().min(1) }),
+      z.object({ ready: z.literal(false), email: z.null(), tenant_slug: z.null() }),
+    ]),
+  )
+  .max(1);
 const Token = z.array(z.object({ token: z.string().regex(/^[0-9a-f]{56}$/).nullable() })).max(1);
 
 async function stage<T>(name: PasswordResetError["stage"], run: () => Promise<T>): Promise<T> {
@@ -76,36 +88,61 @@ async function stage<T>(name: PasswordResetError["stage"], run: () => Promise<T>
   }
 }
 
-function dropped(job: PasswordResetRequestJob, reason: PasswordResetDropReason): "dropped" {
-  log("info", "password_reset.dropped", { tenantId: job.tenantId, requestId: job.requestId, reason });
+/** The reasons that are the policy working; the others mean Auth or the database did not do what this flow expects. */
+const POLICY_DROPS: readonly PasswordResetDropReason[] = ["stale", "not_prepared", "recent"];
+
+function dropped(job: PasswordResetRequestJob, retryCount: number, reason: PasswordResetDropReason, status?: number): "dropped" {
+  // A drop on a retry means an attempt failed before and the person gets no link: a warning, as is any drop that is
+  // not the policy (Auth's refusal with its status, a token or a tenant missing after Auth accepted).
+  const level = retryCount > 0 || !POLICY_DROPS.includes(reason) ? "warn" : "info";
+  log(level, "password_reset.dropped", {
+    tenantId: job.tenantId,
+    requestId: job.requestId,
+    reason,
+    retry: retryCount,
+    ...(status === undefined ? {} : { status }),
+  });
   return "dropped";
 }
 
-export async function deliverPasswordReset(job: PasswordResetRequestJob, deps: PasswordResetDeps): Promise<"sent" | "dropped"> {
+/** `retryCount` is pg-boss's count of this job's earlier failed attempts (0 on the first). */
+export async function deliverPasswordReset(
+  job: PasswordResetRequestJob,
+  deps: PasswordResetDeps,
+  retryCount = 0,
+): Promise<"sent" | "dropped"> {
   try {
-    return await deliver(job, deps);
+    return await deliver(job, deps, retryCount);
   } catch (error) {
     // The handler's job.failed names the job only: this line ties the failure (Auth's hook or Auth failing at
     // /recover included) to the web's request id (D27; the user's condition 4). The stage and Auth's status, never
-    // the error's text.
+    // the error's text. A retry that waits for the account's 60 s is expected to pass on the next one: a warning.
     const fields = error instanceof PasswordResetError ? { stage: error.stage, status: error.status } : {};
-    log("error", "password_reset.failed", { tenantId: job.tenantId, requestId: job.requestId, ...fields });
+    const level = error instanceof PasswordResetError && error.stage === "wait" ? "warn" : "error";
+    log(level, "password_reset.failed", { tenantId: job.tenantId, requestId: job.requestId, retry: retryCount, ...fields });
     throw error;
   }
 }
 
-async function deliver(job: PasswordResetRequestJob, deps: PasswordResetDeps): Promise<"sent" | "dropped"> {
+async function deliver(job: PasswordResetRequestJob, deps: PasswordResetDeps, retryCount: number): Promise<"sent" | "dropped"> {
   const now = deps.now ?? Date.now;
   const doFetch = deps.fetch ?? fetch;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 
-  if (now() - Date.parse(job.requestedAt) > RESET_REQUEST_MAX_AGE_MS) return dropped(job, "stale");
+  if (now() - Date.parse(job.requestedAt) > RESET_REQUEST_MAX_AGE_MS) return dropped(job, retryCount, "stale");
 
   const prepared = await stage("prepare", async () => {
-    const { rows } = await deps.sql("SELECT email, tenant_slug FROM public.password_reset_prepare($1, $2)", [job.tenantId, job.userId]);
+    const { rows } = await deps.sql("SELECT email, tenant_slug, ready FROM public.password_reset_prepare($1, $2)", [
+      job.tenantId,
+      job.userId,
+    ]);
     return Prepared.parse(rows)[0] ?? null;
   });
-  if (!prepared) return dropped(job, "not_prepared");
+  if (!prepared) return dropped(job, retryCount, "not_prepared");
+  if (!prepared.ready) {
+    if (retryCount === 0) return dropped(job, retryCount, "recent");
+    throw new PasswordResetError("wait");
+  }
 
   const status = await stage("recover", async () => {
     const response = await doFetch(new URL("auth/v1/recover", `${deps.auth.url.replace(/\/$/, "")}/`), {
@@ -118,17 +155,17 @@ async function deliver(job: PasswordResetRequestJob, deps: PasswordResetDeps): P
     await response.body?.cancel();
     return response.status;
   });
-  if (status >= 400 && status < 500) return dropped(job, "auth_refused");
+  if (status >= 400 && status < 500) return dropped(job, retryCount, "auth_refused", status);
   if (status < 200 || status >= 300) throw new PasswordResetError("recover", status);
 
   const token = await stage("token", async () => {
     const { rows } = await deps.sql("SELECT public.password_reset_token($1, $2) AS token", [job.tenantId, job.userId]);
     return Token.parse(rows)[0]?.token ?? null;
   });
-  if (!token) return dropped(job, "no_token");
+  if (!token) return dropped(job, retryCount, "no_token");
 
   const tenant = await stage("render", () => deps.branding(job.tenantId));
-  if (!tenant) return dropped(job, "no_tenant");
+  if (!tenant) return dropped(job, retryCount, "no_tenant");
   const rendered = await stage("render", () => {
     const email: PasswordResetEmail = {
       template: "password_reset",

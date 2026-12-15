@@ -46,7 +46,7 @@ function fakes(options: {
   const sql: SqlRunner = async (text, params) => {
     calls.push(`${text.includes("password_reset_prepare") ? "prepare" : "token"}(${params.join(",")})`);
     if (options.sqlError) throw options.sqlError;
-    if (text.includes("password_reset_prepare")) return { rows: options.prepared ?? [{ email: ADDRESS, tenant_slug: "acme-corp" }] };
+    if (text.includes("password_reset_prepare")) return { rows: options.prepared ?? [{ email: ADDRESS, tenant_slug: "acme-corp", ready: true }] };
     return { rows: options.token ?? [{ token: TOKEN }] };
   };
   const fetchMock = vi.fn(async (url: URL | string, init?: RequestInit) => {
@@ -146,22 +146,56 @@ describe("deliverPasswordReset (D68, PR 6d-2)", () => {
     const stale = { ...job, requestedAt: new Date(NOW - RESET_REQUEST_MAX_AGE_MS - 1).toISOString() };
     await expect(deliverPasswordReset(stale, f.deps)).resolves.toBe("dropped");
     expect(f.calls).toEqual([]);
-    expect(JSON.parse(lines[0])).toMatchObject({ event: "password_reset.dropped", reason: "stale" });
+    expect(JSON.parse(lines[0])).toMatchObject({ level: "info", event: "password_reset.dropped", reason: "stale", retry: 0 });
   });
 
-  it("drops the request when the account may not get a link now, without asking Auth", async () => {
+  it("drops the request when the account may not get a link, without asking Auth", async () => {
     const f = fakes({ prepared: [] });
     await expect(deliverPasswordReset(job, f.deps)).resolves.toBe("dropped");
     expect(f.fetchMock).not.toHaveBeenCalled();
     expect(f.sent).toEqual([]);
-    expect(JSON.parse(lines[0])).toMatchObject({ event: "password_reset.dropped", reason: "not_prepared" });
+    expect(JSON.parse(lines[0])).toMatchObject({ level: "info", event: "password_reset.dropped", reason: "not_prepared" });
   });
 
-  it.each([400, 403, 422, 429])("drops the request when Auth answers %i, without reading a token", async (status) => {
+  const notReady = [{ email: null, tenant_slug: null, ready: false }];
+
+  it("drops a first attempt that finds a link made in the last 60 s: the link already sent stands", async () => {
+    const f = fakes({ prepared: notReady });
+    await expect(deliverPasswordReset(job, f.deps)).resolves.toBe("dropped");
+    expect(f.fetchMock).not.toHaveBeenCalled();
+    expect(JSON.parse(lines[0])).toMatchObject({ level: "info", event: "password_reset.dropped", reason: "recent", retry: 0 });
+  });
+
+  it("fails a retry that finds the account's 60 s still open, so pg-boss tries it again after the window", async () => {
+    // An earlier attempt of this job failed after Auth may have made a link it never delivered: dropping it here
+    // would leave the person with «te enviamos un enlace» and no link.
+    const f = fakes({ prepared: notReady });
+    const error = await failure(deliverPasswordReset(job, f.deps, 1));
+    expect(error.message).toBe("password reset failed at wait");
+    expect(f.fetchMock).not.toHaveBeenCalled();
+    expect(lines.map((line) => JSON.parse(line))).toEqual([
+      expect.objectContaining({ level: "warn", event: "password_reset.failed", requestId: "req-42", stage: "wait", retry: 1 }),
+    ]);
+  });
+
+  it("sends on a retry once the account's window has passed", async () => {
+    const f = fakes();
+    await expect(deliverPasswordReset(job, f.deps, 2)).resolves.toBe("sent");
+    expect(f.sent).toHaveLength(1);
+  });
+
+  it.each(["stale", "not_prepared"] as const)("warns when a retry drops the request (%s): an attempt failed before", async (reason) => {
+    const f = fakes({ prepared: [] });
+    const request = reason === "stale" ? { ...job, requestedAt: new Date(NOW - RESET_REQUEST_MAX_AGE_MS - 1).toISOString() } : job;
+    await expect(deliverPasswordReset(request, f.deps, 1)).resolves.toBe("dropped");
+    expect(JSON.parse(lines[0])).toMatchObject({ level: "warn", event: "password_reset.dropped", reason, retry: 1 });
+  });
+
+  it.each([400, 401, 403, 422, 429])("drops the request when Auth answers %i, with the status and a warning, without reading a token", async (status) => {
     const f = fakes({ status });
     await expect(deliverPasswordReset(job, f.deps)).resolves.toBe("dropped");
     expect(f.calls.some((call) => call.startsWith("token"))).toBe(false);
-    expect(JSON.parse(lines[0])).toMatchObject({ event: "password_reset.dropped", reason: "auth_refused" });
+    expect(JSON.parse(lines[0])).toMatchObject({ level: "warn", event: "password_reset.dropped", reason: "auth_refused", status });
   });
 
   it.each([500, 503])("fails with a fixed message when Auth answers %i, so pg-boss retries", async (status) => {
@@ -170,7 +204,15 @@ describe("deliverPasswordReset (D68, PR 6d-2)", () => {
     expect(f.sent).toEqual([]);
     // Condition 4: the failure reaches the log with the web's request id, the stage and Auth's status.
     expect(lines.map((line) => JSON.parse(line))).toEqual([
-      expect.objectContaining({ level: "error", event: "password_reset.failed", tenantId: job.tenantId, requestId: "req-42", stage: "recover", status }),
+      expect.objectContaining({
+        level: "error",
+        event: "password_reset.failed",
+        tenantId: job.tenantId,
+        requestId: "req-42",
+        stage: "recover",
+        status,
+        retry: 0,
+      }),
     ]);
   });
 
@@ -198,7 +240,7 @@ describe("deliverPasswordReset (D68, PR 6d-2)", () => {
     const f = fakes({ token });
     await expect(deliverPasswordReset(job, f.deps)).resolves.toBe("dropped");
     expect(f.sent).toEqual([]);
-    expect(JSON.parse(lines[0])).toMatchObject({ event: "password_reset.dropped", reason: "no_token" });
+    expect(JSON.parse(lines[0])).toMatchObject({ level: "warn", event: "password_reset.dropped", reason: "no_token" });
   });
 
   it("fails at token when the stored value is not a recovery hash (a PKCE token, say)", async () => {
@@ -211,11 +253,11 @@ describe("deliverPasswordReset (D68, PR 6d-2)", () => {
     const f = fakes({ branding: null });
     await expect(deliverPasswordReset(job, f.deps)).resolves.toBe("dropped");
     expect(f.sent).toEqual([]);
-    expect(JSON.parse(lines[0])).toMatchObject({ event: "password_reset.dropped", reason: "no_tenant" });
+    expect(JSON.parse(lines[0])).toMatchObject({ level: "warn", event: "password_reset.dropped", reason: "no_tenant" });
   });
 
   it("fails at render, with a fixed message, when the tenant's slug cannot make a link", async () => {
-    const f = fakes({ prepared: [{ email: ADDRESS, tenant_slug: "bad slug/../" }] });
+    const f = fakes({ prepared: [{ email: ADDRESS, tenant_slug: "bad slug/../", ready: true }] });
     const error = await failure(deliverPasswordReset(job, f.deps));
     expect(error.message).toBe("password reset failed at render");
     expect(f.sent).toEqual([]);

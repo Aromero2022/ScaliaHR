@@ -25,12 +25,13 @@ export async function registerHandlers(boss: PgBoss, config: WorkerConfig, push:
   // D68 (PR 6d-2): only the email.send handler gets what a password reset request needs.
   const db = boss.getDb();
   const emailDeps = { ...deps, passwordReset: { sql: (sql: string, params: unknown[]) => db.executeSql(sql, params), auth: config.auth } };
-  await boss.work(QUEUES.email, async (jobs) => {
+  // The metadata carries the attempt: a password reset's retry waits for the account's 60 s instead of dropping (D68).
+  await boss.work(QUEUES.email, { includeMetadata: true }, async (jobs) => {
     for (const job of jobs) {
       // Log the outcome only: the payload carries addresses and links.
       const tenantId = EmailJobSchema.safeParse(job.data).data?.tenantId;
       try {
-        const outcome = await deliverEmail(job.data, emailDeps);
+        const outcome = await deliverEmail(job.data, emailDeps, job.retryCount);
         log("info", "job.completed", { queue: QUEUES.email, jobId: job.id, tenantId, outcome });
       } catch (error) {
         log("error", "job.failed", { queue: QUEUES.email, jobId: job.id, tenantId, error: errorFields(error) });

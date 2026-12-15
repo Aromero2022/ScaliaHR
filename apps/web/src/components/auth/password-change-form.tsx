@@ -79,7 +79,8 @@ export function PasswordChangeForm({ action, rulesHint, email, doneHref, here, r
       return;
     }
     setSaving(false);
-    setFailure(result);
+    // A reset has no current-password field: an error for it is the form's, in the alert that takes the focus.
+    setFailure(reset && result.field === "currentPassword" ? { ...result, field: undefined } : result);
   }
 
   function fieldError(field: PasswordChangeField): string | null {

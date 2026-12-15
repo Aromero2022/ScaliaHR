@@ -23,9 +23,10 @@ import { COMPANY_CODE_COOKIE, requestedTenant } from "@/lib/tenant/host";
 // cookies (one use; Auth refuses a used, expired or unknown token), and D21:
 // the session's account must belong to the tenant the host or the company
 // code names, or the session it just began ends here. Every refusal of the
-// link gets the same text; a failure of Auth is safeError's, and a failed
-// tenant lookup fails closed (refused, its session ended, logged with the
-// request id).
+// link gets the same text; a failure of Auth (thrown, or answered as an
+// error with no status, 429 or a 5xx: the link may still work) is
+// safeError's with `retry`, and a failed tenant lookup fails closed (refused,
+// its session ended, logged with the request id).
 // The session that opens has the required change of password (the hook's
 // password_reset): the page then loads /password-change in full. `retry` says
 // whether the same link may still work (the limiter or Auth failing): the page
@@ -48,6 +49,10 @@ export async function confirmRecovery(input: unknown): Promise<RecoveryLinkResul
   let authUid: string;
   try {
     const { data, error } = await supabase.auth.verifyOtp({ type: "recovery", token_hash: parsed.data.tokenHash });
+    if (error && (!error.status || error.status === 429 || error.status >= 500)) {
+      // Auth unreachable, throttled or failing (supabase-js answers these instead of throwing): not the link's fault.
+      return { ok: false, error: await safeError("auth.password_reset_verify", error, t.linkError), retry: true };
+    }
     if (error || !data.user) {
       // Used, expired or unknown: Auth's code and status only, never the token.
       log("info", "auth.password_reset_link_refused", { status: error?.status, code: error?.code }, await requestContext());
@@ -58,9 +63,10 @@ export async function confirmRecovery(input: unknown): Promise<RecoveryLinkResul
     return { ok: false, error: await safeError("auth.password_reset_verify", error, t.linkError), retry: true };
   }
 
-  const requested = requestedTenant((await headers()).get("host"), (await cookies()).get(COMPANY_CODE_COOKIE)?.value);
+  // From here on a session is open: anything that fails ends it below (fail closed).
   let allowed = false;
   try {
+    const requested = requestedTenant((await headers()).get("host"), (await cookies()).get(COMPANY_CODE_COOKIE)?.value);
     allowed = await recoveryTenantAllowed(authUid, requested);
   } catch (error) {
     reportError("auth.password_reset_tenant_lookup", error, await requestContext());

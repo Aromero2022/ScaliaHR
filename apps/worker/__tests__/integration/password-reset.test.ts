@@ -8,12 +8,16 @@
 // to the account's own address with the tenant's brand and a link that Auth
 // accepts once; no live link stays in pg-boss (every table of its schema) or in
 // the worker's log lines; a stale request, a repeat within 60 s and an account
-// whose tenant turned self-service off send nothing.
+// whose tenant turned self-service off send nothing; and a retry after a failed
+// send waits for the account's 60 s, then sends a new link that works.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import type { PgBoss } from "pg-boss";
+import { createSmtpTransport, type PasswordResetRequestJob } from "@scaliahr/email";
 import { createEmailQueue } from "../../../web/src/lib/email/index.js";
+import { brandingFromDb } from "../../src/email.js";
+import { deliverPasswordReset, type PasswordResetDeps } from "../../src/password-reset.js";
 import { QUEUES } from "../../src/queues.js";
 import { startWorker } from "../../src/worker.js";
 
@@ -286,8 +290,61 @@ describe("«Olvidé mi contraseña» through the worker (D68, PR 6d-2)", () => {
     const ana = await account(tenants.open);
     await request(ana, tenants.open);
     const again = await request(ana, tenants.open);
-    expect(linesOf("password_reset.dropped", again.requestId)).toEqual([expect.objectContaining({ reason: "not_prepared" })]);
+    expect(linesOf("password_reset.dropped", again.requestId)).toEqual([
+      expect.objectContaining({ level: "info", reason: "recent", retry: 0 }),
+    ]);
     expect(await mailTo(ana.email)).toHaveLength(1);
+  });
+
+  it("a retry after a failed send waits for the account's 60 s, then sends a new link that works", async () => {
+    // The worker's own steps as worker_app, with pg-boss's retries played by hand: an SMTP that refuses three
+    // times (attempt 0), the retry pg-boss runs 30 to 60 s later (attempt 1), and the next one after the window.
+    const ana = await account(tenants.open);
+    const job: PasswordResetRequestJob = {
+      template: "password_reset_request",
+      tenantId: tenants.open,
+      userId: ana.userId,
+      requestId: `req-${randomUUID()}`,
+      requestedAt: new Date().toISOString(),
+    };
+    const smtp = createSmtpTransport({ host: "127.0.0.1", port: smtpPort });
+    const deps: PasswordResetDeps = {
+      sql: (sql, params) => worker.getDb().executeSql(sql, params),
+      auth: { url: supabaseUrl, anonKey },
+      branding: brandingFromDb(worker),
+      transport: smtp,
+      from: FROM,
+      appBaseUrl: APP,
+      sleep: async () => {},
+    };
+    try {
+      const refusing = { ...smtp, send: async () => Promise.reject(new Error("421 try again later")) };
+      await expect(deliverPasswordReset(job, { ...deps, transport: refusing }, 0)).rejects.toThrow("password reset failed at send");
+      const undelivered = (await recoveryOf(ana)).recovery_token;
+      expect(undelivered).toMatch(/^[0-9a-f]{56}$/);
+
+      // Within the window: the retry fails again (pg-boss tries later) instead of completing as dropped.
+      await expect(deliverPasswordReset(job, deps, 1)).rejects.toThrow("password reset failed at wait");
+      expect(linesOf("password_reset.failed", job.requestId).map((line) => [line.level, line.stage, line.retry])).toEqual([
+        ["error", "send", 0],
+        ["warn", "wait", 1],
+      ]);
+      expect(await mailTo(ana.email)).toEqual([]);
+
+      // The window has passed (Auth's stamp moved back, as the clock would): a new link, sent and working.
+      await admin.query("UPDATE auth.users SET recovery_sent_at = recovery_sent_at - interval '61 seconds' WHERE id = $1", [ana.authId]);
+      await expect(deliverPasswordReset(job, deps, 2)).resolves.toBe("sent");
+      const messages = await mailTo(ana.email);
+      expect(messages).toHaveLength(1);
+      const token = LINK.exec(messages[0]!.HTML)![2]!;
+      expect(token).not.toBe(undelivered);
+      expect((await recoveryOf(ana)).recovery_token).toBe(token);
+      expect((await verify(undelivered)).status).toBe(403);
+      expect((await verify(token)).status).toBe(200);
+      expect(logged.filter((line) => line.includes(token) || line.includes(undelivered) || line.includes(ana.email))).toEqual([]);
+    } finally {
+      await smtp.close();
+    }
   });
 
   it("sends nothing to an account whose tenant turned self-service off", async () => {

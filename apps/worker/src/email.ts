@@ -18,13 +18,14 @@ export interface EmailDeps {
  * it to the transport. A tenant that does not exist or is suspended (D21) gets
  * no email: the job completes as "dropped" instead of retrying. A
  * password_reset_request (D68, PR 6d-2) goes to deliverPasswordReset, which
- * builds the email itself.
+ * builds the email itself and needs pg-boss's count of the job's failed
+ * attempts (`retryCount`).
  */
-export async function deliverEmail(data: unknown, deps: EmailDeps): Promise<"sent" | "dropped"> {
+export async function deliverEmail(data: unknown, deps: EmailDeps, retryCount = 0): Promise<"sent" | "dropped"> {
   const job = EmailJobSchema.parse(data);
   if (job.template === "password_reset_request") {
     if (!deps.passwordReset) throw new Error("a password reset request needs the worker's reset dependencies");
-    return deliverPasswordReset(job, { ...deps, ...deps.passwordReset });
+    return deliverPasswordReset(job, { ...deps, ...deps.passwordReset }, retryCount);
   }
   const tenant = await deps.branding(job.tenantId);
   if (!tenant) return "dropped";
