@@ -1,7 +1,7 @@
 // D68 (Phase 11, PR 6e-1, decision 15): HR's temporary password end to end.
 // This suite's own administrator (E2E_SUITE_ADMINS: Paola Estrada,
-// adminReseteo) makes it in «Cuentas de usuario» for its own account with no
-// email of its own (Héctor Rangel, temporal: a reserved address, 6c), which
+// adminReseteo) makes it in «Cuentas de usuario» for Héctor Rangel's account
+// (temporal), which has no email of its own (a reserved address, 6c), which
 // no other suite uses and which keeps no stored session.
 //
 // The suite lets the demo tenant sign in by email or number (as postgres; the
@@ -193,9 +193,19 @@ test.describe.serial("Contraseña temporal de RH (D68, PR 6e-1)", () => {
       temporary = ((await shown.locator("code").textContent()) ?? "").trim();
       expect(temporary.length, "the temporary password is shown").toBeGreaterThanOrEqual(16);
       registerSecret(temporary);
-      await expect(dialog(page)).toContainText("No se vuelve a mostrar y no queda guardada.");
+      // A screen reader hears it with the focus (its description), in groups of four.
+      const spelled = new RegExp(`^${[...temporary].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*")}$`);
+      await expect(shown).toHaveAccessibleDescription(spelled);
+      await expect(shown.locator("code span")).toHaveCount(Math.ceil(temporary.length / 4));
+      await expect(dialog(page)).toContainText("No se vuelve a mostrar y no queda guardada: se cierra solo con «Listo».");
       await expect(dialog(page)).toContainText(/Vence el /);
       await expect(dialog(page).getByRole("alert")).toHaveCount(0);
+      await expect(dialog(page)).not.toContainText("No se pudo enviar el aviso a los Owners");
+      // Only «Listo» closes it: no X, and Esc does nothing, so a stray key does not lose the password.
+      await expect(dialog(page).getByRole("button", { name: "Cerrar" })).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(dialog(page)).toHaveAccessibleName(`Contraseña temporal de ${PERSON}`);
+      await expect(shown.locator("code")).toHaveText(temporary);
       await axeBothThemes(page, "contraseña temporal mostrada una vez");
 
       // «Listo»: the page loads in full and says so; the password is nowhere on it.

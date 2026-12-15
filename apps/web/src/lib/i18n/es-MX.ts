@@ -1124,7 +1124,7 @@ export const messages = {
   temporaryPassword: {
     heading: "Contraseña temporal",
     intro:
-      "Para una persona sin correo propio, que inicia sesión con su número de empleado. La contraseña temporal se muestra una sola vez y vence en 24 horas; con ella, la persona solo puede elegir una contraseña nueva antes de ver cualquier dato.",
+      "Para una persona sin correo propio, que inicia sesión con el número de empleado. La contraseña temporal se muestra una sola vez y vence en 24 horas; con ella, la persona solo puede elegir una contraseña nueva antes de ver cualquier dato.",
     person: "Persona",
     create: "Crear contraseña temporal",
     dialogTitle: (name: string) => `Crear una contraseña temporal para ${name}`,
@@ -1138,7 +1138,7 @@ export const messages = {
     cancel: "Cancelar",
     resultHeading: (name: string) => `Contraseña temporal de ${name}`,
     resultPasswordLabel: "Contraseña temporal",
-    showOnce: "Dásela a la persona en privado. No se vuelve a mostrar y no queda guardada.",
+    showOnce: "Dásela a la persona en privado. No se vuelve a mostrar y no queda guardada: se cierra solo con «Listo».",
     expires: (when: string) => `Vence el ${when}.`,
     ownersNotNotified: "No se pudo enviar el aviso a los Owners. Avísales tú de esta contraseña temporal.",
     done: "Listo",
@@ -1164,6 +1164,8 @@ export const messages = {
           "Esta persona tiene un correo propio: puede restablecer la contraseña con «¿Olvidaste tu contraseña?» en el inicio de sesión.",
         "reset.number_sign_in_off":
           "Tu empresa solo permite iniciar sesión con correo, así que esta persona no podría usar la contraseña temporal. Cámbialo en «Contraseña e inicio de sesión».",
+        "reset.in_progress":
+          "Hay otra contraseña temporal en curso para esta persona. Espera dos minutos y vuelve a intentarlo si no se creó.",
         "reset.not_set": "No se pudo confirmar la contraseña temporal. Crea otra; la anterior, si llegó a ponerse, no se mostró a nadie.",
       },
     },

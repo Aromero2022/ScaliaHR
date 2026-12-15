@@ -61,7 +61,9 @@ const ChangeRecorded = z
     employee_id: z.string().nullable(),
     owner_emails: z.array(z.string()).nullable(),
   })
-  .strict();
+  .strict()
+  // After a temporary password the function names the entry and the person together; any other mix is a broken answer.
+  .refine((row) => (row.reset_entry === null) === (row.person_name === null), "reset_entry and person_name come together");
 
 /** What the form sends. 256 is a bound on the input; the policy's own maximum is 72 bytes. */
 export const PasswordChangeInput = z

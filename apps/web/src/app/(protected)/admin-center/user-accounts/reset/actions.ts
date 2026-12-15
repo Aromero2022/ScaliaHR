@@ -16,7 +16,7 @@ import { getClaims } from "@/lib/supabase/claims";
 // admin.reset_user_access (edit), then lib/auth/temporary-password-admin.ts,
 // which asks the key, AAL2, the tenant and the person's population again in
 // the database and writes its audit entry with each step. This file is the
-// only importer of lib/auth/auth-admin.ts (the service_role key), and it
+// only importer of lib/auth/auth-admin.ts (the key of Auth's admin API), and it
 // exports this one action (__tests__/static/auth-admin.test.ts).
 // The password comes back once, in this answer; the screen shows it and loads
 // in full when HR is done (fullReload, D70), with a notice that has no password.

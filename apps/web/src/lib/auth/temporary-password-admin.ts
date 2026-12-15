@@ -18,9 +18,12 @@
 //    USER_PASSWORD_RESET (never the password), the required change, the
 //    24-hour expiry and the unlock, in one transaction.
 // 5. When 3 or 4 fails, temporary_password_abandon() writes the outcome
-//    (refused, unknown or not_recorded) and clears the mark.
-// 6. After the commit, a notice to each Owner by the worker, with no password
-//    and no link. A failure is reported and HR reads that it was not sent.
+//    (refused, unknown or not_recorded) and clears the mark, while this
+//    actor's mark is under two minutes old; when it is not, nothing is
+//    written and that is reported.
+// 6. After the commit, a notice to each Owner, enqueued by the web and sent
+//    by the worker, with no password and no link. A failure is reported and
+//    HR reads that it was not sent.
 // The password goes back to HR once, in the answer, and to nothing else: no
 // table, log, audit entry or email holds it.
 import "server-only";
@@ -92,23 +95,17 @@ async function failure(event: string, error: unknown, fallback: string): Promise
   return safeError(event, error, fallback);
 }
 
+// No retry: a first call that committed and lost its answer would make a second one fail (the mark is gone),
+// and HR would read that a reset in force was not recorded. HR makes another one instead (reset.in_progress
+// keeps the two apart for two minutes).
 async function recordSet(scope: TemporaryPasswordScope, personId: string, ip: string | null, userAgent: string | null): Promise<SetRow> {
-  const run = () =>
-    asSession(scope, async (tx) => {
-      const rows = await tx.$queryRaw<unknown[]>`
-        SELECT audit_id, expires_at, unlocked, person_name, employee_id, actor_name, owner_emails
-        FROM public.temporary_password_set(${personId}::uuid, ${ip}::inet, ${userAgent}::text)`;
-      if (rows.length !== 1) throw new Error(`temporary_password_set answered ${rows.length} rows`);
-      return SetRow.parse(rows[0]);
-    });
-  try {
-    return await run();
-  } catch (error) {
-    // A refusal or a missing permission is final; anything else (the connection, a serialization) gets one more try.
-    const state = sqlState(error);
-    if (state === "P0001" || state === "42501") throw error;
-    return run();
-  }
+  return asSession(scope, async (tx) => {
+    const rows = await tx.$queryRaw<unknown[]>`
+      SELECT audit_id, expires_at, unlocked, person_name, employee_id, actor_name, owner_emails
+      FROM public.temporary_password_set(${personId}::uuid, ${ip}::inet, ${userAgent}::text)`;
+    if (rows.length !== 1) throw new Error(`temporary_password_set answered ${rows.length} rows`);
+    return SetRow.parse(rows[0]);
+  });
 }
 
 /** Writes the outcome of an attempt that did not end in a temporary password; a failure is reported, never thrown. */
@@ -120,8 +117,14 @@ async function abandon(
   userAgent: string | null,
 ): Promise<void> {
   try {
-    await asSession(scope, (tx) => tx.$queryRaw`
+    const rows = await asSession(scope, (tx) => tx.$queryRaw<{ abandoned: boolean }[]>`
       SELECT public.temporary_password_abandon(${personId}::uuid, ${outcome}::text, ${ip}::inet, ${userAgent}::text) AS abandoned`);
+    // No mark of this actor under two minutes old: the attempt's outcome went unaudited, so the log has it.
+    if (rows[0]?.abandoned !== true) {
+      reportError("temporary_password.abandon_unrecorded", new Error("no recent mark of this actor to clear"), await requestContext(), {
+        outcome,
+      });
+    }
   } catch (error) {
     reportError("temporary_password.abandon_failed", error, await requestContext(), { outcome });
   }
@@ -136,17 +139,23 @@ export async function notifyOwnersOfReset(
   ownerEmails: readonly string[],
   data: { event: "temporary_password_set" | "changed_after_reset"; personName: string; employeeId: string | null; actorName: string | null },
 ): Promise<boolean> {
-  const ctx = await requestContext();
-  if (ownerEmails.length === 0) {
-    reportError("temporary_password.no_owner_email", new Error("no Owner of the tenant has an email to notify"), ctx, { event: data.event });
+  // After a commit: whatever fails here is reported and answers false, so the reset or the change stands as recorded.
+  try {
+    const ctx = await requestContext();
+    if (ownerEmails.length === 0) {
+      reportError("temporary_password.no_owner_email", new Error("no Owner of the tenant has an email to notify"), ctx, { event: data.event });
+      return false;
+    }
+    const sent = await Promise.allSettled(
+      ownerEmails.map((to) => enqueueEmail({ template: "account_password_reset_notice", tenantId, to, data })),
+    );
+    const failed = sent.filter((result): result is PromiseRejectedResult => result.status === "rejected");
+    for (const result of failed) reportError("temporary_password.owner_notice_failed", result.reason, ctx, { event: data.event });
+    return failed.length === 0;
+  } catch (error) {
+    reportError("temporary_password.owner_notice_failed", error, {}, { event: data.event });
     return false;
   }
-  const sent = await Promise.allSettled(
-    ownerEmails.map((to) => enqueueEmail({ template: "account_password_reset_notice", tenantId, to, data })),
-  );
-  const failed = sent.filter((result): result is PromiseRejectedResult => result.status === "rejected");
-  for (const result of failed) reportError("temporary_password.owner_notice_failed", result.reason, ctx, { event: data.event });
-  return failed.length === 0;
 }
 
 /** Steps 1-6 above, after the action's checks. */

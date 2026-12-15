@@ -2,8 +2,9 @@
 -- amends decision 2): the key admin.reset_user_access, its own key for HR's
 -- reset (SuccessFactors' Reset User Passwords), levels view and edit,
 -- category admin, module platform, requires_admin_center and sensitive. Edit
--- sets a temporary password for an account without a real address (6e-1); the
--- link for an account with one (6e-2) and the factors (6e-3) use it too.
+-- sets a temporary password for an account without a real address (6e-1). The
+-- ROADMAP plans the link for an account with one (6e-2) and the factors (6e-3)
+-- on this key as well.
 -- admin.manage_user_accounts (6d-1) keeps the locked accounts and the unlock.
 -- It is sensitive because edit takes over another person's sign-in. The key
 -- counts in RBP safeguard 4 (requires_admin_center); being of the admin

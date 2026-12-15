@@ -23,7 +23,8 @@ services:
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
       SUPABASE_INTERNAL_URL: http://kong:8000
       # D68 (PR 6e-1): read only by apps/web/src/lib/auth/auth-admin.ts, at run time (never a build argument, so no
-      # image carries it). Empty, HR's temporary password is refused (not_configured) and nothing else changes.
+      # image carries it). Empty, Auth is not called: HR's temporary password is refused, the attempt is audited as
+      # refused, and no password changes.
       SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
       # D37: an explicit pool (Prisma's default is 2 × CPUs + 1) and a wait limit;
       # local Postgres allows 100 connections. The pool is per process: with

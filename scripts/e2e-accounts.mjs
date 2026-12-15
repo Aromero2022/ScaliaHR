@@ -1144,6 +1144,9 @@ async function setup([dbUrl, supabaseUrl, serviceKey, anonKey]) {
         await db.query("COMMIT");
       } catch (error) {
         await db.query("ROLLBACK");
+        // D68 (PR 6e-1): the cleanup finds a reserved address through its employee's link only, so an account left
+        // unlinked here would outlive every run: it goes now.
+        if (spec.reservedAddress) await db.query("DELETE FROM auth.users WHERE id = $1", [user.id]);
         throw error;
       }
       accounts[key] = { email, userId: spec.userId };

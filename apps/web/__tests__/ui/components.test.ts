@@ -189,6 +189,43 @@ describe("Dialog (D43)", () => {
     expect(dialog.hasAttribute("open")).toBe(false);
   });
 
+  // D68 (PR 6e-1): the temporary password's dialog shows it once; only its own button closes it.
+  it("dismissible={false}: no X, Esc does nothing, and a native closing it could not hold back opens it again", async () => {
+    const onClose = vi.fn();
+    function Kept() {
+      const [open, setOpen] = useState(true);
+      return createElement(
+        Dialog,
+        { open, title: "Contraseña temporal", dismissible: false, onClose: () => (onClose(), setOpen(false)) } as React.ComponentProps<
+          typeof Dialog
+        >,
+        createElement("button", { id: "done", onClick: () => setOpen(false) }, "Listo"),
+      );
+    }
+    await render(createElement(Kept));
+    const dialog = container.querySelector("dialog")!;
+    expect(dialog.hasAttribute("open")).toBe(true);
+    expect([...dialog.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Listo"]);
+
+    const keydown = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    await act(async () => dialog.dispatchEvent(keydown));
+    expect(keydown.defaultPrevented).toBe(true);
+    await act(async () => {
+      if (dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) dialog.close();
+    });
+    expect(dialog.hasAttribute("open")).toBe(true);
+    await act(async () => dialog.close()); // a second Esc with no user activation in between
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(dialog.hasAttribute("open")).toBe(true);
+    expect(dialog.querySelector("#done")).not.toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => container.querySelector<HTMLButtonElement>("#done")!.click());
+    expect(dialog.hasAttribute("open")).toBe(false);
+  });
+
   /**
    * D63 (PR 2a), «Copy dialog focus»: a native modal <dialog> sends Tab past
    * its last control to the browser's own interface. In a dialog of four

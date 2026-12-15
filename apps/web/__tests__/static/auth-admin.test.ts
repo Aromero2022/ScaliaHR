@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import path from "node:path";
 import ts from "typescript";
 import { moduleExports, sourceFiles } from "./source-exports";
 
@@ -44,8 +45,15 @@ function specifiers(text: string): string[] {
   return found;
 }
 
-const importsAuthAdmin = (rel: string, text: string) =>
-  specifiers(text).some((spec) => spec === "@/lib/auth/auth-admin" || (rel.startsWith("lib/auth/") && spec === "./auth-admin"));
+/** The src-relative module a specifier names from `rel`, without its extension; null for a package. */
+function resolved(rel: string, spec: string): string | null {
+  const target = spec.startsWith("@/") ? spec.slice(2) : spec.startsWith(".") ? path.posix.join(path.posix.dirname(rel), spec) : null;
+  return target === null ? null : path.posix.normalize(target).replace(/\.(?:tsx?|jsx?|mjs)$/, "").replace(/\/index$/, "");
+}
+
+/** Whether a source names one of these src-relative modules, by alias or by any relative path. */
+const imports = (rel: string, text: string, modules: string[]) => specifiers(text).some((spec) => modules.includes(resolved(rel, spec) ?? ""));
+const importsAuthAdmin = (rel: string, text: string) => imports(rel, text, ["lib/auth/auth-admin"]);
 
 describe("the service_role key's module (D68, PR 6e-1)", () => {
   it("starts with import \"server-only\"", () => {
@@ -63,6 +71,14 @@ describe("the service_role key's module (D68, PR 6e-1)", () => {
 
   it("has one importer: the 6e Server Action", () => {
     expect(files.filter((f) => importsAuthAdmin(f.rel, f.source)).map((f) => f.rel)).toEqual([RESET_ACTION]);
+  });
+
+  it("finds an importer however it spells the path (positive control of the importer list)", () => {
+    expect(importsAuthAdmin("lib/rbp/x.ts", 'import { setAuthUserPassword } from "../auth/auth-admin";')).toBe(true);
+    expect(importsAuthAdmin("app/(protected)/x/page.tsx", 'export * from "../../../lib/auth/auth-admin.ts";')).toBe(true);
+    expect(importsAuthAdmin("lib/auth/x.ts", 'const m = await import("./auth-admin");')).toBe(true);
+    expect(importsAuthAdmin("components/x.tsx", 'import "@/lib/auth/auth-admin";')).toBe(true);
+    expect(importsAuthAdmin("lib/auth/x.ts", 'import { a } from "./auth-admin-copy";')).toBe(false);
   });
 
   it("exports one function, setAuthUserPassword, and nothing else", () => {
@@ -121,7 +137,7 @@ describe("the temporary password's other modules stay on the server (D68, PR 6e-
   it("no client component imports the reset's server modules", () => {
     const client = files.filter((f) => /^["']use client["']/m.test(f.source));
     const offenders = client.filter((f) =>
-      specifiers(f.source).some((spec) => /^@\/lib\/auth\/(?:auth-admin|temporary-password|temporary-password-admin)$/.test(spec)),
+      imports(f.rel, f.source, ["lib/auth/auth-admin", "lib/auth/temporary-password", "lib/auth/temporary-password-admin"]),
     );
     expect(offenders.map((f) => f.rel)).toEqual([]);
   });

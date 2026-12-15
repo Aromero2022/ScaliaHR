@@ -38,6 +38,8 @@ function fakeBuild(
   const dir = mkdtempSync(path.join(tmpdir(), "d32-next-"));
   dirs.push(dir);
   mkdirSync(path.join(dir, "server"), { recursive: true });
+  // Every next build has its client bundle; serviceRoleInClientBuild fails without one.
+  mkdirSync(path.join(dir, "static"), { recursive: true });
   writeFileSync(path.join(dir, "app-path-routes-manifest.json"), JSON.stringify(appRoutes));
   writeFileSync(path.join(dir, "server/pages-manifest.json"), JSON.stringify({ "/_app": "pages/_app.js", ...pages }));
   for (const file of [...files, ...Object.keys(contents)]) {
@@ -133,6 +135,7 @@ describe("check-prod-build (D32)", () => {
     const leaky = fakeBuild({ "/page": "/" }, {}, [], {
       "static/chunks/app/admin.js": 'process.env.SUPABASE_SERVICE_ROLE_KEY;headers:{"X-Client-Info":"scalia-auth-admin"}',
       "static/chunks/app/key.js": `const k="${secretKey}";`,
+      "static/chunks/app/token.js": `const t="${jwt("service_role")}";`,
       "server/app/login.html": `<script>self.k="${jwt("service_role")}"</script>`,
       "server/app/login.rsc": `0:["${jwt("service_role")}"]`,
     });
@@ -140,6 +143,7 @@ describe("check-prod-build (D32)", () => {
       "static/chunks/app/admin.js: SUPABASE_SERVICE_ROLE_KEY",
       "static/chunks/app/admin.js: scalia-auth-admin",
       "static/chunks/app/key.js: a secret key",
+      "static/chunks/app/token.js: a service_role JWT",
       "server/app/login.html: a service_role JWT",
       "server/app/login.rsc: a service_role JWT",
     ]);
@@ -158,6 +162,15 @@ describe("check-prod-build (D32)", () => {
     });
     expect(serviceRoleInClientBuild(clean)).toEqual([]);
     expect(run(clean).status).toBe(0);
+  });
+
+  it("fails when the build has no client bundle to read, instead of passing on nothing (D68, PR 6e-1)", () => {
+    const empty = fakeBuild({ "/page": "/" });
+    rmSync(path.join(empty, "static"), { recursive: true });
+    expect(serviceRoleInClientBuild(empty)).toEqual(["static: missing, so the client bundle could not be read"]);
+    const result = run(empty);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("static: missing");
   });
 
   it("fails when there is no build", () => {

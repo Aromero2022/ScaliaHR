@@ -73,10 +73,11 @@ const { setAuthUserPassword } = await import("@/lib/auth/auth-admin");
 const { signIn } = await import("@/app/login/actions");
 const { changePassword } = await import("@/app/password-change/actions");
 const { getClaims } = await import("@/lib/supabase/claims");
-const { newPasswordSchema } = await import("@/lib/auth/password-policy");
+const { newPasswordSchema, PLATFORM_PASSWORD_FLOOR } = await import("@/lib/auth/password-policy");
 const { messages } = await import("@/lib/i18n/es-MX");
 const { setErrorReporter, jsonLogReporter } = await import("@/lib/log/report");
 const { prisma } = await import("@/lib/db/tenant-client");
+const { rateLimitKey } = await import("@/lib/rate-limit");
 
 const e = messages.temporaryPassword.errors;
 /** A refusal that went through safeError: the text and the request id. */
@@ -98,7 +99,8 @@ let viewer: TestUser;
 let hrB: TestUser;
 /** When the running test began. */
 let since = "";
-const reported: { event: string; context: unknown }[] = [];
+/** Every report: its event, context, and the error's text and fields (where a password could leak). */
+const reported: { event: string; context: unknown; detail: string }[] = [];
 const logged: string[] = [];
 
 interface Person extends TestUser {
@@ -189,6 +191,15 @@ async function ownerNotices(tenant: TestTenant): Promise<{ to: unknown; data: Re
   return rows.map((row) => ({ to: row.job.to, data: row.job.data }));
 }
 
+/** A password HR was never shown leaves no trace: no report (its error and fields too), log line, audit entry or table. */
+async function leaksNowhere(person: TestUser, password: string): Promise<void> {
+  expect(password.length).toBeGreaterThan(0);
+  expect(JSON.stringify(reported)).not.toContain(password);
+  expect(logged.filter((line) => line.includes(password))).toEqual([]);
+  expect(JSON.stringify(await auditsOf(a, person))).not.toContain(password);
+  expect(await tablesHolding(password)).toEqual([]);
+}
+
 /** Every table of these schemas (a partitioned table with its partitions) whose row text holds `secret`. */
 async function tablesHolding(secret: string): Promise<string[]> {
   const { rows: tables } = await db.query<{ name: string }>(
@@ -227,7 +238,10 @@ beforeAll(async () => {
   hrB = await withKey(b, "edit");
   // 6c: the tenants sign in by employee number only, so a reserved address has a way in.
   await db.query("UPDATE public.tenant_login_policies SET login_identifier = 'employee_id' WHERE tenant_id = ANY($1::uuid[])", [[a.id, b.id]]);
-  setErrorReporter({ report: (event, _error, context) => reported.push({ event, context }) });
+  setErrorReporter({
+    report: (event, error, context, fields) =>
+      reported.push({ event, context, detail: `${String(error)} ${error instanceof Error ? (error.stack ?? "") : ""} ${JSON.stringify(fields ?? {})}` }),
+  });
   for (const method of ["log", "error", "warn", "info"] as const) {
     const original = console[method].bind(console);
     vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
@@ -292,6 +306,16 @@ describe("HR's temporary password, end to end (D68, PR 6e-1)", () => {
     expect(await getClaims()).toMatchObject({ userId: person.authId, tenantId: null, passwordChange: true });
     const { data: direct } = await anonAuth().signInWithPassword({ email: person.reserved, password: temporary });
     expect(claimsOf(direct.session!.access_token)).toMatchObject({ tenant_id: "", password_change_required: true });
+    // The Data API with that token: no tenant in its claims, so no person of the tenant, not even the person.
+    const people = (token: string) =>
+      createClient(env.supabaseUrl, env.anonKey, {
+        global: { headers: { Authorization: `Bearer ${token}` } },
+        auth: { persistSession: false, autoRefreshToken: false },
+      })
+        .from("users")
+        .select("id");
+    const temporaryRead = await people(direct.session!.access_token);
+    expect(temporaryRead).toMatchObject({ error: null, data: [] });
 
     const own = fresh();
     await expect(changePassword({ currentPassword: temporary, newPassword: own, confirmPassword: own })).resolves.toEqual({
@@ -301,6 +325,11 @@ describe("HR's temporary password, end to end (D68, PR 6e-1)", () => {
     expect(await getClaims()).toMatchObject({ userId: person.authId, tenantId: a.id, passwordChange: false });
     expect(await signsInWith(person.reserved, temporary)).toBe(false);
     expect(await signsInWith(person.reserved, own)).toBe(true);
+    // Positive control of the Data API read above: with the person's own password the same read reaches the tenant.
+    const { data: after } = await anonAuth().signInWithPassword({ email: person.reserved, password: own });
+    const ownRead = await people(after.session!.access_token);
+    expect(ownRead.error).toBeNull();
+    expect(ownRead.data).toContainEqual({ id: person.userId });
     expect(await stateOf(person)).toEqual({ must: false, reason: null, expires: false, pending: false });
 
     // The audit chain: HR's entry, then the person's, which names it. No password in either.
@@ -352,6 +381,26 @@ describe("HR's temporary password, end to end (D68, PR 6e-1)", () => {
 });
 
 describe("what the action refuses (D68, PR 6e-1): nothing changes", () => {
+  it("refuses a caller with no write tokens left first (limitWrite): no mark, no call to Auth, no audit", async () => {
+    const person = await numberPerson();
+    asHr(a, hr);
+    const key = rateLimitKey("write", [a.id, hr.authId]);
+    await db.query("DELETE FROM public.rate_limits WHERE action = 'write' AND key = $1", [key]);
+    await db.query("INSERT INTO public.rate_limits (key, action, tokens, window_start) VALUES ($1, 'write', 100000, now())", [key]);
+    try {
+      expect(await setTemporaryPasswordAction({ personId: person.userId })).toEqual({
+        success: false,
+        error: expect.stringMatching(/^Demasiados intentos\. Intenta de nuevo en /),
+      });
+    } finally {
+      await db.query("DELETE FROM public.rate_limits WHERE action = 'write' AND key = $1", [key]);
+    }
+    expect(await stateOf(person)).toBeNull();
+    expect(await auditsOf(a, person)).toEqual([]);
+    expect(await signsInWith(person.reserved, worldPassword)).toBe(true);
+    expect((await anonAuth().refreshSession({ refresh_token: person.earlier.refresh_token })).error).toBeNull();
+  });
+
   it("refuses no key, view, AAL1, another tenant's person, HR's own account and what zod refuses", async () => {
     const person = await numberPerson();
     for (const [who, arrange, input, error] of [
@@ -384,34 +433,50 @@ describe("when Auth or the record fails (D68, PR 6e-1): the outcome is audited",
 
   it("Auth refuses: nothing changed, audited 'refused', HR reads the generic message", async () => {
     const person = await numberPerson();
-    const result = await setTemporaryPassword(scope(), person.userId, async () => ({ ok: false, outcome: "refused", status: 422 }));
+    let temporary = "";
+    const result = await setTemporaryPassword(scope(), person.userId, async (_authUid, password) => {
+      temporary = password;
+      return { ok: false, outcome: "refused", status: 422 };
+    });
     expect(result).toEqual({ success: false, error: coded(e.error) });
     expect(await outcomes(person)).toEqual(["refused"]);
     expect(await stateOf(person)).toMatchObject({ must: false, pending: false });
     expect(await signsInWith(person.reserved, worldPassword)).toBe(true);
     expect(reported.map((r) => r.event)).toEqual(["temporary_password.auth_refused"]);
+    await leaksNowhere(person, temporary);
   });
 
   it("the server has no key: nothing is sent, audited 'refused'", async () => {
     const person = await numberPerson();
     const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
     delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    let temporary = "";
     try {
-      expect(await setTemporaryPassword(scope(), person.userId, setAuthUserPassword)).toEqual({ success: false, error: coded(e.error) });
+      const result = await setTemporaryPassword(scope(), person.userId, (authUid, password, policy) => {
+        temporary = password;
+        return setAuthUserPassword(authUid, password, policy);
+      });
+      expect(result).toEqual({ success: false, error: coded(e.error) });
     } finally {
       process.env.SUPABASE_SERVICE_ROLE_KEY = key;
     }
     expect(await outcomes(person)).toEqual(["refused"]);
     expect(await signsInWith(person.reserved, worldPassword)).toBe(true);
     expect(reported.map((r) => r.event)).toEqual(["temporary_password.auth_not_configured"]);
+    await leaksNowhere(person, temporary);
   });
 
   it("Auth does not answer and nothing changed: audited 'unknown'; if it did change, the record proves it and HR gets the password", async () => {
     const person = await numberPerson();
-    const silent = await setTemporaryPassword(scope(), person.userId, async () => ({ ok: false, outcome: "unknown", status: null }));
+    let unseen = "";
+    const silent = await setTemporaryPassword(scope(), person.userId, async (_authUid, password) => {
+      unseen = password;
+      return { ok: false, outcome: "unknown", status: null };
+    });
     expect(silent).toEqual({ success: false, error: coded(e.unknown) });
     expect(await outcomes(person)).toEqual(["unknown"]);
     expect(await signsInWith(person.reserved, worldPassword)).toBe(true);
+    await leaksNowhere(person, unseen);
 
     const late = await setTemporaryPassword(scope(), person.userId, async (...args) => {
       const set = await setAuthUserPassword(...args);
@@ -443,6 +508,46 @@ describe("when Auth or the record fails (D68, PR 6e-1): the outcome is audited",
     expect(await outcomes(person)).toEqual(["not_recorded"]);
     // No required change was set and the password was never shown: HR makes another one.
     expect(await stateOf(person)).toMatchObject({ must: false, expires: false, pending: false });
-    expect(await tablesHolding(temporary)).toEqual([]);
+    await leaksNowhere(person, temporary);
+  });
+
+  it("a second attempt while one is in progress is refused (reset.in_progress) and changes nothing", async () => {
+    const person = await numberPerson();
+    let second: Awaited<ReturnType<typeof setTemporaryPassword>> | null = null;
+    const first = await setTemporaryPassword(scope(), person.userId, async (authUid, password, policy) => {
+      // Another tab of the same HR, while Auth is being called: refused before Auth is called a second time.
+      second = await setTemporaryPassword(scope(), person.userId, async () => {
+        throw new Error("Auth must not be called for an attempt that was refused");
+      });
+      return setAuthUserPassword(authUid, password, policy);
+    });
+    expect(second).toEqual({ success: false, error: coded(e.codes["reset.in_progress"]) });
+    if (!first.success) throw new Error(first.error);
+    expect(await outcomes(person)).toEqual(["set"]);
+    expect(await signsInWith(person.reserved, first.data.temporaryPassword)).toBe(true);
+  });
+
+  it("the real admin API refuses an account that does not exist: 'refused' with Auth's 4xx, and nothing of the password in the answer", async () => {
+    const password = `Pw1-${randomUUID()}-Aa`;
+    const result = await setAuthUserPassword(randomUUID(), password, PLATFORM_PASSWORD_FLOOR);
+    expect(result).toEqual({ ok: false, outcome: "refused", status: expect.any(Number) });
+    if (result.ok) throw new Error("unreachable");
+    expect(result.status).toBeGreaterThanOrEqual(400);
+    expect(result.status).toBeLessThan(500);
+    expect(JSON.stringify(result)).not.toContain(password);
+    expect(logged.filter((line) => line.includes(password))).toEqual([]);
+  });
+
+  it("the trace search finds a value that is there (positive control of tablesHolding)", async () => {
+    const person = await numberPerson();
+    const marker = `Marca-${randomUUID()}`;
+    await db.query("BEGIN");
+    try {
+      await db.query("UPDATE public.users SET first_name = $2 WHERE id = $1", [person.userId, marker]);
+      expect(await tablesHolding(marker)).toContain("public.users");
+    } finally {
+      await db.query("ROLLBACK");
+    }
+    expect(await tablesHolding(marker)).toEqual([]);
   });
 });

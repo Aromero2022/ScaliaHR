@@ -9,8 +9,9 @@
 --
 --   1. temporary_password_prepare (prisma_app): the checks, under the
 --      tenant's RBP lock (6301, shared) and the person's row locked; then a
---      pending mark (when, by whom) on account_security_states. Committed
---      before the call.
+--      pending mark (when, by whom) on account_security_states, refused
+--      while another attempt's mark is under two minutes old
+--      (reset.in_progress). Committed before the call.
 --   2. Auth's admin PUT sets the password. Auth's own update fires
 --      record_password_change (20261223000200), which stamps
 --      password_changed_at, and ends the person's sessions (measured on the
@@ -19,21 +20,29 @@
 --   3. temporary_password_set (prisma_app): the checks again under the same
 --      locks, then the proof that Auth changed the password after the mark
 --      (password_changed_at > the mark, by the same actor, within two
---      minutes), then the audit entry USER_PASSWORD_RESET and the required
+--      minutes; any change of the password in that window counts, the
+--      person's own included, which is accepted: it makes no access), then
+--      the audit entry USER_PASSWORD_RESET and the required
 --      change (reason 'reset', 24 h), the lock cleared, HR's link marks
 --      cleared (D68 7d, «How», step 3).
 --   temporary_password_abandon (prisma_app): when Auth refused, its answer
---      is unknown or step 3 failed, the attempt is still audited, with its
---      outcome, and the mark cleared. Never a password in any of them.
+--      is unknown or step 3 failed, the outcome is audited and the mark
+--      cleared, while this actor's mark is under two minutes old; otherwise
+--      it writes nothing and answers false (the web reports it). Never a
+--      password in any of them.
 --
 -- One transaction would deadlock: Auth's UPDATE waits on the person's rows
 -- that the transaction holds while it waits on Auth (architect review,
--- 2026-12-15). Two transactions also let step 3 be retried and let an
--- unknown answer be proved afterwards.
+-- 2026-12-15). Two transactions also let an unknown answer be proved
+-- afterwards. Every function here takes the failures' rows before the state
+-- row, as record_login_failure and unlock_account do, and locks the person's
+-- users row FOR NO KEY UPDATE, so a failed sign-in meanwhile waits and never
+-- deadlocks (database review, 2026-12-15).
 --
 -- The first change after the reset: account_password_change_recorded
 -- (20261224000100) is redefined to write PASSWORD_CHANGED_AFTER_RESET,
--- linked to the reset's entry, and to name the Owners to notify (step 7).
+-- linked to the reset's entry, and to name the Owners to notify (D68 7d,
+-- «How»: the first change after it is recorded and the Owners notified).
 -- account_temporary_password_notice tells the person, on the change screen,
 -- that HR set it and when it expires.
 --
@@ -51,7 +60,7 @@
 -- A refusal is P0001 with a message the Server Action translates:
 -- reset.self, reset.outside_population, reset.person_inactive,
 -- reset.no_account, reset.owner_only, reset.sensitive_key, reset.real_email,
--- reset.number_sign_in_off, reset.not_set. The missing key, AAL1, another
+-- reset.number_sign_in_off, reset.in_progress, reset.not_set. The missing key, AAL1, another
 -- tenant's person or an unknown id are 42501, one message for all.
 
 -- ─── 1. The pending mark and the reset's entry ───────────────────────────────
@@ -117,7 +126,8 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
-  -- A lock held too long fails the request (55P03) instead of holding it.
+  -- A lock held too long fails the request (55P03) instead of holding it. It holds for the rest of the
+  -- caller's transaction, its writes and its audit entry included: none of them waits on a lock for long.
   PERFORM pg_catalog.set_config('lock_timeout', '5s', true);
   PERFORM pg_catalog.pg_advisory_xact_lock_shared(6301, pg_catalog.hashtext(v_tenant_id::text));
   SELECT u.auth_uid,
@@ -127,7 +137,9 @@ BEGIN
   INTO v_auth_uid, v_active
   FROM public.users u
   WHERE u.tenant_id = v_tenant_id AND u.id = p_user_id
-  FOR UPDATE;
+  -- NO KEY UPDATE: it serializes two checks of one person, and leaves the KEY SHARE that a foreign key's
+  -- check takes (a failed sign-in's row in account_login_failures) free, so neither waits on the other.
+  FOR NO KEY UPDATE;
 
   IF p_user_id = v_actor_id THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'reset.self';
@@ -267,6 +279,9 @@ DECLARE
   v_auth_uid uuid := public.temporary_password_check(p_user_id);
 BEGIN
   -- clock_timestamp(): Auth's transaction, and its password_changed_at, begin after this one commits.
+  -- A mark under two minutes old (step 3's window) is another attempt in progress, this actor's own in
+  -- another tab included: it is refused (reset.in_progress), never overwritten, so each attempt keeps its
+  -- own proof and its own audit entry. The check above holds the person's row, so two prepares queue.
   INSERT INTO public.account_security_states AS s
     (user_id, tenant_id, temporary_password_pending_at, temporary_password_pending_by, updated_at)
   VALUES (p_user_id, public.requesting_tenant_id(), pg_catalog.clock_timestamp(), public.current_app_user_id(),
@@ -274,7 +289,12 @@ BEGIN
   ON CONFLICT (user_id) DO UPDATE
     SET temporary_password_pending_at = EXCLUDED.temporary_password_pending_at,
         temporary_password_pending_by = EXCLUDED.temporary_password_pending_by,
-        updated_at = EXCLUDED.updated_at;
+        updated_at = EXCLUDED.updated_at
+    WHERE s.temporary_password_pending_at IS NULL
+       OR s.temporary_password_pending_at < pg_catalog.now() - interval '2 minutes';
+  IF NOT FOUND THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'reset.in_progress';
+  END IF;
   RETURN v_auth_uid;
 END;
 $$;
@@ -311,6 +331,23 @@ BEGIN
   v_tenant_id := public.requesting_tenant_id();
   v_actor_id := public.current_app_user_id();
 
+  -- The person's addresses, locked (in ip_hash order) before the state row: the order of
+  -- record_login_failure and unlock_account (account_login_failures, then account_security_states), so a
+  -- failed sign-in during this step waits instead of deadlocking. Counted under that lock, so what the
+  -- audit calls unlocked is what the UPDATE below clears. A refusal below rolls this back.
+  SELECT (count(*) FILTER (WHERE l.locked_until > pg_catalog.now()))::integer INTO v_addresses
+  FROM (
+    SELECT f.locked_until
+    FROM public.account_login_failures f
+    WHERE f.tenant_id = v_tenant_id AND f.user_id = p_user_id
+    ORDER BY f.ip_hash
+    FOR UPDATE
+  ) l;
+  UPDATE public.account_login_failures
+     SET failures = 0, window_started_at = NULL, lock_step = 0, locked_until = NULL
+   WHERE tenant_id = v_tenant_id AND user_id = p_user_id
+     AND (failures <> 0 OR lock_step <> 0 OR locked_until IS NOT NULL);
+
   SELECT s.* INTO v_state
   FROM public.account_security_states s
   WHERE s.tenant_id = v_tenant_id AND s.user_id = p_user_id
@@ -327,13 +364,6 @@ BEGIN
 
   -- What was locked (as unlock_account reads it): the temporary password must open the account.
   v_account := v_state.locked_until > pg_catalog.now() AND NOT public.login_lockout_is_owner(v_tenant_id, p_user_id);
-  SELECT count(*)::integer INTO v_addresses
-  FROM public.account_login_failures f
-  WHERE f.tenant_id = v_tenant_id AND f.user_id = p_user_id AND f.locked_until > pg_catalog.now();
-  UPDATE public.account_login_failures
-     SET failures = 0, window_started_at = NULL, lock_step = 0, locked_until = NULL
-   WHERE tenant_id = v_tenant_id AND user_id = p_user_id
-     AND (failures <> 0 OR lock_step <> 0 OR locked_until IS NOT NULL);
 
   -- The tenant and the actor come from the session's claims (write_audit_log). No password, ever.
   v_audit := public.write_audit_log(NULL, NULL, 'USER_PASSWORD_RESET', 'user', p_user_id::text,

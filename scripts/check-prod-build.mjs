@@ -132,7 +132,9 @@ export function serviceRoleInClientBuild(nextDir) {
     if ([...text.matchAll(JWT)].some((match) => isServiceRoleJwt(match[1]))) found.push(`${where}: a service_role JWT`);
   };
   const staticDir = path.join(nextDir, "static");
+  // Every next build has a client bundle: without one this check would pass on nothing read, so it fails instead.
   if (existsSync(staticDir)) walkFiles(staticDir, scan);
+  else found.push("static: missing, so the client bundle could not be read");
   for (const sub of ["server/app", "server/pages"]) {
     const dir = path.join(nextDir, sub);
     if (existsSync(dir)) walkFiles(dir, (file) => PRERENDERED.test(file) && scan(file));

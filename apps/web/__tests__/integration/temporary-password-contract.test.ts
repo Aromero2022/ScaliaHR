@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
@@ -48,6 +48,10 @@ let viewer: TestUser;
 let hrB: TestUser;
 /** A person of a with no email of their own (the address is made reserved in each transaction). */
 let person: TestUser;
+/** A tenant of its own for the test with two connections, whose steps commit: the key's holder and the person. */
+let c: TestTenant;
+let actorC: TestUser;
+let targetC: TestUser;
 
 type Claims = Record<string, unknown> | null;
 type Result<T> = { rows: T[]; error: string | null; message: string | null };
@@ -136,6 +140,9 @@ beforeAll(async () => {
   viewer = await withKey(a, [["admin.reset_user_access", "view"]], "all");
   hrB = await withKey(b, [["admin.reset_user_access", "edit"]], "all");
   person = await world.addMember(a.id, "employee");
+  c = await world.createTenant();
+  actorC = await withKey(c, [["admin.reset_user_access", "edit"]], "all");
+  targetC = await world.addMember(c.id, "employee");
   // teamHr manages person.
   await db.query(
     `INSERT INTO public.ec_job_information (tenant_id, user_id, start_date, job_title, manager_id) VALUES ($1, $2, DATE '2026-01-01', 'Técnico', $3)`,
@@ -176,6 +183,8 @@ describe("temporary_password_prepare(): who may, over whom (42501 alike)", () =>
       expect(refusal(await prepare(t, { sub: hr.authId, role: "authenticated", aal: "aal2" }, person.userId))).toBe("42501");
       expect(refusal(await prepare(t, null, person.userId))).toBe("42501");
       expect(refusal(await prepare(t, claimsOf(b, hrB), person.userId))).toBe("42501");
+      // Claims that name another tenant for hr (forged or stale): hr is no member of b, so it reads as no key.
+      expect(refusal(await prepare(t, claimsOf(b, hr), person.userId))).toBe("42501");
       expect(refusal(await prepare(t, claimsOf(a, hr), randomUUID()))).toBe("42501");
       await t.raw("UPDATE public.tenants SET suspended_at = now() WHERE id = $1", [a.id]);
       expect(refusal(await prepare(t, claimsOf(a, hr), person.userId))).toBe("42501");
@@ -241,6 +250,11 @@ describe("temporary_password_prepare(): who may, over whom (42501 alike)", () =>
       await t.raw("INSERT INTO public.group_members (tenant_id, group_id, user_id) VALUES ($1, $2, $3)", [a.id, ownerGroup, a.admin.userId]);
       expect(refusal(await prepare(t, claimsOf(a, a.admin), teamHr.userId))).toBeNull();
     });
+    await tx(async (t) => {
+      // The tenant's Owner as the person: an administrator too, so HR is refused alike.
+      await numberOnly(t, a, a.admin);
+      expect(refusal(await prepare(t, claimsOf(a, hr), a.admin.userId))).toBe("reset.owner_only");
+    });
   });
 
   it("refuses a person with a sensitive key the actor lacks for that population, save the five exempt keys", async () => {
@@ -248,6 +262,8 @@ describe("temporary_password_prepare(): who may, over whom (42501 alike)", () =>
       await numberOnly(t, a, a.manager);
       // The manager's role: ec.view_compensation (view, direct reports) is sensitive and not exempt; hr holds it over everyone.
       expect(refusal(await prepare(t, claimsOf(a, hr), a.manager.userId))).toBeNull();
+      // That attempt ends here, so the next ones are not refused as one in progress (reset.in_progress).
+      expect((await abandon(t, claimsOf(a, hr), a.manager.userId, "refused")).rows).toEqual([{ abandoned: true }]);
       const [{ role_id }] = await t.raw<{ role_id: string }>(
         `SELECT rg.role_id::text FROM public.group_members gm JOIN public.role_grants rg ON rg.granted_group_id = gm.group_id
           JOIN public.role_permissions rp ON rp.role_id = rg.role_id AND rp.permission_key = 'admin.reset_user_access'
@@ -262,6 +278,45 @@ describe("temporary_password_prepare(): who may, over whom (42501 alike)", () =>
         [a.managerRoleId],
       );
       expect(refusal(await prepare(t, claimsOf(a, hr), a.manager.userId))).toBeNull();
+    });
+  });
+
+  it("exempts exactly the five keys of the user's decision of 2026-12-15", async () => {
+    await tx(async (t) => {
+      const [{ keys }] = await t.raw<{ keys: string[] }>(
+        "SELECT ARRAY(SELECT k FROM unnest(public.temporary_password_exempt_keys()) k ORDER BY k) AS keys",
+      );
+      expect(keys).toEqual([
+        "ec.view_team_profiles",
+        "pmgm.manage_team_goals",
+        "pmgm.view_team_feedback",
+        "sdm.nominate_successors",
+        "tih.manager_assessment",
+      ]);
+    });
+  });
+
+  it("refuses a second attempt while one is in progress, this actor's own included (reset.in_progress), and never overwrites its mark", async () => {
+    await tx(async (t) => {
+      await numberOnly(t, a, person);
+      const markBy = async () =>
+        (await t.raw<{ by: string | null }>("SELECT temporary_password_pending_by::text AS by FROM public.account_security_states WHERE user_id = $1", [person.userId]))[0]?.by;
+      expect(refusal(await prepare(t, claimsOf(a, hr), person.userId))).toBeNull();
+      expect(refusal(await prepare(t, claimsOf(a, hr), person.userId))).toBe("reset.in_progress");
+      expect(refusal(await prepare(t, claimsOf(a, teamHr), person.userId))).toBe("reset.in_progress");
+      expect(await markBy()).toBe(hr.userId);
+      // Once the attempt ends, abandoned or recorded, the next one may start.
+      expect((await abandon(t, claimsOf(a, hr), person.userId, "refused")).rows).toEqual([{ abandoned: true }]);
+      expect(refusal(await prepare(t, claimsOf(a, teamHr), person.userId))).toBeNull();
+      await authChanged(t, person);
+      expect((await set(t, claimsOf(a, teamHr), person.userId)).error).toBeNull();
+      expect(refusal(await prepare(t, claimsOf(a, hr), person.userId))).toBeNull();
+      // A mark over two minutes old is no attempt in progress (step 3 refuses it): the next one takes its place.
+      await t.raw("UPDATE public.account_security_states SET temporary_password_pending_at = now() - interval '3 minutes' WHERE user_id = $1", [
+        person.userId,
+      ]);
+      expect(refusal(await prepare(t, claimsOf(a, teamHr), person.userId))).toBeNull();
+      expect(await markBy()).toBe(teamHr.userId);
     });
   });
 
@@ -466,6 +521,73 @@ describe("after the temporary password: the person's own change and the change s
       expect(r.rows).toEqual([{ recorded: true, reset_entry: null, person_name: null, employee_id: null, owner_emails: null }]);
       expect(await t.raw("SELECT 1 FROM public.audit_logs WHERE action = 'PASSWORD_CHANGED_AFTER_RESET' AND entity_id = $1", [person.userId])).toEqual([]);
     });
+  });
+});
+
+describe("temporary_password_set() and a failed sign-in at the same moment (D68, PR 6e-1)", () => {
+  /**
+   * record_login_failure() takes the address's row of account_login_failures, then the person's
+   * account_security_states. temporary_password_set() takes them in the same order, so a sign-in that
+   * failed during HR's step waits for it, or it for the sign-in, and neither deadlocks. The sign-in is
+   * played by hand on a second connection: it holds the address's row, step 3 starts and waits on it, and
+   * then the sign-in asks for the state row with NOWAIT, which the old order (state row first) refused.
+   */
+  it("takes account_login_failures before account_security_states, as a failed sign-in does", async () => {
+    const [actor, target] = [actorC, targetC];
+    await db.query("UPDATE auth.users SET email = $2 WHERE id = $1", [target.authId, `${randomUUID()}@accounts.invalid`]);
+    await db.query("UPDATE public.tenant_login_policies SET login_identifier = 'employee_id' WHERE tenant_id = $1", [c.id]);
+    const ipHash = randomBytes(32).toString("base64url");
+    await db.query(
+      "INSERT INTO public.account_login_failures (user_id, tenant_id, ip_hash, failures, window_started_at) VALUES ($1, $2, $3, 2, now())",
+      [target.userId, c.id, ipHash],
+    );
+    const claims = JSON.stringify(claimsOf(c, actor));
+    // Steps 1 and 2, committed as the web commits them.
+    await db.query("BEGIN");
+    await db.query("SELECT set_config('request.jwt.claims', $1, true)", [claims]);
+    await db.query("SELECT public.temporary_password_prepare($1)", [target.userId]);
+    await db.query("COMMIT");
+    await db.query("UPDATE public.account_security_states SET password_changed_at = clock_timestamp() WHERE user_id = $1", [target.userId]);
+    const [{ pid }] = (await db.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows;
+
+    const signIn = new pg.Client({ connectionString: env.dbUrl });
+    await signIn.connect();
+    try {
+      await signIn.query("BEGIN");
+      await signIn.query("SELECT 1 FROM public.account_login_failures WHERE user_id = $1 AND ip_hash = $2 FOR UPDATE", [target.userId, ipHash]);
+      await db.query("BEGIN");
+      await db.query("SELECT set_config('request.jwt.claims', $1, true)", [claims]);
+      const step3 = db
+        .query("SELECT unlocked FROM public.temporary_password_set($1, $2::inet, $3)", [target.userId, "203.0.113.81", "vitest-lock-order"])
+        .then(
+          (r) => ({ rows: r.rows, error: null as string | null }),
+          (e: { code?: string }) => ({ rows: [], error: e.code ?? "unknown" }),
+        );
+      // Step 3 waits on the address's row.
+      const deadline = Date.now() + 4_000;
+      for (;;) {
+        const { rows } = await signIn.query<{ n: number }>("SELECT count(*)::int AS n FROM pg_locks WHERE pid = $1 AND NOT granted", [pid]);
+        if (rows[0]!.n > 0) break;
+        if (Date.now() > deadline) throw new Error("step 3 never waited on the failed sign-in's row");
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      // The sign-in goes on to the state row: free, because step 3 has not taken it yet.
+      const state = await signIn.query("SELECT 1 FROM public.account_security_states WHERE user_id = $1 FOR UPDATE NOWAIT", [target.userId]);
+      expect(state.rowCount).toBe(1);
+      await signIn.query("COMMIT");
+      const result = await step3;
+      // Recorded (the address was not locked, so nothing was unlocked), and the address's count cleared.
+      expect(result).toEqual({ rows: [{ unlocked: false }], error: null });
+      const { rows: failures } = await db.query("SELECT failures FROM public.account_login_failures WHERE user_id = $1 AND ip_hash = $2", [
+        target.userId,
+        ipHash,
+      ]);
+      expect(failures).toEqual([{ failures: 0 }]);
+    } finally {
+      await signIn.query("ROLLBACK").catch(() => undefined);
+      await signIn.end();
+      await db.query("ROLLBACK").catch(() => undefined);
+    }
   });
 });
 

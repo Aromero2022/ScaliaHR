@@ -18354,6 +18354,81 @@ requires one. It throws if a change to the policy's rules made it fail.
 - **6e-2 and 6e-3** follow, each with its own PR, after the user's
   «aprobado» of this one.
 
+**Corrections after the stage 3 review (2026-12-15).** The text above
+stands; where it says less than what was built, this says what holds.
+
+- **No key on the server.** «the reset answers `auth_not_configured`»: that
+  is the log event. Auth is not called, the attempt is audited as
+  `refused`, no password changes, and HR reads the generic error with the
+  request id.
+- **`temporary_password_abandon()`** writes the outcome only while this
+  actor's own mark is under two minutes old; otherwise it writes nothing,
+  answers false, and the web reports `temporary_password.abandon_unrecorded`.
+  The record (`temporary_password_set`) is called once, never retried: a
+  first call that committed and lost its answer would make a retry fail
+  and tell HR that a reset in force was not recorded.
+- **One attempt at a time** (`reset.in_progress`). While a mark under two
+  minutes old exists, another prepare for the same person, by anyone,
+  this actor's own other tab included, is refused and never overwrites
+  it, so each attempt keeps its own proof and its own audit entry. HR
+  reads «Hay otra contraseña temporal en curso para esta persona…».
+- **Lock order.** `temporary_password_set()` takes the person's rows of
+  `account_login_failures` before `account_security_states`, the order of
+  `record_login_failure()` and `unlock_account()`, so a failed sign-in
+  during HR's step waits instead of deadlocking. It locks the person's
+  address rows in `ip_hash` order and counts the locked ones under that
+  lock, so the audit's `unlocked` is what it cleared. The check locks the
+  person's `users` row `FOR NO KEY UPDATE`, which leaves the `KEY SHARE`
+  of a foreign key's check free. A test with two connections holds the
+  address's row, starts the record, and then takes the state row with
+  `NOWAIT`; with the earlier order (state row first) it fails.
+- **The dialog that shows the password** closes only with «Listo»: no X,
+  Esc does nothing, and if the browser closes it anyway (a second Esc the
+  page cannot hold back) it opens again (`Dialog`'s `dismissible={false}`).
+  The password is shown in groups of four, and is the description of the
+  focused group, so a screen reader reads it on opening. A network failure
+  of the action reads as the unknown outcome («no sabemos si…»), never as
+  a refusal; only a refused input marks the search field invalid.
+- **The Owners' notice** never throws after a commit: any failure,
+  `requestContext()` included, is reported and answers false, so the
+  reset or the person's change stands as recorded.
+- **The build check** fails when the build has no `.next/static`, instead
+  of passing on nothing read; its test also holds a `service_role` JWT in
+  `static/chunks`. The importer test resolves relative paths too
+  (`../auth/auth-admin`), with a positive control.
+- **Tests added:** `reset.in_progress` in the contract and through the
+  action; the tenant's Owner as the person (`reset.owner_only`); the five
+  exempt keys pinned; claims that name another tenant (42501); the lock
+  order; each failure path asserts the password is in no report (its error
+  and fields included), log line, audit entry or table; a positive control
+  of the table search; the temporary session's token reads no `users` row
+  through the Data API, and the person's own token after the change does.
+
+**More observations** (not built here, with their phase):
+
+- **A «Copiar» button** for the password needs an amendment of decision 15
+  (shown once, never stored): the clipboard outlives the dialog. Next PR
+  of 6e, if the user wants it.
+- **A throttle per person** (many resets of one account by one HR): the
+  write limiter is per tenant and `reset.in_progress` keeps attempts
+  apart; Phase 23 (abuse limits).
+- **`rbp_holds_admin_permission()`** does not read the role's or the
+  grant's `deleted_at` in every join; the RBP phase reviews it.
+- **`account_password_reset_completed()`** (6d-2) leaves
+  `temporary_password_audit_id` as it was; 6e-2 clears it when its link
+  is used.
+- **The real AAL2 path** of the action (a token at AAL1 that steps up) is
+  proven by the e2e, not by the integration tests, which set the claims.
+- **`lock_notified_at`** and 6d-2's `recovery_*` are not cleared by the
+  temporary password, as `unlock_account()` does not clear them; a
+  reserved address never gets 6d-2's link.
+- **Two address rows of one person** can still cross between a failed
+  sign-in (which first deletes the person's idle rows, then writes its
+  own) and `unlock_account()`, `account_password_reset_completed()` or
+  this record; Postgres aborts one with 40P01. It needs an idle row with a
+  lock step and another address at once. Taking the rows in `ip_hash`
+  order in `record_login_failure()` too closes it; PR 12.
+
 ## D69 — Every Post-MFA Destination (`next`) Is a Canonical Path of the Same Origin, Checked in One Function
 
 **Status:** accepted (2026-12-14). A Phase 11 security PR of its own,
