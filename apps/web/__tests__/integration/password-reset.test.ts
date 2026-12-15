@@ -269,6 +269,8 @@ afterAll(async () => {
     setErrorReporter(jsonLogReporter);
     vi.restoreAllMocks();
     await refill();
+    // The requests this file queued would wait for the worker suite's first worker, which runs next in CI.
+    await db.query("DELETE FROM pgboss.job WHERE name = 'email.send' AND data->>'tenantId' = ANY($1::text[])", [[a.id, b.id]]);
     await world.cleanup();
   } finally {
     await prisma.$disconnect();

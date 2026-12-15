@@ -1,0 +1,300 @@
+// D68 (Phase 11 PR 6d-2, decision 16 as amended; D20): «Olvidé mi contraseña»
+// end to end, against the local stack: the web's producer queues a
+// password_reset_request that names the account only, the worker asks Auth
+// for the link through its public /recover (the Send Email Hook accepts under
+// the worker's marker and sends nothing), reads the token once and sends the
+// tenant-branded email through the SMTP adapter to Mailpit. What this file
+// proves beyond the unit tests and the web's integration file: the email goes
+// to the account's own address with the tenant's brand and a link that Auth
+// accepts once; no live link stays in pg-boss (every table of its schema) or in
+// the worker's log lines; a stale request, a repeat within 60 s and an account
+// whose tenant turned self-service off send nothing.
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import type { PgBoss } from "pg-boss";
+import { createEmailQueue } from "../../../web/src/lib/email/index.js";
+import { QUEUES } from "../../src/queues.js";
+import { startWorker } from "../../src/worker.js";
+
+function localUrl(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is missing: source scripts/supabase-test-env.sh first.`);
+  if (!["127.0.0.1", "localhost"].includes(new URL(value).hostname)) {
+    throw new Error(`${name} must point to the local Supabase stack`);
+  }
+  return value;
+}
+
+function required(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is missing: source scripts/supabase-test-env.sh first.`);
+  return value;
+}
+
+const workerUrl = localUrl("WORKER_TEST_DB_URL");
+const enqueuerUrl = localUrl("EMAIL_ENQUEUER_TEST_DB_URL");
+const adminUrl = localUrl("SUPABASE_TEST_DB_URL");
+const mailpitUrl = localUrl("MAILPIT_URL");
+const supabaseUrl = localUrl("SUPABASE_URL");
+const anonKey = required("SUPABASE_ANON_KEY");
+// Test setup only, as the web's TestWorld does: the Auth admin API makes and removes the accounts. The worker
+// itself gets the anon key and nothing else.
+const serviceKey = required("SUPABASE_SERVICE_ROLE_KEY");
+const smtpPort = Number(process.env.MAILPIT_SMTP_PORT);
+if (!Number.isInteger(smtpPort)) throw new Error("MAILPIT_SMTP_PORT is missing: source scripts/supabase-test-env.sh first.");
+
+const APP = "http://localhost:3000";
+const FROM = "no-reply@scaliahr.localhost";
+const LINK = /http:\/\/(it-[0-9a-f]{8})\.localhost:3000\/auth\/confirm#([0-9a-f]{56})/;
+
+const admin = new pg.Client({ connectionString: adminUrl });
+const queue = createEmailQueue(enqueuerUrl);
+const tenants = { open: randomUUID(), closed: randomUUID() };
+const slug = (id: string) => `it-${id.slice(0, 8)}`;
+const authIds: string[] = [];
+const mailpitIds: string[] = [];
+/** Every line the worker logged while this file ran (log() writes JSON lines to console.log and console.error, D27). */
+const logged: string[] = [];
+let worker: PgBoss;
+
+interface Account {
+  authId: string;
+  userId: string;
+  email: string;
+}
+
+interface MailpitMessage {
+  ID: string;
+  Subject: string;
+  From: { Address: string };
+  To: { Address: string }[];
+  HTML: string;
+  Text: string;
+}
+
+function authAdmin(path: string, init: RequestInit = {}): Promise<Response> {
+  return fetch(`${supabaseUrl}/auth/v1/admin/${path}`, {
+    ...init,
+    headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}`, "content-type": "application/json" },
+  });
+}
+
+/** An active employee of `tenantId`, with an Auth account of their own. */
+async function account(tenantId: string): Promise<Account> {
+  const email = `it-${randomUUID()}@example.test`;
+  const res = await authAdmin("users", {
+    method: "POST",
+    body: JSON.stringify({ email, password: `It-${randomUUID()}`, email_confirm: true }),
+  });
+  if (!res.ok) throw new Error(`creating the Auth user failed: ${res.status}`);
+  const authId = ((await res.json()) as { id: string }).id;
+  authIds.push(authId);
+  const userId = randomUUID();
+  await admin.query(
+    `INSERT INTO public.users (id, tenant_id, auth_uid, email, first_name, last_name, status)
+     VALUES ($1, $2, $3, $4, 'Reset', 'Integration', 'ACTIVE')`,
+    [userId, tenantId, authId, email],
+  );
+  await admin.query(
+    "INSERT INTO public.user_tenant_memberships (user_id, tenant_id, app_role, is_active) VALUES ($1, $2, 'employee', true)",
+    [authId, tenantId],
+  );
+  return { authId, userId, email };
+}
+
+/** Queues a request through the web's producer, as requestPasswordReset does, and waits for the worker. */
+async function request(who: Account, tenantId: string, requestedAt = new Date()): Promise<{ id: string; requestId: string }> {
+  const requestId = `req-${randomUUID()}`;
+  const id = await queue.enqueue({
+    template: "password_reset_request",
+    tenantId,
+    userId: who.userId,
+    requestId,
+    requestedAt: requestedAt.toISOString(),
+  });
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    const job = await worker.getJobById(QUEUES.email, id);
+    if (job && ["completed", "failed"].includes(job.state)) {
+      expect(job.state).toBe("completed");
+      return { id, requestId };
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error(`email job ${id} did not finish`);
+}
+
+async function mailTo(address: string): Promise<MailpitMessage[]> {
+  const res = await fetch(`${mailpitUrl}/api/v1/search?query=${encodeURIComponent(`to:"${address}"`)}`);
+  if (!res.ok) throw new Error(`Mailpit search failed: ${res.status}`);
+  const found = ((await res.json()) as { messages: { ID: string }[] }).messages;
+  mailpitIds.push(...found.map((m) => m.ID));
+  return Promise.all(found.map(async (m) => (await (await fetch(`${mailpitUrl}/api/v1/message/${m.ID}`)).json()) as MailpitMessage));
+}
+
+async function recoveryOf(who: Account): Promise<{ recovery_token: string; recovery_sent_at: Date | null }> {
+  const { rows } = await admin.query("SELECT recovery_token, recovery_sent_at FROM auth.users WHERE id = $1", [who.authId]);
+  return rows[0];
+}
+
+/** Rows of every table in pg-boss's schema whose text holds `needle`, by table (a partitioned table with its partitions). */
+async function inPgBoss(needle: string): Promise<Record<string, number>> {
+  const { rows: tables } = await admin.query<{ name: string }>(
+    `SELECT c.relname::text AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'pgboss' AND c.relkind IN ('r', 'p') AND NOT c.relispartition`,
+  );
+  expect(tables.map((t) => t.name)).toContain("job");
+  const found: Record<string, number> = {};
+  for (const { name } of tables) {
+    const { rows } = await admin.query<{ n: number }>(`SELECT count(*)::int AS n FROM pgboss."${name}" x WHERE x::text LIKE '%' || $1 || '%'`, [needle]);
+    if (rows[0]!.n > 0) found[name] = rows[0]!.n;
+  }
+  return found;
+}
+
+function linesOf(event: string, requestId: string): Record<string, unknown>[] {
+  return logged
+    .filter((line) => line.startsWith("{"))
+    .map((line) => JSON.parse(line) as Record<string, unknown>)
+    .filter((line) => line.event === event && line.requestId === requestId);
+}
+
+/** Auth's public verify of a recovery token_hash, as the app's /auth/confirm calls it. */
+function verify(tokenHash: string): Promise<Response> {
+  return fetch(`${supabaseUrl}/auth/v1/verify`, {
+    method: "POST",
+    headers: { apikey: anonKey, "content-type": "application/json" },
+    body: JSON.stringify({ type: "recovery", token_hash: tokenHash }),
+  });
+}
+
+beforeAll(async () => {
+  await admin.connect();
+  await admin.query("INSERT INTO public.tenants (id, name, slug) VALUES ($1, 'Reset Abierto', $3), ($2, 'Reset Cerrado', $4)", [
+    tenants.open,
+    tenants.closed,
+    slug(tenants.open),
+    slug(tenants.closed),
+  ]);
+  await admin.query(
+    `INSERT INTO public.tenant_login_policies (tenant_id, self_service_reset_enabled) VALUES ($1, true), ($2, false)`,
+    [tenants.open, tenants.closed],
+  );
+  await admin.query(
+    `INSERT INTO public.system_configurations (tenant_id, key, value_json) VALUES
+       ($1, 'company.branding', '{"logoUrl":"https://cdn.example.test/reset-logo.png","primaryColor":"#7C3AED"}'),
+       ($1, 'platform.locale', '"es"')`,
+    [tenants.open],
+  );
+  for (const method of ["log", "error"] as const) {
+    const original = console[method].bind(console);
+    vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+      logged.push(args.map(String).join(" "));
+      original(...args);
+    });
+  }
+  worker = await startWorker({
+    databaseUrl: workerUrl,
+    email: { smtp: { host: "127.0.0.1", port: smtpPort }, from: FROM, appBaseUrl: APP, linkSecret: "test-link-secret-0000000000000000000000000000000" },
+    backupDir: "/nonexistent",
+    auth: { url: supabaseUrl, anonKey },
+  });
+});
+
+afterAll(async () => {
+  try {
+    vi.restoreAllMocks();
+    await queue.stop();
+    await worker?.stop({ graceful: true, timeout: 5_000 });
+    if (mailpitIds.length > 0) {
+      await fetch(`${mailpitUrl}/api/v1/messages`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ IDs: mailpitIds }),
+      });
+    }
+    const ids = Object.values(tenants);
+    await admin.query("DELETE FROM pgboss.job WHERE name = 'email.send' AND data->>'tenantId' = ANY($1::text[])", [ids]);
+    const { rows } = await admin.query<{ name: string }>(
+      `SELECT c.relname::text AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         JOIN pg_attribute a ON a.attrelid = c.oid
+        WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND NOT c.relispartition AND a.attname = 'tenant_id' AND NOT a.attisdropped`,
+    );
+    await admin.query("BEGIN");
+    await admin.query("SET LOCAL session_replication_role = replica");
+    for (const { name } of rows) await admin.query(`DELETE FROM public."${name}" WHERE tenant_id = ANY($1::uuid[])`, [ids]);
+    await admin.query("DELETE FROM public.tenants WHERE id = ANY($1::uuid[])", [ids]);
+    await admin.query("COMMIT");
+    for (const id of authIds) await authAdmin(`users/${id}`, { method: "DELETE" });
+  } finally {
+    await admin.end();
+  }
+});
+
+beforeEach(() => {
+  logged.length = 0;
+});
+
+describe("«Olvidé mi contraseña» through the worker (D68, PR 6d-2)", () => {
+  it("sends the tenant-branded link to the account's own address; Auth accepts it once", async () => {
+    const ana = await account(tenants.open);
+    const { id, requestId } = await request(ana, tenants.open);
+
+    const messages = await mailTo(ana.email);
+    expect(messages).toHaveLength(1);
+    const [m] = messages;
+    expect(m!.To.map((r) => r.Address)).toEqual([ana.email]);
+    expect(m!.From.Address).toBe(FROM);
+    expect(m!.Subject).toBe("Restablece tu contraseña de Reset Abierto");
+    expect(m!.HTML).toContain('src="https://cdn.example.test/reset-logo.png"');
+    expect(m!.HTML).toContain("#7C3AED");
+    expect(m!.Text).toContain("El enlace vence en 15 minutos.");
+    const link = LINK.exec(m!.HTML);
+    expect(link?.[1]).toBe(slug(tenants.open));
+    const token = link![2]!;
+    expect(m!.Text).toContain(link![0]);
+    // The emailed token is the one Auth issued for this account, not one for what was typed.
+    expect((await recoveryOf(ana)).recovery_token).toBe(token);
+
+    // The job named the account only; its row and output hold neither the link nor the address.
+    const job = await worker.getJobById(QUEUES.email, id);
+    expect(Object.keys(job!.data as object).sort()).toEqual(["requestId", "requestedAt", "template", "tenantId", "userId"]);
+    expect(await inPgBoss(requestId)).toEqual({ job: 1 }); // the scan sees the job's row
+    expect(await inPgBoss(token)).toEqual({});
+    expect(await inPgBoss(ana.email)).toEqual({});
+    // The worker logged the outcome by request id, and no line holds the link or the address.
+    expect(linesOf("password_reset.sent", requestId)).toEqual([expect.objectContaining({ tenantId: tenants.open, attempts: 1 })]);
+    expect(logged.filter((line) => line.includes(token) || line.includes(ana.email))).toEqual([]);
+
+    // The link works once: Auth opens a session for it, then refuses it.
+    const first = await verify(token);
+    expect(first.status).toBe(200);
+    expect(((await first.json()) as { access_token?: string }).access_token).toBeTruthy();
+    expect((await verify(token)).status).toBe(403);
+  });
+
+  it("drops a request that waited more than 5 minutes: no link is made", async () => {
+    const ana = await account(tenants.open);
+    const { requestId } = await request(ana, tenants.open, new Date(Date.now() - 6 * 60_000));
+    expect(linesOf("password_reset.dropped", requestId)).toEqual([expect.objectContaining({ reason: "stale" })]);
+    expect((await recoveryOf(ana)).recovery_sent_at).toBeNull();
+    expect(await mailTo(ana.email)).toEqual([]);
+  });
+
+  it("sends one link for two requests within 60 s", async () => {
+    const ana = await account(tenants.open);
+    await request(ana, tenants.open);
+    const again = await request(ana, tenants.open);
+    expect(linesOf("password_reset.dropped", again.requestId)).toEqual([expect.objectContaining({ reason: "not_prepared" })]);
+    expect(await mailTo(ana.email)).toHaveLength(1);
+  });
+
+  it("sends nothing to an account whose tenant turned self-service off", async () => {
+    const leo = await account(tenants.closed);
+    const { requestId } = await request(leo, tenants.closed);
+    expect(linesOf("password_reset.dropped", requestId)).toEqual([expect.objectContaining({ reason: "not_prepared" })]);
+    expect((await recoveryOf(leo)).recovery_sent_at).toBeNull();
+    expect(await mailTo(leo.email)).toEqual([]);
+  });
+});
