@@ -1,6 +1,7 @@
 // The production build of apps/web must ship no debug or test route, no
 // browser source maps (D29, D32), no demo credentials in what the browser
-// downloads (D41) and no e2e tooling (D44). Run by CI right after `next build`:
+// downloads (D41), no e2e tooling (D44) and no service_role key or admin
+// client in what the browser downloads (D68, PR 6e-1). Run by CI right after `next build`:
 //   node scripts/check-prod-build.mjs [apps/web/.next]
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -97,6 +98,44 @@ export function testToolsInBuild(nextDir) {
       const text = readFileSync(file, "latin1");
       for (const marker of TEST_TOOL_MARKERS) if (text.includes(marker)) found.push(`${path.relative(nextDir, file)}: ${marker}`);
     });
+  }
+  return found;
+}
+
+// D68 (PR 6e-1): lib/auth/auth-admin.ts is the only module that reads the
+// service_role key, and it is server-only. Nothing the browser downloads (the
+// client bundle and the prerendered pages and their RSC payloads) may name the
+// key's variable, carry the admin client's mark (its X-Client-Info), a secret
+// key's value or a JWT of the service_role role. supabase-js itself carries the
+// bare prefix "sb_secret_" to recognise a key, so a value needs characters after it.
+export const SERVICE_ROLE_MARKERS = ["SUPABASE_SERVICE_ROLE_KEY", "scalia-auth-admin"];
+const SECRET_KEY_VALUE = /sb_secret_[A-Za-z0-9_-]{8,}/;
+const JWT = /eyJ[A-Za-z0-9_-]+\.(eyJ[A-Za-z0-9_-]+)\.[A-Za-z0-9_-]*/g;
+const PRERENDERED = /\.(html|rsc|body)$/;
+
+function isServiceRoleJwt(payload) {
+  try {
+    return JSON.parse(Buffer.from(payload, "base64url").toString("utf-8"))?.role === "service_role";
+  } catch {
+    return false;
+  }
+}
+
+/** Files the browser downloads that name the service_role key or carry one; never the value itself. */
+export function serviceRoleInClientBuild(nextDir) {
+  const found = [];
+  const scan = (file) => {
+    const text = readFileSync(file, "latin1");
+    const where = path.relative(nextDir, file);
+    for (const marker of SERVICE_ROLE_MARKERS) if (text.includes(marker)) found.push(`${where}: ${marker}`);
+    if (SECRET_KEY_VALUE.test(text)) found.push(`${where}: a secret key`);
+    if ([...text.matchAll(JWT)].some((match) => isServiceRoleJwt(match[1]))) found.push(`${where}: a service_role JWT`);
+  };
+  const staticDir = path.join(nextDir, "static");
+  if (existsSync(staticDir)) walkFiles(staticDir, scan);
+  for (const sub of ["server/app", "server/pages"]) {
+    const dir = path.join(nextDir, sub);
+    if (existsSync(dir)) walkFiles(dir, (file) => PRERENDERED.test(file) && scan(file));
   }
   return found;
 }
@@ -238,13 +277,15 @@ function main() {
   const maps = browserSourceMaps(nextDir);
   const demo = demoCredentialsInClientBundle(nextDir);
   const tools = testToolsInBuild(nextDir);
+  const serviceRole = serviceRoleInClientBuild(nextDir);
   for (const route of forbidden) console.error(`::error::debug or test route in the production build: ${route}`);
   for (const map of maps) console.error(`::error::browser source map in the production build: ${map}`);
   for (const hit of demo) console.error(`::error::demo credential in the client bundle: ${hit}`);
   for (const hit of tools) console.error(`::error::e2e tooling in the production build: ${hit}`);
-  if (forbidden.length > 0 || maps.length > 0 || demo.length > 0 || tools.length > 0) process.exit(1);
+  for (const hit of serviceRole) console.error(`::error::service_role key or admin client in what the browser downloads: ${hit}`);
+  if (forbidden.length > 0 || maps.length > 0 || demo.length > 0 || tools.length > 0 || serviceRole.length > 0) process.exit(1);
   console.log(
-    `Production build: ${routes.length} routes, none for debug or tests; no browser source maps; no demo credentials in the client bundle; no axe or Playwright in the bundle or the standalone server.`,
+    `Production build: ${routes.length} routes, none for debug or tests; no browser source maps; no demo credentials in the client bundle; no axe or Playwright in the bundle or the standalone server; no service_role key or admin client in what the browser downloads.`,
   );
   // D51: the initial JS is reported, never failing.
   const current = initialJs(nextDir);

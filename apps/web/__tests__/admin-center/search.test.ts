@@ -16,7 +16,9 @@ describe("matchTools (D62)", () => {
     expect(ids("LIMITES")).toEqual(["rate-limits"]);
     // D68 (PR 6b-3): «Configuración del sistema» is retired; nothing answers to its name.
     expect(ids("configuracion del sistema")).toEqual([]);
-    expect(ids("CONTRASEÑA E INICIO")).toEqual(["login-policy"]);
+    // D68 (PR 6e-1): «Cuentas de usuario» also holds the temporary password, and names the sign-in.
+    expect(ids("CONTRASEÑA E INICIO")).toEqual(["login-policy", "user-accounts"]);
+    expect(ids("CONTRASEÑA TEMPORAL")).toEqual(["user-accounts"]);
     expect(ids("auditoría")).toContain("audit-log");
   });
 

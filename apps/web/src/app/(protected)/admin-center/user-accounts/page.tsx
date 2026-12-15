@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { ToolPageHeader } from "@/components/admin-center/tool-page-header";
+import { TemporaryPasswordForm } from "@/components/temporary-password-form";
 import { LoadError, PageLoadError } from "@/components/ui/load-error";
 import { UserAccountsList, type LockedAccountView } from "@/components/user-accounts-list";
 import { getCurrentUser } from "@/lib/auth/current-user";
@@ -19,6 +20,9 @@ import { getTenantTimeZone } from "@/lib/tenant/get-tenant-time-zone";
 // unlocks them. The list is read as prisma_app with the session's claims
 // (locked_accounts() asks the key and AAL2 again), with a read token
 // (limitRead, D28). Times are shown in the tenant's time zone.
+// D68 (PR 6e-1): admin.reset_user_access opens the page too, for its own
+// section «Contraseña temporal» (edit creates one); each section shows only
+// with its own key, and neither key gives a 404.
 const tool = messages.adminCenter.tools["user-accounts"];
 const t = messages.userAccounts;
 
@@ -42,32 +46,39 @@ export default async function UserAccountsPage() {
   if (!claims.tenantId) redirect("/login");
   const user = await getCurrentUser();
   if (!user) redirect("/login");
-  const [view, edit] = await Promise.all([
+  const [view, edit, resetView, resetEdit] = await Promise.all([
     can(user.id, "admin.manage_user_accounts", "view"),
     can(user.id, "admin.manage_user_accounts", "edit"),
+    can(user.id, "admin.reset_user_access", "view"),
+    can(user.id, "admin.reset_user_access", "edit"),
   ]);
-  if (!view.allowed && !edit.allowed) notFound();
+  const locks = view.allowed || edit.allowed;
+  const reset = resetView.allowed || resetEdit.allowed;
+  if (!locks && !reset) notFound();
   const limited = await limitRead();
   if (limited) return <PageLoadError title={tool.name} message={limited} />;
 
   const [read, { timeZone }] = await Promise.all([
-    claims.aal === "aal2"
-      ? loadLockedAccounts({ userId: claims.userId, tenantId: claims.tenantId, aal: "aal2" })
-      : Promise.resolve({ accounts: null, error: t.errors.needsMfa }),
+    !locks
+      ? Promise.resolve(null)
+      : claims.aal === "aal2"
+        ? loadLockedAccounts({ userId: claims.userId, tenantId: claims.tenantId, aal: "aal2" })
+        : Promise.resolve({ accounts: null, error: t.errors.needsMfa }),
     getTenantTimeZone(claims.tenantId),
   ]);
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <ToolPageHeader tool={tool} />
-      {!edit.allowed && <p className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{t.viewOnly}</p>}
-      {read.error !== null ? (
+      {locks && !edit.allowed && <p className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{t.viewOnly}</p>}
+      {read === null ? null : read.error !== null ? (
         <div className="rounded-xl border border-line bg-surface p-6">
           <LoadError message={read.error} />
         </div>
       ) : (
         <UserAccountsList accounts={read.accounts.map((account) => toView(account, timeZone))} canEdit={edit.allowed} />
       )}
+      {reset && <TemporaryPasswordForm canEdit={resetEdit.allowed} />}
     </div>
   );
 }

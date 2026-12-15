@@ -194,7 +194,7 @@ describe("account_require_password_change(): decision 8 marks the session's own 
 
 describe("account_password_change_recorded(): the change is recorded and the required change cleared", () => {
   const recorded = (claims: Claims, setup: Setup = []) =>
-    asApp<{ recorded: boolean }>(claims, "SELECT public.account_password_change_recorded() AS recorded", [], setup);
+    asApp<{ recorded: boolean }>(claims, "SELECT recorded FROM public.account_password_change_recorded(NULL, NULL)", [], setup);
 
   it.each(["policy", "requested", "reset"])("clears a pending change (reason %s) and records the instant", async (reason) => {
     const pending = state(tenant.manager.userId, tenant.id, {
@@ -203,11 +203,23 @@ describe("account_password_change_recorded(): the change is recorded and the req
       password_changed_at: "2026-01-01T00:00:00Z",
       reset_link_sent_at: "2026-01-02T00:00:00Z",
     });
-    const r = await recorded({ sub: tenant.manager.authId, tenant_id: other.id }, [pending]);
+    // D68 (PR 6e-1): after HR's 'reset' the function also writes PASSWORD_CHANGED_AFTER_RESET through
+    // write_audit_log(), which takes the tenant from the claims: the app's inAccountScope() sets the account's own.
+    const claimsTenant = reason === "reset" ? tenant.id : other.id;
+    const r = await recorded({ sub: tenant.manager.authId, tenant_id: claimsTenant }, [pending]);
     expect(r.rows).toEqual([{ recorded: true }]);
     // The 6d/6e columns stay: only the app's flows for them clear them.
     expect(r.states).toEqual([
       expect.objectContaining({ user_id: tenant.manager.userId, must_change_password: false, must_change_reason: null, changed_now: true, link_sent: true }),
+    ]);
+  });
+
+  it("refuses HR's 'reset' under another tenant's claims (42501) and leaves the pending change as it was", async () => {
+    const pending = state(tenant.manager.userId, tenant.id, { must_change_password: true, must_change_reason: "reset" });
+    const r = await recorded({ sub: tenant.manager.authId, tenant_id: other.id }, [pending]);
+    expect(r).toMatchObject({ rows: [], error: "42501" });
+    expect(r.states).toEqual([
+      expect.objectContaining({ user_id: tenant.manager.userId, must_change_password: true, must_change_reason: "reset", changed: false }),
     ]);
   });
 
@@ -288,7 +300,7 @@ describe("who may run them (D42's pattern, CLAUDE.md)", () => {
   const FUNCTIONS = [
     "public.tenant_login_policy(text)",
     "public.account_require_password_change(text)",
-    "public.account_password_change_recorded()",
+    "public.account_password_change_recorded(inet, text)",
     "public.request_password_change_all()",
   ];
 
@@ -314,7 +326,7 @@ describe("who may run them (D42's pattern, CLAUDE.md)", () => {
       expect((await app.query("SELECT * FROM public.tenant_login_policy(NULL)")).rows).toEqual(FLOOR);
       expect((await app.query("SELECT * FROM public.tenant_login_policy($1)", [tenant.slug])).rows).toEqual(FLOOR);
       expect((await app.query("SELECT public.account_require_password_change('policy') AS r")).rows).toEqual([{ r: true }]);
-      expect((await app.query("SELECT public.account_password_change_recorded() AS r")).rows).toEqual([{ r: true }]);
+      expect((await app.query("SELECT recorded AS r FROM public.account_password_change_recorded(NULL, NULL)")).rows).toEqual([{ r: true }]);
       await expect(app.query("SELECT public.request_password_change_all()")).rejects.toMatchObject({ code: "42501" });
     } finally {
       await app.query("ROLLBACK");

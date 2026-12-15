@@ -83,6 +83,9 @@ const ADMIN = [
   "admin.manage_user_accounts:view",
   "admin.manage_workflows:edit",
   "admin.manage_workflows:view",
+  // D68 (PR 6e-1): the reset of another person's access (the temporary password), a second sensitive admin key.
+  "admin.reset_user_access:edit",
+  "admin.reset_user_access:view",
   "admin.view_audit_logs:view",
   "admin.view_user_permissions:view",
   "arco.manage:view",
@@ -137,12 +140,19 @@ describe("the RBP permission catalog (D63, PR 2a)", () => {
     // 42 until PR 5e added admin.manage_object_config; 44 until PR 5f split admin.manage_workflows and
     // admin.manage_notifications (view and edit) from admin.manage_config; 48 until D68's PR 6a added
     // admin.manage_company_settings (view and edit); 50 until PR 6b-3 added admin.manage_login_policy (view and edit);
-    // 52 until PR 6d-1 added admin.manage_user_accounts (view and edit).
-    expect(rows).toHaveLength(54);
+    // 52 until PR 6d-1 added admin.manage_user_accounts (view and edit); 54 until PR 6e-1 added
+    // admin.reset_user_access (view and edit).
+    expect(rows).toHaveLength(56);
     const by = (filter: (row: CatalogRow) => boolean) => rows.filter(filter).map(pair).sort();
     expect(by((row) => row.category === "admin")).toEqual([...ADMIN].sort());
     // D68 (PR 6d-1): one admin key is sensitive, the one that acts on another person's account.
-    expect(by((row) => row.category === "admin" && row.sensitive)).toEqual(["admin.manage_user_accounts:edit", "admin.manage_user_accounts:view"]);
+    // PR 6e-1: and admin.reset_user_access, which acts on another person's sign-in too.
+    expect(by((row) => row.category === "admin" && row.sensitive)).toEqual([
+      "admin.manage_user_accounts:edit",
+      "admin.manage_user_accounts:view",
+      "admin.reset_user_access:edit",
+      "admin.reset_user_access:view",
+    ]);
     expect(by((row) => row.category === "user" && row.sensitive)).toEqual([...USER_SENSITIVE].sort());
     expect(by((row) => row.category === "user" && !row.sensitive)).toEqual([...USER].sort());
     expect(by((row) => row.deprecated)).toEqual([]);
@@ -238,7 +248,8 @@ describe("the RBP permission catalog (D63, PR 2a)", () => {
     expect(anon.error?.code).toBe("42501");
     const read = await tenant.employee.client.from("rbp_permission_catalog").select("key, action");
     expect(read.error).toBeNull();
-    expect(read.data).toHaveLength(54);
+    // 54 until D68's PR 6e-1 added admin.reset_user_access (view and edit).
+    expect(read.data).toHaveLength(56);
     const write = await tenant.admin.client
       .from("rbp_permission_catalog")
       .insert({ key: "admin.everything", action: "edit", module: "platform", category: "admin" });

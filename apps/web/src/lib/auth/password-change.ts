@@ -31,6 +31,10 @@
 // the new one alone; Auth allows it in that session), and step 8 calls
 // account_password_reset_completed() instead, which also unlocks the account
 // (6d-1) and writes PASSWORD_RESET_COMPLETED itself, only from that session.
+//
+// D68 (PR 6e-1): after HR's temporary password (must_change_reason 'reset'),
+// step 8 also writes PASSWORD_CHANGED_AFTER_RESET, which names HR's entry, and
+// the Owners get a notice after the commit (no password, no link).
 import "server-only";
 import { z } from "zod";
 import { safeError } from "@/lib/errors/safe-error";
@@ -44,8 +48,20 @@ import { sessionPasswordPolicy } from "./login-policy";
 import { passwordChangeAuthFailure } from "./messages";
 import { effectivePasswordPolicy, newPasswordSchema, passwordRuleCodes, type PasswordPolicy, type PasswordRule } from "./password-policy";
 import { inAccountScope, sessionAccount, type AccountTenant } from "./session-tenant";
+import { notifyOwnersOfReset } from "./temporary-password-admin";
 
 const t = messages.passwordChange;
+
+/** account_password_change_recorded()'s row (D68, PR 6e-1): the reset's fields only after HR's temporary password. */
+const ChangeRecorded = z
+  .object({
+    recorded: z.boolean(),
+    reset_entry: z.guid().nullable(),
+    person_name: z.string().nullable(),
+    employee_id: z.string().nullable(),
+    owner_emails: z.array(z.string()).nullable(),
+  })
+  .strict();
 
 /** What the form sends. 256 is a bound on the input; the policy's own maximum is 72 bytes. */
 export const PasswordChangeInput = z
@@ -175,15 +191,30 @@ async function setOwnPassword(claims: SessionClaims, input: NewPassword): Promis
       });
     } else {
       const diff = JSON.stringify({ required: claims.passwordChange, others_signed_out: !othersError });
-      await inAccountScope(claims, account, async (tx) => {
-        // false: no active account of the session in its tenant (suspended since the check above), nothing written.
-        const rows = await tx.$queryRaw<{ recorded: boolean }[]>`SELECT public.account_password_change_recorded() AS recorded`;
-        if (rows[0]?.recorded !== true) throw new Error("the change was not recorded for the session's account");
+      const recorded = await inAccountScope(claims, account, async (tx) => {
+        // recorded false: no active account of the session in its tenant (suspended since the check above), nothing
+        // written. D68 (PR 6e-1): after HR's temporary password it also writes PASSWORD_CHANGED_AFTER_RESET and names
+        // the Owners to tell.
+        const rows = await tx.$queryRaw<unknown[]>`
+          SELECT recorded, reset_entry, person_name, employee_id, owner_emails
+          FROM public.account_password_change_recorded(${ip}::inet, ${userAgent}::text)`;
+        const row = ChangeRecorded.parse(rows[0]);
+        if (!row.recorded) throw new Error("the change was not recorded for the session's account");
         // The tenant and the actor are NULL: write_audit_log takes both from the claims.
         await tx.$queryRaw`
           SELECT public.write_audit_log(NULL::uuid, NULL::uuid, 'PASSWORD_CHANGED', 'password', NULL::text, ${diff}::jsonb,
             ${ip}::inet, ${userAgent}::text)::text AS id`;
+        return row;
       });
+      // After the commit, and never undoing the change: a failure is reported by notifyOwnersOfReset itself.
+      if (recorded.reset_entry !== null && recorded.person_name !== null) {
+        await notifyOwnersOfReset(account.tenantId, recorded.owner_emails ?? [], {
+          event: "changed_after_reset",
+          personName: recorded.person_name,
+          employeeId: recorded.employee_id,
+          actorName: null,
+        });
+      }
     }
   } catch (error) {
     notRecorded = await safeError(input.kind === "reset" ? "auth.password_reset_record" : "auth.password_change_record", error, t.notRecorded);
