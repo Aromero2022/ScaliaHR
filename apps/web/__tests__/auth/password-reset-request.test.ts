@@ -133,6 +133,25 @@ describe("requestPasswordReset (D68, PR 6d-2)", () => {
     expect(stuck.ms, "a lookup that never ends does not hold the answer").toBeLessThan(FAILED_SIGN_IN_FLOOR_MS + 250);
   });
 
+  it("answers no sooner than the floor even when a timer fires early", async () => {
+    // A timer can fire before performance.now() reaches it (Node starts a timer from libuv's loop clock,
+    // which counts whole milliseconds). Here every timer fires 20 ms early. The assertion cannot fail
+    // because of the work before the action starts its clock, which only adds time; it catches a floor that
+    // waits once (about 480 ms after that clock starts) while that work, mocked here, takes under 20 ms.
+    const realSetTimeout = globalThis.setTimeout;
+    const early = vi
+      .spyOn(globalThis, "setTimeout")
+      .mockImplementation(((handler: () => void, ms?: number) => realSetTimeout(handler, Math.max(0, (ms ?? 0) - 20))) as typeof setTimeout);
+    try {
+      const { answer, ms } = await timed({ identifier: "ana@empresa.mx" });
+      expect(answer).toEqual({ sent: true });
+      expect(early).toHaveBeenCalled();
+      expect(ms).toBeGreaterThanOrEqual(FAILED_SIGN_IN_FLOOR_MS);
+    } finally {
+      early.mockRestore();
+    }
+  });
+
   it("answers the same when even the error's report throws", async () => {
     enqueueEmail.mockImplementation(async () => {
       throw new Error("pg-boss is down");

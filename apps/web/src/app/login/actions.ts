@@ -35,10 +35,17 @@ import { requestContext } from "@/lib/log/request-context";
 
 const CompanyCode = z.string().trim().toLowerCase().pipe(z.union([z.literal(""), TenantSlug]));
 
-/** Resolves when FAILED_SIGN_IN_FLOOR_MS have passed since `startedAt`. */
-function floor(startedAt: number): Promise<void> {
-  const wait = startedAt + FAILED_SIGN_IN_FLOOR_MS - performance.now();
-  return wait > 0 ? new Promise((resolve) => setTimeout(resolve, wait)) : Promise.resolve();
+/**
+ * Resolves when FAILED_SIGN_IN_FLOOR_MS have passed since `startedAt`, a performance.now() reading. It
+ * checks performance.now() and waits again until the time is up, because a timer may fire before
+ * performance.now() reaches it (Node schedules timers on libuv's loop clock, which counts whole
+ * milliseconds).
+ */
+async function floor(startedAt: number): Promise<void> {
+  const until = startedAt + FAILED_SIGN_IN_FLOOR_MS;
+  while (performance.now() < until) {
+    await new Promise((resolve) => setTimeout(resolve, Math.ceil(until - performance.now())));
+  }
 }
 
 /** D68 (PR 6c): a failed attempt answers no sooner than FAILED_SIGN_IN_FLOOR_MS after its lookup began. */
