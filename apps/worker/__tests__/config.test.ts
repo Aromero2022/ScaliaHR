@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.js";
 
 const url = "postgresql://worker_app:secret@db:5432/postgres";
+// JWTs signed with the demo secret of Supabase local; only the role claim matters here.
+const jwt = (role: string) =>
+  `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.${Buffer.from(JSON.stringify({ iss: "supabase-demo", role })).toString("base64url")}.sig`;
+const ANON_KEY = jwt("anon");
 const env = {
   WORKER_DATABASE_URL: url,
   SMTP_HOST: "mailpit",
@@ -10,6 +14,8 @@ const env = {
   APP_BASE_URL: "http://localhost:3000",
   BACKUP_DIR: "/backups",
   NOTIFICATION_LINK_SECRET: "test-link-secret-0000000000000000000000000000000",
+  AUTH_URL: "http://kong:8000",
+  SUPABASE_ANON_KEY: ANON_KEY,
 };
 
 describe("loadConfig", () => {
@@ -23,7 +29,12 @@ describe("loadConfig", () => {
         linkSecret: "test-link-secret-0000000000000000000000000000000",
       },
       backupDir: "/backups",
+      auth: { url: "http://kong:8000", anonKey: ANON_KEY },
     });
+  });
+
+  it("accepts a publishable key as the anon key", () => {
+    expect(loadConfig({ ...env, SUPABASE_ANON_KEY: "sb_publishable_0123456789abcdef" }).auth.anonKey).toBe("sb_publishable_0123456789abcdef");
   });
 
   it.each(Object.keys(env))("rejects a missing %s", (name) => {
@@ -39,6 +50,14 @@ describe("loadConfig", () => {
     ["BACKUP_DIR", "backups"],
     ["NOTIFICATION_LINK_SECRET", "too-short"],
     ["NOTIFICATION_LINK_SECRET", "not base64url but long enough to pass a length check!!"],
+    ["AUTH_URL", "kong:8000"],
+    ["AUTH_URL", "ftp://kong:8000"],
+    // D68 (PR 6d-2): never the service_role key, a secret key or something that is not a key.
+    ["SUPABASE_ANON_KEY", jwt("service_role")],
+    ["SUPABASE_ANON_KEY", jwt("authenticated")],
+    ["SUPABASE_ANON_KEY", "sb_secret_0123456789abcdefghij"],
+    ["SUPABASE_ANON_KEY", "not-a-jwt-but-long-enough-0000"],
+    ["SUPABASE_ANON_KEY", "eyJhbGciOiJIUzI1NiJ9.bm90LWpzb24.sig-long-enough"],
   ])("rejects an invalid %s", (name, value) => {
     expect(() => loadConfig({ ...env, [name]: value })).toThrow(new RegExp(name));
   });
@@ -53,5 +72,17 @@ describe("loadConfig", () => {
     }
     expect(message).toMatch(/WORKER_DATABASE_URL/);
     expect(message).not.toContain("s3cr3t-value");
+  });
+
+  it("never echoes a refused anon key", () => {
+    const key = jwt("service_role");
+    let message = "";
+    try {
+      loadConfig({ ...env, SUPABASE_ANON_KEY: key });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toMatch(/SUPABASE_ANON_KEY: must be the public anon key/);
+    expect(message).not.toContain(key);
   });
 });

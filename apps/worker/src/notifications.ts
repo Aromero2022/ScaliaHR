@@ -1,8 +1,8 @@
 import {
-  EmailJobSchema,
   fillNotificationTemplate,
   isCriticalNotification,
   NOTIFICATION_EVENTS,
+  NotificationJob,
   PLATFORM_TEMPLATES,
   renderEmail,
   requestLink,
@@ -323,7 +323,7 @@ export async function deliverNotification(outboxId: string, deps: NotificationDe
     try {
       // The critical notice carries no unsubscribe link: it can never be turned off.
       unsubscribe = isCriticalNotification(event) ? null : unsubscribeLinks(deps, { ...row, event_type: event }, outboxId);
-      const job = EmailJobSchema.parse({
+      const job = NotificationJob.parse({
         tenantId: row.tenant_id,
         to: row.recipient_email,
         locale,

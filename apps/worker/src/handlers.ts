@@ -22,12 +22,15 @@ export async function registerHandlers(boss: PgBoss, config: WorkerConfig, push:
     from: config.email.from,
     appBaseUrl: config.email.appBaseUrl,
   };
+  // D68 (PR 6d-2): only the email.send handler gets what a password reset request needs.
+  const db = boss.getDb();
+  const emailDeps = { ...deps, passwordReset: { sql: (sql: string, params: unknown[]) => db.executeSql(sql, params), auth: config.auth } };
   await boss.work(QUEUES.email, async (jobs) => {
     for (const job of jobs) {
       // Log the outcome only: the payload carries addresses and links.
       const tenantId = EmailJobSchema.safeParse(job.data).data?.tenantId;
       try {
-        const outcome = await deliverEmail(job.data, deps);
+        const outcome = await deliverEmail(job.data, emailDeps);
         log("info", "job.completed", { queue: QUEUES.email, jobId: job.id, tenantId, outcome });
       } catch (error) {
         log("error", "job.failed", { queue: QUEUES.email, jobId: job.id, tenantId, error: errorFields(error) });

@@ -14,6 +14,8 @@ const PATTERNS: readonly (readonly [RegExp, string])[] = [
   // JWTs and bearer tokens
   [/\beyJ[\w-]+\.[\w-]+\.[\w-]+/g, "[JWT]"],
   [/\b(Bearer|Basic)\s+[\w.+/=-]+/gi, "$1 [REDACTED]"],
+  // D68 (PR 6d-2): Auth's recovery token hash (SHA-224, 56 hex), the live part of a reset link
+  [/\b(?:pkce_)?[0-9a-f]{56}\b/gi, "[TOKEN]"],
   // CURP: 4 letters, 6 digits, H/M, 5 letters, 2 alphanumerics
   [/(?<![A-Z\d])[A-Z]{4}\d{6}[HM][A-Z]{5}[A-Z\d]\d(?![A-Z\d])/gi, "[CURP]"],
   // RFC: 3-4 letters (incl. Ñ and &), 6 digits, 3 alphanumerics
@@ -25,12 +27,12 @@ const PATTERNS: readonly (readonly [RegExp, string])[] = [
 ];
 
 /**
- * Masks email addresses, JWTs, Bearer/Basic tokens, CURP, RFC, CLABE, card
- * numbers and NSS in free text, in the order of the list. Best effort: `\w` is
- * ASCII only, so an address with accented letters or an IDN domain is not
- * masked. The patterns carry the `g` flag and are used only with `replace`,
- * which resets `lastIndex`; `test` or `exec` on them would keep state between
- * calls.
+ * Masks email addresses, JWTs, Bearer/Basic tokens, recovery token hashes,
+ * CURP, RFC, CLABE, card numbers and NSS in free text, in the order of the
+ * list. Best effort: `\w` is ASCII only, so an address with accented letters
+ * or an IDN domain is not masked. The patterns carry the `g` flag and are
+ * used only with `replace`, which resets `lastIndex`; `test` or `exec` on them
+ * would keep state between calls.
  */
 export function maskText(text: string): string {
   return PATTERNS.reduce((out, [pattern, replacement]) => out.replace(pattern, replacement), text);
