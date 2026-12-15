@@ -14,8 +14,10 @@ import { COMPANY_CODE_COOKIE, requestedTenant } from "@/lib/tenant/host";
 
 // D68 (Phase 11 PR 6d-2, decision 16 as amended): the reset link of the email
 // opens /auth/confirm#<token>; the page takes the token out of the address bar
-// and sends it here, in the action's body, so it never reaches a server log,
-// a Referer or the history. Here, in order: its own limiter per client IP
+// and sends it here, in the action's body, only when the person presses
+// «Continuar» (decision 16's confirm button: a mail scanner that loads the
+// page does not spend the link), so it never reaches a server log, a Referer
+// or the history. Here, in order: its own limiter per client IP
 // (fail closed, D28), zod .strict() (a recovery token hash: 56 hexadecimal
 // characters, never a PKCE one), Auth's verification on this request's
 // cookies (one use; Auth refuses a used, expired or unknown token), and D21:
@@ -23,20 +25,22 @@ import { COMPANY_CODE_COOKIE, requestedTenant } from "@/lib/tenant/host";
 // code names, or the session it just began ends here. Every refusal of the
 // link gets the same text; a failure of Auth or of a lookup is safeError's.
 // The session that opens has the required change of password (the hook's
-// password_reset): the page then loads /password-change in full.
+// password_reset): the page then loads /password-change in full. `retry` says
+// whether the same link may still work (the limiter or Auth failing): the page
+// keeps its button only then.
 
 const t = messages.passwordReset;
 
 const RecoveryLink = z.object({ tokenHash: z.string().regex(/^[0-9a-f]{56}$/) }).strict();
 
-export type RecoveryLinkResult = { ok: true } | { ok: false; error: string };
+export type RecoveryLinkResult = { ok: true } | { ok: false; error: string; retry: boolean };
 
 export async function confirmRecovery(input: unknown): Promise<RecoveryLinkResult> {
   const limited = await consumeRateLimit("password_reset_confirm", [await clientIp()]);
-  if (!limited.allowed) return { ok: false, error: rateLimitMessage(limited) };
+  if (!limited.allowed) return { ok: false, error: rateLimitMessage(limited), retry: true };
 
   const parsed = RecoveryLink.safeParse(input);
-  if (!parsed.success) return { ok: false, error: t.linkInvalid };
+  if (!parsed.success) return { ok: false, error: t.linkInvalid, retry: false };
 
   const supabase = await createClient();
   let authUid: string;
@@ -45,11 +49,11 @@ export async function confirmRecovery(input: unknown): Promise<RecoveryLinkResul
     if (error || !data.user) {
       // Used, expired or unknown: Auth's code and status only, never the token.
       log("info", "auth.password_reset_link_refused", { status: error?.status, code: error?.code }, await requestContext());
-      return { ok: false, error: t.linkInvalid };
+      return { ok: false, error: t.linkInvalid, retry: false };
     }
     authUid = data.user.id;
   } catch (error) {
-    return { ok: false, error: await safeError("auth.password_reset_verify", error, t.linkError) };
+    return { ok: false, error: await safeError("auth.password_reset_verify", error, t.linkError), retry: true };
   }
 
   const requested = requestedTenant((await headers()).get("host"), (await cookies()).get(COMPANY_CODE_COOKIE)?.value);
@@ -67,5 +71,5 @@ export async function confirmRecovery(input: unknown): Promise<RecoveryLinkResul
     .signOut({ scope: "local" })
     .then(({ error }) => error, (error: unknown) => error);
   if (signOutError) reportError("auth.password_reset_sign_out", signOutError, await requestContext());
-  return { ok: false, error: t.linkInvalid };
+  return { ok: false, error: t.linkInvalid, retry: false };
 }

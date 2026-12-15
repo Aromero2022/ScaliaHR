@@ -85,6 +85,11 @@ export const E2E_ACCOUNTS = {
   // account the suite locks through the login form. Neither is any other suite's account; he never gets a stored session.
   adminCuentas: { email: `admin-cuentas@${E2E_EMAIL_DOMAIN}`, userId: employee(26), appRole: "hr_admin", totp: true, adminGroup: true },
   bloqueada: { email: `bloqueada@${E2E_EMAIL_DOMAIN}`, userId: employee(27), appRole: "employee", totp: false },
+  // D68 (PR 6d-2): «Olvidé mi contraseña» (password-reset.spec.ts), which locks this account in the database, asks a
+  // link from the login, opens it from Mailpit and sets a new password. Renata Campos (e28) was added to seed.sql for
+  // this suite and is no other suite's account. The suite's own administrator (E2E_SUITE_ADMINS), with TOTP: the
+  // link's session takes the MFA step before the new password, which Auth asks at AAL2 of an account with a factor.
+  olvideContrasena: { email: `olvide-contrasena@${E2E_EMAIL_DOMAIN}`, userId: employee(28), appRole: "hr_admin", totp: true, adminGroup: true },
 };
 
 /**
@@ -107,6 +112,7 @@ export const E2E_SUITE_ADMINS = {
   "password-change.spec.ts": "cambioContrasena",
   "admin-login-policy.spec.ts": "adminAcceso",
   "admin-user-accounts.spec.ts": "adminCuentas",
+  "password-reset.spec.ts": "olvideContrasena",
 };
 
 /**
@@ -603,6 +609,8 @@ async function cleanupCompanySettings(db) {
  * attempts to lock an account through the login form; both go back to the backfill's 5 and {1,5,15}. The e2e's
  * people lose their counted failures and locks too: per address in account_login_failures, and per account with
  * their security state.
+ *
+ * D68 (PR 6d-2): the same screen turns «¿Olvidaste tu contraseña?» off and on; it goes back to the backfill's on.
  */
 const E2E_PASSWORD_MIN_LENGTH = 8;
 const ADMIN_ACCESO_NUMBER = "EMP-015";
@@ -611,10 +619,11 @@ async function cleanupPasswordChange(db) {
   const { rowCount: policy } = await db.query(
     `UPDATE public.tenant_login_policies
         SET password_min_length = $2, password_require_symbol = false, password_max_age_days = NULL, mfa_required_for = 'admins',
-            login_identifier = 'email', lockout_threshold = 5, lockout_steps_minutes = '{1,5,15}'
+            login_identifier = 'email', lockout_threshold = 5, lockout_steps_minutes = '{1,5,15}', self_service_reset_enabled = true
       WHERE tenant_id = $1
         AND (password_min_length <> $2 OR password_require_symbol OR password_max_age_days IS NOT NULL OR mfa_required_for <> 'admins'
-             OR login_identifier <> 'email' OR lockout_threshold IS DISTINCT FROM 5 OR lockout_steps_minutes <> '{1,5,15}')`,
+             OR login_identifier <> 'email' OR lockout_threshold IS DISTINCT FROM 5 OR lockout_steps_minutes <> '{1,5,15}'
+             OR NOT self_service_reset_enabled)`,
     [DEMO_TENANT, E2E_PASSWORD_MIN_LENGTH],
   );
   const { rowCount: failures } = await db.query(

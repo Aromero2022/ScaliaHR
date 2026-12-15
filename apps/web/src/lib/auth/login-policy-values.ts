@@ -1,4 +1,4 @@
-// D68 (Phase 11 PR 6b-3, 6c and 6d-1, items 4 to 7a): the values «Contraseña e inicio de
+// D68 (Phase 11 PR 6b-3, 6c, 6d-1 and 6d-2, items 4 to 7c): the values «Contraseña e inicio de
 // sesión» edits and their bounds, the same as tenant_login_policies' CHECKs
 // (20261223000100). No zod and no I/O: the browser's form imports this module
 // (zod in the browser trips the CSP); the rules live in
@@ -30,7 +30,7 @@ export function lockoutStepsValid(steps: readonly number[]): boolean {
   );
 }
 
-/** The seven columns of tenant_login_policies this screen edits, as the app names them. */
+/** The eight columns of tenant_login_policies this screen edits, as the app names them. */
 export interface LoginPolicySettings {
   minLength: number;
   requireSymbol: boolean;
@@ -42,4 +42,6 @@ export interface LoginPolicySettings {
   lockoutThreshold: number | null;
   /** The minutes of each lock in a row; the last one repeats. */
   lockoutStepsMinutes: number[];
+  /** «¿Olvidaste tu contraseña?» (D68 item 7c, PR 6d-2): on by default; off, no account of the tenant gets a link. */
+  selfServiceResetEnabled: boolean;
 }

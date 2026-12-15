@@ -106,7 +106,7 @@ const { prisma } = await import("@/lib/db/tenant-client");
 const SENT = { sent: true };
 const LIMITED = /^Demasiados intentos\. Intenta de nuevo en \d+ (segundos|minutos?)\.$/;
 const UNAVAILABLE = "No se pudo procesar la solicitud. Intenta de nuevo en 30 segundos.";
-const LINK_INVALID = { ok: false, error: messages.passwordReset.linkInvalid };
+const LINK_INVALID = { ok: false, error: messages.passwordReset.linkInvalid, retry: false };
 const TOKEN_HASH = /^[0-9a-f]{56}$/;
 const t = messages.passwordChange;
 
@@ -416,7 +416,7 @@ describe("the request (D68, PR 6d-2)", () => {
       from(a);
       expect(await requestPasswordReset({ identifier: `nadie-${randomUUID()}@example.test` })).toEqual({ error: UNAVAILABLE });
       from(a);
-      expect(await confirmRecovery({ tokenHash: randomBytes(28).toString("hex") })).toEqual({ ok: false, error: UNAVAILABLE });
+      expect(await confirmRecovery({ tokenHash: randomBytes(28).toString("hex") })).toEqual({ ok: false, error: UNAVAILABLE, retry: true });
     } finally {
       await db.query("GRANT EXECUTE ON FUNCTION public.rate_limit_consume(text, text, integer, integer, uuid) TO prisma_app");
     }
@@ -433,7 +433,7 @@ describe("the request (D68, PR 6d-2)", () => {
       answers.push(await confirmRecovery({ tokenHash: randomBytes(28).toString("hex") }));
     }
     expect(answers.slice(0, 10).every((answer) => JSON.stringify(answer) === JSON.stringify(LINK_INVALID))).toBe(true);
-    expect((answers[10] as { error: string }).error).toMatch(LIMITED);
+    expect(answers[10]).toEqual({ ok: false, error: expect.stringMatching(LIMITED), retry: true });
   });
 });
 

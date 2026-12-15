@@ -33,6 +33,12 @@
 // lockout off (the minutes stay as stored) and back on, and leaves the demo's
 // 5 and 1, 5, 15. The lock itself and «Cuentas de usuario» are
 // admin-user-accounts.spec.ts's.
+//
+// D68 (Phase 11, PR 6d-2): the switch of «¿Olvidaste tu contraseña?», with the
+// same account. It shows on by default, named and described by what the link
+// does; the administrator turns it off and back on with the keyboard (each save
+// audited, axe in both themes with it off and on), and leaves the demo's on.
+// What a request answers with it off is integration/password-reset.test.ts's.
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { generateSync } from "otplib";
 import { expectNoWcagViolations } from "./support/axe";
@@ -70,6 +76,8 @@ const requestAllButton = (page: Page) => main(page).getByRole("button", { name: 
 const lockoutOn = (page: Page) => main(page).getByRole("checkbox", { name: "Bloquear el acceso tras varios intentos fallidos" });
 const lockoutThreshold = (page: Page) => main(page).getByRole("textbox", { name: "Intentos fallidos antes del bloqueo" });
 const lockoutSteps = (page: Page) => main(page).getByRole("textbox", { name: "Minutos de cada bloqueo" });
+const selfServiceReset = (page: Page) =>
+  main(page).getByRole("checkbox", { name: "Permitir que cada persona restablezca la contraseña con «¿Olvidaste tu contraseña?»" });
 const toast = (page: Page, text: string) => page.locator("[data-toast]").filter({ hasText: text });
 
 async function press(page: Page, control: Locator, key = "Enter") {
@@ -103,6 +111,7 @@ type Policy = {
   loginIdentifier: string;
   lockoutThreshold: number | null;
   lockoutSteps: number[];
+  selfServiceReset: boolean;
 };
 const DEMO_POLICY: Policy = {
   minLength: 8,
@@ -113,6 +122,7 @@ const DEMO_POLICY: Policy = {
   loginIdentifier: "email",
   lockoutThreshold: 5,
   lockoutSteps: [1, 5, 15],
+  selfServiceReset: true,
 };
 
 async function storedPolicy(): Promise<Policy> {
@@ -120,7 +130,8 @@ async function storedPolicy(): Promise<Policy> {
     db.query<Policy>(
       `SELECT password_min_length AS "minLength", password_require_symbol AS symbol, password_max_age_days AS "maxAgeDays",
               policy_started_at IS NOT NULL AS "startedAt", mfa_required_for AS mfa, login_identifier AS "loginIdentifier",
-              lockout_threshold AS "lockoutThreshold", lockout_steps_minutes::int[] AS "lockoutSteps"
+              lockout_threshold AS "lockoutThreshold", lockout_steps_minutes::int[] AS "lockoutSteps",
+              self_service_reset_enabled AS "selfServiceReset"
          FROM public.tenant_login_policies WHERE tenant_id = $1`,
       [DEMO_TENANT],
     ),
@@ -135,7 +146,8 @@ const restorePolicy = () =>
     db.query(
       `UPDATE public.tenant_login_policies
           SET password_min_length = 8, password_require_symbol = false, password_max_age_days = NULL, mfa_required_for = 'admins',
-              login_identifier = 'email', lockout_threshold = 5, lockout_steps_minutes = '{1,5,15}'
+              login_identifier = 'email', lockout_threshold = 5, lockout_steps_minutes = '{1,5,15}',
+              self_service_reset_enabled = true
         WHERE tenant_id = $1`,
       [DEMO_TENANT],
     ),
@@ -609,6 +621,48 @@ test.describe.serial("Contraseña e inicio de sesión (D68, PR 6b-3 y 6c)", () =
       await restorePolicy();
     }
   });
+
+  test("«¿Olvidaste tu contraseña?» (PR 6d-2): encendido por omisión, con el teclado se apaga y se vuelve a encender, y cada cambio se audita", async ({
+    browser,
+  }) => {
+    const admin = await signedIn(browser);
+    const { page } = admin;
+    try {
+      const since = await dbNow();
+      await openProtected(page, PAGE);
+      await expect(main(page).getByRole("heading", { level: 2, name: "Restablecer la contraseña" })).toBeVisible();
+      await expect(selfServiceReset(page)).toBeChecked();
+      await expect(selfServiceReset(page)).toHaveAccessibleDescription(
+        /^El enlace llega al correo de la propia cuenta, vence en 15 minutos y sirve una sola vez\. Apagado, no se envía ningún enlace/,
+      );
+
+      await press(page, selfServiceReset(page), "Space");
+      await expect(selfServiceReset(page)).not.toBeChecked();
+      await pressAndReload(page, saveButton(page));
+      await expect(toast(page, SAVED)).toBeVisible();
+      await expect(selfServiceReset(page)).not.toBeChecked();
+      await axeBothThemes(page, "contraseña e inicio de sesión con «¿Olvidaste tu contraseña?» apagado");
+      expect(await storedPolicy()).toEqual({ ...DEMO_POLICY, selfServiceReset: false });
+
+      // Back on, from the screen.
+      await press(page, selfServiceReset(page), "Space");
+      await expect(selfServiceReset(page)).toBeChecked();
+      await pressAndReload(page, saveButton(page));
+      await expect(toast(page, SAVED)).toBeVisible();
+      await expect(selfServiceReset(page)).toBeChecked();
+      await axeBothThemes(page, "contraseña e inicio de sesión con «¿Olvidaste tu contraseña?» encendido");
+      expect(await storedPolicy()).toEqual(DEMO_POLICY);
+      expect(await auditsSince(since)).toEqual([
+        { action: "LOGIN_POLICY_UPDATED", diff: { self_service_reset_enabled: { before: true, after: false } } },
+        { action: "LOGIN_POLICY_UPDATED", diff: { self_service_reset_enabled: { before: false, after: true } } },
+      ]);
+      expect(admin.problems()).toEqual([]);
+    } finally {
+      await admin.done();
+      await restorePolicy();
+    }
+  });
+
   test("«ambos» se guarda desde la pantalla y se audita; el número entra en el subdominio por el paso MFA a su empresa y con el código de empresa; uno que no existe recibe el mensaje de siempre", async ({
     browser,
   }) => {

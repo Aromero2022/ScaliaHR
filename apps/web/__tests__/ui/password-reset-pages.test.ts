@@ -9,9 +9,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * - /login/forgot: the same answer whatever the server found, in a message that
  *   takes the focus; an error is an alert that takes the focus; the identifier
  *   asks for an email until a tenant is named, as on the login form.
- * - /auth/confirm: the token leaves the address bar before the action is
- *   called, the action is called once, a link Auth accepts loads the change of
- *   password in full, and any other says why with the way to ask again.
+ * - /auth/confirm: the token leaves the address bar at once; nothing is asked
+ *   until «Continuar» is pressed (decision 16: a scanner that loads the page
+ *   does not spend the link), then once; a link Auth accepts loads the change
+ *   of password in full, and any other says why with the way to ask again,
+ *   keeping the button only while the same link may still work.
  */
 
 const requestPasswordReset = vi.fn();
@@ -127,45 +129,97 @@ describe("/auth/confirm", () => {
     replaceState.mockClear();
     await act(async () => root.render(createElement(ConfirmRecovery)));
   }
+  const button = () => [...container.querySelectorAll("button")].find((b) => b.textContent === t.confirm || b.textContent?.includes(t.checking));
+  const press = () => act(async () => button()!.click());
 
-  it("takes the token out of the address before asking, asks once, and loads the change of password in full", async () => {
+  it("takes the token out of the address at once and asks nothing until «Continuar» is pressed", async () => {
+    confirmRecovery.mockImplementation(async () => ({ ok: true }));
+    await open(`#${TOKEN}`);
+    expect(replaceState).toHaveBeenCalledTimes(1);
+    expect(window.location.hash).toBe("");
+    expect(window.location.pathname).toBe("/auth/confirm");
+    expect(container.textContent).toContain(t.confirmIntro);
+    expect(button()?.textContent).toBe(t.confirm);
+    // Loaded, re-rendered and left alone, as a mail scanner would: the link is not used.
+    await act(async () => root.render(createElement(ConfirmRecovery)));
+    expect(confirmRecovery).not.toHaveBeenCalled();
+    expect(fullNavigate).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("asks once with the token when «Continuar» is pressed, and loads the change of password in full", async () => {
     let addressWhenAsked = "";
     confirmRecovery.mockImplementation(async () => {
       addressWhenAsked = window.location.href;
       return { ok: true };
     });
     await open(`#${TOKEN}`);
+    await press();
     expect(confirmRecovery).toHaveBeenCalledTimes(1);
     expect(confirmRecovery).toHaveBeenCalledWith({ tokenHash: TOKEN });
-    expect(replaceState).toHaveBeenCalledTimes(1);
     expect(addressWhenAsked).not.toContain(TOKEN);
-    expect(window.location.hash).toBe("");
-    expect(window.location.pathname).toBe("/auth/confirm");
     expect(fullNavigate).toHaveBeenCalledWith("/password-change");
   });
 
-  it("says it is checking the link while it waits", async () => {
+  it("shows the button busy while it checks, and a second press asks nothing more", async () => {
     confirmRecovery.mockImplementation(() => new Promise(() => {}));
     await open(`#${TOKEN}`);
-    expect(container.querySelector('[role="status"]')?.textContent).toBe(t.checking);
+    await press();
+    expect(button()?.getAttribute("aria-busy")).toBe("true");
+    expect(button()?.disabled).toBe(true);
+    expect(button()?.textContent).toContain(t.checking);
+    await press();
+    expect(confirmRecovery).toHaveBeenCalledTimes(1);
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
-  it("says why a link was refused in an alert that takes the focus, with the way to ask for a new one", async () => {
-    confirmRecovery.mockImplementation(async () => ({ ok: false, error: t.linkInvalid }));
+  it("says why a link was refused in an alert that takes the focus, with the way to ask for a new one and no button", async () => {
+    confirmRecovery.mockImplementation(async () => ({ ok: false, error: t.linkInvalid, retry: false }));
     await open(`#${TOKEN}`);
+    await press();
     const alert = container.querySelector<HTMLElement>('[role="alert"]')!;
     expect(alert.textContent).toBe(t.linkInvalid);
     expect(document.activeElement).toBe(alert);
     expect(container.querySelector<HTMLAnchorElement>('a[href="/login/forgot"]')?.textContent).toBe(t.requestAgain);
+    expect(container.querySelector("button")).toBeNull();
     expect(fullNavigate).not.toHaveBeenCalled();
   });
 
-  it("says the link could not be checked when the action's answer does not arrive", async () => {
+  it("keeps the button when the same link may still work, and a second press asks again", async () => {
+    confirmRecovery.mockImplementationOnce(async () => ({ ok: false, error: "Demasiados intentos.", retry: true }));
+    confirmRecovery.mockImplementationOnce(async () => ({ ok: true }));
+    await open(`#${TOKEN}`);
+    await press();
+    const alert = container.querySelector<HTMLElement>('[role="alert"]')!;
+    expect(alert.textContent).toBe("Demasiados intentos.");
+    expect(document.activeElement).toBe(alert);
+    expect(button()?.disabled).toBe(false);
+    await press();
+    expect(confirmRecovery).toHaveBeenCalledTimes(2);
+    expect(fullNavigate).toHaveBeenCalledWith("/password-change");
+  });
+
+  it("says the link could not be checked when the action's answer does not arrive, and keeps the button", async () => {
     confirmRecovery.mockImplementation(async () => {
       throw new Error("network");
     });
     await open(`#${TOKEN}`);
+    await press();
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(t.linkError);
+    expect(button()?.textContent).toBe(t.confirm);
+  });
+
+  it("refuses an address with no token, or not a recovery token, without asking", async () => {
+    for (const hash of ["", "#", "#pkce_0123", `#${TOKEN.toUpperCase()}`, `#${TOKEN}0`]) {
+      await act(async () => root.unmount());
+      root = createRoot(container);
+      await open(hash);
+      const alert = container.querySelector<HTMLElement>('[role="alert"]');
+      expect(alert?.textContent, hash).toBe(t.linkInvalid);
+      expect(document.activeElement).toBe(alert);
+      expect(container.querySelector("button"), hash).toBeNull();
+      expect(window.location.hash).toBe("");
+    }
+    expect(confirmRecovery).not.toHaveBeenCalled();
   });
 });

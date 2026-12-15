@@ -1,40 +1,64 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { PASSWORD_CHANGE_PATH } from "@/lib/auth/mfa-policy";
 import { messages } from "@/lib/i18n/es-MX";
 import { fullNavigate } from "@/lib/navigation/full-reload";
 import { confirmRecovery, type RecoveryLinkResult } from "./actions";
 
-// D68 (Phase 11 PR 6d-2): reads the token from the fragment once, takes it out
-// of the address bar and the history entry (replaceState) before anything
-// else, and posts it to confirmRecovery. A link Auth accepts loads the change
-// of password in full (the session is new); any other shows why, which takes
-// the focus, with the way to ask for a new link.
+// D68 (Phase 11 PR 6d-2, decision 16): reads the token from the fragment once
+// and takes it out of the address bar and the history entry (replaceState)
+// before anything else. The link is used only when the person presses
+// «Continuar», so a mail scanner or a browser that loads the page does not
+// spend it. A link Auth accepts loads the change of password in full (the
+// session is new); any other answer shows why and takes the focus, with the
+// way to ask for a new link. The button stays only while the same link may
+// still work (the limiter or Auth failed: `retry`).
 const t = messages.passwordReset;
 
+// Auth's recovery token hash (as recoveryLink in @scaliahr/email writes it); anything else is no link to send.
+const TOKEN_HASH = /^[0-9a-f]{56}$/;
+
 export default function ConfirmRecovery() {
+  const token = useRef<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const started = useRef(false);
+  const [retry, setRetry] = useState(true);
+  const [checking, setChecking] = useState(false);
   const alertRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     // Once per page load: the token is gone from the address after the first run.
-    if (started.current) return;
-    started.current = true;
-    const tokenHash = window.location.hash.slice(1);
+    if (token.current !== null) return;
+    const hash = window.location.hash.slice(1);
     window.history.replaceState(window.history.state, "", window.location.pathname);
-    confirmRecovery({ tokenHash })
-      .catch((): RecoveryLinkResult => ({ ok: false, error: t.linkError }))
-      .then((result) => {
-        if (result.ok) fullNavigate(PASSWORD_CHANGE_PATH);
-        else setError(result.error);
-      });
+    token.current = hash;
+    if (!TOKEN_HASH.test(hash)) {
+      setRetry(false);
+      setError(t.linkInvalid);
+    }
   }, []);
 
   useEffect(() => {
     if (error) alertRef.current?.focus();
   }, [error]);
+
+  async function confirm() {
+    if (!token.current || checking) return;
+    setError(null);
+    setChecking(true);
+    const result = await confirmRecovery({ tokenHash: token.current }).catch(
+      (): RecoveryLinkResult => ({ ok: false, error: t.linkError, retry: true }),
+    );
+    if (result.ok) {
+      // The button stays busy while the change of password loads.
+      fullNavigate(PASSWORD_CHANGE_PATH);
+      return;
+    }
+    setChecking(false);
+    setRetry(result.retry);
+    setError(result.error);
+  }
 
   return (
     <main className="flex min-h-screen items-center justify-center px-4">
@@ -44,20 +68,24 @@ export default function ConfirmRecovery() {
         </div>
         <div className="rounded-2xl border border-line bg-surface p-8 shadow-xl">
           <h1 className="mb-4 text-lg font-semibold text-fg">{t.heading}</h1>
-          {error ? (
+          {error && (
             <div
               ref={alertRef}
               tabIndex={-1}
               role="alert"
               data-form-error=""
-              className="space-y-3 rounded-lg border border-danger-line bg-danger-subtle px-4 py-3 text-sm text-danger-fg focus:outline-none"
+              className="mb-4 rounded-lg border border-danger-line bg-danger-subtle px-4 py-3 text-sm text-danger-fg focus:outline-none"
             >
               <p>{error}</p>
             </div>
-          ) : (
-            <p role="status" className="text-sm text-fg-muted">
-              {t.checking}
-            </p>
+          )}
+          {retry && (
+            <>
+              <p className="mb-6 text-sm text-fg-muted">{t.confirmIntro}</p>
+              <Button type="button" loading={checking} className="w-full" onClick={confirm}>
+                {checking ? t.checking : t.confirm}
+              </Button>
+            </>
           )}
           {error && (
             <p className="mt-6 text-center text-sm">

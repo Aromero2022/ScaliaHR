@@ -1131,6 +1131,31 @@ nothing; security tests for `email_enqueuer` and `email_branding`.
   action link from `auth.admin.generateLink`, sent through `lib/email`; the
   flows that do this arrive in Phases 10–12.
 
+**Amended (D68, Phase 11 PR 6d-2, 2026-12-15; decision 16 as amended).**
+Auth sends no email of its own. Its Send Email Hook
+(`public.send_email_hook`, EXECUTE for `supabase_auth_admin` alone)
+accepts a recovery only while the worker has prepared it, and refuses
+every other type with 422. The reset email goes through this decision's
+path, with one difference: the live link is never queued.
+
+- The web queues `password_reset_request` on `email.send`: the account and
+  the request, with no address, link or token.
+- The worker asks Auth's `/recover` with the public anon key, reads the
+  token once (`password_reset_token`, `worker_app` alone), and sends the
+  rendered `password_reset` email at once, retrying the send in memory.
+- `worker_app` gains EXECUTE on `password_reset_prepare` and
+  `password_reset_token`. `email_enqueuer` still inserts only `email.send`
+  jobs.
+- The worker needs `AUTH_URL` and `SUPABASE_ANON_KEY`, and refuses at
+  startup any key whose role is not `anon`.
+
+The last item of «Accepted for now» changes for recovery: no Supabase
+template is used, and no `generateLink` is needed for this flow. Signup
+confirmations are off. Invitations (Phase 12) and HR's reset (6e) go
+through the same hook, so they too must be prepared by the worker or be
+refused. Resend delivers these emails in Phase 23, with click tracking
+off. Details in D68, «Implementation (Phase 11 PR 6d-2)».
+
 ---
 
 ## D21 — Tenant Resolution by Subdomain or Company Code
@@ -1207,6 +1232,15 @@ never one typed in the form; without one, only an email signs in. The
 login page still reads no tenant: its field says «Correo o número de
 empleado» whenever a tenant is requested, whatever that tenant's policy,
 and the server answers every failure with one message.
+
+**Amended (D68, Phase 11 PR 6d-2, 2026-12-15).** A reset link always
+opens on the account's own subdomain (`recoveryLink`). `/auth/confirm`
+checks, after Auth verifies the link, that the session's account is
+active, that its tenant is not suspended and, when the host or the company
+code names a tenant, that it is the account's. Otherwise the session that
+just began ends there (`signOut`, local scope) and the link gets the same
+refusal as a used one. «Olvidé mi contraseña» names its tenant as the
+sign-in does: the host, or the company code on the form.
 
 ---
 
@@ -1794,6 +1828,22 @@ The lockout runs after them and only on accounts, over a fixed 15-minute
 window, with steps of minutes and an email to the person. A refusal by a
 bucket is never counted as a failed attempt. The order and the rules are in
 D68, «Implementation (Phase 11 PR 6d)».
+
+**Amended (D68, Phase 11 PR 6d-2, 2026-12-15).** «Olvidé mi contraseña»
+has three buckets of its own, all failing closed:
+
+| Bucket | Limit | Keyed by |
+|---|---|---|
+| `password_reset_ip` | 10 in 15 minutes | client IP |
+| `password_reset` | 3 in 15 minutes | the account, as the `login` bucket names it (the email, or the tenant and the number) |
+| `password_reset_confirm` | 10 in 5 minutes | client IP; each opening of a link |
+
+A refusal says how long to wait, as the others do. The database adds its
+own 60 s between two links of one account (`password_reset_prepare`), the
+same as Auth's `max_frequency` on the hosted project. A limiter's refusal
+is the only answer of the request that differs from «si la cuenta existe,
+te enviamos un enlace», and it does not depend on the account.
+`rate-limit.test.ts` pins the three policies.
 
 ---
 
@@ -14736,6 +14786,14 @@ clock; `components/navigation/session-keeper.tsx`;
   - unit 12 of 12.
 - The full run, CI and D56 are in the PR's body.
 
+**Amended (D68, Phase 11 PR 6d-2, 2026-12-15).** `confirmRecovery`
+(`/auth/confirm`) is a Server Action that begins a session: Auth's
+`verifyOtp` is an explicit change, like `signIn` and the MFA
+verification, so its answer writes the new session's cookies. When the
+link belongs to another tenant, the answer also carries the `signOut`. No
+other action changes: the contract's tests send no recovery link, and
+the session that a link begins renews like any other once the page loads.
+
 ## D68 — Company Settings (SuccessFactors Style): the Tenant's Time Zone and Language, Its Password, MFA and Login Policy, and Account Protection
 
 **Status:** accepted (2026-12-12). Proposed (2026-12-12) in Phase 11's
@@ -16137,6 +16195,54 @@ The user accepted the 17 recommendations of «Questions for the user» on
 - **c. Question 9: password history.** Not reusing the last N passwords,
   as SuccessFactors does, is pending for Phase 23 in the ROADMAP.
 
+**Amendment of decision 16 (user's decision, 2026-12-15): who sends the
+reset email.** Decision 16 had Auth send its own email (through Mailpit
+until Phase 23). In PR 6d-2 the user chose instead that Auth makes the
+link and the app's email adapter (D20) sends it, through Auth's Send
+Email Hook, on five conditions. Had any of them not held, the PR would
+have stopped and gone back to Auth's own email with a template in
+`supabase/templates`. All five hold, tested against the local database
+and Auth («Implementation (Phase 11 PR 6d-2)»):
+
+1. **The live link is never stored.** The `email.send` job names the
+   account and the request only, never the link, the token or the address.
+   The worker reads the token once and sends it at once. No pg-boss table
+   and no log line holds it, which the tests check against the local
+   database and the logs.
+2. **Every kind of Auth email is answered on purpose.** A recovery the
+   worker prepared is accepted, and Auth sends nothing. A recovery the
+   worker did not prepare is refused with 403. Every other type (signup,
+   invite, magic link, email change, reauthentication, the notifications,
+   and any type Auth adds) is refused with 422, a controlled error. None
+   is lost in silence. There is one test per type and per Auth endpoint.
+3. **Enqueueing takes well under `FAILED_SIGN_IN_FLOOR_MS`.** «Olvidé mi
+   contraseña» answers the same, in the same time, whether or not the
+   account exists (a timing test).
+4. **A failure answers the same.** When the lookup or the queue fails, the
+   screen says the same («si la cuenta existe, te enviamos un enlace»),
+   and the error goes only to the server's log, with the request id.
+5. **The hook's grants.** It is SECURITY DEFINER with an empty
+   `search_path` and EXECUTE for `supabase_auth_admin` alone. The email is
+   9a's `password_reset` template with the tenant's branding.
+
+The rest of decision 16 stays as it was:
+
+- on by default, with the tenant's switch;
+- a token-hash link, not PKCE;
+- 15 minutes and one use;
+- opened with a confirm button, «Continuar», so a mail scanner that loads
+  the page does not spend it.
+
+Resend delivers these emails in Phase 23 (ROADMAP). Reviewed by the
+architect agent before this PR's draft (the table in the PR's body).
+
+**What the amendment means for decision 15 (HR's reset, 6e).** Auth's
+hook now refuses every recovery the worker did not prepare. So 6e cannot
+ask Auth's public `/recover` for the person's link as decision 15 is
+written: it goes through the same path, the worker's marker and the email
+adapter. `otp_expiry` (900 s) and `otp_length` (10) belong to the instance,
+so they hold for HR's link too.
+
 ### Implementation (Phase 11 PR 6a, 2026-12-12)
 
 PR 6a builds items 1 to 3 of «The proposal, item by item» with decisions 2
@@ -17510,6 +17616,351 @@ to 5 and {1, 5, 15} and clears the e2e accounts' counts after the run.
   `auth.lockout_record_failed`, though the count was written; an event of
   its own would tell them apart. PR 12.
 
+### Implementation (Phase 11 PR 6d-2, 2026-12-15)
+
+Item 7c with decision 16 as amended on 2026-12-15 (above): «Olvidé mi
+contraseña». Auth makes the link and the worker sends it through the email
+adapter (D20). Auth sends no email of its own.
+
+**The path of a request.**
+
+```
+login ─ «¿Olvidaste tu contraseña?» ─> /login/forgot
+web    requestPasswordReset: limiters, lookup, job {tenantId, userId} on email.send,
+       the same answer at the floor
+worker password_reset_prepare (address, slug, a 10 s marker)
+       ─> Auth POST /recover with the anon key
+Auth   writes the recovery token and calls send_email_hook in its transaction;
+       the hook accepts under the marker, and Auth sends nothing
+worker password_reset_token (the live token, once)
+       ─> https://<slug>.<app host>/auth/confirm#<token>, rendered and sent at once
+person /auth/confirm «Continuar» ─> confirmRecovery (verifyOtp, D21)
+       ─> /mfa/verify if the account has a factor ─> /password-change
+       ─> resetOwnPassword ─> /dashboard with its notice (D70)
+```
+
+**The migration** (`20261228000100_d68_password_reset.sql`):
+
+1. `account_security_states` gains two columns. `recovery_requested_until`
+   is the worker's marker. `recovery_accepted_at` is the hook's stamp,
+   cleared when the worker reads the token. Like the table's other columns,
+   they have no grant to an app role; `service_role` has SELECT.
+2. `password_reset_account(auth uid)` is the one rule of who may get a
+   link, so the web, the worker and the hook cannot drift apart. The
+   account must:
+   - not be SSO and not be deleted in Auth;
+   - have an address outside 6c's reserved domain;
+   - have an active membership in its tenant;
+   - belong to a person who is not deleted, anonymized, inactive or
+     terminated;
+   - belong to a tenant that is not suspended (D21) and has
+     `self_service_reset_enabled` on.
+
+   No role may execute it.
+3. `password_reset_target(slug, email, number)`, for `prisma_app` alone,
+   finds the account a request names as 6c's sign-in does, under the
+   tenant's identifier policy, and only if the rule above allows it.
+4. `password_reset_prepare(tenant, user)`, for `worker_app` alone, returns
+   the address and the slug and sets the marker by compare-and-set. It
+   refuses while a marker is pending, and when Auth recorded a recovery for
+   the account in the last 60 s.
+5. `send_email_hook(event)` is Auth's Send Email Hook, for
+   `supabase_auth_admin` alone, enabled in `supabase/config.toml`:
+   - A recovery is accepted while the marker is set and the account may
+     get a link. The hook clears the marker, stamps the acceptance and
+     answers `{}`, so Auth sends nothing.
+   - Any other recovery (no marker, an unknown user, an id that is not a
+     uuid) is refused with 403. A direct call to Auth's public `/recover`
+     can no longer make or rotate a token outside the app's limiter.
+   - Every other type is refused with 422, including any type Auth adds.
+   - The hook reads no address and no token field, and turns any error
+     into a fixed answer, so Postgres's own text never reaches Auth's log.
+6. `password_reset_token(tenant, user)`, for `worker_app` alone, returns
+   the token Auth stored, once (it clears the stamp). It answers only
+   within 60 s of the hook's acceptance and of Auth's `recovery_sent_at`,
+   and only a plain token hash (56 hexadecimal characters, never a PKCE
+   one).
+7. `account_password_reset_completed(session id, ip, user agent)`, for
+   `prisma_app` alone, in the account's own scope. It refuses unless the
+   session is the caller's own, began with a recovery link (`amr` otp or
+   recovery), and the password was set in it: `password_changed_at`,
+   written by 6b-1's trigger, is not earlier than the session. Then, in one
+   transaction, it:
+   - clears the required change;
+   - clears 6d-1's lockout, the account's and every address's;
+   - clears the marks of HR's reset (6e) and of this flow;
+   - writes `PASSWORD_RESET_COMPLETED`, with no password and no link
+     (`diff`: `{ required_cleared, unlocked }`).
+8. `custom_access_token_hook`:
+   - **Rule 1 now matches a link's session.** Auth's token-hash
+     verification reports the method `otp`, not `recovery` (checked
+     against the local Auth v2.199.0), so rule 1, which refuses a recovery
+     while self-service is off, never matched. Rules 1 to 3 now treat
+     `otp` and `recovery` both as a recovery. The send hook refuses every
+     other email that makes an `otp` session, so an `otp` session is a
+     recovery.
+   - **A session begun with a link reads nothing until a password is
+     set.** It gets the required change (`password_change_required`, with
+     the new claim `password_reset` true) until a password is set in it,
+     so it carries no `tenant_id` and reaches only the change and the MFA
+     step.
+9. A proof that fails if any function's definer settings, `search_path` or
+   grants change.
+
+All functions are SECURITY DEFINER with an empty `search_path`, owned by
+`postgres`, with EXECUTE revoked from PUBLIC, `anon`, `authenticated` and
+`service_role`. There is no new table, so no new RLS. 5a's privileges test
+has no new exception. The worker's function allowlist
+(`outbox.test.ts`) gains `password_reset_prepare` and
+`password_reset_token`, the two grants this PR intends.
+
+**The switch** (`20261228000200_d68_self_service_reset_setting.sql`, item
+7c). «Contraseña e inicio de sesión» gains «Restablecer la contraseña», a
+checkbox on by default. The migration grants `prisma_app` UPDATE on
+`self_service_reset_enabled` alone, under the UPDATE policy of 6b-3 (the key
+at edit and AAL2), and its proof pins the nine columns `prisma_app` updates
+and no other writer. The column joins the screen's zod (`.strict()`),
+`LOGIN_POLICY_COLUMNS` and the policy's transport (D58). It is saved by the
+same Server Action and audited in the same `LOGIN_POLICY_UPDATED` entry,
+with its before and after. Off, `password_reset_account` gives no account of
+the tenant a link, so the hook's rule 1 refuses the recovery and the request
+gets the answer of an address with no account. 6d-1's proof
+(20261227000300) still holds on the state it was written for, and its test
+shows it refuses 6d-2's grant as a column more. HR's reset (decision 15) is
+6e's; until then, with the switch off, a person who forgot the password has
+no way back on their own.
+
+**Auth's settings** (`supabase/config.toml`, local; Phase 23 sets the
+same on the hosted project):
+
+- the Send Email Hook;
+- `otp_expiry = 900`, 15 minutes, which a test holds equal to
+  `RESET_LINK_MINUTES`;
+- `otp_length = 10`, because the token hash is made from the address and
+  this code, and 10 is the most digits Auth allows.
+
+**The request** (`requestPasswordReset`, `app/login/actions.ts`).
+`/login/forgot` takes an optional company code, when the host names no
+tenant (D21), and the identifier: an email, or a number within the tenant
+under its policy (6c). The action runs in this order:
+
+1. Zod `.strict()` (`PasswordResetRequestInput`).
+2. Two limiters, both fail closed (D28):
+   - `password_reset_ip`: 10 in 15 minutes per client IP;
+   - `password_reset`: 3 in 15 minutes per account, as the sign-in's
+     `login` bucket names it (`loginBucket`).
+3. `password_reset_target`. Only when it answers a row is the
+   `password_reset_request` job queued (`{ tenantId, userId, requestId,
+   requestedAt }`, zod `.strict()` in `@scaliahr/email`).
+4. The answer is always `sent`, no sooner than `FAILED_SIGN_IN_FLOOR_MS`
+   (500 ms) after the lookup began. It does not change with whether the
+   account exists, is locked or may get a link, nor when the lookup or the
+   queue fails (`auth.password_reset_request_failed`, with the request id).
+
+Two of the usual rules for a Server Action work differently here, and on
+purpose:
+
+- **No `limitWrite()`.** There is no session, so the action spends its own
+  buckets, as `signIn` does.
+- **No audit entry at the request.** The request writes nothing, so there
+  is nothing to audit. The reset is audited when it is completed.
+
+The job goes on `email.send` with its own template, not on a queue of its
+own:
+
+- it carries no secret, only the account and the request;
+- `email_enqueuer` may insert only `email.send` jobs (D20);
+- the worker's email handler already dispatches by template.
+
+A queue of its own would need new grants for both roles and would hold
+nothing more.
+
+**The worker** (`apps/worker/src/password-reset.ts`):
+
+1. A request older than 5 minutes is dropped (`stale`).
+2. `password_reset_prepare` runs. When it returns no row, the request is
+   dropped (`not_prepared`): the account may not get a link, or got one in
+   the last 60 s.
+3. `POST {AUTH_URL}/auth/v1/recover` goes out with the anon key, on a
+   plain fetch: no session, no cookies, no `service_role`. The worker's
+   config refuses any key whose role is not `anon` (or a publishable key).
+   - A 4xx is dropped (`auth_refused`).
+   - A 5xx or a network failure is retried by pg-boss while the request is
+     fresh.
+4. `password_reset_token` returns the token.
+5. The worker builds the link on the tenant's subdomain (`recoveryLink`,
+   with the token in the fragment). It renders 9a's `password_reset`
+   template with the tenant's branding and «El enlace vence en 15
+   minutos.», and sends it to the account's own address, never the
+   identifier typed.
+   - The send is tried three times in memory.
+   - Errors leave with fixed messages (`PasswordResetError`), so pg-boss's
+     output never holds the link.
+   - The log line `password_reset.sent` carries the request id and no
+     address or token.
+
+**The link** (`/auth/confirm`, a public path). The token is in the
+address's fragment, which no browser sends to a server, so it stays out of
+access logs, Referer headers and Auth's log. The page takes it out of the
+address bar and the history entry at once (`replaceState`). It asks for
+nothing until the person presses «Continuar» (decision 16).
+`confirmRecovery` then runs, in this order:
+
+1. Its own limiter, `password_reset_confirm`: 10 in 5 minutes per IP, fail
+   closed.
+2. Zod `.strict()`: 56 hexadecimal characters.
+3. `verifyOtp({ type: "recovery", token_hash })` on the request's cookies.
+   Auth uses the token once and refuses a used, expired or unknown one.
+4. D21: the session's account must be active, its tenant not suspended,
+   and the tenant the host or the company code names must be its own.
+   Otherwise the session that just began ends here (`signOut`, local
+   scope).
+
+Every refusal of the link gets the same text, «El enlace no es válido o
+ya venció. Pide uno nuevo.», with «Pedir un enlace nuevo». `retry` keeps
+the button only when the same link may still work (the limiter, or Auth
+failing). A failure of Auth or of a lookup gets `safeError()`'s text with
+the request id.
+
+**The new password.** Once the link opens, its session has no tenant and
+the required change. The middleware sends it to `/mfa/verify` when the
+account has a factor (Auth asks AAL2 to change a password), then to
+`/password-change`. That page reads `password_reset` and shows «Elige tu
+contraseña nueva» with no current-password field (`PasswordResetInput`,
+zod `.strict()`). `resetOwnPassword` is 6b-2's path with three
+differences:
+
+- The new password still meets the tenant's policy (6b-2), and Auth sets
+  it without the current one in that session.
+- The other sessions end (6b-2, step 7).
+- `account_password_reset_completed` replaces 6b-2's record, refusing
+  any session but the link's own.
+
+The session is then renewed (no `password_reset` from then on), and the
+page loads `/dashboard` in full with its notice (D70).
+
+**Tests**, against the local database and Auth unless noted:
+
+- `apps/web/__tests__/integration/password-reset.test.ts` (22):
+  - **The request.**
+    - The job for the email and for the number, and none for no account,
+      another tenant's number or self-service off.
+    - The same answer and floor for an account, no account and a locked
+      account, with enqueueing well under the floor (condition 3).
+    - The same answer when the lookup or the queue fails (condition 4).
+    - The two buckets, and failing closed for both actions.
+    - The links' limiter per IP.
+  - **The hook.**
+    - 422 for every other type (condition 2), and 403 without the marker.
+    - Accepted once, under the marker, only for an account that may get a
+      link.
+    - Each Auth endpoint (`/recover`, `/otp`, `PUT /user` email change,
+      `/reauthenticate`, admin invite, `/signup`) answers with a
+      controlled error or sends nothing, and nothing Auth wrote is kept.
+    - The grants of every function (condition 5).
+  - **The worker's steps.** The marker and the 60 s, and no address for
+    an account that may not get a link.
+  - **The link.**
+    - It opens once, then is refused, with an expired and an unknown one
+      refused alike.
+    - Another tenant's link is refused and its session ended.
+    - Self-service turned off after sending refuses the session (rule 1,
+      `amr` otp).
+  - **The reset.**
+    - The tenant's policy, the other sessions ended, the unlock and the
+      audit.
+    - Only from the link's session, and only after a password was set in
+      it.
+  - **No job, log line or report of the file holds a live link**
+    (condition 1).
+- `apps/worker/__tests__/integration/password-reset.test.ts` (4), through
+  Auth to Mailpit:
+  - The branded email goes to the real address, with the link on the
+    tenant's subdomain, and its token is Auth's.
+  - The job holds only its five keys.
+  - No pg-boss table holds the token or the address. Every table is
+    scanned, partitions once, with the request id as a positive control.
+  - No log line holds either (condition 1).
+  - The link verifies once.
+  - A stale job and a second request within 60 s send nothing, and
+    neither does a tenant with self-service off.
+- `hook-login-policy.test.ts` (28), stricter: rule 1 with `otp`, the
+  required change of a link's session, and a password set before or after
+  the session's start.
+- Unit:
+  - the action (`password-reset-request.test.ts`);
+  - `confirmRecovery` (`confirm-recovery-action.test.ts`);
+  - the two pages (`password-reset-pages.test.ts`): the token leaves the
+    address at once, nothing is asked before «Continuar», and the button
+    stays only when `retry` says so;
+  - the worker's handler (`apps/worker/__tests__/password-reset.test.ts`)
+    and its config (the anon key alone);
+  - the email package (the request job has no link; the link's format;
+    `RESET_LINK_MINUTES` equal to `otp_expiry`);
+  - the limiter's three policies pinned (`rate-limit.test.ts`), claims,
+    the change form, and zod coverage.
+- E2E, `password-reset.spec.ts`, with its own account
+  (`olvideContrasena`, e28 Renata Campos, TOTP) in `E2E_SUITE_ADMINS`:
+  - **The request, by keyboard from the login.** An unknown address and
+    the locked account get the same answer, which takes the focus. One
+    email goes only to the account's address, with the 15-minute link.
+  - **The link.** A scanner's context loads the confirm page and presses
+    nothing, and the link still works. Then «Continuar», the MFA step, and
+    the new password with no current-password field, with axe in both
+    themes on each screen and the mismatch error. The account is unlocked
+    and audited. The other device's session is ended, and the old
+    password no longer signs in.
+  - **The same link again.** The focused alert, no button, and «Pedir un
+    enlace nuevo».
+- The switch: `login-policy-actions.test.ts` turns it off and on through
+  the action, and `password_reset_account` follows it, with one audit entry
+  each time and the other tenant untouched; `login-policy-contract.test.ts`
+  holds zod and the column's NOT NULL to the same values;
+  `login-policy-migrations.test.ts` holds 20261228000200's proof;
+  `admin-login-policy.spec.ts` turns it off and on with the keyboard, with
+  its audit and axe in both themes, and `scripts/e2e-accounts.mjs` leaves it
+  on.
+
+The link is a registered secret and is opened with `location.assign`, so
+it is in no step title, trace or report. After a local run, no container
+log (auth, db, kong, rest, web, worker) holds a token.
+
+**What it does not cover** (observations and accepted risks, with their
+phase):
+
+- **`worker_app` can make a live link for any account that may get one:**
+  `password_reset_prepare`, then `/recover`, then `password_reset_token`.
+  Whoever holds the worker's database password and the public anon key
+  could open a reset session. An account with a factor still needs it at
+  the MFA step. The worker's password is a server secret, as `prisma_app`'s
+  is. Phase 23, with the secret manager and its rotation.
+- **A direct call to Auth's public `/recover` tells addresses apart.** An
+  address of an account gets the hook's 403, an unknown one Auth's 200.
+  The alternative, accepting and discarding, would let anyone rotate a
+  person's pending link at will. Phase 23, with Auth's native limits and
+  the proxy (the row «Fuerza bruta contra la API de Supabase Auth directa»
+  of the compliance table).
+- **Another tenant's link is spent before its session is ended.** Auth
+  verifies before the app can know the account's tenant. The email's link
+  always carries the account's own subdomain, so this happens only when
+  someone edits the host. The person asks again.
+- **A scanner that presses buttons still spends the link.** The person
+  asks again.
+- **The link's session can set a password at Auth's floor.** A direct
+  `PUT /user` with the session the link began (and AAL2 with a factor) is
+  accepted below the tenant's policy, and records no reset. The next
+  sign-in through the app asks for a change (decision 8), as in gap 4 of
+  the Known Risk «Login Audit Depends on the Client» (gap 7 there).
+- **A worker that stops between Auth and the send loses that link.** The
+  person asks again after 60 s. Phase 23, with the alert on failed jobs.
+- **Phase 23:**
+  - Resend delivers these emails, with click tracking off, so no
+    redirect sees the link;
+  - the same Send Email Hook, `otp_expiry` and `otp_length` on the hosted
+    project;
+  - signup sends nothing (confirmations are off), and the hook would
+    refuse it if they were on.
+
 ## D69 — Every Post-MFA Destination (`next`) Is a Canonical Path of the Same Origin, Checked in One Function
 
 **Status:** accepted (2026-12-14). A Phase 11 security PR of its own,
@@ -18281,6 +18732,19 @@ The hook, the required change and the MFA step still apply to that
 session. The screen says so. Auth cannot close it: it signs in by email
 or phone only, so the app turns a number into the account's address, and
 Auth sees the same call whichever the person typed.
+
+**Gap 7 (D68, Phase 11 PR 6d-2, 2026-12-15): the reset link's session and
+Auth's public `/recover`.**
+- **The session a link begins.** A direct `PUT /user` with that session
+  (and AAL2 with a factor) sets a password at Auth's floor, not the
+  tenant's. It records no reset and leaves the lockout as it was. The
+  next sign-in through the app asks for a change (decision 8), as in
+  gap 4.
+- **`/recover` itself.** A direct call can no longer make or rotate a
+  token: the Send Email Hook refuses any recovery the worker did not
+  prepare. Its answer still tells addresses apart (the hook's 403 for an
+  account, Auth's 200 for no account). Phase 23, with Auth's native limits
+  and the proxy.
 
 ## Known Risk — Supabase CLI Version Pinned in CI
 

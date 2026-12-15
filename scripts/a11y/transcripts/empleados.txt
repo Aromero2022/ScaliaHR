@@ -19,7 +19,7 @@
 » siguiente elemento
   status
 » siguiente elemento
-  27 resultados.
+  28 resultados.
 » siguiente elemento
   end of status
 » siguiente elemento
@@ -50,6 +50,64 @@
   end of rowgroup
 » siguiente elemento
   rowgroup
+» siguiente elemento
+  row, Renata Campos renata.campos@acme.dev Facilities Coordinator Executive EMP-028 Activo Ver perfil de Renata Campos
+» siguiente elemento
+  cell, Renata Campos renata.campos@acme.dev
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Renata
+» siguiente elemento
+  Campos
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  renata.campos@acme.dev
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  end of cell, Renata Campos renata.campos@acme.dev
+» siguiente elemento
+  cell, Facilities Coordinator
+» siguiente elemento
+  Facilities Coordinator
+» siguiente elemento
+  end of cell, Facilities Coordinator
+» siguiente elemento
+  cell, Executive
+» siguiente elemento
+  Executive
+» siguiente elemento
+  end of cell, Executive
+» siguiente elemento
+  cell, EMP-028
+» siguiente elemento
+  EMP-028
+» siguiente elemento
+  end of cell, EMP-028
+» siguiente elemento
+  cell, Activo
+» siguiente elemento
+  Activo
+» siguiente elemento
+  end of cell, Activo
+» siguiente elemento
+  cell, Ver perfil de Renata Campos
+» siguiente elemento
+  link, Ver perfil de Renata Campos
+» siguiente elemento
+  Ver perfil
+» siguiente elemento
+  de Renata Campos
+» siguiente elemento
+  end of link, Ver perfil de Renata Campos
+» siguiente elemento
+  end of cell, Ver perfil de Renata Campos
+» siguiente elemento
+  end of row, Renata Campos renata.campos@acme.dev Facilities Coordinator Executive EMP-028 Activo Ver perfil de Renata Campos
 » siguiente elemento
   row, Patricia Castro patricia.castro@acme.dev QA Engineer Frontend EMP-013 Activo Ver perfil de Patricia Castro
 » siguiente elemento
@@ -1153,6 +1211,78 @@
 » siguiente elemento
   end of row, Carmen Reyes carmen.reyes@acme.dev Sales Executive Sales EMP-017 Activo Ver perfil de Carmen Reyes
 » siguiente elemento
+  end of rowgroup
+» siguiente elemento
+  end of table, Empleados
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Mostrando 1–20 de 28
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  ← Anterior
+» siguiente elemento
+  1
+» siguiente elemento
+  /
+» siguiente elemento
+  2
+» siguiente elemento
+  link, Siguiente →
+» activar (carga una página nueva)
+  (nada)
+» lector iniciado en /employees?page=2
+  document
+» siguiente región: principal
+  main
+» siguiente elemento
+  heading, Empleados, level 1
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Directorio de empleados activos
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  Buscar empleados
+» siguiente elemento
+  searchbox, Buscar empleados, placeholder Buscar por nombre, correo o número de empleado…
+» siguiente elemento
+  status
+» siguiente elemento
+  28 resultados.
+» siguiente elemento
+  end of status
+» siguiente elemento
+  table, Empleados
+» siguiente elemento
+  rowgroup
+» siguiente elemento
+  row, Empleado Puesto Departamento Número de empleado Estado Acciones
+» siguiente elemento
+  columnheader, Empleado
+» siguiente elemento
+  columnheader, Puesto
+» siguiente elemento
+  columnheader, Departamento
+» siguiente elemento
+  columnheader, Número de empleado
+» siguiente elemento
+  columnheader, Estado
+» siguiente elemento
+  columnheader, Acciones
+» siguiente elemento
+  Acciones
+» siguiente elemento
+  end of columnheader, Acciones
+» siguiente elemento
+  end of row, Empleado Puesto Departamento Número de empleado Estado Acciones
+» siguiente elemento
+  end of rowgroup
+» siguiente elemento
+  rowgroup
+» siguiente elemento
   row, Carlos Ruiz carlos.ruiz@acme.dev CTO Engineering EMP-002 Activo Ver perfil de Carlos Ruiz
 » siguiente elemento
   cell, Carlos Ruiz carlos.ruiz@acme.dev
@@ -1210,78 +1340,6 @@
   end of cell, Ver perfil de Carlos Ruiz
 » siguiente elemento
   end of row, Carlos Ruiz carlos.ruiz@acme.dev CTO Engineering EMP-002 Activo Ver perfil de Carlos Ruiz
-» siguiente elemento
-  end of rowgroup
-» siguiente elemento
-  end of table, Empleados
-» siguiente elemento
-  paragraph
-» siguiente elemento
-  Mostrando 1–20 de 27
-» siguiente elemento
-  end of paragraph
-» siguiente elemento
-  ← Anterior
-» siguiente elemento
-  1
-» siguiente elemento
-  /
-» siguiente elemento
-  2
-» siguiente elemento
-  link, Siguiente →
-» activar (carga una página nueva)
-  (nada)
-» lector iniciado en /employees?page=2
-  document
-» siguiente región: principal
-  main
-» siguiente elemento
-  heading, Empleados, level 1
-» siguiente elemento
-  paragraph
-» siguiente elemento
-  Directorio de empleados activos
-» siguiente elemento
-  end of paragraph
-» siguiente elemento
-  Buscar empleados
-» siguiente elemento
-  searchbox, Buscar empleados, placeholder Buscar por nombre, correo o número de empleado…
-» siguiente elemento
-  status
-» siguiente elemento
-  27 resultados.
-» siguiente elemento
-  end of status
-» siguiente elemento
-  table, Empleados
-» siguiente elemento
-  rowgroup
-» siguiente elemento
-  row, Empleado Puesto Departamento Número de empleado Estado Acciones
-» siguiente elemento
-  columnheader, Empleado
-» siguiente elemento
-  columnheader, Puesto
-» siguiente elemento
-  columnheader, Departamento
-» siguiente elemento
-  columnheader, Número de empleado
-» siguiente elemento
-  columnheader, Estado
-» siguiente elemento
-  columnheader, Acciones
-» siguiente elemento
-  Acciones
-» siguiente elemento
-  end of columnheader, Acciones
-» siguiente elemento
-  end of row, Empleado Puesto Departamento Número de empleado Estado Acciones
-» siguiente elemento
-  end of rowgroup
-» siguiente elemento
-  rowgroup
 » siguiente elemento
   row, Fernando Ruiz fernando.ruiz@acme.dev Frontend Developer Frontend EMP-012 Activo Ver perfil de Fernando Ruiz
 » siguiente elemento
@@ -1695,7 +1753,7 @@
 » siguiente elemento
   paragraph
 » siguiente elemento
-  Mostrando 21–27 de 27
+  Mostrando 21–28 de 28
 » siguiente elemento
   end of paragraph
 » siguiente elemento

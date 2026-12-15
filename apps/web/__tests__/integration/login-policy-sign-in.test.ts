@@ -65,6 +65,7 @@ const DEFAULTS: UpdateLoginPolicyInput = {
   loginIdentifier: "email",
   lockoutThreshold: 5,
   lockoutStepsMinutes: [1, 5, 15],
+  selfServiceResetEnabled: true,
 };
 
 function claimsOf(token: string): Record<string, unknown> {

@@ -85,19 +85,19 @@ describe("confirmRecovery (D68, PR 6d-2)", () => {
     null,
     TOKEN,
   ])("refuses %j with the link's fixed text, without asking Auth", async (input) => {
-    await expect(confirmRecovery(input)).resolves.toEqual({ ok: false, error: t.linkInvalid });
+    await expect(confirmRecovery(input)).resolves.toEqual({ ok: false, error: t.linkInvalid, retry: false });
     expect(auth.verifyOtp).not.toHaveBeenCalled();
   });
 
   it("refuses at once when the limiter says no", async () => {
     consumeRateLimit.mockImplementation(async () => ({ allowed: false }));
-    await expect(confirmRecovery({ tokenHash: TOKEN })).resolves.toEqual({ ok: false, error: "Demasiados intentos." });
+    await expect(confirmRecovery({ tokenHash: TOKEN })).resolves.toEqual({ ok: false, error: "Demasiados intentos.", retry: true });
     expect(auth.verifyOtp).not.toHaveBeenCalled();
   });
 
   it("gives a used, expired or unknown link the same text, and logs Auth's code only", async () => {
     auth.verifyOtp.mockImplementation(async () => ({ data: { user: null, session: null }, error: { status: 403, code: "otp_expired" } }));
-    await expect(confirmRecovery({ tokenHash: TOKEN })).resolves.toEqual({ ok: false, error: t.linkInvalid });
+    await expect(confirmRecovery({ tokenHash: TOKEN })).resolves.toEqual({ ok: false, error: t.linkInvalid, retry: false });
     expect(log).toHaveBeenCalledWith("info", "auth.password_reset_link_refused", { status: 403, code: "otp_expired" }, { requestId: "req-1" });
     expect(JSON.stringify(log.mock.calls)).not.toContain(TOKEN);
     expect(recoveryTenantAllowed).not.toHaveBeenCalled();
@@ -107,13 +107,13 @@ describe("confirmRecovery (D68, PR 6d-2)", () => {
     auth.verifyOtp.mockImplementation(async () => {
       throw new Error("fetch failed");
     });
-    await expect(confirmRecovery({ tokenHash: TOKEN })).resolves.toEqual({ ok: false, error: `${t.linkError} Código: req-1` });
+    await expect(confirmRecovery({ tokenHash: TOKEN })).resolves.toEqual({ ok: false, error: `${t.linkError} Código: req-1`, retry: true });
     expect(safeError.mock.calls[0]![0]).toBe("auth.password_reset_verify");
   });
 
   it("ends the session another tenant's link began, with the same text as a refused link", async () => {
     recoveryTenantAllowed.mockImplementation(async () => false);
-    await expect(confirmRecovery({ tokenHash: TOKEN })).resolves.toEqual({ ok: false, error: t.linkInvalid });
+    await expect(confirmRecovery({ tokenHash: TOKEN })).resolves.toEqual({ ok: false, error: t.linkInvalid, retry: false });
     expect(auth.signOut).toHaveBeenCalledWith({ scope: "local" });
     expect(log).toHaveBeenCalledWith("warn", "auth.password_reset_link_tenant_refused", {}, { requestId: "req-1" });
   });
@@ -123,7 +123,7 @@ describe("confirmRecovery (D68, PR 6d-2)", () => {
       throw new Error("db down");
     });
     auth.signOut.mockImplementation(async () => ({ error: new Error("network") }));
-    await expect(confirmRecovery({ tokenHash: TOKEN })).resolves.toEqual({ ok: false, error: t.linkInvalid });
+    await expect(confirmRecovery({ tokenHash: TOKEN })).resolves.toEqual({ ok: false, error: t.linkInvalid, retry: false });
     expect(auth.signOut).toHaveBeenCalledWith({ scope: "local" });
     expect(reportError.mock.calls.map(([event]) => event)).toEqual(["auth.password_reset_tenant_lookup", "auth.password_reset_sign_out"]);
   });

@@ -84,6 +84,7 @@ vi.mock("@/lib/auth/login-policy-admin", () => ({
       loginIdentifier: "email",
       lockoutThreshold: 5,
       lockoutStepsMinutes: [1, 5, 15],
+      selfServiceResetEnabled: true,
     },
     error: null,
   })),
