@@ -144,11 +144,15 @@ async function rowsHolding(token: string): Promise<number> {
 const ownerEmails = () =>
   withDb(async (db) => (await db.query<{ emails: string[] }>("SELECT public.temporary_password_owner_emails($1) AS emails", [DEMO_TENANT])).rows[0].emails);
 
-/** Opens the link as the person's browser would, without putting it in a step title; it lands on /auth/confirm. */
+/**
+ * Opens the link as the person's browser would, without putting it in a step title; it lands on /auth/confirm.
+ * The wait for the token to leave the address bar is waitForFunction(), which records no value: an
+ * expect.poll() keeps each failed try in the report, and its first try can still see the fragment.
+ */
 async function openLink(page: Page, link: string): Promise<void> {
   const onConfirm = (url: URL) => url.hostname === "acme-corp.localhost" && url.pathname === "/auth/confirm";
   await Promise.all([page.waitForURL(onConfirm, { timeout: 30_000 }), page.evaluate((target) => window.location.assign(target), link)]);
-  await expect.poll(() => new URL(page.url()).hash).toBe("");
+  await page.waitForFunction(() => window.location.hash === "", undefined, { timeout: 10_000 });
 }
 
 test.describe.serial("Enlace de restablecimiento de RH (D68, PR 6e-2)", () => {
