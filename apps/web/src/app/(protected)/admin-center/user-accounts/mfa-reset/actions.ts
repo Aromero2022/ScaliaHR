@@ -17,7 +17,8 @@ import { getClaims } from "@/lib/supabase/claims";
 // person's population again in the database and removes the factors and the
 // sessions with their audit entry in one transaction. No privileged key: this
 // file does not import lib/auth/auth-admin.ts (__tests__/static/auth-admin.test.ts).
-// The screen loads in full with a notice (fullReload, D70).
+// When both notices went, the screen loads in full with a notice (fullReload,
+// D70); otherwise the dialog says who was not told and stays until «Listo».
 
 const e = messages.mfaReset.errors;
 

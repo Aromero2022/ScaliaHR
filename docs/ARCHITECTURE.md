@@ -18622,7 +18622,8 @@ db     mfa_factors_reset (prisma_app), one transaction: reset_access_check
        person_notice}; commit
 web    a notice to each Owner, and to the person when they have an address
        of their own (email.send, no link); the page loads in full and says
-       so (D70)
+       so (D70); when an Owner or the person could not be told, the dialog
+       says so and stays until «Listo», which then loads the page in full
 person next sign-in: no verified factor, so the middleware sends them to
        enroll one when their role or the tenant asks for MFA (6b-1, 6b-3);
        without an address of their own, the first page says what HR did
