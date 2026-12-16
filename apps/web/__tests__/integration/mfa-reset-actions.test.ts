@@ -225,7 +225,7 @@ beforeAll(async () => {
   hrB = await withKey(b, "edit");
   // Sign-in by number for the people without an address of their own; email sign-in stays.
   await db.query("UPDATE public.tenant_login_policies SET login_identifier = 'both' WHERE tenant_id = $1", [a.id]);
-  setErrorReporter({ report: (event, error) => reported.push({ event, detail: String(error) }) });
+  setErrorReporter({ report: (event, error, ctx) => reported.push({ event, detail: `${String(error)} ${ctx.requestId ?? ""}` }) });
 }, 120_000);
 
 beforeEach(async () => {
@@ -418,8 +418,52 @@ describe("what the action refuses, and removes nothing (D68, PR 6e-3)", () => {
     const { result, text } = await logged(() => resetMfaAction({ personId: person.userId }));
     expect(result).toEqual({ success: false, error: coded(e.codes["reset.recent_password_reset"]) });
     expect(await factorsOf(person)).toBe(1);
-    // The refusal is logged with its request id, and with nothing of the person's account.
+    // The refusal is logged with its request id (what was captured is what the server wrote), and with nothing
+    // of the person's account.
+    expect(text).toContain("mfa_reset.reset.recent_password_reset");
+    expect(text).toContain("req-mfa-reset");
     expect(text).not.toContain(person.email);
+  });
+
+  it("refuses a reset while 6e-1's temporary password is between its two steps, with its own text", async () => {
+    const { person } = await personWithFactor(a);
+    await db.query(
+      `INSERT INTO public.account_security_states (user_id, tenant_id, temporary_password_pending_at, temporary_password_pending_by, updated_at)
+       VALUES ($1, $2, now(), $3, now())
+       ON CONFLICT (user_id) DO UPDATE SET temporary_password_pending_at = now(), temporary_password_pending_by = $3`,
+      [person.userId, a.id, hr.userId],
+    );
+    asHr(a, hr);
+    expect(await resetMfaAction({ personId: person.userId })).toEqual({ success: false, error: coded(e.codes["reset.in_progress"]) });
+    expect(await factorsOf(person)).toBe(1);
+    expect(await resetsOf(person)).toEqual([]);
+  });
+
+  it("refuses a reset after HR's real temporary password and after HR's real link, as 6e-1 and 6e-2 record them", async () => {
+    // 6e-1, through its own action and Auth: the 'set' entry it writes is what the rule reads.
+    const numbered = await personWithFactor(a);
+    await numberOnly(numbered.person);
+    asHr(a, hr);
+    expect((await setTemporaryPasswordAction({ personId: numbered.person.userId })).success).toBe(true);
+    asHr(a, hr);
+    expect(await resetMfaAction({ personId: numbered.person.userId })).toEqual({
+      success: false,
+      error: coded(e.codes["reset.recent_password_reset"]),
+    });
+    expect(await factorsOf(numbered.person)).toBe(1);
+
+    // 6e-2, through its own action: a link that has not failed.
+    const linked = await personWithFactor(a);
+    asHr(a, hr);
+    expect((await requestResetLinkAction({ personId: linked.person.userId })).success).toBe(true);
+    asHr(a, hr);
+    expect(await resetMfaAction({ personId: linked.person.userId })).toEqual({
+      success: false,
+      error: coded(e.codes["reset.recent_password_reset"]),
+    });
+    expect(await factorsOf(linked.person)).toBe(1);
+    expect(await resetsOf(numbered.person)).toEqual([]);
+    expect(await resetsOf(linked.person)).toEqual([]);
   });
 });
 

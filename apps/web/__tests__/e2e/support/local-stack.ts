@@ -6,6 +6,7 @@
 // adapter (D20): the email of each sent row, found by its Message-ID (the
 // row's id). scripts/e2e.sh passes both URLs from `supabase status`; anything
 // but a loopback host is refused. Nothing read here goes into a step title.
+import { expect } from "@playwright/test";
 import pg from "pg";
 import { z } from "zod";
 
@@ -144,6 +145,26 @@ export async function emailsTo(address: string, subject: string, since: Date): P
   const found = await mailpitSearch(`to:"${address}" subject:"${subject}"`);
   const recent = found.filter((m) => Date.parse(m.Created) >= since.getTime() - 1_000).reverse();
   return Promise.all(recent.map((m) => mailpitEmail(m.ID)));
+}
+
+/**
+ * D68 (PR 6e-3): the email of `subject` since `since` to each of `addresses`, in their order, once every one has
+ * arrived. The worker takes one email job every 2 s (pg-boss's default), in no set order, so a notice to every
+ * Owner takes about 2 s an Owner: the wait is for all of them at once, 30 s and 3 s an address, not 30 s for each
+ * in turn. Exactly one each: a second one fails the wait as a missing one does.
+ */
+export async function oneEmailEach(addresses: readonly string[], subject: string, since: Date): Promise<Email[]> {
+  let found: Email[][] = [];
+  await expect
+    .poll(
+      async () => {
+        found = await Promise.all(addresses.map((address) => emailsTo(address, subject, since)));
+        return found.map((emails) => emails.length);
+      },
+      { timeout: 30_000 + 3_000 * addresses.length, message: `one email «${subject}» to each of ${addresses.join(", ")}` },
+    )
+    .toEqual(addresses.map(() => 1));
+  return found.map(([email]) => email!);
 }
 
 /**

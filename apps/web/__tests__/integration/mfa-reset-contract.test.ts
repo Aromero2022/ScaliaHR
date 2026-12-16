@@ -379,14 +379,19 @@ describe("mfa_factors_reset(): what it removes, writes and answers", () => {
           WHERE n.nspname IN ('public', 'pgboss') AND c.relkind IN ('r', 'p') ORDER BY 1`,
       );
       expect(tables.length).toBeGreaterThan(20);
-      for (const value of [factor.id, factor.secret, factor.friendlyName]) {
-        expect(answer).not.toContain(value);
+      const sweep = async (value: string) => {
         const found: string[] = [];
         for (const { name } of tables) {
           const [{ n }] = await t.raw<{ n: number }>(`SELECT count(*)::int AS n FROM ${name} x WHERE x::text LIKE '%' || $1 || '%'`, [value]);
           if (n > 0) found.push(name);
         }
-        expect(found, value === factor.secret ? "the secret" : value).toEqual([]);
+        return found;
+      };
+      // The sweep finds what is there: the person's own id, in their row and in the reset's audit entry.
+      expect(await sweep(person.userId)).toEqual(expect.arrayContaining(["public.users", "public.audit_logs"]));
+      for (const value of [factor.id, factor.secret, factor.friendlyName]) {
+        expect(answer).not.toContain(value);
+        expect(await sweep(value), value === factor.secret ? "the secret" : value).toEqual([]);
       }
     });
   });

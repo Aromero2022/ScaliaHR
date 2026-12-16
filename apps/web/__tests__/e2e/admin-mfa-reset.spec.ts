@@ -26,7 +26,7 @@
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { expectNoWcagViolations } from "./support/axe";
 import { e2eAccounts, signIn, storageStatePath } from "./support/env";
-import { authRenewal, authSession, emailsTo, withDb } from "./support/local-stack";
+import { authRenewal, authSession, oneEmailEach, withDb } from "./support/local-stack";
 import { openProtected, setTheme, THEMES, watchPage } from "./support/pages";
 import { DEMO_TENANT } from "./support/tenant-zone";
 
@@ -37,8 +37,9 @@ const ADMIN = "Tomás Cordero";
 /** seed.sql's demo tenant; the Owners' notices name it. */
 const DEMO_TENANT_NAME = "Acme Corp";
 const OWNERS_SUBJECT = `Se restableció la verificación en dos pasos (MFA) de una cuenta en ${DEMO_TENANT_NAME}`;
+const NO_FACTORS = "Esta persona no tiene ningún método de verificación en dos pasos configurado. No hay nada que restablecer.";
 const NOTICE =
-  "Recursos Humanos quitó tus métodos de verificación en dos pasos (MFA) y cerró tus sesiones abiertas. Si tu empresa pide MFA, configura un método nuevo cuando se te pida. Si no pediste este cambio, avisa a Recursos Humanos.";
+  "Recursos Humanos quitó tus métodos de verificación en dos pasos (MFA) y cerró tus sesiones. Si no lo pediste, avisa a Recursos Humanos.";
 
 const main = (page: Page) => page.getByRole("main");
 const toast = (page: Page, text: string) => page.locator("[data-toast]").filter({ hasText: text });
@@ -148,7 +149,7 @@ test.describe.serial("Restablecer MFA por RH (D68, PR 6e-3)", () => {
   test("RH quita los factores con el teclado: la página se recarga y lo dice, se cierran las sesiones de la persona y los Owners reciben un aviso sin enlaces", async ({
     browser,
   }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(180_000);
     // A session the person had open before.
     const earlier = await authSession(person().email, e2eAccounts().password);
     const admin = await signedIn(browser);
@@ -196,11 +197,9 @@ test.describe.serial("Restablecer MFA por RH (D68, PR 6e-3)", () => {
       expect(owners.length, "the demo tenant has an Owner with an email").toBeGreaterThan(0);
       const secret = person().totp?.secret ?? "";
       expect(secret, "the run knows the factor's secret").not.toBe("");
-      for (const owner of owners) {
-        await expect
-          .poll(async () => (await emailsTo(owner, OWNERS_SUBJECT, resetAt)).length, { timeout: 30_000, message: `the notice reaches ${owner}` })
-          .toBe(1);
-        const [email] = await emailsTo(owner, OWNERS_SUBJECT, resetAt);
+      const emails = await oneEmailEach(owners, OWNERS_SUBJECT, resetAt);
+      for (const [i, owner] of owners.entries()) {
+        const email = emails[i]!;
         expect(email.to).toEqual([owner]);
         expect(email.text).toContain(
           `${ADMIN} quitó los métodos de verificación en dos pasos (MFA) de la cuenta de ${PERSON} (número de empleado ${PERSON_NUMBER}) en ${DEMO_TENANT_NAME}.`,
@@ -208,6 +207,22 @@ test.describe.serial("Restablecer MFA por RH (D68, PR 6e-3)", () => {
         expect(email.text).not.toMatch(/https?:\/\//);
         expect(email.text.includes(secret), "the notice carries nothing of the factor").toBe(false);
       }
+
+      // Once more: nothing is left to reset. The refusal is said under the button, which names it, and axe reads it.
+      await search.focus();
+      await page.keyboard.type("Lorena");
+      await expect(section(page).getByRole("option", { name: new RegExp(`^${PERSON}`) })).toBeVisible({ timeout: 10_000 });
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Enter");
+      const button = section(page).getByRole("button", { name: "Restablecer MFA" });
+      await press(page, button);
+      await press(page, dialog(page).getByRole("button", { name: "Restablecer MFA" }));
+      const refusal = section(page).getByRole("alert");
+      await expect(refusal).toContainText(NO_FACTORS);
+      await expect(dialog(page)).toHaveCount(0);
+      await expect(button).toHaveAccessibleDescription(new RegExp(`^${NO_FACTORS}`));
+      expect(await resetsSince(resetAt), "the refusal wrote nothing").toHaveLength(1);
+      await axeBothThemes(page, "rechazo del restablecimiento de MFA sin métodos");
       expect(admin.problems()).toEqual([]);
     } finally {
       await admin.done();

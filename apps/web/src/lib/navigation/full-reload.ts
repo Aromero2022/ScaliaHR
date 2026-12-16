@@ -10,7 +10,8 @@ import type { PendingNotice } from "./pending-notice";
 // What the person did is said after the load, not before it: a message shown
 // for a moment and then torn down by the reload may not be read out, and the
 // load puts the focus at the top. So the notice goes through sessionStorage and
-// ReloadNotice (in the protected layout) shows it as the toast and puts the
+// ReloadNotice (in the protected layout, and since D68 PR 6e-3 in the
+// password-change step's page) shows it as the toast and puts the
 // focus on the page's content. Storage that is blocked loses only the notice.
 //
 // D70 (Phase 11): every saved change that then goes to another page does it
@@ -74,7 +75,7 @@ export function dropPendingNotice(): void {
  * never commits it), after a sign-in or a change of password that renewed the
  * session, so the next page reads it from the start (D68, PR 6b-2), and (D70)
  * after any saved change that goes to another page. `notice` is said once that
- * page has loaded (by ReloadNotice, in the protected layout).
+ * page has loaded (by ReloadNotice, in the protected layout and the password-change step's page).
  */
 export function fullNavigate(href: string, notice?: string): void {
   keepNotice(notice, href);

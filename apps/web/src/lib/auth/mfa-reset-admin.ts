@@ -51,15 +51,21 @@ export function mfaResetCode(error: unknown): MfaResetCode | null {
   return found && Object.hasOwn(t.errors.codes, found[1]!) ? (found[1] as MfaResetCode) : null;
 }
 
+// What the function answered, read inside the transaction: only its shape, so nothing about a notice can undo a
+// reset. The notices' contract (packages/email) checks the names and the addresses after the commit, and a notice
+// it refuses is reported and answers false.
 const ResetRow = z
   .object({
     factors_removed: z.number().int().min(1),
     sessions_ended: z.number().int().min(0),
-    person_name: z.string().trim().min(1),
-    employee_id: z.string().nullable(),
-    actor_name: z.string().trim().min(1),
+    person_name: z.string(),
+    employee_id: z
+      .string()
+      .nullable()
+      .transform((id) => id?.trim() || null),
+    actor_name: z.string(),
     owner_emails: z.array(z.string()),
-    person_email: z.email().nullable(),
+    person_email: z.string().nullable(),
   })
   .strict();
 

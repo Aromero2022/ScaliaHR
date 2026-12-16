@@ -131,7 +131,7 @@ export const messages = {
     // D68 (PR 6e-3, decisions 3 and 7 of 2026-12-16): said once on the first page after the sign-in that follows
     // HR's reset of the person's MFA, when the account has no address of its own. No link and no date.
     mfaResetNotice:
-      "Recursos Humanos quitó tus métodos de verificación en dos pasos (MFA) y cerró tus sesiones abiertas. Si tu empresa pide MFA, configura un método nuevo cuando se te pida. Si no pediste este cambio, avisa a Recursos Humanos.",
+      "Recursos Humanos quitó tus métodos de verificación en dos pasos (MFA) y cerró tus sesiones. Si no lo pediste, avisa a Recursos Humanos.",
   },
   // D68 (Phase 11 PR 6d-2): «Olvidé mi contraseña» and its link. The answer to a request is always `sent`,
   // whether or not the account exists, is locked or may get a link; only the format and the limiter refuse.

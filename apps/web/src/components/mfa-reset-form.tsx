@@ -13,8 +13,8 @@ import { fullReload } from "@/lib/navigation/full-reload";
 // confirmation (whoever signs in next with the password sets up the new
 // method), and the page loads in full with the notice that it was done
 // (fullReload, D70). When an Owner or the person could not be told, the
-// dialog says so and stays until «Listo», as 6e-1's and 6e-2's do: HR has to
-// act on it. Its title says it was done, and the focus goes to the notice, so
+// dialog says so and stays until «Listo» (no X, no Esc), as 6e-1's does: HR
+// has to act on it. Its title says it was done, and the focus goes to the notice, so
 // it is read out. A refused reset closes the dialog; the refusal is said under
 // the button, which names it (aria-describedby), and the dialog gives the
 // focus back to what opened it. No answer at all says the reset may have
@@ -130,6 +130,7 @@ export function MfaResetForm({ canEdit }: { canEdit: boolean }) {
         onClose={close}
         title={unnotified !== null ? t.doneTitle(unnotified.name) : t.dialogTitle(chosen?.name ?? "")}
         busy={saving}
+        dismissible={unnotified === null}
       >
         {unnotified !== null ? (
           <div className="space-y-5">

@@ -18640,9 +18640,15 @@ the person has no verified factor; the person's state row locked
 (`INSERT … ON CONFLICT DO NOTHING`, then `FOR UPDATE`); `reset.in_progress`
 while 6e-1's temporary password is between its two steps (pending under
 2 minutes), for everyone, an Owner included (decision 6 of 2026-12-16);
-then the 24 h rule. Another tenant's person, an unknown id, a missing key
-or AAL1 answer as one (42501). Every refusal leaves nothing removed and
-nothing queued.
+then the 24 h rule. In the database, another tenant's person, an unknown
+id, a missing key or AAL1 answer as one (42501). The Server Action answers
+a missing key with the same text as another tenant's or an unknown person
+(with no request id: `can()` refuses before the database), and AAL1 with
+its own text, as 6e-2's does: that answer is about the actor's own session,
+the same for any person, so it says nothing of the account. If the person
+removes their last verified factor between the check and the delete, the
+reset raises `reset.no_factors` after the delete and undoes all of it.
+Every refusal leaves nothing removed and nothing queued.
 
 **The 24 h rule, both ways (decisions 1, 2 and 5 of 2026-12-16).**
 `reset_window_conflict()` reads it, and an Owner (`login_lockout_is_owner`)
@@ -18662,20 +18668,28 @@ is never stopped by it.
   link, leaves the account out, so no email goes and the screen answers as
   for any other address. The access token hook refuses a recovery session
   in those 24 h (rule 1b), so a link sent before the reset is of no use,
-  save while HR's own link is open. The way out is an Owner sending HR's
-  link.
+  save while HR's own link is open. The reset ends a recovery session an
+  HR link had already opened; the link itself still works until it
+  expires. The way out is an Owner sending HR's link.
 - `password_reset_at` is new on `account_security_states`: 6b-1's trigger
   (`record_password_change`) stamps it when a password is set from a
   session begun by a recovery link, whatever path set it (the app's change
   step, or a direct call to Auth from that session, which writes no audit
-  entry). It still never raises.
-- The audit entries are read by tenant (`tenant_id`), and the FK on
-  `audit_logs (tenant_id, user_id)` keeps another tenant's
-  `PASSWORD_RESET_COMPLETED` from naming the person.
+  entry). It still never raises. It stamps any change of password made
+  while the account has a recovery session in which no password was set
+  yet, whoever made the change (a temporary password set meanwhile, for
+  one): the rule only ever refuses more, never less. Since the trigger
+  never raises, a write of it that fails (a deadlock with a reset, for one)
+  leaves the change unrecorded and unseen by the rule; recorded as an
+  observation, as 6b-1's trigger was.
+- The audit entries are read by tenant: each lookup filters on the tenant
+  (`tenant_id = p_tenant_id`), so another tenant's
+  `PASSWORD_RESET_COMPLETED` never counts for the person (a test writes
+  one).
 
 **Lock order and the race left.** The check locks the person's `users`
 row, then the state row, then removes the challenges, the factors and the
-sessions; it never touches `auth.users`. A password change Auth is
+sessions; it reads `auth.users` (the address) and never locks or writes it. A password change Auth is
 committing writes the state row (6b-1's trigger), so the reset waits for it
 and then sees it (`reset.recent_password_reset`); a test holds the two
 connections in that order. What is left: Auth loads a session, the reset
@@ -18706,7 +18720,11 @@ name.
   pending notice) on the first page of the sign-in, which `signInLanding()`
   computes: the MFA step, the required change of password, or /dashboard.
   `/password-change` now mounts `ReloadNotice`, as the protected layout
-  does.
+  does. The levels of the session are read before the take (from its
+  cookie, with no request to Auth); when they cannot be read, the notice is
+  not taken and waits for the next sign-in. Once taken it is the
+  browser's: a tab closed before the first page loads, or storage the
+  browser refuses, loses it (D70).
 - Each Owner gets an email (6e-1's template, event `mfa_reset`) naming who
   reset whose MFA, with the employee number when there is one, and no link.
 
@@ -18724,7 +18742,8 @@ password alone.
   (`mfa-reset-contract.test.ts`, 32 tests): the effects (factors,
   challenges, recovery codes, sessions, refresh tokens, amr claims), the
   audit entry, the reserved address and its notice, the sweep of `public`
-  and `pgboss` for the factor's data, every refusal (another tenant, one's
+  and `pgboss` for the factor's data (with a control: the sweep finds the
+  person's own id in their row and the audit entry), every refusal (another tenant, one's
   own account, outside the population, inactive, SSO, owner_only with the
   Owner allowed, sensitive keys, no factors, in progress for HR and for an
   Owner), the 24 h rule both ways with its controls (25 h, a failed link,
@@ -18733,16 +18752,22 @@ password alone.
   two-connection lock order, and the privileges: EXECUTE only to
   `prisma_app` (a real 42501 for `worker_app`, `authenticated` and `anon`),
   SECURITY DEFINER, owner postgres, empty `search_path`.
-- Integration of the Server Action (`mfa-reset-actions.test.ts`, 19 tests),
+- Integration of the Server Action (`mfa-reset-actions.test.ts`, 21 tests),
   with a real TOTP enrolled through Auth: the factor and the sessions gone,
   the refresh token refused, the two jobs, nothing of the factor in the
   answer, the jobs or the logs; the re-enrollment under `'everyone'` to
   AAL2; the sign-in notice (once, `/mfa/enroll` under `'everyone'`, none
   for a real address, kept by a refused sign-in); the refusals (no key,
   AAL1, another tenant, an unknown person, outside the population, one's
-  own account, bad input, no session, no factors, a recent password reset),
-  each with nothing removed and nothing queued; 6e-1 and 6e-2 refused after
-  the reset.
+  own account, bad input, no session, no factors, a recent password reset,
+  6e-1's password in progress), each with nothing removed and nothing
+  queued; the refusal's log line with its request id; an MFA reset refused
+  after a real 6e-1 temporary password and a real 6e-2 link, through their
+  own actions; 6e-1 and 6e-2 refused after the reset.
+- «Olvidé mi contraseña» through its Server Action
+  (`password-reset.test.ts`): in the 23 h after an MFA reset no job is
+  queued and the answer is the same, by email or by number; at 25 h the
+  link is queued again.
 - `packages/email` and the worker: both templates in Spanish and English
   with no link, the jobs' contract (no data, no factor), one email through
   Mailpit.
@@ -18757,7 +18782,14 @@ password alone.
   no other suite's search): HR resets with the keyboard; the factor and the
   earlier session are gone; the Owners' notice has no link and nothing of
   the factor; the person signs in by number with no MFA step and the first
-  page says what HR did, once.
+  page says what HR did, once. A second reset of the same person is
+  refused (no factors) under the button, with axe in both themes. The
+  Owners' notices are waited for together (30 s and 3 s an Owner): the
+  worker takes one email job every 2 s, in no set order, and this PR's
+  administrator makes 22 Owners in the run; 6e-1's and 6e-2's specs wait
+  the same way, each still for exactly one notice an Owner.
+- The dialog that says an Owner or the person could not be told stays
+  until «Listo» (no X, no Esc), as 6e-1's does.
 
 ## D69 — Every Post-MFA Destination (`next`) Is a Canonical Path of the Same Origin, Checked in One Function
 

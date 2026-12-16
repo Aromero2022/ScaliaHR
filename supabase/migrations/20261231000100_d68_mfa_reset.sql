@@ -314,7 +314,8 @@ BEGIN
       RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'reset.real_email';
     END IF;
 
-    -- A reserved address signs in only by employee number (6c); with the email alone the password is of no use.
+    -- A reserved address signs in by employee number (6c: 'employee_id' or 'both'); with the email alone the
+    -- password is of no use.
     SELECT p.login_identifier INTO v_identifier
     FROM public.tenant_login_policies p
     WHERE p.tenant_id = v_tenant_id;
@@ -371,6 +372,7 @@ DECLARE
   v_email text;
   v_reserved boolean;
   v_factors integer;
+  v_verified integer;
   v_sessions integer;
 BEGIN
   v_auth_uid := public.reset_access_check(p_user_id, 'mfa');
@@ -390,9 +392,18 @@ BEGIN
   DELETE FROM auth.mfa_challenges c
    USING auth.mfa_factors f
    WHERE c.factor_id = f.id AND f.user_id = v_auth_uid;
-  -- Every factor, verified or not: an enrollment left half done goes too.
-  DELETE FROM auth.mfa_factors f WHERE f.user_id = v_auth_uid;
-  GET DIAGNOSTICS v_factors = ROW_COUNT;
+  -- Every factor, verified or not: an enrollment left half done goes too. The person may have removed their
+  -- last verified factor since the check read it: then there was nothing to reset, and all of it is undone.
+  WITH removed AS (
+    DELETE FROM auth.mfa_factors f WHERE f.user_id = v_auth_uid RETURNING f.status
+  )
+  SELECT pg_catalog.count(*)::integer,
+         pg_catalog.count(*) FILTER (WHERE r.status = 'verified'::auth.factor_status)::integer
+    INTO v_factors, v_verified
+  FROM removed r;
+  IF v_verified = 0 THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'reset.no_factors';
+  END IF;
   DELETE FROM auth.sessions s WHERE s.user_id = v_auth_uid;
   GET DIAGNOSTICS v_sessions = ROW_COUNT;
 
@@ -605,9 +616,11 @@ BEGIN
         'http_code', 403, 'message', 'Password recovery is not available for this account.'));
     END IF;
 
-    -- Rule 1b (D68, 6e-3): no recovery in the 24 h after HR reset the factors, save while HR's own link is
-    -- open (an Owner's, or one an Owner's reset of the factors let stand). A self-service link sent before
-    -- the reset is refused here; password_reset_account sends no new one.
+    -- Rule 1b (D68, 6e-3): no recovery in the 24 h after HR reset the factors, save while an HR link
+    -- (6e-2) is open: within those 24 h only an Owner can send one, and only an Owner can reset the factors
+    -- while one is open. The reset ends the recovery session a link had already opened; the link itself
+    -- still works until it expires. A self-service link sent before the reset is refused here;
+    -- password_reset_account sends no new one.
     IF v_recovery
        AND v_state.mfa_factors_reset_at > now() - interval '24 hours'
        AND NOT COALESCE(v_state.hr_recovery_pending_until > now(), false) THEN
