@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { requestResetLinkAction } from "@/app/(protected)/admin-center/user-accounts/reset-link/actions";
 import PersonSearch from "@/components/person-search";
 import { BADGE_TONES, type BadgeTone } from "@/components/ui/badge";
@@ -16,7 +16,9 @@ import { fullReload } from "@/lib/navigation/full-reload";
 // what the link does in a confirmation, and the action answers that it was
 // asked for: the page loads in full with that notice (fullReload, D70). When
 // an Owner could not be told, the dialog says so and stays until «Listo», as
-// 6e-1's does: HR has to act on it, and a toast goes away by itself. The
+// 6e-1's does: HR has to act on it, and a toast goes away by itself. Its title
+// says the link was asked for, and the focus goes to the notice, so it is read
+// out (the button that had the focus is gone). The
 // worker sends the link; HR never sees it. «Envíos recientes» lists the
 // requests of the last 24 hours with their status in words (never by color
 // alone, WCAG 1.4.1), why one failed, and when a sent link expires;
@@ -67,6 +69,12 @@ export function ResetLinkForm({ canEdit, recent }: ResetLinkFormProps) {
   const [error, setError] = useState<string | null>(null);
   // A request made while an Owner could not be told: the dialog says it until «Listo».
   const [unnotified, setUnnotified] = useState<string | null>(null);
+  const noticeRef = useRef<HTMLParagraphElement>(null);
+
+  // The notice replaces the confirmation: the focus goes to it, so it is read out first (6e-1's pattern).
+  useEffect(() => {
+    if (unnotified !== null) noticeRef.current?.focus();
+  }, [unnotified]);
 
   function open(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -186,10 +194,15 @@ export function ResetLinkForm({ canEdit, recent }: ResetLinkFormProps) {
         )}
       </div>
 
-      <Dialog open={chosen !== null} onClose={close} title={t.dialogTitle(chosen?.name ?? "")} busy={saving}>
+      <Dialog
+        open={chosen !== null}
+        onClose={close}
+        title={unnotified !== null ? t.requestedTitle(unnotified) : t.dialogTitle(chosen?.name ?? "")}
+        busy={saving}
+      >
         {unnotified !== null ? (
           <div className="space-y-5">
-            <p role="status" className="text-sm text-warning-fg">
+            <p ref={noticeRef} role="status" tabIndex={-1} className="text-sm text-warning-fg focus:outline-none">
               {t.ownersNotNotified(unnotified)}
             </p>
             <Button className="w-full" onClick={close}>

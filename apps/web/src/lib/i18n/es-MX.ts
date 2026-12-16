@@ -1179,6 +1179,7 @@ export const messages = {
     send: "Enviar enlace",
     viewOnly: "Puedes ver los envíos recientes, pero no enviar enlaces.",
     dialogTitle: (name: string) => `Enviar un enlace de restablecimiento a ${name}`,
+    requestedTitle: (name: string) => `Enlace pedido para ${name}`,
     effectsLead: "Al confirmar:",
     effects: [
       "Le enviamos a su correo un enlace de un solo uso que vence en 15 minutos. Tú no ves el enlace.",
@@ -1218,7 +1219,7 @@ export const messages = {
       noSession: "Tu sesión no es válida. Vuelve a iniciar sesión.",
       invalidInput: "Elige a una persona de la búsqueda.",
       error: "No se pudo pedir el enlace de restablecimiento.",
-      unknown: "No sabemos si se pidió el enlace. Actualiza «Envíos recientes» antes de pedir otro.",
+      unknown: "No sabemos si se pidió el enlace. Pulsa «Actualizar envíos» antes de pedir otro.",
       loadError: "No se pudieron cargar los envíos recientes.",
       codes: {
         "reset.self": "No puedes enviarte un enlace a tu propia cuenta. Cambia tu contraseña desde Mi perfil.",

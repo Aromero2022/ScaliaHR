@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import net from "node:net";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   DEFAULT_BRANDING,
   EmailJobSchema,
@@ -8,8 +9,9 @@ import {
   RESET_LINK_MINUTES,
   assertAppUrl,
   contrastRatio,
+  createSmtpTransport,
+  neverDelivered,
   recoveryLink,
-  refusedByServer,
   renderEmail,
   resolveBranding,
   type EmailJob,
@@ -404,14 +406,96 @@ describe("password reset (D68, PR 6d-2)", () => {
   });
 });
 
+/** A local SMTP server that answers each command as `reply` says (default 250), then does `afterData` with the message. */
+function smtpServer(reply: { rcpt?: string; afterData: (socket: net.Socket) => void }): Promise<net.Server> {
+  return new Promise((resolve) => {
+    const server = net.createServer((socket) => {
+      socket.on("error", () => undefined);
+      socket.write("220 test ESMTP\r\n");
+      let buffer = "";
+      let inData = false;
+      socket.on("data", (chunk) => {
+        buffer += chunk.toString();
+        for (let end = buffer.indexOf("\r\n"); end >= 0; end = buffer.indexOf("\r\n")) {
+          const line = buffer.slice(0, end);
+          buffer = buffer.slice(end + 2);
+          if (inData) {
+            if (line === ".") {
+              inData = false;
+              reply.afterData(socket);
+            }
+            continue;
+          }
+          const command = line.split(" ")[0]!.toUpperCase();
+          if (command === "RCPT" && reply.rcpt) socket.write(`${reply.rcpt}\r\n`);
+          else if (command === "DATA") {
+            inData = true;
+            socket.write("354 go ahead\r\n");
+          } else if (command === "QUIT") socket.end("221 bye\r\n");
+          else socket.write("250 ok\r\n");
+        }
+      });
+    });
+    server.listen(0, "127.0.0.1", () => resolve(server));
+  });
+}
+
 describe("a failed send (D68, PR 6e-2)", () => {
-  it("is refused by the server only when it answered with a reply code; anything else is uncertain", () => {
-    expect(refusedByServer(Object.assign(new Error("550 no such mailbox"), { responseCode: 550 }))).toBe(true);
-    expect(refusedByServer(Object.assign(new Error("451 try again later"), { responseCode: 451 }))).toBe(true);
-    expect(refusedByServer(Object.assign(new Error("socket closed"), { code: "ESOCKET" }))).toBe(false);
-    expect(refusedByServer(Object.assign(new Error("timeout"), { code: "ETIMEDOUT", responseCode: "550" }))).toBe(false);
-    expect(refusedByServer(new Error("550 in the text only"))).toBe(false);
-    expect(refusedByServer("550")).toBe(false);
-    expect(refusedByServer(null)).toBe(false);
+  const servers: net.Server[] = [];
+  afterEach(() => {
+    for (const server of servers.splice(0)) server.close();
+  });
+
+  /** The error of one real send through createSmtpTransport (nodemailer) to the port. */
+  async function sendTo(port: number): Promise<unknown> {
+    const transport = createSmtpTransport({ host: "127.0.0.1", port });
+    try {
+      await transport.send({ from: "rh@acme.test", to: "ana@acme.test", subject: "s", html: "<p>t</p>", text: "t" });
+      return null;
+    } catch (error) {
+      return error;
+    } finally {
+      await transport.close();
+    }
+  }
+
+  async function listening(reply: Parameters<typeof smtpServer>[0]): Promise<number> {
+    const server = await smtpServer(reply);
+    servers.push(server);
+    return (server.address() as net.AddressInfo).port;
+  }
+
+  it("never delivered: a server that is down (no connection), a recipient refused, a message refused after DATA", async () => {
+    const down = await smtpServer({ afterData: () => undefined });
+    const port = (down.address() as net.AddressInfo).port;
+    await new Promise((resolve) => down.close(resolve));
+    const refusedConnection = await sendTo(port);
+    expect(refusedConnection).toMatchObject({ syscall: "connect" });
+    expect(neverDelivered(refusedConnection)).toBe(true);
+
+    const recipient = await sendTo(await listening({ rcpt: "550 no such mailbox", afterData: (socket) => socket.write("250 ok\r\n") }));
+    expect(recipient).toMatchObject({ responseCode: 550 });
+    expect(neverDelivered(recipient)).toBe(true);
+
+    const message = await sendTo(await listening({ afterData: (socket) => socket.write("421 try again later\r\n") }));
+    expect(message).toMatchObject({ responseCode: 421 });
+    expect(neverDelivered(message)).toBe(true);
+  });
+
+  it("uncertain: a connection cut after the message was sent (it may have been delivered)", async () => {
+    const cut = await sendTo(await listening({ afterData: (socket) => socket.destroy() }));
+    expect(cut).toBeInstanceOf(Error);
+    expect(neverDelivered(cut)).toBe(false);
+    // Positive control: the same server, answering, delivers.
+    expect(await sendTo(await listening({ afterData: (socket) => socket.write("250 queued\r\n") }))).toBeNull();
+  });
+
+  it("reads only a numeric reply code or a failed connect; never the text", () => {
+    expect(neverDelivered(Object.assign(new Error("getaddrinfo ENOTFOUND"), { code: "EDNS", syscall: "getaddrinfo" }))).toBe(true);
+    expect(neverDelivered(Object.assign(new Error("socket closed"), { code: "ESOCKET", syscall: "read" }))).toBe(false);
+    expect(neverDelivered(Object.assign(new Error("timeout"), { code: "ETIMEDOUT", responseCode: "550" }))).toBe(false);
+    expect(neverDelivered(new Error("550 in the text only"))).toBe(false);
+    expect(neverDelivered("550")).toBe(false);
+    expect(neverDelivered(null)).toBe(false);
   });
 });

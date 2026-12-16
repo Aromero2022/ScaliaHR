@@ -1,6 +1,6 @@
 // D68 (Phase 11 PR 6e-2, decisions 14 and 15): HR's one-time link for a
 // person with an address of their own, in the «Cuentas de usuario» tool. The
-// Server Action (user-accounts/reset-link/actions.ts) checks the token, zod,
+// Server Action (user-accounts/reset-link/actions.ts) checks the write token (limitWrite), zod,
 // AAL2 and can() first; this module asks the database, as the session
 // (prisma_app with the session's claims):
 // 1. reset_link_request(): the key at edit, AAL2, the tenant, the person's
@@ -114,7 +114,7 @@ const RecentRow = z
   .strict();
 
 /**
- * The database's five states, as HR reads them: 'sending' is still on its way; 'unknown' (the link was made but
+ * The database's five states, read by HR as three: 'sending' is still on its way; 'unknown' (the link was made but
  * its sending was never confirmed) is a failure for HR, with its own reason: the old password already stopped working.
  */
 export function toResetLinkView(row: z.infer<typeof RecentRow>, timeZone: string): ResetLinkView {

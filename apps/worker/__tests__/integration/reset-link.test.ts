@@ -10,10 +10,13 @@
 // the token; at that point the old password stops working and the sessions
 // begun before it end, while the session the link begins stays; no live link
 // or address stays in pg-boss, in the request's row or in the worker's log; a
-// send that never left cuts nothing; and a request whose token was read but
-// never confirmed closes as 'unknown' and cuts all the same.
+// send that certainly never left (a mail server that is down, through the real
+// SMTP transport) cuts nothing, while one cut after the message (it may have
+// been delivered) closes as 'unknown' and cuts; and a request whose token was
+// read but never confirmed closes as 'unknown' and cuts all the same.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomBytes, randomUUID } from "node:crypto";
+import net from "node:net";
 import pg from "pg";
 import type { PgBoss } from "pg-boss";
 import { createSmtpTransport } from "@scaliahr/email";
@@ -225,6 +228,43 @@ function linesOf(event: string, linkId: string): Record<string, unknown>[] {
     .filter((line) => line.event === event && line.linkId === linkId);
 }
 
+/** A local port where an SMTP server answers until the message, then cuts the connection (the message may have left). */
+function cuttingSmtp(): Promise<net.Server> {
+  return new Promise((resolve) => {
+    const server = net.createServer((socket) => {
+      socket.on("error", () => undefined);
+      socket.write("220 test ESMTP\r\n");
+      let buffer = "";
+      let inData = false;
+      socket.on("data", (chunk) => {
+        buffer += chunk.toString();
+        for (let end = buffer.indexOf("\r\n"); end >= 0; end = buffer.indexOf("\r\n")) {
+          const line = buffer.slice(0, end);
+          buffer = buffer.slice(end + 2);
+          if (inData) {
+            if (line === ".") socket.destroy();
+          } else if (line.toUpperCase().startsWith("DATA")) {
+            inData = true;
+            socket.write("354 go ahead\r\n");
+          } else socket.write("250 ok\r\n");
+        }
+      });
+    });
+    server.listen(0, "127.0.0.1", () => resolve(server));
+  });
+}
+
+/** A local port nothing listens on: a mail server that is down. */
+async function downPort(): Promise<number> {
+  const server = await new Promise<net.Server>((resolve) => {
+    const listening = net.createServer();
+    listening.listen(0, "127.0.0.1", () => resolve(listening));
+  });
+  const { port } = server.address() as net.AddressInfo;
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
+
 function workerDeps(transport: ResetLinkDeps["transport"]): ResetLinkDeps {
   return {
     sql: (sql, params) => worker.getDb().executeSql(sql, params),
@@ -359,19 +399,19 @@ describe("HR's one-time link through the worker (D68, PR 6e-2)", () => {
     expect(await sessionsOf(bruno)).toHaveLength(1);
   });
 
-  it("a send the mail server refused every time fails the request and cuts nothing", async () => {
+  it("a send to a mail server that is down fails the request and cuts nothing", async () => {
     const elisa = await account();
     expect((await signIn(elisa)).status).toBe(200);
-    // Not through the relay: the worker's steps as worker_app, with an SMTP that refuses every try (a reply code).
+    // Not through the relay: the worker's steps as worker_app, with the real SMTP transport and nothing listening.
     const { id } = await requestFor(elisa, { relayed_at: new Date() });
-    const smtp = createSmtpTransport({ host: "127.0.0.1", port: smtpPort });
+    const smtp = createSmtpTransport({ host: "127.0.0.1", port: await downPort() });
     try {
-      const refusing = { ...smtp, send: async () => Promise.reject(Object.assign(new Error("421 try again later"), { responseCode: 421 })) };
       const job = { linkId: id, tenantId, userId: elisa.userId };
-      await expect(deliverResetLink(job, workerDeps(refusing), { retryCount: 0, retryLimit: 4 })).resolves.toBe("failed");
+      await expect(deliverResetLink(job, workerDeps(smtp), { retryCount: 0, retryLimit: 4 })).resolves.toBe("failed");
     } finally {
       await smtp.close();
     }
+    expect(linesOf("reset_link.send_failed", id).map((line) => line.undelivered)).toEqual([true, true, true]);
     expect(await linkRow(id)).toMatchObject({ status: "failed", failure_code: "send_failed" });
     expect((await stateOf(elisa)).reset_link_sent_at).toBeNull();
     expect(await sessionsOf(elisa)).toHaveLength(1);
@@ -379,19 +419,21 @@ describe("HR's one-time link through the worker (D68, PR 6e-2)", () => {
     expect(await mailTo(elisa.email)).toEqual([]);
   });
 
-  it("a send that never got an answer closes as 'unknown' at once, and cuts as a sent one does", async () => {
+  it("a send cut after the message closes as 'unknown' at once, and cuts as a sent one does", async () => {
     const iris = await account();
     expect((await signIn(iris)).status).toBe(200);
     const { id } = await requestFor(iris, { relayed_at: new Date() });
-    const smtp = createSmtpTransport({ host: "127.0.0.1", port: smtpPort });
+    // The real SMTP transport; the server takes the message and drops the connection with no reply: it may have left.
+    const server = await cuttingSmtp();
+    const smtp = createSmtpTransport({ host: "127.0.0.1", port: (server.address() as net.AddressInfo).port });
     try {
-      // The connection drops with no reply: the message may have left.
-      const silent = { ...smtp, send: async () => Promise.reject(Object.assign(new Error("Connection closed"), { code: "ESOCKET" })) };
       const job = { linkId: id, tenantId, userId: iris.userId };
-      await expect(deliverResetLink(job, workerDeps(silent), { retryCount: 0, retryLimit: 4 })).resolves.toBe("unknown");
+      await expect(deliverResetLink(job, workerDeps(smtp), { retryCount: 0, retryLimit: 4 })).resolves.toBe("unknown");
     } finally {
       await smtp.close();
+      server.close();
     }
+    expect(linesOf("reset_link.send_failed", id).map((line) => line.undelivered)).toEqual([false, false, false]);
     const row = await linkRow(id);
     expect(row).toMatchObject({ status: "unknown", failure_code: null });
     expect((await stateOf(iris)).reset_link_sent_at?.getTime()).toBe(row.token_at?.getTime());

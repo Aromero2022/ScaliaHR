@@ -23,7 +23,7 @@ export async function registerHandlers(boss: PgBoss, config: WorkerConfig, push:
     from: config.email.from,
     appBaseUrl: config.email.appBaseUrl,
   };
-  // D68 (PR 6d-2): only the email.send handler gets what a password reset request needs.
+  // D68 (PR 6d-2): only the email.send handler and HR's reset link (PR 6e-2, below) get what a password reset needs.
   const db = boss.getDb();
   const emailDeps = { ...deps, passwordReset: { sql: (sql: string, params: unknown[]) => db.executeSql(sql, params), auth: config.auth } };
   // The metadata carries the attempt: a password reset's retry waits for the account's 60 s instead of dropping (D68).

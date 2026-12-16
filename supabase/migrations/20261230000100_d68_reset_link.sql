@@ -4,7 +4,8 @@
 --
 -- HR asks, in «Cuentas de usuario», that Auth email a person a one-time
 -- recovery link. HR never sees the link or a credential: the answer is the
--- request's status (queued, sent, failed; five states in the table), read later. The path is 6d-2's:
+-- request's status as HR reads it (queued, sent, failed), read later; the table
+-- keeps five (queued, sending, sent, unknown, failed). The path is 6d-2's:
 -- the worker's marker, Auth's public /recover with the anon key, the Send Email
 -- Hook that accepts only what the worker prepared, the token read once and the
 -- email built in memory with the tenant's branding. No service_role.
@@ -30,9 +31,10 @@
 -- 7. The worker's steps (worker_app): claim (the relay), prepare (the marker
 --    with origin 'hr', and hr_recovery_pending_until, before Auth is asked),
 --    token (read once; the row is 'sending'), finish ('sent', 'failed', or
---    'unknown' when the mail server never answered). A row that reaches
---    'sending' and is never finished closes as 'unknown' too, which acts as
---    'sent': the cut fails closed.
+--    'unknown' when a send may have delivered). A row that reaches 'sending'
+--    and is never finished closes as 'unknown' too, which acts as 'sent': the
+--    cut fails closed, at the latest when the relay's sweep finds it 15
+--    minutes after the request.
 -- 8. The cut, at 'sent' (or 'unknown'): reset_link_sent_at is the instant
 --    Auth made the token (rule 3 of item 7d from then on), and the person's
 --    sessions begun before it, or begun by anything but a recovery link, end
@@ -470,8 +472,8 @@ GRANT EXECUTE ON FUNCTION public.reset_link_request(uuid, text, inet, text) TO p
 
 -- ─── 7. What HR reads ────────────────────────────────────────────────────────
 -- The tenant's requests of the last 24 h for people inside a population of a
--- live grant of the key (view or edit), newest first: the person, who asked,
--- the status and its times; never an address, a token or a link.
+-- live grant of the key (view or edit), newest first, at most 20: the person,
+-- who asked, the status and its times; never an address, a token or a link.
 CREATE FUNCTION public.reset_links_recent()
 RETURNS TABLE (
   link_id uuid,
@@ -588,8 +590,9 @@ REVOKE ALL ON FUNCTION public.reset_link_claim(integer) FROM PUBLIC, anon, authe
 GRANT EXECUTE ON FUNCTION public.reset_link_claim(integer) TO worker_app;
 
 -- ─── 9. The worker's marker for HR ───────────────────────────────────────────
--- No row: the request is closed, not this account's, too old, or the account
--- may no longer get a link (closed as failed, not_eligible). ready false: Auth
+-- No row: the request is closed, not this account's, too old (closed as
+-- failed, expired), or the account may no longer get a link (closed as failed,
+-- not_eligible). ready false: Auth
 -- made a link for the account in the last 60 s, or another marker is live or
 -- was accepted less than 60 s ago; the job waits and tries again.
 -- hr_recovery_pending_until (rule 1 of item 7d) is written here, before Auth

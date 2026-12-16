@@ -264,7 +264,7 @@ describe("deliverResetLink (D68, PR 6e-2)", () => {
       expect(f.calls.filter((call) => call === "send")).toHaveLength(3);
       expect(f.finishes).toEqual([[job.linkId, "unknown", null]]);
       expect(events()).toEqual(expect.arrayContaining([expect.objectContaining({ event: "reset_link.unknown", level: "warn" })]));
-      expect(events().filter((line) => line.event === "reset_link.send_failed").map((line) => line.refused)).toEqual(
+      expect(events().filter((line) => line.event === "reset_link.send_failed").map((line) => line.undelivered)).toEqual(
         sendErrors.map((error) => error === "refused"),
       );
       expectNoSecret();
@@ -295,9 +295,22 @@ describe("deliverResetLink (D68, PR 6e-2)", () => {
     expectNoSecret();
   });
 
-  it("warns when the request was already closed otherwise", async () => {
+  it("warns when the request was already closed otherwise, and never reports it as sent", async () => {
     const f = fakes({ finished: false });
-    await expect(deliverResetLink(job, f.deps, FIRST)).resolves.toBe("sent");
+    await expect(deliverResetLink(job, f.deps, FIRST)).resolves.toBe("unknown");
     expect(events()).toEqual(expect.arrayContaining([expect.objectContaining({ event: "reset_link.already_closed", level: "warn" })]));
+    expect(events().some((line) => line.event === "reset_link.sent")).toBe(false);
+  });
+
+  it("a send that may have delivered says so even when the database never takes 'unknown' (recorded false)", async () => {
+    const f = fakes({ sendErrors: ["none", "none", "none"], finishFailures: 3 });
+    await expect(deliverResetLink(job, f.deps, FIRST)).resolves.toBe("unknown");
+    expect(events()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ event: "reset_link.finish_failed", outcome: "unknown" }),
+        expect.objectContaining({ event: "reset_link.unknown", level: "warn", recorded: false }),
+      ]),
+    );
+    expectNoSecret();
   });
 });

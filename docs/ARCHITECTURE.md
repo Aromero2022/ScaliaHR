@@ -18508,10 +18508,16 @@ closed) `reset_link_sent_at` is the
 instant Auth made the token, rule 3 refuses the old password from then on,
 and the person's sessions begun before it, or begun by anything but a
 recovery link, end. A failure cuts nothing: nobody holds a link, so the
-password stands, and HR reads why in «Envíos recientes». Only a send the
-mail server refused with a reply code, on every attempt, is a failure
-(`refusedByServer` in `packages/email`): a dropped connection or a timeout
-may have delivered the message, so it closes as `'unknown'` and cuts.
+password stands, and HR reads why in «Envíos recientes». Only a send that
+certainly never delivered, on every attempt, is a failure
+(`neverDelivered` in `packages/email`, measured with nodemailer against
+local SMTP servers): a reply code, or a connection never made (a mail server
+that is down, an address that does not resolve), is a failure and cuts
+nothing; a connection cut or a timeout once connected may have delivered the
+message, so it closes as `'unknown'` and cuts. A row left `'sending'` (the
+worker stopped between the send and the record) closes as `'unknown'` when
+the relay's sweep finds it, 15 minutes after the request: until then the old
+password still works.
 `reset_link_finish('unknown')` is accepted only from `'sending'` and with
 no code; repeating `'sent'` or `'unknown'` returns true, and a worker that
 cannot record `'sent'` reports `'unknown'`. The reset is
@@ -18522,8 +18528,8 @@ complete only from a session begun after `reset_link_sent_at`
 holds the token, the link or the address: the job carries the request and
 the account; `reset_links_recent()` returns the person, who asked, the
 status and its times, never an address, a token or a link; the audit entry
-says the method, the outcome and the request's id (`link_id`, the row of
-`account_reset_links`). `reset_link_token()` reads the token once, for a
+says the method, the outcome and the id of the request's row in
+`account_reset_links` (`link_id`; D27's request id is the entry's own). `reset_link_token()` reads the token once, for a
 queued request younger than the link's 15 minutes, and NULL otherwise. If
 the hook itself fails, Auth gets a 500 with a fixed message and Postgres's
 log gets the SQLSTATE alone, never the payload; `/recover` then sends
@@ -18538,7 +18544,8 @@ and `account_security_states`, and in the page HR sees.
 **The queue.** `account.reset_link`, its own (not `email.send`, which the
 web may write to): 4 retries 60 s apart, inside the link's 15 minutes; a
 job expires after 120 s. A request nobody sent within 15 minutes closes as
-failed (`expired`) when HR or the relay next looks. Two requests at once
+failed (`expired`) when the relay next claims or HR next asks for that
+person. Two requests at once
 for one person: the unique index lets one through, and the other gets
 `reset.link_in_progress`.
 
@@ -18566,9 +18573,10 @@ for one person: the unique index lets one through, and the other gets
 - The worker (`apps/worker`, unit and integration): prepare, token and
   finish against the local database and Auth; each failure's code, and
   the worker's list equal to the CHECK less the database's own
-  (`expired`, `not_eligible`); a send the mail server refused every time
-  fails and cuts nothing, a send it never answered closes as `'unknown'`
-  and cuts; no link or address in a job, an output or a log line, nor
+  (`expired`, `not_eligible`); through the real SMTP transport, a send to
+  a mail server that is down fails and cuts nothing, and a send cut after
+  the message closes as `'unknown'` and cuts (`packages/email` checks the
+  same with a recipient and a message refused by code); no link or address in a job, an output or a log line, nor
   the token or the link in any table of `public`.
 - Static: the action's order of checks, its only export, no
   `service_role` and no import of `auth-admin.ts`; the database functions
