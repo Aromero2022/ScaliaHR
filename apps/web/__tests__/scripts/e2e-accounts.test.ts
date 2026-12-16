@@ -152,10 +152,12 @@ describe("e2e-accounts (D44)", () => {
   // Each token is made here, at run time: Auth's token_hash is 56 lowercase hex.
   const recoveryToken = () => randomBytes(28).toString("hex");
 
-  it("finds a value shaped like a recovery token on its own, after # or %23, and inside the embedded zip", () => {
+  it("finds a value shaped like a recovery token on its own, after # or an escape of it, and inside the embedded zip", () => {
     const dir = artifacts({
       "results/x/error-context.md": `Received: "#${recoveryToken()}"`,
       "axe/axe-report.json": JSON.stringify({ url: `/auth/confirm${encodeURIComponent(`#${recoveryToken()}`)}` }),
+      "axe/twice-encoded.txt": `next=%2523${recoveryToken()}`,
+      "axe/json-escaped.json": `{"url":"/auth/confirm\\u0023${recoveryToken()}"}`,
       "report/index.html": htmlReport({
         "report.json": `{"message":"Received: \\u001b[31m\\"#${recoveryToken()}\\"\\u001b[39m"}`,
         "data/ok.md": "nada",
@@ -167,11 +169,32 @@ describe("e2e-accounts (D44)", () => {
     expect(hits).toEqual([]);
     expect(tokens.sort()).toEqual([
       "axe/axe-report.json",
+      "axe/json-escaped.json",
+      "axe/twice-encoded.txt",
       "report/index.html (embedded) report.json",
       "results/x/error-context.md",
       "skeleton/token.txt",
     ]);
-    expect(files).toBe(7);
+    expect(files).toBe(9);
+  });
+
+  it("fails the scan on a recovery token's shape, naming the file and never the value", () => {
+    const priv = temp("d44-private-");
+    writeFileSync(path.join(priv, "accounts.json"), JSON.stringify({ password: PASSWORD, accounts: { admin: { totp: { secret: TOTP } } } }));
+    const token = recoveryToken();
+    const leaked = artifacts({ "report/index.html": htmlReport({ "report.json": `{"message":"Received: \\"#${token}\\""}` }) });
+    const scan = (dir: string) =>
+      spawnSync(process.execPath, [SCRIPT, "scan", dir, temp("d44-extract-")], {
+        encoding: "utf-8",
+        env: { ...process.env, E2E_PRIVATE_DIR: priv },
+      });
+    const failed = scan(leaked);
+    expect(failed.status).toBe(1);
+    expect(failed.stderr).toContain("::error::a value shaped like a recovery token (56 hex) appears in the artifacts: report/index.html (embedded) report.json");
+    expect(failed.stdout + failed.stderr).not.toContain(token);
+    const clean = scan(artifacts({ "report/index.html": htmlReport({ "report.json": '{"title":"Evaluate"}' }) }));
+    expect(clean.status).toBe(0);
+    expect(clean.stdout).toContain("no match, no recovery-token shape");
   });
 
   it("does not take a longer or shorter hex run for a recovery token", () => {

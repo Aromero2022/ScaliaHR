@@ -18815,16 +18815,20 @@ without renumbering.
 - The scan (`scripts/e2e-accounts.mjs scan`, run by `scripts/e2e.sh` after
   the suite, locally and in the Docker job) also fails on any value shaped
   like a recovery token: Auth's `token_hash`, 56 lowercase hex
-  (`RECOVERY_TOKEN_HASH` in `packages/email`), on its own, after `#` or
-  after its URL encoding `%23`, and not inside a longer hex run (a SHA-256)
-  or a shorter one. It looks in every artifact file and in each entry of
+  (`RECOVERY_TOKEN_HASH` in `packages/email`), on its own, after `#`, or
+  right after an escape that ends in a hex digit: its URL encoding `%23`,
+  the same encoded twice (`%2523`) or the JSON escape `\u0023`; and not
+  inside a longer hex run (a SHA-256) or a shorter one. It looks in every artifact file and in each entry of
   the zip the HTML report embeds; the error names the file, never the
   value. Its line now ends «no match, no recovery-token shape». A token a
   test did not register, 6e-2's included (same shape), fails the run.
 - Proof: unit tests in `e2e-accounts.test.ts` with tokens made at run time
-  (on their own, after `#` and `%23`, in the embedded zip; not a SHA-256,
-  a SHA-1, 55 or 57 hex), which fail with the shape's bounds or its `%23`
-  case taken out. On the artifacts of the `669e210` run the new check
+  (on their own, after `#`, `%23`, `%2523` and `\u0023`, in the embedded
+  zip; not a SHA-256, a SHA-1, 55 or 57 hex), which fail with the shape's
+  bounds, its `%23` case or its escape cases taken out. A test runs the
+  scan's command line on a leaked token: it exits 1, names the file and
+  prints neither the token nor the link, and it exits 0 on clean
+  artifacts; it fails if the exit code ignores the shape. On the artifacts of the `669e210` run the new check
   names one file, the report's embedded JSON; on the run with the change,
   none. The full run's 647 files held no other value of that shape. The
   queue names pg-boss makes from a SHA-224 (D17) would match after their

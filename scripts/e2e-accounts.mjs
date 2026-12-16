@@ -8,7 +8,8 @@
 // The password (new and random on every run), the TOTP secret, the signed
 // unsubscribe link (D59, PR 4) and the browser sessions live only in E2E_PRIVATE_DIR: mode 700, outside the repository and
 // outside the artifacts. Nothing here prints them. `scan` fails if any of them
-// shows up in the artifacts, including inside the HTML report's embedded zip.
+// shows up in the artifacts, including inside the HTML report's embedded zip,
+// and if a value shaped like a recovery token does, registered or not (D68).
 import { randomBytes, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -1280,12 +1281,13 @@ const EMBEDDED_ZIP = /data:application\/zip;base64,([A-Za-z0-9+/=]+)/g;
 /**
  * D68 (Phase 11, PR del token del e2e): the shape of a recovery token, Auth's
  * token_hash (56 lowercase hex, packages/email RECOVERY_TOKEN_HASH), on its own,
- * after "#" or after its URL encoding "%23". The tests register each token they
- * see; this catches one that reaches the artifacts some other way, such as a
- * failed try of an assertion that read the address bar. A longer hex run (a
- * SHA-256) or a shorter one is not this shape.
+ * after "#", or right after an escape that ends in a hex digit: a URL escape
+ * ("%23", or "%2523" encoded twice) or a JSON one ("\u0023"). The tests
+ * register each token they see; this catches one that reaches the artifacts
+ * some other way, such as a failed try of an assertion that read the address
+ * bar. A longer hex run (a SHA-256) or a shorter one is not this shape.
  */
-const RECOVERY_TOKEN_SHAPE = /(?:(?<=%23)|(?<![0-9a-f]))[0-9a-f]{56}(?![0-9a-f])/;
+const RECOVERY_TOKEN_SHAPE = /(?:(?<=%(?:25)?[0-9A-Fa-f]{2})|(?<=\\u[0-9A-Fa-f]{4})|(?<![0-9a-f]))[0-9a-f]{56}(?![0-9a-f])/;
 
 function walk(dir, visit) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -1298,8 +1300,8 @@ function walk(dir, visit) {
 /**
  * Looks for each secret, as is and URL-encoded, in every file under
  * artifactsDir and in the zips embedded in its HTML files, which it extracts
- * to extractDir so gitleaks can read them too. Returns the files with a hit,
- * and in tokens the files with a value shaped like a recovery token.
+ * to extractDir so gitleaks can read them too. Returns in hits the files with
+ * a secret and in tokens the files with a value shaped like a recovery token.
  */
 export function scanArtifacts(artifactsDir, extractDir, secrets) {
   const needles = [...new Set(secrets.flatMap((s) => [s, encodeURIComponent(s)]))].map((s) => Buffer.from(s));
