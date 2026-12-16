@@ -154,7 +154,7 @@ describe("where a sign-in goes (D68, PRs 6b-2 and 6e-3)", () => {
     signIn.mockResolvedValue(result);
     await show(false);
     await type(t.identifier, "EMP-001");
-    await type(t.password, "secreto-123");
+    await type(t.password, `p-${crypto.randomUUID()}`);
     await act(async () => container.querySelector("form")!.requestSubmit());
   }
 
