@@ -88,7 +88,12 @@ export function AccountLocked({ job, locale, branding }: Props<"account_locked">
 export function accountPasswordResetNoticeSubject(job: Job<"account_password_reset_notice">, locale: Locale, branding: ResolvedBranding): string {
   const { m, t } = messagesFor(locale);
   const n = m.account_password_reset_notice;
-  const subject = { temporary_password_set: n.subjectSet, changed_after_reset: n.subjectChanged, reset_link_requested: n.subjectLink };
+  const subject = {
+    temporary_password_set: n.subjectSet,
+    changed_after_reset: n.subjectChanged,
+    reset_link_requested: n.subjectLink,
+    mfa_reset: n.subjectMfa,
+  };
   return t(subject[job.data.event], { tenant: branding.tenantName });
 }
 
@@ -101,6 +106,7 @@ export function AccountPasswordResetNotice({ job, locale, branding }: Props<"acc
     temporary_password_set: { heading: n.headingSet, body: n.bodySet, bodyNumber: n.bodySetNumber, detail: n.detailSet },
     changed_after_reset: { heading: n.headingChanged, body: n.bodyChanged, bodyNumber: n.bodyChangedNumber, detail: null },
     reset_link_requested: { heading: n.headingLink, body: n.bodyLink, bodyNumber: n.bodyLinkNumber, detail: n.detailLink },
+    mfa_reset: { heading: n.headingMfa, body: n.bodyMfa, bodyNumber: n.bodyMfaNumber, detail: n.detailMfa },
   }[data.event];
   return (
     <Layout
@@ -112,6 +118,22 @@ export function AccountPasswordResetNotice({ job, locale, branding }: Props<"acc
       <Text style={paragraph}>{t(data.employeeId ? text.bodyNumber : text.body, values)}</Text>
       {text.detail && <Text style={paragraph}>{text.detail}</Text>}
       <Text style={paragraph}>{t(n.why, values)}</Text>
+    </Layout>
+  );
+}
+
+export function accountMfaResetSubject(locale: Locale, branding: ResolvedBranding): string {
+  const { m, t } = messagesFor(locale);
+  return t(m.account_mfa_reset.subject, { tenant: branding.tenantName });
+}
+
+export function AccountMfaReset({ locale, branding }: Props<"account_mfa_reset">) {
+  const { m, t } = messagesFor(locale);
+  return (
+    <Layout locale={locale} branding={branding} preview={accountMfaResetSubject(locale, branding)} heading={m.account_mfa_reset.heading}>
+      <Text style={paragraph}>{t(m.account_mfa_reset.body, { tenant: branding.tenantName })}</Text>
+      <Text style={paragraph}>{m.account_mfa_reset.next}</Text>
+      <Text style={paragraph}>{m.account_mfa_reset.notYou}</Text>
     </Layout>
   );
 }

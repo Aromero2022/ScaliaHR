@@ -326,6 +326,24 @@ describe("the request (D68, PR 6d-2)", () => {
     }
   });
 
+  it("queues nothing in the 24 h after HR reset the person's MFA, and answers the same (D68, PR 6e-3, decision 5 of 2026-12-16)", async () => {
+    const ana = await member(a);
+    // What mfa_factors_reset leaves on the person's row (mfa-reset-contract.test.ts runs the reset itself).
+    const stamp = (at: string) =>
+      db.query(
+        `INSERT INTO public.account_security_states (user_id, tenant_id, mfa_factors_reset_at, updated_at) VALUES ($1, $2, ${at}, now())
+         ON CONFLICT (user_id) DO UPDATE SET mfa_factors_reset_at = EXCLUDED.mfa_factors_reset_at`,
+        [ana.userId, a.id],
+      );
+    await stamp("now() - interval '23 hours'");
+    for (const identifier of [ana.email, ana.number]) expect((await ask(identifier)).answer, identifier).toEqual(SENT);
+    expect(await resetJobs(), "no link within the 24 h").toEqual([]);
+    // Past the 24 h the person gets a link again: the same request, now queued.
+    await stamp("now() - interval '25 hours'");
+    expect((await ask(ana.email)).answer).toEqual(SENT);
+    expect(await resetJobs()).toHaveLength(1);
+  });
+
   it("answers the same, no sooner than the floor, for an account, no account and a locked account; enqueueing takes well under it", async () => {
     const ana = await member(a);
     const locked = await member(a);

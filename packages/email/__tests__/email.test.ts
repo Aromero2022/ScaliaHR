@@ -64,6 +64,14 @@ const linkRequested = job({
   to: "owner@acme.test",
   data: { event: "reset_link_requested", personName: "Rosa Pérez", employeeId: null, actorName: "Ana Torres" },
 });
+// D68 (PR 6e-3): the Owners' notice of the factors HR removed, and the person's own. Made-up names; nothing of the factors.
+const mfaReset = job({
+  template: "account_password_reset_notice",
+  tenantId,
+  to: "owner@acme.test",
+  data: { event: "mfa_reset", personName: "Rosa Pérez", employeeId: null, actorName: "Ana Torres" },
+});
+const mfaResetPerson = job({ template: "account_mfa_reset", tenantId, to: "rosa@acme.test", data: {} });
 const notification = job({
   template: "notification",
   tenantId,
@@ -297,6 +305,53 @@ describe("job contract", () => {
     expect(en.text).toContain("Ana Torres requested a one-time link to reset the password of Rosa Pérez in Acme Corp.");
   });
 
+  it("renders the Owners' notice of an MFA reset in both languages, with no link (D68, PR 6e-3)", async () => {
+    const es = await renderEmail(mfaReset, { tenantName: "Acme Corp" }, APP);
+    expect(es.subject).toBe("Se restableció la verificación en dos pasos (MFA) de una cuenta en Acme Corp");
+    expect(es.text).toContain("Ana Torres quitó los métodos de verificación en dos pasos (MFA) de la cuenta de Rosa Pérez en Acme Corp.");
+    expect(es.text).toContain("Se cerraron todas las sesiones de la persona.");
+    expect(es.text).not.toContain("número de empleado");
+    expect(es.text).not.toContain("contraseña temporal");
+    expect(es.text).not.toContain("enlace");
+    expect(es.html).not.toMatch(/<a\s/);
+    expect(es.text).not.toMatch(/https?:\/\//);
+    const withNumber = await renderEmail({ ...mfaReset, data: { ...mfaReset.data, employeeId: "EMP-032" } }, { tenantName: "Acme Corp" }, APP);
+    expect(withNumber.text).toContain("de la cuenta de Rosa Pérez (número de empleado EMP-032) en Acme Corp.");
+    const en = await renderEmail({ ...mfaReset, locale: "en" }, { tenantName: "Acme Corp" }, APP);
+    expect(en.subject).toBe("Two-step verification (MFA) was reset for an account in Acme Corp");
+    expect(en.text).toContain("Ana Torres removed the two-step verification (MFA) methods of the account of Rosa Pérez in Acme Corp.");
+    expect(en.text).not.toMatch(/https?:\/\//);
+  });
+
+  it("renders the person's notice of an MFA reset in both languages, with no link (D68, PR 6e-3)", async () => {
+    const es = await renderEmail(mfaResetPerson, { tenantName: "Acme Corp" }, APP);
+    expect(es.subject).toBe("Se restableció tu verificación en dos pasos en Acme Corp");
+    expect(es.html).toContain("Se restableció tu verificación en dos pasos</h1>");
+    expect(es.text).toContain(
+      "El área de Recursos Humanos de Acme Corp quitó los métodos de verificación en dos pasos (MFA) de tu cuenta, y se cerraron tus sesiones abiertas.",
+    );
+    expect(es.text).toContain("La próxima vez que inicies sesión con tu contraseña, configura un método nuevo si tu empresa lo pide.");
+    expect(es.text).toContain("Si no pediste este cambio, avisa de inmediato a Recursos Humanos.");
+    expect(es.html).not.toMatch(/<a\s/);
+    expect(es.text).not.toMatch(/https?:\/\//);
+    const en = await renderEmail({ ...mfaResetPerson, locale: "en" }, null, APP);
+    expect(en.subject).toBe("Your two-step verification was reset in ScaliaHR");
+    expect(en.text).toContain("If you did not ask for this change, tell Human Resources right away.");
+    expect(en.html).not.toMatch(/<a\s/);
+  });
+
+  it("accepts the jobs of an MFA reset (D68, PR 6e-3)", () => {
+    expect(EmailJobSchema.safeParse({ template: "account_mfa_reset", tenantId, to: "a@b.test", data: {} }).success).toBe(true);
+    expect(
+      EmailJobSchema.safeParse({
+        template: "account_password_reset_notice",
+        tenantId,
+        to: "a@b.test",
+        data: { event: "mfa_reset", personName: "R", employeeId: "E-1", actorName: "A" },
+      }).success,
+    ).toBe(true);
+  });
+
   it.each([
     { template: "invitation", tenantId, to: "not-an-email", data: { acceptUrl: "http://localhost:3000/i" } },
     { template: "welcome", tenantId, to: "a@b.test", data: {} },
@@ -317,7 +372,16 @@ describe("job contract", () => {
       // D68 (PR 6e-2): the link's notice names who asked, and never carries the link.
       { event: "reset_link_requested", personName: "R", employeeId: null, actorName: null },
       { event: "reset_link_requested", personName: "R", employeeId: null, actorName: "A", resetUrl: "http://localhost:3000/r" },
+      // D68 (PR 6e-3): the MFA reset's notice names who did it, and carries nothing of the factors.
+      { event: "mfa_reset", personName: "R", employeeId: null, actorName: null },
+      { event: "mfa_reset", personName: "R", employeeId: null, actorName: "A", factorId: "f" },
+      { event: "mfa_reset", personName: "R", employeeId: null, actorName: "A", secret: "s" },
     ].map((data) => ({ template: "account_password_reset_notice", tenantId, to: "a@b.test", data })),
+    // D68 (PR 6e-3): the person's notice takes no data at all: no link, no name, nothing of the factors.
+    { template: "account_mfa_reset", tenantId, to: "a@b.test", data: { url: "http://localhost:3000/mfa/enroll" } },
+    { template: "account_mfa_reset", tenantId, to: "a@b.test", data: { factorName: "Mi teléfono" } },
+    { template: "account_mfa_reset", tenantId, to: "a@b.test" },
+    { template: "account_mfa_reset", tenantId, to: "not-an-email", data: {} },
     { template: "notification", tenantId, to: "a@b.test", data: { title: "T", body: "B", actionLabel: "Go" } },
     { template: "notification", tenantId, to: "a@b.test", locale: "fr", data: { title: "T", body: "B" } },
   ])("rejects an invalid job %#", (input) => {

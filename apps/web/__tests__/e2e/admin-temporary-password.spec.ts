@@ -30,7 +30,7 @@ import { randomBytes } from "node:crypto";
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { expectNoWcagViolations } from "./support/axe";
 import { e2eAccounts, fillSecret, registerSecret, signIn, storageStatePath } from "./support/env";
-import { authRenewal, authSession, emailsTo, withDb } from "./support/local-stack";
+import { authRenewal, authSession, oneEmailEach, withDb } from "./support/local-stack";
 import { openProtected, setTheme, THEMES, watchPage } from "./support/pages";
 import { DEMO_TENANT } from "./support/tenant-zone";
 
@@ -129,11 +129,9 @@ async function securityState(): Promise<{ must: boolean; reason: string | null; 
 async function expectOwnerNotices(subject: string, since: Date, body: string, secrets: string[]) {
   const owners = await ownerEmails();
   expect(owners.length, "the demo tenant has an Owner with an email").toBeGreaterThan(0);
-  for (const owner of owners) {
-    await expect
-      .poll(async () => (await emailsTo(owner, subject, since)).length, { timeout: 30_000, message: `the notice reaches ${owner}` })
-      .toBe(1);
-    const [email] = await emailsTo(owner, subject, since);
+  const emails = await oneEmailEach(owners, subject, since);
+  for (const [i, owner] of owners.entries()) {
+    const email = emails[i]!;
     expect(email.to).toEqual([owner]);
     expect(email.text).toContain(body);
     expect(email.text).not.toMatch(/https?:\/\//);

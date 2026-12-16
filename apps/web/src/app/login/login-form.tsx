@@ -44,6 +44,10 @@ export default function LoginForm({ showCompanyCode, demoHint = null }: { showCo
     if (result.error) {
       setError(result.error);
       setLoading(false);
+    } else if (result.notice) {
+      // D68 (PR 6e-3): HR reset the person's MFA. A full load of the first page (the step, the change or
+      // /dashboard, as the server read it), which says the notice once (D70).
+      fullNavigate(result.notice.path, result.notice.text);
     } else if (result.passwordChange) {
       // D68 (PR 6b-2, decision 8): a full load, so the first page reads the token that carries the claim.
       fullNavigate(PASSWORD_CHANGE_PATH);

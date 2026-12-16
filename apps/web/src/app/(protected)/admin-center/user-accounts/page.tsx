@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { ToolPageHeader } from "@/components/admin-center/tool-page-header";
 import { ResetLinkForm } from "@/components/reset-link-form";
 import { TemporaryPasswordForm } from "@/components/temporary-password-form";
+import { MfaResetForm } from "@/components/mfa-reset-form";
 import { LoadError, PageLoadError } from "@/components/ui/load-error";
 import { UserAccountsList, type LockedAccountView } from "@/components/user-accounts-list";
 import { getCurrentUser } from "@/lib/auth/current-user";
@@ -29,6 +30,8 @@ import { getTenantTimeZone } from "@/lib/tenant/get-tenant-time-zone";
 // with an address of their own (edit asks for one), with the requests of the
 // last 24 hours and their status (view reads them; reset_links_recent() asks
 // the key and AAL2 again).
+// D68 (PR 6e-3): the same key's «Restablecer MFA» (edit removes a person's
+// factors; view shows the section without the form).
 const tool = messages.adminCenter.tools["user-accounts"];
 const t = messages.userAccounts;
 
@@ -93,6 +96,7 @@ export default async function UserAccountsPage() {
       )}
       {reset && <TemporaryPasswordForm canEdit={resetEdit.allowed} />}
       {recentLinks && <ResetLinkForm canEdit={resetEdit.allowed} recent={recentLinks} />}
+      {reset && <MfaResetForm canEdit={resetEdit.allowed} />}
     </div>
   );
 }

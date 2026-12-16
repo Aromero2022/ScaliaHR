@@ -10,6 +10,7 @@ import {
   mfaStepFor,
   passwordChangeRequiredFromClaims,
   passwordResetFromClaims,
+  signInLanding,
   rbpAdminFromClaims,
   requiresAal2,
 } from "@/lib/auth/mfa-policy";
@@ -262,5 +263,34 @@ describe("the change that comes from a reset link (D68, PR 6d-2)", () => {
     expect(passwordResetFromClaims({ password_change_required: "true", password_reset: true })).toBe(false);
     expect(passwordResetFromClaims({ app_metadata: { password_change_required: true, password_reset: true } })).toBe(false);
     expect(passwordResetFromClaims(null)).toBe(false);
+  });
+});
+
+describe("the first page of a sign-in (D68, PR 6e-3)", () => {
+  const none = { currentLevel: "aal1", nextLevel: "aal1" };
+  const factor = { currentLevel: "aal1", nextLevel: "aal2" };
+
+  it("is the MFA step for a step token: enrolling without a verified factor, verifying with one", () => {
+    expect(signInLanding(true, false, none)).toBe("/mfa/enroll");
+    expect(signInLanding(true, true, none)).toBe("/mfa/enroll");
+    expect(signInLanding(true, false, factor)).toBe("/mfa/verify");
+    expect(signInLanding(true, true, factor)).toBe("/mfa/verify");
+  });
+
+  it("is the required change, after verifying a factor the account has, as the change's page asks", () => {
+    expect(signInLanding(false, true, none)).toBe(PASSWORD_CHANGE_PATH);
+    expect(signInLanding(false, true, factor)).toBe("/mfa/verify");
+    expect(signInLanding(false, true, { currentLevel: "aal2", nextLevel: "aal2" })).toBe(PASSWORD_CHANGE_PATH);
+  });
+
+  it("is /dashboard otherwise, whatever the factors", () => {
+    expect(signInLanding(false, false, none)).toBe("/dashboard");
+    expect(signInLanding(false, false, factor)).toBe("/dashboard");
+    expect(signInLanding(false, false, null)).toBe("/dashboard");
+  });
+
+  it("reads a level Auth did not give as no verified factor", () => {
+    expect(signInLanding(true, false, null)).toBe("/mfa/enroll");
+    expect(signInLanding(false, true, null)).toBe(PASSWORD_CHANGE_PATH);
   });
 });

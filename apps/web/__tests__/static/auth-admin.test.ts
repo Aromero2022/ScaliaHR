@@ -21,6 +21,7 @@ import { moduleExports, sourceFiles } from "./source-exports";
 const AUTH_ADMIN = "lib/auth/auth-admin.ts";
 const RESET_ACTION = "app/(protected)/admin-center/user-accounts/reset/actions.ts";
 const LINK_ACTION = "app/(protected)/admin-center/user-accounts/reset-link/actions.ts";
+const MFA_ACTION = "app/(protected)/admin-center/user-accounts/mfa-reset/actions.ts";
 
 const files = sourceFiles();
 const source = (rel: string) => {
@@ -176,5 +177,40 @@ describe("HR's reset link stays without the service_role key (D68, PR 6e-2)", ()
     expect(source("lib/auth/reset-link-admin.ts")).toMatch(/^(?:\/\/.*\n)*import "server-only";/);
     const client = files.filter((f) => /^["']use client["']/m.test(f.source));
     expect(client.filter((f) => imports(f.rel, f.source, ["lib/auth/reset-link-admin"])).map((f) => f.rel)).toEqual([]);
+  });
+});
+
+describe("HR's reset of MFA stays without the service_role key (D68, PR 6e-3)", () => {
+  it("its action and module do not import the key's module (its one importer stays the 6e-1 action)", () => {
+    for (const rel of [MFA_ACTION, "lib/auth/mfa-reset-admin.ts"]) {
+      expect(importsAuthAdmin(rel, source(rel)), rel).toBe(false);
+      // On the code alone: the action's comment says why it has no privileged key.
+      const code = source(rel).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+      expect(code, rel).not.toMatch(/service_role|SERVICE_ROLE|\.auth\.admin\b|\.mfa\.unenroll\b/);
+    }
+  });
+
+  it("is reached through an action file that exports only its action, with no re-export", () => {
+    const text = source(MFA_ACTION);
+    expect(text.startsWith('"use server";')).toBe(true);
+    const { functions, unrecognized } = moduleExports(text);
+    expect(functions.map((f) => f.name)).toEqual(["resetMfaAction"]);
+    expect(unrecognized).toEqual([]);
+    expect(text).not.toMatch(/^export\s+(?:\*|\{|type\b)/m);
+  });
+
+  it("asks the database only after the action's token, zod, AAL2 and can() at edit", () => {
+    const body = moduleExports(source(MFA_ACTION)).functions[0]!.body;
+    expect(source(MFA_ACTION)).toContain("z.object({ personId: z.guid() }).strict()");
+    const order = ["limitWrite()", "safeParse(input)", 'claims.aal !== "aal2"', 'can(user.id, "admin.reset_user_access", "edit")', "resetMfa("];
+    const positions = order.map((part) => body.indexOf(part));
+    expect(positions.every((p) => p >= 0)).toBe(true);
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+  });
+
+  it.each(["lib/auth/mfa-reset-admin.ts", "lib/auth/sign-in-notice.ts"])("%s starts with import \"server-only\" and no client component imports it", (rel) => {
+    expect(source(rel)).toMatch(/^(?:\/\/.*\n)*import "server-only";/);
+    const client = files.filter((f) => /^["']use client["']/m.test(f.source));
+    expect(client.filter((f) => imports(f.rel, f.source, [rel.replace(/\.ts$/, "")])).map((f) => f.rel)).toEqual([]);
   });
 });

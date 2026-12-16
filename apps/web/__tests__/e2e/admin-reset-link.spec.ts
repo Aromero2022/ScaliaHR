@@ -30,7 +30,7 @@ import { randomBytes } from "node:crypto";
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { expectNoWcagViolations } from "./support/axe";
 import { e2eAccounts, fillSecret, registerSecret, storageStatePath } from "./support/env";
-import { authRenewal, authSession, emailsTo, withDb } from "./support/local-stack";
+import { authRenewal, authSession, emailsTo, oneEmailEach, withDb } from "./support/local-stack";
 import { openProtected, setTheme, THEMES, watchPage } from "./support/pages";
 import { DEMO_TENANT } from "./support/tenant-zone";
 
@@ -253,10 +253,8 @@ test.describe.serial("Enlace de restablecimiento de RH (D68, PR 6e-2)", () => {
       // Each Owner: one notice, with no link.
       const owners = await ownerEmails();
       expect(owners.length, "the demo tenant has an Owner with an email").toBeGreaterThan(0);
-      for (const owner of owners) {
-        const subject = `Se pidió un enlace de restablecimiento en ${DEMO_TENANT_NAME}`;
-        await expect.poll(async () => (await emailsTo(owner, subject, askedAt)).length, { timeout: 30_000, message: `the notice reaches ${owner}` }).toBe(1);
-        const [notice] = await emailsTo(owner, subject, askedAt);
+      const notices = await oneEmailEach(owners, `Se pidió un enlace de restablecimiento en ${DEMO_TENANT_NAME}`, askedAt);
+      for (const notice of notices) {
         expect(notice.text).toContain(
           `${ADMIN} pidió un enlace de un solo uso para restablecer la contraseña de ${PERSON} (número de empleado ${PERSON_NUMBER}) en ${DEMO_TENANT_NAME}.`,
         );

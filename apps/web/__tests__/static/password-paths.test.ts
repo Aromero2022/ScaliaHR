@@ -24,6 +24,9 @@ import { sourceFiles } from "./source-exports";
  * - D68 (PR 6e-2): HR's reset link is requested and its status read only from
  *   its own module; the worker's steps and the database's checks are never
  *   called from the web.
+ * - D68 (PR 6e-3): HR's reset of MFA runs only from its own module, the
+ *   notice it leaves is taken only by the sign-in's, and the 24 h rule is
+ *   never called from the web.
  */
 
 const files = sourceFiles();
@@ -128,5 +131,26 @@ describe("HR's reset link (D68, PR 6e-2)", () => {
   it("never claims, prepares, reads the token of or closes a link from the web", () => {
     expect(callers(/\breset_link_(?:claim|prepare|token|finish|close|account)\b/)).toEqual([]);
     expect(callers(/\breset_access_check\b/)).toEqual([]);
+  });
+});
+
+describe("HR's reset of MFA (D68, PR 6e-3)", () => {
+  /** Like callers(), on the code alone: a comment may name a function to explain where it is called. */
+  const codeCallers = (pattern: RegExp) =>
+    files
+      .filter(({ source }) => pattern.test(source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")))
+      .map(({ rel }) => rel)
+      .sort();
+
+  it("removes the factors only from its own module", () => {
+    expect(codeCallers(/\bmfa_factors_reset\b/)).toEqual(["lib/auth/mfa-reset-admin.ts"]);
+  });
+
+  it("takes the person's notice only at sign-in", () => {
+    expect(codeCallers(/\baccount_mfa_reset_notice_take\b/)).toEqual(["lib/auth/sign-in-notice.ts"]);
+  });
+
+  it("never calls the 24 h rule from the web", () => {
+    expect(callers(/\breset_window_conflict\b/)).toEqual([]);
   });
 });

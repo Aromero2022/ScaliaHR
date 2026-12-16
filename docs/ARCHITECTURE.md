@@ -18591,6 +18591,207 @@ for one person: the unique index lets one through, and the other gets
   link once, and the same link in another browser is refused. The search
   for the token covers `notification_outbox` too.
 
+### Implementation (Phase 11 PR 6e-3, 2026-12-16)
+
+Item 7d, decisions 14 and 15, with the user's decisions of 2026-12-15 and
+2026-12-16: HR removes a person's MFA factors in «Cuentas de usuario» so
+they enroll a new one, like Reset MFA in SuccessFactors. The same key as
+6e-1 and 6e-2 (`admin.reset_user_access`): view shows the section, edit
+resets.
+
+**Amended: not through the admin API.** Item 7d said «Restablecer MFA»
+removes the factors through Auth's admin API, and the admin module would
+offer two calls («set a password and remove factors»). The user's decision
+of 2026-12-15 moved the reset to SECURITY DEFINER functions without
+`service_role`. So `lib/auth/auth-admin.ts` keeps one call and one
+importer (6e-1's Server Action), and this PR neither imports nor names it
+(a static test). The factors and the sessions are rows of tables Auth
+owns, removed as postgres the way Auth's own unenroll and sign-out remove
+them; no row of Auth is written, only deleted. Passkeys
+(`webauthn_credentials`) are not factors and stay.
+
+```
+HR     «Restablecer MFA» ─> resetMfaAction
+web    limitWrite, zod .strict() (personId), AAL2 from the claims,
+       can(admin.reset_user_access, edit)
+db     mfa_factors_reset (prisma_app), one transaction: reset_access_check
+       'mfa' (who may reset whom, no_factors, the state row FOR UPDATE,
+       in_progress, the 24 h rule); the notice; the challenges, the factors
+       (recovery codes by cascade), the sessions (refresh tokens and amr
+       claims by cascade); MFA_FACTORS_RESET {factors, sessions,
+       person_notice}; commit
+web    a notice to each Owner, and to the person when they have an address
+       of their own (email.send, no link); the page loads in full and says
+       so (D70); when an Owner or the person could not be told, the dialog
+       says so and stays until «Listo», which then loads the page in full
+person next sign-in: no verified factor, so the middleware sends them to
+       enroll one when their role or the tenant asks for MFA (6b-1, 6b-3);
+       without an address of their own, the first page says what HR did
+```
+
+**The checks, in 6e-1's order.** `limitWrite()`, zod `.strict()`, AAL2
+from the claims, `can(admin.reset_user_access, edit)`, then
+`mfa_factors_reset()`, which revalidates everything in the database
+(SECURITY DEFINER, `search_path ''`, EXECUTE only to `prisma_app`):
+6e-1's `reset_access_check` with a third method, `'mfa'`. The tenant, the
+population, never one's own account (`reset.self`), an administrator only
+by an Owner, the person's sensitive keys, an account with a password (no
+SSO, `reset.no_account`). Then the 6e-3 checks: `reset.no_factors` when
+the person has no verified factor; the person's state row locked
+(`INSERT … ON CONFLICT DO NOTHING`, then `FOR UPDATE`); `reset.in_progress`
+while 6e-1's temporary password is between its two steps (pending under
+2 minutes), for everyone, an Owner included (decision 6 of 2026-12-16);
+then the 24 h rule. In the database, another tenant's person, an unknown
+id, a missing key or AAL1 answer as one (42501). The Server Action answers
+a missing key with the same text as another tenant's or an unknown person
+(with no request id: `can()` refuses before the database), and AAL1 with
+its own text, as 6e-2's does: that answer is about the actor's own session,
+the same for any person, so it says nothing of the account. If the person
+removes their last verified factor between the check and the delete, the
+reset raises `reset.no_factors` after the delete and undoes all of it.
+Every refusal leaves nothing removed and nothing queued.
+
+**The 24 h rule, both ways (decisions 1, 2 and 5 of 2026-12-16).**
+`reset_window_conflict()` reads it, and an Owner (`login_lockout_is_owner`)
+is never stopped by it.
+
+- An MFA reset is refused (`reset.recent_password_reset`) in the 24 h after
+  a password reset of the same account. These count: 6e-1's temporary
+  password actually set (its `USER_PASSWORD_RESET` with outcome `set`; a
+  refused, unknown or unrecorded one does not, since nobody was shown a
+  password); an HR link (6e-2) that did not fail, timed from the later of
+  its request and its token; the person's own «Olvidé mi contraseña»
+  completed (`PASSWORD_RESET_COMPLETED`, or `password_reset_at`).
+- 6e-1's temporary password and 6e-2's link are refused
+  (`reset.recent_mfa_reset`) in the 24 h after an MFA reset.
+- Self-service «Olvidé mi contraseña» is refused in those 24 h, always
+  (decision 5): `password_reset_account`, 6d-2's one rule of who may get a
+  link, leaves the account out, so no email goes and the screen answers as
+  for any other address. The access token hook refuses a recovery session
+  in those 24 h (rule 1b), so a link sent before the reset is of no use,
+  save while HR's own link is open. The reset ends a recovery session an
+  HR link had already opened; the link itself still works until it
+  expires. The way out is an Owner sending HR's link.
+- `password_reset_at` is new on `account_security_states`: 6b-1's trigger
+  (`record_password_change`) stamps it when a password is set from a
+  session begun by a recovery link, whatever path set it (the app's change
+  step, or a direct call to Auth from that session, which writes no audit
+  entry). It still never raises. It stamps any change of password made
+  while the account has a recovery session in which no password was set
+  yet, whoever made the change (a temporary password set meanwhile, for
+  one): the rule only ever refuses more, never less. Since the trigger
+  never raises, a write of it that fails (a deadlock with a reset, for one)
+  leaves the change unrecorded and unseen by the rule; recorded as an
+  observation, as 6b-1's trigger was.
+- The audit entries are read by tenant: each lookup filters on the tenant
+  (`tenant_id = p_tenant_id`), so another tenant's
+  `PASSWORD_RESET_COMPLETED` never counts for the person (a test writes
+  one).
+
+**Lock order and the race left.** The check locks the person's `users`
+row, then the state row, then removes the challenges, the factors and the
+sessions; it reads `auth.users` (the address) and never locks or writes it. A password change Auth is
+committing writes the state row (6b-1's trigger), so the reset waits for it
+and then sees it (`reset.recent_password_reset`); a test holds the two
+connections in that order. What is left: Auth loads a session, the reset
+removes it, and Auth then updates the password for that session. That
+window is milliseconds long and needs a recovery session already open; it
+is recorded as an observation.
+
+**What is never kept.** The audit entry holds counts and how the person
+learns of it (`{factors, sessions, person_notice: 'sign_in' | 'email'}`):
+no factor id, type, friendly name, secret or phone, and no address. No job,
+log line, answer or table of `public` or `pgboss` holds any of them; the
+tests sweep every table of both schemas for the factor's id, secret and
+name.
+
+**The person's notice (decisions 3 and 7 of 2026-12-16).**
+
+- With an address of their own: an email (`account_mfa_reset`, through
+  `email.send`), with no link, no secret and nothing of the factors: what
+  happened, what to do at the next sign-in, and to tell HR if they did not
+  ask for it. Its job takes no data at all (`data: {}`, strict).
+- Without one (`@accounts.invalid`): `mfa_reset_notice_at` is set in the
+  same transaction, and the next sign-in says it on its first page, once,
+  without links, whether or not their role asks for MFA. It expires after
+  30 days. The sign-in action takes it (`account_mfa_reset_notice_take()`,
+  EXECUTE only to `prisma_app`, the session's own account only) and hands
+  it to the browser, which is when it counts as seen; a refused sign-in
+  takes nothing. The browser shows it with D70 (`fullNavigate` with a
+  pending notice) on the first page of the sign-in, which `signInLanding()`
+  computes: the MFA step, the required change of password, or /dashboard.
+  `/password-change` now mounts `ReloadNotice`, as the protected layout
+  does. The levels of the session are read before the take (from its
+  cookie, with no request to Auth); when they cannot be read, the notice is
+  not taken and waits for the next sign-in. Once taken it is the
+  browser's: a tab closed before the first page loads, or storage the
+  browser refuses, loses it (D70).
+- Each Owner gets an email (6e-1's template, event `mfa_reset`) naming who
+  reset whose MFA, with the employee number when there is one, and no link.
+
+**Effect on the person.** Their factors and sessions are gone at once, and
+the refresh tokens with them. An access token already issued keeps working
+until it expires (900 s or less, D34), as decision 14 accepted. At the next
+sign-in Auth sees no verified factor: under `mfa_required_for = 'everyone'`
+the step token sends them to `/mfa/enroll`, and after enrolling they reach
+AAL2 with their tenant; under `'admins'`, an employee signs in with the
+password alone.
+
+**Tests.**
+
+- Integration against the local database and Auth
+  (`mfa-reset-contract.test.ts`, 32 tests): the effects (factors,
+  challenges, recovery codes, sessions, refresh tokens, amr claims), the
+  audit entry, the reserved address and its notice, the sweep of `public`
+  and `pgboss` for the factor's data (with a control: the sweep finds the
+  person's own id in their row and the audit entry), every refusal (another tenant, one's
+  own account, outside the population, inactive, SSO, owner_only with the
+  Owner allowed, sensitive keys, no factors, in progress for HR and for an
+  Owner), the 24 h rule both ways with its controls (25 h, a failed link,
+  a refused temporary password, another person, an ordinary change), hook
+  rule 1b, the trigger's stamp, the notice taken once and its 30 days, the
+  two-connection lock order, and the privileges: EXECUTE only to
+  `prisma_app` (a real 42501 for `worker_app`, `authenticated` and `anon`),
+  SECURITY DEFINER, owner postgres, empty `search_path`.
+- Integration of the Server Action (`mfa-reset-actions.test.ts`, 21 tests),
+  with a real TOTP enrolled through Auth: the factor and the sessions gone,
+  the refresh token refused, the two jobs, nothing of the factor in the
+  answer, the jobs or the logs; the re-enrollment under `'everyone'` to
+  AAL2; the sign-in notice (once, `/mfa/enroll` under `'everyone'`, none
+  for a real address, kept by a refused sign-in); the refusals (no key,
+  AAL1, another tenant, an unknown person, outside the population, one's
+  own account, bad input, no session, no factors, a recent password reset,
+  6e-1's password in progress), each with nothing removed and nothing
+  queued; the refusal's log line with its request id; an MFA reset refused
+  after a real 6e-1 temporary password and a real 6e-2 link, through their
+  own actions; 6e-1 and 6e-2 refused after the reset.
+- «Olvidé mi contraseña» through its Server Action
+  (`password-reset.test.ts`): in the 23 h after an MFA reset no job is
+  queued and the answer is the same, by email or by number; at 25 h the
+  link is queued again.
+- `packages/email` and the worker: both templates in Spanish and English
+  with no link, the jobs' contract (no data, no factor), one email through
+  Mailpit.
+- Static: the action's order of checks and its one export, no
+  `service_role`, no `.auth.admin`, no `.mfa.unenroll` and no import of
+  `auth-admin.ts`; `mfa-reset-admin.ts` and `sign-in-notice.ts` server-only
+  with no client importer; each database function called from one module.
+- Unit: `signInLanding()` and the login form's destination with and without
+  a notice.
+- e2e with axe in both themes (`admin-mfa-reset.spec.ts`, its own admin
+  `adminMfa` and person `sinMfa`, e33 and e34 of the seed, whose names match
+  no other suite's search): HR resets with the keyboard; the factor and the
+  earlier session are gone; the Owners' notice has no link and nothing of
+  the factor; the person signs in by number with no MFA step and the first
+  page says what HR did, once. A second reset of the same person is
+  refused (no factors) under the button, with axe in both themes. The
+  Owners' notices are waited for together (30 s and 3 s an Owner): the
+  worker takes one email job every 2 s, in no set order, and this PR's
+  administrator makes 22 Owners in the run; 6e-1's and 6e-2's specs wait
+  the same way, each still for exactly one notice an Owner.
+- The dialog that says an Owner or the person could not be told stays
+  until «Listo» (no X, no Esc), as 6e-1's does.
+
 ## D69 — Every Post-MFA Destination (`next`) Is a Canonical Path of the Same Origin, Checked in One Function
 
 **Status:** accepted (2026-12-14). A Phase 11 security PR of its own,
@@ -19079,6 +19280,17 @@ notice, the toast that shows it was one of the triggers, since the toast
 provider's context value was a new object on every render. It now holds one
 value, so showing the notice changes no context; `ReloadNotice` still looks
 for the notice once (D68, PR 6a) and keeps that guard.
+
+**Used at sign-in (Phase 11, D68 PR 6e-3, 2026-12-16).** A notice for the
+person who signs in, not for what they saved: when HR removed the MFA of an
+account without an address of its own, the login form gets the notice with
+the sign-in's answer and goes to the first page of the sign-in with
+`fullNavigate(path, notice)` (the MFA step, the required change of password
+or /dashboard, from `signInLanding()`); that page says it. `/password-change`
+is outside `(protected)`, so it mounts `ReloadNotice` itself, inside its own
+`MotionProvider` and `ToastProvider`. The login form imports only the writer,
+as before; no toast is shown before the navigation
+(`notice-before-navigation.test.ts` unchanged).
 
 ## D71 — The `docker` Job's Time Limit Is 60 Minutes
 

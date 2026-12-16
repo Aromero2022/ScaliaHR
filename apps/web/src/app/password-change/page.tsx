@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { PasswordChangeForm } from "@/components/auth/password-change-form";
 import { SignOutButton } from "@/components/navigation/app-navigation";
+import { ReloadNotice } from "@/components/navigation/reload-notice";
 import { LoadError } from "@/components/ui/load-error";
+import { MotionProvider } from "@/components/ui/motion";
+import { ToastProvider } from "@/components/ui/toast";
 import { PASSWORD_CHANGE_PATH } from "@/lib/auth/mfa-policy";
 import { passwordRulesHint, requireMfaStepForPasswordChange, temporaryPasswordNotice } from "@/lib/auth/password-change-page";
 import { stepTenantRefused } from "@/lib/auth/session-tenant";
@@ -19,7 +22,9 @@ import { changePassword } from "./actions";
 // without the claim has nothing to do here. The step refuses a suspended
 // tenant, as the MFA step does. D68 (PR 6d-2): after a reset link the same
 // page asks for no current password. D68 (PR 6e-1): after HR's temporary
-// password it says so, and when that password expires.
+// password it says so, and when that password expires. D68 (PR 6e-3): it is
+// the first page of a sign-in with a required change, so it says the notice of
+// an MFA reset left for it (ReloadNotice, D70), as the protected layout does.
 const t = messages.passwordChange;
 
 export const metadata: Metadata = { title: `${t.requiredHeading} · ${messages.app.name}` };
@@ -42,6 +47,9 @@ export default async function RequiredPasswordChangePage() {
   }
 
   return (
+    <MotionProvider>
+    <ToastProvider>
+    <ReloadNotice />
     <div className="min-h-dvh bg-canvas">
       {/* As in protected-shell: the header's «Cerrar sesión» comes before the form. */}
       <a
@@ -79,5 +87,7 @@ export default async function RequiredPasswordChangePage() {
         )}
       </main>
     </div>
+    </ToastProvider>
+    </MotionProvider>
   );
 }

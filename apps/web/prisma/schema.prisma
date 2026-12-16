@@ -2423,6 +2423,9 @@ model account_security_states {
   temporary_password_pending_by String?   @db.Uuid
   temporary_password_audit_id   String?   @db.Uuid
   recovery_origin               String?
+  mfa_factors_reset_at          DateTime? @db.Timestamptz(6)
+  mfa_reset_notice_at           DateTime? @db.Timestamptz(6)
+  password_reset_at             DateTime? @db.Timestamptz(6)
   tenants                       Tenant    @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   users                         User      @relation(fields: [tenant_id, user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "account_security_states_user_fkey")
 

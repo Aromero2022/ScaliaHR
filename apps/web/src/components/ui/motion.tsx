@@ -54,7 +54,7 @@ export function streamedContentRevealed(maxMs = STREAMED_CONTENT_WAIT_MS): Promi
   });
 }
 
-/** Motion for the protected pages: one provider, under the protected layout only. */
+/** Motion for the protected pages: one provider, under the protected layout (and the password-change step's page, D68 PR 6e-3). */
 export function MotionProvider({ children }: { children: ReactNode }) {
   const reduce = useReducedMotion();
   const [loaded, setLoaded] = useState(false);

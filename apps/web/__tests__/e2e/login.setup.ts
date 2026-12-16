@@ -8,9 +8,10 @@ import { SUITE_ADMIN_KEYS, e2eAccounts, fillSecret, signIn, storageStatePath } f
 import { THEMES, setTheme, watchPage } from "./support/pages";
 
 /**
- * D68 (PR 6b-3): the setup signs in 21 accounts (22 since PR 6d-1, 23 since PR 6d-2), more than the 20 a minute an IP gets (login_ip,
- * D28, a fixed window). When the login form refuses with the limiter's own text, the setup waits the seconds that text gives, from
- * the moment it signed in, and signs in once more. Any other failure fails the login as before.
+ * D68 (PR 6b-3): the setup signs in 21 accounts (22 since PR 6d-1, 23 since PR 6d-2, 26 since PR 6e-3), more than the 20
+ * a minute an IP gets (login_ip, D28, a fixed window). When the login form refuses with the limiter's own text, the setup
+ * waits the seconds that text gives, from the moment it signed in, and signs in once more. Any other failure fails the
+ * login as before.
  */
 async function signInWithinIpLimit(page: Page, email: string, landing: RegExp): Promise<void> {
   const tried = Date.now();

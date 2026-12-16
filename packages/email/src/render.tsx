@@ -5,6 +5,8 @@ import type { Locale, RenderableEmail } from "./contract.js";
 import {
   AccountLocked,
   accountLockedSubject,
+  AccountMfaReset,
+  accountMfaResetSubject,
   AccountPasswordResetNotice,
   accountPasswordResetNoticeSubject,
   Invitation,
@@ -58,6 +60,11 @@ export async function renderEmail(job: RenderableEmail, tenant: TenantBranding |
     case "account_password_reset_notice": {
       element = <AccountPasswordResetNotice job={job} locale={locale} branding={branding} />;
       subject = accountPasswordResetNoticeSubject(job, locale, branding);
+      break;
+    }
+    case "account_mfa_reset": {
+      element = <AccountMfaReset job={job} locale={locale} branding={branding} />;
+      subject = accountMfaResetSubject(locale, branding);
       break;
     }
     case "notification": {

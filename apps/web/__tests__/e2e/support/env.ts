@@ -19,6 +19,7 @@ export type AccountKey =
   | "bloqueada"
   | "temporal"
   | "enlace"
+  | "sinMfa"
   | SuiteAdminKey;
 /**
  * D66 (PR 5c): the administrator of each suite that reads «Gestionar datos» or the Picklist Center, as
@@ -44,6 +45,7 @@ export const SUITE_ADMIN_KEYS = [
   "olvideContrasena",
   "adminReseteo",
   "adminEnlace",
+  "adminMfa",
 ] as const;
 export type SuiteAdminKey = (typeof SUITE_ADMIN_KEYS)[number];
 type Account = { email: string; userId: string; totp?: { secret: string } };
