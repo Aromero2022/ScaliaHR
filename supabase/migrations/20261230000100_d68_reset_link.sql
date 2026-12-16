@@ -12,7 +12,8 @@
 -- 1. account_reset_links: one row per request, written in the same transaction
 --    as its audit entry, and the outbox the worker relays (D59's pattern: the
 --    web enqueues through email_enqueuer, another connection, so pg-boss
---    cannot share the transaction). No grant to any role; its functions only.
+--    cannot share the transaction). Its functions only; the one grant is
+--    service_role's SELECT, as on every tenant table.
 -- 2. account_security_states.recovery_origin: who asked for the marker,
 --    'self' (6d-2) or 'hr' (this PR); set and cleared with the marker.
 -- 3. reset_link_account: who may get a link at all (a real address, no SSO, an
@@ -85,13 +86,19 @@ CREATE INDEX account_reset_links_queued ON public.account_reset_links (requested
   WHERE status IN ('queued', 'sending');
 -- What HR reads: the tenant's latest requests.
 CREATE INDEX account_reset_links_recent ON public.account_reset_links (tenant_id, requested_at DESC);
+-- The two foreign keys to users, each with its covering index (D25's advisor).
+CREATE INDEX account_reset_links_person ON public.account_reset_links (tenant_id, user_id);
+CREATE INDEX account_reset_links_actor ON public.account_reset_links (tenant_id, requested_by);
 
 ALTER TABLE public.account_reset_links ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.account_reset_links FORCE ROW LEVEL SECURITY;
 
--- No grant to any role, service_role included: written and read only through the functions below.
+-- Written and read only through the functions below. The one grant is service_role's SELECT, as on
+-- every tenant table (the platform's reader, never in the app; rls-isolation.test.ts): the rows hold
+-- no token, link or address.
 REVOKE ALL ON public.account_reset_links FROM PUBLIC, anon, authenticated, service_role, prisma_app, worker_app,
   email_enqueuer, supabase_auth_admin;
+GRANT SELECT ON public.account_reset_links TO service_role;
 
 CREATE POLICY account_reset_links_no_direct_access ON public.account_reset_links
   AS RESTRICTIVE FOR ALL TO PUBLIC USING (false) WITH CHECK (false);
@@ -972,18 +979,21 @@ DECLARE
   v_problem text;
   v_count integer;
 BEGIN
-  -- account_security_states keeps its grants (service_role reads it); account_reset_links has none at all.
+  -- Both tables: service_role's SELECT (every tenant table's) and nothing else for these roles.
   SELECT string_agg(DISTINCT t.tbl || ' ' || r.role || ' ' || p.priv, '; ')
   INTO v_problem
   FROM (VALUES ('public.account_security_states'), ('public.account_reset_links')) AS t (tbl)
   CROSS JOIN (VALUES ('anon'), ('authenticated'), ('service_role'), ('prisma_app'), ('supabase_auth_admin'),
                      ('worker_app'), ('email_enqueuer')) AS r (role)
   CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) AS p (priv)
-  WHERE NOT (t.tbl = 'public.account_security_states' AND r.role = 'service_role' AND p.priv = 'SELECT')
+  WHERE NOT (r.role = 'service_role' AND p.priv = 'SELECT')
     AND (has_table_privilege(r.role, t.tbl, p.priv)
          OR (p.priv <> 'DELETE' AND has_any_column_privilege(r.role, t.tbl, p.priv)));
   IF v_problem IS NOT NULL THEN
     RAISE EXCEPTION 'D68 (6e-2): unexpected privileges: %', v_problem;
+  END IF;
+  IF NOT has_table_privilege('service_role', 'public.account_reset_links', 'SELECT') THEN
+    RAISE EXCEPTION 'D68 (6e-2): service_role must read public.account_reset_links, as every tenant table';
   END IF;
 
   IF NOT EXISTS (

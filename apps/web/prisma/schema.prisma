@@ -2491,6 +2491,8 @@ model account_reset_links {
   tenants                                                 Tenant    @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([tenant_id, requested_at(sort: Desc)], map: "account_reset_links_recent")
+  @@index([tenant_id, requested_by], map: "account_reset_links_actor")
+  @@index([tenant_id, user_id], map: "account_reset_links_person")
   @@schema("public")
 }
 

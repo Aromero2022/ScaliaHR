@@ -105,6 +105,8 @@ const FIXTURE_OVERRIDES: Record<string, Row> = {
  */
 function overridesFor(table: string, ctx: TenantCtx): Row | undefined {
   if (table === "audit_logs") return { user_id: ctx.world.admin.userId };
+  // D68 (PR 6e-2): HR asks for someone else's link (account_reset_links_not_self).
+  if (table === "account_reset_links") return { user_id: ctx.world.employee.userId, requested_by: ctx.world.admin.userId };
   return FIXTURE_OVERRIDES[table];
 }
 
