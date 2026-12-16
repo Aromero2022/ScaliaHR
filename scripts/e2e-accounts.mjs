@@ -1281,11 +1281,12 @@ const EMBEDDED_ZIP = /data:application\/zip;base64,([A-Za-z0-9+/=]+)/g;
 /**
  * D68 (Phase 11, PR del token del e2e): the shape of a recovery token, Auth's
  * token_hash (56 lowercase hex, packages/email RECOVERY_TOKEN_HASH), on its own,
- * after "#", or right after an escape that ends in a hex digit: a URL escape
- * ("%23", or "%2523" encoded twice) or a JSON one ("\u0023"). The tests
- * register each token they see; this catches one that reaches the artifacts
- * some other way, such as a failed try of an assertion that read the address
- * bar. A longer hex run (a SHA-256) or a shorter one is not this shape.
+ * after "#", or right after any escape that ends in a hex digit: a URL one
+ * ("%XX", or "%25XX" encoded twice, such as "%23" and "%2523") or a JSON one
+ * ("\uXXXX", such as "\u0023"). The tests register each token they see; this
+ * catches one that reaches the artifacts some other way, such as a failed try
+ * of an assertion that read the address bar. A longer run of lowercase hex (a
+ * SHA-256) or a shorter one is not this shape.
  */
 const RECOVERY_TOKEN_SHAPE = /(?:(?<=%(?:25)?[0-9A-Fa-f]{2})|(?<=\\u[0-9A-Fa-f]{4})|(?<![0-9a-f]))[0-9a-f]{56}(?![0-9a-f])/;
 
