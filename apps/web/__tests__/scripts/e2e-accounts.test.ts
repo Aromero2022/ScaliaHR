@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -145,5 +146,43 @@ describe("e2e-accounts (D44)", () => {
       "axe/axe-summary.md": "Ninguna.",
     });
     expect(scanArtifacts(dir, temp("d44-extract-"), [PASSWORD, TOTP]).hits).toEqual([]);
+  });
+
+  // D68 (Phase 11, PR del token del e2e): a recovery token the tests did not register still fails the scan.
+  // Each token is made here, at run time: Auth's token_hash is 56 lowercase hex.
+  const recoveryToken = () => randomBytes(28).toString("hex");
+
+  it("finds a value shaped like a recovery token on its own, after # or %23, and inside the embedded zip", () => {
+    const dir = artifacts({
+      "results/x/error-context.md": `Received: "#${recoveryToken()}"`,
+      "axe/axe-report.json": JSON.stringify({ url: `/auth/confirm${encodeURIComponent(`#${recoveryToken()}`)}` }),
+      "report/index.html": htmlReport({
+        "report.json": `{"message":"Received: \\u001b[31m\\"#${recoveryToken()}\\"\\u001b[39m"}`,
+        "data/ok.md": "nada",
+      }),
+      "skeleton/token.txt": recoveryToken(),
+      "captures/login-360-claro.png": "\u0089PNG sin texto",
+    });
+    const { files, hits, tokens } = scanArtifacts(dir, temp("d44-extract-"), [PASSWORD, TOTP]);
+    expect(hits).toEqual([]);
+    expect(tokens.sort()).toEqual([
+      "axe/axe-report.json",
+      "report/index.html (embedded) report.json",
+      "results/x/error-context.md",
+      "skeleton/token.txt",
+    ]);
+    expect(files).toBe(7);
+  });
+
+  it("does not take a longer or shorter hex run for a recovery token", () => {
+    const hex = (bytes: number) => randomBytes(bytes).toString("hex");
+    const dir = artifacts({
+      "axe/sha256.txt": `sha256:${hex(32)}`,
+      "axe/sha1.txt": `resource ${hex(20)}.png`,
+      "axe/short.txt": `#${hex(28).slice(0, 55)}"`,
+      "axe/long.txt": `#${hex(29).slice(0, 57)}"`,
+      "report/index.html": htmlReport({ "report.json": `{"id":"${hex(32)}","title":"Evaluate"}` }),
+    });
+    expect(scanArtifacts(dir, temp("d44-extract-"), [PASSWORD, TOTP]).tokens).toEqual([]);
   });
 });

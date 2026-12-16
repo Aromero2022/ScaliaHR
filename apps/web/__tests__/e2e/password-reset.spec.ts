@@ -8,8 +8,9 @@
 // dashboard, unlocks the account, ends the other sessions and is audited. The same link then says it is not valid,
 // with the way to ask for another. axe on each screen, both themes on the request and the new password.
 //
-// The link is a secret of the run (scripts/e2e-accounts.mjs scans the artifacts for it): it is opened with
-// window.location.assign() and never put in a step title, and the email's text is only searched, never printed.
+// The link is a secret of the run (scripts/e2e-accounts.mjs scans the artifacts for it), and so is its token alone:
+// it is opened with window.location.assign() and never put in a step title, the wait for the token to leave the
+// address bar records no value, and the email's text is only searched, never printed.
 // The limiters (lib/rate-limit.ts): this suite asks two links from one IP (password_reset_ip, 10 in 15 minutes),
 // one for each identifier typed (password_reset, 3 in 15 minutes, keyed as the sign-in's loginBucket), and presses
 // «Continuar» on the link twice (password_reset_confirm, 10 in 5 minutes, spent by the press and not by the page
@@ -39,7 +40,7 @@ const RESET_SAVED = "Tu contraseña se restableció y se cerraron tus otras sesi
 const LINK_INVALID = "El enlace no es válido o ya venció. Pide uno nuevo.";
 const CONFIRM_INTRO = "Usa este enlace para elegir una contraseña nueva. Sirve una sola vez.";
 /** The link the worker sends: the tenant's subdomain of the app, the token in the fragment (packages/email recoveryLink). */
-const LINK = /http:\/\/acme-corp\.localhost:3000\/auth\/confirm#[0-9a-f]{56}/;
+const LINK = /http:\/\/acme-corp\.localhost:3000\/auth\/confirm#([0-9a-f]{56})/;
 
 const account = () => e2eAccounts().accounts.olvideContrasena;
 const main = (page: Page) => page.getByRole("main");
@@ -141,12 +142,17 @@ async function ask(page: Page, identifier: string): Promise<void> {
   await expect(sent).toBeFocused();
 }
 
-/** Opens the link as the person's browser would, without putting it in a step title; it lands on /auth/confirm. */
+/**
+ * Opens the link as the person's browser would, without putting it in a step title; it lands on /auth/confirm.
+ * The wait for the token to leave the address bar is waitForFunction(), which records no value, as in
+ * admin-reset-link.spec.ts: an expect.poll() keeps each failed try in the report, and its first try can still see
+ * the fragment (it left the spent token in the HTML report).
+ */
 async function openLink(page: Page, link: string): Promise<void> {
   const onConfirm = (url: URL) => url.hostname === "acme-corp.localhost" && url.pathname === "/auth/confirm";
   await Promise.all([page.waitForURL(onConfirm, { timeout: 30_000 }), page.evaluate((target) => window.location.assign(target), link)]);
   // The token left the address bar at once.
-  await expect.poll(() => new URL(page.url()).hash).toBe("");
+  await page.waitForFunction(() => window.location.hash === "", undefined, { timeout: 10_000 });
 }
 
 // ─── The switch of «¿Olvidaste tu contraseña?», by this suite's administrator ───────────
@@ -321,6 +327,8 @@ test.describe.serial("Olvidé mi contraseña (D68, PR 6d-2)", () => {
     expect(found !== null, "the email carries a link on acme-corp's subdomain").toBe(true);
     link = found![0];
     registerSecret(link);
+    // The token alone too: the artifact scan then fails if it shows up without the rest of the link.
+    registerSecret(found![1]);
     expect(emails[0].text.includes("El enlace vence en 15 minutos."), "the email says how long the link lasts").toBe(true);
     // Nothing went to the address with no account.
     expect(await emailsTo(nobody, SUBJECT, since)).toEqual([]);
