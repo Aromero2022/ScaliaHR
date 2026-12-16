@@ -19,7 +19,7 @@
 » siguiente elemento
   status
 » siguiente elemento
-  30 resultados.
+  32 resultados.
 » siguiente elemento
   end of status
 » siguiente elemento
@@ -1217,7 +1217,7 @@
 » siguiente elemento
   paragraph
 » siguiente elemento
-  Mostrando 1–20 de 30
+  Mostrando 1–20 de 32
 » siguiente elemento
   end of paragraph
 » siguiente elemento
@@ -1251,7 +1251,7 @@
 » siguiente elemento
   status
 » siguiente elemento
-  30 resultados.
+  32 resultados.
 » siguiente elemento
   end of status
 » siguiente elemento
@@ -1282,6 +1282,64 @@
   end of rowgroup
 » siguiente elemento
   rowgroup
+» siguiente elemento
+  row, Elisa Quintero elisa.quintero@acme.dev Receptionist Executive EMP-032 Activo Ver perfil de Elisa Quintero
+» siguiente elemento
+  cell, Elisa Quintero elisa.quintero@acme.dev
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Elisa
+» siguiente elemento
+  Quintero
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  elisa.quintero@acme.dev
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  end of cell, Elisa Quintero elisa.quintero@acme.dev
+» siguiente elemento
+  cell, Receptionist
+» siguiente elemento
+  Receptionist
+» siguiente elemento
+  end of cell, Receptionist
+» siguiente elemento
+  cell, Executive
+» siguiente elemento
+  Executive
+» siguiente elemento
+  end of cell, Executive
+» siguiente elemento
+  cell, EMP-032
+» siguiente elemento
+  EMP-032
+» siguiente elemento
+  end of cell, EMP-032
+» siguiente elemento
+  cell, Activo
+» siguiente elemento
+  Activo
+» siguiente elemento
+  end of cell, Activo
+» siguiente elemento
+  cell, Ver perfil de Elisa Quintero
+» siguiente elemento
+  link, Ver perfil de Elisa Quintero
+» siguiente elemento
+  Ver perfil
+» siguiente elemento
+  de Elisa Quintero
+» siguiente elemento
+  end of link, Ver perfil de Elisa Quintero
+» siguiente elemento
+  end of cell, Ver perfil de Elisa Quintero
+» siguiente elemento
+  end of row, Elisa Quintero elisa.quintero@acme.dev Receptionist Executive EMP-032 Activo Ver perfil de Elisa Quintero
 » siguiente elemento
   row, José Ramírez jose.ramirez@acme.dev Payroll Specialist Human Resources EMP-022 Activo Ver perfil de José Ramírez
 » siguiente elemento
@@ -1572,6 +1630,64 @@
   end of cell, Ver perfil de Mónica Salazar
 » siguiente elemento
   end of row, Mónica Salazar monica.salazar@acme.dev Tech Lead Engineering EMP-025 Activo Ver perfil de Mónica Salazar
+» siguiente elemento
+  row, Bruno Salcedo bruno.salcedo@acme.dev HR Generalist Executive EMP-031 Activo Ver perfil de Bruno Salcedo
+» siguiente elemento
+  cell, Bruno Salcedo bruno.salcedo@acme.dev
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Bruno
+» siguiente elemento
+  Salcedo
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  bruno.salcedo@acme.dev
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  end of cell, Bruno Salcedo bruno.salcedo@acme.dev
+» siguiente elemento
+  cell, HR Generalist
+» siguiente elemento
+  HR Generalist
+» siguiente elemento
+  end of cell, HR Generalist
+» siguiente elemento
+  cell, Executive
+» siguiente elemento
+  Executive
+» siguiente elemento
+  end of cell, Executive
+» siguiente elemento
+  cell, EMP-031
+» siguiente elemento
+  EMP-031
+» siguiente elemento
+  end of cell, EMP-031
+» siguiente elemento
+  cell, Activo
+» siguiente elemento
+  Activo
+» siguiente elemento
+  end of cell, Activo
+» siguiente elemento
+  cell, Ver perfil de Bruno Salcedo
+» siguiente elemento
+  link, Ver perfil de Bruno Salcedo
+» siguiente elemento
+  Ver perfil
+» siguiente elemento
+  de Bruno Salcedo
+» siguiente elemento
+  end of link, Ver perfil de Bruno Salcedo
+» siguiente elemento
+  end of cell, Ver perfil de Bruno Salcedo
+» siguiente elemento
+  end of row, Bruno Salcedo bruno.salcedo@acme.dev HR Generalist Executive EMP-031 Activo Ver perfil de Bruno Salcedo
 » siguiente elemento
   row, Pedro Sánchez pedro.sanchez@acme.dev Frontend Lead Frontend EMP-005 Activo Ver perfil de Pedro Sánchez
 » siguiente elemento
@@ -1869,7 +1985,7 @@
 » siguiente elemento
   paragraph
 » siguiente elemento
-  Mostrando 21–30 de 30
+  Mostrando 21–32 de 32
 » siguiente elemento
   end of paragraph
 » siguiente elemento
