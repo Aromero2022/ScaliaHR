@@ -18429,6 +18429,125 @@ stands; where it says less than what was built, this says what holds.
   lock step and another address at once. Taking the rows in `ip_hash`
   order in `record_login_failure()` too closes it; PR 12.
 
+### Implementation (Phase 11 PR 6e-2, 2026-12-16)
+
+Item 7d, decisions 14 and 15, with the user's decisions of 2026-12-15:
+HR asks, in «Cuentas de usuario», that a person with an address of their
+own (not a reserved `@accounts.invalid`, item 6) get a one-time link to
+choose a new password. Like Reset User Passwords in SuccessFactors when
+the person has an email. HR never sees the link or a credential, and the
+answer is asynchronous: HR reads the request's status (queued, sent,
+failed), never its content.
+
+**6d-2's path, with a rule of its own for HR.** No `service_role` and no
+Auth admin API: `lib/auth/auth-admin.ts` keeps its one importer (6e-1's
+Server Action), and this PR neither imports nor names it (a static test).
+
+```
+HR     «Enviar enlace» ─> requestResetLinkAction
+web    limitWrite, zod .strict(), AAL2 from the claims, can(edit)
+db     reset_link_request (prisma_app): the checks again, the row in
+       account_reset_links (queued) and USER_PASSWORD_RESET
+       {method link, outcome queued, link_id}, one transaction; commit
+web    a notice to each Owner, without a link (6e-1's), and the answer:
+       «Pedimos el enlace…» after a full load (D70)
+worker the relay claims the row: one job in account.reset_link, the
+       request and the account only
+worker reset_link_prepare (worker_app): the address, the tenant's slug,
+       the marker with origin 'hr' and hr_recovery_pending_until
+Auth   public /recover with the anon key; send_email_hook accepts the
+       'hr' marker while the request is open, and sends nothing
+worker reset_link_token: the live token, once (the row is 'sending');
+       the email built in memory with the tenant's branding and HR's
+       text, the token in the fragment of /auth/confirm; sent
+db     reset_link_finish('sent'): reset_link_sent_at is the instant Auth
+       made the token (rule 3), the person's earlier sessions end
+person «Continuar» spends the link; the password-change step (6d-2)
+HR     «Envíos recientes»: En cola, Enviado (and when it expires), Falló
+       (and why, in HR's words)
+```
+
+**The checks, in 6e-1's order.** The Server Action runs `limitWrite()`,
+zod `.strict()` (`personId` only), AAL2 from the claims and
+`can(admin.reset_user_access, edit)`, then `reset_link_request()`, which
+revalidates in the database (SECURITY DEFINER, `search_path ''`, EXECUTE
+only to `prisma_app`). The checks of who may reset whom are 6e-1's, now
+one function for both methods (`reset_access_check`, with
+`temporary_password_check` its wrapper): the tenant, the population, never
+one's own account (`reset.self`), an administrator only by an Owner, the
+person's sensitive keys (with the five exemptions of the Manager role).
+A link also needs an address of the person's own
+(`reset.reserved_address`), and the account must be able to get one at all
+(`reset_link_account`: an active person and membership, no SSO, a live
+tenant). It does not depend on `self_service_reset_enabled`: that switch is
+the person's own «Olvidé mi contraseña» (6d-2), not HR's. Another tenant's
+person answers as a missing key does (42501), and every refusal leaves
+nothing queued. One open request per person (`reset.link_in_progress`).
+
+**The rule in the hook.** `send_email_hook` accepts a recovery only with a
+live marker of the worker, and the marker now says who asked
+(`account_security_states.recovery_origin`): `'self'` under 6d-2's rule
+(the tenant's self-service on), `'hr'` under `reset_link_account` while
+HR's request is open. Every other email type is still refused (422), and a
+recovery without a marker, with an `'hr'` marker after the request closed,
+or with a `'self'` marker while self-service is off, gets 403. The hook
+keeps its EXECUTE for `supabase_auth_admin` only and its empty
+`search_path`.
+
+**The cut, when the email leaves.** The amendment of decision 15 said
+«`reset_link_sent_at` is set then», on HR's request, assuming a
+synchronous answer. Here the request is queued, so the cut moves to the
+moment the link exists and left: at `'sent'` (or `'unknown'`, a token read
+and never confirmed, which fails closed) `reset_link_sent_at` is the
+instant Auth made the token, rule 3 refuses the old password from then on,
+and the person's sessions begun before it, or begun by anything but a
+recovery link, end. A failure cuts nothing: nobody holds a link, so the
+password stands, and HR reads why in «Envíos recientes». The reset is
+complete only from a session begun after `reset_link_sent_at`
+(`account_password_reset_completed`).
+
+**What is never kept.** No table, log line, audit entry, job or answer
+holds the token, the link or the address: the job carries the request and
+the account; `reset_links_recent()` returns status and times only; the
+audit entry says the method, the outcome and the request's id. The table's
+one grant is `service_role`'s SELECT, as on every tenant table
+(`rls-isolation.test.ts`); the web and the worker reach it only through
+their functions. The tests
+look for the token in `account_reset_links`, `audit_logs`, `pgboss.job`
+and `account_security_states`, and in the page HR sees.
+
+**The queue.** `account.reset_link`, its own (not `email.send`, which the
+web may write to): 4 retries 60 s apart, inside the link's 15 minutes; a
+job expires after 120 s. A request nobody sent within 15 minutes closes as
+failed (`expired`) when HR or the relay next looks.
+
+**Tests.**
+
+- Integration against the local database (`reset-link-actions.test.ts`,
+  11): the request, its audit entry in the same transaction and one Owner
+  notice; one request at a time; expiry; `limitWrite`; the refusals (no
+  key, view only, an admin without the key, AAL1, another tenant's person,
+  one's own account, outside the population, a reserved address, not a
+  uuid, an extra key, null), each with nothing queued; what HR reads, by
+  key and population; the hook (no marker 403, other types 422 without
+  spending the marker, the marker once, a closed request, a `'self'`
+  marker with self-service off, with a positive control); each role's
+  EXECUTE (42501 across `prisma_app` and `worker_app`); rule 3 against
+  `auth.sessions`, with a positive control.
+- The worker (`apps/worker`, unit and integration): prepare, token and
+  finish against the local database and Auth; each failure's code; no
+  link or address in a job, an output or a log line.
+- Static: the action's order of checks, its only export, no
+  `service_role` and no import of `auth-admin.ts`; the database functions
+  called from one module only.
+- e2e with axe in both themes (`admin-reset-link.spec.ts`, its own admin
+  `adminEnlace` and person `enlace`, e31 and e32 of the seed): HR asks with
+  the keyboard; the status goes from «En cola» to «Enviado»; Mailpit gets
+  one email with HR's text and the tenant's branding; the token is in no
+  table and not on HR's page; the earlier session and the old password
+  stop working; the Owner's notice has no link; «Continuar» spends the
+  link once, and the same link in another browser is refused.
+
 ## D69 — Every Post-MFA Destination (`next`) Is a Canonical Path of the Same Origin, Checked in One Function
 
 **Status:** accepted (2026-12-14). A Phase 11 security PR of its own,
