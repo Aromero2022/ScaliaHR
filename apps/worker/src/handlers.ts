@@ -6,6 +6,7 @@ import { brandingFromDb, deliverEmail } from "./email.js";
 import { errorFields, log } from "./log.js";
 import { handleNotificationJob, localPushAdapter, type PushAdapter } from "./notifications.js";
 import { QUEUES } from "./queues.js";
+import { deliverResetLink, ResetLinkJobSchema } from "./reset-link.js";
 
 export async function registerHandlers(boss: PgBoss, config: WorkerConfig, push: PushAdapter = localPushAdapter): Promise<void> {
   await boss.work(QUEUES.ping, async (jobs) => {
@@ -37,6 +38,21 @@ export async function registerHandlers(boss: PgBoss, config: WorkerConfig, push:
         log("error", "job.failed", { queue: QUEUES.email, jobId: job.id, tenantId, error: errorFields(error) });
         throw error;
       }
+    }
+  });
+
+  // D68 (PR 6e-2): HR's reset link. The metadata carries the attempt and the limit: the last attempt closes the request.
+  const resetLinkDeps = { ...deps, ...emailDeps.passwordReset };
+  await boss.work(QUEUES.resetLink, { includeMetadata: true }, async (jobs) => {
+    for (const job of jobs) {
+      const parsed = ResetLinkJobSchema.safeParse(job.data);
+      if (!parsed.success) {
+        // Only the relay writes this queue: a malformed job is a bug, kept in the dead letter queue.
+        log("error", "job.failed", { queue: QUEUES.resetLink, jobId: job.id, reason: "invalid_job" });
+        throw new Error("invalid account.reset_link job");
+      }
+      const outcome = await deliverResetLink(parsed.data, resetLinkDeps, { retryCount: job.retryCount, retryLimit: job.retryLimit });
+      log("info", "job.completed", { queue: QUEUES.resetLink, jobId: job.id, tenantId: parsed.data.tenantId, outcome });
     }
   });
 

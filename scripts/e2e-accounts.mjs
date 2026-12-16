@@ -97,6 +97,12 @@ export const E2E_ACCOUNTS = {
   // email of its own is the only kind HR's temporary password is for (6e-2 sends a link to the others).
   adminReseteo: { email: `admin-reseteo@${E2E_EMAIL_DOMAIN}`, userId: employee(29), appRole: "hr_admin", totp: true, adminGroup: true },
   temporal: { email: null, reservedAddress: true, userId: employee(30), appRole: "employee", totp: false },
+  // D68 (PR 6e-2): HR's one-time link (admin-reset-link.spec.ts). Bruno Salcedo (e31) asks for it in «Cuentas de
+  // usuario», the suite's own administrator (E2E_SUITE_ADMINS) with TOTP; the worker emails it to Elisa Quintero
+  // (e32), an address of her own, who opens it from Mailpit and sets a new password. Both were added to seed.sql for
+  // this suite and are no other suite's accounts.
+  adminEnlace: { email: `admin-enlace@${E2E_EMAIL_DOMAIN}`, userId: employee(31), appRole: "hr_admin", totp: true, adminGroup: true },
+  enlace: { email: `enlace@${E2E_EMAIL_DOMAIN}`, userId: employee(32), appRole: "employee", totp: false },
 };
 
 /** The domain of 6c's reserved addresses: an account that signs in by employee number only. */
@@ -124,6 +130,7 @@ export const E2E_SUITE_ADMINS = {
   "admin-user-accounts.spec.ts": "adminCuentas",
   "password-reset.spec.ts": "olvideContrasena",
   "admin-temporary-password.spec.ts": "adminReseteo",
+  "admin-reset-link.spec.ts": "adminEnlace",
 };
 
 /**
@@ -622,6 +629,9 @@ async function cleanupCompanySettings(db) {
  * their security state.
  *
  * D68 (PR 6d-2): the same screen turns «¿Olvidaste tu contraseña?» off and on; it goes back to the backfill's on.
+ *
+ * D68 (PR 6e-2): HR's link requests of the e2e's people go, open or closed: an open one would refuse the next run's
+ * request (reset.link_in_progress), and the rows name the people seed.sql links to a fresh account each run.
  */
 const E2E_PASSWORD_MIN_LENGTH = 8;
 const ADMIN_ACCESO_NUMBER = "EMP-015";
@@ -641,6 +651,10 @@ async function cleanupPasswordChange(db) {
     "DELETE FROM public.account_login_failures WHERE tenant_id = $1 AND user_id = ANY($2::uuid[])",
     [DEMO_TENANT, Object.values(E2E_ACCOUNTS).map((a) => a.userId)],
   );
+  const { rowCount: links } = await db.query(
+    "DELETE FROM public.account_reset_links WHERE tenant_id = $1 AND (user_id = ANY($2::uuid[]) OR requested_by = ANY($2::uuid[]))",
+    [DEMO_TENANT, Object.values(E2E_ACCOUNTS).map((a) => a.userId)],
+  );
   const { rowCount: states } = await db.query(
     "DELETE FROM public.account_security_states WHERE tenant_id = $1 AND user_id = ANY($2::uuid[])",
     [DEMO_TENANT, Object.values(E2E_ACCOUNTS).map((a) => a.userId)],
@@ -657,6 +671,7 @@ async function cleanupPasswordChange(db) {
   return {
     passwordPolicy: policy ?? 0,
     loginFailures: failures ?? 0,
+    resetLinks: links ?? 0,
     securityStates: states ?? 0,
     requestedChanges: requested ?? 0,
     employeeNumbers: numbers ?? 0,

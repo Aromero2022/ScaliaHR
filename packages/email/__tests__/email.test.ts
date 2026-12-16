@@ -54,6 +54,13 @@ const temporaryChanged = job({
   to: "owner@acme.test",
   data: { event: "changed_after_reset", personName: "Rosa Pérez", employeeId: null, actorName: null },
 });
+// D68 (PR 6e-2): the Owners' notice of a link HR asked for. Made-up names; no link.
+const linkRequested = job({
+  template: "account_password_reset_notice",
+  tenantId,
+  to: "owner@acme.test",
+  data: { event: "reset_link_requested", personName: "Rosa Pérez", employeeId: null, actorName: "Ana Torres" },
+});
 const notification = job({
   template: "notification",
   tenantId,
@@ -252,6 +259,41 @@ describe("job contract", () => {
     expect(parsed.template === "invitation" && parsed.data.expiresInHours).toBe(72);
   });
 
+  it("renders the reset link HR asked for with its own text, never the «ignore it» line (D68, PR 6e-2)", async () => {
+    const hr = PasswordResetEmailSchema.parse({ ...reset, data: { ...reset.data, requestedBy: "hr" } });
+    const es = await renderEmail(hr, { tenantName: "Acme Corp" }, APP);
+    expect(es.subject).toBe("Restablece tu contraseña de Acme Corp");
+    expect(es.text).toContain("El área de Recursos Humanos de Acme Corp pidió que elijas una contraseña nueva para tu cuenta.");
+    expect(es.text).toContain("Tu contraseña anterior ya no funciona. Si el enlace vence, pide otro a Recursos Humanos.");
+    expect(es.text).not.toContain("Recibimos una solicitud");
+    expect(es.text).not.toContain("tu contraseña no cambia");
+    expect(es.html).toContain('href="http://localhost:3000/reset/t2"');
+    const en = await renderEmail({ ...hr, locale: "en" }, { tenantName: "Acme Corp" }, APP);
+    expect(en.text).toContain("Human Resources at Acme Corp asked you to choose a new password for your account.");
+    expect(en.text).toContain("Your old password no longer works.");
+    // The person's own request keeps 6d-2's text.
+    const self = await renderEmail(reset, { tenantName: "Acme Corp" }, APP);
+    expect(self.text).toContain("Recibimos una solicitud para restablecer la contraseña de tu cuenta en Acme Corp.");
+    expect(self.text).toContain("Si no lo solicitaste, ignora este correo: tu contraseña no cambia.");
+    expect(self.text).not.toContain("Recursos Humanos");
+  });
+
+  it("renders the Owners' notice of a link HR asked for in both languages, with no link (D68, PR 6e-2)", async () => {
+    const es = await renderEmail(linkRequested, { tenantName: "Acme Corp" }, APP);
+    expect(es.subject).toBe("Se pidió un enlace de restablecimiento en Acme Corp");
+    expect(es.text).toContain("Ana Torres pidió un enlace de un solo uso para restablecer la contraseña de Rosa Pérez en Acme Corp.");
+    expect(es.text).toContain("El enlace llega solo al correo de la persona y vence en 15 minutos.");
+    expect(es.text).not.toContain("número de empleado");
+    expect(es.text).not.toContain("contraseña temporal");
+    expect(es.html).not.toMatch(/<a\s/);
+    expect(es.text).not.toMatch(/https?:\/\//);
+    const withNumber = await renderEmail({ ...linkRequested, data: { ...linkRequested.data, employeeId: "EMP-031" } }, { tenantName: "Acme Corp" }, APP);
+    expect(withNumber.text).toContain("de Rosa Pérez (número de empleado EMP-031) en Acme Corp.");
+    const en = await renderEmail({ ...linkRequested, locale: "en" }, { tenantName: "Acme Corp" }, APP);
+    expect(en.subject).toBe("A reset link was requested in Acme Corp");
+    expect(en.text).toContain("Ana Torres requested a one-time link to reset the password of Rosa Pérez in Acme Corp.");
+  });
+
   it.each([
     { template: "invitation", tenantId, to: "not-an-email", data: { acceptUrl: "http://localhost:3000/i" } },
     { template: "welcome", tenantId, to: "a@b.test", data: {} },
@@ -269,6 +311,9 @@ describe("job contract", () => {
       { event: "changed_after_reset", personName: "R", employeeId: null, actorName: "A" },
       { event: "reset", personName: "R", employeeId: null, actorName: null },
       { event: "changed_after_reset", personName: " ", employeeId: null, actorName: null },
+      // D68 (PR 6e-2): the link's notice names who asked, and never carries the link.
+      { event: "reset_link_requested", personName: "R", employeeId: null, actorName: null },
+      { event: "reset_link_requested", personName: "R", employeeId: null, actorName: "A", resetUrl: "http://localhost:3000/r" },
     ].map((data) => ({ template: "account_password_reset_notice", tenantId, to: "a@b.test", data })),
     { template: "notification", tenantId, to: "a@b.test", data: { title: "T", body: "B", actionLabel: "Go" } },
     { template: "notification", tenantId, to: "a@b.test", locale: "fr", data: { title: "T", body: "B" } },
@@ -321,6 +366,9 @@ describe("password reset (D68, PR 6d-2)", () => {
   it("the reset email defaults to RESET_LINK_MINUTES and refuses bad links", () => {
     const parsed = PasswordResetEmailSchema.parse({ template: "password_reset", tenantId, to: "a@b.test", data: { resetUrl: "http://localhost:3000/r" } });
     expect(parsed.data.expiresInMinutes).toBe(RESET_LINK_MINUTES);
+    // D68 (PR 6e-2): the person's own request unless the worker says HR asked.
+    expect(parsed.data.requestedBy).toBe("self");
+    expect(PasswordResetEmailSchema.safeParse({ ...parsed, data: { ...parsed.data, requestedBy: "manager" } }).success).toBe(false);
     expect(PasswordResetEmailSchema.safeParse({ ...parsed, tenantId: "nope" }).success).toBe(false);
     expect(PasswordResetEmailSchema.safeParse({ ...parsed, data: { resetUrl: "ftp://localhost/r" } }).success).toBe(false);
   });

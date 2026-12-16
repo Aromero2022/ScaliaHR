@@ -32,6 +32,8 @@ const MESSAGES = {
       cta: "Restablecer contraseña",
       expiry: "El enlace vence en {minutes} minutos.",
       notYou: "Si no lo solicitaste, ignora este correo: tu contraseña no cambia.",
+      bodyHr: "El área de Recursos Humanos de {tenant} pidió que elijas una contraseña nueva para tu cuenta.",
+      noteHr: "Tu contraseña anterior ya no funciona. Si el enlace vence, pide otro a Recursos Humanos.",
     },
     account_locked: {
       subject: "Tu cuenta de {tenant} se bloqueó",
@@ -52,6 +54,12 @@ const MESSAGES = {
       bodyChanged: "Se puso una contraseña nueva en la cuenta de {person} en {tenant}, con la contraseña temporal que creó Recursos Humanos.",
       bodyChangedNumber:
         "Se puso una contraseña nueva en la cuenta de {person} (número de empleado {number}) en {tenant}, con la contraseña temporal que creó Recursos Humanos.",
+      subjectLink: "Se pidió un enlace de restablecimiento en {tenant}",
+      headingLink: "Se pidió un enlace de restablecimiento",
+      bodyLink: "{actor} pidió un enlace de un solo uso para restablecer la contraseña de {person} en {tenant}.",
+      bodyLinkNumber:
+        "{actor} pidió un enlace de un solo uso para restablecer la contraseña de {person} (número de empleado {number}) en {tenant}.",
+      detailLink: "El enlace llega solo al correo de la persona y vence en 15 minutos. Al enviarse, la contraseña anterior deja de funcionar.",
       why: "Recibes este aviso porque administras {tenant} en ScaliaHR. Si no reconoces este cambio, revisa la bitácora de auditoría.",
     },
     notification: {
@@ -83,6 +91,8 @@ const MESSAGES = {
       cta: "Reset password",
       expiry: "The link expires in {minutes} minutes.",
       notYou: "If you did not ask for this, ignore this email: your password stays the same.",
+      bodyHr: "Human Resources at {tenant} asked you to choose a new password for your account.",
+      noteHr: "Your old password no longer works. If the link expires, ask Human Resources for another.",
     },
     account_locked: {
       subject: "Your {tenant} account was locked",
@@ -103,6 +113,11 @@ const MESSAGES = {
       bodyChanged: "A new password was set on the account of {person} in {tenant}, with the temporary password that Human Resources created.",
       bodyChangedNumber:
         "A new password was set on the account of {person} (employee number {number}) in {tenant}, with the temporary password that Human Resources created.",
+      subjectLink: "A reset link was requested in {tenant}",
+      headingLink: "A reset link was requested",
+      bodyLink: "{actor} requested a one-time link to reset the password of {person} in {tenant}.",
+      bodyLinkNumber: "{actor} requested a one-time link to reset the password of {person} (employee number {number}) in {tenant}.",
+      detailLink: "The link goes only to the person's email and expires in 15 minutes. Once it is sent, the old password stops working.",
       why: "You get this notice because you administer {tenant} in ScaliaHR. If you do not recognize this change, check the audit log.",
     },
     notification: {

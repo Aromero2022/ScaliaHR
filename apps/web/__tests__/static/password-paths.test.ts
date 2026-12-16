@@ -21,6 +21,9 @@ import { sourceFiles } from "./source-exports";
  * - D68 (PR 6e-1): HR's temporary password is prepared, recorded and abandoned
  *   only from its own module, and the change screen's notice only from the
  *   pages' helper.
+ * - D68 (PR 6e-2): HR's reset link is requested and its status read only from
+ *   its own module; the worker's steps and the database's checks are never
+ *   called from the web.
  */
 
 const files = sourceFiles();
@@ -106,5 +109,24 @@ describe("HR's temporary password (D68, PR 6e-1)", () => {
     expect(callers(/from\s+["'](?:\.\/temporary-password|@\/lib\/auth\/temporary-password)["']/)).toEqual([
       "lib/auth/temporary-password-admin.ts",
     ]);
+  });
+});
+
+describe("HR's reset link (D68, PR 6e-2)", () => {
+  /** Like callers(), on the code alone: a comment may name a function to explain where it is called. */
+  const codeCallers = (pattern: RegExp) =>
+    files
+      .filter(({ source }) => pattern.test(source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")))
+      .map(({ rel }) => rel)
+      .sort();
+
+  it("is requested and its status read only from its own module", () => {
+    expect(codeCallers(/\breset_link_request\b/)).toEqual(["lib/auth/reset-link-admin.ts"]);
+    expect(codeCallers(/\breset_links_recent\b/)).toEqual(["lib/auth/reset-link-admin.ts"]);
+  });
+
+  it("never claims, prepares, reads the token of or closes a link from the web", () => {
+    expect(callers(/\breset_link_(?:claim|prepare|token|finish|close|account)\b/)).toEqual([]);
+    expect(callers(/\breset_access_check\b/)).toEqual([]);
   });
 });

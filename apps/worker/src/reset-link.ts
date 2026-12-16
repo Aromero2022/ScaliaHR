@@ -1,0 +1,242 @@
+// D68 (Phase 11 PR 6e-2, decisions 14 and 15): the one-time link HR asks for
+// an account with a real address. The relay hands each queued request of
+// public.account_reset_links to account.reset_link, its row id as the job's
+// id; the job names the request and the account only. Here, in order (6d-2's
+// path, with HR's rule):
+// 1. reset_link_prepare (worker_app only): the account's own address and its
+//    tenant's slug, Auth's marker for HR (10 s) and hr_recovery_pending_until.
+//    No row: the request is closed (expired, not eligible, already handled):
+//    dropped. Not ready (a link made, or on its way, in the last 60 s): the
+//    job fails with stage "wait" and pg-boss tries it again after 60 s.
+// 2. Auth's public /recover with the anon key, on a plain fetch (no session,
+//    no cookies, no service_role). Auth makes the token and calls
+//    send_email_hook, which accepts HR's marker while the request is open and
+//    sends nothing. A 4xx other than 429 closes the request as auth_refused.
+//    A 429, a 5xx or a network failure is retried by pg-boss.
+// 3. reset_link_token (worker_app only): the live token, once; the request is
+//    then 'sending'.
+// 4. The link on the tenant's subdomain, rendered with the tenant's branding
+//    and HR's text, sent to the account's address at once (tried three times
+//    in memory).
+// 5. reset_link_finish: 'sent' (the database then cuts the old password and
+//    sessions), or 'failed' with a code of a closed list. After step 3 a
+//    failure never goes back to pg-boss: the row says what happened, and a
+//    'sending' row that is never finished closes as 'unknown', which cuts.
+// The link and the address never reach a job, an output or a log line; an
+// error leaves with a fixed message.
+import { RESET_LINK_MINUTES, recoveryLink, renderEmail, type EmailTransport, type PasswordResetEmail } from "@scaliahr/email";
+import { z } from "zod";
+import type { BrandingLookup } from "./email.js";
+import { log } from "./log.js";
+import type { AuthEndpoint, SqlRunner } from "./password-reset.js";
+
+/** account.reset_link's payload: the request and its account (D68, PR 6e-2). */
+export const ResetLinkJobSchema = z
+  .object({
+    linkId: z.guid(),
+    tenantId: z.guid(),
+    userId: z.guid(),
+  })
+  .strict();
+export type ResetLinkJob = z.infer<typeof ResetLinkJobSchema>;
+
+/** The codes reset_link_finish takes for a failure (account_reset_links_failure_code, less the database's own). */
+export type ResetLinkFailure = "auth_refused" | "auth_unavailable" | "no_token" | "no_tenant" | "send_failed";
+
+/** The waits between the attempts to send one rendered email, and to record its outcome (three attempts each). */
+const RETRY_DELAYS_MS = [500, 2_000] as const;
+
+export interface ResetLinkDeps {
+  sql: SqlRunner;
+  auth: AuthEndpoint;
+  branding: BrandingLookup;
+  transport: EmailTransport;
+  from: string;
+  appBaseUrl: string;
+  fetch?: typeof fetch;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+/** pg-boss's count of the job's earlier failed attempts, and its limit: the last attempt closes the request. */
+export interface ResetLinkAttempt {
+  retryCount: number;
+  retryLimit: number;
+}
+
+export type ResetLinkOutcome = "sent" | "failed" | "dropped";
+
+/** Thrown with a fixed message, so pg-boss's output and the log never hold a link or an address. */
+export class ResetLinkError extends Error {
+  constructor(readonly stage: "prepare" | "wait" | "recover" | "token" | "finish", readonly status?: number) {
+    super(`reset link failed at ${stage}${status === undefined ? "" : ` (${status})`}`);
+    this.name = "ResetLinkError";
+  }
+}
+
+const Prepared = z
+  .array(
+    z.union([
+      z.object({ ready: z.literal(true), email: z.email(), tenant_slug: z.string().min(1), request_id: z.string().min(1) }),
+      z.object({ ready: z.literal(false), email: z.null(), tenant_slug: z.null(), request_id: z.string().min(1) }),
+    ]),
+  )
+  .max(1);
+const Token = z.array(z.object({ token: z.string().regex(/^[0-9a-f]{56}$/).nullable() })).max(1);
+const Finished = z.array(z.object({ finished: z.boolean() })).length(1);
+
+async function stage<T>(name: ResetLinkError["stage"], run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof ResetLinkError) throw error;
+    throw new ResetLinkError(name);
+  }
+}
+
+interface Context {
+  job: ResetLinkJob;
+  deps: ResetLinkDeps;
+  attempt: ResetLinkAttempt;
+  /** The web request's id (D27), once prepare has read it. */
+  requestId?: string;
+  sleep: (ms: number) => Promise<void>;
+}
+
+function fields(ctx: Context): Record<string, unknown> {
+  return { tenantId: ctx.job.tenantId, linkId: ctx.job.linkId, requestId: ctx.requestId, retry: ctx.attempt.retryCount };
+}
+
+/** Records the outcome, retried in memory: reset_link_finish answers true again for a repeat of 'sent'. */
+async function finish(ctx: Context, outcome: "sent" | "failed", code: ResetLinkFailure | null): Promise<boolean> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      const { rows } = await ctx.deps.sql("SELECT public.reset_link_finish($1, $2, $3) AS finished", [ctx.job.linkId, outcome, code]);
+      const [row] = Finished.parse(rows);
+      if (!row?.finished) log("warn", "reset_link.already_closed", { ...fields(ctx), outcome });
+      return true;
+    } catch {
+      const wait = RETRY_DELAYS_MS[attempt];
+      if (wait === undefined) {
+        // A 'sending' row closes as 'unknown' (which cuts like 'sent') when it outlives the link; a 'queued' one as
+        // failed. HR sees it then.
+        log("error", "reset_link.finish_failed", { ...fields(ctx), outcome, ...(code === null ? {} : { code }) });
+        return false;
+      }
+      await ctx.sleep(wait);
+    }
+  }
+}
+
+async function failed(ctx: Context, code: ResetLinkFailure, status?: number): Promise<ResetLinkOutcome> {
+  await finish(ctx, "failed", code);
+  log("warn", "reset_link.failed", { ...fields(ctx), code, ...(status === undefined ? {} : { status }) });
+  return "failed";
+}
+
+/**
+ * One attempt of account.reset_link. Before the token is read, a failure that
+ * a later attempt may overcome is thrown (pg-boss retries it), except on the
+ * last attempt, which closes the request as failed first.
+ */
+export async function deliverResetLink(job: ResetLinkJob, deps: ResetLinkDeps, attempt: ResetLinkAttempt): Promise<ResetLinkOutcome> {
+  const ctx: Context = {
+    job,
+    deps,
+    attempt,
+    sleep: deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))),
+  };
+  const last = attempt.retryCount >= attempt.retryLimit;
+  try {
+    return await deliver(ctx);
+  } catch (error) {
+    const known = error instanceof ResetLinkError ? { stage: error.stage, status: error.status } : {};
+    if (last) {
+      // Auth or the database never let the link be made: the request fails, and HR may ask again.
+      await finish(ctx, "failed", "auth_unavailable");
+      log("error", "reset_link.failed", { ...fields(ctx), code: "auth_unavailable", ...known });
+      return "failed";
+    }
+    // The stage and Auth's status, never the error's text. A wait for the account's 60 s is expected: a warning.
+    log(error instanceof ResetLinkError && error.stage === "wait" ? "warn" : "error", "reset_link.retry", { ...fields(ctx), ...known });
+    throw error;
+  }
+}
+
+async function deliver(ctx: Context): Promise<ResetLinkOutcome> {
+  const { job, deps } = ctx;
+  const doFetch = deps.fetch ?? fetch;
+
+  const prepared = await stage("prepare", async () => {
+    const { rows } = await deps.sql("SELECT email, tenant_slug, request_id, ready FROM public.reset_link_prepare($1, $2, $3)", [
+      job.linkId,
+      job.tenantId,
+      job.userId,
+    ]);
+    return Prepared.parse(rows)[0] ?? null;
+  });
+  if (!prepared) {
+    // Closed already (expired, no longer eligible, or handled by an earlier attempt): the row says which.
+    log("info", "reset_link.dropped", fields(ctx));
+    return "dropped";
+  }
+  ctx.requestId = prepared.request_id;
+  if (!prepared.ready) throw new ResetLinkError("wait");
+
+  const status = await stage("recover", async () => {
+    const response = await doFetch(new URL("auth/v1/recover", `${deps.auth.url.replace(/\/$/, "")}/`), {
+      method: "POST",
+      headers: { apikey: deps.auth.anonKey, "content-type": "application/json" },
+      body: JSON.stringify({ email: prepared.email }),
+      redirect: "error",
+      signal: AbortSignal.timeout(10_000),
+    });
+    await response.body?.cancel();
+    return response.status;
+  });
+  // A 429 does not refuse this account: Auth asks to wait, so the job fails and pg-boss tries it again.
+  if (status >= 400 && status < 500 && status !== 429) return failed(ctx, "auth_refused", status);
+  if (status < 200 || status >= 300) throw new ResetLinkError("recover", status);
+
+  const token = await stage("token", async () => {
+    const { rows } = await deps.sql("SELECT public.reset_link_token($1) AS token", [job.linkId]);
+    return Token.parse(rows)[0]?.token ?? null;
+  });
+  if (!token) return failed(ctx, "no_token");
+
+  // From here the request is 'sending': it never goes back to pg-boss.
+  let rendered: Awaited<ReturnType<typeof renderEmail>>;
+  try {
+    const tenant = await deps.branding(job.tenantId);
+    if (!tenant) return failed(ctx, "no_tenant");
+    const email: PasswordResetEmail = {
+      template: "password_reset",
+      tenantId: job.tenantId,
+      to: prepared.email,
+      data: {
+        resetUrl: recoveryLink(deps.appBaseUrl, prepared.tenant_slug, token),
+        expiresInMinutes: RESET_LINK_MINUTES,
+        requestedBy: "hr",
+      },
+    };
+    rendered = await renderEmail(email, tenant, { appBaseUrl: deps.appBaseUrl });
+  } catch {
+    return failed(ctx, "send_failed");
+  }
+
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await deps.transport.send({ from: deps.from, to: prepared.email, ...rendered });
+      break;
+    } catch {
+      // The rejection may quote the recipient or the message: only the attempt is logged.
+      log("warn", "reset_link.send_failed", { ...fields(ctx), attempt: attempt + 1 });
+      const wait = RETRY_DELAYS_MS[attempt];
+      if (wait === undefined) return failed(ctx, "send_failed");
+      await ctx.sleep(wait);
+    }
+  }
+
+  await finish(ctx, "sent", null);
+  log("info", "reset_link.sent", fields(ctx));
+  return "sent";
+}

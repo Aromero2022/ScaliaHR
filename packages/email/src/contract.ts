@@ -46,6 +46,8 @@ export const PasswordResetEmailSchema = z.object({
   data: z.object({
     resetUrl: HttpUrl,
     expiresInMinutes: z.number().int().min(5).max(1440).default(RESET_LINK_MINUTES),
+    // D68 (PR 6e-2): who asked for the link. HR's link has its own text: the old password already stopped working.
+    requestedBy: z.enum(["self", "hr"]).default("self"),
   }),
 });
 export type PasswordResetEmail = z.infer<typeof PasswordResetEmailSchema>;
@@ -84,20 +86,21 @@ export const AccountLockedJob = z.object({
 
 // D68 (Phase 11, PR 6e-1): the notice to the tenant's Owners about a temporary password set by HR for an account
 // without a real address, and about the first change after it. No password and no link, ever (decision 15).
+// PR 6e-2: also about a one-time link HR asked for an account with a real address.
 export const AccountPasswordResetNoticeJob = z.object({
   ...Base,
   template: z.literal("account_password_reset_notice"),
   data: z
     .object({
-      event: z.enum(["temporary_password_set", "changed_after_reset"]),
+      event: z.enum(["temporary_password_set", "changed_after_reset", "reset_link_requested"]),
       personName: z.string().trim().min(1).max(200),
       employeeId: z.string().trim().min(1).max(64).nullable(),
-      // Who set it; null for the change, which the person makes.
+      // Who set the password or asked for the link; null for the change, which the person makes.
       actorName: z.string().trim().min(1).max(200).nullable(),
     })
     .strict()
-    .refine((d) => (d.event === "temporary_password_set") === (d.actorName !== null), {
-      message: "actorName goes with temporary_password_set only",
+    .refine((d) => (d.event === "changed_after_reset") === (d.actorName === null), {
+      message: "actorName goes with an act of HR only",
       path: ["actorName"],
     }),
 });

@@ -629,7 +629,8 @@ describe("outbox relay and notification.deliver (D59)", () => {
        ORDER BY 1`,
     );
     // D23's backup functions, D20's branding, D59's three, D64's freeze (PR 3c), D66's published notice text
-    // (PR 5g) and D68's two steps of a reset link (PR 6d-2); nothing in any other schema.
+    // (PR 5g), D68's two steps of a reset link (PR 6d-2) and the four of HR's link (PR 6e-2); nothing in any other
+    // schema.
     expect(functions.rows.map((r) => r.name)).toEqual([
       "public.backup_schema_version",
       "public.email_branding",
@@ -640,6 +641,10 @@ describe("outbox relay and notification.deliver (D59)", () => {
       "public.notification_template_for",
       "public.password_reset_prepare",
       "public.password_reset_token",
+      "public.reset_link_claim",
+      "public.reset_link_finish",
+      "public.reset_link_prepare",
+      "public.reset_link_token",
       "public.tenant_backup_tables",
       "public.tenant_export_rows",
     ]);

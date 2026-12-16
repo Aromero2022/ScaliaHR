@@ -17,11 +17,14 @@ const config: WorkerConfig = {
   auth: { url: "http://127.0.0.1:54321", anonKey: "anon-key" },
 };
 
-async function emailHandler() {
+async function handlers() {
   const work = new Map<string, { options: unknown; handler: Handler }>();
-  const sql = vi.fn(async (text: string) =>
-    text.includes("password_reset_prepare") ? { rows: [{ email: null, tenant_slug: null, ready: false }] } : { rows: [] },
-  );
+  const sql = vi.fn(async (text: string) => {
+    if (text.includes("password_reset_prepare")) return { rows: [{ email: null, tenant_slug: null, ready: false }] };
+    if (text.includes("reset_link_prepare")) return { rows: [{ email: null, tenant_slug: null, request_id: "req-8", ready: false }] };
+    if (text.includes("reset_link_finish")) return { rows: [{ finished: true }] };
+    return { rows: [] };
+  });
   const boss = {
     work: vi.fn(async (name: string, ...rest: unknown[]) => {
       const handler = rest.at(-1) as Handler;
@@ -32,6 +35,11 @@ async function emailHandler() {
     getDb: () => ({ executeSql: sql }),
   } as unknown as PgBoss;
   await registerHandlers(boss, config);
+  return { work, sql };
+}
+
+async function emailHandler() {
+  const { work, sql } = await handlers();
   return { ...work.get(QUEUES.email)!, sql };
 }
 
@@ -64,5 +72,42 @@ describe("the email.send handler (D68, PR 6d-2)", () => {
     await expect(handler([job(0)])).resolves.toBeUndefined();
     await expect(handler([job(1)])).rejects.toThrow("password reset failed at wait");
     expect(sql).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("the account.reset_link handler (D68, PR 6e-2)", () => {
+  const linkJob = (retryCount: number, data: unknown = {
+    linkId: "10000000-0000-4000-8000-000000000001",
+    tenantId: "a0000000-0000-0000-0000-000000000001",
+    userId: "e0000000-0000-0000-0000-000000000031",
+  }) => ({ id: `link-${retryCount}`, retryCount, retryLimit: 4, data });
+
+  it("asks pg-boss for the job's metadata", async () => {
+    const { work } = await handlers();
+    expect(work.get(QUEUES.resetLink)?.options).toEqual({ includeMetadata: true });
+  });
+
+  it("fails an attempt that must wait, and closes the request as failed on the last one", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { work, sql } = await handlers();
+    const { handler } = work.get(QUEUES.resetLink)!;
+    await expect(handler([linkJob(0)])).rejects.toThrow("reset link failed at wait");
+    expect(sql.mock.calls.map(([text]) => String(text)).filter((text) => text.includes("reset_link_finish"))).toEqual([]);
+    await expect(handler([linkJob(4)])).resolves.toBeUndefined();
+    expect(sql).toHaveBeenLastCalledWith(expect.stringContaining("reset_link_finish"), [
+      "10000000-0000-4000-8000-000000000001",
+      "failed",
+      "auth_unavailable",
+    ]);
+  });
+
+  it("refuses a job that is not the relay's", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { work, sql } = await handlers();
+    const { handler } = work.get(QUEUES.resetLink)!;
+    await expect(handler([linkJob(0, { linkId: "nope", email: "a@b.test" })])).rejects.toThrow("invalid account.reset_link job");
+    expect(sql).not.toHaveBeenCalled();
+    expect(err.mock.calls.map((call) => String(call[0])).join("\n")).not.toContain("a@b.test");
   });
 });

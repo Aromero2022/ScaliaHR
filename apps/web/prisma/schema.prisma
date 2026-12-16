@@ -31,6 +31,7 @@ model Tenant {
   is_pos_mgmt_active         Boolean                      @default(false)
   suspended_at               DateTime?                    @db.Timestamptz(6)
   account_login_failures     account_login_failures[]
+  account_reset_links        account_reset_links[]
   account_security_states    account_security_states[]
   admin_tool_favorites       admin_tool_favorites[]
   arco_requests              arco_requests[]
@@ -108,6 +109,8 @@ model User {
   updated_at                                                                                    DateTime                     @default(now()) @updatedAt @db.Timestamptz(6)
   position_id                                                                                   String?                      @db.Uuid
   account_login_failures                                                                        account_login_failures[]
+  account_reset_links_account_reset_links_tenant_id_requested_byTousers                         account_reset_links[]        @relation("account_reset_links_tenant_id_requested_byTousers")
+  account_reset_links_account_reset_links_tenant_id_user_idTousers                              account_reset_links[]        @relation("account_reset_links_tenant_id_user_idTousers")
   account_security_states                                                                       account_security_states?
   admin_tool_favorites                                                                          admin_tool_favorites[]
   arco_requests_arco_requests_tenant_id_requester_idTousers                                     arco_requests[]              @relation("arco_requests_tenant_id_requester_idTousers")
@@ -2419,6 +2422,7 @@ model account_security_states {
   temporary_password_pending_at DateTime? @db.Timestamptz(6)
   temporary_password_pending_by String?   @db.Uuid
   temporary_password_audit_id   String?   @db.Uuid
+  recovery_origin               String?
   tenants                       Tenant    @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   users                         User      @relation(fields: [tenant_id, user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "account_security_states_user_fkey")
 
@@ -2464,6 +2468,29 @@ model account_login_failures {
 
   @@id([user_id, ip_hash])
   @@index([tenant_id, user_id], map: "account_login_failures_tenant_user")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model account_reset_links {
+  id                                                      String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id                                               String    @db.Uuid
+  user_id                                                 String    @db.Uuid
+  requested_by                                            String    @db.Uuid
+  requested_at                                            DateTime  @default(now()) @db.Timestamptz(6)
+  request_id                                              String
+  audit_id                                                String?   @db.Uuid
+  status                                                  String    @default("queued")
+  relayed_at                                              DateTime? @db.Timestamptz(6)
+  token_at                                                DateTime? @db.Timestamptz(6)
+  finished_at                                             DateTime? @db.Timestamptz(6)
+  failure_code                                            String?
+  users_account_reset_links_tenant_id_requested_byTousers User      @relation("account_reset_links_tenant_id_requested_byTousers", fields: [tenant_id, requested_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "account_reset_links_actor_fkey")
+  users_account_reset_links_tenant_id_user_idTousers      User      @relation("account_reset_links_tenant_id_user_idTousers", fields: [tenant_id, user_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "account_reset_links_person_fkey")
+  tenants                                                 Tenant    @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([tenant_id, requested_at(sort: Desc)], map: "account_reset_links_recent")
   @@schema("public")
 }
 
