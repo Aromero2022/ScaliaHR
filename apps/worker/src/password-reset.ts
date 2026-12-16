@@ -173,7 +173,11 @@ async function deliver(job: PasswordResetRequestJob, deps: PasswordResetDeps, re
       template: "password_reset",
       tenantId: job.tenantId,
       to: prepared.email,
-      data: { resetUrl: recoveryLink(deps.appBaseUrl, prepared.tenant_slug, token), expiresInMinutes: RESET_LINK_MINUTES },
+      data: {
+        resetUrl: recoveryLink(deps.appBaseUrl, prepared.tenant_slug, token),
+        expiresInMinutes: RESET_LINK_MINUTES,
+        requestedBy: "self",
+      },
     };
     return renderEmail(email, tenant, { appBaseUrl: deps.appBaseUrl });
   });

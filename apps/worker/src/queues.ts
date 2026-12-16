@@ -9,4 +9,6 @@ export const QUEUES = {
   tenantExport: "backup.tenant_export",
   // D59: one job per notification_outbox row, its id as the job's id.
   notification: "notification.deliver",
+  // D68 (PR 6e-2): one job per account_reset_links request, its id as the job's id.
+  resetLink: "account.reset_link",
 } as const;

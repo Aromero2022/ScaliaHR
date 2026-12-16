@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import net from "node:net";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   DEFAULT_BRANDING,
   EmailJobSchema,
@@ -8,6 +9,8 @@ import {
   RESET_LINK_MINUTES,
   assertAppUrl,
   contrastRatio,
+  createSmtpTransport,
+  neverDelivered,
   recoveryLink,
   renderEmail,
   resolveBranding,
@@ -53,6 +56,13 @@ const temporaryChanged = job({
   tenantId,
   to: "owner@acme.test",
   data: { event: "changed_after_reset", personName: "Rosa Pérez", employeeId: null, actorName: null },
+});
+// D68 (PR 6e-2): the Owners' notice of a link HR asked for. Made-up names; no link.
+const linkRequested = job({
+  template: "account_password_reset_notice",
+  tenantId,
+  to: "owner@acme.test",
+  data: { event: "reset_link_requested", personName: "Rosa Pérez", employeeId: null, actorName: "Ana Torres" },
 });
 const notification = job({
   template: "notification",
@@ -252,6 +262,41 @@ describe("job contract", () => {
     expect(parsed.template === "invitation" && parsed.data.expiresInHours).toBe(72);
   });
 
+  it("renders the reset link HR asked for with its own text, never the «ignore it» line (D68, PR 6e-2)", async () => {
+    const hr = PasswordResetEmailSchema.parse({ ...reset, data: { ...reset.data, requestedBy: "hr" } });
+    const es = await renderEmail(hr, { tenantName: "Acme Corp" }, APP);
+    expect(es.subject).toBe("Restablece tu contraseña de Acme Corp");
+    expect(es.text).toContain("El área de Recursos Humanos de Acme Corp pidió que elijas una contraseña nueva para tu cuenta.");
+    expect(es.text).toContain("Tu contraseña anterior ya no funciona. Si el enlace vence, pide otro a Recursos Humanos.");
+    expect(es.text).not.toContain("Recibimos una solicitud");
+    expect(es.text).not.toContain("tu contraseña no cambia");
+    expect(es.html).toContain('href="http://localhost:3000/reset/t2"');
+    const en = await renderEmail({ ...hr, locale: "en" }, { tenantName: "Acme Corp" }, APP);
+    expect(en.text).toContain("Human Resources at Acme Corp asked you to choose a new password for your account.");
+    expect(en.text).toContain("Your old password no longer works.");
+    // The person's own request keeps 6d-2's text.
+    const self = await renderEmail(reset, { tenantName: "Acme Corp" }, APP);
+    expect(self.text).toContain("Recibimos una solicitud para restablecer la contraseña de tu cuenta en Acme Corp.");
+    expect(self.text).toContain("Si no lo solicitaste, ignora este correo: tu contraseña no cambia.");
+    expect(self.text).not.toContain("Recursos Humanos");
+  });
+
+  it("renders the Owners' notice of a link HR asked for in both languages, with no link (D68, PR 6e-2)", async () => {
+    const es = await renderEmail(linkRequested, { tenantName: "Acme Corp" }, APP);
+    expect(es.subject).toBe("Se pidió un enlace de restablecimiento en Acme Corp");
+    expect(es.text).toContain("Ana Torres pidió un enlace de un solo uso para restablecer la contraseña de Rosa Pérez en Acme Corp.");
+    expect(es.text).toContain("El enlace llega solo al correo de la persona y vence en 15 minutos.");
+    expect(es.text).not.toContain("número de empleado");
+    expect(es.text).not.toContain("contraseña temporal");
+    expect(es.html).not.toMatch(/<a\s/);
+    expect(es.text).not.toMatch(/https?:\/\//);
+    const withNumber = await renderEmail({ ...linkRequested, data: { ...linkRequested.data, employeeId: "EMP-031" } }, { tenantName: "Acme Corp" }, APP);
+    expect(withNumber.text).toContain("de Rosa Pérez (número de empleado EMP-031) en Acme Corp.");
+    const en = await renderEmail({ ...linkRequested, locale: "en" }, { tenantName: "Acme Corp" }, APP);
+    expect(en.subject).toBe("A reset link was requested in Acme Corp");
+    expect(en.text).toContain("Ana Torres requested a one-time link to reset the password of Rosa Pérez in Acme Corp.");
+  });
+
   it.each([
     { template: "invitation", tenantId, to: "not-an-email", data: { acceptUrl: "http://localhost:3000/i" } },
     { template: "welcome", tenantId, to: "a@b.test", data: {} },
@@ -269,6 +314,9 @@ describe("job contract", () => {
       { event: "changed_after_reset", personName: "R", employeeId: null, actorName: "A" },
       { event: "reset", personName: "R", employeeId: null, actorName: null },
       { event: "changed_after_reset", personName: " ", employeeId: null, actorName: null },
+      // D68 (PR 6e-2): the link's notice names who asked, and never carries the link.
+      { event: "reset_link_requested", personName: "R", employeeId: null, actorName: null },
+      { event: "reset_link_requested", personName: "R", employeeId: null, actorName: "A", resetUrl: "http://localhost:3000/r" },
     ].map((data) => ({ template: "account_password_reset_notice", tenantId, to: "a@b.test", data })),
     { template: "notification", tenantId, to: "a@b.test", data: { title: "T", body: "B", actionLabel: "Go" } },
     { template: "notification", tenantId, to: "a@b.test", locale: "fr", data: { title: "T", body: "B" } },
@@ -321,6 +369,9 @@ describe("password reset (D68, PR 6d-2)", () => {
   it("the reset email defaults to RESET_LINK_MINUTES and refuses bad links", () => {
     const parsed = PasswordResetEmailSchema.parse({ template: "password_reset", tenantId, to: "a@b.test", data: { resetUrl: "http://localhost:3000/r" } });
     expect(parsed.data.expiresInMinutes).toBe(RESET_LINK_MINUTES);
+    // D68 (PR 6e-2): the person's own request unless the worker says HR asked.
+    expect(parsed.data.requestedBy).toBe("self");
+    expect(PasswordResetEmailSchema.safeParse({ ...parsed, data: { ...parsed.data, requestedBy: "manager" } }).success).toBe(false);
     expect(PasswordResetEmailSchema.safeParse({ ...parsed, tenantId: "nope" }).success).toBe(false);
     expect(PasswordResetEmailSchema.safeParse({ ...parsed, data: { resetUrl: "ftp://localhost/r" } }).success).toBe(false);
   });
@@ -352,5 +403,99 @@ describe("password reset (D68, PR 6d-2)", () => {
   it("the error of a refused token hash never repeats it", () => {
     const hash = `${"b".repeat(55)}Z`;
     expect(() => recoveryLink("http://localhost:3000", "acme-corp", hash)).toThrow(expect.objectContaining({ message: expect.not.stringContaining(hash) }));
+  });
+});
+
+/** A local SMTP server that answers each command as `reply` says (default 250), then does `afterData` with the message. */
+function smtpServer(reply: { rcpt?: string; afterData: (socket: net.Socket) => void }): Promise<net.Server> {
+  return new Promise((resolve) => {
+    const server = net.createServer((socket) => {
+      socket.on("error", () => undefined);
+      socket.write("220 test ESMTP\r\n");
+      let buffer = "";
+      let inData = false;
+      socket.on("data", (chunk) => {
+        buffer += chunk.toString();
+        for (let end = buffer.indexOf("\r\n"); end >= 0; end = buffer.indexOf("\r\n")) {
+          const line = buffer.slice(0, end);
+          buffer = buffer.slice(end + 2);
+          if (inData) {
+            if (line === ".") {
+              inData = false;
+              reply.afterData(socket);
+            }
+            continue;
+          }
+          const command = line.split(" ")[0]!.toUpperCase();
+          if (command === "RCPT" && reply.rcpt) socket.write(`${reply.rcpt}\r\n`);
+          else if (command === "DATA") {
+            inData = true;
+            socket.write("354 go ahead\r\n");
+          } else if (command === "QUIT") socket.end("221 bye\r\n");
+          else socket.write("250 ok\r\n");
+        }
+      });
+    });
+    server.listen(0, "127.0.0.1", () => resolve(server));
+  });
+}
+
+describe("a failed send (D68, PR 6e-2)", () => {
+  const servers: net.Server[] = [];
+  afterEach(() => {
+    for (const server of servers.splice(0)) server.close();
+  });
+
+  /** The error of one real send through createSmtpTransport (nodemailer) to the port. */
+  async function sendTo(port: number): Promise<unknown> {
+    const transport = createSmtpTransport({ host: "127.0.0.1", port });
+    try {
+      await transport.send({ from: "rh@acme.test", to: "ana@acme.test", subject: "s", html: "<p>t</p>", text: "t" });
+      return null;
+    } catch (error) {
+      return error;
+    } finally {
+      await transport.close();
+    }
+  }
+
+  async function listening(reply: Parameters<typeof smtpServer>[0]): Promise<number> {
+    const server = await smtpServer(reply);
+    servers.push(server);
+    return (server.address() as net.AddressInfo).port;
+  }
+
+  it("never delivered: a server that is down (no connection), a recipient refused, a message refused after DATA", async () => {
+    const down = await smtpServer({ afterData: () => undefined });
+    const port = (down.address() as net.AddressInfo).port;
+    await new Promise((resolve) => down.close(resolve));
+    const refusedConnection = await sendTo(port);
+    expect(refusedConnection).toMatchObject({ syscall: "connect" });
+    expect(neverDelivered(refusedConnection)).toBe(true);
+
+    const recipient = await sendTo(await listening({ rcpt: "550 no such mailbox", afterData: (socket) => socket.write("250 ok\r\n") }));
+    expect(recipient).toMatchObject({ responseCode: 550 });
+    expect(neverDelivered(recipient)).toBe(true);
+
+    const message = await sendTo(await listening({ afterData: (socket) => socket.write("421 try again later\r\n") }));
+    expect(message).toMatchObject({ responseCode: 421 });
+    expect(neverDelivered(message)).toBe(true);
+  });
+
+  it("uncertain: a connection cut after the message was sent (it may have been delivered)", async () => {
+    const cut = await sendTo(await listening({ afterData: (socket) => socket.destroy() }));
+    expect(cut).toBeInstanceOf(Error);
+    expect(neverDelivered(cut)).toBe(false);
+    // Positive control: the same server, answering, delivers.
+    expect(await sendTo(await listening({ afterData: (socket) => socket.write("250 queued\r\n") }))).toBeNull();
+  });
+
+  it("reads only a numeric reply code or a failed connect; never the text", () => {
+    expect(neverDelivered(Object.assign(new Error("getaddrinfo ENOTFOUND"), { code: "EDNS", syscall: "getaddrinfo" }))).toBe(true);
+    expect(neverDelivered(Object.assign(new Error("socket closed"), { code: "ESOCKET", syscall: "read" }))).toBe(false);
+    expect(neverDelivered(Object.assign(new Error("timeout"), { code: "ETIMEDOUT", responseCode: "550" }))).toBe(false);
+    expect(neverDelivered(new Error("550 in the text only"))).toBe(false);
+    expect(neverDelivered("550")).toBe(false);
+    expect(neverDelivered(null)).toBe(false);
   });
 });

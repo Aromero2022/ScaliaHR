@@ -277,6 +277,12 @@ describe("email_enqueuer (D20)", () => {
         "INSERT INTO pgboss.job_common (name, data) VALUES ('system.ping', '{}') RETURNING id",
       ),
     ).rejects.toMatchObject({ code: "42501" });
+    // D68 (PR 6e-2): HR's reset link reaches its queue only through the worker's relay, never from the web.
+    await expect(
+      enqueuer.query(
+        `INSERT INTO pgboss.job_common (name, data) VALUES ('account.reset_link', '{}') RETURNING id`,
+      ),
+    ).rejects.toMatchObject({ code: "42501" });
   });
 
   it("cannot read job payloads, change or delete jobs", async () => {

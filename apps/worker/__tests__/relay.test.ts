@@ -12,20 +12,38 @@ import { startOutboxRelay } from "../src/relay.js";
  */
 
 type Claimed = { id: string; expired: boolean; job_id?: string };
+type ClaimedLink = { id: string; tenant_id: string; user_id: string };
 
-function fakeBoss(claimed: Claimed[], send: (id: string) => Promise<string | null>) {
+/** Answers each claim by its SQL: the outbox's rows, and HR's reset link requests (D68, PR 6e-2), or a claim's failure. */
+function fakeBoss(
+  claimed: Claimed[] | Error,
+  send: (id: string) => Promise<string | null>,
+  links: ClaimedLink[] | Error = [],
+) {
   const sent: string[] = [];
+  const queues: string[] = [];
   const payloads: unknown[] = [];
+  const answer = async <T,>(rows: T[] | Error, map: (row: T) => unknown) => {
+    if (rows instanceof Error) throw rows;
+    return { rows: rows.map(map) };
+  };
   const boss = {
-    getDb: () => ({ executeSql: async () => ({ rows: claimed.map((row) => ({ job_id: row.id, ...row })) }) }),
-    send: async (_queue: string, data: unknown, options: { id: string }) => {
+    getDb: () => ({
+      executeSql: async (sql: string) => {
+        if (sql.includes("notification_outbox_claim")) return answer(claimed, (row) => ({ job_id: row.id, ...row }));
+        if (sql.includes("reset_link_claim")) return answer(links, (row) => row);
+        throw new Error(`unexpected SQL: ${sql}`);
+      },
+    }),
+    send: async (queue: string, data: unknown, options: { id: string }) => {
       sent.push(options.id);
+      queues.push(queue);
       payloads.push(data);
       return send(options.id);
     },
     on: () => boss,
   };
-  return { boss: boss as unknown as PgBoss, sent, payloads };
+  return { boss: boss as unknown as PgBoss, sent, queues, payloads };
 }
 
 function events(spy: ReturnType<typeof vi.spyOn>): Record<string, unknown>[] {
@@ -128,5 +146,69 @@ describe("outbox relay job id (D64, PR 3c)", () => {
     } finally {
       await relay.stop();
     }
+  });
+});
+
+describe("reset link relay pass (D68, PR 6e-2)", () => {
+  const tenant = "a0000000-0000-4000-8000-000000000001";
+  const link = (n: string): ClaimedLink => ({ id: `00000000-0000-4000-8000-0000000001${n}`, tenant_id: tenant, user_id: `e0000000-0000-4000-8000-0000000000${n}` });
+
+  it("hands each claimed request to account.reset_link under its own id, with the account only", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const { boss, sent, queues, payloads } = fakeBoss([], async (id) => id, [link("01"), link("02")]);
+    const relay = startOutboxRelay(boss, { intervalMs: 3_600_000 });
+    try {
+      expect(await relay.tick()).toBe(2);
+      expect(sent).toEqual([link("01").id, link("02").id]);
+      expect(queues).toEqual(["account.reset_link", "account.reset_link"]);
+      expect(payloads).toEqual([
+        { linkId: link("01").id, tenantId: tenant, userId: link("01").user_id },
+        { linkId: link("02").id, tenantId: tenant, userId: link("02").user_id },
+      ]);
+    } finally {
+      await relay.stop();
+    }
+  });
+
+  it("a failed claim of one pass does not stop the other", async () => {
+    const out = vi.spyOn(console, "log").mockImplementation(() => {});
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const row = { id: "00000000-0000-4000-8000-00000000000a", expired: false };
+
+    const linksDown = fakeBoss([row], async (id) => id, new Error("reset_link_claim failed"));
+    const relay = startOutboxRelay(linksDown.boss, { intervalMs: 3_600_000 });
+    expect(await relay.tick()).toBe(1);
+    await relay.stop();
+    expect(linksDown.queues).toEqual(["notification.deliver"]);
+    expect(events(err)).toEqual([expect.objectContaining({ event: "reset_link.relay_failed" })]);
+
+    err.mockClear();
+    const outboxDown = fakeBoss(new Error("notification_outbox_claim failed"), async (id) => id, [link("01")]);
+    const second = startOutboxRelay(outboxDown.boss, { intervalMs: 3_600_000 });
+    // The tick reports the outbox's failure; the request was still handed over.
+    expect(await second.tick()).toBe(0);
+    await second.stop();
+    expect(outboxDown.queues).toEqual(["account.reset_link"]);
+    expect(events(err)).toEqual([expect.objectContaining({ event: "outbox.relay_failed" })]);
+    expect(events(out)).toEqual(expect.arrayContaining([expect.objectContaining({ event: "reset_link.relayed", count: 1 })]));
+  });
+
+  it("keeps going after a failed send and counts existing jobs apart", async () => {
+    const out = vi.spyOn(console, "log").mockImplementation(() => {});
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { boss, sent } = fakeBoss(
+      [],
+      async (id) => {
+        if (id === link("01").id) throw new Error("connection reset");
+        return id === link("02").id ? null : id;
+      },
+      [link("01"), link("02"), link("03")],
+    );
+    const relay = startOutboxRelay(boss, { intervalMs: 3_600_000 });
+    expect(await relay.tick()).toBe(1);
+    await relay.stop();
+    expect(sent).toEqual([link("01").id, link("02").id, link("03").id]);
+    expect(events(err)).toEqual([expect.objectContaining({ event: "reset_link.relay_send_failed", linkId: link("01").id })]);
+    expect(events(out)).toEqual([expect.objectContaining({ event: "reset_link.relayed", count: 1, existing: 1, failed: 1 })]);
   });
 });

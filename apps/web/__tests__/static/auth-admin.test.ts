@@ -20,6 +20,7 @@ import { moduleExports, sourceFiles } from "./source-exports";
 
 const AUTH_ADMIN = "lib/auth/auth-admin.ts";
 const RESET_ACTION = "app/(protected)/admin-center/user-accounts/reset/actions.ts";
+const LINK_ACTION = "app/(protected)/admin-center/user-accounts/reset-link/actions.ts";
 
 const files = sourceFiles();
 const source = (rel: string) => {
@@ -140,5 +141,40 @@ describe("the temporary password's other modules stay on the server (D68, PR 6e-
       imports(f.rel, f.source, ["lib/auth/auth-admin", "lib/auth/temporary-password", "lib/auth/temporary-password-admin"]),
     );
     expect(offenders.map((f) => f.rel)).toEqual([]);
+  });
+});
+
+describe("HR's reset link stays without the service_role key (D68, PR 6e-2)", () => {
+  it("its action and module do not import the key's module (its one importer stays the 6e-1 action)", () => {
+    for (const rel of [LINK_ACTION, "lib/auth/reset-link-admin.ts"]) {
+      expect(importsAuthAdmin(rel, source(rel)), rel).toBe(false);
+      // On the code alone: the action's comment says why it has no privileged key.
+      const code = source(rel).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+      expect(code, rel).not.toMatch(/service_role|SERVICE_ROLE|\.auth\.admin\b/);
+    }
+  });
+
+  it("is reached through an action file that exports only its action, with no re-export", () => {
+    const text = source(LINK_ACTION);
+    expect(text.startsWith('"use server";')).toBe(true);
+    const { functions, unrecognized } = moduleExports(text);
+    expect(functions.map((f) => f.name)).toEqual(["requestResetLinkAction"]);
+    expect(unrecognized).toEqual([]);
+    expect(text).not.toMatch(/^export\s+(?:\*|\{|type\b)/m);
+  });
+
+  it("asks the database only after the action's token, zod, AAL2 and can() at edit", () => {
+    const body = moduleExports(source(LINK_ACTION)).functions[0]!.body;
+    expect(source(LINK_ACTION)).toContain("z.object({ personId: z.guid() }).strict()");
+    const order = ["limitWrite()", "safeParse(input)", 'claims.aal !== "aal2"', 'can(user.id, "admin.reset_user_access", "edit")', "requestResetLink("];
+    const positions = order.map((part) => body.indexOf(part));
+    expect(positions.every((p) => p >= 0)).toBe(true);
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+  });
+
+  it("lib/auth/reset-link-admin.ts starts with import \"server-only\" and no client component imports it", () => {
+    expect(source("lib/auth/reset-link-admin.ts")).toMatch(/^(?:\/\/.*\n)*import "server-only";/);
+    const client = files.filter((f) => /^["']use client["']/m.test(f.source));
+    expect(client.filter((f) => imports(f.rel, f.source, ["lib/auth/reset-link-admin"])).map((f) => f.rel)).toEqual([]);
   });
 });

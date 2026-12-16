@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { ToolPageHeader } from "@/components/admin-center/tool-page-header";
+import { ResetLinkForm } from "@/components/reset-link-form";
 import { TemporaryPasswordForm } from "@/components/temporary-password-form";
 import { LoadError, PageLoadError } from "@/components/ui/load-error";
 import { UserAccountsList, type LockedAccountView } from "@/components/user-accounts-list";
 import { getCurrentUser } from "@/lib/auth/current-user";
+import { loadRecentResetLinks } from "@/lib/auth/reset-link-admin";
 import { loadLockedAccounts, type LockedAccount } from "@/lib/auth/user-accounts-admin";
 import { can } from "@/lib/authz/can";
 import { formatInstant } from "@/lib/format/dates";
@@ -23,6 +25,10 @@ import { getTenantTimeZone } from "@/lib/tenant/get-tenant-time-zone";
 // D68 (PR 6e-1): admin.reset_user_access opens the page too, for its own
 // section «Contraseña temporal» (edit creates one); each section shows only
 // with its own key, and neither key gives a 404.
+// D68 (PR 6e-2): the same key's «Enlace de restablecimiento», for a person
+// with an address of their own (edit asks for one), with the requests of the
+// last 24 hours and their status (view reads them; reset_links_recent() asks
+// the key and AAL2 again).
 const tool = messages.adminCenter.tools["user-accounts"];
 const t = messages.userAccounts;
 
@@ -58,13 +64,20 @@ export default async function UserAccountsPage() {
   const limited = await limitRead();
   if (limited) return <PageLoadError title={tool.name} message={limited} />;
 
-  const [read, { timeZone }] = await Promise.all([
+  const scope = { userId: claims.userId, tenantId: claims.tenantId, aal: "aal2" as const };
+  const zone = getTenantTimeZone(claims.tenantId);
+  const [read, recentLinks, { timeZone }] = await Promise.all([
     !locks
       ? Promise.resolve(null)
       : claims.aal === "aal2"
-        ? loadLockedAccounts({ userId: claims.userId, tenantId: claims.tenantId, aal: "aal2" })
+        ? loadLockedAccounts(scope)
         : Promise.resolve({ accounts: null, error: t.errors.needsMfa }),
-    getTenantTimeZone(claims.tenantId),
+    !reset
+      ? Promise.resolve(null)
+      : claims.aal === "aal2"
+        ? zone.then(({ timeZone: tz }) => loadRecentResetLinks(scope, tz))
+        : Promise.resolve({ links: null, error: messages.resetLink.errors.needsMfa }),
+    zone,
   ]);
 
   return (
@@ -79,6 +92,7 @@ export default async function UserAccountsPage() {
         <UserAccountsList accounts={read.accounts.map((account) => toView(account, timeZone))} canEdit={edit.allowed} />
       )}
       {reset && <TemporaryPasswordForm canEdit={resetEdit.allowed} />}
+      {recentLinks && <ResetLinkForm canEdit={resetEdit.allowed} recent={recentLinks} />}
     </div>
   );
 }

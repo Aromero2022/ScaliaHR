@@ -48,6 +48,8 @@ export function passwordResetSubject(locale: Locale, branding: ResolvedBranding)
 
 export function PasswordReset({ job, locale, branding }: Props<"password_reset">) {
   const { m, t } = messagesFor(locale);
+  // D68 (PR 6e-2): a link HR asked for; the old password already stopped working.
+  const hr = job.data.requestedBy === "hr";
   return (
     <Layout
       locale={locale}
@@ -56,9 +58,9 @@ export function PasswordReset({ job, locale, branding }: Props<"password_reset">
       heading={m.password_reset.heading}
       action={{ url: job.data.resetUrl, label: m.password_reset.cta }}
     >
-      <Text style={paragraph}>{t(m.password_reset.body, { tenant: branding.tenantName })}</Text>
+      <Text style={paragraph}>{t(hr ? m.password_reset.bodyHr : m.password_reset.body, { tenant: branding.tenantName })}</Text>
       <Text style={paragraph}>{t(m.password_reset.expiry, { minutes: job.data.expiresInMinutes })}</Text>
-      <Text style={paragraph}>{m.password_reset.notYou}</Text>
+      <Text style={paragraph}>{hr ? m.password_reset.noteHr : m.password_reset.notYou}</Text>
     </Layout>
   );
 }
@@ -86,7 +88,8 @@ export function AccountLocked({ job, locale, branding }: Props<"account_locked">
 export function accountPasswordResetNoticeSubject(job: Job<"account_password_reset_notice">, locale: Locale, branding: ResolvedBranding): string {
   const { m, t } = messagesFor(locale);
   const n = m.account_password_reset_notice;
-  return t(job.data.event === "temporary_password_set" ? n.subjectSet : n.subjectChanged, { tenant: branding.tenantName });
+  const subject = { temporary_password_set: n.subjectSet, changed_after_reset: n.subjectChanged, reset_link_requested: n.subjectLink };
+  return t(subject[job.data.event], { tenant: branding.tenantName });
 }
 
 export function AccountPasswordResetNotice({ job, locale, branding }: Props<"account_password_reset_notice">) {
@@ -94,19 +97,20 @@ export function AccountPasswordResetNotice({ job, locale, branding }: Props<"acc
   const n = m.account_password_reset_notice;
   const { data } = job;
   const values = { tenant: branding.tenantName, person: data.personName, number: data.employeeId ?? "", actor: data.actorName ?? "" };
-  const set = data.event === "temporary_password_set";
-  const body = set
-    ? t(data.employeeId ? n.bodySetNumber : n.bodySet, values)
-    : t(data.employeeId ? n.bodyChangedNumber : n.bodyChanged, values);
+  const text = {
+    temporary_password_set: { heading: n.headingSet, body: n.bodySet, bodyNumber: n.bodySetNumber, detail: n.detailSet },
+    changed_after_reset: { heading: n.headingChanged, body: n.bodyChanged, bodyNumber: n.bodyChangedNumber, detail: null },
+    reset_link_requested: { heading: n.headingLink, body: n.bodyLink, bodyNumber: n.bodyLinkNumber, detail: n.detailLink },
+  }[data.event];
   return (
     <Layout
       locale={locale}
       branding={branding}
       preview={accountPasswordResetNoticeSubject(job, locale, branding)}
-      heading={set ? n.headingSet : n.headingChanged}
+      heading={text.heading}
     >
-      <Text style={paragraph}>{body}</Text>
-      {set && <Text style={paragraph}>{n.detailSet}</Text>}
+      <Text style={paragraph}>{t(data.employeeId ? text.bodyNumber : text.body, values)}</Text>
+      {text.detail && <Text style={paragraph}>{text.detail}</Text>}
       <Text style={paragraph}>{t(n.why, values)}</Text>
     </Layout>
   );
