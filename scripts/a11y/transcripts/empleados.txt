@@ -19,7 +19,7 @@
 » siguiente elemento
   status
 » siguiente elemento
-  32 resultados.
+  34 resultados.
 » siguiente elemento
   end of status
 » siguiente elemento
@@ -166,6 +166,64 @@
   end of cell, Ver perfil de Patricia Castro
 » siguiente elemento
   end of row, Patricia Castro patricia.castro@acme.dev QA Engineer Frontend EMP-013 Activo Ver perfil de Patricia Castro
+» siguiente elemento
+  row, Tomás Cordero tomas.cordero@acme.dev HR Business Partner Executive EMP-033 Activo Ver perfil de Tomás Cordero
+» siguiente elemento
+  cell, Tomás Cordero tomas.cordero@acme.dev
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Tomás
+» siguiente elemento
+  Cordero
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  tomas.cordero@acme.dev
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  end of cell, Tomás Cordero tomas.cordero@acme.dev
+» siguiente elemento
+  cell, HR Business Partner
+» siguiente elemento
+  HR Business Partner
+» siguiente elemento
+  end of cell, HR Business Partner
+» siguiente elemento
+  cell, Executive
+» siguiente elemento
+  Executive
+» siguiente elemento
+  end of cell, Executive
+» siguiente elemento
+  cell, EMP-033
+» siguiente elemento
+  EMP-033
+» siguiente elemento
+  end of cell, EMP-033
+» siguiente elemento
+  cell, Activo
+» siguiente elemento
+  Activo
+» siguiente elemento
+  end of cell, Activo
+» siguiente elemento
+  cell, Ver perfil de Tomás Cordero
+» siguiente elemento
+  link, Ver perfil de Tomás Cordero
+» siguiente elemento
+  Ver perfil
+» siguiente elemento
+  de Tomás Cordero
+» siguiente elemento
+  end of link, Ver perfil de Tomás Cordero
+» siguiente elemento
+  end of cell, Ver perfil de Tomás Cordero
+» siguiente elemento
+  end of row, Tomás Cordero tomas.cordero@acme.dev HR Business Partner Executive EMP-033 Activo Ver perfil de Tomás Cordero
 » siguiente elemento
   row, Laura Díaz laura.diaz@acme.dev Backend Lead Backend EMP-006 Activo Ver perfil de Laura Díaz
 » siguiente elemento
@@ -1153,6 +1211,78 @@
 » siguiente elemento
   end of row, Ximena Navarro ximena.navarro@acme.dev People Operations Analyst Executive EMP-026 Activo Ver perfil de Ximena Navarro
 » siguiente elemento
+  end of rowgroup
+» siguiente elemento
+  end of table, Empleados
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Mostrando 1–20 de 34
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  ← Anterior
+» siguiente elemento
+  1
+» siguiente elemento
+  /
+» siguiente elemento
+  2
+» siguiente elemento
+  link, Siguiente →
+» activar (carga una página nueva)
+  (nada)
+» lector iniciado en /employees?page=2
+  document
+» siguiente región: principal
+  main
+» siguiente elemento
+  heading, Empleados, level 1
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Directorio de empleados activos
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  Buscar empleados
+» siguiente elemento
+  searchbox, Buscar empleados, placeholder Buscar por nombre, correo o número de empleado…
+» siguiente elemento
+  status
+» siguiente elemento
+  34 resultados.
+» siguiente elemento
+  end of status
+» siguiente elemento
+  table, Empleados
+» siguiente elemento
+  rowgroup
+» siguiente elemento
+  row, Empleado Puesto Departamento Número de empleado Estado Acciones
+» siguiente elemento
+  columnheader, Empleado
+» siguiente elemento
+  columnheader, Puesto
+» siguiente elemento
+  columnheader, Departamento
+» siguiente elemento
+  columnheader, Número de empleado
+» siguiente elemento
+  columnheader, Estado
+» siguiente elemento
+  columnheader, Acciones
+» siguiente elemento
+  Acciones
+» siguiente elemento
+  end of columnheader, Acciones
+» siguiente elemento
+  end of row, Empleado Puesto Departamento Número de empleado Estado Acciones
+» siguiente elemento
+  end of rowgroup
+» siguiente elemento
+  rowgroup
+» siguiente elemento
   row, Luis Ortiz luis.ortiz@acme.dev Executive Assistant Executive EMP-024 Activo Ver perfil de Luis Ortiz
 » siguiente elemento
   cell, Luis Ortiz luis.ortiz@acme.dev
@@ -1211,77 +1341,63 @@
 » siguiente elemento
   end of row, Luis Ortiz luis.ortiz@acme.dev Executive Assistant Executive EMP-024 Activo Ver perfil de Luis Ortiz
 » siguiente elemento
-  end of rowgroup
+  row, Lorena Pacheco lorena.pacheco@acme.dev Warehouse Clerk Executive EMP-034 Activo Ver perfil de Lorena Pacheco
 » siguiente elemento
-  end of table, Empleados
-» siguiente elemento
-  paragraph
-» siguiente elemento
-  Mostrando 1–20 de 32
-» siguiente elemento
-  end of paragraph
-» siguiente elemento
-  ← Anterior
-» siguiente elemento
-  1
-» siguiente elemento
-  /
-» siguiente elemento
-  2
-» siguiente elemento
-  link, Siguiente →
-» activar (carga una página nueva)
-  (nada)
-» lector iniciado en /employees?page=2
-  document
-» siguiente región: principal
-  main
-» siguiente elemento
-  heading, Empleados, level 1
+  cell, Lorena Pacheco lorena.pacheco@acme.dev
 » siguiente elemento
   paragraph
 » siguiente elemento
-  Directorio de empleados activos
+  Lorena
+» siguiente elemento
+  Pacheco
 » siguiente elemento
   end of paragraph
 » siguiente elemento
-  Buscar empleados
+  paragraph
 » siguiente elemento
-  searchbox, Buscar empleados, placeholder Buscar por nombre, correo o número de empleado…
+  lorena.pacheco@acme.dev
 » siguiente elemento
-  status
+  end of paragraph
 » siguiente elemento
-  32 resultados.
+  end of cell, Lorena Pacheco lorena.pacheco@acme.dev
 » siguiente elemento
-  end of status
+  cell, Warehouse Clerk
 » siguiente elemento
-  table, Empleados
+  Warehouse Clerk
 » siguiente elemento
-  rowgroup
+  end of cell, Warehouse Clerk
 » siguiente elemento
-  row, Empleado Puesto Departamento Número de empleado Estado Acciones
+  cell, Executive
 » siguiente elemento
-  columnheader, Empleado
+  Executive
 » siguiente elemento
-  columnheader, Puesto
+  end of cell, Executive
 » siguiente elemento
-  columnheader, Departamento
+  cell, EMP-034
 » siguiente elemento
-  columnheader, Número de empleado
+  EMP-034
 » siguiente elemento
-  columnheader, Estado
+  end of cell, EMP-034
 » siguiente elemento
-  columnheader, Acciones
+  cell, Activo
 » siguiente elemento
-  Acciones
+  Activo
 » siguiente elemento
-  end of columnheader, Acciones
+  end of cell, Activo
 » siguiente elemento
-  end of row, Empleado Puesto Departamento Número de empleado Estado Acciones
+  cell, Ver perfil de Lorena Pacheco
 » siguiente elemento
-  end of rowgroup
+  link, Ver perfil de Lorena Pacheco
 » siguiente elemento
-  rowgroup
+  Ver perfil
+» siguiente elemento
+  de Lorena Pacheco
+» siguiente elemento
+  end of link, Ver perfil de Lorena Pacheco
+» siguiente elemento
+  end of cell, Ver perfil de Lorena Pacheco
+» siguiente elemento
+  end of row, Lorena Pacheco lorena.pacheco@acme.dev Warehouse Clerk Executive EMP-034 Activo Ver perfil de Lorena Pacheco
 » siguiente elemento
   row, Elisa Quintero elisa.quintero@acme.dev Receptionist Executive EMP-032 Activo Ver perfil de Elisa Quintero
 » siguiente elemento
@@ -1985,7 +2101,7 @@
 » siguiente elemento
   paragraph
 » siguiente elemento
-  Mostrando 21–32 de 32
+  Mostrando 21–34 de 34
 » siguiente elemento
   end of paragraph
 » siguiente elemento
