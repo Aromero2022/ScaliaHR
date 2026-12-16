@@ -167,6 +167,14 @@ describe("each template reaches Mailpit (D20)", () => {
     expect(messages[0].HTML).not.toMatch(/<a\s/);
   });
 
+  it("the person's notice of an MFA reset, with no link and nothing of the factors (D68, PR 6e-3)", async () => {
+    const { messages } = await deliver({ template: "account_mfa_reset", tenantId: tenants.plain, locale: "es", data: {} });
+    expect(messages).toHaveLength(1);
+    expect(messages[0].Subject).toBe("Se restableció tu verificación en dos pasos en Mailpit Plain");
+    expect(messages[0].Text).toContain("Si no pediste este cambio, avisa de inmediato a Recursos Humanos.");
+    expect(messages[0].HTML).not.toMatch(/<a\s/);
+  });
+
   it("generic notification, with the job's locale over the tenant's", async () => {
     const { messages } = await deliver({
       template: "notification",

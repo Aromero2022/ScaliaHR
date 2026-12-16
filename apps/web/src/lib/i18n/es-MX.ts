@@ -128,6 +128,10 @@ export const messages = {
     demoHint: (hint: string) => `Demo: ${hint}`,
     // D68 (PR 6d-2): the link to «Olvidé mi contraseña».
     forgotLink: "¿Olvidaste tu contraseña?",
+    // D68 (PR 6e-3, decisions 3 and 7 of 2026-12-16): said once on the first page after the sign-in that follows
+    // HR's reset of the person's MFA, when the account has no address of its own. No link and no date.
+    mfaResetNotice:
+      "Recursos Humanos quitó tus métodos de verificación en dos pasos (MFA) y cerró tus sesiones abiertas. Si tu empresa pide MFA, configura un método nuevo cuando se te pida. Si no pediste este cambio, avisa a Recursos Humanos.",
   },
   // D68 (Phase 11 PR 6d-2): «Olvidé mi contraseña» and its link. The answer to a request is always `sent`,
   // whether or not the account exists, is locked or may get a link; only the format and the limiter refuse.
@@ -1167,6 +1171,9 @@ export const messages = {
         "reset.in_progress":
           "Hay otra contraseña temporal en curso para esta persona. Espera dos minutos y vuelve a intentarlo si no se creó.",
         "reset.not_set": "No se pudo confirmar la contraseña temporal. Crea otra; la anterior, si llegó a ponerse, no se mostró a nadie.",
+        // D68 (Phase 11 PR 6e-3): the 24 h rule, after a reset of the person's MFA.
+        "reset.recent_mfa_reset":
+          "A esta persona le restablecieron el MFA hace menos de 24 horas. Solo un Owner puede crearle ahora una contraseña temporal.",
       },
     },
   },
@@ -1231,6 +1238,53 @@ export const messages = {
         "reset.reserved_address":
           "Esta persona no tiene correo propio: crea una contraseña temporal desde «Contraseña temporal», en esta misma página.",
         "reset.link_in_progress": "Ya hay un enlace en camino para esta persona. Revisa su estado en «Envíos recientes».",
+        // D68 (Phase 11 PR 6e-3): the 24 h rule, after a reset of the person's MFA.
+        "reset.recent_mfa_reset":
+          "A esta persona le restablecieron el MFA hace menos de 24 horas. Solo un Owner puede enviarle ahora un enlace.",
+      },
+    },
+  },
+  // D68 (Phase 11 PR 6e-3): HR removes a person's factors of MFA so they enroll a new one (Reset MFA).
+  mfaReset: {
+    heading: "Restablecer MFA",
+    intro:
+      "Para una persona que perdió el teléfono o la app con que verifica su identidad. Quita sus métodos de verificación en dos pasos (MFA) para que configure uno nuevo. No se puede en las 24 horas siguientes a un restablecimiento de la contraseña de la misma cuenta, salvo un Owner.",
+    person: "Persona",
+    reset: "Restablecer MFA",
+    viewOnly: "Puedes ver esta herramienta, pero no restablecer el MFA.",
+    dialogTitle: (name: string) => `Restablecer el MFA de ${name}`,
+    doneTitle: (name: string) => `MFA restablecido para ${name}`,
+    effectsLead: "Al confirmar:",
+    effects: [
+      "Se quitan todos sus métodos de verificación en dos pasos y se cierran todas las sesiones que tenga abiertas.",
+      "Quien inicie sesión después con la contraseña de la cuenta configura el método nuevo, si tu empresa exige MFA. Confirma antes que hablas con la persona.",
+      "La persona recibe un aviso por correo o, si no tiene correo propio, al iniciar sesión. Los Owners de tu empresa reciben un aviso por correo.",
+    ],
+    confirm: "Restablecer MFA",
+    cancel: "Cancelar",
+    done: (name: string) => `Restablecimos el MFA de ${name}.`,
+    ownersNotNotified: "No se pudo enviar el aviso a los Owners. Avísales tú de este restablecimiento.",
+    personNotNotified: "No se pudo enviar el aviso por correo a la persona. Avísale tú de este restablecimiento.",
+    ok: "Listo",
+    errors: {
+      needsMfa: "Verifica tu identidad con MFA para restablecer el MFA de otra persona.",
+      noPermission: "No tienes permiso para restablecer el MFA de esta persona.",
+      noSession: "Tu sesión no es válida. Vuelve a iniciar sesión.",
+      invalidInput: "Elige a una persona de la búsqueda.",
+      error: "No se pudo restablecer el MFA.",
+      // No answer at all: the reset may or may not have happened.
+      unknown: "No sabemos si se restableció el MFA. Vuelve a buscar a la persona antes de intentarlo de nuevo.",
+      codes: {
+        "reset.self": "No puedes restablecer tu propio MFA. Pide a otra persona con este permiso que lo haga.",
+        "reset.outside_population": "No puedes restablecer el acceso de esta persona: está fuera de las personas que tu rol alcanza.",
+        "reset.person_inactive": "Esta persona no está activa en tu empresa.",
+        "reset.no_account": "Esta persona no tiene una cuenta con contraseña en ScaliaHR, así que no hay MFA que restablecer.",
+        "reset.owner_only": "Solo un Owner puede restablecer el MFA de una persona con permisos de administración.",
+        "reset.sensitive_key": "Esta persona tiene permisos sensibles que tú no tienes. Pide a un Owner que lo haga.",
+        "reset.no_factors": "Esta persona no tiene ningún método de verificación en dos pasos configurado. No hay nada que restablecer.",
+        "reset.in_progress": "Hay un cambio de contraseña en curso para esta cuenta. Intenta de nuevo en unos minutos.",
+        "reset.recent_password_reset":
+          "La contraseña de esta persona se restableció hace menos de 24 horas. Solo un Owner puede restablecer ahora su MFA.",
       },
     },
   },

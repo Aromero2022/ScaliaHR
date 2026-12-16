@@ -133,13 +133,13 @@ async function abandon(
 /**
  * D68 (PR 6e-1): a notice to each Owner, enqueued after the commit (no password, no link). True when every one
  * was enqueued and there was at least one; a failure is reported with the event and never thrown. PR 6e-2 sends
- * it for HR's link too (reset-link-admin.ts).
+ * it for HR's link too (reset-link-admin.ts), and PR 6e-3 for a reset of the factors of MFA (mfa-reset-admin.ts).
  */
 export async function notifyOwnersOfReset(
   tenantId: string,
   ownerEmails: readonly string[],
   data: {
-    event: "temporary_password_set" | "changed_after_reset" | "reset_link_requested";
+    event: "temporary_password_set" | "changed_after_reset" | "reset_link_requested" | "mfa_reset";
     personName: string;
     employeeId: string | null;
     actorName: string | null;

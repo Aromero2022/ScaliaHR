@@ -103,6 +103,12 @@ export const E2E_ACCOUNTS = {
   // this suite and are no other suite's accounts.
   adminEnlace: { email: `admin-enlace@${E2E_EMAIL_DOMAIN}`, userId: employee(31), appRole: "hr_admin", totp: true, adminGroup: true },
   enlace: { email: `enlace@${E2E_EMAIL_DOMAIN}`, userId: employee(32), appRole: "employee", totp: false },
+  // D68 (PR 6e-3): HR's reset of MFA (admin-mfa-reset.spec.ts). Tomás Cordero (e33) removes the factors in «Cuentas de
+  // usuario», the suite's own administrator (E2E_SUITE_ADMINS) with TOTP; Lorena Pacheco (e34), with TOTP and a reserved
+  // address (6c, `<random>@accounts.invalid`, made at setup), gets the notice at her next sign-in by employee number.
+  // Both were added to seed.sql for this suite and are no other suite's accounts.
+  adminMfa: { email: `admin-mfa@${E2E_EMAIL_DOMAIN}`, userId: employee(33), appRole: "hr_admin", totp: true, adminGroup: true },
+  sinMfa: { email: null, reservedAddress: true, userId: employee(34), appRole: "employee", totp: true },
 };
 
 /** The domain of 6c's reserved addresses: an account that signs in by employee number only. */
@@ -131,6 +137,7 @@ export const E2E_SUITE_ADMINS = {
   "password-reset.spec.ts": "olvideContrasena",
   "admin-temporary-password.spec.ts": "adminReseteo",
   "admin-reset-link.spec.ts": "adminEnlace",
+  "admin-mfa-reset.spec.ts": "adminMfa",
 };
 
 /**
@@ -632,6 +639,9 @@ async function cleanupCompanySettings(db) {
  *
  * D68 (PR 6e-2): HR's link requests of the e2e's people go, open or closed: an open one would refuse the next run's
  * request (reset.link_in_progress), and the rows name the people seed.sql links to a fresh account each run.
+ *
+ * D68 (PR 6e-3): the security state also holds an MFA reset's time and its pending notice; with the row gone, the
+ * next run's reset and its notice start again, and no 24-hour rule carries over from one run to the next.
  */
 const E2E_PASSWORD_MIN_LENGTH = 8;
 const ADMIN_ACCESO_NUMBER = "EMP-015";

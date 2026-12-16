@@ -25,6 +25,7 @@ import {
   recordLoginSuccess,
   type LockNotice,
 } from "@/lib/auth/sign-in-lockout";
+import { takeSignInNotice, type SignInNotice } from "@/lib/auth/sign-in-notice";
 import { checkSignInPassword } from "@/lib/auth/sign-in-policy";
 import { enqueueEmail } from "@/lib/email";
 import { safeError } from "@/lib/errors/safe-error";
@@ -132,8 +133,12 @@ export async function rememberCompanyCode(input: unknown): Promise<{ error?: str
  * waits for the count past the floor; a sign-in resets the counts of its IP
  * and account. When whether a lock applies is unknown the attempt is refused;
  * a count or a reset that fails leaves the answer as it is, in the server's log.
+ *
+ * D68 (PR 6e-3, decision 7 of 2026-12-16): a sign-in after HR reset the
+ * person's MFA, on an account without an address of its own, carries the
+ * notice for its first page (takeSignInNotice), only when there is one.
  */
-export async function signIn(input: unknown): Promise<{ error?: string; passwordChange?: true }> {
+export async function signIn(input: unknown): Promise<{ error?: string; passwordChange?: true; notice?: SignInNotice }> {
   const tenant = requestedTenant((await headers()).get("host"), (await cookies()).get(COMPANY_CODE_COOKIE)?.value);
   const failed = signInErrorMessage({ status: 400 }, tenant !== null);
   const parsed = SignInCredentials.safeParse(input);
@@ -215,7 +220,8 @@ export async function signIn(input: unknown): Promise<{ error?: string; password
   // The answer says only that a change is due, never which rule or policy.
   const checked = await checkSignInPassword(password);
   if ("error" in checked) return { error: checked.error };
-  return checked.passwordChange ? { passwordChange: true } : {};
+  const notice = await takeSignInNotice(checked.passwordChange);
+  return { ...(checked.passwordChange ? { passwordChange: true as const } : {}), ...(notice ? { notice } : {}) };
 }
 
 /**

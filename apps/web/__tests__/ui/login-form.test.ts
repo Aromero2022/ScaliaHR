@@ -19,8 +19,10 @@ vi.mock("@/app/login/actions", () => ({
   signIn: (...a: unknown[]) => signIn(...a),
   rememberCompanyCode: (...a: unknown[]) => rememberCompanyCode(...a),
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
-vi.mock("@/lib/navigation/full-reload", () => ({ fullNavigate: vi.fn() }));
+const push = vi.fn();
+const fullNavigate = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: (...a: unknown[]) => push(...a), refresh: vi.fn() }) }));
+vi.mock("@/lib/navigation/full-reload", () => ({ fullNavigate: (...a: unknown[]) => fullNavigate(...a) }));
 
 import LoginForm from "@/app/login/login-form";
 import { messages } from "@/lib/i18n/es-MX";
@@ -68,6 +70,8 @@ const browserHints = { autocomplete: "username", autocapitalize: "none", spellch
 beforeEach(() => {
   signIn.mockReset().mockResolvedValue({ error: "Correo, número de empleado o contraseña incorrectos." });
   rememberCompanyCode.mockReset().mockResolvedValue({});
+  push.mockReset();
+  fullNavigate.mockReset();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -142,5 +146,38 @@ describe("the identifier field (D68, PR 6c)", () => {
     expect(link.textContent).toBe(t.forgotLink);
     const submit = container.querySelector('button[type="submit"]')!;
     expect(submit.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe("where a sign-in goes (D68, PRs 6b-2 and 6e-3)", () => {
+  async function signInWith(result: Awaited<ReturnType<typeof signIn>>) {
+    signIn.mockResolvedValue(result);
+    await show(false);
+    await type(t.identifier, "EMP-001");
+    await type(t.password, "secreto-123");
+    await act(async () => container.querySelector("form")!.requestSubmit());
+  }
+
+  it("goes to /dashboard through the router when there is nothing more to do", async () => {
+    await signInWith({});
+    expect(push.mock.calls).toEqual([["/dashboard"]]);
+    expect(fullNavigate).not.toHaveBeenCalled();
+  });
+
+  it("loads the change in full when one is required", async () => {
+    await signInWith({ passwordChange: true });
+    expect(fullNavigate.mock.calls).toEqual([["/password-change"]]);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("loads in full the first page the server named, which says the notice of an MFA reset once", async () => {
+    await signInWith({ notice: { text: t.mfaResetNotice, path: "/mfa/enroll" } });
+    expect(fullNavigate.mock.calls).toEqual([["/mfa/enroll", t.mfaResetNotice]]);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("goes where the notice says even with a required change: the server already chose that page", async () => {
+    await signInWith({ passwordChange: true, notice: { text: t.mfaResetNotice, path: "/password-change" } });
+    expect(fullNavigate.mock.calls).toEqual([["/password-change", t.mfaResetNotice]]);
   });
 });

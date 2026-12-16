@@ -87,12 +87,13 @@ export const AccountLockedJob = z.object({
 // D68 (Phase 11, PR 6e-1): the notice to the tenant's Owners about a temporary password set by HR for an account
 // without a real address, and about the first change after it. No password and no link, ever (decision 15).
 // PR 6e-2: also about a one-time link HR asked for an account with a real address.
+// PR 6e-3: also about the factors of MFA HR removed (never a factor's secret, name or type).
 export const AccountPasswordResetNoticeJob = z.object({
   ...Base,
   template: z.literal("account_password_reset_notice"),
   data: z
     .object({
-      event: z.enum(["temporary_password_set", "changed_after_reset", "reset_link_requested"]),
+      event: z.enum(["temporary_password_set", "changed_after_reset", "reset_link_requested", "mfa_reset"]),
       personName: z.string().trim().min(1).max(200),
       employeeId: z.string().trim().min(1).max(64).nullable(),
       // Who set the password or asked for the link; null for the change, which the person makes.
@@ -103,6 +104,14 @@ export const AccountPasswordResetNoticeJob = z.object({
       message: "actorName goes with an act of HR only",
       path: ["actorName"],
     }),
+});
+
+// D68 (Phase 11, PR 6e-3): to the person with a real address whose factors of MFA HR removed. No link, no
+// secret and nothing of the factors: what happened and what to do at the next sign-in.
+export const AccountMfaResetJob = z.object({
+  ...Base,
+  template: z.literal("account_mfa_reset"),
+  data: z.object({}).strict(),
 });
 
 export const NotificationJob = z.object({
@@ -130,6 +139,7 @@ export const EmailJobSchema = z.discriminatedUnion("template", [
   PasswordResetRequestJobSchema,
   AccountLockedJob,
   AccountPasswordResetNoticeJob,
+  AccountMfaResetJob,
   NotificationJob,
 ]);
 

@@ -114,3 +114,24 @@ export function requiresAal2(pathname: string, mfaRequired: boolean): boolean {
 export function mfaStepFor(nextLevel: string | null | undefined): "/mfa/verify" | "/mfa/enroll" {
   return nextLevel === "aal2" ? "/mfa/verify" : "/mfa/enroll";
 }
+
+/** What Auth says of the session's level (getAuthenticatorAssuranceLevel), as signInLanding reads it. */
+export interface AssuranceLevels {
+  currentLevel: string | null;
+  nextLevel: string | null;
+}
+
+/**
+ * D68 (Phase 11 PR 6e-3): the first page a sign-in loads, where the middleware
+ * and the change's page send it: the MFA step for a step token
+ * (isMfaStepToken), else, with a required change, the change, whose page first
+ * verifies a factor the account has (password-change-page.ts); else
+ * /dashboard. A notice for that first page (D70) is left for this pathname,
+ * the only page that says it. `levels` null (Auth did not answer) reads as no
+ * verified factor.
+ */
+export function signInLanding(mfaStep: boolean, passwordChange: boolean, levels: AssuranceLevels | null): string {
+  if (mfaStep) return mfaStepFor(levels?.nextLevel);
+  if (!passwordChange) return "/dashboard";
+  return levels?.nextLevel === "aal2" && levels.currentLevel !== "aal2" ? "/mfa/verify" : PASSWORD_CHANGE_PATH;
+}

@@ -60,7 +60,21 @@ const MESSAGES = {
       bodyLinkNumber:
         "{actor} pidió un enlace de un solo uso para restablecer la contraseña de {person} (número de empleado {number}) en {tenant}.",
       detailLink: "El enlace llega solo al correo de la persona y vence en 15 minutos. Al enviarse, la contraseña anterior deja de funcionar.",
+      subjectMfa: "Se restableció la verificación en dos pasos (MFA) de una cuenta en {tenant}",
+      headingMfa: "Se restableció una verificación en dos pasos (MFA)",
+      bodyMfa: "{actor} quitó los métodos de verificación en dos pasos (MFA) de la cuenta de {person} en {tenant}.",
+      bodyMfaNumber:
+        "{actor} quitó los métodos de verificación en dos pasos (MFA) de la cuenta de {person} (número de empleado {number}) en {tenant}.",
+      detailMfa:
+        "Se cerraron todas las sesiones de la persona. Si tu empresa exige MFA, en su siguiente inicio de sesión tiene que configurar un método nuevo.",
       why: "Recibes este aviso porque administras {tenant} en ScaliaHR. Si no reconoces este cambio, revisa la bitácora de auditoría.",
+    },
+    account_mfa_reset: {
+      subject: "Se restableció tu verificación en dos pasos en {tenant}",
+      heading: "Se restableció tu verificación en dos pasos",
+      body: "El área de Recursos Humanos de {tenant} quitó los métodos de verificación en dos pasos (MFA) de tu cuenta, y se cerraron tus sesiones abiertas.",
+      next: "La próxima vez que inicies sesión con tu contraseña, configura un método nuevo si tu empresa lo pide.",
+      notYou: "Si no pediste este cambio, avisa de inmediato a Recursos Humanos.",
     },
     notification: {
       cta: "Ver en ScaliaHR",
@@ -118,7 +132,19 @@ const MESSAGES = {
       bodyLink: "{actor} requested a one-time link to reset the password of {person} in {tenant}.",
       bodyLinkNumber: "{actor} requested a one-time link to reset the password of {person} (employee number {number}) in {tenant}.",
       detailLink: "The link goes only to the person's email and expires in 15 minutes. Once it is sent, the old password stops working.",
+      subjectMfa: "Two-step verification (MFA) was reset for an account in {tenant}",
+      headingMfa: "Two-step verification (MFA) was reset",
+      bodyMfa: "{actor} removed the two-step verification (MFA) methods of the account of {person} in {tenant}.",
+      bodyMfaNumber: "{actor} removed the two-step verification (MFA) methods of the account of {person} (employee number {number}) in {tenant}.",
+      detailMfa: "All of the person's sessions were ended. If your company requires MFA, they have to set up a new method at their next sign-in.",
       why: "You get this notice because you administer {tenant} in ScaliaHR. If you do not recognize this change, check the audit log.",
+    },
+    account_mfa_reset: {
+      subject: "Your two-step verification was reset in {tenant}",
+      heading: "Your two-step verification was reset",
+      body: "Human Resources at {tenant} removed the two-step verification (MFA) methods of your account, and your open sessions were ended.",
+      next: "The next time you sign in with your password, set up a new method if your company asks for one.",
+      notYou: "If you did not ask for this change, tell Human Resources right away.",
     },
     notification: {
       cta: "View in ScaliaHR",
