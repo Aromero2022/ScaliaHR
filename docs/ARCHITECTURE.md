@@ -6414,6 +6414,7 @@ Supabase starts.
 - Estimated at about +9 min per run of the `docker` job, which took
   11–19 min. The pull request that adds D56 measures the real cost in its CI.
 - `timeout-minutes: 45` fails a hung job instead of letting it run for 6 h.
+  Since 2026-12-16 the limit is 60 min (D71).
 - The repository is public, so Actions minutes cost nothing (Principle 8).
 
 **Transition:**
@@ -19078,6 +19079,78 @@ notice, the toast that shows it was one of the triggers, since the toast
 provider's context value was a new object on every render. It now holds one
 value, so showing the notice changes no context; `ReloadNotice` still looks
 for the notice once (D68, PR 6a) and keeps that guard.
+
+## D71 — The `docker` Job's Time Limit Is 60 Minutes
+
+**Status:** accepted (2026-12-16), a Phase 11 CI pull request of its own.
+The user authorized it on 2026-12-15, before the re-run, for one case: the
+one re-run of `main`'s `docker` job running out of time too, which is what
+happened. It amends D56's 45-minute limit wherever D56 states it (its
+`timeout-minutes` and the passages on the job's length): read 60 there.
+The rest of D56 stands.
+
+**Problem.** `main`'s run 49641382897, at `305c86a` (the merge of #149, PR
+6e-1), cancelled «Docker images (build only)» at its 45-minute limit on
+attempt 1 and again on attempt 2, the one re-run D56 allows. Every step that
+finished was green on both attempts: the image builds, `main`'s first k6
+pass, the e2e (D44), the D36 pass and D54's second pass, the D23 and D24
+drills and «The web logged no invalid uuid (22P02)». Both were cut in
+«Main's second k6 pass (D56 main-2)», the last long step. There was no
+failing test: the job had been near its limit for a while (44.8 min at
+`6145f19`, job 152150945070, total only; 39.6 min at `645e4d1`; 42.3 min
+on #149's head).
+
+**Measured durations, in minutes, from the jobs' step times:**
+
+| Run | Job | Total | Image cache | main-1 | `local:up` | e2e | warm-pr-1 | D36 | D54 | D24 | main-2 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `645e4d1` (`main`, after #148) | 152622318990 | 39.6 | 0.9 | 5.2 | 1.4 | 22.3 | 1.4 | 1.4 | 1.4 | 0.5 | 3.3 |
+| `7b78eaa` (#149's head) | 152821949867 | 42.3 | 0.9 | 5.2 | 1.5 | 24.6 | 1.5 | 1.4 | 1.4 | 0.4 | 3.2 |
+| `305c86a`, attempt 1 | 152888937009 | 45.2, cut | 1.6 | 5.9 | 1.9 | 26.1 | 1.5 | 1.5 | 1.5 | 0.5 | 3.2, cut |
+| `305c86a`, attempt 2 | 153001260668 | 45.5, cut | 1.1 | 6.2 | 2.2 | 28.0 | 1.4 | 1.5 | 1.5 | 0.5 | 1.3, cut |
+
+The columns are the long steps; the image builds are inside `local:up`.
+The rest of each total (setup, installing dependencies and the Playwright
+browser, the short checks such as D23 and 22P02, the uploads and stopping
+the stack) is 1.5 to 2.2 minutes. A cut job's total runs past 45 because
+the steps that always run (the uploads, the cache, stopping the stack) run
+after the cancel.
+
+- The e2e is most of the job. It grew from 22.3 min at `645e4d1` to
+  24.6 at `7b78eaa`, which adds 6e-1's suite (part of that may be the
+  runner). `7b78eaa` and `305c86a`
+  have the same tree, so their 24.6, 26.1 and 28.0 min are one e2e on
+  three runners: the runner alone moves it by up to about 3.4 min.
+- The same steps vary between runners: the image cache 0.9 to 1.6 min,
+  main-1 5.2 to 6.2 min, `local:up` 1.4 to 2.2 min.
+- A whole run of `305c86a` would need about 47.5 min, an estimate from
+  attempt 2: its 45.5 min, which already hold the steps after main-2 (they
+  ran after the cancel), plus the about 2 min of main-2 it still lacked (a
+  whole main-2 takes 3.2 to 3.3 min, attempt 2 ran 1.25). Attempt 1 was cut
+  with main-2 almost done.
+
+**Decision.** `timeout-minutes: 60` on the `docker` job. Nothing else
+changes: no test, pass or step is disabled, skipped or shortened; D56's
+four k6 passes, its ratio and its one re-run stay as they are, and so does
+D44's e2e.
+
+**Why 60.** It leaves about 12 minutes over the estimated whole run (about
+47.5 min, above), which covers a few more e2e suites and a slower runner. It
+is the upper bound `d56-ab.test.ts` («9. the docker job has a time limit»)
+already allows (30 to 60), so that test is unchanged, and a later raise
+would have to change that bound too. A job that hangs still fails within
+an hour instead of 6 h, which is why D56 set a limit.
+
+**What it does not cover.** The job keeps growing with the e2e. Splitting
+the e2e into shards is noted in the ROADMAP, PR 12, to bring the job's time
+down. A job that nears 60 minutes is the signal for that work, not for
+another raise without a decision. Nothing in the job warns before the
+limit: its total is read from the run's job times, as above, and the
+job-level limit is still the only one (no step has its own).
+
+**Tests.** `d56-ab.test.ts`, test 9, reads the limit from `ci.yml` and
+passes with 60. The pull request's own CI runs the whole job under the new
+limit; the pull request records that run's total and step times.
 
 ## Known Risk — Effective Records Readable Across Tenants
 
