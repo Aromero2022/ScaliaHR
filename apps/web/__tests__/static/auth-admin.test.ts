@@ -148,7 +148,7 @@ describe("HR's reset link stays without the service_role key (D68, PR 6e-2)", ()
   it("its action and module do not import the key's module (its one importer stays the 6e-1 action)", () => {
     for (const rel of [LINK_ACTION, "lib/auth/reset-link-admin.ts"]) {
       expect(importsAuthAdmin(rel, source(rel)), rel).toBe(false);
-      // On the code alone: the action's comment says why it has no service_role.
+      // On the code alone: the action's comment says why it has no privileged key.
       const code = source(rel).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
       expect(code, rel).not.toMatch(/service_role|SERVICE_ROLE|\.auth\.admin\b/);
     }

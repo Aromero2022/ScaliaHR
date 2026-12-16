@@ -15,7 +15,7 @@ import { getClaims } from "@/lib/supabase/claims";
 // the tenant with AAL2, can() for admin.reset_user_access (edit), then
 // lib/auth/reset-link-admin.ts, which asks the key, AAL2, the tenant and the
 // person's population again in the database and writes the request with its
-// audit entry in one transaction. No service_role: this file does not import
+// audit entry in one transaction. No privileged key: this file does not import
 // lib/auth/auth-admin.ts (__tests__/static/auth-admin.test.ts).
 // The answer is that the link was asked for, never the link: the worker sends
 // it, and the page shows each request's status. The screen loads in full with

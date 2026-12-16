@@ -8,7 +8,7 @@
 //    temporary password's), then the request and its USER_PASSWORD_RESET
 //    entry in one transaction. The request is the worker's outbox: its relay
 //    hands it to account.reset_link, which has Auth make the link and emails
-//    it (apps/worker/src/reset-link.ts). No service_role, no Auth admin API.
+//    it (apps/worker/src/reset-link.ts). No privileged key, no Auth admin API.
 // 2. After the commit, a notice to each Owner, enqueued by the web and sent
 //    by the worker, with no link (notifyOwnersOfReset, PR 6e-1).
 // HR never sees the link or the address: the answer is that it was asked for,
