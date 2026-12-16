@@ -4,7 +4,7 @@
 --
 -- HR asks, in «Cuentas de usuario», that Auth email a person a one-time
 -- recovery link. HR never sees the link or a credential: the answer is the
--- request's status (queued, sent, failed), read later. The path is 6d-2's:
+-- request's status (queued, sent, failed; five states in the table), read later. The path is 6d-2's:
 -- the worker's marker, Auth's public /recover with the anon key, the Send Email
 -- Hook that accepts only what the worker prepared, the token read once and the
 -- email built in memory with the tenant's branding. No service_role.
@@ -29,18 +29,20 @@
 --    or a link.
 -- 7. The worker's steps (worker_app): claim (the relay), prepare (the marker
 --    with origin 'hr', and hr_recovery_pending_until, before Auth is asked),
---    token (read once; the row is 'sending'), finish ('sent' or 'failed').
---    A row that reaches 'sending' and is never finished closes as 'unknown',
---    which acts as 'sent': the cut fails closed.
+--    token (read once; the row is 'sending'), finish ('sent', 'failed', or
+--    'unknown' when the mail server never answered). A row that reaches
+--    'sending' and is never finished closes as 'unknown' too, which acts as
+--    'sent': the cut fails closed.
 -- 8. The cut, at 'sent' (or 'unknown'): reset_link_sent_at is the instant
 --    Auth made the token (rule 3 of item 7d from then on), and the person's
 --    sessions begun before it, or begun by anything but a recovery link, end
 --    in auth.sessions (decision 14). Never at a failure: nobody holds the link,
 --    so the password stands. This departs from «reset_link_sent_at is set
---    then» (the amendment of decision 15), which assumed a synchronous answer.
+--    then» (decision 15's steps, as the architect's review of 6d-2's amendment
+--    reads them), which assumed a synchronous answer.
 -- 9. send_email_hook: a recovery is accepted with a live marker of the worker,
---    for 'self' under 6d-2's rule and for 'hr' under 3 while HR's request is
---    open. Every other email is still refused (422).
+--    for 'self' under 6d-2's rule and for 'hr' under item 3's rule while HR's
+--    request is open. Every other email is still refused (422).
 -- 10. password_reset_prepare sets origin 'self'; account_password_reset_completed
 --    needs a session begun after reset_link_sent_at (rule 3) and also clears
 --    the origin and 6e-1's temporary_password_audit_id.
@@ -468,8 +470,8 @@ GRANT EXECUTE ON FUNCTION public.reset_link_request(uuid, text, inet, text) TO p
 
 -- ─── 7. What HR reads ────────────────────────────────────────────────────────
 -- The tenant's requests of the last 24 h for people inside a population of a
--- live grant of the key (view or edit), newest first. Status and times only:
--- never an address, a token or a link.
+-- live grant of the key (view or edit), newest first: the person, who asked,
+-- the status and its times; never an address, a token or a link.
 CREATE FUNCTION public.reset_links_recent()
 RETURNS TABLE (
   link_id uuid,
@@ -663,8 +665,9 @@ GRANT EXECUTE ON FUNCTION public.reset_link_prepare(uuid, uuid, uuid) TO worker_
 -- After Auth accepted HR's marker: the token, once, and the request becomes
 -- 'sending' with the instant Auth made it. hr_recovery_pending_until lasts as
 -- long as the link (otp_expiry, 900 s, from that instant), never less than an
--- earlier link's. NULL: nothing to read (the request is not this one's to
--- send, or Auth's acceptance is gone).
+-- earlier link's. NULL: nothing to read. The request is not 'queued' or is
+-- older than 15 minutes, Auth's acceptance is gone, or Auth holds no token of
+-- its own shape made in the last 60 s for the account.
 CREATE FUNCTION public.reset_link_token(p_link_id uuid)
 RETURNS text
 LANGUAGE plpgsql
@@ -678,7 +681,7 @@ DECLARE
   v_made timestamptz;
 BEGIN
   SELECT l.* INTO v_link FROM public.account_reset_links l WHERE l.id = p_link_id FOR UPDATE;
-  IF NOT FOUND OR v_link.status <> 'queued' THEN
+  IF NOT FOUND OR v_link.status <> 'queued' OR v_link.requested_at < pg_catalog.now() - interval '15 minutes' THEN
     RETURN NULL;
   END IF;
 
@@ -717,10 +720,11 @@ REVOKE ALL ON FUNCTION public.reset_link_token(uuid) FROM PUBLIC, anon, authenti
 GRANT EXECUTE ON FUNCTION public.reset_link_token(uuid) TO worker_app;
 
 -- ─── 11. The outcome (the worker) ────────────────────────────────────────────
--- 'sent' only from 'sending' (the email left with the token read here); a
--- repeat of 'sent' answers true, so the worker may retry this call. 'failed'
--- from 'queued' or 'sending', with a code of the closed list. False: the
--- request was already closed otherwise.
+-- 'sent' only from 'sending' (the email left with the token read here);
+-- 'unknown' only from 'sending' too (the mail server never answered, so the
+-- email may have left: the cut fails closed); a repeat of either answers true,
+-- so the worker may retry this call. 'failed' from 'queued' or 'sending', with
+-- a code of the closed list. False: the request was already closed otherwise.
 CREATE FUNCTION public.reset_link_finish(p_link_id uuid, p_outcome text, p_code text)
 RETURNS boolean
 LANGUAGE plpgsql
@@ -731,19 +735,19 @@ AS $$
 DECLARE
   v_status text;
 BEGIN
-  IF p_outcome IS NULL OR p_outcome NOT IN ('sent', 'failed')
-     OR (p_outcome = 'sent') <> (p_code IS NULL) THEN
-    RAISE EXCEPTION 'D68: a reset link ends sent, or failed with a code' USING ERRCODE = '22023';
+  IF p_outcome IS NULL OR p_outcome NOT IN ('sent', 'failed', 'unknown')
+     OR (p_outcome = 'failed') <> (p_code IS NOT NULL) THEN
+    RAISE EXCEPTION 'D68: a reset link ends sent, unknown, or failed with a code' USING ERRCODE = '22023';
   END IF;
 
   SELECT l.status INTO v_status FROM public.account_reset_links l WHERE l.id = p_link_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN false;
   END IF;
-  IF v_status = p_outcome AND p_outcome = 'sent' THEN
+  IF v_status = p_outcome AND p_outcome IN ('sent', 'unknown') THEN
     RETURN true;
   END IF;
-  IF (p_outcome = 'sent' AND v_status <> 'sending') OR v_status NOT IN ('queued', 'sending') THEN
+  IF (p_outcome IN ('sent', 'unknown') AND v_status <> 'sending') OR v_status NOT IN ('queued', 'sending') THEN
     RETURN false;
   END IF;
 

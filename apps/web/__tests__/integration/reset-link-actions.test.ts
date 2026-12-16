@@ -69,7 +69,7 @@ process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = env.anonKey;
 process.env.EMAIL_ENQUEUE_DATABASE_URL = enqueuerUrl;
 
 const { requestResetLinkAction } = await import("@/app/(protected)/admin-center/user-accounts/reset-link/actions");
-const { loadRecentResetLinks } = await import("@/lib/auth/reset-link-admin");
+const { loadRecentResetLinks, RESET_LINK_FAILURES, RESET_LINK_STATES } = await import("@/lib/auth/reset-link-admin");
 const { messages } = await import("@/lib/i18n/es-MX");
 const { setErrorReporter, jsonLogReporter } = await import("@/lib/log/report");
 const { prisma } = await import("@/lib/db/tenant-client");
@@ -193,6 +193,29 @@ async function prepared(link: LinkRow, person: TestUser): Promise<Record<string,
   return rows[0];
 }
 
+/** Runs `sql` as prisma_app with the claims of `user` in `tenant`, then rolls back. */
+async function asClaims<T extends pg.QueryResultRow>(tenant: TestTenant, user: TestUser, sql: string, params: unknown[]): Promise<T[]> {
+  await app.query("BEGIN");
+  try {
+    await app.query("SELECT set_config('request.jwt.claims', $1, true)", [
+      JSON.stringify({ sub: user.authId, tenant_id: tenant.id, role: "authenticated", aal: "aal2" }),
+    ]);
+    return (await app.query<T>(sql, params)).rows;
+  } finally {
+    await app.query("ROLLBACK");
+  }
+}
+
+/** The quoted values of a CHECK on account_reset_links, as the catalog prints it back. */
+async function checkValues(name: string): Promise<string[]> {
+  const { rows } = await db.query<{ def: string }>(
+    "SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'public.account_reset_links'::regclass AND conname = $1",
+    [name],
+  );
+  expect(rows, name).toHaveLength(1);
+  return [...rows[0]!.def.matchAll(/'([a-z_]+)'::text/g)].map((match) => match[1]!);
+}
+
 const hook = async (event: unknown) =>
   (await authRole.query<{ r: Record<string, unknown> }>("SELECT public.send_email_hook($1::jsonb) AS r", [JSON.stringify(event)])).rows[0]!.r;
 const typed = (type: string, userId: string) => ({ user: { id: userId, email: "x@example.test" }, email_data: { email_action_type: type, token_hash: "x" } });
@@ -307,6 +330,19 @@ describe("HR asks for a link (D68, PR 6e-2)", () => {
     ]);
   });
 
+  it("two requests at once for one person: one is queued, the other is told a link is on its way", async () => {
+    const person = await world.addMember(a.id, "employee");
+    asHr(a, hr);
+    const answers = await Promise.all([
+      requestResetLinkAction({ personId: person.userId }),
+      requestResetLinkAction({ personId: person.userId }),
+    ]);
+    expect(answers.filter((answer) => answer.success)).toHaveLength(1);
+    expect(answers.filter((answer) => !answer.success)).toEqual([{ success: false, error: coded(e.codes["reset.link_in_progress"]) }]);
+    expect((await linksOf(person)).map((row) => row.status)).toEqual(["queued"]);
+    expect(await auditsOf(a, person)).toHaveLength(1);
+  });
+
   it("closes this person's request older than the link's 15 minutes when HR asks again", async () => {
     const person = await world.addMember(a.id, "employee");
     const old = await requested(person);
@@ -369,7 +405,102 @@ describe("what the action refuses (D68, PR 6e-2): nothing is queued", () => {
   });
 });
 
+describe("the database's own checks (D68, PR 6e-2), without the action in front", () => {
+  it("reset_link_request takes the tenant from the claims: another tenant's HR is refused a's person, and a's HR is not", async () => {
+    const person = await world.addMember(a.id, "employee");
+    const call = "SELECT link_id FROM public.reset_link_request($1, 'req-direct', NULL, NULL)";
+    await expect(asClaims(b, hrB, call, [person.userId])).rejects.toMatchObject({ code: "42501" });
+    // b's HR claiming a's tenant has no grant of the key there.
+    await expect(asClaims(a, hrB, call, [person.userId])).rejects.toMatchObject({ code: "42501" });
+    // Positive control: a's HR, rolled back.
+    expect(await asClaims(a, hr, call, [person.userId])).toHaveLength(1);
+    expect(await linksOf(person)).toEqual([]);
+    expect(await auditsOf(a, person)).toEqual([]);
+  });
+
+  it("the worker's prepare holds the database's word, not the job's: another tenant or person gets nothing", async () => {
+    const person = await world.addMember(a.id, "employee");
+    const other = await world.addMember(a.id, "employee");
+    const link = await requested(person);
+    const prepare = "SELECT email, tenant_slug, request_id, ready FROM public.reset_link_prepare($1, $2, $3)";
+    expect((await worker.query(prepare, [link.id, b.id, person.userId])).rows).toEqual([]);
+    expect((await worker.query(prepare, [link.id, a.id, other.userId])).rows).toEqual([]);
+    expect((await worker.query(prepare, [randomUUID(), a.id, person.userId])).rows).toEqual([]);
+    expect(await stateOf(person)).toBeNull();
+    expect(await stateOf(other)).toBeNull();
+    expect((await linksOf(person)).map((row) => row.status)).toEqual(["queued"]);
+    // Positive control: the job as the relay wrote it.
+    expect(await prepared(link, person)).toMatchObject({ email: person.email, ready: true });
+  });
+
+  it("an account that lost its own address before the worker's turn closes as not_eligible, and HR reads why", async () => {
+    const person = await world.addMember(a.id, "employee");
+    const link = await requested(person);
+    const { error } = await world.svc.auth.admin.updateUserById(person.authId, { email: `${randomUUID()}@accounts.invalid`, email_confirm: true });
+    if (error) throw new Error(`the reserved address was refused: ${error.message}`);
+    expect((await worker.query("SELECT ready FROM public.reset_link_prepare($1, $2, $3)", [link.id, a.id, person.userId])).rows).toEqual([]);
+    expect((await linksOf(person)).map((row) => [row.status, row.failure_code])).toEqual([["failed", "not_eligible"]]);
+    expect(await stateOf(person)).toBeNull();
+    const recent = await loadRecentResetLinks(scopeOf(a, hr), ZONE);
+    expect(recent.links?.find((view) => view.id === link.id)).toMatchObject({
+      status: "failed",
+      failure: messages.resetLink.failures.not_eligible,
+      expiresAt: null,
+    });
+  });
+
+  it("reset_link_finish: 'unknown' only from 'sending', where it cuts as 'sent' does; never with a code", async () => {
+    const person = await world.addMember(a.id, "employee");
+    const queued = await requested(person);
+    const finish = (id: string, outcome: string, code: string | null) =>
+      worker.query<{ done: boolean }>("SELECT public.reset_link_finish($1, $2, $3) AS done", [id, outcome, code]);
+    expect((await finish(queued.id, "unknown", null)).rows[0]!.done).toBe(false);
+    await expect(finish(queued.id, "unknown", "send_failed")).rejects.toMatchObject({ code: "22023" });
+    await expect(finish(queued.id, "sent", "send_failed")).rejects.toMatchObject({ code: "22023" });
+    await expect(finish(queued.id, "failed", null)).rejects.toMatchObject({ code: "22023" });
+
+    // As reset_link_token leaves it: 'sending' with the instant Auth made the token; a session from before it.
+    const sessionId = randomUUID();
+    await db.query("INSERT INTO auth.sessions (id, user_id, created_at, updated_at, aal) VALUES ($1, $2, now() - interval '5 minutes', now(), 'aal1')", [
+      sessionId,
+      person.authId,
+    ]);
+    await db.query("UPDATE public.account_reset_links SET status = 'sending', token_at = now() - interval '1 minute' WHERE id = $1", [queued.id]);
+    expect((await finish(queued.id, "unknown", null)).rows[0]!.done).toBe(true);
+    expect((await finish(queued.id, "unknown", null)).rows[0]!.done).toBe(true);
+    expect((await finish(queued.id, "sent", null)).rows[0]!.done).toBe(false);
+    expect((await linksOf(person)).map((row) => [row.status, row.failure_code, row.finished_at !== null])).toEqual([["unknown", null, true]]);
+    expect(await stateOf(person)).toMatchObject({ sent: true });
+    expect((await db.query("SELECT 1 FROM auth.sessions WHERE id = $1", [sessionId])).rows).toEqual([]);
+  });
+
+  it("reset_link_token reads nothing for a request older than the link's 15 minutes", async () => {
+    const person = await world.addMember(a.id, "employee");
+    const link = await requested(person);
+    await prepared(link, person);
+    expect(await hook(typed("recovery", person.authId))).toEqual({});
+    // Auth's token, as /recover leaves it, made just now.
+    await db.query("UPDATE auth.users SET recovery_token = $1, recovery_sent_at = now() WHERE id = $2", [
+      randomUUID().replaceAll("-", "").padEnd(56, "0"),
+      person.authId,
+    ]);
+    await db.query("UPDATE public.account_reset_links SET requested_at = now() - interval '16 minutes' WHERE id = $1", [link.id]);
+    expect((await worker.query("SELECT public.reset_link_token($1) AS token", [link.id])).rows).toEqual([{ token: null }]);
+    expect((await linksOf(person)).map((row) => [row.status, row.token_at])).toEqual([["queued", null]]);
+    // Positive control: the same request within its 15 minutes reads the token once.
+    await db.query("UPDATE public.account_reset_links SET requested_at = now() WHERE id = $1", [link.id]);
+    expect((await worker.query("SELECT public.reset_link_token($1) AS token", [link.id])).rows[0]!.token).toMatch(/^[0-9a-f]{56}$/);
+    expect((await linksOf(person)).map((row) => row.status)).toEqual(["sending"]);
+  });
+});
+
 describe("what HR reads (D68, PR 6e-2): status and times, within the key's population and tenant", () => {
+  it("the web's lists of states and failure codes are the table's CHECKs, and each failure has HR's words", async () => {
+    expect(await checkValues("account_reset_links_status")).toEqual([...RESET_LINK_STATES]);
+    expect(await checkValues("account_reset_links_failure_code")).toEqual([...RESET_LINK_FAILURES]);
+    expect(Object.keys(messages.resetLink.failures).sort()).toEqual([...RESET_LINK_FAILURES, "unknown"].sort());
+  });
+
   it("lists the request for the key (view or edit), and refuses or leaves it out otherwise", async () => {
     const person = await world.addMember(a.id, "employee");
     const link = await requested(person);

@@ -20,7 +20,7 @@ import { createSmtpTransport } from "@scaliahr/email";
 import { brandingFromDb } from "../../src/email.js";
 import { QUEUES } from "../../src/queues.js";
 import { startOutboxRelay, type Relay } from "../../src/relay.js";
-import { deliverResetLink, type ResetLinkDeps } from "../../src/reset-link.js";
+import { RESET_LINK_FAILURES, deliverResetLink, type ResetLinkDeps } from "../../src/reset-link.js";
 import { startWorker } from "../../src/worker.js";
 
 function localUrl(name: string): string {
@@ -185,6 +185,21 @@ async function inPgBoss(needle: string): Promise<Record<string, number>> {
   return found;
 }
 
+/** The tables of public (partitioned ones once) whose rows hold `needle`, with how many. */
+async function inPublic(needle: string): Promise<Record<string, number>> {
+  const { rows: tables } = await admin.query<{ name: string }>(
+    `SELECT c.relname::text AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND NOT c.relispartition`,
+  );
+  expect(tables.map((t) => t.name)).toEqual(expect.arrayContaining(["audit_logs", "account_security_states", "account_reset_links"]));
+  const found: Record<string, number> = {};
+  for (const { name } of tables) {
+    const { rows } = await admin.query<{ n: number }>(`SELECT count(*)::int AS n FROM public."${name}" x WHERE x::text LIKE '%' || $1 || '%'`, [needle]);
+    if (rows[0]!.n > 0) found[name] = rows[0]!.n;
+  }
+  return found;
+}
+
 /** Auth's password sign-in, with the anon key, as the login page makes it. */
 function signIn(who: Account, password = who.password): Promise<Response> {
   return fetch(`${supabaseUrl}/auth/v1/token?grant_type=password`, {
@@ -327,6 +342,9 @@ describe("HR's one-time link through the worker (D68, PR 6e-2)", () => {
     expect(job?.data).toEqual({ linkId: id, tenantId, userId: bruno.userId });
     expect(await inPgBoss(token)).toEqual({});
     expect(await inPgBoss(bruno.email)).toEqual({});
+    // No table of the app holds the token or the link: the request, the audit log, the outbox, the security state.
+    expect(await inPublic(token)).toEqual({});
+    expect(await inPublic("/auth/confirm")).toEqual({});
     const { rows: rowText } = await admin.query("SELECT x::text AS t FROM public.account_reset_links x WHERE id = $1", [id]);
     expect(rowText[0].t).not.toContain(token);
     expect(rowText[0].t).not.toContain(bruno.email);
@@ -341,14 +359,14 @@ describe("HR's one-time link through the worker (D68, PR 6e-2)", () => {
     expect(await sessionsOf(bruno)).toHaveLength(1);
   });
 
-  it("a send that never left fails the request and cuts nothing", async () => {
+  it("a send the mail server refused every time fails the request and cuts nothing", async () => {
     const elisa = await account();
     expect((await signIn(elisa)).status).toBe(200);
-    // Not through the relay: the worker's steps as worker_app, with an SMTP that refuses every try.
+    // Not through the relay: the worker's steps as worker_app, with an SMTP that refuses every try (a reply code).
     const { id } = await requestFor(elisa, { relayed_at: new Date() });
     const smtp = createSmtpTransport({ host: "127.0.0.1", port: smtpPort });
     try {
-      const refusing = { ...smtp, send: async () => Promise.reject(new Error("421 try again later")) };
+      const refusing = { ...smtp, send: async () => Promise.reject(Object.assign(new Error("421 try again later"), { responseCode: 421 })) };
       const job = { linkId: id, tenantId, userId: elisa.userId };
       await expect(deliverResetLink(job, workerDeps(refusing), { retryCount: 0, retryLimit: 4 })).resolves.toBe("failed");
     } finally {
@@ -359,6 +377,35 @@ describe("HR's one-time link through the worker (D68, PR 6e-2)", () => {
     expect(await sessionsOf(elisa)).toHaveLength(1);
     expect((await signIn(elisa)).status).toBe(200);
     expect(await mailTo(elisa.email)).toEqual([]);
+  });
+
+  it("a send that never got an answer closes as 'unknown' at once, and cuts as a sent one does", async () => {
+    const iris = await account();
+    expect((await signIn(iris)).status).toBe(200);
+    const { id } = await requestFor(iris, { relayed_at: new Date() });
+    const smtp = createSmtpTransport({ host: "127.0.0.1", port: smtpPort });
+    try {
+      // The connection drops with no reply: the message may have left.
+      const silent = { ...smtp, send: async () => Promise.reject(Object.assign(new Error("Connection closed"), { code: "ESOCKET" })) };
+      const job = { linkId: id, tenantId, userId: iris.userId };
+      await expect(deliverResetLink(job, workerDeps(silent), { retryCount: 0, retryLimit: 4 })).resolves.toBe("unknown");
+    } finally {
+      await smtp.close();
+    }
+    const row = await linkRow(id);
+    expect(row).toMatchObject({ status: "unknown", failure_code: null });
+    expect((await stateOf(iris)).reset_link_sent_at?.getTime()).toBe(row.token_at?.getTime());
+    expect(await sessionsOf(iris)).toEqual([]);
+    expect((await signIn(iris)).ok).toBe(false);
+    expect(linesOf("reset_link.unknown", id)).toHaveLength(1);
+  });
+
+  it("the worker's failure codes are the table's CHECK, less the database's own", async () => {
+    const { rows } = await admin.query<{ def: string }>(
+      "SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'public.account_reset_links'::regclass AND conname = 'account_reset_links_failure_code'",
+    );
+    const codes = [...rows[0]!.def.matchAll(/'([a-z_]+)'::text/g)].map((match) => match[1]!);
+    expect(codes.filter((code) => code !== "expired" && code !== "not_eligible")).toEqual([...RESET_LINK_FAILURES]);
   });
 
   it("a request read but never confirmed closes as 'unknown' once it outlives the link, and cuts as a sent one does", async () => {

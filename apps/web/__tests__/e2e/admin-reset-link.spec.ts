@@ -24,7 +24,8 @@
 // it is not valid. The link is a secret of the run (registerSecret: the
 // artifact scan fails if it shows up in a report, a trace or the web's log),
 // opened with window.location.assign() and never put in a step title, and its
-// token is in no row of the request, the audit log or the queue.
+// token is in no row of the request, the audit log, the queue, the outbox or the
+// person's security state.
 import { randomBytes } from "node:crypto";
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { expectNoWcagViolations } from "./support/axe";
@@ -124,13 +125,14 @@ async function auditsSince(since: Date): Promise<Entry[]> {
   return rows;
 }
 
-/** The rows of the request, the audit log and the queue that hold the token: none. */
+/** The rows of the request, the audit log, the queue, the outbox and the security state that hold the token: none. */
 async function rowsHolding(token: string): Promise<number> {
   const { rows } = await withDb((db) =>
     db.query<{ n: number }>(
       `SELECT (SELECT count(*) FROM public.account_reset_links x WHERE strpos(x::text, $1) > 0)
             + (SELECT count(*) FROM public.audit_logs x WHERE tenant_id = $2 AND strpos(x::text, $1) > 0)
             + (SELECT count(*) FROM pgboss.job x WHERE strpos(x::text, $1) > 0)
+            + (SELECT count(*) FROM public.notification_outbox x WHERE strpos(x::text, $1) > 0)
             + (SELECT count(*) FROM public.account_security_states x WHERE strpos(x::text, $1) > 0) AS n`,
       [token, DEMO_TENANT],
     ),
@@ -175,9 +177,9 @@ test.describe.serial("Enlace de restablecimiento de RH (D68, PR 6e-2)", () => {
     try {
       await openProtected(page, PAGE);
       await expect(section(page)).toBeVisible();
-      await expect(section(page).getByRole("table", { name: "Enlaces de restablecimiento de las últimas 24 horas" })).toContainText(
-        "No se ha pedido ningún enlace en las últimas 24 horas.",
-      );
+      // No request yet: the sentence in place of the table.
+      await expect(section(page)).toContainText("No se ha pedido ningún enlace en las últimas 24 horas.");
+      await expect(section(page).getByRole("table")).toHaveCount(0);
 
       // The person, with the keyboard: type, Down to the first match, Enter; then the button.
       const search = section(page).getByRole("combobox", { name: "Persona" });
@@ -200,7 +202,7 @@ test.describe.serial("Enlace de restablecimiento de RH (D68, PR 6e-2)", () => {
       await expect(toast(page, `Pedimos el enlace para ${PERSON}. Revisa su estado en «Envíos recientes».`)).toBeVisible();
       await expect(dialog(page)).toHaveCount(0);
 
-      // «Envíos recientes»: the request, «En cola» until the worker sends it; «Actualizar» loads the page again.
+      // «Envíos recientes»: the request, «En cola» until the worker sends it; «Actualizar envíos» loads the page again and says so.
       const table = section(page).getByRole("table", { name: "Enlaces de restablecimiento de las últimas 24 horas" });
       const row = table.getByRole("row").filter({ hasText: `${PERSON} (número de empleado ${PERSON_NUMBER})` });
       await expect(row).toHaveCount(1);
@@ -209,12 +211,13 @@ test.describe.serial("Enlace de restablecimiento de RH (D68, PR 6e-2)", () => {
       await expect
         .poll(
           async () => {
-            await Promise.all([page.waitForEvent("load", { timeout: 15_000 }), section(page).getByRole("button", { name: "Actualizar" }).click()]);
+            await Promise.all([page.waitForEvent("load", { timeout: 15_000 }), section(page).getByRole("button", { name: "Actualizar envíos", exact: true }).click()]);
             return (await row.textContent()) ?? "";
           },
           { timeout: 60_000, intervals: [2_000], message: "the worker sends the link" },
         )
         .toContain("Enviado");
+      await expect(toast(page, "Actualizamos los envíos recientes.")).toBeVisible();
       await expect(row).toContainText(/El enlace vence el /);
       await axeBothThemes(page, "envíos recientes con el enlace enviado");
       expect(await links()).toEqual([{ id: expect.any(String), status: "sent", failure: null, token: true }]);
@@ -234,7 +237,7 @@ test.describe.serial("Enlace de restablecimiento de RH (D68, PR 6e-2)", () => {
       const html = await page.content();
       expect(html.includes(token), "HR's page holds no link").toBe(false);
       expect(html.includes(person().email), "HR's page holds no address").toBe(false);
-      expect(await rowsHolding(token), "no row of the request, the audit log or the queue holds the token").toBe(0);
+      expect(await rowsHolding(token), "no row of the request, the audit log, the queue, the outbox or the security state holds the token").toBe(0);
 
       // Who asked, with no token; the person's session closed and the old password refused.
       const entries = await auditsSince(askedAt);

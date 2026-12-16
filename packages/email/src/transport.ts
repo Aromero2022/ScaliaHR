@@ -20,6 +20,18 @@ export interface EmailTransport {
   close(): Promise<void>;
 }
 
+/**
+ * Whether a failed send was refused by the mail server: it answered with an
+ * error code (nodemailer's responseCode), so that attempt's message certainly
+ * did not leave. Anything else (no answer, a connection cut, a timeout) leaves
+ * it uncertain: the message may have been delivered. D68 (PR 6e-2) closes HR's
+ * link as 'unknown', which cuts, unless every attempt was refused. Resend's
+ * adapter (Phase 23) keeps this meaning.
+ */
+export function refusedByServer(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "responseCode" in error && typeof error.responseCode === "number";
+}
+
 export interface SmtpOptions {
   host: string;
   port: number;

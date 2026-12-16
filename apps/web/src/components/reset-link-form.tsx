@@ -14,15 +14,19 @@ import { fullReload } from "@/lib/navigation/full-reload";
 // D68 (Phase 11 PR 6e-2, decisions 14 and 15): «Enlace de restablecimiento»
 // in «Cuentas de usuario». HR picks a person with the people search, reads
 // what the link does in a confirmation, and the action answers that it was
-// asked for: the page loads in full with that notice (fullReload, D70). The
+// asked for: the page loads in full with that notice (fullReload, D70). When
+// an Owner could not be told, the dialog says so and stays until «Listo», as
+// 6e-1's does: HR has to act on it, and a toast goes away by itself. The
 // worker sends the link; HR never sees it. «Envíos recientes» lists the
 // requests of the last 24 hours with their status in words (never by color
 // alone, WCAG 1.4.1), why one failed, and when a sent link expires;
-// «Actualizar» loads the page again to read it. A refused request closes the
+// «Actualizar envíos» loads the page again to read it, and says so once it has
+// (the load puts the focus at the top otherwise). A refused request closes the
 // dialog; the refusal is said under the button, which names it
 // (aria-describedby), and the dialog gives the focus back to what opened it.
-// «Enviar enlace» and «Actualizar» are secondary: the page's primary action
-// is the temporary password's (one primary per view, 9c).
+// No answer at all says that the request may have been made, never that it
+// failed. «Enviar enlace» and «Actualizar envíos» are secondary: the page's
+// primary action is the temporary password's (one primary per view, 9c).
 const t = messages.resetLink;
 
 export type ResetLinkStatus = "queued" | "sent" | "failed";
@@ -61,6 +65,8 @@ export function ResetLinkForm({ canEdit, recent }: ResetLinkFormProps) {
   const [chosen, setChosen] = useState<Chosen | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A request made while an Owner could not be told: the dialog says it until «Listo».
+  const [unnotified, setUnnotified] = useState<string | null>(null);
 
   function open(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -81,15 +87,28 @@ export function ResetLinkForm({ canEdit, recent }: ResetLinkFormProps) {
     // No answer (the network, the server): the request may have been made; «Envíos recientes» says so after a reload.
     const result = await requestResetLinkAction({ personId: chosen.id }).catch(() => ({
       success: false as const,
-      error: t.errors.error,
+      error: t.errors.unknown,
     }));
     if (result.success) {
-      fullReload(result.data.ownersNotified ? t.requested(result.data.personName) : t.ownersNotNotified(result.data.personName));
+      if (result.data.ownersNotified) {
+        fullReload(t.requested(result.data.personName));
+        return;
+      }
+      setSaving(false);
+      setUnnotified(result.data.personName);
       return;
     }
     setSaving(false);
     setChosen(null);
     setError(result.error);
+  }
+
+  function close() {
+    if (unnotified !== null) {
+      fullReload(t.requested(unnotified));
+      return;
+    }
+    setChosen(null);
   }
 
   const columns: Column<ResetLinkView>[] = [
@@ -156,7 +175,7 @@ export function ResetLinkForm({ canEdit, recent }: ResetLinkFormProps) {
             </h3>
             <p className="text-sm text-fg-muted">{t.recentIntro}</p>
           </div>
-          <Button variant="secondary" className="min-h-11" onClick={() => fullReload()}>
+          <Button variant="secondary" className="min-h-11" onClick={() => fullReload(t.refreshed)}>
             {t.refresh}
           </Button>
         </div>
@@ -167,23 +186,34 @@ export function ResetLinkForm({ canEdit, recent }: ResetLinkFormProps) {
         )}
       </div>
 
-      <Dialog open={chosen !== null} onClose={() => setChosen(null)} title={t.dialogTitle(chosen?.name ?? "")} busy={saving}>
-        <div className="space-y-5">
-          <p className="text-sm text-fg">{t.effectsLead}</p>
-          <ul className="list-disc space-y-1 pl-5 text-sm text-fg">
-            {t.effects.map((effect) => (
-              <li key={effect}>{effect}</li>
-            ))}
-          </ul>
-          <div className="flex flex-wrap gap-3 pt-1">
-            <Button className="flex-1" onClick={() => void confirm()} loading={saving}>
-              {t.confirm}
-            </Button>
-            <Button variant="secondary" className="flex-1" onClick={() => setChosen(null)} disabled={saving}>
-              {t.cancel}
+      <Dialog open={chosen !== null} onClose={close} title={t.dialogTitle(chosen?.name ?? "")} busy={saving}>
+        {unnotified !== null ? (
+          <div className="space-y-5">
+            <p role="status" className="text-sm text-warning-fg">
+              {t.ownersNotNotified(unnotified)}
+            </p>
+            <Button className="w-full" onClick={close}>
+              {t.done}
             </Button>
           </div>
-        </div>
+        ) : (
+          <div className="space-y-5">
+            <p className="text-sm text-fg">{t.effectsLead}</p>
+            <ul className="list-disc space-y-1 pl-5 text-sm text-fg">
+              {t.effects.map((effect) => (
+                <li key={effect}>{effect}</li>
+              ))}
+            </ul>
+            <div className="flex flex-wrap gap-3 pt-1">
+              <Button className="flex-1" onClick={() => void confirm()} loading={saving}>
+                {t.confirm}
+              </Button>
+              <Button variant="secondary" className="flex-1" onClick={() => setChosen(null)} disabled={saving}>
+                {t.cancel}
+              </Button>
+            </div>
+          </div>
+        )}
       </Dialog>
     </section>
   );

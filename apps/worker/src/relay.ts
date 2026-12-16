@@ -2,6 +2,7 @@ import type { PgBoss } from "pg-boss";
 import { z } from "zod";
 import { errorFields, log } from "./log.js";
 import { QUEUES } from "./queues.js";
+import type { ResetLinkJob } from "./reset-link.js";
 
 /**
  * D59: the outbox relay. pg-boss scheduling stays off (D17), so a timer in
@@ -29,7 +30,7 @@ export interface Relay {
 
 // D64 (PR 3c): job_id is the row's id until a frozen row is released; then a new one (notification_outbox_freeze).
 const ClaimedRows = z.array(z.object({ id: z.guid(), expired: z.boolean(), job_id: z.guid() }));
-const ClaimedLinks = z.array(z.object({ id: z.guid(), tenant_id: z.guid(), user_id: z.guid() }));
+const ClaimedLinks = z.array(z.object({ id: z.guid(), tenant_id: z.guid(), user_id: z.guid() }).strict());
 
 export function startOutboxRelay(boss: PgBoss, { intervalMs = 5_000, batchSize = 50 }: RelayOptions = {}): Relay {
   let running: Promise<number> | null = null;
@@ -71,7 +72,8 @@ export function startOutboxRelay(boss: PgBoss, { intervalMs = 5_000, batchSize =
       // A request left unsent here keeps its lease and is claimed again after it.
       if (stopped) break;
       try {
-        const jobId = await boss.send(QUEUES.resetLink, { linkId: id, tenantId, userId }, { id });
+        const job = { linkId: id, tenantId, userId } satisfies ResetLinkJob;
+        const jobId = await boss.send(QUEUES.resetLink, job, { id });
         if (jobId === null) existing += 1;
         else sent += 1;
       } catch (error) {

@@ -1190,9 +1190,11 @@ export const messages = {
     requested: (name: string) => `Pedimos el enlace para ${name}. Revisa su estado en «Envíos recientes».`,
     ownersNotNotified: (name: string) =>
       `Pedimos el enlace para ${name}, pero no se pudo avisar a los Owners. Avísales tú de este enlace.`,
+    done: "Listo",
     recentHeading: "Envíos recientes",
     recentIntro: "Los enlaces que se pidieron en las últimas 24 horas. Solo ves el estado del envío, nunca el enlace.",
-    refresh: "Actualizar",
+    refresh: "Actualizar envíos",
+    refreshed: "Actualizamos los envíos recientes.",
     recentCaption: "Enlaces de restablecimiento de las últimas 24 horas",
     recentEmpty: "No se ha pedido ningún enlace en las últimas 24 horas.",
     columns: { person: "Persona", requestedAt: "Pedido", requestedBy: "Pedido por", status: "Estado" },
@@ -1201,7 +1203,7 @@ export const messages = {
     expires: (when: string) => `El enlace vence el ${when}.`,
     // Why a request failed, as HR reads it: never Auth's text or the mail server's.
     failures: {
-      expired: "Nadie lo envió a tiempo. Pide otro enlace.",
+      expired: "El enlace no se pudo enviar a tiempo. Pide otro.",
       not_eligible: "La cuenta ya no puede recibir un enlace (persona inactiva, sin correo propio o con inicio de sesión único).",
       auth_refused: "El servicio de autenticación rechazó el envío. Pide otro enlace más tarde.",
       auth_unavailable: "El servicio de autenticación no respondió. Pide otro enlace más tarde.",
@@ -1216,6 +1218,7 @@ export const messages = {
       noSession: "Tu sesión no es válida. Vuelve a iniciar sesión.",
       invalidInput: "Elige a una persona de la búsqueda.",
       error: "No se pudo pedir el enlace de restablecimiento.",
+      unknown: "No sabemos si se pidió el enlace. Actualiza «Envíos recientes» antes de pedir otro.",
       loadError: "No se pudieron cargar los envíos recientes.",
       codes: {
         "reset.self": "No puedes enviarte un enlace a tu propia cuenta. Cambia tu contraseña desde Mi perfil.",

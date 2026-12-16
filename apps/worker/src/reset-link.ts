@@ -19,12 +19,22 @@
 //    and HR's text, sent to the account's address at once (tried three times
 //    in memory).
 // 5. reset_link_finish: 'sent' (the database then cuts the old password and
-//    sessions), or 'failed' with a code of a closed list. After step 3 a
-//    failure never goes back to pg-boss: the row says what happened, and a
+//    sessions); 'unknown' when an attempt to send got no answer from the mail
+//    server (the email may have left, so it cuts too); or 'failed' with a code
+//    of a closed list. Once the token is read, the worker records the outcome
+//    itself: only a lost answer of reset_link_token sends the job back to
+//    pg-boss, whose next attempt finds the row 'sending' and drops it. A
 //    'sending' row that is never finished closes as 'unknown', which cuts.
 // The link and the address never reach a job, an output or a log line; an
 // error leaves with a fixed message.
-import { RESET_LINK_MINUTES, recoveryLink, renderEmail, type EmailTransport, type PasswordResetEmail } from "@scaliahr/email";
+import {
+  RESET_LINK_MINUTES,
+  recoveryLink,
+  refusedByServer,
+  renderEmail,
+  type EmailTransport,
+  type PasswordResetEmail,
+} from "@scaliahr/email";
 import { z } from "zod";
 import type { BrandingLookup } from "./email.js";
 import { log } from "./log.js";
@@ -40,8 +50,12 @@ export const ResetLinkJobSchema = z
   .strict();
 export type ResetLinkJob = z.infer<typeof ResetLinkJobSchema>;
 
-/** The codes reset_link_finish takes for a failure (account_reset_links_failure_code, less the database's own). */
-export type ResetLinkFailure = "auth_refused" | "auth_unavailable" | "no_token" | "no_tenant" | "send_failed";
+/**
+ * The codes reset_link_finish takes for a failure: account_reset_links_failure_code less the database's own
+ * ('expired', 'not_eligible'). The worker's integration test holds it to that CHECK.
+ */
+export const RESET_LINK_FAILURES = ["auth_refused", "auth_unavailable", "no_token", "no_tenant", "send_failed"] as const;
+export type ResetLinkFailure = (typeof RESET_LINK_FAILURES)[number];
 
 /** The waits between the attempts to send one rendered email, and to record its outcome (three attempts each). */
 const RETRY_DELAYS_MS = [500, 2_000] as const;
@@ -63,7 +77,8 @@ export interface ResetLinkAttempt {
   retryLimit: number;
 }
 
-export type ResetLinkOutcome = "sent" | "failed" | "dropped";
+/** 'unknown': the email may have left but its outcome is not recorded as sent (the row closes as 'unknown'). */
+export type ResetLinkOutcome = "sent" | "unknown" | "failed" | "dropped";
 
 /** Thrown with a fixed message, so pg-boss's output and the log never hold a link or an address. */
 export class ResetLinkError extends Error {
@@ -75,14 +90,14 @@ export class ResetLinkError extends Error {
 
 const Prepared = z
   .array(
-    z.union([
-      z.object({ ready: z.literal(true), email: z.email(), tenant_slug: z.string().min(1), request_id: z.string().min(1) }),
-      z.object({ ready: z.literal(false), email: z.null(), tenant_slug: z.null(), request_id: z.string().min(1) }),
+    z.discriminatedUnion("ready", [
+      z.object({ ready: z.literal(true), email: z.email(), tenant_slug: z.string().min(1), request_id: z.string().min(1) }).strict(),
+      z.object({ ready: z.literal(false), email: z.null(), tenant_slug: z.null(), request_id: z.string().min(1) }).strict(),
     ]),
   )
   .max(1);
-const Token = z.array(z.object({ token: z.string().regex(/^[0-9a-f]{56}$/).nullable() })).max(1);
-const Finished = z.array(z.object({ finished: z.boolean() })).length(1);
+const Token = z.array(z.object({ token: z.string().regex(/^[0-9a-f]{56}$/).nullable() }).strict()).max(1);
+const Finished = z.array(z.object({ finished: z.boolean() }).strict()).length(1);
 
 async function stage<T>(name: ResetLinkError["stage"], run: () => Promise<T>): Promise<T> {
   try {
@@ -106,8 +121,11 @@ function fields(ctx: Context): Record<string, unknown> {
   return { tenantId: ctx.job.tenantId, linkId: ctx.job.linkId, requestId: ctx.requestId, retry: ctx.attempt.retryCount };
 }
 
-/** Records the outcome, retried in memory: reset_link_finish answers true again for a repeat of 'sent'. */
-async function finish(ctx: Context, outcome: "sent" | "failed", code: ResetLinkFailure | null): Promise<boolean> {
+/**
+ * Records the outcome, retried in memory: reset_link_finish answers true again for a repeat of 'sent' or 'unknown'.
+ * False when the database never took it.
+ */
+async function finish(ctx: Context, outcome: "sent" | "unknown" | "failed", code: ResetLinkFailure | null): Promise<boolean> {
   for (let attempt = 0; ; attempt += 1) {
     try {
       const { rows } = await ctx.deps.sql("SELECT public.reset_link_finish($1, $2, $3) AS finished", [ctx.job.linkId, outcome, code]);
@@ -190,7 +208,8 @@ async function deliver(ctx: Context): Promise<ResetLinkOutcome> {
       redirect: "error",
       signal: AbortSignal.timeout(10_000),
     });
-    await response.body?.cancel();
+    // Only the status is read; a body that will not cancel changes nothing.
+    await response.body?.cancel().catch(() => undefined);
     return response.status;
   });
   // A 429 does not refuse this account: Auth asks to wait, so the job fails and pg-boss tries it again.
@@ -203,7 +222,7 @@ async function deliver(ctx: Context): Promise<ResetLinkOutcome> {
   });
   if (!token) return failed(ctx, "no_token");
 
-  // From here the request is 'sending': it never goes back to pg-boss.
+  // From here the request is 'sending': the worker records its outcome itself and never throws.
   let rendered: Awaited<ReturnType<typeof renderEmail>>;
   try {
     const tenant = await deps.branding(job.tenantId);
@@ -223,20 +242,32 @@ async function deliver(ctx: Context): Promise<ResetLinkOutcome> {
     return failed(ctx, "send_failed");
   }
 
+  // 'failed' only when the mail server refused every attempt: then the email certainly never left.
+  let unanswered = false;
   for (let attempt = 0; ; attempt += 1) {
     try {
       await deps.transport.send({ from: deps.from, to: prepared.email, ...rendered });
       break;
-    } catch {
-      // The rejection may quote the recipient or the message: only the attempt is logged.
-      log("warn", "reset_link.send_failed", { ...fields(ctx), attempt: attempt + 1 });
+    } catch (error) {
+      const refused = refusedByServer(error);
+      unanswered ||= !refused;
+      // The rejection may quote the recipient or the message: only the attempt and whether the server answered.
+      log("warn", "reset_link.send_failed", { ...fields(ctx), attempt: attempt + 1, refused });
       const wait = RETRY_DELAYS_MS[attempt];
-      if (wait === undefined) return failed(ctx, "send_failed");
+      if (wait === undefined) return unanswered ? unconfirmed(ctx) : failed(ctx, "send_failed");
       await ctx.sleep(wait);
     }
   }
 
-  await finish(ctx, "sent", null);
+  // The email left. If the database never takes 'sent', the row closes as 'unknown' when it outlives the link.
+  if (!(await finish(ctx, "sent", null))) return "unknown";
   log("info", "reset_link.sent", fields(ctx));
   return "sent";
+}
+
+/** A send that never got an answer: the email may have left, so the request closes as 'unknown' (it cuts). */
+async function unconfirmed(ctx: Context): Promise<ResetLinkOutcome> {
+  await finish(ctx, "unknown", null);
+  log("warn", "reset_link.unknown", fields(ctx));
+  return "unknown";
 }

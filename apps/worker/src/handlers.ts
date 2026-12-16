@@ -47,7 +47,8 @@ export async function registerHandlers(boss: PgBoss, config: WorkerConfig, push:
     for (const job of jobs) {
       const parsed = ResetLinkJobSchema.safeParse(job.data);
       if (!parsed.success) {
-        // Only the relay writes this queue: a malformed job is a bug, kept in the dead letter queue.
+        // Only the relay writes this queue: a malformed job is a bug. It fails on every attempt and then stays in the
+        // dead letter queue; its request closes as failed when it outlives the link.
         log("error", "job.failed", { queue: QUEUES.resetLink, jobId: job.id, reason: "invalid_job" });
         throw new Error("invalid account.reset_link job");
       }

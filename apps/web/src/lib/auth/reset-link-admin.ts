@@ -12,8 +12,9 @@
 // 2. After the commit, a notice to each Owner, enqueued by the web and sent
 //    by the worker, with no link (notifyOwnersOfReset, PR 6e-1).
 // HR never sees the link or the address: the answer is that it was asked for,
-// and reset_links_recent() gives each request's status later (queued, sent,
-// failed), with nothing of its content.
+// and reset_links_recent() gives each request's status later (five states in
+// the database, three for HR: queued, sent, failed), with nothing of its
+// content.
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -75,6 +76,10 @@ export async function requestResetLink(scope: ResetLinkScope, personId: string):
     });
   } catch (error) {
     if (sqlState(error) === "42501") return { success: false, error: await safeError("reset_link.request.42501", error, t.errors.noPermission) };
+    // Two requests at once for the same person: the second meets the first's open row (one open per person).
+    if (sqlState(error) === "23505" && errorText(error).includes("account_reset_links_one_open")) {
+      return { success: false, error: await safeError("reset_link.request.23505", error, t.errors.codes["reset.link_in_progress"]) };
+    }
     const code = resetLinkCode(error);
     if (code) return { success: false, error: await safeError(`reset_link.request.${code}`, error, t.errors.codes[code]) };
     return { success: false, error: await safeError("reset_link.request", error, t.errors.error) };
@@ -89,6 +94,10 @@ export async function requestResetLink(scope: ResetLinkScope, personId: string):
   return { success: true, data: { personName: row.person_name, ownersNotified } };
 }
 
+/** account_reset_links_status and account_reset_links_failure_code; the integration test holds them to those CHECKs. */
+export const RESET_LINK_STATES = ["queued", "sending", "sent", "failed", "unknown"] as const;
+export const RESET_LINK_FAILURES = ["expired", "not_eligible", "auth_refused", "auth_unavailable", "no_token", "no_tenant", "send_failed"] as const;
+
 const RecentRow = z
   .object({
     link_id: z.guid(),
@@ -97,8 +106,8 @@ const RecentRow = z
     employee_id: z.string().nullable(),
     requested_at: z.date(),
     requested_by_name: z.string(),
-    status: z.enum(["queued", "sending", "sent", "failed", "unknown"]),
-    failure_code: z.enum(["expired", "not_eligible", "auth_refused", "auth_unavailable", "no_token", "no_tenant", "send_failed"]).nullable(),
+    status: z.enum(RESET_LINK_STATES),
+    failure_code: z.enum(RESET_LINK_FAILURES).nullable(),
     finished_at: z.date().nullable(),
     expires_at: z.date().nullable(),
   })

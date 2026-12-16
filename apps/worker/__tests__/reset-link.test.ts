@@ -7,7 +7,7 @@ import { ResetLinkError, ResetLinkJobSchema, deliverResetLink, type ResetLinkDep
 // D68 (PR 6e-2): the worker's side of HR's one-time link, with every dependency
 // faked. The real Auth, hook and functions are covered by the integration
 // suites (apps/worker/__tests__/integration/reset-link.test.ts and the web's
-// reset-link-contract.test.ts).
+// integration/reset-link-actions.test.ts).
 
 const TOKEN = randomBytes(28).toString("hex");
 const ADDRESS = "bruno.salcedo@acme.test";
@@ -35,6 +35,8 @@ function fakes(options: {
   token?: unknown[];
   branding?: Awaited<ReturnType<ResetLinkDeps["branding"]>>;
   sendFailures?: number;
+  /** How each failed send ends: the server refused it (a reply code), or no answer came. Default: refused. */
+  sendErrors?: ("refused" | "none")[];
   prepareError?: Error;
   finishFailures?: number;
   finished?: boolean;
@@ -73,13 +75,16 @@ function fakes(options: {
     expect(JSON.parse(String(init?.body))).toEqual({ email: ADDRESS });
     return new Response("{}", { status: options.status ?? 200 });
   });
-  let failures = options.sendFailures ?? 0;
+  const errors = [...(options.sendErrors ?? Array<"refused">(options.sendFailures ?? 0).fill("refused"))];
   const transport: EmailTransport = {
     send: vi.fn(async (email: OutgoingEmail) => {
       calls.push("send");
-      if (failures > 0) {
-        failures -= 1;
-        throw new Error(`550 mailbox ${email.to} refused the message ${email.text}`);
+      const error = errors.shift();
+      if (error === "refused") {
+        throw Object.assign(new Error(`550 mailbox ${email.to} refused the message ${email.text}`), { responseCode: 550 });
+      }
+      if (error === "none") {
+        throw Object.assign(new Error(`connection to ${email.to} closed while sending ${email.text}`), { code: "ESOCKET" });
       }
       sent.push(email);
       return { messageId: "m1" };
@@ -251,6 +256,21 @@ describe("deliverResetLink (D68, PR 6e-2)", () => {
     expectNoSecret();
   });
 
+  it("a send that never got an answer closes the request as unknown (it cuts), even when a later try is refused", async () => {
+    for (const sendErrors of [["none", "none", "none"], ["none", "refused", "refused"], ["refused", "refused", "none"]] as const) {
+      lines = [];
+      const f = fakes({ sendErrors: [...sendErrors] });
+      await expect(deliverResetLink(job, f.deps, FIRST)).resolves.toBe("unknown");
+      expect(f.calls.filter((call) => call === "send")).toHaveLength(3);
+      expect(f.finishes).toEqual([[job.linkId, "unknown", null]]);
+      expect(events()).toEqual(expect.arrayContaining([expect.objectContaining({ event: "reset_link.unknown", level: "warn" })]));
+      expect(events().filter((line) => line.event === "reset_link.send_failed").map((line) => line.refused)).toEqual(
+        sendErrors.map((error) => error === "refused"),
+      );
+      expectNoSecret();
+    }
+  });
+
   it("a send that passes on its second try records the request as sent", async () => {
     const f = fakes({ sendFailures: 1 });
     await expect(deliverResetLink(job, f.deps, FIRST)).resolves.toBe("sent");
@@ -264,12 +284,14 @@ describe("deliverResetLink (D68, PR 6e-2)", () => {
 
     lines = [];
     const never = fakes({ finishFailures: 3 });
-    // Not thrown: a retry of the job could not send the link again. The database closes the request as unknown.
-    await expect(deliverResetLink(job, never.deps, FIRST)).resolves.toBe("sent");
+    // Not thrown: a retry of the job could not send the link again. The database closes the request as unknown, and
+    // the job says so rather than «sent».
+    await expect(deliverResetLink(job, never.deps, FIRST)).resolves.toBe("unknown");
     expect(never.sent).toHaveLength(1);
     expect(events()).toEqual(
       expect.arrayContaining([expect.objectContaining({ event: "reset_link.finish_failed", level: "error", outcome: "sent" })]),
     );
+    expect(events().some((line) => line.event === "reset_link.sent")).toBe(false);
     expectNoSecret();
   });
 

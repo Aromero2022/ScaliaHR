@@ -9,6 +9,7 @@ import {
   assertAppUrl,
   contrastRatio,
   recoveryLink,
+  refusedByServer,
   renderEmail,
   resolveBranding,
   type EmailJob,
@@ -400,5 +401,17 @@ describe("password reset (D68, PR 6d-2)", () => {
   it("the error of a refused token hash never repeats it", () => {
     const hash = `${"b".repeat(55)}Z`;
     expect(() => recoveryLink("http://localhost:3000", "acme-corp", hash)).toThrow(expect.objectContaining({ message: expect.not.stringContaining(hash) }));
+  });
+});
+
+describe("a failed send (D68, PR 6e-2)", () => {
+  it("is refused by the server only when it answered with a reply code; anything else is uncertain", () => {
+    expect(refusedByServer(Object.assign(new Error("550 no such mailbox"), { responseCode: 550 }))).toBe(true);
+    expect(refusedByServer(Object.assign(new Error("451 try again later"), { responseCode: 451 }))).toBe(true);
+    expect(refusedByServer(Object.assign(new Error("socket closed"), { code: "ESOCKET" }))).toBe(false);
+    expect(refusedByServer(Object.assign(new Error("timeout"), { code: "ETIMEDOUT", responseCode: "550" }))).toBe(false);
+    expect(refusedByServer(new Error("550 in the text only"))).toBe(false);
+    expect(refusedByServer("550")).toBe(false);
+    expect(refusedByServer(null)).toBe(false);
   });
 });
