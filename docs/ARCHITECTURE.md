@@ -18792,6 +18792,52 @@ password alone.
 - The dialog that says an Owner or the person could not be told stays
   until «Listo» (no X, no Esc), as 6e-1's does.
 
+### Implementation (Phase 11, PR del token del e2e, 2026-12-16)
+
+The user's decision of 2026-12-16 (decision 4 of 6e-3): the spent token of
+6d-2's e2e must not stay in the HTML report. Its own PR, after 6e-3 (#152),
+without renumbering.
+
+- The leak: `password-reset.spec.ts` (6d-2) waited for the token to leave
+  the address bar with an `expect.poll()` on the page's URL. Its first try
+  could still read the fragment, and Playwright keeps a failed try's
+  received value in the report. The last full local run of 6e-3 (`669e210`)
+  had it three times, once for each time the spec opens the link: the red
+  `Received: "#<56 hex>"` lines in the JSON that the HTML report embeds.
+  The token was spent and expired (one use, 15 minutes) on the local stack,
+  but CI uploads the report as an artifact (D44). The artifact scan did not
+  see it: it looks for each registered secret exactly, and the spec
+  registered the whole link, not its fragment.
+- The spec waits as `admin-reset-link.spec.ts` (6e-2) does, with
+  `page.waitForFunction()`, which records no value, and it registers the
+  token alone as well as the link, so the scan fails if either reaches an
+  artifact. Nothing else in the spec changes.
+- The scan (`scripts/e2e-accounts.mjs scan`, run by `scripts/e2e.sh` after
+  the suite, locally and in the Docker job) also fails on any value shaped
+  like a recovery token: Auth's `token_hash`, 56 lowercase hex
+  (`RECOVERY_TOKEN_HASH` in `packages/email`), on its own, after `#`, or
+  right after any escape that ends in a hex digit: a URL one (`%XX`, or
+  `%25XX` encoded twice, such as `%23` and `%2523`) or a JSON one
+  (`\uXXXX`, such as `\u0023`); and not inside a longer run of lowercase
+  hex (a SHA-256) or a shorter one. It looks in every artifact file and in
+  each entry of the zip the HTML report embeds; the error names the file, never the
+  value. Its line now ends «no match, no recovery-token shape». A token a
+  test did not register, 6e-2's included (same shape), fails the run.
+- Proof: unit tests in `e2e-accounts.test.ts` with tokens made at run time
+  (on their own, after `#`, `%23`, `%2523` and `\u0023`, in the embedded
+  zip; not a SHA-256, a SHA-1, 55 or 57 hex), which fail with the shape's
+  bounds, its `%23` case or its escape cases taken out. A test runs the
+  scan's command line on a leaked token: it exits 1, names the file and
+  does not print the token, and it exits 0 on clean artifacts; it fails if
+  the exit code ignores the shape. On the artifacts of the `669e210` run
+  the new check names one file, the report's embedded JSON; on the run with the change,
+  none. The full run's 647 files held no other value of that shape. The
+  queue names pg-boss makes from a SHA-224 (D17) would match after their
+  `j`; none reaches an artifact, and if one ever did the scan would fail
+  closed.
+- Unchanged: `.gitleaks.toml`, `ci.yml`, `scripts/check-secrets.sh`, what
+  gitleaks scans, and every other spec.
+
 ## D69 — Every Post-MFA Destination (`next`) Is a Canonical Path of the Same Origin, Checked in One Function
 
 **Status:** accepted (2026-12-14). A Phase 11 security PR of its own,

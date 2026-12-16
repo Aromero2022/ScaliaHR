@@ -8,7 +8,8 @@
 // The password (new and random on every run), the TOTP secret, the signed
 // unsubscribe link (D59, PR 4) and the browser sessions live only in E2E_PRIVATE_DIR: mode 700, outside the repository and
 // outside the artifacts. Nothing here prints them. `scan` fails if any of them
-// shows up in the artifacts, including inside the HTML report's embedded zip.
+// shows up in the artifacts, including inside the HTML report's embedded zip,
+// and if a value shaped like a recovery token does, registered or not (D68).
 import { randomBytes, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -1277,6 +1278,18 @@ export function unzipEntries(buf) {
 
 const EMBEDDED_ZIP = /data:application\/zip;base64,([A-Za-z0-9+/=]+)/g;
 
+/**
+ * D68 (Phase 11, PR del token del e2e): the shape of a recovery token, Auth's
+ * token_hash (56 lowercase hex, packages/email RECOVERY_TOKEN_HASH), on its own,
+ * after "#", or right after any escape that ends in a hex digit: a URL one
+ * ("%XX", or "%25XX" encoded twice, such as "%23" and "%2523") or a JSON one
+ * ("\uXXXX", such as "\u0023"). The tests register each token they see; this
+ * catches one that reaches the artifacts some other way, such as a failed try
+ * of an assertion that read the address bar. A longer run of lowercase hex (a
+ * SHA-256) or a shorter one is not this shape.
+ */
+const RECOVERY_TOKEN_SHAPE = /(?:(?<=%(?:25)?[0-9A-Fa-f]{2})|(?<=\\u[0-9A-Fa-f]{4})|(?<![0-9a-f]))[0-9a-f]{56}(?![0-9a-f])/;
+
 function walk(dir, visit) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
@@ -1288,15 +1301,18 @@ function walk(dir, visit) {
 /**
  * Looks for each secret, as is and URL-encoded, in every file under
  * artifactsDir and in the zips embedded in its HTML files, which it extracts
- * to extractDir so gitleaks can read them too. Returns the files with a hit.
+ * to extractDir so gitleaks can read them too. Returns in hits the files with
+ * a secret and in tokens the files with a value shaped like a recovery token.
  */
 export function scanArtifacts(artifactsDir, extractDir, secrets) {
   const needles = [...new Set(secrets.flatMap((s) => [s, encodeURIComponent(s)]))].map((s) => Buffer.from(s));
   const hits = [];
+  const tokens = [];
   let files = 0;
   const check = (label, data) => {
     files++;
     if (needles.some((needle) => data.includes(needle))) hits.push(label);
+    if (RECOVERY_TOKEN_SHAPE.test(data.toString("latin1"))) tokens.push(label);
   };
   walk(artifactsDir, (file) => {
     const data = readFileSync(file);
@@ -1315,7 +1331,7 @@ export function scanArtifacts(artifactsDir, extractDir, secrets) {
       }
     }
   });
-  return { files, hits };
+  return { files, hits, tokens };
 }
 
 async function main() {
@@ -1344,10 +1360,11 @@ async function main() {
       return;
     }
     mkdirSync(extractDir, { recursive: true });
-    const { files, hits } = scanArtifacts(artifactsDir, extractDir, secrets);
+    const { files, hits, tokens } = scanArtifacts(artifactsDir, extractDir, secrets);
     for (const hit of hits) console.error(`::error::an e2e secret appears in the artifacts: ${hit}`);
-    if (hits.length > 0) process.exit(1);
-    console.log(`e2e scan: ${secrets.length} secrets, ${files} files (embedded report files included), no match`);
+    for (const token of tokens) console.error(`::error::a value shaped like a recovery token (56 hex) appears in the artifacts: ${token}`);
+    if (hits.length > 0 || tokens.length > 0) process.exit(1);
+    console.log(`e2e scan: ${secrets.length} secrets, ${files} files (embedded report files included), no match, no recovery-token shape`);
     return;
   }
   throw new Error("usage: e2e-accounts.mjs setup|scan|cleanup …");
