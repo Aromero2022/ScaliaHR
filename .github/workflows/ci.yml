@@ -269,7 +269,8 @@ jobs:
     # there is no registry login and no push step (publishing is Phase 23).
     # D56: the job took 11–19 min before main's stack and its two k6 passes
     # (about +9 min); a job that hangs fails here instead of running for 6 h.
-    timeout-minutes: 45
+    # D71: raised from 45 to 60 when main's job hit 45 min twice, no step failing.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with:
