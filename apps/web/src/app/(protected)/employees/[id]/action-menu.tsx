@@ -21,6 +21,7 @@ const NO_OPTIONS: ActionOptions = {
   currentPersonal: null,
   access: NO_FORM_ACCESS,
   configs: BASE_EC_FORM_CONFIGS,
+  periods: { job: null, compensation: null, personal: null },
 };
 
 const actions = [
@@ -101,9 +102,10 @@ export default function ActionMenu({ employeeId, today }: { employeeId: string; 
       setModalAction(action);
       return;
     }
-    // D45: read on the server (zod, rate limit, can(), safeError); retried on the next open if it failed.
+    // D45: read on the server (zod, rate limit, can(), safeError); retried on the next open if it failed. PR B
+    // of PR 127: the values in force today, the dialog's first date (it reads another date's itself).
     startLoading(async () => {
-      const result = await loadActionOptions({ employeeId });
+      const result = await loadActionOptions({ employeeId, on: today });
       if (result.success) {
         setOptions(result.data);
         setLoadError(null);
@@ -191,6 +193,7 @@ export default function ActionMenu({ employeeId, today }: { employeeId: string; 
         currentCodes={(options ?? NO_OPTIONS).current}
         configs={(options ?? NO_OPTIONS).configs}
         access={(options ?? NO_OPTIONS).access}
+        periods={(options ?? NO_OPTIONS).periods}
       />
     </>
   );

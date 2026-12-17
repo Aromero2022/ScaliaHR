@@ -20101,6 +20101,124 @@ reloading when its date changes (decisions 1, 5 and 7): PR B. The employee
 file and its history show what the policies let the reader see, hidden fields
 included (decision 3): PR 11.
 
+**PR B (2026-12-17): a change in the middle of the history, and `edit`
+implies `view`.** Proposed for the user's review in PR B's pull request
+(branch `fase11-arrastre-historial`). It builds decisions 1, 5 and 7 above and
+one more the user took on 2026-12-17.
+
+*The user's decisions for PR B (2026-12-17).*
+
+9. `edit` implies `view`, as in SuccessFactors: whoever may edit a field also
+   sees it, with its value in force. Nobody edits blind any more. This
+   replaces, for the fields, PR A's default «`edit` alone is not `view`»
+   (`ec_field_states()` above and the defaults). Who neither sees nor edits a
+   field still finds it hidden and carried; who only sees it reads it.
+10. «Aplica hasta» names the last day the change applies, the day before the
+    next record starts: «Aplica hasta el 28 feb 2027; el 1 mar 2027 empieza
+    el registro siguiente, que conserva sus valores.», with no warning per
+    field.
+11. Only written records count as the next record; a change that waits for
+    approval (D66) does not.
+12. A change that waits, in the middle of the history, with another record
+    written before its date meanwhile, is a conflict, as in D66: the
+    fingerprint of the person's records changed, so it is not applied.
+13. `EC_RECORD_WRITTEN` adds `endDate`: the next record's start, or null.
+14. The dialog's reload keeps what the person already typed (ROADMAP, «sin
+    perder lo que la persona ya escribió»).
+
+*Decision (PR B).*
+
+- **Field states.** `ec_field_states()` answers *visible* as viewed or
+  editable. The row policies (RLS) are not changed: they still read a
+  person's rows by `view` on the key, so the Data API, the employee file and
+  its access check (`view` on `ec.manage_employees`) stay as D63 left them for
+  a role that holds `edit` alone; the dialog's values come from
+  `ec_fields_in_force()`, not from RLS (observation, PR 11).
+- **The single writer.** `ec_write_effective_record()` reads the record in
+  force on the change's date and the start of the person's next record after
+  it. With no record in force and a later one, the date is before the first
+  record: refused, 22023 `later_record`, «La fecha efectiva es anterior al
+  primer registro de la persona…». Otherwise it carries what is in force on
+  its date, closes that record (by its id, and only when it ends later than
+  the change's date, so a record that already ends earlier keeps its end)
+  where the change starts, and inserts the new one ending where the next
+  record starts (open when there is none). The records after it keep their
+  dates and values. The audit entry adds `endDate`. A change on the same date
+  as a record behaves as before (PR A's default).
+- **The dialog's values.** `ec_fields_in_force()` adds `until`, the start of
+  the person's next record after the date (null when none); a null
+  `start_date` with an `until` is a date before the first record. The loader
+  (`loadActionOptions`) takes the date (`{ employeeId, on }`, zod `.strict()`)
+  and asks for the record in force on it (PR A's `LAST_RECORD` is gone), and
+  returns each block's period: the last day and the next start, formatted on
+  the server (D42), or «before the first record». `lib/ec/fields-in-force.ts`
+  checks the answer's shape (`until` a date or null) and fails the read with
+  our text and the request id when a field is editable but not visible.
+- **The dialog** (`components/action-date.tsx`, `action-modal.tsx`,
+  `personal-info-steps.tsx`): it opens on today with the values the menu
+  read, and reads nothing more until the date changes. A date that changes
+  is read once 400 ms after the last keystroke (a whole date only); an answer
+  for a date no longer in the field is dropped; going back to the date shown
+  reads nothing. While it reads, the data fields are `aria-busy` and nothing
+  can be sent; a failed read is the date's error, with its request id. The
+  fields the person did not touch follow the date; what they typed stays.
+  Focus stays where it was. The date's description says until when the change
+  applies; a date before the first record is the date's error («La fecha es
+  anterior al primer registro de la persona, que empieza el …») and nothing
+  can be sent. A polite status (`role="status"`) says when the values on the
+  new date arrived, with the same text.
+- **The Data API's door** is unchanged: its policies take only an open row,
+  so an insert in the middle of the history overlaps the next record and the
+  EXCLUDE constraint refuses it (23P01); a closed row is refused by the
+  policies (42501); a closed record is out of an UPDATE's reach (no row); the
+  guard compares an insert with the record in force on its own date, so the
+  open record's value of a read-only field is refused there.
+
+*Migration.* `20270102000100_d73_ec_mid_history.sql`: `ec_field_states()`,
+`ec_write_effective_record()` and `ec_fields_in_force()`, CREATE OR REPLACE
+with their grants restated (EXECUTE on `ec_fields_in_force()` for
+`prisma_app` only; no role of the application executes the other two).
+`supabase db reset` passes; Prisma has no change (`npm run db:sync`).
+
+*Tests (PR B).*
+
+- `ec-field-carry.test.ts`, in two tenants, against the local database:
+  `until` at a date in the middle, after the last record and before the
+  first; at a date in the middle, a read-only field keeps the value in force
+  on that date, so the open record's value is forged (ignored by the action,
+  refused by the function) and the dialog says until when the change
+  applies; a hidden field at a date in the middle is carried and the
+  function refuses any value for it, the later record's included; a writer
+  of the other tenant changes nothing there; the Data API's door writes
+  nothing in the middle of the history (23P01, 42501, no row updated, the
+  guard against that date's record); `ec_field_states()` field by field:
+  edit without view is seen and edited, neither is hidden and carried, view
+  without edit is read only; an editor without view now gets the values in
+  force; the audit entry's `endDate`.
+- `ec-field-inheritance.test.ts`: a change in the middle of the history
+  carries the record in force on its date and ends where the next one
+  starts, by the action and by the function, and the later records keep
+  their dates and values; none starts before the person's first record.
+- `ec-pending-changes.test.ts`: a change that waits, approved, is written on
+  its date and ends where the next record starts; another record written
+  before its date meanwhile is a conflict.
+- Unit: `ec/fields-in-force.test.ts` (`until`, a frame without it or
+  malformed, a field editable but not visible), `action-modal.test.ts` and
+  `personal-info-steps.test.ts` (no read on opening, one read per settled
+  date, a stale answer dropped, typed text kept and untouched fields
+  following the date, «Aplica hasta» and the announcement, busy and nothing
+  sent while reading, a failed read with its request id, a date before the
+  first record, focus kept).
+- e2e `ec-field-carry.spec.ts`, a second test after the first (whose record
+  starts today): the date moved into her history brings back the seed's
+  title with «Aplica hasta …», what he types stays when the date moves
+  again, a date before her first record is refused on the date and blocks
+  sending, and the record written ends where today's starts; axe at 360 and
+  1280 px in both themes. The title he types is made at run time. The
+  cleanup (`scripts/e2e-accounts.mjs`) now ends each record it reopens where
+  the next record left starts, so a change in the middle of the history is
+  undone too.
+
 ## Known Risk — Effective Records Readable Across Tenants
 
 **Status:** resolved by Phase 11 PR 6b-2 (2026-12-13; D68,

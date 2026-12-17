@@ -56,9 +56,27 @@ async function renderSteps(
   picklists: Record<string, ReturnType<typeof v>[]> = PICKLISTS,
   config: ObjectConfig = baseConfig("ec_personal_information"),
   access: FieldAccess | null = EVERY,
+  // PR B of PR 127: what the dialog says about the date (ActionForm reads the values in force on it).
+  onDate: { shownOn?: string; onDateChange?: (value: string) => void; dateHint?: string; dateError?: string; held?: boolean; announced?: string } = {},
 ) {
   await act(async () =>
-    root.render(createElement(PersonalInfoSteps, { employeeId: "e1", today: "2026-11-27", current, blocked: false, picklists, currentCodes: {}, config, access })),
+    root.render(
+      createElement(PersonalInfoSteps, {
+        employeeId: "e1",
+        today: "2026-11-27",
+        current,
+        blocked: false,
+        picklists,
+        currentCodes: {},
+        config,
+        access,
+        shownOn: "2026-11-27",
+        onDateChange: () => {},
+        held: false,
+        announced: "",
+        ...onDate,
+      }),
+    ),
   );
 }
 const visibleStep = () => container.querySelector<HTMLElement>("[data-step]:not([hidden])")!;
@@ -308,5 +326,50 @@ describe("fields the actor may see but not edit, or not see at all (D73, PR 127)
     expect(readOnly.getAttribute("aria-invalid")).toBe("true");
     const described = readOnly.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)!.textContent);
     expect(described).toEqual([messages.ecFields.readOnlyHint, messages.mdfConfig.fieldRequired("Nombre")]);
+  });
+});
+
+describe("the values in force on the effective date (PR B of PR 127)", () => {
+  const setValue = async (el: HTMLInputElement, value: string) => {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, value);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  const described = (el: Element) => (el.getAttribute("aria-describedby") ?? "").split(" ").filter(Boolean).map((id) => document.getElementById(id)!.textContent);
+
+  it("a new date goes to the dialog; the fields start again from the values on it, and what the person typed stays", async () => {
+    const onDateChange = vi.fn();
+    await renderSteps({ firstName: "Ana", lastName: "López" }, PICKLISTS, undefined, EVERY, { onDateChange });
+    await setValue(input("firstName"), "Ana María");
+    await setValue(input("startDate"), "2027-01-15");
+    expect(onDateChange).toHaveBeenLastCalledWith("2027-01-15");
+    // The dialog read the record in force on 2027-01-15: another last name, and until when the change applies.
+    const until = messages.ecFields.appliesUntil("28 feb 2027", "1 mar 2027");
+    await renderSteps({ firstName: "Ana", lastName: "López Ruiz" }, PICKLISTS, undefined, EVERY, { onDateChange, shownOn: "2027-01-15", dateHint: until });
+    expect(input("firstName").value).toBe("Ana María");
+    expect(input("lastName").value).toBe("López Ruiz");
+    expect(input("startDate").value).toBe("2027-01-15");
+    expect(described(input("startDate"))).toEqual([until]);
+  });
+
+  it("a date before the first record is the date's error and the first step does not go on", async () => {
+    const error = messages.ecFields.beforeFirstRecord("3 mar 2025");
+    await renderSteps(undefined, PICKLISTS, undefined, EVERY, { dateError: error, held: true });
+    expect(input("startDate").getAttribute("aria-invalid")).toBe("true");
+    expect(described(input("startDate"))).toEqual([error]);
+    await submit();
+    expect(visibleStep().dataset.step).toBe("nombre");
+    expect(document.activeElement).toBe(input("startDate"));
+  });
+
+  it("while the values on the date are not in, the last step does not save", async () => {
+    await renderSteps(undefined, PICKLISTS, undefined, EVERY, { held: true, dateHint: messages.ecFields.reloading });
+    await submit();
+    await submit();
+    select("eventReason").value = "DATA_CHANGE";
+    expect(primaryButtons().at(-1)!.disabled).toBe(true);
+    await submit();
+    expect(mockSave).not.toHaveBeenCalled();
   });
 });

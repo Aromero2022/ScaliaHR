@@ -3,6 +3,7 @@
 import * as m from "motion/react-m";
 import { useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { createPersonalInfoChange, type EcCurrentCodes, type PersonalInfoResult } from "@/app/(protected)/employees/[id]/actions";
+import { DateStatus, useFocusKept, useKeptEdits } from "@/components/action-date";
 import { Button } from "@/components/ui/button";
 import { InputField, ReadOnlyField, SelectField } from "@/components/ui/field";
 import { useMotionOn } from "@/components/ui/motion";
@@ -80,6 +81,18 @@ interface PersonalInfoStepsProps {
   config: ObjectConfig;
   /** D73: the fields the actor sees and edits over the person. */
   access: FieldAccess | null;
+  /** PR B of PR 127: the date the values shown are in force on; the fields start again from them when it changes. */
+  shownOn: string;
+  /** PR B: the effective date's value changed (the dialog reads the values in force on it). */
+  onDateChange: (value: string) => void;
+  /** PR B: until when a change on the date applies, or that the values on it are loading. */
+  dateHint?: string;
+  /** PR B: the date is before the person's first record, or the values on it could not be read. */
+  dateError?: string;
+  /** PR B: the values shown are not yet the ones in force on the date in the field; nothing is saved. */
+  held: boolean;
+  /** PR B: what a screen reader hears when the values on another date arrive. */
+  announced: string;
 }
 
 const t = messages.personalInfoForm;
@@ -101,7 +114,22 @@ function controlError(control: Control): string | null {
   return null;
 }
 
-export function PersonalInfoSteps({ employeeId, today, current, blocked, picklists, currentCodes, config, access }: PersonalInfoStepsProps) {
+export function PersonalInfoSteps({
+  employeeId,
+  today,
+  current,
+  blocked,
+  picklists,
+  currentCodes,
+  config,
+  access,
+  shownOn,
+  onDateChange,
+  dateHint,
+  dateError,
+  held,
+  announced,
+}: PersonalInfoStepsProps) {
   const formRef = useRef<HTMLFormElement>(null);
   const titleRefs = useRef<(HTMLHeadingElement | null)[]>([]);
   const [step, setStep] = useState(0);
@@ -137,7 +165,8 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
     const found: PersonalInfoFieldErrors = {};
     for (const field of steps[index].fields) {
       const input = control(field);
-      const message = input ? controlError(input) : null;
+      // PR B of PR 127: a date before the first record (or whose values could not be read) stops the step too.
+      const message = (input ? controlError(input) : null) ?? (field === "startDate" ? (dateError ?? null) : null);
       if (message) found[field] = message;
     }
     const failed = Object.keys(found) as PersonalInfoField[];
@@ -168,6 +197,24 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
   const steps = PERSONAL_INFO_STEPS.filter((s) => s.fields.some((name) => view(name).visible && mode(name) !== "hidden"));
   const last = steps.length - 1;
 
+  /** A field's value in force on the date shown, as the form starts it (a list's code; the country MX by default). */
+  function inForce(field: PersonalInfoField): string {
+    if (field === "gender" || field === "maritalStatus" || field === "nationality") return currentCodes[field]?.code ?? "";
+    if (field === "country") return currentCodes.country?.code ?? "MX";
+    return current?.[field as keyof PersonalInfoValues] ?? "";
+  }
+  // PR B of PR 127: what the person changed stays when the form shows the values in force on another date. The
+  // date and the reason are the form's own and are never mounted again.
+  const starts = Object.fromEntries(
+    PERSONAL_INFO_STEPS.flatMap((s) => s.fields)
+      .filter((name) => name !== "startDate" && name !== "eventReason")
+      .map((name) => [name, inForce(name)]),
+  );
+  const edits = useKeptEdits(starts);
+  const keepFocus = useFocusKept(formRef, shownOn);
+  /** A field's React key: mounted again, with its new start, when the date shown changes. */
+  const keyOf = (name: PersonalInfoField) => (name === "eventReason" ? name : `${name}@${shownOn}`);
+
   function value(form: FormData, field: PersonalInfoField): string | undefined {
     const text = form.get(field);
     return typeof text === "string" && text !== "" ? text : undefined;
@@ -189,6 +236,7 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
   }
 
   function save() {
+    if (held) return;
     const form = new FormData(formRef.current ?? undefined);
     setFailure(null);
     startTransition(async () => {
@@ -254,7 +302,7 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
   /** D73: a field the person sees but may not edit: its value in force, read only, with its error if any. */
   const readOnly = (name: PersonalInfoField, label: string, shownValue: string | undefined, type?: "date") => (
     <ReadOnlyField
-      key={name}
+      key={keyOf(name)}
       label={label}
       value={shownValue}
       type={type}
@@ -269,7 +317,9 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
     const { label, visible, required } = view(name);
     if (!visible || mode(name) === "hidden") return null;
     if (mode(name) === "read") return readOnly(name, label, extra.defaultValue, extra.type === "date" ? "date" : undefined);
-    return <InputField key={name} name={name} label={label} error={errors[name]} type={extra.type ?? "text"} required={required} defaultValue={extra.defaultValue} />;
+    return (
+      <InputField key={keyOf(name)} name={name} label={label} error={errors[name]} type={extra.type ?? "text"} required={required} defaultValue={edits.value(name)} />
+    );
   };
 
   // A list of the Picklist Center, offering the values valid on the effective date. Labels are React text only.
@@ -280,14 +330,14 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
     const choices = choicesOn(picklists[picklist], date, selected, chosen[name]);
     return (
       <SelectField
-        key={name}
+        key={keyOf(name)}
         name={name}
         label={label}
         // D66 (PR 5c): an empty reason list cannot be sent; the field says why.
         hint={name === "eventReason" && choices.length === 0 ? messages.eventReasons.noneOffered : undefined}
         error={errors[name]}
         required={required}
-        defaultValue={selected?.code ?? extra.defaultCode ?? ""}
+        defaultValue={edits.value(name) ?? selected?.code ?? extra.defaultCode ?? ""}
         onChange={(e) => {
           const code = e.target.value;
           setChosen((prev) => ({ ...prev, [name]: code }));
@@ -309,12 +359,20 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
         key="startDate"
         name="startDate"
         label={f.effectiveDate}
-        error={errors.startDate}
+        hint={dateHint}
+        error={errors.startDate ?? dateError}
         type="date"
         required
         defaultValue={today}
         onChange={(e) => {
           if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) setDate(e.target.value);
+          // PR B of PR 127: a date error of the step's check goes with the date; the dialog says the new one.
+          setErrors((all) => {
+            const next = { ...all };
+            delete next.startDate;
+            return next;
+          });
+          onDateChange(e.target.value);
         }}
       />
     ),
@@ -342,7 +400,7 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
   };
 
   return (
-    <form ref={formRef} onSubmit={onSubmit} noValidate className="space-y-5">
+    <form ref={formRef} onSubmit={onSubmit} onChange={edits.onChange} onFocus={keepFocus} noValidate className="space-y-5">
       {/* Live regions stay in the page and only their text changes, so screen readers announce it (4.1.3).
           One wrapper, so the empty ones add no gap. */}
       <div>
@@ -393,10 +451,12 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
         ) : (
           <span />
         )}
-        <Button type="submit" loading={isPending} disabled={blocked || saved !== null}>
+        <Button type="submit" loading={isPending} disabled={blocked || saved !== null || (step === last && held)}>
           {step < last ? t.next : t.save}
         </Button>
       </div>
+      {/* PR B of PR 127: last, so the regions above stay the form's first. */}
+      <DateStatus text={announced} />
     </form>
   );
 }

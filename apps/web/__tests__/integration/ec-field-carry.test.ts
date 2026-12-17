@@ -18,7 +18,8 @@ import type { UserId } from "@/lib/authz/user-id";
  *    the one in force.
  *  - A read-only field shows its value; a value the form sends for it is ignored (not written, not in the
  *    app's audit entry); the database refuses another value and lets the one in force pass.
- *  - A writer who may edit the field changes it; one who edits without view edits it blind.
+ *  - A writer who may edit the field changes it; one who may edit it without an explicit view sees it with its
+ *    value too (PR B of PR 127: edit implies view, as in SuccessFactors).
  *  - Another tenant's writer changes nothing.
  *  - The writer's audit entry names what changed and what was carried, never a value; a failure to write
  *    it undoes the write.
@@ -47,6 +48,7 @@ vi.mock("react", async () => {
 });
 
 const { createJobChange, createPersonalInfoChange, loadActionOptions } = await import("@/app/(protected)/employees/[id]/actions");
+const { formatDateOnly } = await import("@/lib/format/dates");
 const { prisma } = await import("@/lib/db/tenant-client");
 
 const db = new pg.Client({ connectionString: env.dbUrl });
@@ -78,6 +80,9 @@ function signIn(tenant: TestTenant, user: TestUser) {
   session.client = user.client;
   mockGetClaims.mockResolvedValue({ userId: user.authId, email: user.email, tenantId: tenant.id, appRole: null, aal: "aal2" });
 }
+
+/** A day the subject's first records are in force, before any record a test writes (those start in March 2027). */
+const OPENED_ON = "2026-06-01";
 
 let day = 0;
 function nextStart(): string {
@@ -143,8 +148,8 @@ async function personalRecords(userId: string): Promise<number> {
   return rows[0].n;
 }
 
-/** ec_fields_in_force() as prisma_app with the user's session claims in the tenant (null user: no claims). */
-async function fieldsInForce(tenant: TestTenant, user: TestUser | null, table: string, userId: string): Promise<unknown> {
+/** ec_fields_in_force() as prisma_app with the user's session claims in the tenant (null user: no claims), on `on`. */
+async function fieldsInForce(tenant: TestTenant, user: TestUser | null, table: string, userId: string, on: string = nextStart()): Promise<unknown> {
   await app.query("BEGIN");
   try {
     if (user) {
@@ -152,7 +157,7 @@ async function fieldsInForce(tenant: TestTenant, user: TestUser | null, table: s
         JSON.stringify({ sub: user.authId, tenant_id: tenant.id, role: "authenticated", aal: "aal2" }),
       ]);
     }
-    const { rows } = await app.query<{ r: unknown }>("SELECT public.ec_fields_in_force($1, $2::uuid, $3::date) AS r", [table, userId, nextStart()]);
+    const { rows } = await app.query<{ r: unknown }>("SELECT public.ec_fields_in_force($1, $2::uuid, $3::date) AS r", [table, userId, on]);
     return rows[0].r;
   } finally {
     await app.query("ROLLBACK");
@@ -325,7 +330,7 @@ describe.each([0, 1])("tenant %i: what the writer may not edit is carried (D73)"
   it("a hidden field never reaches the dialog, and the new record carries it", async () => {
     const person = await subject(w(), w().retired);
     signIn(w().tenant, w().partial);
-    const options = await loadActionOptions({ employeeId: person.userId });
+    const options = await loadActionOptions({ employeeId: person.userId, on: OPENED_ON });
     expect(options.success).toBe(true);
     if (!options.success) return;
     expect(options.data.access.personal).toEqual({ visible: ["country", "first_name", "last_name", "phone"], editable: ["phone"] });
@@ -337,7 +342,7 @@ describe.each([0, 1])("tenant %i: what the writer may not edit is carried (D73)"
     expect([sent.includes(person.rfc), sent.includes(w().retired)]).toEqual([false, false]);
     // The writer who sees the job record gets the department in force, offered although no longer current.
     signIn(w().tenant, w().seer);
-    const seen = await loadActionOptions({ employeeId: person.userId });
+    const seen = await loadActionOptions({ employeeId: person.userId, on: OPENED_ON });
     expect(seen.success && JSON.stringify(seen.data).includes(w().retired)).toBe(true);
     signIn(w().tenant, w().partial);
     // ec_fields_in_force() does not answer them either.
@@ -377,7 +382,7 @@ describe.each([0, 1])("tenant %i: what the writer may not edit is carried (D73)"
     const person = await subject(w());
     const other = await world.addMember(w().tenant.id, "employee");
     signIn(w().tenant, w().seer);
-    const options = await loadActionOptions({ employeeId: person.userId });
+    const options = await loadActionOptions({ employeeId: person.userId, on: OPENED_ON });
     expect(options.success && options.data.currentJob).toMatchObject({ managerId: w().tenant.manager.userId, departmentId: w().department });
     expect(options.success && options.data.access.job?.editable).toEqual(["job_title"]);
 
@@ -397,8 +402,8 @@ describe.each([0, 1])("tenant %i: what the writer may not edit is carried (D73)"
     expect(await openJob(person.userId)).toEqual(written);
     expect((await call({ job_title: "Otro", manager_id: w().tenant.manager.userId, event_reason: "PROMOTION" })).error).toBeNull();
     expect(await openJob(person.userId)).toMatchObject({ job_title: "Otro", manager_id: w().tenant.manager.userId, department_id: w().department });
-    // The dialog starts from the last record, though it starts after today: the next change follows it and carries from it.
-    const next = await loadActionOptions({ employeeId: person.userId });
+    // On a date after the last record, the dialog starts from it: the next change follows it and carries from it.
+    const next = await loadActionOptions({ employeeId: person.userId, on: nextStart() });
     expect(next.success && next.data.currentJob).toMatchObject({ jobTitle: "Otro", managerId: w().tenant.manager.userId, departmentId: w().department });
   });
 
@@ -418,20 +423,21 @@ describe.each([0, 1])("tenant %i: what the writer may not edit is carried (D73)"
     expect(await rfcIs(person.userId, person.rfc)).toBe(false);
   });
 
-  it("a writer who edits without view edits blind: the dialog shows no value, and what they send is written", async () => {
+  it("a writer who may edit without an explicit view sees every field with its value in force, and what they send is written (edit implies view)", async () => {
     const person = await subject(w());
     const other = await world.addMember(w().tenant.id, "employee");
     signIn(w().tenant, w().blind);
-    const options = await loadActionOptions({ employeeId: person.userId });
+    const options = await loadActionOptions({ employeeId: person.userId, on: OPENED_ON });
     expect(options.success).toBe(true);
     if (!options.success) return;
-    expect(options.data.currentJob).toBeNull();
-    expect(options.data.currentPersonal).toBeNull();
-    expect(options.data.access.job).toEqual({
-      visible: [],
-      editable: ["department_id", "job_classification_id", "job_title", "location_id", "manager_id", "position_id"],
-    });
-    expect(JSON.stringify(options.data).includes(person.rfc)).toBe(false);
+    const jobFields = ["department_id", "job_classification_id", "job_title", "location_id", "manager_id", "position_id"];
+    expect(options.data.access.job).toEqual({ visible: jobFields, editable: jobFields });
+    expect(options.data.currentJob).toMatchObject({ jobTitle: "Analista", managerId: w().tenant.manager.userId, departmentId: w().department });
+    expect(options.data.currentPersonal).toMatchObject({ firstName: "Ana", lastName: "Luna", phone: "5550000000", country: "MX" });
+    // No more editing blind: the database answers them the RFC in force too (the dialog leaves it out only because
+    // the platform's form configuration hides it, D66). Compared here, never handed to a matcher (D72).
+    const answered = JSON.stringify(await fieldsInForce(w().tenant, w().blind, "ec_personal_information", person.userId));
+    expect(answered.includes(person.rfc)).toBe(true);
     expect((await createJobChange({ userId: person.userId, startDate: nextStart(), jobTitle: "A ciegas", managerId: other.userId, eventReason: "TRANSFER" })).success).toBe(true);
     expect(await openJob(person.userId)).toMatchObject({ job_title: "A ciegas", manager_id: other.userId, department_id: w().department });
   });
@@ -442,7 +448,7 @@ describe.each([0, 1])("tenant %i: what the writer may not edit is carried (D73)"
     // ec.manage_employees covers job and personal data: 'edit' on the job title alone reaches the personal record, but
     // a record with nothing the writer may change would only carry the one in force.
     expect(await fieldsInForce(w().tenant, w().titleOnly, "ec_personal_information", person.userId)).toBeNull();
-    const options = await loadActionOptions({ employeeId: person.userId });
+    const options = await loadActionOptions({ employeeId: person.userId, on: OPENED_ON });
     expect(options.success && options.data.access).toEqual({
       job: { visible: expect.arrayContaining(["job_title", "manager_id"]), editable: ["job_title"] },
       compensation: null,
@@ -615,11 +621,215 @@ describe.each([0, 1])("tenant %i: what the writer may not edit is carried (D73)"
           writerId: w().seer.userId,
           changed: ["job_title"],
           carried: ["department_id", "manager_id"],
+          // PR B: where the new record ends (the next record's start), none after the last one.
+          endDate: null,
         },
       },
     ]);
     const diff = JSON.stringify(entries[0].diff);
     expect([diff.includes("Coordinadora"), diff.includes(w().department), diff.includes(w().tenant.manager.userId)]).toEqual([false, false, false]);
+  });
+});
+
+/** A date between the subject's first records (2026-01-01) and the later ones a test writes (March 2027). */
+const MIDDLE = "2026-06-01";
+/** Another, before MIDDLE: once a change starts at MIDDLE, still in the middle of the history. */
+const EARLIER = "2026-03-01";
+
+/** Every job record of the person in date order, by the fields these tests change. */
+async function jobHistory(userId: string) {
+  const { rows } = await db.query(
+    `SELECT job_title, manager_id, department_id, start_date::text, end_date::text
+     FROM public.ec_job_information WHERE user_id = $1 ORDER BY start_date, created_at`,
+    [userId],
+  );
+  return rows as { job_title: string; manager_id: string | null; department_id: string | null; start_date: string; end_date: string | null }[];
+}
+
+/** Whether the personal record starting on `start` holds `rfc`, answered by the database. */
+async function rfcOn(userId: string, start: string, rfc: string): Promise<boolean> {
+  const { rows } = await db.query<{ same: boolean }>(
+    "SELECT coalesce(tax_id = $3, false) AS same FROM public.ec_personal_information WHERE user_id = $1 AND start_date = $2",
+    [userId, start, rfc],
+  );
+  return rows[0].same;
+}
+
+describe.each([0, 1])("tenant %i: a change in the middle of the history (PR B of PR 127)", (index) => {
+  const w = () => worlds[index];
+
+  /** The subject with a later job record, written by the editor: another manager from `later` on. */
+  async function withLaterJob() {
+    const person = await subject(w());
+    const other = await world.addMember(w().tenant.id, "employee");
+    const later = nextStart();
+    const { error } = await w().editor.client.rpc("insert_effective_record", {
+      p_table: "ec_job_information",
+      p_user_id: person.userId,
+      p_data: { job_title: "Jefa", manager_id: other.userId, event_reason: "PROMOTION" },
+      p_start: later,
+    });
+    expect(error).toBeNull();
+    return { person, other, later };
+  }
+
+  it("ec_fields_in_force() says until when a date's record applies, and tells a date before the first record", async () => {
+    const { person, later } = await withLaterJob();
+    expect(await fieldsInForce(w().tenant, w().editor, "ec_job_information", person.userId, MIDDLE)).toMatchObject({
+      start_date: "2026-01-01",
+      until: later,
+      values: { job_title: "Analista", manager_id: w().tenant.manager.userId },
+    });
+    expect(await fieldsInForce(w().tenant, w().editor, "ec_job_information", person.userId, later)).toMatchObject({ start_date: later, until: null });
+    expect(await fieldsInForce(w().tenant, w().editor, "ec_job_information", person.userId, "2025-06-01")).toMatchObject({
+      start_date: null,
+      until: "2026-01-01",
+    });
+  });
+
+  it("a read-only field: the value kept is the one in force on the change's date, so the open record's value is a forged one", async () => {
+    const { person, other, later } = await withLaterJob();
+    const manager = w().tenant.manager.userId;
+    signIn(w().tenant, w().seer);
+    // The dialog on the middle date: that date's manager, and the last day the change would apply.
+    const options = await loadActionOptions({ employeeId: person.userId, on: MIDDLE });
+    expect(options.success).toBe(true);
+    if (!options.success) return;
+    expect(options.data.currentJob).toMatchObject({ jobTitle: "Analista", managerId: manager });
+    const lastDay = new Date(`${later}T00:00:00Z`);
+    lastDay.setUTCDate(lastDay.getUTCDate() - 1);
+    expect(options.data.periods.job).toEqual({
+      beforeFirst: false,
+      until: { lastDay: formatDateOnly(lastDay.toISOString().slice(0, 10)), nextStart: formatDateOnly(later) },
+    });
+    // The form sends the later record's manager: ignored, and the one in force on MIDDLE is carried.
+    expect((await createJobChange({ userId: person.userId, startDate: MIDDLE, jobTitle: "Analista II", managerId: other.userId, eventReason: "PROMOTION" })).success).toBe(true);
+    expect(await jobHistory(person.userId)).toEqual([
+      { job_title: "Analista", manager_id: manager, department_id: w().department, start_date: "2026-01-01", end_date: MIDDLE },
+      { job_title: "Analista II", manager_id: manager, department_id: w().department, start_date: MIDDLE, end_date: later },
+      { job_title: "Jefa", manager_id: other.userId, department_id: w().department, start_date: later, end_date: null },
+    ]);
+    // The function, at a date still in the middle: the open record's manager is refused, the one in force there passes.
+    const before = await jobHistory(person.userId);
+    const call = (data: Record<string, unknown>) =>
+      w().seer.client.rpc("insert_effective_record", { p_table: "ec_job_information", p_user_id: person.userId, p_data: data, p_start: EARLIER });
+    expect((await call({ job_title: "Otro", manager_id: other.userId, event_reason: "PROMOTION" })).error).toMatchObject({ code: "42501", details: "manager_id" });
+    expect(await jobHistory(person.userId)).toEqual(before);
+    expect((await call({ job_title: "Otro", manager_id: manager, event_reason: "PROMOTION" })).error).toBeNull();
+    expect((await jobHistory(person.userId)).map((r) => [r.job_title, r.manager_id, r.start_date, r.end_date])).toEqual([
+      ["Analista", manager, "2026-01-01", EARLIER],
+      ["Otro", manager, EARLIER, MIDDLE],
+      ["Analista II", manager, MIDDLE, later],
+      ["Jefa", other.userId, later, null],
+    ]);
+  });
+
+  it("a hidden field at a date in the middle: the action ignores a forged value, the database refuses any, and the value in force on that date is carried", async () => {
+    const person = await subject(w());
+    const later = nextStart();
+    const laterRfc = `RFC${randomUUID().replace(/-/g, "").slice(0, 10).toUpperCase()}`;
+    expect(
+      (await w().editor.client.rpc("insert_effective_record", {
+        p_table: "ec_personal_information",
+        p_user_id: person.userId,
+        p_data: { tax_id: laterRfc, event_reason: "DATA_CHANGE" },
+        p_start: later,
+      })).error,
+    ).toBeNull();
+    signIn(w().tenant, w().partial);
+    const forged = `RFC${randomUUID().replace(/-/g, "").slice(0, 10).toUpperCase()}`;
+    expect((await createPersonalInfoChange({ userId: person.userId, startDate: MIDDLE, phone: "5551112222", taxId: forged, eventReason: "DATA_CHANGE" })).success).toBe(true);
+    expect([await rfcOn(person.userId, MIDDLE, person.rfc), await rfcOn(person.userId, later, laterRfc)]).toEqual([true, true]);
+    const records = await personalRecords(person.userId);
+    const call = (data: Record<string, unknown>) =>
+      w().partial.client.rpc("insert_effective_record", { p_table: "ec_personal_information", p_user_id: person.userId, p_data: data, p_start: EARLIER });
+    for (const taxId of [forged, person.rfc, laterRfc, null]) {
+      expect((await call({ phone: "5553334444", tax_id: taxId, event_reason: "DATA_CHANGE" })).error).toMatchObject({ code: "42501", details: "tax_id" });
+    }
+    expect(await personalRecords(person.userId)).toBe(records);
+    expect((await call({ phone: "5553334444", event_reason: "DATA_CHANGE" })).error).toBeNull();
+    expect([await rfcOn(person.userId, EARLIER, person.rfc), await rfcOn(person.userId, MIDDLE, person.rfc), await rfcOn(person.userId, later, laterRfc)]).toEqual([
+      true,
+      true,
+      true,
+    ]);
+  });
+
+  it("a writer of the other tenant changes nothing at a date in the middle, by the action or the function", async () => {
+    const { person } = await withLaterJob();
+    const before = await jobHistory(person.userId);
+    const other = worlds[1 - index];
+    signIn(other.tenant, other.editor);
+    expect(await createJobChange({ userId: person.userId, startDate: MIDDLE, jobTitle: "Ajeno", eventReason: "PROMOTION" })).toEqual({
+      success: false,
+      error: "Sin permiso para gestionar empleados",
+    });
+    const direct = await other.editor.client.rpc("insert_effective_record", {
+      p_table: "ec_job_information",
+      p_user_id: person.userId,
+      p_data: { job_title: "Ajeno", event_reason: "PROMOTION" },
+      p_start: MIDDLE,
+    });
+    expect(direct.error?.code).toBe("42501");
+    expect(direct.error?.details ?? null).toBeNull();
+    expect(await jobHistory(person.userId)).toEqual(before);
+  });
+
+  it("the Data API's door writes nothing in the middle of the history: an open row overlaps the next record, a closed one is not its to insert, a closed record is not its to update, and a forged value is compared with that date's record", async () => {
+    const { person, other, later } = await withLaterJob();
+    const manager = w().tenant.manager.userId;
+    const before = await jobHistory(person.userId);
+    const row = { tenant_id: w().tenant.id, user_id: person.userId, start_date: MIDDLE, event_reason: "PROMOTION", job_title: "Por la puerta" };
+    const insert = (client: SupabaseClient, values: Record<string, unknown>) => client.from("ec_job_information").insert({ ...row, ...values });
+    // The values in force on MIDDLE pass every check but the EXCLUDE constraint: the row would overlap the later record.
+    expect((await insert(w().editor.client, { manager_id: manager, department_id: w().department })).error).toMatchObject({ code: "23P01" });
+    // Closed where the next record starts: the policies take an open row only.
+    expect((await insert(w().editor.client, { manager_id: manager, department_id: w().department, end_date: later })).error).toMatchObject({ code: "42501" });
+    // The seer may not edit the manager: the later record's is refused, as compared with the record in force on MIDDLE.
+    expect((await insert(w().seer.client, { manager_id: other.userId, department_id: w().department })).error).toMatchObject({ code: "42501", details: "manager_id" });
+    expect((await insert(w().seer.client, { manager_id: manager, department_id: w().department })).error).toMatchObject({ code: "23P01" });
+    // A record already closed is out of the door's reach: no row is updated.
+    const { data: firstRow } = await w().editor.client.from("ec_job_information").select("id").eq("user_id", person.userId).eq("start_date", "2026-01-01").single();
+    const updated = await w().editor.client.from("ec_job_information").update({ job_title: "Corregido" }).eq("id", firstRow!.id).select("id");
+    expect(updated.error).toBeNull();
+    expect(updated.data).toEqual([]);
+    expect(await jobHistory(person.userId)).toEqual(before);
+  });
+
+  it("'edit' implies 'view', field by field: edit without view is seen and edited, neither is hidden and carried, view without edit is read only", async () => {
+    const person = await subject(w());
+    const other = await world.addMember(w().tenant.id, "employee");
+    const writer = await world.addMember(w().tenant.id, "employee");
+    await fieldRole(w().tenant.id, writer, [
+      ["ec.manage_employees", "view", "ec_job_information.job_title"],
+      ["ec.manage_employees", "edit", "ec_job_information.manager_id"],
+    ]);
+    const { rows } = await db.query<{ field: string; visible: boolean; editable: boolean }>(
+      `SELECT field, visible, editable FROM public.ec_field_states($1, $2, 'ec_job_information', $3)
+       WHERE field IN ('job_title', 'manager_id', 'department_id') ORDER BY field`,
+      [w().tenant.id, writer.userId, person.userId],
+    );
+    expect(rows).toEqual([
+      { field: "department_id", visible: false, editable: false },
+      { field: "job_title", visible: true, editable: false },
+      { field: "manager_id", visible: true, editable: true },
+    ]);
+    signIn(w().tenant, writer);
+    const options = await loadActionOptions({ employeeId: person.userId, on: OPENED_ON });
+    expect(options.success).toBe(true);
+    if (!options.success) return;
+    expect(options.data.access.job).toEqual({ visible: ["job_title", "manager_id"], editable: ["manager_id"] });
+    expect(options.data.currentJob).toEqual({ jobTitle: "Analista", managerId: w().tenant.manager.userId });
+    expect(JSON.stringify(options.data.currentJob).includes(w().department)).toBe(false);
+    // The manager is theirs to change; the title they only read and the department they do not see are kept.
+    expect((await createJobChange({ userId: person.userId, startDate: nextStart(), jobTitle: "Forjado", managerId: other.userId, departmentId: null, eventReason: "TRANSFER" })).success).toBe(true);
+    expect(await openJob(person.userId)).toMatchObject({ job_title: "Analista", manager_id: other.userId, department_id: w().department });
+    const call = (data: Record<string, unknown>) =>
+      writer.client.rpc("insert_effective_record", { p_table: "ec_job_information", p_user_id: person.userId, p_data: data, p_start: nextStart() });
+    expect((await call({ job_title: "Otro", event_reason: "TRANSFER" })).error).toMatchObject({ code: "42501", details: "job_title" });
+    expect((await call({ department_id: w().department, event_reason: "TRANSFER" })).error).toMatchObject({ code: "42501", details: "department_id" });
+    expect((await call({ job_title: "Analista", manager_id: w().tenant.manager.userId, event_reason: "TRANSFER" })).error).toBeNull();
+    expect(await openJob(person.userId)).toMatchObject({ job_title: "Analista", manager_id: w().tenant.manager.userId, department_id: w().department });
   });
 });
 

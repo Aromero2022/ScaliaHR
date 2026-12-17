@@ -97,7 +97,7 @@ export function refusedColumns(table: EcTable, error: { code?: string; details?:
   return columns.length > 0 && columns.every((column) => isEcColumn(table, column)) ? columns : null;
 }
 
-/** insert_effective_record refused a start date before one of the person's records (22023, later_record). */
+/** insert_effective_record refused a start date before the person's first record (22023, later_record; PR B of PR 127). */
 export function startsBeforeARecord(error: { code?: string; details?: string | null }): boolean {
   return error.code === "22023" && error.details === "later_record";
 }

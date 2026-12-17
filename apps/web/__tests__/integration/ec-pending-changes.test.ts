@@ -503,7 +503,7 @@ describe("a reason with a workflow: kept until the final approval", () => {
         action: "EC_RECORD_WRITTEN",
         user_id: a.approver2.userId,
         entity: "ec_job_information",
-        diff: { userId: subject.userId, startDate: start, eventReason: "R-PUESTO", writerId: a.hr.userId, changed: ["job_title"], carried: ["manager_id"] },
+        diff: { userId: subject.userId, startDate: start, eventReason: "R-PUESTO", writerId: a.hr.userId, changed: ["job_title"], carried: ["manager_id"], endDate: null },
       },
     ]);
   });
@@ -641,6 +641,71 @@ describe("a record changed after the change was sent is a conflict", () => {
     expect(await act(a, a.approver2, "workflow_approve", sent.request_id!)).toBe("approved");
     expect(await pending(sent.pending_id!)).toMatchObject({ status: "not_applied", outcome_reason: "conflict" });
     expect((await records("ec_job_information", subject.userId)).map((r) => r.job_title)).toEqual(["Analista Sr"]);
+  });
+});
+
+describe("PR B of PR 127: a change that waits in the middle of the history", () => {
+  const dates = (rows: Record<string, unknown>[]) =>
+    rows.map((r) => [r.job_title, (r.start_date as Date).toISOString().slice(0, 10), r.end_date ? (r.end_date as Date).toISOString().slice(0, 10) : null]);
+
+  it("approved, it is written on its date, carries what is in force there and ends where the next record starts; that one keeps its dates and values", async () => {
+    const subject = await subjectOf(a);
+    const later = nextStart();
+    const direct = await a.hr.client.rpc("insert_effective_record", {
+      p_table: "ec_job_information",
+      p_user_id: subject.userId,
+      p_data: { job_title: "Coordinadora", event_reason: "R-DIRECTO" },
+      p_start: later,
+    });
+    expect(direct.error).toBeNull();
+    const sent = await submit(a, a.hr, "ec_job_information", subject.userId, { job_title: "Gerente", event_reason: "R-PUESTO" }, "2026-06-01");
+    expect(sent.refused).toBeUndefined();
+    await act(a, a.approver1, "workflow_approve", sent.request_id!);
+    expect(await act(a, a.approver2, "workflow_approve", sent.request_id!)).toBe("approved");
+    const rows = await records("ec_job_information", subject.userId);
+    expect(dates(rows)).toEqual([
+      ["Analista", "2026-01-01", "2026-06-01"],
+      ["Gerente", "2026-06-01", later],
+      ["Coordinadora", later, null],
+    ]);
+    expect(rows[1]).toMatchObject({ manager_id: a.t.manager.userId, event_reason: "R-PUESTO" });
+    expect(await pending(sent.pending_id!)).toMatchObject({ status: "applied", applied_record_id: rows[1].id });
+    // The writer's entry says where the record ends: the next record's start.
+    expect((await audit(a.t.id, rows[1].id as string))[0].diff).toMatchObject({ startDate: "2026-06-01", endDate: later });
+  });
+
+  it("another record written before its date while it waits is a conflict, as in D66: not applied, and the records stay as they are", async () => {
+    const subject = await subjectOf(a);
+    const later = nextStart();
+    expect(
+      (await a.hr.client.rpc("insert_effective_record", {
+        p_table: "ec_job_information",
+        p_user_id: subject.userId,
+        p_data: { job_title: "Coordinadora", event_reason: "R-DIRECTO" },
+        p_start: later,
+      })).error,
+    ).toBeNull();
+    const sent = await submit(a, a.hr, "ec_job_information", subject.userId, { job_title: "Gerente", event_reason: "R-PUESTO" }, "2026-06-01");
+    expect(sent.refused).toBeUndefined();
+    // Meanwhile, a record before its date: what is in force on 2026-06-01 is no longer what was sent against.
+    expect(
+      (await a.hr.client.rpc("insert_effective_record", {
+        p_table: "ec_job_information",
+        p_user_id: subject.userId,
+        p_data: { job_title: "Analista Sr", event_reason: "R-DIRECTO" },
+        p_start: "2026-03-01",
+      })).error,
+    ).toBeNull();
+    const before = dates(await records("ec_job_information", subject.userId));
+    expect(before).toEqual([
+      ["Analista", "2026-01-01", "2026-03-01"],
+      ["Analista Sr", "2026-03-01", later],
+      ["Coordinadora", later, null],
+    ]);
+    await act(a, a.approver1, "workflow_approve", sent.request_id!);
+    expect(await act(a, a.approver2, "workflow_approve", sent.request_id!)).toBe("approved");
+    expect(await pending(sent.pending_id!)).toMatchObject({ status: "not_applied", outcome_reason: "conflict", applied_record_id: null });
+    expect(dates(await records("ec_job_information", subject.userId))).toEqual(before);
   });
 });
 

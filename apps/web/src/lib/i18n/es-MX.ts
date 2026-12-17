@@ -637,7 +637,18 @@ export const messages = {
     readOnlyEmpty: "Sin valor",
     /** D73: the person may not write this block of the employee's records (ec_fields_in_force() is NULL). */
     formNotPermitted: "No tienes permiso para registrar este cambio para esta persona.",
-    startsBeforeARecord: "Ya hay un registro que empieza después de esta fecha. Elige una fecha igual o posterior a la de su registro más reciente.",
+    // PR B of PR 127: a change may start in the middle of the history, never before the first record.
+    startsBeforeARecord: "La fecha efectiva es anterior al primer registro de la persona. Elige una fecha igual o posterior a la de su primer registro.",
+    /** PR B: a change on the date ends where the next record starts, and that record keeps its values. */
+    appliesUntil: (lastDay: string, nextStart: string) =>
+      `Aplica hasta el ${lastDay}; el ${nextStart} empieza el registro siguiente, que conserva sus valores.`,
+    /** PR B: the dialog's date is before the person's first record; nothing can be sent until it changes. */
+    beforeFirstRecord: (firstStart: string) =>
+      `La fecha es anterior al primer registro de la persona, que empieza el ${firstStart}. Elige esa fecha o una posterior.`,
+    /** PR B: the form loads the values in force on the new date; what the person typed stays. */
+    reloading: "Cargando los valores vigentes en la fecha efectiva…",
+    reloaded: "Se cargaron los valores vigentes en la fecha efectiva.",
+    reloadFailed: "No se pudieron cargar los valores vigentes en la fecha efectiva. Cambia la fecha o cierra el formulario y vuelve a abrirlo.",
   },
   picklistFields: {
     choose: "— Seleccionar —",
@@ -693,7 +704,7 @@ export const messages = {
       reason_not_valid: "el motivo ya no está activo o vigente en la fecha efectiva.",
       code_not_offered: (fields: string) => `${fields} tiene un valor que ya no está disponible en la fecha efectiva.`,
       reference_not_valid: (fields: string) => `${fields} apunta a un registro que ya no está activo en la fecha efectiva.`,
-      later_record: "ya hay un registro que empieza después de la fecha efectiva.",
+      later_record: "la fecha efectiva es anterior al primer registro de la persona.",
       invalid: "el cambio ya no es válido.",
     },
   },
