@@ -262,15 +262,75 @@ jobs:
           services-excluded: ${{ env.SUPABASE_EXCLUDE }}
           cache-hit: ${{ steps.supabase-images.outputs.cache-hit }}
 
+  # D72: the PR's web and worker images, built once per run for every job that
+  # starts them (the e2e shards and the docker job), handed on as a run artifact
+  # (.github/actions/pr-images). Nothing is pushed: there is no registry login
+  # and no push step (publishing is Phase 23).
+  images:
+    name: PR images, built once (D72)
+    runs-on: ubuntu-24.04
+    # D72: a cold build of both images took 2 min 13 s locally (npm run local:up
+    # -- --build-only) and 1.8 min in this job's first CI run (the whole job 2.0);
+    # 20 leaves room for a slow runner or registry.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      # No Supabase: the anon key is the build argument of .env.docker.example;
+      # local:up --prebuilt checks it against each job's Supabase.
+      - name: Build the web and worker images (npm run local:up -- --build-only)
+        run: npm run local:up -- --build-only
+
+      # D72: before the images leave this job as an artifact.
+      - name: Images run as non-root and carry no secrets
+        run: |
+          for image in scaliahr-web:local scaliahr-worker:local; do
+            user="$(docker image inspect -f '{{.Config.User}}' "$image")"
+            if [ -z "$user" ] || [ "$user" = "root" ] || [ "$user" = "0" ]; then
+              echo "::error::$image runs as root"
+              exit 1
+            fi
+            if docker image inspect -f '{{json .Config.Env}}' "$image" | grep -E -i 'DATABASE_URL|SERVICE_ROLE|JWT_SECRET|PASSWORD|ANON_KEY|NOTIFICATION_LINK_SECRET'; then
+              echo "::error::$image bakes a secret into its environment"
+              exit 1
+            fi
+            if docker run --rm --entrypoint sh "$image" -c 'find / -xdev -name ".env*" 2>/dev/null' | grep -q .; then
+              echo "::error::$image contains a .env file"
+              exit 1
+            fi
+            echo "$image: user=$user, no secrets in env, no .env files"
+          done
+
+      # As root, so find can read every folder: as the image's own user it exits 1
+      # on folders it may not read, even when it finds nothing.
+      - name: No e2e tooling in the web image (D44)
+        run: |
+          found="$(docker run --rm --user 0 --entrypoint sh scaliahr-web:local -c 'find / -xdev -type d \( -name axe-core -o -name @axe-core -o -name playwright -o -name playwright-core -o -name @playwright \) -path "*node_modules*"')"
+          if [ -n "$found" ]; then
+            echo "::error::e2e tooling in scaliahr-web:local:"
+            echo "$found"
+            exit 1
+          fi
+          echo "scaliahr-web:local carries no axe or Playwright package."
+
+      - name: The images, for the e2e shards and the docker job (D72)
+        uses: ./.github/actions/pr-images
+        with:
+          mode: save
+
   docker:
     name: Docker images (build only)
+    needs: images
     runs-on: ubuntu-24.04
-    # Builds both images and runs them against Supabase local. Nothing is pushed:
-    # there is no registry login and no push step (publishing is Phase 23).
+    # Runs the PR's images, built by the images job, against Supabase local, and
+    # builds main's for D56. Nothing is pushed: there is no registry login and no
+    # push step (publishing is Phase 23).
     # D56: the job took 11–19 min before main's stack and its two k6 passes
     # (about +9 min); a job that hangs fails here instead of running for 6 h.
     # D71: raised from 45 to 60 when main's job hit 45 min twice, no step failing.
-    timeout-minutes: 60
+    # D72: back to 45 without the e2e (now the e2e jobs'): the rest took about
+    # 20 of main's 47 min on bc68baf, so 45 is more than twice that.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
@@ -322,6 +382,11 @@ jobs:
           cli-version: ${{ env.SUPABASE_CLI_VERSION }}
           services-excluded: ${{ env.SUPABASE_EXCLUDE }}
 
+      - name: The PR's images, built once by the images job (D72)
+        uses: ./.github/actions/pr-images
+        with:
+          mode: load
+
       # D56: the k6 gate compares the PR with main on this same runner, in four
       # passes: main, PR, PR, main. Main's stack comes from a worktree of HEAD^1
       # (main on a pull request, the previous commit on a push), with main's own
@@ -354,16 +419,16 @@ jobs:
           THINK_MIN: "2"
           THINK_MAX: "6"
 
-      - name: Build images and start the local stack (npm run local:up)
-        run: npm run local:up
-        # D64 (PR 3c): the web says which process answered, for the e2e
-        # two-processes.spec.ts; only this stack, never production.
-        env:
-          SCALIA_TEST_WEB_PROCESS_HEADER: "1"
+      # D72: the images the images job built, the ones the e2e shards test. No
+      # header of D64 here: its readers, two-processes.spec.ts and untilBothShow()
+      # in support/tenant-zone.ts (admin-company-settings.spec.ts), run in the e2e
+      # shards.
+      - name: Start the local stack on the PR's images (npm run local:up -- --prebuilt)
+        run: npm run local:up -- --prebuilt
 
       # D54: when the web container turned healthy, for the D36 diagnostics.
       # Read now: Docker keeps only the last five probes in State.Health.Log
-      # (50 s at the image's 10 s interval), and the e2e runs before k6.
+      # (50 s at the image's 10 s interval), and k6 runs minutes later.
       # Diagnostics never fail the job: a failure shows as an ::error:: annotation.
       - name: First healthy probe of the web container (D54)
         continue-on-error: true
@@ -371,7 +436,7 @@ jobs:
 
       # D36: the web runs the default 2 processes (apps/web/runtime/cluster.cjs)
       # under one container. Kill one: it must be replaced, and logged, without
-      # restarting the container, before the e2e and k6 run.
+      # restarting the container, before k6 runs.
       - name: The web runs 2 processes and replaces one that dies (D36)
         run: |
           set -euo pipefail
@@ -409,25 +474,6 @@ jobs:
           curl -fsS -o /dev/null http://localhost:3000/api/health
           echo "process $victim was replaced; the container did not restart"
 
-      - name: Images run as non-root and carry no secrets
-        run: |
-          for image in scaliahr-web:local scaliahr-worker:local; do
-            user="$(docker image inspect -f '{{.Config.User}}' "$image")"
-            if [ -z "$user" ] || [ "$user" = "root" ] || [ "$user" = "0" ]; then
-              echo "::error::$image runs as root"
-              exit 1
-            fi
-            if docker image inspect -f '{{json .Config.Env}}' "$image" | grep -E -i 'DATABASE_URL|SERVICE_ROLE|JWT_SECRET|PASSWORD|ANON_KEY|NOTIFICATION_LINK_SECRET'; then
-              echo "::error::$image bakes a secret into its environment"
-              exit 1
-            fi
-            if docker run --rm --entrypoint sh "$image" -c 'find / -xdev -name ".env*" 2>/dev/null' | grep -q .; then
-              echo "::error::$image contains a .env file"
-              exit 1
-            fi
-            echo "$image: user=$user, no secrets in env, no .env files"
-          done
-
       - name: Pages carry a nonce-based CSP on every script (D29)
         run: node scripts/check-csp.mjs http://localhost:3000/login
 
@@ -441,41 +487,11 @@ jobs:
           fi
           echo "/login shows no demo credentials."
 
-      # D44: the e2e suite with axe against the production image just started,
-      # with accounts created and deleted by scripts/e2e.sh. Retries are 0: a
-      # failure is rerun at most once, by rerunning the job.
-      - name: Playwright browser for the e2e (D44)
-        run: npx playwright install --with-deps chromium
-        working-directory: apps/web
-
-      - name: e2e with axe, zoom and screenshots (D44)
-        run: npm run e2e
-
-      # Only after scripts/e2e.sh found no secret in them (the marker file); a
-      # cancelled or unscanned run uploads nothing.
-      - name: e2e artifacts (HTML report, axe report, screenshots)
-        if: always() && hashFiles('apps/web/e2e-artifacts/escaneo-de-secretos.txt') != ''
-        uses: actions/upload-artifact@v7
-        with:
-          name: e2e-artifacts
-          path: apps/web/e2e-artifacts
-          retention-days: 14
-
-      # As root, so find can read every folder: as the image's own user it exits 1
-      # on folders it may not read, even when it finds nothing.
-      - name: No e2e tooling in the web image (D44)
-        run: |
-          found="$(docker run --rm --user 0 --entrypoint sh scaliahr-web:local -c 'find / -xdev -type d \( -name axe-core -o -name @axe-core -o -name playwright -o -name playwright-core -o -name @playwright \) -path "*node_modules*"')"
-          if [ -n "$found" ]; then
-            echo "::error::e2e tooling in scaliahr-web:local:"
-            echo "$found"
-            exit 1
-          fi
-          echo "scaliahr-web:local carries no axe or Playwright package."
-
-      # D56 (2026-11-22): the PR's first pass starts on a stack that a k6 pass has
+      # D56 (2026-11-22): the PR's first pass started on a stack that a k6 pass had
       # just served, as main's passes do and pr-2 does: an unmeasured pass right
-      # after the e2e, with the D36 step's load settings, to its own files. A
+      # after the e2e, with the D36 step's load settings, to its own files.
+      # D72: the e2e runs in the e2e jobs now, so this pass follows the checks
+      # above on a fresh stack, as warm-main-1 and warm-main-2 do on main's. A
       # missing or broken one fails the job as "calentamiento del PR roto", and a
       # page with another tenant's employees fails it too; the ratio step checks
       # it again. The D36 step below and its line do not change.
@@ -599,7 +615,8 @@ jobs:
       # first pass has its own isolation threshold (rate==1, load/pages.js),
       # which fails the D36 step on a single such page, but it is another run:
       # it does not cover the second. D56: the ratio step needs the count of all
-      # four passes and fails the job when one is missing.
+      # four passes and fails the job when one is missing (when the comparison
+      # applies; a docs-only change runs no main pass).
       - name: Tenant isolation held in the second k6 pass (D54)
         if: ${{ !cancelled() && steps.second_pass.outcome != '' && steps.second_pass.outcome != 'skipped' }}
         env:
@@ -641,8 +658,10 @@ jobs:
           docker exec scaliahr-worker-1 node dist/export-tenant.js a0000000-0000-0000-0000-000000000001
           docker exec scaliahr-worker-1 sh -c 'ls -l /backups/tenants/a0000000-0000-0000-0000-000000000001/*.export.gz'
 
-      # D36: the PR's web after the e2e and its k6 passes, before the rollback
-      # drill replaces it. Every app log line names the process that wrote it,
+      # D36: the PR's web after its k6 passes, before the rollback drill replaces
+      # it (D72: each e2e shard runs this pid check and the 22P02 one on its own
+      # web's log, with scripts/web-log-checks.sh; the CPU share and the clean
+      # stop are checked here only). Every app log line names the process that wrote it,
       # both processes took a share of the load through the one port, and
       # docker stop ends the container cleanly: each process exits 0 on SIGTERM
       # within the grace period. The rollback drill's local:up starts it again.
@@ -650,17 +669,8 @@ jobs:
         run: |
           set -euo pipefail
           docker logs scaliahr-web-1 > "$RUNNER_TEMP/web-d36.log" 2>&1
-          node -e '
-            const lines = require("fs").readFileSync(process.argv[1], "utf8").split("\n").flatMap((line) => {
-              try { const value = JSON.parse(line); return value && typeof value.event === "string" ? [value] : []; } catch { return []; }
-            });
-            const started = new Set(lines.filter((line) => line.event === "web.process_started").map((line) => line.workerPid));
-            const app = lines.filter((line) => !line.event.startsWith("web."));
-            const missing = app.filter((line) => !started.has(line.pid));
-            console.log(`${app.length} app log lines, from processes ${[...new Set(app.map((line) => line.pid))].join(", ")}; processes started: ${[...started].join(", ")}`);
-            if (app.length === 0) { console.log("::error::no app log line to check"); process.exit(1); }
-            if (missing.length > 0) { console.log(`::error::${missing.length} app log line(s) without the pid of a web process, the first: ${missing[0].event}`); process.exit(1); }
-          ' "$RUNNER_TEMP/web-d36.log"
+          # k6 makes the web write no app line (D36): the e2e shards' logs have them.
+          bash scripts/web-log-checks.sh pids "$RUNNER_TEMP/web-d36.log"
           workers="$(docker exec scaliahr-web-1 sh -c 'for s in /proc/[0-9]*/status; do grep -qs "^PPid:[[:space:]]*1$" "$s" && awk "/^Pid:/ { print \$2 }" "$s"; done; true')"
           # utime + stime of each process, in clock ticks (fields 14 and 15 of /proc/<pid>/stat).
           shares="$(for pid in $workers; do echo "$pid $(docker exec scaliahr-web-1 sed 's/.*) //' "/proc/$pid/stat" | awk '{ print $12 + $13 }')"; done)"
@@ -680,24 +690,12 @@ jobs:
             exit 1
           fi
 
-      # The PR's web log after the e2e and its k6 passes (D36 saved it above)
-      # holds no 22P02, invalid input syntax for a uuid. /skills-hub passed
-      # "check-any" to can() as the target user id, and the page still rendered.
+      # The PR's web log after its k6 passes (D36 saved it above) holds no 22P02,
+      # invalid input syntax for a uuid. /skills-hub passed "check-any" to can()
+      # as the target user id, and the page still rendered. D72: each e2e shard
+      # checks its own web's log for it too.
       - name: The web logged no invalid uuid (22P02)
-        run: |
-          set -euo pipefail
-          if [ ! -s "$RUNNER_TEMP/web-d36.log" ]; then
-            echo "::error::the web's log from the D36 step is missing or empty"
-            exit 1
-          fi
-          pattern='22P02|invalid input syntax for type uuid'
-          found="$(grep -cE "$pattern" "$RUNNER_TEMP/web-d36.log" || true)"
-          if [ "$found" != 0 ]; then
-            grep -m 5 -E "$pattern" "$RUNNER_TEMP/web-d36.log" | cut -c1-400
-            echo "::error::the web logged 22P02 (invalid input syntax for a uuid) $found time(s) during the e2e or the k6 passes"
-            exit 1
-          fi
-          echo "no 22P02 in the web's $(wc -l < "$RUNNER_TEMP/web-d36.log") log lines"
+        run: bash scripts/web-log-checks.sh no-22p02 "$RUNNER_TEMP/web-d36.log"
 
       - name: Rollback drill (D24)
         run: |
@@ -802,3 +800,183 @@ jobs:
       - name: Stop the local stack
         if: always()
         run: npm run local:down -- --all
+
+  # D72: the e2e suite (D44) in 4 shards, one job and one local stack each, on
+  # the images the images job built. With fullyParallel off, Playwright's
+  # --shard keeps each file whole, so every serial suite runs in one shard, and
+  # it runs the login project whole in every shard first. Accounts, sessions and
+  # rate limits live in each stack's own database; scripts/e2e.sh creates the
+  # accounts and scans the shard's artifacts for its own secrets.
+  e2e:
+    name: e2e shard ${{ matrix.shard }}/${{ strategy.job-total }} (D44, D72)
+    needs: images
+    runs-on: ubuntu-24.04
+    # D72: about 6 min to start and, from main's per-file times on bc68baf,
+    # 6–8.5 min of e2e per shard; 45 leaves room for the suite to grow.
+    timeout-minutes: 45
+    strategy:
+      # Every shard runs to its end: one failure does not hide another's.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - uses: supabase/setup-cli@v3
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+
+      # D72: the shards do not wait for the docker job. On a miss, when that job
+      # has not saved this key yet, each shard pulls the images itself.
+      - name: Supabase images from the docker job's cache
+        uses: ./.github/actions/supabase-images
+        with:
+          mode: restore
+          cli-version: ${{ env.SUPABASE_CLI_VERSION }}
+          services-excluded: ${{ env.SUPABASE_EXCLUDE }}
+          cache-of-job: docker
+
+      - name: The PR's images, built once by the images job (D72)
+        uses: ./.github/actions/pr-images
+        with:
+          mode: load
+
+      - name: Start the local stack on the PR's images (npm run local:up -- --prebuilt)
+        id: stack
+        run: npm run local:up -- --prebuilt
+        # D64 (PR 3c): the web says which process answered, for the e2e
+        # two-processes.spec.ts and support/tenant-zone.ts; only these stacks,
+        # never production.
+        env:
+          SCALIA_TEST_WEB_PROCESS_HEADER: "1"
+
+      # D44: the e2e suite with axe against the production image just started,
+      # with accounts created and deleted by scripts/e2e.sh. Retries are 0: a
+      # failure is rerun at most once, by rerunning the job.
+      - name: Playwright browser for the e2e (D44)
+        run: npx playwright install --with-deps chromium
+        working-directory: apps/web
+
+      # D72: this shard's files, and a blob report for the e2e-report job.
+      - name: e2e with axe, zoom and screenshots (D44)
+        run: npm run e2e -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        env:
+          E2E_BLOB_REPORT: "1"
+
+      # D72: the docker job checks the same on its k6 passes. The count of app
+      # lines goes to the e2e-report job, which needs one across the shards.
+      - name: The web's log of this shard names its processes and holds no 22P02 (D36)
+        id: web-log
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/web-log"
+          docker logs scaliahr-web-1 > "$RUNNER_TEMP/web-e2e.log" 2>&1
+          bash scripts/web-log-checks.sh pids "$RUNNER_TEMP/web-e2e.log" "$RUNNER_TEMP/web-log/app-lines.txt"
+          bash scripts/web-log-checks.sh no-22p02 "$RUNNER_TEMP/web-e2e.log"
+
+      # Only the number: the log itself never leaves the job.
+      - name: This shard's count of app log lines (D36)
+        if: ${{ !cancelled() && steps.web-log.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-log-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/web-log/app-lines.txt
+          if-no-files-found: error
+          retention-days: 14
+          # A rerun of the shard replaces its first attempt's (D72).
+          overwrite: true
+
+      # Only after scripts/e2e.sh found no secret in them (the marker file); a
+      # cancelled or unscanned run uploads nothing. The e2e-report job joins them.
+      - name: This shard's e2e artifacts (blob report, axe scans, screenshots)
+        if: always() && hashFiles('apps/web/e2e-artifacts/escaneo-de-secretos.txt') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-shard-${{ matrix.shard }}
+          path: apps/web/e2e-artifacts
+          retention-days: 14
+          # A rerun of the shard replaces its first attempt's (D72).
+          overwrite: true
+
+      - name: Container logs (on failure)
+        if: failure()
+        run: SUPABASE_NETWORK=unused MAILPIT_HOST=unused docker compose --env-file .env.docker logs --no-color --tail 200 web worker || true
+
+      - name: Stop the local stack
+        if: always()
+        run: npm run local:down -- --all
+
+  # D72: one e2e artifact from every shard's, as the one e2e job uploaded before:
+  # the HTML report (playwright merge-reports), the axe report and summary from
+  # every scan, the screenshots; each test of the suite's list ran once; scanned
+  # again (recovery-token shape and gitleaks) before the upload.
+  e2e-report:
+    name: e2e report and secret scan, all shards (D72)
+    needs: e2e
+    # After a failed shard too, so its report can be read; never after a cancel.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    # D72: npm ci, the merge and two scans take a few minutes; 15 leaves margin.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Every shard's e2e artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: e2e-shard-*
+          path: ${{ runner.temp }}/shards
+
+      # The 4, here and below, is the e2e job's matrix (a static test keeps them equal).
+      - name: One report from every shard, checked and scanned again (D72)
+        run: bash scripts/e2e-report.sh "$RUNNER_TEMP/shards" 4
+
+      # Only after scripts/e2e-report.sh's scan passed (the marker file), also when
+      # its check then failed, so a failed run's report can be read.
+      - name: e2e artifacts (HTML report, axe report, screenshots)
+        if: always() && hashFiles('apps/web/e2e-artifacts/escaneo-de-secretos.txt') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-artifacts
+          path: apps/web/e2e-artifacts
+          retention-days: 14
+          # A rerun of this job replaces its first attempt's (D72).
+          overwrite: true
+
+      - name: Every shard's count of app log lines (D36)
+        uses: actions/download-artifact@v8
+        with:
+          pattern: web-log-shard-*
+          path: ${{ runner.temp }}/web-log
+
+      # D36: every app log line names its process, in at least one line. The 4
+      # is the e2e job's matrix too (a static test keeps them equal).
+      - name: The shards' web logs had app lines to check (D36)
+        run: bash scripts/web-log-checks.sh app-lines "$RUNNER_TEMP/web-log" 4
+
+      - name: Every e2e shard passed (D72)
+        if: always()
+        env:
+          SHARDS: ${{ needs.e2e.result }}
+        run: |
+          if [ "$SHARDS" != success ]; then
+            echo "::error::not every e2e shard passed (the e2e job's result: $SHARDS)"
+            exit 1
+          fi
+          echo "every e2e shard passed"

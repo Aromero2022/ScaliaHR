@@ -17,7 +17,12 @@ export default defineConfig({
   retries: 0,
   workers: 1,
   // "list" in the log; the HTML report is a file for the job's artifact and never opens a server.
-  reporter: [["list"], ["html", { open: "never", outputFolder: path.join(artifacts, "report") }]],
+  // D72: a CI shard (E2E_BLOB_REPORT=1) writes a blob report instead; the e2e-report job
+  // merges every shard's blob into the one HTML report.
+  reporter:
+    process.env.E2E_BLOB_REPORT === "1"
+      ? [["list"], ["blob", { outputDir: path.join(artifacts, "blob") }]]
+      : [["list"], ["html", { open: "never", outputFolder: path.join(artifacts, "report") }]],
   globalTeardown: "./__tests__/e2e/support/axe-summary.ts",
   use: {
     baseURL: process.env.E2E_BASE_URL ?? "http://localhost:3000",

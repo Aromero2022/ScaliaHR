@@ -2,7 +2,7 @@
 // module turned off and a tenant suspended. Nothing is kept across requests
 // (option A), so the first request that reaches each process after the change
 // is already refused. The web says which process answered only on this stack:
-// CI's Docker job starts it with SCALIA_TEST_WEB_PROCESS_HEADER=1
+// CI's e2e jobs (D72) start it with SCALIA_TEST_WEB_PROCESS_HEADER=1
 // (lib/log/process-header.ts). Each request opens its own connection, so the
 // cluster's primary hands requests to both processes. The module goes off with
 // the administrator's own action on «Módulos activos»; the suspension is the

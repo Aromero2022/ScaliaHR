@@ -1,0 +1,50 @@
+name: PR images
+description: >
+  D72: the web and worker images of this run, built once by the images job
+  (npm run local:up -- --build-only) and handed as a run artifact to every job
+  that starts them: the e2e shards and the docker job. Nothing goes to a
+  registry (publishing is Phase 23).
+  mode=save uploads scaliahr-web:local and scaliahr-worker:local; mode=load
+  downloads and loads them, with their revision label, for
+  npm run local:up -- --prebuilt.
+inputs:
+  mode:
+    description: save | load
+    required: true
+runs:
+  using: composite
+  steps:
+    - if: inputs.mode != 'save' && inputs.mode != 'load'
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+      run: |
+        echo "::error::pr-images: mode must be save or load, not ${MODE}"
+        exit 1
+
+    # Both in one archive: their shared base layers are saved once.
+    - if: inputs.mode == 'save'
+      shell: bash
+      run: docker save scaliahr-web:local scaliahr-worker:local | gzip -1 > "$RUNNER_TEMP/scaliahr-images.tar.gz"
+
+    # One day: only this run's jobs, and a rerun of one, read it.
+    - if: inputs.mode == 'save'
+      uses: actions/upload-artifact@v7
+      with:
+        name: pr-images
+        path: ${{ runner.temp }}/scaliahr-images.tar.gz
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 1
+        # A rerun of the images job replaces its first attempt's.
+        overwrite: true
+
+    - if: inputs.mode == 'load'
+      uses: actions/download-artifact@v8
+      with:
+        name: pr-images
+        path: ${{ runner.temp }}/pr-images
+
+    - if: inputs.mode == 'load'
+      shell: bash
+      run: docker load -i "$RUNNER_TEMP/pr-images/scaliahr-images.tar.gz"

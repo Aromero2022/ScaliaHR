@@ -188,7 +188,9 @@ test.describe("Server Action con la sesión por vencer (D67, PR 5i)", () => {
       expect(((await response.json()) as { expiresIn: number }).expiresIn).toBeGreaterThan(SECONDS_LEFT);
       expect(await response.headerValue("set-cookie")).toContain("-auth-token");
       const after = (await sessionCookie(page.context())).session;
-      expect(after.access_token).not.toBe(before.access_token);
+      // The tokens are compared outside the matcher: since D72 a shard's blob report keeps each matcher's
+      // expected value, and this one is a live session token.
+      expect(after.access_token !== before.access_token, "the access token was renewed").toBe(true);
       expect(after.expires_at).toBeGreaterThan(before.expires_at);
       expect(asked).toHaveLength(1);
       expect(problems()).toEqual([]);

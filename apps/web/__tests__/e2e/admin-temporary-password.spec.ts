@@ -203,7 +203,8 @@ test.describe.serial("Contraseña temporal de RH (D68, PR 6e-1)", () => {
       await expect(dialog(page).getByRole("button", { name: "Cerrar" })).toHaveCount(0);
       await page.keyboard.press("Escape");
       await expect(dialog(page)).toHaveAccessibleName(`Contraseña temporal de ${PERSON}`);
-      await expect(shown.locator("code")).toHaveText(temporary);
+      // Not toHaveText(temporary): since D72 a shard's blob report keeps each matcher's expected value.
+      expect(((await shown.locator("code").textContent()) ?? "").trim() === temporary, "Esc leaves the same password on screen").toBe(true);
       await axeBothThemes(page, "contraseña temporal mostrada una vez");
 
       // «Listo»: the page loads in full and says so; the password is nowhere on it.

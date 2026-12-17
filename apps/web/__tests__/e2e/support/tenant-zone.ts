@@ -7,7 +7,7 @@
 // The web runs as 2 processes (D36), each with the tenant's zone cached for
 // 50 s (TENANT_TIME_ZONE_REVALIDATE_SECONDS): the old zone lasts up to 50 s,
 // and at most 60 s (D68 decision 4). A request on its own connection may
-// reach either. On the stack CI's Docker job starts
+// reach either. On the stacks CI's e2e jobs (D72) start
 // (SCALIA_TEST_WEB_PROCESS_HEADER=1), each response says which one answered
 // (lib/log/process-header.ts).
 import { expect, type APIRequestContext } from "@playwright/test";

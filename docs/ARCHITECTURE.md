@@ -890,7 +890,8 @@ Principle 8).
 - `.dockerignore` keeps every `.env*` file out of the build context. The CI
   `docker` job checks that both images run as non-root and carry no
   secret-like variables or `.env` files. Images are built, never pushed
-  (publishing is Phase 23).
+  (publishing is Phase 23). Since D72 the `images` job runs that check,
+  before the images leave it as a run artifact.
 
 **docker-compose.yml:** only `web` and `worker`. Both join the Supabase CLI
 network, which `scripts/local-up.sh` discovers from the database container and
@@ -923,6 +924,8 @@ connection strings.
 5. Smoke-tests `/api/health` and one `system.ping` job.
 
 It never runs against a remote project.
+Since D72 it also takes `--build-only` (build both images, start nothing)
+and `--prebuilt` (start images already loaded, without building), for CI.
 
 **Worker queue (pg-boss 12.38.0, schema version 46):**
 - Schema `pgboss` comes only from
@@ -1526,6 +1529,8 @@ the schema is never rolled back. Phase 9a, PR 4. Steps in `docs/RUNBOOK.md`.
 - The CI `docker` job runs the drill: `local:up` twice, then `local:rollback`,
   and checks that both containers run the `:previous` image. It also runs a
   per-tenant export inside the running worker.
+  Since D72 the PR's first stack in that job starts from the `images` job's
+  images (`--prebuilt`), and the drill's second `local:up` builds them again.
 - Phase 23 completes the runbook with the Railway rollback and the hosted
   restore procedures.
 
@@ -3429,6 +3434,7 @@ machine):**
               logger) carries `pid`, the process that wrote it; Next's own
               plain-text lines do not. Integration tests:
               `web-cluster.test.ts`; on the image, the CI's `docker` job.
+              Since D72 also every e2e shard, on its own web's log.
             - Nothing depends on one process's memory for being right. The
               rate limiter counts in the database (D28,
               `rate_limit_consume`), so its limits hold across processes, as
@@ -4349,6 +4355,8 @@ production image of the local stack, in the Docker job of CI after
 `npm run local:up`, with axe on every existing screen in light and dark, the
 zoom checks of WCAG 1.4.4 and 1.4.10, and the closing screenshots at 360, 768
 and 1280 px. Phase 9c, PR 5. The goal is WCAG 2.2 AA.
+Since D72 it runs in four shards, each in its own CI job on its own stack,
+and the `e2e-report` job joins their reports into `e2e-artifacts`.
 
 **axe policy:**
 - A scan fails on any violation of a rule tagged `wcag2a`, `wcag2aa`,
@@ -4420,10 +4428,17 @@ record what the tests type.
   If the scan fails or never runs, `scripts/e2e.sh` deletes the artifacts. It
   writes `escaneo-de-secretos.txt` only when both pass, and CI uploads the
   artifact only when that file exists, so a cancelled run uploads nothing.
+  Since D72 each shard does this on its own artifacts, and `e2e-report`
+  scans the joined artifacts again (the recovery-token shape and gitleaks).
 - The scan earned its place while this PR was built: before the measures
   above existed, it caught the TOTP secret in Playwright's error context of
   failing local runs (and deleted those artifacts), and the password in a run
   made to fail on purpose to test it.
+  Since D72 (2026-12-17) it also caught, in a local run of shard 2, a
+  temporary password that a matcher's expected value had put in that shard's
+  blob report (D72, **What a blob report keeps**).
+  The same day gitleaks caught, in shard 3 locally and in CI, a live session
+  token put there the same way, which the exact search could not know.
 - `.gitleaksignore` (new) lists exact gitleaks findings that are not secrets,
   one `commit:file:rule:line` per line, never a pattern or a file. Its only
   entry is a made-up password of a fixture in the first commit of this PR,
@@ -5792,7 +5807,8 @@ lower-case keys, only strings and finite numbers as values):
    - The probe log is read in the step "First healthy probe of the web
      container (D54)", right after `local:up`. Docker keeps only the last
      five probes in `State.Health.Log` (50 s at the image's 10 s interval),
-     and the e2e runs between that step and k6.
+     and the e2e runs between that step and k6. Since D72 it no longer
+     does: the e2e runs in its own jobs.
    - The time is the first passing probe after the last failing one.
      `exact=no` when the log holds five probes and none failed: older probes
      rolled out, so the change may be older.
@@ -6145,6 +6161,11 @@ after the e2e and that warm-up, and its line says `stack=warmed` too (see
 **Warm-up of the PR's stack (2026-11-22)** below). `pr-2` follows `pr-1` as
 before.
 
+Since D72 (2026-12-17) the e2e runs in its own jobs: `pr-1`'s stack is a
+fresh one, started from the `images` job's images, that has served the
+job's checks and `warm-pr-1`, and no e2e. The passes, the ratio, the limit,
+the re-run and the lines do not change.
+
 - "Main's tree at HEAD^1 (D56)" runs first, right after the Supabase images
   are restored. It creates `main`'s worktree and records the tree.
 - "The PR's k6 passes for D56 (pr-1, pr-2)" runs after the D54 isolation step
@@ -6415,6 +6436,7 @@ Supabase starts.
   11–19 min. The pull request that adds D56 measures the real cost in its CI.
 - `timeout-minutes: 45` fails a hung job instead of letting it run for 6 h.
   Since 2026-12-16 the limit is 60 min (D71).
+  Since D72 it is 45 min again: the e2e left the job.
 - The repository is public, so Actions minutes cost nothing (Principle 8).
 
 **Transition:**
@@ -11073,7 +11095,8 @@ the database, and work in progress frozen.
 - **The test with the 2 processes.** `lib/log/process-header.ts` puts
   `WEB_PROCESS_ID` in `x-scalia-web-process` only when
   `SCALIA_TEST_WEB_PROCESS_HEADER` is `1` and `APP_BASE_URL` is local; only
-  the CI Docker job's `npm run local:up` sets it, and
+  the CI Docker job's `npm run local:up` sets it (since D72, the e2e jobs'
+  `npm run local:up -- --prebuilt` instead), and
   `headers/web-process-header.test.ts` checks that the image, the example
   environment and compose do not. `two-processes.spec.ts` (in that job's e2e)
   opens a new connection per request, so the cluster's primary hands them to
@@ -18823,6 +18846,8 @@ without renumbering.
   each entry of the zip the HTML report embeds; the error names the file, never the
   value. Its line now ends «no match, no recovery-token shape». A token a
   test did not register, 6e-2's included (same shape), fails the run.
+  Since D72 it runs in each e2e shard, and `scan-shape` looks for the
+  shape again in the joined artifacts.
 - Proof: unit tests in `e2e-accounts.test.ts` with tokens made at run time
   (on their own, after `#`, `%23`, `%2523` and `\u0023`, in the embedded
   zip; not a SHA-256, a SHA-1, 55 or 57 hex), which fail with the shape's
@@ -19405,10 +19430,390 @@ down. A job that nears 60 minutes is the signal for that work, not for
 another raise without a decision. Nothing in the job warns before the
 limit: its total is read from the run's job times, as above, and the
 job-level limit is still the only one (no step has its own).
+Done in D72 (2026-12-17): the e2e left the job, whose limit is 45 min
+again.
 
 **Tests.** `d56-ab.test.ts`, test 9, reads the limit from `ci.yml` and
 passes with 60. The pull request's own CI runs the whole job under the new
 limit; the pull request records that run's total and step times.
+Since D72 that test reads 45, and `ci-e2e-shards.test.ts` checks that no job
+has 60.
+
+## D72 — The e2e Runs in Four Shards, Each on Its Own Stack, from Images Built Once
+
+**Status:** accepted (2026-12-17), Phase 11's CI pull request for the e2e
+shards, which the user asked for on 2026-12-17 (the observation D71 left in
+the ROADMAP, PR 12). It amends the passages listed under **What it amends**;
+the rest of those decisions stands. D56's method does not change.
+
+**Problem.** The `docker` job («Docker images (build only)») took 46.6 min
+on `main` at `bc68baf` (run 49915046117), of D71's 60, and had grown from
+about 40 to about 50 min over the runs before it (the user's count: 40, 42,
+46, 47, 50). The e2e (D44) was 27.2 min of it, 260 tests. The other long
+steps: `main-1` 5.8 min, `local:up` 2.0, `warm-pr-1` 1.5, the D36 pass 1.5,
+D54's second pass 1.6, the D24 drill 0.5, `main-2` 3.4 and the Supabase
+cache 1.6. Every new suite made the job longer, and the runner alone moved
+the e2e by up to about 3.4 min (D71).
+
+**Goal.** The longest job of the CI at 35 min or less, with no check lost:
+the same 260 tests, with axe, zoom and the screenshots (D44), and D56's
+four passes, ratio, limit and re-run as they are.
+
+**Decision.** Four jobs where there was one (seven runs, with the e2e's four shards). Nothing is pushed to a
+registry: there is no registry login and no push step (publishing is Phase
+23).
+
+1. **`images`** («PR images, built once (D72)»). `npm run local:up --
+   --build-only` builds `scaliahr-web:local` and `scaliahr-worker:local` from
+   the checkout, with the build arguments of `.env.docker.example` and the
+   `org.opencontainers.image.revision` label (D24), and starts nothing, not
+   even Supabase. Then, before the images leave the job, the checks that
+   need only an image: they run as non-root and carry no secret (D17), and
+   the web image carries no axe or Playwright package (D44). Last,
+   `.github/actions/pr-images` saves both (`docker save | gzip -1`, about
+   115 MB, about 11 s locally) as the run artifact `pr-images`: no second
+   compression, kept 1 day, replaced on a re-run (`overwrite: true`).
+2. **`e2e`**, a matrix of four shards («e2e shard n/4 (D44, D72)»),
+   `needs: images`, `fail-fast: false`, so one failing shard does not hide
+   another's. Each one:
+   - restores the Supabase images from the `docker` job's cache (restore
+     only: `cache-of-job: docker` in `.github/actions/supabase-images`),
+     and loads `pr-images`;
+   - starts its own stack with `npm run local:up -- --prebuilt`, with
+     D64's `SCALIA_TEST_WEB_PROCESS_HEADER` (only here);
+   - runs `npm run e2e -- --shard=n/4` with `E2E_BLOB_REPORT=1`;
+     `scripts/e2e.sh` does what it did in the `docker` job: creates the
+     accounts in this stack's own database, runs the shard, scans the
+     shard's artifacts for this run's password and TOTP secrets, the
+     recovery-token shape and gitleaks (D44, D33, D68), writes the marker
+     only when both pass, and always cleans up;
+   - checks the web's log (every app line names a web process, and no
+     22P02, as the `docker` job did after the e2e), and uploads the count of
+     app lines (`web-log-shard-n`, only the number) and, when the marker
+     exists, the shard's artifacts (`e2e-shard-n`: the blob report, the axe
+     scans, the screenshots), 14 days, replaced on a re-run.
+3. **`e2e-report`** («e2e report and secret scan, all shards (D72)»),
+   `needs: e2e`, runs unless the run was cancelled (after a failed shard
+   too, so its report can be read). `scripts/e2e-report.sh <dir> 4`:
+   - joins the shards (`scripts/e2e-shards.mjs merge`). It fails if a
+     shard lacks its marker, has no blob report or more than one, has an
+     HTML report of its own, or if two shards wrote the same path (a
+     screenshot or an axe file would be lost); the axe results are joined
+     in shard order. The axe report and summary are rebuilt, never copied;
+   - `playwright merge-reports` writes one HTML report from the four blob
+     reports, with the `json` reporter and the axe summary reporter
+     (`apps/web/__tests__/e2e/support/axe-summary-reporter.ts`), which
+     rebuilds `axe/axe-report.json` and `axe/axe-summary.md` from every
+     scan, as the one e2e run did. It exits 1 when a merged test failed,
+     after writing every report: the script keeps that status until the
+     check, so the report of a failed run is still scanned and uploaded;
+   - scans the joined artifacts again: the recovery-token shape
+     (`e2e-accounts.mjs scan-shape`, over every file, the HTML report's
+     embedded zip included) and gitleaks (`scripts/check-secrets.sh`). The
+     blob reports stay out of the joined artifacts (they go to a work folder
+     for `merge-reports`); each shard's own scan read their event lines and
+     their base64 values, attachments and binary output. Only when both pass does it
+     write the marker, and only then is `e2e-artifacts` uploaded (14 days),
+     as before;
+   - then checks the run as a whole (`e2e-shards.mjs check`): the blob
+     reports are exactly shards 1/4 to 4/4; each test file other than the
+     login setup ran in exactly one shard, and each shard ran some, so no
+     serial suite was split; every test that `--list` gives (260) ran with
+     status `passed`, the 26 login tests once in each shard and the other 234
+     once (338 runs). A list or a shard with nothing outside the login
+     project fails it;
+   - needs at least one app log line across the shards' web logs (D36),
+     and its last step fails unless every shard passed
+     (`needs.e2e.result`).
+4. **`docker`**, same id and name («Docker images (build only)»),
+   `needs: images`, without Playwright and without the e2e. It loads
+   `pr-images`, builds `main`'s images for D56 as before, and starts the
+   PR's stack with `npm run local:up -- --prebuilt` (without D64's header:
+   `two-processes.spec.ts` runs in a shard, as does
+   `admin-company-settings.spec.ts`, which also reads it through
+   `untilBothShow()` in `support/tenant-zone.ts`). Every other step stays, in the
+   same order: D54's first healthy probe, D36's process replacement, the
+   CSP (D29), D41, `warm-pr-1`, the D36 pass (`pr-1`), D54's diagnostics,
+   second pass (`pr-2`) and isolation, the D23 per-tenant export, the web's
+   processes in its log, no 22P02, the D24 drill, `main-2`, the D56 ratio
+   and its artifact.
+5. **`app`**, **`secrets`**, **`db`** and **`db-reset-test`** do not change.
+
+**`local:up`'s two modes.** `--build-only` builds and exits; it needs no
+Supabase and no `node_modules`. `--prebuilt` starts the images already in
+Docker without building (`docker compose up --no-build`), after the same
+Supabase start, migrations and local role passwords as `local:up`, and runs
+the same smoke checks (health, `system.ping`, the Mailpit email). It refuses
+to start unless both `:local` images exist and carry the checkout's revision
+(git describe), and unless the web image holds this Supabase's anon key (a
+build argument, so part of the built web). It never tags `:previous`. Both
+are for CI; plain `npm run local:up` is unchanged.
+
+**Why the shards cannot collide.** Each shard has its own stack, so its
+own database: the e2e accounts (`scripts/e2e-accounts.mjs`), their
+sessions and factors, the seed's data and the rate limiters (D28, counted
+in the database) are the shard's alone. No limiter was relaxed and no file
+had to move. With `fullyParallel: false`, Playwright's `--shard` hands out
+whole files, so a `test.describe.serial` suite stays in one shard; the
+`login` setup project runs whole in every shard, since every shard needs
+its own sessions. The check above fails if a file ever runs in two shards.
+The screenshot folders that several specs share (`zoom`, `dialogos`,
+`workflows`) were checked for names two specs could both write: there is
+none, and the merge fails if one appears.
+
+**The shards (Playwright 1.65.2, 260 tests: 26 login and 234 in
+`chromium`).** 86, 86, 84 and 82 runs (each with the 26 login tests, so 60,
+60, 58 and 56 of the 234).
+From `main`'s per-file times at `bc68baf`, about 7.6, 8.3, 8.0 and 6.1 min
+of e2e each, plus about 6 min to start: dependencies, the Supabase images,
+loading `pr-images`, `local:up --prebuilt` and Chromium.
+
+**What a blob report keeps that the HTML report does not.** Each step's
+`params`, and for a matcher (`expect(x).toHaveText(y)`) its expected value
+`y` (Playwright's `params.expected`); the HTML report shows the step's title
+only. In the local run of the four shards on 2026-12-17, shard 2 passed its
+86 runs and failed its scan: `admin-temporary-password.spec.ts` checked
+that Esc leaves the temporary password on screen with
+`toHaveText(temporary)`, a secret it had registered, and that put the
+password in `report.jsonl` of the shard's blob report. The scan deleted the
+shard's artifacts, as it should. The assertion now compares the text with
+`===` and asserts the boolean, as the suite already did elsewhere
+(`includes(secret)` with `toBe(false)`); `registerSecret` says why in its
+comment, and `e2e-accounts.test.ts` fails if a spec passes a secret it
+registered to a matcher. The scan stays the last word: a value that reaches
+a blob report some other way fails the shard.
+The same run's shard 3, and shard 3 of the pull request's first CI run
+(run 49975217893), passed their 84 runs and failed their scan the other way:
+the exact search found none of the run's secrets, and gitleaks found 2 JWTs
+in the extracted blob report. `session-window.spec.ts` checked that
+`SessionKeeper` renewed the session with
+`expect(after.access_token).not.toBe(before.access_token)`, once in each of
+its two renewal tests, and a live session token of the test's own account
+is not a secret any spec registers. The tokens are now compared with `!==`
+outside the matcher; the check in `e2e-accounts.test.ts` also fails on a
+matcher given an Auth session token (`access_token`, `refresh_token`,
+`provider_token`, `provider_refresh_token`), registered or not. The local
+run's shard 1 and CI's shards 1 and 4 passed their scans; the local
+run's shard 4 passed its 82 runs and its scan too. Besides a
+matcher's expected value, Playwright 1.65 keeps the parameters of a few
+calls in a step (`fill`'s value, `type`'s and the keyboard's text, `goto`'s
+and a request's URL, a dialog's prompt text, among others: its protocol's
+`renderParams`); the suite already types its secrets with `fillSecret`,
+which keeps no value, and opens no URL with a secret in it, and the scan
+reads all of them. CI's shard 2 in that first run failed the same way as
+the local one: «86 passed (8.2m)», then «an e2e secret appears in the
+artifacts: blob/report-2.zip (zip) report.jsonl», the temporary password
+of `admin-temporary-password.spec.ts`.
+
+**The merge, run for real.** The first run of `scripts/e2e-report.sh` on
+the four local shards' artifacts (2026-12-17) merged, scanned and wrote its
+marker, and then its check failed with `EISDIR`: `merge-reports` unpacks
+the blob reports in the folder it reads (each one's `.jsonl` and a
+`resources/` folder), and the check, which reads every file of that folder
+as a blob report, met the folder. The tests' fake `merge-reports` had not
+unpacked anything. Now `merge-reports` reads a copy (`merge-input` in the
+script's work folder), the check reads the blob reports as the merge of the
+shards left them, and the fake unpacks like Playwright (the old script fails
+4 of `e2e-report.test.ts`'s tests). The second run, in 21 s: 4 shards, 596
+files, 4 blob reports, 698 axe scans; the merged artifact's scan found no
+recovery-token shape and gitleaks no leak; «each of the 43 test files ran in
+one of them» and «the suite lists 260 tests; each of its 234 other tests ran
+in exactly one of the 4 shards and the 26 of login in each; 338 runs: 338
+passed». The shards behind it: shard 1 86 runs in 487 s, shard 2 86 in
+553 s and shard 3 84 in 498 s (both run again after the fixes above),
+shard 4 82 in 353 s, each with its scan passed.
+
+**Where each check runs:**
+
+| Check | `bc68baf` | Since D72 |
+| --- | --- | --- |
+| The images run as non-root and carry no secret (D17) | `docker` | `images` |
+| No axe or Playwright package in the web image (D44) | `docker` | `images` |
+| The e2e: 260 tests, axe light and dark, zoom, screenshots, skeleton (D44, D46) | `docker` | `e2e`, shards 1 to 4 |
+| Two web processes answer (`two-processes.spec.ts`, D64), and the tenant's zone is waited for in both through D64's header (`untilBothShow()` in `support/tenant-zone.ts`, in `admin-company-settings.spec.ts`) | `docker`, in the e2e | the `e2e` shard that holds each file |
+| The artifacts hold no password, TOTP secret or recovery token, and gitleaks finds nothing (D44, D33, D68) | `docker` | each `e2e` shard on its own; shape and gitleaks again in `e2e-report` on the joined artifacts |
+| One HTML report and one axe report | `docker` | `e2e-report` (`merge-reports`) |
+| Each test ran once and passed; no serial suite split | the one Playwright run | `e2e-report` (`e2e-shards.mjs check`) |
+| Every app line of the web's log names a web process (D36) | `docker` | `docker` (its k6 passes) and each `e2e` shard; `e2e-report` needs at least one app line across the shards |
+| The web logged no 22P02 | `docker` | `docker` (its k6 passes) and each `e2e` shard |
+| The diff's scope for the k6 comparison (D36) | `docker` | `docker` |
+| D56: `main-1`, `pr-1`, `pr-2`, `main-2`, the warm-ups, `d56-ab.mjs`'s ratio, the 1.20 limit, the one re-run | `docker` | `docker`, unchanged |
+| D36: the k6 pass, its line, two processes and the replacement of one | `docker` | `docker` |
+| D54: first healthy probe, diagnostics, second pass, isolation | `docker` | `docker` |
+| D23: per-tenant export through the running worker | `docker` | `docker` |
+| D24: rollback drill | `docker` | `docker` |
+| D29: a nonce-based CSP on every script | `docker` | `docker` |
+| D41: no demo credentials on `/login` | `docker` | `docker` |
+| D29, D32: no debug or test routes, no browser source maps | `app` | `app` |
+| D33: gitleaks over the whole history | `secrets` | `secrets` |
+| Migrations with `db reset`, Prisma drift, the integration tests | `db`, `db-reset-test` | `db`, `db-reset-test` |
+
+**Time limits.** `images` 20 min (a cold build of both images took about
+2.2 min locally with `--build-only`, and the whole `images` job 2 min in
+this pull request's first CI run). Each `e2e` shard 45 min (about
+6 min to start and 6 to 8.5 min of e2e; 45 leaves room for the suite to
+grow). `e2e-report` 15 min (`npm ci`, the merge and two scans take a few
+minutes). `docker` 45 min: without the e2e it is about 20 of `main`'s 47
+min, so 45 is more than twice that. D71's 60 is not needed anywhere: no job
+keeps it. Each limit has its reason in a comment in `ci.yml`, and
+`ci-e2e-shards.test.ts` checks the four numbers (20, 45, 45, 15) and that no
+job has 60.
+
+**Re-runs.** A failed job is re-run once, with «Re-run failed jobs», and
+never a third time. GitHub re-runs the jobs that depend on it too: a failed
+shard re-runs `e2e-report`; a failed `images` job re-runs everything after
+it. D56's cap counts any re-run of the run: `GITHUB_RUN_ATTEMPT` goes up
+with any re-run, so after one re-run of any job there is no attempt 3. The
+artifacts of a re-run job replace its first attempt's (`overwrite: true`).
+`pr-images` is kept 1 day: a re-run after that has no images to load, and
+needs «Re-run all jobs», which counts as the same one re-run.
+
+**Tests.**
+- `ci-e2e-shards.test.ts`: the jobs, their order and `needs`, the
+  matrix, the time limits and their D72 comments, no job-level permissions,
+  the image checks before the save, the shard step and its flags, the
+  marker-gated uploads, `e2e-report`'s steps; each check the `docker` job
+  kept, by the command it runs, with no `if:`, no `continue-on-error` and no
+  `|| true` on it.
+- `e2e-report.test.ts`: `scripts/e2e-report.sh` run on a copy, with
+  `node`, `npx` and the gitleaks script faked: the order merge, reports,
+  scan, marker, check; the artifacts deleted, and gitleaks never run, when
+  anything before the scan fails; kept, with the marker, when the check
+  fails or `merge-reports` reports a failed test; a stale marker removed;
+  bad arguments refused with 2.
+- `e2e-shards.test.ts`: the merge (markers, blob reports, overlapping
+  paths, the axe files, a link in a shard), the blob report's shard and
+  files, the check of every test (missing, duplicated, not passed, a file
+  in two shards, shards that are not 1/N to N/N, a shard that ran nothing
+  outside the login project, a list with nothing outside it).
+- `e2e-accounts.test.ts`: the blob reports' base64 values reach the scan,
+  zips with data descriptors, zip64 entries and archives refused, an entry
+  named outside its folder refused (in a blob report and in the HTML
+  report's embedded zip), a blob report of another version refused, the
+  blob version of the installed Playwright, no secret a spec registered
+  passed to a matcher, `scan-shape`.
+- `web-log-checks.test.ts`: the three checks of the web's log, and a start
+  line without a whole pid refused.
+- `local-up-modes.test.ts`: `--build-only` and `--prebuilt`, and the
+  refusals (another revision, a revision git cannot name, no image, another
+  anon key, a failed look for it, a second argument).
+- `playwright-config.test.ts`: the blob reporter only with
+  `E2E_BLOB_REPORT=1`, one worker, no retries, `fullyParallel` off.
+- The tests of D36, D54, D56 and D64 that read `ci.yml` follow the steps to
+  their jobs (`d56-ab.test.ts`, `d36-diag.test.ts`, `web-log-22p02.test.ts`,
+  `web-process-header.test.ts`).
+- Locally, on the same tree: `--build-only`, then `--prebuilt`, the four
+  shards one after another, and `scripts/e2e-report.sh` on their artifacts.
+
+**What it amends.** Each passage keeps its text; read it with this:
+- D17, **`docker-compose.yml`** and **`scripts/local-up.sh`**: the image
+  checks run in the `images` job; `local:up` has `--build-only` and
+  `--prebuilt` for CI.
+- D24, the drill: the PR's first stack in the `docker` job starts from the
+  `images` job's images (`--prebuilt`); the drill's second `local:up`
+  builds them again, so `:previous` is the image the shards tested.
+- D36, the web's processes: «on the image, the CI's `docker` job» is now
+  the `docker` job and every `e2e` shard, on their own logs.
+- D44, **Decision** and **Where it runs**: the suite runs in four shards,
+  each in its own job on its own stack, and `e2e-artifacts` comes from
+  `e2e-report`; the scan runs in each shard and again on the joined
+  artifacts.
+- D54, **`healthy to k6`**: the e2e no longer runs between that step and
+  k6, so the time holds the checks and `warm-pr-1` only.
+- D56, the table of passes and **Limits** («Stack history»): `pr-1`'s
+  stack is a fresh one, started from the `images` job's images, that has
+  served only the checks before `warm-pr-1`, and `warm-pr-1` itself; no e2e. The
+  passes, the ratio, the limit, the re-run and the lines do not change.
+  **Cost**: the limit is 45 min again.
+- D64, **The test with the 2 processes**: the header is set by the `e2e`
+  jobs' `local:up --prebuilt`, not by the `docker` job's.
+- D68, the PR of the e2e token: the scan runs in each shard's
+  `scripts/e2e.sh`, and `scan-shape` again on the joined artifacts.
+- D71, **What it does not cover**: done here; the `docker` job's limit is
+  45 min.
+
+**Observations, left as they are:**
+- **`pr-1` now runs on a fresher stack.** Before, it followed 27 min of
+  e2e on the same stack; now a stack about a minute old, the checks and
+  `warm-pr-1`, as `main`'s passes do. That makes A and B more alike, but it
+  is a break in the series: the +0.072 bias of ln r (D56, **Result of the
+  PR warm-up and decision**) was measured with the e2e first, and D36's
+  informational band and its drift reference (92.04 ms) were measured after
+  an e2e. D56's watch rule keeps noting r and ln r per pull request; the
+  first runs show whether the bias moved. The reference changes only by the
+  user's decision.
+- **D54's `healthy to k6`** drops from about 27 min to a few. The CPU
+  share of each web process (at least 25 %) is checked in this pull
+  request's first run.
+- **`main`'s and the PR's images come from different jobs.** Before, both
+  were built in the `docker` job on one runner; now the PR's are built in
+  `images`, minutes earlier, on another runner. If `node:22-alpine` moved
+  in between, the two would have different base layers, and r would carry
+  that. Pinning the base image by digest would remove it; that is the
+  user's decision.
+- **A failed `images` job** skips `docker` and the shards; the run is red
+  (`e2e-report` fails too). GitHub counts a skipped job as passing for a
+  required check: if branch protection ever requires «Docker images (build
+  only)», it should require `images` as well. Branch protection is the
+  user's decision; nothing is configured here.
+- **A Supabase cache miss** (a new CLI version) makes the `docker` job save
+  the cache while the four shards pull the images from the registry at the
+  same time: slower that once, not a failure.
+- **The D24 drill builds the PR's images again** (about 1.5 to 2.5 min):
+  `--prebuilt` cannot make a second image to keep as `:previous`.
+- **`--prebuilt` checks the anon key, not `NEXT_PUBLIC_SUPABASE_URL`.**
+  Both come from `.env.docker.example` and from Supabase local's fixed
+  ports; a different URL would fail the smoke checks or the e2e.
+- **The check of every test** matches the JSON report's keys (project,
+  file, title path) with `--list`'s. A Playwright release that names them
+  differently fails the check; it never passes by mistake.
+- **The `docker` job's own log has no app lines**: its k6 passes produce
+  none, so there its pid check accepts zero lines; the shards' logs carry
+  them, and `e2e-report` needs at least one.
+- **Minutes.** The sum of the jobs' minutes goes up (four stacks start
+  instead of one); the repository is public, so standard runners cost
+  nothing (D56, **Cost**).
+
+**Measured durations, in minutes, from the jobs' times:**
+
+| Job | `main` `bc68baf` (run 49915046117) | This PR, first run (49975217893, `6ec1a36`) |
+| --- | --- | --- |
+| Secret scan | 0.2 | 0.2 |
+| Lint · Types · Tests · Build | 4.3 | 3.7 |
+| DB reset sync test | 13.6 | 10.6 |
+| Database migrations | 12.2 | 15.0 |
+| PR images, built once (D72) | — | 2.0 |
+| Docker images (build only) | 46.6 (e2e 27.2) | 17.0 |
+| e2e shard 1/4 | — | 12.1 (e2e step 8.8) |
+| e2e shard 2/4 | — | 11.4 (e2e step 8.3; its scan failed) |
+| e2e shard 3/4 | — | 11.5 (e2e step 8.0; its scan failed) |
+| e2e shard 4/4 | — | 9.8 (e2e step 6.3) |
+| e2e report and secret scan, all shards | — | 0.7 (failed: no passed scan from shards 2 and 3) |
+| **Longest job** | **46.6** | **17.0** |
+| Sum of the jobs | 76.9 | 94.0 |
+| First job's start to last job's end | 46.6 | 19.1 |
+
+Each time is the job's own, from its start to its end, cut to a tenth
+(GitHub's job times, not the run's queue). The first run is the one this
+pull request was opened with: shards 2 and 3 ran all their tests, which
+passed, and failed their scan (**What a blob report keeps that the HTML
+report does not**), so `e2e-report` stopped as it should; their times are
+whole all the same, since the scan is the last step of the e2e. The
+`docker` job ran D56 on the first attempt: `D56-ab: ratio r=1.0291
+limit=1.20 main_ms="45.91,49.75" pr_ms="48.41,49.96" scope=applies
+event=pull_request attempt=1 verdict="within the limit"`.
+
+- The longest job fell from 46.6 to 17.0 minutes, under the 35 asked for,
+  and the run from 46.6 to 19.1: the `docker` job no longer waits for the
+  e2e, and the e2e's 27.2 minutes are four steps of 6.3 to 8.8 that run at
+  the same time.
+- The sum grows from 76.9 to 94.0 minutes: each shard repeats the setup
+  (dependencies, the Supabase images, the PR's images, `local:up`, the
+  browser), 3 to 3.3 minutes a shard, and `images` adds its 2. The
+  repository is public, so the standard runners' minutes cost nothing.
+- The longest e2e job is now a shard, 12.1 minutes, well inside its 45;
+  `Database migrations` (15.0) and the `docker` job (17.0) are the long
+  ones, and neither runs the e2e.
 
 ## Known Risk — Effective Records Readable Across Tenants
 

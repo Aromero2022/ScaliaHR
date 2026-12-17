@@ -8,6 +8,7 @@
 #   3. looks for the password, the TOTP secrets and the signed unsubscribe link
 #      of the run (D59, PR 4) in the artifacts (the HTML
 #      report's embedded zip included) and runs gitleaks over them;
+#      since D72 also in a shard's blob report, and for the recovery-token shape;
 #   4. always deletes the accounts, their sessions and factors, and the private
 #      folder. If the scan did not pass, it deletes the artifacts too, so a
 #      leak can never be uploaded.
@@ -74,7 +75,7 @@ node scripts/e2e-accounts.mjs scan "$ARTIFACTS" "$EXTRACT_DIR"
 if [ -d "$ARTIFACTS" ]; then
   bash scripts/check-secrets.sh "$ARTIFACTS" "$EXTRACT_DIR"
   # CI uploads the artifacts only when this file exists (D44).
-  printf 'Escaneo de secretos aprobado: búsqueda exacta de la contraseña y los secretos TOTP de la corrida, y gitleaks.\n' > "$ARTIFACTS/escaneo-de-secretos.txt"
+  printf 'Escaneo de secretos aprobado: búsqueda exacta de la contraseña y los secretos TOTP de la corrida, forma del token de recovery y gitleaks.\n' > "$ARTIFACTS/escaneo-de-secretos.txt"
 fi
 SCANNED=1
 exit "$e2e_status"

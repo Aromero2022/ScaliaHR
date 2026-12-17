@@ -255,11 +255,13 @@ describe("2. seconds from the first healthy probe to k6 (D54)", () => {
     expect(result.stderr).toContain("D36_WEB_HEALTHY_EXACT is not set");
   });
 
-  it("is read right after local:up, before the e2e, from the web container", () => {
+  // D72: the e2e runs in the e2e jobs; here the first traffic after local:up is k6's warm-pr-1.
+  it("is read right after local:up, before any k6 pass, from the web container", () => {
     const names = dockerSteps().map(stepName);
     const healthy = names.indexOf(HEALTHY_STEP);
-    expect(healthy).toBe(names.indexOf("Build images and start the local stack (npm run local:up)") + 1);
-    expect(healthy).toBeLessThan(names.indexOf("e2e with axe, zoom and screenshots (D44)"));
+    expect(healthy).toBe(names.indexOf("Start the local stack on the PR's images (npm run local:up -- --prebuilt)") + 1);
+    expect(healthy).toBeLessThan(names.indexOf("Warm the PR's stack before the D36 pass (D56 warm-pr-1)"));
+    expect(healthy).toBeLessThan(names.indexOf("k6 load test, short run (D36)"));
     expect(stepNamed(HEALTHY_STEP)).toContain("run: node scripts/d36-diag.mjs healthy-at scaliahr-web-1");
   });
 });

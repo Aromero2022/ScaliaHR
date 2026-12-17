@@ -8,7 +8,7 @@ import { WEB_PROCESS_HEADER, webProcessHeader } from "@/lib/log/process-header";
  * D64 (Phase 11, PR 3c): the header that says which web process (D36)
  * answered exists only for the CI's two-process e2e. Production never sends
  * it: the helper needs the test variable and a local APP_BASE_URL, and only
- * the CI's Docker job sets the variable.
+ * the CI's e2e jobs (D72) set the variable.
  */
 const root = path.resolve(__dirname, "../../../..");
 const read = (file: string) => readFileSync(path.join(root, file), "utf8");
@@ -41,7 +41,7 @@ describe("the web-process header (D64, PR 3c)", () => {
     expect(WEB_PROCESS_HEADER).toBe("x-scalia-web-process");
   });
 
-  it("is switched on by no production configuration: only the CI's Docker job sets the variable", () => {
+  it("is switched on by no production configuration: only the CI's e2e jobs set the variable", () => {
     // The image and the example environment do not mention it; compose passes it empty by default.
     // Outside docs, only these files name it.
     expect(read("apps/web/Dockerfile")).not.toContain(VAR);
@@ -62,5 +62,10 @@ describe("the web-process header (D64, PR 3c)", () => {
     );
     const ci = read(".github/workflows/ci.yml");
     expect(ci.match(new RegExp(`${VAR}: "1"`, "g"))).toHaveLength(1);
+    // D72: in the env of the e2e job's local:up, the stack its two-processes.spec.ts runs on.
+    const e2eJob = ci.slice(ci.indexOf("\n  e2e:\n"), ci.indexOf("\n  e2e-report:\n"));
+    const startStep = e2eJob.split("\n      - ").find((step) => step.includes("run: npm run local:up -- --prebuilt"));
+    expect(startStep).toMatch(new RegExp(`\\n {8}env:\\n(?: {10}#.*\\n)* {10}${VAR}: "1"\\n`));
+    expect(ci.slice(ci.indexOf("\n  docker:\n"), ci.indexOf("\n  e2e:\n"))).not.toContain(VAR);
   });
 });

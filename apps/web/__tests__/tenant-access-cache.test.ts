@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
  * replaces the test of the 5 s tenant access cache; the behaviour is in
  * __tests__/auth/middleware.test.ts (a suspension refuses the very next
  * request) and __tests__/integration/tenant-module-flags-cache.test.ts (the
- * next read sees a switch), and across the 2 processes in the Docker job.
+ * next read sees a switch), and across the 2 processes in the CI's e2e jobs (D72).
  */
 const src = path.join(__dirname, "../src");
 const read = (file: string) => readFileSync(path.join(src, file), "utf8");
