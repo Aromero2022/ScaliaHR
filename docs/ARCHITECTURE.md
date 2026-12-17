@@ -20101,6 +20101,167 @@ reloading when its date changes (decisions 1, 5 and 7): PR B. The employee
 file and its history show what the policies let the reader see, hidden fields
 included (decision 3): PR 11.
 
+## D74 — Jerarquía efectiva, Job Relationships y nominación de sucesión en tres modos (Proposed)
+
+**Status:** ➕ proposed (2026-12-17), the user's decision of 2026-12-17, in a
+pull request with documentation only (no migration, no code). Nothing here
+is built: the hierarchy, the relationships and the people org chart go to
+Phase 14, the succession modes to Phase 18a (ROADMAP). Two questions stay
+open for the user (below).
+Updated on 2026-12-17: the user answered both, and they are resolved below
+(«The user's answers»). The hierarchy, the relationships and the people org
+chart go to Phase 14a; Onboarding and Offboarding to Phase 14b.
+
+**Findings verified in main (8502b3d, 2026-12-17).**
+
+- `/org-chart` reads `positions` only (`app/(protected)/org-chart/page.tsx`:
+  `parent_position_id`, the department, the job classification and the
+  occupant through `users.position_id`), with `ec.view_org_chart`. There is
+  no org chart of people.
+- `ec_job_information.manager_id` has no rule for a manager who is missing.
+  `workflow_current_manager()` (D59, `20261130020000`) returns the
+  `manager_id` of the person's open record as it is, and
+  `workflow_resolve_assignees()` keeps only people who can act (active, not
+  deleted or anonymized, with an account). A manager who left, is inactive
+  or was anonymized is no approver, and nothing climbs the chain.
+- With no approver left, `workflow_enter_step()` raises
+  `workflow.no_assignee` and the whole transaction rolls back (D59): the
+  request does not start, or the approval that would reach that step fails.
+  D59 already noted that skipping such a step is a later decision.
+- There are no Job Relationships: no table, element or picklist for a
+  matrix, HR or additional manager.
+- `succession_plans.position_title` is free text (`text NOT NULL`, with a
+  free-text `department`), with no foreign key to `positions` or to
+  `job_roles`. `succession_nominees.user_id` names the successors; no plan
+  is attached to a person (the incumbent). `talent_pools` and
+  `talent_pool_entries` are separate.
+- What exists to build on: `positions` with `parent_position_id`,
+  `is_vacant` and `job_classification_id`; `job_classifications.job_role_id`
+  (NOT NULL, so every classification has a role); `job_roles`; the
+  `is_pos_mgmt_active` flag of D64's modules; the keys
+  `sdm.manage_succession` and `sdm.nominate_successors`. There is no
+  calibration session in main (Phase 18a builds it).
+
+**1. The effective manager.**
+
+- A function `effective_manager(person, date)` returns the person's manager
+  on that date, climbing the chain when the direct manager is missing, has
+  left, is inactive or anonymized, or (with Position Management) the parent
+  position is vacant. It takes the first level with an active person, and
+  stops at a maximum number of levels; past it there is no effective
+  manager.
+- Per tenant, in the Admin Center: on or off, and the maximum of levels.
+  The setting is versioned and transportable between the customer's
+  environments (D58), like the rest of the configuration on the framework
+  of D66.
+- Its readers: the org chart (marked «jefe por escalamiento» when the
+  manager shown is not the direct one), workflows (the `direct_manager` and
+  `second_manager` assignees) and notifications.
+  Updated on 2026-12-17 (the user's answer): the org chart is not one of
+  its readers; it shows only the real relationship (see «The user's
+  answers»).
+- RBP populations keep following the real relationship (`manager_id` and
+  the reporting line of D47 and D63), without escalation: a manager by
+  escalation does not gain the population of the people under the gap
+  (open question 1).
+- Resolved on 2026-12-17 (the user's answer to question 1): RBP does not
+  escalate, and the effective manager only routes approvals and
+  notifications. The org chart is not one of its readers: it shows the real
+  relationship (see «The user's answers»).
+
+**2. Workflows: «sin aprobador» per step.** As in SuccessFactors, each step
+of a workflow definition says what happens when it resolves no approver:
+climb to the next level (with the effective manager), skip the step, or
+stop. Stop is today's behaviour (`workflow.no_assignee`) and stays the
+default, so no published workflow changes until an administrator chooses
+otherwise. The choice is part of the versioned definition (D59, D66).
+
+**3. Job Relationships.**
+
+- An effective-dated element of Employee Central (with its history, like
+  the records of D73): a person, a related person and a type.
+- The type is a system picklist of the Picklist Center (D65): matrix
+  manager, HR manager, additional manager, and the tenant's own types.
+- Workflows gain an approver «por relación» (the related person of a given
+  type), and RBP gains populations by relationship (the people for whom the
+  actor holds a relationship of a given type).
+- Controls, as for every new table: ENABLE + FORCE RLS, no DELETE for
+  `authenticated` (soft delete), zod on every input, the rate limiter,
+  `safeError()` with the request id, and RLS by population.
+
+**4. The org chart of people.** Built from the `manager_id` in force (with
+the effective manager of point 1 and its mark), next to the org chart of
+positions, which stays on Position Management.
+Updated on 2026-12-17 (the user's answer): the org chart of people shows
+only the real relationship with the manager, without the effective manager
+or its mark. A missing manager, or a vacant parent position, shows as such.
+
+**5. Succession: the nomination mode per tenant.**
+
+- One mode at a time, chosen in the Admin Center: `position` (a plan per
+  position), `role` (a plan per job role) or `person` (a plan per
+  incumbent).
+- `succession_plans` points to `positions`, `job_roles` or the incumbent
+  (`users`) according to the mode, with composite foreign keys that include
+  the tenant, so a plan never points to another tenant's row. Free text
+  stops naming what a plan is for.
+- The `position` mode requires `is_pos_mgmt_active`.
+- Talent pools do not change.
+
+**6. Changing the mode: a wizard.**
+
+- It first runs an impact analysis without writing anything (a dry run)
+  and lists, per plan, whether it migrates automatically, is ambiguous (the
+  administrator chooses) or cannot migrate.
+- The rules:
+  - position → person: the occupant; a vacant position does not migrate.
+  - person → position: the person's position in force; with several, it is
+    ambiguous, and with none it does not migrate.
+  - position → role and person → role: the role of the job classification
+    (`job_classifications.job_role_id`). Plans that land on the same role
+    merge their nominees; a nominee twice keeps the higher readiness, and the
+    conflict is listed.
+  - role → position and role → person: ambiguous; the administrator chooses
+    the positions or incumbents the plan is copied to.
+- What does not migrate is archived with soft delete and keeps its history.
+- The change asks for AAL2 and the new key `sdm.manage_succession_config`,
+  is applied in one transaction, and is recorded in the audit log
+  (`SUCCESSION_MODE_CHANGED`, with the counts migrated, ambiguous and
+  archived).
+- It is refused while a calibration session is open (once Phase 18a builds
+  calibration).
+
+**Open questions for the user.** ✅ Both resolved by the user on
+2026-12-17.
+
+1. Confirm that RBP does not escalate: populations follow the real
+   relationship, never the effective manager.
+   ✅ Resolved on 2026-12-17: confirmed.
+2. Split Phase 14 into 14a (EC: positions, hierarchy, relationships) and
+   14b (Onboarding and Offboarding), without renumbering any phase.
+   ✅ Resolved on 2026-12-17: yes, split.
+
+**The user's answers (2026-12-17).**
+
+1. **RBP does not escalate.**
+   - RBP populations follow the real relationship with the manager
+     (`manager_id` and the reporting line of D47 and D63), never the
+     effective manager.
+   - The effective manager only routes approvals and notifications, as in
+     SuccessFactors: for approvals, the `direct_manager` and
+     `second_manager` assignees of point 1 and «sin aprobador» per step of
+     point 2.
+   - It grants no RBP population.
+   - The org chart of people shows only the real relationship (the user's
+     answer of the same day to the question this raised): no effective
+     manager and no «jefe por escalamiento» mark. A missing manager, or a
+     vacant parent position, shows as such.
+2. **Phase 14 is split, and no phase is renumbered.**
+   - 14a, Employee Central: positions (Position Management, D66), the
+     effective hierarchy (point 1), Job Relationships (point 3) and the org
+     chart of people (point 4).
+   - 14b: Onboarding and Offboarding.
+
 ## Known Risk — Effective Records Readable Across Tenants
 
 **Status:** resolved by Phase 11 PR 6b-2 (2026-12-13; D68,
