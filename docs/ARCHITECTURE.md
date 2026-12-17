@@ -19636,6 +19636,27 @@ passed». The shards behind it: shard 1 86 runs in 487 s, shard 2 86 in
 553 s and shard 3 84 in 498 s (both run again after the fixes above),
 shard 4 82 in 353 s, each with its scan passed.
 
+**The leaks, located in the blob.** To name the field rather than infer
+it, the two assertions of `6ec1a36` were run again on their own on
+2026-12-17 (`session-window.spec.ts` and `admin-temporary-password.spec.ts`,
+31 tests passed, with a blob report), and the blob was read before the scan
+deleted it, printing where and how long, never a value. The scan failed as
+CI's shard 2 had («an e2e secret appears in the artifacts: … (zip)
+report.jsonl»). The temporary password (a secret the spec registers, 16
+characters) was in an `onStepBegin` event, at `params.step.params.expected`
+of the step `Expect "toHaveText"`, in «RH crea la contraseña temporal con
+el teclado…». gitleaks found 2 leaks there, as in CI's shard 3, both with
+rule `jwt` in `report.jsonl`, at the same field of the steps
+`Expect "not toBe"` of the two «SessionKeeper renueva la sesión…» tests
+(access tokens of 1050 and 1000 characters). Nothing else of the run's 25
+secrets, and no other JWT, was in the blob's event lines (the scan, which
+also reads their base64 values, named only `report.jsonl`). The fix is where the value comes
+from: the assertions no longer give the value to a matcher, so the blob never
+receives it; the scan, its token shape, gitleaks and their scope are as they
+were. `e2e-accounts.test.ts` also runs the `scan` command on a shard whose
+blob report holds, at that field, a secret made at run time: the scan fails
+and does not print it, and the same blob without it passes.
+
 **Where each check runs:**
 
 | Check | `bc68baf` | Since D72 |
