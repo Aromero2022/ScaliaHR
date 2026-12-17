@@ -14,6 +14,9 @@
 #      the scan, so a failed run's report is still uploaded.
 #   bash scripts/e2e-report.sh <shards-dir> <shard-count>
 #     where <shards-dir>/e2e-shard-<n> holds shard n's artifact, n = 1..count.
+# Exit codes: 0 every shard merged, scanned and passed; 2 bad arguments; any
+# other code a failed step. Before the scan passes the artifacts are deleted;
+# after it (a failed check or test) they stay, scanned, for the upload.
 set -euo pipefail
 
 [ "$#" -eq 2 ] || { echo "usage: bash scripts/e2e-report.sh <shards-dir> <shard-count>" >&2; exit 2; }
@@ -44,9 +47,18 @@ for n in $(seq 1 "$COUNT"); do shards+=("$SHARDS_DIR/e2e-shard-$n"); done
 node scripts/e2e-shards.mjs merge "$ARTIFACTS" "$WORK/blobs" "${shards[@]}"
 
 # The JSON report and the list stay in $WORK: only the check reads them.
+# merge-reports exits 1 when a merged test failed, after writing every report:
+# its status waits until the scan, so a failed run's report is still scanned
+# and uploaded. Any other failure shows as a missing report below.
+# merge-reports unpacks the blob reports in the folder it reads (each one's
+# .jsonl and a resources/ folder): it reads a copy, and the check reads the
+# blob reports as the merge of the shards left them.
+merge_status=0
+cp -R "$WORK/blobs" "$WORK/merge-input"
 (cd apps/web && E2E_ARTIFACTS_DIR="$ARTIFACTS" PLAYWRIGHT_HTML_OUTPUT_DIR="$ARTIFACTS/report" PLAYWRIGHT_HTML_OPEN=never \
   PLAYWRIGHT_JSON_OUTPUT_FILE="$WORK/merged.json" \
-  npx playwright merge-reports --reporter html,json,./__tests__/e2e/support/axe-summary-reporter.ts "$WORK/blobs")
+  npx playwright merge-reports --reporter html,json,./__tests__/e2e/support/axe-summary-reporter.ts "$WORK/merge-input") || merge_status=$?
+[ -s "$WORK/merged.json" ] || { echo "::error::the merge wrote no JSON report (merge-reports exited ${merge_status})"; exit 1; }
 for file in report/index.html axe/axe-report.json axe/axe-summary.md; do
   [ -s "$ARTIFACTS/$file" ] || { echo "::error::the merge wrote no $file"; exit 1; }
 done
@@ -57,5 +69,11 @@ bash scripts/check-secrets.sh "$ARTIFACTS" "$WORK/scan"
 printf 'Escaneo de secretos aprobado en cada uno de los %s shards (búsqueda exacta de la contraseña y los secretos TOTP de su corrida, forma del token de recovery y gitleaks) y en el artefacto unido (forma del token de recovery y gitleaks).\n' "$COUNT" > "$ARTIFACTS/escaneo-de-secretos.txt"
 SCANNED=1
 
-(cd apps/web && npx playwright test --list --reporter=json > "$WORK/list.json")
+(cd apps/web && npx playwright test --list --reporter=json > "$WORK/list.json") \
+  || { echo "::error::playwright test --list failed: the suite's list, which the check needs, could not be read"; exit 1; }
 node scripts/e2e-shards.mjs check "$WORK/list.json" "$WORK/merged.json" "$WORK/blobs" "$COUNT"
+# The check names what failed; a failed merged test fails this too, whatever the check found.
+if [ "$merge_status" != 0 ]; then
+  echo "::error::playwright merge-reports exited ${merge_status}: a merged test failed"
+  exit "$merge_status"
+fi

@@ -4,6 +4,7 @@
 // without `supabase db reset`.
 //   node scripts/e2e-accounts.mjs setup   <db-url> <supabase-url> <service-role-key> <anon-key>
 //   node scripts/e2e-accounts.mjs scan    <artifacts-dir> <extract-dir>
+//   node scripts/e2e-accounts.mjs scan-shape <artifacts-dir> <extract-dir>
 //   node scripts/e2e-accounts.mjs cleanup <db-url>
 // The password (new and random on every run), the TOTP secret, the signed
 // unsubscribe link (D59, PR 4) and the browser sessions live only in E2E_PRIVATE_DIR: mode 700, outside the repository and
@@ -1245,7 +1246,16 @@ export function runSecrets(dir) {
   return [...new Set(secrets)];
 }
 
-/** Entries of a zip (stored or deflated, no zip64): what Playwright embeds in its HTML report. */
+// D72: no entry of a report is near this; a bigger one is refused, not inflated.
+const MAX_ENTRY_BYTES = 256 * 1024 * 1024;
+
+/**
+ * Entries of a zip (stored or deflated, no zip64): what Playwright embeds in
+ * its HTML report and, since D72, a shard's blob report. Throws on anything
+ * else rather than read the wrong bytes.
+ * @param {Buffer} buf the whole zip
+ * @returns {{ name: string, data: Buffer }[]}
+ */
 export function unzipEntries(buf) {
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65_557); i--) {
@@ -1257,6 +1267,8 @@ export function unzipEntries(buf) {
   if (eocd < 0) throw new Error("not a zip file");
   const count = buf.readUInt16LE(eocd + 10);
   let p = buf.readUInt32LE(eocd + 16);
+  // D72: a zip64 archive keeps its real count and offset in another record.
+  if (count === 0xffff || p === 0xffffffff) throw new Error("zip64 archive is not supported");
   const entries = [];
   for (let n = 0; n < count; n++) {
     if (buf.readUInt32LE(p) !== 0x02014b50) throw new Error("bad zip central directory");
@@ -1272,15 +1284,18 @@ export function unzipEntries(buf) {
       throw new Error(`zip64 entry ${name} is not supported`);
     }
     const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+    // A stored entry past the end would come back short, and only part of it scanned.
+    if (start + size > buf.length) throw new Error(`zip entry ${name} runs past the end of the archive`);
     const raw = buf.subarray(start, start + size);
     if (method !== 0 && method !== 8) throw new Error(`zip method ${method} is not supported`);
-    entries.push({ name, data: method === 8 ? inflateRawSync(raw) : Buffer.from(raw) });
+    entries.push({ name, data: method === 8 ? inflateRawSync(raw, { maxOutputLength: MAX_ENTRY_BYTES }) : Buffer.from(raw) });
     p += 46 + nameLength + extraLength + commentLength;
   }
   return entries;
 }
 
 const EMBEDDED_ZIP = /data:application\/zip;base64,([A-Za-z0-9+/=]+)/g;
+const ZIP_LOCAL_HEADER = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
 
 /**
  * D68 (Phase 11, PR del token del e2e): the shape of a recovery token, Auth's
@@ -1306,15 +1321,43 @@ function walk(dir, visit) {
 export const BLOB_REPORT_VERSION = 2;
 
 /**
+ * D72: the events of a blob report's event file, one JSON object a line, the
+ * first its metadata. The scan (blobPayloads) and the shard check
+ * (scripts/e2e-shards.mjs) read only fields of BLOB_REPORT_VERSION, so a line
+ * that is not JSON, or a blob of another version, throws rather than go unread.
+ * @param {string} jsonl the event file's text
+ * @param {string} label names the file in an error
+ * @returns {any[]} the events, in order
+ */
+export function blobEvents(jsonl, label) {
+  const events = jsonl.split("\n").flatMap((line, index) => {
+    if (line.trim() === "") return [];
+    try {
+      return [JSON.parse(line)];
+    } catch {
+      throw new Error(`${label}: line ${index + 1} is not JSON, so it cannot be read`);
+    }
+  });
+  if (events[0]?.method !== "onBlobReportMetadata" || events[0].params?.version !== BLOB_REPORT_VERSION) {
+    throw new Error(
+      `${label}: not a blob report of version ${BLOB_REPORT_VERSION}: check what the new version keeps as base64 (the scan) and in its events (the shard check) before raising BLOB_REPORT_VERSION`,
+    );
+  }
+  return events;
+}
+
+/**
  * D72: the base64 values in the event lines of a shard's blob report, which
  * holds attachment bodies and binary output that way: an attachment's
  * "base64", and the "data" of an onStdIO event whose "isBase64" is true. A line
  * that is not JSON, or a blob of another format version, whose values may be
- * kept another way, fails the scan rather than go unread.
+ * kept another way, fails the scan rather than go unread (blobEvents).
+ * @param {string} jsonl the event file's text
+ * @param {string} label names the file in an error
+ * @returns {Buffer[]} the decoded values, in the order they appear
  */
 export function blobPayloads(jsonl, label) {
   const payloads = [];
-  let first = true;
   const visit = (value) => {
     if (Array.isArray(value)) {
       for (const item of value) visit(item);
@@ -1325,22 +1368,7 @@ export function blobPayloads(jsonl, label) {
     if (value.isBase64 === true && typeof value.data === "string") payloads.push(Buffer.from(value.data, "base64"));
     for (const item of Object.values(value)) visit(item);
   };
-  jsonl.split("\n").forEach((line, index) => {
-    if (line.trim() === "") return;
-    let event;
-    try {
-      event = JSON.parse(line);
-    } catch {
-      throw new Error(`${label}: line ${index + 1} is not JSON, so the scan cannot read it`);
-    }
-    if (first && (event?.method !== "onBlobReportMetadata" || event.params?.version !== BLOB_REPORT_VERSION)) {
-      throw new Error(
-        `${label}: not a blob report of version ${BLOB_REPORT_VERSION}, so the scan may not find its base64 values: check what the new version keeps as base64 before raising BLOB_REPORT_VERSION`,
-      );
-    }
-    first = false;
-    visit(event);
-  });
+  for (const event of blobEvents(jsonl, label)) visit(event);
   return payloads;
 }
 
@@ -1348,7 +1376,8 @@ export function blobPayloads(jsonl, label) {
  * Looks for each secret, as is and URL-encoded, in every file under
  * artifactsDir, in the zips embedded in its HTML files and in its own zips (a
  * shard's blob report, D72, with the base64 values of its event lines decoded),
- * all extracted to extractDir so gitleaks can read them too. Returns in hits
+ * all extracted to extractDir so gitleaks can read them too. One level of zip:
+ * a zip inside a zip fails the scan. Returns in hits
  * the files with a secret and in tokens the files with a value shaped like a
  * recovery token.
  */
@@ -1363,8 +1392,12 @@ export function scanArtifacts(artifactsDir, extractDir, secrets) {
     if (RECOVERY_TOKEN_SHAPE.test(data.toString("latin1"))) tokens.push(label);
   };
   const extract = (out, name, data) => {
+    // One level of zip only: a zip inside one (a trace, were tracing ever turned on) fails the scan rather
+    // than be searched as compressed bytes.
+    if (name.endsWith(".zip") || data.subarray(0, 4).equals(ZIP_LOCAL_HEADER)) throw new Error(`zip inside a zip: ${name}: the scan reads one level of zip`);
     const target = path.join(out, name);
-    if (path.relative(out, target).startsWith("..")) throw new Error("zip entry outside its folder");
+    const rel = path.relative(out, target);
+    if (rel === "" || rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) throw new Error(`zip entry outside its folder: ${name}`);
     mkdirSync(path.dirname(target), { recursive: true });
     writeFileSync(target, data);
   };

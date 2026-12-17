@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { MARKER, SETUP_PROJECT, blobShard, checkBlobShards, checkShards, mergeShards } from "../../../../scripts/e2e-shards.mjs";
@@ -62,8 +62,15 @@ describe("mergeShards (D72)", () => {
     }
   });
 
-  it.each([
+  it("keeps a shard's last axe scan apart from the next shard's first when it lacks its own newline", () => {
+    const { out, blobs } = outDirs();
+    mergeShards(out, blobs, [shard(1, { "axe/axe-results.jsonl": '{"scan":"1a"}\n{"scan":"1b"}' }), shard(2)]);
+    expect(readFileSync(path.join(out, "axe/axe-results.jsonl"), "utf-8")).toBe('{"scan":"1a"}\n{"scan":"1b"}\n{"scan":"2a"}\n{"scan":"2b"}\n');
+  });
+
+  it.each<[string, () => string[], string | RegExp]>([
     ["a shard whose secret scan did not pass", () => [shard(1), shard(2, {}, { marker: false })], "has no escaneo-de-secretos.txt"],
+    ["two shards whose scans did not pass, both named", () => [shard(1), shard(2, {}, { marker: false }), shard(3, {}, { marker: false })], /e2e-shard-2, .*e2e-shard-3 have no escaneo-de-secretos\.txt/],
     ["a shard that wrote an HTML report", () => [shard(1, { "report/index.html": "<html>" })], "wrote an HTML report: a shard writes a blob report"],
     ["a shard with two blob reports", () => [shard(1, { "blob/report-9.zip": "zip" })], "has 2 blob reports, not 1"],
     ["a shard with no blob report", () => [shard(1, { "blob/report-1.zip": "" }), shard(2)].map((dir, i) => (i === 0 ? stripBlob(dir) : dir)), "has 0 blob reports, not 1"],
@@ -72,7 +79,8 @@ describe("mergeShards (D72)", () => {
     ["two shards with the same file", () => [shard(1, { "captures/igual.png": "a" }), shard(2, { "captures/igual.png": "b" })], "two shards wrote captures/igual.png"],
     ["no axe scan in any shard", () => [shard(1, { "axe/axe-results.jsonl": "" }), shard(2, { "axe/axe-results.jsonl": "\n" })], "no shard wrote an axe scan"],
     ["no shard at all", () => [], "no shard folder to merge"],
-  ])("fails on %s", (_case, shards, message) => {
+    ["a link in a shard, which the merge would follow", () => [withLink(shard(1))], "captures/enlace.png in "],
+  ])("fails on %s", (_case, shards, message: string | RegExp) => {
     const { out, blobs } = outDirs();
     expect(() => mergeShards(out, blobs, shards())).toThrow(message);
   });
@@ -87,6 +95,10 @@ describe("mergeShards (D72)", () => {
 
 function stripBlob(dir: string) {
   rmSync(path.join(dir, "blob"), { recursive: true, force: true });
+  return dir;
+}
+function withLink(dir: string) {
+  symlinkSync("/etc/hostname", path.join(dir, "captures/enlace.png"));
   return dir;
 }
 
@@ -155,6 +167,14 @@ describe("checkShards (D72)", () => {
   it("refuses a list that names a test twice", () => {
     expect(() => checkShards(report([A, A]), report([passed(A)]), 1)).toThrow("the list names a test twice");
   });
+
+  // An empty list, or one of the login project alone, would pass with no test of the suite run.
+  it.each([
+    ["an empty list", [], []],
+    ["a list of the login project alone", [LOGIN], [LOGIN, LOGIN]],
+  ])("refuses %s", (_case, listed, ran) => {
+    expect(() => checkShards(report(listed), report(ran.map(passed)), 2)).toThrow("the suite's list has no test outside the login project");
+  });
 });
 
 /** A shard's blob report: its metadata, its projects' tests, and an end event for each that ran. */
@@ -208,6 +228,8 @@ describe("checkBlobShards (D72)", () => {
     ["a blob of another version", () => [{ name: "report-1.zip", zip: zip({ "report.jsonl": blobMeta(1, 1, 3) }) }], "report-1.zip: not a blob report of version 2"],
     ["a blob run without --shard", () => [{ name: "report-1.zip", zip: zip({ "report.jsonl": JSON.stringify({ method: "onBlobReportMetadata", params: { version: 2 } }) }) }], "report-1.zip: its metadata names no shard: did it run with --shard?"],
     ["a test that ended outside its projects", () => [{ name: "report-1.zip", zip: zip({ "report.jsonl": `${blobMeta(1, 1)}\n${JSON.stringify({ method: "onTestEnd", params: { test: { testId: "x" } } })}` }) }], "report-1.zip: a test ended that none of its projects lists"],
+    ["a shard that ran the login project alone", () => [{ name: "report-1.zip", zip: blob(1, 2, [LOGIN, A, B, C]) }, { name: "report-2.zip", zip: blob(2, 2, [LOGIN]) }], "report-2.zip ran no test outside the login project"],
+    ["a shard that ended no test", () => [{ name: "report-1.zip", zip: blob(1, 2, [LOGIN, A, B]) }, { name: "report-2.zip", zip: blob(2, 2, [], [C]) }], "report-2.zip ran no test outside the login project"],
   ])("fails on %s", (_case, blobs, message) => {
     expect(() => checkBlobShards(blobs(), 2)).toThrow(message);
   });

@@ -56,7 +56,11 @@ case "$CHECK" in
       const lines = require("fs").readFileSync(process.argv[1], "utf8").split("\n").flatMap((line) => {
         try { const value = JSON.parse(line); return value && typeof value.event === "string" ? [value] : []; } catch { return []; }
       });
-      const started = new Set(lines.filter((line) => line.event === "web.process_started").map((line) => line.workerPid));
+      const starts = lines.filter((line) => line.event === "web.process_started");
+      // A start without a whole pid would let app lines without one through.
+      const unnamed = starts.filter((line) => !Number.isInteger(line.workerPid) || line.workerPid <= 0);
+      if (unnamed.length > 0) { console.log(`::error::${unnamed.length} web.process_started line(s) without a whole workerPid`); process.exit(1); }
+      const started = new Set(starts.map((line) => line.workerPid));
       const app = lines.filter((line) => !line.event.startsWith("web."));
       const missing = app.filter((line) => !started.has(line.pid));
       console.log(`${app.length} app log lines, from processes ${[...new Set(app.map((line) => line.pid))].join(", ")}; processes started: ${[...started].join(", ")}`);

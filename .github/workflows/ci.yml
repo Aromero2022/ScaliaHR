@@ -269,8 +269,9 @@ jobs:
   images:
     name: PR images, built once (D72)
     runs-on: ubuntu-24.04
-    # D72: a cold build of both images took about 2 min (main's, in main-1 of the
-    # docker job on bc68baf); 20 leaves room for a slow runner or registry.
+    # D72: a cold build of both images took 2 min 13 s locally (npm run local:up
+    # -- --build-only) and 1.8 min in this job's first CI run (the whole job 2.0);
+    # 20 leaves room for a slow runner or registry.
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -418,8 +419,10 @@ jobs:
           THINK_MIN: "2"
           THINK_MAX: "6"
 
-      # D72: the images the images job built, the ones the e2e shards test; no
-      # header of D64 here, since two-processes.spec.ts runs in an e2e shard.
+      # D72: the images the images job built, the ones the e2e shards test. No
+      # header of D64 here: its readers, two-processes.spec.ts and untilBothShow()
+      # in support/tenant-zone.ts (admin-company-settings.spec.ts), run in the e2e
+      # shards.
       - name: Start the local stack on the PR's images (npm run local:up -- --prebuilt)
         run: npm run local:up -- --prebuilt
 
@@ -484,7 +487,7 @@ jobs:
           fi
           echo "/login shows no demo credentials."
 
-      # D56 (2026-11-22): the PR's first pass starts on a stack that a k6 pass has
+      # D56 (2026-11-22): the PR's first pass started on a stack that a k6 pass had
       # just served, as main's passes do and pr-2 does: an unmeasured pass right
       # after the e2e, with the D36 step's load settings, to its own files.
       # D72: the e2e runs in the e2e jobs now, so this pass follows the checks
@@ -612,7 +615,8 @@ jobs:
       # first pass has its own isolation threshold (rate==1, load/pages.js),
       # which fails the D36 step on a single such page, but it is another run:
       # it does not cover the second. D56: the ratio step needs the count of all
-      # four passes and fails the job when one is missing.
+      # four passes and fails the job when one is missing (when the comparison
+      # applies; a docs-only change runs no main pass).
       - name: Tenant isolation held in the second k6 pass (D54)
         if: ${{ !cancelled() && steps.second_pass.outcome != '' && steps.second_pass.outcome != 'skipped' }}
         env:
@@ -655,8 +659,9 @@ jobs:
           docker exec scaliahr-worker-1 sh -c 'ls -l /backups/tenants/a0000000-0000-0000-0000-000000000001/*.export.gz'
 
       # D36: the PR's web after its k6 passes, before the rollback drill replaces
-      # it (D72: each e2e shard checks its own web's log the same way, with
-      # scripts/web-log-checks.sh). Every app log line names the process that wrote it,
+      # it (D72: each e2e shard runs this pid check and the 22P02 one on its own
+      # web's log, with scripts/web-log-checks.sh; the CPU share and the clean
+      # stop are checked here only). Every app log line names the process that wrote it,
       # both processes took a share of the load through the one port, and
       # docker stop ends the container cleanly: each process exits 0 on SIGTERM
       # within the grace period. The rollback drill's local:up starts it again.
@@ -829,6 +834,8 @@ jobs:
         with:
           version: ${{ env.SUPABASE_CLI_VERSION }}
 
+      # D72: the shards do not wait for the docker job. On a miss, when that job
+      # has not saved this key yet, each shard pulls the images itself.
       - name: Supabase images from the docker job's cache
         uses: ./.github/actions/supabase-images
         with:
@@ -846,7 +853,8 @@ jobs:
         id: stack
         run: npm run local:up -- --prebuilt
         # D64 (PR 3c): the web says which process answered, for the e2e
-        # two-processes.spec.ts; only these stacks, never production.
+        # two-processes.spec.ts and support/tenant-zone.ts; only these stacks,
+        # never production.
         env:
           SCALIA_TEST_WEB_PROCESS_HEADER: "1"
 
@@ -957,7 +965,8 @@ jobs:
           pattern: web-log-shard-*
           path: ${{ runner.temp }}/web-log
 
-      # D36: every app log line names its process, in at least one line.
+      # D36: every app log line names its process, in at least one line. The 4
+      # is the e2e job's matrix too (a static test keeps them equal).
       - name: The shards' web logs had app lines to check (D36)
         run: bash scripts/web-log-checks.sh app-lines "$RUNNER_TEMP/web-log" 4
 

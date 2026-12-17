@@ -90,7 +90,13 @@ export function storageStatePath(key: Exclude<AccountKey, "adminSinFactor">): st
   return path.join(privateDir(), `state-${key}.json`);
 }
 
-/** A secret a test saw on screen (the enrollment page's), so the artifact scan looks for it too. */
+/**
+ * A secret a test saw on screen (the enrollment page's), so the artifact scan looks for it too.
+ * D72: never pass one to a matcher (toHaveText(secret), toBe(secret)): a shard's blob report
+ * keeps each matcher's expected value, which the HTML report does not. Compare it with ===
+ * or includes() and assert the boolean. The same goes for Auth's session tokens, which no
+ * spec registers (session-window.spec.ts compares them outside the matcher).
+ */
 export function registerSecret(value: string): void {
   if (value.length < 16) throw new Error("refusing to register a secret too short to scan for");
   appendFileSync(path.join(privateDir(), "runtime-secrets.txt"), `${value}\n`, { mode: 0o600 });

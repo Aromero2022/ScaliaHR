@@ -4434,6 +4434,11 @@ record what the tests type.
   above existed, it caught the TOTP secret in Playwright's error context of
   failing local runs (and deleted those artifacts), and the password in a run
   made to fail on purpose to test it.
+  Since D72 (2026-12-17) it also caught, in a local run of shard 2, a
+  temporary password that a matcher's expected value had put in that shard's
+  blob report (D72, **What a blob report keeps**).
+  The same day gitleaks caught, in shard 3 locally and in CI, a live session
+  token put there the same way, which the exact search could not know.
 - `.gitleaksignore` (new) lists exact gitleaks findings that are not secrets,
   one `commit:file:rule:line` per line, never a pattern or a file. Its only
   entry is a made-up password of a fixture in the first commit of this PR,
@@ -19431,6 +19436,8 @@ again.
 **Tests.** `d56-ab.test.ts`, test 9, reads the limit from `ci.yml` and
 passes with 60. The pull request's own CI runs the whole job under the new
 limit; the pull request records that run's total and step times.
+Since D72 that test reads 45, and `ci-e2e-shards.test.ts` checks that no job
+has 60.
 
 ## D72 — The e2e Runs in Four Shards, Each on Its Own Stack, from Images Built Once
 
@@ -19452,7 +19459,7 @@ the e2e by up to about 3.4 min (D71).
 the same 260 tests, with axe, zoom and the screenshots (D44), and D56's
 four passes, ratio, limit and re-run as they are.
 
-**Decision.** Five jobs where there was one. Nothing is pushed to a
+**Decision.** Four jobs where there was one (seven runs, with the e2e's four shards). Nothing is pushed to a
 registry: there is no registry login and no push step (publishing is Phase
 23).
 
@@ -19497,19 +19504,24 @@ registry: there is no registry login and no push step (publishing is Phase
      reports, with the `json` reporter and the axe summary reporter
      (`apps/web/__tests__/e2e/support/axe-summary-reporter.ts`), which
      rebuilds `axe/axe-report.json` and `axe/axe-summary.md` from every
-     scan, as the one e2e run did;
+     scan, as the one e2e run did. It exits 1 when a merged test failed,
+     after writing every report: the script keeps that status until the
+     check, so the report of a failed run is still scanned and uploaded;
    - scans the joined artifacts again: the recovery-token shape
      (`e2e-accounts.mjs scan-shape`, over every file, the HTML report's
-     embedded zip and the base64 attachments of the blob reports included)
-     and gitleaks (`scripts/check-secrets.sh`). Only when both pass does it
+     embedded zip included) and gitleaks (`scripts/check-secrets.sh`). The
+     blob reports stay out of the joined artifacts (they go to a work folder
+     for `merge-reports`); each shard's own scan read their event lines and
+     their base64 values, attachments and binary output. Only when both pass does it
      write the marker, and only then is `e2e-artifacts` uploaded (14 days),
      as before;
    - then checks the run as a whole (`e2e-shards.mjs check`): the blob
      reports are exactly shards 1/4 to 4/4; each test file other than the
-     login setup ran in exactly one shard, so no serial suite was split;
-     every test that `--list` gives (260) ran, each project run exactly once
-     with status `passed` (338 runs: the 26 login tests in each of the four
-     shards, and the other 234 once);
+     login setup ran in exactly one shard, and each shard ran some, so no
+     serial suite was split; every test that `--list` gives (260) ran with
+     status `passed`, the 26 login tests once in each shard and the other 234
+     once (338 runs). A list or a shard with nothing outside the login
+     project fails it;
    - needs at least one app log line across the shards' web logs (D36),
      and its last step fails unless every shard passed
      (`needs.e2e.result`).
@@ -19517,7 +19529,9 @@ registry: there is no registry login and no push step (publishing is Phase
    `needs: images`, without Playwright and without the e2e. It loads
    `pr-images`, builds `main`'s images for D56 as before, and starts the
    PR's stack with `npm run local:up -- --prebuilt` (without D64's header:
-   `two-processes.spec.ts` runs in a shard). Every other step stays, in the
+   `two-processes.spec.ts` runs in a shard, as does
+   `admin-company-settings.spec.ts`, which also reads it through
+   `untilBothShow()` in `support/tenant-zone.ts`). Every other step stays, in the
    same order: D54's first healthy probe, D36's process replacement, the
    CSP (D29), D41, `warm-pr-1`, the D36 pass (`pr-1`), D54's diagnostics,
    second pass (`pr-2`) and isolation, the D23 per-tenant export, the web's
@@ -19548,10 +19562,66 @@ The screenshot folders that several specs share (`zoom`, `dialogos`,
 none, and the merge fails if one appears.
 
 **The shards (Playwright 1.65.2, 260 tests: 26 login and 234 in
-`chromium`).** 86, 86, 84 and 82 tests (each with the 26 login tests).
+`chromium`).** 86, 86, 84 and 82 runs (each with the 26 login tests, so 60,
+60, 58 and 56 of the 234).
 From `main`'s per-file times at `bc68baf`, about 7.6, 8.3, 8.0 and 6.1 min
 of e2e each, plus about 6 min to start: dependencies, the Supabase images,
 loading `pr-images`, `local:up --prebuilt` and Chromium.
+
+**What a blob report keeps that the HTML report does not.** Each step's
+`params`, and for a matcher (`expect(x).toHaveText(y)`) its expected value
+`y` (Playwright's `params.expected`); the HTML report shows the step's title
+only. In the local run of the four shards on 2026-12-17, shard 2 passed its
+86 runs and failed its scan: `admin-temporary-password.spec.ts` checked
+that Esc leaves the temporary password on screen with
+`toHaveText(temporary)`, a secret it had registered, and that put the
+password in `report.jsonl` of the shard's blob report. The scan deleted the
+shard's artifacts, as it should. The assertion now compares the text with
+`===` and asserts the boolean, as the suite already did elsewhere
+(`includes(secret)` with `toBe(false)`); `registerSecret` says why in its
+comment, and `e2e-accounts.test.ts` fails if a spec passes a secret it
+registered to a matcher. The scan stays the last word: a value that reaches
+a blob report some other way fails the shard.
+The same run's shard 3, and shard 3 of the pull request's first CI run
+(run 49975217893), passed their 84 runs and failed their scan the other way:
+the exact search found none of the run's secrets, and gitleaks found 2 JWTs
+in the extracted blob report. `session-window.spec.ts` checked that
+`SessionKeeper` renewed the session with
+`expect(after.access_token).not.toBe(before.access_token)`, once in each of
+its two renewal tests, and a live session token of the test's own account
+is not a secret any spec registers. The tokens are now compared with `!==`
+outside the matcher; the check in `e2e-accounts.test.ts` also fails on a
+matcher given an Auth session token (`access_token`, `refresh_token`,
+`provider_token`, `provider_refresh_token`), registered or not. The local
+run's shard 1 and CI's shards 1 and 4 passed their scans; the local
+run's shard 4 passed its 82 runs and its scan too. Besides a
+matcher's expected value, Playwright 1.65 keeps the parameters of a few
+calls in a step (`fill`'s value, `type`'s and the keyboard's text, `goto`'s
+and a request's URL, a dialog's prompt text, among others: its protocol's
+`renderParams`); the suite already types its secrets with `fillSecret`,
+which keeps no value, and opens no URL with a secret in it, and the scan
+reads all of them. CI's shard 2 in that first run failed the same way as
+the local one: «86 passed (8.2m)», then «an e2e secret appears in the
+artifacts: blob/report-2.zip (zip) report.jsonl», the temporary password
+of `admin-temporary-password.spec.ts`.
+
+**The merge, run for real.** The first run of `scripts/e2e-report.sh` on
+the four local shards' artifacts (2026-12-17) merged, scanned and wrote its
+marker, and then its check failed with `EISDIR`: `merge-reports` unpacks
+the blob reports in the folder it reads (each one's `.jsonl` and a
+`resources/` folder), and the check, which reads every file of that folder
+as a blob report, met the folder. The tests' fake `merge-reports` had not
+unpacked anything. Now `merge-reports` reads a copy (`merge-input` in the
+script's work folder), the check reads the blob reports as the merge of the
+shards left them, and the fake unpacks like Playwright (the old script fails
+4 of `e2e-report.test.ts`'s tests). The second run, in 21 s: 4 shards, 596
+files, 4 blob reports, 698 axe scans; the merged artifact's scan found no
+recovery-token shape and gitleaks no leak; «each of the 43 test files ran in
+one of them» and «the suite lists 260 tests; each of its 234 other tests ran
+in exactly one of the 4 shards and the 26 of login in each; 338 runs: 338
+passed». The shards behind it: shard 1 86 runs in 487 s, shard 2 86 in
+553 s and shard 3 84 in 498 s (both run again after the fixes above),
+shard 4 82 in 353 s, each with its scan passed.
 
 **Where each check runs:**
 
@@ -19560,7 +19630,7 @@ loading `pr-images`, `local:up --prebuilt` and Chromium.
 | The images run as non-root and carry no secret (D17) | `docker` | `images` |
 | No axe or Playwright package in the web image (D44) | `docker` | `images` |
 | The e2e: 260 tests, axe light and dark, zoom, screenshots, skeleton (D44, D46) | `docker` | `e2e`, shards 1 to 4 |
-| Two web processes answer (`two-processes.spec.ts`, D64) | `docker`, in the e2e | the `e2e` shard that holds the file |
+| Two web processes answer (`two-processes.spec.ts`, D64), and the tenant's zone is waited for in both through D64's header (`untilBothShow()` in `support/tenant-zone.ts`, in `admin-company-settings.spec.ts`) | `docker`, in the e2e | the `e2e` shard that holds each file |
 | The artifacts hold no password, TOTP secret or recovery token, and gitleaks finds nothing (D44, D33, D68) | `docker` | each `e2e` shard on its own; shape and gitleaks again in `e2e-report` on the joined artifacts |
 | One HTML report and one axe report | `docker` | `e2e-report` (`merge-reports`) |
 | Each test ran once and passed; no serial suite split | the one Playwright run | `e2e-report` (`e2e-shards.mjs check`) |
@@ -19579,13 +19649,15 @@ loading `pr-images`, `local:up --prebuilt` and Chromium.
 | Migrations with `db reset`, Prisma drift, the integration tests | `db`, `db-reset-test` | `db`, `db-reset-test` |
 
 **Time limits.** `images` 20 min (a cold build of both images took about
-2.2 min, `main`'s in `main-1` at `bc68baf`). Each `e2e` shard 45 min (about
+2.2 min locally with `--build-only`, and the whole `images` job 2 min in
+this pull request's first CI run). Each `e2e` shard 45 min (about
 6 min to start and 6 to 8.5 min of e2e; 45 leaves room for the suite to
 grow). `e2e-report` 15 min (`npm ci`, the merge and two scans take a few
 minutes). `docker` 45 min: without the e2e it is about 20 of `main`'s 47
 min, so 45 is more than twice that. D71's 60 is not needed anywhere: no job
 keeps it. Each limit has its reason in a comment in `ci.yml`, and
-`ci-e2e-shards.test.ts` checks the numbers and that no job has 60.
+`ci-e2e-shards.test.ts` checks the four numbers (20, 45, 45, 15) and that no
+job has 60.
 
 **Re-runs.** A failed job is re-run once, with «Re-run failed jobs», and
 never a third time. GitHub re-runs the jobs that depend on it too: a failed
@@ -19600,17 +19672,31 @@ needs «Re-run all jobs», which counts as the same one re-run.
 - `ci-e2e-shards.test.ts`: the jobs, their order and `needs`, the
   matrix, the time limits and their D72 comments, no job-level permissions,
   the image checks before the save, the shard step and its flags, the
-  marker-gated uploads, `e2e-report`'s steps.
+  marker-gated uploads, `e2e-report`'s steps; each check the `docker` job
+  kept, by the command it runs, with no `if:`, no `continue-on-error` and no
+  `|| true` on it.
+- `e2e-report.test.ts`: `scripts/e2e-report.sh` run on a copy, with
+  `node`, `npx` and the gitleaks script faked: the order merge, reports,
+  scan, marker, check; the artifacts deleted, and gitleaks never run, when
+  anything before the scan fails; kept, with the marker, when the check
+  fails or `merge-reports` reports a failed test; a stale marker removed;
+  bad arguments refused with 2.
 - `e2e-shards.test.ts`: the merge (markers, blob reports, overlapping
-  paths, the axe files), the blob report's shard and files, the check of
-  every test (missing, duplicated, not passed, a file in two shards, shards
-  that are not 1/N to N/N).
+  paths, the axe files, a link in a shard), the blob report's shard and
+  files, the check of every test (missing, duplicated, not passed, a file
+  in two shards, shards that are not 1/N to N/N, a shard that ran nothing
+  outside the login project, a list with nothing outside it).
 - `e2e-accounts.test.ts`: the blob reports' base64 values reach the scan,
-  zips with data descriptors, zip64 refused, a blob report of another
-  version refused, `scan-shape`.
-- `web-log-checks.test.ts`: the three checks of the web's log.
+  zips with data descriptors, zip64 entries and archives refused, an entry
+  named outside its folder refused (in a blob report and in the HTML
+  report's embedded zip), a blob report of another version refused, the
+  blob version of the installed Playwright, no secret a spec registered
+  passed to a matcher, `scan-shape`.
+- `web-log-checks.test.ts`: the three checks of the web's log, and a start
+  line without a whole pid refused.
 - `local-up-modes.test.ts`: `--build-only` and `--prebuilt`, and the
-  refusals (another revision, no image, another anon key).
+  refusals (another revision, a revision git cannot name, no image, another
+  anon key, a failed look for it, a second argument).
 - `playwright-config.test.ts`: the blob reporter only with
   `E2E_BLOB_REPORT=1`, one worker, no retries, `fullyParallel` off.
 - The tests of D36, D54, D56 and D64 that read `ci.yml` follow the steps to
@@ -19636,7 +19722,7 @@ needs «Re-run all jobs», which counts as the same one re-run.
   k6, so the time holds the checks and `warm-pr-1` only.
 - D56, the table of passes and **Limits** («Stack history»): `pr-1`'s
   stack is a fresh one, started from the `images` job's images, that has
-  served the checks before `warm-pr-1` and `warm-pr-1`; no e2e. The
+  served only the checks before `warm-pr-1`, and `warm-pr-1` itself; no e2e. The
   passes, the ratio, the limit, the re-run and the lines do not change.
   **Cost**: the limit is 45 min again.
 - D64, **The test with the 2 processes**: the header is set by the `e2e`
@@ -19690,7 +19776,44 @@ needs «Re-run all jobs», which counts as the same one re-run.
 
 **Measured durations, in minutes, from the jobs' times:**
 
-(Filled in from this pull request's CI run.)
+| Job | `main` `bc68baf` (run 49915046117) | This PR, first run (49975217893, `6ec1a36`) |
+| --- | --- | --- |
+| Secret scan | 0.2 | 0.2 |
+| Lint · Types · Tests · Build | 4.3 | 3.7 |
+| DB reset sync test | 13.6 | 10.6 |
+| Database migrations | 12.2 | 15.0 |
+| PR images, built once (D72) | — | 2.0 |
+| Docker images (build only) | 46.6 (e2e 27.2) | 17.0 |
+| e2e shard 1/4 | — | 12.1 (e2e step 8.8) |
+| e2e shard 2/4 | — | 11.4 (e2e step 8.3; its scan failed) |
+| e2e shard 3/4 | — | 11.5 (e2e step 8.0; its scan failed) |
+| e2e shard 4/4 | — | 9.8 (e2e step 6.3) |
+| e2e report and secret scan, all shards | — | 0.7 (failed: no passed scan from shards 2 and 3) |
+| **Longest job** | **46.6** | **17.0** |
+| Sum of the jobs | 76.9 | 94.0 |
+| First job's start to last job's end | 46.6 | 19.1 |
+
+Each time is the job's own, from its start to its end, cut to a tenth
+(GitHub's job times, not the run's queue). The first run is the one this
+pull request was opened with: shards 2 and 3 ran all their tests, which
+passed, and failed their scan (**What a blob report keeps that the HTML
+report does not**), so `e2e-report` stopped as it should; their times are
+whole all the same, since the scan is the last step of the e2e. The
+`docker` job ran D56 on the first attempt: `D56-ab: ratio r=1.0291
+limit=1.20 main_ms="45.91,49.75" pr_ms="48.41,49.96" scope=applies
+event=pull_request attempt=1 verdict="within the limit"`.
+
+- The longest job fell from 46.6 to 17.0 minutes, under the 35 asked for,
+  and the run from 46.6 to 19.1: the `docker` job no longer waits for the
+  e2e, and the e2e's 27.2 minutes are four steps of 6.3 to 8.8 that run at
+  the same time.
+- The sum grows from 76.9 to 94.0 minutes: each shard repeats the setup
+  (dependencies, the Supabase images, the PR's images, `local:up`, the
+  browser), 3 to 3.3 minutes a shard, and `images` adds its 2. The
+  repository is public, so the standard runners' minutes cost nothing.
+- The longest e2e job is now a shard, 12.1 minutes, well inside its 45;
+  `Database migrations` (15.0) and the `docker` job (17.0) are the long
+  ones, and neither runs the e2e.
 
 ## Known Risk — Effective Records Readable Across Tenants
 

@@ -40,6 +40,8 @@ function step(id: string, name: string): string {
   return found;
 }
 const names = (id: string) => steps(id).map(stepName);
+/** A step's text without its comment lines. */
+const stepCode = (id: string, name: string) => step(id, name).split("\n").filter((line) => !/^\s*#/.test(line)).join("\n");
 const SHARDS = () => {
   const matrix = /\n {8}shard: \[([\d, ]+)\]\n/.exec(header("e2e"))?.[1];
   if (!matrix) throw new Error("no shard matrix in the e2e job");
@@ -108,6 +110,9 @@ describe("the e2e-report job joins the shards (D72)", () => {
     expect(step("e2e-report", "Every shard's e2e artifacts")).toMatch(/\n {10}pattern: e2e-shard-\*\n {10}path: \$\{\{ runner\.temp \}\}\/shards\n/);
     expect(step("e2e-report", "One report from every shard, checked and scanned again (D72)")).toContain(
       `run: bash scripts/e2e-report.sh "$RUNNER_TEMP/shards" ${SHARDS().length}\n`,
+    );
+    expect(step("e2e-report", "The shards' web logs had app lines to check (D36)")).toContain(
+      `run: bash scripts/web-log-checks.sh app-lines "$RUNNER_TEMP/web-log" ${SHARDS().length}\n`,
     );
     for (const piece of ["node scripts/e2e-shards.mjs merge", "npx playwright merge-reports --reporter html,json,./__tests__/e2e/support/axe-summary-reporter.ts", "node scripts/e2e-accounts.mjs scan-shape", "bash scripts/check-secrets.sh", "node scripts/e2e-shards.mjs check"]) {
       expect(REPORT_SH).toContain(piece);
@@ -186,22 +191,43 @@ describe("only the e2e jobs run the e2e (D72)", () => {
     }
   });
 
-  it("keeps the docker job's other checks", () => {
-    for (const name of [
-      "The web runs 2 processes and replaces one that dies (D36)",
-      "Login shows no demo credentials (D41)",
-      "k6 load test, short run (D36)",
-      "Second k6 pass, informational, not part of D36 (D54)",
-      "The PR's k6 passes for D56 (pr-1, pr-2)",
-      "D56 A/B ratio of the four k6 passes",
-      "Per-tenant export through the running worker (D23)",
-      "The web's processes logged, shared the load and stop cleanly (D36)",
-      "The web logged no invalid uuid (22P02)",
-      "Rollback drill (D24)",
+  // Each check the docker job kept, by what it runs: none skipped by an if:, let through by
+  // continue-on-error, or turned into a pass by "|| true" on what it checks.
+  const KEPT: [string, string[]][] = [
+    ["The web runs 2 processes and replaces one that dies (D36)", ['docker exec scaliahr-web-1 kill -9 "$victim"', 'echo "::error::the web did not replace process $victim within 30 s"']],
+    ["Pages carry a nonce-based CSP on every script (D29)", ["run: node scripts/check-csp.mjs http://localhost:3000/login"]],
+    ["Login shows no demo credentials (D41)", ["grep -qE 'data-demo-login-hint|Demo1234|elena\\.martinez@acme\\.dev'"]],
+    ["Warm the PR's stack before the D36 pass (D56 warm-pr-1)", ["run: bash scripts/d56-ab.sh k6 warm-pr-1"]],
+    ["k6 load test, short run (D36)", ['run: npm run load:test -- --out "csv=fileName=/out/requests-first.csv.gz,timeFormat=unix_milli"']],
+    ["The PR's k6 passes for D56 (pr-1, pr-2)", ['node scripts/d56-ab.mjs record pr-1 "$first"', 'node scripts/d56-ab.mjs record pr-2 "$(cat load/.out/k6-exit-second.txt)"']],
+    ["Per-tenant export through the running worker (D23)", ["docker exec scaliahr-worker-1 node dist/export-tenant.js a0000000-0000-0000-0000-000000000001"]],
+    ["The web's processes logged, shared the load and stop cleanly (D36)", ['bash scripts/web-log-checks.sh pids "$RUNNER_TEMP/web-d36.log"', "docker stop scaliahr-web-1"]],
+    ["The web logged no invalid uuid (22P02)", ['run: bash scripts/web-log-checks.sh no-22p02 "$RUNNER_TEMP/web-d36.log"']],
+    ["Rollback drill (D24)", ["npm run local:up\n", "npm run local:rollback\n"]],
+    ["D56 A/B ratio of the four k6 passes", ["run: node scripts/d56-ab.mjs ratio"]],
+  ];
+
+  it.each(KEPT)("keeps the docker job's check «%s», unconditional and failing the job", (name, lines) => {
+    const text = stepCode("docker", name);
+    for (const line of lines) expect(text, name).toContain(line);
+    expect(text, name).not.toMatch(/\n {8}(if|continue-on-error):/);
+    for (const line of text.split("\n").filter((l) => lines.some((key) => l.includes(key.trim())))) expect(line, name).not.toMatch(/\|\|\s*(true|:)\s*$/);
+  });
+
+  // D56's main passes depend on whether the diff changes the images (its scope step); D54's second
+  // pass and its diagnostics are informational by design, its tenant check runs after it.
+  it("keeps D56's main passes on their scope, and D54's steps as D54 set them", () => {
+    for (const [name, line] of [
+      ["Main's first k6 pass (D56 main-1)", "bash scripts/d56-ab.sh k6 main-1\n"],
+      ["Main's second k6 pass (D56 main-2)", "bash scripts/d56-ab.sh k6 main-2\n"],
     ]) {
-      expect(names("docker"), name).toContain(name);
+      expect(stepCode("docker", name)).toContain("if: steps.scope.outputs.applies != 'false'\n");
+      expect(stepCode("docker", name)).toContain(line);
+      expect(stepCode("docker", name)).not.toContain("continue-on-error");
     }
-    expect(job("docker")).toMatch(/Content-Security-Policy|check-csp/);
+    expect(stepCode("docker", "Second k6 pass, informational, not part of D36 (D54)")).toContain("continue-on-error: true\n");
+    expect(stepCode("docker", "Tenant isolation held in the second k6 pass (D54)")).not.toContain("continue-on-error");
+    expect(stepCode("docker", "Tenant isolation held in the second k6 pass (D54)")).toContain("exit 1");
   });
 });
 
@@ -212,8 +238,8 @@ describe("time limits (D72)", () => {
       expect(match, id).not.toBeNull();
       expect(match?.[1], id).toContain("D72");
     }
-    expect(/\n {4}timeout-minutes: (\d+)\n/.exec(header("e2e"))?.[1]).toBe("45");
-    expect(/\n {4}timeout-minutes: (\d+)\n/.exec(header("docker"))?.[1]).toBe("45");
+    const minutes = (id: string) => /\n {4}timeout-minutes: (\d+)\n/.exec(header(id))?.[1];
+    expect(["images", "docker", "e2e", "e2e-report"].map(minutes)).toEqual(["20", "45", "45", "15"]);
     // D71's 60 is no longer needed anywhere.
     expect(CI).not.toMatch(/timeout-minutes: 60\n/);
   });

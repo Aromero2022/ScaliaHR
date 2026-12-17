@@ -13,7 +13,7 @@ const ARTIFACTS = path.join("/tmp", "d72-artefactos");
 
 async function config(env: Record<string, string | undefined>) {
   vi.resetModules();
-  for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value as string);
+  for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
   return (await import("../../playwright.config")).default;
 }
 afterEach(() => vi.unstubAllEnvs());

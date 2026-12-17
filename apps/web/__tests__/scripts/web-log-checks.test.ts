@@ -60,6 +60,16 @@ describe("pids: every app log line names a web process that started (D36)", () =
     expect(() => readFileSync(count, "utf8")).toThrow();
   });
 
+  it("fails on a start without a whole pid, which would let an app line without one through", () => {
+    for (const workerPid of [undefined, "41", 0, 4.5]) {
+      const count = path.join(temp(), "app-lines.txt");
+      const result = run("pids", log(STARTED(41), line({ level: "info", event: "web.process_started", workerPid }), line({ level: "warn", event: "request.error" })), count);
+      expect(result.status, String(workerPid)).toBe(1);
+      expect(result.stdout).toBe("::error::1 web.process_started line(s) without a whole workerPid\n");
+      expect(() => readFileSync(count, "utf8")).toThrow();
+    }
+  });
+
   it("fails on a missing or empty log", () => {
     const missing = path.join(temp(), "none.log");
     expect(run("pids", missing).stdout).toBe(`::error::the web's log is missing or empty: ${missing}\n`);

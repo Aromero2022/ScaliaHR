@@ -12,6 +12,8 @@
 #                                         Supabase, no containers (D72, the CI's images job)
 #   bash scripts/local-up.sh --prebuilt   start this checkout's images, already loaded (docker load)
 #                                         from --build-only, without building (D72, the CI's other jobs)
+# Exit codes: 0 done; 1 a refused check, or one whose own command failed (::error:: says which); 2 a wrong option; any other,
+# the own code of a command that failed (docker, curl, supabase, node), under set -e.
 # Never touches a remote project: it aborts unless the database is on this machine.
 set -euo pipefail
 
@@ -23,6 +25,7 @@ case "${1:-}" in
   --prebuilt) MODE="prebuilt" ;;
   *) printf '::error::Unknown option %s (only --rollback, --build-only or --prebuilt)\n' "$1" >&2; exit 2 ;;
 esac
+[ "$#" -le 1 ] || { printf '::error::One option at most, not %s\n' "$*" >&2; exit 2; }
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
@@ -75,6 +78,8 @@ if [ "$MODE" = "build-only" ]; then
   # Mailpit host, unknown without Supabase and unused by a build, get placeholders.
   prepare_env_file
   GIT_REVISION="$(git_revision)"
+  # --prebuilt matches this label against its own checkout: "unknown" would match any build.
+  [ "$GIT_REVISION" != unknown ] || die "git cannot name this checkout's revision: --build-only labels the images with it."
   export GIT_REVISION
   log "Building web and worker ${GIT_REVISION}, starting nothing"
   SUPABASE_NETWORK=unused MAILPIT_HOST=unused docker compose --env-file "$ENV_FILE" build
@@ -143,14 +148,23 @@ elif [ "$MODE" = "prebuilt" ]; then
   # D72: only images built from this very checkout, and a web built with this
   # Supabase's anon key (a build argument, so part of the image).
   GIT_REVISION="$(git_revision)"
+  [ "$GIT_REVISION" != unknown ] || die "git cannot name this checkout's revision: --prebuilt starts only images of a named one."
   for image in $IMAGES; do
     docker image inspect "${image}:local" >/dev/null 2>&1 \
       || die "There is no ${image}:local image: load the images of npm run local:up -- --build-only first."
     built="$(image_revision "${image}:local")"
     [ "$built" = "$GIT_REVISION" ] || die "${image}:local is revision ${built}, not this checkout's ${GIT_REVISION}."
   done
-  docker run --rm --entrypoint sh scaliahr-web:local -c 'grep -rqF -- "$1" /app/apps/web/.next' sh "$ANON_KEY" \
-    || die "scaliahr-web:local was built with another anon key than this Supabase's (supabase status)."
+  # An empty key is in every file: grep would find it in any image.
+  [ -n "$ANON_KEY" ] || die "supabase status gave no ANON_KEY: --prebuilt cannot check the web's anon key."
+  # grep exits 1 when no file has the key; anything else is docker or grep failing.
+  key_status=0
+  docker run --rm --entrypoint sh scaliahr-web:local -c 'grep -rqF -- "$1" /app/apps/web/.next' sh "$ANON_KEY" || key_status=$?
+  case "$key_status" in
+    0) ;;
+    1) die "scaliahr-web:local was built with another anon key than this Supabase's (supabase status)." ;;
+    *) die "Could not look for the anon key in scaliahr-web:local: docker run exited ${key_status}." ;;
+  esac
   log "Starting the loaded web and worker ${GIT_REVISION} (network ${SUPABASE_NETWORK})"
   docker compose --env-file "$ENV_FILE" up --no-build --detach --wait --wait-timeout 300
 else

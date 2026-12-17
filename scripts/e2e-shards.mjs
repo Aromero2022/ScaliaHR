@@ -4,18 +4,20 @@
 //   node scripts/e2e-shards.mjs merge <out-dir> <blobs-dir> <shard-dir>...
 //     each shard's files into out-dir (a path two shards wrote fails the merge),
 //     their axe-results.jsonl joined in shard order and their blob reports into
-//     blobs-dir, for `playwright merge-reports`. Every shard must have passed
+//     blobs-dir, for `playwright merge-reports` (which unpacks what it reads,
+//     so scripts/e2e-report.sh gives it a copy) and the check. Every shard must have passed
 //     its own secret scan: scripts/e2e.sh writes its marker file only then.
 //   node scripts/e2e-shards.mjs check <list.json> <merged.json> <blobs-dir> <shard-count>
 //     every test of `playwright test --list --reporter=json` ran and passed:
-//     each test of the chromium project in exactly one shard, and login.setup.ts
-//     (the project every shard runs first) in each; and, from what each blob
-//     report says it ran, the blobs are shards 1 to count, and each file ran in
-//     one shard only, so no serial suite was split.
+//     each test of every project but login in exactly one shard, and
+//     login.setup.ts (the project every shard runs first) in each; and, from
+//     what each blob report says it ran, the blobs are shards 1 to count, each
+//     ran a test of its own, and each file ran in one shard only, so no serial
+//     suite was split.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { BLOB_REPORT_VERSION, unzipEntries } from "./e2e-accounts.mjs";
+import { blobEvents, unzipEntries } from "./e2e-accounts.mjs";
 
 export const MARKER = "escaneo-de-secretos.txt";
 // apps/web/playwright.config.ts: the project the chromium project depends on;
@@ -26,26 +28,35 @@ export const SETUP_PROJECT = "login";
 const REBUILT = new Set(["axe/axe-report.json", "axe/axe-summary.md", "results/.last-run.json"]);
 const AXE_SCANS = "axe/axe-results.jsonl";
 
+/** Every file under dir, as a "/" path from base; anything but files and folders throws. */
 function files(dir, base = dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) return files(full, base);
-    return entry.isFile() ? [path.relative(base, full).split(path.sep).join("/")] : [];
+    const rel = path.relative(base, full).split(path.sep).join("/");
+    if (!entry.isFile()) throw new Error(`${rel} in ${base} is neither a file nor a folder`);
+    return [rel];
   });
 }
 
-/** Joins the shards' artifact folders; returns what it wrote. */
+/**
+ * Joins the shards' artifact folders.
+ * @param {string} outDir the merged artifacts; missing or empty
+ * @param {string} blobsDir where the blob reports go, for `playwright merge-reports` (a copy) and the check
+ * @param {string[]} shardDirs each shard's artifact folder, in shard order
+ * @returns {{ shards: number, files: number, blobs: number, axeScans: number }} what it wrote
+ */
 export function mergeShards(outDir, blobsDir, shardDirs) {
   if (shardDirs.length === 0) throw new Error("no shard folder to merge");
   if (existsSync(outDir) && readdirSync(outDir).length > 0) throw new Error(`${outDir} is not empty`);
   mkdirSync(outDir, { recursive: true });
   mkdirSync(blobsDir, { recursive: true });
+  const unscanned = shardDirs.filter((shard) => !existsSync(path.join(shard, MARKER)));
+  if (unscanned.length === 1) throw new Error(`${unscanned[0]} has no ${MARKER}: that shard's secret scan did not pass, or the shard never ran`);
+  if (unscanned.length > 1) throw new Error(`${unscanned.join(", ")} have no ${MARKER}: their secret scans did not pass, or the shards never ran`);
   const scans = [];
   let copied = 0;
   for (const shard of shardDirs) {
-    if (!existsSync(path.join(shard, MARKER))) {
-      throw new Error(`${shard} has no ${MARKER}: that shard's secret scan did not pass, or the shard never ran`);
-    }
     const blobs = [];
     for (const rel of files(shard)) {
       if (rel === MARKER || REBUILT.has(rel)) continue;
@@ -71,7 +82,8 @@ export function mergeShards(outDir, blobsDir, shardDirs) {
     }
     if (blobs.length !== 1) throw new Error(`${shard} has ${blobs.length} blob reports, not 1`);
   }
-  const lines = scans.join("").split("\n").filter((line) => line.trim() !== "");
+  // Joined with a newline: a shard's last scan may lack its own.
+  const lines = scans.join("\n").split("\n").filter((line) => line.trim() !== "");
   if (lines.length === 0) throw new Error("no shard wrote an axe scan");
   mkdirSync(path.join(outDir, "axe"), { recursive: true });
   writeFileSync(path.join(outDir, AXE_SCANS), `${lines.join("\n")}\n`);
@@ -95,28 +107,17 @@ function tests(report) {
 }
 
 /**
- * What one shard's blob report says it ran: which shard it was and, per
- * project, the files of the tests that ended.
+ * What one shard's blob report says it ran.
+ * @param {Buffer} zip the blob report
+ * @param {string} label names it in an error
+ * @returns {{ current: number, total: number, ended: number, files: Record<string, Set<string>> }}
+ *   which shard it was of how many, how many tests ended, and per project the files of those tests
  */
 export function blobShard(zip, label) {
   const entries = unzipEntries(zip).filter((entry) => entry.name.endsWith(".jsonl"));
   if (entries.length !== 1) throw new Error(`${label}: ${entries.length} event files, not 1`);
-  const events = entries[0].data
-    .toString("utf-8")
-    .split("\n")
-    .filter((line) => line.trim() !== "")
-    .map((line, index) => {
-      try {
-        return JSON.parse(line);
-      } catch {
-        throw new Error(`${label}: line ${index + 1} is not JSON`);
-      }
-    });
-  const meta = events[0];
-  if (meta?.method !== "onBlobReportMetadata" || meta.params?.version !== BLOB_REPORT_VERSION) {
-    throw new Error(`${label}: not a blob report of version ${BLOB_REPORT_VERSION}`);
-  }
-  const { current, total } = meta.params.shard ?? {};
+  const events = blobEvents(entries[0].data.toString("utf-8"), label);
+  const { current, total } = events[0].params.shard ?? {};
   if (!Number.isInteger(current) || !Number.isInteger(total)) throw new Error(`${label}: its metadata names no shard: did it run with --shard?`);
   const testFile = new Map();
   const visit = (project, entry) => {
@@ -139,11 +140,19 @@ export function blobShard(zip, label) {
   return { current, total, ended, files };
 }
 
-/** The blob reports are shards 1 to count, each named for its shard, and no file ran in two. */
+/**
+ * The blob reports are shards 1 to count, each named for its shard and each
+ * with a test of a project other than the setup one, and no file ran in two.
+ * @param {{ name: string, zip: Buffer }[]} blobs the blob reports, by file name
+ * @param {number} shardCount the matrix's shard count
+ * @returns {{ files: number, ended: number }} the test files outside the setup project, and the tests that ended
+ */
 export function checkBlobShards(blobs, shardCount) {
   const shards = blobs.map(({ name, zip }) => ({ name, ...blobShard(zip, name) }));
   const named = shards.filter((shard) => shard.name !== `report-${shard.current}.zip`);
   if (named.length > 0) throw new Error(`${named[0].name} holds shard ${named[0].current}`);
+  const idle = shards.filter((shard) => Object.keys(shard.files).every((project) => project === SETUP_PROJECT));
+  if (idle.length > 0) throw new Error(`${idle[0].name} ran no test outside the ${SETUP_PROJECT} project`);
   const seen = shards.map((shard) => `${shard.current}/${shard.total}`).sort();
   const want = Array.from({ length: shardCount }, (_, i) => `${i + 1}/${shardCount}`).sort();
   if (seen.join(",") !== want.join(",")) throw new Error(`the blob reports are shards ${seen.join(", ") || "none"}, not 1/${shardCount} to ${shardCount}/${shardCount}`);
@@ -161,10 +170,18 @@ export function checkBlobShards(blobs, shardCount) {
   return { files: where.size, ended: shards.reduce((sum, shard) => sum + shard.ended, 0) };
 }
 
-/** Compares the suite's list with what the shards ran, each run passed; returns the counts. */
+/**
+ * Compares the suite's list with what the shards ran: each test of the setup
+ * project once per shard, every other test once, and each run passed.
+ * @param {object} list the JSON report of `playwright test --list`
+ * @param {object} merged the JSON report of `playwright merge-reports`
+ * @param {number} shardCount the matrix's shard count
+ * @returns {{ listed: number, setup: number, other: number, ran: number, statuses: Record<string, number> }}
+ */
 export function checkShards(list, merged, shardCount) {
   const listed = tests(list);
   const ran = tests(merged);
+  if (listed.every((test) => test.project === SETUP_PROJECT)) throw new Error(`the suite's list has no test outside the ${SETUP_PROJECT} project`);
   const runs = new Map();
   for (const test of ran) runs.set(test.key, (runs.get(test.key) ?? 0) + 1);
   const listedKeys = new Set(listed.map((test) => test.key));
