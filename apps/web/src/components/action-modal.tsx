@@ -162,7 +162,9 @@ function ActionForm({ action, employeeId, today, loadError = null, ...opened }: 
   // PR B of PR 127: until when a change on the date shown applies, or that the date is before the first record
   // (nothing can be sent then); said once the values on the date in the field are read.
   const period = action === "job" ? periods.job : action === "compensation" ? periods.compensation : periods.personal;
-  const settled = !shownOn.reloading && !shownOn.error;
+  // The values shown are the ones in force on the date in the field (a read on its way, a failed one or a date
+  // still being typed are not).
+  const settled = shownOn.onFieldDate && !shownOn.reloading && !shownOn.error;
   // The first record's start when the date is before it.
   const firstStart = settled && period?.beforeFirst ? period.until.nextStart : null;
   const dateHint = shownOn.reloading
@@ -172,13 +174,13 @@ function ActionForm({ action, employeeId, today, loadError = null, ...opened }: 
       : undefined;
   const dateError = shownOn.error ?? (firstStart ? messages.ecFields.beforeFirstRecord(firstStart) : undefined);
   // Nothing is sent while the values shown are not the ones in force on the date in the field.
-  const held = shownOn.reloading || !!shownOn.error || firstStart !== null;
+  const held = !settled || firstStart !== null;
   // Said by the button that sends (HeldReason): why it waits.
-  const heldReason = held ? (dateError ?? dateHint) : undefined;
+  const heldReason = held ? (dateError ?? dateHint ?? messages.ecFields.dateIncomplete) : undefined;
   // What a screen reader hears when the values on another date arrive (polite, 4.1.3).
   const announced = shownOn.reloading
     ? messages.ecFields.reloading
-    : (shownOn.error ?? (shownOn.options ? [messages.ecFields.reloaded, dateError ?? dateHint].filter(Boolean).join(" ") : ""));
+    : (shownOn.error ?? (shownOn.options && settled ? [messages.ecFields.reloaded, dateError ?? dateHint].filter(Boolean).join(" ") : ""));
   // PR B: each field as the form starts it on the date shown; what the person changed stays on another date.
   const starts: Record<string, string> =
     action === "job"

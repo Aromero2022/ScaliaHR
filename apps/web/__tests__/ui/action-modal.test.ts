@@ -664,12 +664,20 @@ describe("the values in force on the dialog's date (PR B of PR 127)", () => {
     expect(loadActionOptions).not.toHaveBeenCalled();
     expect(busy()).toBeNull();
     expect(describedBy(field("startDate"))).toEqual([]);
+    // The values shown are today's, not the date's in the field: nothing can be sent, and the button says why.
+    expect(submitButton().disabled).toBe(true);
+    expect(heldReason()).toBe(messages.ecFields.dateIncomplete);
     await setValue(field("startDate"), "2027-01-15");
     await setValue(field("startDate"), "");
     await wait(1000);
     expect(loadActionOptions).not.toHaveBeenCalled();
     expect(busy()).toBeNull();
     expect(field("jobTitle").value).toBe("Analista");
+    expect(submitButton().disabled).toBe(true);
+    // Back on the date shown: the form can be sent again.
+    await setValue(field("startDate"), "2026-12-02");
+    expect(submitButton().disabled).toBe(false);
+    expect(heldReason()).toBeNull();
   });
 
   it("back to the date shown before the read: nothing is read and the form can be sent", async () => {

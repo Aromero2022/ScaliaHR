@@ -21,6 +21,8 @@ export interface OptionsOnDate {
   on: string;
   /** The options read for `on`; null: the ones the dialog opened with (today's). */
   options: ActionOptions | null;
+  /** The date in the field is `on`: the values shown are the ones in force on it. Otherwise nothing can be sent. */
+  onFieldDate: boolean;
   /** A read for the date in the field is on its way; nothing can be sent until it answers. */
   reloading: boolean;
   /** Why the values on the date in the field could not be read; nothing can be sent until they are. */
@@ -33,12 +35,15 @@ export function useOptionsOnDate(employeeId: string, today: string): OptionsOnDa
   const [loaded, setLoaded] = useState<{ on: string; options: ActionOptions | null }>({ on: today, options: null });
   const [reloading, setReloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The date field's value: a date still being typed (or emptied) is not read, and the values shown are not its.
+  const [inField, setInField] = useState(today);
   // Each read's number: the answer for a date the person has already left is dropped.
   const latest = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
   function dateChanged(value: string) {
+    setInField(value);
     clearTimeout(timer.current);
     const read = ++latest.current;
     // A new date drops the read on its way and the error of the one before.
@@ -69,7 +74,7 @@ export function useOptionsOnDate(employeeId: string, today: string): OptionsOnDa
     }, RELOAD_DELAY_MS);
   }
 
-  return { on: loaded.on, options: loaded.options, reloading, error, dateChanged };
+  return { on: loaded.on, options: loaded.options, onFieldDate: inField === loaded.on, reloading, error, dateChanged };
 }
 
 /**

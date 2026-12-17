@@ -649,6 +649,8 @@ export const messages = {
     reloading: "Cargando los valores vigentes en la fecha efectiva…",
     reloaded: "Se cargaron los valores vigentes en la fecha efectiva.",
     reloadFailed: "No se pudieron cargar los valores vigentes en la fecha efectiva. Cambia la fecha o cierra el formulario y vuelve a abrirlo.",
+    /** PR B: the date field holds no whole date yet (being typed or emptied), so its values are not loaded. */
+    dateIncomplete: "Escribe la fecha efectiva completa para cargar sus valores vigentes.",
   },
   picklistFields: {
     choose: "— Seleccionar —",

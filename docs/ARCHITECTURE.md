@@ -20230,7 +20230,10 @@ with their grants restated (EXECUTE on `ec_fields_in_force()` for
 - A year still being typed is not read nor announced: a date input yields
   0002-…, 0020-… and 0202-… on the way to 2027, so a year that starts with 0
   waits. A date emptied drops the read on its way, and a new date drops the
-  error of the one before (`action-modal.test.ts`).
+  error of the one before (`action-modal.test.ts`). While the field holds a
+  date that is not the one the values shown are in force on (being typed,
+  emptied, read or failed), nothing can be sent («Escribe la fecha efectiva
+  completa para cargar sus valores vigentes.» when it is not whole).
 - The reason nothing can be sent is shown next to the button that sends, the
   personal form's last step included: a disabled button cannot take the
   focus to say it (`action-modal.test.ts`, `personal-info-steps.test.ts`).
