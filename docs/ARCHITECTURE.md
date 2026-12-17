@@ -10634,6 +10634,14 @@ reaches their direct reports the database answered 22P02 and the page failed.
   without permission, so an admin with field-level permissions cannot make
   the change. The carry-over must keep checking that the form neither writes
   nor empties that field, with its tests against the local database.
+- **Resolved by D73 (Phase 11, PR 127, PR A, 2026-12-17).** A field of the
+  record in force that the writer may see but not edit is shown read-only and
+  carried; one they may not see is carried without reaching the dialog. The
+  form's value for either is ignored, and the single writer refuses it with
+  42501 and the columns (a visible field passes with the value in force; a
+  hidden one never). D73 also answers the observation above for the change
+  dialog: a writer of another tenant reads «Sin permiso para gestionar
+  empleados» before the database is called.
 
 ## D64 — Active Modules: the Platform's License as the Ceiling and the Tenant's Switch Within It (SuccessFactors Provisioning Style)
 
@@ -14212,6 +14220,11 @@ at once, as before.
   error (a fault of the code, a lock, a serialization failure) undoes the
   approval. Either way the request closes as
   approved (its approvers did approve) and the change keeps its reason.
+  D73 (Phase 11, PR 127): `fields_not_permitted` now names a field the
+  initiator may no longer edit whose value the change sets apart from the
+  one in force (or any value of a field they may no longer see); a field the
+  change left out is carried. The write records `EC_RECORD_WRITTEN` with the
+  approver as its actor and the initiator as `writerId`.
   `EC_PENDING_CHANGE_APPLIED` (with the record), `_CONFLICT` and
   `_NOT_APPLIED` (with the reason) are audited in the same transaction:
   a failed audit entry undoes the approval, and the request waits at its
@@ -19814,6 +19827,279 @@ event=pull_request attempt=1 verdict="within the limit"`.
 - The longest e2e job is now a shard, 12.1 minutes, well inside its 45;
   `Database migrations` (15.0) and the `docker` job (17.0) are the long
   ones, and neither runs the e2e.
+
+## D73 — A New Effective-Dated Record Carries What Its Writer May See but Not Edit, or Not See at All (SuccessFactors Job Information Style)
+
+**Status:** proposed (2026-12-17) in Phase 11's pull request «arrastre de
+campos sin permiso de edición» (the observation of #127), PR A of two, for
+the user's review. The user decided the business rules on 2026-12-17, in
+two rounds (below). It resolves D63's «Pending (Phase 11)» on the carry-over
+and replaces, for the three effective-dated blocks (Job Information,
+Compensation, Personal Information), D63's refusal of a change whenever the
+record in force had a value in a field the writer could not edit. The rest of
+D63 and D66 stands.
+
+**Problem.** Under D63 a writer whose role covered some fields of a block
+only could not register a change of that block at all once the record in
+force had a value in any other field: the new record would have had to
+write it (not permitted) or lose it, so `insert_effective_record` refused the
+whole change with 42501. SuccessFactors' Job Information does what a person
+with field-level permissions expects: the fields they may see but not edit
+are shown read-only with the value in force on the change's date and copied
+unchanged into the new record; the ones they may not see are copied too,
+without reaching their screen.
+
+**The user's decisions (2026-12-17).**
+
+1. A record in the middle of the history ends where the next one starts, the
+   later records do not change, and it carries the values in force on its
+   date. Decided for the feature; built in PR B (below).
+2. A forged value for a field the writer may not edit: the application
+   ignores it and uses the value in force; the database refuses a value that
+   differs from the one in force with 42501 and the columns in DETAIL. An
+   equal value passes.
+3. A field the writer may not see (no view and no edit, on the field or on
+   the whole key): in this pull request the change dialog and its loader
+   (`loadActionOptions`) are covered. The dialog never sends it and the
+   database carries it. The employee file and its history (which read every
+   column the policies allow) are an observation for PR 11.
+4. Audit: the writing function records, in the write's transaction, the
+   names of the fields the record changed and the ones it carried, never a
+   value.
+5. Two pull requests. PR A (this one): the carry, forged values, hidden
+   fields, read-only fields and the audit, with the dates as they are today
+   (a change starts on or after every record of the person). PR B, later: a
+   record in the middle of the history, and the dialog reloading its values
+   when its date changes.
+6. A hidden field: the database refuses any value for it, even the one in
+   force (42501). «An equal value passes» applies to a visible read-only
+   field only: otherwise a caller could probe a hidden value by sending
+   guesses.
+7. A change before the person's first record is refused (`later_record`, with
+   the new wording «anterior al primer registro»). PR B.
+8. Audit on the final approval of a change that waits (D66): the entry's
+   actor is the approver (`write_audit_log()` reads the session), and the
+   initiator, whose permissions wrote the record, goes in the entry as
+   `writerId`.
+
+**Decision.**
+
+- **What the writer sees and edits, field by field, in the database.**
+  `ec_field_states(tenant, actor, table, person)` (SECURITY DEFINER, empty
+  `search_path`, executed by no role of the application) answers, for each
+  column of the table but the record's identity, its dates and the change's
+  reason:
+  - *editable*: the INSERT privilege of `authenticated` on the column, and
+    the table's write key (`ec.manage_employees`; `ec.manage_compensation`
+    for pay) with `edit`, as a whole or for that field, in a grant whose
+    population holds the person (D63's question, `rbp_holds_field_over()`'s
+    rule);
+  - *visible*: the person is the actor (their own record, as RLS reads it),
+    or the actor holds a read key of the table with `view` over the person
+    (job and personal data: `ec.view_team_profiles` or
+    `ec.manage_employees`; pay: `ec.view_compensation`), as a whole or for
+    that field. `edit` alone is not `view`, as RLS reads it: an editor
+    without view edits the field blind, its value never shown, as D63
+    allowed; counting `edit` as `view` would show values the policies hide.
+  - a field neither visible nor editable is hidden.
+- **Who reaches the person.** `ec_writer_reaches()` asks D66's questions (the
+  tenant, the write key's population with `edit`, nobody writes their own
+  pay or job record without an administrator role) and one more: the actor
+  may edit at least one field of the table over the person. The write key
+  covers job and personal data alike, so `edit` on the job title reaches the
+  personal record too; a writer with no field of a table to change writes no
+  record of it (it would only carry the one in force), as before D73, when
+  the form had to send a field without permission and was refused.
+- **The single writer** (`ec_write_effective_record`, D66: the immediate
+  path, the submit's dry run and the final approval), same signature and
+  grants:
+  - refuses, with 42501 and the columns in DETAIL, a value sent for a field
+    the actor may not edit when the field is hidden (any value) or when it
+    is visible and the value differs from the one in force, compared typed
+    as the column stores it (`50000` and `50000.00` are equal; null over a
+    value differs). The reason (`event_reason`) is the change's own: only its
+    column privilege applies;
+  - carries every field the call leaves out with its value in force,
+    whatever the actor may see or edit (the reason is never carried), closes
+    the record in force and inserts the new one, as before;
+  - records `EC_RECORD_WRITTEN` with `write_audit_log()` in the same
+    transaction: `{userId, startDate, eventReason, writerId, changed[],
+    carried[]}`. *changed*: the fields whose value differs from the one in
+    force, as written (after the triggers); *carried*: the fields with a
+    value in force that the new record kept. An editable field sent with the
+    value in force counts as carried. A field empty before and after is
+    neither. If the tenant written is not the session's, or the entry cannot
+    be written, the write is undone (P0001 `ec.audit_failed`, never a refusal
+    the callers would read as the actor's permissions); the cause's SQLSTATE
+    travels as its HINT, never the cause's message, which could hold a value.
+- **The dialog's values.** `ec_fields_in_force(table, person, date)`
+  (SECURITY DEFINER, empty `search_path`, executed only by `prisma_app`, in
+  `asSession`'s transaction with the session's claims) gives the record in
+  force on the date with only the fields the actor sees, and which of them
+  they may edit: `{start_date, values, visible[], editable[]}`. It answers
+  NULL without a session, for a person of another tenant, or for a block the
+  actor may not write. The Data API does not reach it (like
+  `effective_record_at`, revoked in `20261224000300`). In PR A the loader
+  asks it for each block's last record (`LAST_RECORD`): a change starts after
+  it, so it is the record the change follows and carries from; PR B asks for
+  the record in force on the dialog's date.
+- **The Data API's door.** D63 left `authenticated` and `prisma_app` with
+  INSERT and UPDATE on the three tables, under RESTRICTIVE policies that ask
+  the write key with `edit` over the person, never the field; the app never
+  writes them directly. A BEFORE INSERT OR UPDATE trigger on each table
+  (`rbp_field_edit_guard` on each table, function
+  `ec_direct_write_fields_guard()`, SECURITY INVOKER, empty `search_path`,
+  named to fire after D66's approval guard and D65's picklist check, so a
+  workflow reason or a write without a tenant is refused by those first with
+  their own codes) checks every
+  statement of a role other than the owners (fail-closed; the functions above
+  write as their owner and decide for themselves) with
+  `ec_field_guard.refused_fields(table, new, old)` (SECURITY DEFINER, empty
+  `search_path`, in a schema of its own that PostgREST does not expose, as
+  `rbp_refresh` (D63) and `ops` (D22); USAGE and EXECUTE for `authenticated`
+  and `prisma_app`, whose statements fire the trigger), and refuses with 42501 and the columns in DETAIL: an UPDATE
+  that moves the record to another person or tenant (`user_id` or
+  `tenant_id`); an UPDATE that changes a field the session's user sees but
+  may not edit, or moves the start of a record holding a value of one (that
+  moves the value in time); an INSERT whose
+  read-only field differs from the record in force on its start date (none:
+  empty, so a column's default counts as a value); and any INSERT or UPDATE
+  by a writer with a hidden field of the table, whatever it holds, since the
+  record could only lose a value they do not see (they write through the
+  function, which carries it), and an UPDATE refused only when the value
+  differs would tell them whether a guess at the hidden one was right (found
+  by the security review of the door). One signal remains, an observation:
+  D65's picklist check fires first and checks only a code that changes, so
+  such a writer who sends a code no longer offered for a hidden picklist
+  field learns whether the record holds that code (42501 from the guard) or
+  not (`picklist.code_not_offered`); for a code still offered both answers
+  are 42501. Firing the guard first would answer a write without a tenant
+  with its 42501 instead of `picklist.no_tenant`. Until PR 11, a writer the
+  row policies let read the person's record reads every column of it through
+  the Data API's SELECT anyway (D63's read policies are by row, and
+  `authenticated` holds SELECT on every column; ROADMAP, PR 11). The function compares only the values of fields the user sees
+  over the person and answers hidden fields from their permissions alone, so
+  the session's role, which runs it through the trigger, learns from it
+  nothing RBP does not show them; the Data API does not reach it, and the
+  session functions reviewed in 6b-2 (`aal1-data-api.test.ts`) stay as they
+  were. Without a session every
+  field is hidden. Every role but the owners is checked, so a direct write
+  as `service_role` (no USAGE on the schema: refused) or as
+  `prisma_app` without a session's claims (every field hidden) inserts
+  nothing; no code of the platform writes these tables that way.
+- **The application** (`lib/ec/fields-in-force.ts`, `lib/ec/field-access.ts`,
+  `lib/ec/effective-record.ts`, `employees/[id]/actions.ts`): the same
+  controls in the same order (`limitWrite()`, zod `.strict()`, AAL2,
+  `can()` by key, then the fields in force by field and tenant), then
+  `buildEffectiveRecord()` keeps from the form only the fields the actor may
+  edit. A value sent for any other field is ignored: not written, not in the
+  application's own audit entry, logged as
+  `ec.*_change.fields_ignored` with the field names only. A block the actor
+  may not write is refused before the database is called with
+  «Sin permiso para gestionar empleados» (or «… sueldos»), which also answers
+  a writer of another tenant (D63's observation about `can()` across tenants
+  no longer shows the generic error here). The base fields that were required
+  (title, salary and currency, names and country) are required only when the
+  actor may edit them; a 42501 with columns reads «No tienes permiso para
+  cambiar «X». El cambio no se registró: tus permisos o el registro vigente
+  cambiaron después de abrir el formulario…».
+- **The dialog** (`action-modal.tsx`, `personal-info-steps.tsx`,
+  `ui/field.tsx`): each field is editable, read-only or absent.
+  `ReadOnlyField` is a read-only text input with no `name` (the form never
+  sends it), reached with Tab, its value in force (a list's label, never an
+  id; «Sin valor» when empty) and the description «Solo lectura: no tienes
+  permiso para editarlo. El registro nuevo conserva el valor vigente.». A
+  hidden field is not rendered and its value never reaches the browser. A
+  personal step with no field the actor sees is skipped. A block the actor
+  may not write shows «No tienes permiso para registrar este cambio para
+  esta persona.» (`role="alert"`) and no form.
+
+**Defaults (the user's to confirm in the review).** One's own record is
+visible as a whole; the dialog starts from each block's last record; the
+application's audit entry leaves out an ignored field; a personal step with
+no visible field is skipped; the first record and two changes on the same
+date behave as today; a change that waits is checked again when it is
+applied; `event_reason` is never carried; the self-record rule is unchanged;
+`edit` alone is not `view`; a block the actor may not write gives no form; a
+writer of another tenant is refused before the database is called; a writer
+with no field of a table to edit writes no record of it; through the Data
+API's door, a writer with a hidden field of a table inserts and updates no
+record of it.
+
+**Migration.** `20270101000100_d73_ec_field_carry.sql`: `ec_field_states()`,
+`ec_writer_reaches()`, `ec_write_effective_record()` (CREATE OR REPLACE,
+grants restated: no role of the application executes it) and
+`ec_fields_in_force()` (EXECUTE for `prisma_app` only), and the Data API's
+door: the schema `ec_field_guard` and its `refused_fields()` (USAGE and
+EXECUTE for `authenticated` and `prisma_app`, whose statements fire the
+trigger), `ec_direct_write_fields_guard()` (no role executes it) and its
+three triggers. `scripts/db-reset-sync.sh` drops the schema with the others
+a reset recreates, as D63 did for `rbp_refresh`; like `rbp_refresh`, it is
+outside D23's dump and comes from the migrations. `supabase db reset` passes;
+Prisma has no change (`npm run db:sync`).
+
+**Tests.**
+
+- `ec-field-carry.test.ts` (new), against the local database, in two tenants,
+  with the values a test checks for exposure made when it runs and compared
+  by the database, never handed to a matcher (D72): the functions' grants and
+  SECURITY DEFINER with an empty `search_path`; the Data API does not reach
+  `ec_fields_in_force()`; it answers nothing without a session, for a block
+  the actor may not write or for another tenant's person; a hidden field
+  (an RFC and a department no longer current, so no list offers it) never
+  reaches the dialog's data, while a writer who sees it gets it (positive
+  control), and the new record carries it; a forged hidden value is ignored by
+  the action and refused by the function for any value, even the one in
+  force; a forged read-only value is ignored by the action and absent from its
+  audit entry, refused by the function when it differs or clears, and passes
+  when equal; the dialog starts from the last record although it starts after
+  today; a writer who may edit the field changes it; an editor without view
+  gets an empty dialog and writes blind; a writer with no personal field to
+  edit gets no personal form and writes no personal record, by the action or
+  the function, while their job change is written; a writer of the other
+  tenant changes nothing; the writer's audit entry names what changed and
+  what was carried, and holds none of the values; a failure to write it
+  (a session of the other tenant) undoes the write, P0001 with the SQLSTATE
+  as HINT; through the Data API's door, an UPDATE of a read-only field is
+  refused with its columns and one of an editable field passes, a writer
+  with a hidden field gets the same refusal for a wrong guess at it, the
+  right one and a change of a field they may edit, a
+  record inserted after the last one is refused when it leaves out or
+  changes a read-only value in force and written when it keeps them, a
+  writer with a hidden field inserts none even with the value in force, and
+  the Data API does not reach the guard's function, which, run as the
+  session's role, answers the same for the right hidden value and a wrong
+  one; the guard's grants, its schema's USAGE, and that it is each table's
+  last BEFORE trigger.
+- `ec-field-inheritance.test.ts` and `ec-pending-changes.test.ts`: D63's
+  refusal tests became carry tests with equal or stricter assertions (the
+  form's value for a field without permission is ignored and the record
+  carries the one in force; the function refuses it with the columns; a
+  change that waits records `EC_RECORD_WRITTEN` only at the final approval,
+  with the approver as actor, the initiator as `writerId`, `changed` and
+  `carried`).
+- Unit: `action-modal.test.ts` and `personal-info-steps.test.ts` (read-only by
+  name, no `name`, described, reached; hidden not rendered; nothing sent for
+  either; a step skipped; the alert of a block not permitted),
+  `personal-info-action.test.ts` (with `can()` saying no before the record in
+  force and the RPC, for each block) and `ec-pending-action.test.ts`; a
+  server's error on a read-only field shows on it (`aria-invalid` and its
+  text); `ec/fields-in-force.test.ts`: no row, two rows, an unknown frame,
+  field or type, and a value of a field the actor does not see fail the read
+  with our text and the request id, and a null answer is «may not write».
+- e2e `ec-field-carry.spec.ts` with its own writer (Hugo Benítez, e35, TOTP)
+  over Silvia Arce (e36), both new in `seed.sql` and no other suite's: the
+  read-only department and manager with their values, description, Tab order
+  and no `name`; position, classification and location absent; axe, layout
+  and screenshots at 360 and 1280 px in both themes; the new record keeps the
+  department and the manager; the personal and pay forms say he may not
+  register them. The cleanup checks that her record in force is the seed's
+  again.
+
+**Not in PR A.** A record in the middle of the history and the dialog
+reloading when its date changes (decisions 1, 5 and 7): PR B. The employee
+file and its history show what the policies let the reader see, hidden fields
+included (decision 3): PR 11.
 
 ## Known Risk — Effective Records Readable Across Tenants
 

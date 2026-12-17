@@ -24,6 +24,7 @@ vi.mock("@/components/personal-info-steps", () => ({ PersonalInfoSteps: () => nu
 import ActionModal, { type ActionKind } from "@/components/action-modal";
 import { messages } from "@/lib/i18n/es-MX";
 import { BASE_EC_FORM_CONFIGS, type EcFormConfigs } from "@/lib/ec/form-config";
+import type { EcFormAccess } from "@/lib/ec/field-access";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -39,6 +40,14 @@ const PICKLISTS = {
   pay_group: [v("BIWEEKLY", "Nómina quincenal")],
   gender: [v("F", "Femenino")],
   marital_status: [v("SINGLE", "Soltero(a)")],
+};
+
+// D73: what RBP lets the actor see and edit; these tests' actor sees and edits every field.
+const every = (...columns: string[]) => ({ visible: columns, editable: columns });
+const ACCESS: EcFormAccess = {
+  job: every("department_id", "job_classification_id", "job_title", "location_id", "manager_id", "position_id"),
+  compensation: every("base_salary", "bonus_target", "currency", "frequency", "pay_group"),
+  personal: every("first_name", "last_name", "country"),
 };
 
 let container: HTMLElement;
@@ -64,6 +73,7 @@ async function show(action: ActionKind, picklists: Record<string, ReturnType<typ
         picklists,
         currentCodes: {},
         configs,
+        access: ACCESS,
       }),
     ),
   );
@@ -286,6 +296,7 @@ describe("the tenant's published configuration (D66, PR 5e)", () => {
           picklists: PICKLISTS,
           currentCodes: {},
           configs: { ...BASE_EC_FORM_CONFIGS, job },
+          access: ACCESS,
         }),
       ),
     );
@@ -325,5 +336,155 @@ describe("the tenant's published configuration (D66, PR 5e)", () => {
     expect(container.querySelector("[name='bonusTargetPct']")).not.toBeNull();
     expect(labelOf("bonusTargetPct")).toBe("Bono Objetivo (%)");
     expect(select("payGroup").required).toBe(false);
+  });
+});
+
+describe("fields the actor may see but not edit, or not see at all (D73, PR 127)", () => {
+  const readOnlyInput = (label: string) =>
+    [...container.querySelectorAll<HTMLInputElement>("input[readonly]")].find((i) => container.querySelector(`label[for='${i.id}']`)?.textContent === label) ?? null;
+
+  async function showJob(access: EcFormAccess, currentJob = { jobTitle: "Analista", positionId: "p1", departmentId: "d1", jobClassificationId: null, managerId: "m1", locationId: null }) {
+    await act(() =>
+      root.render(
+        createElement(ActionModal, {
+          action: "job",
+          onClose: () => {},
+          employeeId: "e0000000-0000-0000-0000-000000000013",
+          today: "2026-12-02",
+          employeeName: "Patricia Castro",
+          positions: [{ id: "p1", label: "Analista (P-1)" }],
+          departments: [{ id: "d1", label: "Ventas" }],
+          jobClassifications: [],
+          managers: [{ id: "m1", label: "Laura Méndez" }],
+          locations: [],
+          currentJob,
+          currentPay: null,
+          currentPersonal: null,
+          picklists: PICKLISTS,
+          currentCodes: {},
+          configs: BASE_EC_FORM_CONFIGS,
+          access,
+        }),
+      ),
+    );
+  }
+
+  it("a field seen but not editable shows its value in force by name, read only, described and reachable; it is never sent", async () => {
+    createJobChange.mockResolvedValue({ success: true, data: { id: "rec-5", pending: false } });
+    await showJob({
+      ...ACCESS,
+      job: { visible: ["department_id", "job_classification_id", "job_title", "location_id", "manager_id"], editable: ["job_title", "location_id"] },
+    });
+    // The manager is seen, not edited: its name, in an input with no name (never in the form's data).
+    const manager = readOnlyInput("Manager")!;
+    expect(manager.value).toBe("Laura Méndez");
+    expect(manager.name).toBe("");
+    expect(manager.readOnly).toBe(true);
+    expect(manager.tabIndex).not.toBe(-1);
+    expect(document.getElementById(manager.getAttribute("aria-describedby")!)!.textContent).toBe(messages.ecFields.readOnlyHint);
+    expect(container.querySelector("select[name='managerId']")).toBeNull();
+    // Without a value in force, it says so instead of an empty box.
+    expect(readOnlyInput("Clasificación")?.value).toBe(messages.ecFields.readOnlyEmpty);
+    // The position is not seen: not in the dialog at all, not even read only.
+    expect(container.querySelector("select[name='positionId']")).toBeNull();
+    expect(readOnlyInput("Posición")).toBeNull();
+    expect(container.textContent).not.toContain("Analista (P-1)");
+
+    select("eventReason").value = "PROMOTION";
+    await send();
+    const sent = createJobChange.mock.calls[0][0];
+    expect(sent.managerId).toBeUndefined();
+    expect(sent.positionId).toBeUndefined();
+    expect(sent.departmentId).toBeUndefined();
+    expect(sent).toMatchObject({ jobTitle: "Analista", eventReason: "PROMOTION" });
+  });
+
+  it("a job title the actor may not edit is shown read only and not sent, so the server keeps the one in force", async () => {
+    createJobChange.mockResolvedValue({ success: true, data: { id: "rec-6", pending: false } });
+    await showJob({ ...ACCESS, job: { visible: ["job_title", "manager_id"], editable: ["manager_id"] } });
+    expect(container.querySelector("input[name='jobTitle']")).toBeNull();
+    expect(readOnlyInput("Título del Puesto")?.value).toBe("Analista");
+    select("managerId").value = "";
+    select("eventReason").value = "PROMOTION";
+    await send();
+    expect(createJobChange.mock.calls[0][0].jobTitle).toBeUndefined();
+    // An editable list emptied is still cleared.
+    expect(createJobChange.mock.calls[0][0].managerId).toBeNull();
+  });
+
+  it("salary and currency the actor may not edit show their values in force and are not sent", async () => {
+    createCompensationChange.mockResolvedValue({ success: true, data: { id: "rec-7", pending: false } });
+    await act(() =>
+      root.render(
+        createElement(ActionModal, {
+          action: "compensation",
+          onClose: () => {},
+          employeeId: "e0000000-0000-0000-0000-000000000013",
+          today: "2026-12-02",
+          employeeName: "Patricia Castro",
+          positions: [],
+          departments: [],
+          jobClassifications: [],
+          managers: [],
+          locations: [],
+          currentJob: null,
+          currentPay: { baseSalary: 25000, frequency: "biweekly", bonusTargetPct: 10 },
+          currentPersonal: null,
+          picklists: PICKLISTS,
+          currentCodes: { currency: { code: "MXN", label: "Peso mexicano" } },
+          configs: BASE_EC_FORM_CONFIGS,
+          access: { ...ACCESS, compensation: { visible: ["base_salary", "bonus_target", "currency", "frequency"], editable: ["bonus_target"] } },
+        }),
+      ),
+    );
+    expect(container.querySelector("[name='baseSalary']")).toBeNull();
+    expect(container.querySelector("[name='currency']")).toBeNull();
+    expect(container.querySelector("[name='payFrequency']")).toBeNull();
+    const values = [...container.querySelectorAll<HTMLInputElement>("input[readonly]")].map((i) => i.value);
+    expect(values).toEqual(["25000", "Peso mexicano", "Quincenal"]);
+    // The pay group is not seen: not in the dialog.
+    expect(container.querySelector("[name='payGroup']")).toBeNull();
+    field("bonusTargetPct").value = "12";
+    select("eventReason").value = "PAY_CHANGE";
+    await send();
+    const sent = createCompensationChange.mock.calls[0][0];
+    expect(sent.baseSalary).toBeUndefined();
+    expect(sent.currency).toBeUndefined();
+    expect(sent.payFrequency).toBeUndefined();
+    expect(sent.payGroup).toBeUndefined();
+    expect(sent).toMatchObject({ bonusTargetPct: 12, eventReason: "PAY_CHANGE" });
+  });
+
+  it("a block the actor may not write offers no form and says why", async () => {
+    await show("compensation");
+    expect(container.querySelector("form")).not.toBeNull();
+    await act(() => root.unmount());
+    root = createRoot(container);
+    await act(() =>
+      root.render(
+        createElement(ActionModal, {
+          action: "compensation",
+          onClose: () => {},
+          employeeId: "e0000000-0000-0000-0000-000000000013",
+          today: "2026-12-02",
+          employeeName: "Patricia Castro",
+          positions: [],
+          departments: [],
+          jobClassifications: [],
+          managers: [],
+          locations: [],
+          currentJob: null,
+          currentPay: null,
+          currentPersonal: null,
+          picklists: PICKLISTS,
+          currentCodes: {},
+          configs: BASE_EC_FORM_CONFIGS,
+          access: { ...ACCESS, compensation: null },
+        }),
+      ),
+    );
+    expect(container.querySelector("form")).toBeNull();
+    expect(region("alert")).toBe(messages.ecFields.formNotPermitted);
+    expect(createCompensationChange).not.toHaveBeenCalled();
   });
 });

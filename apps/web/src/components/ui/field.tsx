@@ -13,6 +13,10 @@ type FieldText = { label: string; hint?: string; error?: string | null };
 const CONTROL =
   "w-full rounded-lg border border-control bg-surface-raised px-3 py-2.5 text-sm text-fg placeholder:text-fg-subtle focus:border-focus focus:ring-1 focus:ring-focus focus:outline-none aria-invalid:border-danger";
 
+/** D73: a read-only value; its own background (no tailwind-merge here, so CONTROL's is not overridden). */
+const READ_ONLY =
+  "w-full cursor-default rounded-lg border border-control bg-surface-muted px-3 py-2.5 text-sm text-fg focus:border-focus focus:ring-1 focus:ring-focus focus:outline-none aria-invalid:border-danger";
+
 function useField({ hint, error }: Pick<FieldText, "hint" | "error">) {
   const id = useId();
   const hintId = `${id}-hint`;
@@ -68,6 +72,37 @@ export function TextareaField({ label, hint, error, className, ...textarea }: Fi
   return (
     <Shell id={f.id} hintId={f.hintId} errorId={f.errorId} label={label} hint={hint} error={error} required={textarea.required}>
       <textarea {...textarea} {...f.control} className={clsx(CONTROL, className)} />
+    </Shell>
+  );
+}
+
+/**
+ * D73: a field the person sees but may not edit. Its value in force (a list's option name, not its code) in
+ * an input that is read only and has no name, so the form never sends it; `empty` stands in for no value,
+ * and the hint says why it is read only and is the input's description. It stays in the tab order, so the
+ * keyboard and screen readers reach it. An error (a field the configuration requires, empty in force) is
+ * shown and described like any field's, so the person learns why the form stops.
+ */
+export function ReadOnlyField({
+  label,
+  value,
+  empty,
+  hint,
+  error,
+  type = "text",
+}: {
+  label: string;
+  value: string | null | undefined;
+  empty: string;
+  hint: string;
+  error?: string | null;
+  type?: "text" | "date";
+}) {
+  const f = useField({ hint, error });
+  const blank = value === null || value === undefined || value === "";
+  return (
+    <Shell id={f.id} hintId={f.hintId} errorId={f.errorId} label={label} hint={hint} error={error}>
+      <input {...f.control} type={blank ? "text" : type} value={blank ? empty : value} readOnly className={READ_ONLY} />
     </Shell>
   );
 }

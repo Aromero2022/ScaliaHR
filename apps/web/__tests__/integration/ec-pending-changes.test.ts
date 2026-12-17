@@ -467,6 +467,10 @@ describe("a reason with a workflow: kept until the final approval", () => {
     });
     expect(await requestStatus(requestId)).toEqual({ status: "pending", current_step_position: 10 });
     expect((await records("ec_job_information", subject.userId)).map((r) => r.job_title)).toEqual(["Analista"]);
+    // D73: the submit's dry run wrote nothing, so it audited no write either.
+    const written = async () =>
+      (await db.query("SELECT 1 FROM public.audit_logs WHERE tenant_id = $1 AND action = 'EC_RECORD_WRITTEN' AND diff ->> 'userId' = $2", [a.t.id, subject.userId])).rows;
+    expect(await written()).toEqual([]);
 
     expect(await act(a, a.approver1, "workflow_approve", requestId)).toBe("pending");
     expect(await requestStatus(requestId)).toEqual({ status: "pending", current_step_position: 20 });
@@ -492,6 +496,16 @@ describe("a reason with a workflow: kept until the final approval", () => {
     // The fields, never their values (D10: the log keeps no proposed value).
     expect(entries[0].diff).toEqual({ userId: subject.userId, startDate: start, requestId, eventReason: "R-PUESTO", fields: ["job_title"] });
     expect(entries[1].diff).toEqual({ userId: subject.userId, requestId, recordId: rows[1].id, initiatorId: a.hr.userId });
+    // D73: the writer's own entry, in the approval's transaction: the approver is the actor, the initiator
+    // the writer whose permissions wrote it; what changed and what was carried, by name only.
+    expect(await audit(a.t.id, rows[1].id as string)).toEqual([
+      {
+        action: "EC_RECORD_WRITTEN",
+        user_id: a.approver2.userId,
+        entity: "ec_job_information",
+        diff: { userId: subject.userId, startDate: start, eventReason: "R-PUESTO", writerId: a.hr.userId, changed: ["job_title"], carried: ["manager_id"] },
+      },
+    ]);
   });
 
   it("a pay change and a personal change wait and are written the same way", async () => {
@@ -689,9 +703,10 @@ describe("the change is checked again on the final approval", () => {
     const role = await world.createCustomRole(a.t.id, EC_KEYS, "all");
     await world.grantRoleTo(a.t.id, role, sender.userId);
     const subject = await subjectOf(a);
-    const sent = await submit(a, sender, "ec_job_information", subject.userId, { job_title: "Gerente", event_reason: "R-PUESTO" }, nextStart());
+    const newManager = await world.addMember(a.t.id, "employee");
+    const sent = await submit(a, sender, "ec_job_information", subject.userId, { job_title: "Gerente", manager_id: newManager.userId, event_reason: "R-PUESTO" }, nextStart());
     expect(sent.refused).toBeUndefined();
-    // Now the sender may write the title only: the manager the change inherits is no longer theirs to write.
+    // Now the sender may write the title only: the manager the change sets is no longer theirs to write.
     await db.query("UPDATE public.group_members SET deleted_at = now() WHERE tenant_id = $1 AND group_id = $2 AND user_id = $3", [a.t.id, role.groupId, sender.userId]);
     await fieldOnlyRole(a, sender, [["ec.manage_employees", "view", null], ["ec.manage_employees", "edit", "ec_job_information.job_title"]]);
 
@@ -699,6 +714,25 @@ describe("the change is checked again on the final approval", () => {
     expect(await act(a, a.approver2, "workflow_approve", sent.request_id!)).toBe("approved");
     expect(await pending(sent.pending_id!)).toMatchObject({ status: "not_applied", outcome_reason: "fields_not_permitted", outcome_detail: "manager_id" });
     expect((await records("ec_job_information", subject.userId)).map((r) => r.job_title)).toEqual(["Analista"]);
+  });
+
+  it("D73: a change of the fields the initiator may still write is applied, carrying the ones they may no longer write", async () => {
+    const sender = await world.addMember(a.t.id, "employee");
+    const role = await world.createCustomRole(a.t.id, EC_KEYS, "all");
+    await world.grantRoleTo(a.t.id, role, sender.userId);
+    const subject = await subjectOf(a);
+    const [inForce] = await records("ec_job_information", subject.userId);
+    const sent = await submit(a, sender, "ec_job_information", subject.userId, { job_title: "Gerente", event_reason: "R-PUESTO" }, nextStart());
+    expect(sent.refused).toBeUndefined();
+    await db.query("UPDATE public.group_members SET deleted_at = now() WHERE tenant_id = $1 AND group_id = $2 AND user_id = $3", [a.t.id, role.groupId, sender.userId]);
+    await fieldOnlyRole(a, sender, [["ec.manage_employees", "view", null], ["ec.manage_employees", "edit", "ec_job_information.job_title"]]);
+
+    await act(a, a.approver1, "workflow_approve", sent.request_id!);
+    expect(await act(a, a.approver2, "workflow_approve", sent.request_id!)).toBe("approved");
+    expect(await pending(sent.pending_id!)).toMatchObject({ status: "applied", outcome_reason: null });
+    const rows = await records("ec_job_information", subject.userId);
+    expect(rows.map((r) => r.job_title)).toEqual(["Analista", "Gerente"]);
+    expect(rows[1]).toMatchObject({ manager_id: inForce.manager_id, event_reason: "R-PUESTO" });
   });
 
   it("a reason deactivated since then: not applied (reason_not_valid), records as they were", async () => {
@@ -900,7 +934,11 @@ describe("the refusals at submit", () => {
     }
     await db.query("INSERT INTO public.role_grants (tenant_id, role_id, granted_group_id, target_population) VALUES ($1, $2, $3, 'all')", [a.t.id, roleId, groupId]);
     await db.query("INSERT INTO public.group_members (tenant_id, group_id, user_id) VALUES ($1, $2, $3)", [a.t.id, groupId, fieldOnly.userId]);
-    expect(await submit(a, fieldOnly, "ec_job_information", subject.userId, { job_title: "Gerente", event_reason: "R-PUESTO" }, nextStart())).toEqual({
+    // D73: a value they may not write (the manager in force is carried; another one is refused).
+    const other = await world.addMember(a.t.id, "employee");
+    expect(
+      await submit(a, fieldOnly, "ec_job_information", subject.userId, { job_title: "Gerente", manager_id: other.userId, event_reason: "R-PUESTO" }, nextStart()),
+    ).toEqual({
       refused: { code: "42501", message: "Not authorized to write ec_job_information for this person", details: "manager_id", hint: null },
     });
     expect((await db.query("SELECT 1 FROM public.ec_pending_changes WHERE subject_user_id = $1", [subject.userId])).rows).toEqual([]);

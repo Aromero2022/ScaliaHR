@@ -20,6 +20,7 @@ export type AccountKey =
   | "temporal"
   | "enlace"
   | "sinMfa"
+  | "escritorCampos"
   | SuiteAdminKey;
 /**
  * D66 (PR 5c): the administrator of each suite that reads «Gestionar datos» or the Picklist Center, as
@@ -71,6 +72,8 @@ type Accounts = {
   unsubscribe: Unsubscribe;
   /** D66 (PR 5h): whose job change waits for approval, and the reason whose workflow approves it (E2E_APROBACION). */
   pending: PendingChange;
+  /** D73 (PR 127): whose job record escritorCampos changes with E2E_ARRASTRE's role. */
+  arrastre: { subjectId: string };
 };
 
 function privateDir(): string {
