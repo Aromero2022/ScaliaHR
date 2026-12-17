@@ -68,7 +68,7 @@ type World = {
   partial: TestUser;
   /** View and edit on the whole of ec.manage_employees. */
   editor: TestUser;
-  /** Edit on the whole of ec.manage_employees, no view: edits blind. */
+  /** Edit on the whole of ec.manage_employees, no view: before PR B it edited blind; now edit implies view. */
   blind: TestUser;
   /** View on the whole of ec.manage_employees, edit on the job title only: no personal field to change. */
   titleOnly: TestUser;

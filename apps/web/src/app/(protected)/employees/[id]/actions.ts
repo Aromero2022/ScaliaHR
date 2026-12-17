@@ -8,6 +8,7 @@ import { can } from "@/lib/authz/can";
 import { userIdSchema } from "@/lib/authz/user-id";
 import { safeError } from "@/lib/errors/safe-error";
 import { isReferenceRefusal, mdfToday, validityEndsOnOrAfter } from "@/lib/mdf/current";
+import { dateSchema as calendarDate } from "@/lib/mdf/schema";
 import { limitRead, limitWrite } from "@/lib/rate-limit";
 import { firstError } from "@/lib/errors/query-error";
 import { messages } from "@/lib/i18n/es-MX";
@@ -278,12 +279,14 @@ export type ActionOptions = {
 };
 
 /** PR B of PR 127: a change's place in the person's history, its dates formatted on the server (D42). */
-export type RecordPeriod = {
-  /** No record is in force on the date and a later one starts on `until.nextStart`: a change there is refused. */
-  beforeFirst: boolean;
-  /** The last day a change on the date applies and the next record's first day; null when none follows. */
-  until: { lastDay: string; nextStart: string } | null;
-};
+export type RecordPeriod =
+  /** A record is in force on the date, or the person has none yet (the change is the first). */
+  | { beforeFirst: false; until: RecordEnd | null }
+  /** No record is in force on the date and the first one starts on `until.nextStart`: a change there is refused. */
+  | { beforeFirst: true; until: RecordEnd };
+
+/** The last day a change on the date applies and the next record's first day, as text for the screen (not ISO). */
+export type RecordEnd = { lastDay: string; nextStart: string };
 
 /** D73: a field absent is one the actor does not see; null is a field they see, empty. */
 export type CurrentJob = {
@@ -300,7 +303,8 @@ export type CurrentPay = { baseSalary?: number | null; frequency?: string | null
 export type EcCurrentCodes = Partial<Record<"gender" | "maritalStatus" | "nationality" | "country" | "currency" | "payGroup", CurrentCode>>;
 
 // PR B of PR 127: `on` is the dialog's effective date; each form starts from the records in force on it.
-const actionOptionsSchema = z.object({ employeeId: userIdSchema, on: dateSchema }).strict();
+// PR B of PR 127: the date the values are read on goes to the database as a date: a real calendar day.
+const actionOptionsSchema = z.object({ employeeId: userIdSchema, on: calendarDate }).strict();
 
 /**
  * D45: the lists of the "Tomar Acción" dialog, read on the server under the
@@ -488,10 +492,8 @@ function periodOf(fields: { startDate: string | null; until: string | null } | n
   if (fields.until === null) return { beforeFirst: false, until: null };
   const lastDay = new Date(`${fields.until}T00:00:00Z`);
   lastDay.setUTCDate(lastDay.getUTCDate() - 1);
-  return {
-    beforeFirst: fields.startDate === null,
-    until: { lastDay: formatDateOnly(lastDay.toISOString().slice(0, 10)), nextStart: formatDateOnly(fields.until) },
-  };
+  const until = { lastDay: formatDateOnly(lastDay.toISOString().slice(0, 10)), nextStart: formatDateOnly(fields.until) };
+  return fields.startDate === null ? { beforeFirst: true, until } : { beforeFirst: false, until };
 }
 
 /**

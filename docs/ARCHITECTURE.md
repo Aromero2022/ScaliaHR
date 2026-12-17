@@ -19901,6 +19901,8 @@ without reaching their screen.
     that field. `edit` alone is not `view`, as RLS reads it: an editor
     without view edits the field blind, its value never shown, as D63
     allowed; counting `edit` as `view` would show values the policies hide.
+    PR B replaces this rule (the user's decision of 2026-12-17): `edit`
+    implies `view`; see «PR B» below.
   - a field neither visible nor editable is hidden.
 - **Who reaches the person.** `ec_writer_reaches()` asks D66's questions (the
   tenant, the write key's population with `edit`, nobody writes their own
@@ -20015,12 +20017,12 @@ without reaching their screen.
   esta persona.» (`role="alert"`) and no form.
 
 **Defaults (the user's to confirm in the review).** One's own record is
-visible as a whole; the dialog starts from each block's last record; the
+visible as a whole; the dialog starts from each block's last record (PR B: from the record in force on its date); the
 application's audit entry leaves out an ignored field; a personal step with
 no visible field is skipped; the first record and two changes on the same
 date behave as today; a change that waits is checked again when it is
 applied; `event_reason` is never carried; the self-record rule is unchanged;
-`edit` alone is not `view`; a block the actor may not write gives no form; a
+`edit` alone is not `view` (PR B: now it is, see below); a block the actor may not write gives no form; a
 writer of another tenant is refused before the database is called; a writer
 with no field of a table to edit writes no record of it; through the Data
 API's door, a writer with a hidden field of a table inserts and updates no
@@ -20053,7 +20055,7 @@ Prisma has no change (`npm run db:sync`).
   force; a forged read-only value is ignored by the action and absent from its
   audit entry, refused by the function when it differs or clears, and passes
   when equal; the dialog starts from the last record although it starts after
-  today; a writer who may edit the field changes it; an editor without view
+  today; a writer who may edit the field changes it; an editor without view (until PR B)
   gets an empty dialog and writes blind; a writer with no personal field to
   edit gets no personal form and writes no personal record, by the action or
   the function, while their job change is written; a writer of the other
@@ -20218,6 +20220,38 @@ with their grants restated (EXECUTE on `ec_fields_in_force()` for
   cleanup (`scripts/e2e-accounts.mjs`) now ends each record it reopens where
   the next record left starts, so a change in the middle of the history is
   undone too.
+
+*Review (PR B, Stage 3).* No critical or high finding. What changed with it:
+
+- The dialog's date is read only as a real calendar day:
+  `loadActionOptions` takes the same zod schema as «Gestionar datos», so
+  2027-02-31 is refused before anything is read
+  (`ec-field-inheritance.test.ts`, three impossible dates in each tenant).
+- A year still being typed is not read nor announced: a date input yields
+  0002-…, 0020-… and 0202-… on the way to 2027, so a year that starts with 0
+  waits. A date emptied drops the read on its way, and a new date drops the
+  error of the one before (`action-modal.test.ts`).
+- The reason nothing can be sent is shown next to the button that sends, the
+  personal form's last step included: a disabled button cannot take the
+  focus to say it (`action-modal.test.ts`, `personal-info-steps.test.ts`).
+  It is not a live region; the date's status already announces it.
+- `RecordPeriod` is a union, so a date before the first record always
+  carries the first record's start.
+
+A person's records follow each other with no gap: every writer closes a
+record where the next one starts, and the Data API's door takes only an open
+row. A gap could only come from outside them (an import). A change before it
+would end at the next record's start, the user's rule, so an import must
+refuse gaps or the rule must be revisited then (database-reviewer and
+silent-failure-hunter, medium; a default for the user to confirm).
+
+Observations: `loadActionOptions` asks no AAL2 of its own (the middleware asks
+it for these keys; a key granted less than 900 s ago is the gap, as D63 (G4) says
+for the writes), and the write actions' `startDate` keeps its format-only
+schema, so an impossible date fails at the database's cast as a safe error
+with its request id (PR 12). With `edit` implying `view`, a writer reads an
+editable field's value on any date of the person's history, within their
+population (PR 11, with the RLS read policies).
 
 ## Known Risk — Effective Records Readable Across Tenants
 

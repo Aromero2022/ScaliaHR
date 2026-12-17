@@ -61,8 +61,9 @@ export interface FieldsInForce<T extends EcTable> {
   startDate: string | null;
   /**
    * PR B of PR 127: the start of the person's next record after the date, where a change on the date ends
-   * («aplica hasta» the day before); null when none follows. With startDate null, the date is before the
-   * person's first record, and a change there is refused.
+   * («aplica hasta» the day before); null when none follows. With startDate null and until set, the date is
+   * before the person's first record, and a change there is refused; with both null the person has no record
+   * yet, and a change there is their first.
    */
   until: string | null;
   /** The values in force of the fields the actor sees (null: empty); a hidden field is absent. */

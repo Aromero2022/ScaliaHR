@@ -27,6 +27,7 @@ import ActionModal, { type ActionKind } from "@/components/action-modal";
 import { messages } from "@/lib/i18n/es-MX";
 import { BASE_EC_FORM_CONFIGS, type EcFormConfigs } from "@/lib/ec/form-config";
 import type { EcFormAccess } from "@/lib/ec/field-access";
+import type { RecordPeriod } from "@/app/(protected)/employees/[id]/actions";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -515,6 +516,11 @@ describe("the values in force on the dialog's date (PR B of PR 127)", () => {
       .filter(Boolean)
       .map((id) => document.getElementById(id)?.textContent);
   const busy = () => container.querySelector("[aria-busy='true']");
+  /** The text right after the button that sends: why it waits (HeldReason); null when nothing follows it. */
+  const heldReason = () => {
+    const next = submitButton().nextElementSibling;
+    return next instanceof HTMLParagraphElement && next.getAttribute("role") === null ? next.textContent : null;
+  };
   const announced = () => container.querySelector("form [role='status']")?.textContent ?? null;
 
   const MANAGERS = [
@@ -524,7 +530,7 @@ describe("the values in force on the dialog's date (PR B of PR 127)", () => {
   const JOB_ON_OPEN = { jobTitle: "Analista", positionId: null, departmentId: null, jobClassificationId: null, managerId: "m1", locationId: null };
   const UNTIL = { lastDay: "28 feb 2027", nextStart: "1 mar 2027" };
   /** The options the server sends for another date: the record in force there, and until when it applies. */
-  const onAnotherDate = (job: typeof JOB_ON_OPEN, period: { beforeFirst: boolean; until: typeof UNTIL | null } | null) => ({
+  const onAnotherDate = (job: typeof JOB_ON_OPEN, period: RecordPeriod | null) => ({
     success: true,
     data: {
       positions: [],
@@ -544,7 +550,7 @@ describe("the values in force on the dialog's date (PR B of PR 127)", () => {
     },
   });
 
-  async function showJob(period: { beforeFirst: boolean; until: typeof UNTIL | null } | null = null) {
+  async function showJob(period: RecordPeriod | null = null) {
     await act(() =>
       root.render(
         createElement(ActionModal, {
@@ -596,6 +602,7 @@ describe("the values in force on the dialog's date (PR B of PR 127)", () => {
     expect(busy()).not.toBeNull();
     expect(submitButton().disabled).toBe(true);
     expect(describedBy(field("startDate"))).toEqual([messages.ecFields.reloading]);
+    expect(heldReason()).toBe(messages.ecFields.reloading);
     await wait(399);
     expect(loadActionOptions).not.toHaveBeenCalled();
     await wait(1);
@@ -610,6 +617,7 @@ describe("the values in force on the dialog's date (PR B of PR 127)", () => {
     expect(describedBy(field("startDate"))).toEqual([until]);
     expect(announced()).toBe(`${messages.ecFields.reloaded} ${until}`);
     expect(submitButton().disabled).toBe(false);
+    expect(heldReason()).toBeNull();
   });
 
   it("the values on the new date are what a field left as it started compares with, so it sends nothing", async () => {
@@ -645,6 +653,25 @@ describe("the values in force on the dialog's date (PR B of PR 127)", () => {
     expect(select("managerId").value).toBe("m2");
   });
 
+  it("a year still being typed (0002-…, 0202-…) is not read, and a date emptied drops the read on its way", async () => {
+    loadActionOptions.mockResolvedValue(onAnotherDate({ ...JOB_ON_OPEN, jobTitle: "Ya no", managerId: "m2" }, null));
+    await showJob();
+    // What a date input yields while the year 2027 is typed digit by digit.
+    for (const partial of ["0002-01-15", "0020-01-15", "0202-01-15"]) {
+      await setValue(field("startDate"), partial);
+      await wait(400);
+    }
+    expect(loadActionOptions).not.toHaveBeenCalled();
+    expect(busy()).toBeNull();
+    expect(describedBy(field("startDate"))).toEqual([]);
+    await setValue(field("startDate"), "2027-01-15");
+    await setValue(field("startDate"), "");
+    await wait(1000);
+    expect(loadActionOptions).not.toHaveBeenCalled();
+    expect(busy()).toBeNull();
+    expect(field("jobTitle").value).toBe("Analista");
+  });
+
   it("back to the date shown before the read: nothing is read and the form can be sent", async () => {
     await showJob();
     await setValue(field("startDate"), "2027-01-15");
@@ -662,6 +689,8 @@ describe("the values in force on the dialog's date (PR B of PR 127)", () => {
     expect(field("startDate").getAttribute("aria-invalid")).toBe("true");
     expect(describedBy(field("startDate"))).toEqual([messages.ecFields.beforeFirstRecord("3 mar 2025")]);
     expect(submitButton().disabled).toBe(true);
+    // The disabled button cannot take the focus to say why: the reason is shown next to it.
+    expect(heldReason()).toBe(messages.ecFields.beforeFirstRecord("3 mar 2025"));
     select("eventReason").value = "PROMOTION";
     await send();
     expect(createJobChange).not.toHaveBeenCalled();
@@ -676,8 +705,11 @@ describe("the values in force on the dialog's date (PR B of PR 127)", () => {
     expect(describedBy(field("startDate"))).toEqual(["No se pudo cargar. Código: req-9"]);
     expect(announced()).toBe("No se pudo cargar. Código: req-9");
     expect(submitButton().disabled).toBe(true);
-    // A thrown action (network) says our own text, never the error's.
+    expect(heldReason()).toBe("No se pudo cargar. Código: req-9");
+    // A thrown action (network) says our own text, never the error's. While the new date reads, the error of the
+    // one before is gone.
     await setValue(field("startDate"), "2027-01-16");
+    expect(describedBy(field("startDate"))).toEqual([messages.ecFields.reloading]);
     await wait(400);
     expect(describedBy(field("startDate"))).toEqual([messages.ecFields.reloadFailed]);
     expect(submitButton().disabled).toBe(true);

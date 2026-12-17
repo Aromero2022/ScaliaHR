@@ -12,7 +12,9 @@ import { messages } from "@/lib/i18n/es-MX";
 /** How long the dialog waits after the date changes before it reads the values in force on it. */
 export const RELOAD_DELAY_MS = 400;
 
-const WHOLE_DATE = /^\d{4}-\d{2}-\d{2}$/;
+// A date the person finished typing: while a year is typed a date input yields 0002-…, 0020-… and 0202-…, so a
+// year that starts with 0 is not read (nor announced).
+const WHOLE_DATE = /^[1-9]\d{3}-\d{2}-\d{2}$/;
 
 export interface OptionsOnDate {
   /** The date the values shown are in force on. */
@@ -23,7 +25,7 @@ export interface OptionsOnDate {
   reloading: boolean;
   /** Why the values on the date in the field could not be read; nothing can be sent until they are. */
   error: string | null;
-  /** The date field's value changed; a whole date (YYYY-MM-DD) other than `on` is read after a pause. */
+  /** The date field's value changed; a whole date (YYYY-MM-DD) other than `on` is read after a pause, and any change drops a read on its way. */
   dateChanged: (value: string) => void;
 }
 
@@ -37,13 +39,13 @@ export function useOptionsOnDate(employeeId: string, today: string): OptionsOnDa
   useEffect(() => () => clearTimeout(timer.current), []);
 
   function dateChanged(value: string) {
-    if (!WHOLE_DATE.test(value)) return;
     clearTimeout(timer.current);
     const read = ++latest.current;
-    if (value === loaded.on) {
-      // Back on the date shown: nothing to read, and a read on its way is dropped.
+    // A new date drops the read on its way and the error of the one before.
+    setError(null);
+    if (!WHOLE_DATE.test(value) || value === loaded.on) {
+      // Back on the date shown, or a date still being typed (or emptied): nothing to read.
       setReloading(false);
-      setError(null);
       return;
     }
     setReloading(true);
@@ -123,4 +125,13 @@ export function DateStatus({ text }: { text: string }) {
       {text}
     </p>
   );
+}
+
+/**
+ * Why nothing can be sent yet, next to the button that sends it: a disabled button cannot take the focus to say
+ * it, and the date field that shows the same may be out of view or on another step. Not a live region:
+ * DateStatus already announces it.
+ */
+export function HeldReason({ text }: { text: string | undefined }) {
+  return text ? <p className="text-xs text-fg-subtle">{text}</p> : null;
 }

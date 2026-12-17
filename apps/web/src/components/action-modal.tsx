@@ -4,7 +4,7 @@ import { fullReload } from "@/lib/navigation/full-reload";
 import { useEffect, useId, useRef, useState, useTransition, type ReactNode, type Ref } from "react";
 import { Dialog } from "@/components/ui/dialog";
 import { PersonalInfoSteps, type PersonalInfoValues } from "@/components/personal-info-steps";
-import { DateStatus, useFocusKept, useKeptEdits, useOptionsOnDate } from "@/components/action-date";
+import { DateStatus, HeldReason, useFocusKept, useKeptEdits, useOptionsOnDate } from "@/components/action-date";
 import { changedField } from "@/lib/ec/changed-field";
 import { ecFieldView, type EcFormConfigs } from "@/lib/ec/form-config";
 import { fieldMode, type EcFormAccess, type FieldMode } from "@/lib/ec/field-access";
@@ -163,15 +163,18 @@ function ActionForm({ action, employeeId, today, loadError = null, ...opened }: 
   // (nothing can be sent then); said once the values on the date in the field are read.
   const period = action === "job" ? periods.job : action === "compensation" ? periods.compensation : periods.personal;
   const settled = !shownOn.reloading && !shownOn.error;
-  const beforeFirst = settled && !!period?.beforeFirst;
+  // The first record's start when the date is before it.
+  const firstStart = settled && period?.beforeFirst ? period.until.nextStart : null;
   const dateHint = shownOn.reloading
     ? messages.ecFields.reloading
     : settled && period?.until && !period.beforeFirst
       ? messages.ecFields.appliesUntil(period.until.lastDay, period.until.nextStart)
       : undefined;
-  const dateError = shownOn.error ?? (beforeFirst && period?.until ? messages.ecFields.beforeFirstRecord(period.until.nextStart) : undefined);
+  const dateError = shownOn.error ?? (firstStart ? messages.ecFields.beforeFirstRecord(firstStart) : undefined);
   // Nothing is sent while the values shown are not the ones in force on the date in the field.
-  const held = shownOn.reloading || !!shownOn.error || beforeFirst;
+  const held = shownOn.reloading || !!shownOn.error || firstStart !== null;
+  // Said by the button that sends (HeldReason): why it waits.
+  const heldReason = held ? (dateError ?? dateHint) : undefined;
   // What a screen reader hears when the values on another date arrive (polite, 4.1.3).
   const announced = shownOn.reloading
     ? messages.ecFields.reloading
@@ -351,6 +354,7 @@ function ActionForm({ action, employeeId, today, loadError = null, ...opened }: 
           </div>
           {list("eventReason", job("event_reason").label, reasonsKey("job"), undefined, { required: true })}
           <SubmitButton pending={isPending} blocked={!!loadError || !!feedback?.ok || held} label="Registrar Cambio" />
+          <HeldReason text={heldReason} />
           <DateStatus text={announced} />
         </form>
       )}
@@ -387,6 +391,7 @@ function ActionForm({ action, employeeId, today, loadError = null, ...opened }: 
           </div>
           {list("eventReason", pay("event_reason").label, reasonsKey("compensation"), undefined, { required: true })}
           <SubmitButton pending={isPending} blocked={!!loadError || !!feedback?.ok || held} label="Registrar Cambio" />
+          <HeldReason text={heldReason} />
           <DateStatus text={announced} />
         </form>
       )}
@@ -407,6 +412,7 @@ function ActionForm({ action, employeeId, today, loadError = null, ...opened }: 
           dateHint={dateHint}
           dateError={dateError}
           held={held}
+          heldReason={heldReason}
           announced={announced}
         />
       )}

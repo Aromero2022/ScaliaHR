@@ -156,11 +156,11 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
 
-  -- #127: one change of a person's records at a time, so the records read below are the ones the
+  -- PR 127: one change of a person's records at a time, so the records read below are the ones the
   -- change closes, carries and ends before (a change committed meanwhile is read, not lost).
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_table || ':' || p_user_id::text, 0));
 
-  -- #127: the record in force on p_start, as the picklist and reference triggers read it.
+  -- PR 127: the record in force on p_start, as the picklist and reference triggers read it.
   EXECUTE format(
     'SELECT to_jsonb(r) FROM public.%I r
      WHERE r.tenant_id = $1 AND r.user_id = $2 AND r.start_date <= $3
@@ -169,7 +169,10 @@ BEGIN
     p_table
   ) INTO v_in_force USING p_tenant_id, p_user_id, p_start;
 
-  -- PR B: the start of the person's next record, where the new one ends (null: it stays open).
+  -- PR B: the start of the person's next record, where the new one ends (null: it stays open). A person's
+  -- records follow each other with no gap: every writer closes a record where the next one starts and the
+  -- Data API takes only an open row. A gap could only come from outside them (an import); a change before
+  -- it would end at that next start too, the user's rule («termina donde empieza el siguiente»).
   EXECUTE format(
     'SELECT min(r.start_date) FROM public.%I r WHERE r.tenant_id = $1 AND r.user_id = $2 AND r.start_date > $3',
     p_table
@@ -210,7 +213,7 @@ BEGIN
       USING ERRCODE = '42501', DETAIL = array_to_string(v_refused, ',');
   END IF;
 
-  -- #127 / D73: a field the call leaves out keeps its value in force, whatever the actor may see or
+  -- PR 127 / D73: a field the call leaves out keeps its value in force, whatever the actor may see or
   -- edit: the new record is carried, never emptied. The reason is never carried.
   p_data := (pg_catalog.jsonb_strip_nulls(coalesce(v_in_force, '{}'::jsonb))
              - ARRAY['id', 'tenant_id', 'user_id', 'start_date', 'end_date', 'sequence', 'created_at', 'updated_at', 'event_reason'])

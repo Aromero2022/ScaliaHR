@@ -57,7 +57,7 @@ async function renderSteps(
   config: ObjectConfig = baseConfig("ec_personal_information"),
   access: FieldAccess | null = EVERY,
   // PR B of PR 127: what the dialog says about the date (ActionForm reads the values in force on it).
-  onDate: { shownOn?: string; onDateChange?: (value: string) => void; dateHint?: string; dateError?: string; held?: boolean; announced?: string } = {},
+  onDate: { shownOn?: string; onDateChange?: (value: string) => void; dateHint?: string; dateError?: string; held?: boolean; heldReason?: string; announced?: string } = {},
 ) {
   await act(async () =>
     root.render(
@@ -363,12 +363,21 @@ describe("the values in force on the effective date (PR B of PR 127)", () => {
     expect(document.activeElement).toBe(input("startDate"));
   });
 
-  it("while the values on the date are not in, the last step does not save", async () => {
-    await renderSteps(undefined, PICKLISTS, undefined, EVERY, { held: true, dateHint: messages.ecFields.reloading });
+  it("while the values on the date are not in, the last step does not save, and says why by its button", async () => {
+    await renderSteps(undefined, PICKLISTS, undefined, EVERY, { held: true, heldReason: messages.ecFields.reloading, dateHint: messages.ecFields.reloading });
+    // The text right after a step's buttons, when it is HeldReason's (DateStatus, the live region, has a role).
+    const reasonBy = (button: HTMLButtonElement) => {
+      const next = button.closest("div")!.nextElementSibling;
+      return next instanceof HTMLParagraphElement && !next.hasAttribute("role") ? next.textContent : null;
+    };
+    // The date is on the first step: the reason shows only by the last step's button, which is the one held.
+    expect(reasonBy(primaryButtons().at(-1)!)).toBeNull();
     await submit();
     await submit();
     select("eventReason").value = "DATA_CHANGE";
-    expect(primaryButtons().at(-1)!.disabled).toBe(true);
+    const save = primaryButtons().at(-1)!;
+    expect(save.disabled).toBe(true);
+    expect(reasonBy(save)).toBe(messages.ecFields.reloading);
     await submit();
     expect(mockSave).not.toHaveBeenCalled();
   });

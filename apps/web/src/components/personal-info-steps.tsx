@@ -3,7 +3,7 @@
 import * as m from "motion/react-m";
 import { useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { createPersonalInfoChange, type EcCurrentCodes, type PersonalInfoResult } from "@/app/(protected)/employees/[id]/actions";
-import { DateStatus, useFocusKept, useKeptEdits } from "@/components/action-date";
+import { DateStatus, HeldReason, useFocusKept, useKeptEdits } from "@/components/action-date";
 import { Button } from "@/components/ui/button";
 import { InputField, ReadOnlyField, SelectField } from "@/components/ui/field";
 import { useMotionOn } from "@/components/ui/motion";
@@ -91,6 +91,8 @@ interface PersonalInfoStepsProps {
   dateError?: string;
   /** PR B: the values shown are not yet the ones in force on the date in the field; nothing is saved. */
   held: boolean;
+  /** PR B: why nothing is saved while `held`, shown by the last step's button (the date is on the first step). */
+  heldReason?: string;
   /** PR B: what a screen reader hears when the values on another date arrive. */
   announced: string;
 }
@@ -128,6 +130,7 @@ export function PersonalInfoSteps({
   dateHint,
   dateError,
   held,
+  heldReason,
   announced,
 }: PersonalInfoStepsProps) {
   const formRef = useRef<HTMLFormElement>(null);
@@ -455,6 +458,7 @@ export function PersonalInfoSteps({
           {step < last ? t.next : t.save}
         </Button>
       </div>
+      {step === last && <HeldReason text={heldReason} />}
       {/* PR B of PR 127: last, so the regions above stay the form's first. */}
       <DateStatus text={announced} />
     </form>

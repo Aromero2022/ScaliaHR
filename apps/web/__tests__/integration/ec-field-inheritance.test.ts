@@ -606,6 +606,16 @@ describe.each([0, 1])("tenant %i: a change starts from the record in force (#127
     expect(options.data.jobClassifications).toContainEqual({ id: ended, label: "Clasificación vencida" });
     expect(options.data.jobClassifications.map((j) => j.label)).not.toContain(messages.ecFields.currentNotListed);
   });
+
+  it("the dialog's date is a real calendar day: one that does not exist is refused before anything is read (PR B of PR 127)", async () => {
+    const employee = await employeeWithJob(w());
+    signIn(w().tenant, w().tenant.admin);
+    for (const on of ["2027-02-31", "2026-13-01", "9999-99-99"]) {
+      expect(await loadActionOptions({ employeeId: employee, on })).toEqual({ success: false, error: messages.mdf.errors.invalidDate });
+    }
+    // The same person on a real day reads.
+    expect((await loadActionOptions({ employeeId: employee, on: "2027-02-28" })).success).toBe(true);
+  });
 });
 
 describe("two tenants (#127)", () => {
