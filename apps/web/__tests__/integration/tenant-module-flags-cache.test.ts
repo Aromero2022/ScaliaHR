@@ -11,7 +11,7 @@ import { setModules } from "./helpers/modules";
  * only the server's prisma_app runs. D64 (PR 3c, option A): getModuleFlags
  * keeps them for one request only, so the next read sees a module switched
  * off or on, with no copy across requests (across the 2 web processes: the
- * Docker job). D38: the employee list has its ordering index.
+ * CI's e2e jobs, D72). D38: the employee list has its ordering index.
  */
 
 const env = integrationEnv();

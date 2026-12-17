@@ -4,12 +4,12 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { deflateRawSync } from "node:zlib";
-import { E2E_ACCOUNTS, E2E_STALLED, privateDir, runSecrets, scanArtifacts, unzipEntries } from "../../../../scripts/e2e-accounts.mjs";
+import { E2E_ACCOUNTS, E2E_STALLED, blobPayloads, privateDir, runSecrets, scanArtifacts, unzipEntries } from "../../../../scripts/e2e-accounts.mjs";
+import { blobMeta, zip } from "./support/zip-fixture";
 
 /**
  * D44: the e2e accounts script. Its database work runs against Supabase local
- * in the Docker job (npm run e2e); here, what needs no database: the guards,
+ * in the CI's e2e jobs (npm run e2e, D72); here, what needs no database: the guards,
  * the private folder and the artifact scan.
  */
 
@@ -26,43 +26,6 @@ const temp = (prefix: string) => {
 // Fake values with low entropy on purpose, so gitleaks (D33) does not take them for keys.
 const PASSWORD = "contrasena-falsa-".repeat(2);
 const TOTP = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
-
-/** A zip as Playwright embeds it in its HTML report (one deflated entry, one stored). */
-function zip(files: Record<string, string>): Buffer {
-  const locals: Buffer[] = [];
-  const centrals: Buffer[] = [];
-  let offset = 0;
-  Object.entries(files).forEach(([name, text], i) => {
-    const raw = Buffer.from(text);
-    const method = i === 0 ? 8 : 0;
-    const data = method === 8 ? deflateRawSync(raw) : raw;
-    const nameBuf = Buffer.from(name);
-    const local = Buffer.alloc(30);
-    local.writeUInt32LE(0x04034b50, 0);
-    local.writeUInt16LE(method, 8);
-    local.writeUInt32LE(data.length, 18);
-    local.writeUInt32LE(raw.length, 22);
-    local.writeUInt16LE(nameBuf.length, 26);
-    const central = Buffer.alloc(46);
-    central.writeUInt32LE(0x02014b50, 0);
-    central.writeUInt16LE(method, 10);
-    central.writeUInt32LE(data.length, 20);
-    central.writeUInt32LE(raw.length, 24);
-    central.writeUInt16LE(nameBuf.length, 28);
-    central.writeUInt32LE(offset, 42);
-    locals.push(local, nameBuf, data);
-    centrals.push(central, nameBuf);
-    offset += 30 + nameBuf.length + data.length;
-  });
-  const centralDir = Buffer.concat(centrals);
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(Object.keys(files).length, 8);
-  end.writeUInt16LE(Object.keys(files).length, 10);
-  end.writeUInt32LE(centralDir.length, 12);
-  end.writeUInt32LE(offset, 16);
-  return Buffer.concat([...locals, centralDir, end]);
-}
 
 function htmlReport(files: Record<string, string>) {
   return `<html><script>window.playwrightReportBase64 = "data:application/zip;base64,${zip(files).toString("base64")}";</script></html>`;
@@ -123,6 +86,22 @@ describe("e2e-accounts (D44)", () => {
       ["a.md", "uno"],
       ["data/b.json", "dos"],
     ]);
+  });
+
+  // D72: the blob report's zip keeps each entry's sizes in a data descriptor, not its local header.
+  it("reads a zip whose entries keep their sizes in a data descriptor", () => {
+    const entries = unzipEntries(zip({ "report.jsonl": "uno\ndos", "b.txt": "tres" }, { descriptor: true }));
+    expect(entries.map((e: { name: string; data: Buffer }) => [e.name, e.data.toString()])).toEqual([
+      ["report.jsonl", "uno\ndos"],
+      ["b.txt", "tres"],
+    ]);
+  });
+
+  it("refuses a zip64 entry rather than read the wrong bytes", () => {
+    const buf = zip({ "a.md": "uno" });
+    const central = buf.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+    buf.writeUInt32LE(0xffffffff, central + 20);
+    expect(() => unzipEntries(buf)).toThrow("zip64 entry a.md is not supported");
   });
 
   it("finds a secret in a file, URL-encoded, and inside the HTML report's embedded zip", () => {
@@ -207,5 +186,79 @@ describe("e2e-accounts (D44)", () => {
       "report/index.html": htmlReport({ "report.json": `{"id":"${hex(32)}","title":"Evaluate"}` }),
     });
     expect(scanArtifacts(dir, temp("d44-extract-"), [PASSWORD, TOTP]).tokens).toEqual([]);
+  });
+
+  // D72: each e2e shard writes a blob report (a zip of event lines), where Playwright keeps
+  // attachment bodies and binary output as base64. Its own scan reads both.
+  const b64 = (text: string) => Buffer.from(text).toString("base64");
+  const blobLines = (...events: unknown[]) => [blobMeta(1, 4), ...events.map((event) => JSON.stringify(event))].join("\n");
+
+  it("decodes the base64 values of a blob's event lines, at any depth, and only those", () => {
+    const jsonl = blobLines(
+      { method: "onAttach", params: { attachments: [{ name: "a", contentType: "text/plain", base64: b64("uno") }] } },
+      { method: "onStdIO", params: { type: "stdout", data: b64("dos"), isBase64: true } },
+      { method: "onStdIO", params: { type: "stdout", data: "tres", isBase64: false } },
+      { method: "onEnd", params: { result: { status: "passed" } } },
+    );
+    expect(blobPayloads(`${jsonl}\n\n`, "x").map((payload: Buffer) => payload.toString())).toEqual(["uno", "dos"]);
+    expect(() => blobPayloads(`${jsonl}\n{"cut`, "blob/report-1.zip (zip) report.jsonl")).toThrow(
+      "blob/report-1.zip (zip) report.jsonl: line 6 is not JSON, so the scan cannot read it",
+    );
+  });
+
+  it("refuses a blob of another format version, or without its metadata line first", () => {
+    const event = JSON.stringify({ method: "onAttach", params: { attachments: [{ base64: b64("uno") }] } });
+    const noVersion = JSON.stringify({ method: "onBlobReportMetadata", params: {} });
+    for (const jsonl of [`${blobMeta(1, 4, 3)}\n${event}`, `${event}\n${blobMeta(1, 4)}`, `\n${noVersion}\n${event}`]) {
+      expect(() => blobPayloads(jsonl, "blob/report-1.zip (zip) report.jsonl")).toThrow(
+        "blob/report-1.zip (zip) report.jsonl: not a blob report of version 2, so the scan may not find its base64 values",
+      );
+    }
+  });
+
+  it("finds a secret and a recovery token in a shard's blob report: in its lines and in their base64 values", () => {
+    const token = recoveryToken();
+    const lines = blobLines(
+      { method: "onBegin", params: { title: "sin secretos" } },
+      { method: "onAttach", params: { attachments: [{ name: "fill", contentType: "text/plain", base64: b64(`fill ${PASSWORD}`) }] } },
+      { method: "onStdIO", params: { type: "stderr", data: b64(`#${token}`), isBase64: true } },
+      { method: "onError", params: { message: `totp ${TOTP}` } },
+    );
+    const dir = artifacts({ "axe/axe-summary.md": "Ninguna." });
+    mkdirSync(path.join(dir, "blob"));
+    writeFileSync(path.join(dir, "blob/report-1.zip"), zip({ "report.jsonl": lines }, { descriptor: true }));
+    const extract = temp("d44-extract-");
+    const { files, hits, tokens } = scanArtifacts(dir, extract, [PASSWORD, TOTP]);
+    expect(hits.sort()).toEqual(["blob/report-1.zip (zip) report.jsonl", "blob/report-1.zip (zip) report.jsonl (base64 value 0)"]);
+    expect(tokens).toEqual(["blob/report-1.zip (zip) report.jsonl (base64 value 1)"]);
+    // The zip, its entry and the 2 decoded values, besides the summary.
+    expect(files).toBe(5);
+    // All on disk for gitleaks.
+    expect(readFileSync(path.join(extract, "blob/report-1.zip-entries/report.jsonl"), "utf-8")).toContain("onBegin");
+    expect(readFileSync(path.join(extract, "blob/report-1.zip-entries/report.jsonl.base64-0"), "utf-8")).toBe(`fill ${PASSWORD}`);
+    expect(readFileSync(path.join(extract, "blob/report-1.zip-entries/report.jsonl.base64-1"), "utf-8")).toBe(`#${token}`);
+  });
+
+  it("fails the scan of a blob report whose event lines it cannot read", () => {
+    const dir = artifacts({});
+    mkdirSync(path.join(dir, "blob"), { recursive: true });
+    writeFileSync(path.join(dir, "blob/report-2.zip"), zip({ "report.jsonl": `${blobMeta(2, 4)}\n{no es json` }));
+    expect(() => scanArtifacts(dir, temp("d44-extract-"), [PASSWORD])).toThrow("line 2 is not JSON");
+  });
+
+  it("scans the merged shards' artifacts for the recovery token's shape, with no secrets (scan-shape)", () => {
+    const scanShape = (...args: string[]) => spawnSync(process.execPath, [SCRIPT, "scan-shape", ...args], { encoding: "utf-8" });
+    const token = recoveryToken();
+    const leaked = scanShape(artifacts({ "report/index.html": htmlReport({ "report.json": `{"message":"#${token}"}` }) }), temp("d44-extract-"));
+    expect(leaked.status).toBe(1);
+    expect(leaked.stderr).toContain("::error::a value shaped like a recovery token (56 hex) appears in the artifacts: report/index.html (embedded) report.json");
+    expect(leaked.stdout + leaked.stderr).not.toContain(token);
+    const clean = scanShape(artifacts({ "report/index.html": htmlReport({ "report.json": '{"title":"Evaluate"}' }), "axe/axe-summary.md": "Ninguna." }), temp("d44-extract-"));
+    expect(clean.status, clean.stderr).toBe(0);
+    expect(clean.stdout).toContain("e2e scan of the merged shards: 3 files (embedded report files included), no recovery-token shape");
+    const missing = scanShape(path.join(temp("d44-none-"), "e2e-artifacts"), temp("d44-extract-"));
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toContain("::error::no merged artifacts at");
+    expect(scanShape(temp("d44-only-one-")).stderr).toContain("usage: e2e-accounts.mjs scan-shape <artifacts-dir> <extract-dir>");
   });
 });

@@ -8,6 +8,10 @@
 #
 #   bash scripts/local-up.sh              build the current checkout and start it
 #   bash scripts/local-up.sh --rollback   start the :previous images again (npm run local:rollback)
+#   bash scripts/local-up.sh --build-only build both images of this checkout and start nothing: no
+#                                         Supabase, no containers (D72, the CI's images job)
+#   bash scripts/local-up.sh --prebuilt   start this checkout's images, already loaded (docker load)
+#                                         from --build-only, without building (D72, the CI's other jobs)
 # Never touches a remote project: it aborts unless the database is on this machine.
 set -euo pipefail
 
@@ -15,7 +19,9 @@ MODE="build"
 case "${1:-}" in
   "") ;;
   --rollback) MODE="rollback" ;;
-  *) printf '::error::Unknown option %s (only --rollback)\n' "$1" >&2; exit 2 ;;
+  --build-only) MODE="build-only" ;;
+  --prebuilt) MODE="prebuilt" ;;
+  *) printf '::error::Unknown option %s (only --rollback, --build-only or --prebuilt)\n' "$1" >&2; exit 2 ;;
 esac
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -37,8 +43,47 @@ supabase_cli() {
   fi
 }
 
+git_revision() { git describe --always --dirty --abbrev=12 2>/dev/null || echo unknown; }
+image_revision() {
+  docker image inspect -f '{{or (index .Config.Labels "org.opencontainers.image.revision") "unknown"}}' "$1"
+}
+
+prepare_env_file() {
+  if [ ! -f "$ENV_FILE" ]; then
+    cp .env.docker.example "$ENV_FILE"
+    log "Created $ENV_FILE from .env.docker.example"
+  fi
+  # An $ENV_FILE from an earlier version lacks newer variables: add them.
+  while IFS= read -r line; do
+    case "$line" in '' | '#'*) continue ;; esac
+    if ! grep -q "^${line%%=*}=" "$ENV_FILE"; then
+      printf '%s\n' "$line" >> "$ENV_FILE"
+      log "Added ${line%%=*} to $ENV_FILE from .env.docker.example"
+    fi
+  done < .env.docker.example
+}
+
+IMAGES="scaliahr-web scaliahr-worker"
+
 docker info >/dev/null 2>&1 || die "Docker is not running."
 docker compose version >/dev/null 2>&1 || die "Docker Compose v2 (docker compose) is required."
+
+if [ "$MODE" = "build-only" ]; then
+  # D72: the anon key is the build argument of $ENV_FILE (the fixed key of Supabase
+  # local); --prebuilt checks that the Supabase it starts on has the same one.
+  # docker compose reads the whole file even to build: the Supabase network and
+  # Mailpit host, unknown without Supabase and unused by a build, get placeholders.
+  prepare_env_file
+  GIT_REVISION="$(git_revision)"
+  export GIT_REVISION
+  log "Building web and worker ${GIT_REVISION}, starting nothing"
+  SUPABASE_NETWORK=unused MAILPIT_HOST=unused docker compose --env-file "$ENV_FILE" build
+  for image in $IMAGES; do
+    printf '%s:local is revision %s\n' "$image" "$(image_revision "${image}:local")"
+  done
+  exit 0
+fi
+
 [ -d node_modules/pg ] || die "Dependencies are missing: run npm ci first."
 
 log "Starting Supabase local"
@@ -61,18 +106,7 @@ require_local_db_url "$DB_URL" || exit 1
 log "Applying pending migrations"
 supabase_cli migration up --local
 
-if [ ! -f "$ENV_FILE" ]; then
-  cp .env.docker.example "$ENV_FILE"
-  log "Created $ENV_FILE from .env.docker.example"
-fi
-# An $ENV_FILE from an earlier version lacks newer variables: add them.
-while IFS= read -r line; do
-  case "$line" in '' | '#'*) continue ;; esac
-  if ! grep -q "^${line%%=*}=" "$ENV_FILE"; then
-    printf '%s\n' "$line" >> "$ENV_FILE"
-    log "Added ${line%%=*} to $ENV_FILE from .env.docker.example"
-  fi
-done < .env.docker.example
+prepare_env_file
 
 log "Setting local-only passwords for prisma_app, worker_app and email_enqueuer"
 node --env-file="$ENV_FILE" scripts/set-local-role-passwords.mjs "$DB_URL"
@@ -94,7 +128,6 @@ MAILPIT_HOST="$(docker ps --filter "publish=${MAILPIT_PORT}" --format '{{.Names}
 [ -n "$MAILPIT_HOST" ] || die "Could not find the Mailpit container of Supabase local on port ${MAILPIT_PORT}."
 export MAILPIT_HOST
 
-IMAGES="scaliahr-web scaliahr-worker"
 if [ "$MODE" = "rollback" ]; then
   for image in $IMAGES; do
     docker image inspect "${image}:previous" >/dev/null 2>&1 \
@@ -106,20 +139,33 @@ if [ "$MODE" = "rollback" ]; then
   done
   log "Rolling web and worker back to the previous images (network ${SUPABASE_NETWORK})"
   docker compose --env-file "$ENV_FILE" up --no-build --force-recreate --detach --wait --wait-timeout 300
+elif [ "$MODE" = "prebuilt" ]; then
+  # D72: only images built from this very checkout, and a web built with this
+  # Supabase's anon key (a build argument, so part of the image).
+  GIT_REVISION="$(git_revision)"
+  for image in $IMAGES; do
+    docker image inspect "${image}:local" >/dev/null 2>&1 \
+      || die "There is no ${image}:local image: load the images of npm run local:up -- --build-only first."
+    built="$(image_revision "${image}:local")"
+    [ "$built" = "$GIT_REVISION" ] || die "${image}:local is revision ${built}, not this checkout's ${GIT_REVISION}."
+  done
+  docker run --rm --entrypoint sh scaliahr-web:local -c 'grep -rqF -- "$1" /app/apps/web/.next' sh "$ANON_KEY" \
+    || die "scaliahr-web:local was built with another anon key than this Supabase's (supabase status)."
+  log "Starting the loaded web and worker ${GIT_REVISION} (network ${SUPABASE_NETWORK})"
+  docker compose --env-file "$ENV_FILE" up --no-build --detach --wait --wait-timeout 300
 else
   for image in $IMAGES; do
     if docker image inspect "${image}:local" >/dev/null 2>&1; then
       docker tag "${image}:local" "${image}:previous"
     fi
   done
-  GIT_REVISION="$(git describe --always --dirty --abbrev=12 2>/dev/null || echo unknown)"
+  GIT_REVISION="$(git_revision)"
   export GIT_REVISION
   log "Building and starting web and worker ${GIT_REVISION} (network ${SUPABASE_NETWORK})"
   docker compose --env-file "$ENV_FILE" up --build --detach --wait --wait-timeout 300
 fi
 for image in $IMAGES; do
-  printf '%s:local is revision %s\n' "$image" \
-    "$(docker image inspect -f '{{or (index .Config.Labels "org.opencontainers.image.revision") "unknown"}}' "${image}:local")"
+  printf '%s:local is revision %s\n' "$image" "$(image_revision "${image}:local")"
 done
 
 WEB_ADDRESS="$(docker compose --env-file "$ENV_FILE" port web 3000)"

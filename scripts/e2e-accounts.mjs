@@ -1267,6 +1267,10 @@ export function unzipEntries(buf) {
     const commentLength = buf.readUInt16LE(p + 32);
     const local = buf.readUInt32LE(p + 42);
     const name = buf.toString("utf-8", p + 46, p + 46 + nameLength);
+    // D72: a zip64 entry keeps its real sizes elsewhere; fail rather than read the wrong bytes.
+    if (size === 0xffffffff || local === 0xffffffff || buf.readUInt32LE(p + 24) === 0xffffffff) {
+      throw new Error(`zip64 entry ${name} is not supported`);
+    }
     const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
     const raw = buf.subarray(start, start + size);
     if (method !== 0 && method !== 8) throw new Error(`zip method ${method} is not supported`);
@@ -1298,11 +1302,55 @@ function walk(dir, visit) {
   }
 }
 
+// D72: the blob report format these fields were read from (Playwright 1.65).
+export const BLOB_REPORT_VERSION = 2;
+
+/**
+ * D72: the base64 values in the event lines of a shard's blob report, which
+ * holds attachment bodies and binary output that way: an attachment's
+ * "base64", and the "data" of an onStdIO event whose "isBase64" is true. A line
+ * that is not JSON, or a blob of another format version, whose values may be
+ * kept another way, fails the scan rather than go unread.
+ */
+export function blobPayloads(jsonl, label) {
+  const payloads = [];
+  let first = true;
+  const visit = (value) => {
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item);
+      return;
+    }
+    if (!value || typeof value !== "object") return;
+    if (typeof value.base64 === "string") payloads.push(Buffer.from(value.base64, "base64"));
+    if (value.isBase64 === true && typeof value.data === "string") payloads.push(Buffer.from(value.data, "base64"));
+    for (const item of Object.values(value)) visit(item);
+  };
+  jsonl.split("\n").forEach((line, index) => {
+    if (line.trim() === "") return;
+    let event;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      throw new Error(`${label}: line ${index + 1} is not JSON, so the scan cannot read it`);
+    }
+    if (first && (event?.method !== "onBlobReportMetadata" || event.params?.version !== BLOB_REPORT_VERSION)) {
+      throw new Error(
+        `${label}: not a blob report of version ${BLOB_REPORT_VERSION}, so the scan may not find its base64 values: check what the new version keeps as base64 before raising BLOB_REPORT_VERSION`,
+      );
+    }
+    first = false;
+    visit(event);
+  });
+  return payloads;
+}
+
 /**
  * Looks for each secret, as is and URL-encoded, in every file under
- * artifactsDir and in the zips embedded in its HTML files, which it extracts
- * to extractDir so gitleaks can read them too. Returns in hits the files with
- * a secret and in tokens the files with a value shaped like a recovery token.
+ * artifactsDir, in the zips embedded in its HTML files and in its own zips (a
+ * shard's blob report, D72, with the base64 values of its event lines decoded),
+ * all extracted to extractDir so gitleaks can read them too. Returns in hits
+ * the files with a secret and in tokens the files with a value shaped like a
+ * recovery token.
  */
 export function scanArtifacts(artifactsDir, extractDir, secrets) {
   const needles = [...new Set(secrets.flatMap((s) => [s, encodeURIComponent(s)]))].map((s) => Buffer.from(s));
@@ -1314,19 +1362,35 @@ export function scanArtifacts(artifactsDir, extractDir, secrets) {
     if (needles.some((needle) => data.includes(needle))) hits.push(label);
     if (RECOVERY_TOKEN_SHAPE.test(data.toString("latin1"))) tokens.push(label);
   };
+  const extract = (out, name, data) => {
+    const target = path.join(out, name);
+    if (path.relative(out, target).startsWith("..")) throw new Error("zip entry outside its folder");
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, data);
+  };
   walk(artifactsDir, (file) => {
     const data = readFileSync(file);
     const label = path.relative(artifactsDir, file);
     check(label, data);
+    if (file.endsWith(".zip")) {
+      const out = path.join(extractDir, `${label}-entries`);
+      for (const entry of unzipEntries(data)) {
+        extract(out, entry.name, entry.data);
+        check(`${label} (zip) ${entry.name}`, entry.data);
+        if (!entry.name.endsWith(".jsonl")) continue;
+        blobPayloads(entry.data.toString("utf-8"), `${label} (zip) ${entry.name}`).forEach((payload, n) => {
+          extract(out, `${entry.name}.base64-${n}`, payload);
+          check(`${label} (zip) ${entry.name} (base64 value ${n})`, payload);
+        });
+      }
+      return;
+    }
     if (!file.endsWith(".html")) return;
     let z = 0;
     for (const match of data.toString("latin1").matchAll(EMBEDDED_ZIP)) {
       const out = path.join(extractDir, `${label}.zip-${z++}`);
       for (const entry of unzipEntries(Buffer.from(match[1], "base64"))) {
-        const target = path.join(out, entry.name);
-        if (path.relative(out, target).startsWith("..")) throw new Error("zip entry outside its folder");
-        mkdirSync(path.dirname(target), { recursive: true });
-        writeFileSync(target, entry.data);
+        extract(out, entry.name, entry.data);
         check(`${label} (embedded) ${entry.name}`, entry.data);
       }
     }
@@ -1367,7 +1431,21 @@ async function main() {
     console.log(`e2e scan: ${secrets.length} secrets, ${files} files (embedded report files included), no match, no recovery-token shape`);
     return;
   }
-  throw new Error("usage: e2e-accounts.mjs setup|scan|cleanup …");
+  if (command === "scan-shape") {
+    // D72: the e2e-report job's artifacts, merged from every shard. Each shard's
+    // secrets never leave its job, whose own scan looked for them; this one looks
+    // for the recovery-token shape in what the merge wrote.
+    const [artifactsDir, extractDir] = args;
+    if (!extractDir) throw new Error("usage: e2e-accounts.mjs scan-shape <artifacts-dir> <extract-dir>");
+    if (!existsSync(artifactsDir) || !statSync(artifactsDir).isDirectory()) throw new Error(`no merged artifacts at ${artifactsDir}`);
+    mkdirSync(extractDir, { recursive: true });
+    const { files, tokens } = scanArtifacts(artifactsDir, extractDir, []);
+    for (const token of tokens) console.error(`::error::a value shaped like a recovery token (56 hex) appears in the artifacts: ${token}`);
+    if (tokens.length > 0) process.exit(1);
+    console.log(`e2e scan of the merged shards: ${files} files (embedded report files included), no recovery-token shape; each shard's scan looked for its own secrets`);
+    return;
+  }
+  throw new Error("usage: e2e-accounts.mjs setup|scan|scan-shape|cleanup …");
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {

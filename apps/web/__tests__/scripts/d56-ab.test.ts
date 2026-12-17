@@ -58,7 +58,7 @@ const MAIN2_STEP = "Main's second k6 pass (D56 main-2)";
 const RATIO_STEP = "D56 A/B ratio of the four k6 passes";
 const ARTIFACT_STEP = "D56 artifact";
 const SCOPE_STEP = "Does the diff change the images? (D36)";
-const LOCAL_UP_STEP = "Build images and start the local stack (npm run local:up)";
+const LOCAL_UP_STEP = "Start the local stack on the PR's images (npm run local:up -- --prebuilt)";
 const ISOLATION_STEP = "Tenant isolation held in the second k6 pass (D54)";
 const EXPORT_STEP = "Per-tenant export through the running worker (D23)";
 const ROLLBACK_STEP = "Rollback drill (D24)";
@@ -644,6 +644,9 @@ describe("9. the docker job has a time limit (D56)", () => {
     const minutes = Number(/\n {4}timeout-minutes: (\d+)\n/.exec(dockerJobHeader())?.[1]);
     expect(minutes).toBeGreaterThanOrEqual(30);
     expect(minutes).toBeLessThanOrEqual(60);
+    // D72: 45 without the e2e, which runs in the e2e jobs; D71's 60 was for the job with it.
+    expect(minutes).toBe(45);
+    expect(dockerJobHeader()).toMatch(/\n {4}needs: images\n/);
   });
 });
 
@@ -839,9 +842,12 @@ describe("the docker job runs the passes in the order main, PR, PR, main (D56)",
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     // main-1 deletes its stack right before the PR's local:up.
     expect(names.indexOf(LOCAL_UP_STEP)).toBe(names.indexOf(MAIN1_STEP) + 1);
-    // The PR's warm-up runs right before the D36 step, after the e2e, on every pull request and push.
+    // The PR's warm-up runs right before the D36 step, on every pull request and push.
     expect(names.indexOf(D36_STEP)).toBe(names.indexOf(WARM_PR_STEP) + 1);
-    expect(names.indexOf(WARM_PR_STEP)).toBeGreaterThan(names.indexOf("e2e with axe, zoom and screenshots (D44)"));
+    // D72: the e2e runs in the e2e jobs, not here; warm-pr-1 follows the stack's checks.
+    expect(names).not.toContain("e2e with axe, zoom and screenshots (D44)");
+    expect(dockerSteps().join("\n")).not.toContain("npm run e2e");
+    expect(names.indexOf(WARM_PR_STEP)).toBe(names.indexOf("Login shows no demo credentials (D41)") + 1);
     const warm = stepNamed(WARM_PR_STEP);
     expect(warm).toContain("run: bash scripts/d56-ab.sh k6 warm-pr-1");
     expect(ownLines(warm).join("\n")).not.toMatch(/^\s+if:/m);
@@ -910,6 +916,10 @@ describe("main's stack is built with main's own files (D56)", () => {
     "Setting local-only passwords for prisma_app, worker_app and email_enqueuer": "Setting local-only passwords with main's script",
     "Rolling web and worker back to the previous images (network ${SUPABASE_NETWORK})": "Starting main's :base images again",
     "Building and starting web and worker ${GIT_REVISION} (network ${SUPABASE_NETWORK})": "Building and starting main's images ${GIT_REVISION} as :base",
+    // D72: the PR's images are built in the images job and started, already loaded, in the
+    // docker job; main-up builds main's images in the docker job and starts them again for main-2.
+    "Building web and worker ${GIT_REVISION}, starting nothing": "Building and starting main's images ${GIT_REVISION} as :base",
+    "Starting the loaded web and worker ${GIT_REVISION} (network ${SUPABASE_NETWORK})": "Starting main's :base images again",
     "Checking http://${WEB_ADDRESS}/api/health": "Checking http://${web_address}/api/health",
     "Checking that the worker consumes system.ping": "Checking that main's worker consumes system.ping",
     "Checking that the worker delivers email to Mailpit (${SMOKE_TO})": "Checking that main's worker delivers email to Mailpit (${smoke_to})",
@@ -1457,7 +1467,8 @@ describe("scripts/d56-ab.sh, run as CI runs it (D56)", { timeout: 30_000 }, () =
     expect(runAb(clone, ["tree"], {}, { PR_HEAD: prHead, D56_BASE_DIR: base }).status).toBe(0);
     const out = path.join(clone, "load/.out");
     const fixture = tempDir("d56-fixture-");
-    // The warm-up runs 2 min before pr-1, after the e2e, to its own files.
+    // The warm-up runs 2 min before pr-1, to its own files (after the docker
+    // job's checks since D72, after the e2e before it).
     writeFileSync(path.join(fixture, "summary-warm-pr-1.json"), JSON.stringify(summaryOf({ p95: 70, start: START["pr-1"] - 120_000 })));
     writeFileSync(path.join(fixture, "requests-warm-pr-1.csv.gz"), csvOf({ p95: 70, start: START["pr-1"] - 120_000 }));
     const npm = [

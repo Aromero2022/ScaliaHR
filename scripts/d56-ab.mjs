@@ -39,7 +39,8 @@ export const PASSES = Object.freeze({
  * before each of main's passes (2026-11-21) and before pr-1, after the e2e
  * (2026-11-22). So every measured pass starts on a stack that a k6 pass has
  * just served (pr-2 follows pr-1). Its own files; its p95 is informational and
- * never reaches the log as a `kind:page,phase:steady` line.
+ * never reaches the log as a `kind:page,phase:steady` line. D72: the docker job
+ * runs no e2e, so warm-pr-1 follows that job's checks on a fresh stack.
  */
 export const WARMUPS = Object.freeze({
   "warm-main-1": { of: "main-1", summary: "summary-warm-main-1.json", csv: "requests-warm-main-1.csv.gz", output: "k6-warm-main-1.txt" },

@@ -23,6 +23,13 @@ inputs:
     description: In save mode, the cache-hit output of the restore step
     required: false
     default: "false"
+  cache-of-job:
+    description: >
+      D72: the job whose cache to restore, when it is another job's. The e2e
+      shards start the same Supabase services as the docker job (same CLI,
+      same -x list), so they read its cache and never save one of their own.
+    required: false
+    default: ""
 outputs:
   cache-hit:
     description: "true when the images came from the cache"
@@ -36,7 +43,7 @@ runs:
         EXCLUDED: ${{ inputs.services-excluded }}
       # One cache per job: each job pulls a different set (the reset job's db diff
       # pulls images that supabase start leaves out).
-      run: echo "value=supabase-images-${{ runner.os }}-${{ github.job }}-cli-${{ inputs.cli-version }}-$(printf '%s' "$EXCLUDED" | sha256sum | cut -c1-12)" >> "$GITHUB_OUTPUT"
+      run: echo "value=supabase-images-${{ runner.os }}-${{ inputs.cache-of-job || github.job }}-cli-${{ inputs.cli-version }}-$(printf '%s' "$EXCLUDED" | sha256sum | cut -c1-12)" >> "$GITHUB_OUTPUT"
 
     - id: restore
       if: inputs.mode == 'restore'
