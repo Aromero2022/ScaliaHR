@@ -981,7 +981,10 @@ export function privateDir(env = process.env) {
 /**
  * D46: undoes what the e2e saved on demo data. The job changes marked with
  * E2E_MARK go, and the record each one closed is current again (the effective
- * dating closes it with end_date = the new record's start_date). The e2e skill
+ * dating closes it with end_date = the new record's start_date). PR B of PR
+ * 127: a change can sit in the middle of the history, so that record ends
+ * again where the next record left starts, and is open only when none is
+ * left after it. The e2e skill
  * goes with its assessments. D66 (PR 5h): the record an approval of
  * E2E_APROBACION wrote goes the same way, by its reason, and that reason with
  * it (before cleanupInbox removes the workflow it names). Runs as postgres,
@@ -1000,12 +1003,10 @@ async function cleanupDemoWrites(db) {
     for (const job of jobs) byUser.set(job.user_id, [...(byUser.get(job.user_id) ?? []), job.start_date]);
     for (const [userId, starts] of byUser) {
       await db.query(
-        `UPDATE public.ec_job_information SET end_date = NULL
-         WHERE id = (SELECT id FROM public.ec_job_information
-                     WHERE tenant_id = $1 AND user_id = $2 AND end_date = ANY($3::date[])
-                     ORDER BY start_date DESC LIMIT 1)
-           AND NOT EXISTS (SELECT 1 FROM public.ec_job_information
-                           WHERE tenant_id = $1 AND user_id = $2 AND end_date IS NULL)`,
+        `UPDATE public.ec_job_information j
+         SET end_date = (SELECT min(n.start_date) FROM public.ec_job_information n
+                         WHERE n.tenant_id = j.tenant_id AND n.user_id = j.user_id AND n.start_date > j.start_date)
+         WHERE j.tenant_id = $1 AND j.user_id = $2 AND j.end_date = ANY($3::date[])`,
         [DEMO_TENANT, userId, starts],
       );
     }

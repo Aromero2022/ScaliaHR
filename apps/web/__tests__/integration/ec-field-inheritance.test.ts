@@ -21,11 +21,16 @@ import type { UserId } from "@/lib/authz/user-id";
  *    not from the form, not carried from the record in force, not through the
  *    function called directly; the record in force stays as it was.
  *  - A writer of one tenant writes nothing of the other.
- *  - The dialog starts from the open record, with a manager who is no longer
- *    active still offered.
+ *  - The dialog starts from the record in force on its date, with a manager
+ *    who is no longer active still offered.
  *  - None starts before a record of the person; the function carries what a
  *    call leaves out, so a writer whose RLS hides the record in force (edit
  *    without view) does not empty it.
+ *  - PR B of PR 127: a change in the middle of the history carries the record
+ *    in force on its date and ends where the next one starts, which keeps its
+ *    dates and values; only one before the person's first record is refused.
+ *    A writer whose role grants edit without view gets the values in force in
+ *    the dialog (edit implies view).
  */
 
 const env = integrationEnv();
@@ -70,6 +75,9 @@ function signIn(tenant: TestTenant, user: TestUser) {
   session.client = user.client;
   mockGetClaims.mockResolvedValue({ userId: user.authId, email: user.email, tenantId: tenant.id, appRole: null, aal: "aal2" });
 }
+
+/** A day the fixtures' records (from 2026-01-01) are in force, before any change a test writes (those start in 2027). */
+const OPENED_ON = "2026-06-01";
 
 let day = 0;
 /** A distinct start date per change, after the fixtures' 2026-01-01. */
@@ -143,6 +151,16 @@ async function openJob(userId: string) {
   const { rows } = await db.query(
     `SELECT job_title, manager_id, department_id, location_id, position_id, job_classification_id, event_reason, start_date::text
      FROM public.ec_job_information WHERE user_id = $1 AND end_date IS NULL`,
+    [userId],
+  );
+  return rows;
+}
+
+/** Every job record of the person, in date order: what a change in the middle of the history must leave as it was. */
+async function jobHistory(userId: string) {
+  const { rows } = await db.query(
+    `SELECT job_title, manager_id, start_date::text, end_date::text
+     FROM public.ec_job_information WHERE user_id = $1 ORDER BY start_date, created_at`,
     [userId],
   );
   return rows;
@@ -229,16 +247,49 @@ describe.each([0, 1])("tenant %i: a change starts from the record in force (#127
     ]);
   });
 
-  it("the change starts from the latest record, and none starts before one (the record it closes is the one it carries)", async () => {
+  it("a change in the middle of the history carries the record in force on its date and ends where the next one starts, which keeps its dates and values (PR B)", async () => {
+    const employee = await employeeWithJob(w());
+    const newManager = await world.addMember(w().tenant.id, "employee");
+    signIn(w().tenant, w().tenant.admin);
+    const [first, between, second] = [nextStart(), nextStart(), nextStart()];
+    expect((await createJobChange({ userId: employee, startDate: first, jobTitle: "Primero", eventReason: "PROMOTION" })).success).toBe(true);
+    expect((await createJobChange({ userId: employee, startDate: second, jobTitle: "Segundo", managerId: newManager.userId, eventReason: "TRANSFER" })).success).toBe(
+      true,
+    );
+    const open = await openJob(employee);
+    // Between the two: it carries «Primero»'s manager (in force on its date), not the open record's.
+    expect((await createJobChange({ userId: employee, startDate: between, jobTitle: "Intermedio", eventReason: "PROMOTION" })).success).toBe(true);
+    const manager = w().tenant.manager.userId;
+    expect(await jobHistory(employee)).toEqual([
+      { job_title: "Analista", manager_id: manager, start_date: "2026-01-01", end_date: first },
+      { job_title: "Primero", manager_id: manager, start_date: first, end_date: between },
+      { job_title: "Intermedio", manager_id: manager, start_date: between, end_date: second },
+      { job_title: "Segundo", manager_id: newManager.userId, start_date: second, end_date: null },
+    ]);
+    expect(await openJob(employee)).toEqual(open);
+    // The function called directly does the same, between the first record and «Primero».
+    const direct = await w().tenant.admin.client.rpc("insert_effective_record", {
+      p_table: "ec_job_information",
+      p_user_id: employee,
+      p_data: { job_title: "Directo", event_reason: "PROMOTION" },
+      p_start: OPENED_ON,
+    });
+    expect(direct.error).toBeNull();
+    expect((await jobHistory(employee)).map((r) => [r.job_title, r.start_date, r.end_date])).toEqual([
+      ["Analista", "2026-01-01", OPENED_ON],
+      ["Directo", OPENED_ON, first],
+      ["Primero", first, between],
+      ["Intermedio", between, second],
+      ["Segundo", second, null],
+    ]);
+  });
+
+  it("none starts before the person's first record: the action says so, the function refuses it, and nothing is closed (PR B)", async () => {
     const employee = await employeeWithJob(w());
     signIn(w().tenant, w().tenant.admin);
-    const first = nextStart();
-    expect((await createJobChange({ userId: employee, startDate: first, jobTitle: "Primero", eventReason: "PROMOTION" })).success).toBe(true);
-    expect((await createJobChange({ userId: employee, startDate: nextStart(), jobTitle: "Segundo", eventReason: "PROMOTION" })).success).toBe(true);
-    const before = await openJob(employee);
-    expect(before).toEqual([expect.objectContaining({ job_title: "Segundo", manager_id: w().tenant.manager.userId })]);
-    // Dated before the open record: refused, with the action's own message, and nothing is closed.
-    expect(await createJobChange({ userId: employee, startDate: first, jobTitle: "Atrasado", eventReason: "PROMOTION" })).toEqual({
+    expect((await createJobChange({ userId: employee, startDate: nextStart(), jobTitle: "Primero", eventReason: "PROMOTION" })).success).toBe(true);
+    const before = await jobHistory(employee);
+    expect(await createJobChange({ userId: employee, startDate: "2025-12-31", jobTitle: "Atrasado", eventReason: "PROMOTION" })).toEqual({
       success: false,
       error: messages.ecFields.startsBeforeARecord,
     });
@@ -246,10 +297,10 @@ describe.each([0, 1])("tenant %i: a change starts from the record in force (#127
       p_table: "ec_job_information",
       p_user_id: employee,
       p_data: { job_title: "Atrasado", event_reason: "PROMOTION" },
-      p_start: "2026-06-01",
+      p_start: "2025-06-01",
     });
     expect(direct.error).toMatchObject({ code: "22023", details: "later_record" });
-    expect(await openJob(employee)).toEqual(before);
+    expect(await jobHistory(employee)).toEqual(before);
   });
 
   it("the function carries what a call leaves out, so a direct call of the title only keeps the manager", async () => {
@@ -276,18 +327,27 @@ describe.each([0, 1])("tenant %i: a change starts from the record in force (#127
     ]);
   });
 
-  it("job: an editor whose RLS hides the record starts from an empty dialog, which sends only the title, and keeps the rest", async () => {
+  it("job: an editor whose RLS hides the record still gets its values in the dialog (edit implies view), sends only the title, and keeps the rest", async () => {
     const employee = await employeeWithJob(w());
     const blindEditor = await world.addMember(w().tenant.id, "employee");
     await fieldRole(w().tenant.id, blindEditor, [["ec.manage_employees", "edit", null]]);
+    // RLS reads rows by 'view' on the key: their own client still reads no record of the person.
+    expect((await blindEditor.client.from("ec_job_information").select("id").eq("user_id", employee)).data).toEqual([]);
     signIn(w().tenant, blindEditor);
-    const options = await loadActionOptions({ employeeId: employee });
-    expect(options.success && options.data.currentJob).toBeNull();
-    // The dialog's lists started empty and were left so: changedField sends nothing for them.
-    expect((await createJobChange({ userId: employee, startDate: nextStart(), jobTitle: "A ciegas", eventReason: "PROMOTION" })).success).toBe(true);
+    const options = await loadActionOptions({ employeeId: employee, on: OPENED_ON });
+    expect(options.success && options.data.currentJob).toEqual({
+      jobTitle: "Analista",
+      positionId: w().org.position,
+      departmentId: w().org.department,
+      jobClassificationId: w().org.classification,
+      managerId: w().tenant.manager.userId,
+      locationId: w().org.location,
+    });
+    // The dialog's lists start from those values and were left so: changedField sends nothing for them.
+    expect((await createJobChange({ userId: employee, startDate: nextStart(), jobTitle: "Sin ver antes", eventReason: "PROMOTION" })).success).toBe(true);
     expect(await openJob(employee)).toEqual([
       expect.objectContaining({
-        job_title: "A ciegas",
+        job_title: "Sin ver antes",
         manager_id: w().tenant.manager.userId,
         department_id: w().org.department,
         location_id: w().org.location,
@@ -360,7 +420,7 @@ describe.each([0, 1])("tenant %i: a change starts from the record in force (#127
       const employee = await employeeWithJob(w());
       const before = await openJob(employee);
       signIn(w().tenant, w().jobFieldWriter);
-      const options = await loadActionOptions({ employeeId: employee });
+      const options = await loadActionOptions({ employeeId: employee, on: OPENED_ON });
       expect(options.success).toBe(true);
       if (!options.success) return;
       // They see the whole record (view on the whole key) and edit the title only.
@@ -507,12 +567,12 @@ describe.each([0, 1])("tenant %i: a change starts from the record in force (#127
     });
   });
 
-  it("the dialog starts from the open job record, and a manager no longer active is still offered", async () => {
+  it("the dialog starts from the job record in force on its date, and a manager no longer active is still offered", async () => {
     const leaver = await world.addMember(w().tenant.id, "employee");
     const employee = await employeeWithJob(w(), { manager: leaver.userId });
     await db.query("UPDATE public.users SET status = 'INACTIVE' WHERE id = $1", [leaver.userId]);
     signIn(w().tenant, w().tenant.admin);
-    const options = await loadActionOptions({ employeeId: employee });
+    const options = await loadActionOptions({ employeeId: employee, on: OPENED_ON });
     expect(options.success).toBe(true);
     if (!options.success) return;
     expect(options.data.currentJob).toEqual({
@@ -539,12 +599,22 @@ describe.each([0, 1])("tenant %i: a change starts from the record in force (#127
     // Its validity ends before today, so the form's list of current classifications leaves it out.
     await db.query("UPDATE public.job_classifications SET effective_end = DATE '2026-01-31' WHERE id = $1", [ended]);
     signIn(w().tenant, w().tenant.admin);
-    const options = await loadActionOptions({ employeeId: employee });
+    const options = await loadActionOptions({ employeeId: employee, on: OPENED_ON });
     expect(options.success).toBe(true);
     if (!options.success) return;
     expect(options.data.currentJob?.jobClassificationId).toBe(ended);
     expect(options.data.jobClassifications).toContainEqual({ id: ended, label: "Clasificación vencida" });
     expect(options.data.jobClassifications.map((j) => j.label)).not.toContain(messages.ecFields.currentNotListed);
+  });
+
+  it("the dialog's date is a real calendar day: one that does not exist is refused before anything is read (PR B of PR 127)", async () => {
+    const employee = await employeeWithJob(w());
+    signIn(w().tenant, w().tenant.admin);
+    for (const on of ["2027-02-31", "2026-13-01", "9999-99-99"]) {
+      expect(await loadActionOptions({ employeeId: employee, on })).toEqual({ success: false, error: messages.mdf.errors.invalidDate });
+    }
+    // The same person on a real day reads.
+    expect((await loadActionOptions({ employeeId: employee, on: "2027-02-28" })).success).toBe(true);
   });
 });
 
@@ -561,7 +631,7 @@ describe("two tenants (#127)", () => {
       error: "Sin permiso para gestionar empleados",
     });
     // Nor does the dialog open on B's employee: RLS hides them («not found»), and nothing of their records is read.
-    expect(await loadActionOptions({ employeeId: employeeOfB })).toEqual({ success: false, error: "Empleado no encontrado" });
+    expect(await loadActionOptions({ employeeId: employeeOfB, on: OPENED_ON })).toEqual({ success: false, error: "Empleado no encontrado" });
     const direct = await a.tenant.admin.client.rpc("insert_effective_record", {
       p_table: "ec_job_information",
       p_user_id: employeeOfB,

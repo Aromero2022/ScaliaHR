@@ -8,6 +8,7 @@ import { can } from "@/lib/authz/can";
 import { userIdSchema } from "@/lib/authz/user-id";
 import { safeError } from "@/lib/errors/safe-error";
 import { isReferenceRefusal, mdfToday, validityEndsOnOrAfter } from "@/lib/mdf/current";
+import { dateSchema as calendarDate } from "@/lib/mdf/schema";
 import { limitRead, limitWrite } from "@/lib/rate-limit";
 import { firstError } from "@/lib/errors/query-error";
 import { messages } from "@/lib/i18n/es-MX";
@@ -30,7 +31,8 @@ import {
   type EcTable,
   type EffectiveRecord,
 } from "@/lib/ec/effective-record";
-import { LAST_RECORD, readFieldsInForce, type EcValues, type FieldsInForce } from "@/lib/ec/fields-in-force";
+import { readFieldsInForce, type EcValues, type FieldsInForce } from "@/lib/ec/fields-in-force";
+import { formatDateOnly } from "@/lib/format/dates";
 import type { EcFormAccess, FieldAccess } from "@/lib/ec/field-access";
 import { log } from "@/lib/log/logger";
 import { requestContext } from "@/lib/log/request-context";
@@ -260,10 +262,10 @@ export type ActionOptions = {
   /** The current records' picklist codes with their labels, so a form shows them as they are (decision 5). */
   current: EcCurrentCodes;
   /**
-   * PR 127: the records each form starts from. D73: each block's last record, the one a new record
-   * follows (LAST_RECORD), with only the fields the actor sees over the person (a hidden one is absent,
-   * its value never sent). The server does not trust them: it builds the new record from the record in
-   * force on its start date all the same.
+   * PR 127: the records each form starts from. D73: with only the fields the actor sees over the person (a
+   * hidden one is absent, its value never sent); PR B: each block's record in force on the dialog's date
+   * (`on`). The server does not trust them: it builds the new record from the record in force on its start
+   * date all the same.
    */
   currentJob: CurrentJob | null;
   currentPay: CurrentPay | null;
@@ -272,7 +274,19 @@ export type ActionOptions = {
   access: EcFormAccess;
   /** D66 (PR 5e): the published configuration of each dialog's element: labels, visible and required. */
   configs: EcFormConfigs;
+  /** PR B of PR 127: where a change on the dialog's date stands in each block's history; null as `access`. */
+  periods: { job: RecordPeriod | null; compensation: RecordPeriod | null; personal: RecordPeriod | null };
 };
+
+/** PR B of PR 127: a change's place in the person's history, its dates formatted on the server (D42). */
+export type RecordPeriod =
+  /** A record is in force on the date, or the person has none yet (the change is the first). */
+  | { beforeFirst: false; until: RecordEnd | null }
+  /** No record is in force on the date and the first one starts on `until.nextStart`: a change there is refused. */
+  | { beforeFirst: true; until: RecordEnd };
+
+/** The last day a change on the date applies and the next record's first day, as text for the screen (not ISO). */
+export type RecordEnd = { lastDay: string; nextStart: string };
 
 /** D73: a field absent is one the actor does not see; null is a field they see, empty. */
 export type CurrentJob = {
@@ -288,7 +302,9 @@ export type CurrentPay = { baseSalary?: number | null; frequency?: string | null
 
 export type EcCurrentCodes = Partial<Record<"gender" | "maritalStatus" | "nationality" | "country" | "currency" | "payGroup", CurrentCode>>;
 
-const actionOptionsSchema = z.object({ employeeId: userIdSchema }).strict();
+// PR B of PR 127: `on` is the dialog's effective date; each form starts from the records in force on it.
+// PR B of PR 127: the date the values are read on goes to the database as a date: a real calendar day.
+const actionOptionsSchema = z.object({ employeeId: userIdSchema, on: calendarDate }).strict();
 
 /**
  * D45: the lists of the "Tomar Acción" dialog, read on the server under the
@@ -310,7 +326,7 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
   if (!allowed) return { success: false, error: "Sin permiso para gestionar empleados" };
 
   const { supabase } = ctx;
-  const employeeId = parsed.data.employeeId;
+  const { employeeId, on } = parsed.data;
   // D66 (PR 5b): only the departments and locations current today are offered; PR 5d: the job classifications too.
   const today = mdfToday();
   const [posRes, deptRes, jcRes, mgrRes, locRes, empRes, personalRead, payRead, jobRead, picklists, reasons, configs] = await Promise.all([
@@ -321,11 +337,12 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
     supabase.from("locations").select("id, name").eq("status", "active").lte("effective_start", today).or(validityEndsOnOrAfter(today)).order("name"),
     // maybeSingle: an employee the caller cannot see is "not found", not a failure.
     supabase.from("users").select("first_name, last_name").eq("id", employeeId).maybeSingle(),
-    // D73: each block's last record with only the fields the actor sees (PR 127: so each form starts from
-    // it; D65: with their picklist codes), and which they may edit; null for a block they may not write.
-    readFieldsInForce("ec_personal_information", employeeId, LAST_RECORD, "ec.action_options"),
-    readFieldsInForce("ec_compensation", employeeId, LAST_RECORD, "ec.action_options"),
-    readFieldsInForce("ec_job_information", employeeId, LAST_RECORD, "ec.action_options"),
+    // D73: each block's record in force on the dialog's date (PR B) with only the fields the actor sees (PR 127:
+    // so each form starts from it; D65: with their picklist codes), and which they may edit; null for a block
+    // they may not write.
+    readFieldsInForce("ec_personal_information", employeeId, on, "ec.action_options"),
+    readFieldsInForce("ec_compensation", employeeId, on, "ec.action_options"),
+    readFieldsInForce("ec_job_information", employeeId, on, "ec.action_options"),
     getFormPicklists(EC_PICKLIST_CODES),
     getOfferedEventReasons(),
     loadPublishedConfigs(),
@@ -457,13 +474,31 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
         compensation: configs.byObject.ec_compensation,
         personal: configs.byObject.ec_personal_information,
       },
+      periods: {
+        job: periodOf(jobRead.fields),
+        compensation: periodOf(payRead.fields),
+        personal: periodOf(personalRead.fields),
+      },
     },
   };
 }
 
 /**
+ * PR B of PR 127: until when a change on the date applies (the day before the next record starts; the
+ * records after it keep their values) and whether the date is before the person's first record.
+ */
+function periodOf(fields: { startDate: string | null; until: string | null } | null): RecordPeriod | null {
+  if (!fields) return null;
+  if (fields.until === null) return { beforeFirst: false, until: null };
+  const lastDay = new Date(`${fields.until}T00:00:00Z`);
+  lastDay.setUTCDate(lastDay.getUTCDate() - 1);
+  const until = { lastDay: formatDateOnly(lastDay.toISOString().slice(0, 10)), nextStart: formatDateOnly(fields.until) };
+  return fields.startDate === null ? { beforeFirst: true, until } : { beforeFirst: false, until };
+}
+
+/**
  * D73: the values in force the actor sees; nothing when no record is in force or they see none of its
- * fields (an editor without view, who edits blind), so the form starts empty, as RLS left it before.
+ * fields (PR B: then they edit none either), so the form starts empty.
  */
 function seenInForce<T extends EcTable>(fields: FieldsInForce<T> | null): EcValues<T> | undefined {
   return fields && fields.startDate !== null && fields.visible.size > 0 ? fields.values : undefined;

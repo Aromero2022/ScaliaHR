@@ -59,6 +59,13 @@ export type EcValues<T extends EcTable> = z.infer<(typeof VALUES)[T]>;
 export interface FieldsInForce<T extends EcTable> {
   /** The record in force's start date; null when nothing is in force on the date. */
   startDate: string | null;
+  /**
+   * PR B of PR 127: the start of the person's next record after the date, where a change on the date ends
+   * («aplica hasta» the day before); null when none follows. With startDate null and until set, the date is
+   * before the person's first record, and a change there is refused; with both null the person has no record
+   * yet, and a change there is their first.
+   */
+  until: string | null;
   /** The values in force of the fields the actor sees (null: empty); a hidden field is absent. */
   values: EcValues<T>;
   visible: ReadonlySet<EcColumn<T>>;
@@ -75,6 +82,7 @@ export type FieldsInForceRead<T extends EcTable> =
 const answerSchema = z
   .object({
     start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+    until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
     values: z.record(z.string(), z.unknown()),
     visible: z.array(z.string()),
     editable: z.array(z.string()),
@@ -87,14 +95,7 @@ function columnsOf<T extends EcTable>(table: T) {
 }
 
 /**
- * The last record, whatever its start date (PR A of PR 127): a new record starts after it (later_record), so
- * it is the one the new record follows and carries from. PR B, with records in the middle of the history,
- * reads the record in force on the dialog's date instead.
- */
-export const LAST_RECORD = "infinity";
-
-/**
- * Reads the record in force on `on` (YYYY-MM-DD, or LAST_RECORD) for the session's user. `event` names the log entry of a
+ * Reads the record in force on `on` (YYYY-MM-DD) for the session's user. `event` names the log entry of a
  * failure. A field the database names that the app does not know fails the read: nothing is shown or
  * sent from a shape it does not understand.
  */
@@ -120,10 +121,15 @@ export async function readFieldsInForce<T extends EcTable>(table: T, userId: str
     const seen = new Set<string>(visible.data);
     const unseen = Object.keys(values.data).filter((column) => !seen.has(column));
     if (unseen.length > 0) return { ok: false, failed: await safeError(`${event}.in_force_shape`, `values of unseen fields: ${unseen.join(",")}`) };
+    // PR B of PR 127: a field the actor may edit is one they see (edit implies view); an answer that says
+    // otherwise is not one the app understands.
+    const blind = editable.data.filter((column) => !seen.has(column));
+    if (blind.length > 0) return { ok: false, failed: await safeError(`${event}.in_force_shape`, `editable fields not visible: ${blind.join(",")}`) };
     return {
       ok: true,
       fields: {
         startDate: answer.data.start_date,
+        until: answer.data.until,
         values: values.data as EcValues<T>,
         visible: new Set(visible.data),
         editable: new Set(editable.data),

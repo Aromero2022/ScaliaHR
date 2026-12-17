@@ -225,7 +225,7 @@ describe("the EC changes with fields the published configuration requires (D66, 
 
   it("the dialog's options carry the configuration: the tenant's label, required, and a field the platform hides made visible", async () => {
     signIn(a, a.admin);
-    const options = await ec.loadActionOptions({ employeeId: employee.userId });
+    const options = await ec.loadActionOptions({ employeeId: employee.userId, on: "2027-03-01" });
     if (!options.success) throw new Error(options.error);
     expect(options.data.configs.compensation.fields.bonus_target).toMatchObject({ required: true, visible: true, labelEs: "Bono anual (%)" });
     expect(options.data.configs.personal.fields.tax_id).toMatchObject({ required: true, visible: true });
@@ -279,7 +279,7 @@ describe("the EC changes with fields the published configuration requires (D66, 
       [employee.userId],
     );
     signIn(a, a.admin);
-    const options = await ec.loadActionOptions({ employeeId: employee.userId });
+    const options = await ec.loadActionOptions({ employeeId: employee.userId, on: "2027-03-01" });
     if (!options.success) throw new Error(options.error);
     expect(options.data.currentPersonal).toMatchObject({ firstName: "Ana", lastName: "López", taxId: "LOAA800101AB1", country: "MX" });
     expect(options.data.currentPersonal?.dateOfBirth).toBeUndefined();

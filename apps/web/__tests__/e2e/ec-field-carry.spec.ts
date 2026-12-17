@@ -13,16 +13,39 @@
 // both themes. The record he writes carries the reason the cleanup removes it
 // by (E2E_DEMO), and the cleanup checks that her record in force is the seed's
 // again.
+//
+// PR B of PR 127: a change in the middle of her history. The dialog reads the
+// values in force on the date in its field each time it changes: the second
+// test (after the first, whose record starts today) moves the date before
+// today, sees the seed's title come back with «Aplica hasta …», keeps what he
+// typed when the date moves again, is stopped before her first record, and
+// writes a record that ends where today's starts, which keeps its values.
+// The title he types is made at run time. axe at 360 and 1280 px in both
+// themes, on the reloaded dialog and on the date before her first record.
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { expectNoWcagViolations } from "./support/axe";
 import { artifactsDir, e2eAccounts, storageStatePath } from "./support/env";
+import { withDb } from "./support/local-stack";
 import { HEIGHTS, THEMES, captureFullPage, layoutProblems, openProtected, setTheme, watchPage } from "./support/pages";
 
 const HINT = "Solo lectura: no tienes permiso para editarlo. El registro nuevo conserva el valor vigente.";
 const NOT_PERMITTED = "No tienes permiso para registrar este cambio para esta persona.";
 /** Her record in force in the seed: what the dialog starts from and what the new record carries. */
 const SEED = { title: "Field Technician", department: "Executive", manager: "Elena Martínez" };
+
+/** Her first record's start in the seed (seed.sql, e36). */
+const FIRST_START = "2025-03-03";
+/**
+ * A calendar date as the server's formatDateOnly() shows it («3 mar 2025»): the day and the year pinned, the
+ * month and the spaces left to the server's ICU, as support/tenant-zone.ts does for instants.
+ */
+const shownDate = (iso: string) => {
+  const [year, , day] = iso.split("-");
+  return `${Number(day)}\\s\\S+\\s${year}`;
+};
+const dayBefore = (iso: string) => new Date(Date.parse(`${iso}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 
 const jobSection = (page: Page) => page.locator("section", { has: page.getByRole("heading", { level: 2, name: "Información Laboral" }) });
 
@@ -139,6 +162,98 @@ test.describe.serial("Arrastre de campos sin permiso de edición (D73, PR 127)",
         await page.keyboard.press("Escape");
         await expect(form).toBeHidden();
       }
+    } finally {
+      await context.close();
+    }
+    expect(problems()).toEqual([]);
+  });
+
+  test("el diálogo se recarga al cambiar la fecha: valores vigentes en esa fecha, «Aplica hasta», lo escrito se conserva y antes del primer registro no se envía", async ({ browser }) => {
+    test.setTimeout(180_000);
+    const { arrastre, demo } = e2eAccounts();
+    const typed = `Técnica de campo ${randomUUID().slice(0, 8)}`;
+    const context = await browser.newContext({ storageState: storageStatePath("escritorCampos") });
+    const page = await context.newPage();
+    const problems = watchPage(page);
+    try {
+      const file = `/employees/${arrastre.subjectId}`;
+      await openProtected(page, file);
+      // The record the first test wrote is in force today.
+      await expect(fieldValue(jobSection(page), "Puesto")).toHaveText(`${SEED.title} Senior`);
+
+      await openAction(page, "Cambio de puesto");
+      const dialog = page.getByRole("dialog", { name: /^Cambio de puesto — / });
+      const date = dialog.getByLabel(/^Fecha Efectiva/);
+      const title = dialog.getByRole("textbox", { name: "Título del Puesto" });
+      const submit = dialog.getByRole("button", { name: "Registrar Cambio" });
+      const status = dialog.getByRole("status").filter({ hasText: /vigentes en la fecha efectiva/ });
+      const today = await date.inputValue();
+      expect(today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      await expect(title).toHaveValue(`${SEED.title} Senior`);
+      // Nothing after today's record: no «Aplica hasta».
+      await expect(date).not.toHaveAttribute("aria-describedby");
+
+      // A date between her first record and today's: the seed's title comes back, until the day before today.
+      const middle = "2025-06-02";
+      await date.fill(middle);
+      await expect(date).toBeFocused();
+      await expect(title).toHaveValue(SEED.title);
+      const appliesUntil = new RegExp(
+        `^Aplica hasta el ${shownDate(dayBefore(today))}; el ${shownDate(today)} empieza el registro siguiente, que conserva sus valores\\.$`,
+      );
+      await expect(date).toHaveAccessibleDescription(appliesUntil);
+      await expect(status).toHaveText(new RegExp(`^Se cargaron los valores vigentes en la fecha efectiva\\. ${appliesUntil.source.slice(1)}`));
+      await expect(dialog.getByRole("textbox", { name: "Departamento" })).toHaveValue(SEED.department);
+      await expect(dialog.getByRole("textbox", { name: "Manager" })).toHaveValue(SEED.manager);
+      await expect(submit).toBeEnabled();
+      await checkWidthsAndThemes(page, "recarga-por-fecha");
+
+      // What he types stays when the date moves again.
+      await title.focus();
+      await page.keyboard.press("ControlOrMeta+A");
+      await page.keyboard.type(typed);
+      const later = "2025-09-01";
+      await date.fill(later);
+      await expect(date).toHaveAccessibleDescription(appliesUntil);
+      await expect(title).toHaveValue(typed);
+
+      // Before her first record: an error on the date, and nothing can be sent.
+      await date.fill("2025-01-06");
+      const beforeFirst = new RegExp(
+        `^La fecha es anterior al primer registro de la persona, que empieza el ${shownDate(FIRST_START)}\\. Elige esa fecha o una posterior\\.$`,
+      );
+      await expect(date).toHaveAccessibleDescription(beforeFirst);
+      await expect(date).toHaveAttribute("aria-invalid", "true");
+      await expect(submit).toBeDisabled();
+      await expect(title).toHaveValue(typed);
+      await expectNoWcagViolations(page, "arrastre-de-campos/antes del primer registro");
+
+      // Back in the middle: sent, and written there.
+      await date.fill(later);
+      await expect(date).toHaveAccessibleDescription(appliesUntil);
+      await expect(submit).toBeEnabled();
+      const reason = dialog.getByRole("combobox", { name: "Motivo" });
+      await reason.focus();
+      await reason.selectOption({ label: demo.reason });
+      await submit.focus();
+      await Promise.all([page.waitForEvent("load"), page.keyboard.press("Enter")]);
+      await expect(page.getByRole("status").filter({ hasText: "Cambio de puesto registrado" })).toBeVisible({ timeout: 15_000 });
+
+      // Her records: the new one ends where today's starts, and today's keeps its title and stays open.
+      const { rows } = await withDb((db) =>
+        db.query<{ start: string; end: string | null; typed: boolean; senior: boolean }>(
+          `SELECT start_date::text AS start, end_date::text AS "end", job_title = $2 AS typed, job_title = $3 AS senior
+           FROM public.ec_job_information WHERE user_id = $1 ORDER BY start_date, created_at`,
+          [arrastre.subjectId, typed, `${SEED.title} Senior`],
+        ),
+      );
+      expect(rows).toEqual([
+        { start: FIRST_START, end: later, typed: false, senior: false },
+        { start: later, end: today, typed: true, senior: false },
+        { start: today, end: null, typed: false, senior: true },
+      ]);
+      await openProtected(page, file);
+      await expect(fieldValue(jobSection(page), "Puesto")).toHaveText(`${SEED.title} Senior`);
     } finally {
       await context.close();
     }

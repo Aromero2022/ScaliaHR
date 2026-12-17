@@ -4,12 +4,14 @@ import { fullReload } from "@/lib/navigation/full-reload";
 import { useEffect, useId, useRef, useState, useTransition, type ReactNode, type Ref } from "react";
 import { Dialog } from "@/components/ui/dialog";
 import { PersonalInfoSteps, type PersonalInfoValues } from "@/components/personal-info-steps";
+import { DateStatus, HeldReason, useFocusKept, useKeptEdits, useOptionsOnDate } from "@/components/action-date";
 import { changedField } from "@/lib/ec/changed-field";
 import { ecFieldView, type EcFormConfigs } from "@/lib/ec/form-config";
 import { fieldMode, type EcFormAccess, type FieldMode } from "@/lib/ec/field-access";
 import {
   createJobChange,
   createCompensationChange,
+  type ActionOptions,
   type CurrentJob,
   type CurrentPay,
   type EcCurrentCodes,
@@ -52,7 +54,16 @@ type ActionModalProps = {
    * dialog. Null: they may not write that block, and its form is not offered.
    */
   access: EcFormAccess;
+  /** PR B of PR 127: where a change on the dialog's date stands in each block's history; null as `access`. */
+  periods: ActionOptions["periods"];
 };
+
+type FormOptions = Omit<ActionModalProps, "employeeId" | "today" | "employeeName" | "loadError">;
+
+/** The options read for another date, as the form takes them. */
+function formOptions({ employeeName: _name, current, ...options }: ActionOptions): FormOptions {
+  return { ...options, currentCodes: current };
+}
 
 const FREQUENCIES = [
   { id: "monthly", label: "Mensual" },
@@ -89,30 +100,21 @@ export default function ActionModal({
   );
 }
 
-/** Rendered only while the dialog is open, so each opening starts without feedback. */
-function ActionForm({
-  action,
-  employeeId,
-  today,
-  positions,
-  departments,
-  jobClassifications,
-  managers,
-  locations,
-  currentJob,
-  currentPay,
-  currentPersonal,
-  loadError = null,
-  picklists,
-  currentCodes,
-  configs,
-  access,
-}: Omit<ActionModalProps, "employeeName"> & { action: ActionKind }) {
+/**
+ * Rendered only while the dialog is open, so each opening starts without feedback, on today's date, with the
+ * options the menu read for it.
+ */
+function ActionForm({ action, employeeId, today, loadError = null, ...opened }: Omit<ActionModalProps, "employeeName"> & { action: ActionKind }) {
   const [isPending, startTransition] = useTransition();
+  // PR B of PR 127: the values in force on the dialog's date, read again when it changes.
+  const shownOn = useOptionsOnDate(employeeId, today);
+  const { positions, departments, jobClassifications, managers, locations, currentJob, currentPay, currentPersonal, picklists, currentCodes, configs, access, periods } =
+    shownOn.options ? formOptions(shownOn.options) : opened;
   // D65 (PR 4b): the effective date the lists offer their values on.
   const [date, setDate] = useState(today);
   const onDate = (value: string) => {
     if (/^\d{4}-\d{2}-\d{2}$/.test(value)) setDate(value);
+    shownOn.dateChanged(value);
   };
   // What the person picked in each list, kept listed if a new date leaves it out (choicesOn).
   const [chosen, setChosen] = useState<Record<string, string>>({});
@@ -131,7 +133,7 @@ function ActionForm({
         label={label}
         choices={choices}
         required={extra.required}
-        defaultValue={selected?.code ?? extra.defaultCode}
+        defaultValue={edits.value(name) ?? selected?.code ?? extra.defaultCode}
         onChange={(code) => {
           setChosen((prev) => ({ ...prev, [name]: code }));
           // A refused reason's error goes once another is picked, as in the personal data form.
@@ -157,6 +159,51 @@ function ActionForm({
   // D73: the actor may not write this block of the person's records; the dialog says so and offers no form.
   const formAccess = action === "job" ? access.job : action === "compensation" ? access.compensation : access.personal;
   const notPermitted = !loadError && formAccess === null;
+  // PR B of PR 127: until when a change on the date shown applies, or that the date is before the first record
+  // (nothing can be sent then); said once the values on the date in the field are read.
+  const period = action === "job" ? periods.job : action === "compensation" ? periods.compensation : periods.personal;
+  // The values shown are the ones in force on the date in the field (a read on its way, a failed one or a date
+  // still being typed are not).
+  const settled = shownOn.onFieldDate && !shownOn.reloading && !shownOn.error;
+  // The first record's start when the date is before it.
+  const firstStart = settled && period?.beforeFirst ? period.until.nextStart : null;
+  const dateHint = shownOn.reloading
+    ? messages.ecFields.reloading
+    : settled && period?.until && !period.beforeFirst
+      ? messages.ecFields.appliesUntil(period.until.lastDay, period.until.nextStart)
+      : undefined;
+  const dateError = shownOn.error ?? (firstStart ? messages.ecFields.beforeFirstRecord(firstStart) : undefined);
+  // Nothing is sent while the values shown are not the ones in force on the date in the field.
+  const held = !settled || firstStart !== null;
+  // Said by the button that sends (HeldReason): why it waits.
+  const heldReason = held ? (dateError ?? dateHint ?? messages.ecFields.dateIncomplete) : undefined;
+  // What a screen reader hears when the values on another date arrive (polite, 4.1.3).
+  const announced = shownOn.reloading
+    ? messages.ecFields.reloading
+    : (shownOn.error ?? (shownOn.options && settled ? [messages.ecFields.reloaded, dateError ?? dateHint].filter(Boolean).join(" ") : ""));
+  // PR B: each field as the form starts it on the date shown; what the person changed stays on another date.
+  const starts: Record<string, string> =
+    action === "job"
+      ? {
+          jobTitle: currentJob?.jobTitle ?? "",
+          positionId: currentJob?.positionId ?? "",
+          departmentId: currentJob?.departmentId ?? "",
+          jobClassificationId: currentJob?.jobClassificationId ?? "",
+          managerId: currentJob?.managerId ?? "",
+          locationId: currentJob?.locationId ?? "",
+        }
+      : action === "compensation"
+        ? {
+            baseSalary: numberText(currentPay?.baseSalary) ?? "",
+            currency: currentCodes.currency?.code ?? "MXN",
+            payFrequency: currentPay?.frequency ?? "monthly",
+            bonusTargetPct: numberText(currentPay?.bonusTargetPct) ?? "",
+            payGroup: currentCodes.payGroup?.code ?? "",
+          }
+        : {};
+  const edits = useKeptEdits(starts);
+  const formRef = useRef<HTMLFormElement>(null);
+  const keepFocus = useFocusKept(formRef, shownOn.on);
   /** D73: a field as its mode shows it: the control, its value in force read only, or nothing. */
   const byMode = (mode: FieldMode, label: string, value: string | null | undefined, control: () => ReactNode) =>
     mode === "edit" ? control() : mode === "read" ? <ReadOnlyField label={label} value={value} /> : null;
@@ -165,7 +212,7 @@ function ActionForm({
     id ? (options.find((o) => o.id === id)?.label ?? messages.ecFields.currentNotListed) : undefined;
 
   async function handleJobSubmit(form: FormData) {
-    if (loadError || notPermitted) return;
+    if (loadError || notPermitted || held) return;
     setFeedback(null);
     startTransition(async () => {
       const result = await createJobChange({
@@ -200,7 +247,7 @@ function ActionForm({
   }
 
   async function handleCompSubmit(form: FormData) {
-    if (loadError || notPermitted) return;
+    if (loadError || notPermitted || held) return;
     setFeedback(null);
     startTransition(async () => {
       const result = await createCompensationChange({
@@ -261,15 +308,17 @@ function ActionForm({
       )}
 
       {action === "job" && !notPermitted && (
-        <form action={handleJobSubmit} className="space-y-4">
-          <InputField name="startDate" label="Fecha Efectiva" type="date" defaultValue={today} required onChange={onDate} />
-          {/* PR 127: the form starts from the open record; an empty list chosen clears its field. */}
+        <form ref={formRef} action={handleJobSubmit} onChange={edits.onChange} onFocus={keepFocus} className="space-y-4">
+          <InputField name="startDate" label="Fecha Efectiva" type="date" defaultValue={today} required onChange={onDate} hint={dateHint} error={dateError} />
+          {/* PR 127: the form starts from the record in force on its date (PR B: mounted again on another date,
+              with what the person changed); an empty list chosen clears its field. */}
+          <div key={shownOn.on} aria-busy={shownOn.reloading || undefined} className="space-y-4">
           {byMode(jm("job_title"), job("job_title").label, currentJob?.jobTitle, () => (
-            <InputField name="jobTitle" label={job("job_title").label} required defaultValue={currentJob?.jobTitle ?? undefined} />
+            <InputField name="jobTitle" label={job("job_title").label} required defaultValue={edits.value("jobTitle")} />
           ))}
           {/* Position and manager are platform columns, outside the configuration (D66, PR 5e). */}
           {byMode(jm("position_id"), "Posición", optionLabel(positions, currentJob?.positionId), () => (
-            <SelectField name="positionId" label="Posición" options={positions} defaultValue={currentJob?.positionId ?? undefined} />
+            <SelectField name="positionId" label="Posición" options={positions} defaultValue={edits.value("positionId")} />
           ))}
           {job("department").visible &&
             byMode(jm("department_id"), job("department").label, optionLabel(departments, currentJob?.departmentId), () => (
@@ -278,7 +327,7 @@ function ActionForm({
                 label={job("department").label}
                 required={job("department").required}
                 options={departments}
-                defaultValue={currentJob?.departmentId ?? undefined}
+                defaultValue={edits.value("departmentId")}
               />
             ))}
           {job("job_classification").visible &&
@@ -288,11 +337,11 @@ function ActionForm({
                 label={job("job_classification").label}
                 required={job("job_classification").required}
                 options={jobClassifications}
-                defaultValue={currentJob?.jobClassificationId ?? undefined}
+                defaultValue={edits.value("jobClassificationId")}
               />
             ))}
           {byMode(jm("manager_id"), "Manager", optionLabel(managers, currentJob?.managerId), () => (
-            <SelectField name="managerId" label="Manager" options={managers} defaultValue={currentJob?.managerId ?? undefined} />
+            <SelectField name="managerId" label="Manager" options={managers} defaultValue={edits.value("managerId")} />
           ))}
           {job("location").visible &&
             byMode(jm("location_id"), job("location").label, optionLabel(locations, currentJob?.locationId), () => (
@@ -301,26 +350,30 @@ function ActionForm({
                 label={job("location").label}
                 required={job("location").required}
                 options={locations}
-                defaultValue={currentJob?.locationId ?? undefined}
+                defaultValue={edits.value("locationId")}
               />
             ))}
+          </div>
           {list("eventReason", job("event_reason").label, reasonsKey("job"), undefined, { required: true })}
-          <SubmitButton pending={isPending} blocked={!!loadError || !!feedback?.ok} label="Registrar Cambio" />
+          <SubmitButton pending={isPending} blocked={!!loadError || !!feedback?.ok || held} label="Registrar Cambio" />
+          <HeldReason text={heldReason} />
+          <DateStatus text={announced} />
         </form>
       )}
 
       {action === "compensation" && !notPermitted && (
-        <form action={handleCompSubmit} className="space-y-4">
-          <InputField name="startDate" label="Fecha Efectiva" type="date" defaultValue={today} required onChange={onDate} />
+        <form ref={formRef} action={handleCompSubmit} onChange={edits.onChange} onFocus={keepFocus} className="space-y-4">
+          <InputField name="startDate" label="Fecha Efectiva" type="date" defaultValue={today} required onChange={onDate} hint={dateHint} error={dateError} />
+          <div key={shownOn.on} aria-busy={shownOn.reloading || undefined} className="space-y-4">
           {byMode(pm("base_salary"), pay("base_salary").label, numberText(currentPay?.baseSalary), () => (
-            <InputField name="baseSalary" label={pay("base_salary").label} type="number" required defaultValue={numberText(currentPay?.baseSalary)} />
+            <InputField name="baseSalary" label={pay("base_salary").label} type="number" required defaultValue={edits.value("baseSalary")} />
           ))}
           <div className="grid grid-cols-2 gap-3">
             {byMode(pm("currency"), pay("currency").label, currentCodes.currency?.label, () =>
               list("currency", pay("currency").label, picklistOf("ec_compensation", "currency"), currentCodes.currency, { required: true, defaultCode: "MXN" }),
             )}
             {byMode(pm("frequency"), "Frecuencia", optionLabel(FREQUENCIES, currentPay?.frequency), () => (
-              <SelectField name="payFrequency" label="Frecuencia" options={FREQUENCIES} defaultValue={currentPay?.frequency ?? "monthly"} />
+              <SelectField name="payFrequency" label="Frecuencia" options={FREQUENCIES} defaultValue={edits.value("payFrequency")} />
             ))}
           </div>
           {pay("bonus_target").visible &&
@@ -330,15 +383,18 @@ function ActionForm({
                 label={pay("bonus_target").label}
                 type="number"
                 required={pay("bonus_target").required}
-                defaultValue={numberText(currentPay?.bonusTargetPct)}
+                defaultValue={edits.value("bonusTargetPct")}
               />
             ))}
           {pay("pay_group").visible &&
             byMode(pm("pay_group"), pay("pay_group").label, currentCodes.payGroup?.label, () =>
               list("payGroup", pay("pay_group").label, picklistOf("ec_compensation", "pay_group"), currentCodes.payGroup, { required: pay("pay_group").required }),
             )}
+          </div>
           {list("eventReason", pay("event_reason").label, reasonsKey("compensation"), undefined, { required: true })}
-          <SubmitButton pending={isPending} blocked={!!loadError || !!feedback?.ok} label="Registrar Cambio" />
+          <SubmitButton pending={isPending} blocked={!!loadError || !!feedback?.ok || held} label="Registrar Cambio" />
+          <HeldReason text={heldReason} />
+          <DateStatus text={announced} />
         </form>
       )}
 
@@ -353,6 +409,13 @@ function ActionForm({
           currentCodes={currentCodes}
           config={configs.personal}
           access={access.personal}
+          shownOn={shownOn.on}
+          onDateChange={shownOn.dateChanged}
+          dateHint={dateHint}
+          dateError={dateError}
+          held={held}
+          heldReason={heldReason}
+          announced={announced}
         />
       )}
     </>
@@ -366,6 +429,8 @@ function InputField({
   required,
   defaultValue,
   onChange,
+  hint,
+  error,
 }: {
   name: string;
   label: string;
@@ -373,23 +438,43 @@ function InputField({
   required?: boolean;
   defaultValue?: string;
   onChange?: (value: string) => void;
+  /** PR B of PR 127: the effective date's description («Aplica hasta …») and its error, as PicklistSelect's. */
+  hint?: string;
+  error?: string;
 }) {
+  const id = useId();
+  const describedBy = [hint ? `${id}-hint` : null, error ? `${id}-error` : null].filter(Boolean).join(" ") || undefined;
   return (
-    <label className="block">
-      <span className="mb-1 block text-xs font-medium uppercase tracking-wider text-fg-subtle">
-        {label}
-        {required && <span className="text-danger-fg"> *</span>}
-      </span>
-      <input
-        name={name}
-        type={type}
-        required={required}
-        defaultValue={defaultValue}
-        onChange={onChange ? (e) => onChange(e.target.value) : undefined}
-        step={type === "number" ? "0.01" : undefined}
-        className="w-full rounded-lg border border-control bg-surface-raised px-3 py-2 text-sm text-fg placeholder:text-fg-subtle focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus"
-      />
-    </label>
+    <div>
+      <label className="block">
+        <span className="mb-1 block text-xs font-medium uppercase tracking-wider text-fg-subtle">
+          {label}
+          {required && <span className="text-danger-fg"> *</span>}
+        </span>
+        <input
+          name={name}
+          type={type}
+          required={required}
+          defaultValue={defaultValue}
+          onChange={onChange ? (e) => onChange(e.target.value) : undefined}
+          step={type === "number" ? "0.01" : undefined}
+          aria-describedby={describedBy}
+          aria-invalid={error ? true : undefined}
+          className="w-full rounded-lg border border-control bg-surface-raised px-3 py-2 text-sm text-fg placeholder:text-fg-subtle focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus aria-invalid:border-danger"
+        />
+      </label>
+      {/* The hint and the error are the input's description, not its name: they sit outside the <label>. */}
+      {hint && (
+        <span id={`${id}-hint`} className="mt-1 block text-xs text-fg-subtle">
+          {hint}
+        </span>
+      )}
+      {error && (
+        <span id={`${id}-error`} className="mt-1 block text-xs text-danger-fg">
+          {error}
+        </span>
+      )}
+    </div>
   );
 }
 
