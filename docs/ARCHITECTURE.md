@@ -20108,6 +20108,9 @@ pull request with documentation only (no migration, no code). Nothing here
 is built: the hierarchy, the relationships and the people org chart go to
 Phase 14, the succession modes to Phase 18a (ROADMAP). Two questions stay
 open for the user (below).
+Updated on 2026-12-17: the user answered both, and they are resolved below
+(«The user's answers»). The hierarchy, the relationships and the people org
+chart go to Phase 14a; Onboarding and Offboarding to Phase 14b.
 
 **Findings verified in main (8502b3d, 2026-12-17).**
 
@@ -20154,10 +20157,17 @@ open for the user (below).
 - Its readers: the org chart (marked «jefe por escalamiento» when the
   manager shown is not the direct one), workflows (the `direct_manager` and
   `second_manager` assignees) and notifications.
+  Updated on 2026-12-17 (the user's answer): the org chart is not one of
+  its readers; it shows only the real relationship (see «The user's
+  answers»).
 - RBP populations keep following the real relationship (`manager_id` and
   the reporting line of D47 and D63), without escalation: a manager by
   escalation does not gain the population of the people under the gap
   (open question 1).
+- Resolved on 2026-12-17 (the user's answer to question 1): RBP does not
+  escalate, and the effective manager only routes approvals and
+  notifications. The org chart is not one of its readers: it shows the real
+  relationship (see «The user's answers»).
 
 **2. Workflows: «sin aprobador» per step.** As in SuccessFactors, each step
 of a workflow definition says what happens when it resolves no approver:
@@ -20182,6 +20192,9 @@ otherwise. The choice is part of the versioned definition (D59, D66).
 **4. The org chart of people.** Built from the `manager_id` in force (with
 the effective manager of point 1 and its mark), next to the org chart of
 positions, which stays on Position Management.
+Updated on 2026-12-17 (the user's answer): the org chart of people shows
+only the real relationship with the manager, without the effective manager
+or its mark. A missing manager, or a vacant parent position, shows as such.
 
 **5. Succession: the nomination mode per tenant.**
 
@@ -20218,12 +20231,36 @@ positions, which stays on Position Management.
 - It is refused while a calibration session is open (once Phase 18a builds
   calibration).
 
-**Open questions for the user.**
+**Open questions for the user.** ✅ Both resolved by the user on
+2026-12-17.
 
 1. Confirm that RBP does not escalate: populations follow the real
    relationship, never the effective manager.
+   ✅ Resolved on 2026-12-17: confirmed.
 2. Split Phase 14 into 14a (EC: positions, hierarchy, relationships) and
    14b (Onboarding and Offboarding), without renumbering any phase.
+   ✅ Resolved on 2026-12-17: yes, split.
+
+**The user's answers (2026-12-17).**
+
+1. **RBP does not escalate.**
+   - RBP populations follow the real relationship with the manager
+     (`manager_id` and the reporting line of D47 and D63), never the
+     effective manager.
+   - The effective manager only routes approvals and notifications, as in
+     SuccessFactors: for approvals, the `direct_manager` and
+     `second_manager` assignees of point 1 and «sin aprobador» per step of
+     point 2.
+   - It grants no RBP population.
+   - The org chart of people shows only the real relationship (the user's
+     answer of the same day to the question this raised): no effective
+     manager and no «jefe por escalamiento» mark. A missing manager, or a
+     vacant parent position, shows as such.
+2. **Phase 14 is split, and no phase is renumbered.**
+   - 14a, Employee Central: positions (Position Management, D66), the
+     effective hierarchy (point 1), Job Relationships (point 3) and the org
+     chart of people (point 4).
+   - 14b: Onboarding and Offboarding.
 
 ## Known Risk — Effective Records Readable Across Tenants
 
