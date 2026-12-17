@@ -8,7 +8,7 @@ import { SUITE_ADMIN_KEYS, e2eAccounts, fillSecret, signIn, storageStatePath } f
 import { THEMES, setTheme, watchPage } from "./support/pages";
 
 /**
- * D68 (PR 6b-3): the setup signs in 21 accounts (22 since PR 6d-1, 23 since PR 6d-2, 26 since PR 6e-3), more than the 20
+ * D68 (PR 6b-3): the setup signs in 21 accounts (22 since PR 6d-1, 23 since PR 6d-2, 26 since PR 6e-3, 27 since D73's PR 127), more than the 20
  * a minute an IP gets (login_ip, D28, a fixed window). When the login form refuses with the limiter's own text, the setup
  * waits the seconds that text gives, from the moment it signed in, and signs in once more. Any other failure fails the
  * login as before.
@@ -102,6 +102,23 @@ for (const key of SUITE_ADMIN_KEYS) {
     await page.context().storageState({ path: storageStatePath(key) });
   });
 }
+
+// D73 (PR 127): the writer of ec-field-carry.spec.ts, with TOTP (a key that writes EC is an administrator's, D63 G4) and no
+// administrator role, so he lands on the Home and «Administración» is not his.
+test("login de escritorCampos con MFA: verifica el código TOTP y llega al inicio", async ({ page }) => {
+  const problems = watchPage(page);
+  const account = e2eAccounts().accounts.escritorCampos;
+  await page.goto("/login");
+  await signInWithinIpLimit(page, account.email, /\/mfa\/verify\?next=%2Fdashboard$/);
+  const secret = account.totp?.secret;
+  if (!secret) throw new Error("the escritorCampos account has no TOTP factor");
+  await fillSecret(page.getByLabel("Código TOTP"), generateSync({ secret }));
+  await page.getByRole("button", { name: "Continuar" }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page.locator("main h1")).toBeVisible();
+  expect(problems()).toEqual([]);
+  await page.context().storageState({ path: storageStatePath("escritorCampos") });
+});
 
 // D59 (PR 3): the approver and the delegate of the inbox e2e, employees without MFA; PR 6b: the manager of the Home's «Tomar acción»;
 // D66 (PR 5f): the person a stalled step is reassigned to; PR 5h: the approver of the changes that wait for approval.

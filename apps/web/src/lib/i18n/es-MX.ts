@@ -627,9 +627,16 @@ export const messages = {
   // D65 (PR 4b): the EC fields that read a picklist.
   /** PR 127 (D63): fields of an EC record the person may not write. */
   ecFields: {
+    // D73: the database refused a value the form should not have sent (the permission or the record in force
+    // changed after the dialog opened).
     notPermitted: (fields: readonly string[]) =>
-      `No tienes permiso sobre ${fields.map((field) => `«${field}»`).join(", ")}. El cambio no se registró: el registro nuevo tendría que escribir ese dato o perderlo. Pide el cambio a quien tenga ese permiso.`,
+      `No tienes permiso para cambiar ${fields.map((field) => `«${field}»`).join(", ")}. El cambio no se registró: tus permisos o el registro vigente cambiaron después de abrir el formulario. Ciérralo, ábrelo de nuevo y vuelve a intentarlo.`,
     currentNotListed: "Valor vigente (sin acceso a su nombre)",
+    /** D73: a field the person sees but may not edit; the new record keeps its value in force. */
+    readOnlyHint: "Solo lectura: no tienes permiso para editarlo. El registro nuevo conserva el valor vigente.",
+    readOnlyEmpty: "Sin valor",
+    /** D73: the person may not write this block of the employee's records (ec_fields_in_force() is NULL). */
+    formNotPermitted: "No tienes permiso para registrar este cambio para esta persona.",
     startsBeforeARecord: "Ya hay un registro que empieza después de esta fecha. Elige una fecha igual o posterior a la de su registro más reciente.",
   },
   picklistFields: {

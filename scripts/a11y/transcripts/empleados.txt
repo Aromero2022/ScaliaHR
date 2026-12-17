@@ -19,7 +19,7 @@
 » siguiente elemento
   status
 » siguiente elemento
-  34 resultados.
+  36 resultados.
 » siguiente elemento
   end of status
 » siguiente elemento
@@ -50,6 +50,122 @@
   end of rowgroup
 » siguiente elemento
   rowgroup
+» siguiente elemento
+  row, Silvia Arce silvia.arce@acme.dev Field Technician Executive EMP-036 Activo Ver perfil de Silvia Arce
+» siguiente elemento
+  cell, Silvia Arce silvia.arce@acme.dev
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Silvia
+» siguiente elemento
+  Arce
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  silvia.arce@acme.dev
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  end of cell, Silvia Arce silvia.arce@acme.dev
+» siguiente elemento
+  cell, Field Technician
+» siguiente elemento
+  Field Technician
+» siguiente elemento
+  end of cell, Field Technician
+» siguiente elemento
+  cell, Executive
+» siguiente elemento
+  Executive
+» siguiente elemento
+  end of cell, Executive
+» siguiente elemento
+  cell, EMP-036
+» siguiente elemento
+  EMP-036
+» siguiente elemento
+  end of cell, EMP-036
+» siguiente elemento
+  cell, Activo
+» siguiente elemento
+  Activo
+» siguiente elemento
+  end of cell, Activo
+» siguiente elemento
+  cell, Ver perfil de Silvia Arce
+» siguiente elemento
+  link, Ver perfil de Silvia Arce
+» siguiente elemento
+  Ver perfil
+» siguiente elemento
+  de Silvia Arce
+» siguiente elemento
+  end of link, Ver perfil de Silvia Arce
+» siguiente elemento
+  end of cell, Ver perfil de Silvia Arce
+» siguiente elemento
+  end of row, Silvia Arce silvia.arce@acme.dev Field Technician Executive EMP-036 Activo Ver perfil de Silvia Arce
+» siguiente elemento
+  row, Hugo Benítez hugo.benitez@acme.dev Benefits Analyst Executive EMP-035 Activo Ver perfil de Hugo Benítez
+» siguiente elemento
+  cell, Hugo Benítez hugo.benitez@acme.dev
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Hugo
+» siguiente elemento
+  Benítez
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  hugo.benitez@acme.dev
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  end of cell, Hugo Benítez hugo.benitez@acme.dev
+» siguiente elemento
+  cell, Benefits Analyst
+» siguiente elemento
+  Benefits Analyst
+» siguiente elemento
+  end of cell, Benefits Analyst
+» siguiente elemento
+  cell, Executive
+» siguiente elemento
+  Executive
+» siguiente elemento
+  end of cell, Executive
+» siguiente elemento
+  cell, EMP-035
+» siguiente elemento
+  EMP-035
+» siguiente elemento
+  end of cell, EMP-035
+» siguiente elemento
+  cell, Activo
+» siguiente elemento
+  Activo
+» siguiente elemento
+  end of cell, Activo
+» siguiente elemento
+  cell, Ver perfil de Hugo Benítez
+» siguiente elemento
+  link, Ver perfil de Hugo Benítez
+» siguiente elemento
+  Ver perfil
+» siguiente elemento
+  de Hugo Benítez
+» siguiente elemento
+  end of link, Ver perfil de Hugo Benítez
+» siguiente elemento
+  end of cell, Ver perfil de Hugo Benítez
+» siguiente elemento
+  end of row, Hugo Benítez hugo.benitez@acme.dev Benefits Analyst Executive EMP-035 Activo Ver perfil de Hugo Benítez
 » siguiente elemento
   row, Renata Campos renata.campos@acme.dev Facilities Coordinator Executive EMP-028 Activo Ver perfil de Renata Campos
 » siguiente elemento
@@ -1095,6 +1211,78 @@
 » siguiente elemento
   end of row, Sofía Méndez sofia.mendez@acme.dev Backend Engineer Backend EMP-008 Activo Ver perfil de Sofía Méndez
 » siguiente elemento
+  end of rowgroup
+» siguiente elemento
+  end of table, Empleados
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Mostrando 1–20 de 36
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  ← Anterior
+» siguiente elemento
+  1
+» siguiente elemento
+  /
+» siguiente elemento
+  2
+» siguiente elemento
+  link, Siguiente →
+» activar (carga una página nueva)
+  (nada)
+» lector iniciado en /employees?page=2
+  document
+» siguiente región: principal
+  main
+» siguiente elemento
+  heading, Empleados, level 1
+» siguiente elemento
+  paragraph
+» siguiente elemento
+  Directorio de empleados activos
+» siguiente elemento
+  end of paragraph
+» siguiente elemento
+  Buscar empleados
+» siguiente elemento
+  searchbox, Buscar empleados, placeholder Buscar por nombre, correo o número de empleado…
+» siguiente elemento
+  status
+» siguiente elemento
+  36 resultados.
+» siguiente elemento
+  end of status
+» siguiente elemento
+  table, Empleados
+» siguiente elemento
+  rowgroup
+» siguiente elemento
+  row, Empleado Puesto Departamento Número de empleado Estado Acciones
+» siguiente elemento
+  columnheader, Empleado
+» siguiente elemento
+  columnheader, Puesto
+» siguiente elemento
+  columnheader, Departamento
+» siguiente elemento
+  columnheader, Número de empleado
+» siguiente elemento
+  columnheader, Estado
+» siguiente elemento
+  columnheader, Acciones
+» siguiente elemento
+  Acciones
+» siguiente elemento
+  end of columnheader, Acciones
+» siguiente elemento
+  end of row, Empleado Puesto Departamento Número de empleado Estado Acciones
+» siguiente elemento
+  end of rowgroup
+» siguiente elemento
+  rowgroup
+» siguiente elemento
   row, Gabriela Morales gabriela.morales@acme.dev Frontend Developer Frontend EMP-011 Activo Ver perfil de Gabriela Morales
 » siguiente elemento
   cell, Gabriela Morales gabriela.morales@acme.dev
@@ -1210,78 +1398,6 @@
   end of cell, Ver perfil de Ximena Navarro
 » siguiente elemento
   end of row, Ximena Navarro ximena.navarro@acme.dev People Operations Analyst Executive EMP-026 Activo Ver perfil de Ximena Navarro
-» siguiente elemento
-  end of rowgroup
-» siguiente elemento
-  end of table, Empleados
-» siguiente elemento
-  paragraph
-» siguiente elemento
-  Mostrando 1–20 de 34
-» siguiente elemento
-  end of paragraph
-» siguiente elemento
-  ← Anterior
-» siguiente elemento
-  1
-» siguiente elemento
-  /
-» siguiente elemento
-  2
-» siguiente elemento
-  link, Siguiente →
-» activar (carga una página nueva)
-  (nada)
-» lector iniciado en /employees?page=2
-  document
-» siguiente región: principal
-  main
-» siguiente elemento
-  heading, Empleados, level 1
-» siguiente elemento
-  paragraph
-» siguiente elemento
-  Directorio de empleados activos
-» siguiente elemento
-  end of paragraph
-» siguiente elemento
-  Buscar empleados
-» siguiente elemento
-  searchbox, Buscar empleados, placeholder Buscar por nombre, correo o número de empleado…
-» siguiente elemento
-  status
-» siguiente elemento
-  34 resultados.
-» siguiente elemento
-  end of status
-» siguiente elemento
-  table, Empleados
-» siguiente elemento
-  rowgroup
-» siguiente elemento
-  row, Empleado Puesto Departamento Número de empleado Estado Acciones
-» siguiente elemento
-  columnheader, Empleado
-» siguiente elemento
-  columnheader, Puesto
-» siguiente elemento
-  columnheader, Departamento
-» siguiente elemento
-  columnheader, Número de empleado
-» siguiente elemento
-  columnheader, Estado
-» siguiente elemento
-  columnheader, Acciones
-» siguiente elemento
-  Acciones
-» siguiente elemento
-  end of columnheader, Acciones
-» siguiente elemento
-  end of row, Empleado Puesto Departamento Número de empleado Estado Acciones
-» siguiente elemento
-  end of rowgroup
-» siguiente elemento
-  rowgroup
 » siguiente elemento
   row, Luis Ortiz luis.ortiz@acme.dev Executive Assistant Executive EMP-024 Activo Ver perfil de Luis Ortiz
 » siguiente elemento
@@ -2101,7 +2217,7 @@
 » siguiente elemento
   paragraph
 » siguiente elemento
-  Mostrando 21–34 de 34
+  Mostrando 21–36 de 36
 » siguiente elemento
   end of paragraph
 » siguiente elemento

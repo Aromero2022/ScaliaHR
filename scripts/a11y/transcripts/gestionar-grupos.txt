@@ -13,13 +13,45 @@
 » siguiente elemento
   end of paragraph
 » siguiente elemento
-  heading, Grupos de permiso (3), level 2
+  heading, Grupos de permiso (5), level 2
 » siguiente elemento
   button, + Nuevo grupo
 » siguiente elemento
   list
 » siguiente elemento
-  listitem, level 1, position 1, set size 3
+  listitem, level 1, position 1, set size 5
+» siguiente elemento
+  button, [e2e] Arrastre: a quien Estático Sin descripción 1 miembro, not expanded
+» siguiente elemento
+  [e2e] Arrastre: a quien
+» siguiente elemento
+  Estático
+» siguiente elemento
+  Sin descripción
+» siguiente elemento
+  1 miembro
+» siguiente elemento
+  end of button, [e2e] Arrastre: a quien Estático Sin descripción 1 miembro, not expanded
+» siguiente elemento
+  end of listitem, level 1, position 1, set size 5
+» siguiente elemento
+  listitem, level 1, position 2, set size 5
+» siguiente elemento
+  button, [e2e] Arrastre: quien escribe Estático Sin descripción 1 miembro, not expanded
+» siguiente elemento
+  [e2e] Arrastre: quien escribe
+» siguiente elemento
+  Estático
+» siguiente elemento
+  Sin descripción
+» siguiente elemento
+  1 miembro
+» siguiente elemento
+  end of button, [e2e] Arrastre: quien escribe Estático Sin descripción 1 miembro, not expanded
+» siguiente elemento
+  end of listitem, level 1, position 2, set size 5
+» siguiente elemento
+  listitem, level 1, position 3, set size 5
 » siguiente elemento
   button, All Administrators Estático Users with HR admin access 22 miembros, not expanded
 » siguiente elemento
@@ -33,11 +65,11 @@
 » siguiente elemento
   end of button, All Administrators Estático Users with HR admin access 22 miembros, not expanded
 » siguiente elemento
-  end of listitem, level 1, position 1, set size 3
+  end of listitem, level 1, position 3, set size 5
 » siguiente elemento
-  listitem, level 1, position 2, set size 3
+  listitem, level 1, position 4, set size 5
 » siguiente elemento
-  button, All Employees Dinámico Del sistema Every active employee in the tenant 34 miembros, not expanded
+  button, All Employees Dinámico Del sistema Every active employee in the tenant 36 miembros, not expanded
 » activar
   (nada)
 » siguiente elemento
@@ -49,9 +81,9 @@
 » siguiente elemento
   Every active employee in the tenant
 » siguiente elemento
-  34 miembros
+  36 miembros
 » siguiente elemento
-  end of button, All Employees Dinámico Del sistema Every active employee in the tenant 34 miembros, 1 control, expanded
+  end of button, All Employees Dinámico Del sistema Every active employee in the tenant 36 miembros, 1 control, expanded
 » siguiente elemento
   paragraph
 » siguiente elemento

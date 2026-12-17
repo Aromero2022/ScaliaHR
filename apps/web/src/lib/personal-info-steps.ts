@@ -52,8 +52,11 @@ export function isPersonalInfoField(key: string): key is PersonalInfoField {
   return (PERSONAL_INFO_FIELDS as readonly string[]).includes(key);
 }
 
-/** The index of the first step with an error, or null when no field of a step has one. */
-export function firstStepWithError(errors: PersonalInfoFieldErrors): number | null {
-  const index = PERSONAL_INFO_STEPS.findIndex((step) => step.fields.some((field) => errors[field]));
+/**
+ * The index of the first step with an error, or null when no field of a step has one. `steps` are the ones
+ * the form shows (D73: a step with no field the person sees is left out).
+ */
+export function firstStepWithError(errors: PersonalInfoFieldErrors, steps: readonly PersonalInfoStep[] = PERSONAL_INFO_STEPS): number | null {
+  const index = steps.findIndex((step) => step.fields.some((field) => errors[field]));
   return index === -1 ? null : index;
 }

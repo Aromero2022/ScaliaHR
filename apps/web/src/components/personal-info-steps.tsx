@@ -4,7 +4,7 @@ import * as m from "motion/react-m";
 import { useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { createPersonalInfoChange, type EcCurrentCodes, type PersonalInfoResult } from "@/app/(protected)/employees/[id]/actions";
 import { Button } from "@/components/ui/button";
-import { InputField, SelectField } from "@/components/ui/field";
+import { InputField, ReadOnlyField, SelectField } from "@/components/ui/field";
 import { useMotionOn } from "@/components/ui/motion";
 import { messages } from "@/lib/i18n/es-MX";
 import { fullReload } from "@/lib/navigation/full-reload";
@@ -13,6 +13,7 @@ import { reasonsKey } from "@/lib/event-reasons/forms";
 import { choicesOn, type CurrentCode, type FormPicklists } from "@/lib/picklists/form";
 import { changedField } from "@/lib/ec/changed-field";
 import { EC_FORM_KEYS, ecFieldView, type EcFieldView } from "@/lib/ec/form-config";
+import { fieldMode, type FieldAccess, type FieldMode } from "@/lib/ec/field-access";
 import type { ObjectConfig } from "@/lib/mdf/config";
 import {
   PERSONAL_INFO_STEPS,
@@ -39,10 +40,15 @@ import {
 // required are the tenant's published configuration of the element
 // (ec_personal_information); a hidden field is not sent, so the record keeps
 // its value. The layout stays the platform's.
+// D73: RBP decides on top of that. A field the person may edit is a control; one they see but may not
+// edit shows its value in force, read only, and is not sent; one they may not see is not in the form, and
+// a step left with no field they see is skipped. The database carries the values of the read-only and the
+// hidden fields.
 
+/** D73: a field absent is one the actor does not see (or one the record does not have). */
 export interface PersonalInfoValues {
-  firstName: string;
-  lastName: string;
+  firstName?: string;
+  lastName?: string;
   middleName?: string;
   dateOfBirth?: string;
   nationalId?: string;
@@ -72,12 +78,13 @@ interface PersonalInfoStepsProps {
   currentCodes: EcCurrentCodes;
   /** D66 (PR 5e): the published configuration of the element (the platform's when none is published). */
   config: ObjectConfig;
+  /** D73: the fields the actor sees and edits over the person. */
+  access: FieldAccess | null;
 }
 
 const t = messages.personalInfoForm;
 const f = messages.fields;
 const pf = messages.picklistFields;
-const LAST = PERSONAL_INFO_STEPS.length - 1;
 const STEP_VARIANTS = { shown: { opacity: 1, y: 0 }, away: { opacity: 0, y: 8 } };
 /** Each form field's element field code (the effective date is the form's own). */
 const FIELD_CODES = Object.fromEntries(Object.entries(EC_FORM_KEYS.ec_personal_information).map(([code, key]) => [key, code])) as Partial<
@@ -94,7 +101,7 @@ function controlError(control: Control): string | null {
   return null;
 }
 
-export function PersonalInfoSteps({ employeeId, today, current, blocked, picklists, currentCodes, config }: PersonalInfoStepsProps) {
+export function PersonalInfoSteps({ employeeId, today, current, blocked, picklists, currentCodes, config, access }: PersonalInfoStepsProps) {
   const formRef = useRef<HTMLFormElement>(null);
   const titleRefs = useRef<(HTMLHeadingElement | null)[]>([]);
   const [step, setStep] = useState(0);
@@ -128,7 +135,7 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
   /** Checks one step's fields with the browser's validity; true when the step can go on. */
   function checkStep(index: number): boolean {
     const found: PersonalInfoFieldErrors = {};
-    for (const field of PERSONAL_INFO_STEPS[index].fields) {
+    for (const field of steps[index].fields) {
       const input = control(field);
       const message = input ? controlError(input) : null;
       if (message) found[field] = message;
@@ -136,7 +143,7 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
     const failed = Object.keys(found) as PersonalInfoField[];
     setErrors((all) => {
       const next = { ...all };
-      for (const field of PERSONAL_INFO_STEPS[index].fields) delete next[field];
+      for (const field of steps[index].fields) delete next[field];
       return { ...next, ...found };
     });
     setSummary(failed.length > 0 ? t.stepErrors(failed.length) : "");
@@ -150,6 +157,17 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
     return code ? ecFieldView(config, code) : { label: field, visible: true, required: false };
   }
 
+  /** D73: how RBP shows a field; the effective date and the reason are the form's own. */
+  function mode(field: PersonalInfoField): FieldMode {
+    const code = FIELD_CODES[field];
+    return code && code !== "event_reason" ? fieldMode(access, code) : "edit";
+  }
+
+  // D73: the steps with a field the person sees. The date and the reason are the form's own, outside RBP, so
+  // the first and the last step stay while the configuration shows them.
+  const steps = PERSONAL_INFO_STEPS.filter((s) => s.fields.some((name) => view(name).visible && mode(name) !== "hidden"));
+  const last = steps.length - 1;
+
   function value(form: FormData, field: PersonalInfoField): string | undefined {
     const text = form.get(field);
     return typeof text === "string" && text !== "" ? text : undefined;
@@ -160,8 +178,9 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
    * (the server keeps the value in force), emptied it is cleared.
    */
   function shown(form: FormData, field: PersonalInfoField): string | null | undefined {
-    // A field the configuration hides is not in the form: it sends nothing and keeps its value.
-    if (!view(field).visible) return undefined;
+    // A field the configuration hides is not in the form, nor (D73) one the person may not edit: it sends
+    // nothing and keeps its value.
+    if (!view(field).visible || mode(field) !== "edit") return undefined;
     const initial =
       field === "gender" || field === "maritalStatus" || field === "nationality"
         ? currentCodes[field]?.code
@@ -178,8 +197,9 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
         result = await createPersonalInfoChange({
           userId: employeeId,
           startDate: value(form, "startDate") ?? "",
-          firstName: value(form, "firstName") ?? "",
-          lastName: value(form, "lastName") ?? "",
+          // D73: sent only by whoever may edit them (then they are required); the values in force stay otherwise.
+          firstName: mode("firstName") === "edit" ? (value(form, "firstName") ?? "") : undefined,
+          lastName: mode("lastName") === "edit" ? (value(form, "lastName") ?? "") : undefined,
           middleName: shown(form, "middleName"),
           dateOfBirth: shown(form, "dateOfBirth"),
           gender: shown(form, "gender"),
@@ -194,7 +214,7 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
           city: shown(form, "city"),
           state: shown(form, "state"),
           postalCode: shown(form, "postalCode"),
-          country: value(form, "country") ?? "",
+          country: mode("country") === "edit" ? (value(form, "country") ?? "") : undefined,
           emergencyContactName: shown(form, "emergencyContactName"),
           emergencyContactPhone: shown(form, "emergencyContactPhone"),
           eventReason: value(form, "eventReason") ?? "",
@@ -216,7 +236,7 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
       if ("fieldErrors" in result) {
         setErrors(result.fieldErrors);
         setSummary(result.error);
-        goTo(firstStepWithError(result.fieldErrors) ?? LAST);
+        goTo(firstStepWithError(result.fieldErrors, steps) ?? last);
         return;
       }
       setFailure(result.error);
@@ -227,21 +247,36 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
     event.preventDefault();
     // After a save, nothing more is sent while the saved message shows.
     if (blocked || isPending || saved || !checkStep(step)) return;
-    if (step < LAST) goTo(step + 1);
+    if (step < last) goTo(step + 1);
     else save();
   }
+
+  /** D73: a field the person sees but may not edit: its value in force, read only, with its error if any. */
+  const readOnly = (name: PersonalInfoField, label: string, shownValue: string | undefined, type?: "date") => (
+    <ReadOnlyField
+      key={name}
+      label={label}
+      value={shownValue}
+      type={type}
+      empty={messages.ecFields.readOnlyEmpty}
+      hint={messages.ecFields.readOnlyHint}
+      error={errors[name]}
+    />
+  );
 
   // A field as the configuration shows it (nothing when hidden), with its label and its required.
   const field = (name: PersonalInfoField, extra: { type?: string; defaultValue?: string } = {}) => {
     const { label, visible, required } = view(name);
-    if (!visible) return null;
+    if (!visible || mode(name) === "hidden") return null;
+    if (mode(name) === "read") return readOnly(name, label, extra.defaultValue, extra.type === "date" ? "date" : undefined);
     return <InputField key={name} name={name} label={label} error={errors[name]} type={extra.type ?? "text"} required={required} defaultValue={extra.defaultValue} />;
   };
 
   // A list of the Picklist Center, offering the values valid on the effective date. Labels are React text only.
   const list = (name: PersonalInfoField, picklist: string, selected: CurrentCode | undefined, extra: { defaultCode?: string } = {}) => {
     const { label, visible, required } = view(name);
-    if (!visible) return null;
+    if (!visible || mode(name) === "hidden") return null;
+    if (mode(name) === "read") return readOnly(name, label, selected?.label);
     const choices = choicesOn(picklists[picklist], date, selected, chosen[name]);
     return (
       <SelectField
@@ -322,7 +357,7 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
         </div>
       </div>
 
-      {PERSONAL_INFO_STEPS.map((s, index) => (
+      {steps.map((s, index) => (
         <m.div
           key={s.id}
           data-step={s.id}
@@ -337,7 +372,7 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
             tabIndex={-1}
             className="text-base font-semibold text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
           >
-            {t.stepTitle(index + 1, PERSONAL_INFO_STEPS.length, s.title)}
+            {t.stepTitle(index + 1, steps.length, s.title)}
           </h3>
           {s.fields.map((name) => fields[name]())}
         </m.div>
@@ -359,7 +394,7 @@ export function PersonalInfoSteps({ employeeId, today, current, blocked, picklis
           <span />
         )}
         <Button type="submit" loading={isPending} disabled={blocked || saved !== null}>
-          {step < LAST ? t.next : t.save}
+          {step < last ? t.next : t.save}
         </Button>
       </div>
     </form>

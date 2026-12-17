@@ -1,11 +1,12 @@
 "use client";
 
 import { fullReload } from "@/lib/navigation/full-reload";
-import { useEffect, useId, useRef, useState, useTransition, type Ref } from "react";
+import { useEffect, useId, useRef, useState, useTransition, type ReactNode, type Ref } from "react";
 import { Dialog } from "@/components/ui/dialog";
 import { PersonalInfoSteps, type PersonalInfoValues } from "@/components/personal-info-steps";
 import { changedField } from "@/lib/ec/changed-field";
 import { ecFieldView, type EcFormConfigs } from "@/lib/ec/form-config";
+import { fieldMode, type EcFormAccess, type FieldMode } from "@/lib/ec/field-access";
 import {
   createJobChange,
   createCompensationChange,
@@ -45,7 +46,20 @@ type ActionModalProps = {
    * (a hidden one is not sent, so the record keeps its value) and whether it is required. The layout stays.
    */
   configs: EcFormConfigs;
+  /**
+   * D73: what RBP lets the actor see and edit in each form. An editable field is a control; one they see but
+   * may not edit shows its value in force, read only, and is not sent; one they may not see is not in the
+   * dialog. Null: they may not write that block, and its form is not offered.
+   */
+  access: EcFormAccess;
 };
+
+const FREQUENCIES = [
+  { id: "monthly", label: "Mensual" },
+  { id: "biweekly", label: "Quincenal" },
+  { id: "weekly", label: "Semanal" },
+  { id: "annual", label: "Anual" },
+];
 
 export type ActionKind = "job" | "compensation" | "personal";
 
@@ -92,6 +106,7 @@ function ActionForm({
   picklists,
   currentCodes,
   configs,
+  access,
 }: Omit<ActionModalProps, "employeeName"> & { action: ActionKind }) {
   const [isPending, startTransition] = useTransition();
   // D65 (PR 4b): the effective date the lists offer their values on.
@@ -132,24 +147,43 @@ function ActionForm({
 
   const job = (code: string) => ecFieldView(configs.job, code);
   const pay = (code: string) => ecFieldView(configs.compensation, code);
-  // A list the configuration hides is not in the form: it sends nothing and the record keeps its value.
+  // D73: each field's mode, by its column.
+  const jm = (column: string) => fieldMode(access.job, column);
+  const pm = (column: string) => fieldMode(access.compensation, column);
+  // A list the configuration hides is not in the form, nor (D73) one the actor may not edit: it sends nothing
+  // and the record keeps its value. A read-only field has no name, so it is never in the form's data.
   const kept = (shown: boolean, form: FormData, name: string, initial: string | number | null | undefined) =>
     shown ? changedField(form, name, initial) : undefined;
+  // D73: the actor may not write this block of the person's records; the dialog says so and offers no form.
+  const formAccess = action === "job" ? access.job : action === "compensation" ? access.compensation : access.personal;
+  const notPermitted = !loadError && formAccess === null;
+  /** D73: a field as its mode shows it: the control, its value in force read only, or nothing. */
+  const byMode = (mode: FieldMode, label: string, value: string | null | undefined, control: () => ReactNode) =>
+    mode === "edit" ? control() : mode === "read" ? <ReadOnlyField label={label} value={value} /> : null;
+  // A value in force the lists cannot name shows as such, never as its id.
+  const optionLabel = (options: SelectOption[], id: string | null | undefined) =>
+    id ? (options.find((o) => o.id === id)?.label ?? messages.ecFields.currentNotListed) : undefined;
 
   async function handleJobSubmit(form: FormData) {
-    if (loadError) return;
+    if (loadError || notPermitted) return;
     setFeedback(null);
     startTransition(async () => {
       const result = await createJobChange({
         userId: employeeId,
         startDate: form.get("startDate") as string,
-        jobTitle: form.get("jobTitle") as string,
+        // D73: sent only by whoever may edit it (then it is required); the value in force stays otherwise.
+        jobTitle: jm("job_title") === "edit" ? (form.get("jobTitle") as string) : undefined,
         // PR 127: a list left as it started sends nothing, and the server keeps the value in force.
-        positionId: changedField(form, "positionId", currentJob?.positionId),
-        departmentId: kept(job("department").visible, form, "departmentId", currentJob?.departmentId),
-        jobClassificationId: kept(job("job_classification").visible, form, "jobClassificationId", currentJob?.jobClassificationId),
-        managerId: changedField(form, "managerId", currentJob?.managerId),
-        locationId: kept(job("location").visible, form, "locationId", currentJob?.locationId),
+        positionId: kept(jm("position_id") === "edit", form, "positionId", currentJob?.positionId),
+        departmentId: kept(job("department").visible && jm("department_id") === "edit", form, "departmentId", currentJob?.departmentId),
+        jobClassificationId: kept(
+          job("job_classification").visible && jm("job_classification_id") === "edit",
+          form,
+          "jobClassificationId",
+          currentJob?.jobClassificationId,
+        ),
+        managerId: kept(jm("manager_id") === "edit", form, "managerId", currentJob?.managerId),
+        locationId: kept(job("location").visible && jm("location_id") === "edit", form, "locationId", currentJob?.locationId),
         eventReason: form.get("eventReason") as string,
       });
       if (result.success) {
@@ -166,23 +200,26 @@ function ActionForm({
   }
 
   async function handleCompSubmit(form: FormData) {
-    if (loadError) return;
+    if (loadError || notPermitted) return;
     setFeedback(null);
     startTransition(async () => {
       const result = await createCompensationChange({
         userId: employeeId,
         startDate: form.get("startDate") as string,
-        baseSalary: Number(form.get("baseSalary")),
-        currency: form.get("currency") as string,
-        // Left as it started (also on an empty dialog, when RLS hides the record) it keeps the frequency in force.
-        payFrequency: (changedField(form, "payFrequency", currentPay?.frequency ?? "monthly") ?? undefined) as
+        // D73: sent only by whoever may edit them (then they are required); the values in force stay otherwise.
+        baseSalary: pm("base_salary") === "edit" ? Number(form.get("baseSalary")) : undefined,
+        currency: pm("currency") === "edit" ? (form.get("currency") as string) : undefined,
+        // Left as it started (also on a record without one) it keeps the frequency in force.
+        payFrequency: (kept(pm("frequency") === "edit", form, "payFrequency", currentPay?.frequency ?? "monthly") ?? undefined) as
           | "monthly"
           | "biweekly"
           | "weekly"
           | "annual"
           | undefined,
-        bonusTargetPct: changedNumber(kept(pay("bonus_target").visible, form, "bonusTargetPct", currentPay?.bonusTargetPct)),
-        payGroup: kept(pay("pay_group").visible, form, "payGroup", currentCodes.payGroup?.code),
+        bonusTargetPct: changedNumber(
+          kept(pay("bonus_target").visible && pm("bonus_target") === "edit", form, "bonusTargetPct", currentPay?.bonusTargetPct),
+        ),
+        payGroup: kept(pay("pay_group").visible && pm("pay_group") === "edit", form, "payGroup", currentCodes.payGroup?.code),
         eventReason: form.get("eventReason") as string,
       });
       if (result.success) {
@@ -204,10 +241,15 @@ function ActionForm({
           {loadError}
         </div>
       )}
+      {notPermitted && (
+        <div role="alert" className="mb-4 rounded-lg border border-danger-line bg-danger-subtle px-4 py-2 text-sm text-danger-fg">
+          {messages.ecFields.formNotPermitted}
+        </div>
+      )}
 
       {/* Live regions stay in the page and only their text changes, so screen readers announce it (4.1.3). The personal
           information form has its own (PersonalInfoSteps). */}
-      {action !== "personal" && (
+      {action !== "personal" && !notPermitted && (
         <>
           <div role="alert" className={feedback && !feedback.ok ? "mb-4 rounded-lg border border-danger-line bg-danger-subtle px-4 py-2 text-sm text-danger-fg" : undefined}>
             {feedback && !feedback.ok ? (feedback.field ? messages.personalInfoForm.fixFields : feedback.msg) : null}
@@ -218,81 +260,89 @@ function ActionForm({
         </>
       )}
 
-      {action === "job" && (
+      {action === "job" && !notPermitted && (
         <form action={handleJobSubmit} className="space-y-4">
           <InputField name="startDate" label="Fecha Efectiva" type="date" defaultValue={today} required onChange={onDate} />
           {/* PR 127: the form starts from the open record; an empty list chosen clears its field. */}
-          <InputField name="jobTitle" label={job("job_title").label} required defaultValue={currentJob?.jobTitle} />
+          {byMode(jm("job_title"), job("job_title").label, currentJob?.jobTitle, () => (
+            <InputField name="jobTitle" label={job("job_title").label} required defaultValue={currentJob?.jobTitle ?? undefined} />
+          ))}
           {/* Position and manager are platform columns, outside the configuration (D66, PR 5e). */}
-          <SelectField name="positionId" label="Posición" options={positions} defaultValue={currentJob?.positionId ?? undefined} />
-          {job("department").visible && (
-            <SelectField
-              name="departmentId"
-              label={job("department").label}
-              required={job("department").required}
-              options={departments}
-              defaultValue={currentJob?.departmentId ?? undefined}
-            />
-          )}
-          {job("job_classification").visible && (
-            <SelectField
-              name="jobClassificationId"
-              label={job("job_classification").label}
-              required={job("job_classification").required}
-              options={jobClassifications}
-              defaultValue={currentJob?.jobClassificationId ?? undefined}
-            />
-          )}
-          <SelectField name="managerId" label="Manager" options={managers} defaultValue={currentJob?.managerId ?? undefined} />
-          {job("location").visible && (
-            <SelectField
-              name="locationId"
-              label={job("location").label}
-              required={job("location").required}
-              options={locations}
-              defaultValue={currentJob?.locationId ?? undefined}
-            />
-          )}
+          {byMode(jm("position_id"), "Posición", optionLabel(positions, currentJob?.positionId), () => (
+            <SelectField name="positionId" label="Posición" options={positions} defaultValue={currentJob?.positionId ?? undefined} />
+          ))}
+          {job("department").visible &&
+            byMode(jm("department_id"), job("department").label, optionLabel(departments, currentJob?.departmentId), () => (
+              <SelectField
+                name="departmentId"
+                label={job("department").label}
+                required={job("department").required}
+                options={departments}
+                defaultValue={currentJob?.departmentId ?? undefined}
+              />
+            ))}
+          {job("job_classification").visible &&
+            byMode(jm("job_classification_id"), job("job_classification").label, optionLabel(jobClassifications, currentJob?.jobClassificationId), () => (
+              <SelectField
+                name="jobClassificationId"
+                label={job("job_classification").label}
+                required={job("job_classification").required}
+                options={jobClassifications}
+                defaultValue={currentJob?.jobClassificationId ?? undefined}
+              />
+            ))}
+          {byMode(jm("manager_id"), "Manager", optionLabel(managers, currentJob?.managerId), () => (
+            <SelectField name="managerId" label="Manager" options={managers} defaultValue={currentJob?.managerId ?? undefined} />
+          ))}
+          {job("location").visible &&
+            byMode(jm("location_id"), job("location").label, optionLabel(locations, currentJob?.locationId), () => (
+              <SelectField
+                name="locationId"
+                label={job("location").label}
+                required={job("location").required}
+                options={locations}
+                defaultValue={currentJob?.locationId ?? undefined}
+              />
+            ))}
           {list("eventReason", job("event_reason").label, reasonsKey("job"), undefined, { required: true })}
           <SubmitButton pending={isPending} blocked={!!loadError || !!feedback?.ok} label="Registrar Cambio" />
         </form>
       )}
 
-      {action === "compensation" && (
+      {action === "compensation" && !notPermitted && (
         <form action={handleCompSubmit} className="space-y-4">
           <InputField name="startDate" label="Fecha Efectiva" type="date" defaultValue={today} required onChange={onDate} />
-          <InputField name="baseSalary" label={pay("base_salary").label} type="number" required defaultValue={currentPay ? String(currentPay.baseSalary) : undefined} />
+          {byMode(pm("base_salary"), pay("base_salary").label, numberText(currentPay?.baseSalary), () => (
+            <InputField name="baseSalary" label={pay("base_salary").label} type="number" required defaultValue={numberText(currentPay?.baseSalary)} />
+          ))}
           <div className="grid grid-cols-2 gap-3">
-            {list("currency", pay("currency").label, picklistOf("ec_compensation", "currency"), currentCodes.currency, { required: true, defaultCode: "MXN" })}
-            <SelectField
-              name="payFrequency"
-              label="Frecuencia"
-              options={[
-                { id: "monthly", label: "Mensual" },
-                { id: "biweekly", label: "Quincenal" },
-                { id: "weekly", label: "Semanal" },
-                { id: "annual", label: "Anual" },
-              ]}
-              defaultValue={currentPay?.frequency ?? "monthly"}
-            />
+            {byMode(pm("currency"), pay("currency").label, currentCodes.currency?.label, () =>
+              list("currency", pay("currency").label, picklistOf("ec_compensation", "currency"), currentCodes.currency, { required: true, defaultCode: "MXN" }),
+            )}
+            {byMode(pm("frequency"), "Frecuencia", optionLabel(FREQUENCIES, currentPay?.frequency), () => (
+              <SelectField name="payFrequency" label="Frecuencia" options={FREQUENCIES} defaultValue={currentPay?.frequency ?? "monthly"} />
+            ))}
           </div>
-          {pay("bonus_target").visible && (
-            <InputField
-              name="bonusTargetPct"
-              label={pay("bonus_target").label}
-              type="number"
-              required={pay("bonus_target").required}
-              defaultValue={currentPay?.bonusTargetPct != null ? String(currentPay.bonusTargetPct) : undefined}
-            />
-          )}
+          {pay("bonus_target").visible &&
+            byMode(pm("bonus_target"), pay("bonus_target").label, numberText(currentPay?.bonusTargetPct), () => (
+              <InputField
+                name="bonusTargetPct"
+                label={pay("bonus_target").label}
+                type="number"
+                required={pay("bonus_target").required}
+                defaultValue={numberText(currentPay?.bonusTargetPct)}
+              />
+            ))}
           {pay("pay_group").visible &&
-            list("payGroup", pay("pay_group").label, picklistOf("ec_compensation", "pay_group"), currentCodes.payGroup, { required: pay("pay_group").required })}
+            byMode(pm("pay_group"), pay("pay_group").label, currentCodes.payGroup?.label, () =>
+              list("payGroup", pay("pay_group").label, picklistOf("ec_compensation", "pay_group"), currentCodes.payGroup, { required: pay("pay_group").required }),
+            )}
           {list("eventReason", pay("event_reason").label, reasonsKey("compensation"), undefined, { required: true })}
           <SubmitButton pending={isPending} blocked={!!loadError || !!feedback?.ok} label="Registrar Cambio" />
         </form>
       )}
 
-      {action === "personal" && (
+      {action === "personal" && !notPermitted && (
         // 9c PR 6d: a long form, in steps (D51).
         <PersonalInfoSteps
           employeeId={employeeId}
@@ -302,6 +352,7 @@ function ActionForm({
           picklists={picklists}
           currentCodes={currentCodes}
           config={configs.personal}
+          access={access.personal}
         />
       )}
     </>
@@ -451,6 +502,33 @@ function PicklistSelect({
   );
 }
 
+/**
+ * D73: a field the person sees but may not edit: its value in force (a list's option name) read only, with
+ * no name, so the form never sends it; the hint is its description and says why. It stays in the tab order.
+ */
+function ReadOnlyField({ label, value }: { label: string; value: string | null | undefined }) {
+  const id = useId();
+  const blank = value === null || value === undefined || value === "";
+  return (
+    <div>
+      <label htmlFor={id} className="mb-1 block text-xs font-medium uppercase tracking-wider text-fg-subtle">
+        {label}
+      </label>
+      <input
+        id={id}
+        type="text"
+        readOnly
+        value={blank ? messages.ecFields.readOnlyEmpty : value}
+        aria-describedby={`${id}-hint`}
+        className="w-full cursor-default rounded-lg border border-control bg-surface-muted px-3 py-2 text-sm text-fg focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus"
+      />
+      <span id={`${id}-hint`} className="mt-1 block text-xs text-fg-subtle">
+        {messages.ecFields.readOnlyHint}
+      </span>
+    </div>
+  );
+}
+
 function SubmitButton({ pending, blocked, label }: { pending: boolean; blocked: boolean; label: string }) {
   return (
     <button
@@ -461,6 +539,11 @@ function SubmitButton({ pending, blocked, label }: { pending: boolean; blocked: 
       {pending ? "Procesando…" : label}
     </button>
   );
+}
+
+/** A number in force as a field's text; nothing when there is none. */
+function numberText(value: number | null | undefined): string | undefined {
+  return value === null || value === undefined ? undefined : String(value);
 }
 
 /** A number field's change: undefined keeps it, null clears it. */

@@ -111,6 +111,11 @@ export const E2E_ACCOUNTS = {
   // Both were added to seed.sql for this suite and are no other suite's accounts.
   adminMfa: { email: `admin-mfa@${E2E_EMAIL_DOMAIN}`, userId: employee(33), appRole: "hr_admin", totp: true, adminGroup: true },
   sinMfa: { email: null, reservedAddress: true, userId: employee(34), appRole: "employee", totp: true },
+  // D73 (PR 127): the fields a writer may see but not edit (ec-field-carry.spec.ts). Hugo Benítez (e35) changes the job
+  // record of Silvia Arce (e36, no account) with E2E_ARRASTRE's role only: he sees her title, department and manager,
+  // edits only the title, and does not see the rest. With TOTP: a key that writes EC is an administrator's (D63, G4).
+  // Both were added to seed.sql for this suite and are no other suite's.
+  escritorCampos: { email: `escritor-campos@${E2E_EMAIL_DOMAIN}`, userId: employee(35), appRole: "employee", totp: true },
 };
 
 /** The domain of 6c's reserved addresses: an account that signs in by employee number only. */
@@ -162,6 +167,69 @@ export const E2E_DEMO = {
   reason: { code: "E2E_GUARDADO", label: `${E2E_MARK} Prueba de guardado con datos demo` },
   skill: { id: "5c000000-0000-0000-0000-00000000e2e0", code: "E2E_PRUEBA", name: "Prueba e2e de autoevaluación" },
 };
+
+/**
+ * D73 (PR 127): what ec-field-carry.spec.ts's writer holds, set up before the run and removed by name after it
+ * (cleanupRoles, cleanupGroups): a role with ec.manage_employees 'view' on Silvia Arce's job title, department and
+ * manager and 'edit' on the title only, granted to a group of Hugo Benítez over a group of Silvia alone. Her
+ * position, location and job classification he neither sees nor edits, and her personal data and pay he may not
+ * write (no field of them to edit). Her record in force is the seed's: «Field Technician», reporting to Elena
+ * Martínez (e01); the cleanup checks that it is again after the run.
+ */
+export const E2E_ARRASTRE = {
+  writer: employee(35),
+  subject: employee(36),
+  title: "Field Technician",
+  managerId: employee(1),
+  role: `${E2E_MARK} Arrastre de campos`,
+  writers: `${E2E_MARK} Arrastre: quien escribe`,
+  subjects: `${E2E_MARK} Arrastre: a quien`,
+  permissions: [
+    ["view", "ec_job_information.job_title"],
+    ["view", "ec_job_information.department_id"],
+    ["view", "ec_job_information.manager_id"],
+    ["edit", "ec_job_information.job_title"],
+  ],
+};
+
+/** D73 (PR 127): E2E_ARRASTRE's role, its two groups and the grant, as postgres. */
+async function seedArrastre(db) {
+  const roleId = randomUUID();
+  const writers = randomUUID();
+  const subjects = randomUUID();
+  await db.query("BEGIN");
+  try {
+    await db.query("INSERT INTO public.permission_roles (id, tenant_id, name, is_admin_role) VALUES ($1, $2, $3, false)", [roleId, DEMO_TENANT, E2E_ARRASTRE.role]);
+    for (const [action, field] of E2E_ARRASTRE.permissions) {
+      await db.query(
+        "INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action, field_key) VALUES ($1, $2, 'ec.manage_employees', $3, $4)",
+        [DEMO_TENANT, roleId, action, field],
+      );
+    }
+    await db.query("INSERT INTO public.permission_groups (id, tenant_id, name) VALUES ($1, $2, $3), ($4, $2, $5)", [
+      writers,
+      DEMO_TENANT,
+      E2E_ARRASTRE.writers,
+      subjects,
+      E2E_ARRASTRE.subjects,
+    ]);
+    await db.query("INSERT INTO public.group_members (tenant_id, group_id, user_id) VALUES ($1, $2, $3), ($1, $4, $5)", [
+      DEMO_TENANT,
+      writers,
+      E2E_ARRASTRE.writer,
+      subjects,
+      E2E_ARRASTRE.subject,
+    ]);
+    await db.query(
+      "INSERT INTO public.role_grants (tenant_id, role_id, granted_group_id, target_population, target_group_id) VALUES ($1, $2, $3, 'group', $4)",
+      [DEMO_TENANT, roleId, writers, subjects],
+    );
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
+  }
+}
 
 /**
  * D59 (PR 3): the workflow the inbox e2e acts on. No change flow starts a
@@ -973,6 +1041,8 @@ async function cleanupDemoWrites(db) {
               (SELECT count(*) FROM public.ec_job_information j
                 WHERE j.tenant_id = $1 AND j.user_id = $4 AND j.end_date IS NULL AND j.manager_id = $7)::int AS "currentWithManager",
               (SELECT count(*) FROM public.ec_job_information j WHERE j.tenant_id = $1 AND j.user_id = $8 AND j.end_date IS NULL)::int AS "currentPending",
+              (SELECT count(*) FROM public.ec_job_information j
+                WHERE j.tenant_id = $1 AND j.user_id = $9 AND j.end_date IS NULL AND j.job_title = $10 AND j.manager_id = $11)::int AS "currentCarry",
               (SELECT count(*) FROM public.event_reasons WHERE tenant_id = $1 AND code = ANY($5::text[]))::int AS reasons,
               (SELECT count(*) FROM public.ec_compensation WHERE tenant_id = $1 AND event_reason LIKE 'E2E-%')::int AS pays,
               (SELECT count(*) FROM (SELECT DISTINCT c.user_id FROM public.ec_compensation c WHERE c.tenant_id = $1 AND c.user_id = ANY($6::uuid[])) u
@@ -986,13 +1056,17 @@ async function cleanupDemoWrites(db) {
         [...payByUser.keys()],
         E2E_DEMO.jobChangeManagerId,
         E2E_APROBACION.subject,
+        E2E_ARRASTRE.subject,
+        E2E_ARRASTRE.title,
+        E2E_ARRASTRE.managerId,
       ],
     );
     if (
       left[0].jobs + left[0].skills + left[0].reasons + left[0].pays + left[0].paysopen > 0 ||
       left[0].current !== 1 ||
       left[0].currentWithManager !== 1 ||
-      left[0].currentPending !== 1
+      left[0].currentPending !== 1 ||
+      left[0].currentCarry !== 1
     ) {
       throw new Error(`demo-data cleanup left the data changed: ${JSON.stringify(left[0])}`);
     }
@@ -1200,6 +1274,11 @@ async function setup([dbUrl, supabaseUrl, serviceKey, anonKey]) {
       reasonCode: E2E_DEMO.reason.code,
       skillName: E2E_DEMO.skill.name,
     };
+    // D73 (PR 127): before the steps that start requests with a session's claims. Once their transactions end,
+    // this connection keeps request.jwt.claims as an empty string, which the triggers of users and of the RBP tables cannot read.
+    await seedArrastre(db);
+    const arrastre = { subjectId: E2E_ARRASTRE.subject };
+    console.log("e2e field carry ready: a role that sees three fields of a job record and edits one");
     const { rows: [initiator] } = await db.query("SELECT auth_uid FROM public.users WHERE id = $1", [E2E_ACCOUNTS.empleada.userId]);
     if (!initiator?.auth_uid) throw new Error("the employee account is not linked: the inbox requests need it as their initiator");
     const inbox = await seedInbox(db, initiator.auth_uid);
@@ -1226,7 +1305,7 @@ async function setup([dbUrl, supabaseUrl, serviceKey, anonKey]) {
     const unsubscribe = await seedNotice(db);
     console.log("e2e notice ready: one sent email with its unsubscribe link");
     const file = path.join(dir, ACCOUNTS_FILE);
-    writeFileSync(file, JSON.stringify({ password, accounts, demo, inbox, home, stalled, unsubscribe, pending }), { mode: 0o600 });
+    writeFileSync(file, JSON.stringify({ password, accounts, demo, inbox, home, stalled, unsubscribe, pending, arrastre }), { mode: 0o600 });
     // The link's token is a secret of the run from the start: the scan looks for it.
     writeFileSync(path.join(dir, RUNTIME_SECRETS_FILE), `${unsubscribe.token}\n`, { mode: 0o600 });
   } finally {

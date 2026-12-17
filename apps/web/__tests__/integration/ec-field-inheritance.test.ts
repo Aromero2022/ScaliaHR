@@ -355,37 +355,43 @@ describe.each([0, 1])("tenant %i: a change starts from the record in force (#127
     expect((row.date_of_birth as Date).toISOString().slice(0, 10)).toBe("1990-05-01");
   });
 
-  describe("a person whose role covers some fields only", () => {
-    it("job: a manager in force they may not write refuses a change of title; nothing is closed or written", async () => {
+  describe("a person whose role covers some fields only (D73: what they may not edit is carried)", () => {
+    it("job: a change of title carries the manager and every field they may not edit; the dialog shows them read only", async () => {
       const employee = await employeeWithJob(w());
       const before = await openJob(employee);
       signIn(w().tenant, w().jobFieldWriter);
-      const result = await createJobChange({ userId: employee, startDate: nextStart(), jobTitle: "Otro", eventReason: "PROMOTION" });
-      expect(result).toEqual(
-        // In the columns' order: department_id, job_classification_id, location_id, manager_id, position_id.
-        notPermitted(messages.fields.department, messages.fields.classification, messages.fields.location, messages.fields.manager, messages.fields.position),
-      );
-      expect(await openJob(employee)).toEqual(before);
+      const options = await loadActionOptions({ employeeId: employee });
+      expect(options.success).toBe(true);
+      if (!options.success) return;
+      // They see the whole record (view on the whole key) and edit the title only.
+      expect(options.data.access.job).toEqual({
+        visible: ["department_id", "job_classification_id", "job_title", "location_id", "manager_id", "position_id"],
+        editable: ["job_title"],
+      });
+      expect(options.data.currentJob).toMatchObject({ jobTitle: "Analista", managerId: w().tenant.manager.userId });
+      const start = nextStart();
+      expect((await createJobChange({ userId: employee, startDate: start, jobTitle: "Otro", eventReason: "PROMOTION" })).success).toBe(true);
+      expect(await openJob(employee)).toEqual([{ ...before[0], job_title: "Otro", event_reason: "PROMOTION", start_date: start }]);
     });
 
-    it("job: the form cannot write the manager, even on a record with no manager", async () => {
+    it("job: a manager the form sends is ignored, even on a record with no manager, and the change goes on", async () => {
       const employee = await employeeWithJob(w(), { manager: null, filled: false });
       signIn(w().tenant, w().jobFieldWriter);
       const other = await world.addMember(w().tenant.id, "employee");
-      expect(await createJobChange({ userId: employee, startDate: nextStart(), jobTitle: "Otro", managerId: other.userId, eventReason: "PROMOTION" })).toEqual(
-        notPermitted(messages.fields.manager),
-      );
-      expect(await openJob(employee)).toEqual([expect.objectContaining({ job_title: "Analista", manager_id: null })]);
+      expect((await createJobChange({ userId: employee, startDate: nextStart(), jobTitle: "Otro", managerId: other.userId, eventReason: "PROMOTION" })).success).toBe(true);
       // Their own field goes through, and the empty fields stay empty.
-      expect((await createJobChange({ userId: employee, startDate: nextStart(), jobTitle: "Otro", eventReason: "PROMOTION" })).success).toBe(true);
       expect(await openJob(employee)).toEqual([expect.objectContaining({ job_title: "Otro", manager_id: null, department_id: null })]);
     });
 
-    it("job, through the function: neither the value in force nor leaving it out writes the manager", async () => {
+    it("job, through the function: leaving a field out or sending its value in force carries it; another value or clearing it is refused with its columns", async () => {
       const employee = await employeeWithJob(w());
       const before = await openJob(employee);
       const call = (data: Record<string, unknown>) =>
         w().jobFieldWriter.client.rpc("insert_effective_record", { p_table: "ec_job_information", p_user_id: employee, p_data: data, p_start: nextStart() });
+      const other = await world.addMember(w().tenant.id, "employee");
+      const forged = await call({ job_title: "Otro", manager_id: other.userId, location_id: null, event_reason: "PROMOTION" });
+      expect(forged.error).toMatchObject({ code: "42501", details: "location_id,manager_id" });
+      expect(await openJob(employee)).toEqual(before);
       const carried = await call({
         job_title: "Otro",
         manager_id: w().tenant.manager.userId,
@@ -395,16 +401,15 @@ describe.each([0, 1])("tenant %i: a change starts from the record in force (#127
         job_classification_id: w().org.classification,
         event_reason: "PROMOTION",
       });
-      expect(carried.error?.code).toBe("42501");
-      expect(carried.error?.details).toBe("department_id,job_classification_id,location_id,manager_id,position_id");
-      const leftOut = await call({ job_title: "Otro", event_reason: "PROMOTION" });
-      expect(leftOut.error?.code).toBe("42501");
-      expect(leftOut.error?.details).toBe("department_id,job_classification_id,location_id,manager_id,position_id");
-      expect(await openJob(employee)).toEqual(before);
+      expect(carried.error).toBeNull();
+      const leftOut = await call({ job_title: "Otro más", event_reason: "PROMOTION" });
+      expect(leftOut.error).toBeNull();
+      const { event_reason: _r, start_date: _s, job_title: _t, ...kept } = before[0];
+      expect(await openJob(employee)).toEqual([expect.objectContaining({ ...kept, job_title: "Otro más" })]);
     });
 
-    it("job: a change committed while theirs waits is the one checked (the lock per person and table)", async () => {
-      // In force when their call starts: no manager, nothing they may not write.
+    it("job: a change committed while theirs waits is the one carried (the lock per person and table)", async () => {
+      // In force when their call starts: no manager.
       const employee = await employeeWithJob(w(), { manager: null, filled: false });
       const adminDate = nextStart();
       const theirDate = nextStart();
@@ -434,16 +439,16 @@ describe.each([0, 1])("tenant %i: a change starts from the record in force (#127
         await new Promise((resolve) => setTimeout(resolve, 750));
         expect(settled).toBe(false);
         await other.query("COMMIT");
-        // Without the lock their call checked the old record and failed on the overlap (23P01);
-        // with it, it reads the committed one and refuses the manager it would drop.
-        expect((await theirs).error).toMatchObject({ code: "42501", details: "manager_id" });
+        // Without the lock their call read the old record and failed on the overlap (23P01);
+        // with it, it reads the committed one and carries its manager.
+        expect((await theirs).error).toBeNull();
       } finally {
         await other.end();
       }
-      expect(await openJob(employee)).toEqual([expect.objectContaining({ job_title: "Del admin", manager_id: w().tenant.manager.userId, start_date: adminDate })]);
+      expect(await openJob(employee)).toEqual([expect.objectContaining({ job_title: "Otro", manager_id: w().tenant.manager.userId, start_date: theirDate })]);
     });
 
-    it("pay: a pay group in force they may not write refuses a change of salary; the form cannot write one either", async () => {
+    it("pay: a change of salary carries the pay group they may not edit; one the form sends is ignored, and the function refuses it", async () => {
       const withGroup = await employeeWithJob(w());
       const without = await employeeWithJob(w());
       await db.query(
@@ -452,36 +457,28 @@ describe.each([0, 1])("tenant %i: a change starts from the record in force (#127
         [w().tenant.id, withGroup, without, w().org.payGroup],
       );
       signIn(w().tenant, w().payFieldWriter);
-      expect(await createCompensationChange({ userId: withGroup, startDate: nextStart(), baseSalary: 2000, currency: "MXN", eventReason: "PAY_CHANGE" })).toEqual(
-        notPermitted(messages.fields.payGroup),
-      );
-      expect(Number((await openRow("ec_compensation", withGroup))[0].base_salary)).toBe(1000);
+      expect((await createCompensationChange({ userId: withGroup, startDate: nextStart(), baseSalary: 2000, currency: "MXN", eventReason: "PAY_CHANGE" })).success).toBe(true);
+      expect((await openRow("ec_compensation", withGroup))[0]).toMatchObject({ pay_group: w().org.payGroup, event_reason: "PAY_CHANGE" });
+      expect(Number((await openRow("ec_compensation", withGroup))[0].base_salary)).toBe(2000);
       expect(
-        await createCompensationChange({ userId: without, startDate: nextStart(), baseSalary: 2000, currency: "MXN", payGroup: w().org.payGroup, eventReason: "PAY_CHANGE" }),
-      ).toEqual(notPermitted(messages.fields.payGroup));
-      expect((await createCompensationChange({ userId: without, startDate: nextStart(), baseSalary: 2000, currency: "MXN", eventReason: "PAY_CHANGE" })).success).toBe(true);
+        (await createCompensationChange({ userId: without, startDate: nextStart(), baseSalary: 2000, currency: "MXN", payGroup: w().org.payGroup, eventReason: "PAY_CHANGE" }))
+          .success,
+      ).toBe(true);
       expect((await openRow("ec_compensation", without))[0]).toMatchObject({ pay_group: null, bonus_target: null });
-      const direct = await w().payFieldWriter.client.rpc("insert_effective_record", {
-        p_table: "ec_compensation",
-        p_user_id: withGroup,
-        p_data: { base_salary: 3000, currency: "MXN", frequency: "monthly", event_reason: "PAY_CHANGE" },
-        p_start: nextStart(),
-      });
-      expect(direct.error?.code).toBe("42501");
-      expect(direct.error?.details).toBe("pay_group");
-      // Clearing it is writing it.
-      const cleared = await w().payFieldWriter.client.rpc("insert_effective_record", {
-        p_table: "ec_compensation",
-        p_user_id: withGroup,
-        p_data: { base_salary: 3000, pay_group: null, event_reason: "PAY_CHANGE" },
-        p_start: nextStart(),
-      });
-      expect(cleared.error).toMatchObject({ code: "42501", details: "pay_group" });
+      const call = (data: Record<string, unknown>) =>
+        w().payFieldWriter.client.rpc("insert_effective_record", { p_table: "ec_compensation", p_user_id: withGroup, p_data: data, p_start: nextStart() });
+      // Clearing it is writing it, and so is another value.
+      expect((await call({ base_salary: 3000, pay_group: null, event_reason: "PAY_CHANGE" })).error).toMatchObject({ code: "42501", details: "pay_group" });
+      expect((await call({ base_salary: 3000, pay_group: "NO-ES-ESTE", event_reason: "PAY_CHANGE" })).error).toMatchObject({ code: "42501", details: "pay_group" });
       expect((await openRow("ec_compensation", withGroup))[0]).toMatchObject({ pay_group: w().org.payGroup });
-      expect(Number((await openRow("ec_compensation", withGroup))[0].base_salary)).toBe(1000);
+      expect(Number((await openRow("ec_compensation", withGroup))[0].base_salary)).toBe(2000);
+      // Leaving it out carries it.
+      expect((await call({ base_salary: 3000, currency: "MXN", frequency: "monthly", event_reason: "PAY_CHANGE" })).error).toBeNull();
+      expect((await openRow("ec_compensation", withGroup))[0]).toMatchObject({ pay_group: w().org.payGroup });
+      expect(Number((await openRow("ec_compensation", withGroup))[0].base_salary)).toBe(3000);
     });
 
-    it("personal data: an RFC in force they may not write refuses the change; the form cannot write one either", async () => {
+    it("personal data: a change carries the RFC they may not edit; one the form sends is ignored, and the function refuses another value or clearing it", async () => {
       const withRfc = await employeeWithJob(w());
       const without = await employeeWithJob(w());
       await db.query(
@@ -492,17 +489,19 @@ describe.each([0, 1])("tenant %i: a change starts from the record in force (#127
       signIn(w().tenant, w().jobFieldWriter);
       const change = (userId: UserId, more: { taxId?: string } = {}) =>
         createPersonalInfoChange({ userId, startDate: nextStart(), firstName: "Ana", lastName: "López", phone: "5550003", country: "MX", eventReason: "DATA_CHANGE", ...more });
-      expect(await change(withRfc)).toEqual(notPermitted(messages.fields.taxId));
-      expect((await openRow("ec_personal_information", withRfc))[0]).toMatchObject({ tax_id: "RFC127", phone: null });
-      expect(await change(without, { taxId: "RFC999" })).toEqual(notPermitted(messages.fields.taxId));
-      expect((await change(without)).success).toBe(true);
+      expect((await change(withRfc)).success).toBe(true);
+      expect((await openRow("ec_personal_information", withRfc))[0]).toMatchObject({ tax_id: "RFC127", phone: "5550003" });
+      expect((await change(without, { taxId: "RFC999" })).success).toBe(true);
       expect((await openRow("ec_personal_information", without))[0]).toMatchObject({ phone: "5550003", tax_id: null });
-      // Through the function: leaving the RFC out, clearing it or writing it are refused alike.
+      // Through the function: clearing the RFC or writing another is refused; leaving it out or its value in force carry it.
       const call = (data: Record<string, unknown>) =>
         w().jobFieldWriter.client.rpc("insert_effective_record", { p_table: "ec_personal_information", p_user_id: withRfc, p_data: data, p_start: nextStart() });
       const base = { first_name: "Ana", last_name: "López", country: "MX", event_reason: "DATA_CHANGE" };
-      for (const data of [base, { ...base, tax_id: null }, { ...base, tax_id: "RFC000" }]) {
+      for (const data of [{ ...base, tax_id: null }, { ...base, tax_id: "RFC000" }]) {
         expect((await call(data)).error).toMatchObject({ code: "42501", details: "tax_id" });
+      }
+      for (const data of [base, { ...base, tax_id: "RFC127" }]) {
+        expect((await call(data)).error).toBeNull();
       }
       expect((await openRow("ec_personal_information", withRfc))[0]).toMatchObject({ tax_id: "RFC127", first_name: "Ana" });
     });
@@ -555,12 +554,14 @@ describe("two tenants (#127)", () => {
     const employeeOfB = await employeeWithJob(b);
     const before = await openJob(employeeOfB);
     signIn(a.tenant, a.tenant.admin);
-    // can() answers «all» without asking the target's tenant; RLS reads nothing of B and the function refuses
-    // (42501, no columns), so the person gets the generic error with the request id.
+    // can() answers «all» without asking the target's tenant; D73: ec_fields_in_force() answers nothing for a
+    // person of another tenant, so the action refuses before the RPC, as for a block the actor may not write.
     expect(await createJobChange({ userId: employeeOfB, startDate: nextStart(), jobTitle: "Ajeno", eventReason: "PROMOTION" })).toEqual({
       success: false,
-      error: "No se pudo completar la operación. Intenta de nuevo. Código: req-ec-fields",
+      error: "Sin permiso para gestionar empleados",
     });
+    // Nor does the dialog open on B's employee: RLS hides them («not found»), and nothing of their records is read.
+    expect(await loadActionOptions({ employeeId: employeeOfB })).toEqual({ success: false, error: "Empleado no encontrado" });
     const direct = await a.tenant.admin.client.rpc("insert_effective_record", {
       p_table: "ec_job_information",
       p_user_id: employeeOfB,

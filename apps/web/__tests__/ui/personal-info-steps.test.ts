@@ -23,6 +23,7 @@ vi.mock("@/lib/navigation/full-reload", () => ({ fullReload: (notice?: string) =
 import { PersonalInfoSteps } from "@/components/personal-info-steps";
 import { messages } from "@/lib/i18n/es-MX";
 import { baseConfig, type ObjectConfig } from "@/lib/mdf/config";
+import type { FieldAccess } from "@/lib/ec/field-access";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const t = messages.personalInfoForm;
@@ -40,6 +41,13 @@ const PICKLISTS = {
   marital_status: [v("SINGLE", "Soltero(a)")],
 };
 
+// D73: these tests' actor sees and edits every field of the person.
+const PERSONAL_COLUMNS = [
+  "first_name", "middle_name", "last_name", "date_of_birth", "gender", "marital_status", "nationality", "national_id", "tax_id", "phone",
+  "personal_email", "address_line1", "address_line2", "city", "state", "postal_code", "country", "emergency_contact_name", "emergency_contact_phone",
+];
+const EVERY: FieldAccess = { visible: PERSONAL_COLUMNS, editable: PERSONAL_COLUMNS };
+
 let container: HTMLElement;
 let root: Root;
 
@@ -47,9 +55,10 @@ async function renderSteps(
   current: { firstName: string; lastName: string; taxId?: string; city?: string } | null = { firstName: "Ana", lastName: "López" },
   picklists: Record<string, ReturnType<typeof v>[]> = PICKLISTS,
   config: ObjectConfig = baseConfig("ec_personal_information"),
+  access: FieldAccess | null = EVERY,
 ) {
   await act(async () =>
-    root.render(createElement(PersonalInfoSteps, { employeeId: "e1", today: "2026-11-27", current, blocked: false, picklists, currentCodes: {}, config })),
+    root.render(createElement(PersonalInfoSteps, { employeeId: "e1", today: "2026-11-27", current, blocked: false, picklists, currentCodes: {}, config, access })),
   );
 }
 const visibleStep = () => container.querySelector<HTMLElement>("[data-step]:not([hidden])")!;
@@ -253,5 +262,51 @@ describe("the tenant's published configuration (D66, PR 5e)", () => {
     await submit();
     expect(visibleStep().dataset.step).toBe("nombre");
     expect(input("taxId").getAttribute("aria-invalid")).toBe("true");
+  });
+});
+
+describe("fields the actor may see but not edit, or not see at all (D73, PR 127)", () => {
+  it("a field seen but not editable is read only and not sent; a step with no field seen is skipped", async () => {
+    mockSave.mockResolvedValue({ success: true, data: { id: "p2", pending: false } });
+    const contact = ["phone", "personal_email", "emergency_contact_name", "emergency_contact_phone"];
+    const seen = PERSONAL_COLUMNS.filter((c) => !contact.includes(c));
+    await renderSteps({ firstName: "Ana", lastName: "López", city: "Puebla" }, PICKLISTS, baseConfig("ec_personal_information"), {
+      visible: seen,
+      editable: seen.filter((c) => c !== "first_name" && c !== "country"),
+    });
+    // Two steps: the contact step has no field the person sees.
+    expect(visibleStep().querySelector("h3")!.textContent).toBe(t.stepTitle(1, 2, t.steps.name));
+    expect(container.querySelector("[data-step='contacto']")).toBeNull();
+    expect(container.querySelector("input[name='firstName']")).toBeNull();
+    const firstName = [...container.querySelectorAll<HTMLInputElement>("input[readonly]")].find((i) => i.value === "Ana")!;
+    expect(firstName.name).toBe("");
+    expect(document.getElementById(firstName.getAttribute("aria-describedby")!)!.textContent).toBe(messages.ecFields.readOnlyHint);
+    await submit();
+    expect(visibleStep().dataset.step).toBe("domicilio");
+    expect(visibleStep().querySelector("h3")!.textContent).toBe(t.stepTitle(2, 2, t.steps.address));
+    expect(container.querySelector("select[name='country']")).toBeNull();
+    select("eventReason").value = "DATA_CHANGE";
+    await submit();
+    expect(mockSave).toHaveBeenCalledTimes(1);
+    const sent = mockSave.mock.calls[0][0];
+    expect(sent.firstName).toBeUndefined();
+    expect(sent.country).toBeUndefined();
+    expect(sent.phone).toBeUndefined();
+    expect(sent).toMatchObject({ lastName: "López", eventReason: "DATA_CHANGE" });
+  });
+
+  it("the server's error on a field the person may not edit (a required value empty in force) shows on that read-only field", async () => {
+    const editable = PERSONAL_COLUMNS.filter((c) => c !== "first_name");
+    mockSave.mockResolvedValue({ success: false, error: t.fixFields, fieldErrors: { firstName: messages.mdfConfig.fieldRequired("Nombre") } });
+    await renderSteps({ firstName: "", lastName: "López" }, PICKLISTS, baseConfig("ec_personal_information"), { visible: PERSONAL_COLUMNS, editable });
+    await submit();
+    await submit();
+    select("eventReason").value = "DATA_CHANGE";
+    await submit();
+    expect(visibleStep().dataset.step).toBe("nombre");
+    const readOnly = visibleStep().querySelector<HTMLInputElement>("input[readonly]")!;
+    expect(readOnly.getAttribute("aria-invalid")).toBe("true");
+    const described = readOnly.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)!.textContent);
+    expect(described).toEqual([messages.ecFields.readOnlyHint, messages.mdfConfig.fieldRequired("Nombre")]);
   });
 });

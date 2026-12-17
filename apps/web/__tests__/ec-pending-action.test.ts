@@ -21,10 +21,17 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => ({ auth: { getUser: mockGetUser }, from: mockFrom, rpc: mockRpc })),
 }));
 vi.mock("@/lib/supabase/claims", () => ({ getClaims: async () => ({ userId: "auth-1", tenantId: "t1", aal: "aal2" }) }));
-vi.mock("@/lib/authz/can", () => ({
-  can: async () => ({ allowed: true }),
-  canFields: async (_actor: string, _key: string, _action: string, _target: string, keys: string[]) => new Set(keys),
-}));
+vi.mock("@/lib/authz/can", () => ({ can: async () => ({ allowed: true }) }));
+// D73: nothing in force, every field seen and editable (the database's own reading is tested in ec-field-carry.test.ts).
+vi.mock("@/lib/ec/fields-in-force", async () => {
+  const { ecFields } = await import("@/lib/ec/effective-record");
+  return {
+    readFieldsInForce: async (table: "ec_job_information" | "ec_compensation" | "ec_personal_information") => {
+      const columns = new Set(ecFields(table).map((f) => f.column));
+      return { ok: true, fields: { startDate: null, values: {}, visible: columns, editable: columns } };
+    },
+  };
+});
 vi.mock("@/lib/audit/log", () => ({ writeAuditLog: (...args: unknown[]) => mockAudit(...args) }));
 vi.mock("@/lib/ec/pending-change", () => ({ submitPendingChange: (...args: unknown[]) => mockSubmit(...args) }));
 
@@ -34,13 +41,7 @@ import { messages } from "@/lib/i18n/es-MX";
 const single = (data: unknown, error: unknown = null) => ({
   select: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ maybeSingle: vi.fn().mockResolvedValue({ data, error }) }) }),
 });
-const inForce = () => {
-  const chain = { eq: vi.fn(), lte: vi.fn(), order: vi.fn(), limit: vi.fn(), maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }) };
-  for (const step of ["eq", "lte", "order", "limit"] as const) chain[step].mockReturnValue(chain);
-  return { select: vi.fn().mockReturnValue(chain) };
-};
 const noPublishedConfig = () => ({ select: vi.fn().mockReturnValue({ eq: vi.fn().mockResolvedValue({ data: [], error: null }) }) });
-const EC_TABLES = new Set(["ec_job_information", "ec_compensation", "ec_personal_information"]);
 
 let reason: { event: string; workflow_code: string | null };
 
@@ -53,9 +54,7 @@ beforeEach(() => {
       ? single(reason)
       : table === "mdf_config_versions"
         ? noPublishedConfig()
-        : EC_TABLES.has(table)
-          ? inForce()
-          : single({ id: "actor-1", tenant_id: "t1" }),
+        : single({ id: "actor-1", tenant_id: "t1" }),
   );
   mockRpc.mockResolvedValue({ data: "rec-1", error: null });
   mockSubmit.mockResolvedValue({ kind: "sent", requestId: "req-1" });

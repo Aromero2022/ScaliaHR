@@ -12,7 +12,9 @@ const mockGetUser = vi.fn();
 const mockFrom = vi.fn();
 const mockRpc = vi.fn();
 const mockCan = vi.fn();
-const mockCanFields = vi.fn();
+const mockReadFieldsInForce = vi.fn();
+const mockAudit = vi.fn();
+const mockLog = vi.fn();
 const mockGetClaims = vi.fn();
 
 vi.mock("@/lib/rate-limit", () => ({ limitWrite: vi.fn(async () => null), limitRead: vi.fn(async () => null) }));
@@ -20,15 +22,15 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => ({ auth: { getUser: mockGetUser }, from: mockFrom, rpc: mockRpc })),
 }));
 vi.mock("@/lib/supabase/claims", () => ({ getClaims: () => mockGetClaims() }));
-vi.mock("@/lib/authz/can", () => ({
-  can: (...args: unknown[]) => mockCan(...args),
-  canFields: (...args: unknown[]) => mockCanFields(...args),
-}));
-vi.mock("@/lib/audit/log", () => ({ writeAuditLog: vi.fn() }));
+vi.mock("@/lib/authz/can", () => ({ can: (...args: unknown[]) => mockCan(...args) }));
+vi.mock("@/lib/ec/fields-in-force", () => ({ readFieldsInForce: (...args: unknown[]) => mockReadFieldsInForce(...args) }));
+vi.mock("@/lib/audit/log", () => ({ writeAuditLog: (...args: unknown[]) => mockAudit(...args) }));
+vi.mock("@/lib/log/logger", () => ({ log: (...args: unknown[]) => mockLog(...args) }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 import { createCompensationChange, createJobChange, createPersonalInfoChange } from "@/app/(protected)/employees/[id]/actions";
 import { messages } from "@/lib/i18n/es-MX";
+import { ecFields, type EcTable } from "@/lib/ec/effective-record";
 
 const t = messages.personalInfoForm;
 const valid = {
@@ -48,34 +50,38 @@ const single = (data: unknown, error: unknown = null) => ({
 // D66 (PR 5c): the event of the chosen reason, read by the action under RLS.
 let reasonRead: ReturnType<typeof single>;
 
-/** #127: the record in force, read with .select().eq().lte().order().order().limit().maybeSingle(). */
-const inForce = (data: Record<string, unknown> | null) => {
-  const chain = { eq: vi.fn(), lte: vi.fn(), order: vi.fn(), limit: vi.fn(), maybeSingle: vi.fn().mockResolvedValue({ data, error: null }) };
-  for (const step of ["eq", "lte", "order", "limit"] as const) chain[step].mockReturnValue(chain);
-  return { select: vi.fn().mockReturnValue(chain) };
-};
-let recordInForce: Record<string, unknown> | null = null;
+/**
+ * D73: the record in force as ec_fields_in_force() gives it (lib/ec/fields-in-force.ts): the values of the
+ * fields the actor sees and which they may edit. Every field seen and editable unless a test says otherwise.
+ */
+let recordInForce: Record<string, unknown> = {};
+let readOnly: string[] = [];
+let hidden: string[] = [];
+function fieldsInForce(table: EcTable) {
+  const columns = ecFields(table).map((f) => f.column);
+  const visible = columns.filter((c) => !hidden.includes(c));
+  const values = Object.fromEntries(Object.entries(recordInForce).filter(([c]) => visible.includes(c)));
+  return { ok: true, fields: { startDate: null, values, visible: new Set(visible), editable: new Set(visible.filter((c) => !readOnly.includes(c))) } };
+}
 // D66 (PR 5e): the published configurations, read with .select().eq(): none, so the platform's rules apply.
 const noPublishedConfig = () => ({ select: vi.fn().mockReturnValue({ eq: vi.fn().mockResolvedValue({ data: [], error: null }) }) });
-const EC_TABLES = new Set(["ec_job_information", "ec_compensation", "ec_personal_information"]);
 
 beforeEach(() => {
   vi.clearAllMocks();
   mockGetUser.mockResolvedValue({ data: { user: { id: "auth-1" } } });
   reasonRead = single({ event: "DATA_CHANGE", workflow_code: null });
-  recordInForce = null;
+  recordInForce = {};
+  readOnly = [];
+  hidden = [];
   mockFrom.mockImplementation((table: string) =>
     table === "event_reasons"
       ? reasonRead
       : table === "mdf_config_versions"
         ? noPublishedConfig()
-        : EC_TABLES.has(table)
-          ? inForce(recordInForce)
-          : single({ id: "actor-1", tenant_id: "t1" }),
+        : single({ id: "actor-1", tenant_id: "t1" }),
   );
   mockCan.mockResolvedValue({ allowed: true });
-  // Every field allowed unless a test says otherwise.
-  mockCanFields.mockImplementation(async (_actor: string, _key: string, _action: string, _target: string, keys: string[]) => new Set(keys));
+  mockReadFieldsInForce.mockImplementation(async (table: EcTable) => fieldsInForce(table));
   mockGetClaims.mockResolvedValue({ userId: "auth-1", tenantId: "t1", aal: "aal2" });
   mockRpc.mockResolvedValue({ data: "rec-1", error: null });
 });
@@ -136,6 +142,27 @@ describe("every EC write asks AAL2 before the permission (D63, G4)", () => {
         expect(await write()).toEqual({ success: false, error: MFA });
       }
       expect(mockCan).not.toHaveBeenCalled();
+      expect(mockRpc).not.toHaveBeenCalled();
+    });
+  }
+});
+
+describe("every EC write asks can() for the person before the record in force and the RPC (D63, D73)", () => {
+  const writes = {
+    job: [() => createJobChange({ userId: USER_ID, startDate: "2026-11-27", jobTitle: "Analista", eventReason: "Promoción" }), "Sin permiso para gestionar empleados"],
+    pay: [
+      () => createCompensationChange({ userId: USER_ID, startDate: "2026-11-27", baseSalary: 1000, currency: "MXN", eventReason: "Ajuste" }),
+      "Sin permiso para gestionar sueldos",
+    ],
+    personal: [() => createPersonalInfoChange(valid), "Sin permiso para gestionar empleados"],
+  } as const;
+
+  for (const [name, [write, refusal]] of Object.entries(writes)) {
+    it(`${name}: refused when can() says no, before the record in force and the RPC`, async () => {
+      mockCan.mockResolvedValue({ allowed: false });
+      expect(await write()).toEqual({ success: false, error: refusal });
+      expect(mockCan).toHaveBeenCalledWith(expect.anything(), name === "pay" ? "ec.manage_compensation" : "ec.manage_employees", "edit", USER_ID);
+      expect(mockReadFieldsInForce).not.toHaveBeenCalled();
       expect(mockRpc).not.toHaveBeenCalled();
     });
   }
@@ -207,78 +234,75 @@ describe("each form takes the reasons of its events only (D66, PR 5c, decision 1
   });
 });
 
-describe("a change starts from the record in force on its date (#127)", () => {
+describe("a change sends the fields the actor may edit; the database carries the rest (PR 127, D73)", () => {
   const JOB_IN_FORCE = {
-    id: "old-1",
-    tenant_id: "t1",
-    user_id: USER_ID,
-    start_date: "2026-01-01",
-    end_date: null,
-    sequence: 1,
-    created_at: "2026-01-01T00:00:00Z",
-    updated_at: "2026-01-01T00:00:00Z",
     job_title: "Analista",
     position_id: "aa000000-0000-0000-0000-000000000001",
     department_id: "aa000000-0000-0000-0000-000000000002",
     location_id: "aa000000-0000-0000-0000-000000000003",
     job_classification_id: null,
     manager_id: "aa000000-0000-0000-0000-000000000004",
-    event_reason: "HIRE",
   };
   const sent = () => (mockRpc.mock.calls[0][1] as { p_data: Record<string, unknown> }).p_data;
+  const auditDiff = () => (mockAudit.mock.calls[0][0] as { diff: Record<string, unknown> }).diff;
 
-  it("a change of title only keeps the manager and every other field, never the old reason or dates", async () => {
+  it("reads the record in force on the change's date, over the employee", async () => {
+    await createJobChange({ userId: USER_ID, startDate: "2026-11-27", jobTitle: "Analista", eventReason: "PROMOTION" });
+    expect(mockReadFieldsInForce).toHaveBeenCalledWith("ec_job_information", USER_ID, "2026-11-27", "ec.job_change");
+  });
+
+  it("a change of title only sends the title and its reason: the database carries every other field", async () => {
     recordInForce = JOB_IN_FORCE;
     const result = await createJobChange({ userId: USER_ID, startDate: "2026-11-27", jobTitle: "Analista Sr", eventReason: "PROMOTION" });
     expect(result).toEqual({ success: true, data: { id: "rec-1", pending: false } });
-    expect(sent()).toEqual({
-      job_title: "Analista Sr",
-      position_id: JOB_IN_FORCE.position_id,
-      department_id: JOB_IN_FORCE.department_id,
-      location_id: JOB_IN_FORCE.location_id,
-      job_classification_id: null,
-      manager_id: JOB_IN_FORCE.manager_id,
-      event_reason: "PROMOTION",
-    });
+    expect(sent()).toEqual({ job_title: "Analista Sr", event_reason: "PROMOTION" });
   });
 
   it("a field the form sends goes on top, and null clears it", async () => {
     recordInForce = JOB_IN_FORCE;
     const manager = "aa000000-0000-0000-0000-000000000009";
     await createJobChange({ userId: USER_ID, startDate: "2026-11-27", jobTitle: "Analista", managerId: manager, locationId: null, eventReason: "TRANSFER" });
-    expect(sent()).toMatchObject({ manager_id: manager, location_id: null, department_id: JOB_IN_FORCE.department_id });
+    expect(sent()).toEqual({ job_title: "Analista", manager_id: manager, location_id: null, event_reason: "TRANSFER" });
   });
 
-  it("asks can() for each field with its table in front, over the employee", async () => {
+  it("a value for a field the actor sees but may not edit is ignored: not sent nor audited, its name (never its value) logged, and the change goes on", async () => {
     recordInForce = JOB_IN_FORCE;
-    await createJobChange({ userId: USER_ID, startDate: "2026-11-27", jobTitle: "Analista", eventReason: "PROMOTION" });
-    expect(mockCanFields).toHaveBeenCalledWith(
-      "actor-1",
-      "ec.manage_employees",
-      "edit",
-      USER_ID,
-      expect.arrayContaining(["ec_job_information.manager_id", "ec_job_information.job_title"]),
-    );
-    expect(mockCanFields.mock.calls[0][4]).not.toContain("ec_job_information.event_reason");
+    readOnly = ["manager_id"];
+    const forged = "aa000000-0000-0000-0000-000000000099";
+    const result = await createJobChange({ userId: USER_ID, startDate: "2026-11-27", jobTitle: "Analista", managerId: forged, eventReason: "PROMOTION" });
+    expect(result).toEqual({ success: true, data: { id: "rec-1", pending: false } });
+    expect(sent()).toEqual({ job_title: "Analista", event_reason: "PROMOTION" });
+    expect(auditDiff()).not.toHaveProperty("managerId");
+    expect(auditDiff()).toMatchObject({ jobTitle: "Analista", eventReason: "PROMOTION" });
+    expect(mockLog).toHaveBeenCalledWith("warn", "ec.job_change.fields_ignored", { userId: USER_ID, fields: ["manager_id"] }, expect.anything());
+    expect(JSON.stringify(mockLog.mock.calls)).not.toContain(forged);
   });
 
-  it("a field the caller may not write is neither carried nor sent: the change is refused before the RPC", async () => {
+  it("a value for a field the actor may not see is ignored the same way", async () => {
     recordInForce = JOB_IN_FORCE;
-    mockCanFields.mockImplementation(async (_a: string, _k: string, _ac: string, _t: string, keys: string[]) =>
-      new Set(keys.filter((key) => key !== "ec_job_information.manager_id")),
-    );
-    const result = await createJobChange({ userId: USER_ID, startDate: "2026-11-27", jobTitle: "Analista", eventReason: "PROMOTION" });
-    expect(result).toEqual({ success: false, error: messages.ecFields.notPermitted([messages.fields.manager]) });
+    hidden = ["position_id"];
+    const forged = "aa000000-0000-0000-0000-000000000098";
+    expect((await createJobChange({ userId: USER_ID, startDate: "2026-11-27", jobTitle: "Analista", positionId: forged, eventReason: "PROMOTION" })).success).toBe(true);
+    expect(sent()).not.toHaveProperty("position_id");
+    expect(JSON.stringify([mockLog.mock.calls, mockAudit.mock.calls])).not.toContain(forged);
+  });
+
+  it("a job title the actor may edit is required; one they may not edit is not, and the one in force stays", async () => {
+    recordInForce = JOB_IN_FORCE;
+    expect(await createJobChange({ userId: USER_ID, startDate: "2026-11-27", eventReason: "PROMOTION" })).toEqual({ success: false, error: "Título de puesto requerido" });
     expect(mockRpc).not.toHaveBeenCalled();
+    readOnly = ["job_title"];
+    expect((await createJobChange({ userId: USER_ID, startDate: "2026-11-27", eventReason: "PROMOTION" })).success).toBe(true);
+    expect(sent()).toEqual({ event_reason: "PROMOTION" });
   });
 
-  it("an empty field the caller may not write is left out, and the change goes on", async () => {
-    recordInForce = { ...JOB_IN_FORCE, manager_id: null };
-    mockCanFields.mockImplementation(async (_a: string, _k: string, _ac: string, _t: string, keys: string[]) =>
-      new Set(keys.filter((key) => key !== "ec_job_information.manager_id")),
-    );
-    expect((await createJobChange({ userId: USER_ID, startDate: "2026-11-27", jobTitle: "Analista", eventReason: "PROMOTION" })).success).toBe(true);
-    expect(sent()).not.toHaveProperty("manager_id");
+  it("a block the actor may not write (no answer from the database) is refused before the RPC", async () => {
+    mockReadFieldsInForce.mockResolvedValueOnce({ ok: true, fields: null });
+    expect(await createCompensationChange({ userId: USER_ID, startDate: "2026-11-27", baseSalary: 1000, currency: "MXN", eventReason: "Ajuste" })).toEqual({
+      success: false,
+      error: "Sin permiso para gestionar sueldos",
+    });
+    expect(mockRpc).not.toHaveBeenCalled();
   });
 
   it("the database's refusal of fields (42501 with the columns) reads as the fields'", async () => {
@@ -288,30 +312,42 @@ describe("a change starts from the record in force on its date (#127)", () => {
     expect(result).toEqual({ success: false, error: messages.ecFields.notPermitted([messages.fields.manager, messages.fields.location]) });
   });
 
-  it("pay keeps its pay group, bonus and frequency when only the salary changes", async () => {
-    recordInForce = { id: "c-1", currency: "MXN", base_salary: 1000, frequency: "biweekly", bonus_target: 10, pay_group: "PG1", event_reason: "HIRE" };
+  it("pay sends the salary and currency; pay group, bonus and frequency stay as the database carries them", async () => {
+    recordInForce = { currency: "MXN", base_salary: 1000, frequency: "biweekly", bonus_target: 10, pay_group: "PG1" };
     reasonRead = single({ event: "PAY_CHANGE", workflow_code: null });
     await createCompensationChange({ userId: USER_ID, startDate: "2026-11-27", baseSalary: 2000, currency: "MXN", eventReason: "PAY_CHANGE" });
-    expect(sent()).toEqual({ base_salary: 2000, currency: "MXN", frequency: "biweekly", bonus_target: 10, pay_group: "PG1", event_reason: "PAY_CHANGE" });
+    expect(sent()).toEqual({ base_salary: 2000, currency: "MXN", event_reason: "PAY_CHANGE" });
   });
 
-  it("personal data keeps the fields the form does not show, and an empty text clears the field", async () => {
-    recordInForce = { id: "p-1", first_name: "Ana", last_name: "López", national_id: "CURP1", tax_id: "RFC1", phone: "555", country: "MX" };
+  it("salary and currency the actor may not edit are neither required nor sent", async () => {
+    recordInForce = { currency: "MXN", base_salary: 1000 };
+    readOnly = ["base_salary", "currency"];
+    reasonRead = single({ event: "PAY_CHANGE", workflow_code: null });
+    expect((await createCompensationChange({ userId: USER_ID, startDate: "2026-11-27", bonusTargetPct: 15, eventReason: "PAY_CHANGE" })).success).toBe(true);
+    expect(sent()).toEqual({ bonus_target: 15, event_reason: "PAY_CHANGE" });
+  });
+
+  it("personal data sends what the form changed, and an empty text clears the field", async () => {
+    recordInForce = { first_name: "Ana", last_name: "López", national_id: "CURP1", tax_id: "RFC1", phone: "555", country: "MX" };
     await createPersonalInfoChange({ ...valid, phone: "" });
-    expect(sent()).toMatchObject({ national_id: "CURP1", tax_id: "RFC1", phone: null, personal_email: "ana@example.com" });
+    expect(sent()).toEqual({ first_name: "Ana", last_name: "López", personal_email: "ana@example.com", phone: null, country: "MX", event_reason: "Cambio de domicilio" });
   });
 
-  it("a record in force that cannot be read is a failure with the request id, and nothing is written", async () => {
-    mockFrom.mockImplementation((table: string) => {
-      if (table === "event_reasons") return reasonRead;
-      if (!EC_TABLES.has(table)) return single({ id: "actor-1", tenant_id: "t1" });
-      const chain = inForce(null);
-      const builder = chain.select();
-      builder.maybeSingle.mockResolvedValue({ data: null, error: { message: "boom", code: "XX000" } });
-      return chain;
-    });
+  it("a name the actor may edit is required by field; a name or country they may not edit is not", async () => {
+    recordInForce = { first_name: "Ana", last_name: "López", country: "MX" };
+    const { firstName: _f, country: _c, ...rest } = valid;
+    expect(await createPersonalInfoChange(rest)).toEqual({ success: false, error: t.fixFields, fieldErrors: { firstName: t.required, country: t.required } });
+    expect(mockRpc).not.toHaveBeenCalled();
+    readOnly = ["first_name", "country"];
+    expect((await createPersonalInfoChange(rest)).success).toBe(true);
+    expect(sent()).not.toHaveProperty("first_name");
+    expect(sent()).not.toHaveProperty("country");
+  });
+
+  it("a record in force that cannot be read is the read's own text (already logged with the request id), and nothing is written", async () => {
+    mockReadFieldsInForce.mockResolvedValueOnce({ ok: false, failed: "No se pudo leer (ref 1234)" });
     const result = await createJobChange({ userId: USER_ID, startDate: "2026-11-27", jobTitle: "Analista", eventReason: "PROMOTION" });
-    expect(result.success).toBe(false);
+    expect(result).toEqual({ success: false, error: "No se pudo leer (ref 1234)" });
     expect(mockRpc).not.toHaveBeenCalled();
   });
 });

@@ -16,11 +16,12 @@ require_db_sync_mode_allowed reset "$TARGET"
 require_not_production_db "$DB_URL"
 
 RESET_PUBLIC_SQL=$(cat <<'EOSQL'
--- pgboss (D17), ops (D22) and rbp_refresh (D63) are created entirely by
--- migrations, so a reset recreates them too.
+-- pgboss (D17), ops (D22), rbp_refresh (D63) and ec_field_guard (D73) are
+-- created entirely by migrations, so a reset recreates them too.
 DROP SCHEMA IF EXISTS pgboss CASCADE;
 DROP SCHEMA IF EXISTS ops CASCADE;
 DROP SCHEMA IF EXISTS rbp_refresh CASCADE;
+DROP SCHEMA IF EXISTS ec_field_guard CASCADE;
 DROP SCHEMA public CASCADE;
 -- The schema as Supabase's Postgres image creates it (PostgreSQL 15 and later):
 -- owned by pg_database_owner, USAGE for PUBLIC, its standard comment. The

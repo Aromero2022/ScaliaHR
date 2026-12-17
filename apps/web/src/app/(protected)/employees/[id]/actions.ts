@@ -19,7 +19,21 @@ import { ecFieldOfColumn, picklistOf, type BoundColumn, type EcPicklistField } f
 import { EC_EVENTS, eventFitsForm, type EventReasonForm } from "@/lib/event-reasons/forms";
 import { getOfferedEventReasons } from "@/lib/event-reasons/read";
 import type { PersonalInfoValues } from "@/components/personal-info-steps";
-import { buildEffectiveRecord, fieldsNotPermittedMessage, refusedColumns, startsBeforeARecord, type EcChanges, type EcColumn, type EcTable } from "@/lib/ec/effective-record";
+import {
+  buildEffectiveRecord,
+  fieldsNotPermittedMessage,
+  refusedColumns,
+  sentInput,
+  startsBeforeARecord,
+  type EcChanges,
+  type EcColumn,
+  type EcTable,
+  type EffectiveRecord,
+} from "@/lib/ec/effective-record";
+import { LAST_RECORD, readFieldsInForce, type EcValues, type FieldsInForce } from "@/lib/ec/fields-in-force";
+import type { EcFormAccess, FieldAccess } from "@/lib/ec/field-access";
+import { log } from "@/lib/log/logger";
+import { requestContext } from "@/lib/log/request-context";
 import { ecFieldView, ecFormKey, type EcElementCode, type EcFormConfigs } from "@/lib/ec/form-config";
 import { configLabel, configurableFields } from "@/lib/mdf/config";
 import { loadPublishedConfigs } from "@/lib/mdf/config-read";
@@ -72,17 +86,27 @@ function refusedReason(error: { message?: string; hint?: string | null }): strin
  * checks on the INSERT), with zod against the version published now. Each
  * issue is the field's dialog key with its text. `failed` when the
  * configuration could not be read: nothing is written without it.
+ * D73: only the fields the actor sees are checked here (and the reason); a hidden one is the database's
+ * check, with the value it carries.
  */
 type RequiredCheck = { failed: string } | { issues: { key: string; message: string }[] };
 
-async function requiredIssues(element: EcElementCode, event: string, data: Record<string, unknown>): Promise<RequiredCheck> {
+async function requiredIssues<T extends EcElementCode>(element: T, event: string, record: EffectiveRecord<T>): Promise<RequiredCheck> {
   const { byObject, error } = await loadPublishedConfigs();
   // The read's own error is already logged with this request id (mdf.config.read_published).
   if (error) return { failed: await safeError(`${event}.config_unavailable`, "published configuration unread", messages.mdfConfig.configUnavailable) };
-  const values = Object.fromEntries(configurableFields(element).map((f) => [f.code, data[f.column]]));
+  const fields = configurableFields(element);
+  const values = Object.fromEntries(fields.map((f) => [f.code, record.seen[f.column]]));
+  const checked = new Set<string>(
+    fields.filter((f) => f.column === "event_reason" || (record.visible as ReadonlySet<string>).has(f.column)).map((f) => f.code),
+  );
   const parsed = requiredFieldsSchema(byObject[element]).safeParse(values);
   if (parsed.success) return { issues: [] };
-  return { issues: parsed.error.issues.map((issue) => ({ key: ecFormKey(element, String(issue.path[0])) ?? "", message: issue.message })) };
+  return {
+    issues: parsed.error.issues
+      .filter((issue) => checked.has(String(issue.path[0])))
+      .map((issue) => ({ key: ecFormKey(element, String(issue.path[0])) ?? "", message: issue.message })),
+  };
 }
 
 /**
@@ -236,26 +260,31 @@ export type ActionOptions = {
   /** The current records' picklist codes with their labels, so a form shows them as they are (decision 5). */
   current: EcCurrentCodes;
   /**
-   * PR 127: the open records' other fields, so each form starts from them. The server does not trust
-   * them: it builds the new record from the record in force on its start date all the same.
+   * PR 127: the records each form starts from. D73: each block's last record, the one a new record
+   * follows (LAST_RECORD), with only the fields the actor sees over the person (a hidden one is absent,
+   * its value never sent). The server does not trust them: it builds the new record from the record in
+   * force on its start date all the same.
    */
   currentJob: CurrentJob | null;
   currentPay: CurrentPay | null;
   currentPersonal: PersonalInfoValues | null;
+  /** D73: each form's fields the actor sees and edits; null when they may not write that block. */
+  access: EcFormAccess;
   /** D66 (PR 5e): the published configuration of each dialog's element: labels, visible and required. */
   configs: EcFormConfigs;
 };
 
+/** D73: a field absent is one the actor does not see; null is a field they see, empty. */
 export type CurrentJob = {
-  jobTitle: string;
-  positionId: string | null;
-  departmentId: string | null;
-  jobClassificationId: string | null;
-  managerId: string | null;
-  locationId: string | null;
+  jobTitle?: string | null;
+  positionId?: string | null;
+  departmentId?: string | null;
+  jobClassificationId?: string | null;
+  managerId?: string | null;
+  locationId?: string | null;
 };
 
-export type CurrentPay = { baseSalary: number; frequency: string; bonusTargetPct: number | null };
+export type CurrentPay = { baseSalary?: number | null; frequency?: string | null; bonusTargetPct?: number | null };
 
 export type EcCurrentCodes = Partial<Record<"gender" | "maritalStatus" | "nationality" | "country" | "currency" | "payGroup", CurrentCode>>;
 
@@ -284,7 +313,7 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
   const employeeId = parsed.data.employeeId;
   // D66 (PR 5b): only the departments and locations current today are offered; PR 5d: the job classifications too.
   const today = mdfToday();
-  const [posRes, deptRes, jcRes, mgrRes, locRes, empRes, personalRes, compRes, jobRes, picklists, reasons, configs] = await Promise.all([
+  const [posRes, deptRes, jcRes, mgrRes, locRes, empRes, personalRead, payRead, jobRead, picklists, reasons, configs] = await Promise.all([
     supabase.from("positions").select("id, title, position_code").order("title"),
     supabase.from("departments").select("id, name").eq("status", "active").lte("effective_start", today).or(validityEndsOnOrAfter(today)).order("name"),
     supabase.from("job_classifications").select("id, title").eq("status", "active").lte("effective_start", today).or(validityEndsOnOrAfter(today)).order("title"),
@@ -292,30 +321,22 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
     supabase.from("locations").select("id, name").eq("status", "active").lte("effective_start", today).or(validityEndsOnOrAfter(today)).order("name"),
     // maybeSingle: an employee the caller cannot see is "not found", not a failure.
     supabase.from("users").select("first_name, last_name").eq("id", employeeId).maybeSingle(),
-    // D65 (PR 4b): the current records' picklist codes (RLS may hide them: then the forms start empty, as before).
-    supabase
-      .from("ec_personal_information")
-      .select(
-        "first_name, middle_name, last_name, date_of_birth, national_id, tax_id, phone, personal_email, address_line1, address_line2, city, state, postal_code, emergency_contact_name, emergency_contact_phone, gender, marital_status, nationality, country",
-      )
-      .eq("user_id", employeeId)
-      .is("end_date", null)
-      .maybeSingle(),
-    supabase.from("ec_compensation").select("currency, pay_group, base_salary, frequency, bonus_target").eq("user_id", employeeId).is("end_date", null).maybeSingle(),
-    // PR 127: the open job record, so «Cambio de puesto» starts from its manager and the rest.
-    supabase
-      .from("ec_job_information")
-      .select("job_title, position_id, department_id, job_classification_id, manager_id, location_id")
-      .eq("user_id", employeeId)
-      .is("end_date", null)
-      .maybeSingle(),
+    // D73: each block's last record with only the fields the actor sees (PR 127: so each form starts from
+    // it; D65: with their picklist codes), and which they may edit; null for a block they may not write.
+    readFieldsInForce("ec_personal_information", employeeId, LAST_RECORD, "ec.action_options"),
+    readFieldsInForce("ec_compensation", employeeId, LAST_RECORD, "ec.action_options"),
+    readFieldsInForce("ec_job_information", employeeId, LAST_RECORD, "ec.action_options"),
     getFormPicklists(EC_PICKLIST_CODES),
     getOfferedEventReasons(),
     loadPublishedConfigs(),
   ]);
 
-  const error = firstError(posRes.error, deptRes.error, jcRes.error, mgrRes.error, locRes.error, empRes.error, personalRes.error, compRes.error, jobRes.error);
+  const error = firstError(posRes.error, deptRes.error, jcRes.error, mgrRes.error, locRes.error, empRes.error);
   if (error) return { success: false, error: await safeError("ec.action_options", error, messages.common.sectionLoadError) };
+  // Already logged, with the request id (D45).
+  if (!personalRead.ok) return { success: false, error: personalRead.failed };
+  if (!payRead.ok) return { success: false, error: payRead.failed };
+  if (!jobRead.ok) return { success: false, error: jobRead.failed };
   // getFormPicklists already logged it and carries the request id (D45).
   if (picklists.error) return { success: false, error: picklists.error };
   if (reasons.error) return { success: false, error: reasons.error };
@@ -328,8 +349,9 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
     value ? { code: value, label: label(picklist, value) } : undefined;
   const pi = (column: BoundColumn<"ec_personal_information">) => picklistOf("ec_personal_information", column);
   const co = (column: BoundColumn<"ec_compensation">) => picklistOf("ec_compensation", column);
-  const personal = personalRes.data;
-  const comp = compRes.data;
+  // D73: a hidden field is absent from the values, so nothing below reads it.
+  const personal = seenInForce(personalRead.fields);
+  const comp = seenInForce(payRead.fields);
   // D66 (PR 5e): a personal field the published configuration hides is not in the dialog, which sends
   // nothing for it (the record keeps its value), so its value does not go to the browser either.
   const personalShown = (field: string) => ecFieldView(configs.byObject.ec_personal_information, field).visible;
@@ -345,7 +367,7 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
     payGroup: code(co("pay_group"), comp?.pay_group),
   };
 
-  const job = jobRes.data;
+  const job = seenInForce(jobRead.fields);
   const departments = (deptRes.data ?? []).map((d) => ({ id: d.id, label: d.name }));
   const locations = (locRes.data ?? []).map((l) => ({ id: l.id, label: l.name }));
   const managers = (mgrRes.data ?? []).map((m) => ({ id: m.id, label: `${m.first_name} ${m.last_name}` }));
@@ -353,13 +375,15 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
   // PR 127: a value in force that the lists leave out (a department or location no longer current, a manager no
   // longer active; PR 5d: a job classification no longer current) is still offered, so the prefilled form keeps it rather than clearing it.
   const missing = (options: SelectOption[], id: string | null | undefined): id is string => !!id && !options.some((o) => o.id === id);
+  const deptId = job?.department_id;
+  const locId = job?.location_id;
+  const mgrId = job?.manager_id;
+  const jcId = job?.job_classification_id;
   const [deptNow, locNow, mgrNow, jcNow] = await Promise.all([
-    missing(departments, job?.department_id) ? supabase.from("departments").select("id, name").eq("id", job.department_id).maybeSingle() : null,
-    missing(locations, job?.location_id) ? supabase.from("locations").select("id, name").eq("id", job.location_id).maybeSingle() : null,
-    missing(managers, job?.manager_id) ? supabase.from("users").select("id, first_name, last_name").eq("id", job.manager_id).maybeSingle() : null,
-    missing(jobClassifications, job?.job_classification_id)
-      ? supabase.from("job_classifications").select("id, title").eq("id", job.job_classification_id).maybeSingle()
-      : null,
+    missing(departments, deptId) ? supabase.from("departments").select("id, name").eq("id", deptId).maybeSingle() : null,
+    missing(locations, locId) ? supabase.from("locations").select("id, name").eq("id", locId).maybeSingle() : null,
+    missing(managers, mgrId) ? supabase.from("users").select("id, first_name, last_name").eq("id", mgrId).maybeSingle() : null,
+    missing(jobClassifications, jcId) ? supabase.from("job_classifications").select("id, title").eq("id", jcId).maybeSingle() : null,
   ]);
   const nowError = firstError(deptNow?.error, locNow?.error, mgrNow?.error, jcNow?.error);
   if (nowError) return { success: false, error: await safeError("ec.action_options.current", nowError, messages.common.sectionLoadError) };
@@ -402,11 +426,11 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
             locationId: job.location_id,
           }
         : null,
-      currentPay: comp ? { baseSalary: Number(comp.base_salary), frequency: comp.frequency, bonusTargetPct: comp.bonus_target === null ? null : Number(comp.bonus_target) } : null,
+      currentPay: comp ? { baseSalary: comp.base_salary, frequency: comp.frequency, bonusTargetPct: comp.bonus_target } : null,
       currentPersonal: personal
         ? {
-            firstName: personal.first_name,
-            lastName: personal.last_name,
+            firstName: text(personal.first_name),
+            lastName: text(personal.last_name),
             middleName: shown("middle_name", personal.middle_name),
             dateOfBirth: shown("date_of_birth", personal.date_of_birth),
             nationalId: shown("national_id", personal.national_id),
@@ -423,6 +447,11 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
             emergencyContactPhone: shown("emergency_contact_phone", personal.emergency_contact_phone),
           }
         : null,
+      access: {
+        job: accessOf(jobRead.fields),
+        compensation: accessOf(payRead.fields),
+        personal: accessOf(personalRead.fields),
+      },
       configs: {
         job: configs.byObject.ec_job_information,
         compensation: configs.byObject.ec_compensation,
@@ -432,12 +461,28 @@ export async function loadActionOptions(input: z.input<typeof actionOptionsSchem
   };
 }
 
+/**
+ * D73: the values in force the actor sees; nothing when no record is in force or they see none of its
+ * fields (an editor without view, who edits blind), so the form starts empty, as RLS left it before.
+ */
+function seenInForce<T extends EcTable>(fields: FieldsInForce<T> | null): EcValues<T> | undefined {
+  return fields && fields.startDate !== null && fields.visible.size > 0 ? fields.values : undefined;
+}
+
+/** D73: what a form may show and send, as plain lists for the browser. */
+function accessOf(fields: { visible: ReadonlySet<string>; editable: ReadonlySet<string> } | null): FieldAccess | null {
+  return fields ? { visible: [...fields.visible].sort(), editable: [...fields.editable].sort() } : null;
+}
+
 // ─── Job Change ────────────────────────────────────────────────────
+
+const JOB_TITLE_REQUIRED = "Título de puesto requerido";
 
 const jobChangeSchema = z.object({
   userId: userIdSchema,
   startDate: dateSchema,
-  jobTitle: z.string().min(1, "Título de puesto requerido"),
+  // D73: required of whoever may edit it (below); anyone else's value is ignored and the one in force stays.
+  jobTitle: z.string().min(1, JOB_TITLE_REQUIRED).optional(),
   // PR 127: left out, a field keeps the value in force on startDate; null clears it.
   positionId: idSchema.nullable().optional(),
   departmentId: idSchema.nullable().optional(),
@@ -447,23 +492,47 @@ const jobChangeSchema = z.object({
   eventReason: picklistCode("Motivo requerido"),
 }).strict();
 
+/** D73: the person's message when they may not write the block at all (ec_fields_in_force() is NULL). */
+const BLOCK_NOT_PERMITTED: Record<EcTable, string> = {
+  ec_job_information: "Sin permiso para gestionar empleados",
+  ec_compensation: "Sin permiso para gestionar sueldos",
+  ec_personal_information: "Sin permiso para gestionar empleados",
+};
+
 /**
- * PR 127: the record the change writes: the one in force on its start date with the change on top,
- * only in fields the caller may write (lib/ec/effective-record.ts). Null when it is ready; the
- * person's message otherwise.
+ * PR 127 / D73: the record the change writes: the one in force on its start date, read with only the
+ * fields the actor sees, and which of them they may edit (lib/ec/fields-in-force.ts), with the change on top in the fields
+ * they may edit (lib/ec/effective-record.ts). A value for any other field is ignored, and its name (never
+ * its value) is logged. The person's message when it cannot be built.
  */
 async function effectiveRecord<T extends EcTable>(
-  ctx: Exclude<Awaited<ReturnType<typeof getActorContext>>, string>,
   table: T,
   userId: z.infer<typeof userIdSchema>,
   startDate: string,
   changes: EcChanges<T>,
   eventReason: string,
-): Promise<{ data: Record<string, unknown>; error?: never } | { data?: never; error: string }> {
-  const record = await buildEffectiveRecord(ctx.supabase, { actorId: ctx.actorId, table, userId, startDate, changes, eventReason });
-  if (record.ok) return { data: record.data };
-  return { error: "failed" in record ? record.failed : fieldsNotPermittedMessage(table, record.refused) };
+  event: string,
+): Promise<{ record: EffectiveRecord<T>; error?: never } | { record?: never; error: string }> {
+  const read = await readFieldsInForce(table, userId, startDate, event);
+  if (!read.ok) return { error: read.failed };
+  if (!read.fields) return { error: BLOCK_NOT_PERMITTED[table] };
+  const record = buildEffectiveRecord(table, read.fields, changes, eventReason);
+  // Ids and names only, never a value: who was written and what was left out.
+  if (record.ignored.size > 0) {
+    log("warn", `${event}.fields_ignored`, { userId, fields: [...record.ignored].sort() }, await requestContext());
+  }
+  return { record };
 }
+
+/** Each job input field's column. */
+const JOB_COLUMNS = {
+  jobTitle: "job_title",
+  positionId: "position_id",
+  departmentId: "department_id",
+  jobClassificationId: "job_classification_id",
+  managerId: "manager_id",
+  locationId: "location_id",
+} as const satisfies Record<string, EcColumn<"ec_job_information">>;
 
 // D59 (PR 7): no change revalidates the profile's path. Rendering the
 // profile again in the action's response went through Next's router, which now
@@ -490,21 +559,23 @@ export async function createJobChange(
   const { allowed } = await can(ctx.actorId, "ec.manage_employees", "edit", parsed.data.userId);
   if (!allowed) return { success: false, error: "Sin permiso para gestionar empleados" };
 
-  const { userId, startDate, eventReason, jobTitle, ...optionalFields } = parsed.data;
+  const { userId, startDate, eventReason, ...fields } = parsed.data;
   const reasonCheck = await reasonRefusal(ctx.supabase, "job", eventReason);
   if (reasonCheck.kind === "failed") return { success: false, error: reasonCheck.userMessage };
   if (reasonCheck.kind === "refused") return { success: false, error: reasonCheck.userMessage, field: "eventReason" };
 
-  const record = await effectiveRecord(ctx, "ec_job_information", userId, startDate, {
-    job_title: jobTitle,
-    position_id: optionalFields.positionId,
-    department_id: optionalFields.departmentId,
-    job_classification_id: optionalFields.jobClassificationId,
-    manager_id: optionalFields.managerId,
-    location_id: optionalFields.locationId,
-  }, eventReason);
-  if (record.error !== undefined) return { success: false, error: record.error };
-  const jobRequired = await requiredIssues("ec_job_information", "ec.job_change", record.data);
+  const built = await effectiveRecord("ec_job_information", userId, startDate, {
+    job_title: fields.jobTitle,
+    position_id: fields.positionId,
+    department_id: fields.departmentId,
+    job_classification_id: fields.jobClassificationId,
+    manager_id: fields.managerId,
+    location_id: fields.locationId,
+  }, eventReason, "ec.job_change");
+  if (built.error !== undefined) return { success: false, error: built.error };
+  const { record } = built;
+  if (record.editable.has("job_title") && fields.jobTitle === undefined) return { success: false, error: JOB_TITLE_REQUIRED };
+  const jobRequired = await requiredIssues("ec_job_information", "ec.job_change", record);
   if ("failed" in jobRequired) return { success: false, error: jobRequired.failed };
   // The text names the field; the dialog says it in its alert (the browser's «required» asks first).
   if (jobRequired.issues[0]) return { success: false, error: jobRequired.issues[0].message };
@@ -542,7 +613,8 @@ export async function createJobChange(
       action: "ec.job_change",
       entity: "ec_job_information",
       entityId: written.written.id,
-      diff: { userId, startDate, jobTitle, ...optionalFields, eventReason },
+      // D73: what was sent, never a value the server ignored; the database's entry names what changed and what was carried.
+      diff: { userId, startDate, ...sentInput(fields, JOB_COLUMNS, record.ignored), eventReason },
     });
   }
 
@@ -554,14 +626,24 @@ export async function createJobChange(
 const compensationSchema = z.object({
   userId: userIdSchema,
   startDate: dateSchema,
-  baseSalary: z.number().positive("Salario debe ser positivo"),
-  currency: picklistCode(),
+  // D73: required of whoever may edit them (below); anyone else's value is ignored and the one in force stays.
+  baseSalary: z.number().positive("Salario debe ser positivo").optional(),
+  currency: picklistCode().optional(),
   // PR 127: left out, a field keeps the value in force on startDate (no default of its own); null clears it.
   payFrequency: z.enum(["monthly", "biweekly", "weekly", "annual"]).optional(),
   bonusTargetPct: z.number().min(0).max(100).nullable().optional(),
   payGroup: picklistCode().nullable().optional(),
   eventReason: picklistCode("Motivo requerido"),
 }).strict();
+
+/** Each pay input field's column. */
+const PAY_COLUMNS = {
+  baseSalary: "base_salary",
+  currency: "currency",
+  payFrequency: "frequency",
+  bonusTargetPct: "bonus_target",
+  payGroup: "pay_group",
+} as const satisfies Record<string, EcColumn<"ec_compensation">>;
 
 export async function createCompensationChange(
   input: z.input<typeof compensationSchema>
@@ -583,20 +665,27 @@ export async function createCompensationChange(
   const { allowed } = await can(ctx.actorId, "ec.manage_compensation", "edit", parsed.data.userId);
   if (!allowed) return { success: false, error: "Sin permiso para gestionar sueldos" };
 
-  const { userId, startDate, baseSalary, currency, payFrequency, bonusTargetPct, payGroup, eventReason } = parsed.data;
+  const { userId, startDate, eventReason, ...fields } = parsed.data;
   const reasonCheck = await reasonRefusal(ctx.supabase, "compensation", eventReason);
   if (reasonCheck.kind === "failed") return { success: false, error: reasonCheck.userMessage };
   if (reasonCheck.kind === "refused") return { success: false, error: reasonCheck.userMessage, field: "eventReason" };
 
-  const record = await effectiveRecord(ctx, "ec_compensation", userId, startDate, {
-    base_salary: baseSalary,
-    currency,
-    frequency: payFrequency,
-    bonus_target: bonusTargetPct,
-    pay_group: payGroup,
-  }, eventReason);
-  if (record.error !== undefined) return { success: false, error: record.error };
-  const payRequired = await requiredIssues("ec_compensation", "ec.comp_change", record.data);
+  const built = await effectiveRecord("ec_compensation", userId, startDate, {
+    base_salary: fields.baseSalary,
+    currency: fields.currency,
+    frequency: fields.payFrequency,
+    bonus_target: fields.bonusTargetPct,
+    pay_group: fields.payGroup,
+  }, eventReason, "ec.comp_change");
+  if (built.error !== undefined) return { success: false, error: built.error };
+  const { record } = built;
+  if (record.editable.has("base_salary") && fields.baseSalary === undefined) {
+    return { success: false, error: messages.mdfConfig.fieldRequired(messages.fields.baseSalary) };
+  }
+  if (record.editable.has("currency") && fields.currency === undefined) {
+    return { success: false, error: messages.mdfConfig.fieldRequired(messages.fields.currency) };
+  }
+  const payRequired = await requiredIssues("ec_compensation", "ec.comp_change", record);
   if ("failed" in payRequired) return { success: false, error: payRequired.failed };
   if (payRequired.issues[0]) return { success: false, error: payRequired.issues[0].message };
 
@@ -631,7 +720,8 @@ export async function createCompensationChange(
       action: "ec.comp_change",
       entity: "ec_compensation",
       entityId: written.written.id,
-      diff: { userId, startDate, baseSalary, currency, payFrequency, bonusTargetPct, payGroup, eventReason },
+      // D73: what was sent, never a value the server ignored.
+      diff: { userId, startDate, ...sentInput(fields, PAY_COLUMNS, record.ignored), eventReason },
     });
   }
 
@@ -646,8 +736,9 @@ const personalForm = messages.personalInfoForm;
 const personalInfoSchema = z.object({
   userId: userIdSchema,
   startDate: dateSchema,
-  firstName: z.string().min(1, personalForm.required),
-  lastName: z.string().min(1, personalForm.required),
+  // D73: required of whoever may edit them (below); anyone else's value is ignored and the one in force stays.
+  firstName: z.string().min(1, personalForm.required).optional(),
+  lastName: z.string().min(1, personalForm.required).optional(),
   // PR 127: left out, a field keeps the value in force on startDate; null (or an empty text) clears it.
   middleName: z.string().nullable().optional(),
   dateOfBirth: dateSchema.nullable().optional(),
@@ -663,8 +754,8 @@ const personalInfoSchema = z.object({
   city: z.string().nullable().optional(),
   state: z.string().nullable().optional(),
   postalCode: z.string().nullable().optional(),
-  // NOT NULL in the table with a default: left out, a record would get «MX» whatever it held.
-  country: picklistCode(),
+  // NOT NULL in the table with a default. D73: left out, the record keeps the country in force.
+  country: picklistCode().optional(),
   emergencyContactName: z.string().nullable().optional(),
   emergencyContactPhone: z.string().nullable().optional(),
   eventReason: picklistCode("Motivo requerido"),
@@ -705,12 +796,11 @@ export async function createPersonalInfoChange(
   if (reasonCheck.kind === "failed") return { success: false, error: reasonCheck.userMessage };
   if (reasonCheck.kind === "refused") return { success: false, error: personalForm.fixFields, fieldErrors: { eventReason: reasonCheck.userMessage } };
 
-  const changes: Partial<Record<EcColumn<"ec_personal_information">, string | null | undefined>> = {
-    first_name: fields.firstName,
-    last_name: fields.lastName,
-  };
+  const changes: Partial<Record<EcColumn<"ec_personal_information">, string | null | undefined>> = {};
 
   const optionalMap = {
+    firstName: "first_name",
+    lastName: "last_name",
     middleName: "middle_name",
     dateOfBirth: "date_of_birth",
     gender: "gender",
@@ -736,9 +826,15 @@ export async function createPersonalInfoChange(
     changes[dbKey] = val === "" ? null : val;
   }
 
-  const record = await effectiveRecord(ctx, "ec_personal_information", userId, startDate, changes, eventReason);
-  if (record.error !== undefined) return { success: false, error: record.error };
-  const personalRequired = await requiredIssues("ec_personal_information", "ec.personal_change", record.data);
+  const built = await effectiveRecord("ec_personal_information", userId, startDate, changes, eventReason, "ec.personal_change");
+  if (built.error !== undefined) return { success: false, error: built.error };
+  const { record } = built;
+  const missingBase: PersonalInfoFieldErrors = {};
+  for (const key of ["firstName", "lastName", "country"] as const) {
+    if (record.editable.has(optionalMap[key]) && fields[key] === undefined) missingBase[key] = personalForm.required;
+  }
+  if (Object.keys(missingBase).length > 0) return { success: false, error: personalForm.fixFields, fieldErrors: missingBase };
+  const personalRequired = await requiredIssues("ec_personal_information", "ec.personal_change", record);
   if ("failed" in personalRequired) return { success: false, error: personalRequired.failed };
   if (personalRequired.issues.length > 0) {
     const fieldErrors: PersonalInfoFieldErrors = {};
@@ -784,7 +880,8 @@ export async function createPersonalInfoChange(
       action: "ec.personal_change",
       entity: "ec_personal_information",
       entityId: written.written.id,
-      diff: { userId, startDate, ...fields, eventReason },
+      // D73: what was sent, never a value the server ignored.
+      diff: { userId, startDate, ...sentInput(fields, optionalMap, record.ignored), eventReason },
     });
   }
 
