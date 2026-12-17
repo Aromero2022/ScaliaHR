@@ -1274,6 +1274,11 @@ async function setup([dbUrl, supabaseUrl, serviceKey, anonKey]) {
       reasonCode: E2E_DEMO.reason.code,
       skillName: E2E_DEMO.skill.name,
     };
+    // D73 (PR 127): before the steps that start requests with a session's claims. Once their transactions end,
+    // this connection keeps request.jwt.claims as an empty string, which the triggers of users and of the RBP tables cannot read.
+    await seedArrastre(db);
+    const arrastre = { subjectId: E2E_ARRASTRE.subject };
+    console.log("e2e field carry ready: a role that sees three fields of a job record and edits one");
     const { rows: [initiator] } = await db.query("SELECT auth_uid FROM public.users WHERE id = $1", [E2E_ACCOUNTS.empleada.userId]);
     if (!initiator?.auth_uid) throw new Error("the employee account is not linked: the inbox requests need it as their initiator");
     const inbox = await seedInbox(db, initiator.auth_uid);
@@ -1297,9 +1302,6 @@ async function setup([dbUrl, supabaseUrl, serviceKey, anonKey]) {
     );
     const pending = { subjectId: E2E_APROBACION.subject, reason: E2E_APROBACION.reason.label, reasonCode: E2E_APROBACION.reason.code };
     console.log("e2e pending changes ready: a published workflow and the reason that names it");
-    await seedArrastre(db);
-    const arrastre = { subjectId: E2E_ARRASTRE.subject };
-    console.log("e2e field carry ready: a role that sees three fields of a job record and edits one");
     const unsubscribe = await seedNotice(db);
     console.log("e2e notice ready: one sent email with its unsubscribe link");
     const file = path.join(dir, ACCOUNTS_FILE);

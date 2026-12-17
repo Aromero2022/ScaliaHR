@@ -13,13 +13,29 @@
 » siguiente elemento
   end of paragraph
 » siguiente elemento
-  heading, Roles de Permiso (4), level 2
+  heading, Roles de Permiso (5), level 2
 » siguiente elemento
   button, + Nuevo Rol
 » siguiente elemento
   list
 » siguiente elemento
-  listitem, level 1, position 1, set size 4
+  listitem, level 1, position 1, set size 5
+» siguiente elemento
+  button, [e2e] Arrastre de campos Sin descripción 4 permisos 1 asignación, not expanded
+» siguiente elemento
+  [e2e] Arrastre de campos
+» siguiente elemento
+  Sin descripción
+» siguiente elemento
+  4 permisos
+» siguiente elemento
+  1 asignación
+» siguiente elemento
+  end of button, [e2e] Arrastre de campos Sin descripción 4 permisos 1 asignación, not expanded
+» siguiente elemento
+  end of listitem, level 1, position 1, set size 5
+» siguiente elemento
+  listitem, level 1, position 2, set size 5
 » siguiente elemento
   button, Employee (Self-Service) View own profile, goals, feedback and skills 9 permisos 1 asignación, not expanded
 » siguiente elemento
@@ -33,9 +49,9 @@
 » siguiente elemento
   end of button, Employee (Self-Service) View own profile, goals, feedback and skills 9 permisos 1 asignación, not expanded
 » siguiente elemento
-  end of listitem, level 1, position 1, set size 4
+  end of listitem, level 1, position 2, set size 5
 » siguiente elemento
-  listitem, level 1, position 2, set size 4
+  listitem, level 1, position 3, set size 5
 » siguiente elemento
   button, HR Administrator Administrador Full access to all HR modules and configuration 32 permisos 1 asignación, not expanded
 » siguiente elemento
@@ -51,9 +67,9 @@
 » siguiente elemento
   end of button, HR Administrator Administrador Full access to all HR modules and configuration 32 permisos 1 asignación, not expanded
 » siguiente elemento
-  end of listitem, level 1, position 2, set size 4
+  end of listitem, level 1, position 3, set size 5
 » siguiente elemento
-  listitem, level 1, position 3, set size 4
+  listitem, level 1, position 4, set size 5
 » siguiente elemento
   button, Manager View and manage direct reports 10 permisos 1 asignación, not expanded
 » siguiente elemento
@@ -67,15 +83,15 @@
 » siguiente elemento
   end of button, Manager View and manage direct reports 10 permisos 1 asignación, not expanded
 » siguiente elemento
-  end of listitem, level 1, position 3, set size 4
+  end of listitem, level 1, position 4, set size 5
 » siguiente elemento
-  listitem, level 1, position 4, set size 4
+  listitem, level 1, position 5, set size 5
 » siguiente elemento
   button, Owner Administrador Tenant owner with full control 34 permisos 1 asignación, not expanded
 » activar
   (nada)
 » elemento anterior
-  listitem, level 1, position 4, set size 4
+  listitem, level 1, position 5, set size 5
 » siguiente elemento
   button, Owner Administrador Tenant owner with full control 34 permisos 1 asignación, 1 control, expanded
 » siguiente elemento
