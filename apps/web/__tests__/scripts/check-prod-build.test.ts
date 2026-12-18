@@ -164,6 +164,25 @@ describe("check-prod-build (D32)", () => {
     expect(run(clean).status).toBe(0);
   });
 
+  it("fails when the variables of Storage's keys reach what the browser downloads (D75, PR 7a)", () => {
+    const leaky = fakeBuild({ "/page": "/" }, {}, [], {
+      "static/chunks/app/storage.js":
+        "process.env.STORAGE_S3_ACCESS_KEY_ID;process.env.STORAGE_S3_SECRET_ACCESS_KEY;process.env.STORAGE_LINK_SECRET",
+    });
+    expect(serviceRoleInClientBuild(leaky)).toEqual([
+      "static/chunks/app/storage.js: STORAGE_S3_ACCESS_KEY_ID",
+      "static/chunks/app/storage.js: STORAGE_S3_SECRET_ACCESS_KEY",
+      "static/chunks/app/storage.js: STORAGE_LINK_SECRET",
+    ]);
+    expect(run(leaky).status).toBe(1);
+    // The server's own code reads them.
+    const clean = fakeBuild({ "/page": "/" }, {}, [], {
+      "server/app/api/files/[fileId]/route.js":
+        "process.env.STORAGE_S3_ACCESS_KEY_ID;process.env.STORAGE_S3_SECRET_ACCESS_KEY;process.env.STORAGE_LINK_SECRET",
+    });
+    expect(serviceRoleInClientBuild(clean)).toEqual([]);
+  });
+
   it("fails when the build has no client bundle to read, instead of passing on nothing (D68, PR 6e-1)", () => {
     const empty = fakeBuild({ "/page": "/" });
     rmSync(path.join(empty, "static"), { recursive: true });

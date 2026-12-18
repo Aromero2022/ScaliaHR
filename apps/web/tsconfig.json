@@ -39,6 +39,9 @@
       ],
       "@scaliahr/email/urls": [
         "../../packages/email/src/urls.ts"
+      ],
+      "@scaliahr/storage": [
+        "../../packages/storage/src/index.ts"
       ]
     },
     "plugins": [

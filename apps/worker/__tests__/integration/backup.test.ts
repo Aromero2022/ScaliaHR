@@ -1,22 +1,26 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
+import { createObjectStore, storageConfigFromEnv } from "@scaliahr/storage";
 import pg from "pg";
 import type { PgBoss } from "pg-boss";
 import { z } from "zod";
 import { createBoss } from "../../src/boss.js";
 import type { TenantExport } from "../../src/backup.js";
 import { QUEUES } from "../../src/queues.js";
+import { STORAGE_LOCK_KEY_SQL } from "../../src/storage-sweep.js";
 import { startWorker } from "../../src/worker.js";
 
 /**
  * D23 — backups against the local Supabase stack, in CI on every PR:
  * the worker exports one tenant, the export restores that tenant without
  * touching any other, and a full backup restores the whole database in place.
+ * Both carry the bytes of the tenants' stored files with their SHA-256 and
+ * write them back to the local Storage (D75, PR 7a).
  */
 
 function localUrl(name: string): string {
@@ -30,6 +34,9 @@ function localUrl(name: string): string {
 
 const workerUrl = localUrl("WORKER_TEST_DB_URL");
 const adminUrl = localUrl("SUPABASE_TEST_DB_URL");
+localUrl("STORAGE_S3_URL");
+const storageConfig = storageConfigFromEnv(process.env);
+const store = createObjectStore(storageConfig);
 const REPO = path.resolve(__dirname, "../../../..");
 const scratch = mkdtempSync(path.join(tmpdir(), "backup-test-"));
 const admin = new pg.Client({ connectionString: adminUrl });
@@ -44,6 +51,54 @@ interface Fixture {
 }
 const a: Fixture = { tenantId: randomUUID(), authId: randomUUID(), userIds: [randomUUID(), randomUUID()] };
 const b: Fixture = { tenantId: randomUUID(), authId: randomUUID(), userIds: [randomUUID(), randomUUID()] };
+
+interface FileFixture {
+  id: string;
+  key: string;
+  bytes: Buffer;
+}
+/** Every key a test wrote to the bucket, removed at the end. */
+const writtenKeys: string[] = [];
+/** Tenant a's files: one live, one purged (its row stays, its bytes are gone). */
+let aLive: FileFixture;
+let aPurged: FileFixture;
+const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+
+/**
+ * A stored file of tenant f, by its User 1 (the export test deletes User 0): its row, and its bytes unless it
+ * is purged. The guard stamps the author from a session, so the fixture writes the row with triggers off.
+ */
+async function createStoredFile(f: Fixture, state: "live" | "purged"): Promise<FileFixture> {
+  const id = randomUUID();
+  const bytes = randomBytes(2048);
+  const key = `${f.tenantId}/logo/${id}.png`;
+  const purged = state === "purged";
+  await admin.query("BEGIN");
+  try {
+    await admin.query("SET LOCAL session_replication_role = replica");
+    await admin.query(
+      `INSERT INTO public.stored_files
+         (id, tenant_id, purpose, content_type, byte_size, width, height, sha256, created_by, deleted_at, deleted_by, purged_at)
+       VALUES ($1, $2, 'logo', 'image/png', $3, 64, 64, $4, $5, $6, $7, $6)`,
+      [id, f.tenantId, bytes.byteLength, sha256(bytes), f.userIds[1],
+        purged ? new Date() : null, purged ? f.userIds[1] : null],
+    );
+    await admin.query("COMMIT");
+  } catch (error) {
+    await admin.query("ROLLBACK");
+    throw error;
+  }
+  if (!purged) {
+    await store.put(key, bytes, "image/png");
+    writtenKeys.push(key);
+  }
+  return { id, key, bytes };
+}
+
+async function storedBytes(key: string): Promise<Buffer | null> {
+  const bytes = await store.getBytes(key);
+  return bytes ? Buffer.from(bytes) : null;
+}
 
 async function createFixture(f: Fixture) {
   const slug = `it-${f.tenantId.slice(0, 8)}`;
@@ -355,12 +410,40 @@ async function requestExport(
   throw new Error(`export job ${id} did not finish`);
 }
 
-function restoreTenant(tenantId: string, file: string, dbUrl = adminUrl) {
+function restoreTenant(tenantId: string, file: string, dbUrl = adminUrl, env: NodeJS.ProcessEnv = process.env) {
   const result = spawnSync("node", ["scripts/restore-tenant.mjs", "--tenant", tenantId, "--file", file, "--db-url", dbUrl], {
     cwd: REPO,
     encoding: "utf-8",
+    env,
   });
   return { status: result.status, output: `${result.stdout}\n${result.stderr}` };
+}
+
+/**
+ * Runs a command while another session holds the bucket's lock (D75), as the storage sweep does for a whole pass:
+ * the command must still be waiting after 8 s, check what it has done so far, then finish once the lock is free.
+ */
+async function runUnderBucketLock(
+  command: string,
+  args: string[],
+  whileWaiting: () => Promise<void> | void,
+): Promise<{ early: unknown; code: number | null; output: string }> {
+  const holder = new pg.Client({ connectionString: adminUrl });
+  await holder.connect();
+  try {
+    await holder.query(`SELECT pg_advisory_lock(${STORAGE_LOCK_KEY_SQL})`);
+    const child = spawn(command, args, { cwd: REPO });
+    let output = "";
+    child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
+    child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
+    const exited = new Promise<number | null>((resolve) => child.on("close", resolve));
+    const early = await Promise.race([exited, new Promise((resolve) => setTimeout(() => resolve("waiting"), 8_000))]);
+    await whileWaiting();
+    await holder.query(`SELECT pg_advisory_unlock(${STORAGE_LOCK_KEY_SQL})`);
+    return { early, code: await exited, output };
+  } finally {
+    await holder.end();
+  }
 }
 
 function script(name: string, ...args: string[]) {
@@ -373,6 +456,8 @@ beforeAll(async () => {
   await worker.connect();
   await createFixture(a);
   await createFixture(b);
+  aLive = await createStoredFile(a, "live");
+  aPurged = await createStoredFile(a, "purged");
   await createPendingAccount();
   boss = await startWorker({
     databaseUrl: workerUrl,
@@ -380,6 +465,8 @@ beforeAll(async () => {
     backupDir: scratch,
     // Unused here: no job in this suite asks Auth for a recovery link (D68).
     auth: { url: "http://127.0.0.1:1", anonKey: "unused-anon-key-for-tests-0000" },
+    // The export reads the tenant's files from the local Storage (D75).
+    storage: storageConfig,
   });
   sender = createBoss(workerUrl, { supervise: false });
   await sender.start();
@@ -412,6 +499,7 @@ afterAll(async () => {
       }
       if (f.authId) await admin.query("DELETE FROM auth.users WHERE id = $1", [f.authId]).catch((error: unknown) => failures.push(error));
     }
+    for (const key of writtenKeys) await store.delete(key).catch((error: unknown) => failures.push(error));
   } finally {
     await admin.end();
     await worker.end();
@@ -451,7 +539,9 @@ describe("what a tenant export covers (D23)", () => {
   it("is readable by worker_app only through the export functions", async () => {
     const { rows } = await admin.query<{ role: string; fn: string }>(
       `SELECT r.rolname AS role, f AS fn FROM pg_roles r,
-         unnest(ARRAY['public.tenant_backup_tables()', 'public.tenant_export_rows(uuid,text)', 'public.backup_schema_version()']) f
+         unnest(ARRAY['public.tenant_backup_tables()', 'public.tenant_export_rows(uuid,text)', 'public.backup_schema_version()',
+                      -- D75 (PR 7a): the storage sweep's two functions.
+                      'public.storage_unknown_keys(text[])', 'public.storage_purge(integer)']) f
        WHERE r.rolname IN ('anon', 'authenticated', 'service_role', 'prisma_app', 'email_enqueuer', 'worker_app')
          AND has_function_privilege(r.oid, f, 'EXECUTE')`,
     );
@@ -487,7 +577,31 @@ describe("per-tenant export by the worker and restore (D23)", () => {
     expect(text).toContain("12345678901234567890.123");
     const counts = Object.fromEntries(Object.entries(original).map(([t, rows]) => [t, rows.length]));
     expect(job.output!.counts).toEqual(counts);
-    expect(counts).toMatchObject({ tenants: 1, users: 2, talent_pool_entries: 2, succession_nominees: 1, audit_logs: 1 });
+    expect(counts).toMatchObject({ tenants: 1, users: 2, talent_pool_entries: 2, succession_nominees: 1, audit_logs: 1, stored_files: 2 });
+
+    // D75: the live file's bytes follow its row; the purged one keeps its row only.
+    expect(job.output!.files).toBe(1);
+    const fileLines = text.split("\n").filter((line) => line.startsWith("#file\t"));
+    expect(fileLines).toHaveLength(1);
+    const [, header, base64] = fileLines[0]!.split("\t");
+    expect(JSON.parse(header!)).toEqual({ key: aLive.key, sha256: sha256(aLive.bytes), size: aLive.bytes.byteLength });
+    expect(Buffer.from(base64!, "base64").equals(aLive.bytes)).toBe(true);
+    expect(text).toContain(aPurged.id);
+    expect(JSON.parse(text.trimEnd().split("\n").at(-1)!.split("\t")[1]!)).toMatchObject({ files: 1 });
+  });
+
+  it("fails the job, writing nothing, when a file its row names is missing from storage (D75)", async () => {
+    const missing = await createStoredFile(b, "live");
+    await store.delete(missing.key);
+    try {
+      const job = await requestExport(b.tenantId, ["retry", "failed"]);
+      expect(job.state).toBe("retry");
+      expect(JSON.stringify(job.output)).toContain(`stored file ${missing.id} is missing from storage`);
+      expect(readdirSync(path.join(scratch, "tenants", b.tenantId))).toEqual([]);
+    } finally {
+      // The full backup below copies every live file.
+      await store.put(missing.key, missing.bytes, "image/png");
+    }
   });
 
   it("fails the job for a tenant that does not exist, writing nothing", async () => {
@@ -518,6 +632,51 @@ describe("per-tenant export by the worker and restore (D23)", () => {
     expect(remote.status).not.toBe(0);
     expect(remote.output).toContain("non-local database");
 
+    // D75: a file's bytes changed, a file left out, a non-local storage endpoint.
+    const original = gunzipSync(readFileSync(file)).toString("utf-8");
+    const fileLine = original.split("\n").find((line) => line.startsWith("#file\t"))!;
+    const base64 = fileLine.split("\t")[2]!;
+    const changed = `${base64.slice(0, 10)}${base64[10] === "A" ? "B" : "A"}${base64.slice(11)}`;
+    const badBytes = path.join(scratch, "bad-bytes.export.gz");
+    writeFileSync(badBytes, gzipSync(original.replace(base64, changed)));
+    const corruptedFile = restoreTenant(a.tenantId, badBytes);
+    expect(corruptedFile.status).not.toBe(0);
+    expect(corruptedFile.output).toContain(`file ${aLive.id} does not match its SHA-256`);
+
+    const endLine = original.split("\n").find((line) => line.startsWith("#end\t"))!;
+    const end = { ...JSON.parse(endLine.split("\t")[1]!), files: 0 };
+    const noFile = path.join(scratch, "no-file.export.gz");
+    writeFileSync(noFile, gzipSync(original.replace(`${fileLine}\n`, "").replace(endLine, `#end\t${JSON.stringify(end)}`)));
+    const missingFile = restoreTenant(a.tenantId, noFile);
+    expect(missingFile.status).not.toBe(0);
+    expect(missingFile.output).toContain("its files do not match its stored_files rows");
+
+    // A #file line is outside the rows' hash, so its key and its count are checked on their own: a key under another
+    // tenant's prefix, a key the adapter never writes (.svg) and the same file twice are all refused.
+    const header = fileLine.split("\t")[1]!;
+    const withHeader = (name: string, line: string) => {
+      const target = path.join(scratch, name);
+      writeFileSync(target, gzipSync(original.replace(fileLine, line)));
+      return target;
+    };
+    const foreignKey = withHeader("foreign-key.export.gz", fileLine.replace(header, header.replace(a.tenantId, b.tenantId)));
+    const svgKey = withHeader("svg-key.export.gz", fileLine.replace(header, header.replace(/\.png"/, '.svg"')));
+    for (const target of [foreignKey, svgKey]) {
+      const refused = restoreTenant(a.tenantId, target);
+      expect(refused.status, target).not.toBe(0);
+      expect(refused.output, target).toContain("a file's key is not one of the tenant's");
+    }
+    const twice = restoreTenant(a.tenantId, withHeader("twice.export.gz", `${fileLine}\n${fileLine}`));
+    expect(twice.status).not.toBe(0);
+    expect(twice.output).toContain("a file appears twice");
+
+    const remoteStorage = restoreTenant(a.tenantId, file, adminUrl, {
+      ...process.env,
+      STORAGE_S3_URL: "https://storage.example.invalid/storage/v1/s3",
+    });
+    expect(remoteStorage.status).not.toBe(0);
+    expect(remoteStorage.output).toContain("non-local storage");
+
     expect(await dataSnapshot()).toEqual(before);
   });
 
@@ -539,10 +698,16 @@ describe("per-tenant export by the worker and restore (D23)", () => {
       "INSERT INTO public.audit_logs (tenant_id, user_id, action) VALUES ($1, $2, 'AFTER_EXPORT'), ($1, $3, 'NEWCOMER')",
       [a.tenantId, a.userIds[1], newcomer],
     );
+    // D75: the live file's bytes are lost, and a file comes after the export (its row goes with the restore; its
+    // bytes stay until the sweep removes them, a day later).
+    await store.delete(aLive.key);
+    await createStoredFile(a, "live");
 
     const result = restoreTenant(a.tenantId, file);
     expect(result.status, result.output).toBe(0);
     expect(result.output).toContain("1 kept, 1 moved to");
+    expect(result.output).toContain("rows and 1 files from");
+    expect((await storedBytes(aLive.key))?.equals(aLive.bytes)).toBe(true);
 
     const restored = await tenantSnapshot(a.tenantId);
     const { audit_logs: audit, ...rest } = restored;
@@ -561,6 +726,19 @@ describe("per-tenant export by the worker and restore (D23)", () => {
     expect(await tenantSnapshot(b.tenantId)).toEqual(otherTenantBefore);
     expect(await tenantSnapshot("a0000000-0000-0000-0000-000000000001")).toEqual(seedTenantBefore);
   });
+
+  it("waits for the bucket's lock before writing a file back (D75)", async () => {
+    // The restore holds the lock from its first upload to its COMMIT, so a sweep cannot purge bytes in between.
+    await store.delete(aLive.key);
+    const run = await runUnderBucketLock(
+      "node",
+      ["scripts/restore-tenant.mjs", "--tenant", a.tenantId, "--file", file, "--db-url", adminUrl],
+      async () => expect(await storedBytes(aLive.key)).toBeNull(),
+    );
+    expect(run.early, run.output).toBe("waiting");
+    expect(run.code, run.output).toBe(0);
+    expect((await storedBytes(aLive.key))?.equals(aLive.bytes)).toBe(true);
+  }, 60_000);
 
   it("refuses to restore over a schema version the export was not taken on", async () => {
     const before = await dataSnapshot();
@@ -584,8 +762,14 @@ describe("full backup and in-place restore (D23)", () => {
     const backup = script("backup-full.sh", scratch);
     expect(backup.status, backup.output).toBe(0);
     const dir = fullBackupDir();
+    // D75: every live file, with its SHA-256 and size, under its key.
+    const index = JSON.parse(readFileSync(path.join(dir, "files.json"), "utf-8")) as { key: string; sha256: string; size: number }[];
+    expect(index).toContainEqual({ key: aLive.key, sha256: sha256(aLive.bytes), size: aLive.bytes.byteLength });
+    expect(index.map((e) => e.key)).not.toContain(aPurged.key);
+    expect(readFileSync(path.join(dir, "files", aLive.key)).equals(aLive.bytes)).toBe(true);
 
-    // Disaster: every tenant gone, an account gone, history rewritten, a stray table.
+    // Disaster: every tenant gone, an account gone, history rewritten, a stray table, a file's bytes gone.
+    await store.delete(aLive.key);
     await admin.query("DELETE FROM public.tenants");
     await admin.query("DELETE FROM auth.users WHERE id = $1", [b.authId]);
     await admin.query("DELETE FROM supabase_migrations.schema_migrations WHERE version > '20261101000000'");
@@ -595,6 +779,7 @@ describe("full backup and in-place restore (D23)", () => {
     const restore = script("restore-full.sh", dir);
     expect(restore.status, restore.output).toBe(0);
     expect(await databaseSnapshot()).toEqual(before);
+    expect((await storedBytes(aLive.key))?.equals(aLive.bytes)).toBe(true);
     const { rows } = await admin.query("SELECT to_regclass('public.d23_stray') IS NULL AS gone");
     expect(rows[0].gone).toBe(true);
     // Structure too, in every schema: DROP SCHEMA ... CASCADE also takes the triggers on auth tables
@@ -683,19 +868,70 @@ describe("full backup and in-place restore (D23)", () => {
     expect(await schemaSnapshot()).toEqual(structureBefore);
   }, 300_000);
 
-  it("refuses a backup written before manifest version 2, changing nothing", async () => {
-    const dir = copyBackup(fullBackupDir(), "version-1");
-    const manifestPath = path.join(dir, "manifest.json");
-    const manifest = JSON.parse(readFileSync(manifestPath, "utf-8")) as Manifest;
-    delete manifest.version;
-    delete manifest.files["cross-schema.sql"];
-    writeFileSync(manifestPath, JSON.stringify(manifest));
-    rmSync(path.join(dir, "cross-schema.sql"));
+  it("refuses a backup written before manifest version 3, changing nothing", async () => {
+    // Version 2 has none of the bucket's files (D75); version 1 has no cross-schema.sql either.
+    for (const version of [1, 2]) {
+      const dir = copyBackup(fullBackupDir(), `version-${version}`);
+      const manifestPath = path.join(dir, "manifest.json");
+      const manifest = JSON.parse(readFileSync(manifestPath, "utf-8")) as Manifest;
+      delete manifest.files["files.json"];
+      rmSync(path.join(dir, "files.json"));
+      rmSync(path.join(dir, "files"), { recursive: true, force: true });
+      if (version === 1) {
+        delete manifest.version;
+        delete manifest.files["cross-schema.sql"];
+        rmSync(path.join(dir, "cross-schema.sql"));
+      } else {
+        manifest.version = 2;
+      }
+      writeFileSync(manifestPath, JSON.stringify(manifest));
+      const before = await databaseSnapshot();
+      const restore = script("restore-full.sh", dir);
+      expect(restore.status).not.toBe(0);
+      expect(restore.output).toContain(`version-${version} backup`);
+      expect(await databaseSnapshot()).toEqual(before);
+    }
+  }, 120_000);
+
+  it("refuses a file that does not match files.json before writing any, changing nothing (D75)", async () => {
+    const dir = copyBackup(fullBackupDir(), "tampered-file");
+    writeFileSync(path.join(dir, "files", aLive.key), randomBytes(aLive.bytes.byteLength));
     const before = await databaseSnapshot();
     const restore = script("restore-full.sh", dir);
     expect(restore.status).not.toBe(0);
-    expect(restore.output).toContain("version-1 backup");
+    expect(restore.output).toContain(`files/${aLive.key} is corrupted (SHA-256 mismatch)`);
     expect(await databaseSnapshot()).toEqual(before);
+    expect((await storedBytes(aLive.key))?.equals(aLive.bytes)).toBe(true);
+  }, 120_000);
+
+  it("rolls back when the restored stored_files rows and the backup's files differ (D75)", async () => {
+    // files.json without the live file, and the manifest's checksum to match: the rows come back from app.dump,
+    // and the check before COMMIT finds a live row with no file.
+    const dir = copyBackup(fullBackupDir(), "files-without-row");
+    const indexPath = path.join(dir, "files.json");
+    const index = (JSON.parse(readFileSync(indexPath, "utf-8")) as { key: string }[]).filter((e) => e.key !== aLive.key);
+    writeFileSync(indexPath, JSON.stringify(index));
+    const manifestPath = path.join(dir, "manifest.json");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf-8")) as Manifest;
+    manifest.files["files.json"] = sha256(readFileSync(indexPath));
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    const before = await databaseSnapshot();
+    const structureBefore = await schemaSnapshot();
+    const restore = script("restore-full.sh", dir);
+    expect(restore.status).not.toBe(0);
+    expect(restore.output).toContain("the restored stored_files rows do not match the backup's files");
+    expect(await databaseSnapshot()).toEqual(before);
+    expect(await schemaSnapshot()).toEqual(structureBefore);
+  }, 300_000);
+
+  it("waits for the bucket's lock, so the storage sweep never runs while it copies the files (D75)", async () => {
+    // The backup takes the lock before its snapshot and keeps it until every file is copied.
+    const root = path.join(scratch, "under-lock");
+    const run = await runUnderBucketLock("bash", ["scripts/backup-full.sh", root], () => {
+      expect(existsSync(root) ? readdirSync(path.join(root, readdirSync(root)[0] ?? "")) : []).not.toContain("app.dump");
+    });
+    expect(run.early, run.output).toBe("waiting");
+    expect(run.code, run.output).toBe(0);
   }, 120_000);
 
   it("keeps public's grants two backups in a row when PUBLIC had no USAGE", async () => {

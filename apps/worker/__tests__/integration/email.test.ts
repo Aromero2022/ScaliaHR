@@ -103,6 +103,8 @@ beforeAll(async () => {
     backupDir: "/nonexistent",
     // Unused here: no job in this suite is a password_reset_request (D68).
     auth: { url: "http://127.0.0.1:1", anonKey: "unused-anon-key-for-tests-0000" },
+    // Unused here: no job in this suite sweeps storage (D75).
+    storage: { url: "http://127.0.0.1:1", region: "local", accessKeyId: "unused-access-key", secretAccessKey: "unused-secret-access-key-for-tests" },
   });
 });
 

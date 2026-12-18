@@ -154,7 +154,7 @@ jobs:
 
       - name: "Rehearsal: start local Supabase"
         run: |
-          supabase start -x realtime,storage-api,imgproxy,edge-runtime,logflare,vector,supavisor,studio
+          supabase start -x realtime,imgproxy,edge-runtime,logflare,vector,supavisor,studio
           echo "LOCAL_DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres" >> "$GITHUB_ENV"
 
       # Production mode rehearses on the fresh local stack (every migration from

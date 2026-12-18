@@ -7,6 +7,9 @@ const url = "postgresql://worker_app:secret@db:5432/postgres";
 const jwt = (role: string) =>
   `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.${Buffer.from(JSON.stringify({ iss: "supabase-demo", role })).toString("base64url")}.sig`;
 const ANON_KEY = jwt("anon");
+// D75 (PR 7a): generated at run time, like Supabase local's S3 keys (read from `supabase status`).
+const S3_KEY_ID = randomBytes(16).toString("hex");
+const S3_SECRET = randomBytes(32).toString("hex");
 const env = {
   WORKER_DATABASE_URL: url,
   SMTP_HOST: "mailpit",
@@ -17,6 +20,10 @@ const env = {
   NOTIFICATION_LINK_SECRET: "test-link-secret-0000000000000000000000000000000",
   AUTH_URL: "http://kong:8000",
   SUPABASE_ANON_KEY: ANON_KEY,
+  STORAGE_S3_URL: "http://kong:8000/storage/v1/s3",
+  STORAGE_S3_REGION: "local",
+  STORAGE_S3_ACCESS_KEY_ID: S3_KEY_ID,
+  STORAGE_S3_SECRET_ACCESS_KEY: S3_SECRET,
 };
 
 describe("loadConfig", () => {
@@ -31,6 +38,7 @@ describe("loadConfig", () => {
       },
       backupDir: "/backups",
       auth: { url: "http://kong:8000", anonKey: ANON_KEY },
+      storage: { url: "http://kong:8000/storage/v1/s3", region: "local", accessKeyId: S3_KEY_ID, secretAccessKey: S3_SECRET },
     });
   });
 
@@ -60,6 +68,12 @@ describe("loadConfig", () => {
     ["SUPABASE_ANON_KEY", `sb_secret_${randomBytes(16).toString("hex")}`],
     ["SUPABASE_ANON_KEY", "not-a-jwt-but-long-enough-0000"],
     ["SUPABASE_ANON_KEY", `${Buffer.from('{"alg":"HS256"}').toString("base64url")}.${Buffer.from("not-json").toString("base64url")}.sig-long-enough`],
+    // D75 (PR 7a): Storage's S3 endpoint and keys.
+    ["STORAGE_S3_URL", "kong:8000/storage/v1/s3"],
+    ["STORAGE_S3_URL", "ftp://kong:8000/storage/v1/s3"],
+    ["STORAGE_S3_REGION", ""],
+    ["STORAGE_S3_ACCESS_KEY_ID", "short"],
+    ["STORAGE_S3_SECRET_ACCESS_KEY", "short"],
   ])("rejects an invalid %s", (name, value) => {
     expect(() => loadConfig({ ...env, [name]: value })).toThrow(new RegExp(name));
   });
@@ -86,5 +100,17 @@ describe("loadConfig", () => {
     }
     expect(message).toMatch(/SUPABASE_ANON_KEY: must be the public anon key/);
     expect(message).not.toContain(key);
+  });
+
+  it("never echoes a refused storage key", () => {
+    const secret = randomBytes(8).toString("hex");
+    let message = "";
+    try {
+      loadConfig({ ...env, STORAGE_S3_SECRET_ACCESS_KEY: secret });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toMatch(/STORAGE_S3_SECRET_ACCESS_KEY/);
+    expect(message).not.toContain(secret);
   });
 });

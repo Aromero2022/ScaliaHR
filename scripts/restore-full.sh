@@ -5,10 +5,19 @@
 #
 # Usage: scripts/restore-full.sh <backup-dir>
 #
-# Refuses a backup written before manifest version 2 (it lacks cross-schema.sql),
-# when its files do not match their SHA-256, when the backup's schema version is
-# not the last migration of this checkout (check out the matching commit first),
-# or while the web and worker containers are running (npm run local:down first).
+# Refuses a backup written before manifest version 3 (version 2 lacks the
+# bucket's files, version 1 also cross-schema.sql), when its files do not match
+# their SHA-256, when the backup's schema version is not the last migration of
+# this checkout (check out the matching commit first), or while the web and
+# worker containers are running (npm run local:down first).
+#
+# The bucket's files (D75, PR 7a) are checked and written back before the
+# transaction: a key names one file id, whose bytes never change, so writing
+# them changes nothing a live row reads. The storage sweep runs in the worker,
+# which must be stopped. Before COMMIT the restored stored_files rows not yet
+# purged must be exactly the backup's files. The storage endpoint comes from
+# STORAGE_S3_* or `supabase status` (local stack only), and @scaliahr/storage
+# must be built first (npm run build -w @scaliahr/storage).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -27,9 +36,9 @@ manifest_value() {
 }
 [ "$(manifest_value format)" = "scaliahr.full-backup" ] || die "$DIR is not a ScaliaHR full backup"
 FORMAT_VERSION="$(node -e 'console.log(String(require(process.argv[1]).version ?? 1))' "$(cd "$DIR" && pwd)/manifest.json")"
-[ "$FORMAT_VERSION" = "2" ] \
-  || die "$DIR is a version-${FORMAT_VERSION} backup and this script restores version 2 only (a version-1 backup has no cross-schema.sql, so its restore would lose the triggers on auth tables). Take a new backup with scripts/backup-full.sh."
-for file in app.dump platform.dump cross-schema.sql; do
+[ "$FORMAT_VERSION" = "3" ] \
+  || die "$DIR is a version-${FORMAT_VERSION} backup and this script restores version 3 only (a version-2 backup predates stored_files and carries none of the bucket's files; a version-1 backup has no cross-schema.sql either, so its restore would lose the triggers on auth tables). Take a new backup with scripts/backup-full.sh."
+for file in app.dump platform.dump cross-schema.sql files.json; do
   expected="$(node -e 'const m = require(process.argv[1]); console.log(m.files[process.argv[2]] ?? "")' "$(cd "$DIR" && pwd)/manifest.json" "$file")"
   [ -f "$DIR/$file" ] && [ "$(sha256_of "$DIR/$file")" = "$expected" ] || die "$DIR/$file is missing or corrupted (SHA-256 mismatch)"
 done
@@ -44,6 +53,7 @@ if [ -n "$(docker ps --filter label=com.docker.compose.project=scaliahr --filter
 fi
 
 DB="$(local_db_container)"
+local_storage_env
 
 # Schema public is created here, with the owner app.dump names and the ACL initdb gives it (its owner
 # UC, PUBLIC USAGE), instead of by app.dump's own CREATE SCHEMA entry, which is left out. pg_dump
@@ -60,6 +70,9 @@ trap 'docker exec "$DB" rm -f "$LIST" >/dev/null 2>&1 || echo "::warning::could 
 printf '%s\n' "$TOC" \
   | awk '!(NF == 7 && $4 == "SCHEMA" && $5 == "-" && $6 == "public")' \
   | docker exec -i "$DB" sh -c 'cat > "$1"' sh "$LIST"
+
+# Every file is checked against files.json before the first one is written.
+node scripts/storage-snapshot.mjs restore "$DIR"
 
 echo "Restoring ${DIR} (schema ${BACKUP_VERSION}) into ${DB}..."
 # COMMIT goes last and only once every step above it has run: errexit stops this group at the first
@@ -79,6 +92,7 @@ echo "Restoring ${DIR} (schema ${BACKUP_VERSION}) into ${DB}..."
   docker exec -i "$DB" pg_restore -L "$LIST" -f - < "$DIR/app.dump"
   # Triggers of auth tables that call functions of the three schemas: DROP SCHEMA took them.
   cat "$DIR/cross-schema.sql"
+  node scripts/storage-snapshot.mjs check-sql "$DIR"
   echo "NOTIFY pgrst, 'reload schema';"
   echo "COMMIT;"
 } | docker exec -i "$DB" psql -U supabase_admin -d postgres -X -q -v ON_ERROR_STOP=1

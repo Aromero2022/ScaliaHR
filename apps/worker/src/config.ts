@@ -1,4 +1,5 @@
 import { NotificationLinkSecret } from "@scaliahr/email/notification-links";
+import { storageConfigFromEnv, type StorageConfig } from "@scaliahr/storage";
 import { z } from "zod";
 
 const EnvSchema = z.object({
@@ -45,6 +46,8 @@ export interface WorkerConfig {
   };
   backupDir: string;
   auth: { url: string; anonKey: string };
+  /** D75 (PR 7a): Supabase Storage's S3 endpoint and keys, for storage.sweep. */
+  storage: StorageConfig;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
@@ -67,5 +70,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
     },
     backupDir: data.BACKUP_DIR,
     auth: { url: data.AUTH_URL, anonKey: data.SUPABASE_ANON_KEY },
+    // STORAGE_S3_URL, STORAGE_S3_REGION, STORAGE_S3_ACCESS_KEY_ID and STORAGE_S3_SECRET_ACCESS_KEY; an error names them.
+    storage: storageConfigFromEnv(env),
   };
 }

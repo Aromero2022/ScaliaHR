@@ -87,6 +87,20 @@ the `remote-db` GitHub environment. See `.env.example` for the full URL format.
   (husky + lint-staged on `*.{ts,tsx,js,jsx,json,yml,yaml,md,sql,sh,toml}`),
   and a Vitest test (`forbidden-name.test.ts`).
 
+**Update (2026-12-18, Phase 11 PR 7a, D75):** two more secrets, both read at
+run time on the server only:
+- Storage's S3 key pair (`STORAGE_S3_ACCESS_KEY_ID` and
+  `STORAGE_S3_SECRET_ACCESS_KEY`), for the web and the worker, next to
+  `STORAGE_S3_URL` and `STORAGE_S3_REGION`, which are not secret;
+  `local-up.sh` reads all four from `supabase status`;
+- `STORAGE_LINK_SECRET`, the web only, at least 32 bytes in base64url:
+  `.env.docker.example` has a local-only value, `.env.example` a placeholder
+  that is refused.
+
+CI fails when an image bakes a `STORAGE_` variable, and `check-prod-build.mjs`
+when a client chunk names `STORAGE_S3_ACCESS_KEY_ID`,
+`STORAGE_S3_SECRET_ACCESS_KEY` or `STORAGE_LINK_SECRET`.
+
 ---
 
 ## Module Inventory
@@ -1017,6 +1031,20 @@ motion. They apply on top of the tenant theme.
   can be restored (Roadmap, Principle 5).
 - The privacy notice (DPCS) stays visible on the login page under every theme.
 
+**Update (2026-12-18, Phase 11 PR 7a, D75): where the images live.** D75
+builds the storage the Theme Manager uploads to:
+- one private bucket, with the tenant's id at the start of every key, in place
+  of a bucket per tenant;
+- the limits by purpose the user set on 2026-12-17; PNG and WebP only, the
+  type read from the bytes;
+- an SVG that could reach outside itself is refused, and any other is
+  rasterized to PNG, so no SVG is stored;
+- a file is read through a link the server signs for one person for 5
+  minutes and the app serves; the browser never gets a Storage URL.
+
+The Theme Manager itself starts in PR 7b; the split of PR 7 is in
+`docs/ROADMAP.md`.
+
 ---
 
 ## D19 — Sistema de diseño responsive
@@ -1508,6 +1536,36 @@ worker suite runs after the web suite, and the test compared data only.
   as `supabase_admin` through `app.dump`. Authenticity enters with the daily
   backups off this machine (Phase 23).
 
+**Update (2026-12-18, Phase 11 PR 7a, D75): the backups carry the stored
+files.** This closes «Storage objects (Phase 11 uploads) are not covered yet»
+(decision 9 of PR 7, 2026-12-17).
+- The tenant export is version 2: after the rows, a `#file` line per live
+  file (key, SHA-256, size, bytes in base64), counted in `#end`. The export
+  fails, writing nothing, when a file's bytes are missing or differ from its
+  row.
+- `restore-tenant.mjs` reads version 2 only. It checks every file against its
+  row and its tenant before the first write, puts the bytes back, and before
+  COMMIT compares the live rows with the files one to one.
+- The full backup is manifest version 3: `files/<key>` and `files.json`,
+  whose SHA-256 the manifest holds. One `psql` session takes the bucket's lock
+  and exports a snapshot that both `pg_dump` runs and the list of live files
+  share; `scripts/storage-snapshot.mjs` downloads and checks each file.
+- `restore-full.sh` restores version 3 only (a version-2 backup has none of
+  the bucket's files). It checks every file on disk before the first write,
+  puts them back, and refuses to COMMIT when the restored live rows and the
+  backup's files differ.
+- The per-tenant restore and the full backup hold the advisory lock that
+  `storage.sweep` takes, so the sweep never deletes bytes a restore has just
+  written or a backup is copying. The full restore runs only with the web and
+  worker containers stopped, so no sweep runs during it. They reach only a local Storage
+  (`127.0.0.1` or `localhost`); `local_storage_env` in
+  `scripts/lib/local-db-container.sh` takes the S3 keys from `supabase status`
+  when `STORAGE_S3_URL` is not set.
+- The scripts import `@scaliahr/storage` from its build: run
+  `npm run build -w @scaliahr/storage` first (`docs/RUNBOOK.md`).
+- The tests are listed in D75. Accepted for now: the files are read into
+  memory, as the rows are (streamed in Phase 23).
+
 ---
 
 ## D24 — Local Rollback and Runbook
@@ -1533,6 +1591,14 @@ the schema is never rolled back. Phase 9a, PR 4. Steps in `docs/RUNBOOK.md`.
   images (`--prebuilt`), and the drill's second `local:up` builds them again.
 - Phase 23 completes the runbook with the Railway rollback and the hosted
   restore procedures.
+
+**Update (2026-12-18, Phase 11 PR 7a, D75):** PR 7a's migration (bucket,
+table, functions and queue) goes before its web and worker, so a rollback of
+the images to before 7a leaves them unused (expand/contract, D22). `local:up`
+adds `STORAGE_LINK_SECRET` to an older `.env.docker` from
+`.env.docker.example`, and stops with a message when `supabase status` gives
+no S3 keys (storage-api must run). Damage to the bucket's files is handled by
+restoring a backup, which now carries them (D23).
 
 ---
 
@@ -1588,6 +1654,12 @@ The only exception remains the ARCO suppression of D10, inside the database.
 - `rate_limits` is reachable only through the function;
 - the advisors check passes.
 
+**Update (2026-12-18, Phase 11 PR 7a, D75):** `stored_files` starts with no
+privilege for any role and gets only what D75 lists; `service_role` keeps
+SELECT on it and nothing else, narrower than the rule above. Its two
+composite foreign keys have covering indexes, and the advisors report nothing
+after the migration (`npm run db:advisors`).
+
 ---
 
 ## D26 — CI: Supabase Images from the Actions Cache
@@ -1617,6 +1689,11 @@ GitHub Actions (Principle 8).
   longer adds `edge-runtime`: that job's cache holds `storage-api` and
   `realtime`, which `supabase start` leaves out («Known Risk — Supabase CLI
   Version Pinned in CI»).
+
+**Update (2026-12-18, Phase 11 PR 7a, D75):** `SUPABASE_EXCLUDE` no longer
+lists `storage-api`: the integration suites, the e2e shards and the `docker`
+job run Storage. The cache key hashes that list, so the first run after the
+change misses the cache once and saves the set with Storage's image.
 
 ---
 
@@ -1889,6 +1966,11 @@ answers of the request that differ from «si la cuenta existe, te enviamos
 un enlace», and neither depends on the account.
 `rate-limit.test.ts` pins the three policies.
 
+**Update (2026-12-18, Phase 11 PR 7a, D75):** `GET /api/files/[fileId]`
+spends the `api` bucket first (`limitApi()`), as every HTTP route does, and
+fails open like it. PR 7e adds a bucket of its own for reading files (D75,
+«Accepted for now»).
+
 ---
 
 ## D29 — Content-Security-Policy with Nonces
@@ -1967,6 +2049,13 @@ first, with the chain of imports. Phase 9b, PR 4.
   re-exports are refused;
 - Server Action files, type-only imports, plain modules and server components
   pass.
+
+**Update (2026-12-18, Phase 11 PR 7a, D75):** marked server-only:
+`lib/storage/image.ts`, `lib/storage/signed-link.ts` and
+`lib/storage/store.ts`. `__tests__/static/storage-modules.test.ts` also
+checks that no client component imports them or `@scaliahr/storage`, that
+only `store.ts` builds the S3 client and that only `signed-link.ts` names a
+storage variable.
 
 ---
 
@@ -16042,6 +16131,11 @@ cuentas» describes it:
   - `company.branding`, written there;
   - `safeLogoUrl` restricted to the tenant's Storage address.
 - PR 6 does not touch `company.branding`, and its screens show no logo.
+- **Update (2026-12-18, Phase 11 PR 7a, D75):** there is no bucket per
+  tenant. One private bucket, `tenant-files`, holds every tenant's files
+  under the tenant's id, and a logo is shown through a link the server signs
+  for one person (D75), never a Storage address. The logo's upload and the
+  check of its URL come with PR 7e.
 
 #### 9. Platform Feature Settings
 
@@ -19882,6 +19976,16 @@ event=pull_request attempt=1 verdict="within the limit"`.
   `Database migrations` (15.0) and the `docker` job (17.0) are the long
   ones, and neither runs the e2e.
 
+**Update (2026-12-18, Phase 11 PR 7a, D75):** each shard's stack and the
+`docker` job's run `storage-api` (`SUPABASE_EXCLUDE` no longer lists it), and
+`local-up.sh` stops when `supabase status` gives no S3 keys. The web and the
+worker containers reach Storage through Kong's published port on the Docker
+host (`http://host.docker.internal:54321/storage/v1/s3`, `extra_hosts` in
+`docker-compose.yml`), not `http://kong:8000`: Storage checks an S3 signature
+against the host and port Kong forwards, and Kong forwards its published port
+(the CLI sets the Kong container's `KONG_PORT_MAPS` to `54321:8000`), so a
+request signed for `kong:8000` fails with `SignatureDoesNotMatch`.
+
 ## D73 — A New Effective-Dated Record Carries What Its Writer May See but Not Edit, or Not See at All (SuccessFactors Job Information Style)
 
 **Status:** proposed (2026-12-17) in Phase 11's pull request «arrastre de
@@ -20470,6 +20574,245 @@ or its mark. A missing manager, or a vacant parent position, shows as such.
      effective hierarchy (point 1), Job Relationships (point 3) and the org
      chart of people (point 4).
    - 14b: Onboarding and Offboarding.
+
+## D75 — Stored Files: One Private Bucket, One Row per Object, Bytes Only Through the Server (the StorageAdapter)
+
+**Status:** proposed (2026-12-18) in Phase 11 PR 7a, the first pull request
+of the Theme Manager (D18), for the user's review. It numbers the storage
+decision approved on 2026-11-23, which had none, with the user's answers of
+2026-12-17 to the questions of PR 7's proposal. It extends D18 (upload
+security) and D23 (backups), and replaces «the tenant's bucket» of D68 §8:
+there is one bucket, and every key starts with the tenant.
+
+**Problem.** The Theme Manager uploads images (light and dark logo, favicon,
+login background, Glass background, banner), and main had no storage. D18
+asks for private storage per tenant, signed URLs, the type checked by its
+bytes and SVG made harmless. Nothing could store a file, name it, read it back
+for one person only, delete it, or bring it back from a backup.
+
+**The user's decisions (2026-12-17), the ones this pull request builds.**
+
+1. Supabase Storage through its S3 endpoint, from the server only (not
+   MinIO): the same service locally and on Supabase's platform (Phase 23).
+2. One private bucket, `tenant-files`; every key starts with `tenant_id/`.
+3. An SVG is rasterized to PNG: no SVG is stored.
+4. `sharp` is a direct dependency of the web.
+5. Limits by purpose:
+
+   | Purpose | Most bytes | Most pixels | Shape |
+   | --- | --- | --- | --- |
+   | `logo` | 1 MB | 2000 × 2000 | any |
+   | `favicon` | 256 KB | 512 × 512 | square |
+   | `login_background`, `glass_background` | 4 MB | 3840 × 2160 | any |
+   | `banner` | 2 MB | 3000 × 1000 | any |
+
+6. An animated WebP is refused.
+7. Bytes no row names are deleted after 24 hours; a deleted file's bytes 30
+   days after its delete; a link to a file lasts 5 minutes.
+8. The storage quota per company enters in Phase 12.
+9. Backups carry the bytes with their SHA-256 (D23, D24).
+
+The other answers (one «Tema» tool, versions, login brand per company, fonts,
+icons, preferences, propagation, audit) belong to 7b–7i and are in
+`docs/ROADMAP.md`.
+
+**Decision.**
+
+- **One package for both processes.** `@scaliahr/storage`
+  (`packages/storage`) holds the bucket's name, the purposes and the two types
+  (`image/png` → `.png`, `image/webp` → `.webp`), the key's format
+  `<tenant>/<purpose>/<id>.<ext>` (`parseObjectKey()`, the ids lowercase
+  UUIDs) and an S3 client (SigV4 with `aws4fetch`, 30-second timeout) with
+  `put`, `get`, `getBytes`, `delete` and `list`. Every call refuses a key
+  outside the format (`StorageError("invalid_key")`), so no caller chooses a
+  name or a path. The web and the worker use it; neither reaches Storage any
+  other way.
+- **The bucket** (migration `20270103000100_d75_stored_files.sql`): private,
+  4 MiB per object, PNG and WebP only. `storage.objects` and `storage.buckets`
+  keep no policy for `anon` or `authenticated` (the migration proves it), so
+  Storage's REST API and its S3 endpoint refuse them everything: only the
+  server, with the S3 keys, reads and writes. `scripts/db-reset-sync.sh`
+  resets `public` but not `storage`, so on a synced database the bucket is
+  already there: the migration's insert updates it (`ON CONFLICT`) and
+  sets its privacy, size limit and types again, whatever they were, and
+  the migration's proof checks all three. CI's «DB reset sync test» found
+  the plain insert failing there (23505); a local sync from a bucket left
+  public, with a 1-byte limit and SVG allowed, ended with every migration
+  applied, no drift and the bucket private again, and `stored-files.test.ts`
+  runs the migration's own insert over such a bucket. Objects already in
+  the bucket stay: no row names them, so the route never serves them and
+  `storage.sweep` deletes them after 24 hours.
+- **`public.stored_files`, one row per object:** tenant, purpose, type, size,
+  width, height, SHA-256, author and time; `deleted_at`/`deleted_by` (soft
+  delete) and `purged_at`. The key is a generated column built from the row,
+  so it always says the row's tenant. CHECKs repeat the limits of decision 5;
+  the author and the deleter are users of the same tenant (composite foreign
+  keys).
+- **The guard** (`stored_file_guard()`, BEFORE INSERT OR UPDATE): the author
+  is the session's person (`current_app_user_id()`; none is 42501
+  `storage.no_session`); nothing starts deleted or purged; what describes the
+  object never changes; `deleted_at` is set once, to `now()`, stamping
+  `deleted_by`; `purged_at` only after a delete.
+- **RLS, ENABLE + FORCE.** `prisma_app` reads its tenant's rows, inserts them
+  (8 columns) and soft-deletes them (`UPDATE (deleted_at)`), the writes with
+  AAL2. A RESTRICTIVE policy refuses DELETE to `authenticated`, `prisma_app`
+  and `service_role`. `service_role` gets SELECT, as on every tenant table,
+  and nothing else; `anon`, `authenticated` and `worker_app` get nothing.
+  PR 7c narrows the writes to «Administrar tema» (`admin.manage_theme`,
+  `edit`) with a RESTRICTIVE policy.
+- **The worker's two functions** (SECURITY DEFINER, empty `search_path`,
+  executed only by `worker_app`): `storage_unknown_keys(text[])` returns, of
+  at most 1000 keys, the ones no live row names (a purged row counts as
+  unknown); `storage_purge(integer)` stamps `purged_at` on rows deleted more
+  than 30 days ago (`FOR UPDATE SKIP LOCKED`) and returns their keys.
+- **Writing a file, in two steps** (`apps/web/src/lib/storage/store.ts`):
+  `storeObject()` checks and re-encodes the upload and writes the bytes,
+  outside any transaction, so none waits on S3; `recordStoredFile()` inserts
+  the row in the caller's transaction, next to the caller's own write and its
+  audit entry. If that transaction fails, the bytes have no row and the sweep
+  deletes them after 24 hours. `softDeleteStoredFile()` sets `deleted_at`.
+- **Checking an image** (`lib/storage/image.ts`, every step on the server,
+  whatever the browser did first):
+  1. the type comes from the magic bytes, never from a name or a header: PNG,
+     WebP or an SVG document; JPEG, GIF, AVIF and anything else are refused;
+  2. an SVG that could reach outside itself or run anything (DOCTYPE or
+     entities, scripts, event attributes, `foreignObject`, XInclude,
+     animation (`animate`, `set`), a link or `url()` that is not a
+     `#fragment`, `image-set()`, `cross-fade()`, `@import`) is refused, also
+     when a character reference, a CSS escape, a namespace prefix, a comment,
+     a CDATA section or a processing instruction splits or hides it, and so
+     is an element inside a `<style>` (librsvg reads the text around it as
+     one); so is one whose drawing multiplies without a bound in its size (a
+     marker, more than 10 `<use>`, more than 4,000 elements). Any other is
+     rasterized to PNG inside the purpose's box, in a child process:
+     `sharp`'s timeout does not stop librsvg once it draws, so the child is
+     killed after 10 seconds, `ulimit -d` caps its data at 1 GiB (a drawing
+     that keeps allocating fails within a second), and its environment is
+     `NODE_ENV` alone; output past the purpose's bytes is refused as it
+     arrives. A child that cannot run at all is the server's error, not the
+     file's refusal;
+  3. `sharp` decodes with a pixel limit, only with the loader of the type the
+     bytes gave, and fails on any decoding error; more than one frame (an
+     animated WebP) is refused;
+  4. re-encoding drops EXIF, ICC and text chunks and anything appended to the
+     file (a polyglot keeps only its image);
+  5. the result must fit the purpose's bytes, pixels and shape; its SHA-256
+     is stored with it. `sharp` loads on the first upload, not when a route
+     that only reads starts.
+- **Reading a file: a link the server signs for one person**
+  (`lib/storage/signed-link.ts`). `signedFileUrl()` returns an app path,
+  `/api/files/<id>?e=<expiry>&s=<HMAC-SHA256>`, never a Storage URL; the
+  signature covers the tenant, the person (Auth's `sub`), the file and the
+  expiry, with `STORAGE_LINK_SECRET` (the web only). It is called by the
+  server after its own authorization check (the Theme Manager's pages, from
+  PR 7c). `GET /api/files/[fileId]`: `limitApi()` → `Sec-Fetch-Site`
+  same-origin, `none` or absent → zod on the path and the query (`.strict()`)
+  → a session of the tenant with AAL2 → the signature and its expiry (at most
+  5 minutes ahead, plus 5 seconds of clock skew) → the row, under the
+  session's RLS, live → the bytes, whose size and SHA-256 must match the
+  row. Every refusal after the limiter (which answers 429) is the same 404
+  (`Cache-Control: private, no-store`), so the route never says whether a file
+  exists; an unexpected error, such as bytes that do not match the row or S3
+  failing, is a 500 through `safeError("storage.file_read")` with the request
+  id. The answer carries
+  `nosniff`, `Cross-Origin-Resource-Policy: same-origin` and a CSP of
+  `default-src 'none'; sandbox`.
+- **No writer yet.** 7a has no Server Action and no page: a static test
+  (`__tests__/static/storage-modules.test.ts`) keeps `store.ts` imported,
+  outside `lib/storage`, only by the file route and only for
+  `readStoredFile`. PR 7e adds the upload, with D68's order: `limitWrite()` →
+  zod `.strict()` → AAL2 → `can()`, the row and the audit in one transaction,
+  `safeError()`.
+- **`storage.sweep` in the worker.** No pg-boss schedule (D17): a timer asks
+  for a sweep when the worker starts and every hour; the queue's «exclusive»
+  policy keeps at most one waiting or running. A pass holds a session
+  advisory lock (`hashtextextended('scaliahr.tenant-files', 0)`) on its own
+  connection, purges first (row stamped, then bytes deleted) and then lists
+  the bucket: an object older than 24 hours whose key no live row names is
+  deleted; a key outside the format is kept and counted. A pass that finds
+  the lock taken does nothing. Its logs carry counts, never keys.
+- **Backups (D23).** The tenant export is version 2: after its rows, one
+  `#file` line per live file (key, SHA-256, size, bytes in base64), and `#end`
+  counts them; the export fails if a file's bytes are missing or differ. The
+  tenant restore checks every file against its row before the first write,
+  puts the bytes under the bucket's lock, and before COMMIT compares the live
+  rows with the files one to one. The full backup is manifest version 3: one
+  `psql` session takes the lock and exports a snapshot that both `pg_dump`
+  runs share, copies the live rows' list, and `scripts/storage-snapshot.mjs`
+  downloads and checks each file into `files/` with `files.json`, whose
+  SHA-256 is in the manifest. The full restore checks every file on disk,
+  puts them back, and refuses to COMMIT if the restored live rows and the
+  backup's files differ. Both scripts reach only a local Storage
+  (`127.0.0.1` or `localhost`).
+- **Configuration.** `STORAGE_S3_URL`, `STORAGE_S3_REGION`,
+  `STORAGE_S3_ACCESS_KEY_ID` and `STORAGE_S3_SECRET_ACCESS_KEY` for the web
+  and the worker at run time (`local-up.sh` reads them from `supabase status`;
+  the containers reach the endpoint through Kong's published port on the
+  Docker host, not `kong:8000`); `STORAGE_LINK_SECRET` for
+  the web only. No image bakes any of them (CI checks `STORAGE_`), and no
+  client chunk names the S3 key variables or the link secret
+  (`check-prod-build.mjs`).
+  `storage-api` now runs in the local stack and in CI (`SUPABASE_EXCLUDE`).
+
+**Tests, against the local stack** (CLAUDE.md):
+- `apps/web/__tests__/integration/stored-files.test.ts`: the bucket and the
+  storage policies; RLS, table, column and function privileges; every CHECK,
+  and for every purpose the database's limits equal `PURPOSE_LIMITS`; the
+  guard (author, frozen identity, delete once, purge after delete); no hard
+  delete, through the Data API too; Storage REST and S3 refuse `anon`,
+  `authenticated`, no keys and a forged key; the adapter's round trip, a file
+  `storeObject()` did not stage (refused, nothing written; a staged one
+  cannot be altered), a refused image (nothing written) and missing or
+  changed bytes; the route's 200 and its identical 404s
+  (expired, tampered, extra parameter, not a UUID, cross-site, same-site,
+  missing, AAL1, another person, another tenant, no session, deleted) and its
+  500 with the request id.
+- `apps/worker/__tests__/integration/storage-sweep.test.ts`, as `worker_app`
+  with the real S3 endpoint: live files kept, a 31-day-old delete purged and a
+  day-old one kept, orphans deleted only after 24 hours, bytes a purge left
+  behind collected, a key outside the format kept, nothing done while another
+  process holds the lock; the queue's policy (exclusive, two retries with
+  backoff, an hour to expire, the dead-letter queue).
+- `apps/worker/__tests__/integration/backup.test.ts`: the export carries
+  the live file and not the purged one; a missing file fails the job; changed
+  bytes, a dropped file line and a non-local Storage are refused; both
+  restores bring deleted bytes back and wait for the lock; a version-2 full
+  backup and a tampered file are refused; a backup whose files miss a live
+  row rolls back; a `#file` line with another tenant's key or a key outside
+  the format, and the same file twice, are refused.
+- Unit: the image checks (19, with 12 unsafe SVGs, 13 disguised ones, 8 split
+  by markup or by an element inside a `<style>`, the caps on drawing, a
+  drawing killed at 10 seconds, one stopped by the data limit, a PNG refused
+  as soon as it passes the purpose's bytes, and a child that cannot run) and
+  `PURPOSE_LIMITS` within
+  `MAX_OBJECT_BYTES`; the signed link (6); the key format and the S3 client
+  (26: S3's error codes, a 404 that is not `NoSuchKey`, a page with no
+  `IsTruncated`); the sweep (its timer, its handler's logs, the worker's
+  entry point, and the lock key both backup scripts share); the export;
+  `check-prod-build` with each server-only marker.
+- `rls-isolation` and `write-privileges` include the table.
+
+**Accepted for now, with the pull request that takes each:**
+- `[api] schemas` in `supabase/config.toml` exposes the `storage` schema
+  through the Data API since PR #54; RLS refuses `anon` and `authenticated`
+  everything there, and the tests above prove it. Removing it from the list is
+  a decision of its own.
+- Server Actions take bodies up to 2 MB, and a background may weigh 4 MB:
+  PR 7e decides the upload's path. The file route uses the general `api`
+  bucket of the limiter; 7e adds a bucket of its own for reads.
+- «A file no longer used» is, in 7a, a file soft-deleted 30 days ago; PR 7c
+  decides when a theme version's images are deleted.
+- The quota per company: Phase 12 (decision 8).
+- The backups' SHA-256 catches corruption, not tampering (as in D23).
+- The file route, `signedFileUrl()` and `STORAGE_LINK_SECRET` stay in PR 7a
+  rather than moving to 7e, because the signed link is part of the adapter
+  this PR delivers.
+- An SVG may still hold a child process for up to 10 seconds of CPU (a large
+  blur, many turbulence octaves, tiny dashes on a long path), and the caps
+  refuse some honest files: glyph-based text that some editors export as one
+  `<use>` per letter, and arrowheads (markers). Nothing uploads in 7a; PR 7e,
+  with the first upload, bounds how many SVGs are drawn at once and decides
+  whether those caps are relaxed.
 
 ## Known Risk — Effective Records Readable Across Tenants
 

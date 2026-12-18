@@ -25,6 +25,11 @@ export SUPABASE_TEST_DB_URL="$(_status_value DB_URL)"
 export MAILPIT_URL="$(_status_value MAILPIT_URL)"
 # [local_smtp] smtp_port in supabase/config.toml (D20).
 export MAILPIT_SMTP_PORT=54325
+# D75 (PR 7a): Storage's S3 endpoint and keys (storage-api must be running).
+export STORAGE_S3_URL="$(_status_value STORAGE_S3_URL)"
+export STORAGE_S3_REGION="$(_status_value S3_PROTOCOL_REGION)"
+export STORAGE_S3_ACCESS_KEY_ID="$(_status_value S3_PROTOCOL_ACCESS_KEY_ID)"
+export STORAGE_S3_SECRET_ACCESS_KEY="$(_status_value S3_PROTOCOL_ACCESS_KEY_SECRET)"
 
 # Create a non-BYPASSRLS role for Prisma integration tests so RLS is enforced.
 _db_url="$SUPABASE_TEST_DB_URL"
@@ -63,7 +68,8 @@ fi
 unset _db_url
 
 _missing=""
-for _var in SUPABASE_URL SUPABASE_ANON_KEY SUPABASE_SERVICE_ROLE_KEY SUPABASE_JWT_SECRET SUPABASE_TEST_DB_URL MAILPIT_URL; do
+for _var in SUPABASE_URL SUPABASE_ANON_KEY SUPABASE_SERVICE_ROLE_KEY SUPABASE_JWT_SECRET SUPABASE_TEST_DB_URL MAILPIT_URL \
+  STORAGE_S3_URL STORAGE_S3_REGION STORAGE_S3_ACCESS_KEY_ID STORAGE_S3_SECRET_ACCESS_KEY; do
   if [ -z "${!_var}" ]; then
     _missing="$_missing $_var"
   fi
@@ -72,7 +78,7 @@ unset -f _status_value
 unset _status _var
 
 if [ -n "$_missing" ]; then
-  echo "::error::Empty after reading 'supabase status --output env':$_missing (auth and API must be running)"
+  echo "::error::Empty after reading 'supabase status --output env':$_missing (auth, API and storage must be running)"
   unset _missing
   return 1
 fi

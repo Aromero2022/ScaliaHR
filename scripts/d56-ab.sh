@@ -80,7 +80,7 @@ cmd_main_up() {
   check_worktree
 
   log "Starting Supabase local from main's tree ($BASE)"
-  supabase_cli start --workdir "$BASE" -x "${SUPABASE_EXCLUDE:-realtime,storage-api,imgproxy,edge-runtime,logflare,vector,supavisor}" \
+  supabase_cli start --workdir "$BASE" -x "${SUPABASE_EXCLUDE:-realtime,imgproxy,edge-runtime,logflare,vector,supavisor}" \
     || die "$NO_REFERENCE" "supabase start failed for main's tree"
   local status here db_url api_url anon_key mailpit_url
   status="$(supabase_cli status --workdir "$BASE" --output env)" || die "$NO_REFERENCE" "supabase status failed for main's tree"

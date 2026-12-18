@@ -44,6 +44,10 @@ function localUp(mode: string | string[], fake: Fake = {}) {
   echo 'ANON_KEY="${fake.anonKey ?? ANON_KEY}"'
   echo 'SERVICE_ROLE_KEY="clave-de-servicio-local"'
   echo 'MAILPIT_URL="http://127.0.0.1:54324"'
+  echo 'S3_PROTOCOL_REGION="local"'
+  echo 'S3_PROTOCOL_ACCESS_KEY_ID="llave-s3-local"'
+  echo 'S3_PROTOCOL_ACCESS_KEY_SECRET="secreto-s3-local"'
+  echo 'STORAGE_S3_URL="http://127.0.0.1:54321/storage/v1/s3"'
 fi
 exit 0`,
   );
@@ -53,7 +57,7 @@ exit 0`,
     `case "$1 $2" in
   "compose version" | "info ") exit 0 ;;
   "compose --env-file")
-    echo "  env SUPABASE_NETWORK=\${SUPABASE_NETWORK:-} MAILPIT_HOST=\${MAILPIT_HOST:-} GIT_REVISION=\${GIT_REVISION:-}" >> "${calls}"
+    echo "  env SUPABASE_NETWORK=\${SUPABASE_NETWORK:-} MAILPIT_HOST=\${MAILPIT_HOST:-} GIT_REVISION=\${GIT_REVISION:-} STORAGE_S3_CONTAINER_URL=\${STORAGE_S3_CONTAINER_URL:-}" >> "${calls}"
     [ "$4" = port ] && echo 0.0.0.0:3000
     exit 0 ;;
   "image inspect")
@@ -82,7 +86,7 @@ describe("local-up.sh --build-only (D72, the images job)", () => {
   it("builds both images of this checkout, labelled with its revision, and starts nothing", () => {
     expect(run.status, run.stderr).toBe(0);
     expect(run.log).toContain("docker compose --env-file .env.docker build\n");
-    expect(run.log).toContain(`env SUPABASE_NETWORK=unused MAILPIT_HOST=unused GIT_REVISION=${REVISION}\n`);
+    expect(run.log).toContain(`env SUPABASE_NETWORK=unused MAILPIT_HOST=unused GIT_REVISION=${REVISION} STORAGE_S3_CONTAINER_URL=\n`);
     expect(run.log).not.toMatch(/^docker compose .*\bup\b/m);
     expect(run.stdout).toContain(`scaliahr-web:local is revision ${REVISION}`);
     expect(run.stdout).toContain(`scaliahr-worker:local is revision ${REVISION}`);
@@ -113,6 +117,8 @@ describe("local-up.sh --prebuilt (D72, the docker job and the e2e shards)", () =
     expect(run.status, run.stderr).toBe(0);
     expect(run.log).toContain("docker compose --env-file .env.docker up --no-build --detach --wait --wait-timeout 300\n");
     expect(run.log).toContain("env SUPABASE_NETWORK=supabase_network_repo MAILPIT_HOST=supabase_inbucket_repo");
+    // D75 (PR 7a): Storage checks an S3 signature against Kong's published port, so the containers use it.
+    expect(run.log).toContain(" STORAGE_S3_CONTAINER_URL=http://host.docker.internal:54321/storage/v1/s3\n");
     expect(run.log).not.toMatch(/\bbuild\b(?<!--no-build)/m);
     expect(run.log).toMatch(/^node .*set-local-role-passwords\.mjs/m);
     expect(run.log).toMatch(/^supabase migration up --local/m);

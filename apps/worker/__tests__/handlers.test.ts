@@ -3,6 +3,12 @@ import type { PgBoss } from "pg-boss";
 import type { WorkerConfig } from "../src/config.js";
 import { registerHandlers } from "../src/handlers.js";
 import { QUEUES } from "../src/queues.js";
+import { sweepStorage } from "../src/storage-sweep.js";
+
+vi.mock("../src/storage-sweep.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/storage-sweep.js")>()),
+  sweepStorage: vi.fn(),
+}));
 
 // D68 (PR 6d-2): the email.send handler reads the job's metadata and hands
 // pg-boss's retry count to the reset, so a retry inside the account's 60 s
@@ -15,6 +21,7 @@ const config: WorkerConfig = {
   email: { smtp: { host: "127.0.0.1", port: 54325 }, from: "no-reply@scaliahr.localhost", appBaseUrl: "http://localhost:3000", linkSecret: "x".repeat(32) },
   backupDir: "/nonexistent",
   auth: { url: "http://127.0.0.1:54321", anonKey: "anon-key" },
+  storage: { url: "http://127.0.0.1:1", region: "local", accessKeyId: "unused-access-key", secretAccessKey: "unused-secret-access-key-for-tests" },
 };
 
 async function handlers() {
@@ -109,5 +116,44 @@ describe("the account.reset_link handler (D68, PR 6e-2)", () => {
     await expect(handler([linkJob(0, { linkId: "nope", email: "a@b.test" })])).rejects.toThrow("invalid account.reset_link job");
     expect(sql).not.toHaveBeenCalled();
     expect(err.mock.calls.map((call) => String(call[0])).join("\n")).not.toContain("a@b.test");
+  });
+});
+
+describe("the storage.sweep handler (D75, PR 7a)", () => {
+  const sweepJob = { id: "sweep-1", data: {} };
+  const lines = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.map((call) => JSON.parse(String(call[0])) as Record<string, unknown>);
+
+  it("logs a pass that ran with its counts", async () => {
+    const out = vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.mocked(sweepStorage).mockResolvedValueOnce({ skipped: false, purged: 1, orphans: 2, foreignKeys: 0 });
+    const { work } = await handlers();
+    const { handler, options } = work.get(QUEUES.storageSweep)!;
+    expect(options).toBeUndefined();
+    await expect(handler([sweepJob])).resolves.toEqual({ skipped: false, purged: 1, orphans: 2, foreignKeys: 0 });
+    expect(lines(out)).toEqual([
+      expect.objectContaining({ level: "info", event: "job.completed", queue: QUEUES.storageSweep, jobId: "sweep-1", purged: 1, orphans: 2, foreignKeys: 0 }),
+    ]);
+  });
+
+  it("warns, and does not report a completed sweep, when another process holds the bucket's lock", async () => {
+    const out = vi.spyOn(console, "log").mockImplementation(() => {});
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(sweepStorage).mockResolvedValueOnce({ skipped: true });
+    const { work } = await handlers();
+    await expect(work.get(QUEUES.storageSweep)!.handler([sweepJob])).resolves.toEqual({ skipped: true });
+    expect(out).not.toHaveBeenCalled();
+    expect(lines(err)).toEqual([
+      expect.objectContaining({ level: "warn", event: "storage.sweep_skipped", queue: QUEUES.storageSweep, jobId: "sweep-1", reason: "lock_held" }),
+    ]);
+  });
+
+  it("logs and rethrows a failed pass, so pg-boss retries it", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(sweepStorage).mockRejectedValueOnce(Object.assign(new Error("storage: request_failed (503)"), { code: "request_failed" }));
+    const { work } = await handlers();
+    await expect(work.get(QUEUES.storageSweep)!.handler([sweepJob])).rejects.toThrow("request_failed");
+    expect(lines(err)).toEqual([
+      expect.objectContaining({ level: "error", event: "job.failed", queue: QUEUES.storageSweep, jobId: "sweep-1", error: expect.objectContaining({ code: "request_failed" }) }),
+    ]);
   });
 });

@@ -23,13 +23,13 @@ RUN npm ci --no-audit --no-fund
 COPY --from=pruner /repo/out/full/ ./
 # turbo prune copies workspaces only; the shared compiler options live at the root.
 COPY --from=pruner /repo/tsconfig.base.json ./tsconfig.base.json
-RUN npm run build -w @scaliahr/email && npm run build -w @scaliahr/worker
+RUN npm run build -w @scaliahr/email && npm run build -w @scaliahr/storage && npm run build -w @scaliahr/worker
 
 # ─── Production dependencies only ────────────────────────────────────────────
 FROM base AS deps
 COPY --from=pruner /repo/out/json/ ./
 COPY --from=pruner /repo/out/package-lock.json ./package-lock.json
-RUN npm ci --omit=dev --no-audit --no-fund && mkdir -p packages/email/node_modules
+RUN npm ci --omit=dev --no-audit --no-fund && mkdir -p packages/email/node_modules packages/storage/node_modules
 
 # ─── Runtime: compiled worker, non-root ──────────────────────────────────────
 FROM ${NODE_IMAGE} AS runner
@@ -40,6 +40,10 @@ COPY --from=deps /repo/node_modules ./node_modules
 COPY --from=deps /repo/packages/email/node_modules ./packages/email/node_modules
 COPY --from=builder /repo/packages/email/package.json ./packages/email/package.json
 COPY --from=builder /repo/packages/email/dist ./packages/email/dist
+# node_modules/@scaliahr/storage links to packages/storage (D75, PR 7a).
+COPY --from=deps /repo/packages/storage/node_modules ./packages/storage/node_modules
+COPY --from=builder /repo/packages/storage/package.json ./packages/storage/package.json
+COPY --from=builder /repo/packages/storage/dist ./packages/storage/dist
 # Per-tenant exports (D23) go to the volume mounted here; node must own it.
 RUN mkdir -p /backups && chown node:node /backups
 COPY --from=builder /repo/apps/worker/package.json ./apps/worker/package.json

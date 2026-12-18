@@ -116,6 +116,8 @@ beforeAll(async () => {
     backupDir: "/nonexistent",
     // Unused here: no job in this suite asks Auth for a recovery link (D68).
     auth: { url: "http://127.0.0.1:1", anonKey: "unused-anon-key-for-tests-0000" },
+    // Unused here: no job in this suite sweeps storage (D75).
+    storage: { url: "http://127.0.0.1:1", region: "local", accessKeyId: "unused-access-key", secretAccessKey: "unused-secret-access-key-for-tests" },
   };
   const push = { send: async () => {} };
   worker = await startWorker(config, undefined, push);
