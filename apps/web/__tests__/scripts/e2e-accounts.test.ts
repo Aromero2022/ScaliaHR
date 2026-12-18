@@ -394,6 +394,35 @@ describe("e2e-accounts (D44)", () => {
     expect(readFileSync(path.join(extract, "blob/report-1.zip-entries/report.jsonl.base64-1"), "utf-8")).toBe(`#${token}`);
   });
 
+  // D72: why shard 2 of the pull request's first CI run failed its scan. A matcher's expected value, here
+  // toHaveText() given a registered secret, stays in its step's params in the shard's blob report. The values
+  // are made at run time. What this pins is the scan: it finds the secret by its bytes in the blob's
+  // report.jsonl, whatever the field (the test above covers the base64 values).
+  it("fails the scan of a shard whose blob report holds a registered secret in a step, never printing it", () => {
+    const priv = temp("d72-private-");
+    const secret = randomBytes(12).toString("base64url");
+    const accounts = { password: randomBytes(18).toString("base64url"), accounts: { admin: { totp: { secret: randomBytes(20).toString("hex") } } } };
+    writeFileSync(path.join(priv, "accounts.json"), JSON.stringify(accounts));
+    writeFileSync(path.join(priv, "runtime-secrets.txt"), `${secret}\n`);
+    const shard = (expected: string) => {
+      const step = { id: "s1", title: 'Expect "toHaveText"', category: "expect", params: { expected } };
+      const dir = artifacts({ "axe/axe-summary.md": "Ninguna." });
+      mkdirSync(path.join(dir, "blob"));
+      const lines = [blobMeta(2, 4), JSON.stringify({ method: "onStepBegin", params: { testId: "t1", resultId: "r1", step } })].join("\n");
+      writeFileSync(path.join(dir, "blob/report-2.zip"), zip({ "report.jsonl": lines }, { descriptor: true }));
+      return dir;
+    };
+    const scan = (dir: string) =>
+      spawnSync(process.execPath, [SCRIPT, "scan", dir, temp("d72-extract-")], { encoding: "utf-8", env: { ...process.env, E2E_PRIVATE_DIR: priv } });
+    const failed = scan(shard(secret));
+    expect(failed.status).toBe(1);
+    expect(failed.stderr).toContain("::error::an e2e secret appears in the artifacts: blob/report-2.zip (zip) report.jsonl");
+    expect(failed.stdout + failed.stderr).not.toContain(secret);
+    const clean = scan(shard("Contraseña temporal"));
+    expect(clean.status, clean.stderr).toBe(0);
+    expect(clean.stdout).toContain("no match, no recovery-token shape");
+  });
+
   it("fails the scan of a blob report whose event lines it cannot read", () => {
     const dir = artifacts({});
     mkdirSync(path.join(dir, "blob"), { recursive: true });
