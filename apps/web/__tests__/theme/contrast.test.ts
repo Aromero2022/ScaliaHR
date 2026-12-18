@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { contrastFailures, contrastPairs, contrastRatio, ensureContrast, mix } from "@/lib/theme/contrast";
 import { deriveHighContrast } from "@/lib/theme/high-contrast";
-import { clean } from "@/lib/theme/presets/clean";
-import { COLOR_TOKENS, type ThemePreset, TRANSLUCENT_TOKENS } from "@/lib/theme/tokens";
+import { PRESETS as PRESET_REGISTRY } from "@/lib/theme/presets";
+import { COLOR_TOKENS, PRESET_IDS, type ThemePreset, TRANSLUCENT_TOKENS } from "@/lib/theme/tokens";
 
 /**
  * D40: every text/background pair of the tokens reaches 4.5:1 and every
@@ -11,7 +11,12 @@ import { COLOR_TOKENS, type ThemePreset, TRANSLUCENT_TOKENS } from "@/lib/theme/
  * the same way.
  */
 
-const PRESETS: ThemePreset[] = [clean];
+const PRESETS: ThemePreset[] = Object.values(PRESET_REGISTRY);
+
+it("checks the six presets of D18, each under its own id", () => {
+  expect(PRESETS.map((p) => p.id)).toEqual([...PRESET_IDS]);
+  for (const id of PRESET_IDS) expect(PRESET_REGISTRY[id].id).toBe(id);
+});
 
 const report = (failures: ReturnType<typeof contrastFailures>) =>
   failures.map((f) => `${f.fg} on ${f.bg}: ${f.ratio.toFixed(2)} < ${f.min}`);

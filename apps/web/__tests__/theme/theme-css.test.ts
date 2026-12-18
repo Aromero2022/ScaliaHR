@@ -5,8 +5,18 @@ import { CONTRAST_STORAGE_KEY, THEME_BOOT_SCRIPT, THEME_STORAGE_KEY } from "@/li
 import { ThemeValueError, themeCss } from "@/lib/theme/css";
 import { deriveHighContrast } from "@/lib/theme/high-contrast";
 import { DEFAULT_THEME_ATTRIBUTES, DEFAULT_THEME_CSS } from "@/lib/theme";
+import { PRESETS } from "@/lib/theme/presets";
 import { clean } from "@/lib/theme/presets/clean";
-import { COLOR_TOKENS, RADIUS_TOKENS, SHADOW_TOKENS, type ThemePreset } from "@/lib/theme/tokens";
+import {
+  COLOR_TOKENS,
+  FONT_STACKS,
+  type FontId,
+  PRESET_IDS,
+  RADIUS_TOKENS,
+  SHADOW_TOKENS,
+  type ThemePreset,
+  TRANSLUCENT_TOKENS,
+} from "@/lib/theme/tokens";
 
 /** D40: how a preset becomes CSS, what the boot script may change, and the Tailwind contract. */
 
@@ -57,6 +67,73 @@ describe("themeCss (D40)", () => {
     ).toThrow(ThemeValueError);
     expect(() => themeCss({ ...clean, font: "comic" as ThemePreset["font"] })).toThrow(ThemeValueError);
   });
+
+  it("refuses a font outside the closed list, prototype names included (D18)", () => {
+    for (const bad of ["comic", "toString", "constructor", "__proto__", "hasOwnProperty", ""]) {
+      expect(() => themeCss({ ...clean, font: bad as FontId }), bad).toThrow(ThemeValueError);
+      expect(() => themeCss({ ...clean, headingFont: bad as FontId }), bad).toThrow(ThemeValueError);
+    }
+  });
+
+  it("sets a heading font only for a preset that has its own", () => {
+    expect(css).not.toContain("--theme-font-heading");
+    const serif = themeCss({ ...clean, headingFont: "source-serif-4" });
+    expect(serif.match(/--theme-font-heading:/g)?.length).toBe(1);
+    expect(serif).toContain(`:root{--theme-font-sans:${FONT_STACKS.inter};--theme-font-heading:${FONT_STACKS["source-serif-4"]};`);
+  });
+});
+
+describe("the six presets (D18)", () => {
+  it("are registered under their ids, in order, with Clean as the default", () => {
+    expect(Object.keys(PRESETS)).toEqual([...PRESET_IDS]);
+    expect(PRESET_IDS[0]).toBe("clean");
+    expect(DEFAULT_THEME_ATTRIBUTES["data-preset"]).toBe("clean");
+    expect(new Set(PRESET_IDS.map((id) => PRESETS[id].label)).size).toBe(PRESET_IDS.length);
+  });
+
+  it("use the approved fonts: Soft in Source Sans 3, Editorial with Source Serif 4 headings, the rest Inter", () => {
+    const fonts = Object.fromEntries(PRESET_IDS.map((id) => [id, [PRESETS[id].font, PRESETS[id].headingFont ?? null]]));
+    expect(fonts).toEqual({
+      clean: ["inter", null],
+      glass: ["inter", null],
+      soft: ["source-sans-3", null],
+      midnight: ["inter", null],
+      editorial: ["source-sans-3", "source-serif-4"],
+      bento: ["inter", null],
+    });
+  });
+
+  // Only the skin: a preset is values for the tokens, so it cannot reach the
+  // layout or the navigation. Its CSS sets the color scheme and --theme-* only.
+  const SKIN_KEYS = ["id", "label", "font", "headingFont", "radius", "light", "dark", "contrastOverrides"];
+  const declarations = (text: string) => text.replace(/@media[^{]*{/g, "").match(/[{;][^{};]+(?=[;}])/g)?.map((d) => d.slice(1)) ?? [];
+
+  for (const id of PRESET_IDS) {
+    const preset = PRESETS[id];
+    const out = themeCss(preset);
+
+    it(`${id}: renders every token in the 9 blocks and nothing but the skin`, () => {
+      for (const key of Object.keys(preset)) expect(SKIN_KEYS, key).toContain(key);
+      for (const token of COLOR_TOKENS) expect(out.match(new RegExp(`--theme-${token}:`, "g"))?.length, token).toBe(9);
+      expect(out).toContain(`--theme-font-sans:${FONT_STACKS[preset.font]};`);
+      const props = declarations(out).map((d) => d.slice(0, d.indexOf(":")));
+      expect(props.length).toBeGreaterThan(COLOR_TOKENS.length * 9);
+      for (const prop of props) expect(prop, prop).toMatch(/^(color-scheme|--theme-[a-z0-9-]+)$/);
+    });
+
+    // D18, decision 1 of PR 7b: until PR 7f every surface is solid, so text
+    // keeps a solid background and prefers-reduced-transparency has nothing to
+    // turn off. Only the modal backdrop may be translucent.
+    it(`${id}: every color but the overlay is opaque, in light, dark and both high-contrast variants`, () => {
+      const colors = [...out.matchAll(/--theme-([a-z0-9-]+):(#[0-9a-f]+);/g)].filter(([, token]) => (COLOR_TOKENS as readonly string[]).includes(token));
+      expect(colors.length).toBe(COLOR_TOKENS.length * 9);
+      for (const [, token, value] of colors) {
+        if (TRANSLUCENT_TOKENS.includes(token as (typeof COLOR_TOKENS)[number])) continue;
+        expect(value, token).toMatch(/^#[0-9a-f]{6}$/);
+      }
+      expect(out).not.toMatch(/backdrop-filter|rgba|hsla|transparent|opacity/);
+    });
+  }
 });
 
 describe("Tailwind contract in globals.css (D40)", () => {
@@ -73,6 +150,10 @@ describe("Tailwind contract in globals.css (D40)", () => {
     for (const t of RADIUS_TOKENS) expect(globals).toContain(`--radius-${t}: var(--theme-radius-${t});`);
     for (const t of SHADOW_TOKENS) expect(globals).toContain(`--shadow-${t}: var(--theme-shadow-${t});`);
     expect(globals).toContain("--font-sans: var(--theme-font-sans);");
+  });
+
+  it("gives headings the preset's heading font, or the body's when it has none (D18)", () => {
+    expect(globals).toMatch(/h1,\s*h2,\s*h3,\s*h4,\s*h5,\s*h6\s*{\s*font-family: var\(--theme-font-heading, var\(--theme-font-sans\)\);\s*}/);
   });
 
   it("drops motion to zero for prefers-reduced-motion and keeps a visible focus", () => {

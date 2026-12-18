@@ -1,7 +1,8 @@
 // D40 — "Clean", the default preset (D18). A preset is only values: the five
 // presets of Phase 11 are more files of this type. Dark mode keeps the
 // palette the app used before tokens; the high-contrast variant is derived.
-import type { ColorSet, ShadowSet, ThemePreset } from "../tokens";
+import type { ColorSet, ThemePreset } from "../tokens";
+import { shadows } from "./shadows";
 
 const lightColors: ColorSet = {
   canvas: "#f8fafc",
@@ -114,17 +115,6 @@ const darkColors: ColorSet = {
   "category-3-subtle": "#123246",
   "category-3-line": "#0c4f66",
 };
-
-// Tailwind's shadows, with the opacity in the hex color; dark mode needs darker ones to show.
-const shadows = (soft: string, strong: string, deep: string): ShadowSet => ({
-  "2xs": `0 1px ${soft}`,
-  xs: `0 1px 2px 0 ${soft}`,
-  sm: `0 1px 3px 0 ${strong}, 0 1px 2px -1px ${strong}`,
-  md: `0 4px 6px -1px ${strong}, 0 2px 4px -2px ${strong}`,
-  lg: `0 10px 15px -3px ${strong}, 0 4px 6px -4px ${strong}`,
-  xl: `0 20px 25px -5px ${strong}, 0 8px 10px -6px ${strong}`,
-  "2xl": `0 25px 50px -12px ${deep}`,
-});
 
 export const clean: ThemePreset = {
   id: "clean",
