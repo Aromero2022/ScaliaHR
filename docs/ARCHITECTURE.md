@@ -19676,9 +19676,14 @@ the scan, not the fix: the scan finds a registered secret by its bytes
 anywhere in the blob's `report.jsonl`, whatever the field (the test before it
 covers the base64 values), so a spec that gave a registered secret to a
 matcher again would still fail its shard's scan. The two JWTs are not
-registered secrets: only gitleaks, which runs in CI, catches them. No
-static test reads the specs for a value given to a matcher: a relapse is
-caught only after its run, in CI.
+registered secrets: in the blob, only gitleaks, which runs in CI, catches
+them. Before any run, the static test of `e2e-accounts.test.ts` («no e2e
+spec passes a secret it registered, or a session token, to a matcher»)
+reads every spec and fails on a matcher given a variable the spec
+registers as a secret, or a session token by name (`access_token`,
+`refresh_token`, `provider_token`, `provider_refresh_token`), so both
+leaks above fail it; a value given under any other name is caught only
+after its run, in CI.
 
 **Where each check runs:**
 
