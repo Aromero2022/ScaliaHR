@@ -19923,8 +19923,12 @@ event=pull_request attempt=1 verdict="within the limit"`.
 **Update (2026-12-18, Phase 11 PR 7a, D75):** each shard's stack and the
 `docker` job's run `storage-api` (`SUPABASE_EXCLUDE` no longer lists it), and
 `local-up.sh` stops when `supabase status` gives no S3 keys. The web and the
-worker containers reach Storage through Kong
-(`http://kong:8000/storage/v1/s3`).
+worker containers reach Storage through Kong's published port on the Docker
+host (`http://host.docker.internal:54321/storage/v1/s3`, `extra_hosts` in
+`docker-compose.yml`), not `http://kong:8000`: Storage checks an S3 signature
+against the host and port Kong forwards, and Kong forwards its published port
+(`KONG_PORT_MAPS`), so a request signed for `kong:8000` fails with
+`SignatureDoesNotMatch`.
 
 ## D73 — A New Effective-Dated Record Carries What Its Writer May See but Not Edit, or Not See at All (SuccessFactors Job Information Style)
 

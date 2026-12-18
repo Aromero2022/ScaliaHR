@@ -39,7 +39,10 @@ perf_env() {
   STORAGE_S3_SECRET_ACCESS_KEY="$(value S3_PROTOCOL_ACCESS_KEY_SECRET)"
   [ -n "$STORAGE_S3_REGION" ] && [ -n "$STORAGE_S3_ACCESS_KEY_ID" ] && [ -n "$STORAGE_S3_SECRET_ACCESS_KEY" ] \
     || perf_die "supabase status lacks the S3 keys: is storage-api running?"
-  export STORAGE_S3_REGION STORAGE_S3_ACCESS_KEY_ID STORAGE_S3_SECRET_ACCESS_KEY
+  # Kong's published port, as scripts/local-up.sh explains.
+  STORAGE_S3_CONTAINER_URL="$(value STORAGE_S3_URL | sed -E 's#^(https?://)[^/:]+#\1host.docker.internal#')"
+  [ -n "$STORAGE_S3_CONTAINER_URL" ] || perf_die "supabase status lacks STORAGE_S3_URL"
+  export STORAGE_S3_REGION STORAGE_S3_ACCESS_KEY_ID STORAGE_S3_SECRET_ACCESS_KEY STORAGE_S3_CONTAINER_URL
   local db; db="$(docker ps --filter "publish=54322" --format '{{.Names}}' | head -1)"
   SUPABASE_NETWORK="$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$db" | grep '^supabase_network_' | head -1)"
   local mailpit port; mailpit="$(value MAILPIT_URL)"; port="$(printf '%s' "$mailpit" | sed -E 's#^.*:([0-9]+)/?$#\1#')"

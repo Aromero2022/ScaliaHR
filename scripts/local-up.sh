@@ -128,13 +128,18 @@ SUPABASE_SERVICE_ROLE_KEY="$(status_value SERVICE_ROLE_KEY)"
 [ -n "$SUPABASE_SERVICE_ROLE_KEY" ] || die "supabase status gave no SERVICE_ROLE_KEY."
 export SUPABASE_SERVICE_ROLE_KEY
 # D75 (PR 7a): Storage's S3 keys for the web and the worker, at run time only (docker-compose.yml); Supabase
-# local prints them with storage-api running. The containers reach the endpoint through Kong.
+# local prints them with storage-api running.
 STORAGE_S3_REGION="$(status_value S3_PROTOCOL_REGION)"
 STORAGE_S3_ACCESS_KEY_ID="$(status_value S3_PROTOCOL_ACCESS_KEY_ID)"
 STORAGE_S3_SECRET_ACCESS_KEY="$(status_value S3_PROTOCOL_ACCESS_KEY_SECRET)"
 [ -n "$STORAGE_S3_REGION" ] && [ -n "$STORAGE_S3_ACCESS_KEY_ID" ] && [ -n "$STORAGE_S3_SECRET_ACCESS_KEY" ] \
   || die "supabase status gave no S3 keys: is storage-api running (SUPABASE_EXCLUDE must not list it)?"
-export STORAGE_S3_REGION STORAGE_S3_ACCESS_KEY_ID STORAGE_S3_SECRET_ACCESS_KEY
+# Storage checks a signature against the host and port Kong forwards, and Kong forwards its published port
+# (54321), never 8000: a request signed for http://kong:8000 fails with SignatureDoesNotMatch. So the containers
+# reach Kong through that published port on the Docker host (extra_hosts in docker-compose.yml).
+STORAGE_S3_CONTAINER_URL="$(status_value STORAGE_S3_URL | sed -E 's#^(https?://)[^/:]+#\1host.docker.internal#')"
+[ -n "$STORAGE_S3_CONTAINER_URL" ] || die "supabase status gave no STORAGE_S3_URL."
+export STORAGE_S3_REGION STORAGE_S3_ACCESS_KEY_ID STORAGE_S3_SECRET_ACCESS_KEY STORAGE_S3_CONTAINER_URL
 
 MAILPIT_PORT="$(printf '%s' "$MAILPIT_URL" | sed -E 's#^.*:([0-9]+)/?$#\1#')"
 MAILPIT_HOST="$(docker ps --filter "publish=${MAILPIT_PORT}" --format '{{.Names}}' | head -1)"

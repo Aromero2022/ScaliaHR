@@ -40,8 +40,10 @@ services:
       # D59 (PR 4): checks the unsubscribe links the worker signs with the same value.
       NOTIFICATION_LINK_SECRET: ${NOTIFICATION_LINK_SECRET:?set it in .env.docker}
       # D75 (PR 7a): Supabase Storage through its S3 endpoint (Kong), with the keys local-up reads from
-      # `supabase status`, at run time only; and the key that signs the links to stored files.
-      STORAGE_S3_URL: http://kong:8000/storage/v1/s3
+      # `supabase status`, at run time only; and the key that signs the links to stored files. Kong is reached
+      # through its published port on the Docker host, not kong:8000: Storage checks the signature against the
+      # port Kong forwards, which is the published one (scripts/local-up.sh sets STORAGE_S3_CONTAINER_URL).
+      STORAGE_S3_URL: ${STORAGE_S3_CONTAINER_URL:-}
       STORAGE_S3_REGION: ${STORAGE_S3_REGION:-}
       STORAGE_S3_ACCESS_KEY_ID: ${STORAGE_S3_ACCESS_KEY_ID:-}
       STORAGE_S3_SECRET_ACCESS_KEY: ${STORAGE_S3_SECRET_ACCESS_KEY:-}
@@ -58,6 +60,9 @@ services:
       - "127.0.0.1:${WEB_PORT:-3000}:3000"
     networks:
       - supabase
+    # D75 (PR 7a): host.docker.internal for STORAGE_S3_URL.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
     # cluster.cjs kills processes still running 10 s after SIGTERM.
     stop_grace_period: 15s
@@ -87,7 +92,7 @@ services:
       AUTH_URL: http://kong:8000
       SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:?set it in .env.docker}
       # D75 (PR 7a): storage.sweep reaches Supabase Storage like the web (see above).
-      STORAGE_S3_URL: http://kong:8000/storage/v1/s3
+      STORAGE_S3_URL: ${STORAGE_S3_CONTAINER_URL:-}
       STORAGE_S3_REGION: ${STORAGE_S3_REGION:-}
       STORAGE_S3_ACCESS_KEY_ID: ${STORAGE_S3_ACCESS_KEY_ID:-}
       STORAGE_S3_SECRET_ACCESS_KEY: ${STORAGE_S3_SECRET_ACCESS_KEY:-}
@@ -95,6 +100,9 @@ services:
       - backups:/backups
     networks:
       - supabase
+    # D75 (PR 7a): host.docker.internal for STORAGE_S3_URL.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
     # Matches the 30 s graceful stop in apps/worker/src/index.ts.
     stop_grace_period: 35s

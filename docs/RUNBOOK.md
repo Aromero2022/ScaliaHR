@@ -38,7 +38,7 @@ Parar: `npm run local:down` (contenedores) o `npm run local:down -- --all` (tamb
 **Desde el PR 7a (D75, 2026-12-18): Storage local.**
 
 - `local:up` ya no excluye `storage-api`. Lee de `supabase status` la región y las llaves S3 de Storage (`S3_PROTOCOL_REGION`, `S3_PROTOCOL_ACCESS_KEY_ID`, `S3_PROTOCOL_ACCESS_KEY_SECRET`) y se detiene si no están; si definiste `SUPABASE_EXCLUDE`, no incluyas `storage-api`.
-- `web` y `worker` las reciben solo en tiempo de ejecución y llegan al endpoint por Kong (`http://kong:8000/storage/v1/s3`).
+- `web` y `worker` las reciben solo en tiempo de ejecución y llegan al endpoint por el puerto publicado de Kong en el host de Docker (`http://host.docker.internal:54321/storage/v1/s3`, que `local-up.sh` arma como `STORAGE_S3_CONTAINER_URL`), no por `http://kong:8000`: Storage compara la firma S3 con el host y el puerto que Kong reenvía, y Kong reenvía su puerto publicado, así que una petición firmada para `kong:8000` falla con `SignatureDoesNotMatch`.
 - `web` además necesita `STORAGE_LINK_SECRET` en `.env.docker` (firma los enlaces de 5 minutos a los archivos). `local:up` lo agrega desde `.env.docker.example` con un valor solo para local; fuera de tu máquina, genera uno aleatorio de 32 bytes en base64url.
 - Para correr la app fuera de Docker, `.env.example` lista las mismas variables (`STORAGE_S3_*` y `STORAGE_LINK_SECRET`).
 
