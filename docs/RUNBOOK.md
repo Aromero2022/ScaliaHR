@@ -35,6 +35,13 @@ Logs: `docker logs -f scaliahr-web-1` y `docker logs -f scaliahr-worker-1`.
 
 Parar: `npm run local:down` (contenedores) o `npm run local:down -- --all` (también Supabase; los datos se conservan).
 
+**Desde el PR 7a (D75, 2026-12-18): Storage local.**
+
+- `local:up` ya no excluye `storage-api`. Lee de `supabase status` la región y las llaves S3 de Storage (`S3_PROTOCOL_REGION`, `S3_PROTOCOL_ACCESS_KEY_ID`, `S3_PROTOCOL_ACCESS_KEY_SECRET`) y se detiene si no están; si definiste `SUPABASE_EXCLUDE`, no incluyas `storage-api`.
+- `web` y `worker` las reciben solo en tiempo de ejecución y llegan al endpoint por Kong (`http://kong:8000/storage/v1/s3`).
+- `web` además necesita `STORAGE_LINK_SECRET` en `.env.docker` (firma los enlaces de 5 minutos a los archivos). `local:up` lo agrega desde `.env.docker.example` con un valor solo para local; fuera de tu máquina, genera uno aleatorio de 32 bytes en base64url.
+- Para correr la app fuera de Docker, `.env.example` lista las mismas variables (`STORAGE_S3_*` y `STORAGE_LINK_SECRET`).
+
 **Si falla al aplicar migraciones** ("Remote migration versions not found…"): el historial de tu base local no coincide con `supabase/migrations` (por ejemplo, venías de otra rama). `supabase db reset` la reconstruye desde cero y **borra sus datos**: haz antes `npm run backup:full` si los necesitas.
 
 ## 2. Actualizar a una versión nueva
@@ -82,6 +89,19 @@ Crea `.backups/full-<fecha UTC>/` con:
 
 Las sesiones no se respaldan: tras una restauración todos inician sesión de nuevo.
 
+**Desde el PR 7a (D75, 2026-12-18): el respaldo completo trae los archivos.** La versión 3 de `manifest.json` agrega:
+
+- `files/<llave>`: los bytes de cada archivo de `stored_files` que no se ha purgado, copiados del bucket privado `tenant-files` de Supabase Storage.
+- `files.json`: la llave, el SHA-256 y el tamaño de cada uno, con su propio SHA-256 en `manifest.json`.
+
+Las dos copias de la base y la lista de archivos salen de la misma foto (snapshot). Una sesión de `psql` toma el candado del bucket hasta copiar el último archivo, así que el barrido del worker (`storage.sweep`, que usa el mismo candado) no purga nada a la mitad. Antes de `npm run backup:full`:
+
+```bash
+npm run build -w @scaliahr/storage
+```
+
+El endpoint S3 y sus llaves salen de `STORAGE_S3_*` o, si no están, de `supabase status` (`local_storage_env` en `scripts/lib/local-db-container.sh`). Storage tiene que estar corriendo: `supabase status` muestra `S3_PROTOCOL_ACCESS_KEY_ID`. El script se niega con un endpoint que no sea local.
+
 ### 4.2 Export por tenant (lo ejecuta el worker)
 
 ```bash
@@ -96,6 +116,8 @@ Para copiarlo a tu máquina:
 mkdir -p .backups/tenants
 docker cp scaliahr-worker-1:/backups/tenants/<tenant-id>/<archivo>.export.gz .backups/tenants/
 ```
+
+**Desde el PR 7a (D75, 2026-12-18): el export es la versión 2 y trae los archivos del tenant.** Después de las filas va una línea `#file` por cada archivo de `stored_files` que no se ha purgado: su llave, su SHA-256, su tamaño y los bytes en base64. El `#end` cuenta los archivos. El worker los lee del bucket con `STORAGE_S3_*` (en `docker-compose.yml`, por `kong:8000`).
 
 ## 5. Restauración completa
 
@@ -115,6 +137,10 @@ El script se niega a continuar si:
 - la versión de esquema del respaldo no es la última migración del checkout;
 - `web` o `worker` siguen corriendo.
 
+**Desde el PR 7a (D75, 2026-12-18):** solo se restaura un respaldo de la versión 3. Uno de la versión 2 no trae los archivos del bucket, y sus filas de `stored_files` apuntarían a bytes que ya no existen.
+
+El script revisa cada archivo contra `files.json` antes de escribir el primero. Luego los sube al bucket antes de la transacción: una llave nombra un solo archivo, cuyos bytes nunca cambian. Antes del COMMIT, las filas de `stored_files` sin purgar tienen que ser exactamente los archivos del respaldo. Igual que el respaldo, necesita `npm run build -w @scaliahr/storage` y el Storage local corriendo.
+
 ## 6. Restauración por tenant
 
 Devuelve un tenant al momento de su export sin tocar a ningún otro tenant. La app puede seguir corriendo; conviene avisar al cliente, porque sus cambios posteriores al export se pierden.
@@ -132,12 +158,29 @@ En una sola transacción:
 
 Si una cuenta de `auth` del tenant se borró después del export, la restauración se niega (llave foránea de `user_tenant_memberships`): primero restaura las cuentas desde un respaldo completo.
 
+**Desde el PR 7a (D75, 2026-12-18): los archivos del tenant.**
+
+- Solo se restaura un export de la versión 2.
+- Antes de la transacción, el script revisa que cada archivo coincida con su SHA-256 y con su fila de `stored_files`.
+- Después sube los archivos al bucket, con el candado del barrido tomado hasta que la transacción termina.
+- Si la restauración falla, esos bytes quedan sin fila viva y el barrido los borra al día siguiente.
+- Antes del COMMIT, las filas del tenant sin purgar tienen que ser exactamente los archivos del export.
+
+Antes de `npm run restore:tenant`:
+
+```bash
+npm run build -w @scaliahr/storage
+```
+
+El endpoint S3 y sus llaves van en `STORAGE_S3_*`, y el script se niega con un endpoint que no sea local.
+
 ## 7. Simulacros automáticos
 
 CI los corre en cada PR, contra Supabase local:
 
 - `apps/worker/__tests__/integration/backup.test.ts`: export por el worker, restauración por tenant con otro tenant intacto, rechazos (archivo de otro tenant, corrupto, de otro esquema, base remota) y respaldo completo con restauración en sitio tras borrar todos los tenants.
 - Job `docker` de CI: `local:up`, export por tenant dentro del contenedor y simulacro de rollback (`local:up` dos veces y luego `local:rollback`).
+- Desde el PR 7a (D75): las mismas pruebas de `backup.test.ts` suben archivos al bucket local y comprueban que el export, el respaldo completo y las dos restauraciones los devuelvan con su SHA-256. `storage-sweep.test.ts` prueba el barrido contra la base y el Storage locales: huérfanos a las 24 h, purga a los 30 días del borrado, llaves ajenas intactas y el candado.
 
 ## 8. Rate limiting (D28)
 
