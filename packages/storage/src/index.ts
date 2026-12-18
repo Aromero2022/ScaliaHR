@@ -32,18 +32,25 @@ export interface ObjectKeyParts {
   extension: FileExtension;
 }
 
-export type StorageErrorCode = "invalid_key" | "invalid_type" | "invalid_config" | "request_failed";
+export type StorageErrorCode = "invalid_key" | "invalid_type" | "invalid_config" | "request_failed" | "too_large";
 
-/** Carries a code and the HTTP status only: never a key, a body or a credential. */
+/**
+ * Carries a code, the HTTP status and a detail made here (variable names, an error's name and code): never a
+ * key, a URL, a body or a credential.
+ */
 export class StorageError extends Error {
   constructor(
     readonly code: StorageErrorCode,
     readonly status?: number,
+    readonly detail?: string,
   ) {
-    super(status === undefined ? `storage: ${code}` : `storage: ${code} (${status})`);
+    super(`storage: ${code}${status === undefined ? "" : ` (${status})`}${detail === undefined ? "" : `: ${detail}`}`);
     this.name = "StorageError";
   }
 }
+
+/** The largest object any purpose stores (4 MiB, the backgrounds' limit); getBytes refuses more. */
+export const MAX_OBJECT_BYTES = 4 * 1024 * 1024;
 
 export function parseObjectKey(key: string): ObjectKeyParts | null {
   const match = KEY.exec(key);
@@ -86,7 +93,7 @@ export function storageConfigFromEnv(env: Record<string, string | undefined>): S
   });
   if (!parsed.success) {
     const names = [...new Set(parsed.error.issues.map((issue) => String(issue.path[0])))].join(", ");
-    throw new Error(`Invalid storage environment: ${names}`);
+    throw new StorageError("invalid_config", undefined, names);
   }
   return {
     url: parsed.data.STORAGE_S3_URL.replace(/\/+$/, ""),
@@ -115,12 +122,16 @@ export interface ObjectPage {
 
 export interface ObjectStore {
   put(key: string, bytes: Uint8Array, contentType: FileContentType): Promise<void>;
-  /** Null when the object does not exist. `signal` (a request's) cancels the read along with the timeout. */
+  /** Null only for S3's NoSuchKey; any other failure throws. `signal` (a request's) cancels the read along with the timeout. */
   get(key: string, signal?: AbortSignal): Promise<StoredObject | null>;
+  /** Null for a missing object (NoSuchKey). At most MAX_OBJECT_BYTES; a larger object throws StorageError too_large. */
   getBytes(key: string, signal?: AbortSignal): Promise<Uint8Array<ArrayBuffer> | null>;
-  /** Succeeds when the object is already gone. */
+  /** Succeeds when the object is already gone (S3 answers 204 for it); any other answer, a 404 included, throws. */
   delete(key: string): Promise<void>;
-  /** One page of the bucket's keys, whatever their format. */
+  /**
+   * One page of up to 1,000 objects, whatever their keys' format; nextToken asks for the next page and is null on the
+   * last. Throws unless the answer is a complete ListBucketResult.
+   */
   list(continuationToken?: string | null): Promise<ObjectPage>;
 }
 
@@ -148,21 +159,88 @@ function tag(block: string, name: string): string | null {
 
 /** Parses a ListObjectsV2 answer; exported for its unit test. */
 export function parseListResult(xml: string): ObjectPage {
+  if (!/<ListBucketResult[\s>]/.test(xml)) throw new StorageError("request_failed", undefined, "not a ListBucketResult");
   const objects: ListedObject[] = [];
   for (const match of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
     const block = match[1]!;
     const key = tag(block, "Key");
-    const size = Number(tag(block, "Size"));
+    const sizeText = tag(block, "Size");
+    const size = sizeText === null || sizeText.trim() === "" ? Number.NaN : Number(sizeText);
     const lastModified = new Date(tag(block, "LastModified") ?? "");
-    if (key === null || !Number.isFinite(size) || Number.isNaN(lastModified.getTime())) {
-      throw new StorageError("request_failed");
+    if (key === null || !Number.isSafeInteger(size) || size < 0 || Number.isNaN(lastModified.getTime())) {
+      throw new StorageError("request_failed", undefined, "bad Contents entry");
     }
     objects.push({ key, size, lastModified });
   }
-  const truncated = tag(xml, "IsTruncated") === "true";
+  // Without IsTruncated a page cannot say whether it is the last one: ending the listing there would end the sweep early.
+  const isTruncated = tag(xml, "IsTruncated");
+  if (isTruncated !== "true" && isTruncated !== "false") throw new StorageError("request_failed", undefined, "no IsTruncated");
+  const truncated = isTruncated === "true";
   const nextToken = truncated ? tag(xml, "NextContinuationToken") : null;
-  if (truncated && !nextToken) throw new StorageError("request_failed");
+  if (truncated && !nextToken) throw new StorageError("request_failed", undefined, "no NextContinuationToken");
   return { objects, nextToken };
+}
+
+// An error's name and, when it has one, its code or its cause's (TimeoutError, ECONNREFUSED): never its message,
+// which may name the URL.
+function failureDetail(error: unknown): string {
+  if (!(error instanceof Error)) return "unknown";
+  const cause: unknown = error.cause;
+  const code = (value: unknown) =>
+    typeof value === "object" && value !== null && "code" in value && typeof value.code === "string" ? value.code : null;
+  return [error.name, code(error) ?? code(cause)].filter(Boolean).join(" ");
+}
+
+/**
+ * The S3 error code of a failed answer (NoSuchKey, AccessDenied, SignatureDoesNotMatch…), from at most 4 KiB of its
+ * body; never the message, which may name the key. Null when the body is not an S3 error (a proxy's or a router's).
+ */
+async function s3ErrorCode(response: Response): Promise<string | null> {
+  if (!response.body) return null;
+  try {
+    const text = new TextDecoder().decode(await readCapped(response.body, 4096));
+    return /<Error>[\s\S]*?<Code>([A-Za-z]{1,64})<\/Code>/.exec(text)?.[1] ?? null;
+  } catch {
+    // An error body longer than 4 KiB, or one that breaks off, gives no code: the caller reports the status alone.
+    return null;
+  }
+}
+
+/** A failed answer as a StorageError with its status and, when S3 gave one, its error code. */
+async function failedResponse(response: Response): Promise<StorageError> {
+  const code = await s3ErrorCode(response);
+  return new StorageError("request_failed", response.status, code ?? undefined);
+}
+
+async function readCapped(body: ReadableStream<Uint8Array>, max: number): Promise<Uint8Array<ArrayBuffer>> {
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  const reader = body.getReader();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > max) {
+        // The size is the error: a failed cancel must not turn it into request_failed.
+        await reader.cancel().catch(() => undefined);
+        throw new StorageError("too_large");
+      }
+      chunks.push(value);
+    }
+  } catch (error) {
+    if (error instanceof StorageError) throw error;
+    throw new StorageError("request_failed", undefined, failureDetail(error));
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
 }
 
 export function createObjectStore(config: StorageConfig): ObjectStore {
@@ -174,27 +252,33 @@ export function createObjectStore(config: StorageConfig): ObjectStore {
   });
   const bucketUrl = `${config.url}/${STORAGE_BUCKET}`;
   const objectUrl = (key: string) => `${bucketUrl}/${key.split("/").map(encodeURIComponent).join("/")}`;
-  const send = (url: string, init: RequestInit = {}, signal?: AbortSignal) => {
+  const send = async (url: string, init: RequestInit = {}, signal?: AbortSignal) => {
     const timeout = AbortSignal.timeout(TIMEOUT_MS);
-    return client.fetch(url, { ...init, signal: signal ? AbortSignal.any([timeout, signal]) : timeout });
+    try {
+      return await client.fetch(url, { ...init, signal: signal ? AbortSignal.any([timeout, signal]) : timeout });
+    } catch (error) {
+      throw new StorageError("request_failed", undefined, failureDetail(error));
+    }
   };
 
   async function get(key: string, signal?: AbortSignal): Promise<StoredObject | null> {
     const { extension } = checkedKey(key);
     const response = await send(objectUrl(key), {}, signal);
     if (response.status === 404) {
-      await response.body?.cancel();
-      return null;
+      // Only S3's own NoSuchKey means «no such object»: a 404 from a wrong path or port is a failure, not an absence.
+      const failure = await failedResponse(response);
+      if (failure.detail === "NoSuchKey") return null;
+      throw failure;
     }
-    if (!response.ok || !response.body) {
-      await response.body?.cancel();
-      throw new StorageError("request_failed", response.status);
-    }
-    const length = Number(response.headers.get("content-length"));
+    if (!response.ok) throw await failedResponse(response);
+    if (!response.body) throw new StorageError("request_failed", response.status, "no body");
+    const lengthHeader = response.headers.get("content-length");
+    const length = lengthHeader === null || lengthHeader.trim() === "" ? Number.NaN : Number(lengthHeader);
     return {
       body: response.body,
       contentType: FILE_TYPES[extension],
-      contentLength: Number.isFinite(length) && length >= 0 ? length : null,
+      // Null when the answer has no usable length (a chunked one), never 0.
+      contentLength: Number.isSafeInteger(length) && length >= 0 ? length : null,
     };
   }
 
@@ -204,12 +288,12 @@ export function createObjectStore(config: StorageConfig): ObjectStore {
       if (FILE_TYPES[extension] !== contentType) throw new StorageError("invalid_type");
       const response = await send(objectUrl(key), {
         method: "PUT",
-        // A copy typed on a plain ArrayBuffer, which fetch accepts as a body (files are 4 MiB at most).
+        // A copy typed on a plain ArrayBuffer, which fetch accepts as a body (a Uint8Array<ArrayBufferLike> is not).
         body: Uint8Array.from(bytes),
         headers: { "content-type": contentType, "content-length": String(bytes.byteLength) },
       });
+      if (!response.ok) throw await failedResponse(response);
       await response.body?.cancel();
-      if (!response.ok) throw new StorageError("request_failed", response.status);
     },
 
     get,
@@ -217,24 +301,27 @@ export function createObjectStore(config: StorageConfig): ObjectStore {
     async getBytes(key, signal) {
       const object = await get(key, signal);
       if (!object) return null;
-      return new Uint8Array(await new Response(object.body).arrayBuffer());
+      if (object.contentLength !== null && object.contentLength > MAX_OBJECT_BYTES) {
+        await object.body.cancel();
+        throw new StorageError("too_large");
+      }
+      return readCapped(object.body, MAX_OBJECT_BYTES);
     },
 
     async delete(key) {
       checkedKey(key);
+      // S3 answers 204 for a key that is already gone; any 404 is a wrong path or bucket, and must not pass for a
+      // delete (the sweep would stamp a purge whose bytes stay).
       const response = await send(objectUrl(key), { method: "DELETE" });
+      if (!response.ok) throw await failedResponse(response);
       await response.body?.cancel();
-      if (!response.ok && response.status !== 404) throw new StorageError("request_failed", response.status);
     },
 
     async list(continuationToken) {
       const params = new URLSearchParams({ "list-type": "2", "max-keys": "1000" });
       if (continuationToken) params.set("continuation-token", continuationToken);
       const response = await send(`${bucketUrl}?${params.toString()}`);
-      if (!response.ok) {
-        await response.body?.cancel();
-        throw new StorageError("request_failed", response.status);
-      }
+      if (!response.ok) throw await failedResponse(response);
       return parseListResult(await response.text());
     },
   };
