@@ -17,6 +17,7 @@
     "@prisma/client": "^6.19.3",
     "@scaliahr/email": "*",
     "@scaliahr/shared": "*",
+    "@scaliahr/storage": "*",
     "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.120.0",
     "@tailwindcss/postcss": "^4.3.5",
@@ -30,6 +31,7 @@
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "server-only": "^0.0.1",
+    "sharp": "0.35.5",
     "tailwindcss": "^4.3.3",
     "zod": "^4.6.7"
   },

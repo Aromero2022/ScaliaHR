@@ -93,7 +93,7 @@ fi
 
 log "Starting Supabase local"
 # Services left out of Supabase local; CI also leaves out studio (D26).
-supabase_cli start -x "${SUPABASE_EXCLUDE:-realtime,storage-api,imgproxy,edge-runtime,logflare,vector,supavisor}"
+supabase_cli start -x "${SUPABASE_EXCLUDE:-realtime,imgproxy,edge-runtime,logflare,vector,supavisor}"
 
 status="$(supabase_cli status --output env)"
 status_value() {
@@ -127,6 +127,14 @@ export NEXT_PUBLIC_SUPABASE_ANON_KEY="$ANON_KEY"
 SUPABASE_SERVICE_ROLE_KEY="$(status_value SERVICE_ROLE_KEY)"
 [ -n "$SUPABASE_SERVICE_ROLE_KEY" ] || die "supabase status gave no SERVICE_ROLE_KEY."
 export SUPABASE_SERVICE_ROLE_KEY
+# D75 (PR 7a): Storage's S3 keys for the web and the worker, at run time only (docker-compose.yml); Supabase
+# local prints them with storage-api running. The containers reach the endpoint through Kong.
+STORAGE_S3_REGION="$(status_value S3_PROTOCOL_REGION)"
+STORAGE_S3_ACCESS_KEY_ID="$(status_value S3_PROTOCOL_ACCESS_KEY_ID)"
+STORAGE_S3_SECRET_ACCESS_KEY="$(status_value S3_PROTOCOL_ACCESS_KEY_SECRET)"
+[ -n "$STORAGE_S3_REGION" ] && [ -n "$STORAGE_S3_ACCESS_KEY_ID" ] && [ -n "$STORAGE_S3_SECRET_ACCESS_KEY" ] \
+  || die "supabase status gave no S3 keys: is storage-api running (SUPABASE_EXCLUDE must not list it)?"
+export STORAGE_S3_REGION STORAGE_S3_ACCESS_KEY_ID STORAGE_S3_SECRET_ACCESS_KEY
 
 MAILPIT_PORT="$(printf '%s' "$MAILPIT_URL" | sed -E 's#^.*:([0-9]+)/?$#\1#')"
 MAILPIT_HOST="$(docker ps --filter "publish=${MAILPIT_PORT}" --format '{{.Names}}' | head -1)"

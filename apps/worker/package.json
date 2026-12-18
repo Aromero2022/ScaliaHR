@@ -17,6 +17,8 @@
   },
   "dependencies": {
     "@scaliahr/email": "*",
+    "@scaliahr/storage": "*",
+    "pg": "^8.23.1",
     "pg-boss": "12.38.0",
     "zod": "^4.6.7"
   },
@@ -28,7 +30,6 @@
     "@typescript-eslint/parser": "^8.72.2",
     "eslint": "^9.39.5",
     "globals": "^16.0.0",
-    "pg": "^8.23.1",
     "typescript": "^5.7.0",
     "vitest": "^3.1.0"
   }

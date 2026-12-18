@@ -34,6 +34,12 @@ perf_env() {
   DB_URL="$(value DB_URL)"; API_URL="$(value API_URL)"; ANON_KEY="$(value ANON_KEY)"; SERVICE_KEY="$(value SERVICE_ROLE_KEY)"
   [ -n "$DB_URL" ] && [ -n "$API_URL" ] && [ -n "$ANON_KEY" ] && [ -n "$SERVICE_KEY" ] || perf_die "supabase status lacks DB_URL, API_URL, ANON_KEY or SERVICE_ROLE_KEY"
   export NEXT_PUBLIC_SUPABASE_ANON_KEY="$ANON_KEY"
+  # D75 (PR 7a): Storage's S3 keys, which the worker needs to start (docker-compose.yml).
+  STORAGE_S3_REGION="$(value S3_PROTOCOL_REGION)"; STORAGE_S3_ACCESS_KEY_ID="$(value S3_PROTOCOL_ACCESS_KEY_ID)"
+  STORAGE_S3_SECRET_ACCESS_KEY="$(value S3_PROTOCOL_ACCESS_KEY_SECRET)"
+  [ -n "$STORAGE_S3_REGION" ] && [ -n "$STORAGE_S3_ACCESS_KEY_ID" ] && [ -n "$STORAGE_S3_SECRET_ACCESS_KEY" ] \
+    || perf_die "supabase status lacks the S3 keys: is storage-api running?"
+  export STORAGE_S3_REGION STORAGE_S3_ACCESS_KEY_ID STORAGE_S3_SECRET_ACCESS_KEY
   local db; db="$(docker ps --filter "publish=54322" --format '{{.Names}}' | head -1)"
   SUPABASE_NETWORK="$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$db" | grep '^supabase_network_' | head -1)"
   local mailpit port; mailpit="$(value MAILPIT_URL)"; port="$(printf '%s' "$mailpit" | sed -E 's#^.*:([0-9]+)/?$#\1#')"

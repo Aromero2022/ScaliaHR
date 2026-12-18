@@ -19,7 +19,7 @@ env:
   # One place for the Supabase CLI version and the services CI leaves out:
   # together they decide which images the cache holds (D26).
   SUPABASE_CLI_VERSION: 3.6.0
-  SUPABASE_EXCLUDE: realtime,storage-api,imgproxy,edge-runtime,logflare,vector,supavisor,studio
+  SUPABASE_EXCLUDE: realtime,imgproxy,edge-runtime,logflare,vector,supavisor,studio
 
 jobs:
   app:
@@ -69,6 +69,15 @@ jobs:
           npx vitest run
           npm run build
         working-directory: packages/email
+
+      # D75 (PR 7a): before the worker, which resolves @scaliahr/storage from its dist.
+      - name: Storage package lint, typecheck, unit tests and build
+        run: |
+          npx eslint . --max-warnings=0
+          npx tsc --noEmit
+          npx vitest run
+          npm run build
+        working-directory: packages/storage
 
       - name: Worker lint
         run: npx eslint . --max-warnings=0
@@ -166,6 +175,7 @@ jobs:
       - name: Run worker integration tests
         run: |
           npm run build -w @scaliahr/email
+          npm run build -w @scaliahr/storage
           source scripts/supabase-test-env.sh
           npm -w @scaliahr/worker run test:integration
 
@@ -290,7 +300,7 @@ jobs:
               echo "::error::$image runs as root"
               exit 1
             fi
-            if docker image inspect -f '{{json .Config.Env}}' "$image" | grep -E -i 'DATABASE_URL|SERVICE_ROLE|JWT_SECRET|PASSWORD|ANON_KEY|NOTIFICATION_LINK_SECRET'; then
+            if docker image inspect -f '{{json .Config.Env}}' "$image" | grep -E -i 'DATABASE_URL|SERVICE_ROLE|JWT_SECRET|PASSWORD|ANON_KEY|NOTIFICATION_LINK_SECRET|STORAGE_'; then
               echo "::error::$image bakes a secret into its environment"
               exit 1
             fi

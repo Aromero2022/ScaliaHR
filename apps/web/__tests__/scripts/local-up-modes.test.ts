@@ -44,6 +44,9 @@ function localUp(mode: string | string[], fake: Fake = {}) {
   echo 'ANON_KEY="${fake.anonKey ?? ANON_KEY}"'
   echo 'SERVICE_ROLE_KEY="clave-de-servicio-local"'
   echo 'MAILPIT_URL="http://127.0.0.1:54324"'
+  echo 'S3_PROTOCOL_REGION="local"'
+  echo 'S3_PROTOCOL_ACCESS_KEY_ID="llave-s3-local"'
+  echo 'S3_PROTOCOL_ACCESS_KEY_SECRET="secreto-s3-local"'
 fi
 exit 0`,
   );
