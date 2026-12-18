@@ -4,7 +4,7 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   output: "standalone",
   outputFileTracingRoot: path.join(__dirname, "../.."),
-  transpilePackages: ["@scaliahr/shared", "@scaliahr/email"],
+  transpilePackages: ["@scaliahr/shared", "@scaliahr/email", "@scaliahr/storage"],
   // pg-boss stays a plain Node dependency of the server (lib/email, D20).
   serverExternalPackages: ["pg-boss"],
   // `next dev` on tenant subdomains such as acme-corp.localhost:3000 (D21).

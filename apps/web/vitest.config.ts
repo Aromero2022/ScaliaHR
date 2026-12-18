@@ -14,6 +14,7 @@ export default defineConfig({
       "@scaliahr/email/notification-links": path.resolve(__dirname, "../../packages/email/src/notification-links.ts"),
       "@scaliahr/email/notification-templates": path.resolve(__dirname, "../../packages/email/src/notification-templates.ts"),
       "@scaliahr/email/urls": path.resolve(__dirname, "../../packages/email/src/urls.ts"),
+      "@scaliahr/storage": path.resolve(__dirname, "../../packages/storage/src/index.ts"),
       // D30: Node has no react-server condition; tests load the package's empty server build.
       "server-only": path.resolve(__dirname, "../../node_modules/server-only/empty.js"),
     },

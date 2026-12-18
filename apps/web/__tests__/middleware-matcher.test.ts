@@ -22,4 +22,8 @@ describe("middleware matcher", () => {
     expect(matcher.test("/admin-center")).toBe(true);
     expect(matcher.test("/api/lms/launch")).toBe(true);
   });
+
+  it("runs on the stored-file route, which ends in an id and never in an image extension (D75, PR 7a)", () => {
+    expect(matcher.test("/api/files/0f6c3a52-1b7e-4c2d-9a4f-6d1e2b3c4d5e")).toBe(true);
+  });
 });
