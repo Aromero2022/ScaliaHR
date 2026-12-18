@@ -15,6 +15,7 @@ const config: WorkerConfig = {
   email: { smtp: { host: "127.0.0.1", port: 54325 }, from: "no-reply@scaliahr.localhost", appBaseUrl: "http://localhost:3000", linkSecret: "x".repeat(32) },
   backupDir: "/nonexistent",
   auth: { url: "http://127.0.0.1:54321", anonKey: "anon-key" },
+  storage: { url: "http://127.0.0.1:1", region: "local", accessKeyId: "unused-access-key", secretAccessKey: "unused-secret-access-key-for-tests" },
 };
 
 async function handlers() {

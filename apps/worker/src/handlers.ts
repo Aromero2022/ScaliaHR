@@ -1,4 +1,5 @@
 import { createSmtpTransport, EmailJobSchema } from "@scaliahr/email";
+import { createObjectStore } from "@scaliahr/storage";
 import type { PgBoss } from "pg-boss";
 import type { WorkerConfig } from "./config.js";
 import { exportTenant, TenantExportJob } from "./backup.js";
@@ -7,6 +8,7 @@ import { errorFields, log } from "./log.js";
 import { handleNotificationJob, localPushAdapter, type PushAdapter } from "./notifications.js";
 import { QUEUES } from "./queues.js";
 import { deliverResetLink, ResetLinkJobSchema } from "./reset-link.js";
+import { sweepStorage } from "./storage-sweep.js";
 
 export async function registerHandlers(boss: PgBoss, config: WorkerConfig, push: PushAdapter = localPushAdapter): Promise<void> {
   await boss.work(QUEUES.ping, async (jobs) => {
@@ -65,15 +67,28 @@ export async function registerHandlers(boss: PgBoss, config: WorkerConfig, push:
     }
   });
 
-  // One job per call (default batch size), so the export becomes the job's output.
+  // One job per call (default batch size), so the export becomes the job's output. It carries the tenant's files (D75).
+  const store = createObjectStore(config.storage);
   await boss.work(QUEUES.tenantExport, async ([job]) => {
     const { tenantId } = TenantExportJob.parse(job.data);
     try {
-      const result = await exportTenant(boss.getDb(), tenantId, config.backupDir);
-      log("info", "job.completed", { queue: QUEUES.tenantExport, jobId: job.id, tenantId, rows: result.rows });
+      const result = await exportTenant(boss.getDb(), store, tenantId, config.backupDir);
+      log("info", "job.completed", { queue: QUEUES.tenantExport, jobId: job.id, tenantId, rows: result.rows, files: result.files });
       return result;
     } catch (error) {
       log("error", "job.failed", { queue: QUEUES.tenantExport, jobId: job.id, tenantId, error: errorFields(error) });
+      throw error;
+    }
+  });
+
+  // D75 (PR 7a): one sweep at a time (the queue's «exclusive» policy, and the bucket's lock across processes).
+  await boss.work(QUEUES.storageSweep, async ([job]) => {
+    try {
+      const result = await sweepStorage(config.databaseUrl, store);
+      log("info", "job.completed", { queue: QUEUES.storageSweep, jobId: job.id, ...result });
+      return result;
+    } catch (error) {
+      log("error", "job.failed", { queue: QUEUES.storageSweep, jobId: job.id, error: errorFields(error) });
       throw error;
     }
   });

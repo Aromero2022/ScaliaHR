@@ -1,12 +1,19 @@
 // Restores one tenant from a per-tenant export (D23) without touching any other
-// tenant. LOCAL database only until Phase 23:
+// tenant. LOCAL database and LOCAL storage only until Phase 23:
 //   node scripts/restore-tenant.mjs --tenant <uuid> --file <export.gz> [--db-url <url>]
+// The storage endpoint and its keys come from STORAGE_S3_* (scripts/lib/local-storage.mjs: local stack only), and
+// @scaliahr/storage must be built first (npm run build -w @scaliahr/storage).
 //
 // In one transaction: replaces every row of the tenant in the tables the export
 // covers with the exported ones, keeps the audit entries written after the
 // export whose user still exists or that the platform wrote (D64), and refuses to commit if any foreign key is
 // left dangling or a count does not match. Audit entries that cannot be kept
 // go to a report file next to the export, so nothing disappears silently.
+//
+// The tenant's files (D75, PR 7a: export version 2) are written back to storage before that transaction, under
+// the bucket's advisory lock, which the restore holds until the transaction ends: the storage sweep, which takes
+// the same lock, never deletes bytes between their upload and the commit of their rows. A failed restore leaves
+// those bytes without a live row, and the sweep removes them a day later.
 import { createHash } from "node:crypto";
 import { createReadStream, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -14,19 +21,54 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { createGunzip } from "node:zlib";
 import pg from "pg";
+import { FILE_TYPES, parseObjectKey } from "@scaliahr/storage";
+import { localObjectStore, sha256 } from "./lib/local-storage.mjs";
 import { assertLocalDbUrl } from "./set-local-role-passwords.mjs";
 
 export const EXPORT_FORMAT = "scaliahr.tenant-export";
-export const EXPORT_VERSION = 1;
+export const EXPORT_VERSION = 2;
 const LOCAL_DB_URL = "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SHA256 = /^[0-9a-f]{64}$/;
 const BATCH = 500;
+/** The storage sweep's lock (apps/worker/src/storage-sweep.ts, D75). */
+const STORAGE_LOCK_KEY_SQL = "hashtextextended('scaliahr.tenant-files', 0)";
 
-/** Reads and checks an export: format, integrity hash and per-table counts. */
+/** One #file line's body: {key, sha256, size}, a tab, then the bytes in base64. */
+function readFileLine(body, tenantId) {
+  const tab = body.indexOf("\t");
+  if (tab < 0) throw new Error("malformed export: a file line has no bytes");
+  const header = JSON.parse(body.slice(0, tab));
+  const parts = typeof header.key === "string" ? parseObjectKey(header.key) : null;
+  if (!parts || parts.tenantId !== tenantId) throw new Error("malformed export: a file's key is not one of the tenant's");
+  if (typeof header.sha256 !== "string" || !SHA256.test(header.sha256) || !Number.isSafeInteger(header.size)) {
+    throw new Error("malformed export: a file line has no valid SHA-256 or size");
+  }
+  const bytes = Buffer.from(body.slice(tab + 1), "base64");
+  if (bytes.byteLength !== header.size || sha256(bytes) !== header.sha256) {
+    throw new Error(`export is corrupted: file ${parts.fileId} does not match its SHA-256`);
+  }
+  return { key: header.key, sha256: header.sha256, size: header.size, contentType: FILE_TYPES[parts.extension], bytes };
+}
+
+/** Every stored_files row not yet purged has its file in the export, and every file its row. */
+function checkFilesAgainstRows(rows, files) {
+  const live = (rows.get("stored_files") ?? []).map((r) => JSON.parse(r)).filter((r) => r.purged_at === null);
+  if (live.length !== files.size) throw new Error("export is corrupted: its files do not match its stored_files rows");
+  for (const row of live) {
+    const file = files.get(row.key);
+    if (!file || file.sha256 !== row.sha256 || file.size !== row.byte_size) {
+      throw new Error(`export is corrupted: stored file ${row.id} has no matching file`);
+    }
+  }
+}
+
+/** Reads and checks an export: format, integrity hash, per-table counts, and each file against its row. */
 export async function readExport(file) {
   const lines = createInterface({ input: createReadStream(file).pipe(createGunzip()), crlfDelay: Infinity });
   const hash = createHash("sha256");
   const rows = new Map();
+  const files = new Map();
   let manifest = null;
   let end = null;
   for await (const line of lines) {
@@ -44,6 +86,11 @@ export async function readExport(file) {
       for (const table of manifest.tables) rows.set(table, []);
     } else if (head === "#end") {
       end = JSON.parse(body);
+    } else if (head === "#file") {
+      if (!manifest) throw new Error("malformed export: a file before the manifest");
+      const file = readFileLine(body, manifest.tenantId);
+      if (files.has(file.key)) throw new Error("malformed export: a file appears twice");
+      files.set(file.key, file);
     } else {
       if (!manifest) throw new Error("malformed export: rows before the manifest");
       if (!rows.has(head)) throw new Error(`malformed export: table ${head} is not in the manifest`);
@@ -59,7 +106,9 @@ export async function readExport(file) {
     total += list.length;
   }
   if (total !== end.rows) throw new Error("export is corrupted: total row count does not match");
-  return { manifest, rows };
+  if (files.size !== end.files) throw new Error("export is corrupted: file count does not match");
+  checkFilesAgainstRows(rows, files);
+  return { manifest, rows, files };
 }
 
 async function foreignKeyOrphans(client) {
@@ -85,9 +134,24 @@ async function foreignKeyOrphans(client) {
   return broken;
 }
 
-/** Replaces the tenant's rows with the export's. Throws, rolling back, on any mismatch. */
-export async function restoreTenant(client, tenantId, data) {
-  const { manifest, rows } = data;
+/** Live stored_files rows of the tenant, as the database computes their keys, against the export's files. */
+async function checkRestoredFiles(client, tenantId, files) {
+  const { rows } = await client.query(
+    "SELECT id, key, sha256, byte_size FROM public.stored_files WHERE tenant_id = $1 AND purged_at IS NULL",
+    [tenantId],
+  );
+  if (rows.length !== files.size) throw new Error("the restored stored_files rows do not match the export's files");
+  for (const row of rows) {
+    const file = files.get(row.key);
+    if (!file || file.sha256 !== row.sha256 || file.size !== row.byte_size) {
+      throw new Error(`restored stored file ${row.id} has no matching file`);
+    }
+  }
+}
+
+/** Replaces the tenant's rows with the export's, its files first. Throws, rolling back, on any mismatch. */
+export async function restoreTenant(client, tenantId, data, store) {
+  const { manifest, rows, files } = data;
   if (manifest.tenantId !== tenantId) {
     throw new Error(`the export belongs to tenant ${manifest.tenantId}, not ${tenantId}`);
   }
@@ -104,6 +168,16 @@ export async function restoreTenant(client, tenantId, data) {
   }
   const q = (name) => client.escapeIdentifier(name);
 
+  await client.query(`SELECT pg_advisory_lock(${STORAGE_LOCK_KEY_SQL})`);
+  try {
+    for (const file of files.values()) await store.put(file.key, file.bytes, file.contentType);
+    return await restoreRows(client, tenantId, tables, rows, files, q);
+  } finally {
+    await client.query(`SELECT pg_advisory_unlock(${STORAGE_LOCK_KEY_SQL})`);
+  }
+}
+
+async function restoreRows(client, tenantId, tables, rows, files, q) {
   await client.query("BEGIN");
   try {
     // Foreign keys are checked in bulk before COMMIT instead of row by row.
@@ -178,6 +252,7 @@ export async function restoreTenant(client, tenantId, data) {
 
     const broken = await foreignKeyOrphans(client);
     if (broken.length > 0) throw new Error(`the restore would leave broken foreign keys: ${broken.join(", ")}`);
+    await checkRestoredFiles(client, tenantId, files);
 
     await client.query("COMMIT");
     const counts = Object.fromEntries([...rows].map(([table, list]) => [table, list.length]));
@@ -199,12 +274,13 @@ async function main() {
   if (!values.tenant || !UUID.test(values.tenant)) throw new Error("--tenant <uuid> is required");
   if (!values.file) throw new Error("--file <export.gz> is required");
   const dbUrl = assertLocalDbUrl(values["db-url"]);
+  const store = localObjectStore();
 
   const data = await readExport(values.file);
   const client = new pg.Client({ connectionString: dbUrl });
   await client.connect();
   try {
-    const result = await restoreTenant(client, values.tenant, data);
+    const result = await restoreTenant(client, values.tenant, data, store);
     const report = `${values.file}.restore-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
     writeFileSync(
       report,
@@ -212,7 +288,7 @@ async function main() {
       { mode: 0o600 },
     );
     const rowsTotal = Object.values(result.counts).reduce((a, b) => a + b, 0);
-    console.log(`restored tenant ${values.tenant}: ${rowsTotal} rows from ${values.file}`);
+    console.log(`restored tenant ${values.tenant}: ${rowsTotal} rows and ${data.files.size} files from ${values.file}`);
     console.log(
       `audit entries after the export: ${result.keptAuditEntries} kept, ${result.droppedAuditEntries.length} moved to ${report}`,
     );

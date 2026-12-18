@@ -300,6 +300,8 @@ beforeAll(async () => {
     email: { smtp: { host: "127.0.0.1", port: smtpPort }, from: FROM, appBaseUrl: APP, linkSecret: randomBytes(24).toString("hex") },
     backupDir: "/nonexistent",
     auth: { url: supabaseUrl, anonKey },
+    // Unused here: no job in this suite sweeps storage (D75).
+    storage: { url: "http://127.0.0.1:1", region: "local", accessKeyId: "unused-access-key", secretAccessKey: "unused-secret-access-key-for-tests" },
   });
   relay = startOutboxRelay(worker, { intervalMs: 250 });
 });

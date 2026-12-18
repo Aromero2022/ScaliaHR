@@ -205,6 +205,8 @@ beforeAll(async () => {
     email: { smtp: { host: "127.0.0.1", port: smtpPort }, from: FROM, appBaseUrl: APP, linkSecret: "test-link-secret-0000000000000000000000000000000" },
     backupDir: "/nonexistent",
     auth: { url: supabaseUrl, anonKey },
+    // Unused here: no job in this suite sweeps storage (D75).
+    storage: { url: "http://127.0.0.1:1", region: "local", accessKeyId: "unused-access-key", secretAccessKey: "unused-secret-access-key-for-tests" },
   });
 });
 

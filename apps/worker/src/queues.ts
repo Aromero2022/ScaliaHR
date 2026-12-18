@@ -11,4 +11,6 @@ export const QUEUES = {
   notification: "notification.deliver",
   // D68 (PR 6e-2): one job per account_reset_links request, its id as the job's id.
   resetLink: "account.reset_link",
+  // D75 (PR 7a): purges soft-deleted files after 30 days and orphans after 24 h; «exclusive», one at a time.
+  storageSweep: "storage.sweep",
 } as const;
