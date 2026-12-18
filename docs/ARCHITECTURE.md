@@ -20577,7 +20577,17 @@ icons, preferences, propagation, audit) belong to 7b–7i and are in
   4 MiB per object, PNG and WebP only. `storage.objects` and `storage.buckets`
   keep no policy for `anon` or `authenticated` (the migration proves it), so
   Storage's REST API and its S3 endpoint refuse them everything: only the
-  server, with the S3 keys, reads and writes.
+  server, with the S3 keys, reads and writes. `scripts/db-reset-sync.sh`
+  resets `public` but not `storage`, so on a synced database the bucket is
+  already there: the migration's insert updates it (`ON CONFLICT`) and
+  sets its privacy, size limit and types again, whatever they were, and
+  the migration's proof checks all three. CI's «DB reset sync test» found
+  the plain insert failing there (23505); a local sync from a bucket left
+  public, with a 1-byte limit and SVG allowed, ended with every migration
+  applied, no drift and the bucket private again, and `stored-files.test.ts`
+  runs the migration's own insert over such a bucket. Objects already in
+  the bucket stay: no row names them, so the route never serves them and
+  `storage.sweep` deletes them after 24 hours.
 - **`public.stored_files`, one row per object:** tenant, purpose, type, size,
   width, height, SHA-256, author and time; `deleted_at`/`deleted_by` (soft
   delete) and `purged_at`. The key is a generated column built from the row,

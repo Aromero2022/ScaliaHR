@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import pg from "pg";
 import sharp from "sharp";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -11,7 +13,8 @@ import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
  * D75 (Phase 11, PR 7a): the tenants' files against the local database and the local Storage.
  *
  * - public.stored_files: RLS and FORCE, who holds which privilege, no DELETE for anyone, the CHECKs of each
- *   purpose, the generated key, the guard, and the bucket private with no policy for anon or authenticated.
+ *   purpose, the generated key, the guard, and the bucket private with no policy for anon or authenticated;
+ *   the migration's own insert, run over a bucket left unsafe, sets its privacy and limits again.
  * - Storage itself: anon and authenticated, through its REST API and PostgREST's storage schema, can neither
  *   list, read, upload, sign nor create a bucket; S3 refuses a request without the server's keys.
  * - The StorageAdapter (lib/storage/store.ts): write, record, read with the hash checked, soft delete, and
@@ -141,6 +144,31 @@ describe("stored_files and the bucket: privileges (D75)", () => {
          AND roles && ARRAY['public', 'anon', 'authenticated']::name[]`,
     );
     expect(policies).toEqual([]);
+  });
+
+  // scripts/db-reset-sync.sh replays the migration where the bucket already exists (CI's «DB reset sync test»).
+  it("the migration's insert, run over a bucket left public, bigger and open to SVG, sets all three again", async () => {
+    const migration = readFileSync(
+      path.resolve(__dirname, "../../../../supabase/migrations/20270103000100_d75_stored_files.sql"),
+      "utf-8",
+    );
+    const insert = /INSERT INTO storage\.buckets[\s\S]*?;/.exec(migration)?.[0] ?? "";
+    expect(insert).toContain("ON CONFLICT (id) DO UPDATE");
+    await db.query("BEGIN");
+    try {
+      const poisoned = await db.query(
+        `UPDATE storage.buckets SET public = true, file_size_limit = 1073741824,
+           allowed_mime_types = ARRAY['image/svg+xml', 'image/png'] WHERE id = 'tenant-files'`,
+      );
+      expect(poisoned.rowCount).toBe(1);
+      await db.query(insert);
+      const { rows } = await db.query(
+        "SELECT public, file_size_limit, allowed_mime_types FROM storage.buckets WHERE id = 'tenant-files'",
+      );
+      expect(rows).toEqual([{ public: false, file_size_limit: "4194304", allowed_mime_types: ["image/png", "image/webp"] }]);
+    } finally {
+      await db.query("ROLLBACK");
+    }
   });
 
   it("forces RLS, and grants SELECT to prisma_app and service_role, and nothing else on the table", async () => {

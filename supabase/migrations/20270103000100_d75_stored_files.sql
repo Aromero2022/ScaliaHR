@@ -19,8 +19,17 @@
 
 -- ─── 1. Bucket ─────────────────────────────────────────────────────────────
 
+-- scripts/db-reset-sync.sh replays every migration on a database where they
+-- already ran, after dropping public and the schemas the migrations create, but
+-- not storage: there the bucket already exists. The update sets its privacy,
+-- size limit and types again, whatever they were; section 7 checks all three.
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-VALUES ('tenant-files', 'tenant-files', false, 4194304, ARRAY['image/png', 'image/webp']);
+VALUES ('tenant-files', 'tenant-files', false, 4194304, ARRAY['image/png', 'image/webp'])
+ON CONFLICT (id) DO UPDATE SET
+  name               = EXCLUDED.name,
+  public             = EXCLUDED.public,
+  file_size_limit    = EXCLUDED.file_size_limit,
+  allowed_mime_types = EXCLUDED.allowed_mime_types;
 
 -- ─── 2. Table ──────────────────────────────────────────────────────────────
 
@@ -229,8 +238,12 @@ DO $$
 DECLARE
   v_role text;
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM storage.buckets WHERE id = 'tenant-files' AND NOT public) THEN
-    RAISE EXCEPTION 'D75: the tenant-files bucket must exist and be private';
+  IF NOT EXISTS (
+    SELECT 1 FROM storage.buckets
+    WHERE id = 'tenant-files' AND NOT public AND file_size_limit = 4194304
+      AND allowed_mime_types = ARRAY['image/png', 'image/webp']
+  ) THEN
+    RAISE EXCEPTION 'D75: the tenant-files bucket must exist, be private and take 4 MiB of PNG or WebP';
   END IF;
   IF NOT (SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid = 'public.stored_files'::regclass) THEN
     RAISE EXCEPTION 'D75: stored_files must have RLS enabled and forced';
