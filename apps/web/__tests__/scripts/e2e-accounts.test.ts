@@ -396,7 +396,8 @@ describe("e2e-accounts (D44)", () => {
 
   // D72: why shard 2 of the pull request's first CI run failed its scan. A matcher's expected value, here
   // toHaveText() given a registered secret, stays in its step's params in the shard's blob report. The values
-  // are made at run time.
+  // are made at run time. What this pins is the scan: it finds the secret by its bytes in the blob's
+  // report.jsonl, whatever the field (the test above covers the base64 values).
   it("fails the scan of a shard whose blob report holds a registered secret in a step, never printing it", () => {
     const priv = temp("d72-private-");
     const secret = randomBytes(12).toString("base64url");

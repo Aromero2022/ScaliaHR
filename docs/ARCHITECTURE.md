@@ -19640,11 +19640,13 @@ shard 4 82 in 353 s, each with its scan passed.
 it, the two assertions of `6ec1a36` were run again on their own on
 2026-12-17 (`session-window.spec.ts` and `admin-temporary-password.spec.ts`,
 31 tests passed, with a blob report), and the blob was read before the scan
-deleted it, printing where and how long, never a value. The scan failed as
+deleted it, printing where and how long, never a value (a one-off local
+read: no script for it is kept). The scan failed as
 CI's shard 2 had («an e2e secret appears in the artifacts: … (zip)
 report.jsonl»). The temporary password (a secret the spec registers, 16
-characters) was in an `onStepBegin` event, at `params.step.params.expected`
-of the step `Expect "toHaveText"`, in «RH crea la contraseña temporal con
+characters in that run; the spec asks for at least 16) was in an
+`onStepBegin` event, at `params.step.params.expected` of the step
+`Expect "toHaveText"`, in the test «RH crea la contraseña temporal con
 el teclado…». gitleaks found 2 leaks there, as in CI's shard 3, both with
 rule `jwt` in `report.jsonl`, at the same field of the steps
 `Expect "not toBe"` of the two «SessionKeeper renueva la sesión…» tests
@@ -19655,7 +19657,12 @@ from: the assertions no longer give the value to a matcher, so the blob never
 receives it; the scan, its token shape, gitleaks and their scope are as they
 were. `e2e-accounts.test.ts` also runs the `scan` command on a shard whose
 blob report holds, at that field, a secret made at run time: the scan fails
-and does not print it, and the same blob without it passes.
+and does not print it, and the same blob without it passes. That test pins
+the scan, not the fix: the scan finds a registered secret by its bytes
+anywhere in the blob's `report.jsonl`, whatever the field (the test before it
+covers the base64 values), so a spec that gave a registered secret to a
+matcher again would still fail its shard's scan. The two JWTs are not
+registered secrets: only gitleaks, which runs in CI, catches them.
 
 **Where each check runs:**
 
