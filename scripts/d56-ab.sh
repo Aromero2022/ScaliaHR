@@ -94,6 +94,21 @@ cmd_main_up() {
   if [ "$(value_of "$here" DB_URL)" != "$db_url" ] || [ "$(value_of "$here" API_URL)" != "$api_url" ]; then
     die "$NO_REFERENCE" "the PR's checkout does not see main's Supabase stack"
   fi
+  # D75 (PR 7a): main's docker-compose.yml gives the web and the worker Storage's S3 endpoint and keys, and
+  # main's worker exits at start without them. The same values local-up.sh reads, from main's Supabase, before
+  # it is migrated or written to.
+  local key missing=""
+  for key in S3_PROTOCOL_REGION S3_PROTOCOL_ACCESS_KEY_ID S3_PROTOCOL_ACCESS_KEY_SECRET STORAGE_S3_URL; do
+    [ -n "$(value_of "$status" "$key")" ] || missing="${missing:+${missing}, }${key}"
+  done
+  [ -z "$missing" ] \
+    || die "$NO_REFERENCE" "main's supabase status gave no ${missing}: is storage-api running (SUPABASE_EXCLUDE must not list it)?"
+  STORAGE_S3_REGION="$(value_of "$status" S3_PROTOCOL_REGION)"
+  STORAGE_S3_ACCESS_KEY_ID="$(value_of "$status" S3_PROTOCOL_ACCESS_KEY_ID)"
+  STORAGE_S3_SECRET_ACCESS_KEY="$(value_of "$status" S3_PROTOCOL_ACCESS_KEY_SECRET)"
+  # Storage checks the signature against the port Kong forwards, which is the published one, so the containers
+  # reach Kong through that port on the Docker host (see local-up.sh).
+  STORAGE_S3_CONTAINER_URL="$(value_of "$status" STORAGE_S3_URL | sed -E 's#^(https?://)[^/:]+#\1host.docker.internal#')"
 
   log "Applying main's pending migrations"
   supabase_cli migration up --local --workdir "$BASE" || die "$NO_REFERENCE" "main's migrations failed"
@@ -117,6 +132,7 @@ cmd_main_up() {
   [ -n "$MAILPIT_HOST" ] || die "$NO_REFERENCE" "no Mailpit container on port ${mailpit_port}"
   GIT_REVISION="$(git -C "$BASE" describe --always --dirty --abbrev=12)"
   export SUPABASE_NETWORK MAILPIT_HOST GIT_REVISION NEXT_PUBLIC_SUPABASE_ANON_KEY="$anon_key"
+  export STORAGE_S3_REGION STORAGE_S3_ACCESS_KEY_ID STORAGE_S3_SECRET_ACCESS_KEY STORAGE_S3_CONTAINER_URL
 
   local -a compose=(docker compose -p "$COMPOSE_PROJECT" -f "$BASE/docker-compose.yml" -f "$REPO_ROOT/scripts/d56-main-images.compose.yml" --env-file "$BASE/.env.docker")
   # The anon key is a build argument of the web image: a reused image must have been built with this one.

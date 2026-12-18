@@ -7314,6 +7314,25 @@ under sustained load, as D60's did (the paragraph above). Whether a review
 of the gate adds a check under sustained load, or keeps relying on the full
 run at each phase closing, is the user's decision. D56 does not change.
 
+**Also: `main`'s stack starts with Storage's variables (2026-12-18, D75):**
+since PR 7a (#159, D75) the worker reads Storage's S3 endpoint and keys at
+start and exits without them. `main-up` exported only `SUPABASE_NETWORK`,
+`MAILPIT_HOST`, `GIT_REVISION` and the anon key, so `main`'s worker
+restarted and `main-1` failed with «main's worker did not consume
+system.ping» (runs 50230216754 and 50297197380, Dependabot #160). Now
+`main-up` reads from `main`'s `supabase status` the same values as
+`local-up.sh` (`S3_PROTOCOL_REGION`, `S3_PROTOCOL_ACCESS_KEY_ID`,
+`S3_PROTOCOL_ACCESS_KEY_SECRET`, and `STORAGE_S3_URL` with its host changed
+to `host.docker.internal`) and exports `STORAGE_S3_REGION`,
+`STORAGE_S3_ACCESS_KEY_ID`, `STORAGE_S3_SECRET_ACCESS_KEY` and
+`STORAGE_S3_CONTAINER_URL` before compose. If a value is missing, it stops
+as "sin referencia" after `main`'s Supabase is up and before it migrates
+`main` or starts `main`'s images. The tests are in
+`d56-ab.test.ts`:
+- `main-up build` and `main-up reuse` check the four values compose gets.
+- One case per missing key checks the stop.
+- A static test checks the keys and exports against `local-up.sh`.
+
 ---
 
 ## D57 — Identity Between Scalia Apps: `auth_uid` as the Key and the Email in One Form
