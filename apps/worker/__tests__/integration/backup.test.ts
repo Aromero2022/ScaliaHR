@@ -12,6 +12,7 @@ import { z } from "zod";
 import { createBoss } from "../../src/boss.js";
 import type { TenantExport } from "../../src/backup.js";
 import { QUEUES } from "../../src/queues.js";
+import { STORAGE_LOCK_KEY_SQL } from "../../src/storage-sweep.js";
 import { startWorker } from "../../src/worker.js";
 
 /**
@@ -430,7 +431,7 @@ async function runUnderBucketLock(
   const holder = new pg.Client({ connectionString: adminUrl });
   await holder.connect();
   try {
-    await holder.query("SELECT pg_advisory_lock(hashtextextended('scaliahr.tenant-files', 0))");
+    await holder.query(`SELECT pg_advisory_lock(${STORAGE_LOCK_KEY_SQL})`);
     const child = spawn(command, args, { cwd: REPO });
     let output = "";
     child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
@@ -438,7 +439,7 @@ async function runUnderBucketLock(
     const exited = new Promise<number | null>((resolve) => child.on("close", resolve));
     const early = await Promise.race([exited, new Promise((resolve) => setTimeout(() => resolve("waiting"), 8_000))]);
     await whileWaiting();
-    await holder.query("SELECT pg_advisory_unlock(hashtextextended('scaliahr.tenant-files', 0))");
+    await holder.query(`SELECT pg_advisory_unlock(${STORAGE_LOCK_KEY_SQL})`);
     return { early, code: await exited, output };
   } finally {
     await holder.end();
@@ -649,6 +650,25 @@ describe("per-tenant export by the worker and restore (D23)", () => {
     const missingFile = restoreTenant(a.tenantId, noFile);
     expect(missingFile.status).not.toBe(0);
     expect(missingFile.output).toContain("its files do not match its stored_files rows");
+
+    // A #file line is outside the rows' hash, so its key and its count are checked on their own: a key under another
+    // tenant's prefix, a key the adapter never writes (.svg) and the same file twice are all refused.
+    const header = fileLine.split("\t")[1]!;
+    const withHeader = (name: string, line: string) => {
+      const target = path.join(scratch, name);
+      writeFileSync(target, gzipSync(original.replace(fileLine, line)));
+      return target;
+    };
+    const foreignKey = withHeader("foreign-key.export.gz", fileLine.replace(header, header.replace(a.tenantId, b.tenantId)));
+    const svgKey = withHeader("svg-key.export.gz", fileLine.replace(header, header.replace(/\.png"/, '.svg"')));
+    for (const target of [foreignKey, svgKey]) {
+      const refused = restoreTenant(a.tenantId, target);
+      expect(refused.status, target).not.toBe(0);
+      expect(refused.output, target).toContain("a file's key is not one of the tenant's");
+    }
+    const twice = restoreTenant(a.tenantId, withHeader("twice.export.gz", `${fileLine}\n${fileLine}`));
+    expect(twice.status).not.toBe(0);
+    expect(twice.output).toContain("a file appears twice");
 
     const remoteStorage = restoreTenant(a.tenantId, file, adminUrl, {
       ...process.env,

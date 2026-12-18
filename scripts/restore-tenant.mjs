@@ -168,12 +168,23 @@ export async function restoreTenant(client, tenantId, data, store) {
   }
   const q = (name) => client.escapeIdentifier(name);
 
-  await client.query(`SELECT pg_advisory_lock(${STORAGE_LOCK_KEY_SQL})`);
+  // A sweep holds the lock for one pass: the restore waits for it at most 10 minutes (55P03 after that), never forever.
+  await client.query("SET lock_timeout = '10min'");
+  try {
+    await client.query(`SELECT pg_advisory_lock(${STORAGE_LOCK_KEY_SQL})`);
+  } finally {
+    await client.query("RESET lock_timeout");
+  }
   try {
     for (const file of files.values()) await store.put(file.key, file.bytes, file.contentType);
     return await restoreRows(client, tenantId, tables, rows, files, q);
   } finally {
-    await client.query(`SELECT pg_advisory_unlock(${STORAGE_LOCK_KEY_SQL})`);
+    // A failed unlock must not hide the restore's own error; ending the session releases the lock anyway.
+    try {
+      await client.query(`SELECT pg_advisory_unlock(${STORAGE_LOCK_KEY_SQL})`);
+    } catch (error) {
+      console.warn(`::warning::the storage lock was not released here (${error.message}); it goes when the session ends`);
+    }
   }
 }
 

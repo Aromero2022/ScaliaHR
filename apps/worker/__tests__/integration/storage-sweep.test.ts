@@ -122,6 +122,13 @@ afterAll(async () => {
   if (failures.length > 0) throw new AggregateError(failures, "the sweep fixtures were not all removed");
 });
 
+/** A pass that must run: a skipped one fails here, so a count is never read from it. */
+async function sweepRan(now: Date) {
+  const result = await sweepStorage(workerUrl, store, now);
+  if (result.skipped) throw new Error("the sweep was skipped: another process held the bucket's lock");
+  return result;
+}
+
 describe("storage.sweep against the local stack (D75, PR 7a)", () => {
   it("keeps every live file and purges only files deleted more than 30 days ago", async () => {
     const live = await storedFile("live");
@@ -130,8 +137,7 @@ describe("storage.sweep against the local stack (D75, PR 7a)", () => {
     const orphan = `${tenantId}/logo/${randomUUID()}.png`;
     await putBytes(orphan);
 
-    const first = await sweepStorage(workerUrl, store, new Date());
-    expect(first.skipped).toBe(false);
+    const first = await sweepRan(new Date());
     expect(first.purged).toBeGreaterThanOrEqual(1);
     expect(await purgedAt(expired.id)).not.toBeNull();
     expect(await exists(expired.key)).toBe(false);
@@ -141,8 +147,7 @@ describe("storage.sweep against the local stack (D75, PR 7a)", () => {
     // An orphan written a moment ago may be an upload whose transaction is still open.
     expect(await exists(orphan)).toBe(true);
 
-    const later = await sweepStorage(workerUrl, store, new Date(Date.now() + DAY_MS + 60_000));
-    expect(later.skipped).toBe(false);
+    const later = await sweepRan(new Date(Date.now() + DAY_MS + 60_000));
     expect(later.orphans).toBeGreaterThanOrEqual(1);
     expect(await exists(orphan)).toBe(false);
     expect(await exists(live.key)).toBe(true);
@@ -156,8 +161,7 @@ describe("storage.sweep against the local stack (D75, PR 7a)", () => {
     const put = await foreignObject("POST", foreign, randomBytes(512));
     expect(put.status).toBe(200);
     try {
-      const result = await sweepStorage(workerUrl, store, new Date(Date.now() + DAY_MS + 60_000));
-      expect(result.skipped).toBe(false);
+      const result = await sweepRan(new Date(Date.now() + DAY_MS + 60_000));
       expect(result.foreignKeys).toBeGreaterThanOrEqual(1);
       expect(await exists(leftBehind.key)).toBe(false);
       expect((await foreignObject("GET", foreign)).status).toBe(200);
@@ -175,7 +179,7 @@ describe("storage.sweep against the local stack (D75, PR 7a)", () => {
     try {
       await holder.query(`SELECT pg_advisory_lock(${STORAGE_LOCK_KEY_SQL})`);
       const result = await sweepStorage(workerUrl, store, new Date(Date.now() + DAY_MS + 60_000));
-      expect(result).toEqual({ skipped: true, purged: 0, orphans: 0, foreignKeys: 0 });
+      expect(result).toEqual({ skipped: true });
       expect(await purgedAt(expired.id)).toBeNull();
       expect(await exists(expired.key)).toBe(true);
       expect(await exists(orphan)).toBe(true);
@@ -187,6 +191,17 @@ describe("storage.sweep against the local stack (D75, PR 7a)", () => {
     expect(after.skipped).toBe(false);
     expect(await purgedAt(expired.id)).not.toBeNull();
     expect(await exists(orphan)).toBe(false);
+  });
+
+  it("runs one sweep at a time: the queue is «exclusive», with two retries, an hour to run and the dead letter queue", async () => {
+    // startStorageSweep asks every hour; «exclusive» keeps at most one job waiting or running, so the requests
+    // neither pile up nor run two passes at once (D75).
+    const { rows } = await admin.query(
+      "SELECT policy, retry_limit, retry_delay, retry_backoff, expire_seconds, dead_letter FROM pgboss.queue WHERE name = 'storage.sweep'",
+    );
+    expect(rows).toEqual([
+      { policy: "exclusive", retry_limit: 2, retry_delay: 60, retry_backoff: true, expire_seconds: 3600, dead_letter: "system.dead_letter" },
+    ]);
   });
 
   it("reaches stored_files as worker_app through the two functions only", async () => {

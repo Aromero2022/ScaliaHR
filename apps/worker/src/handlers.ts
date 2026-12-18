@@ -85,7 +85,12 @@ export async function registerHandlers(boss: PgBoss, config: WorkerConfig, push:
   await boss.work(QUEUES.storageSweep, async ([job]) => {
     try {
       const result = await sweepStorage(config.databaseUrl, store);
-      log("info", "job.completed", { queue: QUEUES.storageSweep, jobId: job.id, ...result });
+      if (result.skipped) {
+        // Another process (a restore, a full backup) holds the bucket's lock: nothing was swept this hour.
+        log("warn", "storage.sweep_skipped", { queue: QUEUES.storageSweep, jobId: job.id, reason: "lock_held" });
+      } else {
+        log("info", "job.completed", { queue: QUEUES.storageSweep, jobId: job.id, ...result });
+      }
       return result;
     } catch (error) {
       log("error", "job.failed", { queue: QUEUES.storageSweep, jobId: job.id, error: errorFields(error) });

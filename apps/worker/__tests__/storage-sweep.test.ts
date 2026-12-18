@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import type { ListedObject, ObjectStore } from "@scaliahr/storage";
-import { describe, expect, it, vi } from "vitest";
-import { ORPHAN_AGE_MS, sweepPass, type SweepSql } from "../src/storage-sweep.js";
+import type { PgBoss } from "pg-boss";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { QUEUES } from "../src/queues.js";
+import { ORPHAN_AGE_MS, STORAGE_LOCK_KEY_SQL, startStorageSweep, sweepPass, type SweepSql } from "../src/storage-sweep.js";
 
 // D75 (PR 7a): one pass of storage.sweep against a fake bucket and fake SQL.
 // The functions themselves (storage_purge, storage_unknown_keys) and the lock
@@ -115,5 +118,79 @@ describe("sweepPass", () => {
     vi.mocked(store.delete).mockRejectedValueOnce(new Error("storage: request_failed (503)"));
     const sql = fakeSql([[{ id: randomUUID(), key: key() }]], () => []);
     await expect(sweepPass(sql, store, NOW)).rejects.toThrow(/request_failed/);
+  });
+});
+
+describe("startStorageSweep", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  function fakeBoss(send: () => Promise<string | null>) {
+    const listeners = new Map<string, () => void>();
+    const boss = {
+      send: vi.fn(send),
+      on: vi.fn((event: string, listener: () => void) => listeners.set(event, listener)),
+    };
+    return { boss, listeners, asBoss: boss as unknown as PgBoss };
+  }
+
+  it("asks for a sweep when the worker starts and once per interval, until stopped", async () => {
+    vi.useFakeTimers();
+    const { boss, asBoss } = fakeBoss(async () => "job-1");
+    const sweep = startStorageSweep(asBoss, 1_000);
+    expect(boss.send).toHaveBeenCalledTimes(1);
+    expect(boss.send).toHaveBeenCalledWith(QUEUES.storageSweep, {});
+    await vi.advanceTimersByTimeAsync(2_500);
+    expect(boss.send).toHaveBeenCalledTimes(3);
+    sweep.stop();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(boss.send).toHaveBeenCalledTimes(3);
+  });
+
+  it("stops asking once pg-boss stops", async () => {
+    vi.useFakeTimers();
+    const { boss, listeners, asBoss } = fakeBoss(async () => null);
+    startStorageSweep(asBoss, 1_000);
+    listeners.get("stopped")!();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(boss.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("logs a request pg-boss refuses, and keeps asking on the next interval", async () => {
+    vi.useFakeTimers();
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    let calls = 0;
+    const { boss, asBoss } = fakeBoss(async () => {
+      calls += 1;
+      if (calls === 1) throw Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" });
+      return "job-2";
+    });
+    const sweep = startStorageSweep(asBoss, 1_000);
+    await vi.advanceTimersByTimeAsync(0);
+    const line = JSON.parse(String(err.mock.calls[0]![0])) as Record<string, unknown>;
+    expect(line).toMatchObject({ level: "error", event: "storage.sweep_request_failed", error: { code: "ECONNREFUSED" } });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(boss.send).toHaveBeenCalledTimes(2);
+    expect(err).toHaveBeenCalledTimes(1);
+    sweep.stop();
+  });
+});
+
+describe("the bucket's lock", () => {
+  // The restore and the full backup take the sweep's lock by its SQL; a key that drifted would let them run together.
+  it.each(["scripts/restore-tenant.mjs", "scripts/backup-full.sh"])("is the same key in %s", (script) => {
+    expect(readFileSync(new URL(`../../../${script}`, import.meta.url), "utf-8")).toContain(STORAGE_LOCK_KEY_SQL);
+  });
+});
+
+describe("the worker's entry point (D75)", () => {
+  // Without these calls nothing asks for a sweep: orphans and soft-deleted files would pile up with no error.
+  it("asks for sweeps once started and stops asking when it shuts down", () => {
+    const entry = readFileSync(new URL("../src/index.ts", import.meta.url), "utf-8");
+    expect(entry).toMatch(/const sweep = startStorageSweep\(boss\);/);
+    const shutdown = entry.slice(entry.indexOf("async function shutdown"));
+    expect(shutdown).toMatch(/sweep\.stop\(\);[\s\S]*await boss\.stop\(/);
   });
 });
