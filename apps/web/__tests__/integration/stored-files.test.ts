@@ -42,6 +42,7 @@ vi.mock("react", async () => {
 const { GET } = await import("@/app/api/files/[fileId]/route");
 const { storeObject, recordStoredFile, softDeleteStoredFile, readStoredFile, StoredFileCorrupt } = await import("@/lib/storage/store");
 const { ImageRejected } = await import("@/lib/storage/image");
+const { PURPOSE_LIMITS } = await import("@/lib/storage/purposes");
 const { signedFileUrl, FILE_LINK_TTL_SECONDS } = await import("@/lib/storage/signed-link");
 const { asSession } = await import("@/lib/workflows/engine");
 
@@ -216,6 +217,29 @@ describe("stored_files: what a row can say (D75)", () => {
     expect(result.code).toBe(expected);
   });
 
+  // The same numbers, read from PURPOSE_LIMITS: if the app's limits and stored_files_limits_check drift apart, an
+  // image the app accepts could fail at the INSERT (or the database could take one the app refuses).
+  it.each(Object.keys(PURPOSE_LIMITS))("%s: the database takes exactly PURPOSE_LIMITS", async (purpose) => {
+    const limits = PURPOSE_LIMITS[purpose as keyof typeof PURPOSE_LIMITS];
+    const insert = async (size: number, width: number, height: number) =>
+      (
+        await attempt(
+          db,
+          `INSERT INTO public.stored_files (id, tenant_id, purpose, content_type, byte_size, width, height, sha256, created_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+          [...row(a.id, purpose, "image/png", size, width, height), a.admin.userId],
+          null,
+          true,
+        )
+      ).code;
+    expect(await insert(limits.maxBytes, limits.maxWidth, limits.maxHeight)).toBeNull();
+    expect(await insert(limits.maxBytes + 1, 1, 1)).toBe("23514");
+    expect(await insert(1, limits.maxWidth + 1, limits.square ? limits.maxWidth + 1 : 1)).toBe("23514");
+    expect(await insert(1, 1, limits.maxHeight + 1)).toBe("23514");
+    if (limits.square) expect(await insert(1, 2, 1)).toBe("23514");
+    else expect(await insert(1, 2, 1)).toBeNull();
+  });
+
   it("refuses a SHA-256 that is not 64 lowercase hex characters", async () => {
     for (const hash of ["A".repeat(64), "a".repeat(63), "g".repeat(64)]) {
       const values = row(a.id);
@@ -370,12 +394,20 @@ describe("the StorageAdapter (D75)", () => {
     expect(sha256((await store.getBytes(staged.key))!)).toBe(staged.sha256);
   });
 
-  it("records nothing when the key the database computes is not the staged one", async () => {
+  it("records nothing for a file storeObject did not stage, and a staged one cannot be altered", async () => {
     const staged = await storeObject({ tenantId: a.id, purpose: "logo", bytes: await png() });
     writtenKeys.push(staged.key);
+    // A copy that would make the database compute another key (.webp) is refused before the INSERT.
     await expect(
       asSession(scope(a, a.admin), (tx) => recordStoredFile(tx, { ...staged, contentType: "image/webp" })),
-    ).rejects.toThrow(/recorded key differs/);
+    ).rejects.toThrow(/not staged by storeObject/);
+    // So is an exact copy: only the object storeObject returned names bytes it wrote.
+    await expect(asSession(scope(a, a.admin), (tx) => recordStoredFile(tx, { ...staged }))).rejects.toThrow(
+      /not staged by storeObject/,
+    );
+    expect(() => {
+      (staged as { contentType: string }).contentType = "image/webp";
+    }).toThrow(TypeError);
     expect((await db.query("SELECT 1 FROM public.stored_files WHERE id = $1", [staged.id])).rows).toEqual([]);
   });
 

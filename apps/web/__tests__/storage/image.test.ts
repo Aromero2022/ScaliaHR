@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
+import { tmpdir } from "node:os";
 import sharp from "sharp";
-import { ImageRejected, processImage, sniffImageType, type ImageRejection } from "@/lib/storage/image";
+import { MAX_OBJECT_BYTES } from "@scaliahr/storage";
+import { ImageRejected, processImage, sniffImageType, SvgRasterizerFailed, type ImageRejection } from "@/lib/storage/image";
+import { PURPOSE_LIMITS } from "@/lib/storage/purposes";
 
 /**
  * D75 (Phase 11, PR 7a): what the server stores from an upload. Every image is generated here at run time.
@@ -42,7 +45,7 @@ describe("processImage (D75)", () => {
   });
 
   it("takes the type from the bytes only, and refuses every other format", async () => {
-    // A PNG stays a PNG whatever it was called; JPEG, GIF, AVIF and plain text are refused.
+    // Only PNG, WebP and an SVG document pass: JPEG, GIF, AVIF, plain text and HTML around an <svg> are refused.
     expect(sniffImageType(await png(10, 10))).toBe("png");
     for (const other of [
       await solid(10, 10).jpeg().toBuffer(),
@@ -130,10 +133,156 @@ describe("processImage (D75)", () => {
     for (const input of unsafe) {
       expect(await rejection(processImage(input, "logo")), input.toString()).toBe("unsafe_svg");
     }
+    // The same reaches through character references, CSS escapes and namespace prefixes.
+    const disguised = [
+      svg("<rect width='10' height='10' style='fill:u&#114;l(https://example.invalid/p.svg#x)'/>"),
+      svg("<rect width='10' height='10' style='fill:u&#x72;l(https://example.invalid/p.svg#x)'/>"),
+      svg("<rect width='10' height='10' style='fill:u\\72 l(https://example.invalid/p.svg#x)'/>"),
+      svg("<rect width='10' height='10' style='fill:u\\rl(https://example.invalid/p.svg#x)'/>"),
+      svg("<style>&#64;import 'https://example.invalid/x.css';</style>"),
+      svg("<style>@\\69mport 'https://example.invalid/x.css';</style>"),
+      svg("<svg:script xmlns:svg='http://www.w3.org/2000/svg'>alert(1)</svg:script>"),
+      svg("<x:foreignObject xmlns:x='http://www.w3.org/2000/svg'/>"),
+      svg("<rect width='10' height='10'><x:animate xmlns:x='http://www.w3.org/2000/svg' attributeName='x' to='5'/></rect>"),
+      svg("<rect width='10' height='10' x:onload='alert(1)' xmlns:x='http://www.w3.org/2000/svg'/>"),
+      // CSS functions that take a URL as a plain string, and an event attribute right after a quote.
+      svg("<rect width='10' height='10' style=\"fill:image-set('https://example.invalid/p.png' 1x)\"/>"),
+      svg("<rect width='10' height='10' style=\"fill:cross-fade('https://example.invalid/p.png', red 50%)\"/>"),
+      svg("<rect width='10' height='10' fill='red'onload='alert(1)'/>"),
+    ];
+    for (const input of disguised) {
+      expect(await rejection(processImage(input, "logo")), input.toString()).toBe("unsafe_svg");
+    }
+    // The parser joins the text around a comment, a CDATA section or a processing instruction, and librsvg reads a
+    // <style> as the text around any element inside it (dropping the element's own text).
+    const split = [
+      svg("<style>@imp<!---->ort 'https://example.invalid/x.css';</style>"),
+      svg("<style>rect{fill:u<!---->rl(https://example.invalid/p.svg#x)}</style>"),
+      svg("<style>@im<![CDATA[port]]> 'https://example.invalid/x.css';</style>"),
+      svg("<style>@imp<?x?>ort 'https://example.invalid/x.css';</style>"),
+      svg("<style>@imp<x/>ort 'https://example.invalid/x.css';</style>"),
+      svg("<style>rect{fill:u<x>zz</x>rl(https://example.invalid/p.svg#x)}</style>"),
+      // A quoted value with "/>" or ">" does not end the opening tag (it is not a self-closing <style/>).
+      svg("<style title='/>'>rect{fill:u<x>zz</x>rl(https://example.invalid/p.svg#x)}</style>"),
+      svg('<style title=">">rect{fill:u<x>zz</x>rl(https://example.invalid/p.svg#x)}</style>'),
+    ];
+    for (const input of split) {
+      expect(await rejection(processImage(input, "logo")), input.toString()).toBe("unsafe_svg");
+    }
     // A DOCTYPE before the root (where external entities are declared) is not taken for an SVG at all.
     const doctype = Buffer.from(
       `<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY x SYSTEM "file:///etc/passwd">]><svg xmlns="http://www.w3.org/2000/svg">&x;</svg>`,
     );
     expect(await rejection(processImage(doctype, "logo"))).toBe("unsupported_type");
+  });
+
+  it("keeps a safe SVG that uses character references and #fragment links", async () => {
+    const image = await processImage(
+      svg("<defs><linearGradient id='g'/></defs><rect width='100' height='50' fill='url(#g)'/><text>&#169; &#x41;</text>"),
+      "logo",
+    );
+    expect(image).toMatchObject({ contentType: "image/png", width: 2000, height: 1000 });
+  });
+
+  it("bounds what multiplies the drawing before librsvg starts", async () => {
+    // Nested <use> elements multiply. This bomb has 51 of them, so the count refuses it; without that count, five
+    // levels of ten would draw the circle 100,000 times.
+    let levels = "<g id='g0'><circle r='1'/></g>";
+    for (let level = 1; level <= 5; level += 1) {
+      levels += `<g id='g${level}'>${`<use href='#g${level - 1}'/>`.repeat(10)}</g>`;
+    }
+    const bomb = svg(`<defs>${levels}</defs><use href='#g5'/>`, 'width="2000" height="2000"');
+    const started = performance.now();
+    expect(await rejection(processImage(bomb, "logo"))).toBe("unsafe_svg");
+    expect(performance.now() - started).toBeLessThan(1_000);
+
+    const uses = (n: number) => svg(`<defs><rect id='r' width='1' height='1'/></defs>${"<use href='#r'/>".repeat(n)}`);
+    expect(await processImage(uses(10), "logo")).toMatchObject({ contentType: "image/png" });
+    expect(await rejection(processImage(uses(11), "logo"))).toBe("unsafe_svg");
+    expect(await rejection(processImage(svg("<marker id='m'><circle r='1'/></marker>"), "logo"))).toBe("unsafe_svg");
+
+    // The root counts as one element: 3,999 more reach the cap of 4,000.
+    const rects = (n: number) => svg("<rect width='1' height='1'/>".repeat(n));
+    expect(await processImage(rects(3_999), "logo")).toMatchObject({ contentType: "image/png" });
+    expect(await rejection(processImage(rects(4_000), "logo"))).toBe("unsafe_svg");
+  });
+
+  // A chain of masks, each drawn `width` times by the one before it: the drawing grows as width^depth, not with the file.
+  const maskChain = (width: number, depth: number) => {
+    let defs = "";
+    for (let level = 1; level <= depth; level += 1) {
+      const next = level < depth ? ` mask='url(#m${level + 1})'` : "";
+      defs += `<mask id='m${level}'>${`<rect width='100' height='100' fill='white'${next}/>`.repeat(width)}</mask>`;
+    }
+    return svg(`<defs>${defs}</defs><rect width='100' height='100' fill='red' mask='url(#m1)'/>`, 'width="100" height="100" viewBox="0 0 100 100"');
+  };
+
+  it("kills a drawing that runs past 10 seconds (sharp's timeout does not stop librsvg)", { timeout: 30_000 }, async () => {
+    // Two masks per level, sixteen levels: 2.4 KB that draws 2^16 times. Seven levels already take 9 s on a
+    // developer machine, so this one runs past the limit on any machine, and it stays far under the data limit: the
+    // timer is what stops it (it is refused at 10 s, not before).
+    const bomb = maskChain(2, 16);
+    expect(bomb.byteLength).toBeLessThan(3_000);
+    const started = performance.now();
+    expect(await rejection(processImage(bomb, "logo"))).toBe("unreadable");
+    const elapsed = performance.now() - started;
+    expect(elapsed).toBeGreaterThanOrEqual(9_900);
+    expect(elapsed).toBeLessThan(15_000);
+  });
+
+  it("stops a drawing that holds memory per level, long before 10 seconds", { timeout: 30_000 }, async () => {
+    // One mask per level, 200 levels (17 KB): without the child's data limit it holds 3 GB and draws for 12 s.
+    const started = performance.now();
+    expect(await rejection(processImage(maskChain(1, 200), "logo"))).toBe("unreadable");
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+
+  it("refuses a drawing whose PNG would pass the purpose's bytes as it arrives", async () => {
+    // Turbulence is noise, which PNG cannot compress: 512 × 512 of it is far over the favicon's 256 KB.
+    const noise = svg("<filter id='n'><feTurbulence baseFrequency='0.9'/></filter><rect width='100' height='100' filter='url(#n)'/>", 'width="100" height="100" viewBox="0 0 100 100"');
+    expect(await rejection(processImage(noise, "favicon"))).toBe("too_large");
+  });
+
+  it("reports a rasterizer that cannot run as the server's failure, not the file's", async () => {
+    // From a directory where sharp cannot be found the child exits with Node's own error code.
+    const cwd = process.cwd();
+    process.chdir(tmpdir());
+    try {
+      await expect(processImage(svg("<rect width='100' height='50'/>"), "logo")).rejects.toThrow(SvgRasterizerFailed);
+    } finally {
+      process.chdir(cwd);
+    }
+  });
+
+  it("keeps a safe SVG with a comment and a CDATA style", async () => {
+    const image = await processImage(
+      svg("<!-- drawn by hand --><style><![CDATA[rect{fill:#0f766e}]]></style><rect width='100' height='50'/>"),
+      "logo",
+    );
+    expect(image).toMatchObject({ contentType: "image/png", width: 2000, height: 1000 });
+    // A "<" inside a CDATA section or a comment in a <style> is text, and an empty <style/> holds nothing: both pass.
+    const text = await processImage(
+      svg("<style><![CDATA[text::after{content:'a<b'}]]><!-- <b> --></style><style/><rect width='100' height='50'/><style>rect{}</style>"),
+      "logo",
+    );
+    expect(text).toMatchObject({ contentType: "image/png", width: 2000, height: 1000 });
+  });
+
+  it("tells a run of comments without a root from an SVG in linear time", () => {
+    // A long run of comments with no root is refused in time linear in its length.
+    const comments = "<!-- a -->".repeat(5_000);
+    const started = performance.now();
+    expect(sniffImageType(Buffer.from(`${comments}x`))).toBeNull();
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(sniffImageType(Buffer.from(`${comments}<svg xmlns="http://www.w3.org/2000/svg"/>`))).toBe("svg");
+  });
+});
+
+describe("PURPOSE_LIMITS (D75)", () => {
+  it("never accepts a file larger than the adapter reads back", () => {
+    // getBytes refuses an object over MAX_OBJECT_BYTES (too_large): a larger limit would store files nobody can read.
+    for (const [purpose, limits] of Object.entries(PURPOSE_LIMITS)) {
+      expect(limits.maxBytes, purpose).toBeLessThanOrEqual(MAX_OBJECT_BYTES);
+    }
   });
 });

@@ -10,7 +10,7 @@ import { z } from "zod";
 /** Same shape as NOTIFICATION_LINK_SECRET: at least 32 random bytes in base64url. */
 export const StorageLinkSecret = z.string().regex(/^[A-Za-z0-9_-]{43,256}$/);
 
-/** Decision 7 of PR 7: a preview link is valid 5 minutes. */
+/** A link lasts 5 minutes (D75, decision 7). */
 export const FILE_LINK_TTL_SECONDS = 300;
 /** An expiry later than now + TTL + this was not signed here (or the clock moved back). */
 const CLOCK_SKEW_SECONDS = 5;

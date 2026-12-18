@@ -108,9 +108,15 @@ export function testToolsInBuild(nextDir) {
 // key's variable, carry the admin client's mark (its X-Client-Info), a secret
 // key's value or a JWT of the service_role role. supabase-js itself carries the
 // bare prefix "sb_secret_" to recognise a key, so a value needs characters after it.
-// D75 (PR 7a): nor the variables of Storage's S3 secret key and of the key that
-// signs the links to stored files, both read only by server-only modules.
-export const SERVICE_ROLE_MARKERS = ["SUPABASE_SERVICE_ROLE_KEY", "scalia-auth-admin", "STORAGE_S3_SECRET_ACCESS_KEY", "STORAGE_LINK_SECRET"];
+// D75 (PR 7a): nor the variables of Storage's S3 key pair and of the key that
+// signs the links to stored files, all read only by server-only modules.
+export const SERVICE_ROLE_MARKERS = [
+  "SUPABASE_SERVICE_ROLE_KEY",
+  "scalia-auth-admin",
+  "STORAGE_S3_ACCESS_KEY_ID",
+  "STORAGE_S3_SECRET_ACCESS_KEY",
+  "STORAGE_LINK_SECRET",
+];
 const SECRET_KEY_VALUE = /sb_secret_[A-Za-z0-9_-]{8,}/;
 const JWT = /eyJ[A-Za-z0-9_-]+\.(eyJ[A-Za-z0-9_-]+)\.[A-Za-z0-9_-]*/g;
 const PRERENDERED = /\.(html|rsc|body)$/;

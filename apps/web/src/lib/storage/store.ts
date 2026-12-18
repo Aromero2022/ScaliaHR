@@ -2,8 +2,9 @@
 // through its S3 endpoint, from the server only, into one private bucket under
 // the tenant's prefix; public.stored_files names each object and is read and
 // written under the session's RLS (prisma_app, AAL2 for writes). The object's
-// key is computed by the database from the row (tenant, purpose, id, type), so
-// no caller chooses a name or a path.
+// key is computed here from the tenant, the purpose, a new id and the type
+// (objectKey), and the row's generated column must match it
+// (recordStoredFile), so no caller chooses a name or a path.
 //
 // A file is stored in two steps, so that no transaction waits on S3:
 // storeObject() checks and re-encodes the upload and writes the bytes (outside
@@ -42,21 +43,34 @@ export class StoredFileCorrupt extends Error {
   }
 }
 
-/** The bytes are in the bucket; the row is not written yet. */
-export interface StagedFile {
-  id: string;
-  tenantId: string;
-  purpose: FilePurpose;
-  key: string;
-  contentType: FileContentType;
-  byteSize: number;
-  width: number;
-  height: number;
-  sha256: string;
-}
+declare const staged: unique symbol;
 
 /**
- * Checks and re-encodes an upload (image.ts; throws ImageRejected), names it
+ * The bytes are in the bucket; the row is not written yet. The brand stops
+ * other code from building one without a cast, and recordStoredFile() checks at
+ * run time that storeObject() made it (stagedFiles), so no row names bytes that
+ * were never written or were described by hand.
+ */
+export interface StagedFile {
+  readonly [staged]: true;
+  readonly id: string;
+  readonly tenantId: string;
+  readonly purpose: FilePurpose;
+  readonly key: string;
+  readonly contentType: FileContentType;
+  readonly byteSize: number;
+  readonly width: number;
+  readonly height: number;
+  readonly sha256: string;
+}
+
+/** The files storeObject() returned, frozen; a copy or a hand-built object is not here. */
+const stagedFiles = new WeakSet<StagedFile>();
+
+/**
+ * Checks and re-encodes an upload (image.ts; throws ImageRejected for the
+ * file's fault, any other error for the server's, SvgRasterizerFailed among
+ * them), names it
  * with a new id under the tenant's prefix and writes the bytes. Call it before
  * the transaction that records the file, never inside one.
  */
@@ -65,7 +79,7 @@ export async function storeObject(input: { tenantId: string; purpose: FilePurpos
   const id = randomUUID();
   const key = objectKey({ tenantId: input.tenantId, purpose: input.purpose, fileId: id, extension: image.extension });
   await objectStore().put(key, image.bytes, image.contentType);
-  return {
+  const file = Object.freeze({
     id,
     tenantId: input.tenantId,
     purpose: input.purpose,
@@ -75,15 +89,19 @@ export async function storeObject(input: { tenantId: string; purpose: FilePurpos
     width: image.width,
     height: image.height,
     sha256: image.sha256,
-  };
+  }) as StagedFile;
+  stagedFiles.add(file);
+  return file;
 }
 
 /**
  * Inserts the row of a staged file in the caller's transaction (RLS: the
- * session's tenant, AAL2; the guard stamps created_by and created_at). The key
- * the database computes must be the one the bytes were written under.
+ * session's tenant, AAL2; the guard stamps created_by and created_at). The file
+ * must be one storeObject() returned, and the key the database computes must be
+ * the one the bytes were written under.
  */
 export async function recordStoredFile(tx: Tx, file: StagedFile): Promise<void> {
+  if (!stagedFiles.has(file)) throw new Error("stored_files: the file was not staged by storeObject");
   const rows = await tx.$queryRaw<{ key: string }[]>`
     INSERT INTO public.stored_files (id, tenant_id, purpose, content_type, byte_size, width, height, sha256)
     VALUES (${file.id}::uuid, ${file.tenantId}::uuid, ${file.purpose}, ${file.contentType},
@@ -114,7 +132,9 @@ export interface ReadFile {
  * A live file of the session's tenant (RLS), with its bytes checked against
  * the row's size and hash; null when there is no such file (another tenant's,
  * deleted, or never stored). Throws StoredFileCorrupt when the bytes are gone
- * or altered, and StorageError when S3 fails.
+ * or differ in size or hash from the row, and StorageError when S3 fails or
+ * the object is over MAX_OBJECT_BYTES (too_large), including one that grew past
+ * that limit.
  */
 export async function readStoredFile(scope: SessionScope, fileId: string, signal?: AbortSignal): Promise<ReadFile | null> {
   const rows = await asSession(scope, (tx) =>

@@ -1,6 +1,6 @@
 import "server-only";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createHash } from "node:crypto";
-import type { OutputInfo } from "sharp";
 import { FILE_TYPES, type FileContentType, type FileExtension, type FilePurpose } from "@scaliahr/storage";
 import { PURPOSE_LIMITS } from "./purposes";
 
@@ -12,8 +12,11 @@ import { PURPOSE_LIMITS } from "./purposes";
  *    PNG, WebP, or an SVG document. Anything else is refused.
  * 2. An SVG is refused if it could reach outside itself or run anything (DOCTYPE
  *    or entities, scripts, event attributes, foreignObject, XInclude, animation,
- *    a link or url() that is not a #fragment, @import), then rasterized to PNG:
- *    no SVG is ever stored.
+ *    a link or url() that is not a #fragment, image-set(), cross-fade(),
+ *    @import, a marker, an element inside a <style>, more than 10 <use> or
+ *    more than 4,000 elements). Any
+ *    other is rasterized to PNG in a child process that is killed after 10
+ *    seconds and may not take more than 1 GiB of data: no SVG is ever stored.
  * 3. sharp decodes with a pixel limit and fails on any decoding error; an image
  *    with more than one frame (animated WebP) is refused.
  * 4. Re-encoding drops EXIF, ICC and text chunks, and anything appended to the
@@ -51,19 +54,80 @@ export interface ProcessedImage {
 type SniffedType = "png" | "webp" | "svg";
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-const SVG_ROOT = /^\s*(?:<\?xml[^>]*\?>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg[\s>]/;
+// A comment's body is matched one character at a time up to the first "-->" (no lazy [\s\S]*? inside a repeated
+// group), so a run of comments without a root fails in linear time.
+const SVG_ROOT = /^\s*(?:<\?xml[^>]*\?>\s*)?(?:<!--(?:(?!-->)[\s\S])*-->\s*)*<svg[\s>]/;
+// An element or attribute name may carry a namespace prefix (<svg:script>, x:onload).
+const PREFIX = "(?:[\\w.-]+:)?";
 const SVG_UNSAFE: readonly RegExp[] = [
   /<!DOCTYPE|<!ENTITY/i,
-  /<script/i,
-  /<foreignObject/i,
-  /<(?:\w+:)?include\b/i,
-  /<(?:set|animate\w*)\b/i,
-  /\son\w+\s*=/i,
+  new RegExp(`<${PREFIX}script`, "i"),
+  new RegExp(`<${PREFIX}foreignObject`, "i"),
+  new RegExp(`<${PREFIX}include\\b`, "i"),
+  new RegExp(`<${PREFIX}(?:set|animate\\w*)\\b`, "i"),
+  new RegExp(`[\\s/"']${PREFIX}on\\w+\\s*=`, "i"),
   /\bhref\s*=\s*(?!["']#)/i,
   /url\(\s*(?!["']?#)/i,
+  // CSS functions that take a plain string as a URL, with no url( around it.
+  /image-set\s*\(|cross-fade\s*\(/i,
   /@import/i,
+  // A marker is drawn at every vertex of each path that names it, and one path element can hold any number of
+  // vertices, so the element cap does not bound that drawing: no marker is allowed.
+  new RegExp(`<${PREFIX}marker\\b`, "i"),
 ];
+// Refused before any drawing starts: each <use> draws what it names again, and nested ones multiply (ten levels of
+// ten would be ten billion draws). SVG_MAX_USES caps the <use> elements in all; SVG_MAX_ELEMENTS caps the opening
+// tags, the root included. These caps refuse the known bombs early; the child process below is the bound that holds
+// for every other way to make librsvg draw without end (nested masks, filters, dashes).
+const SVG_MAX_USES = 10;
+const SVG_MAX_ELEMENTS = 4_000;
 const DECODE_TIMEOUT_SECONDS = 10;
+
+// An SVG is drawn in a child process: sharp's timeout does not stop librsvg once it draws, and a chain of nested
+// masks a few KB long draws for minutes and holds a surface per level (3 GB for 200 levels). The child is killed
+// after DECODE_TIMEOUT_SECONDS, and `ulimit -d` caps its data segment, so a drawing that keeps allocating fails
+// instead of taking the server's memory. Its environment is NODE_ENV alone (no secret reaches it), and it finds
+// sharp from the server's working directory. Its exit code says why it refused; any other failure is the server's,
+// not the file's (SvgRasterizerFailed).
+const SVG_CHILD_DATA_KIB = 1_048_576;
+// Codes no shell or Node failure uses (a failing `ulimit` exits 1 or 2, Node's own errors 1 to 13).
+const SVG_EXIT_TOO_MANY_PIXELS = 40;
+const SVG_EXIT_UNREADABLE = 41;
+const SVG_CHILD_SOURCE = `"use strict";
+const sharp = require("sharp");
+const [maxWidth, maxHeight] = JSON.parse(process.argv[1]);
+async function render(bytes) {
+  const meta = await sharp(bytes, { limitInputPixels: maxWidth * maxHeight, failOn: "error" }).metadata();
+  if (meta.format !== "svg" || !meta.width || !meta.height) throw new Error("not an SVG");
+  const scale = Math.min(maxWidth / meta.width, maxHeight / meta.height);
+  const density = Math.min(Math.max(72 * scale, 1), 100000);
+  return sharp(bytes, { density, limitInputPixels: false, failOn: "error" })
+    .resize(maxWidth, maxHeight, { fit: "inside" })
+    .png({ compressionLevel: 9 })
+    .toBuffer();
+}
+const chunks = [];
+process.stdin.on("data", (chunk) => chunks.push(chunk));
+process.stdin.on("end", () => {
+  render(Buffer.concat(chunks)).then(
+    (png) => process.stdout.write(png, (error) => process.exit(error ? 1 : 0)),
+    (error) => process.exit(/pixel limit/i.test(String(error && error.message)) ? ${SVG_EXIT_TOO_MANY_PIXELS} : ${SVG_EXIT_UNREADABLE}),
+  );
+});`;
+
+/** The child process could not draw for a reason that is not the file's (it did not start, or sharp is missing). */
+export class SvgRasterizerFailed extends Error {
+  constructor(message: string) {
+    super(`svg rasterizer: ${message}`);
+    this.name = "SvgRasterizerFailed";
+  }
+}
+
+interface Raster {
+  data: Buffer;
+  width: number;
+  height: number;
+}
 
 // sharp (libvips) loads on the first upload, not when a route that only reads files starts.
 async function loadSharp() {
@@ -93,45 +157,157 @@ export function sniffImageType(bytes: Uint8Array): SniffedType | null {
   return svgText(bytes) ? "svg" : null;
 }
 
+// The XML parser resolves character references before CSS reads a style, and CSS resolves its own escapes:
+// u&#114;l( and u\72l( both reach the renderer as url(. So the patterns also run on the text with both resolved.
+function resolveXmlReferences(text: string): string {
+  return text.replace(/&#(?:x([0-9a-f]+)|([0-9]+));?/gi, (whole, hex: string | undefined, dec: string | undefined) => {
+    const code = hex === undefined ? Number(dec) : Number.parseInt(hex, 16);
+    return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+  });
+}
+
+function resolveCssEscapes(text: string): string {
+  return text
+    .replace(/\\([0-9a-f]{1,6})\s?/gi, (whole, hex: string) => {
+      const code = Number.parseInt(hex, 16);
+      return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+    })
+    .replace(/\\([^\n0-9a-f])/gi, "$1");
+}
+
+// The parser joins the text around a comment, a CDATA section or a processing instruction: @imp<!---->ort and
+// u<![CDATA[r]]>l( reach CSS as @import and url(. So the patterns also run on the text without them.
+function withoutMarkup(text: string): string {
+  // An unclosed one runs to the end of the text, so a run of them is read once (linear), not once per opening.
+  return text.replace(/<!--[\s\S]*?(?:-->|$)|<\?[\s\S]*?(?:\?>|$)|<!\[CDATA\[|\]\]>/g, "");
+}
+
+// librsvg reads a <style> as the text around any element inside it and drops the element's own text, so
+// u<x>zz</x>rl( reaches CSS as url(: a <style> may hold text only. Comments, processing instructions and whole CDATA
+// sections are removed first (what they hold is not an element). The opening tag is read with its quoted values, so
+// title="/>" does not pass for a self-closing <style/>. Each part of the text is read once: every alternative starts
+// with a different character, and an unclosed value or tag runs to the end of the text.
+function styleHoldsElement(text: string): boolean {
+  const content = text.replace(/<!--[\s\S]*?(?:-->|$)|<\?[\s\S]*?(?:\?>|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)/g, "");
+  const open = new RegExp(`<${PREFIX}style\\b(?:"[^"]*(?:"|$)|'[^']*(?:'|$)|[^>"'])*(?:>|$)`, "gi");
+  const close = new RegExp(`</${PREFIX}style\\s*>`, "gi");
+  for (let start = open.exec(content); start !== null; start = open.exec(content)) {
+    if (start[0].endsWith("/>")) continue;
+    close.lastIndex = open.lastIndex;
+    const end = close.exec(content);
+    if (/<[A-Za-z_]/.test(content.slice(open.lastIndex, end === null ? content.length : end.index))) return true;
+    if (end === null) return false;
+    open.lastIndex = close.lastIndex;
+  }
+  return false;
+}
+
+function count(text: string, pattern: RegExp): number {
+  return text.match(pattern)?.length ?? 0;
+}
+
 function safeSvg(text: string): boolean {
-  return !SVG_UNSAFE.some((pattern) => pattern.test(text));
+  if (count(text, new RegExp(`<${PREFIX}use\\b`, "gi")) > SVG_MAX_USES) return false;
+  if (count(text, /<[A-Za-z_]/g) > SVG_MAX_ELEMENTS) return false;
+  if (styleHoldsElement(text)) return false;
+  const texts = [text, resolveCssEscapes(resolveXmlReferences(text)), resolveCssEscapes(resolveXmlReferences(withoutMarkup(text)))];
+  return !SVG_UNSAFE.some((pattern) => texts.some((candidate) => pattern.test(candidate)));
 }
 
 function sha256(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-async function rasterizeSvg(bytes: Uint8Array, maxWidth: number, maxHeight: number) {
-  const sharp = await loadSharp();
-  const pixels = maxWidth * maxHeight;
-  const meta = await sharp(bytes, { limitInputPixels: pixels, failOn: "error" }).metadata();
-  if (!meta.width || !meta.height) throw new ImageRejected("unreadable");
-  // Render at the density that makes the drawing fill the purpose's box, then fit it exactly.
-  const scale = Math.min(maxWidth / meta.width, maxHeight / meta.height);
-  const density = Math.min(Math.max(72 * scale, 1), 100_000);
-  return sharp(bytes, { density, limitInputPixels: false, failOn: "error" })
-    .timeout({ seconds: DECODE_TIMEOUT_SECONDS })
-    .resize(maxWidth, maxHeight, { fit: "inside" })
-    .png({ compressionLevel: 9 })
-    .toBuffer({ resolveWithObject: true });
+// A whole PNG: the signature, IHDR first and IEND last (the output did not break off).
+function pngSize(png: Buffer): { width: number; height: number } {
+  if (
+    png.byteLength < 45 ||
+    !startsWith(png, PNG_SIGNATURE) ||
+    png.toString("latin1", 12, 16) !== "IHDR" ||
+    png.toString("latin1", png.byteLength - 8, png.byteLength - 4) !== "IEND"
+  ) {
+    throw new SvgRasterizerFailed("its output is not a PNG");
+  }
+  return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
 }
 
-async function reencodeRaster(bytes: Uint8Array, type: "png" | "webp", maxWidth: number, maxHeight: number) {
-  const sharp = await loadSharp();
+// The child checks that libvips reads the bytes as an SVG (never another decoder), renders at the density that makes
+// the drawing as large as the purpose's box allows (clamped to 1..100,000 dpi), then fits it inside that box. Output
+// past the purpose's byte limit is refused as soon as it arrives (too_large). The promise settles only on "close",
+// once the child has exited.
+function rasterizeSvg(bytes: Uint8Array, maxWidth: number, maxHeight: number, maxBytes: number): Promise<Raster> {
+  return new Promise<Raster>((resolve, reject) => {
+    let child: ChildProcessWithoutNullStreams;
+    try {
+      child = spawn(
+        "/bin/sh",
+        ["-c", `ulimit -d ${SVG_CHILD_DATA_KIB} && exec "$0" -e "$1" "$2"`, process.execPath, SVG_CHILD_SOURCE, JSON.stringify([maxWidth, maxHeight])],
+        { cwd: process.cwd(), env: { NODE_ENV: process.env.NODE_ENV }, stdio: ["pipe", "pipe", "pipe"] },
+      );
+    } catch (error) {
+      // A working directory that is gone, or arguments spawn refuses: the server's failure.
+      return reject(new SvgRasterizerFailed(`it did not start (${error instanceof Error ? error.name : "unknown"})`));
+    }
+    const output: Buffer[] = [];
+    let outputBytes = 0;
+    let stderr = "";
+    let refused: ImageRejection | null = null;
+    const refuse = (reason: ImageRejection) => {
+      refused ??= reason;
+      child.kill("SIGKILL");
+    };
+    const timer = setTimeout(() => refuse("unreadable"), DECODE_TIMEOUT_SECONDS * 1000);
+    child.stdout.on("data", (chunk: Buffer) => {
+      outputBytes += chunk.byteLength;
+      if (outputBytes > maxBytes) refuse("too_large");
+      else output.push(chunk);
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      if (stderr.length < 2048) stderr += chunk.toString("utf8");
+    });
+    // The child may exit before it reads every byte (a refusal); its exit code says why, not the broken pipe.
+    child.stdin.on("error", () => undefined);
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      reject(new SvgRasterizerFailed(`it did not start (${error.name})`));
+    });
+    child.on("close", (code, signal) => {
+      clearTimeout(timer);
+      if (refused !== null) return reject(new ImageRejected(refused));
+      // Killed by the drawing itself (a crash in librsvg, or memory past the data limit): the file's fault.
+      if (signal !== null || code === SVG_EXIT_UNREADABLE) return reject(new ImageRejected("unreadable"));
+      if (code === SVG_EXIT_TOO_MANY_PIXELS) return reject(new ImageRejected("too_many_pixels"));
+      if (code !== 0) return reject(new SvgRasterizerFailed(`exit code ${code}: ${stderr.slice(0, 512)}`));
+      try {
+        const data = Buffer.concat(output);
+        resolve({ data, ...pngSize(data) });
+      } catch (error) {
+        reject(error);
+      }
+    });
+    child.stdin.end(bytes);
+  });
+}
+
+type Sharp = Awaited<ReturnType<typeof loadSharp>>;
+
+async function reencodeRaster(sharp: Sharp, bytes: Uint8Array, type: "png" | "webp", maxWidth: number, maxHeight: number): Promise<Raster> {
   const options = { limitInputPixels: maxWidth * maxHeight, failOn: "error" as const, animated: true };
   const meta = await sharp(bytes, options).metadata();
+  if (meta.format !== type) throw new ImageRejected("unreadable");
   if ((meta.pages ?? 1) > 1) throw new ImageRejected("animated");
   if (!meta.width || !meta.height) throw new ImageRejected("unreadable");
   const image = sharp(bytes, { ...options, animated: false })
     .timeout({ seconds: DECODE_TIMEOUT_SECONDS })
     .rotate();
-  return (type === "png" ? image.png({ compressionLevel: 9 }) : image.webp({ quality: 90 })).toBuffer({
+  const { data, info } = await (type === "png" ? image.png({ compressionLevel: 9 }) : image.webp({ quality: 90 })).toBuffer({
     resolveWithObject: true,
   });
+  return { data, width: info.width, height: info.height };
 }
 
 function decodeFailure(error: unknown): never {
-  if (error instanceof ImageRejected) throw error;
+  if (error instanceof ImageRejected || error instanceof SvgRasterizerFailed) throw error;
   if (error instanceof Error && /pixel limit/i.test(error.message)) throw new ImageRejected("too_many_pixels");
   throw new ImageRejected("unreadable");
 }
@@ -144,19 +320,24 @@ export async function processImage(bytes: Uint8Array, purpose: FilePurpose): Pro
 
   const type = sniffImageType(bytes);
   if (!type) throw new ImageRejected("unsupported_type");
-  if (type === "svg" && !safeSvg(svgText(bytes)!)) throw new ImageRejected("unsafe_svg");
+  if (type === "svg") {
+    const text = svgText(bytes);
+    if (text === null || !safeSvg(text)) throw new ImageRejected("unsafe_svg");
+  }
 
-  let output: { data: Buffer; info: OutputInfo };
+  // sharp loads outside the try: a server that cannot load it fails as the server's error, not as the file's.
+  const sharp = type === "svg" ? null : await loadSharp();
+  let output: Raster;
   try {
     output =
-      type === "svg"
-        ? await rasterizeSvg(bytes, limits.maxWidth, limits.maxHeight)
-        : await reencodeRaster(bytes, type, limits.maxWidth, limits.maxHeight);
+      sharp === null || type === "svg"
+        ? await rasterizeSvg(bytes, limits.maxWidth, limits.maxHeight, limits.maxBytes)
+        : await reencodeRaster(sharp, bytes, type, limits.maxWidth, limits.maxHeight);
   } catch (error) {
     decodeFailure(error);
   }
 
-  const { width, height } = output.info;
+  const { width, height } = output;
   if (width > limits.maxWidth || height > limits.maxHeight) throw new ImageRejected("too_many_pixels");
   if (limits.square && width !== height) throw new ImageRejected("not_square");
   if (output.data.byteLength > limits.maxBytes) throw new ImageRejected("too_large");
