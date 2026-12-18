@@ -531,6 +531,7 @@ La "configuración de empresa (logo, tema...)" se resuelve con un Theme Manager 
 - Íconos: paquete Lucide, Phosphor o Tabler, o íconos propios recoloreados con el color del tema.
 - Preferencias por usuario: claro/oscuro/sistema, tamaño de fuente, densidad y reducir movimiento.
 - Seguridad: sin CSS libre del cliente; SVG sanitizado en servidor o rasterizado; tipos permitidos PNG, WebP y SVG validados por magic bytes con límite de tamaño; Storage privado por tenant con URLs firmadas.
+  - Actualización (2026-12-18, PR 7a, D75): es un solo bucket privado, con el id del tenant al inicio de cada llave, en lugar de un bucket por tenant. Las URLs firmadas son enlaces que el servidor firma para una persona por 5 minutos y que sirve la app (`/api/files/<id>`); el navegador nunca recibe una URL de Storage. Ningún SVG se guarda: el que no es peligroso se rasteriza a PNG en un proceso aparte (10 segundos y 1 GiB como máximo) y el peligroso se rechaza.
 - El logo de correos y de la app solo puede venir del Storage privado del tenant; no se aceptan URLs externas (evita píxeles de rastreo).
 - Cada cambio llama `writeAuditLog()` con `THEME_UPDATED` y `diff`; vista previa antes de publicar y restaurar versión anterior (Principio 5).
 - El aviso de privacidad (DPCS) siempre visible en el login, sin importar el tema.

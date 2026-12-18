@@ -117,7 +117,7 @@ mkdir -p .backups/tenants
 docker cp scaliahr-worker-1:/backups/tenants/<tenant-id>/<archivo>.export.gz .backups/tenants/
 ```
 
-**Desde el PR 7a (D75, 2026-12-18): el export es la versión 2 y trae los archivos del tenant.** Después de las filas va una línea `#file` por cada archivo de `stored_files` que no se ha purgado: su llave, su SHA-256, su tamaño y los bytes en base64. El `#end` cuenta los archivos. El worker los lee del bucket con `STORAGE_S3_*` (en `docker-compose.yml`, por `kong:8000`).
+**Desde el PR 7a (D75, 2026-12-18): el export es la versión 2 y trae los archivos del tenant.** Después de las filas va una línea `#file` por cada archivo de `stored_files` que no se ha purgado: su llave, su SHA-256, su tamaño y los bytes en base64. El `#end` cuenta los archivos. El worker los lee del bucket con `STORAGE_S3_*` (en `docker-compose.yml`, por el puerto publicado de Kong en el host de Docker, como se explica arriba).
 
 ## 5. Restauración completa
 
@@ -137,7 +137,7 @@ El script se niega a continuar si:
 - la versión de esquema del respaldo no es la última migración del checkout;
 - `web` o `worker` siguen corriendo.
 
-**Desde el PR 7a (D75, 2026-12-18):** solo se restaura un respaldo de la versión 3. Uno de la versión 2 no trae los archivos del bucket, y sus filas de `stored_files` apuntarían a bytes que ya no existen.
+**Desde el PR 7a (D75, 2026-12-18):** solo se restaura un respaldo de la versión 3, así que la primera condición de la lista de arriba se lee «no es de la versión 3»: un respaldo de la versión 2 también se rechaza. Uno de la versión 2 es anterior a `stored_files` y no trae ninguno de los archivos del bucket.
 
 El script revisa cada archivo contra `files.json` antes de escribir el primero. Luego los sube al bucket antes de la transacción: una llave nombra un solo archivo, cuyos bytes nunca cambian. Antes del COMMIT, las filas de `stored_files` sin purgar tienen que ser exactamente los archivos del respaldo. Igual que el respaldo, necesita `npm run build -w @scaliahr/storage` y el Storage local corriendo.
 
@@ -163,7 +163,7 @@ Si una cuenta de `auth` del tenant se borró después del export, la restauraci�
 - Solo se restaura un export de la versión 2.
 - Antes de la transacción, el script revisa que cada archivo coincida con su SHA-256 y con su fila de `stored_files`.
 - Después sube los archivos al bucket, con el candado del barrido tomado hasta que la transacción termina.
-- Si la restauración falla, esos bytes quedan sin fila viva y el barrido los borra al día siguiente.
+- Si la restauración falla, esos bytes quedan sin fila viva y el barrido los borra cuando tienen más de 24 horas.
 - Antes del COMMIT, las filas del tenant sin purgar tienen que ser exactamente los archivos del export.
 
 Antes de `npm run restore:tenant`:
@@ -180,7 +180,7 @@ CI los corre en cada PR, contra Supabase local:
 
 - `apps/worker/__tests__/integration/backup.test.ts`: export por el worker, restauración por tenant con otro tenant intacto, rechazos (archivo de otro tenant, corrupto, de otro esquema, base remota) y respaldo completo con restauración en sitio tras borrar todos los tenants.
 - Job `docker` de CI: `local:up`, export por tenant dentro del contenedor y simulacro de rollback (`local:up` dos veces y luego `local:rollback`).
-- Desde el PR 7a (D75): las mismas pruebas de `backup.test.ts` suben archivos al bucket local y comprueban que el export, el respaldo completo y las dos restauraciones los devuelvan con su SHA-256. `storage-sweep.test.ts` prueba el barrido contra la base y el Storage locales: huérfanos a las 24 h, purga a los 30 días del borrado, llaves ajenas intactas y el candado.
+- Desde el PR 7a (D75): las mismas pruebas de `backup.test.ts` suben archivos al bucket local y comprueban que el export, el respaldo completo y las dos restauraciones los devuelvan con su SHA-256. `apps/worker/__tests__/integration/storage-sweep.test.ts` prueba el barrido contra la base y el Storage locales: huérfanos a las 24 h, purga a los 30 días del borrado, llaves ajenas intactas y el candado.
 
 ## 8. Rate limiting (D28)
 

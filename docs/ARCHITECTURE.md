@@ -89,16 +89,17 @@ the `remote-db` GitHub environment. See `.env.example` for the full URL format.
 
 **Update (2026-12-18, Phase 11 PR 7a, D75):** two more secrets, both read at
 run time on the server only:
-- Storage's S3 keys (`STORAGE_S3_ACCESS_KEY_ID`, `STORAGE_S3_SECRET_ACCESS_KEY`
-  and `STORAGE_S3_REGION`), for the web and the worker; `local-up.sh` reads
-  them from `supabase status`;
+- Storage's S3 key pair (`STORAGE_S3_ACCESS_KEY_ID` and
+  `STORAGE_S3_SECRET_ACCESS_KEY`), for the web and the worker, next to
+  `STORAGE_S3_URL` and `STORAGE_S3_REGION`, which are not secret;
+  `local-up.sh` reads all four from `supabase status`;
 - `STORAGE_LINK_SECRET`, the web only, at least 32 bytes in base64url:
   `.env.docker.example` has a local-only value, `.env.example` a placeholder
   that is refused.
 
 CI fails when an image bakes a `STORAGE_` variable, and `check-prod-build.mjs`
-when a client chunk names `STORAGE_S3_SECRET_ACCESS_KEY` or
-`STORAGE_LINK_SECRET`.
+when a client chunk names `STORAGE_S3_ACCESS_KEY_ID`,
+`STORAGE_S3_SECRET_ACCESS_KEY` or `STORAGE_LINK_SECRET`.
 
 ---
 
@@ -1553,9 +1554,10 @@ files.** This closes «Storage objects (Phase 11 uploads) are not covered yet»
   the bucket's files). It checks every file on disk before the first write,
   puts them back, and refuses to COMMIT when the restored live rows and the
   backup's files differ.
-- Both restores and the full backup hold the advisory lock that
+- The per-tenant restore and the full backup hold the advisory lock that
   `storage.sweep` takes, so the sweep never deletes bytes a restore has just
-  written or a backup is copying. They reach only a local Storage
+  written or a backup is copying. The full restore runs only with the web and
+  worker containers stopped, so no sweep runs during it. They reach only a local Storage
   (`127.0.0.1` or `localhost`); `local_storage_env` in
   `scripts/lib/local-db-container.sh` takes the S3 keys from `supabase status`
   when `STORAGE_S3_URL` is not set.
@@ -19927,8 +19929,8 @@ worker containers reach Storage through Kong's published port on the Docker
 host (`http://host.docker.internal:54321/storage/v1/s3`, `extra_hosts` in
 `docker-compose.yml`), not `http://kong:8000`: Storage checks an S3 signature
 against the host and port Kong forwards, and Kong forwards its published port
-(`KONG_PORT_MAPS`), so a request signed for `kong:8000` fails with
-`SignatureDoesNotMatch`.
+(the CLI sets the Kong container's `KONG_PORT_MAPS` to `54321:8000`), so a
+request signed for `kong:8000` fails with `SignatureDoesNotMatch`.
 
 ## D73 — A New Effective-Dated Record Carries What Its Writer May See but Not Edit, or Not See at All (SuccessFactors Job Information Style)
 
@@ -20611,10 +20613,23 @@ icons, preferences, propagation, audit) belong to 7b–7i and are in
      WebP or an SVG document; JPEG, GIF, AVIF and anything else are refused;
   2. an SVG that could reach outside itself or run anything (DOCTYPE or
      entities, scripts, event attributes, `foreignObject`, XInclude,
-     animation, a link or `url()` that is not a `#fragment`, `@import`) is
-     refused; any other is rasterized to PNG inside the purpose's box;
-  3. `sharp` decodes with a pixel limit and fails on any decoding error; more
-     than one frame (an animated WebP) is refused;
+     animation (`animate`, `set`), a link or `url()` that is not a
+     `#fragment`, `image-set()`, `cross-fade()`, `@import`) is refused, also
+     when a character reference, a CSS escape, a namespace prefix, a comment,
+     a CDATA section or a processing instruction splits or hides it, and so
+     is an element inside a `<style>` (librsvg reads the text around it as
+     one); so is one whose drawing multiplies without a bound in its size (a
+     marker, more than 10 `<use>`, more than 4,000 elements). Any other is
+     rasterized to PNG inside the purpose's box, in a child process:
+     `sharp`'s timeout does not stop librsvg once it draws, so the child is
+     killed after 10 seconds, `ulimit -d` caps its data at 1 GiB (a drawing
+     that keeps allocating fails within a second), and its environment is
+     `NODE_ENV` alone; output past the purpose's bytes is refused as it
+     arrives. A child that cannot run at all is the server's error, not the
+     file's refusal;
+  3. `sharp` decodes with a pixel limit, only with the loader of the type the
+     bytes gave, and fails on any decoding error; more than one frame (an
+     animated WebP) is refused;
   4. re-encoding drops EXIF, ICC and text chunks and anything appended to the
      file (a polyglot keeps only its image);
   5. the result must fit the purpose's bytes, pixels and shape; its SHA-256
@@ -20629,11 +20644,13 @@ icons, preferences, propagation, audit) belong to 7b–7i and are in
   PR 7c). `GET /api/files/[fileId]`: `limitApi()` → `Sec-Fetch-Site`
   same-origin, `none` or absent → zod on the path and the query (`.strict()`)
   → a session of the tenant with AAL2 → the signature and its expiry (at most
-  5 minutes ahead) → the row, under the session's RLS, live → the bytes, whose
-  size and SHA-256 must match the row. Every refusal is the same 404
+  5 minutes ahead, plus 5 seconds of clock skew) → the row, under the
+  session's RLS, live → the bytes, whose size and SHA-256 must match the
+  row. Every refusal after the limiter (which answers 429) is the same 404
   (`Cache-Control: private, no-store`), so the route never says whether a file
-  exists; bytes that do not match are a 500 through
-  `safeError("storage.file_read")` with the request id. The answer carries
+  exists; an unexpected error, such as bytes that do not match the row or S3
+  failing, is a 500 through `safeError("storage.file_read")` with the request
+  id. The answer carries
   `nosniff`, `Cross-Origin-Resource-Policy: same-origin` and a CSP of
   `default-src 'none'; sandbox`.
 - **No writer yet.** 7a has no Server Action and no page: a static test
@@ -20666,19 +20683,23 @@ icons, preferences, propagation, audit) belong to 7b–7i and are in
 - **Configuration.** `STORAGE_S3_URL`, `STORAGE_S3_REGION`,
   `STORAGE_S3_ACCESS_KEY_ID` and `STORAGE_S3_SECRET_ACCESS_KEY` for the web
   and the worker at run time (`local-up.sh` reads them from `supabase status`;
-  the containers reach the endpoint through Kong); `STORAGE_LINK_SECRET` for
+  the containers reach the endpoint through Kong's published port on the
+  Docker host, not `kong:8000`); `STORAGE_LINK_SECRET` for
   the web only. No image bakes any of them (CI checks `STORAGE_`), and no
-  client chunk names the two secret variables (`check-prod-build.mjs`).
+  client chunk names the S3 key variables or the link secret
+  (`check-prod-build.mjs`).
   `storage-api` now runs in the local stack and in CI (`SUPABASE_EXCLUDE`).
 
 **Tests, against the local stack** (CLAUDE.md):
 - `apps/web/__tests__/integration/stored-files.test.ts`: the bucket and the
-  storage policies; RLS, table, column and function privileges; every CHECK;
-  the guard (author, frozen identity, delete once, purge after delete); no
-  hard delete, through the Data API too; Storage REST and S3 refuse `anon`,
-  `authenticated`, no keys and a forged key; the adapter's round trip, a
-  staged key the database does not compute, a refused image (nothing written)
-  and missing or changed bytes; the route's 200 and its identical 404s
+  storage policies; RLS, table, column and function privileges; every CHECK,
+  and for every purpose the database's limits equal `PURPOSE_LIMITS`; the
+  guard (author, frozen identity, delete once, purge after delete); no hard
+  delete, through the Data API too; Storage REST and S3 refuse `anon`,
+  `authenticated`, no keys and a forged key; the adapter's round trip, a file
+  `storeObject()` did not stage (refused, nothing written; a staged one
+  cannot be altered), a refused image (nothing written) and missing or
+  changed bytes; the route's 200 and its identical 404s
   (expired, tampered, extra parameter, not a UUID, cross-site, same-site,
   missing, AAL1, another person, another tenant, no session, deleted) and its
   500 with the request id.
@@ -20686,15 +20707,25 @@ icons, preferences, propagation, audit) belong to 7b–7i and are in
   with the real S3 endpoint: live files kept, a 31-day-old delete purged and a
   day-old one kept, orphans deleted only after 24 hours, bytes a purge left
   behind collected, a key outside the format kept, nothing done while another
-  process holds the lock.
+  process holds the lock; the queue's policy (exclusive, two retries with
+  backoff, an hour to expire, the dead-letter queue).
 - `apps/worker/__tests__/integration/backup.test.ts`: the export carries
   the live file and not the purged one; a missing file fails the job; changed
   bytes, a dropped file line and a non-local Storage are refused; both
   restores bring deleted bytes back and wait for the lock; a version-2 full
   backup and a tampered file are refused; a backup whose files miss a live
-  row rolls back.
-- Unit: the image checks (11, with 12 unsafe SVGs), the signed link (6), the
-  key format and the S3 client (17), the sweep and the export.
+  row rolls back; a `#file` line with another tenant's key or a key outside
+  the format, and the same file twice, are refused.
+- Unit: the image checks (19, with 12 unsafe SVGs, 13 disguised ones, 8 split
+  by markup or by an element inside a `<style>`, the caps on drawing, a
+  drawing killed at 10 seconds, one stopped by the data limit, a PNG refused
+  as soon as it passes the purpose's bytes, and a child that cannot run) and
+  `PURPOSE_LIMITS` within
+  `MAX_OBJECT_BYTES`; the signed link (6); the key format and the S3 client
+  (26: S3's error codes, a 404 that is not `NoSuchKey`, a page with no
+  `IsTruncated`); the sweep (its timer, its handler's logs, the worker's
+  entry point, and the lock key both backup scripts share); the export;
+  `check-prod-build` with each server-only marker.
 - `rls-isolation` and `write-privileges` include the table.
 
 **Accepted for now, with the pull request that takes each:**
@@ -20709,9 +20740,15 @@ icons, preferences, propagation, audit) belong to 7b–7i and are in
   decides when a theme version's images are deleted.
 - The quota per company: Phase 12 (decision 8).
 - The backups' SHA-256 catches corruption, not tampering (as in D23).
-- The planner suggested moving the file route, `signedFileUrl()` and its
-  secret to PR 7e; they stay here because the loop listed `signedUrl` in the
-  adapter.
+- The file route, `signedFileUrl()` and `STORAGE_LINK_SECRET` stay in PR 7a
+  rather than moving to 7e, because the signed link is part of the adapter
+  this PR delivers.
+- An SVG may still hold a child process for up to 10 seconds of CPU (a large
+  blur, many turbulence octaves, tiny dashes on a long path), and the caps
+  refuse some honest files: glyph-based text that some editors export as one
+  `<use>` per letter, and arrowheads (markers). Nothing uploads in 7a; PR 7e,
+  with the first upload, bounds how many SVGs are drawn at once and decides
+  whether those caps are relaxed.
 
 ## Known Risk — Effective Records Readable Across Tenants
 

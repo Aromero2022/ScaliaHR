@@ -37,7 +37,7 @@ manifest_value() {
 [ "$(manifest_value format)" = "scaliahr.full-backup" ] || die "$DIR is not a ScaliaHR full backup"
 FORMAT_VERSION="$(node -e 'console.log(String(require(process.argv[1]).version ?? 1))' "$(cd "$DIR" && pwd)/manifest.json")"
 [ "$FORMAT_VERSION" = "3" ] \
-  || die "$DIR is a version-${FORMAT_VERSION} backup and this script restores version 3 only (a version-2 backup has none of the bucket's files, so the restored rows of stored_files could name bytes that are gone; a version-1 backup has no cross-schema.sql either, so its restore would lose the triggers on auth tables). Take a new backup with scripts/backup-full.sh."
+  || die "$DIR is a version-${FORMAT_VERSION} backup and this script restores version 3 only (a version-2 backup predates stored_files and carries none of the bucket's files; a version-1 backup has no cross-schema.sql either, so its restore would lose the triggers on auth tables). Take a new backup with scripts/backup-full.sh."
 for file in app.dump platform.dump cross-schema.sql files.json; do
   expected="$(node -e 'const m = require(process.argv[1]); console.log(m.files[process.argv[2]] ?? "")' "$(cd "$DIR" && pwd)/manifest.json" "$file")"
   [ -f "$DIR/$file" ] && [ "$(sha256_of "$DIR/$file")" = "$expected" ] || die "$DIR/$file is missing or corrupted (SHA-256 mismatch)"
