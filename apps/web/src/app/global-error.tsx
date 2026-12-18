@@ -1,13 +1,15 @@
 "use client";
 
 import { DEFAULT_THEME_ATTRIBUTES, DEFAULT_THEME_CSS } from "@/lib/theme";
+import { inter } from "./fonts";
 import "./globals.css";
 
 // D27: last resort when the root layout itself fails. Same rule as error.tsx.
-// It renders its own <html>, so it brings the theme tokens with it (D40).
+// It renders its own <html>, so it brings the theme tokens with it (D40), and
+// Inter's variable: without it the default theme's font stack is invalid.
 export default function GlobalError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   return (
-    <html lang="es-MX" {...DEFAULT_THEME_ATTRIBUTES}>
+    <html lang="es-MX" className={inter.variable} {...DEFAULT_THEME_ATTRIBUTES}>
       <head>
         <style dangerouslySetInnerHTML={{ __html: DEFAULT_THEME_CSS }} />
       </head>
