@@ -18212,6 +18212,11 @@ Like Reset User Passwords in SuccessFactors.
   hook: the temporary password works for several sign-ins within its
   24 h, and each one reaches only the required change. The other reading,
   a single sign-in, is a new rule in the hook (a later PR).
+  Answered by the user on 2026-12-17: until the change, as this PR
+  leaves it. The temporary password serves several sign-ins within its
+  24 h until the person changes it; each sign-in has no tenant in its
+  claims and opens only the change screen, and after 24 h the hook
+  refuses it. Nothing changes in the hook.
 
 **The amendment: two transactions, not one.** The architect's review found
 that one transaction deadlocks: Auth's own UPDATE of `auth.users` fires
@@ -18381,6 +18386,8 @@ requires one. It throws if a change to the policy's rules made it fail.
 **What it does not cover** (observations, with their phase):
 
 - **«Funciona una vez»** is pending the user's answer (above).
+  Answered on 2026-12-17 (above): several sign-ins until the change, with
+  no new rule in the hook.
 - **Auth's own security notifications.** Auth v2.199 can email «your
   password changed»; this instance sends nothing through Auth (6d-2's
   hook refuses every other type with 422), so the person's notice is the
