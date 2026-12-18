@@ -114,7 +114,11 @@ const PRISMA_APP_WRITES = [
   "notification_templates",
   "performance_goals", "permission_group_criteria",
   "permission_groups", "permission_roles", "picklist_labels", "picklist_value_labels", "picklist_values",
-  "picklists", "positions", "role_grants", "role_permissions", "skill_ontology", "succession_nominees",
+  "picklists", "positions", "role_grants", "role_permissions", "skill_ontology",
+  // D75 (PR 7a, 20270103000100_d75_stored_files.sql): a stored file's row by column, with AAL2, and deleted_at only
+  // to delete it; its author and key are the guard's.
+  "stored_files",
+  "succession_nominees",
   // D68 (PR 6a, 20261222000200_d68_company_settings_contract.sql): value_json and updated_at only, of
   // platform.timezone and platform.locale only, with admin.manage_company_settings (edit) and AAL2.
   "system_configurations",

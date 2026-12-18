@@ -97,6 +97,18 @@ const FIXTURE_OVERRIDES: Record<string, Row> = {
   account_security_states: { must_change_password: false, must_change_reason: null },
   // D68 (PR 6d-1): the client IP is kept as a base64url SHA-256 (account_login_failures_ip_hash).
   account_login_failures: { ip_hash: "A".repeat(43), lock_step: 0 },
+  // D75 (PR 7a): a stored file's hash is a SHA-256 in hex, and its size and pixels stay within its purpose's limits.
+  stored_files: {
+    purpose: "logo",
+    content_type: "image/png",
+    byte_size: 100,
+    width: 10,
+    height: 10,
+    sha256: "0".repeat(64),
+    deleted_at: null,
+    deleted_by: null,
+    purged_at: null,
+  },
 };
 
 /**
