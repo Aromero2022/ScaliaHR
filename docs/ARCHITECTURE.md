@@ -18306,6 +18306,18 @@ Like Reset User Passwords in SuccessFactors.
   hook: the temporary password works for several sign-ins within its
   24 h, and each one reaches only the required change. The other reading,
   a single sign-in, is a new rule in the hook (a later PR).
+  Answered by the user on 2026-12-17: until the change, as this PR
+  leaves it, so the «Until they answer» and «a later PR» sentences above
+  no longer apply. The temporary password serves several sign-ins within
+  its 24 h until the person changes it; each sign-in has no tenant in its
+  claims and opens only the required change (after the MFA step when the
+  account needs one), and after 24 h the hook refuses it, at sign-in and
+  at a refresh. An access token already issued lives out its
+  `jwt_expiry` (900 s), still without a tenant. Within the 24 h whoever
+  holds the password, the person or anyone who saw it, can sign in and
+  set a new one, as with a first sign-in: no use is tied to a person.
+  What bounds it is the 24 h, `PASSWORD_CHANGED_AFTER_RESET` in the audit
+  log and the Owners' notice. Nothing changes in the hook.
 
 **The amendment: two transactions, not one.** The architect's review found
 that one transaction deadlocks: Auth's own UPDATE of `auth.users` fires
@@ -18475,6 +18487,8 @@ requires one. It throws if a change to the policy's rules made it fail.
 **What it does not cover** (observations, with their phase):
 
 - **«Funciona una vez»** is pending the user's answer (above).
+  Answered on 2026-12-17 (above): several sign-ins until the change, with
+  no new rule in the hook.
 - **Auth's own security notifications.** Auth v2.199 can email «your
   password changed»; this instance sends nothing through Auth (6d-2's
   hook refuses every other type with 422), so the person's notice is the
@@ -19729,6 +19743,46 @@ in exactly one of the 4 shards and the 26 of login in each; 338 runs: 338
 passed». The shards behind it: shard 1 86 runs in 487 s, shard 2 86 in
 553 s and shard 3 84 in 498 s (both run again after the fixes above),
 shard 4 82 in 353 s, each with its scan passed.
+
+**The leaks, located in the blob.** To name the field rather than infer
+it, the two assertions of `6ec1a36` were run again on their own on
+2026-12-17 (`session-window.spec.ts` and `admin-temporary-password.spec.ts`,
+31 tests passed, with a blob report), and the blob was read before the scan
+deleted it, printing where and how long, never a value (a one-off local
+read: no script for it is kept). The scan failed as
+CI's shard 2 had («an e2e secret appears in the artifacts: … (zip)
+report.jsonl»). The temporary password (a secret the spec registers, 16
+characters in that run; the spec asks for at least 16) was in an
+`onStepBegin` event, at `params.step.params.expected` of the step
+`Expect "toHaveText"`, in the test «RH crea la contraseña temporal con
+el teclado…». gitleaks found 2 leaks there, as in CI's shard 3, both with
+rule `jwt` in `report.jsonl`, at the same field of the steps
+`Expect "not toBe"` of the two «SessionKeeper renueva la sesión…» tests
+(access tokens of 1050 and 1000 characters). Nothing else of the run's 25
+secrets, and no other JWT, was in the blob's event lines (the scan, which
+also reads their base64 values, named only `report.jsonl`). The fix is where the value comes
+from: the assertions no longer give the value to a matcher, so the blob never
+receives it; the scan, its token shape, gitleaks and their scope are as they
+were. `e2e-accounts.test.ts` also runs the `scan` command on a shard whose
+blob report holds, at that field, a secret made at run time: the scan fails
+and does not print it, and the same blob without it passes. That test pins
+the scan, not the fix: the scan finds a registered secret by its bytes
+anywhere in the blob's `report.jsonl`, whatever the field (the test before it
+covers the base64 values), so a spec that gave a registered secret to a
+matcher again would still fail its shard's scan. The two JWTs are not
+registered secrets: in the blob, only gitleaks catches them, which
+`scripts/e2e.sh` runs over the artifacts after each run, in CI and
+locally. Without an e2e run, the static test of `e2e-accounts.test.ts` («no
+e2e spec passes a secret it registered, or a session token, to a matcher»)
+reads every spec and fails on a matcher given a variable the spec
+registers as a secret, or a session token by name (`access_token`,
+`refresh_token`, `provider_token`, `provider_refresh_token`), so both
+leaks above fail it; in CI it runs in the `app` job, alongside the
+shards, not as a step before them. Given to a matcher under any other
+name, a registered secret is caught only after its run, by the scan, and
+an access token (a JWT) only by gitleaks over the artifacts; an opaque
+token, such as a refresh token, matches neither the scan's token shape
+nor gitleaks' `jwt` rule, so no check is known to catch it.
 
 **Where each check runs:**
 
