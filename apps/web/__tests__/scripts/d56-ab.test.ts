@@ -932,6 +932,24 @@ describe("main's stack is built with main's own files (D56)", () => {
       expect(AB_SH).toContain(MIRROR[step]);
     }
   });
+
+  // D75 (PR 7a): main's worker exits at start without Storage's S3 endpoint and keys. This test fails when
+  // local-up.sh reads or exports one of them and main-up does not.
+  it("reads the Storage values local-up.sh reads and exports the same variables, before compose", () => {
+    const keys = [...LOCAL_UP.matchAll(/status_value (S3_[A-Z_]+|STORAGE_S3_URL)\b/g)].map((match) => match[1]);
+    expect([...keys].sort()).toEqual(["S3_PROTOCOL_ACCESS_KEY_ID", "S3_PROTOCOL_ACCESS_KEY_SECRET", "S3_PROTOCOL_REGION", "STORAGE_S3_URL"]);
+    for (const key of keys) expect(AB_SH).toContain(`value_of "$status" ${key}`);
+    const exported = /^export (STORAGE_S3_[A-Z0-9_ ]+)$/m.exec(LOCAL_UP)?.[1].split(" ") ?? [];
+    expect(exported).toHaveLength(4);
+    const mainUpExport = /^ {2}export (STORAGE_S3_[A-Z0-9_ ]+)$/m.exec(AB_SH);
+    if (!mainUpExport) throw new Error("scripts/d56-ab.sh exports no STORAGE_S3_ variable");
+    expect(mainUpExport[1].split(" ").sort()).toEqual([...exported].sort());
+    expect(AB_SH.indexOf(mainUpExport[0])).toBeLessThan(AB_SH.indexOf("local -a compose=("));
+    // The containers reach Kong on the Docker host, with the same rewrite of the URL as local-up.sh.
+    const rewrite = /STORAGE_S3_URL \| (sed -E '[^']+')/.exec(LOCAL_UP)?.[1];
+    expect(rewrite).toContain("host.docker.internal");
+    expect(AB_SH).toContain(`value_of "$status" STORAGE_S3_URL | ${rewrite}`);
+  });
 });
 
 // The script run as CI runs it, against fake commands: git is real, the rest is faked.
@@ -978,16 +996,25 @@ function runAb(cwd: string, args: string[], fakes: Record<string, string> = {}, 
 }
 
 // Fakes for main-up's whole run: Supabase, Docker, npm and curl as main's stack answers them.
+// D75 (PR 7a): Supabase local prints Storage's S3 endpoint and keys with storage-api running; OMIT drops one line.
+// D75 (PR 7a): what the fake compose `up` records of Storage's four values when main-up exports the fake status's.
+const MAIN_STORAGE =
+  "storage STORAGE_S3_CONTAINER_URL=http://host.docker.internal:54321/storage/v1/s3 STORAGE_S3_REGION=local STORAGE_S3_ACCESS_KEY_ID=s3-key-id STORAGE_S3_SECRET_ACCESS_KEY=s3-key-secret";
+
 const MAIN_UP_FAKES = {
   supabase: [
     'echo "supabase $*" >> "$CALLS"',
     'case "$1" in',
     "  status)",
-    "    cat <<EOF",
+    '    cat <<EOF | grep -v "^${OMIT:-none}="',
     'DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"',
     'API_URL="http://127.0.0.1:54321"',
     'ANON_KEY="${ANON:-anon-key}"',
     'MAILPIT_URL="http://127.0.0.1:54324"',
+    'STORAGE_S3_URL="http://127.0.0.1:54321/storage/v1/s3"',
+    'S3_PROTOCOL_ACCESS_KEY_ID="s3-key-id"',
+    'S3_PROTOCOL_ACCESS_KEY_SECRET="s3-key-secret"',
+    'S3_PROTOCOL_REGION="local"',
     "EOF",
     "    ;;",
     "esac",
@@ -1000,7 +1027,9 @@ const MAIN_UP_FAKES = {
     '  "inspect -f {{range"*) printf "bridge\\nsupabase_network_ScaliaHR\\n" ;;',
     '  "image inspect scaliahr-"*) [ -z "${NO_BASE:-}" ] ;;',
     '  "image inspect -f "*) echo 0123456789ab ;;',
-    '  *" up "*) echo "env SUPABASE_NETWORK=$SUPABASE_NETWORK MAILPIT_HOST=$MAILPIT_HOST ANON=$NEXT_PUBLIC_SUPABASE_ANON_KEY" >> "$CALLS" ;;',
+    '  *" up "*)',
+    '    echo "env SUPABASE_NETWORK=$SUPABASE_NETWORK MAILPIT_HOST=$MAILPIT_HOST ANON=$NEXT_PUBLIC_SUPABASE_ANON_KEY" >> "$CALLS"',
+    '    echo "storage STORAGE_S3_CONTAINER_URL=${STORAGE_S3_CONTAINER_URL-unset} STORAGE_S3_REGION=${STORAGE_S3_REGION-unset} STORAGE_S3_ACCESS_KEY_ID=${STORAGE_S3_ACCESS_KEY_ID-unset} STORAGE_S3_SECRET_ACCESS_KEY=${STORAGE_S3_SECRET_ACCESS_KEY-unset}" >> "$CALLS" ;;',
     '  *" port web 3000") echo "${WEB_ADDRESS:-127.0.0.1:3000}" ;;',
     '  *" exec -T worker "*) ;;',
     '  *) echo "unexpected docker $*" >&2; exit 9 ;;',
@@ -1024,7 +1053,10 @@ function mainUpWorld() {
   const mainUp = (mode: string, env: Record<string, string> = {}) => {
     const calls = path.join(tempDir("d56-calls-"), "calls");
     writeFileSync(calls, "");
-    const result = runAb(clone, ["main-up", mode], MAIN_UP_FAKES, { D56_BASE_DIR: base, CALLS: calls, SUPABASE_EXCLUDE: "realtime,storage-api", ...env });
+    // D75 (PR 7a): storage-api runs, as in CI, so `supabase status` has the S3 keys main's stack needs; the four
+    // variables start empty, so only what main-up exports reaches compose.
+    const storage = { STORAGE_S3_CONTAINER_URL: "", STORAGE_S3_REGION: "", STORAGE_S3_ACCESS_KEY_ID: "", STORAGE_S3_SECRET_ACCESS_KEY: "" };
+    const result = runAb(clone, ["main-up", mode], MAIN_UP_FAKES, { D56_BASE_DIR: base, CALLS: calls, SUPABASE_EXCLUDE: "realtime", ...storage, ...env });
     return { result, calls: readFileSync(calls, "utf-8").split("\n").filter(Boolean) };
   };
   return { clone, base, mainUp };
@@ -1122,12 +1154,14 @@ describe("scripts/d56-ab.sh, run as CI runs it (D56)", { timeout: 30_000 }, () =
     expect(result.status).toBe(0);
     const compose = `docker compose -p scaliahr -f ${base}/docker-compose.yml -f ${clone}/scripts/d56-main-images.compose.yml --env-file ${base}/.env.docker`;
     const expected = [
-      `supabase start --workdir ${base} -x realtime,storage-api`,
+      `supabase start --workdir ${base} -x realtime`,
       `supabase migration up --local --workdir ${base}`,
       `npm ci --ignore-scripts --no-audit --no-fund in ${base}`,
       `passwords ${base} postgresql://postgres:postgres@127.0.0.1:54322/postgres`,
       `${compose} up --build --detach --wait --wait-timeout 300`,
       "env SUPABASE_NETWORK=supabase_network_ScaliaHR MAILPIT_HOST=supabase_inbucket_ScaliaHR ANON=anon-key",
+      // D75 (PR 7a): without these four, main's worker exits at start and never consumes system.ping.
+      MAIN_STORAGE,
       "curl -fsS http://127.0.0.1:3000/api/health",
       `${compose} exec -T worker node dist/smoke.js`,
     ];
@@ -1151,6 +1185,8 @@ describe("scripts/d56-ab.sh, run as CI runs it (D56)", { timeout: 30_000 }, () =
     const reuse = mainUp("reuse");
     expect(reuse.result.status).toBe(0);
     expect(composeUp(reuse.calls)).toEqual([`${compose} up --no-build --force-recreate --detach --wait --wait-timeout 300`]);
+    // D75 (PR 7a): main-2 recreates main's worker, which exits at start without Storage's four values.
+    expect(reuse.calls).toContain(MAIN_STORAGE);
     for (const [env, message] of [
       [{ ANON: "another-key" }, "main's web image was built with another anon key"],
       [{ NO_BASE: "1" }, "there is no scaliahr-web:base to reuse"],
@@ -1171,6 +1207,17 @@ describe("scripts/d56-ab.sh, run as CI runs it (D56)", { timeout: 30_000 }, () =
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(`::error::D56: ${message} ("sin referencia")`);
   });
+
+  it.each(["S3_PROTOCOL_REGION", "S3_PROTOCOL_ACCESS_KEY_ID", "S3_PROTOCOL_ACCESS_KEY_SECRET", "STORAGE_S3_URL"])(
+    'main-up: a Supabase whose status gives no %s is "sin referencia", before main is migrated or its images are started (D75)',
+    (key) => {
+      const { result, calls } = mainUpWorld().mainUp("build", { OMIT: key });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(`::error::D56: main's supabase status gave no ${key}: is storage-api running (SUPABASE_EXCLUDE must not list it)? ("sin referencia")`);
+      expect(calls.some((line) => line.startsWith("supabase migration"))).toBe(false);
+      expect(calls.some((line) => line.startsWith("docker "))).toBe(false);
+    },
+  );
 
   it("refuses a main-up mode and a k6 pass it does not run, and a tree that already exists; a push needs no pull request head", () => {
     const { clone, mainSha } = mergeClone(() => {});
