@@ -89,6 +89,9 @@ test.describe("fuentes de la lista cerrada (D18)", () => {
       const family = await familyOf(page, use.preset.font);
       expect(family, `--font-${use.preset.font} on <html>`).not.toBe("");
       expect(firstFamily(await page.evaluate(() => getComputedStyle(document.body).fontFamily)), `${use.preset.id}: body font`).toBe(family);
+      // The preset's own fonts are downloaded once it is in use (settle waits for document.fonts.ready).
+      const downloaded = new Set((await fonts()).map((f) => f.font));
+      for (const font of use.fonts) expect(downloaded.has(font), `${use.preset.id}: downloads ${font}`).toBe(true);
     }
     const served = await fonts();
     for (const f of served) expect(f.origin, "font origin").toBe(origin);
