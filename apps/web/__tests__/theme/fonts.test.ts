@@ -17,8 +17,8 @@ const sha256 = (file: string) => createHash("sha256").update(readFileSync(file))
 const FONT_IDS = Object.keys(FONT_STACKS) as FontId[];
 
 // SHA-256 of the OFL 1.1 text from its title to the end, with runs of
-// whitespace collapsed to one space. The same digest comes from the copies in
-// Google Fonts and in each font's own release.
+// whitespace collapsed to one space. When PR 7b added the fonts, the copies in
+// Google Fonts and in each font's own release gave this same digest.
 const OFL_1_1_BODY = "0339f4642e8741dea4841c236d258f360ffbe6e2cd3d032fbd0c10d1de8f58d1";
 const oflBody = (text: string) => {
   const start = text.indexOf("SIL OPEN FONT LICENSE Version 1.1");
@@ -32,6 +32,19 @@ const RESERVED_NAME: Partial<Record<FontId, string>> = {
   "source-sans-3": "https://raw.githubusercontent.com/adobe-fonts/source-sans/release/",
   "source-serif-4": "https://raw.githubusercontent.com/adobe-fonts/source-serif/release/",
 };
+
+/**
+ * The localFont() calls of app/fonts.ts by const name, and FONTS, its map from
+ * font id to that const. The compiler checks that FONTS has every id; this ties
+ * each id to its own call.
+ */
+function loadedFonts() {
+  const text = read(SRC, "app/fonts.ts");
+  const calls = new Map([...text.matchAll(/const (\w+) = localFont\(\{([\s\S]*?)\n\}\);/g)].map((m) => [m[1], m[2]]));
+  const map = text.match(/export const FONTS = \{([\s\S]*?)\n\} satisfies Record<FontId, /)?.[1] ?? "";
+  const byId = new Map([...map.matchAll(/^\s*(?:"([\w-]+)": (\w+)|(\w+)),$/gm)].map((m) => (m[3] ? [m[3], m[3]] : [m[1], m[2]])));
+  return { text, calls, byId };
+}
 
 describe("self-hosted fonts (D18)", () => {
   it("has one folder per font of the closed list, and no other", () => {
@@ -81,30 +94,33 @@ describe("self-hosted fonts (D18)", () => {
         }
       });
 
-      it("is loaded with next/font/local under --font-<id>, from the files in its folder", () => {
+      it("is loaded with next/font/local under --font-<id>, from the files in its folder, preloaded only if it is Inter", () => {
         expect(FONT_STACKS[id].startsWith(`var(--font-${id}), `)).toBe(true);
-        const fonts = read(SRC, "app/fonts.ts");
-        expect(fonts.match(new RegExp(`variable: "--font-${id}"`, "g"))?.length).toBe(1);
-        for (const file of woff2) expect(fonts, file).toContain(`"../fonts/${id}/${file}"`);
+        const { calls, byId } = loadedFonts();
+        const call = calls.get(byId.get(id) ?? "");
+        expect(call, `the localFont() call FONTS gives ${id}`).toBeDefined();
+        expect(call).toContain(`variable: "--font-${id}",`);
+        const files = [...(call ?? "").matchAll(/"\.\.\/fonts\/([\w-]+)\/([\w.-]+)"/g)];
+        expect(files.map((m) => m[1]).every((folder) => folder === id)).toBe(true);
+        expect(files.map((m) => m[2]).sort()).toEqual([...woff2].sort());
+        expect(call?.includes("preload: false")).toBe(id !== "inter");
       });
     });
   }
 
-  it("preloads only Inter, the default preset's font; the rest load when a preset uses them", () => {
-    const fonts = read(SRC, "app/fonts.ts");
-    const calls = fonts.split("localFont(").slice(1);
-    expect(calls.length).toBe(FONT_IDS.length);
-    for (const call of calls) {
-      const id = call.match(/variable: "--font-([a-z0-9-]+)"/)?.[1];
-      expect(call.includes("preload: false"), id).toBe(id !== "inter");
-    }
+  it("loads each font once, through FONTS, and nothing else: only Inter, the default preset's font, is preloaded", () => {
+    const { text, calls, byId } = loadedFonts();
+    expect(text.split("localFont(").length - 1, "localFont() calls").toBe(FONT_IDS.length);
+    expect(calls.size).toBe(FONT_IDS.length);
+    expect([...byId.keys()].sort()).toEqual([...FONT_IDS].sort());
+    expect(new Set(byId.values()).size, "one call per id").toBe(FONT_IDS.length);
   });
 
   it("puts every font variable on <html>, in the root layout and in global-error", () => {
-    expect(read(SRC, "app/fonts.ts")).toMatch(/export const FONT_VARIABLES = \[inter, sourceSans3, atkinsonHyperlegible, sourceSerif4\]/);
-    expect(read(SRC, "app/layout.tsx")).toContain("<html lang=\"es-MX\" className={FONT_VARIABLES}");
+    expect(read(SRC, "app/fonts.ts")).toMatch(/export const FONT_VARIABLES = Object\.values\(FONTS\)\s*\.map\(\(font\) => font\.variable\)/);
+    expect(read(SRC, "app/layout.tsx")).toMatch(/<html\b[^>]*\bclassName=\{FONT_VARIABLES\}/);
     // global-error renders the default theme only, whose stack is Inter's.
-    expect(read(SRC, "app/global-error.tsx")).toContain("<html lang=\"es-MX\" className={inter.variable}");
+    expect(read(SRC, "app/global-error.tsx")).toMatch(/<html\b[^>]*\bclassName=\{inter\.variable\}/);
   });
 
   it("never loads a font from another host", () => {

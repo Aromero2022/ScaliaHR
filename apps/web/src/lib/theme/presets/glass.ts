@@ -1,5 +1,5 @@
 // D18 — "Glass": cool blue neutrals, a blue accent and rounder corners.
-// Opaque for now: every token but the overlay is a solid color (D40), so
+// Opaque until PR 7f (decision 1 of PR 7b): every token but the overlay is a solid color (D40), so
 // text always sits on a solid surface. The translucent surfaces and the
 // background image come in PR 7f, after the uploads of PR 7e.
 import type { ColorSet, ThemePreset } from "../tokens";

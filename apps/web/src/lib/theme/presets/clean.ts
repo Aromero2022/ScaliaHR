@@ -1,5 +1,5 @@
-// D40 — "Clean", the default preset (D18). A preset is only values: the five
-// presets of Phase 11 are more files of this type. Dark mode keeps the
+// D40 — "Clean", the default preset (D18). A preset is only values: the other
+// five presets of D18 (PR 7b) are files of the same type. Dark mode keeps the
 // palette the app used before tokens; the high-contrast variant is derived.
 import type { ColorSet, ThemePreset } from "../tokens";
 import { shadows } from "./shadows";

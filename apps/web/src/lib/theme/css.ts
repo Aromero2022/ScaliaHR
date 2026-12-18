@@ -45,10 +45,12 @@ function shadowVars(shadows: ShadowSet): string {
   }).join("");
 }
 
+// Own keys only: "toString" or "constructor" are not fonts.
+const isFontId = (id: string): id is FontId => Object.hasOwn(FONT_STACKS, id);
+
 function fontStack(id: string): string {
-  // Own keys only: "toString" or "constructor" are not fonts.
-  if (!Object.hasOwn(FONT_STACKS, id)) throw new ThemeValueError(`unknown font: ${JSON.stringify(id)}`);
-  return FONT_STACKS[id as FontId];
+  if (!isFontId(id)) throw new ThemeValueError(`unknown font: ${JSON.stringify(id)}`);
+  return FONT_STACKS[id];
 }
 
 function radiusVars(radius: RadiusSet): string {

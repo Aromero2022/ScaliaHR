@@ -64,4 +64,6 @@ export async function setMode(page: Page, preset: ThemePreset, mode: Mode): Prom
       message: `${preset.id} ${mode.name}: --theme-fg`,
     })
     .toBe(expectedFg(preset, mode));
+  const media = await page.evaluate(() => [matchMedia("(prefers-color-scheme: dark)").matches, matchMedia("(prefers-contrast: more)").matches]);
+  expect(media, `${preset.id} ${mode.name}: emulated media`).toEqual([mode.colorScheme === "dark", mode.contrast === "more"]);
 }

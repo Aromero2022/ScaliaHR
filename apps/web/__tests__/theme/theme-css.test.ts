@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -54,6 +55,12 @@ describe("themeCss (D40)", () => {
   it("is what the app renders by default", () => {
     expect(DEFAULT_THEME_CSS).toBe(css);
     expect(DEFAULT_THEME_ATTRIBUTES).toEqual({ "data-preset": "clean", "data-theme": "system", "data-contrast": "auto" });
+  });
+
+  it("keeps Clean's CSS, the one every company gets until PR 7c, byte for byte", () => {
+    // SHA-256 of the text before PR 7b: a change here changes every tenant's
+    // theme, so it must be deliberate and update this digest.
+    expect(createHash("sha256").update(DEFAULT_THEME_CSS).digest("hex")).toBe("73c0fd409bf296691cd45fa89c7157d7f0eb7df3cdb423ad7b1841c39be4b87b");
   });
 
   it("refuses any value that is not a plain color, length or shadow (a theme is data, D18)", () => {

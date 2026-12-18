@@ -1,4 +1,5 @@
 import localFont from "next/font/local";
+import type { FontId } from "@/lib/theme/tokens";
 
 // D18, D40: the closed list of fonts a preset may use (FONT_STACKS in
 // lib/theme/tokens.ts). All are SIL OFL 1.1, with the license next to the
@@ -30,7 +31,8 @@ const atkinsonHyperlegible = localFont({
   preload: false,
 });
 
-// Headings only, so the two weights they use.
+// Headings only: semibold and bold, the weights of nearly all of them; a
+// font-medium heading gets semibold, the nearest weight (CSS font matching).
 const sourceSerif4 = localFont({
   src: [
     { path: "../fonts/source-serif-4/SourceSerif4-Semibold.ttf.woff2", weight: "600", style: "normal" },
@@ -42,5 +44,15 @@ const sourceSerif4 = localFont({
   adjustFontFallback: "Times New Roman",
 });
 
+/** The loaded font of each id of FONT_STACKS: the compiler rejects a missing or an extra one. */
+export const FONTS = {
+  inter,
+  "source-sans-3": sourceSans3,
+  "atkinson-hyperlegible": atkinsonHyperlegible,
+  "source-serif-4": sourceSerif4,
+} satisfies Record<FontId, { variable: string }>;
+
 /** Classes for <html> that define every --font-<id> variable of FONT_STACKS. */
-export const FONT_VARIABLES = [inter, sourceSans3, atkinsonHyperlegible, sourceSerif4].map((font) => font.variable).join(" ");
+export const FONT_VARIABLES = Object.values(FONTS)
+  .map((font) => font.variable)
+  .join(" ");

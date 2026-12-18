@@ -2,8 +2,8 @@
 // 768 and 1280 px. Each preset passes axe in light, dark and both
 // high-contrast variants, and changes only the skin: the same page, the same
 // navigation, no horizontal scroll and nothing out of the window's reach.
-// The page loads once per width; the presets are swapped in place
-// (support/theme.ts), so the shared sessions spend one render per width.
+// Each test loads its page once; the presets are swapped in place
+// (support/theme.ts), so 24 scans cost one render of the page.
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { PRESETS } from "../../src/lib/theme/presets";
@@ -19,12 +19,29 @@ const TARGETS = [
   { name: "empleados", path: "/employees", session: true },
 ] as const;
 
-/** What a preset must leave alone: the landmarks and the links of every navigation, in order. */
+/**
+ * What a preset must leave alone: the landmarks and the links of every
+ * navigation, in order, and where each landmark is: shown or hidden, its
+ * position, and its side of <main> (a sidebar stays a sidebar, a bar stays a
+ * bar). Sides, not pixels: a preset's font may change heights.
+ */
 const structure = (page: Page) =>
-  page.evaluate(() => ({
-    landmarks: [...document.querySelectorAll("header, nav, main, aside, footer")].map((el) => `${el.tagName}:${el.getAttribute("aria-label") ?? ""}`),
-    links: [...document.querySelectorAll("nav a")].map((a) => `${a.getAttribute("href")}|${a.textContent?.trim()}`),
-  }));
+  page.evaluate(() => {
+    const main = document.querySelector("main")?.getBoundingClientRect();
+    const place = (el: Element) => {
+      const s = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      if (s.display === "none" || s.visibility === "hidden" || r.width === 0 || r.height === 0) return "hidden";
+      const side = !main || el.tagName === "MAIN" ? "" : r.right <= main.left + 1 ? " left" : r.left >= main.right - 1 ? " right" : " across";
+      return `${s.position}${side}`;
+    };
+    return {
+      landmarks: [...document.querySelectorAll("header, nav, main, aside, footer")].map(
+        (el) => `${el.tagName}:${el.getAttribute("aria-label") ?? ""}:${place(el)}`,
+      ),
+      links: [...document.querySelectorAll("nav a")].map((a) => `${a.getAttribute("href")}|${a.textContent?.trim()}`),
+    };
+  });
 
 for (const target of TARGETS) {
   test.describe(`presets en ${target.name} (D18)`, () => {
@@ -32,8 +49,9 @@ for (const target of TARGETS) {
 
     for (const width of WIDTHS) {
       test(`${target.name} a ${width} px: los 6 presets con axe en claro, oscuro y alto contraste`, async ({ page }) => {
-        // 6 presets × 4 modes = 24 axe scans on one load, and 12 full-page captures.
-        test.setTimeout(240_000);
+        // 6 presets × 4 modes = 24 axe scans on one load, and 12 full-page
+        // captures: under 30 s locally.
+        test.setTimeout(120_000);
         const problems = watchPage(page);
         await page.setViewportSize({ width, height: HEIGHTS[width] });
         if (target.session) await openProtected(page, target.path);
