@@ -18213,10 +18213,17 @@ Like Reset User Passwords in SuccessFactors.
   24 h, and each one reaches only the required change. The other reading,
   a single sign-in, is a new rule in the hook (a later PR).
   Answered by the user on 2026-12-17: until the change, as this PR
-  leaves it. The temporary password serves several sign-ins within its
-  24 h until the person changes it; each sign-in has no tenant in its
-  claims and opens only the change screen, and after 24 h the hook
-  refuses it. Nothing changes in the hook.
+  leaves it, so the «Until they answer» and «a later PR» sentences above
+  no longer apply. The temporary password serves several sign-ins within
+  its 24 h until the person changes it; each sign-in has no tenant in its
+  claims and opens only the required change (after the MFA step when the
+  account needs one), and after 24 h the hook refuses it, at sign-in and
+  at a refresh. An access token already issued lives out its
+  `jwt_expiry` (900 s), still without a tenant. Within the 24 h whoever
+  holds the password, the person or anyone who saw it, can sign in and
+  set a new one, as with a first sign-in: no use is tied to a person.
+  What bounds it is the 24 h, `PASSWORD_CHANGED_AFTER_RESET` in the audit
+  log and the Owners' notice. Nothing changes in the hook.
 
 **The amendment: two transactions, not one.** The architect's review found
 that one transaction deadlocks: Auth's own UPDATE of `auth.users` fires
@@ -19669,7 +19676,9 @@ the scan, not the fix: the scan finds a registered secret by its bytes
 anywhere in the blob's `report.jsonl`, whatever the field (the test before it
 covers the base64 values), so a spec that gave a registered secret to a
 matcher again would still fail its shard's scan. The two JWTs are not
-registered secrets: only gitleaks, which runs in CI, catches them.
+registered secrets: only gitleaks, which runs in CI, catches them. No
+static test reads the specs for a value given to a matcher: a relapse is
+caught only after its run, in CI.
 
 **Where each check runs:**
 
