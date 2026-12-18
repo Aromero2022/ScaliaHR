@@ -1045,6 +1045,29 @@ builds the storage the Theme Manager uploads to:
 The Theme Manager itself starts in PR 7b; the split of PR 7 is in
 `docs/ROADMAP.md`.
 
+**Update (2026-12-18, Phase 11 PR 7b): the six presets and the font list.**
+The decisions the user took that day for PR 7b are in the ROADMAP's Theme
+Manager section; the code is in D40's update of the same day.
+- The five presets are files next to Clean (`src/lib/theme/presets/`), each
+  with light and dark values and the derived high-contrast variant, and
+  `presets/index.ts` lists the six by id. A preset changes only token values:
+  colors, radii, shadows and the fonts. Every one meets D40's contrast rules in
+  the four variants.
+- Glass is opaque until PR 7f (decision 1): every token but the modal backdrop
+  is a solid color, as D40 requires of all presets, so text always sits on a
+  solid surface and `prefers-reduced-transparency` has nothing left to turn
+  off. Its translucent surfaces and its background image come in PR 7f, after
+  the uploads of PR 7e.
+- The closed font list: Inter, Source Sans 3, Atkinson Hyperlegible and Source
+  Serif 4, all SIL OFL 1.1, served from the app's own origin, with no CSP
+  change. Clean, Glass, Midnight and Bento use Inter; Soft uses Source Sans 3;
+  Editorial sets headings in Source Serif 4 and body text in Source Sans 3
+  (decision 3). Atkinson Hyperlegible waits on the list for the font choice of
+  PR 7d; the family has only a regular and a bold weight.
+- The app still renders Clean for every tenant: PR 7c picks the tenant's
+  preset. The e2e puts each preset on real pages of the production image by
+  replacing the theme's `<style>` with `themeCss(preset)` (decision 2).
+
 ---
 
 ## D19 — Sistema de diseño responsive
@@ -4012,6 +4035,65 @@ background whose text is not its `on-` token.
 - Phase 11: a tenant's theme keeps this only if the server does not pass the
   rendered CSS as a prop (it would travel twice again). One way is to pass the
   tenant's validated values and render `themeCss()` in the client component.
+
+**Update (2026-12-18, Phase 11 PR 7b): five more presets, a heading font and
+three more fonts.** What they are is in D18's update of the same day; here,
+how they are built.
+- `tokens.ts`: `PRESET_IDS` (the six, Clean first) types `ThemePreset.id`.
+  `FONT_STACKS` adds `source-sans-3` and `atkinson-hyperlegible`, which fall
+  back to a sans-serif stack, and `source-serif-4`, which falls back to a
+  serif one. A preset may set `headingFont`.
+- `themeCss()` writes `--theme-font-heading` only for a preset with a heading
+  font, so Clean's CSS is the same text as before, byte for byte. A font is
+  looked up among the own keys of `FONT_STACKS`: `toString` or `constructor`
+  throw `ThemeValueError` like any unknown name. `globals.css` gives `h1` to
+  `h6` `var(--theme-font-heading, var(--theme-font-sans))` in the base layer,
+  so a utility class on a heading still wins.
+- The shadow scale moved from `clean.ts` to `presets/shadows.ts`; each preset
+  gives its three shadow colors per mode.
+- `presets/index.ts` is for server code and tests only: `lib/theme/index.ts`
+  keeps to Clean, so the client bundle does not carry the other five presets
+  (none of their values is in the build's chunks). The root layout's chunk
+  grows from 8,030 to 9,005 bytes (3,007 to 3,226 gzipped) with the longer
+  font list and the font classes.
+- `src/app/fonts.ts` holds the four `localFont()` calls and `FONTS`, the
+  loaded font of each id, typed `Record<FontId, …>` so the compiler rejects a
+  font of the list with no `--font-<id>` variable. The root layout puts
+  all their variables on `<html>`; `global-error.tsx` puts Inter's, the only
+  one the default theme uses (before this, its own `<html>` had none, so the
+  default font stack was invalid there). Only Inter is preloaded; a browser
+  downloads another font only when the theme uses it.
+- Font files, each folder with its `OFL.txt` and a README with the source and
+  the SHA-256 of every file: Source Sans 3 (variable, 200 to 900) and Source
+  Serif 4 (semibold and bold, the weights of nearly all headings) are Adobe's own
+  WOFF2, unmodified, because their license reserves the name 'Source' and the
+  OFL FAQ (2.6) counts a subset as a Modified Version, which may not keep it.
+  Atkinson Hyperlegible (regular and bold, latin subset, from
+  `@fontsource/atkinson-hyperlegible` 5.3.1) reserves no name.
+- Tests:
+  - `contrast.test.ts` checks the six presets in the four variants.
+  - `theme-css.test.ts`: every preset renders all tokens in the 9 blocks, sets
+    only `color-scheme` and `--theme-*` variables, and keeps every color but
+    `overlay` opaque in the four variants; the font of each preset; the
+    heading token; prototype names refused as fonts; Clean's CSS pinned by
+    its SHA-256, so a change to every tenant's theme is deliberate.
+  - `fonts.test.ts`: one folder per font of the list; the OFL 1.1 text, by the
+    digest of its whitespace-collapsed body; the files a README names, with its
+    SHA-256; the reserved name and the unmodified files; one `localFont()` per
+    font, reached through `FONTS` under its own id, with its files and the
+    preload; no font host anywhere in `src`.
+  - e2e on the production image: `theme-presets.spec.ts` (the login, the Home
+    and «Empleados» at 360, 768 and 1280 px; each preset in light, dark and
+    both high-contrast variants with axe, 216 scans; no horizontal scroll,
+    nothing out of reach, the same landmarks and navigation, each landmark
+    shown or hidden, positioned and on its side of `main` as before) and
+    `theme-fonts-motion.spec.ts` (every font file served from the app's
+    origin with the bytes of `src/fonts`, only Inter preloaded, the heading
+    font on every heading level, and under `prefers-reduced-motion` and
+    `prefers-reduced-transparency` no element with a transition that lasts,
+    no running animation, no translucent background and no backdrop filter
+    in any preset; a control run without the motion preference shows the
+    page does have transitions to remove).
 
 ---
 

@@ -7,6 +7,7 @@ import {
   COLOR_TOKENS,
   type ColorSet,
   FONT_STACKS,
+  type FontId,
   RADIUS_TOKENS,
   type RadiusSet,
   SHADOW_TOKENS,
@@ -44,6 +45,14 @@ function shadowVars(shadows: ShadowSet): string {
   }).join("");
 }
 
+// Own keys only: "toString" or "constructor" are not fonts.
+const isFontId = (id: string): id is FontId => Object.hasOwn(FONT_STACKS, id);
+
+function fontStack(id: string): string {
+  if (!isFontId(id)) throw new ThemeValueError(`unknown font: ${JSON.stringify(id)}`);
+  return FONT_STACKS[id];
+}
+
 function radiusVars(radius: RadiusSet): string {
   return RADIUS_TOKENS.map((token) => `--theme-radius-${token}:${check(`radius-${token}`, radius[token], LENGTH)};`).join("");
 }
@@ -54,14 +63,15 @@ function radiusVars(radius: RadiusSet): string {
  * with prefers-contrast: more). Later rules win where both apply.
  */
 export function themeCss(preset: ThemePreset): string {
-  const font = FONT_STACKS[preset.font];
-  if (!font) throw new ThemeValueError(`unknown font: ${JSON.stringify(preset.font)}`);
+  const font = `--theme-font-sans:${fontStack(preset.font)};`;
+  // Only a preset with its own heading font sets the variable; headings fall back to the body's.
+  const heading = preset.headingFont === undefined ? "" : `--theme-font-heading:${fontStack(preset.headingFont)};`;
   const light = `color-scheme:light;${colorVars(preset.light.colors)}${shadowVars(preset.light.shadows)}`;
   const dark = `color-scheme:dark;${colorVars(preset.dark.colors)}${shadowVars(preset.dark.shadows)}`;
   const moreLight = colorVars(deriveHighContrast(preset.light.colors, preset.contrastOverrides?.light));
   const moreDark = colorVars(deriveHighContrast(preset.dark.colors, preset.contrastOverrides?.dark));
   return [
-    `:root{--theme-font-sans:${font};${radiusVars(preset.radius)}${light}}`,
+    `:root{${font}${heading}${radiusVars(preset.radius)}${light}}`,
     `:root[data-theme="dark"]{${dark}}`,
     `@media (prefers-color-scheme:dark){:root[data-theme="system"]{${dark}}}`,
     `:root[data-contrast="more"]{${moreLight}}`,

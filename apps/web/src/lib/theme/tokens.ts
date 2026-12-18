@@ -48,16 +48,30 @@ export const SHADOW_TOKENS = ["2xs", "xs", "sm", "md", "lg", "xl", "2xl"] as con
 export type RadiusSet = Record<(typeof RADIUS_TOKENS)[number], string>;
 export type ShadowSet = Record<(typeof SHADOW_TOKENS)[number], string>;
 
-/** Fonts a preset may pick: a closed list of OFL families, self-hosted with next/font (D18). */
+/**
+ * Fonts a preset may pick: a closed list of OFL families, self-hosted with
+ * next/font (D18). Each one has a folder under src/fonts with its license, and
+ * a localFont() in app/fonts.ts that defines the --font-<id> variable.
+ */
 export const FONT_STACKS = {
   inter: "var(--font-inter), ui-sans-serif, system-ui, sans-serif",
+  "source-sans-3": "var(--font-source-sans-3), ui-sans-serif, system-ui, sans-serif",
+  "atkinson-hyperlegible": "var(--font-atkinson-hyperlegible), ui-sans-serif, system-ui, sans-serif",
+  "source-serif-4": "var(--font-source-serif-4), ui-serif, Georgia, serif",
 } as const;
 export type FontId = keyof typeof FONT_STACKS;
 
+/** The six presets of D18. Clean is the default. */
+export const PRESET_IDS = ["clean", "glass", "soft", "midnight", "editorial", "bento"] as const;
+export type PresetId = (typeof PRESET_IDS)[number];
+
 export interface ThemePreset {
-  id: string;
+  id: PresetId;
   label: string;
+  /** Body text and, unless headingFont is set, headings too. */
   font: FontId;
+  /** Font for h1 to h6 when it differs from the body's. */
+  headingFont?: FontId;
   radius: RadiusSet;
   light: { colors: ColorSet; shadows: ShadowSet };
   dark: { colors: ColorSet; shadows: ShadowSet };

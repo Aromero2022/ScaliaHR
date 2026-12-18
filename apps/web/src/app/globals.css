@@ -134,6 +134,16 @@
     }
   }
 
+  /* D18: a preset may set its own heading font (Editorial); otherwise headings keep the body's. */
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: var(--theme-font-heading, var(--theme-font-sans));
+  }
+
   /* Visible focus for anything that gets keyboard focus (WCAG 2.4.7). */
   :focus-visible {
     outline: 2px solid var(--theme-focus);
