@@ -9,7 +9,7 @@
 --    tenant's prefix. Soft delete only; the worker purges the bytes later and
 --    stamps purged_at.
 -- 3. prisma_app reads its tenant's rows and inserts or soft-deletes them at AAL2.
---    7c and 7e narrow the writes to «Administrar tema» (admin.manage_theme, edit).
+--    PR 7c narrows the writes to «Administrar tema» (admin.manage_theme, edit).
 -- 4. worker_app reaches the table only through two SECURITY DEFINER functions,
 --    for the storage.sweep job (orphans after 24 h, purge 30 days after a soft
 --    delete).
@@ -217,10 +217,11 @@ GRANT EXECUTE ON FUNCTION public.storage_purge(integer) TO worker_app;
 
 -- ─── 6. Queue ──────────────────────────────────────────────────────────────
 -- «exclusive»: at most one job waiting or running, so the worker's hourly timer neither piles them up nor runs
--- two sweeps at once.
+-- two sweeps at once. A pass may run longer than pg-boss's default 15 minutes on a large bucket: it expires after
+-- an hour, when the next one is asked for.
 
 SELECT pgboss.create_queue('storage.sweep',
-  '{"policy":"exclusive","retryLimit":2,"retryDelay":60,"retryBackoff":true,"deadLetter":"system.dead_letter"}'::jsonb);
+  '{"policy":"exclusive","retryLimit":2,"retryDelay":60,"retryBackoff":true,"expireInSeconds":3600,"deadLetter":"system.dead_letter"}'::jsonb);
 
 -- ─── 7. Proof ──────────────────────────────────────────────────────────────
 
@@ -230,6 +231,37 @@ DECLARE
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM storage.buckets WHERE id = 'tenant-files' AND NOT public) THEN
     RAISE EXCEPTION 'D75: the tenant-files bucket must exist and be private';
+  END IF;
+  IF NOT (SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid = 'public.stored_files'::regclass) THEN
+    RAISE EXCEPTION 'D75: stored_files must have RLS enabled and forced';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'stored_files' AND cmd IN ('DELETE', 'ALL') AND permissive = 'PERMISSIVE'
+  ) THEN
+    RAISE EXCEPTION 'D75: stored_files takes no permissive DELETE policy (soft delete only)';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_proc
+    WHERE oid IN ('public.stored_file_guard()'::regprocedure, 'public.storage_unknown_keys(text[])'::regprocedure,
+                  'public.storage_purge(integer)'::regprocedure)
+      AND NOT (prosecdef AND proconfig @> ARRAY['search_path=""'])
+  ) THEN
+    RAISE EXCEPTION 'D75: the guard and the sweep functions are SECURITY DEFINER with an empty search_path';
+  END IF;
+  -- The sweep's functions read past stored_files' FORCE RLS only as an owner that bypasses it. Without that,
+  -- storage_unknown_keys would see no row and call every key unknown, and the sweep would delete every old object.
+  IF EXISTS (
+    SELECT 1 FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner
+    WHERE p.oid IN ('public.storage_unknown_keys(text[])'::regprocedure, 'public.storage_purge(integer)'::regprocedure)
+      AND NOT (r.rolbypassrls OR r.rolsuper)
+  ) THEN
+    RAISE EXCEPTION 'D75: the sweep functions need an owner that bypasses RLS';
+  END IF;
+  -- With RLS off, «no policy» would let every grant through: both tables keep it on.
+  IF (SELECT count(*) FROM pg_class
+      WHERE oid IN ('storage.objects'::regclass, 'storage.buckets'::regclass) AND relrowsecurity) <> 2 THEN
+    RAISE EXCEPTION 'D75: storage.objects and storage.buckets must keep row level security on';
   END IF;
   IF EXISTS (
     SELECT 1 FROM pg_policies
