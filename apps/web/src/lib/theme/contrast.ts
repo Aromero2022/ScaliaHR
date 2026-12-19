@@ -1,6 +1,7 @@
 // D40 — WCAG 2.2 contrast for the theme tokens: the ratio itself, the pairs
 // every preset must pass, and the adjustment the high-contrast variant (and,
 // in Phase 11, a tenant's brand colors) uses to reach a ratio.
+import { SRGB_LINEAR } from "./srgb-linear";
 import { type ColorSet, type ColorToken, SOLID_TOKENS, SURFACE_TOKENS, TINTED_FAMILIES, onToken } from "./tokens";
 
 const HEX = /^#([0-9a-f]{6})$/i;
@@ -12,12 +13,9 @@ function channels(hex: string): [number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-/** WCAG relative luminance of an opaque sRGB color. */
+/** WCAG relative luminance of an opaque sRGB color; public.theme_luminance() computes it in the same order. */
 export function luminance(hex: string): number {
-  const [r, g, b] = channels(hex).map((c) => {
-    const v = c / 255;
-    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-  });
+  const [r, g, b] = channels(hex).map((c) => SRGB_LINEAR[c]);
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { contrastFailures, contrastPairs, contrastRatio, ensureContrast, mix } from "@/lib/theme/contrast";
 import { deriveHighContrast } from "@/lib/theme/high-contrast";
+import { SRGB_LINEAR } from "@/lib/theme/srgb-linear";
 import { PRESETS as PRESET_REGISTRY } from "@/lib/theme/presets";
 import { COLOR_TOKENS, PRESET_IDS, SURFACE_TOKENS, type ThemePreset, TRANSLUCENT_TOKENS } from "@/lib/theme/tokens";
 
@@ -23,6 +24,15 @@ const report = (failures: ReturnType<typeof contrastFailures>) =>
   failures.map((f) => `${f.fg} on ${f.bg}: ${f.ratio.toFixed(2)} < ${f.min}`);
 
 describe("contrast math (WCAG 2.2)", () => {
+  it("reads 256 literals equal to the WCAG linearization, the same the database holds (PR 7d)", () => {
+    const formula = (c: number) => {
+      const v = c / 255;
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    };
+    expect(SRGB_LINEAR).toHaveLength(256);
+    SRGB_LINEAR.forEach((value, c) => expect(Object.is(value, formula(c)), `channel ${c}`).toBe(true));
+  });
+
   it("matches the reference ratios", () => {
     expect(contrastRatio("#000000", "#ffffff")).toBeCloseTo(21, 5);
     expect(contrastRatio("#ffffff", "#ffffff")).toBe(1);
