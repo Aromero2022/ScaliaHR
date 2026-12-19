@@ -1816,6 +1816,7 @@ export const messages = {
       "admin.manage_permission_groups": { edit: "Gestionar grupos de permisos" },
       "admin.manage_roles": { edit: "Gestionar roles de permisos" },
       "admin.manage_tenant": { edit: "Administrar los datos de la empresa" },
+      "admin.manage_theme": { view: "Ver el tema de la empresa", edit: "Cambiar y publicar el tema de la empresa y su inicio de sesión" },
       "admin.manage_user_accounts": { view: "Ver las cuentas bloqueadas", edit: "Desbloquear cuentas de usuario" },
       "admin.reset_user_access": { view: "Ver el restablecimiento de acceso", edit: "Restablecer el acceso de otras personas" },
       "admin.manage_workflows": { view: "Ver la configuración de los workflows", edit: "Configurar los workflows y reasignar sus pasos" },

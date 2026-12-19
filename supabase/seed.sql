@@ -393,6 +393,7 @@ FROM (
     ('admin.manage_workflows', 'edit'), ('admin.manage_notifications', 'edit'),
     ('admin.manage_company_settings', 'edit'), ('admin.manage_login_policy', 'edit'),
     ('admin.manage_user_accounts', 'edit'), ('admin.reset_user_access', 'edit'),
+    ('admin.manage_theme', 'edit'),
     ('pmgm.manage_goal_plans', 'edit'), ('sdm.manage_succession', 'edit'),
     ('tih.ontology', 'view'), ('tih.ontology', 'edit'),
     ('tih.job_requirements', 'view'), ('tih.job_requirements', 'edit'),
