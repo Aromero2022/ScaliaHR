@@ -209,13 +209,20 @@ describe("the RBP permission catalog (D63, PR 2a)", () => {
   });
 
   it("marks as requiring the Admin Center exactly the hub tools' permissions", async () => {
-    const hub = (await catalog()).filter((row) => row.requires_admin_center).map(pair).sort();
-    const tools = [...new Set(ADMIN_TOOLS.flatMap((tool) => toolPairs(tool.permission)))];
+    const rows = await catalog();
+    const hub = rows.filter((row) => row.requires_admin_center).map(pair).sort();
+    const tools = [...new Set(ADMIN_TOOLS.filter((tool) => !tool.withoutAdminCenter).flatMap((tool) => toolPairs(tool.permission)))];
     // D66 (PR 5g): none is reserved any more: the notification screen gives admin.manage_notifications at view its
     // tool (PR 5f had kept that pair aside), so every hub permission is a tool's, and every tool's is the hub's.
     expect(tools).toContain("admin.manage_notifications:view");
     expect(hub).toEqual([...tools].sort());
     expect(hub).not.toContain("admin_center.access:view");
+    // D18 (PR 7c): a tool that opens without the Admin Center has every pair in the catalog, none of them marked.
+    const alone = [...new Set(ADMIN_TOOLS.filter((tool) => tool.withoutAdminCenter).flatMap((tool) => toolPairs(tool.permission)))].sort();
+    expect(alone).toEqual(["admin.manage_theme:edit", "admin.manage_theme:view"]);
+    expect(rows.filter((row) => alone.includes(pair(row))).map((row) => [pair(row), row.requires_admin_center]).sort()).toEqual(
+      alone.map((p) => [p, false]),
+    );
   });
 
   it("refuses a hub key outside the administrator category, by its CHECK", async () => {

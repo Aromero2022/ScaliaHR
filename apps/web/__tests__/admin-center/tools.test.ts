@@ -173,6 +173,11 @@ beforeEach(() => {
 });
 
 describe("the Admin Center's tool registry (D62)", () => {
+  it("keeps each section's tools together, in the hub's order of sections, as the search lists them (PR 7c)", () => {
+    const sections = ADMIN_TOOLS.map((tool) => tool.section);
+    expect(sections).toEqual([...sections].sort((a, b) => ADMIN_SECTIONS.indexOf(a) - ADMIN_SECTIONS.indexOf(b)));
+  });
+
   it("has one entry per id, each under /admin-center with a page of its own", () => {
     expect(ADMIN_TOOLS.map((tool) => tool.id)).toEqual([...ADMIN_TOOL_IDS]);
     expect(new Set(ADMIN_TOOLS.map((tool) => tool.href)).size).toBe(ADMIN_TOOLS.length);

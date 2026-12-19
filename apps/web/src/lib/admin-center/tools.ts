@@ -29,6 +29,7 @@ export const ADMIN_TOOL_IDS = [
   "picklists",
   "manage-data",
   "configure-objects",
+  "theme",
   "manage-roles",
   "manage-groups",
   "user-permissions",
@@ -38,7 +39,6 @@ export const ADMIN_TOOL_IDS = [
   "arco",
   "workflows",
   "notification-defaults",
-  "theme",
 ] as const;
 export type AdminToolId = (typeof ADMIN_TOOL_IDS)[number];
 export const adminToolIdSchema = z.enum(ADMIN_TOOL_IDS);
@@ -129,6 +129,16 @@ export const ADMIN_TOOLS: readonly AdminTool[] = [
     action: "view",
     orEdit: true,
   }),
+  // D18 (PR 7c): the tenant's theme versions. View reads them; edit saves the draft, publishes, restores and goes
+  // back to Clean. The key opens the tool without admin_center.access.
+  tool(
+    "theme",
+    "plataforma",
+    "platform",
+    "/admin-center/theme",
+    { key: "admin.manage_theme", action: "view", orEdit: true },
+    { withoutAdminCenter: true },
+  ),
   tool("manage-roles", "seguridad", "platform", "/admin-center/manage-roles", { key: "admin.manage_roles", action: "edit" }),
   tool("manage-groups", "seguridad", "platform", "/admin-center/manage-groups", { key: "admin.manage_permission_groups", action: "edit" }),
   tool("user-permissions", "seguridad", "platform", "/admin-center/user-permissions", {
@@ -161,16 +171,6 @@ export const ADMIN_TOOLS: readonly AdminTool[] = [
     action: "view",
     orEdit: true,
   }),
-  // D18 (PR 7c): the tenant's theme versions. View reads them; edit saves the draft, publishes, restores and goes
-  // back to Clean. The key opens the tool without admin_center.access.
-  tool(
-    "theme",
-    "plataforma",
-    "platform",
-    "/admin-center/theme",
-    { key: "admin.manage_theme", action: "view", orEdit: true },
-    { withoutAdminCenter: true },
-  ),
 ];
 
 /** What crosses to the browser: no permission, nothing the page does not show. */
