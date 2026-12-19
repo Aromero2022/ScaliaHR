@@ -150,6 +150,10 @@ describe("the page theme (D18)", () => {
     expect(await tenantPageTheme(TENANT)).toEqual({ presetId: "soft", css: themeCss(brandedPreset(PRESETS.soft, kept)) });
     expect(safeError).toHaveBeenCalledTimes(1);
     expect(safeError).toHaveBeenCalledWith("theme.brand_dropped", expect.objectContaining({ message: expect.stringContaining(role) }));
+    // The same stored values again: the same page from the process's cache, not reported on every page.
+    getTenantTheme.mockResolvedValueOnce(stored("soft", { ...good, ...bad }));
+    expect(await tenantPageTheme(TENANT)).toEqual({ presetId: "soft", css: themeCss(brandedPreset(PRESETS.soft, kept)) });
+    expect(safeError).toHaveBeenCalledTimes(1);
   });
 
   it("checks the preset's fonts against the closed list before themeCss (ZodError, not ThemeValueError)", async () => {

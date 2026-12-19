@@ -35,7 +35,7 @@ vi.mock("@/lib/theme/brand", async () => {
 
 const { SRGB_LINEAR } = await import("@/lib/theme/srgb-linear");
 const { contrastRatio, luminance } = await import("@/lib/theme/contrast");
-const { BRAND_FONTS, primaryPasses, primarySuggestions, restingLight } = await import("@/lib/theme/brand");
+const { BRAND_FONTS, BRAND_HEX, primaryPasses, primarySuggestions, restingLight } = await import("@/lib/theme/brand");
 const { PRESETS } = await import("@/lib/theme/presets");
 const { PRESET_IDS } = await import("@/lib/theme/tokens");
 const { saveThemeDraft } = await import("@/lib/theme/theme-admin");
@@ -254,14 +254,15 @@ describe("the brand values in theme_versions (D18, PR 7d)", () => {
       expect(refused?.code, JSON.stringify(d)).toBe("23514");
       expect(constraints, JSON.stringify(d)).toContain(refused?.constraint);
     }
-    // The format CHECK holds on its own: the same pattern as the header color's.
+    // The format CHECK holds on its own: the same pattern as the header color's, and as BRAND_HEX, the one regex of
+    // the form, the action's zod and the reads.
     const { rows: formats } = await db.query<{ conname: string; def: string }>(
       `SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint
         WHERE conname IN ('theme_versions_primary_format', 'theme_versions_secondary_format') ORDER BY conname`,
     );
     expect(formats.map((f) => f.def.replaceAll(/primary_color|secondary_color/g, "color"))).toEqual([
-      "CHECK (((color IS NULL) OR (color ~ '^#[0-9a-f]{6}$'::text)))",
-      "CHECK (((color IS NULL) OR (color ~ '^#[0-9a-f]{6}$'::text)))",
+      `CHECK (((color IS NULL) OR (color ~ '${BRAND_HEX.source}'::text)))`,
+      `CHECK (((color IS NULL) OR (color ~ '${BRAND_HEX.source}'::text)))`,
     ]);
   });
 

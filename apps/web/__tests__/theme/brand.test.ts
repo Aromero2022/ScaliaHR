@@ -43,12 +43,29 @@ const sets = (id: (typeof PRESET_IDS)[number], b: Brand) => {
   ] as const;
 };
 
+describe("known values", () => {
+  it("pins Clean's verdicts and NO_BRAND, which no caller can change", () => {
+    // Clean's resting surfaces are white and near-white: a light blue fails, a deep blue passes.
+    expect(primaryPasses(PRESETS.clean, "#93c5fd")).toBe(false);
+    expect(primaryPasses(PRESETS.clean, "#1d4ed8")).toBe(true);
+    expect(contrastRatio("#1d4ed8", "#ffffff")).toBeCloseTo(6.7, 1);
+    expect(Object.isFrozen(NO_BRAND)).toBe(true);
+    expect(brandProblems(PRESETS.clean, NO_BRAND)).toEqual([]);
+  });
+});
+
 describe.each(PRESET_IDS)("brandedPreset on %s", (id) => {
   const preset = PRESETS[id];
 
   it("returns the preset itself without a brand, so its CSS stays the same", () => {
     expect(brandedPreset(preset, NO_BRAND)).toBe(preset);
     expect(themeCss(brandedPreset(preset, NO_BRAND))).toBe(themeCss(preset));
+  });
+
+  it("refuses white and takes black, colors whose answer does not depend on the formula under test", () => {
+    expect(primaryPasses(preset, "#ffffff")).toBe(false);
+    expect(primaryPasses(preset, "#000000")).toBe(true);
+    expect(brandProblems(preset, brand({ primary: "#ffffff" }))).toEqual(["primary"]);
   });
 
   it("accepts a primary exactly when it reaches 3:1 on the four resting light surfaces", () => {

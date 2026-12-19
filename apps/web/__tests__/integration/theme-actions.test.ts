@@ -50,6 +50,7 @@ const { prisma } = await import("@/lib/db/tenant-client");
 const { PRESETS } = await import("@/lib/theme/presets");
 const { primaryPasses, primarySuggestions } = await import("@/lib/theme/brand");
 const { PRESET_IDS } = await import("@/lib/theme/tokens");
+const { rateLimitKey } = await import("@/lib/rate-limit");
 
 const t = messages.themeManager;
 const e = t.errors;
@@ -461,5 +462,43 @@ describe("the brand and «Descartar borrador» (D18, PR 7d)", () => {
     expect(await actions.publishThemeAction({ id: plain.id, updatedAt: plain.updatedAt })).toMatchObject({ success: true });
     const { rows: published } = await db.query("SELECT * FROM public.tenant_theme($1::uuid)", [a.id]);
     expect(published).toEqual([{ preset_id: "soft", primary_color: null, secondary_color: null, font_id: null }]);
+  });
+
+  it("spends a write token before anything else in every action of «Tema»: refused, it reads no input and writes, audits and revalidates nothing", async () => {
+    signIn(a, editorA);
+    const start = await draftOf(a, editorA);
+    expect(await actions.saveThemeDraftAction({ draft: null, presetId: "glass", loginBrand: false, ...NO_BRAND })).toMatchObject({ success: true });
+    const { draft, published } = await draftOf(a, editorA);
+    expect(start.draft).toBeNull();
+    const ref = { id: draft!.id, updatedAt: draft!.updatedAt };
+    const retired = (await rows(a.id)).find((row) => row.status === "retired")!;
+    const bucket = rateLimitKey("write", [a.id, editorA.authId]);
+    await db.query("UPDATE public.tenant_rate_limits SET max_tokens = 1 WHERE tenant_id = $1 AND action = 'write'", [a.id]);
+    await db.query("DELETE FROM public.rate_limits WHERE action = 'write' AND key = $1", [bucket]);
+    try {
+      // The one token goes on an input zod refuses: the limiter has already answered by then.
+      expect(await actions.discardThemeDraftAction(null)).toEqual({ success: false, error: e.invalidInput });
+      vi.mocked(revalidateTag).mockClear();
+      const before = await rows(a.id);
+      const entries = (await audits(a.id)).length;
+      const tooMany = { success: false, error: expect.stringMatching(/^Demasiados intentos\. Intenta de nuevo en /) };
+      for (const [name, send] of [
+        ["save", () => actions.saveThemeDraftAction({ draft: ref, presetId: "bento", loginBrand: true, ...NO_BRAND })],
+        ["publish", () => actions.publishThemeAction(ref)],
+        ["discard", () => actions.discardThemeDraftAction(ref)],
+        ["restore", () => actions.restoreThemeVersionAction({ versionId: retired.id, publishedId: published!.id })],
+        ["reset", () => actions.resetThemeAction({ publishedId: published!.id })],
+        ["an input zod refuses", () => actions.saveThemeDraftAction(null)],
+      ] as const) {
+        expect(await send(), name).toEqual(tooMany);
+      }
+      expect(await rows(a.id)).toEqual(before);
+      expect(await audits(a.id)).toHaveLength(entries);
+      expect(revalidateTag).not.toHaveBeenCalled();
+    } finally {
+      await db.query("UPDATE public.tenant_rate_limits SET max_tokens = 600 WHERE tenant_id = $1 AND action = 'write'", [a.id]);
+      await db.query("DELETE FROM public.rate_limits WHERE action = 'write' AND key = $1", [bucket]);
+    }
+    expect(await actions.discardThemeDraftAction(ref)).toMatchObject({ success: true });
   });
 });

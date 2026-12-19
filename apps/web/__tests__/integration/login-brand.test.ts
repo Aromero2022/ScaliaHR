@@ -174,6 +174,22 @@ describe("getLoginBrand: a subdomain's published brand (D18, PR 7c)", () => {
       background: path(background),
       theme: { primary: "#0f766e", secondary: "#1f2a44", font: "source-sans-3" },
     });
+    // PR 7d-1: a live draft with other colors and font changes nothing on the login; only the published version shows.
+    const ea = editors.get(a.id)!;
+    const draft = await asSession(scope(a, ea), async (tx) =>
+      (
+        await tx.$queryRaw<{ id: string; updated_at: string }[]>`
+          INSERT INTO public.theme_versions (tenant_id, preset_id, login_brand, primary_color, secondary_color, font_id)
+          VALUES (${a.id}::uuid, 'bento', true, '#1d4ed8', '#5b2333', 'atkinson-hyperlegible')
+          RETURNING id::text, updated_at::text`
+      )[0]!,
+    );
+    try {
+      expect((await getLoginBrand(hostOf(a)))?.theme).toEqual({ primary: "#0f766e", secondary: "#1f2a44", font: "source-sans-3" });
+      expect((await getLoginBrand(hostOf(a)))?.presetId).toBe("soft");
+    } finally {
+      await asSession(scope(a, ea), async (tx) => tx.$queryRaw`SELECT public.theme_discard_draft(${draft.id}::uuid, ${draft.updated_at}::timestamptz)`);
+    }
   });
 
   it("is no brand without the opt-in, for a suspended tenant, a subdomain that does not exist and the app host", async () => {

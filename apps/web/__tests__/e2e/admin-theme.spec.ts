@@ -366,6 +366,10 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       await expect(advanced).toHaveAttribute("aria-expanded", "true");
       await expect(primaryField).toBeVisible();
       await primaryField.focus();
+      // The short form is not taken: only the six digits the database stores.
+      await page.keyboard.type("#14d");
+      await expect(primaryField).toHaveAttribute("aria-invalid", "true");
+      await page.keyboard.press("Control+a");
       await page.keyboard.type("12345");
       await expect(primaryField).toHaveAttribute("aria-invalid", "true");
       await expect(primaryField).toHaveAccessibleDescription(t.hexFormat);
@@ -376,10 +380,13 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       // preview; saving and publishing wait, and pressing them sends nothing (the user's answer 2).
       expect(primaryPasses(PRESETS.clean, LOW), "LOW does not pass on Clean").toBe(false);
       await page.keyboard.press("Control+a");
-      await page.keyboard.type(LOW.slice(1));
+      // Typed in capitals and without the #: the editor writes it as the database's format, #rrggbb in lowercase.
+      await page.keyboard.type(LOW.slice(1).toUpperCase());
       await expect(primaryField).not.toHaveAttribute("aria-invalid", "true");
       await expect(draft.getByText(t.primaryLow, { exact: true })).toBeVisible();
       await expect(colorRadio(page, t.primaryLegend, t.customColor(LOW))).toBeChecked();
+      // The message is read with the color group, not only where it appears (WCAG 3.3.1).
+      await expect(group(page, t.primaryLegend)).toHaveAccessibleDescription(`${t.primaryHint} ${t.primaryLow} ${t.applySuggestion}`);
       expect(await draft.innerText(), "no contrast ratio is shown").not.toMatch(/\d\s*:\s*1(?!\d)/);
       await expect.poll(() => previewVar(page, "light", "--theme-accent")).toBe(PRESETS.clean.light.colors.accent);
       await expect(save).toHaveAttribute("aria-disabled", "true");
@@ -399,6 +406,9 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       await expect(draft.getByText(t.primaryLow, { exact: true })).toHaveCount(0);
       await expect(primaryField).toHaveValue(fixed);
       await expect(colorRadio(page, t.primaryLegend, t.customColor(fixed))).toBeChecked();
+      // The button is gone: the focus is on the color now checked, not lost to the page (WCAG 2.4.3).
+      await expect(colorRadio(page, t.primaryLegend, t.customColor(fixed))).toBeFocused();
+      await expect(group(page, t.primaryLegend)).toHaveAccessibleDescription(t.primaryHint);
       await expect.poll(() => previewVar(page, "light", "--theme-accent")).toBe(fixed);
       await expect(save).not.toHaveAttribute("aria-disabled", "true");
 
@@ -426,6 +436,15 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       await expect(primaryField).toHaveValue("");
       await expect(button(page, t.discardChanges)).toHaveCount(0);
       await expect(publish).not.toHaveAttribute("aria-disabled", "true");
+      // Half a color typed over the saved form is a change too: «Descartar cambios» is offered and takes it back.
+      await primaryField.focus();
+      await page.keyboard.type("#12");
+      await expect(save).toHaveAttribute("aria-disabled", "true");
+      await button(page, t.discardChanges).focus();
+      await page.keyboard.press("Enter");
+      await expect(primaryField).toHaveValue("");
+      await expect(primaryField).not.toHaveAttribute("aria-invalid", "true");
+      await expect(button(page, t.discardChanges)).toHaveCount(0);
 
       // Nothing was saved: no Server Action left the page, and draft 1 is as the accounts script left it.
       expect(sent, "Server Actions sent").toEqual([]);
