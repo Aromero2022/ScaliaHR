@@ -3,9 +3,10 @@
 // published theme) with themeCss(preset), the function the layout calls. The
 // app and its CSP stay as they are: 'unsafe-inline' already covers the <style>
 // the test edits. PR 7c: expectServerTheme checks the theme the server itself
-// rendered for a company's published version.
+// rendered for a company's published version. PR 7d: with its brand values.
 import { expect, type Page } from "@playwright/test";
 import { DEFAULT_THEME_CSS } from "../../../src/lib/theme";
+import { NO_BRAND, brandedPreset, type Brand } from "../../../src/lib/theme/brand";
 import { themeCss } from "../../../src/lib/theme/css";
 import { deriveHighContrast } from "../../../src/lib/theme/high-contrast";
 import { PRESETS } from "../../../src/lib/theme/presets";
@@ -74,9 +75,10 @@ export async function setMode(page: Page, preset: ThemePreset, mode: Mode): Prom
 /**
  * The page holds the theme the server rendered for the preset: <html data-preset="id"> and exactly one theme
  * <style> (data-theme-style), whose text is themeCss of that preset. Polls: another web process may serve the
- * previous version for up to 60 s (get-tenant-theme.ts).
+ * previous version for up to 60 s (get-tenant-theme.ts). PR 7d: with `brand`, themeCss of the preset with it
+ * (brandedPreset); without one, the preset alone, as before.
  */
-export async function expectServerTheme(page: Page, id: PresetId, timeout = 5_000): Promise<void> {
+export async function expectServerTheme(page: Page, id: PresetId, brand: Brand = NO_BRAND, timeout = 5_000): Promise<void> {
   await expect
     .poll(
       () =>
@@ -86,5 +88,5 @@ export async function expectServerTheme(page: Page, id: PresetId, timeout = 5_00
         }),
       { message: `the server's theme is ${id}`, timeout },
     )
-    .toEqual({ preset: id, count: 1, css: themeCss(PRESETS[id]) });
+    .toEqual({ preset: id, count: 1, css: themeCss(brandedPreset(PRESETS[id], brand)) });
 }

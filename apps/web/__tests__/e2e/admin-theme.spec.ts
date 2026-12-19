@@ -15,10 +15,25 @@
 // publishes a copy of version 1; going back to the default theme ends the
 // suite, and it waits until both processes serve Clean again, so the next
 // suite starts from it. If a step fails, afterAll retires what is published.
+//
+// PR 7d, the editor (the user's answers 2 to 8 of 2026-12-19): before any save,
+// the exact-color fields start hidden; a malformed color and one under 3:1 are
+// said in plain words, block saving and publishing (no Server Action leaves
+// the page) and stay out of the preview; «Aplicar sugerencia» puts the nearest
+// color that passes; another preset keeps the color and checks it again;
+// «Descartar cambios» puts the form back; axe runs on the form with its error.
+// Version 1 then carries a primary suggestion, the navy header and Atkinson
+// Hyperlegible, chosen with the arrows: the app and the company's login show
+// them (the app's host and the company code keep Clean), the ring on the
+// header bar is the bar's text and the ⌘K dialog keeps the preset's, and the
+// layout shift is measured with Atkinson too. Version 2, Editorial with «Usar
+// la del preset», keeps the serif headings. At the end «Descartar borrador»
+// discards a new draft with its confirmation, and the theme in use stays.
 import { expect, test, type Browser, type Page, type Response } from "@playwright/test";
 import { messages } from "../../src/lib/i18n/es-MX";
+import { BRAND_FONTS, NO_BRAND, brandedPreset, primaryPasses, primarySuggestions, secondarySuggestions, suggestPrimary, type Brand } from "../../src/lib/theme/brand";
 import { PRESETS } from "../../src/lib/theme/presets";
-import type { FontId, PresetId } from "../../src/lib/theme/tokens";
+import { FONT_STACKS, PRESET_IDS, type FontId, type PresetId } from "../../src/lib/theme/tokens";
 import { expectNoWcagViolations } from "./support/axe";
 import { storageStatePath } from "./support/env";
 import { withDb } from "./support/local-stack";
@@ -38,7 +53,26 @@ const CLS_BUDGET = 0.02;
 // polling it would use up the account's 30 reads a minute and the next page would answer «Demasiados intentos».
 const POLL = "/admin-center";
 
+const t = messages.themeManager;
+/** Version 1's primary color: the first suggestion of Soft that Editorial takes too, since version 2 is Editorial with it. */
+const V1_PRIMARY = primarySuggestions(PRESETS.soft).findIndex((s) => primaryPasses(PRESETS.editorial, s.hex));
+const V1_PRIMARY_SUGGESTION = primarySuggestions(PRESETS.soft)[V1_PRIMARY];
+const NAVY = secondarySuggestions()[0]!;
+/** Version 1's brand, chosen with the arrows: that primary color, the first header suggestion (navy) and Atkinson. */
+const V1_BRAND: Brand = { primary: V1_PRIMARY_SUGGESTION?.hex ?? null, secondary: NAVY.hex, font: "atkinson-hyperlegible" };
+/** A light blue that does not reach 3:1 on Clean's light surfaces. */
+const LOW = "#93c5fd";
+
 const main = (page: Page) => page.getByRole("main");
+const draftSection = (page: Page) => main(page).getByRole("region", { name: t.draftHeading, exact: true });
+const group = (page: Page, legend: string) => main(page).getByRole("group", { name: legend, exact: true });
+const colorRadio = (page: Page, legend: string, name: string) => group(page, legend).getByRole("radio", { name, exact: true });
+const fontRadio = (page: Page, name: string) => group(page, t.fontLegend).getByRole("radio", { name, exact: true });
+/** A --theme-* variable on one preview tile (light, dark, more-light, more-dark): what the inert sample is drawn with. */
+const previewVar = (page: Page, mode: string, variable: string) =>
+  page.locator(`[data-theme-preview="${mode}"] [inert]`).evaluate((el, name) => (el as HTMLElement).style.getPropertyValue(name).trim(), variable);
+/** #rrggbb as getComputedStyle writes it. */
+const rgb = (hex: string) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
 const toast = (page: Page, text: string) => page.locator("[data-toast]").filter({ hasText: text });
 const presetRadio = (page: Page, id: PresetId) => main(page).getByRole("radio", { name: PRESETS[id].label, exact: true });
 const brandBox = (page: Page) => main(page).getByRole("checkbox", { name: "Usar la marca de la empresa en el inicio de sesión" });
@@ -98,9 +132,20 @@ async function saveWithKeyboard(page: Page, message: string) {
   await expect(toast(page, message)).toBeVisible({ timeout: 15_000 });
 }
 
-/** The login (or «Olvidé mi contraseña») of the company's subdomain with its brand: preset, logo for each mode, background and the notice's place. */
-async function expectBranded(page: Page, name: string, preset: PresetId) {
-  await expectServerTheme(page, preset);
+/**
+ * The login (or «Olvidé mi contraseña») of the company's subdomain with its brand: preset, logo for each mode,
+ * background and the notice's place; PR 7d: and the published colors and font (the user's answer 8).
+ */
+async function expectBranded(page: Page, name: string, preset: PresetId, brand: Brand = NO_BRAND) {
+  await expectServerTheme(page, preset, brand);
+  if (brand.primary !== null) await expect(main(page).locator("button[type='submit']").first()).toHaveCSS("background-color", rgb(brand.primary));
+  if (brand.font !== null) {
+    const family = await familyOf(page, brand.font);
+    const first = (selector: string) =>
+      page.evaluate((s) => getComputedStyle(document.querySelector(s)!).fontFamily.split(",")[0].trim().replace(/^["']|["']$/g, ""), selector);
+    expect(await first("body"), "the body's font").toBe(family);
+    expect(await first("main form button[type='submit']"), "the button's font").toBe(family);
+  }
   const logo = page.getByRole("img", { name, exact: true });
   await expect(logo).toHaveCount(1);
   await expect(logo).toHaveAttribute("data-brand-logo", "light");
@@ -259,6 +304,143 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
     }
   });
 
+  test("el editor: lo avanzado empieza oculto; un color que no cumple se marca y no se guarda, «Aplicar sugerencia» lo corrige y otro estilo lo revisa de nuevo; «Descartar cambios»; axe con el error a 360, 768 y 1280 px", async ({ browser }) => {
+    test.setTimeout(240_000);
+    const admin = await signedIn(browser);
+    const { page } = admin;
+    // A Server Action is a POST with a Next-Action header: none may leave this test, which saves nothing.
+    const sent: string[] = [];
+    page.on("request", (request) => {
+      if (request.headers()["next-action"]) sent.push(request.url());
+    });
+    try {
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await openProtected(page, PAGE);
+      await expect(main(page)).toContainText("Borrador 1: aún no se usa.");
+      const draft = draftSection(page);
+      const save = button(page, t.save);
+      const publish = button(page, t.publish);
+
+      // The basic view: each color and the font «del preset», eight suggestions per color, three fonts.
+      for (const legend of [t.primaryLegend, t.secondaryLegend]) {
+        await expect(colorRadio(page, legend, t.usePresetColor), legend).toBeChecked();
+        await expect(group(page, legend).getByRole("radio"), legend).toHaveCount(9);
+      }
+      await expect(fontRadio(page, t.usePresetFont)).toBeChecked();
+      await expect(group(page, t.fontLegend).getByRole("radio")).toHaveCount(1 + BRAND_FONTS.length);
+      // The advanced options are hidden until asked for (the user's answer 6).
+      const advanced = button(page, t.advanced);
+      const primaryField = main(page).getByLabel(t.primaryHexLabel, { exact: true });
+      await expect(advanced).toHaveAttribute("aria-expanded", "false");
+      await expect(primaryField).toBeHidden();
+      await expect(main(page).getByLabel(t.secondaryHexLabel, { exact: true })).toBeHidden();
+      // The preview: four inert tiles.
+      await expect(draft.locator("[data-theme-preview] [inert]")).toHaveCount(4);
+
+      // Editorial: with «Usar la del preset», its serif headings; with a chosen font, that one for everything.
+      await presetRadio(page, "editorial").focus();
+      await page.keyboard.press("Space");
+      await expect(presetRadio(page, "editorial")).toBeChecked();
+      await expect.poll(() => previewVar(page, "light", "--theme-font-heading")).toBe(FONT_STACKS["source-serif-4"]);
+      await fontRadio(page, t.fontNames["atkinson-hyperlegible"]).focus();
+      await page.keyboard.press("Space");
+      for (const variable of ["--theme-font-sans", "--theme-font-heading"]) {
+        await expect.poll(() => previewVar(page, "light", variable), variable).toBe(FONT_STACKS["atkinson-hyperlegible"]);
+      }
+      // A header color: its text and its dark variant are derived, and the preview shows them.
+      await colorRadio(page, t.secondaryLegend, t.secondaryHues.navy).focus();
+      await page.keyboard.press("Space");
+      const navyEditorial = brandedPreset(PRESETS.editorial, { primary: null, secondary: NAVY.hex, font: "atkinson-hyperlegible" });
+      await expect.poll(() => previewVar(page, "light", "--theme-header")).toBe(NAVY.hex);
+      await expect.poll(() => previewVar(page, "light", "--theme-on-header")).toBe(navyEditorial.light.colors["on-header"]);
+      await expect.poll(() => previewVar(page, "dark", "--theme-header")).toBe(navyEditorial.dark.colors.header);
+      // Back to Clean: the brand stays on the form.
+      await presetRadio(page, "clean").focus();
+      await page.keyboard.press("Space");
+      await expect(colorRadio(page, t.secondaryLegend, t.secondaryHues.navy)).toBeChecked();
+      await expect(fontRadio(page, t.fontNames["atkinson-hyperlegible"])).toBeChecked();
+
+      // A malformed exact color: said beside its field, and saving waits.
+      await advanced.focus();
+      await page.keyboard.press("Enter");
+      await expect(advanced).toHaveAttribute("aria-expanded", "true");
+      await expect(primaryField).toBeVisible();
+      await primaryField.focus();
+      await page.keyboard.type("12345");
+      await expect(primaryField).toHaveAttribute("aria-invalid", "true");
+      await expect(primaryField).toHaveAccessibleDescription(t.hexFormat);
+      await expect(save).toHaveAttribute("aria-disabled", "true");
+      await expect(save).toHaveAccessibleDescription(t.brandBlocked);
+
+      // A color under 3:1 (six characters, without the #): the plain message, no ratio; it stays out of the
+      // preview; saving and publishing wait, and pressing them sends nothing (the user's answer 2).
+      expect(primaryPasses(PRESETS.clean, LOW), "LOW does not pass on Clean").toBe(false);
+      await page.keyboard.press("Control+a");
+      await page.keyboard.type(LOW.slice(1));
+      await expect(primaryField).not.toHaveAttribute("aria-invalid", "true");
+      await expect(draft.getByText(t.primaryLow, { exact: true })).toBeVisible();
+      await expect(colorRadio(page, t.primaryLegend, t.customColor(LOW))).toBeChecked();
+      expect(await draft.innerText(), "no contrast ratio is shown").not.toMatch(/\d\s*:\s*1(?!\d)/);
+      await expect.poll(() => previewVar(page, "light", "--theme-accent")).toBe(PRESETS.clean.light.colors.accent);
+      await expect(save).toHaveAttribute("aria-disabled", "true");
+      await expect(publish).toHaveAttribute("aria-disabled", "true");
+      await expect(publish).toHaveAccessibleDescription(t.brandBlocked);
+      for (const blocked of [save, publish]) {
+        await blocked.focus();
+        await page.keyboard.press("Enter");
+      }
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await axeEverywhere(page, "editor con un color que no cumple");
+
+      // «Aplicar sugerencia»: the nearest color that passes, in the field, the choice and the preview.
+      const fixed = suggestPrimary(PRESETS.clean, LOW)!;
+      await button(page, t.applySuggestion).focus();
+      await page.keyboard.press("Enter");
+      await expect(draft.getByText(t.primaryLow, { exact: true })).toHaveCount(0);
+      await expect(primaryField).toHaveValue(fixed);
+      await expect(colorRadio(page, t.primaryLegend, t.customColor(fixed))).toBeChecked();
+      await expect.poll(() => previewVar(page, "light", "--theme-accent")).toBe(fixed);
+      await expect(save).not.toHaveAttribute("aria-disabled", "true");
+
+      // Another style keeps the color and checks it again: one that does not take it (the user's answer 4).
+      const other = PRESET_IDS.find((id) => !primaryPasses(PRESETS[id], fixed));
+      expect(other, "a preset that does not take the suggestion for Clean").toBeDefined();
+      await presetRadio(page, other!).focus();
+      await page.keyboard.press("Space");
+      await expect(draft.getByText(t.primaryLow, { exact: true })).toBeVisible();
+      await expect(primaryField).toHaveValue(fixed);
+      await expect(save).toHaveAttribute("aria-disabled", "true");
+      await expect(publish).toHaveAttribute("aria-disabled", "true");
+      await button(page, t.applySuggestion).focus();
+      await page.keyboard.press("Enter");
+      await expect(primaryField).toHaveValue(suggestPrimary(PRESETS[other!], fixed)!);
+      await expect(draft.getByText(t.primaryLow, { exact: true })).toHaveCount(0);
+      await expect(save).not.toHaveAttribute("aria-disabled", "true");
+
+      // «Descartar cambios»: the form as saved (Clean, «del preset» everywhere), the exact fields emptied.
+      await button(page, t.discardChanges).focus();
+      await page.keyboard.press("Enter");
+      await expect(presetRadio(page, "clean")).toBeChecked();
+      for (const legend of [t.primaryLegend, t.secondaryLegend]) await expect(colorRadio(page, legend, t.usePresetColor), legend).toBeChecked();
+      await expect(fontRadio(page, t.usePresetFont)).toBeChecked();
+      await expect(primaryField).toHaveValue("");
+      await expect(button(page, t.discardChanges)).toHaveCount(0);
+      await expect(publish).not.toHaveAttribute("aria-disabled", "true");
+
+      // Nothing was saved: no Server Action left the page, and draft 1 is as the accounts script left it.
+      expect(sent, "Server Actions sent").toEqual([]);
+      const { rows } = await withDb((db) =>
+        db.query("SELECT version, preset_id, primary_color, secondary_color, font_id FROM public.theme_versions WHERE tenant_id = $1 AND status = 'draft'", [
+          DEMO_TENANT,
+        ]),
+      );
+      expect(rows).toEqual([{ version: 1, preset_id: "clean", primary_color: null, secondary_color: null, font_id: null }]);
+      expect(admin.problems()).toEqual([]);
+    } finally {
+      await admin.done();
+    }
+  });
+
   test("con el teclado guarda Soft con la marca y lo publica; los dos procesos lo sirven; axe a 360, 768 y 1280 px", async ({ browser }) => {
     test.setTimeout(240_000);
     const admin = await signedIn(browser);
@@ -286,6 +468,24 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       await page.keyboard.press("ArrowDown");
       await expect(presetRadio(page, "soft")).toBeChecked();
       await expect(presetRadio(page, "soft")).toBeFocused();
+      // PR 7d: version 1's brand, with the arrows: a primary suggestion, the navy header and Atkinson Hyperlegible.
+      expect(V1_PRIMARY, "a primary suggestion of Soft that Editorial takes").toBeGreaterThanOrEqual(0);
+      const v1Primary = t.primaryHues[V1_PRIMARY_SUGGESTION!.id as keyof typeof t.primaryHues];
+      await page.keyboard.press("Tab");
+      await expect(colorRadio(page, t.primaryLegend, t.usePresetColor)).toBeFocused();
+      for (let i = 0; i <= V1_PRIMARY; i++) await page.keyboard.press("ArrowDown");
+      await expect(colorRadio(page, t.primaryLegend, v1Primary)).toBeChecked();
+      await page.keyboard.press("Tab");
+      await expect(colorRadio(page, t.secondaryLegend, t.usePresetColor)).toBeFocused();
+      await page.keyboard.press("ArrowDown");
+      await expect(colorRadio(page, t.secondaryLegend, t.secondaryHues.navy)).toBeChecked();
+      await page.keyboard.press("Tab");
+      await expect(fontRadio(page, t.usePresetFont)).toBeFocused();
+      for (let i = 0; i <= BRAND_FONTS.indexOf("atkinson-hyperlegible"); i++) await page.keyboard.press("ArrowDown");
+      await expect(fontRadio(page, t.fontNames["atkinson-hyperlegible"])).toBeChecked();
+      // The advanced options stay closed: Tab passes their button and none of their fields.
+      await page.keyboard.press("Tab");
+      await expect(button(page, t.advanced)).toBeFocused();
       await page.keyboard.press("Tab");
       await expect(brandBox(page)).toBeFocused();
       await page.keyboard.press("Space");
@@ -302,17 +502,36 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       await expect(toast(page, "Guardamos el borrador.")).toBeVisible({ timeout: 15_000 });
       await expect(presetRadio(page, "soft")).toBeChecked();
       await expect(brandBox(page)).toBeChecked();
+      await expect(colorRadio(page, t.primaryLegend, v1Primary)).toBeChecked();
+      await expect(colorRadio(page, t.secondaryLegend, t.secondaryHues.navy)).toBeChecked();
+      await expect(fontRadio(page, t.fontNames["atkinson-hyperlegible"])).toBeChecked();
+      await expect(button(page, t.discardChanges)).toHaveCount(0);
 
       await publishWithKeyboard(page, 1);
       // The other process keeps Clean until its entry expires; the page then has Soft from both.
       // /dashboard, not this page: each render of «Tema» spends a read token (limitRead).
       await untilBothShow(page.request, POLL, /data-preset="soft"/, { since: Date.now(), timeoutMs: BOTH_PROCESSES_MS });
       await page.reload();
-      await expectServerTheme(page, "soft");
+      await expectServerTheme(page, "soft", V1_BRAND);
       await expect(main(page)).toContainText("Se usa la versión 1: Soft.");
+      await expect(main(page)).toContainText(t.brandSummary(V1_BRAND.primary, NAVY.hex, t.fontNames["atkinson-hyperlegible"]));
       await expect(main(page)).toContainText("El inicio de sesión del subdominio de tu empresa lleva su marca.");
       await expect(main(page)).toContainText("Tiene logo y fondo.");
-      await axeEverywhere(page, "tema publicado (Soft)");
+      await expect(page.locator("[data-app-header]")).toHaveCSS("background-color", rgb(NAVY.hex));
+
+      // The ring on the header bar is the bar's text, white on navy; inside the ⌘K dialog it is the preset's (PR 7d).
+      const themed = brandedPreset(PRESETS.soft, V1_BRAND);
+      const trigger = page.locator("[data-app-header] button[aria-keyshortcuts]");
+      await trigger.focus();
+      expect(await trigger.evaluate((el) => el.matches(":focus-visible")), "the ⌘K button shows its ring").toBe(true);
+      await expect(trigger).toHaveCSS("outline-color", rgb(themed.light.colors["on-header"]));
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("dialog", { name: "Buscar secciones, herramientas, pendientes y personas" })).toBeVisible();
+      const inDialog = page.locator("dialog :focus");
+      await expect(inDialog).toHaveCount(1);
+      await expect(inDialog).toHaveCSS("outline-color", rgb(PRESETS.soft.light.colors.focus));
+      await page.keyboard.press("Escape");
+      await axeEverywhere(page, "tema publicado (Soft con la marca)");
       expect(admin.problems()).toEqual([]);
     } finally {
       await admin.done();
@@ -326,7 +545,7 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
     try {
       for (const pathname of ["/login", "/login/forgot"]) {
         await page.goto(onSubdomain(pathname));
-        await expectBranded(page, name, "soft");
+        await expectBranded(page, name, "soft", V1_BRAND);
         await axeEverywhere(page, `${pathname} de la empresa`, name);
       }
       // What /login/brand answered the browser: the files with their hash, kept for a year, for this origin only.
@@ -361,12 +580,13 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
     }
   });
 
-  test("el desplazamiento del login con las fuentes tarde: Source Sans 3, Source Serif 4 e Inter", async ({ browser }) => {
+  test("el desplazamiento del login con las fuentes tarde: Atkinson Hyperlegible, Source Sans 3, Source Serif 4 e Inter", async ({ browser }) => {
     test.setTimeout(240_000);
     const admin = await signedIn(browser);
     const { page } = admin;
     try {
-      const soft = await loginShift(browser, onSubdomain("/login"), ["source-sans-3"]);
+      // Version 1 is Soft with Atkinson Hyperlegible, for its body and its headings (PR 7d).
+      const soft = await loginShift(browser, onSubdomain("/login"), ["atkinson-hyperlegible"]);
 
       // Editorial with the brand, as version 2: a draft starts from what is published (Soft, with the brand).
       await openProtected(page, PAGE);
@@ -376,6 +596,11 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       await page.keyboard.press("ArrowDown");
       await expect(presetRadio(page, "editorial")).toBeChecked();
       await expect(brandBox(page)).toBeChecked();
+      // «Usar la del preset»: Editorial's Source Sans 3 and its Source Serif 4 headings; the colors stay and pass.
+      await fontRadio(page, t.usePresetFont).focus();
+      await page.keyboard.press("Space");
+      await expect(fontRadio(page, t.usePresetFont)).toBeChecked();
+      await expect(draftSection(page).getByText(t.primaryLow, { exact: true })).toHaveCount(0);
       await saveWithKeyboard(page, "Guardamos el borrador 2.");
       await publishWithKeyboard(page, 2);
       const editorial = await loginShift(browser, onSubdomain("/login"), ["source-sans-3", "source-serif-4"]);
@@ -421,19 +646,31 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       await expect(main(page)).toContainText("Se usa la versión 4: Soft.");
       await expect(main(page).getByRole("table")).toContainText("Copia de la versión 1");
       const { rows } = await withDb((db) =>
-        db.query<{ version: number; status: string; preset_id: string; login_brand: boolean; restored_from_version: number | null }>(
-          "SELECT version, status, preset_id, login_brand, restored_from_version FROM public.theme_versions WHERE tenant_id = $1 ORDER BY version",
+        db.query<{
+          version: number;
+          status: string;
+          preset_id: string;
+          login_brand: boolean;
+          restored_from_version: number | null;
+          primary_color: string | null;
+          secondary_color: string | null;
+          font_id: string | null;
+        }>(
+          `SELECT version, status, preset_id, login_brand, restored_from_version, primary_color, secondary_color, font_id
+             FROM public.theme_versions WHERE tenant_id = $1 ORDER BY version`,
           [DEMO_TENANT],
         ),
       );
+      // PR 7d: the colors go along from version to version, and the restored copy has version 1's font again.
+      const colors = { primary_color: V1_BRAND.primary, secondary_color: NAVY.hex };
       expect(rows).toEqual([
-        { version: 1, status: "retired", preset_id: "soft", login_brand: true, restored_from_version: null },
-        { version: 2, status: "retired", preset_id: "editorial", login_brand: true, restored_from_version: null },
-        { version: 3, status: "retired", preset_id: "editorial", login_brand: false, restored_from_version: null },
-        { version: 4, status: "published", preset_id: "soft", login_brand: true, restored_from_version: 1 },
+        { version: 1, status: "retired", preset_id: "soft", login_brand: true, restored_from_version: null, ...colors, font_id: "atkinson-hyperlegible" },
+        { version: 2, status: "retired", preset_id: "editorial", login_brand: true, restored_from_version: null, ...colors, font_id: null },
+        { version: 3, status: "retired", preset_id: "editorial", login_brand: false, restored_from_version: null, ...colors, font_id: null },
+        { version: 4, status: "published", preset_id: "soft", login_brand: true, restored_from_version: 1, ...colors, font_id: "atkinson-hyperlegible" },
       ]);
       await visitor.page.goto(onSubdomain("/login"));
-      await expectBranded(visitor.page, name, "soft");
+      await expectBranded(visitor.page, name, "soft", V1_BRAND);
 
       // Back to the default theme: Clean everywhere, also on the subdomain's login.
       await button(page, "Volver al tema predeterminado").focus();
@@ -452,6 +689,53 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
     } finally {
       await admin.done();
       await visitor.done();
+    }
+  });
+
+  test("«Descartar borrador» con el teclado y su confirmación: el tema en uso no cambia y el borrador queda registrado", async ({ browser }) => {
+    test.setTimeout(120_000);
+    const admin = await signedIn(browser);
+    const { page } = admin;
+    try {
+      await openProtected(page, PAGE);
+      await expect(main(page)).toContainText(t.noDraft);
+      await expect(button(page, t.discardDraft)).toHaveCount(0);
+      await presetRadio(page, "glass").focus();
+      await page.keyboard.press("Space");
+      await saveWithKeyboard(page, t.created(5));
+      await expect(main(page)).toContainText(t.draftStatus(5));
+      await expect(button(page, t.discardChanges)).toHaveCount(0);
+
+      await button(page, t.discardDraft).focus();
+      await page.keyboard.press("Enter");
+      const dialog = page.getByRole("dialog", { name: t.discardDialog.title });
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toContainText(t.discardDialog.body);
+      await expectNoWcagViolations(page, "diálogo «Descartar borrador»");
+      await dialog.getByRole("button", { name: t.discardDialog.submit }).focus();
+      await page.keyboard.press("Enter");
+      await expect(toast(page, t.discarded(5))).toBeVisible({ timeout: 15_000 });
+      await expect(main(page)).toContainText(t.noDraft);
+      await expect(main(page)).toContainText("Se usa el tema de Scalia (Clean)");
+      await expectServerTheme(page, "clean");
+      // Only published versions are listed: the four of the suite, not the discarded draft.
+      await expect(main(page).getByRole("table").getByRole("row")).toHaveCount(1 + 4);
+
+      // A soft delete with its entry (the user's answer 7): stamped, never removed.
+      const { rows } = await withDb((db) =>
+        db.query<{ status: string; stamped: boolean; entry: { action: string; version: number } | null }>(
+          `SELECT v.status, v.discarded_at IS NOT NULL AND v.discarded_by IS NOT NULL AS stamped,
+                  (SELECT a.diff FROM public.audit_logs a WHERE a.tenant_id = v.tenant_id AND a.entity_id = v.id::text AND a.action = 'THEME_UPDATED'
+                    ORDER BY a.created_at DESC LIMIT 1) AS entry
+             FROM public.theme_versions v WHERE v.tenant_id = $1 AND v.version = 5`,
+          [DEMO_TENANT],
+        ),
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ status: "discarded", stamped: true, entry: { action: "discard_draft", version: 5 } });
+      expect(admin.problems()).toEqual([]);
+    } finally {
+      await admin.done();
     }
   });
 });

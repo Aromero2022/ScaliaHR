@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CONTRAST_STORAGE_KEY, THEME_BOOT_SCRIPT, THEME_STORAGE_KEY } from "@/lib/theme/boot-script";
@@ -178,6 +178,20 @@ describe("Tailwind contract in globals.css (D40)", () => {
   it("drops motion to zero for prefers-reduced-motion and keeps a visible focus", () => {
     expect(globals).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*{\s*:root\s*{[^}]*--motion-base: 0ms;/);
     expect(globals).toMatch(/:focus-visible\s*{\s*outline: 2px solid var\(--theme-focus\);/);
+  });
+
+  it("rings focus on the header bar in the bar's text color, but not inside the ⌘K dialog (PR 7d)", () => {
+    expect(globals).toMatch(/\[data-app-header\] :focus-visible:not\(dialog \*\)\s*{\s*outline-color: var\(--theme-on-header\);\s*}/);
+    // Every app header is the bar the rule reaches: it carries the attribute and the header color.
+    const files = readdirSync(path.resolve(__dirname, "../../src"), { recursive: true, encoding: "utf-8" }).filter((f) => f.endsWith(".tsx"));
+    const headers = files.flatMap((f) =>
+      [...readFileSync(path.resolve(__dirname, "../../src", f), "utf-8").matchAll(/<header\b[^>]*>/g)].map((m) => [f, m[0]] as const),
+    );
+    expect(headers.length).toBeGreaterThanOrEqual(3);
+    for (const [file, tag] of headers) {
+      expect(tag, file).toContain("data-app-header");
+      expect(tag, file).toMatch(/\bbg-header\b/);
+    }
   });
 });
 
