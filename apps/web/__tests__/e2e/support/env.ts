@@ -25,7 +25,8 @@ export type AccountKey =
 /**
  * D66 (PR 5c): the administrator of each suite that reads «Gestionar datos» or the Picklist Center, as
  * E2E_SUITE_ADMINS in scripts/e2e-accounts.mjs names them (__tests__/scripts/e2e-suite-admins.test.ts checks
- * that both lists agree). login.setup.ts signs each one in.
+ * that both lists agree). login.setup.ts signs each one in. D18 (PR 7c): adminTema is an employee with the theme's key
+ * alone, not hr_admin; she signs in the same way (an administrator-category key asks AAL2 everywhere, D63 G4).
  */
 export const SUITE_ADMIN_KEYS = [
   "adminMotivos",
@@ -47,6 +48,7 @@ export const SUITE_ADMIN_KEYS = [
   "adminReseteo",
   "adminEnlace",
   "adminMfa",
+  "adminTema",
 ] as const;
 export type SuiteAdminKey = (typeof SUITE_ADMIN_KEYS)[number];
 type Account = { email: string; userId: string; totp?: { secret: string } };

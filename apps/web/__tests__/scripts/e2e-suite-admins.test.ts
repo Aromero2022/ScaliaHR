@@ -41,6 +41,9 @@ const ACCOUNTS: Readonly<Record<string, Spec>> = E2E_ACCOUNTS;
 const SUITES: Readonly<Record<string, string>> = E2E_SUITE_ADMINS;
 const isAccount = (key: string) => Object.hasOwn(ACCOUNTS, key);
 const isAdmin = (key: string) => isAccount(key) && ACCOUNTS[key].appRole === "hr_admin";
+/** D18 (PR 7c): a suite's own administrator counts as one wherever she shows up, hr_admin or not (adminTema). */
+const OWNERS = new Set(Object.values(SUITES));
+const isSuiteAdmin = (key: string) => isAdmin(key) || OWNERS.has(key);
 
 /** The source without comments, so a mention in one neither counts nor hides a use. */
 function code(source: string): string {
@@ -73,7 +76,7 @@ function violations(sources: Record<string, string>, suites: Record<string, stri
   for (const suite of Object.keys(suites)) if (!Object.hasOwn(sources, suite)) problems.push(`${suite} is in the map but not among the specs`);
   for (const [file, source] of Object.entries(sources)) {
     if (LISTS.has(file)) continue;
-    const admins = [...accountsIn(source)].filter(isAdmin).sort();
+    const admins = [...accountsIn(source)].filter(isSuiteAdmin).sort();
     const own = suites[file];
     if (own !== undefined) {
       for (const key of admins) if (key !== own) problems.push(`${file} signs in with ${key}, not its own ${own}`);
@@ -86,6 +89,9 @@ function violations(sources: Record<string, string>, suites: Record<string, stri
   }
   return problems;
 }
+
+/** D18 (PR 7c): the administrator of «Tema»'s suite. */
+const THEME_ADMIN = "adminTema";
 
 const APP_DIR = path.resolve(__dirname, "../../src/app");
 
@@ -129,8 +135,17 @@ describe("e2e: one administrator per suite of «Gestionar datos» and the Pickli
 
   it("gives each of those administrators the admin's role, TOTP (AAL2) and the All Administrators group", () => {
     for (const key of Object.values(SUITES)) {
+      if (key === THEME_ADMIN) continue;
       expect(ACCOUNTS[key], key).toMatchObject({ appRole: ACCOUNTS.admin.appRole, totp: true, adminGroup: true });
     }
+  });
+
+  // D18 (PR 7c), the one exception: «Tema» opens with admin.manage_theme alone (the user's answer 5), so its suite's
+  // administrator is an employee outside All Administrators, with TOTP all the same (an administrator-category key asks
+  // AAL2 everywhere, D63 G4). She is «Tema»'s administrator and no other suite's.
+  it("gives «Tema»'s administrator, the only exception, an employee's role with TOTP and no administrator group (PR 7c)", () => {
+    expect(Object.entries(SUITES).filter(([, key]) => ACCOUNTS[key]?.adminGroup !== true)).toEqual([["admin-theme.spec.ts", THEME_ADMIN]]);
+    expect(ACCOUNTS[THEME_ADMIN]).toEqual({ email: expect.any(String), userId: expect.any(String), appRole: "employee", totp: true });
   });
 
   describe("fails on what it guards against", () => {
