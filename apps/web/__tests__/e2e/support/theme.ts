@@ -1,13 +1,15 @@
-// D18, PR 7b: puts a preset on a page of the production image. The app renders
-// Clean for every company until PR 7c, so the e2e replaces the theme's <style>
-// (DEFAULT_THEME_CSS) with themeCss(preset), the same function the layout
-// will call. The app and its CSP stay as they are: 'unsafe-inline' already
-// covers the <style> the test edits.
+// D18, PR 7b: puts a preset on a page of the production image. The e2e
+// replaces the theme's <style> (DEFAULT_THEME_CSS on a company without a
+// published theme) with themeCss(preset), the function the layout calls. The
+// app and its CSP stay as they are: 'unsafe-inline' already covers the <style>
+// the test edits. PR 7c: expectServerTheme checks the theme the server itself
+// rendered for a company's published version.
 import { expect, type Page } from "@playwright/test";
 import { DEFAULT_THEME_CSS } from "../../../src/lib/theme";
 import { themeCss } from "../../../src/lib/theme/css";
 import { deriveHighContrast } from "../../../src/lib/theme/high-contrast";
-import type { ThemePreset } from "../../../src/lib/theme/tokens";
+import { PRESETS } from "../../../src/lib/theme/presets";
+import type { PresetId, ThemePreset } from "../../../src/lib/theme/tokens";
 
 /** Light and dark, each also with prefers-contrast: more (data-contrast="auto" follows it). */
 export const MODES = [
@@ -36,14 +38,15 @@ export async function settle(page: Page): Promise<void> {
 
 /**
  * Replaces the theme's CSS with the preset's. The page must hold exactly one
- * <style> with the default theme's text, the one the layout renders, or with
- * a preset this helper put there before.
+ * <style>, the layout's (data-theme-style), with the default theme's text or
+ * with a preset this helper put there before, and no other <style> with either.
  */
 export async function applyPreset(page: Page, preset: ThemePreset): Promise<void> {
   const swapped = await page.evaluate(
     ({ known, css, id }) => {
-      const styles = [...document.head.querySelectorAll("style")].filter((s) => s.dataset.e2ePreset !== undefined || s.textContent === known);
-      if (styles.length !== 1) return styles.length;
+      const all = [...document.querySelectorAll("style")].filter((s) => s.dataset.e2ePreset !== undefined || s.textContent === known);
+      const styles = all.filter((s) => s.parentElement === document.head && s.dataset.themeStyle !== undefined);
+      if (styles.length !== 1 || all.length !== 1) return -all.length;
       styles[0].textContent = css;
       styles[0].dataset.e2ePreset = id;
       document.documentElement.setAttribute("data-preset", id);
@@ -66,4 +69,22 @@ export async function setMode(page: Page, preset: ThemePreset, mode: Mode): Prom
     .toBe(expectedFg(preset, mode));
   const media = await page.evaluate(() => [matchMedia("(prefers-color-scheme: dark)").matches, matchMedia("(prefers-contrast: more)").matches]);
   expect(media, `${preset.id} ${mode.name}: emulated media`).toEqual([mode.colorScheme === "dark", mode.contrast === "more"]);
+}
+
+/**
+ * The page holds the theme the server rendered for the preset: <html data-preset="id"> and exactly one theme
+ * <style> (data-theme-style), whose text is themeCss of that preset. Polls: another web process may serve the
+ * previous version for up to 60 s (get-tenant-theme.ts).
+ */
+export async function expectServerTheme(page: Page, id: PresetId, timeout = 5_000): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const styles = [...document.querySelectorAll("style[data-theme-style]")];
+          return { preset: document.documentElement.dataset.preset ?? null, count: styles.length, css: styles[0]?.textContent ?? null };
+        }),
+      { message: `the server's theme is ${id}`, timeout },
+    )
+    .toEqual({ preset: id, count: 1, css: themeCss(PRESETS[id]) });
 }
