@@ -175,6 +175,7 @@ model User {
   tenant_login_policies                                                                         tenant_login_policies?
   tenant_modules                                                                                tenant_modules[]
   theme_versions_theme_versions_tenant_id_created_byTousers                                     theme_versions[]             @relation("theme_versions_tenant_id_created_byTousers")
+  theme_versions_theme_versions_tenant_id_discarded_byTousers                                   theme_versions[]             @relation("theme_versions_tenant_id_discarded_byTousers")
   theme_versions_theme_versions_tenant_id_published_byTousers                                   theme_versions[]             @relation("theme_versions_tenant_id_published_byTousers")
   theme_versions_theme_versions_tenant_id_updated_byTousers                                     theme_versions[]             @relation("theme_versions_tenant_id_updated_byTousers")
   departments                                                                                   Department?                  @relation(fields: [tenant_id, department_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "users_department_id_fkey")
@@ -2558,7 +2559,13 @@ model theme_versions {
   published_at                                                                 DateTime?        @db.Timestamptz(6)
   published_by                                                                 String?          @db.Uuid
   retired_at                                                                   DateTime?        @db.Timestamptz(6)
+  primary_color                                                                String?
+  secondary_color                                                              String?
+  font_id                                                                      String?
+  discarded_at                                                                 DateTime?        @db.Timestamptz(6)
+  discarded_by                                                                 String?          @db.Uuid
   users_theme_versions_tenant_id_created_byTousers                             User?            @relation("theme_versions_tenant_id_created_byTousers", fields: [tenant_id, created_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "theme_versions_created_by_fkey")
+  users_theme_versions_tenant_id_discarded_byTousers                           User?            @relation("theme_versions_tenant_id_discarded_byTousers", fields: [tenant_id, discarded_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "theme_versions_discarded_by_fkey")
   stored_files_theme_versions_tenant_id_login_background_file_idTostored_files stored_files?    @relation("theme_versions_tenant_id_login_background_file_idTostored_files", fields: [tenant_id, login_background_file_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "theme_versions_login_background_fkey")
   stored_files_theme_versions_tenant_id_logo_dark_file_idTostored_files        stored_files?    @relation("theme_versions_tenant_id_logo_dark_file_idTostored_files", fields: [tenant_id, logo_dark_file_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "theme_versions_logo_dark_fkey")
   stored_files_theme_versions_tenant_id_logo_light_file_idTostored_files       stored_files?    @relation("theme_versions_tenant_id_logo_light_file_idTostored_files", fields: [tenant_id, logo_light_file_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "theme_versions_logo_light_fkey")
@@ -2577,6 +2584,7 @@ model theme_versions {
   @@index([tenant_id, published_by], map: "idx_theme_versions_published_by")
   @@index([tenant_id, restored_from_version], map: "idx_theme_versions_restored_from")
   @@index([tenant_id, updated_by], map: "idx_theme_versions_updated_by")
+  @@index([tenant_id, discarded_by], map: "idx_theme_versions_discarded_by")
   @@schema("public")
 }
 

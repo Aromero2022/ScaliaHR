@@ -12,12 +12,22 @@
 // the key and AAL2 itself and writes its own THEME_UPDATED. Nothing is
 // deleted. Only app/(protected)/admin-center/theme/actions.ts imports this
 // module (__tests__/theme/theme-paths.test.ts).
+//
+// PR 7d: the draft carries the brand values too. A primary color under 3:1
+// is refused here with brandProblems() before anything is written, and by the
+// database's CHECK (theme_versions_primary_contrast) for a write that does
+// not come through here; the person reads the same plain text either way
+// (the user's answer 2: no ratios, nothing adjusted without saying). «Descartar
+// borrador» is theme_discard_draft(): the draft becomes discarded, never
+// deleted, with its THEME_UPDATED (discard_draft).
 import "server-only";
 import { Prisma } from "@/lib/db/tenant-client";
 import { safeError } from "@/lib/errors/safe-error";
 import { messages } from "@/lib/i18n/es-MX";
 import { auditContext, errorText, sqlState, type Tx } from "@/lib/rbp/session-write";
 import { asSession, type SessionScope } from "@/lib/workflows/engine";
+import { brandProblems } from "./brand";
+import { PRESETS } from "./presets";
 import type { ResetThemeInput, RestoreThemeVersionInput, SaveThemeDraftInput, ThemeDraftRefInput } from "./theme-input";
 
 const t = messages.themeManager.errors;
@@ -75,7 +85,11 @@ async function themeError(event: string, error: unknown): Promise<string> {
   if (state === "23505") return safeError(`${event}.${state}`, error, t.draftExists);
   // The policies refused: the key or AAL2, lost since the action checked them.
   if (state === "42501") return safeError(`${event}.${state}`, error, t.noPermission);
-  // A CHECK: zod checks the same preset list, so this is a bug or a forged call.
+  // The primary color's contrast: brandProblems() checks it first, so a write that skipped it (or a preset changed under it).
+  if (state === "23514" && text.includes("theme_versions_primary_contrast")) {
+    return safeError(`${event}.${state}.primary_contrast`, error, t.primaryLow);
+  }
+  // Another CHECK: zod checks the same lists and formats, so this is a bug or a forged call.
   if (state === "23514") return safeError(`${event}.${state}`, error, t.invalidInput);
   return safeError(event, error, t.saveError);
 }
@@ -94,6 +108,9 @@ interface ThemeValues {
   logo_light_file_id: string | null;
   logo_dark_file_id: string | null;
   login_background_file_id: string | null;
+  primary_color: string | null;
+  secondary_color: string | null;
+  font_id: string | null;
 }
 
 /** The values a version would be, with Clean for none: the shape theme_audit_change() gives the database's entries. */
@@ -104,6 +121,9 @@ function change(before: ThemeValues | null, after: ThemeValues): Record<string, 
     logo_light: [before?.logo_light_file_id ?? null, after.logo_light_file_id],
     logo_dark: [before?.logo_dark_file_id ?? null, after.logo_dark_file_id],
     login_background: [before?.login_background_file_id ?? null, after.login_background_file_id],
+    primary: [before?.primary_color ?? null, after.primary_color],
+    secondary: [before?.secondary_color ?? null, after.secondary_color],
+    font: [before?.font_id ?? null, after.font_id],
   };
 }
 
@@ -116,19 +136,25 @@ async function audit(tx: Tx, versionId: string, diff: Record<string, unknown>): 
 }
 
 const VALUES = Prisma.sql`t.preset_id, t.login_brand, t.logo_light_file_id::text AS logo_light_file_id,
-  t.logo_dark_file_id::text AS logo_dark_file_id, t.login_background_file_id::text AS login_background_file_id`;
+  t.logo_dark_file_id::text AS logo_dark_file_id, t.login_background_file_id::text AS login_background_file_id,
+  t.primary_color, t.secondary_color, t.font_id`;
 
 /**
- * Saves the preset and the opt-in as the tenant's draft: starts one when the
- * screen had none, with the published version's files (the upload screen
- * comes in PR 7e, so a save never drops a logo), or changes the one it
- * showed. Nothing is written, or audited, when nothing changed.
+ * Saves the preset, the opt-in and the brand values as the tenant's draft:
+ * starts one when the screen had none, with the published version's files
+ * (the upload screen comes in PR 7e, so a save never drops a logo), or
+ * changes the one it showed. Nothing is written, or audited, when nothing
+ * changed. A brand the preset cannot take is refused before anything is written.
  */
 export function saveThemeDraft(
   scope: ThemeScope,
   input: SaveThemeDraftInput,
 ): Promise<ThemeResult<{ version: number; created: boolean; changed: boolean }>> {
   return write("theme.save_draft", scope, async (tx) => {
+    const problems = brandProblems(PRESETS[input.presetId], input);
+    // zod already checked the formats and the font, so a problem is the primary color's contrast.
+    if (problems.length > 0) throw new ThemeRefusal(problems.includes("primary") ? t.primaryLow : t.invalidInput);
+    const brand = { primary_color: input.primary, secondary_color: input.secondary, font_id: input.font };
     if (input.draft === null) {
       const [published] = await tx.$queryRaw<ThemeValues[]>`
         SELECT ${VALUES} FROM public.theme_versions t WHERE t.tenant_id = ${scope.tenantId}::uuid AND t.status = 'published'`;
@@ -138,27 +164,37 @@ export function saveThemeDraft(
         logo_light_file_id: published?.logo_light_file_id ?? null,
         logo_dark_file_id: published?.logo_dark_file_id ?? null,
         login_background_file_id: published?.login_background_file_id ?? null,
+        ...brand,
       };
       const [draft] = await tx.$queryRaw<{ id: string; version: number }[]>`
         INSERT INTO public.theme_versions
-          (tenant_id, preset_id, login_brand, logo_light_file_id, logo_dark_file_id, login_background_file_id)
+          (tenant_id, preset_id, login_brand, logo_light_file_id, logo_dark_file_id, login_background_file_id,
+           primary_color, secondary_color, font_id)
         VALUES (${scope.tenantId}::uuid, ${after.preset_id}, ${after.login_brand}, ${after.logo_light_file_id}::uuid,
-          ${after.logo_dark_file_id}::uuid, ${after.login_background_file_id}::uuid)
+          ${after.logo_dark_file_id}::uuid, ${after.login_background_file_id}::uuid,
+          ${after.primary_color}, ${after.secondary_color}, ${after.font_id})
         RETURNING id::text AS id, version`;
       await audit(tx, draft.id, { action: "save_draft", version: draft.version, ...change(published ?? null, after) });
       return { version: draft.version, created: true, changed: true };
     }
     const draft = await lockedDraft(tx, scope, input.draft);
-    if (draft.preset_id === input.presetId && draft.login_brand === input.loginBrand) {
+    if (
+      draft.preset_id === input.presetId &&
+      draft.login_brand === input.loginBrand &&
+      draft.primary_color === brand.primary_color &&
+      draft.secondary_color === brand.secondary_color &&
+      draft.font_id === brand.font_id
+    ) {
       return { version: draft.version, created: false, changed: false };
     }
     await tx.$executeRaw`
-      UPDATE public.theme_versions SET preset_id = ${input.presetId}, login_brand = ${input.loginBrand}
+      UPDATE public.theme_versions SET preset_id = ${input.presetId}, login_brand = ${input.loginBrand},
+        primary_color = ${brand.primary_color}, secondary_color = ${brand.secondary_color}, font_id = ${brand.font_id}
       WHERE tenant_id = ${scope.tenantId}::uuid AND id = ${draft.id}::uuid`;
     await audit(tx, draft.id, {
       action: "save_draft",
       version: draft.version,
-      ...change(draft, { ...draft, preset_id: input.presetId, login_brand: input.loginBrand }),
+      ...change(draft, { ...draft, preset_id: input.presetId, login_brand: input.loginBrand, ...brand }),
     });
     return { version: draft.version, created: false, changed: true };
   });
@@ -181,6 +217,18 @@ async function lockedDraft(tx: Tx, scope: ThemeScope, ref: ThemeDraftRefInput): 
   if (!draft.same) throw new ThemeRefusal(t.draftChanged);
   const { same: _same, ...values } = draft;
   return values;
+}
+
+/**
+ * «Descartar borrador»: the draft as reviewed becomes discarded (theme_discard_draft), with its THEME_UPDATED; it is
+ * never deleted, and a new draft may start. The published version does not change.
+ */
+export function discardThemeDraft(scope: ThemeScope, ref: ThemeDraftRefInput): Promise<ThemeResult<{ version: number }>> {
+  return write("theme.discard_draft", scope, async (tx) => {
+    const [discarded] = await tx.$queryRaw<{ version: number }[]>`
+      SELECT public.theme_discard_draft(${ref.id}::uuid, ${ref.updatedAt}::timestamptz) AS version`;
+    return { version: discarded.version };
+  });
 }
 
 /** Publishes the draft as reviewed and retires the published version, in one transaction (theme_publish). */

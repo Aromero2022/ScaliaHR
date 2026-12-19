@@ -2,7 +2,8 @@
 // the session's claims (asSession): theme_versions has no grant to anon or
 // authenticated, and its SELECT policy shows the tenant's rows only to a
 // holder of admin.manage_theme (view or edit). Every version is read, newest
-// first: the draft, the published version and the retired ones. The rows
+// first: the draft, the published version and the retired ones (a discarded
+// draft, PR 7d, is never shown: «Descartar borrador» took it away). The rows
 // carry no person (D47): the screen shows the version, the preset, the
 // opt-in, whether it names a logo or a background, and its dates. A read that
 // fails, or a row that is not as the table promises, is logged with the
@@ -13,7 +14,10 @@ import { z } from "zod";
 import { safeError } from "@/lib/errors/safe-error";
 import { messages } from "@/lib/i18n/es-MX";
 import { asSession, type SessionScope } from "@/lib/workflows/engine";
+import { BRAND_FONTS, BRAND_HEX, type BrandFontId } from "./brand";
 import { PRESET_IDS, type PresetId } from "./tokens";
+
+const BrandHex = z.string().regex(BRAND_HEX);
 
 const t = messages.themeManager.errors;
 
@@ -24,6 +28,10 @@ export interface ThemeVersionRow {
   version: number;
   status: ThemeVersionStatus;
   presetId: PresetId;
+  /** The brand values (PR 7d); null is the preset's own. The checks of the table: a color or a font of the list. */
+  primary: string | null;
+  secondary: string | null;
+  font: BrandFontId | null;
   loginBrand: boolean;
   hasLogo: boolean;
   hasBackground: boolean;
@@ -44,6 +52,9 @@ const Row = z
     version: z.number().int().min(1),
     status: z.enum(["draft", "published", "retired"]),
     preset_id: z.enum(PRESET_IDS),
+    primary_color: BrandHex.nullable(),
+    secondary_color: BrandHex.nullable(),
+    font_id: z.enum(BRAND_FONTS).nullable(),
     login_brand: z.boolean(),
     has_logo: z.boolean(),
     has_background: z.boolean(),
@@ -60,6 +71,9 @@ function toRow(raw: z.infer<typeof Row>): ThemeVersionRow {
     version: raw.version,
     status: raw.status,
     presetId: raw.preset_id,
+    primary: raw.primary_color,
+    secondary: raw.secondary_color,
+    font: raw.font_id,
     loginBrand: raw.login_brand,
     hasLogo: raw.has_logo,
     hasBackground: raw.has_background,
@@ -81,13 +95,14 @@ export async function loadThemeManager(scope: SessionScope): Promise<ThemeManage
     const raw = await asSession(
       scope,
       (tx) => tx.$queryRaw<unknown[]>`
-        SELECT t.id::text AS id, t.version, t.status, t.preset_id, t.login_brand,
+        SELECT t.id::text AS id, t.version, t.status, t.preset_id, t.primary_color, t.secondary_color, t.font_id,
+          t.login_brand,
           (t.logo_light_file_id IS NOT NULL OR t.logo_dark_file_id IS NOT NULL) AS has_logo,
           t.login_background_file_id IS NOT NULL AS has_background,
           t.restored_from_version, t.updated_at::text AS updated_at,
           t.published_at::text AS published_at, t.retired_at::text AS retired_at
         FROM public.theme_versions t
-        WHERE t.tenant_id = ${scope.tenantId}::uuid
+        WHERE t.tenant_id = ${scope.tenantId}::uuid AND t.status <> 'discarded'
         ORDER BY t.version DESC`,
     );
     const rows = z.array(Row).parse(raw).map(toRow);

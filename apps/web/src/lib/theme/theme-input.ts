@@ -4,10 +4,18 @@
 // database's CHECK holds (theme_versions_preset_check). The browser imports
 // only the types (zod in the browser trips the CSP); the actions import the
 // schemas.
+//
+// PR 7d: the brand values. A color is #rrggbb in lowercase, the format of the
+// database's CHECK (theme_versions_primary_format, _secondary_format); the
+// font one of BRAND_FONTS (theme_versions_font_check); null keeps the
+// preset's own. Whether the primary color reaches 3:1 is not zod's: the
+// server checks it with brandProblems() and the database with its CHECK.
 import { z } from "zod";
+import { BRAND_FONTS, BRAND_HEX, type BrandFontId } from "./brand";
 import { PRESET_IDS, type PresetId } from "./tokens";
 
 const id = z.guid();
+const brandHex = z.string().regex(BRAND_HEX).nullable();
 /** A timestamptz as Postgres writes it as text, to the microsecond (the draft the screen showed). */
 const updatedAt = z.string().regex(/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}(?::?\d{2})?)$/);
 
@@ -22,6 +30,10 @@ export interface SaveThemeDraftInput {
   draft: ThemeDraftRefInput | null;
   presetId: PresetId;
   loginBrand: boolean;
+  /** Null: the preset's own. */
+  primary: string | null;
+  secondary: string | null;
+  font: BrandFontId | null;
 }
 
 export interface RestoreThemeVersionInput {
@@ -34,6 +46,13 @@ export interface ResetThemeInput {
   publishedId: string;
 }
 
+/**
+ * What every action of «Tema» answers. Here and not in actions.ts: the editor receives the actions as props
+ * (PR 7d) and imports nothing of that module, not even a type, so no client module reaches theme-admin.ts and the
+ * presets it checks a brand against (D40, __tests__/theme/theme-style.test.ts).
+ */
+export type ThemeActionResult = { success: true; data: { message: string } } | { success: false; error: string };
+
 export const ThemeDraftRef: z.ZodType<ThemeDraftRefInput> = z.object({ id, updatedAt }).strict();
 
 export const SaveThemeDraft: z.ZodType<SaveThemeDraftInput> = z
@@ -41,6 +60,9 @@ export const SaveThemeDraft: z.ZodType<SaveThemeDraftInput> = z
     draft: z.object({ id, updatedAt }).strict().nullable(),
     presetId: z.enum(PRESET_IDS),
     loginBrand: z.boolean(),
+    primary: brandHex,
+    secondary: brandHex,
+    font: z.enum(BRAND_FONTS).nullable(),
   })
   .strict();
 

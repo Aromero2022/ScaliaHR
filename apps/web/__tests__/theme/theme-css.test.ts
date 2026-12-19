@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CONTRAST_STORAGE_KEY, THEME_BOOT_SCRIPT, THEME_STORAGE_KEY } from "@/lib/theme/boot-script";
@@ -58,9 +58,16 @@ describe("themeCss (D40)", () => {
   });
 
   it("keeps Clean's CSS, the one every company gets until PR 7c, byte for byte", () => {
-    // SHA-256 of the text before PR 7b: a change here changes every tenant's
-    // theme, so it must be deliberate and update this digest.
-    expect(createHash("sha256").update(DEFAULT_THEME_CSS).digest("hex")).toBe("73c0fd409bf296691cd45fa89c7157d7f0eb7df3cdb423ad7b1841c39be4b87b");
+    // SHA-256 of the text: a change here changes every tenant's theme, so it
+    // must be deliberate and update this digest. PR 7d added only the four
+    // header variables (each mode's surface, fg, control and surface-hover):
+    // without them the text is still the one before PR 7b.
+    const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+    expect(sha(DEFAULT_THEME_CSS)).toBe("ee7adbbd99a2d7a59b0c0960b1468f4b84b3be6098328f66f6876f43fa7c01f5");
+    const header = /--theme-(header|on-header|header-control|header-hover):#[0-9a-f]{6};/g;
+    // Nine rules carry colors: light once, dark twice, high-contrast light twice and dark four times.
+    expect(DEFAULT_THEME_CSS.match(header)).toHaveLength(4 * 9);
+    expect(sha(DEFAULT_THEME_CSS.replace(header, ""))).toBe("73c0fd409bf296691cd45fa89c7157d7f0eb7df3cdb423ad7b1841c39be4b87b");
   });
 
   it("refuses any value that is not a plain color, length or shadow (a theme is data, D18)", () => {
@@ -171,6 +178,20 @@ describe("Tailwind contract in globals.css (D40)", () => {
   it("drops motion to zero for prefers-reduced-motion and keeps a visible focus", () => {
     expect(globals).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*{\s*:root\s*{[^}]*--motion-base: 0ms;/);
     expect(globals).toMatch(/:focus-visible\s*{\s*outline: 2px solid var\(--theme-focus\);/);
+  });
+
+  it("rings focus on the header bar in the bar's text color, but not inside the ⌘K dialog (PR 7d)", () => {
+    expect(globals).toMatch(/\[data-app-header\] :focus-visible:not\(dialog \*\)\s*{\s*outline-color: var\(--theme-on-header\);\s*}/);
+    // Every app header is the bar the rule reaches: it carries the attribute and the header color.
+    const files = readdirSync(path.resolve(__dirname, "../../src"), { recursive: true, encoding: "utf-8" }).filter((f) => f.endsWith(".tsx"));
+    const headers = files.flatMap((f) =>
+      [...readFileSync(path.resolve(__dirname, "../../src", f), "utf-8").matchAll(/<header\b[^>]*>/g)].map((m) => [f, m[0]] as const),
+    );
+    expect(headers.length).toBeGreaterThanOrEqual(3);
+    for (const [file, tag] of headers) {
+      expect(tag, file).toContain("data-app-header");
+      expect(tag, file).toMatch(/\bbg-header\b/);
+    }
   });
 });
 

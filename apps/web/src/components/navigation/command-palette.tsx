@@ -149,13 +149,13 @@ export function CommandPalette({ items, tools = [], people }: { items: ShellNavI
         type="button"
         onClick={() => setOpen(true)}
         aria-keyshortcuts="Control+K Meta+K"
-        className="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg border border-control px-3 text-sm text-fg-muted transition hover:bg-surface-hover hover:text-fg"
+        className="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg border border-header-control px-3 text-sm text-on-header transition hover:bg-header-hover"
       >
         <svg aria-hidden="true" focusable="false" className="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" />
         </svg>
         <span className="sr-only sm:not-sr-only">{t.open}</span>
-        <kbd aria-hidden="true" className="hidden rounded-md border border-line px-1.5 font-sans text-xs text-fg-subtle lg:inline">
+        <kbd aria-hidden="true" className="hidden rounded-md border border-header-control px-1.5 font-sans text-xs text-on-header lg:inline">
           {shortcut}
         </kbd>
       </button>

@@ -9,7 +9,8 @@ import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
 /**
  * D18 (Phase 11, PR 7c): a subdomain's brand before any session, against the local database and the local Storage
  * (the user's answers 1, 3, 6 and 7).
- * - getLoginBrand(host): the published version's preset, logos and background, with the company's name, only when
+ * - getLoginBrand(host): the published version's preset, logos and background (since PR 7d, its colors and font too),
+ *   with the company's name, only when
  *   the host is the subdomain of an active tenant whose published version has the opt-in. Without the opt-in, with
  *   the tenant suspended, with nothing published, on a subdomain that does not exist and on the app host: no brand.
  * - GET /login/brand/<fileId>/<sha256>: that version's file with its bytes, private for a year and immutable; every
@@ -74,13 +75,23 @@ async function storeFile(tenant: TestTenant, editor: TestUser, purpose: "logo" |
 async function publish(
   tenant: TestTenant,
   editor: TestUser,
-  values: { preset: string; loginBrand: boolean; light?: string | null; dark?: string | null; background?: string | null },
+  values: {
+    preset: string;
+    loginBrand: boolean;
+    light?: string | null;
+    dark?: string | null;
+    background?: string | null;
+    primary?: string | null;
+    secondary?: string | null;
+    font?: string | null;
+  },
 ): Promise<void> {
   await asSession(scope(tenant, editor), async (tx) => {
     const rows = await tx.$queryRaw<{ id: string; updated_at: string }[]>`
-      INSERT INTO public.theme_versions (tenant_id, preset_id, login_brand, logo_light_file_id, logo_dark_file_id, login_background_file_id)
+      INSERT INTO public.theme_versions (tenant_id, preset_id, login_brand, logo_light_file_id, logo_dark_file_id, login_background_file_id,
+                                         primary_color, secondary_color, font_id)
       VALUES (${tenant.id}::uuid, ${values.preset}, ${values.loginBrand}, ${values.light ?? null}::uuid, ${values.dark ?? null}::uuid,
-              ${values.background ?? null}::uuid)
+              ${values.background ?? null}::uuid, ${values.primary ?? null}, ${values.secondary ?? null}, ${values.font ?? null})
       RETURNING id::text, updated_at::text`;
     await tx.$queryRaw`SELECT public.theme_publish(${rows[0]!.id}::uuid, ${rows[0]!.updated_at}::timestamptz)`;
   });
@@ -122,10 +133,20 @@ beforeAll(async () => {
     await storeFile(a, ea, "login_background"),
     await storeFile(a, ea, "logo"),
   ];
-  await publish(a, ea, { preset: "soft", loginBrand: true, light: light.id, dark: dark.id, background: background.id });
+  await publish(a, ea, {
+    preset: "soft",
+    loginBrand: true,
+    light: light.id,
+    dark: dark.id,
+    background: background.id,
+    primary: "#0f766e",
+    secondary: "#1f2a44",
+    font: "source-sans-3",
+  });
   // b publishes a logo without the opt-in; c has the opt-in and is then suspended.
   bLogo = await storeFile(b, editors.get(b.id)!, "logo");
-  await publish(b, editors.get(b.id)!, { preset: "midnight", loginBrand: false, light: bLogo.id });
+  // Without the opt-in, its colors and font stay off the login too.
+  await publish(b, editors.get(b.id)!, { preset: "midnight", loginBrand: false, light: bLogo.id, primary: "#7e22ce", font: "inter" });
   cLogo = await storeFile(c, editors.get(c.id)!, "logo");
   await publish(c, editors.get(c.id)!, { preset: "bento", loginBrand: true, light: cLogo.id });
   await db.query("UPDATE public.tenants SET suspended_at = now() WHERE id = $1", [c.id]);
@@ -143,7 +164,7 @@ afterAll(async () => {
 const path = (file: Stored) => `/login/brand/${file.id}/${file.sha256}`;
 
 describe("getLoginBrand: a subdomain's published brand (D18, PR 7c)", () => {
-  it("reads the published preset, both logos and the background, with the company's name", async () => {
+  it("reads the published preset, both logos, the background, the colors and the font, with the company's name", async () => {
     const { rows } = await db.query<{ name: string }>("SELECT name FROM public.tenants WHERE id = $1", [a.id]);
     expect(await getLoginBrand(hostOf(a))).toEqual({
       tenantName: rows[0]!.name,
@@ -151,7 +172,24 @@ describe("getLoginBrand: a subdomain's published brand (D18, PR 7c)", () => {
       logoLight: path(light),
       logoDark: path(dark),
       background: path(background),
+      theme: { primary: "#0f766e", secondary: "#1f2a44", font: "source-sans-3" },
     });
+    // PR 7d-1: a live draft with other colors and font changes nothing on the login; only the published version shows.
+    const ea = editors.get(a.id)!;
+    const draft = await asSession(scope(a, ea), async (tx) =>
+      (
+        await tx.$queryRaw<{ id: string; updated_at: string }[]>`
+          INSERT INTO public.theme_versions (tenant_id, preset_id, login_brand, primary_color, secondary_color, font_id)
+          VALUES (${a.id}::uuid, 'bento', true, '#1d4ed8', '#5b2333', 'atkinson-hyperlegible')
+          RETURNING id::text, updated_at::text`
+      )[0]!,
+    );
+    try {
+      expect((await getLoginBrand(hostOf(a)))?.theme).toEqual({ primary: "#0f766e", secondary: "#1f2a44", font: "source-sans-3" });
+      expect((await getLoginBrand(hostOf(a)))?.presetId).toBe("soft");
+    } finally {
+      await asSession(scope(a, ea), async (tx) => tx.$queryRaw`SELECT public.theme_discard_draft(${draft.id}::uuid, ${draft.updated_at}::timestamptz)`);
+    }
   });
 
   it("is no brand without the opt-in, for a suspended tenant, a subdomain that does not exist and the app host", async () => {

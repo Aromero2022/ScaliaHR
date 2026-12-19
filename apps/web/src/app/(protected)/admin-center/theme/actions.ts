@@ -8,8 +8,8 @@ import { messages } from "@/lib/i18n/es-MX";
 import { limitWrite } from "@/lib/rate-limit";
 import { getClaims } from "@/lib/supabase/claims";
 import { tenantThemeTag } from "@/lib/theme/theme-tag";
-import { publishTheme, resetTheme, restoreThemeVersion, saveThemeDraft, type ThemeScope } from "@/lib/theme/theme-admin";
-import { ResetTheme, RestoreThemeVersion, SaveThemeDraft, ThemeDraftRef } from "@/lib/theme/theme-input";
+import { discardThemeDraft, publishTheme, resetTheme, restoreThemeVersion, saveThemeDraft, type ThemeScope } from "@/lib/theme/theme-admin";
+import { ResetTheme, RestoreThemeVersion, SaveThemeDraft, ThemeDraftRef, type ThemeActionResult } from "@/lib/theme/theme-input";
 
 // D18 (Phase 11, PR 7c): «Tema». In D64's order: a write token (D28), zod
 // (.strict(): a preset of PRESET_IDS, ids and the updated_at the screen read),
@@ -25,12 +25,14 @@ import { ResetTheme, RestoreThemeVersion, SaveThemeDraft, ThemeDraftRef } from "
 // at most 60 s (TENANT_THEME_BOUND_MS). That revalidation renders the page
 // again in this action's response (D59, PR 7), so the screen does not keep
 // it: every saved change loads the page in full (fullReload, D70), and the
-// draft's save, which no page shows outside this one, revalidates nothing.
+// draft's save, which no page shows outside this one, revalidates nothing;
+// neither does discarding the draft (PR 7d), for the same reason.
+//
+// PR 7d: the page hands these actions to the editor as props, so the client
+// module imports nothing of this file (theme-input.ts, ThemeActionResult).
 
 const t = messages.themeManager;
 const e = t.errors;
-
-export type ThemeActionResult = { success: true; data: { message: string } } | { success: false; error: string };
 
 /** The session's scope when it may change the theme, or the text that says why not. */
 async function authorize(): Promise<{ ok: ThemeScope; error?: never } | { ok?: never; error: string }> {
@@ -72,6 +74,19 @@ export async function saveThemeDraftAction(input: unknown): Promise<ThemeActionR
   if (!written.success) return written;
   const { version, created, changed } = written.data;
   return { success: true, data: { message: created ? t.created(version) : changed ? t.saved : t.unchanged } };
+}
+
+export async function discardThemeDraftAction(input: unknown): Promise<ThemeActionResult> {
+  // limitWrite, zod and authorize, in that order (D28, D31).
+  const limited = await limitWrite();
+  if (limited) return { success: false, error: limited };
+  const parsed = ThemeDraftRef.safeParse(input);
+  if (!parsed.success) return { success: false, error: e.invalidInput };
+  const auth = await authorize();
+  if (auth.error !== undefined) return { success: false, error: auth.error };
+  const written = await discardThemeDraft(auth.ok, parsed.data);
+  if (!written.success) return written;
+  return { success: true, data: { message: t.discarded(written.data.version) } };
 }
 
 export async function publishThemeAction(input: unknown): Promise<ThemeActionResult> {

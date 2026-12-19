@@ -13,6 +13,13 @@ import { getSessionTimeZone } from "@/lib/tenant/get-tenant-time-zone";
 import { PRESETS } from "@/lib/theme/presets";
 import { loadThemeManager, type ThemeVersionRow } from "@/lib/theme/theme-read";
 import { PRESET_IDS } from "@/lib/theme/tokens";
+import {
+  discardThemeDraftAction,
+  publishThemeAction,
+  resetThemeAction,
+  restoreThemeVersionAction,
+  saveThemeDraftAction,
+} from "./actions";
 
 // D18 (Phase 11, PR 7c): «Tema», the tenant's theme versions. The Admin
 // Center's layout asks for AAL2 and lets in whoever holds admin.manage_theme
@@ -21,6 +28,12 @@ import { PRESET_IDS } from "@/lib/theme/tokens";
 // publishes, restores and goes back to Clean. Every read spends a read token
 // (limitRead, D28). The preset names and the dates are made here: the browser
 // takes plain text (D40, D42).
+//
+// PR 7d: the editor gets the six presets as data (their colors and fonts),
+// so it can check a color and draw the preview as the server will; the
+// browser still imports no preset module (D40). The Server Actions go to it as
+// props too: it imports nothing of actions.ts, whose brand check reads the
+// presets.
 const tool = messages.adminCenter.tools.theme;
 const t = messages.themeManager;
 
@@ -48,10 +61,20 @@ export default async function ThemePage() {
     presetLabel: PRESETS[row.presetId].label,
     loginBrand: row.loginBrand,
     files: t.files(row.hasLogo, row.hasBackground),
+    brand:
+      row.primary === null && row.secondary === null && row.font === null
+        ? null
+        : t.brandSummary(row.primary, row.secondary, row.font && t.fontNames[row.font]),
     restoredFrom: row.restoredFrom,
     when: formatInstant(row.publishedAt, timeZone),
   });
-  const published = read.published && { ...toView(read.published), presetId: read.published.presetId };
+  const published = read.published && {
+    ...toView(read.published),
+    presetId: read.published.presetId,
+    primary: read.published.primary,
+    secondary: read.published.secondary,
+    font: read.published.font,
+  };
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -62,8 +85,15 @@ export default async function ThemePage() {
       ) : (
         // Its form starts from the versions it is given: a new draft or a new published version starts it afresh.
         <ThemeManager
+          actions={{
+            save: saveThemeDraftAction,
+            publish: publishThemeAction,
+            discard: discardThemeDraftAction,
+            restore: restoreThemeVersionAction,
+            reset: resetThemeAction,
+          }}
           key={`${read.draft?.id ?? "none"}:${read.draft?.updatedAt ?? ""}:${read.published?.id ?? "none"}`}
-          presets={PRESET_IDS.map((id) => ({ id, label: PRESETS[id].label }))}
+          presets={PRESET_IDS.map((id) => PRESETS[id])}
           published={published}
           draft={
             read.draft && {
@@ -72,6 +102,9 @@ export default async function ThemePage() {
               updatedAt: read.draft.updatedAt,
               presetId: read.draft.presetId,
               loginBrand: read.draft.loginBrand,
+              primary: read.draft.primary,
+              secondary: read.draft.secondary,
+              font: read.draft.font,
             }
           }
           history={read.history.map(toView)}

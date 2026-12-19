@@ -92,6 +92,9 @@ interface Version {
   logo_light_file_id: string | null;
   logo_dark_file_id: string | null;
   login_background_file_id: string | null;
+  primary_color: string | null;
+  secondary_color: string | null;
+  font_id: string | null;
   restored_from_version: number | null;
   /** As the database wrote it, to the microsecond: what publishing compares. */
   updated_at: string;
@@ -100,7 +103,7 @@ interface Version {
 }
 
 const COLUMNS = `id, version, status, preset_id, login_brand, logo_light_file_id, logo_dark_file_id, login_background_file_id,
-  restored_from_version, updated_at::text AS updated_at, published_at::text AS published_at, retired_at::text AS retired_at`;
+  primary_color, secondary_color, font_id, restored_from_version, updated_at::text AS updated_at, published_at::text AS published_at, retired_at::text AS retired_at`;
 
 /** Every version of the tenant, read by postgres, oldest first. */
 async function versionsOf(tenantId: string): Promise<Version[]> {
@@ -116,10 +119,14 @@ interface Draft {
   logo_light_file_id?: string | null;
   logo_dark_file_id?: string | null;
   login_background_file_id?: string | null;
+  primary_color?: string | null;
+  secondary_color?: string | null;
+  font_id?: string | null;
 }
 
-const INSERT_DRAFT_ROW = `INSERT INTO public.theme_versions (tenant_id, preset_id, login_brand, logo_light_file_id, logo_dark_file_id, login_background_file_id)
-  VALUES ($1, $2, $3, $4, $5, $6)`;
+const INSERT_DRAFT_ROW = `INSERT INTO public.theme_versions (tenant_id, preset_id, login_brand, logo_light_file_id, logo_dark_file_id, login_background_file_id,
+  primary_color, secondary_color, font_id)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`;
 const INSERT_DRAFT = `${INSERT_DRAFT_ROW} RETURNING ${COLUMNS}`;
 const draftParams = (tenantId: string, d: Draft) => [
   tenantId,
@@ -128,6 +135,9 @@ const draftParams = (tenantId: string, d: Draft) => [
   d.logo_light_file_id ?? null,
   d.logo_dark_file_id ?? null,
   d.login_background_file_id ?? null,
+  d.primary_color ?? null,
+  d.secondary_color ?? null,
+  d.font_id ?? null,
 ];
 
 /** A new draft of the user's tenant, written by prisma_app and committed. */
@@ -338,7 +348,14 @@ describe("theme_versions: publish, restore and back to Clean", () => {
   });
 
   it("publishes the draft: the version in force, its audit entry with the change, and one draft and one published at most", async () => {
-    v1 = await newDraft(a, { preset_id: "glass", login_brand: true, logo_light_file_id: logo.id, login_background_file_id: background.id });
+    v1 = await newDraft(a, {
+      preset_id: "glass",
+      login_brand: true,
+      logo_light_file_id: logo.id,
+      login_background_file_id: background.id,
+      primary_color: "#0f766e",
+      font_id: "inter",
+    });
     await asUser(app, a.admin, async () => expect((await failure(app, INSERT_DRAFT, draftParams(a.id, {})))?.code).toBe("23505"));
     expect(await publish(a, v1)).toBe(v1.version);
     const now = await one(v1.id);
@@ -360,6 +377,10 @@ describe("theme_versions: publish, restore and back to Clean", () => {
         logo_light: [null, logo.id],
         logo_dark: [null, null],
         login_background: [null, background.id],
+        // PR 7d: the brand values, null for the preset's own.
+        primary: [null, "#0f766e"],
+        secondary: [null, null],
+        font: [null, "inter"],
       },
     });
     // A second published version is refused by the index, for postgres too.
@@ -435,6 +456,9 @@ describe("theme_versions: publish, restore and back to Clean", () => {
       login_brand: true,
       logo_light_file_id: logo.id,
       login_background_file_id: background.id,
+      primary_color: "#0f766e",
+      secondary_color: null,
+      font_id: "inter",
     });
     expect(await one(v1.id)).toEqual(source);
     expect(await one(draft.id)).toEqual(draft);
@@ -453,6 +477,9 @@ describe("theme_versions: publish, restore and back to Clean", () => {
         logo_light: [null, logo.id],
         logo_dark: [null, null],
         login_background: [null, background.id],
+        primary: [null, "#0f766e"],
+        secondary: [null, null],
+        font: [null, "inter"],
       },
     });
     // Another tenant restores nothing of a.
@@ -483,6 +510,9 @@ describe("theme_versions: publish, restore and back to Clean", () => {
         logo_light: [logo.id, null],
         logo_dark: [null, null],
         login_background: [background.id, null],
+        primary: ["#0f766e", null],
+        secondary: [null, null],
+        font: ["inter", null],
       },
     });
     expect(await asUser(app, a.admin, async () => (await failure(app, sql, [null]))?.message)).toBe("theme.not_published");
@@ -578,6 +608,9 @@ describe("login_brand and login_brand_file: the login before a session", () => {
         logo_light_file_id: light.id,
         logo_dark_file_id: dark.id,
         login_background_file_id: background.id,
+        primary_color: "#be185d",
+        secondary_color: "#1f2a44",
+        font_id: "atkinson-hyperlegible",
       }),
     );
     const { rows: names } = await db.query<{ name: string }>("SELECT name FROM public.tenants WHERE id = $1", [tenant.id]);
@@ -591,6 +624,9 @@ describe("login_brand and login_brand_file: the login before a session", () => {
         logo_dark_sha256: dark.sha256,
         login_background_file_id: background.id,
         login_background_sha256: background.sha256,
+        primary_color: "#be185d",
+        secondary_color: "#1f2a44",
+        font_id: "atkinson-hyperlegible",
       },
     ]);
     for (const [f, purpose] of [

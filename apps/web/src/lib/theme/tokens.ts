@@ -24,6 +24,12 @@ export const COLOR_TOKENS = [
   "accent-subtle",
   "accent-line",
   "on-accent",
+  // The bar of the page header (PR 7d): the tenant's secondary color, or the surface; its text, its controls'
+  // boundary and their hover. Inside the bar, except the ⌘K dialog, the focus ring is on-header (globals.css).
+  "header",
+  "on-header",
+  "header-control",
+  "header-hover",
   ...STATES.flatMap((s) => [s, `${s}-hover`, `${s}-fg`, `${s}-subtle`, `${s}-line`, `on-${s}`] as const),
   ...CATEGORIES.flatMap((c) => [`${c}-fg`, `${c}-subtle`, `${c}-line`] as const),
 ] as const;

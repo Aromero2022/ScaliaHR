@@ -497,6 +497,7 @@ Desglose decidido por el usuario el 2026-12-04:
   - **7c — Versiones del tema, llave «Administrar tema» y login de marca (D18, D75).** En curso (2026-12-19, rama `fase11-pr7c-versiones-tema`, PR en borrador). Un tema por empresa con versiones (un solo borrador vivo, todas las publicadas guardadas e inmutables, restaurar una versión anterior y «Volver al tema predeterminado»), la llave `admin.manage_theme` con políticas RESTRICTIVE, el tema publicado de cada empresa en el layout (Clean si no hay o si falla la lectura) y el login de marca con opt-in por empresa, servido por `/login/brand/<id>/<sha256>` con caché inmutable. La pantalla de subida de imágenes sigue en el 7e y el editor completo en el 7d. Las decisiones están en «Decisiones del usuario (2026-12-18 y 2026-12-19, PR 7c)» de la sección de abajo.
     - Estado (2026-12-19): implementado y probado en local (contra la base real: otro tenant, sin llave, AAL1, versión publicada inmutable y restaurar; e2e con axe del login de marca y del respaldo a Scalia, con la cuenta `adminTema`, Teresa Lozano, e37). El CLS del login con las fuentes 1.5 s tarde es 0.0007 en Soft y en Editorial y 0 en Clean (presupuesto 0.02); la precarga de la fuente de cada empresa queda a decisión del usuario. Detalle en la actualización de D18 del 2026-12-19 y en las notas de PR 7c en D21, D40, D62 y D75.
     - Resuelto (2026-12-19, decisión del usuario, opción (a)): la precarga de fuentes se queda como está. Solo Inter se precarga; Source Sans 3, Source Serif 4 y Atkinson Hyperlegible siguen con `preload: false` y el respaldo de next/font ajustado al tamaño. Motivo: la medición dio 0.0007 con Source Sans 3 y Source Serif 4 y 0 con Inter, contra un presupuesto de 0.02, sin agregar bytes; precargar todas costaba ≈330 KB en la primera visita y precargar solo la de la empresa obligaba a servir las fuentes desde `/public`. El e2e del 7c vuelve a medir el desplazamiento en cada CI y falla si pasa del presupuesto.
+  - **7d — El editor «Tema» (D18).** En curso (2026-12-19, rama `fase11-pr7d-editor-tema`). Sobre la pantalla mínima del 7c: color principal y secundario con validación de contraste en el servidor y en la base y «Aplicar sugerencia», tipografía de la lista cerrada, vista previa simulada en claro y oscuro, «Descartar borrador», el foco visible por preset en el navegador y axe por preset y modo en diálogos, formularios con error y tablas. El asistente de 3 pasos sigue en el 7g (decisión 1 de abajo). Las decisiones están en «Decisiones del usuario (2026-12-19, PR 7d)» de la sección de abajo.
 - **PR 8 — Manage Home Page** (la sección «Home Page» de abajo).
   - Asignado el 2026-12-14 (decisión del usuario): «Tomar Acción para…» sobre una persona y su ficha directa desde ⌘K, con RBP (el permiso de cada resultado de `/api/colleagues`, D49), y el filtro de `/inbox?type=` en la consulta y no en memoria (#105). Si no cabe en un PR revisable, se divide en 8a y 8b.
 - **PR 9 — DPCS.**
@@ -604,6 +605,31 @@ Respuestas a las preguntas del 7c antes de escribir código. El loop del 7c pone
 5. Una pantalla mínima «Tema» en `/admin-center/theme`: la versión publicada, el borrador y el historial; elegir preset y el opt-in del login; publicar, restaurar y «Volver al tema predeterminado». Quien solo tiene `admin.manage_theme` entra sin el resto del Admin Center y ve solo «Tema» en el hub y en ⌘K (respuesta 10).
 6. Con opt-in, el preset se aplica en todas las páginas sin sesión del subdominio; el logo y el fondo, solo en el login y en «Olvidé mi contraseña». El middleware no cambia.
 7. El texto alternativo del logo es el nombre de la empresa, que solo se muestra con opt-in.
+
+#### Decisiones del usuario (2026-12-19, PR 7d)
+
+Respuestas a las 12 preguntas de la propuesta del 7d antes de escribir código: el usuario acepta las 12 recomendaciones, con estas precisiones. El loop del 7d pedía el editor y el asistente de 3 pasos en el 7d; la respuesta 1 deja el asistente en el 7g, como en el orden del 2026-12-17:
+
+1. (a) El asistente de 3 pasos va en el 7g, después de la subida del 7e.
+2. Un color que no cumple el contraste no se guarda: un mensaje en lenguaje simple y «Aplicar sugerencia», sin ratios ni ajuste en silencio. La misma validación se hace en el servidor y en la base, así que se rechaza aunque llegue directo sin pasar por la pantalla.
+3. Un solo color; las variantes oscura y de alto contraste se derivan solas y se ven en la vista previa.
+4. Al cambiar de preset se conservan los colores y se revalidan. No se puede publicar mientras quede uno sin cumplir.
+5. Una sola fuente para cuerpo y títulos (Inter, Source Sans 3 o Atkinson Hyperlegible); Source Serif 4 solo en los títulos de Editorial; por defecto «Usar la del preset».
+6. Básico: selector con 8 sugerencias que ya cumplen, más la tipografía. Avanzado, oculto por defecto: campo hex con la misma validación (zod + contraste). Los íconos siguen en el 7i.
+7. «Descartar borrador» como borrado lógico (estado `discarded`), solo para el borrador vivo, auditado con `THEME_UPDATED` (`discard_draft`) y sin DELETE. «Descartar cambios» devuelve el formulario a lo guardado.
+8. Con opt-in, el login y «Olvidé mi contraseña» usan los colores y la tipografía publicados, con las reglas de la respuesta 13: solo en el subdominio, solo el tema publicado, con código de empresa siempre la marca Scalia y el DPCS en su espacio fijo. Sin opt-in, Clean de Scalia.
+9. Los correos todavía no llevan los colores propios; se decide en el 7e.
+10. El anillo de foco conserva el token del preset, probado a 3:1.
+11. axe por preset en las pantallas propuestas: 6 presets × 4 modos a 360 y 1280 px, repartidos en los 4 shards. Diálogos: la confirmación de «Publicar» de «Tema» y «Nuevo objetivo»; formularios con error: el editor con un hex inválido y «Nuevo objetivo» enviado vacío; tablas: el historial de «Tema» y /employees.
+12. Un solo 7d si queda revisable. Si pasa de unas 1 500 líneas sin pruebas, se divide en 7d-1 (migración, editor, contraste, vista previa y login) y 7d-2 (foco y axe por preset), uno detrás del otro: el 7d-2 no se abre hasta que el 7d-1 esté en `main` en verde. La división se anota aquí solo agregando texto.
+
+Precisión del usuario (2026-12-19, etapa 1 del 7d), sobre la respuesta 10: el anillo de foco del preset no llega a 3:1 sobre un encabezado oscuro de marca (azul marino da 2.27 en Clean; en Editorial ni el negro pasa, 2.6). Dentro de la barra del encabezado, el anillo usa el color del texto del encabezado (`on-header`), que por construcción llega a 4.5:1 sobre el color secundario; en el resto de la app sigue el token del preset. Se aceptan encabezados oscuros de marca, y la base valida el formato del color secundario.
+
+Precisión del usuario (2026-12-19, etapa 1 del 7d), sobre la respuesta 5: con una fuente elegida, el cuerpo y los títulos la usan, también en Editorial. Source Serif 4 solo aparece en los títulos de Editorial con «Usar la del preset».
+
+División (2026-12-19, etapa 1 del 7d, respuesta 12): el plan estima unas 1 520 líneas sin pruebas solo para la migración, el contraste, los tokens del encabezado, el editor, la vista previa y el login, así que el 7d se divide:
+- **7d-1:** la migración (colores, fuente y `discarded`, con el contraste del color principal en la base), los tokens del encabezado, el editor con sugerencias, el hex avanzado, la tipografía, la vista previa, «Descartar cambios» y «Descartar borrador», el login de marca y el e2e del editor con axe a 360, 768 y 1280 px en claro y oscuro.
+- **7d-2:** el foco medido en el navegador por preset y modo (con el anillo `on-header` dentro del encabezado) y axe por preset × 4 modos a 360 y 1280 px en las pantallas de la respuesta 11, en los 4 shards, más lo que ese barrido encuentre. Se abre solo cuando el 7d-1 esté en `main` en verde.
 
 ### Datos sensibles
 
