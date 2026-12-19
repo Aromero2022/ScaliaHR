@@ -116,6 +116,12 @@ export const E2E_ACCOUNTS = {
   // edits only the title, and does not see the rest. With TOTP: a key that writes EC is an administrator's (D63, G4).
   // Both were added to seed.sql for this suite and are no other suite's.
   escritorCampos: { email: `escritor-campos@${E2E_EMAIL_DOMAIN}`, userId: employee(35), appRole: "employee", totp: true },
+  // D18 (PR 7c): «Tema» (/admin-center/theme), which spends the reader's «api» bucket on every render and publishes the
+  // demo tenant's theme. Teresa Lozano (e37) was added to seed.sql for this suite and is no other suite's account. An
+  // employee with E2E_TEMA's role alone (admin.manage_theme, edit), not hr_admin and not in All Administrators: the hub
+  // and ⌘K show her «Tema» only (the user's answer 5). With TOTP: an administrator-category key asks AAL2 everywhere
+  // (D63, G4).
+  adminTema: { email: `admin-tema@${E2E_EMAIL_DOMAIN}`, userId: employee(37), appRole: "employee", totp: true },
 };
 
 /** The domain of 6c's reserved addresses: an account that signs in by employee number only. */
@@ -145,6 +151,7 @@ export const E2E_SUITE_ADMINS = {
   "admin-temporary-password.spec.ts": "adminReseteo",
   "admin-reset-link.spec.ts": "adminEnlace",
   "admin-mfa-reset.spec.ts": "adminMfa",
+  "admin-theme.spec.ts": "adminTema",
 };
 
 /**
@@ -229,6 +236,133 @@ async function seedArrastre(db) {
     await db.query("ROLLBACK").catch(() => {});
     throw error;
   }
+}
+
+/**
+ * D18 (PR 7c): what admin-theme.spec.ts's administrator holds and starts from. A role with admin.manage_theme (edit)
+ * alone, granted to a group of Teresa Lozano (e37) over herself, removed by name after the run (cleanupRoles,
+ * cleanupGroups). The company's brand files, stored through local Storage as the upload of PR 7e will store them: a
+ * logo for light mode, one for dark mode and a login background, solid PNGs made at setup. A draft of Clean without the
+ * login brand names them; the suite saves and publishes it from «Tema», and a draft copies its files (theme-admin.ts).
+ * cleanupTheme removes the demo tenant's versions (seed.sql has none), then these files and their objects.
+ */
+export const E2E_TEMA = {
+  admin: employee(37),
+  role: `${E2E_MARK} Tema de la empresa`,
+  group: `${E2E_MARK} Tema: quien lo cambia`,
+  files: [
+    { column: "logo_light_file_id", purpose: "logo", width: 320, height: 80, background: "#1e3a8a" },
+    { column: "logo_dark_file_id", purpose: "logo", width: 320, height: 80, background: "#bfdbfe" },
+    { column: "login_background_file_id", purpose: "login_background", width: 1600, height: 900, background: "#0f766e" },
+  ],
+};
+
+/** D18 (PR 7c): E2E_TEMA's role, its group and the grant, as postgres (before the steps that set a session's claims). */
+async function seedTemaRole(db) {
+  const roleId = randomUUID();
+  const groupId = randomUUID();
+  await db.query("BEGIN");
+  try {
+    await db.query("INSERT INTO public.permission_roles (id, tenant_id, name, is_admin_role) VALUES ($1, $2, $3, false)", [roleId, DEMO_TENANT, E2E_TEMA.role]);
+    await db.query(
+      "INSERT INTO public.role_permissions (tenant_id, role_id, permission_key, action) VALUES ($1, $2, 'admin.manage_theme', 'edit')",
+      [DEMO_TENANT, roleId],
+    );
+    await db.query("INSERT INTO public.permission_groups (id, tenant_id, name) VALUES ($1, $2, $3)", [groupId, DEMO_TENANT, E2E_TEMA.group]);
+    await db.query("INSERT INTO public.group_members (tenant_id, group_id, user_id) VALUES ($1, $2, $3)", [DEMO_TENANT, groupId, E2E_TEMA.admin]);
+    await db.query(
+      "INSERT INTO public.role_grants (tenant_id, role_id, granted_group_id, target_population) VALUES ($1, $2, $3, 'self')",
+      [DEMO_TENANT, roleId, groupId],
+    );
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
+  }
+}
+
+/**
+ * D18 (PR 7c): E2E_TEMA's files and the draft that names them. The objects go to local Storage first, as storeObject
+ * does; the rows go in one transaction with the administrator's claims, which stored_files' guard stamps as their
+ * creator. Storage comes from STORAGE_S3_* (scripts/e2e.sh), local stack only; @scaliahr/storage must be built.
+ */
+async function seedTemaBrand(db, adminAuthId) {
+  const { localObjectStore, sha256 } = await import("./lib/local-storage.mjs");
+  const { FILE_TYPES, objectKey } = await import("@scaliahr/storage");
+  const { default: sharp } = await import("sharp");
+  const store = localObjectStore();
+  const files = [];
+  try {
+    for (const spec of E2E_TEMA.files) {
+      const bytes = await sharp({ create: { width: spec.width, height: spec.height, channels: 4, background: spec.background } }).png().toBuffer();
+      const id = randomUUID();
+      const key = objectKey({ tenantId: DEMO_TENANT, purpose: spec.purpose, fileId: id, extension: "png" });
+      await store.put(key, bytes, FILE_TYPES.png);
+      files.push({ ...spec, id, key, bytes });
+    }
+    await db.query("BEGIN");
+    try {
+      await db.query("SELECT set_config('request.jwt.claims', $1, true)", [
+        JSON.stringify({ sub: adminAuthId, tenant_id: DEMO_TENANT, role: "authenticated" }),
+      ]);
+      for (const file of files) {
+        await db.query(
+          `INSERT INTO public.stored_files (id, tenant_id, purpose, content_type, byte_size, width, height, sha256)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          [file.id, DEMO_TENANT, file.purpose, FILE_TYPES.png, file.bytes.byteLength, file.width, file.height, sha256(file.bytes)],
+        );
+      }
+      const column = (name) => files.find((file) => file.column === name).id;
+      await db.query(
+        `INSERT INTO public.theme_versions (tenant_id, preset_id, login_brand, logo_light_file_id, logo_dark_file_id, login_background_file_id)
+         VALUES ($1, 'clean', false, $2, $3, $4)`,
+        [DEMO_TENANT, column("logo_light_file_id"), column("logo_dark_file_id"), column("login_background_file_id")],
+      );
+      await db.query("COMMIT");
+    } catch (error) {
+      await db.query("ROLLBACK").catch(() => {});
+      throw error;
+    }
+  } catch (error) {
+    // No row names them: the objects go now, or the worker's sweep would find them later.
+    for (const file of files) {
+      await store.delete(file.key).catch((cause) => console.error(`seed: object ${file.key} not deleted:`, cause));
+    }
+    throw error;
+  }
+  return files.length;
+}
+
+/**
+ * D18 (PR 7c): the demo tenant goes back to Clean, as in seed.sql: its theme versions (the suite's draft and every one
+ * it published, restored or retired), then the brand files E2E_TEMA's administrator stored, and their objects. As
+ * postgres, which no policy and no guard of a delete holds back. Their audit entries stay, as every audit entry does.
+ */
+async function cleanupTheme(db) {
+  // The versions first: their foreign keys name the files.
+  const { rowCount: versions } = await db.query("DELETE FROM public.theme_versions WHERE tenant_id = $1", [DEMO_TENANT]);
+  const { rows } = await db.query("SELECT id, key FROM public.stored_files WHERE tenant_id = $1 AND created_by = $2", [DEMO_TENANT, E2E_TEMA.admin]);
+  const gone = [];
+  const failed = [];
+  if (rows.length > 0) {
+    const { localObjectStore } = await import("./lib/local-storage.mjs");
+    const store = localObjectStore();
+    for (const row of rows) {
+      try {
+        await store.delete(row.key);
+        gone.push(row.id);
+      } catch (cause) {
+        failed.push(row.key);
+        console.error(`cleanup: object ${row.key} not deleted:`, cause);
+      }
+    }
+  }
+  // Only the rows whose objects went: a row left behind is found again by the next run's cleanup, with its object.
+  if (gone.length > 0) {
+    await db.query("DELETE FROM public.stored_files WHERE tenant_id = $1 AND id = ANY($2::uuid[])", [DEMO_TENANT, gone]);
+  }
+  if (failed.length > 0) throw new Error(`cleanup left ${failed.length} brand object(s) behind; their rows stay for the next run`);
+  return { themeVersions: versions, brandFiles: gone.length };
 }
 
 /**
@@ -1117,6 +1251,7 @@ async function cleanupLongEmailPerson(db) {
 }
 
 async function cleanup(db) {
+  let themeFailure = null;
   const demo = {
     ...(await cleanupDemoWrites(db)),
     ...(await cleanupLongEmailPerson(db)),
@@ -1132,6 +1267,11 @@ async function cleanup(db) {
     ...(await cleanupPicklists(db)),
     ...(await cleanupOrgData(db)),
     ...(await cleanupObjectConfig(db)),
+    // Last of the tenant's: it talks to Storage too. A failure there is thrown once the accounts below are gone.
+    ...(await cleanupTheme(db).catch((error) => {
+      themeFailure = error;
+      return {};
+    })),
   };
   // D68 (PR 6e-1): the accounts of the e2e's domain, and the reserved address of an e2e employee (its own random one).
   const reserved = Object.values(E2E_ACCOUNTS).filter((a) => a.reservedAddress).map((a) => a.userId);
@@ -1143,7 +1283,10 @@ async function cleanup(db) {
     [`%@${E2E_EMAIL_DOMAIN}`, `%@${RESERVED_ADDRESS_DOMAIN}`, DEMO_TENANT, reserved],
   );
   const ids = rows.map((r) => r.id);
-  if (ids.length === 0) return { accounts: 0, factors: 0, ...demo };
+  if (ids.length === 0) {
+    if (themeFailure) throw themeFailure;
+    return { accounts: 0, factors: 0, ...demo };
+  }
   const { rows: factors } = await db.query("SELECT count(*)::int AS n FROM auth.mfa_factors WHERE user_id = ANY($1::uuid[])", [ids]);
   await db.query("BEGIN");
   try {
@@ -1167,6 +1310,7 @@ async function cleanup(db) {
   if (remaining.users + remaining.factors + remaining.sessions + remaining.memberships > 0) {
     throw new Error(`cleanup left rows behind: ${JSON.stringify(remaining)}`);
   }
+  if (themeFailure) throw themeFailure;
   return { accounts: ids.length, factors: factors[0].n, ...demo };
 }
 
@@ -1280,6 +1424,12 @@ async function setup([dbUrl, supabaseUrl, serviceKey, anonKey]) {
     await seedArrastre(db);
     const arrastre = { subjectId: E2E_ARRASTRE.subject };
     console.log("e2e field carry ready: a role that sees three fields of a job record and edits one");
+    // D18 (PR 7c): the role as well, before those steps; the brand files and the draft set the claims they need.
+    await seedTemaRole(db);
+    const { rows: [temaAdmin] } = await db.query("SELECT auth_uid FROM public.users WHERE id = $1", [E2E_TEMA.admin]);
+    if (!temaAdmin?.auth_uid) throw new Error("the theme administrator's account is not linked: the brand files need her as their creator");
+    const brandFiles = await seedTemaBrand(db, temaAdmin.auth_uid);
+    console.log(`e2e theme ready: a role with admin.manage_theme alone, ${brandFiles} brand files and a draft of Clean that names them`);
     const { rows: [initiator] } = await db.query("SELECT auth_uid FROM public.users WHERE id = $1", [E2E_ACCOUNTS.empleada.userId]);
     if (!initiator?.auth_uid) throw new Error("the employee account is not linked: the inbox requests need it as their initiator");
     const inbox = await seedInbox(db, initiator.auth_uid);

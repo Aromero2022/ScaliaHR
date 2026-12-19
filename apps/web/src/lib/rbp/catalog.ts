@@ -43,6 +43,9 @@ export const RBP_CATALOG: readonly CatalogEntry[] = [
   { key: "admin.manage_picklists", action: "edit", module: "platform", category: "admin", requiresAdminCenter: true, sensitive: false },
   { key: "admin.manage_permission_groups", action: "edit", module: "platform", category: "admin", requiresAdminCenter: true, sensitive: false },
   { key: "admin.manage_roles", action: "edit", module: "platform", category: "admin", requiresAdminCenter: true, sensitive: false },
+  // PR 7c (D18): «Tema» opens without the rest of the Admin Center (answer 10 of PR 7), so not requiresAdminCenter.
+  { key: "admin.manage_theme", action: "view", module: "platform", category: "admin", requiresAdminCenter: false, sensitive: false },
+  { key: "admin.manage_theme", action: "edit", module: "platform", category: "admin", requiresAdminCenter: false, sensitive: false },
   { key: "admin.manage_tenant", action: "edit", module: "platform", category: "admin", requiresAdminCenter: false, sensitive: false },
   { key: "admin.manage_user_accounts", action: "view", module: "platform", category: "admin", requiresAdminCenter: true, sensitive: true },
   { key: "admin.manage_user_accounts", action: "edit", module: "platform", category: "admin", requiresAdminCenter: true, sensitive: true },

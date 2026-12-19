@@ -1068,6 +1068,66 @@ Manager section; the code is in D40's update of the same day.
   preset. The e2e puts each preset on real pages of the production image by
   replacing the theme's `<style>` with `themeCss(preset)` (decision 2).
 
+
+**Update (2026-12-19, Phase 11 PR 7c): theme versions, the «Administrar
+tema» key and the branded login.** The user's answers are in the ROADMAP's
+«Decisiones del usuario (2026-12-18 y 2026-12-19, PR 7c)».
+- Versions (`20270104000100_d18_theme_versions.sql`): `theme_versions` holds
+  one row per version of a tenant's theme: `draft`, `published` or `retired`;
+  the number, which the guard assigns (the tenant's highest plus one); the
+  preset id; the login opt-in (`login_brand`, off by default); and the light
+  logo, dark logo and login background (`stored_files` ids). Partial unique
+  indexes allow one draft and one published version per tenant.
+- A published version never changes: the trigger `theme_versions_guard` lets
+  it go only to `retired`, with every other column the same. The guard also
+  stamps who created, changed and published the row, and checks that each
+  file is live and of its purpose (logo or login background).
+- `theme_publish`, `theme_restore` and `theme_reset` are SECURITY DEFINER with
+  an empty `search_path`, EXECUTE for `prisma_app` alone. Publishing retires
+  the published version; restoring publishes a copy of an earlier version
+  (`restored_from_version`); «Volver al tema predeterminado» retires the
+  published version, and the tenant renders Clean. Each takes the version the
+  person saw and refuses a stale one. Each writes `THEME_UPDATED` (publish,
+  restore, reset) in its transaction; saving the draft writes it with
+  `save_draft` and the values before and after.
+- The key `admin.manage_theme` (category admin, module platform, view and
+  edit, no Admin Center access needed): reading the versions needs it at view
+  or edit, and RESTRICTIVE policies on the INSERT and UPDATE of
+  `theme_versions` and `stored_files` ask for it (edit) and AAL2. RLS is enabled and
+  forced, and no role may DELETE. The admin category makes its holder sign in
+  with AAL2 (D63 G4). The migration stops if any of this is not so.
+- «Tema» (`/admin-center/theme`) sits in the hub's Plataforma section and in
+  ⌘K (D62's note). Its Server Actions run limitWrite, zod `.strict()` (the
+  preset id as an enum), AAL2, can(edit), the transaction with its audit
+  entry and safeError with the request id. The page spends a read token.
+- The layout reads the published version: `tenant_theme` for a session,
+  `login_brand` for an anonymous page of an opted-in subdomain. It parses the
+  row with zod and builds `themeCss()`. A ThemeValueError, a value outside the
+  lists or a failed read renders Clean and is logged through safeError with
+  the request id. Each process caches a tenant's theme (`unstable_cache`,
+  `tenantThemeTag`); a write revalidates its own process, and the cache never
+  lives over 60 s (`TENANT_THEME_BOUND_MS`), so the other process follows
+  within a minute. The e2e polls both processes.
+- The branded login (answers 1–7): opt-in per tenant, off by default; only on
+  the tenant's subdomain; only from the published version. With the opt-in,
+  every anonymous page of the subdomain uses the published preset, and /login
+  and «Olvidé mi contraseña» show the logo (its alt is the company name, light
+  and dark) and the background (decorative, alt=""). The app host, the company
+  code (also after it is typed), an unknown subdomain and a tenant without the
+  opt-in show Scalia's brand. The privacy notice (DPCS) is a fixed slot on an
+  opaque surface that neither the preset nor the background covers; PR 9 puts
+  the notice in it. The bytes come from `/login/brand/<fileId>/<sha256>`
+  (D75's note).
+- Fonts: the login's layout shift with every font held back 1.5 s is 0.0007
+  for Soft (Source Sans 3) and Editorial (Source Sans 3 and Source Serif 4),
+  and 0 for Clean (Inter), against a budget of 0.02. The fonts other than
+  Inter keep `preload: false` (7b); next/font's size-adjusted fallback keeps
+  the shift that low. Preloading the tenant's own font waits on the user's
+  decision (PR 7c's description).
+- Any of the six presets can be published, because the border of every
+  control reaches 3:1 in all six, in light and dark. That is a test, not a
+  check at publish time: contrast.test.ts fails CI when a preset's `control`
+  token drops under 3:1 (D40's note of PR 7c).
 ---
 
 ## D19 — Sistema de diseño responsive
@@ -1334,6 +1394,13 @@ just began ends there (`signOut`, local scope) and the link gets the same
 refusal as a used one. «Olvidé mi contraseña» names its tenant as the
 sign-in does: the host, or the company code on the form.
 
+
+**Note (2026-12-19, Phase 11 PR 7c, D18).** The branded login keeps this
+decision's rule that the host decides the tenant: only a tenant's subdomain
+can show its brand, and only with the opt-in of its published theme. A
+company code, typed or sent, never changes the brand: the login stays
+Scalia's. `/login/brand/…` lives under `/login`, which the middleware already
+lets through without a session, so the middleware does not change.
 ---
 
 ## D22 — Safe Migrations: Production Mode and Expand/Contract
@@ -4095,6 +4162,15 @@ how they are built.
     in any preset; a control run without the motion preference shows the
     page does have transitions to remove).
 
+
+**Note (2026-12-19, Phase 11 PR 7c): the border of a control.** WCAG 1.4.11
+asks 3:1 for the border that marks a control. The `control` token reaches it
+in every preset and mode; `line` does not (Editorial's gives 1.3:1). The six
+controls that drew their border with `border-line` (two links, one button and
+three Admin Center link cards) use `border-control`, and the static test
+`interactive-borders.test.ts` keeps every interactive element off
+`border-line`. `contrast.test.ts` measures `control` on each resting surface.
+`themeCss()` refuses a shadow that is not text with ThemeValueError.
 ---
 
 ## D41 — Responsive Layout and Navigation
@@ -9781,6 +9857,14 @@ that exist appear, never a «próximamente».
   3. The summary of counts (roles, groups, permissions, users) stays on the
      hub, for the same people who saw it before.
 
+
+**Note (2026-12-19, Phase 11 PR 7c, D18).** «Tema» is the first tool whose
+key does not need the Admin Center: `admin.manage_theme` alone opens the hub,
+which then lists only «Tema» (in Plataforma), and ⌘K offers only it. Another
+tool's page answers with Next's not-found page and without the tool. Because
+`admin-center/loading.tsx` streams first, that answer is a 200 with the
+not-found content, not a 404; the e2e checks the content. The app has no
+not-found page of its own.
 ## D63 — RBP in the Admin Center: Roles, Grants, Permission Groups and «Ver permisos de usuario» (SuccessFactors Style)
 
 **Status: accepted (2026-12-05).** (Rewritten on 2026-12-05: it read
@@ -20915,6 +20999,27 @@ icons, preferences, propagation, audit) belong to 7b–7i and are in
   with the first upload, bounds how many SVGs are drawn at once and decides
   whether those caps are relaxed.
 
+
+**Note (2026-12-19, Phase 11 PR 7c, D18): the branded login's files.** Before
+sign-in the logo and the background come from `GET
+/login/brand/<fileId>/<sha256>`; the bucket stays private and `/api/files`
+still asks for AAL2. The route reads the bytes on the server, as `/api/files`
+does, and serves them only when:
+- the host is a tenant's subdomain and the tenant is active;
+- its published version has the opt-in;
+- the file is that version's logo or background with that hash
+  (`login_brand_file`, EXECUTE for `prisma_app` alone).
+Every refusal is the same 404 with `no-store`, so the route does not tell
+whether a tenant, a file or an opt-in exists. A 200 never changes (the path
+names the hash): `private, max-age=31536000, immutable`, `nosniff`,
+`Cross-Origin-Resource-Policy: same-origin`, `Content-Security-Policy:
+default-src 'none'; sandbox`. A cross-site `Sec-Fetch-Site` gets the 404,
+which stops hotlinking from browsers that send it. The limiter has its own
+bucket per IP (`login_brand`, 120 a minute, fail closed). A tenant that turns
+the opt-in off stops serving the files; a browser that kept one keeps it.
+`/api/files` now lets its 200 stay in the person's own browser while the
+signature holds (`private, max-age=<seconds left>, immutable`); refusals are
+never stored.
 ## Known Risk — Effective Records Readable Across Tenants
 
 **Status:** resolved by Phase 11 PR 6b-2 (2026-12-13; D68,

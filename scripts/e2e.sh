@@ -31,6 +31,12 @@ supabase_cli() {
 status="$(supabase_cli status --output env)" || { echo "::error::supabase status failed — is the local stack running?"; exit 1; }
 value() { printf '%s\n' "$status" | sed -n "s/^$1=//p" | head -1 | sed -e 's/^"\(.*\)"$/\1/'; }
 DB_URL="$(value DB_URL)"
+# D18 (PR 7c): the setup stores the theme suite's brand files in local Storage, and the cleanup removes them
+# (scripts/lib/local-storage.mjs refuses any other endpoint); as in scripts/supabase-test-env.sh.
+export STORAGE_S3_URL="$(value STORAGE_S3_URL)"
+export STORAGE_S3_REGION="$(value S3_PROTOCOL_REGION)"
+export STORAGE_S3_ACCESS_KEY_ID="$(value S3_PROTOCOL_ACCESS_KEY_ID)"
+export STORAGE_S3_SECRET_ACCESS_KEY="$(value S3_PROTOCOL_ACCESS_KEY_SECRET)"
 
 curl -fsS -o /dev/null http://localhost:3000/api/health || { echo "::error::the web container is not up: run npm run local:up first"; exit 1; }
 
@@ -57,6 +63,8 @@ rm -rf "$ARTIFACTS"
 # here: CI does not build the packages on the host) and the stack's own secret
 # (the one the web container checks it with), read from .env.docker.
 npm run build --workspace @scaliahr/email >/dev/null
+# D18 (PR 7c): and @scaliahr/storage, which stores the theme suite's brand files.
+npm run build --workspace @scaliahr/storage >/dev/null
 NOTIFICATION_LINK_SECRET="$(sed -n 's/^NOTIFICATION_LINK_SECRET=//p' .env.docker 2>/dev/null | tail -1)" \
   node scripts/e2e-accounts.mjs setup "$DB_URL" "$(value API_URL)" "$(value SERVICE_ROLE_KEY)" "$(value ANON_KEY)"
 

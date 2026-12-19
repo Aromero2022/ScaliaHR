@@ -126,7 +126,11 @@ const PRISMA_APP_WRITES = [
   // D68 (PR 6b-3, 20261225000200_d68_login_policy_contract.sql): five columns (the password rules, mfa_required_for
   // and updated_by), with admin.manage_login_policy (edit) and AAL2.
   "tenant_login_policies",
-  "tenant_modules", "tenant_rate_limits", "tenants", "user_settings",
+  "tenant_modules", "tenant_rate_limits", "tenants",
+  // D18 (PR 7c, 20270104000100_d18_theme_versions.sql): the draft's columns only (the preset, the login opt-in and
+  // the three files), with admin.manage_theme (edit) and AAL2; status, version and stamps by the guard and functions.
+  "theme_versions",
+  "user_settings",
   "workflow_definitions", "workflow_step_participants", "workflow_steps",
 ];
 

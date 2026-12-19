@@ -73,6 +73,8 @@ export default async function ProtectedLayout({
     }
   }
 
+  // D18 (PR 7c): «Administración» also shows to whoever may use a tool that opens without admin_center.access («Tema»).
+  if (adminTools.length > 0) grantedPermissions.push("admin_center.access");
   const items: ShellNavItem[] = filterNavByFlags(NAV_ITEMS, moduleFlags, new Set(grantedPermissions)).map(
     ({ href, label, shortLabel }) => ({ href, label, shortLabel }),
   );

@@ -1,7 +1,10 @@
-// D40 — the theme the app renders today: Clean for every tenant. Phase 11
-// picks the tenant's preset (and its validated brand values) here.
+// D40 — Clean, the default theme, and what the server renders on <html>.
+// D18 (PR 7c): the root layout renders the tenant's published preset, which
+// page-theme.ts (server only) chooses; this module keeps to Clean, so the
+// client bundle carries no other preset.
 import { themeCss } from "./css";
 import { clean } from "./presets/clean";
+import type { PresetId } from "./tokens";
 
 export const DEFAULT_PRESET = clean;
 export const DEFAULT_THEME_CSS = themeCss(clean);
@@ -12,5 +15,12 @@ export const DEFAULT_THEME_ATTRIBUTES = {
   "data-theme": "system",
   "data-contrast": "auto",
 } as const;
+
+export type ThemeAttributes = Omit<typeof DEFAULT_THEME_ATTRIBUTES, "data-preset"> & { "data-preset": PresetId };
+
+/** DEFAULT_THEME_ATTRIBUTES with the page's preset. */
+export function themeAttributes(presetId: PresetId): ThemeAttributes {
+  return { ...DEFAULT_THEME_ATTRIBUTES, "data-preset": presetId };
+}
 
 export { THEME_BOOT_SCRIPT } from "./boot-script";

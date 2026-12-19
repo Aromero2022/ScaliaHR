@@ -121,6 +121,28 @@ describe("/login/forgot", () => {
   });
 });
 
+describe("/login/forgot: the brand and the privacy notice (D18, PR 7c)", () => {
+  it("shows the company's logo and background with its brand, Scalia HR's name without, and the notice always", async () => {
+    await act(() => root.render(createElement(ForgotPasswordForm, { showCompanyCode: true })));
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.textContent).toContain(messages.app.name);
+    expect(container.querySelector("[data-dpcs-slot]")?.textContent).toBe(messages.login.privacyNotice);
+
+    const brand = {
+      tenantName: "Acme Corp",
+      presetId: "soft" as const,
+      logoLight: `/login/brand/0f6c3a52-1b7e-4c2d-9a4f-6d1e2b3c4d5e/${"a".repeat(64)}`,
+      logoDark: null,
+      background: `/login/brand/2f6c3a52-1b7e-4c2d-9a4f-6d1e2b3c4d5e/${"c".repeat(64)}`,
+    };
+    await act(() => root.render(createElement(ForgotPasswordForm, { showCompanyCode: false, brand })));
+    const logo = container.querySelector<HTMLImageElement>("img[alt]:not([alt=''])")!;
+    expect([logo.getAttribute("src"), logo.alt]).toEqual([brand.logoLight, "Acme Corp"]);
+    expect(container.querySelector("[data-brand-background]")?.getAttribute("src")).toBe(brand.background);
+    expect(container.querySelector("[data-dpcs-slot]")).not.toBeNull();
+  });
+});
+
 describe("/auth/confirm", () => {
   const replaceState = vi.spyOn(window.history, "replaceState");
 

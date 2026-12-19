@@ -121,6 +121,12 @@ const row = (tenantId: string, purpose = "logo", contentType = "image/png", size
 beforeAll(async () => {
   a = await world.createTenant();
   b = await world.createTenant();
+  // PR 7c (D75): writing stored_files asks for admin.manage_theme (edit) too, by RESTRICTIVE policies. The writer of
+  // each tenant gets it; a.manager gets the view level only.
+  for (const tenant of [a, b]) {
+    await world.grantRoleTo(tenant.id, await world.createCustomRole(tenant.id, [["admin.manage_theme", "edit"]], "self"), tenant.admin.userId);
+  }
+  await world.grantRoleTo(a.id, await world.createCustomRole(a.id, [["admin.manage_theme", "view"]], "self"), a.manager.userId);
 });
 
 afterAll(async () => {
@@ -328,6 +334,14 @@ describe("stored_files: what a row can say (D75)", () => {
 
   it("lets prisma_app write only its tenant's rows at AAL2, and nobody delete a row", async () => {
     expect((await attempt(app, INSERT, row(a.id), claimsOf(a, a.admin, "aal1"))).code).toBe("42501");
+    // PR 7c: at AAL2 without admin.manage_theme, or with its view level only, neither an insert nor a soft delete.
+    expect((await attempt(app, INSERT, row(a.id), claimsOf(a, a.employee))).code).toBe("42501");
+    expect((await attempt(app, INSERT, row(a.id), claimsOf(a, a.manager))).code).toBe("42501");
+    const kept = await storeLogo(a, a.admin);
+    const softDeleteKept = "UPDATE public.stored_files SET deleted_at = now() WHERE id = $1";
+    expect((await attempt(app, softDeleteKept, [kept.id], claimsOf(a, a.employee))).rowCount).toBe(0);
+    expect((await attempt(app, softDeleteKept, [kept.id], claimsOf(a, a.manager))).rowCount).toBe(0);
+    expect((await attempt(app, softDeleteKept, [kept.id], claimsOf(a, a.admin))).rowCount).toBe(1);
     expect((await attempt(app, INSERT, row(b.id), claimsOf(a, a.admin))).code).toBe("42501");
 
     const staged = await storeLogo(b, b.admin);
@@ -488,11 +502,18 @@ describe("GET /api/files/<id> (D75)", () => {
   it("serves the file to the person the link was signed for", async () => {
     const staged = await storeLogo(a, a.admin);
     signIn(a, a.employee);
-    const response = await get(link(a, a.employee, staged.id));
+    const url = link(a, a.employee, staged.id);
+    const expires = Number(new URL(url, "http://localhost:3000").searchParams.get("e"));
+    const before = Math.floor(Date.now() / 1000);
+    const response = await get(url);
+    const after = Math.floor(Date.now() / 1000);
     expect(response.status).toBe(200);
     expect(sha256(new Uint8Array(await response.arrayBuffer()))).toBe(staged.sha256);
+    // PR 7c: the bytes of a file id never change, so the person's browser keeps them while the link holds.
+    const maxAge = Number(/^private, max-age=(\d+), immutable$/.exec(response.headers.get("cache-control") ?? "")?.[1]);
+    expect(maxAge).toBeGreaterThanOrEqual(expires - after);
+    expect(maxAge).toBeLessThanOrEqual(expires - before);
     expect(Object.fromEntries(response.headers)).toMatchObject({
-      "cache-control": "private, no-store",
       "content-type": "image/png",
       "content-length": String(staged.byteSize),
       "content-disposition": "inline",
@@ -503,6 +524,10 @@ describe("GET /api/files/<id> (D75)", () => {
     // A request without Sec-Fetch-Site (an older browser), or typed in the address bar, is served too.
     expect((await get(link(a, a.employee, staged.id), null)).status).toBe(200);
     expect((await get(link(a, a.employee, staged.id), "none")).status).toBe(200);
+    // A link signed a few seconds ahead (within the clock skew verifyFileLink allows) is still kept at most the TTL.
+    const ahead = await get(link(a, a.employee, staged.id, Date.now() + 4_000));
+    expect(ahead.status).toBe(200);
+    expect(ahead.headers.get("cache-control")).toBe(`private, max-age=${FILE_LINK_TTL_SECONDS}, immutable`);
   });
 
   it("answers every other request with the same 404", async () => {

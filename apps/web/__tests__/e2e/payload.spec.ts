@@ -1,11 +1,13 @@
 // D60 (#107, option a): what a page renders reaches it once. What a server
 // component renders travels in the HTML and again in the inline RSC payload
-// (self.__next_f.push); the theme's <style> (D40), the navigation (D41) and
-// the rows of /employees (D43) are client components, so their markup is in
-// the HTML only and the payload carries their props. On the production image,
-// counted in the raw response of each page:
-// - the theme's variables (`--theme-`) as many times as the page's <style>
-//   elements hold them, not twice;
+// (self.__next_f.push); the navigation (D41) and the rows of /employees (D43)
+// are client components, so their markup is in the HTML only and the payload
+// carries their props. D18 (PR 7c): the theme's <style> (D40) is now a server
+// component, so its CSS, the tenant's preset, travels twice (D60's note of PR
+// 7c: about 250 B more with gzip) and the client bundle keeps Clean's only. On
+// the production image, counted in the raw response of each page:
+// - the theme's variables (`--theme-`) exactly twice as many times as the
+//   page's <style> elements hold them: the HTML and the payload, no third copy;
 // - one "Principal" navigation, not one per width;
 // - the markup of the employee cell once per row shown, not again in the payload.
 import { expect, test } from "@playwright/test";
@@ -27,7 +29,7 @@ test.describe("cada página lleva su marcado una vez (D60, opción a)", () => {
       const body = await response.text();
       const inStyles = await page.evaluate(() => [...document.querySelectorAll("style")].map((s) => s.textContent ?? "").join("").split("--theme-").length - 1);
       expect(inStyles, "the theme's variables in the page's <style>").toBeGreaterThan(100);
-      expect(count(body, "--theme-"), "the theme's variables in the response").toBe(inStyles);
+      expect(count(body, "--theme-"), "the theme's variables in the response: the HTML and the RSC payload").toBe(2 * inStyles);
       expect(count(body, 'aria-label="Principal"'), "navigations in the response").toBe(1);
     });
   }

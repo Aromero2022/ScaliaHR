@@ -151,6 +151,28 @@
   }
 }
 
+/* D18 (PR 7c): a company's two logos on its login; the page's mode picks one
+   (data-theme light, dark or system, as themeCss() reads it). */
+@layer components {
+  [data-brand-logo="dark"] {
+    display: none;
+  }
+  :root[data-theme="dark"] [data-brand-logo="light"] {
+    display: none;
+  }
+  :root[data-theme="dark"] [data-brand-logo="dark"] {
+    display: block;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root[data-theme="system"] [data-brand-logo="light"] {
+      display: none;
+    }
+    :root[data-theme="system"] [data-brand-logo="dark"] {
+      display: block;
+    }
+  }
+}
+
 /* D43: page skeleton. It shows only after 400 ms, with CSS alone (no script, so
    the nonce CSP of D29 is untouched), and the shimmer stops with
    prefers-reduced-motion. */

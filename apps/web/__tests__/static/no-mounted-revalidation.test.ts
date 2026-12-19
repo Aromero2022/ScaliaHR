@@ -25,6 +25,9 @@ const ALLOWED: Record<string, string> = {
   // D68 (PR 6a): a saved zone revalidates the tenant's cached zone (D42) after the commit; the screen that called it
   // loads in full right after (fullReload in components/company-settings-form.tsx), so the page it renders is not kept.
   "app/(protected)/admin-center/company-settings/actions.ts": "saved zone: the tenant's cached zone, then a full load",
+  // D18 (PR 7c): a change to the published theme revalidates the tenant's cached theme after the commit; the screen
+  // loads in full after every saved change (fullReload in components/theme-manager.tsx).
+  "app/(protected)/admin-center/theme/actions.ts": "published theme: the tenant's cached theme, then a full load",
 };
 
 const CALL = /\b(revalidatePath|revalidateTag)\s*\(|\brouter\.refresh\s*\(/g;
@@ -59,6 +62,11 @@ describe("no action renders the page it was called from again (D59, PR 7)", () =
     expect(revalidations(companySettings)).toEqual(["revalidateTag"]);
     expect(companySettings).toMatch(/if \(timeZoneChanged\) \{\s*try \{\s*revalidateTag\(tenantTimeZoneTag\(/);
     expect(files.get("components/company-settings-form.tsx")).toMatch(/if \(result\.data\.timeZoneChanged\) \{\s*fullReload\(/);
+    // «Tema»: one revalidateTag, of the tenant's theme, inside a try that never says a failure; every success loads in full.
+    const theme = files.get("app/(protected)/admin-center/theme/actions.ts") ?? "";
+    expect(revalidations(theme)).toEqual(["revalidateTag"]);
+    expect(theme).toMatch(/try \{\s*revalidateTag\(tenantThemeTag\(tenantId\)\);\s*\} catch/);
+    expect(files.get("components/theme-manager.tsx")).toMatch(/if \(result\.success\) \{\s*fullReload\(result\.data\.message\);\s*return;/);
   });
 
   it("catches each call and leaves comments alone (negative control)", () => {

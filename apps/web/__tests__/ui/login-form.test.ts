@@ -181,3 +181,45 @@ describe("where a sign-in goes (D68, PRs 6b-2 and 6e-3)", () => {
     expect(fullNavigate.mock.calls).toEqual([["/password-change", t.mfaResetNotice]]);
   });
 });
+
+describe("the login's brand and privacy notice (D18, PR 7c)", () => {
+  const brand = {
+    tenantName: "Acme Corp",
+    presetId: "soft" as const,
+    logoLight: `/login/brand/0f6c3a52-1b7e-4c2d-9a4f-6d1e2b3c4d5e/${"a".repeat(64)}`,
+    logoDark: `/login/brand/1f6c3a52-1b7e-4c2d-9a4f-6d1e2b3c4d5e/${"b".repeat(64)}`,
+    background: `/login/brand/2f6c3a52-1b7e-4c2d-9a4f-6d1e2b3c4d5e/${"c".repeat(64)}`,
+  };
+  const privacy = () => container.querySelector("[data-dpcs-slot]");
+
+  it("shows Scalia HR's name and the privacy notice's place without a brand", async () => {
+    await show(true);
+    expect(container.querySelector("h1")?.textContent).toBe(messages.app.name);
+    expect(container.querySelector("img")).toBeNull();
+    expect(privacy()?.textContent).toBe(t.privacyNotice);
+    // After the form, so the keyboard reaches the form first.
+    expect(container.querySelector("form")!.compareDocumentPosition(privacy()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("shows the company's logos with its name as text alternative, its background as decoration, and the notice", async () => {
+    await act(() => root.render(createElement(LoginForm, { showCompanyCode: false, brand })));
+    const logos = [...container.querySelectorAll<HTMLImageElement>("h1 img")];
+    expect(logos.map((img) => [img.getAttribute("src"), img.alt, img.dataset.brandLogo])).toEqual([
+      [brand.logoLight, "Acme Corp", "light"],
+      [brand.logoDark, "Acme Corp", "dark"],
+    ]);
+    const background = container.querySelector<HTMLImageElement>("[data-brand-background]")!;
+    expect([background.getAttribute("src"), background.alt, background.getAttribute("aria-hidden")]).toEqual([brand.background, "", "true"]);
+    expect(privacy()?.textContent).toBe(t.privacyNotice);
+  });
+
+  it("uses one logo for both modes when the version has only one, and Scalia HR's name when it has none", async () => {
+    await act(() => root.render(createElement(LoginForm, { showCompanyCode: false, brand: { ...brand, logoLight: null } })));
+    const only = [...container.querySelectorAll<HTMLImageElement>("h1 img")];
+    expect(only.map((img) => [img.getAttribute("src"), img.dataset.brandLogo])).toEqual([[brand.logoDark, undefined]]);
+    await act(() => root.render(createElement(LoginForm, { showCompanyCode: false, brand: { ...brand, logoLight: null, logoDark: null, background: null } })));
+    expect(container.querySelector("h1")?.textContent).toBe(messages.app.name);
+    expect(container.querySelector("img")).toBeNull();
+    expect(privacy()).not.toBeNull();
+  });
+});

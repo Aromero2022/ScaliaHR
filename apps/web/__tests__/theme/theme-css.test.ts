@@ -73,6 +73,11 @@ describe("themeCss (D40)", () => {
       themeCss({ ...clean, dark: { ...clean.dark, shadows: { ...clean.dark.shadows, sm: "0 1px 2px #000000; background:red" } } }),
     ).toThrow(ThemeValueError);
     expect(() => themeCss({ ...clean, font: "comic" as ThemePreset["font"] })).toThrow(ThemeValueError);
+    // PR 7c: a shadow that is not text is a ThemeValueError too, not a TypeError from split().
+    for (const bad of [null, 0, ["0 1px 2px #000000"]]) {
+      const shadows = { ...clean.light.shadows, sm: bad } as unknown as ThemePreset["light"]["shadows"];
+      expect(() => themeCss({ ...clean, light: { ...clean.light, shadows } }), String(bad)).toThrow(ThemeValueError);
+    }
   });
 
   it("refuses a font outside the closed list, prototype names included (D18)", () => {
