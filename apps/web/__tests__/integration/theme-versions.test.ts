@@ -629,3 +629,46 @@ describe("login_brand and login_brand_file: the login before a session", () => {
     expect((await file(tenant.slug, light.id, light.sha256)).rowCount).toBe(0);
   });
 });
+
+describe("theme_versions: two inserts of one tenant at once (PR 7c, Stage 3)", () => {
+  it("a draft saved while a restore is still open waits for it and takes the next number, not a duplicate", async () => {
+    const second = new pg.Client({ connectionString: env.prismaAppDbUrl });
+    await second.connect();
+    // b starts with no version: earlier tests leave its draft.
+    await db.query("DELETE FROM public.theme_versions WHERE tenant_id = $1", [b.id]);
+    try {
+      const first = await newDraft(b, { preset_id: "soft" });
+      await publish(b, first);
+      await publish(b, await newDraft(b, { preset_id: "midnight" }));
+      const current = await published(b.id);
+      // The restore inserts its copy and stays open.
+      await app.query("BEGIN");
+      await app.query("SELECT set_config('request.jwt.claims', $1, true)", [claimsOf(b.admin)]);
+      const restored = (await app.query<{ v: number }>("SELECT public.theme_restore($1, $2) AS v", [first.id, current!.id])).rows[0]!.v;
+      // Meanwhile another administrator saves a new draft: it waits for the restore.
+      await second.query("BEGIN");
+      await second.query("SELECT set_config('request.jwt.claims', $1, true)", [claimsOf(b.admin)]);
+      const saving = second.query<Version>(INSERT_DRAFT, draftParams(b.id, { preset_id: "bento" }));
+      const early = await Promise.race([
+        saving.then(() => "answered", () => "refused"),
+        new Promise((resolve) => setTimeout(() => resolve("waiting"), 500)),
+      ]);
+      expect(early).toBe("waiting");
+      await app.query("COMMIT");
+      const saved = (await saving).rows[0]!;
+      await second.query("COMMIT");
+      expect(saved.version).toBe(restored + 1);
+      expect((await versionsOf(b.id)).map((v) => [v.version, v.status])).toEqual([
+        [1, "retired"],
+        [2, "retired"],
+        [3, "published"],
+        [4, "draft"],
+      ]);
+    } finally {
+      await app.query("ROLLBACK");
+      await second.query("ROLLBACK");
+      await second.end();
+      await db.query("DELETE FROM public.theme_versions WHERE tenant_id = $1", [b.id]);
+    }
+  });
+});

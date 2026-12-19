@@ -131,6 +131,9 @@ BEGIN
       RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'theme.not_draft';
     END IF;
     -- One more than any version the tenant ever had: a number names one row for good (audit entries cite it).
+    -- Every insert of the tenant (a new draft, theme_restore's copy) takes this lock until it commits, so the
+    -- next one reads the max after it and two never get the same number (the unique key would refuse one).
+    PERFORM pg_advisory_xact_lock(hashtextextended('theme_versions:' || NEW.tenant_id::text, 0));
     SELECT coalesce(max(t.version), 0) + 1 INTO NEW.version
     FROM public.theme_versions t WHERE t.tenant_id = NEW.tenant_id;
     NEW.created_at := now();
