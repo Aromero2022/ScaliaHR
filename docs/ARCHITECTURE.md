@@ -1124,6 +1124,14 @@ tema» key and the branded login.** The user's answers are in the ROADMAP's
   Inter keep `preload: false` (7b); next/font's size-adjusted fallback keeps
   the shift that low. Preloading the tenant's own font waits on the user's
   decision (PR 7c's description).
+- Fonts, the user's decision (2026-12-19): option (a), nothing changes.
+  Only Inter is preloaded; Source Sans 3, Source Serif 4 and Atkinson
+  Hyperlegible keep `preload: false` and next/font's size-adjusted fallback.
+  The measured shift (0.0007, and 0 for Inter) is far under the budget and
+  adds no bytes; preloading every font would add about 330 KB to a first
+  visit, and preloading only the tenant's would need the fonts served from
+  `/public`. `admin-theme.spec.ts` measures the shift again on every CI run
+  and fails above 0.02.
 - Any of the six presets can be published, because the border of every
   control reaches 3:1 in all six, in light and dark. That is a test, not a
   check at publish time: contrast.test.ts fails CI when a preset's `control`
