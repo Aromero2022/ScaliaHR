@@ -14,10 +14,10 @@ import { z } from "zod";
 import { safeError } from "@/lib/errors/safe-error";
 import { messages } from "@/lib/i18n/es-MX";
 import { asSession, type SessionScope } from "@/lib/workflows/engine";
-import { BRAND_FONTS, type BrandFontId } from "./brand";
+import { BRAND_FONTS, BRAND_HEX, type BrandFontId } from "./brand";
 import { PRESET_IDS, type PresetId } from "./tokens";
 
-const BrandHex = z.string().regex(/^#[0-9a-f]{6}$/);
+const BrandHex = z.string().regex(BRAND_HEX);
 
 const t = messages.themeManager.errors;
 

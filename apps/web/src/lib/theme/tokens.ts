@@ -25,7 +25,7 @@ export const COLOR_TOKENS = [
   "accent-line",
   "on-accent",
   // The bar of the page header (PR 7d): the tenant's secondary color, or the surface; its text, its controls'
-  // boundary and their hover. Inside the bar the focus ring is on-header (globals.css).
+  // boundary and their hover. Inside the bar, except the ⌘K dialog, the focus ring is on-header (globals.css).
   "header",
   "on-header",
   "header-control",

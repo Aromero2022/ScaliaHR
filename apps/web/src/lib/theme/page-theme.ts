@@ -20,7 +20,7 @@ import { FONT_STACKS, PRESET_IDS, type FontId, type PresetId } from "./tokens";
 // PR 7d: the brand values too. A value that is not a color or a font of the
 // list, or a primary that no longer reaches 3:1 on its preset (brandProblems),
 // drops only that value: the page keeps the rest and the preset's own value,
-// and the drop is reported the same way.
+// and the drop is reported the same way, once per process and stored value.
 
 const PresetIdSchema = z.enum(PRESET_IDS);
 const FontIdSchema = z.enum(Object.keys(FONT_STACKS) as [FontId, ...FontId[]]);
@@ -41,13 +41,18 @@ export interface StoredThemeValues {
   font?: unknown;
 }
 
+/** Text or null, as the columns are; only the type: usableBrand() checks each value and drops what it cannot use. */
 const StoredBrandSchema = z.object({
   primary: z.string().nullable(),
   secondary: z.string().nullable(),
   font: z.string().nullable(),
 });
 
-/** themeCss of each preset and brand, built once per process; bounded, since the brands are data. */
+/**
+ * themeCss of each stored preset and brand, built once per process; bounded, since the brands are data. Keyed
+ * by the values as stored: a hit checks nothing again, and a value left out is reported once per process and
+ * value, not on every page.
+ */
 const cssByTheme = new Map<string, string>();
 export const PAGE_THEME_CSS_ENTRIES = 256;
 
@@ -58,18 +63,19 @@ export const PAGE_THEME_CSS_ENTRIES = 256;
  */
 export async function pageThemeOf(stored: StoredThemeValues): Promise<PageTheme> {
   const presetId = PresetIdSchema.parse(stored.presetId);
-  const preset = PRESETS[presetId];
   const raw = StoredBrandSchema.parse({ primary: stored.primary ?? null, secondary: stored.secondary ?? null, font: stored.font ?? null });
-  const { brand, dropped } = usableBrand(preset, raw);
-  if (dropped.length > 0) await safeError("theme.brand_dropped", new Error(`theme brand values left out: ${dropped.join(", ")}`));
-  const key = `${presetId}|${brand.primary ?? ""}|${brand.secondary ?? ""}|${brand.font ?? ""}`;
+  const key = JSON.stringify([presetId, raw.primary, raw.secondary, raw.font]);
   let css = cssByTheme.get(key);
   if (css === undefined) {
+    const preset = PRESETS[presetId];
+    const { brand, dropped } = usableBrand(preset, raw);
+    if (dropped.length > 0) await safeError("theme.brand_dropped", new Error(`theme brand values left out: ${dropped.join(", ")}`));
     const themed = brandedPreset(preset, brand);
     PresetFontsSchema.parse({ font: themed.font, headingFont: themed.headingFont });
     css = themeCss(themed);
     // Oldest first out: a Map keeps insertion order.
-    if (cssByTheme.size >= PAGE_THEME_CSS_ENTRIES) cssByTheme.delete(cssByTheme.keys().next().value as string);
+    const oldest = cssByTheme.keys().next().value;
+    if (cssByTheme.size >= PAGE_THEME_CSS_ENTRIES && oldest !== undefined) cssByTheme.delete(oldest);
     cssByTheme.set(key, css);
   }
   return { presetId, css };

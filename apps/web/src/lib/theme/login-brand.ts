@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db/tenant-client";
 import { safeError } from "@/lib/errors/safe-error";
 import { tenantSlugFromHost } from "@/lib/tenant/host";
+import { BRAND_HEX } from "./brand";
 import type { LoginBrandView } from "./login-brand-view";
 import { PRESET_IDS } from "./tokens";
 
@@ -31,8 +32,8 @@ const Row = z
     login_background_file_id: FileId,
     login_background_sha256: Sha256,
     // PR 7d: the format here; brandProblems() in page-theme.ts checks the contrast before any CSS.
-    primary_color: z.string().regex(/^#[0-9a-f]{6}$/).nullable(),
-    secondary_color: z.string().regex(/^#[0-9a-f]{6}$/).nullable(),
+    primary_color: z.string().regex(BRAND_HEX).nullable(),
+    secondary_color: z.string().regex(BRAND_HEX).nullable(),
     font_id: z.string().max(40).nullable(),
   })
   .strict();

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, type CSSProperties } from "react";
+import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { InputField } from "@/components/ui/field";
@@ -159,38 +160,40 @@ export function ThemeManager({ actions, presets, published, draft, history, canE
   const changed = !sameForm(form, saved);
   // Without a draft there is nothing to publish until a save starts one.
   const dirty = draft !== null && changed;
+  // A hex field half typed is a change too: «Descartar cambios» takes it back, though the form still holds the saved color.
+  const discardable = changed || primaryTextBad || secondaryTextBad;
 
   const primaryOptions = useMemo(
-    () => primarySuggestions(preset).map((s) => ({ ...s, label: t.primaryHues[s.id as keyof typeof t.primaryHues] })),
+    () => primarySuggestions(preset).map((s) => ({ ...s, label: t.primaryHues[s.id] })),
     [preset],
   );
   const secondaryOptions = useMemo(
-    () => secondarySuggestions().map((s) => ({ ...s, label: t.secondaryHues[s.id as keyof typeof t.secondaryHues] })),
+    () => secondarySuggestions().map((s) => ({ ...s, label: t.secondaryHues[s.id] })),
     [],
   );
 
   // Only what passes is drawn: a primary under 3:1 is left out, as a page leaves out a stored one that no longer passes.
   const preview = useMemo(() => {
-    const branded = brandedPreset(preset, usableBrand(preset, form).brand);
+    const branded = brandedPreset(preset, usableBrand(preset, { primary: form.primary, secondary: form.secondary, font: form.font }).brand);
     const sans = FONT_STACKS[branded.font];
     const heading = FONT_STACKS[branded.headingFont ?? branded.font];
     return [
-      { key: "light", label: t.previewModes.light, colors: branded.light.colors, scheme: "light" },
-      { key: "dark", label: t.previewModes.dark, colors: branded.dark.colors, scheme: "dark" },
+      { key: "light", label: t.previewModes.light, colors: branded.light.colors, scheme: "light" as const },
+      { key: "dark", label: t.previewModes.dark, colors: branded.dark.colors, scheme: "dark" as const },
       {
         key: "more-light",
         label: t.previewModes.moreLight,
         colors: deriveHighContrast(branded.light.colors, branded.contrastOverrides?.light),
-        scheme: "light",
+        scheme: "light" as const,
       },
       {
         key: "more-dark",
         label: t.previewModes.moreDark,
         colors: deriveHighContrast(branded.dark.colors, branded.contrastOverrides?.dark),
-        scheme: "dark",
+        scheme: "dark" as const,
       },
-    ].map((mode) => ({ ...mode, style: previewStyle(mode.colors, sans, heading, mode.scheme as "light" | "dark") }));
-  }, [preset, form]);
+    ].map((mode) => ({ ...mode, style: previewStyle(mode.colors, sans, heading, mode.scheme) }));
+  }, [preset, form.primary, form.secondary, form.font]);
 
   function setPrimary(value: string | null) {
     setForm((f) => ({ ...f, primary: value }));
@@ -337,13 +340,22 @@ export function ThemeManager({ actions, presets, published, draft, history, canE
             value={form.primary}
             options={primaryOptions}
             onPick={setPrimary}
+            problemId={primaryLow ? "theme-primary-problem" : undefined}
           />
           <div aria-live="polite" id="theme-primary-problem">
             {primaryLow && (
               <div className="flex flex-wrap items-center gap-3">
                 <p className="text-sm text-danger-fg">{t.primaryLow}</p>
                 {suggestion && (
-                  <Button variant="secondary" disabled={busy} onClick={() => setPrimary(suggestion)}>
+                  <Button
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => {
+                      // The message and this button go away: the focus moves to the color now checked, not to the page (WCAG 2.4.3).
+                      flushSync(() => setPrimary(suggestion));
+                      document.querySelector<HTMLInputElement>('input[name="theme-primary"]:checked')?.focus();
+                    }}
+                  >
                     {t.applySuggestion}
                   </Button>
                 )}
@@ -430,7 +442,8 @@ export function ThemeManager({ actions, presets, published, draft, history, canE
             <p className="text-xs text-fg-subtle">{t.previewHint}</p>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {preview.map((mode) => (
-                <figure key={mode.key} className="space-y-1" data-theme-preview={mode.key}>
+                // A picture only (previewHint says so): hidden from assistive technology, not four empty figures.
+                <figure key={mode.key} aria-hidden="true" className="space-y-1" data-theme-preview={mode.key}>
                   <figcaption className="text-xs text-fg-muted">{mode.label}</figcaption>
                   <PreviewSample style={mode.style} />
                 </figure>
@@ -469,7 +482,7 @@ export function ThemeManager({ actions, presets, published, draft, history, canE
                 {t.publish}
               </Button>
             )}
-            {changed && (
+            {discardable && (
               <Button variant="secondary" disabled={busy} onClick={discardChanges}>
                 {t.discardChanges}
               </Button>
@@ -534,6 +547,7 @@ function ColorChoice({
   value,
   options,
   onPick,
+  problemId,
 }: {
   name: string;
   legend: string;
@@ -541,10 +555,12 @@ function ColorChoice({
   value: string | null;
   options: readonly { id: string; hex: string; label: string }[];
   onPick: (value: string | null) => void;
+  /** The message of a choice that does not pass, read with the group (WCAG 3.3.1). */
+  problemId?: string | undefined;
 }) {
   const own = value !== null && isBrandHex(value) && !options.some((o) => o.hex === value) ? value : null;
   return (
-    <fieldset aria-describedby={`${name}-hint`}>
+    <fieldset aria-describedby={problemId ? `${name}-hint ${problemId}` : `${name}-hint`}>
       <legend className="mb-1 text-sm font-medium text-fg-muted">{legend}</legend>
       <p id={`${name}-hint`} className="mb-1 text-xs text-fg-subtle">
         {hint}

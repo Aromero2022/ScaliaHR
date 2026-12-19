@@ -11,11 +11,11 @@
 // preset's own. Whether the primary color reaches 3:1 is not zod's: the
 // server checks it with brandProblems() and the database with its CHECK.
 import { z } from "zod";
-import { BRAND_FONTS, type BrandFontId } from "./brand";
+import { BRAND_FONTS, BRAND_HEX, type BrandFontId } from "./brand";
 import { PRESET_IDS, type PresetId } from "./tokens";
 
 const id = z.guid();
-const brandHex = z.string().regex(/^#[0-9a-f]{6}$/).nullable();
+const brandHex = z.string().regex(BRAND_HEX).nullable();
 /** A timestamptz as Postgres writes it as text, to the microsecond (the draft the screen showed). */
 const updatedAt = z.string().regex(/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}(?::?\d{2})?)$/);
 

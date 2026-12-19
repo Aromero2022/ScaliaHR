@@ -25,7 +25,8 @@ export interface Brand {
   font: BrandFontId | null;
 }
 
-export const NO_BRAND: Brand = { primary: null, secondary: null, font: null };
+/** Shared by every caller: frozen, so none can change it for the rest of the process. */
+export const NO_BRAND: Readonly<Brand> = Object.freeze({ primary: null, secondary: null, font: null });
 
 /** A brand as it arrives (a stored row, a form): any text, checked by brandProblems(). */
 export interface BrandInput {
@@ -34,8 +35,11 @@ export interface BrandInput {
   font: string | null;
 }
 
-/** The same format as the database's CHECK on primary_color and secondary_color. */
-const BRAND_HEX = /^#[0-9a-f]{6}$/;
+/**
+ * The same format as the database's CHECK on primary_color and secondary_color, and the one the zod schemas
+ * use (theme-input, theme-read, login-brand): one regex, so the form, the action and the reads never drift.
+ */
+export const BRAND_HEX = /^#[0-9a-f]{6}$/;
 export const isBrandHex = (value: string): boolean => BRAND_HEX.test(value);
 export const isBrandFont = (value: string): value is BrandFontId => (BRAND_FONTS as readonly string[]).includes(value);
 
@@ -192,18 +196,24 @@ export const SECONDARY_HUES = [
   { id: "slate", hex: "#334155" },
 ] as const;
 
-export type SuggestionId = (typeof PRIMARY_HUES)[number]["id"] | (typeof SECONDARY_HUES)[number]["id"];
+export type PrimaryHueId = (typeof PRIMARY_HUES)[number]["id"];
+export type SecondaryHueId = (typeof SECONDARY_HUES)[number]["id"];
+export type SuggestionId = PrimaryHueId | SecondaryHueId;
 
-export interface Suggestion {
-  id: SuggestionId;
+/** A suggested color of one role: its id names it in that role's list of labels (es-MX primaryHues, secondaryHues). */
+export interface Suggestion<Id extends SuggestionId = SuggestionId> {
+  id: Id;
   hex: string;
 }
 
-/** Eight distinct primary colors that already pass on `preset`, none of them the preset's own accent. */
-export function primarySuggestions(preset: ThemePreset): Suggestion[] {
+/**
+ * Up to eight distinct primary colors that already pass on `preset`, none of them the preset's own accent
+ * (brand.test.ts checks that every preset gets eight).
+ */
+export function primarySuggestions(preset: ThemePreset): Suggestion<PrimaryHueId>[] {
   const own = preset.light.colors.accent.toLowerCase();
   const seen = new Set<string>([own]);
-  const out: Suggestion[] = [];
+  const out: Suggestion<PrimaryHueId>[] = [];
   for (const hue of PRIMARY_HUES) {
     const hex = ensureContrast(hue.hex, restingLight(preset), PRIMARY_MIN);
     if (seen.has(hex)) continue;
@@ -215,7 +225,7 @@ export function primarySuggestions(preset: ThemePreset): Suggestion[] {
 }
 
 /** Eight header colors; the preset's own (its surface) is «Usar el del preset». */
-export function secondarySuggestions(): Suggestion[] {
+export function secondarySuggestions(): Suggestion<SecondaryHueId>[] {
   return SECONDARY_HUES.map((hue) => ({ id: hue.id, hex: hue.hex }));
 }
 
