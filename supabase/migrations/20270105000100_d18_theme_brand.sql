@@ -106,35 +106,48 @@ AS $$
   ]::float8[];
 $$;
 
+-- theme_luminance(), theme_contrast() and theme_primary_ok() are plpgsql: the session keeps their plans, with
+-- theme_srgb_linear() folded into a constant. As SQL functions calling each other, the CHECK spent about 25 ms on
+-- one row (6 ms a contrast); in plpgsql it is under 0.1 ms. The arithmetic is the same.
+
 -- WCAG relative luminance of a lowercase #rrggbb; null for anything else.
 CREATE FUNCTION public.theme_luminance(p_hex text)
 RETURNS float8
-LANGUAGE sql
+LANGUAGE plpgsql
 IMMUTABLE
 PARALLEL SAFE
 SET search_path = ''
 AS $$
-  SELECT CASE WHEN p_hex ~ '^#[0-9a-f]{6}$' THEN
-    (0.2126::float8 * t[1 + ('x' || substr(p_hex, 2, 2))::bit(8)::integer]
-     + 0.7152::float8 * t[1 + ('x' || substr(p_hex, 4, 2))::bit(8)::integer])
-    + 0.0722::float8 * t[1 + ('x' || substr(p_hex, 6, 2))::bit(8)::integer]
-  END
-  FROM (SELECT public.theme_srgb_linear() AS t) AS s;
+DECLARE
+  t float8[] := public.theme_srgb_linear();
+BEGIN
+  IF p_hex IS NULL OR p_hex !~ '^#[0-9a-f]{6}$' THEN
+    RETURN NULL;
+  END IF;
+  RETURN (0.2126::float8 * t[1 + ('x' || substr(p_hex, 2, 2))::bit(8)::integer]
+          + 0.7152::float8 * t[1 + ('x' || substr(p_hex, 4, 2))::bit(8)::integer])
+         + 0.0722::float8 * t[1 + ('x' || substr(p_hex, 6, 2))::bit(8)::integer];
+END;
 $$;
 
 -- WCAG contrast ratio, from 1 to 21; null when either color is not one.
 CREATE FUNCTION public.theme_contrast(p_a text, p_b text)
 RETURNS float8
-LANGUAGE sql
+LANGUAGE plpgsql
 IMMUTABLE
 PARALLEL SAFE
 SET search_path = ''
 AS $$
+DECLARE
+  la float8 := public.theme_luminance(p_a);
+  lb float8 := public.theme_luminance(p_b);
+BEGIN
   -- greatest() and least() skip nulls, so a null luminance must give null here first.
-  SELECT CASE WHEN la IS NOT NULL AND lb IS NOT NULL THEN
-    (greatest(la, lb) + 0.05::float8) / (least(la, lb) + 0.05::float8)
-  END
-  FROM (SELECT public.theme_luminance(p_a) AS la, public.theme_luminance(p_b) AS lb) AS l;
+  IF la IS NULL OR lb IS NULL THEN
+    RETURN NULL;
+  END IF;
+  RETURN (greatest(la, lb) + 0.05::float8) / (least(la, lb) + 0.05::float8);
+END;
 $$;
 
 -- Each preset's light canvas, surface, surface-muted and surface-raised (apps/web/src/lib/theme/presets/*.ts).
@@ -159,18 +172,21 @@ $$;
 -- malformed color.
 CREATE FUNCTION public.theme_primary_ok(p_preset text, p_color text)
 RETURNS boolean
-LANGUAGE sql
+LANGUAGE plpgsql
 IMMUTABLE
 PARALLEL SAFE
 SET search_path = ''
 AS $$
-  SELECT coalesce(
+DECLARE
+  s text[] := public.theme_preset_light(p_preset);
+BEGIN
+  RETURN coalesce(
     public.theme_contrast(p_color, s[1]) >= 3::float8
     AND public.theme_contrast(p_color, s[2]) >= 3::float8
     AND public.theme_contrast(p_color, s[3]) >= 3::float8
     AND public.theme_contrast(p_color, s[4]) >= 3::float8,
-    false)
-  FROM (SELECT public.theme_preset_light(p_preset) AS s) AS x;
+    false);
+END;
 $$;
 
 REVOKE ALL ON FUNCTION public.theme_srgb_linear() FROM PUBLIC, anon, authenticated, service_role;
