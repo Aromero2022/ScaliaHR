@@ -1,35 +1,66 @@
 "use client";
 
-import { useState } from "react";
-import {
-  publishThemeAction,
-  resetThemeAction,
-  restoreThemeVersionAction,
-  saveThemeDraftAction,
-  type ThemeActionResult,
-} from "@/app/(protected)/admin-center/theme/actions";
+import { useMemo, useState, type CSSProperties } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { InputField } from "@/components/ui/field";
 import { Table, type Column } from "@/components/ui/table";
 import { messages } from "@/lib/i18n/es-MX";
 import { fullReload } from "@/lib/navigation/full-reload";
-import type { PresetId } from "@/lib/theme/tokens";
+import {
+  BRAND_FONTS,
+  brandedPreset,
+  brandProblems,
+  isBrandHex,
+  primarySuggestions,
+  secondarySuggestions,
+  suggestPrimary,
+  usableBrand,
+  type BrandFontId,
+} from "@/lib/theme/brand";
+import { deriveHighContrast } from "@/lib/theme/high-contrast";
+import type {
+  ResetThemeInput,
+  RestoreThemeVersionInput,
+  SaveThemeDraftInput,
+  ThemeActionResult,
+  ThemeDraftRefInput,
+} from "@/lib/theme/theme-input";
+import { COLOR_TOKENS, FONT_STACKS, type ColorSet, type PresetId, type ThemePreset } from "@/lib/theme/tokens";
 
 // D18 (Phase 11, PR 7c): «Tema». The administrator picks a preset and the
 // login opt-in, saves them as the draft and publishes it; a retired version is
 // restored as a new one, and «Volver al tema predeterminado» retires the
 // published version so the tenant uses Clean. The preset names and every date
 // come from the server (the browser formats no date, D42, and imports no
-// preset but Clean, D40). Every saved change loads the page in full
-// (fullReload, D70): the action revalidated the tenant's cached theme, and the
-// whole page shows the new one, its notice said once it has loaded.
+// preset module, D40: the page hands it the presets as data). Every saved
+// change loads the page in full (fullReload, D70): the action revalidated the
+// tenant's cached theme, and the whole page shows the new one, its notice
+// said once it has loaded.
+//
+// PR 7d, the editor (the user's answers 2 to 7): a primary color, a header
+// color and one font on top of the preset, each «del preset» by default. The
+// basic view offers eight suggestions per color that already pass; the
+// advanced one, hidden until asked for, takes an exact #rrggbb. A primary
+// color under 3:1 is said in plain words, with «Aplicar sugerencia», and
+// blocks saving and publishing (the server and the database refuse it too);
+// nothing is adjusted without saying. Changing the preset keeps the colors and
+// checks them again. The preview shows only colors that pass, in light, dark
+// and both high-contrast variants, and is inert. «Descartar cambios» puts the
+// form back as saved; «Descartar borrador» discards the saved draft.
+//
+// The page hands the Server Actions over as props: this module imports
+// nothing of actions.ts, whose server code checks a brand against all the
+// presets (D40: no client module reaches them, theme-style.test.ts).
 const t = messages.themeManager;
 
 const CARD = "space-y-5 rounded-xl border border-line bg-surface p-6";
 const RADIO = "h-4 w-4 shrink-0 border-control bg-surface-raised text-accent-fg focus:ring-focus";
 const CHECK = "h-4 w-4 shrink-0 rounded-sm border-control bg-surface-raised text-accent-fg focus:ring-focus";
+const OPTION = "flex min-h-11 items-center gap-3 text-sm text-fg";
+const SWATCH = "h-5 w-5 shrink-0 rounded-sm border border-line";
 
-/** A version as the screen shows it: its preset's name, its files and its date, already formatted on the server. */
+/** A version as the screen shows it: its preset's name, its files, its brand and its date, already formatted on the server. */
 export interface ThemeVersionView {
   id: string;
   version: number;
@@ -37,11 +68,20 @@ export interface ThemeVersionView {
   presetLabel: string;
   loginBrand: boolean;
   files: string;
+  /** Its colors and font in words; null when it keeps the preset's. */
+  brand: string | null;
   restoredFrom: number | null;
   when: string;
 }
 
-export interface ThemeDraftView {
+/** The brand values as stored: null keeps the preset's own. */
+export interface ThemeBrandValues {
+  primary: string | null;
+  secondary: string | null;
+  font: BrandFontId | null;
+}
+
+export interface ThemeDraftView extends ThemeBrandValues {
   id: string;
   version: number;
   updatedAt: string;
@@ -49,26 +89,141 @@ export interface ThemeDraftView {
   loginBrand: boolean;
 }
 
+/** «Tema»'s Server Actions (app/(protected)/admin-center/theme/actions.ts), handed over by the page. */
+export interface ThemeActions {
+  save: (input: SaveThemeDraftInput) => Promise<ThemeActionResult>;
+  publish: (input: ThemeDraftRefInput) => Promise<ThemeActionResult>;
+  discard: (input: ThemeDraftRefInput) => Promise<ThemeActionResult>;
+  restore: (input: RestoreThemeVersionInput) => Promise<ThemeActionResult>;
+  reset: (input: ResetThemeInput) => Promise<ThemeActionResult>;
+}
+
 export interface ThemeManagerProps {
-  presets: readonly { id: PresetId; label: string }[];
-  published: (ThemeVersionView & { presetId: PresetId }) | null;
+  actions: ThemeActions;
+  /** The six presets, as data: the editor checks colors and draws the preview with them. */
+  presets: readonly ThemePreset[];
+  published: (ThemeVersionView & ThemeBrandValues & { presetId: PresetId }) | null;
   draft: ThemeDraftView | null;
   history: readonly ThemeVersionView[];
   canEdit: boolean;
 }
 
-type Pending = "save" | "publish" | "restore" | "reset";
-type DialogState = { kind: "publish" } | { kind: "reset" } | { kind: "restore"; id: string; version: number } | null;
+type Pending = "save" | "publish" | "restore" | "reset" | "discard";
+type DialogState = { kind: "publish" } | { kind: "reset" } | { kind: "discard" } | { kind: "restore"; id: string; version: number } | null;
 
-export function ThemeManager({ presets, published, draft, history, canEdit }: ThemeManagerProps) {
-  const [presetId, setPresetId] = useState<PresetId>(draft?.presetId ?? published?.presetId ?? "clean");
-  const [loginBrand, setLoginBrand] = useState(draft?.loginBrand ?? published?.loginBrand ?? false);
+interface ThemeForm extends ThemeBrandValues {
+  presetId: PresetId;
+  loginBrand: boolean;
+}
+
+const CLEAN_FORM: ThemeForm = { presetId: "clean", loginBrand: false, primary: null, secondary: null, font: null };
+
+function formOf(saved: ThemeForm | null): ThemeForm {
+  if (!saved) return CLEAN_FORM;
+  const { presetId, loginBrand, primary, secondary, font } = saved;
+  return { presetId, loginBrand, primary, secondary, font };
+}
+
+const sameForm = (a: ThemeForm, b: ThemeForm) =>
+  a.presetId === b.presetId && a.loginBrand === b.loginBrand && a.primary === b.primary && a.secondary === b.secondary && a.font === b.font;
+
+/** What the exact-color field holds, as the form takes it: "" is the preset's own; "1a2b3c" gets its "#". */
+function normalizeHex(text: string): string {
+  const value = text.trim().toLowerCase();
+  return /^[0-9a-f]{6}$/.test(value) ? `#${value}` : value;
+}
+
+export function ThemeManager({ actions, presets, published, draft, history, canEdit }: ThemeManagerProps) {
+  const saved = formOf(draft ?? published);
+  const [form, setForm] = useState<ThemeForm>(saved);
+  // The exact-color fields as typed; the form takes a value only once it is a color (or empty).
+  const [primaryText, setPrimaryText] = useState(saved.primary ?? "");
+  const [secondaryText, setSecondaryText] = useState(saved.secondary ?? "");
+  const [advanced, setAdvanced] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [error, setError] = useState<string | null>(null);
   const busy = pending !== null;
+
+  const preset = presets.find((p) => p.id === form.presetId) ?? presets[0]!;
+  const problems = useMemo(
+    () => brandProblems(preset, { primary: form.primary, secondary: form.secondary, font: form.font }),
+    [preset, form.primary, form.secondary, form.font],
+  );
+  const primaryLow = problems.includes("primary");
+  const suggestion = primaryLow && form.primary !== null ? suggestPrimary(preset, form.primary) : null;
+  const primaryTextBad = primaryText.trim() !== "" && !isBrandHex(normalizeHex(primaryText));
+  const secondaryTextBad = secondaryText.trim() !== "" && !isBrandHex(normalizeHex(secondaryText));
+  // Anything marked blocks saving and publishing (the user's answers 2 and 4).
+  const blocked = problems.length > 0 || primaryTextBad || secondaryTextBad;
+  const changed = !sameForm(form, saved);
   // Without a draft there is nothing to publish until a save starts one.
-  const dirty = draft !== null && (presetId !== draft.presetId || loginBrand !== draft.loginBrand);
+  const dirty = draft !== null && changed;
+
+  const primaryOptions = useMemo(
+    () => primarySuggestions(preset).map((s) => ({ ...s, label: t.primaryHues[s.id as keyof typeof t.primaryHues] })),
+    [preset],
+  );
+  const secondaryOptions = useMemo(
+    () => secondarySuggestions().map((s) => ({ ...s, label: t.secondaryHues[s.id as keyof typeof t.secondaryHues] })),
+    [],
+  );
+
+  // Only what passes is drawn: a primary under 3:1 is left out, as a page leaves out a stored one that no longer passes.
+  const preview = useMemo(() => {
+    const branded = brandedPreset(preset, usableBrand(preset, form).brand);
+    const sans = FONT_STACKS[branded.font];
+    const heading = FONT_STACKS[branded.headingFont ?? branded.font];
+    return [
+      { key: "light", label: t.previewModes.light, colors: branded.light.colors, scheme: "light" },
+      { key: "dark", label: t.previewModes.dark, colors: branded.dark.colors, scheme: "dark" },
+      {
+        key: "more-light",
+        label: t.previewModes.moreLight,
+        colors: deriveHighContrast(branded.light.colors, branded.contrastOverrides?.light),
+        scheme: "light",
+      },
+      {
+        key: "more-dark",
+        label: t.previewModes.moreDark,
+        colors: deriveHighContrast(branded.dark.colors, branded.contrastOverrides?.dark),
+        scheme: "dark",
+      },
+    ].map((mode) => ({ ...mode, style: previewStyle(mode.colors, sans, heading, mode.scheme as "light" | "dark") }));
+  }, [preset, form]);
+
+  function setPrimary(value: string | null) {
+    setForm((f) => ({ ...f, primary: value }));
+    setPrimaryText(value ?? "");
+  }
+
+  function setSecondary(value: string | null) {
+    setForm((f) => ({ ...f, secondary: value }));
+    setSecondaryText(value ?? "");
+  }
+
+  function typeColor(text: string, setText: (v: string) => void, role: "primary" | "secondary") {
+    setText(text);
+    const value = normalizeHex(text);
+    if (value === "") setForm((f) => ({ ...f, [role]: null }));
+    else if (isBrandHex(value)) setForm((f) => ({ ...f, [role]: value }));
+  }
+
+  function toggleAdvanced() {
+    // Hidden again, a field left half typed goes back to the color in use, so nothing hidden stays marked.
+    if (advanced) {
+      setPrimaryText(form.primary ?? "");
+      setSecondaryText(form.secondary ?? "");
+    }
+    setAdvanced(!advanced);
+  }
+
+  function discardChanges() {
+    setForm(saved);
+    setPrimaryText(saved.primary ?? "");
+    setSecondaryText(saved.secondary ?? "");
+    setError(null);
+  }
 
   async function run(kind: Pending, action: () => Promise<ThemeActionResult>) {
     setPending(kind);
@@ -91,6 +246,7 @@ export function ThemeManager({ presets, published, draft, history, canEdit }: Th
       cell: (row) => (
         <>
           {row.presetLabel}
+          {row.brand !== null && <span className="block text-xs text-fg-muted">{row.brand}</span>}
           {row.restoredFrom !== null && <span className="block text-xs text-fg-muted">{t.restoredFrom(row.restoredFrom)}</span>}
         </>
       ),
@@ -113,6 +269,8 @@ export function ThemeManager({ presets, published, draft, history, canEdit }: Th
     });
   }
 
+  const note = blocked ? "theme-brand-blocked" : dirty ? "theme-unsaved" : undefined;
+
   return (
     <div className="space-y-6">
       <section aria-labelledby="theme-published" className={CARD}>
@@ -121,6 +279,7 @@ export function ThemeManager({ presets, published, draft, history, canEdit }: Th
         </h2>
         <div className="space-y-1 text-sm text-fg">
           <p>{published ? t.publishedStatus(published.version, published.presetLabel) : t.cleanStatus}</p>
+          {published?.brand && <p className="text-fg-muted">{published.brand}</p>}
           <p className="text-fg-muted">{published?.loginBrand ? t.loginBrandOn : t.loginBrandOff}</p>
           {published && <p className="text-fg-muted">{published.files}</p>}
         </div>
@@ -139,8 +298,11 @@ export function ThemeManager({ presets, published, draft, history, canEdit }: Th
           <div className="space-y-1 text-sm text-fg">
             <p>{t.draftStatus(draft.version)}</p>
             <p className="text-fg-muted">
-              {t.draftSummary(presets.find((preset) => preset.id === draft.presetId)?.label ?? draft.presetId, draft.loginBrand)}
+              {t.draftSummary(presets.find((p) => p.id === draft.presetId)?.label ?? draft.presetId, draft.loginBrand)}
             </p>
+            {(draft.primary ?? draft.secondary ?? draft.font) !== null && (
+              <p className="text-fg-muted">{t.brandSummary(draft.primary, draft.secondary, draft.font && t.fontNames[draft.font])}</p>
+            )}
           </div>
         </section>
       )}
@@ -153,26 +315,104 @@ export function ThemeManager({ presets, published, draft, history, canEdit }: Th
           <p className="text-sm text-fg-muted">{draft ? t.draftStatus(draft.version) : t.noDraft}</p>
           <fieldset>
             <legend className="mb-1 text-sm font-medium text-fg-muted">{t.presetLegend}</legend>
-            {presets.map((preset) => (
-              <label key={preset.id} className="flex min-h-11 items-center gap-3 text-sm text-fg">
+            {presets.map((p) => (
+              <label key={p.id} className={OPTION}>
                 <input
                   type="radio"
                   name="theme-preset"
-                  value={preset.id}
-                  checked={presetId === preset.id}
-                  onChange={() => setPresetId(preset.id)}
+                  value={p.id}
+                  checked={form.presetId === p.id}
+                  onChange={() => setForm((f) => ({ ...f, presetId: p.id }))}
                   className={RADIO}
                 />
-                <span>{preset.label}</span>
+                <span>{p.label}</span>
               </label>
             ))}
           </fieldset>
+
+          <ColorChoice
+            name="theme-primary"
+            legend={t.primaryLegend}
+            hint={t.primaryHint}
+            value={form.primary}
+            options={primaryOptions}
+            onPick={setPrimary}
+          />
+          <div aria-live="polite" id="theme-primary-problem">
+            {primaryLow && (
+              <div className="flex flex-wrap items-center gap-3">
+                <p className="text-sm text-danger-fg">{t.primaryLow}</p>
+                {suggestion && (
+                  <Button variant="secondary" disabled={busy} onClick={() => setPrimary(suggestion)}>
+                    {t.applySuggestion}
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+
+          <ColorChoice
+            name="theme-secondary"
+            legend={t.secondaryLegend}
+            hint={t.secondaryHint}
+            value={form.secondary}
+            options={secondaryOptions}
+            onPick={setSecondary}
+          />
+
+          <fieldset aria-describedby="theme-font-hint">
+            <legend className="mb-1 text-sm font-medium text-fg-muted">{t.fontLegend}</legend>
+            <p id="theme-font-hint" className="mb-1 text-xs text-fg-subtle">
+              {t.fontHint}
+            </p>
+            {[null, ...BRAND_FONTS].map((font) => (
+              <label key={font ?? "preset"} className={OPTION}>
+                <input
+                  type="radio"
+                  name="theme-font"
+                  value={font ?? ""}
+                  checked={form.font === font}
+                  onChange={() => setForm((f) => ({ ...f, font }))}
+                  className={RADIO}
+                />
+                <span>{font === null ? t.usePresetFont : t.fontNames[font]}</span>
+              </label>
+            ))}
+          </fieldset>
+
+          <div className="space-y-4">
+            <Button variant="ghost" aria-expanded={advanced} aria-controls="theme-advanced" onClick={toggleAdvanced}>
+              {t.advanced}
+            </Button>
+            <div id="theme-advanced" hidden={!advanced} className="space-y-4">
+              <p className="text-xs text-fg-subtle">{t.advancedHint}</p>
+              <InputField
+                label={t.primaryHexLabel}
+                value={primaryText}
+                onChange={(e) => typeColor(e.target.value, setPrimaryText, "primary")}
+                error={primaryTextBad ? t.hexFormat : null}
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={16}
+              />
+              <InputField
+                label={t.secondaryHexLabel}
+                value={secondaryText}
+                onChange={(e) => typeColor(e.target.value, setSecondaryText, "secondary")}
+                error={secondaryTextBad ? t.hexFormat : null}
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={16}
+              />
+            </div>
+          </div>
+
           <div className="space-y-1">
-            <label className="flex min-h-11 items-center gap-3 text-sm text-fg">
+            <label className={OPTION}>
               <input
                 type="checkbox"
-                checked={loginBrand}
-                onChange={(e) => setLoginBrand(e.target.checked)}
+                checked={form.loginBrand}
+                onChange={(e) => setForm((f) => ({ ...f, loginBrand: e.target.checked }))}
                 aria-describedby="theme-login-brand-hint"
                 className={CHECK}
               />
@@ -182,34 +422,69 @@ export function ThemeManager({ presets, published, draft, history, canEdit }: Th
               {t.loginBrandHint}
             </p>
           </div>
+
+          <section aria-labelledby="theme-preview" className="space-y-3">
+            <h3 id="theme-preview" className="text-sm font-semibold text-fg">
+              {t.previewHeading}
+            </h3>
+            <p className="text-xs text-fg-subtle">{t.previewHint}</p>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {preview.map((mode) => (
+                <figure key={mode.key} className="space-y-1" data-theme-preview={mode.key}>
+                  <figcaption className="text-xs text-fg-muted">{mode.label}</figcaption>
+                  <PreviewSample style={mode.style} />
+                </figure>
+              ))}
+            </div>
+          </section>
+
           <div className="flex flex-wrap items-center gap-3">
+            {/* Marked or unsaved: aria-disabled, not disabled, so the button is still reached and says why it waits. */}
             <Button
               loading={pending === "save"}
               disabled={busy}
-              onClick={() =>
+              aria-disabled={blocked || undefined}
+              aria-describedby={blocked ? "theme-brand-blocked" : undefined}
+              className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+              onClick={() => {
+                if (blocked) return;
                 void run("save", () =>
-                  saveThemeDraftAction({ draft: draft ? { id: draft.id, updatedAt: draft.updatedAt } : null, presetId, loginBrand }),
-                )
-              }
+                  actions.save({ draft: draft ? { id: draft.id, updatedAt: draft.updatedAt } : null, ...form }),
+                );
+              }}
             >
               {t.save}
             </Button>
             {draft && (
-              // Unsaved changes: aria-disabled, not disabled, so the button is still reached and says why it waits.
               <Button
                 variant="secondary"
                 disabled={busy}
-                aria-disabled={dirty || undefined}
-                aria-describedby={dirty ? "theme-unsaved" : undefined}
+                aria-disabled={dirty || blocked || undefined}
+                aria-describedby={note}
                 className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-surface"
                 onClick={() => {
-                  if (!dirty) setDialog({ kind: "publish" });
+                  if (!dirty && !blocked) setDialog({ kind: "publish" });
                 }}
               >
                 {t.publish}
               </Button>
             )}
-            {draft && dirty && (
+            {changed && (
+              <Button variant="secondary" disabled={busy} onClick={discardChanges}>
+                {t.discardChanges}
+              </Button>
+            )}
+            {draft && (
+              <Button variant="secondary" disabled={busy} onClick={() => setDialog({ kind: "discard" })}>
+                {t.discardDraft}
+              </Button>
+            )}
+            {blocked && (
+              <p id="theme-brand-blocked" className="basis-full text-sm text-fg-muted">
+                {t.brandBlocked}
+              </p>
+            )}
+            {!blocked && dirty && (
               <p id="theme-unsaved" className="basis-full text-sm text-fg-muted">
                 {t.unsavedBeforePublish}
               </p>
@@ -237,14 +512,91 @@ export function ThemeManager({ presets, published, draft, history, canEdit }: Th
         onClose={() => setDialog(null)}
         onConfirm={(state) => {
           if (state.kind === "publish" && draft) {
-            void run("publish", () => publishThemeAction({ id: draft.id, updatedAt: draft.updatedAt }));
+            void run("publish", () => actions.publish({ id: draft.id, updatedAt: draft.updatedAt }));
+          } else if (state.kind === "discard" && draft) {
+            void run("discard", () => actions.discard({ id: draft.id, updatedAt: draft.updatedAt }));
           } else if (state.kind === "restore") {
-            void run("restore", () => restoreThemeVersionAction({ versionId: state.id, publishedId: published?.id ?? null }));
+            void run("restore", () => actions.restore({ versionId: state.id, publishedId: published?.id ?? null }));
           } else if (state.kind === "reset" && published) {
-            void run("reset", () => resetThemeAction({ publishedId: published.id }));
+            void run("reset", () => actions.reset({ publishedId: published.id }));
           }
         }}
       />
+    </div>
+  );
+}
+
+/** One color role: the preset's own, eight suggestions that pass, and the color in use when it is none of them. */
+function ColorChoice({
+  name,
+  legend,
+  hint,
+  value,
+  options,
+  onPick,
+}: {
+  name: string;
+  legend: string;
+  hint: string;
+  value: string | null;
+  options: readonly { id: string; hex: string; label: string }[];
+  onPick: (value: string | null) => void;
+}) {
+  const own = value !== null && isBrandHex(value) && !options.some((o) => o.hex === value) ? value : null;
+  return (
+    <fieldset aria-describedby={`${name}-hint`}>
+      <legend className="mb-1 text-sm font-medium text-fg-muted">{legend}</legend>
+      <p id={`${name}-hint`} className="mb-1 text-xs text-fg-subtle">
+        {hint}
+      </p>
+      <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
+        <label className={OPTION}>
+          <input type="radio" name={name} value="" checked={value === null} onChange={() => onPick(null)} className={RADIO} />
+          <span>{t.usePresetColor}</span>
+        </label>
+        {options.map((o) => (
+          <label key={o.id} className={OPTION}>
+            <input type="radio" name={name} value={o.hex} checked={value === o.hex} onChange={() => onPick(o.hex)} className={RADIO} />
+            {/* The color itself is decoration: the name says which one it is (WCAG 1.4.1). */}
+            <span aria-hidden="true" className={SWATCH} style={{ backgroundColor: o.hex }} />
+            <span>{o.label}</span>
+          </label>
+        ))}
+        {own !== null && (
+          <label className={OPTION}>
+            <input type="radio" name={name} value={own} checked onChange={() => onPick(own)} className={RADIO} />
+            <span aria-hidden="true" className={SWATCH} style={{ backgroundColor: own }} />
+            <span>{t.customColor(own)}</span>
+          </label>
+        )}
+      </div>
+    </fieldset>
+  );
+}
+
+/** The --theme-* variables of one mode on the preview's own box: every token, so nothing of the page's theme leaks in. */
+function previewStyle(colors: ColorSet, sans: string, heading: string, scheme: "light" | "dark"): CSSProperties {
+  const vars: Record<string, string> = { colorScheme: scheme, "--theme-font-sans": sans, "--theme-font-heading": heading };
+  for (const token of COLOR_TOKENS) vars[`--theme-${token}`] = colors[token];
+  return vars as CSSProperties;
+}
+
+/** A header bar, a heading, text with a link and a button: inert, it is a picture of the theme, not a control. */
+function PreviewSample({ style }: { style: CSSProperties }) {
+  const s = t.previewSample;
+  return (
+    <div inert style={style} className="overflow-hidden rounded-lg border border-line bg-canvas font-sans text-fg">
+      <div className="flex items-center justify-between gap-2 bg-header px-3 py-2 text-on-header">
+        <span className="text-sm font-semibold">{s.app}</span>
+        <span className="rounded-md border border-header-control px-2 py-0.5 text-xs">⌘K</span>
+      </div>
+      <div className="space-y-2 bg-surface p-3">
+        <p className="text-sm font-semibold text-fg [font-family:var(--theme-font-heading)]">{s.title}</p>
+        <p className="text-sm text-fg-muted">
+          {s.body} <span className="text-accent-fg underline">{s.link}</span>.
+        </p>
+        <span className="inline-flex rounded-md bg-accent px-3 py-1 text-sm font-medium text-on-accent">{s.button}</span>
+      </div>
     </div>
   );
 }
@@ -265,14 +617,16 @@ function ConfirmDialog({
       ? { ...t.restoreDialog, title: t.restoreDialog.title(state.version) }
       : state?.kind === "reset"
         ? t.resetDialog
-        : t.publishDialog;
+        : state?.kind === "discard"
+          ? t.discardDialog
+          : t.publishDialog;
   return (
     <Dialog open={state !== null} onClose={onClose} title={text.title} busy={busy}>
       <div className="space-y-5">
         <p className="text-sm text-fg-muted">{text.body}</p>
         <div className="flex flex-wrap gap-3 pt-1">
           <Button
-            variant={state?.kind === "reset" ? "danger" : "primary"}
+            variant={state?.kind === "reset" || state?.kind === "discard" ? "danger" : "primary"}
             className="flex-1"
             loading={busy}
             onClick={() => state && onConfirm(state)}

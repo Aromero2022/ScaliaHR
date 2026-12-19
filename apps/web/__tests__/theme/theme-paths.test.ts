@@ -3,7 +3,8 @@ import { sourceFiles } from "../static/source-exports";
 
 /**
  * D18 (Phase 11, PR 7c): who reaches the theme's database functions.
- *   - public.theme_publish, theme_restore and theme_reset run only in
+ *   - public.theme_publish, theme_restore, theme_reset and (PR 7d)
+ *     theme_discard_draft run only in
  *     lib/theme/theme-admin.ts, and only «Tema»'s Server Actions import it:
  *     they ask limitWrite, zod, AAL2 and can() before any of them runs.
  *   - public.tenant_theme, which shows the published preset of any tenant to
@@ -30,8 +31,8 @@ const callers = (fn: string) =>
   files.filter(({ source }) => new RegExp(`public\\.${fn}\\s*\\(`).test(code(source))).map(({ rel }) => rel);
 
 describe("the theme's database functions (D18, PR 7c)", () => {
-  it("publish, restore and reset run only in theme-admin.ts", () => {
-    for (const fn of ["theme_publish", "theme_restore", "theme_reset"]) expect(callers(fn), fn).toEqual([ADMIN]);
+  it("publish, restore, reset and discard run only in theme-admin.ts", () => {
+    for (const fn of ["theme_publish", "theme_restore", "theme_reset", "theme_discard_draft"]) expect(callers(fn), fn).toEqual([ADMIN]);
   });
 
   it("only «Tema»'s Server Actions import theme-admin.ts", () => {

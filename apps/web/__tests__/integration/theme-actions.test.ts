@@ -18,6 +18,13 @@ import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
  * the draft (it never changes), and an input zod refuses (a preset outside
  * PRESET_IDS, an unknown key). The editor holds admin.manage_theme alone,
  * without admin_center.access (the user's answer 5).
+ *
+ * PR 7d: the brand values. Saved with their THEME_UPDATED change; a primary
+ * color under 3:1 on the preset is refused by the server with the plain text
+ * (no ratio) and nothing is written, also when only the preset changed under
+ * it; a color or a font outside the formats is refused by zod. «Descartar
+ * borrador» discards the draft as reviewed, with its entry, revalidates
+ * nothing and leaves the published version as it was.
  */
 
 const env = integrationEnv();
@@ -40,10 +47,14 @@ const actions = await import("@/app/(protected)/admin-center/theme/actions");
 const { loadThemeManager } = await import("@/lib/theme/theme-read");
 const { messages } = await import("@/lib/i18n/es-MX");
 const { prisma } = await import("@/lib/db/tenant-client");
+const { PRESETS } = await import("@/lib/theme/presets");
+const { primaryPasses, primarySuggestions } = await import("@/lib/theme/brand");
+const { PRESET_IDS } = await import("@/lib/theme/tokens");
 
 const t = messages.themeManager;
 const e = t.errors;
 const withId = (text: string) => `${text} Código: req-theme-actions`;
+const NO_BRAND = { primary: null, secondary: null, font: null };
 
 const db = new pg.Client({ connectionString: env.dbUrl });
 await db.connect();
@@ -99,6 +110,11 @@ async function audits(tenantId: string): Promise<{ entity: string; entity_id: st
   ).rows;
 }
 
+/** The brand values of a version, as stored. */
+async function brandOf(id: string): Promise<{ primary_color: string | null; secondary_color: string | null; font_id: string | null; status: string }> {
+  return (await db.query("SELECT primary_color, secondary_color, font_id, status FROM public.theme_versions WHERE id = $1", [id])).rows[0];
+}
+
 async function inForce(tenantId: string): Promise<string | null> {
   const { rows: found } = await db.query<{ preset_id: string }>("SELECT preset_id FROM public.tenant_theme($1::uuid)", [tenantId]);
   return found[0]?.preset_id ?? null;
@@ -149,30 +165,30 @@ describe("the theme from draft to publication, restore and back to Clean (D18, P
     signIn(a, editorA);
     expect(await inForce(a.id)).toBeNull();
 
-    const created = await actions.saveThemeDraftAction({ draft: null, presetId: "soft", loginBrand: true });
+    const created = await actions.saveThemeDraftAction({ draft: null, presetId: "soft", loginBrand: true, ...NO_BRAND });
     const first = (await draftOf(a, editorA)).draft!;
     expect(created).toEqual({ success: true, data: { message: t.created(first.version) } });
     expect(first).toMatchObject({ presetId: "soft", loginBrand: true, status: "draft" });
     // A second draft is refused: another administrator started one first.
-    expect(await actions.saveThemeDraftAction({ draft: null, presetId: "glass", loginBrand: false })).toEqual({
+    expect(await actions.saveThemeDraftAction({ draft: null, presetId: "glass", loginBrand: false, ...NO_BRAND })).toEqual({
       success: false,
       error: withId(e.draftExists),
     });
 
     // The same values again write nothing and no entry.
     const ref1 = { id: first.id, updatedAt: first.updatedAt };
-    expect(await actions.saveThemeDraftAction({ draft: ref1, presetId: "soft", loginBrand: true })).toEqual({
+    expect(await actions.saveThemeDraftAction({ draft: ref1, presetId: "soft", loginBrand: true, ...NO_BRAND })).toEqual({
       success: true,
       data: { message: t.unchanged },
     });
-    expect(await actions.saveThemeDraftAction({ draft: ref1, presetId: "midnight", loginBrand: true })).toEqual({
+    expect(await actions.saveThemeDraftAction({ draft: ref1, presetId: "midnight", loginBrand: true, ...NO_BRAND })).toEqual({
       success: true,
       data: { message: t.saved },
     });
     const second = (await draftOf(a, editorA)).draft!;
     expect(second.updatedAt).not.toBe(first.updatedAt);
     // What the screen showed before the save is stale now.
-    expect(await actions.saveThemeDraftAction({ draft: ref1, presetId: "bento", loginBrand: false })).toEqual({
+    expect(await actions.saveThemeDraftAction({ draft: ref1, presetId: "bento", loginBrand: false, ...NO_BRAND })).toEqual({
       success: false,
       error: withId(e.draftChanged),
     });
@@ -191,13 +207,13 @@ describe("the theme from draft to publication, restore and back to Clean (D18, P
     expect(afterPublish.published).toMatchObject({ id: second.id, presetId: "midnight", loginBrand: true });
 
     // A published version is never the draft again.
-    expect(await actions.saveThemeDraftAction({ draft: { id: second.id, updatedAt: second.updatedAt }, presetId: "clean", loginBrand: false })).toEqual({
+    expect(await actions.saveThemeDraftAction({ draft: { id: second.id, updatedAt: second.updatedAt }, presetId: "clean", loginBrand: false, ...NO_BRAND })).toEqual({
       success: false,
       error: withId(e.notDraft),
     });
 
     // The next draft starts from what is in force, and is published over it.
-    await actions.saveThemeDraftAction({ draft: null, presetId: "editorial", loginBrand: false });
+    await actions.saveThemeDraftAction({ draft: null, presetId: "editorial", loginBrand: false, ...NO_BRAND });
     const third = (await draftOf(a, editorA)).draft!;
     await actions.publishThemeAction({ id: third.id, updatedAt: third.updatedAt });
     expect(await inForce(a.id)).toBe("editorial");
@@ -225,7 +241,7 @@ describe("the theme from draft to publication, restore and back to Clean (D18, P
     expect(await inForce(a.id)).toBe("midnight");
 
     // A draft is kept through a restore and through going back to Clean.
-    await actions.saveThemeDraftAction({ draft: null, presetId: "glass", loginBrand: false });
+    await actions.saveThemeDraftAction({ draft: null, presetId: "glass", loginBrand: false, ...NO_BRAND });
     const kept = (await draftOf(a, editorA)).draft!;
 
     vi.mocked(revalidateTag).mockClear();
@@ -266,12 +282,12 @@ describe("who may change the theme (D18, PR 7c)", () => {
     const before = await rows(a.id);
     const entries = (await audits(a.id)).length;
     signIn(a, editorA, "aal1");
-    expect(await actions.saveThemeDraftAction({ draft: null, presetId: "bento", loginBrand: false })).toEqual({
+    expect(await actions.saveThemeDraftAction({ draft: null, presetId: "bento", loginBrand: false, ...NO_BRAND })).toEqual({
       success: false,
       error: e.needsMfa,
     });
     signIn(a, viewer);
-    expect(await actions.saveThemeDraftAction({ draft: null, presetId: "bento", loginBrand: false })).toEqual({
+    expect(await actions.saveThemeDraftAction({ draft: null, presetId: "bento", loginBrand: false, ...NO_BRAND })).toEqual({
       success: false,
       error: e.noPermission,
     });
@@ -295,7 +311,7 @@ describe("who may change the theme (D18, PR 7c)", () => {
     const published = before.find((row) => row.status === "published")!;
     const retired = before.find((row) => row.status === "retired")!;
     signIn(b, editorB);
-    expect(await actions.saveThemeDraftAction({ draft: { id: draft.id, updatedAt: draft.updated_at }, presetId: "bento", loginBrand: true })).toEqual({
+    expect(await actions.saveThemeDraftAction({ draft: { id: draft.id, updatedAt: draft.updated_at }, presetId: "bento", loginBrand: true, ...NO_BRAND })).toEqual({
       success: false,
       error: withId(e.notDraft),
     });
@@ -316,18 +332,134 @@ describe("who may change the theme (D18, PR 7c)", () => {
     mockGetClaims.mockClear();
     const before = await rows(a.id);
     for (const input of [
-      { draft: null, presetId: "neon", loginBrand: false },
-      { draft: null, presetId: "clean", loginBrand: "yes" },
-      { draft: null, presetId: "clean", loginBrand: false, tenantId: b.id },
-      { draft: { id: "not-a-uuid", updatedAt: "2026-12-19 00:00:00+00" }, presetId: "clean", loginBrand: false },
+      { draft: null, presetId: "neon", loginBrand: false, ...NO_BRAND },
+      { draft: null, presetId: "clean", loginBrand: "yes", ...NO_BRAND },
+      { draft: null, presetId: "clean", loginBrand: false, ...NO_BRAND, tenantId: b.id },
+      { draft: { id: "not-a-uuid", updatedAt: "2026-12-19 00:00:00+00" }, presetId: "clean", loginBrand: false, ...NO_BRAND },
+      // PR 7d: the brand values, in the database's formats only, and each one sent.
+      { draft: null, presetId: "clean", loginBrand: false },
+      { draft: null, presetId: "clean", loginBrand: false, ...NO_BRAND, primary: "#1D4ED8" },
+      { draft: null, presetId: "clean", loginBrand: false, ...NO_BRAND, primary: "#14d" },
+      { draft: null, presetId: "clean", loginBrand: false, ...NO_BRAND, secondary: "navy" },
+      { draft: null, presetId: "clean", loginBrand: false, ...NO_BRAND, secondary: "#1f2a44; color: red" },
+      { draft: null, presetId: "clean", loginBrand: false, ...NO_BRAND, font: "source-serif-4" },
+      { draft: null, presetId: "clean", loginBrand: false, ...NO_BRAND, font: "comic-sans" },
     ]) {
       expect(await actions.saveThemeDraftAction(input), JSON.stringify(input)).toEqual({ success: false, error: e.invalidInput });
     }
     expect(await actions.publishThemeAction({ id: before[0].id, updatedAt: "yesterday" })).toEqual({ success: false, error: e.invalidInput });
     expect(await actions.restoreThemeVersionAction({ versionId: before[0].id })).toEqual({ success: false, error: e.invalidInput });
     expect(await actions.resetThemeAction({ publishedId: before[0].id, extra: true })).toEqual({ success: false, error: e.invalidInput });
+    expect(await actions.discardThemeDraftAction({ id: before[0].id })).toEqual({ success: false, error: e.invalidInput });
     // limitWrite reads the claims once per call for its bucket; authorize would read them a second time.
-    expect(mockGetClaims).toHaveBeenCalledTimes(7);
+    expect(mockGetClaims).toHaveBeenCalledTimes(15);
     expect(await rows(a.id)).toEqual(before);
+  });
+});
+
+describe("the brand and «Descartar borrador» (D18, PR 7d)", () => {
+  it("discards the draft as reviewed, with its entry, revalidating nothing; the published version stays", async () => {
+    signIn(a, editorA);
+    const before = await draftOf(a, editorA);
+    const draft = before.draft!;
+    const ref = { id: draft.id, updatedAt: draft.updatedAt };
+    const entries = (await audits(a.id)).length;
+    vi.mocked(revalidateTag).mockClear();
+
+    expect(await actions.discardThemeDraftAction({ ...ref, updatedAt: "2026-12-19 00:00:00+00" })).toEqual({
+      success: false,
+      error: withId(e.draftChanged),
+    });
+    expect(await actions.discardThemeDraftAction({ id: before.published!.id, updatedAt: draft.updatedAt })).toEqual({
+      success: false,
+      error: withId(e.notDraft),
+    });
+    signIn(a, viewer);
+    expect(await actions.discardThemeDraftAction(ref)).toEqual({ success: false, error: e.noPermission });
+    signIn(a, editorA, "aal1");
+    expect(await actions.discardThemeDraftAction(ref)).toEqual({ success: false, error: e.needsMfa });
+    // Another tenant's draft is as a missing one.
+    signIn(b, editorB);
+    expect(await actions.discardThemeDraftAction(ref)).toEqual({ success: false, error: withId(e.notDraft) });
+    expect((await brandOf(draft.id)).status).toBe("draft");
+    expect((await audits(a.id)).length).toBe(entries);
+
+    signIn(a, editorA);
+    expect(await actions.discardThemeDraftAction(ref)).toEqual({ success: true, data: { message: t.discarded(draft.version) } });
+    expect(revalidateTag).not.toHaveBeenCalled();
+    expect((await brandOf(draft.id)).status).toBe("discarded");
+    const after = await draftOf(a, editorA);
+    expect(after.draft).toBeNull();
+    expect(after.published).toEqual(before.published);
+    expect(after.history.map((row) => row.id)).toEqual(before.history.map((row) => row.id));
+    expect(await inForce(a.id)).toBe(before.published!.presetId);
+    const entry = (await audits(a.id)).at(-1)!;
+    expect(entry).toMatchObject({ entity: "theme_version", entity_id: draft.id, user_id: editorA.userId });
+    // From the draft back to what stays in force.
+    expect(entry.diff).toMatchObject({ action: "discard_draft", version: draft.version, preset: [draft.presetId, before.published!.presetId] });
+    // Discarded once: it never changes again.
+    expect(await actions.discardThemeDraftAction(ref)).toEqual({ success: false, error: withId(e.notDraft) });
+  });
+
+  it("saves the colors and the font with their entry, and refuses a primary color under 3:1 with the plain text, writing nothing", async () => {
+    signIn(a, editorA);
+    const primary = primarySuggestions(PRESETS.soft)[0]!.hex;
+    // The header color takes any color: its text is derived (white header included).
+    const brand = { primary, secondary: "#ffffff", font: "atkinson-hyperlegible" as const };
+    expect(await actions.saveThemeDraftAction({ draft: null, presetId: "soft", loginBrand: false, ...brand })).toMatchObject({ success: true });
+    const draft = (await draftOf(a, editorA)).draft!;
+    expect(draft).toMatchObject({ presetId: "soft", ...brand });
+    expect((await audits(a.id)).at(-1)!.diff).toMatchObject({
+      action: "save_draft",
+      primary: [null, primary],
+      secondary: [null, "#ffffff"],
+      font: [null, "atkinson-hyperlegible"],
+    });
+    const ref = { id: draft.id, updatedAt: draft.updatedAt };
+    expect(await actions.saveThemeDraftAction({ draft: ref, presetId: "soft", loginBrand: false, ...brand })).toEqual({
+      success: true,
+      data: { message: t.unchanged },
+    });
+
+    const rowsBefore = await rows(a.id);
+    const entries = (await audits(a.id)).length;
+    // White on white: refused by the server before anything is written, with no ratio in the text.
+    expect(await actions.saveThemeDraftAction({ draft: ref, presetId: "soft", loginBrand: false, ...brand, primary: "#ffffff" })).toEqual({
+      success: false,
+      error: withId(e.primaryLow),
+    });
+    expect(e.primaryLow).not.toMatch(/\d/);
+    // A color that passes on one preset and not on another: changing only the preset is refused too (answer 4).
+    let pair: { color: string; from: (typeof PRESET_IDS)[number]; to: (typeof PRESET_IDS)[number] } | null = null;
+    for (let v = 0; v < 256 && pair === null; v++) {
+      const color = `#${v.toString(16).padStart(2, "0").repeat(3)}`;
+      const from = PRESET_IDS.find((id) => primaryPasses(PRESETS[id], color));
+      const to = PRESET_IDS.find((id) => !primaryPasses(PRESETS[id], color));
+      if (from && to) pair = { color, from, to };
+    }
+    expect(pair).not.toBeNull();
+    expect(await actions.saveThemeDraftAction({ draft: ref, presetId: pair!.from, loginBrand: false, ...brand, primary: pair!.color })).toEqual({
+      success: true,
+      data: { message: t.saved },
+    });
+    const moved = (await draftOf(a, editorA)).draft!;
+    const movedRef = { id: moved.id, updatedAt: moved.updatedAt };
+    const rowsMoved = await rows(a.id);
+    expect(await actions.saveThemeDraftAction({ draft: movedRef, presetId: pair!.to, loginBrand: false, ...brand, primary: pair!.color })).toEqual({
+      success: false,
+      error: withId(e.primaryLow),
+    });
+    expect(await rows(a.id)).toEqual(rowsMoved);
+    expect(rowsBefore.length).toBe(rowsMoved.length);
+    expect((await audits(a.id)).length).toBe(entries + 1);
+    expect(await brandOf(moved.id)).toMatchObject({ primary_color: pair!.color, secondary_color: "#ffffff", font_id: "atkinson-hyperlegible" });
+
+    // Back to the preset's own values: null again, and published as such.
+    expect(await actions.saveThemeDraftAction({ draft: movedRef, presetId: "soft", loginBrand: false, ...NO_BRAND })).toMatchObject({ success: true });
+    const plain = (await draftOf(a, editorA)).draft!;
+    expect(plain).toMatchObject(NO_BRAND);
+    expect(await actions.publishThemeAction({ id: plain.id, updatedAt: plain.updatedAt })).toMatchObject({ success: true });
+    const { rows: published } = await db.query("SELECT * FROM public.tenant_theme($1::uuid)", [a.id]);
+    expect(published).toEqual([{ preset_id: "soft", primary_color: null, secondary_color: null, font_id: null }]);
   });
 });
