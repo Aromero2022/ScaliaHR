@@ -29,6 +29,14 @@
 // layout shift is measured with Atkinson too. Version 2, Editorial with «Usar
 // la del preset», keeps the serif headings. At the end «Descartar borrador»
 // discards a new draft with its confirmation, and the theme in use stays.
+//
+// PR 7d-2 (the user's answer 11): axe in the 6 presets × 4 modes at 360 and
+// 1280 px on three of this tool's states, the presets swapped in place
+// (support/theme.ts): right after the first test, with draft 1 and nothing
+// published, «Publicar»'s confirmation (cancelled) and the editor with a
+// malformed color (taken back with «Descartar cambios»), with no Server
+// Action sent; and, at the end, the version history with the suite's four
+// versions, Clean served again.
 import { expect, test, type Browser, type Page, type Response } from "@playwright/test";
 import { messages } from "../../src/lib/i18n/es-MX";
 import { BRAND_FONTS, NO_BRAND, brandedPreset, primaryPasses, primarySuggestions, secondarySuggestions, suggestPrimary, type Brand } from "../../src/lib/theme/brand";
@@ -37,9 +45,9 @@ import { FONT_STACKS, PRESET_IDS, type FontId, type PresetId } from "../../src/l
 import { expectNoWcagViolations } from "./support/axe";
 import { storageStatePath } from "./support/env";
 import { withDb } from "./support/local-stack";
-import { THEMES, WIDTHS, openProtected, setTheme, watchPage } from "./support/pages";
+import { HEIGHTS, THEMES, WIDTHS, openProtected, setTheme, watchPage } from "./support/pages";
 import { DEMO_TENANT, untilBothShow } from "./support/tenant-zone";
-import { expectServerTheme } from "./support/theme";
+import { axeEveryPreset, expectServerTheme } from "./support/theme";
 
 const PAGE = "/admin-center/theme";
 const DEMO_SLUG = "acme-corp";
@@ -298,6 +306,73 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
         await expect(page.getByRole("heading", { name: "This page could not be found." }), other).toBeVisible();
         await expect(page.getByRole("heading", { level: 1, name: messages.adminCenter.tools[other].name }), other).toHaveCount(0);
       }
+      expect(admin.problems()).toEqual([]);
+    } finally {
+      await admin.done();
+    }
+  });
+
+  test("axe en los 6 presets y los 4 modos a 360 y 1280 px: la confirmación de «Publicar», cancelada, sin enviar nada (PR 7d-2)", async ({ browser }) => {
+    test.setTimeout(300_000);
+    const admin = await signedIn(browser);
+    const { page } = admin;
+    const sent: string[] = [];
+    page.on("request", (request) => {
+      if (request.headers()["next-action"]) sent.push(request.url());
+    });
+    try {
+      await openProtected(page, PAGE);
+      await expect(main(page)).toContainText("Borrador 1: aún no se usa.");
+      const publish = button(page, t.publish);
+      for (const width of [360, 1280] as const) {
+        await page.setViewportSize({ width, height: HEIGHTS[width] });
+        await publish.focus();
+        await page.keyboard.press("Enter");
+        const dialog = page.getByRole("dialog", { name: t.publishDialog.title });
+        await expect(dialog).toBeVisible();
+        await axeEveryPreset(page, `«Tema», confirmación de «Publicar» ${width} px`);
+        await dialog.getByRole("button", { name: t.cancel, exact: true }).focus();
+        await page.keyboard.press("Enter");
+        await expect(dialog).toBeHidden();
+        await expect(publish).toBeFocused();
+      }
+      expect(sent, "Server Actions sent").toEqual([]);
+      expect(admin.problems()).toEqual([]);
+    } finally {
+      await admin.done();
+    }
+  });
+
+  test("axe en los 6 presets y los 4 modos a 360 y 1280 px: el editor con un color mal escrito, sin enviar nada (PR 7d-2)", async ({ browser }) => {
+    test.setTimeout(300_000);
+    const admin = await signedIn(browser);
+    const { page } = admin;
+    const sent: string[] = [];
+    page.on("request", (request) => {
+      if (request.headers()["next-action"]) sent.push(request.url());
+    });
+    try {
+      await openProtected(page, PAGE);
+      await expect(main(page)).toContainText("Borrador 1: aún no se usa.");
+      const advanced = button(page, t.advanced);
+      const primaryField = main(page).getByLabel(t.primaryHexLabel, { exact: true });
+      await advanced.focus();
+      await page.keyboard.press("Enter");
+      await expect(primaryField).toBeVisible();
+      for (const width of [360, 1280] as const) {
+        await page.setViewportSize({ width, height: HEIGHTS[width] });
+        await primaryField.focus();
+        await page.keyboard.type("#14d");
+        await expect(primaryField).toHaveAttribute("aria-invalid", "true");
+        await expect(primaryField).toHaveAccessibleDescription(t.hexFormat);
+        await expect(button(page, t.save)).toHaveAttribute("aria-disabled", "true");
+        await axeEveryPreset(page, `«Tema», editor con un color mal escrito ${width} px`);
+        await button(page, t.discardChanges).focus();
+        await page.keyboard.press("Enter");
+        await expect(primaryField).toHaveValue("");
+        await expect(primaryField).not.toHaveAttribute("aria-invalid", "true");
+      }
+      expect(sent, "Server Actions sent").toEqual([]);
       expect(admin.problems()).toEqual([]);
     } finally {
       await admin.done();
@@ -752,6 +827,30 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       );
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ status: "discarded", stamped: true, entry: { action: "discard_draft", version: 5 } });
+      expect(admin.problems()).toEqual([]);
+    } finally {
+      await admin.done();
+    }
+  });
+
+  test("axe en los 6 presets y los 4 modos a 360 y 1280 px: el historial con las cuatro versiones de la suite (PR 7d-2)", async ({ browser }) => {
+    test.setTimeout(300_000);
+    const admin = await signedIn(browser);
+    const { page } = admin;
+    const sent: string[] = [];
+    page.on("request", (request) => {
+      if (request.headers()["next-action"]) sent.push(request.url());
+    });
+    try {
+      await openProtected(page, PAGE);
+      await expectServerTheme(page, "clean");
+      const history = main(page).getByRole("table");
+      for (const width of [360, 1280] as const) {
+        await page.setViewportSize({ width, height: HEIGHTS[width] });
+        await expect(history.getByRole("row")).toHaveCount(1 + 4);
+        await axeEveryPreset(page, `«Tema», historial de versiones ${width} px`);
+      }
+      expect(sent, "Server Actions sent").toEqual([]);
       expect(admin.problems()).toEqual([]);
     } finally {
       await admin.done();

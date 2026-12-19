@@ -51,10 +51,10 @@ export default async function RequiredPasswordChangePage() {
     <ToastProvider>
     <ReloadNotice />
     <div className="min-h-dvh bg-canvas">
-      {/* As in protected-shell: the header's «Cerrar sesión» comes before the form. */}
+      {/* As in protected-shell: the header's «Cerrar sesión» comes before the form, and the link shows under the bar (PR 7d-2). */}
       <a
         href="#contenido"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:rounded-lg focus:bg-surface focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-fg focus:shadow-lg"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-16 focus:left-3 focus:z-[60] focus:rounded-lg focus:bg-surface focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-fg focus:shadow-lg"
       >
         Saltar al contenido
       </a>
