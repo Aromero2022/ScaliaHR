@@ -116,7 +116,7 @@ function EventTexts({ event, states, canEdit }: { event: NotificationEvent; stat
           <li key={locale}>
             <Link
               href={`/admin-center/notifications/${event}/${locale}`}
-              className="flex min-h-11 flex-col gap-1 rounded-lg border border-line px-3 py-2 transition hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              className="flex min-h-11 flex-col gap-1 rounded-lg border border-control px-3 py-2 transition hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
             >
               <span className="text-sm font-medium text-accent-fg">
                 {(canEdit ? t.edit : t.view)(name, t.localeNames[locale])}

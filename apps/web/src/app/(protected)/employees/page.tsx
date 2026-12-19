@@ -228,7 +228,7 @@ function PaginationLink({
   return (
     <a
       href={href}
-      className="inline-flex min-h-11 items-center rounded-lg border border-line px-3 text-xs text-fg-muted transition hover:border-accent hover:text-fg"
+      className="inline-flex min-h-11 items-center rounded-lg border border-control px-3 text-xs text-fg-muted transition hover:border-accent hover:text-fg"
     >
       {label}
     </a>
