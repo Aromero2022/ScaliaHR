@@ -58,9 +58,16 @@ describe("themeCss (D40)", () => {
   });
 
   it("keeps Clean's CSS, the one every company gets until PR 7c, byte for byte", () => {
-    // SHA-256 of the text before PR 7b: a change here changes every tenant's
-    // theme, so it must be deliberate and update this digest.
-    expect(createHash("sha256").update(DEFAULT_THEME_CSS).digest("hex")).toBe("73c0fd409bf296691cd45fa89c7157d7f0eb7df3cdb423ad7b1841c39be4b87b");
+    // SHA-256 of the text: a change here changes every tenant's theme, so it
+    // must be deliberate and update this digest. PR 7d added only the four
+    // header variables (each mode's surface, fg, control and surface-hover):
+    // without them the text is still the one before PR 7b.
+    const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+    expect(sha(DEFAULT_THEME_CSS)).toBe("ee7adbbd99a2d7a59b0c0960b1468f4b84b3be6098328f66f6876f43fa7c01f5");
+    const header = /--theme-(header|on-header|header-control|header-hover):#[0-9a-f]{6};/g;
+    // Nine rules carry colors: light once, dark twice, high-contrast light twice and dark four times.
+    expect(DEFAULT_THEME_CSS.match(header)).toHaveLength(4 * 9);
+    expect(sha(DEFAULT_THEME_CSS.replace(header, ""))).toBe("73c0fd409bf296691cd45fa89c7157d7f0eb7df3cdb423ad7b1841c39be4b87b");
   });
 
   it("refuses any value that is not a plain color, length or shadow (a theme is data, D18)", () => {

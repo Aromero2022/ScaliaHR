@@ -260,7 +260,8 @@ export function SignOutButton({ iconOnly = false, tooltipSide = "right" }: { ico
         onClick={signOut}
         {...(iconOnly ? tip.trigger : {})}
         className={clsx(
-          "flex min-h-11 w-full items-center gap-3 rounded-lg text-sm font-medium text-fg-muted transition hover:bg-surface-hover hover:text-danger-fg",
+          // Only the page header holds it (PR 7d): its text and hover are the header bar's.
+          "flex min-h-11 w-full items-center gap-3 rounded-lg text-sm font-medium text-on-header transition hover:bg-header-hover",
           iconOnly ? "min-w-11 justify-center" : "px-3",
         )}
       >

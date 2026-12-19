@@ -49,6 +49,11 @@
   --color-accent-line: var(--theme-accent-line);
   --color-on-accent: var(--theme-on-accent);
 
+  --color-header: var(--theme-header);
+  --color-on-header: var(--theme-on-header);
+  --color-header-control: var(--theme-header-control);
+  --color-header-hover: var(--theme-header-hover);
+
   --color-success: var(--theme-success);
   --color-success-hover: var(--theme-success-hover);
   --color-success-fg: var(--theme-success-fg);
@@ -148,6 +153,12 @@
   :focus-visible {
     outline: 2px solid var(--theme-focus);
     outline-offset: 2px;
+  }
+
+  /* PR 7d: on the header bar the ring is the bar's text color, at 4.5:1 on any secondary color; the ⌘K dialog
+     sits inside the header in the DOM and keeps the preset's ring. */
+  [data-app-header] :focus-visible:not(dialog *) {
+    outline-color: var(--theme-on-header);
   }
 }
 

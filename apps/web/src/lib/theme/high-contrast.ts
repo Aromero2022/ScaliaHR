@@ -39,5 +39,12 @@ export function deriveHighContrast(base: ColorSet, overrides: Partial<ColorSet> 
     c[`${solid}-hover` as ColorToken] = ensureContrast(mix(c[solid], away, 0.12), [c[on]], TEXT);
   }
 
+  // The header bar takes the plain surface and its text, as every tint: a brand header (PR 7d) gives way to
+  // legibility here.
+  c.header = c.surface;
+  c["on-header"] = c.fg;
+  c["header-control"] = c.control;
+  c["header-hover"] = c["surface-hover"];
+
   return { ...c, ...overrides };
 }

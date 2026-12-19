@@ -88,6 +88,11 @@ export function contrastPairs(): ContrastPair[] {
   for (const fg of INDICATORS) {
     for (const bg of RESTING_SURFACES) pairs.push({ fg, bg, min: 3, kind: "component" });
   }
+  // The header bar (PR 7d): its text, at rest and hovered, and its controls' boundary. on-header is also the
+  // focus ring inside the bar, so a text pair covers the ring's 3:1 as well.
+  text("on-header", "header");
+  text("on-header", "header-hover");
+  pairs.push({ fg: "header-control", bg: "header", min: 3, kind: "component" });
   return pairs;
 }
 
