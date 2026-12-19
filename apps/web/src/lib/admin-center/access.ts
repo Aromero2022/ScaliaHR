@@ -42,8 +42,10 @@ export async function activeAdminModules(tenantId: string): Promise<ReadonlySet<
 /**
  * The tools the person may use, in the registry's order: the Admin Center's
  * own permission (admin_center.access, the layout's gate), each tool's
- * permission with its action, and the tool's module active. canMany takes one
- * action at a time; both calls read the same per-request permission context.
+ * permission with its action, and the tool's module active. A tool marked
+ * withoutAdminCenter (D18, PR 7c) needs only its own permission. canMany
+ * takes one action at a time; both calls read the same per-request
+ * permission context.
  */
 export async function usableAdminTools(userId: string, tenantId: string): Promise<AdminTool[]> {
   const permissions = ADMIN_TOOLS.flatMap((tool) => toolPermissions(tool.permission));
@@ -55,8 +57,9 @@ export async function usableAdminTools(userId: string, tenantId: string): Promis
     canMany(userId, keysFor("edit"), "edit"),
     activeAdminModules(tenantId),
   ]);
-  if (!view.get("admin_center.access")?.allowed) return [];
+  const center = view.get("admin_center.access")?.allowed === true;
   return ADMIN_TOOLS.filter((tool) => {
+    if (!center && tool.withoutAdminCenter !== true) return false;
     // D66 (PR 5c): any of the tool's permissions opens it.
     const granted = toolPermissions(tool.permission).some(
       ({ key, action, orEdit }) =>
@@ -64,4 +67,19 @@ export async function usableAdminTools(userId: string, tenantId: string): Promis
     );
     return granted && modules.has(tool.module);
   });
+}
+
+/**
+ * D18 (PR 7c): whether the person may enter the Admin Center without
+ * admin_center.access, for a tool that opens without it (the layout's gate).
+ * Only that tool's page then lets them in: every other page asks its own
+ * permission (D41), and the hub lists only what usableAdminTools gives.
+ */
+export async function opensWithoutAdminCenter(userId: string): Promise<boolean> {
+  const permissions = ADMIN_TOOLS.filter((tool) => tool.withoutAdminCenter === true).flatMap((tool) => toolPermissions(tool.permission));
+  const keys = (action: "view" | "edit") => [
+    ...new Set(permissions.filter((p) => p.action === action || (action === "edit" && p.orEdit)).map((p) => p.key)),
+  ];
+  const [view, edit] = await Promise.all([canMany(userId, keys("view"), "view"), canMany(userId, keys("edit"), "edit")]);
+  return [...view.values(), ...edit.values()].some((decision) => decision.allowed === true);
 }

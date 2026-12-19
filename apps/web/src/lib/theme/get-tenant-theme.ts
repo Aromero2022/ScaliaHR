@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/db/tenant-client";
+import { tenantThemeTag } from "./theme-tag";
 
 // D18 (PR 7c): the preset of the tenant's published theme version, read
 // through public.tenant_theme(), which only prisma_app can run: the SELECT
@@ -18,9 +19,7 @@ export const TENANT_THEME_REVALIDATE_SECONDS = 50;
 /** An entry read longer ago than this is not used (unstable_cache serves an expired entry once). */
 export const TENANT_THEME_BOUND_MS = 60_000;
 
-export function tenantThemeTag(tenantId: string): string {
-  return `tenant:${tenantId}:theme`;
-}
+export { tenantThemeTag };
 
 /** The published version's preset id as stored, or null when none is published (Clean). getPageTheme validates it. */
 export async function readTenantTheme(tenantId: string): Promise<string | null> {

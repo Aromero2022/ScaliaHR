@@ -21,7 +21,8 @@ import { setAdminToolFavorite } from "./actions";
 // before (system configuration, rate limits, recent audit entries) are tools
 // of their own now; the summary stays for whoever may use a tool besides ARCO,
 // the permissions that showed it before (admin.manage_config,
-// admin.view_audit_logs or admin.manage_roles).
+// admin.view_audit_logs or admin.manage_roles). D18 (PR 7c): nor «Tema», which
+// opens without admin_center.access: its holder sees only the tool.
 const t = messages.adminCenter;
 
 export const metadata: Metadata = { title: `${t.heading} · ${messages.app.name}` };
@@ -41,7 +42,7 @@ export default async function AdminCenterPage() {
 
   const tools = await usableAdminTools(bizUser.id, claims.tenantId);
   if (tools.length === 0) notFound();
-  const showSummary = tools.some((tool) => tool.id !== "arco");
+  const showSummary = tools.some((tool) => tool.id !== "arco" && tool.id !== "theme");
 
   return (
     <div className="space-y-8">

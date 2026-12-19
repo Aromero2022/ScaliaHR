@@ -38,6 +38,7 @@ export const ADMIN_TOOL_IDS = [
   "arco",
   "workflows",
   "notification-defaults",
+  "theme",
 ] as const;
 export type AdminToolId = (typeof ADMIN_TOOL_IDS)[number];
 export const adminToolIdSchema = z.enum(ADMIN_TOOL_IDS);
@@ -74,6 +75,13 @@ export interface AdminTool {
   module: AdminModule;
   href: string;
   permission: AdminToolPermission;
+  /**
+   * D18 (PR 7c): the tool opens with its own permission alone, without
+   * admin_center.access: whoever holds only admin.manage_theme enters the
+   * Admin Center and sees only this tool (the user's answer 5). Its key is
+   * one the catalog marks requiresAdminCenter false.
+   */
+  withoutAdminCenter?: true;
 }
 
 const t = messages.adminCenter.tools;
@@ -84,9 +92,10 @@ function tool(
   module: AdminModule,
   href: string,
   permission: AdminToolPermission,
+  options: { withoutAdminCenter?: true } = {},
 ): AdminTool {
   const { name, description, synonyms } = t[id];
-  return { id, name, description, synonyms, section, module, href, permission };
+  return { id, name, description, synonyms, section, module, href, permission, ...options };
 }
 
 const CONFIG: AdminToolPermission = { key: "admin.manage_config", action: "edit" };
@@ -152,6 +161,16 @@ export const ADMIN_TOOLS: readonly AdminTool[] = [
     action: "view",
     orEdit: true,
   }),
+  // D18 (PR 7c): the tenant's theme versions. View reads them; edit saves the draft, publishes, restores and goes
+  // back to Clean. The key opens the tool without admin_center.access.
+  tool(
+    "theme",
+    "plataforma",
+    "platform",
+    "/admin-center/theme",
+    { key: "admin.manage_theme", action: "view", orEdit: true },
+    { withoutAdminCenter: true },
+  ),
 ];
 
 /** What crosses to the browser: no permission, nothing the page does not show. */

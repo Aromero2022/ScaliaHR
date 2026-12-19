@@ -321,6 +321,28 @@ describe("usableAdminTools and the pages, with the real can() (D62)", () => {
   });
 });
 
+describe("a person with admin.manage_theme alone (D18, PR 7c)", () => {
+  it("lists and opens only «Tema», in the hub and in ⌘K, without the hub's summary or any other tool", async () => {
+    const editor = await world.addMember(a.id, "employee");
+    await world.grantRoleTo(a.id, await world.createCustomRole(a.id, [["admin.manage_theme", "edit"]], "self"), editor.userId);
+    signIn(a, editor);
+    expect((await usableAdminTools(editor.userId, a.id)).map((tool) => tool.id)).toEqual(["theme"]);
+    expect(await paletteToolIds()).toEqual(["theme"]);
+    expect(await blocked(() => AdminCenterLayout({ children: null }))).toBe("rendered");
+    // The hub hands its tools to Hub; the summary (counts of the tenant's people and activity) is not theirs to see.
+    const page = layoutElements(await AdminCenterPage());
+    const hubTools = page.find((element) => Array.isArray(element.props.tools))?.props.tools as { id: string }[];
+    expect(hubTools.map((tool) => tool.id)).toEqual(["theme"]);
+    const summary = (tree: TreeElement[]) => tree.some((element) => typeof element.type === "function" && element.type.name === "Summary");
+    expect(summary(page)).toBe(false);
+    signIn(a, a.admin);
+    expect(summary(layoutElements(await AdminCenterPage()))).toBe(true);
+    signIn(a, editor);
+    expect(await blocked(() => AuditLogPage())).toBe("NOT_FOUND");
+    expect(await blocked(() => RateLimitsPage())).toBe("NOT_FOUND");
+  });
+});
+
 /** The tools the protected layout hands to ⌘K (through ProtectedShell's tools prop), for the signed-in person. */
 async function paletteToolIds(): Promise<string[]> {
   const found = layoutElements(await ProtectedLayout({ children: null })).filter((element) => element.type === ProtectedShell);

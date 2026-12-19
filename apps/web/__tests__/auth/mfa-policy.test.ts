@@ -73,6 +73,8 @@ describe("requiresAal2", () => {
   it("applies to everyone on /admin-center and its subpaths", () => {
     expect(requiresAal2("/admin-center", false)).toBe(true);
     expect(requiresAal2("/admin-center/manage-roles", false)).toBe(true);
+    // D18 (PR 7c): «Tema» opens with admin.manage_theme alone, without admin_center.access; AAL2 all the same.
+    expect(requiresAal2("/admin-center/theme", false)).toBe(true);
     expect(requiresAal2("/admin-centerx", false)).toBe(false);
   });
 
