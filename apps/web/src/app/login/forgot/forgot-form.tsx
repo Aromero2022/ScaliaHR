@@ -66,7 +66,9 @@ export default function ForgotPasswordForm({ showCompanyCode, brand = null }: Fo
     <main className="relative isolate flex min-h-screen items-center justify-center px-4">
       <LoginBackground brand={brand} />
       <div className="w-full max-w-md space-y-8">
-        <div className="text-center">
+        {/* With the company's background the name and the tagline sit on a solid surface too (WCAG 1.4.3): an
+            uploaded image guarantees no contrast. */}
+        <div data-login-header="" className={brand?.background ? "rounded-2xl bg-surface px-6 py-4 text-center" : "text-center"}>
           <BrandMark brand={brand} as="p" className="text-3xl font-bold tracking-tight text-fg" />
         </div>
 

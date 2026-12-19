@@ -60,7 +60,9 @@ export default async function ThemePage() {
       {read.error !== null ? (
         <LoadError message={read.error} />
       ) : (
+        // Its form starts from the versions it is given: a new draft or a new published version starts it afresh.
         <ThemeManager
+          key={`${read.draft?.id ?? "none"}:${read.draft?.updatedAt ?? ""}:${read.published?.id ?? "none"}`}
           presets={PRESET_IDS.map((id) => ({ id, label: PRESETS[id].label }))}
           published={published}
           draft={

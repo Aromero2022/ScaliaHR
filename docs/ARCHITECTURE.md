@@ -1124,8 +1124,10 @@ tema» key and the branded login.** The user's answers are in the ROADMAP's
   Inter keep `preload: false` (7b); next/font's size-adjusted fallback keeps
   the shift that low. Preloading the tenant's own font waits on the user's
   decision (PR 7c's description).
-- Before a preset other than Clean can be published, the border of every
-  control reaches 3:1 in the six presets (D40's note of PR 7c).
+- Any of the six presets can be published, because the border of every
+  control reaches 3:1 in all six, in light and dark. That is a test, not a
+  check at publish time: contrast.test.ts fails CI when a preset's `control`
+  token drops under 3:1 (D40's note of PR 7c).
 ---
 
 ## D19 — Sistema de diseño responsive

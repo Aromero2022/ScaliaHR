@@ -110,6 +110,8 @@ async function expectBranded(page: Page, name: string, preset: PresetId) {
   await expect(background).toHaveAttribute("aria-hidden", "true");
   await expect.poll(() => background.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth), { message: "the background loaded" }).toBe(1600);
   await expect(page.getByText("Scalia HR", { exact: true })).toHaveCount(0);
+  // Over the background, the company's name and the tagline sit on an opaque surface too (WCAG 1.4.3).
+  await expect(page.locator("[data-login-header]")).toHaveCSS("background-color", /^rgb\(/);
   await expectNotice(page);
 }
 

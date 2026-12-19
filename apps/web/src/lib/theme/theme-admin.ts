@@ -11,7 +11,7 @@
 // restoring theme_restore() and going back to Clean theme_reset(): each asks
 // the key and AAL2 itself and writes its own THEME_UPDATED. Nothing is
 // deleted. Only app/(protected)/admin-center/theme/actions.ts imports this
-// module (static/theme-paths.test.ts).
+// module (__tests__/theme/theme-paths.test.ts).
 import "server-only";
 import { Prisma } from "@/lib/db/tenant-client";
 import { safeError } from "@/lib/errors/safe-error";

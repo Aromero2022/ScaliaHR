@@ -325,7 +325,9 @@ async function seedTemaBrand(db, adminAuthId) {
     }
   } catch (error) {
     // No row names them: the objects go now, or the worker's sweep would find them later.
-    for (const file of files) await store.delete(file.key).catch(() => {});
+    for (const file of files) {
+      await store.delete(file.key).catch((cause) => console.error(`seed: object ${file.key} not deleted:`, cause));
+    }
     throw error;
   }
   return files.length;
@@ -337,25 +339,30 @@ async function seedTemaBrand(db, adminAuthId) {
  * postgres, which no policy and no guard of a delete holds back. Their audit entries stay, as every audit entry does.
  */
 async function cleanupTheme(db) {
-  await db.query("BEGIN");
-  let versions = 0;
-  let keys = [];
-  try {
-    // The versions first: their foreign keys name the files.
-    ({ rowCount: versions } = await db.query("DELETE FROM public.theme_versions WHERE tenant_id = $1", [DEMO_TENANT]));
-    const { rows } = await db.query("DELETE FROM public.stored_files WHERE tenant_id = $1 AND created_by = $2 RETURNING key", [DEMO_TENANT, E2E_TEMA.admin]);
-    keys = rows.map((row) => row.key);
-    await db.query("COMMIT");
-  } catch (error) {
-    await db.query("ROLLBACK").catch(() => {});
-    throw error;
-  }
-  if (keys.length > 0) {
+  // The versions first: their foreign keys name the files.
+  const { rowCount: versions } = await db.query("DELETE FROM public.theme_versions WHERE tenant_id = $1", [DEMO_TENANT]);
+  const { rows } = await db.query("SELECT id, key FROM public.stored_files WHERE tenant_id = $1 AND created_by = $2", [DEMO_TENANT, E2E_TEMA.admin]);
+  const gone = [];
+  const failed = [];
+  if (rows.length > 0) {
     const { localObjectStore } = await import("./lib/local-storage.mjs");
     const store = localObjectStore();
-    for (const key of keys) await store.delete(key);
+    for (const row of rows) {
+      try {
+        await store.delete(row.key);
+        gone.push(row.id);
+      } catch (cause) {
+        failed.push(row.key);
+        console.error(`cleanup: object ${row.key} not deleted:`, cause);
+      }
+    }
   }
-  return { themeVersions: versions, brandFiles: keys.length };
+  // Only the rows whose objects went: a row left behind is found again by the next run's cleanup, with its object.
+  if (gone.length > 0) {
+    await db.query("DELETE FROM public.stored_files WHERE tenant_id = $1 AND id = ANY($2::uuid[])", [DEMO_TENANT, gone]);
+  }
+  if (failed.length > 0) throw new Error(`cleanup left ${failed.length} brand object(s) behind; their rows stay for the next run`);
+  return { themeVersions: versions, brandFiles: gone.length };
 }
 
 /**
@@ -1251,7 +1258,6 @@ async function cleanup(db) {
     ...(await cleanupInbox(db)),
     ...(await cleanupWorkflowConfig(db)),
     ...(await cleanupNotifications(db)),
-    ...(await cleanupTheme(db)),
     ...(await cleanupRoles(db)),
     ...(await cleanupGroups(db)),
     ...(await cleanupModules(db)),
@@ -1260,6 +1266,8 @@ async function cleanup(db) {
     ...(await cleanupPicklists(db)),
     ...(await cleanupOrgData(db)),
     ...(await cleanupObjectConfig(db)),
+    // Last of the tenant's: it talks to Storage too, and a failure there leaves the other cleanups done.
+    ...(await cleanupTheme(db)),
   };
   // D68 (PR 6e-1): the accounts of the e2e's domain, and the reserved address of an e2e employee (its own random one).
   const reserved = Object.values(E2E_ACCOUNTS).filter((a) => a.reservedAddress).map((a) => a.userId);
