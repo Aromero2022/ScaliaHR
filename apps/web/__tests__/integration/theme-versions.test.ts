@@ -634,9 +634,9 @@ describe("theme_versions: two inserts of one tenant at once (PR 7c, Stage 3)", (
   it("a draft saved while a restore is still open waits for it and takes the next number, not a duplicate", async () => {
     const second = new pg.Client({ connectionString: env.prismaAppDbUrl });
     await second.connect();
-    // b starts with no version: earlier tests leave its draft.
-    await db.query("DELETE FROM public.theme_versions WHERE tenant_id = $1", [b.id]);
     try {
+      // b starts with no version: earlier tests leave its draft.
+      await db.query("DELETE FROM public.theme_versions WHERE tenant_id = $1", [b.id]);
       const first = await newDraft(b, { preset_id: "soft" });
       await publish(b, first);
       await publish(b, await newDraft(b, { preset_id: "midnight" }));

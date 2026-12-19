@@ -1251,6 +1251,7 @@ async function cleanupLongEmailPerson(db) {
 }
 
 async function cleanup(db) {
+  let themeFailure = null;
   const demo = {
     ...(await cleanupDemoWrites(db)),
     ...(await cleanupLongEmailPerson(db)),
@@ -1266,8 +1267,11 @@ async function cleanup(db) {
     ...(await cleanupPicklists(db)),
     ...(await cleanupOrgData(db)),
     ...(await cleanupObjectConfig(db)),
-    // Last of the tenant's: it talks to Storage too, and a failure there leaves the other cleanups done.
-    ...(await cleanupTheme(db)),
+    // Last of the tenant's: it talks to Storage too. A failure there is thrown once the accounts below are gone.
+    ...(await cleanupTheme(db).catch((error) => {
+      themeFailure = error;
+      return {};
+    })),
   };
   // D68 (PR 6e-1): the accounts of the e2e's domain, and the reserved address of an e2e employee (its own random one).
   const reserved = Object.values(E2E_ACCOUNTS).filter((a) => a.reservedAddress).map((a) => a.userId);
@@ -1279,7 +1283,10 @@ async function cleanup(db) {
     [`%@${E2E_EMAIL_DOMAIN}`, `%@${RESERVED_ADDRESS_DOMAIN}`, DEMO_TENANT, reserved],
   );
   const ids = rows.map((r) => r.id);
-  if (ids.length === 0) return { accounts: 0, factors: 0, ...demo };
+  if (ids.length === 0) {
+    if (themeFailure) throw themeFailure;
+    return { accounts: 0, factors: 0, ...demo };
+  }
   const { rows: factors } = await db.query("SELECT count(*)::int AS n FROM auth.mfa_factors WHERE user_id = ANY($1::uuid[])", [ids]);
   await db.query("BEGIN");
   try {
@@ -1303,6 +1310,7 @@ async function cleanup(db) {
   if (remaining.users + remaining.factors + remaining.sessions + remaining.memberships > 0) {
     throw new Error(`cleanup left rows behind: ${JSON.stringify(remaining)}`);
   }
+  if (themeFailure) throw themeFailure;
   return { accounts: ids.length, factors: factors[0].n, ...demo };
 }
 
