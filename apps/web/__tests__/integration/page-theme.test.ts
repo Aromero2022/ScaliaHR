@@ -14,6 +14,9 @@ const env = integrationEnv();
 process.env.DATABASE_URL = env.prismaAppDbUrl;
 
 const claims: { tenantId: string | null } = { tenantId: null };
+// Without a session the layout reads the brand of the request's subdomain (D18, PR 7c).
+const request = { host: "localhost:3000" };
+vi.mock("next/headers", () => ({ headers: async () => new Headers({ host: request.host }) }));
 const mockReportError = vi.fn();
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/claims", () => ({ getClaims: async () => (claims.tenantId === null ? null : { tenantId: claims.tenantId }) }));
@@ -29,6 +32,7 @@ const { getPageTheme } = await import("@/lib/theme/page-theme");
 const { DEFAULT_THEME_CSS } = await import("@/lib/theme");
 const { themeCss } = await import("@/lib/theme/css");
 const { PRESETS } = await import("@/lib/theme/presets");
+const { appHost } = await import("@/lib/tenant/host");
 
 const db = new pg.Client({ connectionString: env.dbUrl });
 await db.connect();
@@ -67,8 +71,9 @@ async function publishPreset(tenant: TestTenant, presetId: string): Promise<stri
   return rows[0].id as string;
 }
 
-async function pageThemeOf(tenantId: string | null) {
+async function pageThemeOf(tenantId: string | null, host = "localhost:3000") {
   claims.tenantId = tenantId;
+  request.host = host;
   return getPageTheme();
 }
 
@@ -102,6 +107,25 @@ describe("the root layout's theme, from the session to the database (D18)", () =
     await publishPreset(b, "editorial");
     expect((await pageThemeOf(b.id)).presetId).toBe("editorial");
     expect((await pageThemeOf(a.id)).presetId).toBe("soft");
+  });
+
+  it("without a session, is the published preset of a subdomain that opted in, and Clean on any other", async () => {
+    const subdomain = (tenant: TestTenant) => `${tenant.slug}.${appHost()}:3000`;
+    // b published Editorial without the opt-in: its subdomain stays Clean.
+    expect(await pageThemeOf(null, subdomain(b))).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS });
+    await asAdmin(a, "INSERT INTO public.theme_versions (tenant_id, preset_id, login_brand) VALUES ($1, 'glass', true)", [a.id]);
+    const { rows } = await db.query<{ id: string; updated_at: string }>(
+      "SELECT id, updated_at::text AS updated_at FROM public.theme_versions WHERE tenant_id = $1 AND status = 'draft'",
+      [a.id],
+    );
+    // The draft is not shown before it is published.
+    expect(await pageThemeOf(null, subdomain(a))).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS });
+    await asAdmin(a, "SELECT public.theme_publish($1, $2::timestamptz)", [rows[0]!.id, rows[0]!.updated_at]);
+    expect(await pageThemeOf(null, subdomain(a))).toEqual({ presetId: "glass", css: themeCss(PRESETS.glass) });
+    expect(await pageThemeOf(null)).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS });
+    expect(await pageThemeOf(null, subdomain(b))).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS });
+    // A session tenant wins over the subdomain.
+    expect((await pageThemeOf(b.id, subdomain(a))).presetId).toBe("editorial");
   });
 
   it("is Clean again once the tenant goes back to the default theme", async () => {

@@ -2,9 +2,11 @@ import "server-only";
 import { cache } from "react";
 import { z } from "zod";
 import { safeError } from "@/lib/errors/safe-error";
+import { headers } from "next/headers";
 import { getClaims } from "@/lib/supabase/claims";
 import { themeCss } from "./css";
 import { getTenantTheme } from "./get-tenant-theme";
+import { getLoginBrand } from "./login-brand";
 import { DEFAULT_PRESET, DEFAULT_THEME_CSS } from "./index";
 import { PRESETS } from "./presets";
 import { FONT_STACKS, PRESET_IDS, type FontId, type PresetId } from "./tokens";
@@ -60,8 +62,26 @@ export async function tenantPageTheme(tenantId: string): Promise<PageTheme> {
   }
 }
 
-/** One per request: the session tenant's theme, or Clean without one. */
+/** The preset of a subdomain's published brand (opt-in), or Clean. */
+async function brandPageTheme(host: string | null): Promise<PageTheme> {
+  const brand = await getLoginBrand(host);
+  if (brand === null) return CLEAN_PAGE_THEME;
+  try {
+    return pageThemeOf(brand.presetId);
+  } catch (error) {
+    await safeError("theme.invalid", error);
+    return CLEAN_PAGE_THEME;
+  }
+}
+
+/**
+ * One per request: the session tenant's theme. Without a tenant in the session
+ * (no session, or a step token), the published brand of the subdomain when its
+ * version has the opt-in (the user's answer 6: every page without a session on
+ * that subdomain), else Clean. The app host never has a brand.
+ */
 export const getPageTheme = cache(async (): Promise<PageTheme> => {
   const tenantId = (await getClaims())?.tenantId;
-  return tenantId ? tenantPageTheme(tenantId) : CLEAN_PAGE_THEME;
+  if (tenantId) return tenantPageTheme(tenantId);
+  return brandPageTheme((await headers()).get("host"));
 });

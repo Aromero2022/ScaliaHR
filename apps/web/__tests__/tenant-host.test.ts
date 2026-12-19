@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isTenantHost, requestedTenant, tenantAccessAllowed, tenantNotFound } from "@/lib/tenant/host";
+import { isTenantHost, requestedTenant, tenantAccessAllowed, tenantNotFound, tenantSlugFromHost } from "@/lib/tenant/host";
 
 describe("requestedTenant (D21)", () => {
   it.each([
@@ -22,6 +22,18 @@ describe("requestedTenant (D21)", () => {
     expect(isTenantHost("acme-corp.localhost:3000", "localhost")).toBe(true);
     expect(isTenantHost("localhost:3000", "localhost")).toBe(false);
     expect(isTenantHost("localhost.evil.example", "localhost")).toBe(false);
+  });
+});
+
+describe("tenantSlugFromHost (D18, PR 7c)", () => {
+  it("reads the slug of a subdomain only: never the app host, another domain or a label that is not a slug", () => {
+    expect(tenantSlugFromHost("acme-corp.localhost:3000", "localhost")).toBe("acme-corp");
+    expect(tenantSlugFromHost("acme-corp.localhost", "localhost")).toBe("acme-corp");
+    for (const host of ["localhost:3000", "localhost", "acme-corp.evil.example", "localhost.evil.example", "a.b.localhost", "ab.localhost", "-x-.localhost", null, ""]) {
+      expect(tenantSlugFromHost(host, "localhost"), String(host)).toBeNull();
+    }
+    // The host's letters are lowercased by URL, as the browser sends them.
+    expect(tenantSlugFromHost("ACME-CORP.localhost", "localhost")).toBe("acme-corp");
   });
 });
 

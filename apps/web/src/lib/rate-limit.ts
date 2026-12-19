@@ -44,6 +44,10 @@ export const RATE_LIMITS = {
   password_reset: { maxTokens: 3, windowSeconds: 900, failClosed: true },
   // D68 (PR 6d-2): opening a reset link (/auth/confirm), per client IP. Each attempt asks Auth to verify a token.
   password_reset_confirm: { maxTokens: 10, windowSeconds: 300, failClosed: true },
+  // D18 (PR 7c): the logo and background of a subdomain's login (/login/brand), before a session: per client
+  // IP, its own bucket, so a login page (two logos and a background) behind a company's NAT does not spend
+  // the api bucket of the people signed in there.
+  login_brand: { maxTokens: 120, windowSeconds: 60, failClosed: true },
 } as const satisfies Record<string, Policy>;
 
 export type RateLimitAction = keyof typeof RATE_LIMITS;
@@ -156,6 +160,12 @@ export async function limitImport(): Promise<string | null> {
  */
 export async function limitUnsubscribe(): Promise<RateLimitResult> {
   return consumeRateLimit("unsubscribe", ["ip", await clientIp()]);
+}
+
+/** D18 (PR 7c): first line of /login/brand, which has no session: one token from the client IP; the 429, or null. */
+export async function limitLoginBrand(): Promise<Response | null> {
+  const result = await consumeRateLimit("login_brand", ["ip", await clientIp()]);
+  return result.allowed ? null : tooManyRequests(result);
 }
 
 /** First line of every HTTP route: the 429 to return, or null to go on. */

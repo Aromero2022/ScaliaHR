@@ -36,6 +36,18 @@ export function isTenantHost(hostHeader: string | null, base: string = appHost()
 }
 
 /**
+ * D18 (PR 7c): the tenant slug of a subdomain host, or null for any other host
+ * or a label that is not a slug. Only the host: never the company code, so on
+ * the app host the login keeps Scalia's brand before and after a code is typed.
+ */
+export function tenantSlugFromHost(hostHeader: string | null, base: string = appHost()): string | null {
+  const host = hostname(hostHeader);
+  if (!host?.endsWith(`.${base}`)) return null;
+  const slug = TenantSlug.safeParse(host.slice(0, -(base.length + 1)));
+  return slug.success ? slug.data : null;
+}
+
+/**
  * The tenant slug the request asks for, or null when it asks for none. A
  * subdomain always wins over the company code; any label is returned as is
  * (a.b, UPPER…) and simply matches no tenant.

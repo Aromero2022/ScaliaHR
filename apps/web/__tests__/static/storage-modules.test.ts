@@ -12,13 +12,16 @@ import { sourceFiles } from "./source-exports";
  *   from the environment it is given), and only signed-link.ts names a storage
  *   variable, the link secret;
  * - outside lib/storage, only the file route imports store.ts, and it takes
- *   readStoredFile alone: no Server Action stores or deletes a file yet.
+ *   readStoredFile alone: no Server Action stores or deletes a file yet; and,
+ *   since PR 7c (D18), the login's brand route, which takes readLoginBrandFile
+ *   alone.
  * A PR that adds an upload changes this test on purpose.
  */
 
 const STORAGE_DIR = "lib/storage/";
 const SERVER_ONLY = ["lib/storage/image.ts", "lib/storage/signed-link.ts", "lib/storage/store.ts"];
 const FILE_ROUTE = "app/api/files/[fileId]/route.ts";
+const BRAND_ROUTE = "app/login/brand/[fileId]/[sha256]/route.ts";
 
 const files = sourceFiles();
 
@@ -80,11 +83,14 @@ describe("the StorageAdapter's modules (D75, PR 7a)", () => {
     expect(readers).toEqual(["lib/storage/signed-link.ts"]);
   });
 
-  it("let only the file route import store.ts from outside lib/storage, and only to read", () => {
+  it("let only the file route and the brand route import store.ts from outside lib/storage, and only to read", () => {
     const importers = files
       .filter((f) => !f.rel.startsWith(STORAGE_DIR))
       .flatMap((f) => importsOf(f.source).filter((i) => resolved(f.rel, i.spec) === "lib/storage/store").map((i) => ({ rel: f.rel, names: i.names })));
-    expect(importers).toEqual([{ rel: FILE_ROUTE, names: ["readStoredFile"] }]);
+    expect(importers).toEqual([
+      { rel: FILE_ROUTE, names: ["readStoredFile"] },
+      { rel: BRAND_ROUTE, names: ["readLoginBrandFile"] },
+    ]);
   });
 
   it("are not imported by a client component, nor is the S3 client's package", () => {

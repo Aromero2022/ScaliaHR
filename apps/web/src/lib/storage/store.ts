@@ -23,6 +23,7 @@ import {
   type FilePurpose,
   type ObjectStore,
 } from "@scaliahr/storage";
+import { prisma } from "@/lib/db/tenant-client";
 import type { Tx } from "@/lib/rbp/session-write";
 import { asSession, type SessionScope } from "@/lib/workflows/engine";
 import { processImage } from "./image";
@@ -146,6 +147,29 @@ export async function readStoredFile(scope: SessionScope, fileId: string, signal
   const row = rows[0];
   if (!row) return null;
   if (parseObjectKey(row.key)?.tenantId !== scope.tenantId) throw new StoredFileCorrupt();
+
+  const bytes = await objectStore().getBytes(row.key, signal);
+  if (!bytes || bytes.byteLength !== row.byte_size) throw new StoredFileCorrupt();
+  if (createHash("sha256").update(bytes).digest("hex") !== row.sha256) throw new StoredFileCorrupt();
+  return { bytes, contentType: row.content_type };
+}
+
+/**
+ * D18 (PR 7c): a file of a subdomain's published brand, before any session:
+ * the logo or the background the published version names, by id and hash,
+ * when the tenant is active and the version has the opt-in
+ * (public.login_brand_file, which prisma_app alone may run). Null otherwise,
+ * for every reason alike. Its bytes are checked as readStoredFile checks them:
+ * the key must be in the tenant's prefix, and the size and the hash must match
+ * the row (StoredFileCorrupt otherwise).
+ */
+export async function readLoginBrandFile(slug: string, fileId: string, sha256: string, signal?: AbortSignal): Promise<ReadFile | null> {
+  const rows = await prisma.$queryRaw<{ tenant_id: string; key: string; content_type: FileContentType; byte_size: number; sha256: string }[]>`
+    SELECT tenant_id::text, key, content_type, byte_size, sha256
+    FROM public.login_brand_file(${slug}, ${fileId}::uuid, ${sha256})`;
+  const row = rows[0];
+  if (!row) return null;
+  if (parseObjectKey(row.key)?.tenantId !== row.tenant_id) throw new StoredFileCorrupt();
 
   const bytes = await objectStore().getBytes(row.key, signal);
   if (!bytes || bytes.byteLength !== row.byte_size) throw new StoredFileCorrupt();

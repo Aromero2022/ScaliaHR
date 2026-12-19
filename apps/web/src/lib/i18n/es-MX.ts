@@ -114,6 +114,8 @@ export const messages = {
   },
   login: {
     heading: "Inicia sesión en tu cuenta",
+    // D18 (PR 7c): the privacy notice's place on the login and «Olvidé mi contraseña»; PR 9 puts the notice in it.
+    privacyNotice: "Aviso de privacidad",
     companyCode: "Código de empresa (opcional)",
     companyCodePlaceholder: "acme-corp",
     email: "Correo electrónico",
