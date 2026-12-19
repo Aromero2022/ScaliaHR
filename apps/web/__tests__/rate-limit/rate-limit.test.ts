@@ -159,4 +159,8 @@ describe("«Olvidé mi contraseña» (D68, PR 6d-2)", () => {
     expect(RATE_LIMITS.password_reset).toEqual({ maxTokens: 3, windowSeconds: 900, failClosed: true });
     expect(RATE_LIMITS.password_reset_confirm).toEqual({ maxTokens: 10, windowSeconds: 300, failClosed: true });
   });
+
+  it("gives the login's brand images their own per-IP bucket, closed when the limiter is down (D18, PR 7c)", () => {
+    expect(RATE_LIMITS.login_brand).toEqual({ maxTokens: 120, windowSeconds: 60, failClosed: true });
+  });
 });

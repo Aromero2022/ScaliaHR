@@ -8,10 +8,19 @@ import { fullNavigate } from "@/lib/navigation/full-reload";
 import { messages } from "@/lib/i18n/es-MX";
 import { Button } from "@/components/ui/button";
 import { InputField } from "@/components/ui/field";
+import { BrandMark, DpcsSlot, LoginBackground } from "@/components/login-brand";
+import type { LoginBrandView } from "@/lib/theme/login-brand-view";
 
 const t = messages.login;
 
-export default function LoginForm({ showCompanyCode, demoHint = null }: { showCompanyCode: boolean; demoHint?: string | null }) {
+interface LoginFormProps {
+  showCompanyCode: boolean;
+  demoHint?: string | null;
+  /** D18 (PR 7c): the subdomain's published brand, or null for Scalia's. */
+  brand?: LoginBrandView | null;
+}
+
+export default function LoginForm({ showCompanyCode, demoHint = null, brand = null }: LoginFormProps) {
   const [companyCode, setCompanyCode] = useState("");
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
@@ -58,12 +67,13 @@ export default function LoginForm({ showCompanyCode, demoHint = null }: { showCo
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-4">
+    <main className="relative isolate flex min-h-screen items-center justify-center px-4">
+      <LoginBackground brand={brand} />
       <div className="w-full max-w-md space-y-8">
-        <div className="text-center">
-          <h1 className="text-3xl font-bold tracking-tight text-fg">
-            {messages.app.name}
-          </h1>
+        {/* With the company's background the name and the tagline sit on a solid surface too (WCAG 1.4.3): an
+            uploaded image guarantees no contrast. */}
+        <div data-login-header="" className={brand?.background ? "rounded-2xl bg-surface px-6 py-4 text-center break-words" : "text-center break-words"}>
+          <BrandMark brand={brand} as="h1" className="text-3xl font-bold tracking-tight text-fg" />
           <p className="mt-2 text-sm text-fg-muted">
             {messages.app.tagline}
           </p>
@@ -133,6 +143,8 @@ export default function LoginForm({ showCompanyCode, demoHint = null }: { showCo
             </p>
           )}
         </form>
+
+        <DpcsSlot />
       </div>
     </main>
   );

@@ -383,7 +383,7 @@ function RequestCard({
   return (
     <button
       onClick={onClick}
-      className="flex w-full items-center justify-between rounded-lg border border-line p-4 text-left transition hover:border-accent-line hover:bg-surface-hover"
+      className="flex w-full items-center justify-between rounded-lg border border-control p-4 text-left transition hover:border-accent-line hover:bg-surface-hover"
     >
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">

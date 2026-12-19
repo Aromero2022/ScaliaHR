@@ -24,7 +24,7 @@ export default function AccessDenied() {
       </p>
       <Link
         href="/dashboard"
-        className="mt-2 rounded-lg border border-line px-4 py-2 text-sm text-fg-muted transition hover:border-accent hover:text-fg"
+        className="mt-2 rounded-lg border border-control px-4 py-2 text-sm text-fg-muted transition hover:border-accent hover:text-fg"
       >
         Volver al inicio
       </Link>

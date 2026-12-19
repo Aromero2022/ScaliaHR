@@ -26,4 +26,8 @@ describe("middleware matcher", () => {
   it("runs on the stored-file route, which ends in an id and never in an image extension (D75, PR 7a)", () => {
     expect(matcher.test("/api/files/0f6c3a52-1b7e-4c2d-9a4f-6d1e2b3c4d5e")).toBe(true);
   });
+
+  it("runs on the login's brand route, which ends in a hash and never in an image extension (D18, PR 7c)", () => {
+    expect(matcher.test(`/login/brand/0f6c3a52-1b7e-4c2d-9a4f-6d1e2b3c4d5e/${"a".repeat(64)}`)).toBe(true);
+  });
 });

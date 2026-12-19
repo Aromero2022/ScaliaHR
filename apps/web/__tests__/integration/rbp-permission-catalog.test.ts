@@ -78,6 +78,9 @@ const ADMIN = [
   "admin.manage_permission_groups:edit",
   "admin.manage_roles:edit",
   "admin.manage_tenant:edit",
+  // D18 (PR 7c): «Tema», outside the Admin Center (answer 10 of PR 7).
+  "admin.manage_theme:edit",
+  "admin.manage_theme:view",
   // D68 (PR 6d-1): «Cuentas de usuario» (the locked accounts and their unlock), the one sensitive admin key.
   "admin.manage_user_accounts:edit",
   "admin.manage_user_accounts:view",
@@ -141,8 +144,8 @@ describe("the RBP permission catalog (D63, PR 2a)", () => {
     // admin.manage_notifications (view and edit) from admin.manage_config; 48 until D68's PR 6a added
     // admin.manage_company_settings (view and edit); 50 until PR 6b-3 added admin.manage_login_policy (view and edit);
     // 52 until PR 6d-1 added admin.manage_user_accounts (view and edit); 54 until PR 6e-1 added
-    // admin.reset_user_access (view and edit).
-    expect(rows).toHaveLength(56);
+    // admin.reset_user_access (view and edit); 56 until D18's PR 7c added admin.manage_theme (view and edit).
+    expect(rows).toHaveLength(58);
     const by = (filter: (row: CatalogRow) => boolean) => rows.filter(filter).map(pair).sort();
     expect(by((row) => row.category === "admin")).toEqual([...ADMIN].sort());
     // D68 (PR 6d-1): one admin key is sensitive, the one that acts on another person's account.
@@ -206,13 +209,20 @@ describe("the RBP permission catalog (D63, PR 2a)", () => {
   });
 
   it("marks as requiring the Admin Center exactly the hub tools' permissions", async () => {
-    const hub = (await catalog()).filter((row) => row.requires_admin_center).map(pair).sort();
-    const tools = [...new Set(ADMIN_TOOLS.flatMap((tool) => toolPairs(tool.permission)))];
+    const rows = await catalog();
+    const hub = rows.filter((row) => row.requires_admin_center).map(pair).sort();
+    const tools = [...new Set(ADMIN_TOOLS.filter((tool) => !tool.withoutAdminCenter).flatMap((tool) => toolPairs(tool.permission)))];
     // D66 (PR 5g): none is reserved any more: the notification screen gives admin.manage_notifications at view its
     // tool (PR 5f had kept that pair aside), so every hub permission is a tool's, and every tool's is the hub's.
     expect(tools).toContain("admin.manage_notifications:view");
     expect(hub).toEqual([...tools].sort());
     expect(hub).not.toContain("admin_center.access:view");
+    // D18 (PR 7c): a tool that opens without the Admin Center has every pair in the catalog, none of them marked.
+    const alone = [...new Set(ADMIN_TOOLS.filter((tool) => tool.withoutAdminCenter).flatMap((tool) => toolPairs(tool.permission)))].sort();
+    expect(alone).toEqual(["admin.manage_theme:edit", "admin.manage_theme:view"]);
+    expect(rows.filter((row) => alone.includes(pair(row))).map((row) => [pair(row), row.requires_admin_center]).sort()).toEqual(
+      alone.map((p) => [p, false]),
+    );
   });
 
   it("refuses a hub key outside the administrator category, by its CHECK", async () => {
@@ -248,8 +258,9 @@ describe("the RBP permission catalog (D63, PR 2a)", () => {
     expect(anon.error?.code).toBe("42501");
     const read = await tenant.employee.client.from("rbp_permission_catalog").select("key, action");
     expect(read.error).toBeNull();
-    // 54 until D68's PR 6e-1 added admin.reset_user_access (view and edit).
-    expect(read.data).toHaveLength(56);
+    // 54 until D68's PR 6e-1 added admin.reset_user_access (view and edit); 56 until D18's PR 7c added
+    // admin.manage_theme (view and edit).
+    expect(read.data).toHaveLength(58);
     const write = await tenant.admin.client
       .from("rbp_permission_catalog")
       .insert({ key: "admin.everything", action: "edit", module: "platform", category: "admin" });

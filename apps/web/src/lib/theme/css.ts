@@ -40,6 +40,8 @@ function colorVars(colors: ColorSet): string {
 function shadowVars(shadows: ShadowSet): string {
   return SHADOW_TOKENS.map((token) => {
     const value = shadows[token];
+    // A value that is not text is refused here, before split() could throw a TypeError.
+    if (typeof value !== "string") check(`shadow-${token}`, value, SHADOW);
     value.split(", ").forEach((part) => check(`shadow-${token}`, part, SHADOW));
     return `--theme-shadow-${token}:${value};`;
   }).join("");

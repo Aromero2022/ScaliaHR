@@ -96,7 +96,15 @@ vi.mock("@/components/login-policy-form", () => ({
 }));
 // D68 (PR 6d-1): «Cuentas de usuario» reads the tenant's locked accounts through locked_accounts().
 vi.mock("@/lib/auth/user-accounts-admin", () => ({ loadLockedAccounts: vi.fn(async () => ({ accounts: [], error: null })) }));
-vi.mock("@/lib/tenant/get-tenant-time-zone", () => ({ getTenantTimeZone: vi.fn(async () => ({ timeZone: "America/Mexico_City", isFallback: false })) }));
+vi.mock("@/lib/tenant/get-tenant-time-zone", () => ({
+  getTenantTimeZone: vi.fn(async () => ({ timeZone: "America/Mexico_City", isFallback: false })),
+  getSessionTimeZone: vi.fn(async () => "America/Mexico_City"),
+}));
+// D18 (PR 7c): «Tema» reads the tenant's theme versions as prisma_app.
+vi.mock("@/lib/theme/theme-read", () => ({ loadThemeManager: vi.fn(async () => ({ draft: null, published: null, history: [], error: null })) }));
+vi.mock("@/components/theme-manager", () => ({
+  ThemeManager: ({ canEdit }: { canEdit: boolean }) => (canEdit ? "theme-edit" : "theme-read-only"),
+}));
 vi.mock("@/components/user-accounts-list", () => ({
   UserAccountsList: ({ canEdit }: { canEdit: boolean }) => (canEdit ? "user-accounts-edit" : "user-accounts-read-only"),
 }));
@@ -137,6 +145,7 @@ const PAGES: Record<string, () => Promise<{ default: unknown }>> = {
   arco: () => import("@/app/(protected)/admin-center/arco/page"),
   workflows: () => import("@/app/(protected)/admin-center/workflows/page"),
   "notification-defaults": () => import("@/app/(protected)/admin-center/notifications/page"),
+  theme: () => import("@/app/(protected)/admin-center/theme/page"),
 };
 
 type Guarded = (props: Record<string, unknown>) => unknown;
@@ -164,6 +173,11 @@ beforeEach(() => {
 });
 
 describe("the Admin Center's tool registry (D62)", () => {
+  it("keeps each section's tools together, in the hub's order of sections, as the search lists them (PR 7c)", () => {
+    const sections = ADMIN_TOOLS.map((tool) => tool.section);
+    expect(sections).toEqual([...sections].sort((a, b) => ADMIN_SECTIONS.indexOf(a) - ADMIN_SECTIONS.indexOf(b)));
+  });
+
   it("has one entry per id, each under /admin-center with a page of its own", () => {
     expect(ADMIN_TOOLS.map((tool) => tool.id)).toEqual([...ADMIN_TOOL_IDS]);
     expect(new Set(ADMIN_TOOLS.map((tool) => tool.href)).size).toBe(ADMIN_TOOLS.length);
@@ -217,8 +231,56 @@ describe("usableAdminTools (D62)", () => {
     expect((await usableAdminTools("user-1", "tenant-1")).map((tool) => tool.id)).toEqual([...ADMIN_TOOL_IDS]);
   });
 
-  it("lists nothing without admin_center.access, whatever else the person has", async () => {
+  it("lists nothing without admin_center.access, whatever else the person has, but the tools that open without it", async () => {
     state.perms.delete(grantKey("admin_center.access", "view"));
+    // D18 (PR 7c): «Tema» is the only one, and it needs its own key.
+    expect(ADMIN_TOOLS.filter((tool) => tool.withoutAdminCenter).map((tool) => tool.id)).toEqual(["theme"]);
+    expect((await usableAdminTools("user-1", "tenant-1")).map((tool) => tool.id)).toEqual(["theme"]);
+    state.perms.delete(grantKey("admin.manage_theme", "view"));
+    expect(await usableAdminTools("user-1", "tenant-1")).toEqual([]);
+  });
+
+  it("D18 (PR 7c): admin.manage_theme alone, at view or edit, opens «Tema» and the Admin Center for it only; view reads without a control that writes", async () => {
+    const { messages } = await import("@/lib/i18n/es-MX");
+    const { loadThemeManager } = await import("@/lib/theme/theme-read");
+    const Layout = (await import("@/app/(protected)/admin-center/layout")).default as Guarded;
+    const enters = async () => {
+      try {
+        renderToStaticMarkup((await Layout({ children: "inside" })) as React.ReactElement);
+        return "rendered";
+      } catch (error) {
+        return (error as Error).message;
+      }
+    };
+    for (const action of ["view", "edit"] as const) {
+      state.perms = new Set([grantKey("admin.manage_theme", action)]);
+      expect((await usableAdminTools("user-1", "tenant-1")).map((tool) => tool.id)).toEqual(["theme"]);
+      expect(await enters()).toBe("rendered");
+      vi.mocked(loadThemeManager).mockClear();
+      const Page = (await PAGES.theme()).default as Guarded;
+      const html = renderToStaticMarkup((await Page({})) as React.ReactElement);
+      // The read carries the session's tenant and user; RLS asks the key again.
+      expect(loadThemeManager).toHaveBeenCalledWith({ userId: "auth-1", tenantId: "tenant-1" });
+      if (action === "view") {
+        expect(html).toContain(messages.themeManager.viewOnly);
+        expect(html).toContain("theme-read-only");
+        expect(html).not.toContain("theme-edit");
+      } else {
+        expect(html).not.toContain(messages.themeManager.viewOnly);
+        expect(html).toContain("theme-edit");
+      }
+      // Every other tool's page is still its own guard.
+      for (const other of ["rate-limits", "audit-log", "arco", "company-settings", "manage-roles"]) {
+        expect(await open(other), other).toMatch(/^blocked/);
+      }
+    }
+    // Neither key: the Admin Center is a 404, as before.
+    state.perms = new Set();
+    expect(await enters()).toBe("NOT_FOUND");
+    expect(await open("theme")).toMatch(/^blocked/);
+    // admin_center.access alone still enters, and lists no tool.
+    state.perms = new Set([grantKey("admin_center.access", "view")]);
+    expect(await enters()).toBe("rendered");
     expect(await usableAdminTools("user-1", "tenant-1")).toEqual([]);
   });
 

@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { InputField } from "@/components/ui/field";
+import { BrandMark, DpcsSlot, LoginBackground } from "@/components/login-brand";
+import type { LoginBrandView } from "@/lib/theme/login-brand-view";
 import { messages } from "@/lib/i18n/es-MX";
 import { rememberCompanyCode, requestPasswordReset } from "../actions";
 
@@ -14,7 +16,13 @@ import { rememberCompanyCode, requestPasswordReset } from "../actions";
 const t = messages.passwordReset;
 const tl = messages.login;
 
-export default function ForgotPasswordForm({ showCompanyCode }: { showCompanyCode: boolean }) {
+interface ForgotPasswordFormProps {
+  showCompanyCode: boolean;
+  /** D18 (PR 7c): the subdomain's published brand, or null for Scalia's. */
+  brand?: LoginBrandView | null;
+}
+
+export default function ForgotPasswordForm({ showCompanyCode, brand = null }: ForgotPasswordFormProps) {
   const [companyCode, setCompanyCode] = useState("");
   const [identifier, setIdentifier] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -55,10 +63,13 @@ export default function ForgotPasswordForm({ showCompanyCode }: { showCompanyCod
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-4">
+    <main className="relative isolate flex min-h-screen items-center justify-center px-4">
+      <LoginBackground brand={brand} />
       <div className="w-full max-w-md space-y-8">
-        <div className="text-center">
-          <p className="text-3xl font-bold tracking-tight text-fg">{messages.app.name}</p>
+        {/* With the company's background the name and the tagline sit on a solid surface too (WCAG 1.4.3): an
+            uploaded image guarantees no contrast. */}
+        <div data-login-header="" className={brand?.background ? "rounded-2xl bg-surface px-6 py-4 text-center break-words" : "text-center break-words"}>
+          <BrandMark brand={brand} as="p" className="text-3xl font-bold tracking-tight text-fg" />
         </div>
 
         <div className="rounded-2xl border border-line bg-surface p-8 shadow-xl">
@@ -127,6 +138,8 @@ export default function ForgotPasswordForm({ showCompanyCode }: { showCompanyCod
             </a>
           </p>
         </div>
+
+        <DpcsSlot />
       </div>
     </main>
   );

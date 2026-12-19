@@ -592,6 +592,13 @@ describe("safeguard 4: a hub tool's permission needs admin_center.access (D63, D
         ]);
         expect(violation[0].v, `${row.key}:${row.action}`).toBe(row.requires_admin_center ? `${row.key}:${row.action}` : null);
       }
+      // D18 (PR 7c): admin.manage_theme opens «Tema» without the Admin Center; next to a hub key, the hub key still needs it.
+      const themeAndAudit = randomUUID();
+      await db.query("INSERT INTO public.permission_roles (id, tenant_id, name) VALUES ($1, $2, $3)", [themeAndAudit, tenant.id, `Hub ${themeAndAudit}`]);
+      await db.query(insertPermissionSql, [tenant.id, themeAndAudit, "admin.manage_theme", "edit"]);
+      await db.query(insertPermissionSql, [tenant.id, themeAndAudit, "admin.view_audit_logs", "view"]);
+      const { rows: both } = await db.query<{ v: string | null }>("SELECT public.rbp_hub_access_violation($1, $2) AS v", [tenant.id, themeAndAudit]);
+      expect(both[0].v).toBe("admin.view_audit_logs:view");
     } finally {
       await db.query("ROLLBACK");
     }

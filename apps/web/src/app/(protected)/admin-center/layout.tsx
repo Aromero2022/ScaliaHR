@@ -2,6 +2,7 @@ import { requireAal2 } from "@/lib/supabase/claims";
 import { redirect, notFound } from "next/navigation";
 import { can } from "@/lib/authz/can";
 import { CurrentUserUnavailable, getCurrentUser } from "@/lib/auth/current-user";
+import { opensWithoutAdminCenter } from "@/lib/admin-center/access";
 
 export default async function AdminCenterLayout({
   children,
@@ -20,8 +21,10 @@ export default async function AdminCenterLayout({
   if (bizUser === undefined) return null;
   if (!bizUser) redirect("/login");
 
+  // D18 (PR 7c): a tool that opens without admin_center.access («Tema») lets its holder in; its page and every
+  // other page still ask their own permission (D41).
   const { allowed } = await can(bizUser.id, "admin_center.access", "view");
-  if (!allowed) notFound();
+  if (!allowed && !(await opensWithoutAdminCenter(bizUser.id))) notFound();
 
   return <>{children}</>;
 }
