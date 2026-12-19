@@ -1136,6 +1136,66 @@ tema» key and the branded login.** The user's answers are in the ROADMAP's
   control reaches 3:1 in all six, in light and dark. That is a test, not a
   check at publish time: contrast.test.ts fails CI when a preset's `control`
   token drops under 3:1 (D40's note of PR 7c).
+
+**Update (2026-12-19, Phase 11 PR 7d-1): the company's colors and font, and
+«Descartar borrador».** The user's twelve answers and the two precisions of
+that day are in the ROADMAP's Theme Manager section, with the split into 7d-1
+and 7d-2. The assistant waits for PR 7g, and emails keep Scalia's colors until
+PR 7e decides (answers 1 and 9).
+- Three values on a theme version (`20270105000100_d18_theme_brand.sql`):
+  `primary_color` and `secondary_color` (`#rrggbb`, lowercase) and `font_id`
+  (Inter, Source Sans 3 or Atkinson Hyperlegible). Null keeps the preset's
+  own; each defaults to «Usar el del preset» / «Usar la del preset».
+- The primary color is the accent as chosen, so it must reach 3:1, unrounded,
+  on the four light surfaces a control rests on (canvas, surface,
+  surface-muted, surface-raised). Every other color is derived to pass: its
+  dark variant (the nearest color with 3:1 on the dark surfaces), the text on
+  each fill, the tint, both high-contrast variants and the header's text
+  (white or black, 4.5:1). The header color therefore takes any color in the
+  format, dark ones included (the user's first precision). A single color per
+  role; the variants show in the preview (answer 3).
+- The same rule in three places, so a value sent straight to the server or
+  the database is refused too (answer 2): `brand.ts` for the editor,
+  `saveThemeDraft` (brandProblems before writing; the plain message, never a
+  ratio, never an adjustment) and the CHECK `theme_versions_primary_contrast`
+  through `theme_primary_ok()`. TS and SQL share the 256 sRGB values
+  (`srgb-linear.ts` and `theme_srgb_linear()`) and the order of the float8
+  operations; `theme-brand-db.test.ts` proves they agree bit for bit over a
+  grid of colors on every preset. A 23514 of that CHECK reaches the person as
+  the same plain text. Retired and discarded rows are exempt, since they never
+  change.
+- `theme_luminance`, `theme_contrast` and `theme_primary_ok` are plpgsql:
+  as SQL functions calling each other the CHECK took about 25 ms a row; in
+  plpgsql about 0.03 ms. All five contrast functions are IMMUTABLE, invoker,
+  with an empty `search_path`, and only `prisma_app` executes them.
+- Changing the preset keeps the colors and checks them again; nothing can be
+  saved or published while one fails (answer 4). A page whose stored primary
+  no longer passes (a preset changed by a later migration) renders without it
+  and logs `theme.brand_dropped` through safeError with the request id.
+- One font for body and headings; Source Serif 4 stays Editorial's headings,
+  only with «Usar la del preset». A chosen font is used everywhere, Editorial
+  included (the user's second precision). The login's layout shift with
+  Atkinson Hyperlegible late is 0.0004 locally, under the 0.02 budget.
+- «Descartar borrador» (answer 7): `theme_discard_draft()`, SECURITY DEFINER,
+  takes the live draft as the person saw it, of the session's tenant, with
+  `admin.manage_theme` (edit) and AAL2. It sets `status = 'discarded'` with
+  `discarded_at` and `discarded_by`, writes `THEME_UPDATED` (`discard_draft`
+  and the values against the published version) in its transaction and
+  deletes nothing. A discarded row is frozen, never restored, and frees the
+  one-draft slot. «Descartar cambios» only puts the form back as saved.
+- The editor (answer 6): eight suggestions per color that already pass, the
+  font, and the advanced exact-color fields hidden until asked for, with the
+  same validation (zod `.strict()` and the contrast). The preview draws the
+  four modes with only the colors that pass, and is inert.
+- The branded login (answer 8) uses the published colors and font, with 7c's
+  rules: subdomain only, published version only, the company code always
+  Scalia's brand, the privacy notice in its fixed slot. Without the opt-in,
+  Clean.
+- The focus ring keeps the preset's `focus` token (answer 10), except inside
+  the header bar, where it is `on-header` (D40's note of PR 7d). Measuring the
+  ring in the browser per preset and mode, and axe for every preset in the
+  four modes at 360 and 1280 px, are PR 7d-2, which opens once 7d-1 is merged
+  and main is green.
 ---
 
 ## D19 — Sistema de diseño responsive
@@ -4179,6 +4239,27 @@ three Admin Center link cards) use `border-control`, and the static test
 `interactive-borders.test.ts` keeps every interactive element off
 `border-line`. `contrast.test.ts` measures `control` on each resting surface.
 `themeCss()` refuses a shadow that is not text with ThemeValueError.
+
+**Note (2026-12-19, Phase 11 PR 7d-1): the header bar and the brand.** What a
+company may choose is in D18's update of the same day; here, how it is built.
+- Four new color tokens in every preset: `header`, `on-header`,
+  `header-control` and `header-hover`. Without a brand they keep the surface
+  and its text, so every page looks as before. `contrast.test.ts` measures
+  `on-header` on `header` and `header-hover` (4.5:1) and `header-control` on
+  `header` (3:1). The high-contrast variants give the bar the plain surface
+  and its text, as every tint.
+- `globals.css`: `[data-app-header] :focus-visible:not(dialog *)` takes
+  `on-header` as the ring's color. The ⌘K dialog sits inside the header in
+  the DOM and keeps the preset's ring. `theme-css.test.ts` pins the rule and
+  that every `<header>` carries `data-app-header` and `bg-header`.
+- `brand.ts` builds a preset with a brand (`brandedPreset`) from the same
+  contrast helpers. The client still reaches no preset module: «Tema» hands
+  the editor the six presets as data and its Server Actions as props, and
+  `ThemeActionResult` lives in `theme-input.ts`, so `theme-style.test.ts`
+  stays as strict as before. `srgb-linear.ts` holds the 256 sRGB values that
+  `contrast.ts` and the database share.
+- The cache key of a tenant's theme is `tenant-theme-v2`, since the cached
+  row now carries the brand; each process keeps a bounded map of built CSS.
 ---
 
 ## D41 — Responsive Layout and Navigation
