@@ -1196,6 +1196,46 @@ PR 7e decides (answers 1 and 9).
   ring in the browser per preset and mode, and axe for every preset in the
   four modes at 360 and 1280 px, are PR 7d-2, which opens once 7d-1 is merged
   and main is green.
+
+**Update (2026-12-19, Phase 11 PR 7d-2): the focus ring measured in the
+browser, and axe for every preset.** The second half of the split noted under
+7d-1, opened once 7d-1 was merged (`cb83ee8`) and main was green. What 7d-1
+does is unchanged; existing tests only got stricter.
+- `a11y-focus-presets.spec.ts` (shard 1) tabs through the Home at 360 and
+  1280 px, the header bar included, and once with ⌘K open, in the six presets
+  and the four modes (light, dark, and high contrast light and dark), and
+  again with a dark brand header (navy, the first secondary suggestion) in
+  light and dark. At every stop it reads what the browser draws:
+  `:focus-visible`, the outline (solid, at least 2 px) or the field's ring
+  (its box-shadow with the border in the same token), the ring's color, and
+  the color behind the ring at the middle of each side (`elementsFromPoint`,
+  layers blended top-down until opaque). The ring must be the preset's
+  `focus` token, or `on-header` inside the header bar (D40's note of PR 7d),
+  and reach 3:1 on what is behind it. A background it cannot read (an image,
+  a color it cannot parse) is a miss, never a pass. It also checks that a
+  brand keeps the preset's `focus` token (answer 10) and that `on-header` is
+  the derived one.
+- What the sweep found: «Saltar al contenido» showed 12 px from the top, over
+  the header bar, but it is not inside `[data-app-header]`, so its ring was
+  the preset's `focus` token on the brand's header color: 1.77:1 (Editorial)
+  to 2.70:1 (Glass) over navy in light mode. Everything else passed, ⌘K
+  included. The user chose to show the link under the 56 px bar
+  (`focus:top-16`), in the shell and in /password-change, so its ring rests on
+  the page's surfaces; the DOM order and the link itself do not change. The
+  sweep fails on the image of main and passes with the change.
+- axe for every preset (answer 11): `axeEveryPreset()` (e2e
+  `support/theme.ts`) runs axe in the six presets and the four modes on the
+  screen as it stands, at 360 and 1280 px, 48 scans per state. In
+  `admin-theme.spec.ts` (shard 2): the «Publicar» confirmation, cancelled; the
+  editor with a malformed color (`#14d`); and the history table with the
+  suite's four versions; none sends a request. In
+  `performance-goal-presets.spec.ts` (shard 3): «Nuevo objetivo» open; sent
+  empty, where the browser blocks the submit, focus goes to «Título» and no
+  request leaves; and sent with a title of only spaces and both dates, where
+  zod answers «El título es obligatorio» in the alert and no goal is written
+  (the user asked for both states). 288 new scans. /employees has had every
+  preset in the four modes at 360, 768 and 1280 px since 7b
+  (`theme-presets.spec.ts`, shard 4), so it is not scanned twice.
 ---
 
 ## D19 — Sistema de diseño responsive
