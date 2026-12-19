@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { safeError } from "@/lib/errors/safe-error";
 import { limitApi } from "@/lib/rate-limit";
-import { FileLinkQuery, verifyFileLink } from "@/lib/storage/signed-link";
+import { FILE_LINK_TTL_SECONDS, FileLinkQuery, verifyFileLink } from "@/lib/storage/signed-link";
 import { readStoredFile } from "@/lib/storage/store";
 import { getClaims } from "@/lib/supabase/claims";
 
@@ -14,7 +14,10 @@ import { getClaims } from "@/lib/supabase/claims";
 // with bytes that match their hash. The browser never reaches Storage.
 //
 // Every refusal is the same 404, so the route does not say whether a file
-// exists (D62). The limiter answers 429, and an unexpected error 500, logged
+// exists (D62). The bytes of a file id never change (the row freezes its hash),
+// so a 200 may stay in the person's own browser cache while the link holds
+// (PR 7c): private, max-age the seconds the signature has left, immutable.
+// Refusals are never stored. The limiter answers 429, and an unexpected error 500, logged
 // with the request id. The path never ends in an image extension, so the
 // middleware (session and tenant host, D21) runs on it.
 
@@ -46,9 +49,10 @@ export async function GET(request: Request, context: { params: Promise<{ fileId:
 
     const file = await readStoredFile({ userId: claims.userId, tenantId: claims.tenantId, aal: "aal2" }, fileId, request.signal);
     if (!file) return NOT_FOUND();
+    const left = Math.min(FILE_LINK_TTL_SECONDS, Math.max(0, Number(query.data.e) - Math.floor(Date.now() / 1000)));
     return new Response(file.bytes, {
       headers: {
-        ...NO_STORE,
+        "Cache-Control": `private, max-age=${left}, immutable`,
         "Content-Type": file.contentType,
         "Content-Length": String(file.bytes.byteLength),
         "Content-Disposition": "inline",
