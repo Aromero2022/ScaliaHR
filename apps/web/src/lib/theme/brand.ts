@@ -27,6 +27,13 @@ export interface Brand {
 
 export const NO_BRAND: Brand = { primary: null, secondary: null, font: null };
 
+/** A brand as it arrives (a stored row, a form): any text, checked by brandProblems(). */
+export interface BrandInput {
+  primary: string | null;
+  secondary: string | null;
+  font: string | null;
+}
+
 /** The same format as the database's CHECK on primary_color and secondary_color. */
 const BRAND_HEX = /^#[0-9a-f]{6}$/;
 export const isBrandHex = (value: string): boolean => BRAND_HEX.test(value);
@@ -115,12 +122,13 @@ export function brandedPreset(preset: ThemePreset, brand: Brand): ThemePreset {
  * primary under 3:1, or (defensively, since the rest is derived to pass) any
  * failing pair of the four color sets. Empty means the brand may be saved.
  */
-export function brandProblems(preset: ThemePreset, brand: Brand): BrandRole[] {
+export function brandProblems(preset: ThemePreset, input: BrandInput): BrandRole[] {
   const problems = new Set<BrandRole>();
-  if (brand.primary !== null && !primaryPasses(preset, brand.primary)) problems.add("primary");
-  if (brand.secondary !== null && !isBrandHex(brand.secondary)) problems.add("secondary");
-  if (brand.font !== null && !isBrandFont(brand.font)) problems.add("font");
+  if (input.primary !== null && !primaryPasses(preset, input.primary)) problems.add("primary");
+  if (input.secondary !== null && !isBrandHex(input.secondary)) problems.add("secondary");
+  if (input.font !== null && !isBrandFont(input.font)) problems.add("font");
   if (problems.size > 0) return [...problems];
+  const brand: Brand = { primary: input.primary, secondary: input.secondary, font: input.font as BrandFontId | null };
   let themed: ThemePreset;
   try {
     themed = brandedPreset(preset, brand);
@@ -146,14 +154,14 @@ export function brandProblems(preset: ThemePreset, brand: Brand): BrandRole[] {
 }
 
 /** `brand` without the roles brandProblems() names: what a page renders when a stored brand no longer passes. */
-export function usableBrand(preset: ThemePreset, brand: Brand): { brand: Brand; dropped: BrandRole[] } {
-  const dropped = brandProblems(preset, brand);
-  if (dropped.length === 0) return { brand, dropped };
+export function usableBrand(preset: ThemePreset, input: BrandInput): { brand: Brand; dropped: BrandRole[] } {
+  const dropped = brandProblems(preset, input);
+  const font = input.font !== null && isBrandFont(input.font) && !dropped.includes("font") ? input.font : null;
   return {
     brand: {
-      primary: dropped.includes("primary") ? null : brand.primary,
-      secondary: dropped.includes("secondary") ? null : brand.secondary,
-      font: dropped.includes("font") ? null : brand.font,
+      primary: dropped.includes("primary") ? null : input.primary,
+      secondary: dropped.includes("secondary") ? null : input.secondary,
+      font,
     },
     dropped,
   };

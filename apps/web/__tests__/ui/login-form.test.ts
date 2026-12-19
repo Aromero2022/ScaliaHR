@@ -189,6 +189,7 @@ describe("the login's brand and privacy notice (D18, PR 7c)", () => {
     logoLight: `/login/brand/0f6c3a52-1b7e-4c2d-9a4f-6d1e2b3c4d5e/${"a".repeat(64)}`,
     logoDark: `/login/brand/1f6c3a52-1b7e-4c2d-9a4f-6d1e2b3c4d5e/${"b".repeat(64)}`,
     background: `/login/brand/2f6c3a52-1b7e-4c2d-9a4f-6d1e2b3c4d5e/${"c".repeat(64)}`,
+    theme: { primary: null, secondary: null, font: null },
   };
   const privacy = () => container.querySelector("[data-dpcs-slot]");
 

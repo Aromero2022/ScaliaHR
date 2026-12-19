@@ -8,7 +8,7 @@ import type { LoginBrandView } from "./login-brand-view";
 import { PRESET_IDS } from "./tokens";
 
 // D18 (Phase 11, PR 7c): the brand of a tenant's subdomain before a session
-// (the user's answers 1, 3, 6 and 7). Only the host names the tenant, never
+// (the user's answers 1, 3, 6 and 7; PR 7d adds its colors and font, answer 8). Only the host names the tenant, never
 // the company code: on the app host there is no brand, before or after a code
 // is typed. public.login_brand() answers only for an active tenant whose
 // published version has the opt-in, so a tenant without it, a suspended one
@@ -30,6 +30,10 @@ const Row = z
     logo_dark_sha256: Sha256,
     login_background_file_id: FileId,
     login_background_sha256: Sha256,
+    // PR 7d: the format here; brandProblems() in page-theme.ts checks the contrast before any CSS.
+    primary_color: z.string().regex(/^#[0-9a-f]{6}$/).nullable(),
+    secondary_color: z.string().regex(/^#[0-9a-f]{6}$/).nullable(),
+    font_id: z.string().max(40).nullable(),
   })
   .strict();
 
@@ -45,7 +49,8 @@ export const getLoginBrand = cache(async (host: string | null): Promise<LoginBra
   try {
     const rows = await prisma.$queryRaw<unknown[]>`
       SELECT tenant_name, preset_id, logo_light_file_id::text, logo_light_sha256, logo_dark_file_id::text,
-             logo_dark_sha256, login_background_file_id::text, login_background_sha256
+             logo_dark_sha256, login_background_file_id::text, login_background_sha256, primary_color,
+             secondary_color, font_id
       FROM public.login_brand(${slug})`;
     if (rows.length === 0) return null;
     const row = Row.parse(rows[0]);
@@ -55,6 +60,7 @@ export const getLoginBrand = cache(async (host: string | null): Promise<LoginBra
       logoLight: loginBrandPath(row.logo_light_file_id, row.logo_light_sha256),
       logoDark: loginBrandPath(row.logo_dark_file_id, row.logo_dark_sha256),
       background: loginBrandPath(row.login_background_file_id, row.login_background_sha256),
+      theme: { primary: row.primary_color, secondary: row.secondary_color, font: row.font_id },
     };
   } catch (error) {
     await safeError("theme.login_brand", error);

@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * preset's fonts by zod, the values by themeCss); without a tenant, with nothing published, with a value outside the
  * lists or a read that fails: Clean, and the error reported with the request id (safeError). Without a tenant in the
  * session, the published brand of the request's host (getLoginBrand: a subdomain with the opt-in), or Clean.
+ * PR 7d: the published brand values too (colors and font); one that cannot be used is left out and reported, and the
+ * rest of the theme stays.
  */
 
 vi.mock("server-only", () => ({}));
@@ -39,9 +41,12 @@ const { CLEAN_PAGE_THEME, getPageTheme, pageThemeOf, tenantPageTheme } = await i
 const { DEFAULT_THEME_CSS } = await import("@/lib/theme");
 const { ThemeValueError, themeCss } = await import("@/lib/theme/css");
 const { PRESETS } = await import("@/lib/theme/presets");
+const { brandedPreset } = await import("@/lib/theme/brand");
 const { ZodError } = await import("zod");
 
 const TENANT = "11111111-1111-1111-1111-111111111111";
+const NO_THEME = { primary: null, secondary: null, font: null };
+const stored = (presetId: unknown, brand: Partial<typeof NO_THEME> | Record<string, unknown> = {}) => ({ presetId, ...NO_THEME, ...brand });
 
 beforeEach(() => {
   getClaims.mockReset();
@@ -64,7 +69,7 @@ describe("the page theme (D18)", () => {
 
   it("is the subdomain's published brand without a session (the user's answer 6), and the session tenant's with one", async () => {
     host.value = "acme-corp.localhost:3000";
-    getLoginBrand.mockResolvedValue({ tenantName: "Acme", presetId: "soft", logoLight: null, logoDark: null, background: null });
+    getLoginBrand.mockResolvedValue({ tenantName: "Acme", presetId: "soft", logoLight: null, logoDark: null, background: null, theme: NO_THEME });
     getClaims.mockResolvedValueOnce(null);
     expect(await getPageTheme()).toEqual({ presetId: "soft", css: themeCss(PRESETS.soft) });
     expect(getLoginBrand).toHaveBeenCalledWith("acme-corp.localhost:3000");
@@ -79,7 +84,7 @@ describe("the page theme (D18)", () => {
 
   it("is Clean, reported, when the brand's preset fails themeCss", async () => {
     host.value = "acme-corp.localhost:3000";
-    getLoginBrand.mockResolvedValue({ tenantName: "Acme", presetId: BROKEN, logoLight: null, logoDark: null, background: null });
+    getLoginBrand.mockResolvedValue({ tenantName: "Acme", presetId: BROKEN, logoLight: null, logoDark: null, background: null, theme: NO_THEME });
     getClaims.mockResolvedValueOnce(null);
     expect(await getPageTheme()).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS });
     expect(safeError).toHaveBeenCalledWith("theme.invalid", expect.any(ThemeValueError));
@@ -87,7 +92,7 @@ describe("the page theme (D18)", () => {
 
   it.each(["soft", "glass", "editorial", "bento"] as const)("is the session tenant's published preset: %s", async (id) => {
     getClaims.mockResolvedValueOnce({ tenantId: TENANT });
-    getTenantTheme.mockResolvedValueOnce(id);
+    getTenantTheme.mockResolvedValueOnce(stored(id));
     expect(await getPageTheme()).toEqual({ presetId: id, css: themeCss(PRESETS[id]) });
     expect(getTenantTheme).toHaveBeenCalledWith(TENANT);
     expect(safeError).not.toHaveBeenCalled();
@@ -100,14 +105,14 @@ describe("the page theme (D18)", () => {
   });
 
   it.each([["neon"], [""], ["Clean"], ["toString"], [42], [{ id: "soft" }]])("is Clean for a stored id outside the list (%j), reported", async (raw) => {
-    getTenantTheme.mockResolvedValueOnce(raw);
+    getTenantTheme.mockResolvedValueOnce(stored(raw));
     expect(await tenantPageTheme(TENANT)).toBe(CLEAN_PAGE_THEME);
     expect(safeError).toHaveBeenCalledTimes(1);
     expect(safeError).toHaveBeenCalledWith("theme.invalid", expect.any(ZodError));
   });
 
   it("is Clean when themeCss refuses a value (ThemeValueError), reported", async () => {
-    getTenantTheme.mockResolvedValueOnce(BROKEN);
+    getTenantTheme.mockResolvedValueOnce(stored(BROKEN));
     expect(await tenantPageTheme(TENANT)).toBe(CLEAN_PAGE_THEME);
     expect(safeError).toHaveBeenCalledWith("theme.invalid", expect.any(ThemeValueError));
   });
@@ -119,20 +124,48 @@ describe("the page theme (D18)", () => {
     expect(safeError).toHaveBeenCalledWith("theme.read", failure);
   });
 
-  it("checks the preset's fonts against the closed list before themeCss (ZodError, not ThemeValueError)", () => {
+  it("renders the published brand: the colors and the font on the preset (PR 7d, answers 3 and 5)", async () => {
+    const brand = { primary: "#0f766e", secondary: "#1f2a44", font: "atkinson-hyperlegible" } as const;
+    getClaims.mockResolvedValueOnce({ tenantId: TENANT });
+    getTenantTheme.mockResolvedValueOnce(stored("editorial", brand));
+    const theme = await getPageTheme();
+    expect(theme).toEqual({ presetId: "editorial", css: themeCss(brandedPreset(PRESETS.editorial, brand)) });
+    expect(theme.css).toContain("--theme-accent:#0f766e;");
+    expect(theme.css).toContain("--theme-header:#1f2a44;");
+    expect(theme.css).toContain("--font-atkinson-hyperlegible");
+    expect(theme.css).not.toContain("--theme-font-heading");
+    expect(safeError).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ primary: "#ffffff" }, "primary"],
+    [{ primary: "#1D4ED8" }, "primary"],
+    [{ secondary: "navy" }, "secondary"],
+    [{ font: "source-serif-4" }, "font"],
+    [{ font: "comic" }, "font"],
+  ])("leaves out a brand value it cannot use (%j), keeps the rest, and reports it", async (bad, role) => {
+    const good = { primary: "#0f766e", secondary: "#1f2a44", font: "inter" } as const;
+    getTenantTheme.mockResolvedValueOnce(stored("soft", { ...good, ...bad }));
+    const kept = { ...good, [role]: null };
+    expect(await tenantPageTheme(TENANT)).toEqual({ presetId: "soft", css: themeCss(brandedPreset(PRESETS.soft, kept)) });
+    expect(safeError).toHaveBeenCalledTimes(1);
+    expect(safeError).toHaveBeenCalledWith("theme.brand_dropped", expect.objectContaining({ message: expect.stringContaining(role) }));
+  });
+
+  it("checks the preset's fonts against the closed list before themeCss (ZodError, not ThemeValueError)", async () => {
     // pageThemeOf builds each preset's CSS once and only after it passes; this file has not built Clean's yet.
     const clean = PRESETS.clean as { font: string; headingFont?: string };
     const font = clean.font;
     try {
       clean.font = "comic-sans";
-      expect(() => pageThemeOf("clean")).toThrow(ZodError);
+      await expect(pageThemeOf(stored("clean"))).rejects.toThrow(ZodError);
       clean.font = font;
       clean.headingFont = "papyrus";
-      expect(() => pageThemeOf("clean")).toThrow(ZodError);
+      await expect(pageThemeOf(stored("clean"))).rejects.toThrow(ZodError);
     } finally {
       clean.font = font;
       delete clean.headingFont;
     }
-    expect(pageThemeOf("clean")).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS });
+    expect(await pageThemeOf(stored("clean"))).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS });
   });
 });

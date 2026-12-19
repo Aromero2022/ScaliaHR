@@ -7,6 +7,7 @@ import { getClaims } from "@/lib/supabase/claims";
 import { themeCss } from "./css";
 import { getTenantTheme } from "./get-tenant-theme";
 import { getLoginBrand } from "./login-brand";
+import { brandedPreset, usableBrand } from "./brand";
 import { DEFAULT_PRESET, DEFAULT_THEME_CSS } from "./index";
 import { PRESETS } from "./presets";
 import { FONT_STACKS, PRESET_IDS, type FontId, type PresetId } from "./tokens";
@@ -16,6 +17,10 @@ import { FONT_STACKS, PRESET_IDS, type FontId, type PresetId } from "./tokens";
 // against the closed lists before themeCss() (7b's observation), and any value
 // that fails, like any error reading it, leaves the page on Clean and reports
 // the error with the request id (safeError, D27). The page always renders.
+// PR 7d: the brand values too. A value that is not a color or a font of the
+// list, or a primary that no longer reaches 3:1 on its preset (brandProblems),
+// drops only that value: the page keeps the rest and the preset's own value,
+// and the drop is reported the same way.
 
 const PresetIdSchema = z.enum(PRESET_IDS);
 const FontIdSchema = z.enum(Object.keys(FONT_STACKS) as [FontId, ...FontId[]]);
@@ -28,25 +33,51 @@ export interface PageTheme {
 
 export const CLEAN_PAGE_THEME: PageTheme = { presetId: DEFAULT_PRESET.id, css: DEFAULT_THEME_CSS };
 
-/** themeCss of each preset, built once per process: the presets are code, only the choice is data. */
-const cssByPreset = new Map<PresetId, string>();
+/** What a theme version stores, as read: the preset id and the brand values, each checked here. */
+export interface StoredThemeValues {
+  presetId: unknown;
+  primary?: unknown;
+  secondary?: unknown;
+  font?: unknown;
+}
 
-/** The page theme of a stored preset id; throws (ZodError, ThemeValueError) on any value outside the lists. */
-export function pageThemeOf(raw: unknown): PageTheme {
-  const presetId = PresetIdSchema.parse(raw);
-  let css = cssByPreset.get(presetId);
+const StoredBrandSchema = z.object({
+  primary: z.string().nullable(),
+  secondary: z.string().nullable(),
+  font: z.string().nullable(),
+});
+
+/** themeCss of each preset and brand, built once per process; bounded, since the brands are data. */
+const cssByTheme = new Map<string, string>();
+export const PAGE_THEME_CSS_ENTRIES = 256;
+
+/**
+ * The page theme of a stored version; throws (ZodError, ThemeValueError) on a
+ * preset outside the list. A brand value that cannot be used is left out and
+ * reported (safeError), never thrown.
+ */
+export async function pageThemeOf(stored: StoredThemeValues): Promise<PageTheme> {
+  const presetId = PresetIdSchema.parse(stored.presetId);
+  const preset = PRESETS[presetId];
+  const raw = StoredBrandSchema.parse({ primary: stored.primary ?? null, secondary: stored.secondary ?? null, font: stored.font ?? null });
+  const { brand, dropped } = usableBrand(preset, raw);
+  if (dropped.length > 0) await safeError("theme.brand_dropped", new Error(`theme brand values left out: ${dropped.join(", ")}`));
+  const key = `${presetId}|${brand.primary ?? ""}|${brand.secondary ?? ""}|${brand.font ?? ""}`;
+  let css = cssByTheme.get(key);
   if (css === undefined) {
-    const preset = PRESETS[presetId];
-    PresetFontsSchema.parse({ font: preset.font, headingFont: preset.headingFont });
-    css = themeCss(preset);
-    cssByPreset.set(presetId, css);
+    const themed = brandedPreset(preset, brand);
+    PresetFontsSchema.parse({ font: themed.font, headingFont: themed.headingFont });
+    css = themeCss(themed);
+    // Oldest first out: a Map keeps insertion order.
+    if (cssByTheme.size >= PAGE_THEME_CSS_ENTRIES) cssByTheme.delete(cssByTheme.keys().next().value as string);
+    cssByTheme.set(key, css);
   }
   return { presetId, css };
 }
 
-/** The published preset of the tenant, or Clean (none published, or a value or a read that fails). */
+/** The published theme of the tenant, or Clean (none published, or a preset or a read that fails). */
 export async function tenantPageTheme(tenantId: string): Promise<PageTheme> {
-  let raw: string | null;
+  let raw: StoredThemeValues | null;
   try {
     raw = await getTenantTheme(tenantId);
   } catch (error) {
@@ -55,19 +86,19 @@ export async function tenantPageTheme(tenantId: string): Promise<PageTheme> {
   }
   if (raw === null) return CLEAN_PAGE_THEME;
   try {
-    return pageThemeOf(raw);
+    return await pageThemeOf(raw);
   } catch (error) {
     await safeError("theme.invalid", error);
     return CLEAN_PAGE_THEME;
   }
 }
 
-/** The preset of a subdomain's published brand (opt-in), or Clean. */
+/** The theme of a subdomain's published brand (opt-in): its preset, colors and font (answer 8 of PR 7d), or Clean. */
 async function brandPageTheme(host: string | null): Promise<PageTheme> {
   const brand = await getLoginBrand(host);
   if (brand === null) return CLEAN_PAGE_THEME;
   try {
-    return pageThemeOf(brand.presetId);
+    return await pageThemeOf({ presetId: brand.presetId, ...brand.theme });
   } catch (error) {
     await safeError("theme.invalid", error);
     return CLEAN_PAGE_THEME;
