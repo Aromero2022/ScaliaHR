@@ -38,10 +38,11 @@ export function ProtectedShell({
   return (
     <div className="min-h-dvh bg-canvas">
       {/* PR 7d-2: shown under the 56 px bar, so its ring (the preset's focus token) rests on the page's surfaces,
-          where it reaches 3:1; over a dark brand header it did not (a11y-focus-presets.spec.ts). */}
+          where it reaches 3:1; over a dark brand header it did not (a11y-focus-presets.spec.ts). There it shares
+          the notices' top (toast.tsx), so it sits above them while it has the focus (static/skip-link.test.ts). */}
       <a
         href="#contenido"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-16 focus:left-3 focus:z-[60] focus:rounded-lg focus:bg-surface focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-fg focus:shadow-lg"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-16 focus:left-3 focus:z-[80] focus:rounded-lg focus:bg-surface focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-fg focus:shadow-lg"
       >
         Saltar al contenido
       </a>

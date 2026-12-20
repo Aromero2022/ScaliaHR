@@ -330,7 +330,7 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
         await page.keyboard.press("Enter");
         const dialog = page.getByRole("dialog", { name: t.publishDialog.title });
         await expect(dialog).toBeVisible();
-        await axeEveryPreset(page, `«Tema», confirmación de «Publicar» ${width} px`);
+        await axeEveryPreset(page, `«Tema», confirmación de «Publicar» ${width} px`, () => expect(dialog).toBeVisible());
         await dialog.getByRole("button", { name: t.cancel, exact: true }).focus();
         await page.keyboard.press("Enter");
         await expect(dialog).toBeHidden();
@@ -366,7 +366,10 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
         await expect(primaryField).toHaveAttribute("aria-invalid", "true");
         await expect(primaryField).toHaveAccessibleDescription(t.hexFormat);
         await expect(button(page, t.save)).toHaveAttribute("aria-disabled", "true");
-        await axeEveryPreset(page, `«Tema», editor con un color mal escrito ${width} px`);
+        await axeEveryPreset(page, `«Tema», editor con un color mal escrito ${width} px`, async () => {
+          await expect(primaryField).toHaveValue("#14d");
+          await expect(primaryField).toHaveAttribute("aria-invalid", "true");
+        });
         await button(page, t.discardChanges).focus();
         await page.keyboard.press("Enter");
         await expect(primaryField).toHaveValue("");
@@ -848,7 +851,7 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       for (const width of [360, 1280] as const) {
         await page.setViewportSize({ width, height: HEIGHTS[width] });
         await expect(history.getByRole("row")).toHaveCount(1 + 4);
-        await axeEveryPreset(page, `«Tema», historial de versiones ${width} px`);
+        await axeEveryPreset(page, `«Tema», historial de versiones ${width} px`, () => expect(history.getByRole("row")).toHaveCount(1 + 4));
       }
       expect(sent, "Server Actions sent").toEqual([]);
       expect(admin.problems()).toEqual([]);

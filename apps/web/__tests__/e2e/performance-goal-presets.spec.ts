@@ -12,6 +12,7 @@
 // dialogs.spec.ts keeps the keyboard and the focus trap of this dialog.
 import { expect, test } from "@playwright/test";
 import { messages } from "../../src/lib/i18n/es-MX";
+import { CreateGoalSchema } from "../../src/lib/validations/performance";
 import { storageStatePath } from "./support/env";
 import { withDb } from "./support/local-stack";
 import { HEIGHTS, openProtected, watchPage } from "./support/pages";
@@ -19,6 +20,12 @@ import { DEMO_TENANT } from "./support/tenant-zone";
 import { axeEveryPreset } from "./support/theme";
 
 const d = messages.performance.goalDialog;
+const START = "2026-01-01";
+const END = "2026-12-31";
+/** zod's own message for a title of only spaces (validations/performance.ts), the one the dialog must show. */
+const titleRequired = CreateGoalSchema.safeParse({ title: "   ", period_start: START, period_end: END }).error?.issues.find((i) => i.path[0] === "title")?.message;
+if (!titleRequired) throw new Error("CreateGoalSchema accepts a title of only spaces");
+const TITLE_REQUIRED: string = titleRequired;
 
 /** Every goal of the demo company: a run that sent the form must leave as many as it found. */
 async function goalCount(): Promise<number> {
@@ -42,12 +49,12 @@ test.describe("«Nuevo Objetivo» en cada preset: abierto, enviado vacío y con 
       await page.setViewportSize({ width, height: HEIGHTS[width] });
       await openProtected(page, "/performance");
 
-      const opener = page.getByRole("button", { name: "+ Nuevo Objetivo" });
+      const opener = page.getByRole("button", { name: messages.performance.newGoal, exact: true });
       await opener.focus();
       await page.keyboard.press("Enter");
       const dialog = page.getByRole("dialog", { name: d.title });
       await expect(dialog).toBeVisible();
-      await axeEveryPreset(page, `«Nuevo Objetivo» abierto ${width} px`);
+      await axeEveryPreset(page, `«Nuevo Objetivo» abierto ${width} px`, () => expect(dialog).toBeVisible());
 
       // Sent empty: the browser stops it before the form's submit event.
       const title = dialog.getByRole("textbox", { name: d.fields.title, exact: true });
@@ -55,22 +62,27 @@ test.describe("«Nuevo Objetivo» en cada preset: abierto, enviado vacío y con 
       await submit.focus();
       await page.keyboard.press("Enter");
       await expect(title).toBeFocused();
+      // The fields the browser holds back, in the form's order (the <form> itself matches :invalid too, and has no name).
       const invalid = await dialog.evaluate((el) => [...el.querySelectorAll(":invalid")].map((f) => f.getAttribute("name")).filter(Boolean));
       expect(invalid, "the fields the browser holds back").toEqual(["title", "period_start", "period_end"]);
       expect(sent, "no Server Action for an empty form").toEqual([]);
       await expect(dialog.getByRole("alert")).toHaveCount(0);
-      await axeEveryPreset(page, `«Nuevo Objetivo» enviado vacío ${width} px`);
+      await axeEveryPreset(page, `«Nuevo Objetivo» enviado vacío ${width} px`, async () => {
+        await expect(dialog).toBeVisible();
+        await expect(title).toBeFocused();
+      });
 
       // Only spaces in the title, both dates filled: zod answers, and its message is on the page.
       await title.fill("   ");
       // By role and accessible name, like «Título»: the visible label also carries the required "*".
-      await dialog.getByRole("textbox", { name: d.fields.start, exact: true }).fill("2026-01-01");
-      await dialog.getByRole("textbox", { name: d.fields.end, exact: true }).fill("2026-12-31");
+      await dialog.getByRole("textbox", { name: d.fields.start, exact: true }).fill(START);
+      await dialog.getByRole("textbox", { name: d.fields.end, exact: true }).fill(END);
       await submit.focus();
       await page.keyboard.press("Enter");
-      await expect(dialog.getByRole("alert")).toHaveText("El título es obligatorio");
+      const alert = dialog.getByRole("alert");
+      await expect(alert).toHaveText(TITLE_REQUIRED);
       expect(sent, "one Server Action, refused").toHaveLength(1);
-      await axeEveryPreset(page, `«Nuevo Objetivo» con el error de la app ${width} px`);
+      await axeEveryPreset(page, `«Nuevo Objetivo» con el error de la app ${width} px`, () => expect(alert).toHaveText(TITLE_REQUIRED));
 
       await page.keyboard.press("Escape");
       await expect(dialog).toBeHidden();
