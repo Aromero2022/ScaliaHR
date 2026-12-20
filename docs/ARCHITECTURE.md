@@ -1196,6 +1196,60 @@ PR 7e decides (answers 1 and 9).
   ring in the browser per preset and mode, and axe for every preset in the
   four modes at 360 and 1280 px, are PR 7d-2, which opens once 7d-1 is merged
   and main is green.
+
+**Update (2026-12-19, Phase 11 PR 7d-2): the focus ring measured in the
+browser, and axe for every preset.** The second half of the split noted under
+7d-1, opened once 7d-1 was merged (`cb83ee8`) and main was green. What 7d-1
+does is unchanged; existing tests only got stricter.
+- `a11y-focus-presets.spec.ts` (shard 1) tabs through the Home (/dashboard)
+  at 360 and 1280 px, the header bar included, and once with ⌘K open, in the six presets
+  and the four modes (light, dark, and high contrast light and dark), and
+  again with a dark brand header (navy, the first secondary suggestion) in
+  light and dark. At every stop it reads what the browser draws:
+  `:focus-visible`, the outline (solid, at least 2 px, not drawn inward) or
+  the field's ring (its box-shadow with the border in the same token, at
+  least 2 px together), the ring's color, and
+  the color behind the ring at three points of each side, a quarter, half and
+  three quarters along it (`elementsFromPoint`, layers blended down to the
+  first opaque one). The ring must be the preset's `focus` token, or
+  `on-header` inside the header bar (D40's note of PR 7d), opaque, and reach
+  3:1 on what is behind it. What it cannot read (a background image, a color
+  it cannot parse, no opaque layer, a ring with no point inside the window)
+  is a miss, never a pass. The focus order must close before 80 Tab presses
+  and start at the skip link, some stops must be on the bar, and in ⌘K every
+  stop must stay inside the dialog. It also checks that a brand keeps the
+  preset's `focus` token (answer 10) and that `on-header` is the derived one.
+- What the sweep found: «Saltar al contenido» showed 12 px from the top, over
+  the header bar, but it is not inside `[data-app-header]`, so its ring was
+  the preset's `focus` token on the brand's header color: 1.77:1 (Editorial)
+  to 2.70:1 (Glass) over navy in light mode. Everything else passed, ⌘K
+  included. The user chose to show the link under the 56 px bar
+  (`focus:top-16`), in the shell and in /password-change, so its ring rests on
+  the page's surfaces; the DOM order and the link itself do not change. Under
+  the bar it shares the notices' top (`toast.tsx`, `z-[70]`), so it moved to
+  `focus:z-[80]` to stay above a notice while it has the focus.
+  `static/skip-link.test.ts` pins both: the ring starts under the bar's
+  height, and the link's z-index is above the notices'. The sweep fails on
+  the production image built from main and passes with the change; the
+  static test fails on main's classes.
+- axe for every preset (answer 11): `axeEveryPreset()` (e2e
+  `support/theme.ts`) runs axe in the six presets and the four modes on the
+  screen as it stands, at 360 and 1280 px, 48 scans per state, and before
+  every scan checks that the state is still there (the dialog open, the
+  field invalid, the rows, the alert). In
+  `admin-theme.spec.ts` (shard 2): the «Publicar» confirmation, cancelled; the
+  editor with a malformed color (`#14d`); and the history table with the
+  suite's four versions; none sends a request. In
+  `performance-goal-presets.spec.ts` (shard 3): «Nuevo Objetivo» open; sent
+  empty, where the browser blocks the submit, focus goes to «Título» and no
+  request leaves; and sent with a title of only spaces and both dates, where
+  zod answers «El título es obligatorio» in the alert and no goal is written
+  (the user asked for both states). 288 new scans. /employees has had every
+  preset in the four modes at 360, 768 and 1280 px since 7b
+  (`theme-presets.spec.ts`, shard 4), so it is not scanned twice. `setMode()`
+  now checks `--theme-canvas` and `--theme-focus` besides `--theme-fg`, so
+  two presets or modes that share a text color cannot pass for each other;
+  that makes theme-presets.spec.ts stricter too.
 ---
 
 ## D19 — Sistema de diseño responsive

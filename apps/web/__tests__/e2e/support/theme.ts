@@ -10,7 +10,8 @@ import { NO_BRAND, brandedPreset, type Brand } from "../../../src/lib/theme/bran
 import { themeCss } from "../../../src/lib/theme/css";
 import { deriveHighContrast } from "../../../src/lib/theme/high-contrast";
 import { PRESETS } from "../../../src/lib/theme/presets";
-import type { PresetId, ThemePreset } from "../../../src/lib/theme/tokens";
+import { PRESET_IDS, type ColorSet, type PresetId, type ThemePreset } from "../../../src/lib/theme/tokens";
+import { expectNoWcagViolations } from "./axe";
 
 /** Light and dark, each also with prefers-contrast: more (data-contrast="auto" follows it). */
 export const MODES = [
@@ -21,11 +22,16 @@ export const MODES = [
 ] as const;
 export type Mode = (typeof MODES)[number];
 
-/** The --theme-fg a mode must leave on <html>: proof that its block of the CSS applies. */
-export function expectedFg(preset: ThemePreset, mode: Mode): string {
+/** PR 7d-2: the colors a mode must leave on <html>: the preset's own set, or the high-contrast set derived from it. */
+export function expectedColors(preset: ThemePreset, mode: Mode): ColorSet {
   const scheme = mode.colorScheme === "dark" ? "dark" : "light";
   const colors = preset[scheme].colors;
-  return mode.contrast === "more" ? deriveHighContrast(colors, preset.contrastOverrides?.[scheme]).fg : colors.fg;
+  return mode.contrast === "more" ? deriveHighContrast(colors, preset.contrastOverrides?.[scheme]) : colors;
+}
+
+/** The --theme-fg a mode must leave on <html>: proof that its block of the CSS applies. */
+export function expectedFg(preset: ThemePreset, mode: Mode): string {
+  return expectedColors(preset, mode).fg;
 }
 
 /** Waits two frames, the color transitions under way (D40's motion tokens) and the fonts the page now needs. */
@@ -59,17 +65,48 @@ export async function applyPreset(page: Page, preset: ThemePreset): Promise<void
   await settle(page);
 }
 
-/** Emulates the mode's color scheme and contrast, then checks the variant that applies. */
+/**
+ * Emulates the mode's color scheme and contrast, then checks the variant that applies: --theme-fg, and since
+ * PR 7d-2 also --theme-canvas and --theme-focus, so two presets or modes that share a text color cannot pass for
+ * each other.
+ */
 export async function setMode(page: Page, preset: ThemePreset, mode: Mode): Promise<void> {
   await page.emulateMedia({ colorScheme: mode.colorScheme, contrast: mode.contrast });
   await settle(page);
+  const colors = expectedColors(preset, mode);
   await expect
-    .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--theme-fg").trim()), {
-      message: `${preset.id} ${mode.name}: --theme-fg`,
-    })
-    .toBe(expectedFg(preset, mode));
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const s = getComputedStyle(document.documentElement);
+          return { fg: s.getPropertyValue("--theme-fg").trim(), canvas: s.getPropertyValue("--theme-canvas").trim(), focus: s.getPropertyValue("--theme-focus").trim() };
+        }),
+      { message: `${preset.id} ${mode.name}: --theme-fg, --theme-canvas and --theme-focus` },
+    )
+    .toEqual({ fg: expectedFg(preset, mode), canvas: colors.canvas, focus: colors.focus });
   const media = await page.evaluate(() => [matchMedia("(prefers-color-scheme: dark)").matches, matchMedia("(prefers-contrast: more)").matches]);
   expect(media, `${preset.id} ${mode.name}: emulated media`).toEqual([mode.colorScheme === "dark", mode.contrast === "more"]);
+}
+
+/**
+ * PR 7d-2 (the user's answer 11): axe on the page as it stands (a dialog open, a field with its error), in the 6
+ * presets × 4 modes, swapping the theme's CSS in place as theme-presets.spec.ts does. `state` runs before every
+ * scan and proves the page still shows what is scanned, so a swap that closed the dialog or cleared the error
+ * cannot pass as a clean scan of it. When every scan passes, it leaves the page in Clean, light, as the server
+ * sent it (DEFAULT_THEME_CSS is themeCss of Clean).
+ */
+export async function axeEveryPreset(page: Page, where: string, state: () => Promise<void>): Promise<void> {
+  for (const id of PRESET_IDS) {
+    const preset = PRESETS[id];
+    await applyPreset(page, preset);
+    for (const mode of MODES) {
+      await setMode(page, preset, mode);
+      await state();
+      await expectNoWcagViolations(page, `${where}: preset ${id} (${mode.name})`);
+    }
+  }
+  await applyPreset(page, PRESETS.clean);
+  await setMode(page, PRESETS.clean, MODES[0]);
 }
 
 /**
