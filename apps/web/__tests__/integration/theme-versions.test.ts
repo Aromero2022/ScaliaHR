@@ -32,6 +32,8 @@ let a: TestTenant;
 let b: TestTenant;
 /** The login's tenant. Every tenant is made first: a transaction that set claims leaves the setting empty on db. */
 let c: TestTenant;
+/** PR 7e-2a: the brand a session's tenant reads (tenant_brand_file, tenant_theme), created with the others. */
+let d: TestTenant;
 /** admin.manage_theme (view) only, in tenant a. */
 let viewer: TestUser;
 
@@ -92,6 +94,7 @@ interface Version {
   logo_light_file_id: string | null;
   logo_dark_file_id: string | null;
   login_background_file_id: string | null;
+  favicon_file_id: string | null;
   primary_color: string | null;
   secondary_color: string | null;
   font_id: string | null;
@@ -103,7 +106,7 @@ interface Version {
 }
 
 const COLUMNS = `id, version, status, preset_id, login_brand, logo_light_file_id, logo_dark_file_id, login_background_file_id,
-  primary_color, secondary_color, font_id, restored_from_version, updated_at::text AS updated_at, published_at::text AS published_at, retired_at::text AS retired_at`;
+  favicon_file_id, primary_color, secondary_color, font_id, restored_from_version, updated_at::text AS updated_at, published_at::text AS published_at, retired_at::text AS retired_at`;
 
 /** Every version of the tenant, read by postgres, oldest first. */
 async function versionsOf(tenantId: string): Promise<Version[]> {
@@ -119,14 +122,15 @@ interface Draft {
   logo_light_file_id?: string | null;
   logo_dark_file_id?: string | null;
   login_background_file_id?: string | null;
+  favicon_file_id?: string | null;
   primary_color?: string | null;
   secondary_color?: string | null;
   font_id?: string | null;
 }
 
 const INSERT_DRAFT_ROW = `INSERT INTO public.theme_versions (tenant_id, preset_id, login_brand, logo_light_file_id, logo_dark_file_id, login_background_file_id,
-  primary_color, secondary_color, font_id)
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`;
+  primary_color, secondary_color, font_id, favicon_file_id)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`;
 const INSERT_DRAFT = `${INSERT_DRAFT_ROW} RETURNING ${COLUMNS}`;
 const draftParams = (tenantId: string, d: Draft) => [
   tenantId,
@@ -138,6 +142,7 @@ const draftParams = (tenantId: string, d: Draft) => [
   d.primary_color ?? null,
   d.secondary_color ?? null,
   d.font_id ?? null,
+  d.favicon_file_id ?? null,
 ];
 
 /** A new draft of the user's tenant, written by prisma_app and committed. */
@@ -160,16 +165,20 @@ interface StoredFile {
   sha256: string;
 }
 
-/** A row of stored_files of the tenant (no object in the bucket: these functions read only the row), committed. */
-async function storedFile(tenant: TestTenant, purpose: "logo" | "login_background"): Promise<StoredFile> {
+/**
+ * A row of stored_files of the tenant (no object in the bucket: these functions read only the row), committed. A
+ * favicon is 64 × 64 (PR 7e-2a: a square of 32 to 512 px); the others 10 × 10.
+ */
+async function storedFile(tenant: TestTenant, purpose: "logo" | "login_background" | "favicon"): Promise<StoredFile> {
   const file = { id: randomUUID(), sha256: randomBytes(32).toString("hex") };
+  const side = purpose === "favicon" ? 64 : 10;
   await db.query("BEGIN");
   try {
     await db.query("SELECT set_config('request.jwt.claims', $1, true)", [claimsOf(tenant.admin)]);
     await db.query(
       `INSERT INTO public.stored_files (id, tenant_id, purpose, content_type, byte_size, width, height, sha256)
-       VALUES ($1, $2, $3, 'image/png', 100, 10, 10, $4)`,
-      [file.id, tenant.id, purpose, file.sha256],
+       VALUES ($1, $2, $3, 'image/png', 100, $5, $5, $4)`,
+      [file.id, tenant.id, purpose, file.sha256, side],
     );
     await db.query("COMMIT");
   } catch (error) {
@@ -202,9 +211,10 @@ beforeAll(async () => {
   a = await world.createTenant();
   b = await world.createTenant();
   c = await world.createTenant();
+  d = await world.createTenant();
   // A custom role with the key (edit) for each tenant's admin, as the backfill gives Owner and HR Administrator;
   // a.manager reads with view; a.employee holds nothing of it.
-  for (const tenant of [a, b, c]) {
+  for (const tenant of [a, b, c, d]) {
     await world.grantRoleTo(tenant.id, await world.createCustomRole(tenant.id, [["admin.manage_theme", "edit"]], "self"), tenant.admin.userId);
   }
   viewer = a.manager;
@@ -292,6 +302,10 @@ describe("theme_versions: who reads and writes", () => {
         "42501",
       );
       expect((await client.rpc("tenant_theme", { p_tenant_id: a.id })).error?.code).toBe("42501");
+      // PR 7e-2a: what /api/brand reads, only through the server.
+      expect((await client.rpc("tenant_brand_file", { p_tenant_id: a.id, p_file_id: randomUUID(), p_sha256: "0".repeat(64) })).error?.code).toBe(
+        "42501",
+      );
       expect((await client.rpc("theme_publish", { p_draft_id: randomUUID(), p_expected_updated_at: new Date().toISOString() })).error?.code).toBe(
         "42501",
       );
@@ -377,6 +391,8 @@ describe("theme_versions: publish, restore and back to Clean", () => {
         logo_light: [null, logo.id],
         logo_dark: [null, null],
         login_background: [null, background.id],
+        // PR 7e-2a: the favicon, [before, after].
+        favicon: [null, null],
         // PR 7d: the brand values, null for the preset's own.
         primary: [null, "#0f766e"],
         secondary: [null, null],
@@ -477,6 +493,8 @@ describe("theme_versions: publish, restore and back to Clean", () => {
         logo_light: [null, logo.id],
         logo_dark: [null, null],
         login_background: [null, background.id],
+        // PR 7e-2a: the favicon, [before, after].
+        favicon: [null, null],
         primary: [null, "#0f766e"],
         secondary: [null, null],
         font: [null, "inter"],
@@ -510,6 +528,8 @@ describe("theme_versions: publish, restore and back to Clean", () => {
         logo_light: [logo.id, null],
         logo_dark: [null, null],
         login_background: [background.id, null],
+        // PR 7e-2a: the favicon, [before, after].
+        favicon: [null, null],
         primary: ["#0f766e", null],
         secondary: [null, null],
         font: ["inter", null],
@@ -530,12 +550,16 @@ describe("theme_versions: the files a version names", () => {
     const logo = await storedFile(tenant, "logo");
     const background = await storedFile(tenant, "login_background");
     const foreign = await storedFile(a, "logo");
+    const favicon = await storedFile(tenant, "favicon");
     const gone = await storedFile(tenant, "logo");
     await committed(tenant.admin, async () => app.query(SOFT_DELETE, [gone.id]));
     for (const [name, draft] of [
       ["a background as the logo", { logo_light_file_id: background.id }],
       ["a logo as the background", { login_background_file_id: logo.id }],
       ["another tenant's logo", { logo_dark_file_id: foreign.id }],
+      ["a logo as the favicon", { favicon_file_id: logo.id }],
+      ["a favicon as the logo", { logo_light_file_id: favicon.id }],
+      ["another tenant's logo as the favicon", { favicon_file_id: foreign.id }],
       ["a deleted logo", { logo_light_file_id: gone.id }],
       ["a file that does not exist", { logo_light_file_id: randomUUID() }],
     ] as const) {
@@ -543,7 +567,10 @@ describe("theme_versions: the files a version names", () => {
       expect(refused, name).toEqual({ code: "23514", message: "theme.file_not_valid" });
     }
     await asUser(app, tenant.admin, async () =>
-      expect((await app.query(INSERT_DRAFT, draftParams(tenant.id, { logo_light_file_id: logo.id, login_background_file_id: background.id }))).rowCount).toBe(1),
+      expect(
+        (await app.query(INSERT_DRAFT, draftParams(tenant.id, { logo_light_file_id: logo.id, login_background_file_id: background.id, favicon_file_id: favicon.id })))
+          .rowCount,
+      ).toBe(1),
     );
   });
 
@@ -552,21 +579,29 @@ describe("theme_versions: the files a version names", () => {
     const inDraft = await storedFile(tenant, "logo");
     const inPublished = await storedFile(tenant, "logo");
     const inRetired = await storedFile(tenant, "login_background");
+    const faviconRetired = await storedFile(tenant, "favicon");
+    const faviconPublished = await storedFile(tenant, "favicon");
+    const faviconDraft = await storedFile(tenant, "favicon");
     const free = await storedFile(tenant, "logo");
-    const first = await newDraft(tenant, { login_background_file_id: inRetired.id });
+    const freeFavicon = await storedFile(tenant, "favicon");
+    const first = await newDraft(tenant, { login_background_file_id: inRetired.id, favicon_file_id: faviconRetired.id });
     await publish(tenant, first);
-    const second = await newDraft(tenant, { logo_dark_file_id: inPublished.id });
+    const second = await newDraft(tenant, { logo_dark_file_id: inPublished.id, favicon_file_id: faviconPublished.id });
     await publish(tenant, second);
-    await newDraft(tenant, { logo_light_file_id: inDraft.id });
+    await newDraft(tenant, { logo_light_file_id: inDraft.id, favicon_file_id: faviconDraft.id });
     for (const [name, file] of [
       ["draft", inDraft],
       ["published", inPublished],
       ["retired", inRetired],
+      ["the draft's favicon", faviconDraft],
+      ["the published favicon", faviconPublished],
+      ["the retired favicon", faviconRetired],
     ] as const) {
       const refused = await asUser(app, tenant.admin, async () => failure(app, SOFT_DELETE, [file.id]));
       expect(refused, name).toEqual({ code: "P0001", message: "storage.file_in_use" });
     }
     await asUser(app, tenant.admin, async () => expect(await changed(app, SOFT_DELETE, [free.id])).toBe(1));
+    await asUser(app, tenant.admin, async () => expect(await changed(app, SOFT_DELETE, [freeFavicon.id])).toBe(1));
   });
 });
 
@@ -575,6 +610,7 @@ describe("login_brand and login_brand_file: the login before a session", () => {
   let light: StoredFile;
   let dark: StoredFile;
   let background: StoredFile;
+  let favicon: StoredFile;
 
   const brand = (slug: string) => app.query("SELECT * FROM public.login_brand($1)", [slug]);
   const file = (slug: string, id: string, sha256: string) => app.query("SELECT * FROM public.login_brand_file($1, $2, $3)", [slug, id, sha256]);
@@ -584,6 +620,7 @@ describe("login_brand and login_brand_file: the login before a session", () => {
     light = await storedFile(tenant, "logo");
     dark = await storedFile(tenant, "logo");
     background = await storedFile(tenant, "login_background");
+    favicon = await storedFile(tenant, "favicon");
   });
 
   it("answers nothing before a published version, and nothing for a draft's opt-in", async () => {
@@ -608,6 +645,7 @@ describe("login_brand and login_brand_file: the login before a session", () => {
         logo_light_file_id: light.id,
         logo_dark_file_id: dark.id,
         login_background_file_id: background.id,
+        favicon_file_id: favicon.id,
         primary_color: "#be185d",
         secondary_color: "#1f2a44",
         font_id: "atkinson-hyperlegible",
@@ -627,12 +665,16 @@ describe("login_brand and login_brand_file: the login before a session", () => {
         primary_color: "#be185d",
         secondary_color: "#1f2a44",
         font_id: "atkinson-hyperlegible",
+        // PR 7e-2a: the favicon, last, so a reader of the release before reads the rest unchanged.
+        favicon_file_id: favicon.id,
+        favicon_sha256: favicon.sha256,
       },
     ]);
     for (const [f, purpose] of [
       [light, "logo"],
       [dark, "logo"],
       [background, "login_background"],
+      [favicon, "favicon"],
     ] as const) {
       expect((await file(tenant.slug, f.id, f.sha256)).rows).toEqual([
         { tenant_id: tenant.id, key: `${tenant.id}/${purpose}/${f.id}.png`, content_type: "image/png", byte_size: 100, sha256: f.sha256 },
@@ -663,6 +705,120 @@ describe("login_brand and login_brand_file: the login before a session", () => {
     await committed(tenant.admin, async () => app.query("SELECT public.theme_reset($1)", [now.id]));
     expect((await brand(tenant.slug)).rowCount).toBe(0);
     expect((await file(tenant.slug, light.id, light.sha256)).rowCount).toBe(0);
+  });
+});
+
+describe("tenant_brand_file and tenant_theme: the brand of a session's tenant (PR 7e-2a)", () => {
+  let tenant: TestTenant;
+  let light: StoredFile;
+  let dark: StoredFile;
+  let background: StoredFile;
+  let favicon: StoredFile;
+
+  const file = (tenantId: string, id: string, sha256: string) =>
+    app.query("SELECT * FROM public.tenant_brand_file($1, $2, $3)", [tenantId, id, sha256]);
+  const served = (f: StoredFile, purpose: string) => [
+    { key: `${tenant.id}/${purpose}/${f.id}.png`, content_type: "image/png", byte_size: 100, sha256: f.sha256 },
+  ];
+
+  beforeAll(async () => {
+    tenant = d;
+    light = await storedFile(tenant, "logo");
+    dark = await storedFile(tenant, "logo");
+    background = await storedFile(tenant, "login_background");
+    favicon = await storedFile(tenant, "favicon");
+  });
+
+  it("answers nothing before a published version, and nothing for a draft's files", async () => {
+    await newDraft(tenant, { logo_light_file_id: light.id, favicon_file_id: favicon.id });
+    expect((await file(tenant.id, light.id, light.sha256)).rowCount).toBe(0);
+    expect((await file(tenant.id, favicon.id, favicon.sha256)).rowCount).toBe(0);
+    expect((await app.query("SELECT * FROM public.tenant_theme($1)", [tenant.id])).rowCount).toBe(0);
+  });
+
+  it("serves the published logos and favicon to prisma_app without a session, without the opt-in, and never the background", async () => {
+    await db.query("DELETE FROM public.theme_versions WHERE tenant_id = $1", [tenant.id]);
+    await publish(
+      tenant,
+      await newDraft(tenant, {
+        preset_id: "bento",
+        logo_light_file_id: light.id,
+        logo_dark_file_id: dark.id,
+        login_background_file_id: background.id,
+        favicon_file_id: favicon.id,
+        secondary_color: "#1f2a44",
+      }),
+    );
+    expect((await file(tenant.id, light.id, light.sha256)).rows).toEqual(served(light, "logo"));
+    expect((await file(tenant.id, dark.id, dark.sha256)).rows).toEqual(served(dark, "logo"));
+    expect((await file(tenant.id, favicon.id, favicon.sha256)).rows).toEqual(served(favicon, "favicon"));
+    expect((await file(tenant.id, background.id, background.sha256)).rowCount).toBe(0);
+    const { rows: names } = await db.query<{ name: string }>("SELECT name FROM public.tenants WHERE id = $1", [tenant.id]);
+    expect((await app.query("SELECT * FROM public.tenant_theme($1)", [tenant.id])).rows).toEqual([
+      {
+        preset_id: "bento",
+        primary_color: null,
+        secondary_color: "#1f2a44",
+        font_id: null,
+        tenant_name: names[0]!.name,
+        logo_light_file_id: light.id,
+        logo_light_sha256: light.sha256,
+        logo_light_width: 10,
+        logo_light_height: 10,
+        logo_dark_file_id: dark.id,
+        logo_dark_sha256: dark.sha256,
+        logo_dark_width: 10,
+        logo_dark_height: 10,
+        favicon_file_id: favicon.id,
+        favicon_sha256: favicon.sha256,
+      },
+    ]);
+  });
+
+  it("answers nothing for another tenant, another hash, a file the version does not name or a suspended tenant", async () => {
+    const other = await storedFile(tenant, "logo");
+    // The session's tenant is another: the same file and hash read as nothing (the route answers its one 404).
+    for (const someone of [a, b, c]) {
+      expect((await file(someone.id, light.id, light.sha256)).rowCount).toBe(0);
+      expect((await file(someone.id, favicon.id, favicon.sha256)).rowCount).toBe(0);
+    }
+    expect((await file(randomUUID(), light.id, light.sha256)).rowCount).toBe(0);
+    expect((await file(tenant.id, light.id, randomBytes(32).toString("hex"))).rowCount).toBe(0);
+    expect((await file(tenant.id, light.id, light.sha256.toUpperCase())).rowCount).toBe(0);
+    expect((await file(tenant.id, other.id, other.sha256)).rowCount).toBe(0);
+    await db.query("BEGIN");
+    try {
+      await db.query("UPDATE public.tenants SET suspended_at = now() WHERE id = $1", [tenant.id]);
+      expect((await db.query("SELECT * FROM public.tenant_brand_file($1, $2, $3)", [tenant.id, light.id, light.sha256])).rowCount).toBe(0);
+    } finally {
+      await db.query("ROLLBACK");
+    }
+    expect((await file(tenant.id, light.id, light.sha256)).rowCount).toBe(1);
+  });
+
+  it("answers nothing for a retired version's file once another is published, and nothing after going back to Clean", async () => {
+    const newer = await storedFile(tenant, "favicon");
+    await publish(tenant, await newDraft(tenant, { favicon_file_id: newer.id }));
+    expect((await file(tenant.id, favicon.id, favicon.sha256)).rowCount).toBe(0);
+    expect((await file(tenant.id, light.id, light.sha256)).rowCount).toBe(0);
+    expect((await file(tenant.id, newer.id, newer.sha256)).rows).toEqual(served(newer, "favicon"));
+    const now = (await published(tenant.id))!;
+    await committed(tenant.admin, async () => app.query("SELECT public.theme_reset($1)", [now.id]));
+    expect((await file(tenant.id, newer.id, newer.sha256)).rowCount).toBe(0);
+    expect((await app.query("SELECT * FROM public.tenant_theme($1)", [tenant.id])).rowCount).toBe(0);
+  });
+
+  it("restores a retired version with its favicon, and the audit entry carries it", async () => {
+    const retired = (await versionsOf(tenant.id)).filter((v) => v.status === "retired").at(-1)!;
+    expect(retired.favicon_file_id).not.toBeNull();
+    const version = await committed(tenant.admin, async () =>
+      (await app.query<{ v: number }>("SELECT public.theme_restore($1, NULL) AS v", [retired.id])).rows[0]!.v,
+    );
+    const now = (await published(tenant.id))!;
+    expect(now.version).toBe(version);
+    expect(now.favicon_file_id).toBe(retired.favicon_file_id);
+    const entry = (await audits(tenant.id)).at(-1)!;
+    expect(entry.diff.favicon).toEqual([null, retired.favicon_file_id]);
   });
 });
 
