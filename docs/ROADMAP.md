@@ -661,6 +661,27 @@ Respuestas a las 17 preguntas de la propuesta del 7e antes de escribir código: 
 Rama del 7e-1: `fase11-pr7e1-subida-imagenes`, desde `main`.
 Revisión del usuario (2026-12-21): el límite del cuerpo en el middleware queda sin cambio (decisión 6 del PR 166). Next 15.5 copia para el middleware hasta 10 MiB del cuerpo de la subida antes de que la ruta lo lea, y la ruta sigue leyendo solo lo declarado (D75).
 El 7e-1 queda en borrador como PR 166 y espera la revisión del usuario. Lleva los espacios de imagen (logos y fondo del inicio de sesión), la ruta de subida con su limitador, su semáforo y su prueba contra la base real, «Quitar», los colores del logo y los pendientes del editor y de tipos. Lo del correo, el favicon, el logo en la barra, el retiro de `company.branding` y el barrido del foco quedan para el 7e-2. La ruta `/api/brand/<id>/<sha256>` de la decisión 11 entra en el 7e-2 con el logo de la barra, que la usa; el limitador de lectura de `/api/files` ya está en el 7e-1.
+El 7e-1 se mergeó el 2026-12-21 como PR 166 (squash `fbcf6ad`), con el CI de `main` en verde (11/11).
+
+#### Decisiones del usuario (2026-12-21, PR 7e-2)
+
+Respuestas a las 16 preguntas del 7e-2 antes de escribir código: el usuario acepta las 16 recomendaciones y las decisiones técnicas propuestas, con estas precisiones:
+
+1. División: 7e-2a (la marca en la app) en `fase11-pr7e2a-marca-app` y luego 7e-2b (la marca en los correos) en `fase11-pr7e2b-marca-correos`; el 7e-2b se abre solo con el 7e-2a en `main` en verde.
+2. La variante del logo de la barra sale del color de la barra (respuesta 12 del 7e), en los cuatro modos (claro, oscuro y los dos de alto contraste): barra oscura, logo para fondo oscuro. Si falta, se usa la otra con un aviso en el editor. Reemplaza el «claro u oscuro según el modo» del mensaje del 7e-2.
+3. Como se propusieron: el logo reemplaza el cuadro «S» y «Scalia HR» (hasta 32 px de alto y 160 px de ancho; sin logo publicado, la barra queda como hoy); la marca Scalia sigue en `/password-change`, en el paso de MFA y en la barra de «no disponible»; el favicon sin sesión solo con el opt-in de la marca del inicio de sesión; se acepta el logo roto hasta 60 s después de publicar (se ve el nombre de la empresa); el limitador de `/api/brand` es de 120 por minuto por persona y deja pasar si falla.
+4. Favicon: cuadrado, de 32 a 512 px y hasta 256 KB; el navegador convierte JPEG y WebP a PNG. Si se sube un SVG, también se guarda su PNG, porque Safari no muestra favicons SVG, y el `<link rel="icon">` siempre apunta al PNG.
+5. Correos (7e-2b): solo el logo para fondo claro; la copia `email_logo` en PNG con transparencia, 80 px de alto, hasta 480 px de ancho y unos 100 KB; si la copia falla, falla la subida; logo y colores sin depender del opt-in; sin rellenar las copias de los logos subidos en el 7e-1; si el almacenamiento falla al enviar, el correo sale con el nombre en texto, sin esperar ni reintentar; el logo va en todos los correos de la plantilla común.
+6. Color principal vacío en la versión publicada: el acento de su preset, mapeado en SQL, con una prueba que compara ese mapa con los presets de TypeScript; sin versión publicada, el color de Scalia.
+7. Las pruebas existentes que fijan `company.branding` o el rechazo del favicon cuentan como «más estrictas», porque el cambio lo pidió el usuario: cada una va en la tabla del PR con su antes y su después, y fija valores exactos, sin matchers más laxos. Se agregan las pruebas de los nuevos rechazos del favicon: no cuadrado, fuera de 32 a 512 px y más de 256 KB.
+8. Barrido del foco: páginas /dashboard, /employees, /admin-center/theme, /profile y /password-change; 360, 768 y 1280 px; con scroll al final y al 200 % a 1280 px; lista esperada de paradas por página; la variable de la altura de la barra y los tokens de z-index (barra 30, aviso 70, enlace de salto 80). Los «ajustes del spec» de la respuesta 17 son los pendientes del PR 165: el contorno a medias hacia dentro, el grosor mínimo del anillo, `elementsFromPoint` con `pointer-events` y `opacity`, la zona como unión, `Hex` con marca, el orden de `__e2eStops` y `readTokens` en minúsculas.
+9. `/api/brand`: la función SECURITY DEFINER recibe el tenant de la sesión, y una prueba contra la base real confirma que otro tenant recibe el mismo 404. La copia ligada a su origen en `stored_files` va en una migración con `supabase db reset` y `npm run db:sync`.
+
+Decisiones técnicas aceptadas: `email_branding()` conserva lo que devuelve (D22) y la copia del correo se lee con una función nueva solo para `worker_app` (7e-2b); la copia se liga a su archivo de origen en `stored_files` y se borra lógicamente con él; la variante del logo de la barra la elige el CSS; el favicon va como `<link rel="icon">` en el layout raíz; `/api/brand` termina sin extensión, pasa por el middleware y toma el tenant solo de la sesión.
+
+Rama del 7e-2a: `fase11-pr7e2a-marca-app`, desde `main` (`fbcf6ad`).
+
+Nota del 7e-2a sobre la precisión 4 (C1, avisada al usuario el 2026-12-21): el servidor nunca guarda un SVG (D75: `image.ts` lo dibuja a PNG y solo eso se guarda). Así, el favicon guardado ES el PNG: un SVG se dibuja a PNG, y un WebP o un JPEG se guardan como PNG; el `<link rel="icon">` apunta a ese PNG y Safari lo muestra. No se guarda un SVG de origen, y la columna que liga una copia con su origen (`source_file_id`) pasa al 7e-2b, para `email_logo`. Si el usuario prefiere conservar también el SVG, eso cambia D75 y va en un PR propio.
 
 ### Datos sensibles
 
