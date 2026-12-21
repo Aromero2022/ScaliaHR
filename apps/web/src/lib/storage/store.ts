@@ -169,10 +169,43 @@ export async function readLoginBrandFile(slug: string, fileId: string, sha256: s
     FROM public.login_brand_file(${slug}, ${fileId}::uuid, ${sha256})`;
   const row = rows[0];
   if (!row) return null;
-  if (parseObjectKey(row.key)?.tenantId !== row.tenant_id) throw new StoredFileCorrupt();
+  return checkedBrandBytes(row.tenant_id, row, signal);
+}
 
+/** A brand file's row as its SECURITY DEFINER function gives it. */
+interface BrandFileRow {
+  key: string;
+  content_type: FileContentType;
+  byte_size: number;
+  sha256: string;
+}
+
+/**
+ * The bytes of a brand file's row, checked as readStoredFile checks them (PR 7e-2a: shared by the login's
+ * reader and the session's): the key in the tenant's prefix, and the size and the hash of the row.
+ */
+async function checkedBrandBytes(tenantId: string, row: BrandFileRow, signal?: AbortSignal): Promise<ReadFile> {
+  if (parseObjectKey(row.key)?.tenantId !== tenantId) throw new StoredFileCorrupt();
   const bytes = await objectStore().getBytes(row.key, signal);
   if (!bytes || bytes.byteLength !== row.byte_size) throw new StoredFileCorrupt();
   if (createHash("sha256").update(bytes).digest("hex") !== row.sha256) throw new StoredFileCorrupt();
   return { bytes, contentType: row.content_type };
+}
+
+/**
+ * D18 (PR 7e-2a): a file of the published brand of the session's tenant, for
+ * any session of it (AAL1 or AAL2): the logo for a light or a dark background
+ * or the favicon the published version names, by id and hash, when the tenant
+ * is active (public.tenant_brand_file, which prisma_app alone may run). Never
+ * the login's background, and nothing of a draft or a retired version. The
+ * tenant is the one of the session's claims, never one the request names:
+ * another tenant's file reads as null, the same as one that does not exist.
+ */
+export async function readPublishedBrandFile(tenantId: string, fileId: string, sha256: string, signal?: AbortSignal): Promise<ReadFile | null> {
+  const rows = await prisma.$queryRaw<BrandFileRow[]>`
+    SELECT key, content_type, byte_size, sha256
+    FROM public.tenant_brand_file(${tenantId}::uuid, ${fileId}::uuid, ${sha256})`;
+  const row = rows[0];
+  if (!row) return null;
+  return checkedBrandBytes(tenantId, row, signal);
 }

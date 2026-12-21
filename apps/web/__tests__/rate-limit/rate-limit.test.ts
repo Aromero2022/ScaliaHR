@@ -14,6 +14,7 @@ import {
   consumeRateLimit,
   limitApi,
   limitFileRead,
+  limitBrandRead,
   limitImport,
   limitThemeUpload,
   limitWrite,
@@ -179,6 +180,23 @@ describe("the theme's uploads and the file links (D18 and D75, PR 7e-1)", () => 
     await expect(limitFileRead()).resolves.toBeNull();
     queryRaw.mockResolvedValue([{ retry_after: 7 }]);
     expect((await limitFileRead())?.status).toBe(429);
+  });
+});
+
+describe("the bar's logos and the favicon (D18, PR 7e-2a)", () => {
+  it("gives /api/brand its own brand_read bucket per person, 120 a minute, open when the limiter is down", async () => {
+    expect(RATE_LIMITS.brand_read).toEqual({ maxTokens: 120, windowSeconds: 60, failClosed: false });
+    getClaims.mockResolvedValue({ userId: "u1", tenantId: "t1" });
+    queryRaw.mockResolvedValue([{ retry_after: 0 }]);
+    await expect(limitBrandRead()).resolves.toBeNull();
+    const [key, action, max, window] = lastCallValues();
+    expect([key, action, max, window]).toEqual([rateLimitKey("brand_read", ["t1", "u1"]), "brand_read", 120, 60]);
+    queryRaw.mockRejectedValue(new Error("down"));
+    await expect(limitBrandRead()).resolves.toBeNull();
+    queryRaw.mockResolvedValue([{ retry_after: 7 }]);
+    const refused = await limitBrandRead();
+    expect(refused?.status).toBe(429);
+    expect(refused?.headers.get("retry-after")).toBe("7");
   });
 });
 
