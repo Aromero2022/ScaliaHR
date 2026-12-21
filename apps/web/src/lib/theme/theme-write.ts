@@ -12,6 +12,12 @@
 // draft started by someone else) says so with `stale`, so the editor offers to
 // load the theme as it is now instead of letting the person try again with
 // what it shows.
+//
+// PR 7e-2a (an observation of PR 166): a failed write also carries the HTTP
+// status the upload route answers with (writeWithStatus): 409 for a screen out
+// of date, 403 when the key, AAL2 or the session was lost since the check, 422
+// for a value the database refuses, and 500 only for the server's own fault.
+// The Server Actions keep write() and its ThemeResult as they were.
 import "server-only";
 import { Prisma } from "@/lib/db/tenant-client";
 import { safeError } from "@/lib/errors/safe-error";
@@ -80,39 +86,65 @@ const STALE_CODES: ReadonlySet<(typeof GUARD_CODES)[number]> = new Set([
   "storage.file_in_use",
 ]);
 
+/** The status of a failed write: the screen out of date, the key or AAL2 lost, a value refused, or the server's fault. */
+export type ThemeFailureStatus = 403 | 409 | 422 | 500;
+
 interface ThemeFailure {
   error: string;
   stale: boolean;
+  status: ThemeFailureStatus;
+}
+
+/** The guard codes that mean the key, AAL2 or the session is no longer there: a refusal, never the server's fault. */
+const LOST_CODES: ReadonlySet<(typeof GUARD_CODES)[number]> = new Set(["theme.not_allowed", "theme.aal2_required", "theme.no_session"]);
+
+function guardStatus(code: (typeof GUARD_CODES)[number]): ThemeFailureStatus {
+  if (STALE_CODES.has(code)) return 409;
+  return LOST_CODES.has(code) ? 403 : 422;
 }
 
 /** What the person reads for a failed write; every failure is logged with the request id (D27) and its code or SQLSTATE. */
 async function themeError(event: string, error: unknown): Promise<ThemeFailure> {
-  if (error instanceof ThemeRefusal) return { error: await safeError(event, error, error.userMessage), stale: error.stale };
+  if (error instanceof ThemeRefusal) {
+    return { error: await safeError(event, error, error.userMessage), stale: error.stale, status: error.stale ? 409 : 422 };
+  }
   const text = errorText(error);
   const code = GUARD_CODES.find((c) => new RegExp(`(^|[^a-z_.])${c.replace(".", "\\.")}\\b`).test(text));
-  if (code) return { error: await safeError(`${event}.${code}`, error, GUARD_TEXT[code]), stale: STALE_CODES.has(code) };
+  if (code) return { error: await safeError(`${event}.${code}`, error, GUARD_TEXT[code]), stale: STALE_CODES.has(code), status: guardStatus(code) };
   const state = sqlState(error);
   // theme_versions_one_draft_key: another administrator started the tenant's draft first.
-  if (state === "23505") return { error: await safeError(`${event}.${state}`, error, t.draftExists), stale: true };
+  if (state === "23505") return { error: await safeError(`${event}.${state}`, error, t.draftExists), stale: true, status: 409 };
   // The policies refused: the key or AAL2, lost since the action checked them.
-  if (state === "42501") return { error: await safeError(`${event}.${state}`, error, t.noPermission), stale: false };
+  if (state === "42501") return { error: await safeError(`${event}.${state}`, error, t.noPermission), stale: false, status: 403 };
   // The primary color's contrast: brandProblems() checks it first, so a write that skipped it (or a preset changed under it).
   if (state === "23514" && text.includes("theme_versions_primary_contrast")) {
-    return { error: await safeError(`${event}.${state}.primary_contrast`, error, t.primaryLow), stale: false };
+    return { error: await safeError(`${event}.${state}.primary_contrast`, error, t.primaryLow), stale: false, status: 422 };
   }
   // Another CHECK: zod checks the same lists and formats, so this is a bug or a forged call.
-  if (state === "23514") return { error: await safeError(`${event}.${state}`, error, t.invalidInput), stale: false };
-  return { error: await safeError(event, error, t.saveError), stale: false };
+  if (state === "23514") return { error: await safeError(`${event}.${state}`, error, t.invalidInput), stale: false, status: 422 };
+  return { error: await safeError(event, error, t.saveError), stale: false, status: 500 };
+}
+
+/** A write's result with the HTTP status the upload route answers with (200 when it succeeded). */
+export interface ThemeWriteAnswer<T> {
+  result: ThemeResult<T>;
+  status: 200 | ThemeFailureStatus;
+}
+
+/** Runs a write in one transaction under the session's claims (asSession); a failure is the text to say, logged, and its status. */
+export async function writeWithStatus<T>(event: string, scope: ThemeScope, fn: (tx: Tx) => Promise<T>): Promise<ThemeWriteAnswer<T>> {
+  try {
+    return { result: { success: true, data: await asSession(scope, fn) }, status: 200 };
+  } catch (error) {
+    const failure = await themeError(event, error);
+    const result: ThemeResult<T> = failure.stale ? { success: false, error: failure.error, stale: true } : { success: false, error: failure.error };
+    return { result, status: failure.status };
+  }
 }
 
 /** Runs a write in one transaction under the session's claims (asSession); a failure is the text to say, logged. */
 export async function write<T>(event: string, scope: ThemeScope, fn: (tx: Tx) => Promise<T>): Promise<ThemeResult<T>> {
-  try {
-    return { success: true, data: await asSession(scope, fn) };
-  } catch (error) {
-    const failure = await themeError(event, error);
-    return failure.stale ? { success: false, error: failure.error, stale: true } : { success: false, error: failure.error };
-  }
+  return (await writeWithStatus(event, scope, fn)).result;
 }
 
 export interface ThemeValues {
@@ -121,6 +153,7 @@ export interface ThemeValues {
   logo_light_file_id: string | null;
   logo_dark_file_id: string | null;
   login_background_file_id: string | null;
+  favicon_file_id: string | null;
   primary_color: string | null;
   secondary_color: string | null;
   font_id: string | null;
@@ -134,6 +167,7 @@ export function change(before: ThemeValues | null, after: ThemeValues): Record<s
     logo_light: [before?.logo_light_file_id ?? null, after.logo_light_file_id],
     logo_dark: [before?.logo_dark_file_id ?? null, after.logo_dark_file_id],
     login_background: [before?.login_background_file_id ?? null, after.login_background_file_id],
+    favicon: [before?.favicon_file_id ?? null, after.favicon_file_id],
     primary: [before?.primary_color ?? null, after.primary_color],
     secondary: [before?.secondary_color ?? null, after.secondary_color],
     font: [before?.font_id ?? null, after.font_id],
@@ -150,7 +184,7 @@ export async function audit(tx: Tx, versionId: string, diff: Record<string, unkn
 
 export const VALUES = Prisma.sql`t.preset_id, t.login_brand, t.logo_light_file_id::text AS logo_light_file_id,
   t.logo_dark_file_id::text AS logo_dark_file_id, t.login_background_file_id::text AS login_background_file_id,
-  t.primary_color, t.secondary_color, t.font_id`;
+  t.favicon_file_id::text AS favicon_file_id, t.primary_color, t.secondary_color, t.font_id`;
 
 /**
  * The published version a new draft starts from (PR 7e-1). The tenant's

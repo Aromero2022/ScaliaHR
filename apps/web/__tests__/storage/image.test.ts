@@ -87,6 +87,37 @@ describe("processImage (D75)", () => {
     expect(await rejection(processImage(svg("<rect width='100' height='50'/>"), "favicon"))).toBe("not_square");
   });
 
+  // PR 7e-2a (the user's answers 4 and 7): a favicon is a square PNG of 32 to 512 px and 256 KB at most, whatever came in.
+  it("takes a favicon from 32 to 512 px a side, and refuses a smaller or a bigger one", async () => {
+    expect(await rejection(processImage(await png(31, 31), "favicon"))).toBe("too_small");
+    expect(await rejection(processImage(await png(16, 16), "favicon"))).toBe("too_small");
+    expect(await processImage(await png(32, 32), "favicon")).toMatchObject({ contentType: "image/png", extension: "png", width: 32, height: 32 });
+    expect(await processImage(await png(512, 512), "favicon")).toMatchObject({ contentType: "image/png", extension: "png", width: 512, height: 512 });
+    expect(await rejection(processImage(await png(513, 513), "favicon"))).toBe("too_many_pixels");
+    // Not square is checked as before, and a 31 × 31 favicon is too small whatever its shape would say.
+    expect(await rejection(processImage(await png(64, 32), "favicon"))).toBe("not_square");
+    expect(await rejection(processImage(await png(32, 31), "favicon"))).toBe("not_square");
+  });
+
+  it("refuses a favicon of more than 256 KB, as it arrives and as it is stored", async () => {
+    const atLimit = Buffer.concat([await png(32, 32), Buffer.alloc(262_144 - (await png(32, 32)).byteLength)]);
+    expect(atLimit.byteLength).toBe(262_144);
+    expect(await processImage(atLimit, "favicon")).toMatchObject({ width: 32, height: 32 });
+    expect(await rejection(processImage(Buffer.concat([atLimit, Buffer.alloc(1)]), "favicon"))).toBe("too_large");
+  });
+
+  // The server takes no JPEG (D75): the browser turns one into a PNG first (image-prepare.test.ts).
+  it("stores a WebP or an SVG favicon as a PNG, and a logo's WebP stays a WebP", async () => {
+    const fromWebp = await processImage(await webp(64, 64), "favicon");
+    expect(fromWebp).toMatchObject({ contentType: "image/png", extension: "png", width: 64, height: 64 });
+    expect(sniffImageType(fromWebp.bytes)).toBe("png");
+    expect(await rejection(processImage(await solid(48, 48).jpeg().toBuffer(), "favicon"))).toBe("unsupported_type");
+    const fromSvg = await processImage(svg("<circle cx='50' cy='50' r='40'/>", 'width="100" height="100" viewBox="0 0 100 100"'), "favicon");
+    expect(fromSvg).toMatchObject({ contentType: "image/png", extension: "png", width: 512, height: 512 });
+    expect(Buffer.from(fromSvg.bytes).includes("<svg")).toBe(false);
+    expect(await processImage(await webp(64, 64), "logo")).toMatchObject({ contentType: "image/webp", extension: "webp" });
+  });
+
   it("refuses an animated WebP", async () => {
     const frames = await Promise.all([png(20, 20), solid(20, 20).negate().png().toBuffer()]);
     const animated = await sharp(frames, { join: { animated: true } }).webp().toBuffer();

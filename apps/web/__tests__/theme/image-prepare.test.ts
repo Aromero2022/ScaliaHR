@@ -9,6 +9,9 @@ import { fitInside, outputType, sniffKind } from "@/lib/theme/image-prepare";
  * the purpose's box without ever growing; a JPEG goes as WebP, or as PNG when
  * the browser cannot write WebP, and a PNG stays PNG. The canvas part runs in
  * the e2e (admin-theme-images.spec.ts).
+ *
+ * PR 7e-2a (the user's answer 4): a favicon always goes as PNG, from a JPEG or
+ * a WebP too.
  */
 
 const color = () => ({ r: randomInt(0, 256), g: randomInt(0, 256), b: randomInt(0, 256) });
@@ -48,5 +51,12 @@ describe("fitInside and outputType (PR 7e-1)", () => {
     expect(outputType("webp", true)).toBe("image/webp");
     expect(outputType("webp", false)).toBe("image/png");
     expect(outputType("png", true)).toBe("image/png");
+  });
+
+  it("sends a favicon as PNG whatever it was, with WebP or without", () => {
+    for (const kind of ["jpeg", "webp", "png"] as const) {
+      expect(outputType(kind, true, true), kind).toBe("image/png");
+      expect(outputType(kind, false, true), kind).toBe("image/png");
+    }
   });
 });

@@ -62,11 +62,11 @@ export type ThemeActionResult =
   // PR 7e-1: `stale` when the screen showed a version that changed since; the editor then offers to load it again.
   | { success: false; error: string; stale?: true };
 
-/** The draft as an image write left it: the editor keeps it as the draft it shows (no reload, PR 7e-1). */
-export interface ThemeDraftStamp {
-  id: string;
-  /** timestamptz as text, to the microsecond, as the next write sends it back. */
-  updatedAt: string;
+/**
+ * The draft as an image write left it: the editor keeps it as the draft it shows (no reload, PR 7e-1). PR 7e-2a:
+ * the reference the next write sends back (its id and updatedAt), with the version the screen says.
+ */
+export interface ThemeDraftStamp extends ThemeDraftRefInput {
   version: number;
 }
 
@@ -109,7 +109,7 @@ export const RestoreThemeVersion = z
 
 export const ResetTheme = z.object({ publishedId: id }).strict() satisfies z.ZodType<ResetThemeInput>;
 
-export const ThemeImageSpaceParam = z.enum(THEME_IMAGE_SPACES);
+export const ThemeImageSpaceParam = z.enum(THEME_IMAGE_SPACES) satisfies z.ZodType<ThemeImageSpace>;
 
 export const RemoveThemeImage = z
   .object({ draft: ThemeDraftRef.nullable(), space: ThemeImageSpaceParam })
@@ -125,4 +125,4 @@ export const ThemeImageQuery = z.union([
     .object({ draft: id, updatedAt })
     .strict()
     .transform(({ draft, updatedAt }): ThemeDraftRefInput => ({ id: draft, updatedAt })),
-]);
+]) satisfies z.ZodType<ThemeDraftRefInput | null>;

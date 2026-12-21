@@ -91,7 +91,13 @@ export default async function ThemePage() {
   let images: Record<ThemeImageSpace, ThemeImageView | null> | null = null;
   let imagesError: string | null = null;
   try {
-    images = { logo_light: signed("logo_light"), logo_dark: signed("logo_dark"), login_background: signed("login_background") };
+    images = {
+      logo_light: signed("logo_light"),
+      logo_dark: signed("logo_dark"),
+      // PR 7e-2a: the tab's icon.
+      favicon: signed("favicon"),
+      login_background: signed("login_background"),
+    };
   } catch (error) {
     // FileLinkUnavailable: a deployment without the link secret cannot show the images, and says so with the request id.
     imagesError = await safeError("theme.image_links", error, t.errors.loadError);

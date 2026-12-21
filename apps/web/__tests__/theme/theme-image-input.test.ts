@@ -7,14 +7,20 @@ import { RemoveThemeImage, ThemeImageQuery, ThemeImageSpaceParam } from "@/lib/t
  * .strict(): one of the three spaces of this PR (the favicon is PR 7e-2's, the
  * banner PR 8's, Glass's background PR 7f's), the draft with its updated_at or
  * nothing, and no other key.
+ *
+ * PR 7e-2a: the favicon joins them, the fourth space, and the list is checked
+ * whole, in the editor's order.
  */
 
 const draft = { id: randomUUID(), updatedAt: "2026-12-21 10:11:12.123456+00" };
 
 describe("the image inputs (PR 7e-1)", () => {
-  it("take the three spaces of this PR only", () => {
-    for (const space of ["logo_light", "logo_dark", "login_background"]) expect(ThemeImageSpaceParam.safeParse(space).success, space).toBe(true);
-    for (const space of ["favicon", "banner", "glass_background", "", "LOGO_LIGHT"]) expect(ThemeImageSpaceParam.safeParse(space).success, space).toBe(false);
+  it("take the four spaces of PRs 7e-1 and 7e-2a only", () => {
+    expect(ThemeImageSpaceParam.options).toEqual(["logo_light", "logo_dark", "favicon", "login_background"]);
+    for (const space of ["logo_light", "logo_dark", "favicon", "login_background"]) expect(ThemeImageSpaceParam.safeParse(space).success, space).toBe(true);
+    for (const space of ["banner", "glass_background", "email_logo", "", "LOGO_LIGHT", "FAVICON"]) {
+      expect(ThemeImageSpaceParam.safeParse(space).success, space).toBe(false);
+    }
   });
 
   it("«Quitar» takes the draft or null, and the space, nothing else", () => {

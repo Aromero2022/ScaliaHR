@@ -2327,7 +2327,7 @@ export const messages = {
       notPublished: "Ya se usa el tema de Scalia. Recarga la página.",
       publishedChanged: "La versión publicada cambió desde que abriste la página. Recarga la página.",
       notRestorable: "Esa versión no se puede restaurar: solo una versión retirada. Recarga la página.",
-      fileNotValid: "El logo o el fondo de esta versión ya no existe. Recarga la página.",
+      fileNotValid: "El logo, el favicon o el fondo de esta versión ya no existe. Recarga la página.",
       invalidInput: "Revisa el tema.",
       primaryLow: "El color principal no se distingue bien de los fondos claros. Elige otro o aplica la sugerencia.",
       // PR 7e-1: a refusal because the screen is out of date offers to load the theme as it is now.
@@ -2336,7 +2336,7 @@ export const messages = {
     },
     // PR 7e-1: the logos and the login's background (the user's answers 6, 7 and 10). Sizes in plain text, no ratios.
     images: {
-      heading: "Logos y fondo",
+      heading: "Logos, favicon y fondo",
       intro: "Se guardan en el borrador al subirlos; se usan cuando publicas la versión.",
       spaces: {
         logo_light: {
@@ -2346,6 +2346,11 @@ export const messages = {
         logo_dark: {
           label: "Logo para fondos oscuros",
           hint: "El que se ve en los modos oscuros. PNG, WebP, SVG o JPEG. Hasta 1 MB; si es más grande que 2000 × 2000 px, lo achicamos.",
+        },
+        // PR 7e-2a (the user's answer 4): the tab's icon, always stored as a PNG.
+        favicon: {
+          label: "Favicon",
+          hint: "El ícono de la pestaña del navegador. PNG, WebP, SVG o JPEG, cuadrado, de 32 a 512 px y hasta 256 KB; si es más grande que 512 × 512 px, lo achicamos. Se guarda como PNG.",
         },
         login_background: {
           label: "Fondo del inicio de sesión",
@@ -2374,6 +2379,7 @@ export const messages = {
       animated: "Las imágenes animadas no se aceptan. Sube una imagen fija.",
       too_many_pixels: "La imagen es demasiado grande. Achícala y vuelve a subirla.",
       not_square: "La imagen tiene que ser cuadrada.",
+      too_small: "La imagen tiene que medir al menos 32 × 32 px.",
       busy: "Estamos procesando otras imágenes. Intenta de nuevo en unos segundos.",
       tooMany: "Subiste muchas imágenes seguidas. Espera unos minutos y vuelve a intentarlo.",
       badRequest: "No se pudo subir la imagen: la solicitud no vino de esta página o llegó incompleta.",

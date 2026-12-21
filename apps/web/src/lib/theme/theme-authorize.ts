@@ -15,9 +15,10 @@ import type { ThemeScope } from "./theme-write";
 
 const e = messages.themeManager.errors;
 
+// PR 7e-2a: `scope` (it was `ok`) names what a granted authorization carries.
 export type ThemeAuthorization =
-  | { ok: ThemeScope; error?: never }
-  | { ok?: never; error: string; status: 401 | 403 | 500 };
+  | { scope: ThemeScope; error?: never }
+  | { scope?: never; error: string; status: 401 | 403 | 500 };
 
 /** The session's scope when it may change the theme, or the text that says why not. */
 export async function authorizeTheme(): Promise<ThemeAuthorization> {
@@ -31,7 +32,7 @@ export async function authorizeTheme(): Promise<ThemeAuthorization> {
     const { allowed } = await can(user.id, "admin.manage_theme", "edit");
     if (!allowed) return { error: e.noPermission, status: 403 };
     // AAL2 was read from the claims above: the scope carries it to RLS (requesting_aal2()).
-    return { ok: { userId: claims.userId, tenantId: claims.tenantId, aal: "aal2" } };
+    return { scope: { userId: claims.userId, tenantId: claims.tenantId, aal: "aal2" } };
   } catch (error) {
     return { error: await safeError("theme.authorize", error, e.saveError), status: 500 };
   }
