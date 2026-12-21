@@ -12,9 +12,9 @@
 // server checks it with brandProblems() and the database with its CHECK.
 //
 // PR 7e-1: «Quitar» an image, and the draft the upload route names in its
-// query. The schemas are checked against their types with `satisfies`, so
-// each keeps its own shape (a `z.ZodType<T>` annotation let a schema accept
-// more than T without saying so).
+// query. The schemas are checked against their types with `satisfies`: what
+// each one gives must still be a T, and it keeps its own zod type (a
+// `z.ZodType<T>` annotation hid it behind T).
 import { z } from "zod";
 import { BRAND_FONTS, BRAND_HEX, type BrandFontId } from "./brand";
 import { THEME_IMAGE_SPACES, type ThemeImageSpace } from "./image-spaces";

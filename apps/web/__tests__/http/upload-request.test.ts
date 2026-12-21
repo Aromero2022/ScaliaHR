@@ -5,7 +5,8 @@ import { randomBytes, randomInt } from "node:crypto";
  * D18 (Phase 11, PR 7e-1): what the upload route asks of its request before
  * the body (the user's answer 2): the browser's Sec-Fetch-Site is exactly
  * same-origin and the Origin's host is the Host; the body is read up to the
- * declared length, cut past it and refused short of it.
+ * declared length, cut past it and refused short of it or when it does not
+ * arrive in time.
  */
 
 vi.mock("server-only", () => ({}));
@@ -58,6 +59,38 @@ describe("readCappedBody (PR 7e-1)", () => {
     const read = await readCappedBody(new Request(`https://${host}/x`, { method: "PUT", body, duplex: "half" } as RequestInit), 100);
     expect(read).toEqual({ error: "too_large" });
     expect(pulled).toBeLessThan(5);
+  });
+
+  it("refuses a body longer than declared even when stopping it fails", async () => {
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new Uint8Array(64));
+      },
+      cancel() {
+        throw new Error("cannot stop");
+      },
+    });
+    expect(await readCappedBody(new Request(`https://${host}/x`, { method: "PUT", body, duplex: "half" } as RequestInit), 100)).toEqual({ error: "too_large" });
+  });
+
+  it("refuses a body that does not arrive in time, and stops waiting for it", async () => {
+    let cancelled = false;
+    const sent = randomInt(1, 50);
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(sent));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const readMs = randomInt(5, 30);
+    const started = performance.now();
+    expect(await readCappedBody(new Request(`https://${host}/x`, { method: "PUT", body, duplex: "half" } as RequestInit), sent + 1, readMs)).toEqual({
+      error: "incomplete",
+    });
+    expect(performance.now() - started).toBeGreaterThanOrEqual(readMs - 1);
+    await vi.waitFor(() => expect(cancelled).toBe(true));
   });
 
   it("refuses a body shorter than declared, or none", async () => {

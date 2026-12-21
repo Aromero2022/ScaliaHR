@@ -16,18 +16,23 @@
 // as the draft's conflict. Only the upload route and «Tema»'s Server Actions
 // import this module (__tests__/theme/theme-paths.test.ts).
 import "server-only";
+import { Prisma } from "@/lib/db/tenant-client";
 import { recordStoredFile, softDeleteStoredFile, type StagedFile } from "@/lib/storage/store";
 import type { Tx } from "@/lib/rbp/session-write";
 import { SPACE_PURPOSE, type ThemeImageSpace } from "./image-spaces";
 import type { RemoveThemeImageInput, ThemeDraftRefInput, ThemeDraftStamp } from "./theme-input";
-import { audit, change, lockedDraft, t, ThemeRefusal, type ThemeResult, type ThemeScope, type ThemeValues, VALUES, write } from "./theme-write";
+import { audit, change, lockedDraft, publishedForNewDraft, t, ThemeRefusal, type ThemeResult, type ThemeScope, type ThemeValues, write } from "./theme-write";
 
-/** The column of theme_versions each space names its file in. */
+/** The column of theme_versions each space names its file in: a new space does not compile without one. */
 const COLUMN = {
   logo_light: "logo_light_file_id",
   logo_dark: "logo_dark_file_id",
   login_background: "login_background_file_id",
-} as const satisfies Record<ThemeImageSpace, keyof ThemeValues>;
+} as const satisfies Record<ThemeImageSpace, Extract<keyof ThemeValues, `${string}_file_id`>>;
+
+/** The columns as SQL identifiers (constants of this module, never input), for the UPDATE and release(). */
+const SQL_COLUMN = Object.fromEntries(Object.entries(COLUMN).map(([space, column]) => [space, Prisma.raw(column)])) as Record<ThemeImageSpace, Prisma.Sql>;
+const NAMED = Prisma.join(Object.values(COLUMN).map((column) => Prisma.raw(`v.${column}`)));
 
 /** A tenant without a published version uses Clean: a draft started by an image starts from it. */
 const CLEAN: ThemeValues = {
@@ -63,7 +68,7 @@ async function release(tx: Tx, scope: ThemeScope, fileId: string): Promise<boole
     SELECT EXISTS (
       SELECT 1 FROM public.theme_versions v
       WHERE v.tenant_id = ${scope.tenantId}::uuid
-        AND ${fileId}::uuid IN (v.logo_light_file_id, v.logo_dark_file_id, v.login_background_file_id)
+        AND ${fileId}::uuid IN (${NAMED})
     ) AS named`;
   return use?.named === false ? softDeleteStoredFile(tx, fileId) : false;
 }
@@ -88,9 +93,7 @@ async function setImage(
   let draft: ThemeDraftStamp;
   let created: boolean;
   if (ref === null) {
-    const [published] = await tx.$queryRaw<ThemeValues[]>`
-      SELECT ${VALUES} FROM public.theme_versions t WHERE t.tenant_id = ${scope.tenantId}::uuid AND t.status = 'published'`;
-    before = published ?? null;
+    before = await publishedForNewDraft(tx, scope);
     // The screen showed the published image to remove, and the published version no longer has it.
     if ((before?.[column] ?? null) === next) throw new ThemeRefusal(t.publishedChanged, true);
     const after: ThemeValues = { ...(before ?? CLEAN), [column]: next };
@@ -111,10 +114,7 @@ async function setImage(
       return { draft: { id: locked.id, updatedAt: ref.updatedAt, version: locked.version }, created: false, changed: false, image };
     }
     const [row] = await tx.$queryRaw<{ updated_at: string }[]>`
-      UPDATE public.theme_versions SET
-        logo_light_file_id = CASE WHEN ${space} = 'logo_light' THEN ${next}::uuid ELSE logo_light_file_id END,
-        logo_dark_file_id = CASE WHEN ${space} = 'logo_dark' THEN ${next}::uuid ELSE logo_dark_file_id END,
-        login_background_file_id = CASE WHEN ${space} = 'login_background' THEN ${next}::uuid ELSE login_background_file_id END
+      UPDATE public.theme_versions SET ${SQL_COLUMN[space]} = ${next}::uuid
       WHERE tenant_id = ${scope.tenantId}::uuid AND id = ${locked.id}::uuid
       RETURNING updated_at::text AS updated_at`;
     draft = { id: locked.id, updatedAt: row.updated_at, version: locked.version };

@@ -1,10 +1,11 @@
 // D18 (Phase 11, PR 7e-1): what the writes of «Tema» share. Moved here from
-// theme-admin.ts, unchanged in what they do, so that the image writes of
+// theme-admin.ts (what they do is unchanged but for `stale`, below), so that the image writes of
 // theme-images.ts (the upload route and «Quitar») use the same refusals, the
 // same lock on the draft as reviewed and the same THEME_UPDATED entry, while
 // theme-admin.ts, with the database's publish, restore, reset and discard,
 // stays imported by «Tema»'s Server Actions alone (theme-paths.test.ts).
-// Only theme-admin.ts and theme-images.ts import this module.
+// Only theme-admin.ts, theme-images.ts and theme-authorize.ts (its scope's
+// type) import this module.
 //
 // PR 7e-1 (the user's answer 4 and the editor's pending item on conflicts): a
 // refusal because the screen is out of date (another save, a publication, a
@@ -150,6 +151,20 @@ export async function audit(tx: Tx, versionId: string, diff: Record<string, unkn
 export const VALUES = Prisma.sql`t.preset_id, t.login_brand, t.logo_light_file_id::text AS logo_light_file_id,
   t.logo_dark_file_id::text AS logo_dark_file_id, t.login_background_file_id::text AS login_background_file_id,
   t.primary_color, t.secondary_color, t.font_id`;
+
+/**
+ * The published version a new draft starts from (PR 7e-1). The tenant's
+ * version lock (theme_version_guard takes it on every insert, theme_restore
+ * with its copy) is taken first, so a draft is never made from a version that
+ * a restore retired meanwhile: once published it would undo the restore.
+ */
+export async function publishedForNewDraft(tx: Tx, scope: ThemeScope): Promise<ThemeValues | null> {
+  await tx.$queryRaw`
+    SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('theme_versions:' || ${scope.tenantId}::uuid::text, 0))::text AS locked`;
+  const [published] = await tx.$queryRaw<ThemeValues[]>`
+    SELECT ${VALUES} FROM public.theme_versions t WHERE t.tenant_id = ${scope.tenantId}::uuid AND t.status = 'published'`;
+  return published ?? null;
+}
 
 /**
  * The draft the administrator reviewed, locked: of this tenant, still a draft

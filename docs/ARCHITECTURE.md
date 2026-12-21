@@ -1322,12 +1322,32 @@ and main is green.
   lost answer into «No se pudo guardar»: it says the result is not known.
   The confirmation dialog keeps its text while it closes.
 - What the theme's writes share (`ThemeRefusal`, `write`, `audit`, `change`,
-  `lockedDraft`) moved, unchanged, from `theme-admin.ts` to
+  `lockedDraft`) moved, unchanged but for `stale`, from `theme-admin.ts` to
   `lib/theme/theme-write.ts`. `theme-paths.test.ts` now also pins who imports
   `theme-write.ts`, `theme-images.ts` and `theme-authorize.ts`. `errorText()`
   gives a known Prisma error's own message when it has no `meta.message`.
   The schemas of `theme-input.ts` are checked against their types with
   `satisfies` instead of being typed `z.ZodType<T>`.
+- From the review of the PR (Etapa 3):
+  - The body has 60 s to arrive whole (`UPLOAD_READ_MS`, 4 MB at about
+    70 kB/s). A body that is not whole by then is answered 400 and no longer
+    read: one sent drop by drop does not keep its buffer and its connection,
+    since the limiter counts uploads, not the ones still open.
+  - A new draft, made by a save or by an upload without a draft, takes the
+    tenant's version lock (the one `theme_version_guard` takes on every
+    insert, and `theme_restore` with its copy) before it reads the published
+    version (`publishedForNewDraft`). A draft is never copied from a version
+    that a restore retired meanwhile, which would undo the restore once
+    published.
+  - In the browser, a failure before the request leaves (a module that does
+    not load, a file that cannot be prepared) says «No se pudo subir la
+    imagen.» and does not mark the screen out of date. After a 200, or with a
+    5xx, an answer that is not the route's (a proxy's page) is uncertain and
+    marks it.
+  - After an upload or «Quitar», the focus goes back to the control that
+    started it, or to «Elegir» when that one is gone, or to the space's message
+    when the screen is out of date (WCAG 2.4.3). The alert says why beside
+    «Cargar la versión vigente», never the button alone.
 ---
 
 ## D19 — Sistema de diseño responsive
@@ -21236,7 +21256,7 @@ icons, preferences, propagation, audit) belong to 7b–7i and are in
   1 of them for an SVG, and a line of 4 that waits at most 15 s
   (`lib/storage/image-gate.ts`). A full line or a wait that runs out answers
   503 with `Retry-After`. The checks before the slot (size, type, the SVG's
-  caps) cost nothing, and the S3 write is outside it.
+  caps) are cheap next to drawing, and the S3 write is outside it.
 - `sharp.cache(false)`: no decoded image stays in memory between uploads.
 - The SVG caps stay as they are (the user's answer 10). A refused SVG is
   answered «Exporta el SVG con el texto convertido en trazos y sin puntas de

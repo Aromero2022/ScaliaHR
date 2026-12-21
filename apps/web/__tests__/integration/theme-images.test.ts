@@ -23,8 +23,9 @@ import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
  * The draft as reviewed is locked (a stale updated_at is the 7d conflict, and
  * another person's draft is never overwritten); the replaced or removed file
  * is soft-deleted only when no other version names it; THEME_UPDATED carries
- * both files' ids and SHA-256. The images are generated with random colors and
- * sizes on each run.
+ * both files' ids and SHA-256. A draft started while a restore is still open
+ * waits for the tenant's version lock and copies what the restore publishes.
+ * The images are generated with random colors and sizes on each run.
  */
 
 const env = integrationEnv();
@@ -46,7 +47,8 @@ vi.mock("react", async () => {
 
 const { PUT } = await import("@/app/api/theme/images/[space]/route");
 const actions = await import("@/app/(protected)/admin-center/theme/actions");
-const { withImageSlot, imageGateState, IMAGE_SLOTS, IMAGE_QUEUE } = await import("@/lib/storage/image-gate");
+const { withImageSlot, imageGateState, IMAGE_SLOTS, IMAGE_QUEUE, IMAGE_RETRY_AFTER_SECONDS } = await import("@/lib/storage/image-gate");
+const { RATE_LIMITS } = await import("@/lib/rate-limit");
 const { messages } = await import("@/lib/i18n/es-MX");
 const { prisma } = await import("@/lib/db/tenant-client");
 
@@ -212,7 +214,9 @@ describe("uploading an image into the draft (D18, PR 7e-1)", () => {
     const draft = await draftOf(a.id);
     expect(draft).toMatchObject({ id: data.draft.id, updated_at: data.draft.updatedAt, logo_light_file_id: data.image.fileId });
     expect(data.image.url).toMatch(new RegExp(`^/api/files/${data.image.fileId}\\?e=\\d+&s=`));
-    expect(res.body.message ?? (res.body.data as { message: string }).message).toBe(t.images.uploaded(t.images.spaces.logo_light.label, draft!.version));
+    expect(res.body.success).toBe(true);
+    expect(res.body.message).toBeUndefined();
+    expect((res.body.data as { message: string }).message).toBe(t.images.uploaded(t.images.spaces.logo_light.label, draft!.version));
     const [file] = await files(a.id);
     expect(file).toMatchObject({ id: data.image.fileId, sha256: data.image.sha256, purpose: "logo", deleted_at: null });
     const entries = await audits(a.id);
@@ -246,6 +250,56 @@ describe("uploading an image into the draft (D18, PR 7e-1)", () => {
         before_deleted: true,
       },
     });
+  });
+
+  it("starts a draft from the version a restore still open publishes, never from the one it retires", async () => {
+    signIn(a, editorA);
+    // v1 published with a light logo; v2 published without it, so v1 is retired.
+    const first = (await put({ body: await png() })).body.data as { draft: { id: string; updatedAt: string }; image: { fileId: string } };
+    expect((await actions.publishThemeAction({ id: first.draft.id, updatedAt: first.draft.updatedAt })).success).toBe(true);
+    const removed = await actions.removeThemeImageAction({ draft: null, space: "logo_light" });
+    if (!removed.success) throw new Error(removed.error);
+    expect((await actions.publishThemeAction({ id: removed.data.draft.id, updatedAt: removed.data.draft.updatedAt })).success).toBe(true);
+    const v2 = (await versions(a.id)).find((v) => v.status === "published")!;
+
+    // Another administrator restores v1 and has not committed yet.
+    const restorer = new pg.Client({ connectionString: env.prismaAppDbUrl });
+    await restorer.connect();
+    try {
+      await restorer.query("BEGIN");
+      const claims = JSON.parse(Buffer.from(otherEditorA.token.split(".")[1]!, "base64url").toString()) as Record<string, unknown>;
+      await restorer.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ ...claims, aal: "aal2" })]);
+      await restorer.query("SELECT public.theme_restore($1, $2)", [first.draft.id, v2.id]);
+
+      // An upload without a draft meanwhile waits on the tenant's version lock, then reads what the restore published.
+      const uploading = put({ space: "logo_dark", body: await png() });
+      await vi.waitFor(
+        async () => {
+          const waiting = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND wait_event = 'advisory'");
+          expect(waiting.rows[0]!.n).toBeGreaterThan(0);
+        },
+        { timeout: 15_000, interval: 50 },
+      );
+      await restorer.query("COMMIT");
+      const res = await uploading;
+      expect(res.status).toBe(200);
+      const data = res.body.data as { draft: { id: string }; image: { fileId: string } };
+      const rows = await versions(a.id);
+      expect(rows.map((v) => [v.version, v.status])).toEqual([
+        [1, "retired"],
+        [2, "retired"],
+        [3, "published"],
+        [4, "draft"],
+      ]);
+      expect(rows.find((v) => v.status === "draft")).toMatchObject({
+        id: data.draft.id,
+        logo_light_file_id: first.image.fileId,
+        logo_dark_file_id: data.image.fileId,
+      });
+    } finally {
+      await restorer.query("ROLLBACK");
+      await restorer.end();
+    }
   });
 
   it("keeps the old file when the published version names it, and «Quitar» follows the same rule", async () => {
@@ -307,6 +361,8 @@ describe("uploading an image into the draft (D18, PR 7e-1)", () => {
     expect(res.body).toMatchObject({ success: false, stale: true });
     expect(await snapshot(a.id)).toEqual(before);
     expect((await versions(b.id)).length).toBe(0);
+    // The refused write left no row of tenant b either (its bytes are the sweep's, D75).
+    expect(await files(b.id)).toEqual([]);
   });
 
   it("refuses a session without AAL2, with view only or without the key, before reading the body", async () => {
@@ -379,18 +435,21 @@ describe("uploading an image into the draft (D18, PR 7e-1)", () => {
     for (let i = 0; i < IMAGE_SLOTS + IMAGE_QUEUE; i++) {
       held.push(withImageSlot("raster", () => new Promise<void>((resolve) => releases.push(resolve))));
     }
-    await vi.waitFor(() => expect(imageGateState()).toMatchObject({ running: IMAGE_SLOTS, waiting: IMAGE_QUEUE }));
-    const before = await snapshot(a.id);
-    const busy = await put({ body: await png() });
-    expect(busy.status).toBe(503);
-    expect(busy.headers.get("retry-after")).toMatch(/^\d+$/);
-    expect(busy.body).toEqual({ success: false, error: ie.busy });
-    expect(await snapshot(a.id)).toEqual(before);
-
-    // The queued jobs take the slots as the first ones end; each one released lets the next run.
-    while (releases.length > 0 || imageGateState().running > 0) {
-      releases.shift()?.();
-      await new Promise((resolve) => setTimeout(resolve, 5));
+    // The slots are the module's for the whole file: they are freed even when an expectation fails.
+    try {
+      await vi.waitFor(() => expect(imageGateState()).toMatchObject({ running: IMAGE_SLOTS, waiting: IMAGE_QUEUE }));
+      const before = await snapshot(a.id);
+      const busy = await put({ body: await png() });
+      expect(busy.status).toBe(503);
+      expect(busy.headers.get("retry-after")).toBe(String(IMAGE_RETRY_AFTER_SECONDS));
+      expect(busy.body).toEqual({ success: false, error: ie.busy });
+      expect(await snapshot(a.id)).toEqual(before);
+    } finally {
+      // The queued jobs take the slots as the first ones end; each one released lets the next run.
+      while (releases.length > 0 || imageGateState().running > 0) {
+        releases.shift()?.();
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
     }
     await Promise.all(held);
     expect((await put({ body: await png() })).status).toBe(200);
@@ -403,7 +462,8 @@ describe("uploading an image into the draft (D18, PR 7e-1)", () => {
     for (let i = 0; i < 10; i++) expect((await put({ body, headers: { origin: "https://evil.example" } })).status).toBe(403);
     const limited = await PUT(...request({ body }));
     expect(limited.status).toBe(429);
-    expect(limited.headers.get("retry-after")).toMatch(/^\d+$/);
+    const retryAfter = Number(limited.headers.get("retry-after"));
+    expect(Number.isInteger(retryAfter) && retryAfter > 0 && retryAfter <= RATE_LIMITS.theme_upload.windowSeconds, String(retryAfter)).toBe(true);
 
     await db.query("DELETE FROM public.rate_limits WHERE action = 'theme_upload'");
     const before = await snapshot(a.id);

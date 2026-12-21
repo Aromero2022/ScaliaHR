@@ -32,12 +32,12 @@ import {
   audit,
   change,
   lockedDraft,
+  publishedForNewDraft,
   t,
   ThemeRefusal,
   type ThemeResult,
   type ThemeScope,
   type ThemeValues,
-  VALUES,
   write,
 } from "./theme-write";
 
@@ -60,8 +60,7 @@ export function saveThemeDraft(
     if (problems.length > 0) throw new ThemeRefusal(problems.includes("primary") ? t.primaryLow : t.invalidInput);
     const brand = { primary_color: input.primary, secondary_color: input.secondary, font_id: input.font };
     if (input.draft === null) {
-      const [published] = await tx.$queryRaw<ThemeValues[]>`
-        SELECT ${VALUES} FROM public.theme_versions t WHERE t.tenant_id = ${scope.tenantId}::uuid AND t.status = 'published'`;
+      const published = await publishedForNewDraft(tx, scope);
       const after: ThemeValues = {
         preset_id: input.presetId,
         login_brand: input.loginBrand,

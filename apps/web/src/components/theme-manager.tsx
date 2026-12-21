@@ -65,8 +65,9 @@ import { COLOR_TOKENS, FONT_STACKS, type ColorSet, type PresetId, type ThemePres
 // or «Quitar» changes the draft at once and answers it: the editor keeps that
 // draft (its id, updated_at and number) and the images, and the form keeps
 // what is not saved yet, without loading the page (nothing outside this page
-// shows the draft). The light logo's colors are offered under each color,
-// «Del logo», never applied on their own. A refusal because the screen is out
+// shows the draft). The light logo's colors (the dark one's when there is no
+// light logo) are offered under each color,
+// with a hint that says where they come from, never applied on their own. A refusal because the screen is out
 // of date (another person saved, published or started the draft), or a write
 // whose answer was lost, is said with «Cargar la versión vigente», and saving,
 // publishing and uploading wait until then. A dialog keeps its text while it
@@ -300,7 +301,9 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
       setImages((current) => ({ ...current, [space]: result.data.image }));
       setError(null);
     } else if (result.stale) {
+      // Said again beside «Cargar la versión vigente», so the alert is never the button alone.
       setStale(true);
+      setError(result.error);
     }
   }
 
@@ -648,11 +651,17 @@ function ColorChoice({
   const fromLogo = logoOptions.filter((hex) => !options.some((o) => o.hex === hex));
   const own = value !== null && isBrandHex(value) && !options.some((o) => o.hex === value) && !fromLogo.includes(value) ? value : null;
   return (
-    <fieldset aria-describedby={problemId ? `${name}-hint ${problemId}` : `${name}-hint`}>
+    <fieldset aria-describedby={[`${name}-hint`, fromLogo.length > 0 ? `${name}-logo-hint` : null, problemId].filter(Boolean).join(" ")}>
       <legend className="mb-1 text-sm font-medium text-fg-muted">{legend}</legend>
       <p id={`${name}-hint`} className="mb-1 text-xs text-fg-subtle">
         {hint}
       </p>
+      {/* PR 7e-1: where the logo's colors come from, while there are any. */}
+      {fromLogo.length > 0 && (
+        <p id={`${name}-logo-hint`} className="mb-1 text-xs text-fg-subtle">
+          {t.images.fromLogoHint}
+        </p>
+      )}
       <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
         <label className={OPTION}>
           <input type="radio" name={name} value="" checked={value === null} onChange={() => onPick(null)} className={RADIO} />

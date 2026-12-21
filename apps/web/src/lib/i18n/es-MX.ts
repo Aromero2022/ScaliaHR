@@ -2362,7 +2362,6 @@ export const messages = {
       removed: (label: string, n: number) => `Quitamos ${label.toLowerCase()} del borrador ${n}.`,
       unchanged: "El borrador ya no tenía esa imagen.",
       // PR 7e-1 (the user's answer 8): colors taken from the logo, never applied on their own.
-      fromLogo: "Del logo",
       fromLogoHint: "Colores tomados del logo del borrador, ya ajustados para que se lean. Elige uno si quieres usarlo.",
       fromLogoColor: (hex: string) => `Color del logo (${hex})`,
     },

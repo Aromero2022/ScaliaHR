@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Button } from "@/components/ui/button";
 import { messages } from "@/lib/i18n/es-MX";
 import { PURPOSE_LIMITS } from "@/lib/storage/purposes";
@@ -78,66 +78,93 @@ function ImageSpace({
 }: Omit<ThemeImagesProps, "images" | "grounds"> & { space: ThemeImageSpace; image: ThemeImageView | null; ground: CSSProperties }) {
   const [status, setStatus] = useState<Status>(null);
   const input = useRef<HTMLInputElement>(null);
+  const removeButton = useRef<HTMLButtonElement>(null);
+  const statusText = useRef<HTMLParagraphElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  // The control a finished write gives the focus back to (WCAG 2.4.3): its own while it is there and enabled, else
+  // «Elegir», else the words of what happened (the screen is out of date: nothing here can be used until it is loaded).
+  const refocus = useRef<"input" | "remove" | null>(null);
   const { label, hint } = im.spaces[space];
   const hintId = `theme-image-${space}-hint`;
   const statusId = `theme-image-${space}-status`;
   const working = status?.kind === "working";
 
-  async function settle(result: ThemeImageActionResult) {
+  useEffect(() => {
+    const from = refocus.current;
+    if (!from || working) return;
+    refocus.current = null;
+    // Only a focus the write took away comes back: one the person moved elsewhere meanwhile stays there (WCAG 3.2.2).
+    const active = document.activeElement;
+    if (active && active !== document.body && !box.current?.contains(active)) return;
+    const control = [from === "remove" ? removeButton.current : null, input.current].find((element) => element && !element.disabled);
+    (control ?? statusText.current)?.focus();
+  }, [status, disabled, working]);
+
+  async function settle(from: "input" | "remove", result: ThemeImageActionResult) {
     if (result.success && result.data.image) await decoded(result.data.image.url);
-    onResult(space, result);
-    setStatus(result.success ? { kind: "done", text: result.data.message } : { kind: "error", text: result.error });
+    // One render: the editor takes the answer, the space says it and is enabled again, then the focus comes back.
+    try {
+      onResult(space, result);
+      setStatus(result.success ? { kind: "done", text: result.data.message } : { kind: "error", text: result.error });
+    } finally {
+      refocus.current = from;
+      onBusy(false);
+    }
   }
 
   async function upload(file: File) {
     onBusy(true);
     setStatus({ kind: "working", text: im.uploading });
+    // The file is read from `file`: the input is cleared now, so the same file can be picked again.
+    if (input.current) input.current.value = "";
+    await settle("input", await uploaded(file));
+  }
+
+  /** The route's answer. Nothing has been sent while the modules load or the file is prepared; once the request has left, a lost answer is uncertain. */
+  async function uploaded(file: File): Promise<ThemeImageActionResult> {
+    let request: { body: Blob; read: (status: number, body: unknown) => ThemeImageActionResult };
     try {
-      const { prepareImage } = await import("@/lib/theme/image-prepare");
+      const [{ prepareImage }, { readImageAnswer }] = await Promise.all([import("@/lib/theme/image-prepare"), import("@/lib/theme/theme-image-response")]);
       const prepared = await prepareImage(file, PURPOSE_LIMITS[SPACE_PURPOSE[space]]);
-      if ("error" in prepared) {
-        setStatus({ kind: "error", text: ie[prepared.error] });
-        return;
-      }
-      const query = stamp ? `?${new URLSearchParams({ draft: stamp.id, updatedAt: stamp.updatedAt }).toString()}` : "";
+      if ("error" in prepared) return { success: false, error: ie[prepared.error] };
+      request = { body: prepared.blob, read: readImageAnswer };
+    } catch {
+      return { success: false, error: ie.failed };
+    }
+    const query = stamp ? `?${new URLSearchParams({ draft: stamp.id, updatedAt: stamp.updatedAt }).toString()}` : "";
+    try {
       const response = await fetch(`/api/theme/images/${space}${query}`, {
         method: "PUT",
-        body: prepared.blob,
-        headers: { "Content-Type": prepared.blob.type },
+        body: request.body,
+        headers: { "Content-Type": request.body.type },
         credentials: "same-origin",
         cache: "no-store",
       });
       const body: unknown = await response.json().catch(() => null);
-      const { readImageAnswer } = await import("@/lib/theme/theme-image-response");
-      await settle(readImageAnswer(response.status, body));
+      return request.read(response.status, body);
     } catch {
       // The request may have reached the server: the screen offers to load the draft as it is now.
-      await settle({ success: false, error: t.errors.uncertain, stale: true });
-    } finally {
-      if (input.current) input.current.value = "";
-      onBusy(false);
+      return { success: false, error: t.errors.uncertain, stale: true };
     }
   }
 
   async function drop() {
     onBusy(true);
     setStatus({ kind: "working", text: im.removing });
-    try {
-      await settle(await remove({ draft: stamp && { id: stamp.id, updatedAt: stamp.updatedAt }, space }));
-    } catch {
-      await settle({ success: false, error: t.errors.uncertain, stale: true });
-    } finally {
-      onBusy(false);
-    }
+    const result = await remove({ draft: stamp && { id: stamp.id, updatedAt: stamp.updatedAt }, space }).catch(
+      // The action may have run: as for an upload whose answer was lost.
+      (): ThemeImageActionResult => ({ success: false, error: t.errors.uncertain, stale: true }),
+    );
+    await settle("remove", result);
   }
 
   return (
-    <div className="space-y-2 rounded-lg border border-line p-3" data-theme-image={space}>
+    <div ref={box} className="space-y-2 rounded-lg border border-line p-3" data-theme-image={space}>
       <p className="text-sm font-medium text-fg">{label}</p>
       <p id={hintId} className="text-xs text-fg-subtle">
         {hint}
       </p>
-      {/* The light logo on the preview's light canvas, the dark one on its dark canvas: as each will be seen. */}
+      {/* The light logo and the login's background on the preview's light canvas, the dark logo on its dark canvas: as each will be seen. */}
       <div style={ground} className="flex h-24 items-center justify-center rounded-md border border-line bg-canvas">
         {image ? (
           // A signed link of this session (/api/files), valid for minutes: next/image would cache it.
@@ -148,7 +175,7 @@ function ImageSpace({
         )}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <label className="inline-flex min-h-11 cursor-pointer items-center rounded-md border border-control bg-surface px-3 text-sm font-medium text-fg focus-within:ring-2 focus-within:ring-focus has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
+        <label className="relative inline-flex min-h-11 cursor-pointer items-center rounded-md border border-control bg-surface px-3 text-sm font-medium text-fg focus-within:ring-2 focus-within:ring-focus has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
           {im.choose(label)}
           <input
             ref={input}
@@ -164,12 +191,12 @@ function ImageSpace({
           />
         </label>
         {image && (
-          <Button variant="secondary" disabled={disabled} loading={working && status?.text === im.removing} onClick={() => void drop()}>
+          <Button ref={removeButton} variant="secondary" disabled={disabled} loading={working && status?.text === im.removing} onClick={() => void drop()}>
             {im.remove(label)}
           </Button>
         )}
       </div>
-      <p id={statusId} aria-live="polite" className={`min-h-5 text-sm ${status?.kind === "error" ? "text-danger-fg" : "text-fg-muted"}`}>
+      <p ref={statusText} id={statusId} tabIndex={-1} aria-live="polite" className={`min-h-5 text-sm ${status?.kind === "error" ? "text-danger-fg" : "text-fg-muted"}`}>
         {status?.text}
       </p>
     </div>

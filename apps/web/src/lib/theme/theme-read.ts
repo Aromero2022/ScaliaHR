@@ -113,7 +113,7 @@ function toRow(raw: z.infer<typeof Row>): ThemeVersionRow {
  */
 export async function loadThemeManager(scope: SessionScope): Promise<ThemeManagerRead> {
   try {
-    const { raw, files } = await asSession(scope, async (tx) => {
+    const { parsed, files } = await asSession(scope, async (tx) => {
       const raw = await tx.$queryRaw<unknown[]>`
         SELECT t.id::text AS id, t.version, t.status, t.preset_id, t.primary_color, t.secondary_color, t.font_id,
           t.login_brand,
@@ -126,16 +126,21 @@ export async function loadThemeManager(scope: SessionScope): Promise<ThemeManage
         FROM public.theme_versions t
         WHERE t.tenant_id = ${scope.tenantId}::uuid AND t.status <> 'discarded'
         ORDER BY t.version DESC`;
-      // PR 7e-1: the files of the draft and the published version, which the editor shows.
-      const files = await tx.$queryRaw<unknown[]>`
-        SELECT f.id::text AS id, f.sha256, f.width, f.height
-        FROM public.theme_versions t
-        JOIN public.stored_files f
-          ON f.tenant_id = t.tenant_id AND f.id IN (t.logo_light_file_id, t.logo_dark_file_id, t.login_background_file_id)
-        WHERE t.tenant_id = ${scope.tenantId}::uuid AND t.status IN ('draft', 'published') AND f.deleted_at IS NULL`;
-      return { raw, files };
+      const parsed = z.array(Row).parse(raw);
+      // PR 7e-1: the files of the draft and the published version, which the editor shows, by their primary key.
+      const named = parsed
+        .filter((row) => row.status === "draft" || row.status === "published")
+        .flatMap((row) => [row.logo_light_file_id, row.logo_dark_file_id, row.login_background_file_id])
+        .filter((id): id is string => id !== null);
+      const files =
+        named.length === 0
+          ? []
+          : await tx.$queryRaw<unknown[]>`
+              SELECT f.id::text AS id, f.sha256, f.width, f.height
+              FROM public.stored_files f
+              WHERE f.tenant_id = ${scope.tenantId}::uuid AND f.id = ANY(${named}::uuid[]) AND f.deleted_at IS NULL`;
+      return { parsed, files };
     });
-    const parsed = z.array(Row).parse(raw);
     const stored = new Map(z.array(StoredImageRow).parse(files).map((f) => [f.id, { fileId: f.id, sha256: f.sha256, width: f.width, height: f.height }]));
     const imageOf = (id: string | null): StoredThemeImage | null => {
       if (id === null) return null;

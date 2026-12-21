@@ -6,11 +6,14 @@ import { readImageAnswer } from "@/lib/theme/theme-image-response";
 /**
  * D18 (Phase 11, PR 7e-1): the editor keeps only an answer shaped as the
  * upload route's: a success with status 200, a refusal with its own text, and
- * the limiter's 429 or the queue's 503 with theirs. Anything else is "could
- * not upload", never a draft to keep.
+ * the limiter's 429 or the queue's 503 with theirs. Anything else is never a
+ * draft to keep: after a 200 or with a 5xx the write may have been done, so it
+ * is uncertain and marks the screen out of date; with any other status it is
+ * "could not upload".
  */
 
 const ie = messages.themeManager.imageErrors;
+const uncertain = { success: false, error: messages.themeManager.errors.uncertain, stale: true };
 const fileId = randomUUID();
 const ok = {
   success: true,
@@ -33,14 +36,14 @@ describe("readImageAnswer (PR 7e-1)", () => {
     expect(readImageAnswer(503, { success: false, error: ie.busy })).toEqual({ success: false, error: ie.busy });
   });
 
-  it("keeps nothing else: another shape, a link elsewhere, a success with another status", () => {
-    expect(readImageAnswer(500, null)).toEqual({ success: false, error: ie.failed });
-    expect(readImageAnswer(200, { ...ok, extra: 1 })).toEqual({ success: false, error: ie.failed });
-    expect(readImageAnswer(200, { ...ok, data: { ...ok.data, image: { ...ok.data.image, url: "https://evil.example/x" } } })).toEqual({
-      success: false,
-      error: ie.failed,
-    });
+  it("keeps nothing else: after a 200 or with a 5xx it is uncertain, with any other status nothing was written", () => {
+    expect(readImageAnswer(200, { ...ok, extra: 1 })).toEqual(uncertain);
+    expect(readImageAnswer(200, { ...ok, data: { ...ok.data, image: { ...ok.data.image, url: "https://evil.example/x" } } })).toEqual(uncertain);
+    expect(readImageAnswer(200, { success: false, error: "x" })).toEqual(uncertain);
+    expect(readImageAnswer(500, null)).toEqual(uncertain);
+    expect(readImageAnswer(502, "<html>Bad gateway</html>")).toEqual(uncertain);
     expect(readImageAnswer(201, ok)).toEqual({ success: false, error: ie.failed });
-    expect(readImageAnswer(200, { success: false, error: "x" })).toEqual({ success: false, error: ie.failed });
+    expect(readImageAnswer(413, null)).toEqual({ success: false, error: ie.failed });
+    expect(readImageAnswer(400, { success: true })).toEqual({ success: false, error: ie.failed });
   });
 });

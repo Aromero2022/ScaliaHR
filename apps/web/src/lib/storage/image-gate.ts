@@ -7,7 +7,8 @@
 //     (SVG_SLOTS);
 //   - at most 4 waiting (IMAGE_QUEUE), each for at most 15 s (IMAGE_WAIT_MS);
 //   - a full line, or a wait that runs out, is ImageGateBusy: the route answers
-//     503 with Retry-After, and nothing was checked or written.
+//     503 with Retry-After: the type and the SVG's text were checked before
+//     (cheap next to drawing), and nothing was drawn, re-encoded or written.
 // A slot is freed when its work ends, however it ends. The count is per
 // process: each web process (D36) has its own.
 import "server-only";

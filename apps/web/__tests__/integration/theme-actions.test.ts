@@ -173,7 +173,7 @@ describe("the theme from draft to publication, restore and back to Clean (D18, P
     // A second draft is refused: another administrator started one first.
     expect(await actions.saveThemeDraftAction({ draft: null, presetId: "glass", loginBrand: false, ...NO_BRAND })).toEqual({
       success: false,
-      error: withId(e.draftExists),
+      error: withId(e.draftExists), stale: true,
     });
 
     // The same values again write nothing and no entry.
@@ -191,9 +191,9 @@ describe("the theme from draft to publication, restore and back to Clean (D18, P
     // What the screen showed before the save is stale now.
     expect(await actions.saveThemeDraftAction({ draft: ref1, presetId: "bento", loginBrand: false, ...NO_BRAND })).toEqual({
       success: false,
-      error: withId(e.draftChanged),
+      error: withId(e.draftChanged), stale: true,
     });
-    expect(await actions.publishThemeAction(ref1)).toEqual({ success: false, error: withId(e.draftChanged) });
+    expect(await actions.publishThemeAction(ref1)).toEqual({ success: false, error: withId(e.draftChanged), stale: true });
     // Saving the draft changes no page but this one: nothing revalidated.
     expect(revalidateTag).not.toHaveBeenCalled();
 
@@ -210,7 +210,7 @@ describe("the theme from draft to publication, restore and back to Clean (D18, P
     // A published version is never the draft again.
     expect(await actions.saveThemeDraftAction({ draft: { id: second.id, updatedAt: second.updatedAt }, presetId: "clean", loginBrand: false, ...NO_BRAND })).toEqual({
       success: false,
-      error: withId(e.notDraft),
+      error: withId(e.notDraft), stale: true,
     });
 
     // The next draft starts from what is in force, and is published over it.
@@ -225,7 +225,7 @@ describe("the theme from draft to publication, restore and back to Clean (D18, P
     vi.mocked(revalidateTag).mockClear();
     expect(await actions.restoreThemeVersionAction({ versionId: second.id, publishedId: second.id })).toEqual({
       success: false,
-      error: withId(e.publishedChanged),
+      error: withId(e.publishedChanged), stale: true,
     });
     expect(await actions.restoreThemeVersionAction({ versionId: third.id, publishedId: third.id })).toEqual({
       success: false,
@@ -246,11 +246,11 @@ describe("the theme from draft to publication, restore and back to Clean (D18, P
     const kept = (await draftOf(a, editorA)).draft!;
 
     vi.mocked(revalidateTag).mockClear();
-    expect(await actions.resetThemeAction({ publishedId: third.id })).toEqual({ success: false, error: withId(e.publishedChanged) });
+    expect(await actions.resetThemeAction({ publishedId: third.id })).toEqual({ success: false, error: withId(e.publishedChanged), stale: true });
     expect(await actions.resetThemeAction({ publishedId: copy.id })).toEqual({ success: true, data: { message: t.resetDone(copy.version) } });
     expect(revalidateTag).toHaveBeenCalledExactlyOnceWith(`tenant:${a.id}:theme`);
     expect(await inForce(a.id)).toBeNull();
-    expect(await actions.resetThemeAction({ publishedId: copy.id })).toEqual({ success: false, error: withId(e.notPublished) });
+    expect(await actions.resetThemeAction({ publishedId: copy.id })).toEqual({ success: false, error: withId(e.notPublished), stale: true });
     expect((await draftOf(a, editorA)).draft).toMatchObject({ id: kept.id, presetId: "glass" });
     // Restoring when Clean is in force: the screen sends no published version.
     expect(await actions.restoreThemeVersionAction({ versionId: third.id, publishedId: null })).toMatchObject({ success: true });
@@ -314,15 +314,15 @@ describe("who may change the theme (D18, PR 7c)", () => {
     signIn(b, editorB);
     expect(await actions.saveThemeDraftAction({ draft: { id: draft.id, updatedAt: draft.updated_at }, presetId: "bento", loginBrand: true, ...NO_BRAND })).toEqual({
       success: false,
-      error: withId(e.notDraft),
+      error: withId(e.notDraft), stale: true,
     });
-    expect(await actions.publishThemeAction({ id: draft.id, updatedAt: draft.updated_at })).toEqual({ success: false, error: withId(e.notDraft) });
+    expect(await actions.publishThemeAction({ id: draft.id, updatedAt: draft.updated_at })).toEqual({ success: false, error: withId(e.notDraft), stale: true });
     // Tenant b uses Clean: a's published version is never b's.
     expect(await actions.restoreThemeVersionAction({ versionId: retired.id, publishedId: null })).toEqual({
       success: false,
       error: withId(e.notRestorable),
     });
-    expect(await actions.resetThemeAction({ publishedId: published.id })).toEqual({ success: false, error: withId(e.notPublished) });
+    expect(await actions.resetThemeAction({ publishedId: published.id })).toEqual({ success: false, error: withId(e.notPublished), stale: true });
     expect(await rows(a.id)).toEqual(before);
     expect(await rows(b.id)).toEqual([]);
     expect(await draftOf(b, editorB)).toEqual({ draft: null, published: null, history: [], error: null });
@@ -369,11 +369,11 @@ describe("the brand and «Descartar borrador» (D18, PR 7d)", () => {
 
     expect(await actions.discardThemeDraftAction({ ...ref, updatedAt: "2026-12-19 00:00:00+00" })).toEqual({
       success: false,
-      error: withId(e.draftChanged),
+      error: withId(e.draftChanged), stale: true,
     });
     expect(await actions.discardThemeDraftAction({ id: before.published!.id, updatedAt: draft.updatedAt })).toEqual({
       success: false,
-      error: withId(e.notDraft),
+      error: withId(e.notDraft), stale: true,
     });
     signIn(a, viewer);
     expect(await actions.discardThemeDraftAction(ref)).toEqual({ success: false, error: e.noPermission });
@@ -381,7 +381,7 @@ describe("the brand and «Descartar borrador» (D18, PR 7d)", () => {
     expect(await actions.discardThemeDraftAction(ref)).toEqual({ success: false, error: e.needsMfa });
     // Another tenant's draft is as a missing one.
     signIn(b, editorB);
-    expect(await actions.discardThemeDraftAction(ref)).toEqual({ success: false, error: withId(e.notDraft) });
+    expect(await actions.discardThemeDraftAction(ref)).toEqual({ success: false, error: withId(e.notDraft), stale: true });
     expect((await brandOf(draft.id)).status).toBe("draft");
     expect((await audits(a.id)).length).toBe(entries);
 
@@ -399,7 +399,7 @@ describe("the brand and «Descartar borrador» (D18, PR 7d)", () => {
     // From the draft back to what stays in force.
     expect(entry.diff).toMatchObject({ action: "discard_draft", version: draft.version, preset: [draft.presetId, before.published!.presetId] });
     // Discarded once: it never changes again.
-    expect(await actions.discardThemeDraftAction(ref)).toEqual({ success: false, error: withId(e.notDraft) });
+    expect(await actions.discardThemeDraftAction(ref)).toEqual({ success: false, error: withId(e.notDraft), stale: true });
   });
 
   it("saves the colors and the font with their entry, and refuses a primary color under 3:1 with the plain text, writing nothing", async () => {

@@ -26,12 +26,13 @@ import { ThemeImageQuery, ThemeImageSpaceParam, type ThemeImageActionResult } fr
 //      (the draft and its updated_at, or nothing) and Content-Length: 400, 411
 //      without it, 413 past the purpose's limit;
 //   4. a session of the tenant with AAL2 and can() for admin.manage_theme
-//      (edit): 401 or 403 (theme-authorize.ts, as the Server Actions ask);
+//      (edit): 401 or 403, 500 when they cannot be read (theme-authorize.ts, as
+//      the Server Actions ask);
 //   5. the body, read up to the declared length: 413 if it goes past, 400 if
-//      it ends short;
+//      it ends short or does not arrive within 60 s (UPLOAD_READ_MS);
 //   6. storeObject(): image.ts checks and re-encodes it in one of the
 //      process's image slots (image-gate.ts: 503 with Retry-After when the
-//      queue is full or the wait runs out), 415 or 422 with the reason;
+//      queue is full or the wait runs out), 413, 415 or 422 with the reason;
 //   7. one transaction (theme-images.ts): the file's row, the draft as
 //      reviewed or a new one, the old file's soft delete and THEME_UPDATED;
 //      409 when the screen was out of date.
@@ -113,7 +114,7 @@ export async function PUT(request: Request, context: { params: Promise<{ space: 
       data: { message: im.uploaded(im.spaces[space.data].label, draft.version), draft, image: image && { ...image, url } },
     });
   } catch (error) {
-    // Committed, but the link cannot be signed (FileLinkUnavailable): the screen is out of date, so it offers to reload.
+    // Committed, but the link cannot be signed (FileLinkUnavailable, or any other failure): the screen is out of date, so it offers to reload.
     return answer(500, { success: false, error: await safeError("theme.image_link", error, ie.failed), stale: true });
   }
 }
