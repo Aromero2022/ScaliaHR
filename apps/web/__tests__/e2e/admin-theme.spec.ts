@@ -55,6 +55,7 @@ import { expect, test, type Browser, type Page, type Response } from "@playwrigh
 import sharp from "sharp";
 import { messages } from "../../src/lib/i18n/es-MX";
 import { BRAND_FONTS, NO_BRAND, brandedPreset, primaryPasses, primarySuggestions, secondarySuggestions, suggestPrimary, type Brand } from "../../src/lib/theme/brand";
+import { THEME_IMAGE_SPACES } from "../../src/lib/theme/image-spaces";
 import { PRESETS } from "../../src/lib/theme/presets";
 import { FONT_STACKS, PRESET_IDS, type FontId, type PresetId } from "../../src/lib/theme/tokens";
 import { expectNoWcagViolations } from "./support/axe";
@@ -417,7 +418,11 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       // The basic view: each color and the font «del preset», eight suggestions per color, three fonts.
       for (const legend of [t.primaryLegend, t.secondaryLegend]) {
         await expect(colorRadio(page, legend, t.usePresetColor), legend).toBeChecked();
-        await expect(group(page, legend).getByRole("radio"), legend).toHaveCount(9);
+        // PR 7e-1: the seeded draft's logos are of one color each, so each group also offers one «Color del logo», unchecked.
+        const fromLogo = group(page, legend).getByRole("radio", { name: /^Color del logo \(#[0-9a-f]{6}\)$/ });
+        await expect(fromLogo, legend).toHaveCount(1);
+        await expect(fromLogo, legend).not.toBeChecked();
+        await expect(group(page, legend).getByRole("radio"), legend).toHaveCount(9 + 1);
       }
       await expect(fontRadio(page, t.usePresetFont)).toBeChecked();
       await expect(group(page, t.fontLegend).getByRole("radio")).toHaveCount(1 + BRAND_FONTS.length);
@@ -478,8 +483,8 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       await expect(primaryField).not.toHaveAttribute("aria-invalid", "true");
       await expect(draft.getByText(t.primaryLow, { exact: true })).toBeVisible();
       await expect(colorRadio(page, t.primaryLegend, t.customColor(LOW))).toBeChecked();
-      // The message is read with the color group, not only where it appears (WCAG 3.3.1).
-      await expect(group(page, t.primaryLegend)).toHaveAccessibleDescription(`${t.primaryHint} ${t.primaryLow} ${t.applySuggestion}`);
+      // The message is read with the color group, not only where it appears (WCAG 3.3.1); PR 7e-1: after the hint of the seeded logo's colors.
+      await expect(group(page, t.primaryLegend)).toHaveAccessibleDescription(`${t.primaryHint} ${t.images.fromLogoHint} ${t.primaryLow} ${t.applySuggestion}`);
       expect(await draft.innerText(), "no contrast ratio is shown").not.toMatch(/\d\s*:\s*1(?!\d)/);
       await expect.poll(() => previewVar(page, "light", "--theme-accent")).toBe(PRESETS.clean.light.colors.accent);
       await expect(save).toHaveAttribute("aria-disabled", "true");
@@ -501,7 +506,7 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       await expect(colorRadio(page, t.primaryLegend, t.customColor(fixed))).toBeChecked();
       // The button is gone: the focus is on the color now checked, not lost to the page (WCAG 2.4.3).
       await expect(colorRadio(page, t.primaryLegend, t.customColor(fixed))).toBeFocused();
-      await expect(group(page, t.primaryLegend)).toHaveAccessibleDescription(t.primaryHint);
+      await expect(group(page, t.primaryLegend)).toHaveAccessibleDescription(`${t.primaryHint} ${t.images.fromLogoHint}`);
       await expect.poll(() => previewVar(page, "light", "--theme-accent")).toBe(fixed);
       await expect(save).not.toHaveAttribute("aria-disabled", "true");
 
@@ -602,6 +607,13 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       await expect(brandBox(page)).toBeFocused();
       await page.keyboard.press("Space");
       await expect(brandBox(page)).toBeChecked();
+      // PR 7e-1: then the draft's images, each «Elegir» and its «Quitar» (the seeded draft has the three).
+      for (const space of THEME_IMAGE_SPACES) {
+        await page.keyboard.press("Tab");
+        await expect(main(page).locator(`[data-theme-image="${space}"] input[type="file"]`), space).toBeFocused();
+        await page.keyboard.press("Tab");
+        await expect(button(page, t.images.remove(t.images.spaces[space].label)), space).toBeFocused();
+      }
       // Unsaved: «Publicar» is still reached, and says why it waits.
       await page.keyboard.press("Tab");
       await expect(button(page, "Guardar borrador")).toBeFocused();
@@ -901,6 +913,7 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       // The logo's colors are offered under «Color principal» and «Color del encabezado»; none is checked on its own.
       const fromLogo = group(page, t.primaryLegend).getByRole("radio", { name: /^Color del logo/ });
       await expect(fromLogo.first()).toBeVisible();
+      await expect(group(page, t.primaryLegend)).toContainText(im.fromLogoHint);
       for (const radio of await fromLogo.all()) await expect(radio).not.toBeChecked();
       await expect(colorRadio(page, t.primaryLegend, t.usePresetColor)).toBeChecked();
       await expect(colorRadio(page, t.secondaryLegend, t.usePresetColor)).toBeChecked();
@@ -925,18 +938,21 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       await expect(status(page, "logo_dark")).toHaveText(t.imageErrors.unsafe_svg, { timeout: 30_000 });
       await expect(slot(page, "logo_dark")).toContainText(im.empty);
 
-      // Replacing the light logo soft-deletes the old file (only this draft named it).
+      // Replacing the light logo soft-deletes the old file (only this draft named it); the focus comes back to «Elegir».
+      await fileInput(page, "logo_light").focus();
       await fileInput(page, "logo_light").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: await pngFile(randomInt(200, 400), randomInt(60, 120)) });
       await expect(status(page, "logo_light")).toHaveText(im.uploaded(light, version), { timeout: 30_000 });
+      await expect(fileInput(page, "logo_light")).toBeFocused();
       const second = await stored("logo_light_file_id");
       expect(second?.id).not.toBe(first?.id);
       expect((await fileRow(first!.id))?.deleted_at).not.toBeNull();
 
-      // «Quitar» with the keyboard.
+      // «Quitar» with the keyboard: the button goes with the image, and the focus to «Elegir».
       await button(page, im.remove(light)).focus();
       await page.keyboard.press("Enter");
       await expect(status(page, "logo_light")).toHaveText(im.removed(light, version), { timeout: 15_000 });
       await expect(slot(page, "logo_light")).toContainText(im.empty);
+      await expect(fileInput(page, "logo_light")).toBeFocused();
       expect((await fileRow(second!.id))?.deleted_at).not.toBeNull();
       await expect(presetRadio(page, "soft")).toBeChecked();
 
@@ -951,6 +967,7 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       const alert = main(page).getByRole("alert");
       await expect(status(page, "logo_dark")).toContainText(t.errors.draftChanged, { timeout: 30_000 });
       await expect(alert.getByRole("button", { name: t.errors.reloadCurrent })).toBeVisible();
+      await expect(alert).toContainText(t.errors.draftChanged);
       await expect(fileInput(page, "login_background")).toBeDisabled();
       await expect(button(page, t.save)).toHaveAttribute("aria-disabled", "true");
       await expectNoWcagViolations(page, "«Tema», imagen rechazada por un borrador que cambió");
