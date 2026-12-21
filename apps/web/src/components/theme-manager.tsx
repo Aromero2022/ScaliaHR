@@ -288,7 +288,8 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
     setForm(saved);
     setPrimaryText(saved.primary ?? "");
     setSecondaryText(saved.secondary ?? "");
-    setError(null);
+    // A screen out of date keeps saying why, beside «Cargar la versión vigente» (PR 7e-2a).
+    if (!stale) setError(null);
   }
 
   async function run(kind: Pending, action: () => Promise<ThemeActionResult>) {
@@ -515,11 +516,14 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
             </p>
           </div>
 
-          {barLogoMissing !== null && (
-            <p className="text-sm text-warning-fg" data-bar-logo-fallback>
-              {t.images.barLogoFallback(barLogoMissing)}
-            </p>
-          )}
+          {/* Always there, so the warning is announced when an image or a color makes it appear (WCAG 4.1.3). */}
+          <div aria-live="polite">
+            {barLogoMissing !== null && (
+              <p className="text-sm text-warning-fg" data-bar-logo-fallback>
+                {t.images.barLogoFallback(barLogoMissing)}
+              </p>
+            )}
+          </div>
 
           <ThemeImages
             images={images}
@@ -605,10 +609,15 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
 
       {(error || stale) && !dialog && (
         <div role="alert" className="flex flex-wrap items-center gap-3">
-          {error && <p className="text-sm text-danger-fg">{error}</p>}
-          {/* PR 7e-1: the theme as it is now, without a notice: the page itself says what changed. */}
+          {error && (
+            <p id="theme-error" className="text-sm text-danger-fg">
+              {error}
+            </p>
+          )}
+          {/* PR 7e-1: the theme as it is now, without a notice: the page itself says what changed. PR 7e-2a: it takes
+              the focus after an image write found the screen out of date, so it is described by why. */}
           {stale && (
-            <Button ref={reloadButton} variant="secondary" onClick={() => fullReload()}>
+            <Button ref={reloadButton} variant="secondary" aria-describedby={error ? "theme-error" : undefined} onClick={() => fullReload()}>
               {t.errors.reloadCurrent}
             </Button>
           )}

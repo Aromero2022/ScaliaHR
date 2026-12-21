@@ -37,17 +37,18 @@ const NOT_FOUND = () => new Response(null, { status: 404, headers: NO_STORE });
 const SERVER_ERROR = () => new Response(null, { status: 500, headers: NO_STORE });
 
 export async function GET(request: Request, context: { params: Promise<{ fileId: string; sha256: string }> }): Promise<Response> {
-  const limited = await limitBrandRead();
-  if (limited) return limited;
-
-  // Loaded by the app's own pages: another site cannot embed it.
-  const site = request.headers.get("sec-fetch-site");
-  if (site !== null && site !== "same-origin" && site !== "none") return NOT_FOUND();
-
-  const params = Params.safeParse(await context.params);
-  if (!params.success || new URL(request.url).search !== "") return NOT_FOUND();
-
+  // Everything runs in the try, the limiter too: whatever throws is reported with the request id.
   try {
+    const limited = await limitBrandRead();
+    if (limited) return limited;
+
+    // Loaded by the app's own pages: another site cannot embed it.
+    const site = request.headers.get("sec-fetch-site");
+    if (site !== null && site !== "same-origin" && site !== "none") return NOT_FOUND();
+
+    const params = Params.safeParse(await context.params);
+    if (!params.success || new URL(request.url).search !== "") return NOT_FOUND();
+
     const tenantId = (await getClaims())?.tenantId;
     if (!tenantId) return NOT_FOUND();
     const file = await readPublishedBrandFile(tenantId, params.data.fileId.toLowerCase(), params.data.sha256, request.signal);
@@ -64,6 +65,8 @@ export async function GET(request: Request, context: { params: Promise<{ fileId:
       },
     });
   } catch (error) {
+    // The browser went away (a page left, a tab closed): no one reads the answer, and nothing failed on our side.
+    if (request.signal.aborted) return SERVER_ERROR();
     await safeError("storage.session_brand_read", error);
     return SERVER_ERROR();
   }

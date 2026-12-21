@@ -29,7 +29,10 @@ export function BrandMark({ brand }: { brand?: BarBrand | null }) {
       width={logo.width}
       height={logo.height}
       data-bar-logo={both ? variant : undefined}
-      className="h-8 w-auto max-w-40 object-contain"
+      // With both, the one the mode hides waits until a mode shows it (PR 7e-2a: a browser does not load a lazy
+      // image that is not displayed). A logo that does not load leaves its alternative in the bar's text color.
+      loading={both ? "lazy" : undefined}
+      className="h-8 w-auto max-w-40 object-contain text-sm text-on-header"
     />
   );
   return (

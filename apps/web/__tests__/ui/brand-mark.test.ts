@@ -38,9 +38,10 @@ const logos = () =>
     width: img.getAttribute("width"),
     height: img.getAttribute("height"),
     variant: img.dataset.barLogo ?? null,
+    loading: img.getAttribute("loading"),
     className: img.className,
   }));
-const BOX = "h-8 w-auto max-w-40 object-contain";
+const BOX = "h-8 w-auto max-w-40 object-contain text-sm text-on-header";
 
 describe("BrandMark (D18, PR 7e-2a)", () => {
   it("keeps Scalia's mark without a brand", async () => {
@@ -56,8 +57,8 @@ describe("BrandMark (D18, PR 7e-2a)", () => {
   it("shows both logos with the company's name, for the theme to pick one, and no link", async () => {
     await render({ name: "Acme Corp", light: LIGHT, dark: DARK });
     expect(logos()).toEqual([
-      { src: LIGHT.src, alt: "Acme Corp", width: "480", height: "120", variant: "light", className: BOX },
-      { src: DARK.src, alt: "Acme Corp", width: "300", height: "100", variant: "dark", className: BOX },
+      { src: LIGHT.src, alt: "Acme Corp", width: "480", height: "120", variant: "light", loading: "lazy", className: BOX },
+      { src: DARK.src, alt: "Acme Corp", width: "300", height: "100", variant: "dark", loading: "lazy", className: BOX },
     ]);
     expect(container.querySelector("a, button, [tabindex]")).toBeNull();
     expect(container.textContent).toBe("");
@@ -65,8 +66,8 @@ describe("BrandMark (D18, PR 7e-2a)", () => {
 
   it("shows the only logo in every mode, without data-bar-logo", async () => {
     await render({ name: "Acme Corp", light: null, dark: DARK });
-    expect(logos()).toEqual([{ src: DARK.src, alt: "Acme Corp", width: "300", height: "100", variant: null, className: BOX }]);
+    expect(logos()).toEqual([{ src: DARK.src, alt: "Acme Corp", width: "300", height: "100", variant: null, loading: null, className: BOX }]);
     await render({ name: "Acme Corp", light: LIGHT, dark: null });
-    expect(logos()).toEqual([{ src: LIGHT.src, alt: "Acme Corp", width: "480", height: "120", variant: null, className: BOX }]);
+    expect(logos()).toEqual([{ src: LIGHT.src, alt: "Acme Corp", width: "480", height: "120", variant: null, loading: null, className: BOX }]);
   });
 });
