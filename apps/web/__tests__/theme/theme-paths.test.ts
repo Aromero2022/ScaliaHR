@@ -16,11 +16,18 @@ import { sourceFiles } from "../static/source-exports";
  *   - login-brand.ts is imported only by the page theme and the two login
  *     pages, and it never reads a cookie or the company code: only the host
  *     names the tenant (the user's answers 3 and 6).
+ *   - PR 7e-1: what the theme's writes share (lib/theme/theme-write.ts) is
+ *     imported by theme-admin.ts and theme-images.ts alone; theme-images.ts,
+ *     the draft's images, by the upload route and «Tema»'s Server Actions
+ *     alone; and theme-authorize.ts, the actions' check for the route, by
+ *     the route alone.
  * Comments are left out of the search: only code calls a function.
  */
 
 const ADMIN = "lib/theme/theme-admin.ts";
 const ACTIONS = "app/(protected)/admin-center/theme/actions.ts";
+const IMAGES = "lib/theme/theme-images.ts";
+const UPLOAD_ROUTE = "app/api/theme/images/[space]/route.ts";
 const files = sourceFiles();
 
 function code(source: string): string {
@@ -40,6 +47,17 @@ describe("the theme's database functions (D18, PR 7c)", () => {
       .filter(({ rel, source }) => rel !== ADMIN && /from\s+["'](?:@\/lib\/theme\/|\.\/)theme-admin["']/.test(source))
       .map(({ rel }) => rel);
     expect(importers).toEqual([ACTIONS]);
+  });
+
+  it("only theme-admin.ts and theme-images.ts import theme-write.ts; only the upload route and the actions import theme-images.ts, and only the route theme-authorize.ts (PR 7e-1)", () => {
+    const importersOf = (name: string) =>
+      files
+        .filter(({ source }) => new RegExp(`from\\s+["'](?:@\\/lib\\/theme\\/|\\.\\/)${name}["']`).test(source))
+        .map(({ rel }) => rel)
+        .sort();
+    expect(importersOf("theme-write")).toEqual([ADMIN, "lib/theme/theme-authorize.ts", IMAGES].sort());
+    expect(importersOf("theme-images")).toEqual([ACTIONS, UPLOAD_ROUTE].sort());
+    expect(importersOf("theme-authorize")).toEqual([UPLOAD_ROUTE]);
   });
 
   it("tenant_theme runs only in get-tenant-theme.ts", () => {

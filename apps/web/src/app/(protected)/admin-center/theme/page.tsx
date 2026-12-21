@@ -13,9 +13,14 @@ import { getSessionTimeZone } from "@/lib/tenant/get-tenant-time-zone";
 import { PRESETS } from "@/lib/theme/presets";
 import { loadThemeManager, type ThemeVersionRow } from "@/lib/theme/theme-read";
 import { PRESET_IDS } from "@/lib/theme/tokens";
+import { safeError } from "@/lib/errors/safe-error";
+import { signedFileUrl } from "@/lib/storage/signed-link";
+import type { ThemeImageSpace } from "@/lib/theme/image-spaces";
+import type { ThemeImageView } from "@/lib/theme/theme-input";
 import {
   discardThemeDraftAction,
   publishThemeAction,
+  removeThemeImageAction,
   resetThemeAction,
   restoreThemeVersionAction,
   saveThemeDraftAction,
@@ -76,12 +81,28 @@ export default async function ThemePage() {
     font: read.published.font,
   };
 
+  // PR 7e-1: the images the editor shows (the draft's, or the published version's), with links signed for this session.
+  const tenantId = claims.tenantId;
+  const shown = read.draft ?? read.published;
+  const signed = (space: ThemeImageSpace): ThemeImageView | null => {
+    const image = shown?.images[space] ?? null;
+    return image && { ...image, url: signedFileUrl({ tenantId, authUid: claims.userId, fileId: image.fileId }) };
+  };
+  let images: Record<ThemeImageSpace, ThemeImageView | null> | null = null;
+  let imagesError: string | null = null;
+  try {
+    images = { logo_light: signed("logo_light"), logo_dark: signed("logo_dark"), login_background: signed("login_background") };
+  } catch (error) {
+    // FileLinkUnavailable: a deployment without the link secret cannot show the images, and says so with the request id.
+    imagesError = await safeError("theme.image_links", error, t.errors.loadError);
+  }
+
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <ToolPageHeader tool={tool} />
       {!edit.allowed && <p className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{t.viewOnly}</p>}
-      {read.error !== null ? (
-        <LoadError message={read.error} />
+      {read.error !== null || images === null ? (
+        <LoadError message={read.error ?? imagesError ?? t.errors.loadError} />
       ) : (
         // Its form starts from the versions it is given: a new draft or a new published version starts it afresh.
         <ThemeManager
@@ -91,7 +112,9 @@ export default async function ThemePage() {
             discard: discardThemeDraftAction,
             restore: restoreThemeVersionAction,
             reset: resetThemeAction,
+            removeImage: removeThemeImageAction,
           }}
+          images={images}
           key={`${read.draft?.id ?? "none"}:${read.draft?.updatedAt ?? ""}:${read.published?.id ?? "none"}`}
           presets={PRESET_IDS.map((id) => PRESETS[id])}
           published={published}

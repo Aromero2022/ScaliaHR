@@ -16,12 +16,20 @@ import { sourceFiles } from "./source-exports";
  *   since PR 7c (D18), the login's brand route, which takes readLoginBrandFile
  *   alone.
  * A PR that adds an upload changes this test on purpose.
+ *
+ * PR 7e-1 (the user's answer 3, still a closed list): the theme's upload route
+ * takes storeObject (and the StagedFile type it returns), and
+ * lib/theme/theme-images.ts, which the route and «Quitar» call, takes
+ * recordStoredFile and softDeleteStoredFile for its transaction. The image
+ * slots (image-gate.ts) are server-only too.
  */
 
 const STORAGE_DIR = "lib/storage/";
-const SERVER_ONLY = ["lib/storage/image.ts", "lib/storage/signed-link.ts", "lib/storage/store.ts"];
+const SERVER_ONLY = ["lib/storage/image-gate.ts", "lib/storage/image.ts", "lib/storage/signed-link.ts", "lib/storage/store.ts"];
 const FILE_ROUTE = "app/api/files/[fileId]/route.ts";
 const BRAND_ROUTE = "app/login/brand/[fileId]/[sha256]/route.ts";
+const UPLOAD_ROUTE = "app/api/theme/images/[space]/route.ts";
+const THEME_IMAGES = "lib/theme/theme-images.ts";
 
 const files = sourceFiles();
 
@@ -83,13 +91,16 @@ describe("the StorageAdapter's modules (D75, PR 7a)", () => {
     expect(readers).toEqual(["lib/storage/signed-link.ts"]);
   });
 
-  it("let only the file route and the brand route import store.ts from outside lib/storage, and only to read", () => {
+  it("let only the file route and the brand route import store.ts from outside lib/storage to read, and the theme's upload alone to write", () => {
     const importers = files
       .filter((f) => !f.rel.startsWith(STORAGE_DIR))
       .flatMap((f) => importsOf(f.source).filter((i) => resolved(f.rel, i.spec) === "lib/storage/store").map((i) => ({ rel: f.rel, names: i.names })));
-    expect(importers).toEqual([
+    // Sorted by path: the list stays closed whatever order the files are read in.
+    expect([...importers].sort((a, b) => (a.rel < b.rel ? -1 : 1))).toEqual([
       { rel: FILE_ROUTE, names: ["readStoredFile"] },
+      { rel: UPLOAD_ROUTE, names: ["storeObject", "StagedFile"] },
       { rel: BRAND_ROUTE, names: ["readLoginBrandFile"] },
+      { rel: THEME_IMAGES, names: ["recordStoredFile", "softDeleteStoredFile", "StagedFile"] },
     ]);
   });
 

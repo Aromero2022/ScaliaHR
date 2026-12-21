@@ -37,9 +37,25 @@
 // malformed color (taken back with «Descartar cambios»), with no Server
 // Action sent; and, at the end, the version history with the suite's four
 // versions, Clean served again.
+//
+// PR 7e-1 (the user's answers 4 to 8 of 2026-12-21), before that history: the
+// draft's images. With an unsaved preset chosen, a JPEG wider than 2000 px
+// goes into a new draft as WebP within the box, without reloading (the form
+// keeps the preset); with a browser that cannot write WebP, a JPEG background
+// goes as PNG, without the login opt-in and with its help; an SVG with
+// arrowheads is refused with its plain message; a replaced logo's file is
+// soft-deleted; «Quitar» with the keyboard; the logo's colors are offered
+// under each color and none is checked on its own. Another tab's upload makes
+// this one out of date: its upload is refused with the 7d conflict and
+// «Cargar la versión vigente» shows the draft as it is. axe in the 6 presets ×
+// 4 modes at 360 and 1280 px with the images and the logo's colors; the draft
+// is discarded at the end. The images are made on each run.
+import { randomInt } from "node:crypto";
 import { expect, test, type Browser, type Page, type Response } from "@playwright/test";
+import sharp from "sharp";
 import { messages } from "../../src/lib/i18n/es-MX";
 import { BRAND_FONTS, NO_BRAND, brandedPreset, primaryPasses, primarySuggestions, secondarySuggestions, suggestPrimary, type Brand } from "../../src/lib/theme/brand";
+import { THEME_IMAGE_SPACES } from "../../src/lib/theme/image-spaces";
 import { PRESETS } from "../../src/lib/theme/presets";
 import { FONT_STACKS, PRESET_IDS, type FontId, type PresetId } from "../../src/lib/theme/tokens";
 import { expectNoWcagViolations } from "./support/axe";
@@ -402,7 +418,11 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       // The basic view: each color and the font «del preset», eight suggestions per color, three fonts.
       for (const legend of [t.primaryLegend, t.secondaryLegend]) {
         await expect(colorRadio(page, legend, t.usePresetColor), legend).toBeChecked();
-        await expect(group(page, legend).getByRole("radio"), legend).toHaveCount(9);
+        // PR 7e-1: the seeded draft's logos are of one color each, so each group also offers one «Color del logo», unchecked.
+        const fromLogo = group(page, legend).getByRole("radio", { name: /^Color del logo \(#[0-9a-f]{6}\)$/ });
+        await expect(fromLogo, legend).toHaveCount(1);
+        await expect(fromLogo, legend).not.toBeChecked();
+        await expect(group(page, legend).getByRole("radio"), legend).toHaveCount(9 + 1);
       }
       await expect(fontRadio(page, t.usePresetFont)).toBeChecked();
       await expect(group(page, t.fontLegend).getByRole("radio")).toHaveCount(1 + BRAND_FONTS.length);
@@ -463,8 +483,8 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       await expect(primaryField).not.toHaveAttribute("aria-invalid", "true");
       await expect(draft.getByText(t.primaryLow, { exact: true })).toBeVisible();
       await expect(colorRadio(page, t.primaryLegend, t.customColor(LOW))).toBeChecked();
-      // The message is read with the color group, not only where it appears (WCAG 3.3.1).
-      await expect(group(page, t.primaryLegend)).toHaveAccessibleDescription(`${t.primaryHint} ${t.primaryLow} ${t.applySuggestion}`);
+      // The message is read with the color group, not only where it appears (WCAG 3.3.1); PR 7e-1: after the hint of the seeded logo's colors.
+      await expect(group(page, t.primaryLegend)).toHaveAccessibleDescription(`${t.primaryHint} ${t.images.fromLogoHint} ${t.primaryLow} ${t.applySuggestion}`);
       expect(await draft.innerText(), "no contrast ratio is shown").not.toMatch(/\d\s*:\s*1(?!\d)/);
       await expect.poll(() => previewVar(page, "light", "--theme-accent")).toBe(PRESETS.clean.light.colors.accent);
       await expect(save).toHaveAttribute("aria-disabled", "true");
@@ -486,7 +506,7 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       await expect(colorRadio(page, t.primaryLegend, t.customColor(fixed))).toBeChecked();
       // The button is gone: the focus is on the color now checked, not lost to the page (WCAG 2.4.3).
       await expect(colorRadio(page, t.primaryLegend, t.customColor(fixed))).toBeFocused();
-      await expect(group(page, t.primaryLegend)).toHaveAccessibleDescription(t.primaryHint);
+      await expect(group(page, t.primaryLegend)).toHaveAccessibleDescription(`${t.primaryHint} ${t.images.fromLogoHint}`);
       await expect.poll(() => previewVar(page, "light", "--theme-accent")).toBe(fixed);
       await expect(save).not.toHaveAttribute("aria-disabled", "true");
 
@@ -587,6 +607,13 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       await expect(brandBox(page)).toBeFocused();
       await page.keyboard.press("Space");
       await expect(brandBox(page)).toBeChecked();
+      // PR 7e-1: then the draft's images, each «Elegir» and its «Quitar» (the seeded draft has the three).
+      for (const space of THEME_IMAGE_SPACES) {
+        await page.keyboard.press("Tab");
+        await expect(main(page).locator(`[data-theme-image="${space}"] input[type="file"]`), space).toBeFocused();
+        await page.keyboard.press("Tab");
+        await expect(button(page, t.images.remove(t.images.spaces[space].label)), space).toBeFocused();
+      }
       // Unsaved: «Publicar» is still reached, and says why it waits.
       await page.keyboard.press("Tab");
       await expect(button(page, "Guardar borrador")).toBeFocused();
@@ -606,7 +633,7 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
 
       await publishWithKeyboard(page, 1);
       // The other process keeps Clean until its entry expires; the page then has Soft from both.
-      // /dashboard, not this page: each render of «Tema» spends a read token (limitRead).
+      // The hub (POLL), not this page: each render of «Tema» spends a read token (limitRead).
       await untilBothShow(page.request, POLL, /data-preset="soft"/, { since: Date.now(), timeoutMs: BOTH_PROCESSES_MS });
       await page.reload();
       await expectServerTheme(page, "soft", V1_BRAND);
@@ -832,6 +859,147 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       expect(rows[0]).toMatchObject({ status: "discarded", stamped: true, entry: { action: "discard_draft", version: 5 } });
       expect(admin.problems()).toEqual([]);
     } finally {
+      await admin.done();
+    }
+  });
+
+  test("las imágenes del borrador: JPEG a WebP o PNG, SVG rechazado, reemplazar, «Quitar», colores del logo que no se aplican solos y el conflicto con «Cargar la versión vigente»; axe en los 6 presets × 4 modos (PR 7e-1)", async ({ browser }) => {
+    test.setTimeout(420_000);
+    const im = t.images;
+    const admin = await signedIn(browser);
+    const { page } = admin;
+    const slot = (p: Page, space: string) => main(p).locator(`[data-theme-image="${space}"]`);
+    const fileInput = (p: Page, space: string) => slot(p, space).locator('input[type="file"]');
+    const status = (p: Page, space: string) => slot(p, space).locator('[aria-live="polite"]');
+    const color = () => ({ r: randomInt(0, 200), g: randomInt(0, 200), b: randomInt(0, 200) });
+    const jpeg = (width: number, height: number) =>
+      sharp({ create: { width, height, channels: 3, background: color() } }).jpeg().toBuffer();
+    const pngFile = (width: number, height: number) =>
+      sharp({ create: { width, height, channels: 4, background: { ...color(), alpha: 1 } } }).png().toBuffer();
+    /** The draft's file in a space, as stored. */
+    const stored = async (column: string) =>
+      (
+        await withDb((db) =>
+          db.query<{ id: string; content_type: string; width: number; height: number; deleted_at: string | null }>(
+            `SELECT f.id::text, f.content_type, f.width, f.height, f.deleted_at::text FROM public.theme_versions v
+               JOIN public.stored_files f ON f.id = v.${column} WHERE v.tenant_id = $1 AND v.status = 'draft'`,
+            [DEMO_TENANT],
+          ),
+        )
+      ).rows[0];
+    const fileRow = async (id: string) =>
+      (await withDb((db) => db.query<{ deleted_at: string | null }>("SELECT deleted_at::text FROM public.stored_files WHERE id = $1", [id]))).rows[0];
+    const other = await browser.newContext({ storageState: storageStatePath("adminTema") });
+    try {
+      await openProtected(page, PAGE);
+      await expect(main(page)).toContainText(t.noDraft);
+      const { rows: last } = await withDb((db) =>
+        db.query<{ version: number }>("SELECT max(version) AS version FROM public.theme_versions WHERE tenant_id = $1", [DEMO_TENANT]),
+      );
+      const version = (last[0]?.version ?? 0) + 1;
+
+      // An unsaved choice, then a JPEG wider than the logo's box: a new draft, WebP inside 2000 × 2000, the form kept.
+      await presetRadio(page, "soft").focus();
+      await page.keyboard.press("Space");
+      const light = im.spaces.logo_light.label;
+      await fileInput(page, "logo_light").setInputFiles({ name: "logo.jpg", mimeType: "image/jpeg", buffer: await jpeg(randomInt(2100, 2600), randomInt(200, 500)) });
+      await expect(status(page, "logo_light")).toHaveText(im.uploaded(light, version), { timeout: 30_000 });
+      await expect(slot(page, "logo_light").getByRole("img", { name: im.preview(light) })).toBeVisible();
+      await expect(presetRadio(page, "soft")).toBeChecked();
+      await expect(main(page)).toContainText(t.draftStatus(version));
+      const first = await stored("logo_light_file_id");
+      expect(first).toMatchObject({ content_type: "image/webp", width: 2000, deleted_at: null });
+
+      // The logo's colors are offered under «Color principal» and «Color del encabezado»; none is checked on its own.
+      const fromLogo = group(page, t.primaryLegend).getByRole("radio", { name: /^Color del logo/ });
+      await expect(fromLogo.first()).toBeVisible();
+      await expect(group(page, t.primaryLegend)).toContainText(im.fromLogoHint);
+      for (const radio of await fromLogo.all()) await expect(radio).not.toBeChecked();
+      await expect(colorRadio(page, t.primaryLegend, t.usePresetColor)).toBeChecked();
+      await expect(colorRadio(page, t.secondaryLegend, t.usePresetColor)).toBeChecked();
+
+      // A browser that cannot write WebP answers PNG: the background goes as PNG, without the opt-in, with its help.
+      await page.evaluate(() => {
+        const original = HTMLCanvasElement.prototype.toBlob;
+        HTMLCanvasElement.prototype.toBlob = function (callback, type, quality) {
+          original.call(this, callback, type === "image/webp" ? "image/png" : type, quality);
+        };
+      });
+      await expect(brandBox(page)).not.toBeChecked();
+      await expect(slot(page, "login_background")).toContainText(im.spaces.login_background.hint);
+      const background = im.spaces.login_background.label;
+      await fileInput(page, "login_background").setInputFiles({ name: "fondo.jpg", mimeType: "image/jpeg", buffer: await jpeg(randomInt(800, 1200), randomInt(400, 700)) });
+      await expect(status(page, "login_background")).toHaveText(im.uploaded(background, version), { timeout: 30_000 });
+      expect(await stored("login_background_file_id")).toMatchObject({ content_type: "image/png", deleted_at: null });
+
+      // An SVG with arrowheads: refused with the plain message, the draft as it was.
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><defs><marker id="m${randomInt(1, 1e6)}"/></defs><path d="M0 0L40 40"/></svg>`;
+      await fileInput(page, "logo_dark").setInputFiles({ name: "logo.svg", mimeType: "image/svg+xml", buffer: Buffer.from(svg) });
+      await expect(status(page, "logo_dark")).toHaveText(t.imageErrors.unsafe_svg, { timeout: 30_000 });
+      await expect(slot(page, "logo_dark")).toContainText(im.empty);
+
+      // Replacing the light logo soft-deletes the old file (only this draft named it); the focus comes back to «Elegir».
+      await fileInput(page, "logo_light").focus();
+      await fileInput(page, "logo_light").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: await pngFile(randomInt(200, 400), randomInt(60, 120)) });
+      await expect(status(page, "logo_light")).toHaveText(im.uploaded(light, version), { timeout: 30_000 });
+      await expect(fileInput(page, "logo_light")).toBeFocused();
+      const second = await stored("logo_light_file_id");
+      expect(second?.id).not.toBe(first?.id);
+      expect((await fileRow(first!.id))?.deleted_at).not.toBeNull();
+
+      // «Quitar» with the keyboard: the button goes with the image, and the focus to «Elegir».
+      await button(page, im.remove(light)).focus();
+      await page.keyboard.press("Enter");
+      await expect(status(page, "logo_light")).toHaveText(im.removed(light, version), { timeout: 15_000 });
+      await expect(slot(page, "logo_light")).toContainText(im.empty);
+      await expect(fileInput(page, "logo_light")).toBeFocused();
+      expect((await fileRow(second!.id))?.deleted_at).not.toBeNull();
+      await expect(presetRadio(page, "soft")).toBeChecked();
+
+      // Another tab uploads the dark logo: this one is out of date, its upload is refused and it offers the draft as it is.
+      const tab = await other.newPage();
+      const tabProblems = watchPage(tab);
+      await openProtected(tab, PAGE);
+      const dark = im.spaces.logo_dark.label;
+      await fileInput(tab, "logo_dark").setInputFiles({ name: "oscuro.png", mimeType: "image/png", buffer: await pngFile(randomInt(200, 400), randomInt(60, 120)) });
+      await expect(status(tab, "logo_dark")).toHaveText(im.uploaded(dark, version), { timeout: 30_000 });
+      await fileInput(page, "logo_dark").setInputFiles({ name: "oscuro.png", mimeType: "image/png", buffer: await pngFile(randomInt(200, 400), randomInt(60, 120)) });
+      const alert = main(page).getByRole("alert");
+      await expect(status(page, "logo_dark")).toContainText(t.errors.draftChanged, { timeout: 30_000 });
+      await expect(alert.getByRole("button", { name: t.errors.reloadCurrent })).toBeVisible();
+      await expect(alert).toContainText(t.errors.draftChanged);
+      await expect(fileInput(page, "login_background")).toBeDisabled();
+      await expect(button(page, t.save)).toHaveAttribute("aria-disabled", "true");
+      await expectNoWcagViolations(page, "«Tema», imagen rechazada por un borrador que cambió");
+      await alert.getByRole("button", { name: t.errors.reloadCurrent }).focus();
+      await page.keyboard.press("Enter");
+      await expect(slot(page, "logo_dark").getByRole("img", { name: im.preview(dark) })).toBeVisible({ timeout: 15_000 });
+      await expect(main(page).getByRole("alert")).toHaveCount(0);
+      expect(tabProblems()).toEqual([]);
+
+      // axe with the images and the dark logo's colors offered, in the 6 presets × 4 modes.
+      for (const width of [360, 1280] as const) {
+        await page.setViewportSize({ width, height: HEIGHTS[width] });
+        await axeEveryPreset(page, `«Tema», imágenes del borrador ${width} px`, () =>
+          expect(slot(page, "login_background").getByRole("img", { name: im.preview(background) })).toBeVisible(),
+        );
+      }
+
+      // The suite's history stays at four versions: the draft is discarded.
+      await button(page, t.discardDraft).focus();
+      await page.keyboard.press("Enter");
+      const dialog = page.getByRole("dialog", { name: t.discardDialog.title });
+      await dialog.getByRole("button", { name: t.discardDialog.submit }).focus();
+      await page.keyboard.press("Enter");
+      await expect(toast(page, t.discarded(version))).toBeVisible({ timeout: 15_000 });
+      await expect(main(page)).toContainText(t.noDraft);
+
+      // Chromium logs each refused answer as a failed load: exactly the SVG's 422 and the conflict's 409, nothing else.
+      const refused = /^console: Failed to load resource: the server responded with a status of (409|422) /;
+      expect(admin.problems().filter((p) => !refused.test(p))).toEqual([]);
+      expect(admin.problems().filter((p) => refused.test(p)).map((p) => refused.exec(p)![1])).toEqual(["422", "409"]);
+    } finally {
+      await other.close();
       await admin.done();
     }
   });

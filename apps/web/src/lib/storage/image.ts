@@ -2,6 +2,7 @@ import "server-only";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createHash } from "node:crypto";
 import { FILE_TYPES, type FileContentType, type FileExtension, type FilePurpose } from "@scaliahr/storage";
+import { withImageSlot } from "./image-gate";
 import { PURPOSE_LIMITS } from "./purposes";
 
 /**
@@ -130,8 +131,17 @@ interface Raster {
 }
 
 // sharp (libvips) loads on the first upload, not when a route that only reads files starts.
-async function loadSharp() {
-  return (await import("sharp")).default;
+// PR 7e-1 (the user's answer 9): its cache is off. Every upload is a new file, so nothing it keeps is read again,
+// and a background's decoded pixels would stay in the process's memory after the upload ended.
+type Sharp = typeof import("sharp").default;
+let sharpModule: Sharp | null = null;
+async function loadSharp(): Promise<Sharp> {
+  if (sharpModule === null) {
+    const loaded = (await import("sharp")).default;
+    loaded.cache(false);
+    sharpModule = loaded;
+  }
+  return sharpModule;
 }
 
 function startsWith(bytes: Uint8Array, prefix: readonly number[], offset = 0): boolean {
@@ -289,8 +299,6 @@ function rasterizeSvg(bytes: Uint8Array, maxWidth: number, maxHeight: number, ma
   });
 }
 
-type Sharp = Awaited<ReturnType<typeof loadSharp>>;
-
 async function reencodeRaster(sharp: Sharp, bytes: Uint8Array, type: "png" | "webp", maxWidth: number, maxHeight: number): Promise<Raster> {
   const options = { limitInputPixels: maxWidth * maxHeight, failOn: "error" as const, animated: true };
   const meta = await sharp(bytes, options).metadata();
@@ -327,15 +335,17 @@ export async function processImage(bytes: Uint8Array, purpose: FilePurpose): Pro
 
   // sharp loads outside the try: a server that cannot load it fails as the server's error, not as the file's.
   const sharp = type === "svg" ? null : await loadSharp();
-  let output: Raster;
-  try {
-    output =
-      sharp === null || type === "svg"
+  // PR 7e-1 (the user's answer 9): the drawing and the re-encoding wait for a slot of the process (image-gate.ts),
+  // only once the cheap checks above passed. A full line is ImageGateBusy, never the file's refusal.
+  const output = await withImageSlot(type === "svg" ? "svg" : "raster", async (): Promise<Raster> => {
+    try {
+      return sharp === null || type === "svg"
         ? await rasterizeSvg(bytes, limits.maxWidth, limits.maxHeight, limits.maxBytes)
         : await reencodeRaster(sharp, bytes, type, limits.maxWidth, limits.maxHeight);
-  } catch (error) {
-    decodeFailure(error);
-  }
+    } catch (error) {
+      decodeFailure(error);
+    }
+  });
 
   const { width, height } = output;
   if (width > limits.maxWidth || height > limits.maxHeight) throw new ImageRejected("too_many_pixels");

@@ -14,7 +14,7 @@ import { isServerActionFile, moduleExports, sourceFiles } from "./source-exports
 // limitImport: the Picklist Center's CSV import, its own bucket (D65, PR 4c).
 // limitLoginBrand: the per-IP bucket of a subdomain's login images, which have no session (D18, PR 7c).
 const LIMITER = /\b(?:limitWrite|limitRead|limitApi|limitUnsubscribe|limitImport|limitLoginBrand|consumeRateLimit)\(/;
-const ROUTE_LIMITER = /\b(?:limitApi|limitUnsubscribe|limitLoginBrand)\(/;
+const ROUTE_LIMITER = /\b(?:limitApi|limitUnsubscribe|limitLoginBrand|limitThemeUpload|limitFileRead)\(/;
 
 // Healthchecks: limiting them would cost the same database round trip as the check itself.
 const UNLIMITED_ROUTES = new Set(["app/api/health/route.ts"]);
