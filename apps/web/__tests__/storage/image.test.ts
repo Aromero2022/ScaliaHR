@@ -286,3 +286,11 @@ describe("PURPOSE_LIMITS (D75)", () => {
     }
   });
 });
+
+describe("sharp's cache (PR 7e-1, the user's answer 9)", () => {
+  it("is off once an image was processed, so no decoded image stays in memory between uploads", async () => {
+    await processImage(new Uint8Array(await png(12, 8)), "logo");
+    const { memory, files, items } = sharp.cache();
+    expect([memory.max, files.max, items.max]).toEqual([0, 0, 0]);
+  });
+});

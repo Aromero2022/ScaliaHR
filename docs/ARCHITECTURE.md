@@ -1250,6 +1250,84 @@ does is unchanged; existing tests only got stricter.
   now checks `--theme-canvas` and `--theme-focus` besides `--theme-fg`, so
   two presets or modes that share a text color cannot pass for each other;
   that makes theme-presets.spec.ts stricter too.
+
+**Update (2026-12-21, Phase 11 PR 7e-1): uploading the draft's images.** The
+user's 17 answers of 2026-12-21 are in ROADMAP («Decisiones del usuario
+(2026-12-21, PR 7e)»); 7e-1 takes answers 1 to 10 and 16, and 7e-2 (the
+favicon, the logo in the bar, the logo and the colors in the emails, the
+removal of `company.branding` and the focus sweep) opens once 7e-1 is merged
+and main is green.
+- The spaces: the light logo, the dark logo and the login's background
+  (`lib/theme/image-spaces.ts`, purposes `logo` and `login_background`). The
+  favicon comes in 7e-2, the banner in PR 8 and Glass's background in 7f.
+  The background can be uploaded without the login opt-in, with a hint that
+  says when it is seen.
+- `PUT /api/theme/images/<space>` uploads one image into the draft. It is a
+  Route Handler and not a Server Action: an action's body is capped at 2 MB
+  and arrives whole before any check, and a background may weigh 4 MB. In
+  this order:
+  1. a token of `theme_upload` (10 every 5 minutes per person; it fails
+     closed);
+  2. the browser says the request came from this page: `Sec-Fetch-Site`
+     exactly `same-origin` and the Origin's host equal to Host
+     (`lib/http/upload-request.ts`);
+  3. zod `.strict()` on the space, the query (the draft's id and
+     `updated_at`, or nothing) and `Content-Length` (411 without it, 413 past
+     the purpose's limit);
+  4. a session of the tenant with AAL2 and `can()` for `admin.manage_theme`
+     (edit), the same checks as the actions' `authorize()`
+     (`lib/theme/theme-authorize.ts`);
+  5. the body, read up to the declared length: cut and refused past it (413),
+     refused short of it (400);
+  6. `storeObject()`;
+  7. one transaction (`lib/theme/theme-images.ts`) with the file's row, the
+     draft as reviewed or a new one, the space's column, the old file's soft
+     delete and `THEME_UPDATED`.
+  Every answer is `no-store`; an unexpected failure carries the request id.
+- The draft as reviewed is locked as in 7d (`lockedDraft`, `FOR UPDATE` and
+  the `updated_at` the screen read). A stale one is the same conflict, and a
+  draft another person started first is 23505; another person's draft is
+  never overwritten. Without a draft, the upload starts one with the
+  published version's values (or Clean's). `THEME_UPDATED` (`save_draft`)
+  carries the column's change and `image: {space, before: {id, sha256},
+  after: {id, sha256}, before_deleted}`.
+- Replacing or removing an image soft-deletes the old file only when no other
+  version names it; a published, retired or discarded version keeps it, and
+  the worker purges a deleted file after 30 days (D75). The database's guard
+  (`storage.file_in_use`) refuses the rest, so a race reaches the person as
+  the draft's conflict.
+- «Quitar» is a Server Action (`removeThemeImageAction`: `limitWrite`, zod
+  `.strict()`, AAL2, `can()`, the same transaction).
+- Neither the route nor «Quitar» revalidates anything: the draft is shown on
+  this page only. The editor keeps the draft they answer (its id,
+  `updated_at` and number) and the images in its own state, with no reload,
+  and the form keeps what is not saved yet. This is a precision of D70 for
+  this screen: an image's notice is said in its space's own live region once
+  the image is decoded, and the toast stays for the saves that reload.
+- In the browser (`lib/theme/image-prepare.ts`, loaded when a file is picked,
+  on the main thread since the CSP has no `worker-src`):
+  - a JPEG is drawn and sent as WebP, or as PNG when the browser cannot write
+    WebP;
+  - a PNG or WebP larger than the purpose's box is made smaller;
+  - an SVG goes as it is.
+  The server still accepts only PNG, WebP and SVG and checks everything again.
+- The logo's colors (`lib/theme/logo-colors.ts`): up to 3 for the primary
+  color, each moved until it reaches 3:1 on the preset, and up to 3 for the
+  header, offered as «Color del logo (#hex)» in each group and never applied
+  on their own.
+- A refusal because the screen is out of date (`stale` in `ThemeResult`:
+  the draft or the published version changed, 23505, `storage.file_in_use`),
+  or a write whose answer was lost, is said with «Cargar la versión vigente».
+  Saving, publishing and uploading wait until then. `run()` no longer turns a
+  lost answer into «No se pudo guardar»: it says the result is not known.
+  The confirmation dialog keeps its text while it closes.
+- What the theme's writes share (`ThemeRefusal`, `write`, `audit`, `change`,
+  `lockedDraft`) moved, unchanged, from `theme-admin.ts` to
+  `lib/theme/theme-write.ts`. `theme-paths.test.ts` now also pins who imports
+  `theme-write.ts`, `theme-images.ts` and `theme-authorize.ts`. `errorText()`
+  gives a known Prisma error's own message when it has no `meta.message`.
+  The schemas of `theme-input.ts` are checked against their types with
+  `satisfies` instead of being typed `z.ZodType<T>`.
 ---
 
 ## D19 — Sistema de diseño responsive
@@ -2053,6 +2131,8 @@ service: the limiter is a table and a function in the database (Principle 8).
 | `tenant_create` | user | 3 / 3600 s | refuse |
 | `write` | tenant + user (IP before a session) | 30 / 60 s, per tenant | allow |
 | `api` | tenant + user (IP before a session) | 30 / 60 s, per tenant | allow |
+| `theme_upload` | tenant + user (PR 7e-1, D18) | 10 / 300 s | refuse |
+| `file_read` | tenant + user, `/api/files` (PR 7e-1, D75) | 120 / 60 s | allow |
 
 - Keys are SHA-256 hashes of the bucket name and its parts: `rate_limits`
   stores no email or IP.
@@ -21141,6 +21221,26 @@ icons, preferences, propagation, audit) belong to 7b–7i and are in
   `<use>` per letter, and arrowheads (markers). Nothing uploads in 7a; PR 7e,
   with the first upload, bounds how many SVGs are drawn at once and decides
   whether those caps are relaxed.
+
+**Note (2026-12-21, Phase 11 PR 7e-1): the first upload, and what the
+«Accepted for now» above became.**
+- The upload's path is a Route Handler, `PUT /api/theme/images/<space>` (D18's
+  update of 7e-1). It reads the body only after its checks, and only up to
+  the declared length. Its limiter is a bucket of its own, `theme_upload`
+  (10 every 5 minutes, fails closed), instead of `write`.
+- `/api/files` now spends `file_read` (120 a minute per person, fails open)
+  instead of the general `api` bucket.
+- A theme version's images are soft-deleted when the draft replaces or
+  removes them and no other version names them (D18's update of 7e-1).
+- How many images are drawn at once: each web process has 2 image slots, only
+  1 of them for an SVG, and a line of 4 that waits at most 15 s
+  (`lib/storage/image-gate.ts`). A full line or a wait that runs out answers
+  503 with `Retry-After`. The checks before the slot (size, type, the SVG's
+  caps) cost nothing, and the S3 write is outside it.
+- `sharp.cache(false)`: no decoded image stays in memory between uploads.
+- The SVG caps stay as they are (the user's answer 10). A refused SVG is
+  answered «Exporta el SVG con el texto convertido en trazos y sin puntas de
+  flecha, o sube un PNG».
 
 
 **Note (2026-12-19, Phase 11 PR 7c, D18): the branded login's files.** Before
