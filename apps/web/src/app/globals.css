@@ -184,6 +184,19 @@
   }
 }
 
+/* D18 (PR 7e-2a): the top bar's two logos, one per kind of background. themeCss() writes, for each mode
+   and its high-contrast form, which one the bar's own color takes (bar-logo.ts); a bar with one logo
+   only carries no data-bar-logo and shows it in every mode. Without the variables (no theme), the logo
+   for light backgrounds. */
+@layer components {
+  [data-bar-logo="light"] {
+    display: var(--theme-bar-logo-light, block);
+  }
+  [data-bar-logo="dark"] {
+    display: var(--theme-bar-logo-dark, none);
+  }
+}
+
 /* D43: page skeleton. It shows only after 400 ms, with CSS alone (no script, so
    the nonce CSP of D29 is untouched), and the shimmer stops with
    prefers-reduced-motion. */

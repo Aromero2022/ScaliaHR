@@ -1,7 +1,9 @@
 "use client";
 
 import type { ReactNode } from "react";
+import type { BarBrand } from "@/lib/theme/bar-brand-view";
 import { AppNavigation, SignOutButton, type ShellNavItem } from "./app-navigation";
+import { BrandMark } from "./brand-mark";
 import { CommandPalette, type PaletteTool } from "./command-palette";
 
 /**
@@ -21,18 +23,23 @@ import { CommandPalette, type PaletteTool } from "./command-palette";
  * (this one, under ToastProvider), and the page sits under PageSlot, never
  * directly under an HTML element: a component is replayed without claiming
  * any DOM node. children is optional only as any React children are.
+ *
+ * PR 7e-2a (D18): `brand`, the tenant's logo for the bar, is plain data too,
+ * and optional: without it the bar keeps Scalia's mark (BrandMark).
  */
 export function ProtectedShell({
   items,
   tools,
   people,
   initialCollapsed,
+  brand,
   children,
 }: {
   items: ShellNavItem[];
   tools: readonly PaletteTool[];
   people: boolean;
   initialCollapsed: boolean;
+  brand?: BarBrand | null;
   children?: ReactNode;
 }) {
   return (
@@ -47,10 +54,7 @@ export function ProtectedShell({
         Saltar al contenido
       </a>
       <header data-app-header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-header px-4 md:px-6">
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-sm font-bold text-on-accent" aria-hidden="true">
-          S
-        </div>
-        <span className="text-lg font-bold text-on-header">Scalia HR</span>
+        <BrandMark brand={brand} />
         <div className="ml-auto flex items-center gap-2">
           {/* 9c PR 6b: ⌘K over the menu's destinations; people only for who can open the directory. */}
           <CommandPalette items={items} tools={tools} people={people} />

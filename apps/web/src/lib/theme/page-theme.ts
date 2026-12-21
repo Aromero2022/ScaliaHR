@@ -5,7 +5,8 @@ import { safeError } from "@/lib/errors/safe-error";
 import { headers } from "next/headers";
 import { getClaims } from "@/lib/supabase/claims";
 import { themeCss } from "./css";
-import { getTenantTheme } from "./get-tenant-theme";
+import { getTenantTheme, type StoredTheme } from "./get-tenant-theme";
+import { sessionBrandPath } from "./brand-path";
 import { getLoginBrand } from "./login-brand";
 import { brandedPreset, usableBrand } from "./brand";
 import { DEFAULT_PRESET, DEFAULT_THEME_CSS } from "./index";
@@ -21,6 +22,10 @@ import { FONT_STACKS, PRESET_IDS, type FontId, type PresetId } from "./tokens";
 // list, or a primary that no longer reaches 3:1 on its preset (brandProblems),
 // drops only that value: the page keeps the rest and the preset's own value,
 // and the drop is reported the same way, once per process and stored value.
+// PR 7e-2a: and the tab's icon, the published favicon. A session of the
+// tenant reads it from /api/brand; a page without a session on a subdomain
+// with the opt-in, from /login/brand; Clean and the app host have none, and
+// the browser keeps its own.
 
 const PresetIdSchema = z.enum(PRESET_IDS);
 const FontIdSchema = z.enum(Object.keys(FONT_STACKS) as [FontId, ...FontId[]]);
@@ -29,9 +34,11 @@ const PresetFontsSchema = z.object({ font: FontIdSchema, headingFont: FontIdSche
 export interface PageTheme {
   presetId: PresetId;
   css: string;
+  /** PR 7e-2a: the path of the published favicon (a PNG), or null for none. */
+  favicon: string | null;
 }
 
-export const CLEAN_PAGE_THEME: PageTheme = { presetId: DEFAULT_PRESET.id, css: DEFAULT_THEME_CSS };
+export const CLEAN_PAGE_THEME: PageTheme = { presetId: DEFAULT_PRESET.id, css: DEFAULT_THEME_CSS, favicon: null };
 
 /** What a theme version stores, as read: the preset id and the brand values, each checked here. */
 export interface StoredThemeValues {
@@ -61,7 +68,7 @@ export const PAGE_THEME_CSS_ENTRIES = 256;
  * preset outside the list. A brand value that cannot be used is left out and
  * reported (safeError), never thrown.
  */
-export async function pageThemeOf(stored: StoredThemeValues): Promise<PageTheme> {
+export async function pageThemeOf(stored: StoredThemeValues): Promise<Omit<PageTheme, "favicon">> {
   const presetId = PresetIdSchema.parse(stored.presetId);
   const raw = StoredBrandSchema.parse({ primary: stored.primary ?? null, secondary: stored.secondary ?? null, font: stored.font ?? null });
   const key = JSON.stringify([presetId, raw.primary, raw.secondary, raw.font]);
@@ -83,7 +90,7 @@ export async function pageThemeOf(stored: StoredThemeValues): Promise<PageTheme>
 
 /** The published theme of the tenant, or Clean (none published, or a preset or a read that fails). */
 export async function tenantPageTheme(tenantId: string): Promise<PageTheme> {
-  let raw: StoredThemeValues | null;
+  let raw: StoredTheme | null;
   try {
     raw = await getTenantTheme(tenantId);
   } catch (error) {
@@ -92,7 +99,7 @@ export async function tenantPageTheme(tenantId: string): Promise<PageTheme> {
   }
   if (raw === null) return CLEAN_PAGE_THEME;
   try {
-    return await pageThemeOf(raw);
+    return { ...(await pageThemeOf(raw)), favicon: raw.favicon ? sessionBrandPath(raw.favicon.fileId, raw.favicon.sha256) : null };
   } catch (error) {
     await safeError("theme.invalid", error);
     return CLEAN_PAGE_THEME;
@@ -104,7 +111,7 @@ async function brandPageTheme(host: string | null): Promise<PageTheme> {
   const brand = await getLoginBrand(host);
   if (brand === null) return CLEAN_PAGE_THEME;
   try {
-    return await pageThemeOf({ presetId: brand.presetId, ...brand.theme });
+    return { ...(await pageThemeOf({ presetId: brand.presetId, ...brand.theme })), favicon: brand.favicon };
   } catch (error) {
     await safeError("theme.invalid", error);
     return CLEAN_PAGE_THEME;

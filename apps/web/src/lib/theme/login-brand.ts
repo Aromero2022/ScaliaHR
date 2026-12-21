@@ -35,6 +35,9 @@ const Row = z
     primary_color: z.string().regex(BRAND_HEX).nullable(),
     secondary_color: z.string().regex(BRAND_HEX).nullable(),
     font_id: z.string().max(40).nullable(),
+    // PR 7e-2a: the tab's icon.
+    favicon_file_id: FileId,
+    favicon_sha256: Sha256,
   })
   .strict();
 
@@ -51,7 +54,7 @@ export const getLoginBrand = cache(async (host: string | null): Promise<LoginBra
     const rows = await prisma.$queryRaw<unknown[]>`
       SELECT tenant_name, preset_id, logo_light_file_id::text, logo_light_sha256, logo_dark_file_id::text,
              logo_dark_sha256, login_background_file_id::text, login_background_sha256, primary_color,
-             secondary_color, font_id
+             secondary_color, font_id, favicon_file_id::text, favicon_sha256
       FROM public.login_brand(${slug})`;
     if (rows.length === 0) return null;
     const row = Row.parse(rows[0]);
@@ -61,6 +64,7 @@ export const getLoginBrand = cache(async (host: string | null): Promise<LoginBra
       logoLight: loginBrandPath(row.logo_light_file_id, row.logo_light_sha256),
       logoDark: loginBrandPath(row.logo_dark_file_id, row.logo_dark_sha256),
       background: loginBrandPath(row.login_background_file_id, row.login_background_sha256),
+      favicon: loginBrandPath(row.favicon_file_id, row.favicon_sha256),
       theme: { primary: row.primary_color, secondary: row.secondary_color, font: row.font_id },
     };
   } catch (error) {

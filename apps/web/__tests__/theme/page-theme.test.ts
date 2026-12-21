@@ -60,7 +60,7 @@ describe("the page theme (D18)", () => {
   it("is Clean without a session or without a tenant when the host has no brand, and reads no tenant's theme", async () => {
     for (const claims of [null, { tenantId: null }, { tenantId: "" }]) {
       getClaims.mockResolvedValueOnce(claims);
-      expect(await getPageTheme()).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS });
+      expect(await getPageTheme()).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS, favicon: null });
     }
     expect(getTenantTheme).not.toHaveBeenCalled();
     expect(getLoginBrand.mock.calls).toEqual([["localhost:3000"], ["localhost:3000"], ["localhost:3000"]]);
@@ -69,31 +69,48 @@ describe("the page theme (D18)", () => {
 
   it("is the subdomain's published brand without a session (the user's answer 6), and the session tenant's with one", async () => {
     host.value = "acme-corp.localhost:3000";
-    getLoginBrand.mockResolvedValue({ tenantName: "Acme", presetId: "soft", logoLight: null, logoDark: null, background: null, theme: NO_THEME });
+    getLoginBrand.mockResolvedValue({ tenantName: "Acme", presetId: "soft", logoLight: null, logoDark: null, background: null, favicon: null, theme: NO_THEME });
     getClaims.mockResolvedValueOnce(null);
-    expect(await getPageTheme()).toEqual({ presetId: "soft", css: themeCss(PRESETS.soft) });
+    expect(await getPageTheme()).toEqual({ presetId: "soft", css: themeCss(PRESETS.soft), favicon: null });
     expect(getLoginBrand).toHaveBeenCalledWith("acme-corp.localhost:3000");
     // With a session, the session's tenant decides, never the host's brand.
     getLoginBrand.mockClear();
     getClaims.mockResolvedValueOnce({ tenantId: TENANT });
     getTenantTheme.mockResolvedValueOnce(null);
-    expect(await getPageTheme()).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS });
+    expect(await getPageTheme()).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS, favicon: null });
     expect(getLoginBrand).not.toHaveBeenCalled();
     expect(safeError).not.toHaveBeenCalled();
   });
 
   it("is Clean, reported, when the brand's preset fails themeCss", async () => {
     host.value = "acme-corp.localhost:3000";
-    getLoginBrand.mockResolvedValue({ tenantName: "Acme", presetId: BROKEN, logoLight: null, logoDark: null, background: null, theme: NO_THEME });
+    getLoginBrand.mockResolvedValue({ tenantName: "Acme", presetId: BROKEN, logoLight: null, logoDark: null, background: null, favicon: null, theme: NO_THEME });
     getClaims.mockResolvedValueOnce(null);
-    expect(await getPageTheme()).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS });
+    expect(await getPageTheme()).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS, favicon: null });
     expect(safeError).toHaveBeenCalledWith("theme.invalid", expect.any(ThemeValueError));
+  });
+
+  it("carries the published favicon: by /api/brand with a session, by /login/brand without one (PR 7e-2a)", async () => {
+    const FAVICON = "2f6c3a52-1b7e-4c2d-9a4f-6d1e2b3c4d5e";
+    getClaims.mockResolvedValueOnce({ tenantId: TENANT });
+    getTenantTheme.mockResolvedValueOnce({ ...stored("soft"), favicon: { fileId: FAVICON.toUpperCase(), sha256: "c".repeat(64) } });
+    expect(await getPageTheme()).toEqual({ presetId: "soft", css: themeCss(PRESETS.soft), favicon: `/api/brand/${FAVICON}/${"c".repeat(64)}` });
+    // A hash that is not as stored_files keeps it gives no link at all.
+    getClaims.mockResolvedValueOnce({ tenantId: TENANT });
+    getTenantTheme.mockResolvedValueOnce({ ...stored("soft"), favicon: { fileId: FAVICON, sha256: "C".repeat(64) } });
+    expect(await getPageTheme()).toEqual({ presetId: "soft", css: themeCss(PRESETS.soft), favicon: null });
+    host.value = "acme-corp.localhost:3000";
+    const path = `/login/brand/${FAVICON}/${"c".repeat(64)}`;
+    getLoginBrand.mockResolvedValue({ tenantName: "Acme", presetId: "soft", logoLight: null, logoDark: null, background: null, favicon: path, theme: NO_THEME });
+    getClaims.mockResolvedValueOnce(null);
+    expect(await getPageTheme()).toEqual({ presetId: "soft", css: themeCss(PRESETS.soft), favicon: path });
+    expect(safeError).not.toHaveBeenCalled();
   });
 
   it.each(["soft", "glass", "editorial", "bento"] as const)("is the session tenant's published preset: %s", async (id) => {
     getClaims.mockResolvedValueOnce({ tenantId: TENANT });
     getTenantTheme.mockResolvedValueOnce(stored(id));
-    expect(await getPageTheme()).toEqual({ presetId: id, css: themeCss(PRESETS[id]) });
+    expect(await getPageTheme()).toEqual({ presetId: id, css: themeCss(PRESETS[id]), favicon: null });
     expect(getTenantTheme).toHaveBeenCalledWith(TENANT);
     expect(safeError).not.toHaveBeenCalled();
   });
@@ -129,7 +146,7 @@ describe("the page theme (D18)", () => {
     getClaims.mockResolvedValueOnce({ tenantId: TENANT });
     getTenantTheme.mockResolvedValueOnce(stored("editorial", brand));
     const theme = await getPageTheme();
-    expect(theme).toEqual({ presetId: "editorial", css: themeCss(brandedPreset(PRESETS.editorial, brand)) });
+    expect(theme).toEqual({ presetId: "editorial", css: themeCss(brandedPreset(PRESETS.editorial, brand)), favicon: null });
     expect(theme.css).toContain("--theme-accent:#0f766e;");
     expect(theme.css).toContain("--theme-header:#1f2a44;");
     expect(theme.css).toContain("--font-atkinson-hyperlegible");
@@ -147,12 +164,12 @@ describe("the page theme (D18)", () => {
     const good = { primary: "#0f766e", secondary: "#1f2a44", font: "inter" } as const;
     getTenantTheme.mockResolvedValueOnce(stored("soft", { ...good, ...bad }));
     const kept = { ...good, [role]: null };
-    expect(await tenantPageTheme(TENANT)).toEqual({ presetId: "soft", css: themeCss(brandedPreset(PRESETS.soft, kept)) });
+    expect(await tenantPageTheme(TENANT)).toEqual({ presetId: "soft", css: themeCss(brandedPreset(PRESETS.soft, kept)), favicon: null });
     expect(safeError).toHaveBeenCalledTimes(1);
     expect(safeError).toHaveBeenCalledWith("theme.brand_dropped", expect.objectContaining({ message: expect.stringContaining(role) }));
     // The same stored values again: the same page from the process's cache, not reported on every page.
     getTenantTheme.mockResolvedValueOnce(stored("soft", { ...good, ...bad }));
-    expect(await tenantPageTheme(TENANT)).toEqual({ presetId: "soft", css: themeCss(brandedPreset(PRESETS.soft, kept)) });
+    expect(await tenantPageTheme(TENANT)).toEqual({ presetId: "soft", css: themeCss(brandedPreset(PRESETS.soft, kept)), favicon: null });
     expect(safeError).toHaveBeenCalledTimes(1);
   });
 
