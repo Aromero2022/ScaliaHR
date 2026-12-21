@@ -63,7 +63,7 @@ export type ThemeActionResult =
   | { success: false; error: string; stale?: true };
 
 /** The draft as an image write left it: the editor keeps it as the draft it shows (no reload, PR 7e-1). */
-export interface ThemeDraftView {
+export interface ThemeDraftStamp {
   id: string;
   /** timestamptz as text, to the microsecond, as the next write sends it back. */
   updatedAt: string;
@@ -81,7 +81,7 @@ export interface ThemeImageView {
 
 /** What the upload route and «Quitar» answer: the draft as it is now, and the space's image (null once removed). */
 export type ThemeImageActionResult =
-  | { success: true; data: { message: string; draft: ThemeDraftView; image: ThemeImageView | null } }
+  | { success: true; data: { message: string; draft: ThemeDraftStamp; image: ThemeImageView | null } }
   | { success: false; error: string; stale?: true };
 
 export interface RemoveThemeImageInput {

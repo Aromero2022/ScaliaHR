@@ -19,7 +19,7 @@ import "server-only";
 import { recordStoredFile, softDeleteStoredFile, type StagedFile } from "@/lib/storage/store";
 import type { Tx } from "@/lib/rbp/session-write";
 import { SPACE_PURPOSE, type ThemeImageSpace } from "./image-spaces";
-import type { RemoveThemeImageInput, ThemeDraftRefInput, ThemeDraftView } from "./theme-input";
+import type { RemoveThemeImageInput, ThemeDraftRefInput, ThemeDraftStamp } from "./theme-input";
 import { audit, change, lockedDraft, t, ThemeRefusal, type ThemeResult, type ThemeScope, type ThemeValues, VALUES, write } from "./theme-write";
 
 /** The column of theme_versions each space names its file in. */
@@ -42,7 +42,7 @@ const CLEAN: ThemeValues = {
 };
 
 export interface ThemeImageWrite {
-  draft: ThemeDraftView;
+  draft: ThemeDraftStamp;
   created: boolean;
   /** False: the draft already had no image there («Quitar» twice); nothing was written or audited. */
   changed: boolean;
@@ -85,7 +85,7 @@ async function setImage(
   const image = file && { fileId: file.id, sha256: file.sha256, width: file.width, height: file.height };
 
   let before: ThemeValues | null;
-  let draft: ThemeDraftView;
+  let draft: ThemeDraftStamp;
   let created: boolean;
   if (ref === null) {
     const [published] = await tx.$queryRaw<ThemeValues[]>`

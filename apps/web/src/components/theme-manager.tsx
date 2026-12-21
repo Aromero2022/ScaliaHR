@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
+import { ThemeImages } from "@/components/theme-images";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { InputField } from "@/components/ui/field";
@@ -20,12 +21,18 @@ import {
   type BrandFontId,
 } from "@/lib/theme/brand";
 import { deriveHighContrast } from "@/lib/theme/high-contrast";
+import { logoSuggestions, paletteOf } from "@/lib/theme/logo-colors";
+import type { ThemeImageSpace } from "@/lib/theme/image-spaces";
 import type {
+  RemoveThemeImageInput,
   ResetThemeInput,
   RestoreThemeVersionInput,
   SaveThemeDraftInput,
   ThemeActionResult,
   ThemeDraftRefInput,
+  ThemeDraftStamp,
+  ThemeImageActionResult,
+  ThemeImageView,
 } from "@/lib/theme/theme-input";
 import { COLOR_TOKENS, FONT_STACKS, type ColorSet, type PresetId, type ThemePreset } from "@/lib/theme/tokens";
 
@@ -53,6 +60,17 @@ import { COLOR_TOKENS, FONT_STACKS, type ColorSet, type PresetId, type ThemePres
 // The page hands the Server Actions over as props: this module imports
 // nothing of actions.ts, whose server code checks a brand against all the
 // presets (D40: no client module reaches them, theme-style.test.ts).
+//
+// PR 7e-1: the logos and the login's background (theme-images.tsx). An upload
+// or «Quitar» changes the draft at once and answers it: the editor keeps that
+// draft (its id, updated_at and number) and the images, and the form keeps
+// what is not saved yet, without loading the page (nothing outside this page
+// shows the draft). The light logo's colors are offered under each color,
+// «Del logo», never applied on their own. A refusal because the screen is out
+// of date (another person saved, published or started the draft), or a write
+// whose answer was lost, is said with «Cargar la versión vigente», and saving,
+// publishing and uploading wait until then. A dialog keeps its text while it
+// closes.
 const t = messages.themeManager;
 
 const CARD = "space-y-5 rounded-xl border border-line bg-surface p-6";
@@ -97,6 +115,8 @@ export interface ThemeActions {
   discard: (input: ThemeDraftRefInput) => Promise<ThemeActionResult>;
   restore: (input: RestoreThemeVersionInput) => Promise<ThemeActionResult>;
   reset: (input: ResetThemeInput) => Promise<ThemeActionResult>;
+  /** PR 7e-1: «Quitar» an image of the draft. */
+  removeImage: (input: RemoveThemeImageInput) => Promise<ThemeImageActionResult>;
 }
 
 export interface ThemeManagerProps {
@@ -105,6 +125,8 @@ export interface ThemeManagerProps {
   presets: readonly ThemePreset[];
   published: (ThemeVersionView & ThemeBrandValues & { presetId: PresetId }) | null;
   draft: ThemeDraftView | null;
+  /** PR 7e-1: the draft's images, or the published version's when there is no draft, with signed links. */
+  images: Readonly<Record<ThemeImageSpace, ThemeImageView | null>>;
   history: readonly ThemeVersionView[];
   canEdit: boolean;
 }
@@ -134,8 +156,16 @@ function normalizeHex(text: string): string {
   return /^[0-9a-f]{6}$/.test(value) ? `#${value}` : value;
 }
 
-export function ThemeManager({ actions, presets, published, draft, history, canEdit }: ThemeManagerProps) {
+export function ThemeManager({ actions, presets, published, draft, images: shownImages, history, canEdit }: ThemeManagerProps) {
   const saved = formOf(draft ?? published);
+  // The draft as the last write left it: an image write may start one, or change its updated_at (PR 7e-1).
+  const [stamp, setStamp] = useState<ThemeDraftStamp | null>(
+    draft && { id: draft.id, updatedAt: draft.updatedAt, version: draft.version },
+  );
+  const [images, setImages] = useState(shownImages);
+  const [imageBusy, setImageBusy] = useState(false);
+  const [stale, setStale] = useState(false);
+  const [logoRead, setLogoRead] = useState<{ url: string; palette: readonly string[] } | null>(null);
   const [form, setForm] = useState<ThemeForm>(saved);
   // The exact-color fields as typed; the form takes a value only once it is a color (or empty).
   const [primaryText, setPrimaryText] = useState(saved.primary ?? "");
@@ -144,7 +174,7 @@ export function ThemeManager({ actions, presets, published, draft, history, canE
   const [pending, setPending] = useState<Pending | null>(null);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [error, setError] = useState<string | null>(null);
-  const busy = pending !== null;
+  const busy = pending !== null || imageBusy;
 
   const preset = presets.find((p) => p.id === form.presetId) ?? presets[0]!;
   const problems = useMemo(
@@ -155,11 +185,11 @@ export function ThemeManager({ actions, presets, published, draft, history, canE
   const suggestion = primaryLow && form.primary !== null ? suggestPrimary(preset, form.primary) : null;
   const primaryTextBad = primaryText.trim() !== "" && !isBrandHex(normalizeHex(primaryText));
   const secondaryTextBad = secondaryText.trim() !== "" && !isBrandHex(normalizeHex(secondaryText));
-  // Anything marked blocks saving and publishing (the user's answers 2 and 4).
-  const blocked = problems.length > 0 || primaryTextBad || secondaryTextBad;
+  // Anything marked blocks saving and publishing (the user's answers 2 and 4); so does a screen out of date (PR 7e-1).
+  const blocked = problems.length > 0 || primaryTextBad || secondaryTextBad || stale;
   const changed = !sameForm(form, saved);
-  // Without a draft there is nothing to publish until a save starts one.
-  const dirty = draft !== null && changed;
+  // Without a draft there is nothing to publish until a save (or an image, PR 7e-1) starts one.
+  const dirty = stamp !== null && changed;
   // A hex field half typed is a change too: «Descartar cambios» takes it back, though the form still holds the saved color.
   const discardable = changed || primaryTextBad || secondaryTextBad;
 
@@ -170,6 +200,26 @@ export function ThemeManager({ actions, presets, published, draft, history, canE
   const secondaryOptions = useMemo(
     () => secondarySuggestions().map((s) => ({ ...s, label: t.secondaryHues[s.id] })),
     [],
+  );
+
+  // PR 7e-1 (the user's answer 8): the light logo's colors (or the dark one's), read once it is shown.
+  const logo = images.logo_light ?? images.logo_dark;
+  const logoUrl = logo?.url ?? null;
+  useEffect(() => {
+    if (logoUrl === null) return;
+    let current = true;
+    void logoPaletteOf(logoUrl).then((palette) => {
+      if (current) setLogoRead({ url: logoUrl, palette });
+    });
+    return () => {
+      current = false;
+    };
+  }, [logoUrl]);
+  // Only the shown logo's colors: a removed or replaced logo's are not offered.
+  const logoPalette = logoRead !== null && logoRead.url === logoUrl ? logoRead.palette : null;
+  const fromLogo = useMemo(
+    () => (logoPalette === null ? { primary: [], secondary: [] } : logoSuggestions(preset, logoPalette)),
+    [preset, logoPalette],
   );
 
   // Only what passes is drawn: a primary under 3:1 is left out, as a page leaves out a stored one that no longer passes.
@@ -231,14 +281,27 @@ export function ThemeManager({ actions, presets, published, draft, history, canE
   async function run(kind: Pending, action: () => Promise<ThemeActionResult>) {
     setPending(kind);
     setError(null);
-    const result = await action().catch(() => ({ success: false as const, error: t.errors.saveError }));
+    // PR 7e-1: an answer that never came may hide a write that was done: said so, with the theme as it is now.
+    const result: ThemeActionResult = await action().catch(() => ({ success: false as const, error: t.errors.uncertain, stale: true as const }));
     if (result.success) {
       fullReload(result.data.message);
       return;
     }
+    if (result.stale) setStale(true);
     setError(result.error);
     setPending(null);
     setDialog(null);
+  }
+
+  /** An image write answered: the draft and the images as they are now, or the screen marked out of date. */
+  function adoptImage(space: ThemeImageSpace, result: ThemeImageActionResult) {
+    if (result.success) {
+      setStamp(result.data.draft);
+      setImages((current) => ({ ...current, [space]: result.data.image }));
+      setError(null);
+    } else if (result.stale) {
+      setStale(true);
+    }
   }
 
   const columns: Column<ThemeVersionView>[] = [
@@ -315,7 +378,7 @@ export function ThemeManager({ actions, presets, published, draft, history, canE
           <h2 id="theme-draft" className="text-base font-semibold text-fg">
             {t.draftHeading}
           </h2>
-          <p className="text-sm text-fg-muted">{draft ? t.draftStatus(draft.version) : t.noDraft}</p>
+          <p className="text-sm text-fg-muted">{stamp ? t.draftStatus(stamp.version) : t.noDraft}</p>
           <fieldset>
             <legend className="mb-1 text-sm font-medium text-fg-muted">{t.presetLegend}</legend>
             {presets.map((p) => (
@@ -339,6 +402,7 @@ export function ThemeManager({ actions, presets, published, draft, history, canE
             hint={t.primaryHint}
             value={form.primary}
             options={primaryOptions}
+            logoOptions={fromLogo.primary}
             onPick={setPrimary}
             problemId={primaryLow ? "theme-primary-problem" : undefined}
           />
@@ -369,6 +433,7 @@ export function ThemeManager({ actions, presets, published, draft, history, canE
             hint={t.secondaryHint}
             value={form.secondary}
             options={secondaryOptions}
+            logoOptions={fromLogo.secondary}
             onPick={setSecondary}
           />
 
@@ -435,6 +500,16 @@ export function ThemeManager({ actions, presets, published, draft, history, canE
             </p>
           </div>
 
+          <ThemeImages
+            images={images}
+            stamp={stamp}
+            disabled={busy || stale}
+            onBusy={setImageBusy}
+            onResult={adoptImage}
+            remove={actions.removeImage}
+            grounds={{ light: preview[0]!.style, dark: preview[1]!.style }}
+          />
+
           <section aria-labelledby="theme-preview" className="space-y-3">
             <h3 id="theme-preview" className="text-sm font-semibold text-fg">
               {t.previewHeading}
@@ -462,13 +537,13 @@ export function ThemeManager({ actions, presets, published, draft, history, canE
               onClick={() => {
                 if (blocked) return;
                 void run("save", () =>
-                  actions.save({ draft: draft ? { id: draft.id, updatedAt: draft.updatedAt } : null, ...form }),
+                  actions.save({ draft: stamp && { id: stamp.id, updatedAt: stamp.updatedAt }, ...form }),
                 );
               }}
             >
               {t.save}
             </Button>
-            {draft && (
+            {stamp && (
               <Button
                 variant="secondary"
                 disabled={busy}
@@ -487,7 +562,7 @@ export function ThemeManager({ actions, presets, published, draft, history, canE
                 {t.discardChanges}
               </Button>
             )}
-            {draft && (
+            {stamp && (
               <Button variant="secondary" disabled={busy} onClick={() => setDialog({ kind: "discard" })}>
                 {t.discardDraft}
               </Button>
@@ -506,10 +581,16 @@ export function ThemeManager({ actions, presets, published, draft, history, canE
         </section>
       )}
 
-      {error && !dialog && (
-        <p role="alert" className="text-sm text-danger-fg">
-          {error}
-        </p>
+      {(error || stale) && !dialog && (
+        <div role="alert" className="flex flex-wrap items-center gap-3">
+          {error && <p className="text-sm text-danger-fg">{error}</p>}
+          {/* PR 7e-1: the theme as it is now, without a notice: the page itself says what changed. */}
+          {stale && (
+            <Button variant="secondary" onClick={() => fullReload()}>
+              {t.errors.reloadCurrent}
+            </Button>
+          )}
+        </div>
       )}
 
       <section aria-labelledby="theme-history" className="space-y-3">
@@ -524,10 +605,10 @@ export function ThemeManager({ actions, presets, published, draft, history, canE
         busy={busy}
         onClose={() => setDialog(null)}
         onConfirm={(state) => {
-          if (state.kind === "publish" && draft) {
-            void run("publish", () => actions.publish({ id: draft.id, updatedAt: draft.updatedAt }));
-          } else if (state.kind === "discard" && draft) {
-            void run("discard", () => actions.discard({ id: draft.id, updatedAt: draft.updatedAt }));
+          if (state.kind === "publish" && stamp) {
+            void run("publish", () => actions.publish({ id: stamp.id, updatedAt: stamp.updatedAt }));
+          } else if (state.kind === "discard" && stamp) {
+            void run("discard", () => actions.discard({ id: stamp.id, updatedAt: stamp.updatedAt }));
           } else if (state.kind === "restore") {
             void run("restore", () => actions.restore({ versionId: state.id, publishedId: published?.id ?? null }));
           } else if (state.kind === "reset" && published) {
@@ -539,13 +620,17 @@ export function ThemeManager({ actions, presets, published, draft, history, canE
   );
 }
 
-/** One color role: the preset's own, eight suggestions that pass, and the color in use when it is none of them. */
+/**
+ * One color role: the preset's own, eight suggestions that pass, the logo's colors (PR 7e-1) and the color in use
+ * when it is none of them.
+ */
 function ColorChoice({
   name,
   legend,
   hint,
   value,
   options,
+  logoOptions,
   onPick,
   problemId,
 }: {
@@ -554,11 +639,14 @@ function ColorChoice({
   hint: string;
   value: string | null;
   options: readonly { id: string; hex: string; label: string }[];
+  /** Colors taken from the logo, already passing; offered, never picked on their own. */
+  logoOptions: readonly string[];
   onPick: (value: string | null) => void;
   /** The message of a choice that does not pass, read with the group (WCAG 3.3.1). */
   problemId?: string | undefined;
 }) {
-  const own = value !== null && isBrandHex(value) && !options.some((o) => o.hex === value) ? value : null;
+  const fromLogo = logoOptions.filter((hex) => !options.some((o) => o.hex === hex));
+  const own = value !== null && isBrandHex(value) && !options.some((o) => o.hex === value) && !fromLogo.includes(value) ? value : null;
   return (
     <fieldset aria-describedby={problemId ? `${name}-hint ${problemId}` : `${name}-hint`}>
       <legend className="mb-1 text-sm font-medium text-fg-muted">{legend}</legend>
@@ -576,6 +664,13 @@ function ColorChoice({
             {/* The color itself is decoration: the name says which one it is (WCAG 1.4.1). */}
             <span aria-hidden="true" className={SWATCH} style={{ backgroundColor: o.hex }} />
             <span>{o.label}</span>
+          </label>
+        ))}
+        {fromLogo.map((hex) => (
+          <label key={`logo-${hex}`} className={OPTION}>
+            <input type="radio" name={name} value={hex} checked={value === hex} onChange={() => onPick(hex)} className={RADIO} />
+            <span aria-hidden="true" className={SWATCH} style={{ backgroundColor: hex }} />
+            <span>{t.images.fromLogoColor(hex)}</span>
           </label>
         ))}
         {own !== null && (
@@ -628,12 +723,16 @@ function ConfirmDialog({
   onClose: () => void;
   onConfirm: (state: NonNullable<DialogState>) => void;
 }) {
+  // PR 7e-1: while the dialog closes, it keeps the text it was opened with, not the publish dialog's.
+  const [shown, setShown] = useState<NonNullable<DialogState> | null>(state);
+  if (state !== null && state !== shown) setShown(state);
+  const view = state ?? shown;
   const text =
-    state?.kind === "restore"
-      ? { ...t.restoreDialog, title: t.restoreDialog.title(state.version) }
-      : state?.kind === "reset"
+    view?.kind === "restore"
+      ? { ...t.restoreDialog, title: t.restoreDialog.title(view.version) }
+      : view?.kind === "reset"
         ? t.resetDialog
-        : state?.kind === "discard"
+        : view?.kind === "discard"
           ? t.discardDialog
           : t.publishDialog;
   return (
@@ -642,7 +741,7 @@ function ConfirmDialog({
         <p className="text-sm text-fg-muted">{text.body}</p>
         <div className="flex flex-wrap gap-3 pt-1">
           <Button
-            variant={state?.kind === "reset" || state?.kind === "discard" ? "danger" : "primary"}
+            variant={view?.kind === "reset" || view?.kind === "discard" ? "danger" : "primary"}
             className="flex-1"
             loading={busy}
             onClick={() => state && onConfirm(state)}
@@ -656,4 +755,24 @@ function ConfirmDialog({
       </div>
     </Dialog>
   );
+}
+
+/** The logo's colors, read from its pixels (logo-colors.ts); none when the image cannot be read. */
+async function logoPaletteOf(url: string): Promise<string[]> {
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const side = 64;
+    const canvas = document.createElement("canvas");
+    canvas.width = side;
+    canvas.height = side;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) return [];
+    context.drawImage(img, 0, 0, side, side);
+    return paletteOf(context.getImageData(0, 0, side, side).data);
+  } catch {
+    // Only suggestions: without them the editor offers its own.
+    return [];
+  }
 }

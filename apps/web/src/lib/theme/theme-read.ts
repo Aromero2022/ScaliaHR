@@ -15,6 +15,7 @@ import { safeError } from "@/lib/errors/safe-error";
 import { messages } from "@/lib/i18n/es-MX";
 import { asSession, type SessionScope } from "@/lib/workflows/engine";
 import { BRAND_FONTS, BRAND_HEX, type BrandFontId } from "./brand";
+import type { ThemeImageSpace } from "./image-spaces";
 import { PRESET_IDS, type PresetId } from "./tokens";
 
 const BrandHex = z.string().regex(BRAND_HEX);
@@ -35,6 +36,8 @@ export interface ThemeVersionRow {
   loginBrand: boolean;
   hasLogo: boolean;
   hasBackground: boolean;
+  /** PR 7e-1: the files the version names, by space; filled for the draft and the published version only. */
+  images: Record<ThemeImageSpace, StoredThemeImage | null>;
   restoredFrom: number | null;
   /** timestamptz as text, to the microsecond: the draft's updated_at goes back to theme_publish as it was read. */
   updatedAt: string;
@@ -42,9 +45,23 @@ export interface ThemeVersionRow {
   retiredAt: string | null;
 }
 
+/** A file a version names, as stored_files describes it (D75). */
+export interface StoredThemeImage {
+  fileId: string;
+  sha256: string;
+  width: number;
+  height: number;
+}
+
+const NO_IMAGES: Record<ThemeImageSpace, StoredThemeImage | null> = { logo_light: null, logo_dark: null, login_background: null };
+
 export type ThemeManagerRead =
   | { draft: ThemeVersionRow | null; published: ThemeVersionRow | null; history: ThemeVersionRow[]; error: null }
   | { draft: null; published: null; history: []; error: string };
+
+const StoredImageRow = z
+  .object({ id: z.guid(), sha256: z.string().regex(/^[0-9a-f]{64}$/), width: z.number().int().min(1), height: z.number().int().min(1) })
+  .strict();
 
 const Row = z
   .object({
@@ -58,6 +75,9 @@ const Row = z
     login_brand: z.boolean(),
     has_logo: z.boolean(),
     has_background: z.boolean(),
+    logo_light_file_id: z.guid().nullable(),
+    logo_dark_file_id: z.guid().nullable(),
+    login_background_file_id: z.guid().nullable(),
     restored_from_version: z.number().int().min(1).nullable(),
     updated_at: z.string().min(1),
     published_at: z.string().min(1).nullable(),
@@ -77,6 +97,7 @@ function toRow(raw: z.infer<typeof Row>): ThemeVersionRow {
     loginBrand: raw.login_brand,
     hasLogo: raw.has_logo,
     hasBackground: raw.has_background,
+    images: NO_IMAGES,
     restoredFrom: raw.restored_from_version,
     updatedAt: raw.updated_at,
     publishedAt: raw.published_at,
@@ -92,20 +113,49 @@ function toRow(raw: z.infer<typeof Row>): ThemeVersionRow {
  */
 export async function loadThemeManager(scope: SessionScope): Promise<ThemeManagerRead> {
   try {
-    const raw = await asSession(
-      scope,
-      (tx) => tx.$queryRaw<unknown[]>`
+    const { raw, files } = await asSession(scope, async (tx) => {
+      const raw = await tx.$queryRaw<unknown[]>`
         SELECT t.id::text AS id, t.version, t.status, t.preset_id, t.primary_color, t.secondary_color, t.font_id,
           t.login_brand,
           (t.logo_light_file_id IS NOT NULL OR t.logo_dark_file_id IS NOT NULL) AS has_logo,
           t.login_background_file_id IS NOT NULL AS has_background,
+          t.logo_light_file_id::text AS logo_light_file_id, t.logo_dark_file_id::text AS logo_dark_file_id,
+          t.login_background_file_id::text AS login_background_file_id,
           t.restored_from_version, t.updated_at::text AS updated_at,
           t.published_at::text AS published_at, t.retired_at::text AS retired_at
         FROM public.theme_versions t
         WHERE t.tenant_id = ${scope.tenantId}::uuid AND t.status <> 'discarded'
-        ORDER BY t.version DESC`,
-    );
-    const rows = z.array(Row).parse(raw).map(toRow);
+        ORDER BY t.version DESC`;
+      // PR 7e-1: the files of the draft and the published version, which the editor shows.
+      const files = await tx.$queryRaw<unknown[]>`
+        SELECT f.id::text AS id, f.sha256, f.width, f.height
+        FROM public.theme_versions t
+        JOIN public.stored_files f
+          ON f.tenant_id = t.tenant_id AND f.id IN (t.logo_light_file_id, t.logo_dark_file_id, t.login_background_file_id)
+        WHERE t.tenant_id = ${scope.tenantId}::uuid AND t.status IN ('draft', 'published') AND f.deleted_at IS NULL`;
+      return { raw, files };
+    });
+    const parsed = z.array(Row).parse(raw);
+    const stored = new Map(z.array(StoredImageRow).parse(files).map((f) => [f.id, { fileId: f.id, sha256: f.sha256, width: f.width, height: f.height }]));
+    const imageOf = (id: string | null): StoredThemeImage | null => {
+      if (id === null) return null;
+      // A version names only live files (theme_version_guard), and a named file is never deleted (stored_file_guard).
+      const image = stored.get(id);
+      if (!image) throw new Error(`theme versions: file ${id} is named but not readable`);
+      return image;
+    };
+    const withImages = (row: z.infer<typeof Row>): ThemeVersionRow =>
+      row.status === "retired"
+        ? toRow(row)
+        : {
+            ...toRow(row),
+            images: {
+              logo_light: imageOf(row.logo_light_file_id),
+              logo_dark: imageOf(row.logo_dark_file_id),
+              login_background: imageOf(row.login_background_file_id),
+            },
+          };
+    const rows = parsed.map(withImages);
     const drafts = rows.filter((row) => row.status === "draft");
     const published = rows.filter((row) => row.status === "published");
     // The partial unique indexes keep one of each: more is a broken table, never a choice to make here.
