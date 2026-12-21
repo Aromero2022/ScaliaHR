@@ -21261,6 +21261,17 @@ icons, preferences, propagation, audit) belong to 7b–7i and are in
 - The SVG caps stay as they are (the user's answer 10). A refused SVG is
   answered «Exporta el SVG con el texto convertido en trazos y sin puntas de
   flecha, o sube un PNG».
+- The middleware's body limit stays as it is (the user's decision of
+  2026-12-21, in the review of PR 166). The middleware's matcher covers the
+  upload's path, and Next 15.5 clones the body of a request that is not GET or
+  HEAD for the middleware, up to `middlewareClientMaxBodySize` (10 MiB by
+  default; past it, only a `console.warn`), before the route reads it. The
+  route still reads at most the declared length (4 MB for a background) and
+  refuses the rest. Raising or lowering that limit is global, and taking the
+  path out of the matcher would drop, for it, the request id the middleware
+  sets (D27, the one `safeError` answers with), the removal of a tenant header
+  sent by the client and the session's refresh (`updateSession`), so neither
+  was done.
 
 
 **Note (2026-12-19, Phase 11 PR 7c, D18): the branded login's files.** Before

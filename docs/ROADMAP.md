@@ -659,6 +659,7 @@ Respuestas a las 17 preguntas de la propuesta del 7e antes de escribir código: 
 17. El barrido del foco ampliado (otras páginas, 768 px, scroll, 200 %, lista esperada de paradas, la variable de la altura de la barra, el token de z-index y los ajustes del spec) entra en el 7e-2, con la barra nueva.
 
 Rama del 7e-1: `fase11-pr7e1-subida-imagenes`, desde `main`.
+Revisión del usuario (2026-12-21): el límite del cuerpo en el middleware queda sin cambio (decisión 6 del PR 166). Next 15.5 copia para el middleware hasta 10 MiB del cuerpo de la subida antes de que la ruta lo lea, y la ruta sigue leyendo solo lo declarado (D75).
 El 7e-1 queda en borrador como PR 166 y espera la revisión del usuario. Lleva los espacios de imagen (logos y fondo del inicio de sesión), la ruta de subida con su limitador, su semáforo y su prueba contra la base real, «Quitar», los colores del logo y los pendientes del editor y de tipos. Lo del correo, el favicon, el logo en la barra, el retiro de `company.branding` y el barrido del foco quedan para el 7e-2. La ruta `/api/brand/<id>/<sha256>` de la decisión 11 entra en el 7e-2 con el logo de la barra, que la usa; el limitador de lectura de `/api/files` ya está en el 7e-1.
 
 ### Datos sensibles
