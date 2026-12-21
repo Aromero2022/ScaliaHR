@@ -16,6 +16,7 @@ import { expect, test, type BrowserContext, type Locator, type Page } from "@pla
 import { generateSync } from "otplib";
 import { expectNoWcagViolations } from "./support/axe";
 import { e2eAccounts, fillSecret, registerSecret, signIn } from "./support/env";
+import { CLEAN_VARIANTS, FOCUS_WINDOWS, collectStops, sweep } from "./support/focus-ring";
 import { authRenewal, authSession, withDb } from "./support/local-stack";
 import { THEMES, openProtected, setTheme, watchPage } from "./support/pages";
 import { slowNavigation } from "./support/slow-navigation";
@@ -23,6 +24,8 @@ import { DEMO_TENANT } from "./support/tenant-zone";
 import { installVirtualReader, VirtualReader } from "./support/virtual-reader";
 
 const REQUIRED = "/password-change";
+/** The required change's focus order (PR 7e-2a), the same in every window: the page has no navigation. */
+const REQUIRED_STOPS: readonly string[] = [];
 const OWN = "/profile/password";
 /** Above the run's password (36 characters, scripts/e2e-accounts.mjs), within the policy's 8 to 64. */
 const RAISED_MIN = 40;
@@ -40,6 +43,33 @@ function newPassword(): string {
 }
 
 const account = () => e2eAccounts().accounts.cambioContrasena;
+
+/**
+ * PR 7e-2a (the focus sweep, the user's answer 8 of PR 7e-2): the required change measured as a11y-focus-presets.spec.ts
+ * measures the protected pages (support/focus-ring.ts), the only suite that reaches it: in each window, its focus
+ * order stop by stop, and every ring in Clean's 4 modes and with the navy header, also focused from the page's end.
+ * Nothing is sent. The page is loaded again after each window, so the theme and the window go back to what they were.
+ */
+async function sweepRequiredFocus(page: Page) {
+  const window = page.viewportSize();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const misses: string[] = [];
+  try {
+    for (const view of FOCUS_WINDOWS) {
+      await page.setViewportSize({ width: view.width, height: view.height });
+      await page.reload();
+      await expect(fresh(page)).toBeVisible();
+      const stops = await collectStops(page, "page", false);
+      expect.soft(stops, `${view.name} px: the focus order`).toEqual({ closed: true, names: REQUIRED_STOPS });
+      misses.push(...(await sweep(page, `${REQUIRED} ${view.name}px`, CLEAN_VARIANTS, "page")));
+    }
+  } finally {
+    if (window) await page.setViewportSize(window);
+    await page.emulateMedia({ reducedMotion: null, colorScheme: "light", contrast: null });
+    await page.reload();
+  }
+  expect([...new Set(misses)]).toEqual([]);
+}
 const main = (page: Page) => page.getByRole("main");
 const field = (page: Page, name: string) => main(page).getByRole("textbox", { name, exact: true });
 const current = (page: Page) => field(page, "Contraseña actual");
@@ -176,6 +206,7 @@ test.describe.serial("Cambio de contraseña (D68, PR 6b-2)", () => {
         await expectNoWcagViolations(page, `cambio obligatorio de contraseña (${theme})`);
       }
       await setTheme(page, "light");
+      await sweepRequiredFocus(page);
 
       // A password the platform's floor rejects: long enough for the tenant, with no upper case and no digit.
       await fillAndSend(page, { current: e2eAccounts().password, next: FLOOR_REJECTS, confirm: FLOOR_REJECTS });

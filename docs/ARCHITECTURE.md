@@ -1350,6 +1350,42 @@ and main is green.
     «Cargar la versión vigente», never the button alone.
 ---
 
+**Update (2026-12-21, Phase 11 PR 7e-2a): the brand in the app.** The
+user's answers 2 to 4 and 9 of PR 7e-2 (ROADMAP, «Decisiones del usuario
+(2026-12-21, PR 7e-2)»):
+- Every session of the tenant, AAL1 or AAL2, sees the published logo in the
+  top bar in place of «S» and «Scalia HR», with the company's name as its
+  text alternative, no link and no stop of its own, at most 32 px high and
+  160 px wide, its stored size reserved (`BrandMark`, `getBarBrand`).
+  Without a published logo the bar stays Scalia's. /password-change, the MFA
+  step and «no disponible» keep Scalia's mark.
+- Which logo shows comes from the bar's own color in each of the four
+  modes, not from the mode's name: the logo for dark backgrounds when the
+  bar takes white text better than black (`barLogoVariant`). `themeCss()`
+  writes the answer of each rule as `--theme-bar-logo-light` and
+  `--theme-bar-logo-dark`, and `globals.css` reads them on
+  `[data-bar-logo]`, so the choice needs no script and follows the mode the
+  browser asks for. With one logo only, that one shows in every mode, and
+  the editor warns when the bar's color asks for the missing one in some
+  mode. Clean's CSS changed only by these two variables per rule
+  (`theme-css.test.ts` keeps the digest of the text without them).
+- The favicon is an image space of the draft: square, 32 to 512 px, up to
+  256 KB, always stored as a PNG (an SVG or a WebP is rasterized; D75). The
+  root layout links it, `<link rel="icon" type="image/png">`: through
+  `/api/brand` with a session, through `/login/brand` on the company's
+  subdomain with the login opt-in, and not at all otherwise.
+- `tenant_theme()` (v3) returns the company's name, both logos with their
+  hash and size, and the favicon with its hash, so the bar, the favicon and
+  the page's theme come from one read, cached as before (key
+  `tenant-theme-v3`, 60 s at most). A logo the server cannot vouch for
+  (a missing hash or size) reads as none.
+- From the review of PR 166: a refusal that is not about a stale screen is
+  a 422 (409 when it is, 403 when the session lost the right), not a 500;
+  an image space is described by its status only while that is an error; a
+  write that finds the screen out of date is said once, by the editor's
+  alert, with the focus on «Cargar la versión vigente»; and the logo's
+  colors are named «Color del logo N», with the hex shown, not read.
+
 ## D19 — Sistema de diseño responsive
 
 **Decision:** Phase 9c builds one design system that every later module uses:
@@ -2153,6 +2189,7 @@ service: the limiter is a table and a function in the database (Principle 8).
 | `api` | tenant + user (IP before a session) | 30 / 60 s, per tenant | allow |
 | `theme_upload` | tenant + user (PR 7e-1, D18) | 10 / 300 s | refuse |
 | `file_read` | tenant + user, `/api/files` (PR 7e-1, D75) | 120 / 60 s | allow |
+| `brand_read` | tenant + user, `/api/brand` (PR 7e-2a, D18, D75) | 120 / 60 s | allow |
 
 - Keys are SHA-256 hashes of the bucket name and its parts: `rate_limits`
   stores no email or IP.
@@ -4551,6 +4588,22 @@ will follow the tenant's time zone (`platform.timezone`).
   reload; `payload.spec.ts` counts one navigation in the response.
 
 ---
+
+**Update (2026-12-21, Phase 11 PR 7e-2a): the bar's height and the layers,
+named once; the focus sweep.** `globals.css` names the header bar's height
+(`--app-header-height`, 3.5rem) and the layers over the page
+(`--z-app-header` 30, `--z-toast` 70, `--z-skip-link` 80); every bar, the
+skip links, the notices, the navigation and `scroll-padding-top` read them,
+and `static/skip-link.test.ts` fixes their values and classes. The focus
+sweep (the user's answer 8 of PR 7e-2) measures the ring in the browser on
+/dashboard, /employees, /profile, «Tema» and /password-change, at 360, 768
+and 1280 px and at 1280 px with the browser at 200 % (a 640 × 400 window),
+with each page's expected focus order stop by stop and each stop also
+focused from the page's end, where it must show between the bar and the
+dock (WCAG 2.4.11). It found the skip link's ring under 3:1 when the page is
+scrolled and the link shows over whatever is there (the editor's previews
+and buttons): the link now shows on a box of the surface's color, wider
+than its ring.
 
 ## D42 — Spanish Interface Texts and Dates in the Tenant's Time Zone
 
@@ -21294,6 +21347,22 @@ the opt-in off stops serving the files; a browser that kept one keeps it.
 `/api/files` now lets its 200 stay in the person's own browser while the
 signature holds (`private, max-age=<seconds left>, immutable`); refusals are
 never stored.
+**Note (2026-12-21, Phase 11 PR 7e-2a): the brand files of a session, and
+the favicon.** `GET /api/brand/<id>/<sha256>` serves the published version's
+logos and favicon to any session of the tenant, AAL1 or AAL2, with the same
+headers as `/login/brand` (`private, max-age=31536000, immutable`,
+`nosniff`, `same-origin`). The tenant comes from the session's claims, never
+from the request: `tenant_brand_file(tenant, file, sha256)`, SECURITY
+DEFINER with `search_path` '', EXECUTE for `prisma_app` only, answers only a
+file of that tenant's published version, active and not suspended, whose
+hash is the one asked for; a draft's file, the login's background, another
+tenant's file, a deleted or retired file and a token of the MFA step or the
+password change all get the same empty 404 (`private, no-store`). Its
+limiter is `brand_read`, 120 a minute per person, and lets requests through
+when it cannot be reached (D28). The favicon (purpose `favicon`) is stored
+only as a PNG: the server never stores an SVG, so an uploaded SVG is kept as
+its PNG and nothing else (choice B of the note in the ROADMAP, C1).
+
 ## Known Risk — Effective Records Readable Across Tenants
 
 **Status:** resolved by Phase 11 PR 6b-2 (2026-12-13; D68,
