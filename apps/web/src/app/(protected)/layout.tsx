@@ -109,7 +109,7 @@ export default async function ProtectedLayout({
 function UnavailableShell({ message }: { message: string }) {
   return (
     <div className="min-h-dvh bg-canvas">
-      <header data-app-header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-header px-4 md:px-6">
+      <header data-app-header className="sticky top-0 z-(--z-app-header) flex h-(--app-header-height) items-center gap-3 border-b border-line bg-header px-4 md:px-6">
         <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-sm font-bold text-on-accent" aria-hidden="true">
           S
         </div>

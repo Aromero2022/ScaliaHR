@@ -115,6 +115,13 @@
     --motion-fast: 120ms;
     --motion-base: 150ms;
     --motion-slow: 300ms;
+    /* D41 (PR 7e-2a, the focus sweep): the header bar's height and the layers over the page, named once. The
+       skip link and the notices sit 0.5rem under the bar, so a focus ring (2 px out, 2 px wide) rests on the
+       page's surfaces; the skip link sits above the notices, and both above the bar (static/skip-link.test.ts). */
+    --app-header-height: 3.5rem;
+    --z-app-header: 30;
+    --z-toast: 70;
+    --z-skip-link: 80;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -129,7 +136,7 @@
     background-color: var(--theme-canvas);
     color: var(--theme-fg);
     /* D41: keep focused or scrolled-to elements clear of the sticky header. */
-    scroll-padding-top: 4.5rem;
+    scroll-padding-top: calc(var(--app-header-height) + 1rem);
   }
 
   /* D41: under 768 px the dock is fixed at the bottom; nothing scrolled into view hides under it (WCAG 2.4.11). */

@@ -363,7 +363,7 @@ export function AppNavigation({ items, initialCollapsed }: { items: ShellNavItem
       data-collapsed={collapsed ? "1" : "0"}
       className={clsx(
         "fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)]",
-        "md:sticky md:inset-x-auto md:top-14 md:bottom-auto md:z-auto md:flex md:h-[calc(100dvh-3.5rem)] md:w-20 md:shrink-0 md:flex-col md:border-t-0 md:border-r md:pb-0",
+        "md:sticky md:inset-x-auto md:top-(--app-header-height) md:bottom-auto md:z-auto md:flex md:h-[calc(100dvh-var(--app-header-height))] md:w-20 md:shrink-0 md:flex-col md:border-t-0 md:border-r md:pb-0",
         !collapsed && "xl:w-64",
       )}
     >

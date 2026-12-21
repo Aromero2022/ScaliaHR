@@ -44,16 +44,21 @@ export function ProtectedShell({
 }) {
   return (
     <div className="min-h-dvh bg-canvas">
-      {/* PR 7d-2: shown under the 56 px bar, so its ring (the preset's focus token) rests on the page's surfaces,
+      {/* PR 7d-2: shown under the bar (--app-header-height, PR 7e-2a), so its ring (the preset's focus token) rests on the page's surfaces,
           where it reaches 3:1; over a dark brand header it did not (a11y-focus-presets.spec.ts). There it shares
-          the notices' top (toast.tsx), so it sits above them while it has the focus (static/skip-link.test.ts). */}
-      <a
-        href="#contenido"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-16 focus:left-3 focus:z-[80] focus:rounded-lg focus:bg-surface focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-fg focus:shadow-lg"
+          the notices' top (toast.tsx), so it sits above them while it has the focus (static/skip-link.test.ts).
+          PR 7e-2a: it shows on a box of the surface's color, wider than its ring, so the ring rests on that color
+          also when the page is scrolled and the link shows over whatever is there (the focus sweep found it
+          under 3:1 over the editor's previews and buttons). */}
+      <div
+        data-skip-link
+        className="focus-within:fixed focus-within:top-[calc(var(--app-header-height)+0.5rem)] focus-within:left-3 focus-within:z-(--z-skip-link) focus-within:rounded-xl focus-within:bg-surface focus-within:p-1.5 focus-within:shadow-lg"
       >
-        Saltar al contenido
-      </a>
-      <header data-app-header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-header px-4 md:px-6">
+        <a href="#contenido" className="sr-only focus:not-sr-only focus:block focus:rounded-lg focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-fg">
+          Saltar al contenido
+        </a>
+      </div>
+      <header data-app-header className="sticky top-0 z-(--z-app-header) flex h-(--app-header-height) items-center gap-3 border-b border-line bg-header px-4 md:px-6">
         <BrandMark brand={brand} />
         <div className="ml-auto flex items-center gap-2">
           {/* 9c PR 6b: ⌘K over the menu's destinations; people only for who can open the directory. */}
