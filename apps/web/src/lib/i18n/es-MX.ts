@@ -2330,6 +2330,55 @@ export const messages = {
       fileNotValid: "El logo o el fondo de esta versión ya no existe. Recarga la página.",
       invalidInput: "Revisa el tema.",
       primaryLow: "El color principal no se distingue bien de los fondos claros. Elige otro o aplica la sugerencia.",
+      // PR 7e-1: a refusal because the screen is out of date offers to load the theme as it is now.
+      reloadCurrent: "Cargar la versión vigente",
+      uncertain: "No sabemos si el cambio se guardó: se perdió la conexión. Carga la versión vigente para revisarlo.",
+    },
+    // PR 7e-1: the logos and the login's background (the user's answers 6, 7 and 10). Sizes in plain text, no ratios.
+    images: {
+      heading: "Logos y fondo",
+      intro: "Se guardan en el borrador al subirlos; se usan cuando publicas la versión.",
+      spaces: {
+        logo_light: {
+          label: "Logo para fondos claros",
+          hint: "PNG, WebP, SVG o JPEG. Hasta 1 MB; si es más grande que 2000 × 2000 px, lo achicamos.",
+        },
+        logo_dark: {
+          label: "Logo para fondos oscuros",
+          hint: "El que se ve en los modos oscuros. PNG, WebP, SVG o JPEG. Hasta 1 MB; si es más grande que 2000 × 2000 px, lo achicamos.",
+        },
+        login_background: {
+          label: "Fondo del inicio de sesión",
+          hint: "PNG, WebP, SVG o JPEG. Hasta 4 MB; si es más grande que 3840 × 2160 px, lo achicamos. Puedes subirlo ya: se ve en el inicio de sesión solo cuando actives la marca de la empresa en el inicio de sesión.",
+        },
+      },
+      empty: "Sin imagen.",
+      choose: (label: string) => `Subir: ${label}`,
+      remove: (label: string) => `Quitar: ${label}`,
+      preview: (label: string) => `${label} del borrador`,
+      uploading: "Subiendo la imagen…",
+      removing: "Quitando la imagen…",
+      uploaded: (label: string, n: number) => `Guardamos ${label.toLowerCase()} en el borrador ${n}.`,
+      removed: (label: string, n: number) => `Quitamos ${label.toLowerCase()} del borrador ${n}.`,
+      unchanged: "El borrador ya no tenía esa imagen.",
+      // PR 7e-1 (the user's answer 8): colors taken from the logo, never applied on their own.
+      fromLogo: "Del logo",
+      fromLogoHint: "Colores tomados del logo del borrador, ya ajustados para que se lean. Elige uno si quieres usarlo.",
+      fromLogoColor: (hex: string) => `Color del logo (${hex})`,
+    },
+    imageErrors: {
+      empty: "El archivo está vacío.",
+      too_large: "El archivo pesa más de lo permitido para este espacio.",
+      unsupported_type: "Ese archivo no es una imagen PNG, WebP, SVG o JPEG.",
+      unsafe_svg: "Exporta el SVG con el texto convertido en trazos y sin puntas de flecha, o sube un PNG.",
+      unreadable: "No se pudo leer la imagen. Revisa el archivo o súbelo en otro formato.",
+      animated: "Las imágenes animadas no se aceptan. Sube una imagen fija.",
+      too_many_pixels: "La imagen es demasiado grande. Achícala y vuelve a subirla.",
+      not_square: "La imagen tiene que ser cuadrada.",
+      busy: "Estamos procesando otras imágenes. Intenta de nuevo en unos segundos.",
+      tooMany: "Subiste muchas imágenes seguidas. Espera unos minutos y vuelve a intentarlo.",
+      badRequest: "No se pudo subir la imagen: la solicitud no vino de esta página o llegó incompleta.",
+      failed: "No se pudo subir la imagen.",
     },
   },
   // D59 (Phase 10, PR 6): workflow configuration in Admin Center.

@@ -9,7 +9,16 @@ import { limitWrite } from "@/lib/rate-limit";
 import { getClaims } from "@/lib/supabase/claims";
 import { tenantThemeTag } from "@/lib/theme/theme-tag";
 import { discardThemeDraft, publishTheme, resetTheme, restoreThemeVersion, saveThemeDraft, type ThemeScope } from "@/lib/theme/theme-admin";
-import { ResetTheme, RestoreThemeVersion, SaveThemeDraft, ThemeDraftRef, type ThemeActionResult } from "@/lib/theme/theme-input";
+import { removeThemeImage } from "@/lib/theme/theme-images";
+import {
+  RemoveThemeImage,
+  ResetTheme,
+  RestoreThemeVersion,
+  SaveThemeDraft,
+  ThemeDraftRef,
+  type ThemeActionResult,
+  type ThemeImageActionResult,
+} from "@/lib/theme/theme-input";
 
 // D18 (Phase 11, PR 7c): «Tema». In D64's order: a write token (D28), zod
 // (.strict(): a preset of PRESET_IDS, ids and the updated_at the screen read),
@@ -30,6 +39,14 @@ import { ResetTheme, RestoreThemeVersion, SaveThemeDraft, ThemeDraftRef, type Th
 //
 // PR 7d: the page hands these actions to the editor as props, so the client
 // module imports nothing of this file (theme-input.ts, ThemeActionResult).
+//
+// PR 7e-1: the image upload route asks the same as authorize() through
+// lib/theme/theme-authorize.ts (this file keeps its own: every action file
+// calls can() itself, authz-coverage.test.ts). «Quitar» an image is an action
+// here (the upload is the route app/api/theme/images/[space], since a file
+// does not fit an action's body): it changes the draft only, so like the
+// draft's save it revalidates nothing, and the editor keeps the draft it
+// answers without loading the page again.
 
 const t = messages.themeManager;
 const e = t.errors;
@@ -129,4 +146,23 @@ export async function resetThemeAction(input: unknown): Promise<ThemeActionResul
   if (!written.success) return written;
   await revalidateTheme(auth.ok.tenantId);
   return { success: true, data: { message: t.resetDone(written.data.version) } };
+}
+
+/** «Quitar»: the draft as reviewed (or a new one from the published version) no longer names the space's image. */
+export async function removeThemeImageAction(input: unknown): Promise<ThemeImageActionResult> {
+  // limitWrite, zod and authorize, in that order (D28, D31).
+  const limited = await limitWrite();
+  if (limited) return { success: false, error: limited };
+  const parsed = RemoveThemeImage.safeParse(input);
+  if (!parsed.success) return { success: false, error: e.invalidInput };
+  const auth = await authorize();
+  if (auth.error !== undefined) return { success: false, error: auth.error };
+  const written = await removeThemeImage(auth.ok, parsed.data);
+  if (!written.success) return written;
+  const { draft, changed } = written.data;
+  const label = t.images.spaces[parsed.data.space].label;
+  return {
+    success: true,
+    data: { message: changed ? t.images.removed(label, draft.version) : t.images.unchanged, draft, image: null },
+  };
 }

@@ -27,12 +27,16 @@ export async function lockTenant(tx: Tx, scope: SessionScope): Promise<void> {
  * The database's error text, or "": a raw query's (P2010's meta.message), or
  * the COMMIT's (a deferred check, which the engine reports as an unknown
  * request error carrying the database's message).
+ *
+ * PR 7e-1: a known request error without meta.message (another code than
+ * P2010, such as an interactive transaction's) gives its own message, so a
+ * guard's code it carries is still recognized instead of reading as "".
  */
 export function errorText(error: unknown): string {
   if (error instanceof Prisma.PrismaClientUnknownRequestError) return error.message;
   if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return "";
   const meta = error.meta as { message?: unknown } | undefined;
-  return typeof meta?.message === "string" ? meta.message : "";
+  return typeof meta?.message === "string" ? meta.message : error.message;
 }
 
 export function sqlState(error: unknown): string | null {

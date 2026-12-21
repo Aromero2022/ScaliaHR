@@ -48,6 +48,13 @@ export const RATE_LIMITS = {
   // IP, its own bucket, so a login page (two logos and a background) behind a company's NAT does not spend
   // the api bucket of the people signed in there.
   login_brand: { maxTokens: 120, windowSeconds: 60, failClosed: true },
+  // D18 (PR 7e-1, the user's answer 9): an image uploaded to «Tema», per signed-in person. Its own bucket, so the
+  // uploads do not spend the person's writes; each one decodes and re-encodes an image of up to 4 MB, so it fails
+  // closed and refills slowly.
+  theme_upload: { maxTokens: 10, windowSeconds: 300, failClosed: true },
+  // D75 (PR 7e-1, the user's answer 11): a stored file read through /api/files, per signed-in person. Its own
+  // bucket, so the images of «Tema» (up to three, again after each upload) do not spend the person's api tokens.
+  file_read: { maxTokens: 120, windowSeconds: 60, failClosed: false },
 } as const satisfies Record<string, Policy>;
 
 export type RateLimitAction = keyof typeof RATE_LIMITS;
@@ -120,7 +127,7 @@ export function tooManyRequests(result: Refused): Response {
  * D68 (PR 6b-1): a step token carries an empty tenant_id (decision 17), which
  * no longer reaches the ::uuid cast; its tenant comes from users.auth_uid.
  */
-async function consumeForCaller(action: "write" | "api" | "import"): Promise<RateLimitResult> {
+async function consumeForCaller(action: "write" | "api" | "import" | "theme_upload" | "file_read"): Promise<RateLimitResult> {
   const claims: SessionClaims | null = await getClaims();
   if (!claims) return consumeRateLimit(action, ["ip", await clientIp()]);
   const tenantId = await callerTenantId(claims);
@@ -165,6 +172,18 @@ export async function limitUnsubscribe(): Promise<RateLimitResult> {
 /** D18 (PR 7c): first line of /login/brand, which has no session: one token from the client IP; the 429, or null. */
 export async function limitLoginBrand(): Promise<Response | null> {
   const result = await consumeRateLimit("login_brand", ["ip", await clientIp()]);
+  return result.allowed ? null : tooManyRequests(result);
+}
+
+/** D18 (PR 7e-1): first line of PUT /api/theme/images/<espacio>: a token of the person's theme_upload bucket; the 429 with Retry-After (also when the limiter cannot answer: it fails closed), or null. */
+export async function limitThemeUpload(): Promise<Response | null> {
+  const result = await consumeForCaller("theme_upload");
+  return result.allowed ? null : tooManyRequests(result);
+}
+
+/** D75 (PR 7e-1): first line of GET /api/files/<id>: a token of the person's file_read bucket; the 429, or null. */
+export async function limitFileRead(): Promise<Response | null> {
+  const result = await consumeForCaller("file_read");
   return result.allowed ? null : tooManyRequests(result);
 }
 

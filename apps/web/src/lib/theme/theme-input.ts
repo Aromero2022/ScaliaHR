@@ -10,8 +10,14 @@
 // font one of BRAND_FONTS (theme_versions_font_check); null keeps the
 // preset's own. Whether the primary color reaches 3:1 is not zod's: the
 // server checks it with brandProblems() and the database with its CHECK.
+//
+// PR 7e-1: «Quitar» an image, and the draft the upload route names in its
+// query. The schemas are checked against their types with `satisfies`, so
+// each keeps its own shape (a `z.ZodType<T>` annotation let a schema accept
+// more than T without saying so).
 import { z } from "zod";
 import { BRAND_FONTS, BRAND_HEX, type BrandFontId } from "./brand";
+import { THEME_IMAGE_SPACES, type ThemeImageSpace } from "./image-spaces";
 import { PRESET_IDS, type PresetId } from "./tokens";
 
 const id = z.guid();
@@ -51,23 +57,72 @@ export interface ResetThemeInput {
  * (PR 7d) and imports nothing of that module, not even a type, so no client module reaches theme-admin.ts and the
  * presets it checks a brand against (D40, __tests__/theme/theme-style.test.ts).
  */
-export type ThemeActionResult = { success: true; data: { message: string } } | { success: false; error: string };
+export type ThemeActionResult =
+  | { success: true; data: { message: string } }
+  // PR 7e-1: `stale` when the screen showed a version that changed since; the editor then offers to load it again.
+  | { success: false; error: string; stale?: true };
 
-export const ThemeDraftRef: z.ZodType<ThemeDraftRefInput> = z.object({ id, updatedAt }).strict();
+/** The draft as an image write left it: the editor keeps it as the draft it shows (no reload, PR 7e-1). */
+export interface ThemeDraftView {
+  id: string;
+  /** timestamptz as text, to the microsecond, as the next write sends it back. */
+  updatedAt: string;
+  version: number;
+}
 
-export const SaveThemeDraft: z.ZodType<SaveThemeDraftInput> = z
+/** An image the draft names, with a signed link for this session (FILE_LINK_TTL_SECONDS). */
+export interface ThemeImageView {
+  fileId: string;
+  sha256: string;
+  width: number;
+  height: number;
+  url: string;
+}
+
+/** What the upload route and «Quitar» answer: the draft as it is now, and the space's image (null once removed). */
+export type ThemeImageActionResult =
+  | { success: true; data: { message: string; draft: ThemeDraftView; image: ThemeImageView | null } }
+  | { success: false; error: string; stale?: true };
+
+export interface RemoveThemeImageInput {
+  /** Null: the screen had no draft, so «Quitar» starts one from the published version, without that image. */
+  draft: ThemeDraftRefInput | null;
+  space: ThemeImageSpace;
+}
+
+export const ThemeDraftRef = z.object({ id, updatedAt }).strict() satisfies z.ZodType<ThemeDraftRefInput>;
+
+export const SaveThemeDraft = z
   .object({
-    draft: z.object({ id, updatedAt }).strict().nullable(),
+    draft: ThemeDraftRef.nullable(),
     presetId: z.enum(PRESET_IDS),
     loginBrand: z.boolean(),
     primary: brandHex,
     secondary: brandHex,
     font: z.enum(BRAND_FONTS).nullable(),
   })
-  .strict();
+  .strict() satisfies z.ZodType<SaveThemeDraftInput>;
 
-export const RestoreThemeVersion: z.ZodType<RestoreThemeVersionInput> = z
+export const RestoreThemeVersion = z
   .object({ versionId: id, publishedId: id.nullable() })
-  .strict();
+  .strict() satisfies z.ZodType<RestoreThemeVersionInput>;
 
-export const ResetTheme: z.ZodType<ResetThemeInput> = z.object({ publishedId: id }).strict();
+export const ResetTheme = z.object({ publishedId: id }).strict() satisfies z.ZodType<ResetThemeInput>;
+
+export const ThemeImageSpaceParam = z.enum(THEME_IMAGE_SPACES);
+
+export const RemoveThemeImage = z
+  .object({ draft: ThemeDraftRef.nullable(), space: ThemeImageSpaceParam })
+  .strict() satisfies z.ZodType<RemoveThemeImageInput>;
+
+/**
+ * The upload route's query: the draft the screen showed (`draft` and `updatedAt`), or nothing when it had none.
+ * One without the other, or any other key, is refused.
+ */
+export const ThemeImageQuery = z.union([
+  z.object({}).strict().transform(() => null),
+  z
+    .object({ draft: id, updatedAt })
+    .strict()
+    .transform(({ draft, updatedAt }): ThemeDraftRefInput => ({ id: draft, updatedAt })),
+]);
