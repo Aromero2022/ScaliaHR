@@ -419,8 +419,10 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       for (const legend of [t.primaryLegend, t.secondaryLegend]) {
         await expect(colorRadio(page, legend, t.usePresetColor), legend).toBeChecked();
         // PR 7e-1: the seeded draft's logos are of one color each, so each group also offers one «Color del logo», unchecked.
-        const fromLogo = group(page, legend).getByRole("radio", { name: /^Color del logo \(#[0-9a-f]{6}\)$/ });
+        // PR 7e-2a: named by its place, «Color del logo 1»; the hex beside it is shown, not read (an observation of PR 166).
+        const fromLogo = group(page, legend).getByRole("radio", { name: "Color del logo 1", exact: true });
         await expect(fromLogo, legend).toHaveCount(1);
+        await expect(fromLogo.locator("xpath=..")).toContainText(/^Color del logo 1 #[0-9a-f]{6}$/);
         await expect(fromLogo, legend).not.toBeChecked();
         await expect(group(page, legend).getByRole("radio"), legend).toHaveCount(9 + 1);
       }
@@ -911,7 +913,7 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       expect(first).toMatchObject({ content_type: "image/webp", width: 2000, deleted_at: null });
 
       // The logo's colors are offered under «Color principal» and «Color del encabezado»; none is checked on its own.
-      const fromLogo = group(page, t.primaryLegend).getByRole("radio", { name: /^Color del logo/ });
+      const fromLogo = group(page, t.primaryLegend).getByRole("radio", { name: /^Color del logo \d+$/ });
       await expect(fromLogo.first()).toBeVisible();
       await expect(group(page, t.primaryLegend)).toContainText(im.fromLogoHint);
       for (const radio of await fromLogo.all()) await expect(radio).not.toBeChecked();

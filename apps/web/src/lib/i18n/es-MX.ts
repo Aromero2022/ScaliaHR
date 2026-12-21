@@ -2368,7 +2368,13 @@ export const messages = {
       unchanged: "El borrador ya no tenía esa imagen.",
       // PR 7e-1 (the user's answer 8): colors taken from the logo, never applied on their own.
       fromLogoHint: "Colores tomados del logo del borrador, ya ajustados para que se lean. Elige uno si quieres usarlo.",
-      fromLogoColor: (hex: string) => `Color del logo (${hex})`,
+      // PR 7e-2a (an observation of PR 166): the name says which color it is by its place; the hex is shown, not read.
+      fromLogoColor: (n: number) => `Color del logo ${n}`,
+      // PR 7e-2a (the user's answer 2 of PR 7e-2): the bar takes the logo by its own color in each mode.
+      barLogoFallback: (missing: "light" | "dark") =>
+        missing === "dark"
+          ? "La barra superior es oscura en algún modo y falta el logo para fondos oscuros: ahí usará el logo para fondos claros."
+          : "La barra superior es clara en algún modo y falta el logo para fondos claros: ahí usará el logo para fondos oscuros.",
     },
     imageErrors: {
       empty: "El archivo está vacío.",

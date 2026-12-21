@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
 import { ThemeImages } from "@/components/theme-images";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,7 @@ import {
   usableBrand,
   type BrandFontId,
 } from "@/lib/theme/brand";
+import { barLogoVariant } from "@/lib/theme/bar-logo";
 import { deriveHighContrast } from "@/lib/theme/high-contrast";
 import { logoSuggestions, paletteOf } from "@/lib/theme/logo-colors";
 import type { ThemeImageSpace } from "@/lib/theme/image-spaces";
@@ -166,6 +167,8 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
   const [images, setImages] = useState(shownImages);
   const [imageBusy, setImageBusy] = useState(false);
   const [stale, setStale] = useState(false);
+  // PR 7e-2a: where an image write that found the screen out of date puts the focus.
+  const reloadButton = useRef<HTMLButtonElement>(null);
   const [logoRead, setLogoRead] = useState<{ url: string; palette: readonly string[] } | null>(null);
   const [form, setForm] = useState<ThemeForm>(saved);
   // The exact-color fields as typed; the form takes a value only once it is a color (or empty).
@@ -245,6 +248,15 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
       },
     ].map((mode) => ({ ...mode, style: previewStyle(mode.colors, sans, heading, mode.scheme) }));
   }, [preset, form.primary, form.secondary, form.font]);
+
+  // PR 7e-2a (the user's answer 2 of PR 7e-2): with one logo only, the bar uses it where its color asks for the other.
+  const barLogoMissing = useMemo((): "light" | "dark" | null => {
+    const light = images.logo_light !== null;
+    const dark = images.logo_dark !== null;
+    if (light === dark) return null;
+    const missing = light ? "dark" : "light";
+    return preview.some((mode) => barLogoVariant(mode.colors.header) === missing) ? missing : null;
+  }, [images.logo_light, images.logo_dark, preview]);
 
   function setPrimary(value: string | null) {
     setForm((f) => ({ ...f, primary: value }));
@@ -503,6 +515,12 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
             </p>
           </div>
 
+          {barLogoMissing !== null && (
+            <p className="text-sm text-warning-fg" data-bar-logo-fallback>
+              {t.images.barLogoFallback(barLogoMissing)}
+            </p>
+          )}
+
           <ThemeImages
             images={images}
             stamp={stamp}
@@ -511,6 +529,7 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
             onResult={adoptImage}
             remove={actions.removeImage}
             grounds={{ light: preview[0]!.style, dark: preview[1]!.style }}
+            reload={reloadButton}
           />
 
           <section aria-labelledby="theme-preview" className="space-y-3">
@@ -589,7 +608,7 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
           {error && <p className="text-sm text-danger-fg">{error}</p>}
           {/* PR 7e-1: the theme as it is now, without a notice: the page itself says what changed. */}
           {stale && (
-            <Button variant="secondary" onClick={() => fullReload()}>
+            <Button ref={reloadButton} variant="secondary" onClick={() => fullReload()}>
               {t.errors.reloadCurrent}
             </Button>
           )}
@@ -675,11 +694,14 @@ function ColorChoice({
             <span>{o.label}</span>
           </label>
         ))}
-        {fromLogo.map((hex) => (
+        {fromLogo.map((hex, index) => (
           <label key={`logo-${hex}`} className={OPTION}>
             <input type="radio" name={name} value={hex} checked={value === hex} onChange={() => onPick(hex)} className={RADIO} />
             <span aria-hidden="true" className={SWATCH} style={{ backgroundColor: hex }} />
-            <span>{t.images.fromLogoColor(hex)}</span>
+            {/* PR 7e-2a: the name is the color's place; its hex is shown for who wants it, not read out. */}
+            <span>
+              {t.images.fromLogoColor(index + 1)} <span aria-hidden="true" className="text-fg-muted">{hex}</span>
+            </span>
           </label>
         ))}
         {own !== null && (
