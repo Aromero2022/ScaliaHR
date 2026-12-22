@@ -13,8 +13,11 @@ import { z } from "zod";
 
 export const STORAGE_BUCKET = "tenant-files";
 
-/** What a file is for; each purpose has its own limits in the web app (D75). */
-export const FILE_PURPOSES = ["logo", "favicon", "login_background", "glass_background", "banner"] as const;
+/**
+ * What a file is for; each purpose has its own limits in the web app (D75). PR 7e-2b (D18): `email_logo` is the
+ * small PNG copy of a logo for light backgrounds that the emails attach inline; stored_files ties it to its logo.
+ */
+export const FILE_PURPOSES = ["logo", "favicon", "login_background", "glass_background", "banner", "email_logo"] as const;
 export type FilePurpose = (typeof FILE_PURPOSES)[number];
 
 /** The only formats stored: SVG is rasterized to PNG before it gets here. */
@@ -248,6 +251,9 @@ export interface ObjectStoreOptions {
    * How many times a request is sent again after a 5xx or a 429, waiting between tries: 10 by default (11 attempts
    * at most, within the store's 30 s), 0 or less for a single attempt. Any other answer, and a request that fails
    * without one, is never sent again.
+   *
+   * PR 7e-2b (D18): the worker reads an email's logo with 0, a single attempt with no wait, and the email leaves
+   * without it.
    */
   retries?: number;
 }

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import type { PgBoss } from "pg-boss";
 import { createSmtpTransport, verifyUnsubscribeToken, type EmailTransport } from "@scaliahr/email";
+import { createObjectStore, storageConfigFromEnv } from "@scaliahr/storage";
 import { brandingFromDb } from "../../src/email.js";
 import {
   formatMoment,
@@ -14,6 +15,7 @@ import {
 import { QUEUES } from "../../src/queues.js";
 import { startOutboxRelay, type Relay } from "../../src/relay.js";
 import { startWorker } from "../../src/worker.js";
+import { png, publishTheme } from "./theme-fixture.js";
 
 /**
  * D59 (Phase 10, PR 2): the outbox relay and notification.deliver against the
@@ -215,7 +217,7 @@ beforeAll(async () => {
   relay = startOutboxRelay(worker, { intervalMs: 3_600_000 });
   deps = {
     db: worker.getDb(),
-    branding: brandingFromDb(worker),
+    branding: brandingFromDb(worker, createObjectStore(config.storage, { retries: 0 })),
     transport: createSmtpTransport(config.email.smtp),
     push,
     from: config.email.from,
@@ -630,12 +632,13 @@ describe("outbox relay and notification.deliver (D59)", () => {
            WHERE x.grantee = 0 AND x.privilege_type = 'EXECUTE')
        ORDER BY 1`,
     );
-    // D23's backup functions, D20's branding, D59's three, D64's freeze (PR 3c), D66's published notice text
+    // D23's backup functions, D20's branding and D18's email logo (PR 7e-2b), D59's three, D64's freeze (PR 3c), D66's published notice text
     // (PR 5g), D68's two steps of a reset link (PR 6d-2), the four of HR's link (PR 6e-2) and D75's two of the
     // storage sweep (PR 7a); nothing in any other schema.
     expect(functions.rows.map((r) => r.name)).toEqual([
       "public.backup_schema_version",
       "public.email_branding",
+      "public.email_logo",
       "public.notification_delivery",
       "public.notification_outbox_claim",
       "public.notification_outbox_freeze",
@@ -771,5 +774,57 @@ describe("the tenant's published text (D66, PR 5g)", () => {
       title: "Copia: Baja voluntaria",
       url: `http://${slug}.localhost:3000/inbox/${requestId}`,
     });
+  });
+});
+
+describe("the published brand in a notification (D18, PR 7e-2b)", () => {
+  const store = createObjectStore(storageConfigFromEnv(process.env));
+  const keys: string[] = [];
+  const copy = png(300, 80);
+
+  beforeAll(async () => {
+    await publishTheme(admin, store, keys, tenantId, { primary: "#0f766e", light: { copy: { png: copy, width: 300, height: 80 } } });
+  });
+
+  afterAll(async () => {
+    for (const key of keys) await store.delete(key);
+    await admin.query("BEGIN");
+    try {
+      // The platform's cleanup: the guards let nobody delete a version or a file.
+      await admin.query("SET LOCAL session_replication_role = replica");
+      await admin.query("DELETE FROM public.theme_versions WHERE tenant_id = $1", [tenantId]);
+      await admin.query("DELETE FROM public.stored_files WHERE tenant_id = $1", [tenantId]);
+      await admin.query("COMMIT");
+    } catch (error) {
+      await admin.query("ROLLBACK");
+      throw error;
+    }
+  });
+
+  it("attaches the logo inline to the email, in the published color; a push never reads it", async () => {
+    const getBytes = vi.fn(store.getBytes);
+    const branded = { ...deps, branding: brandingFromDb(worker, { getBytes }) };
+    const send = (id: string) =>
+      handleNotificationJob({ id, data: { outboxId: id }, retryCount: 0, retryLimit: 5 }, branded, QUEUES.notification);
+
+    expect(await send(await addRow({ channel: "push" }))).toBe("sent");
+    expect(getBytes).not.toHaveBeenCalled();
+
+    const id = await addRow();
+    expect(await send(id)).toBe("sent");
+    expect(getBytes).toHaveBeenCalledTimes(1);
+    const found = await messagesTo(recipient.email);
+    mailpitIds.push(...found.map((m) => m.ID));
+    const messages = await Promise.all(found.map((m) => message(m.ID)));
+    const sent = messages.find((m) => m.MessageID === `${id}@scaliahr.localhost`) as
+      | (MailpitMessage & { Inline: { PartID: string; ContentID: string; ContentType: string }[] })
+      | undefined;
+    expect(sent!.HTML).toMatch(/<img alt="Outbox" height="40" src="cid:logo@scaliahr" [^>]*width="150"\/>/);
+    expect(sent!.HTML).toContain("background-color:#0f766e");
+    expect(sent!.Text).toMatch(/^Outbox\r?\n/);
+    expect(sent!.Inline).toHaveLength(1);
+    expect(sent!.Inline[0]).toMatchObject({ ContentID: "logo@scaliahr", ContentType: "image/png" });
+    const part = await fetch(`${mailpitUrl}/api/v1/message/${sent!.ID}/part/${sent!.Inline[0]!.PartID}`);
+    expect(Buffer.from(await part.arrayBuffer()).equals(copy)).toBe(true);
   });
 });

@@ -19,8 +19,10 @@ export async function registerHandlers(boss: PgBoss, config: WorkerConfig, push:
 
   const transport = createSmtpTransport(config.email.smtp);
   boss.on("stopped", () => void transport.close());
+  // PR 7e-2b (D18): the emails' logo is read once, without retries: a storage that does not answer delays no email.
+  const logoFiles = createObjectStore(config.storage, { retries: 0 });
   const deps = {
-    branding: brandingFromDb(boss),
+    branding: brandingFromDb(boss, logoFiles),
     transport,
     from: config.email.from,
     appBaseUrl: config.email.appBaseUrl,

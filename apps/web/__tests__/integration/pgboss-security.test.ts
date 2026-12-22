@@ -339,11 +339,11 @@ describe("email_branding (D20, D21)", () => {
     await admin.query("DELETE FROM public.tenants WHERE id = ANY($1::uuid[])", [[tenantId, suspendedId]]);
   });
 
-  it("gives worker_app the name, logo, color and locale of an active tenant, nothing else", async () => {
+  it("gives worker_app the name and locale of an active tenant, and nothing of company.branding (retired, PR 7e-2b)", async () => {
+    // The tenant has no published theme: no color (the email takes Scalia's), and never a logo URL (D18). The
+    // company.branding row above is one that came back after the retirement: email_branding ignores it.
     const { rows } = await worker.query("SELECT * FROM public.email_branding($1)", [tenantId]);
-    expect(rows).toEqual([
-      { tenant_name: "Branding Co", logo_url: "https://cdn.example.test/l.png", primary_color: "#0F766E", locale: "en" },
-    ]);
+    expect(rows).toEqual([{ tenant_name: "Branding Co", logo_url: null, primary_color: null, locale: "en" }]);
   });
 
   it("returns no row for a suspended or nonexistent tenant", async () => {

@@ -17,11 +17,13 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import type { PgBoss } from "pg-boss";
 import { createSmtpTransport, type PasswordResetRequestJob } from "@scaliahr/email";
+import { createObjectStore, storageConfigFromEnv } from "@scaliahr/storage";
 import { createEmailQueue } from "../../../web/src/lib/email/index.js";
 import { brandingFromDb } from "../../src/email.js";
 import { deliverPasswordReset, type PasswordResetDeps } from "../../src/password-reset.js";
 import { QUEUES } from "../../src/queues.js";
 import { startWorker } from "../../src/worker.js";
+import { png, publishTheme } from "./theme-fixture.js";
 
 function localUrl(name: string): string {
   const value = process.env[name];
@@ -48,6 +50,13 @@ const anonKey = required("SUPABASE_ANON_KEY");
 // itself gets the anon key and nothing else.
 const serviceKey = required("SUPABASE_SERVICE_ROLE_KEY");
 const smtpPort = Number(process.env.MAILPIT_SMTP_PORT);
+localUrl("STORAGE_S3_URL");
+// PR 7e-2b (D18): the reset email reads the published light logo's copy from the local Storage.
+const storageConfig = storageConfigFromEnv(process.env);
+const store = createObjectStore(storageConfig);
+const writtenKeys: string[] = [];
+/** The open tenant's email copy: 160 × 40, drawn at its own size. */
+const resetCopy = png(160, 40, [124, 58, 237, 255]);
 if (!Number.isInteger(smtpPort)) throw new Error("MAILPIT_SMTP_PORT is missing: source scripts/supabase-test-env.sh first.");
 
 const APP = "http://localhost:3000";
@@ -77,6 +86,7 @@ interface MailpitMessage {
   To: { Address: string }[];
   HTML: string;
   Text: string;
+  Inline: { ContentType: string; ContentID: string; Size: number }[];
 }
 
 function authAdmin(path: string, init: RequestInit = {}): Promise<Response> {
@@ -187,12 +197,11 @@ beforeAll(async () => {
     `INSERT INTO public.tenant_login_policies (tenant_id, self_service_reset_enabled) VALUES ($1, true), ($2, false)`,
     [tenants.open, tenants.closed],
   );
-  await admin.query(
-    `INSERT INTO public.system_configurations (tenant_id, key, value_json) VALUES
-       ($1, 'company.branding', '{"logoUrl":"https://cdn.example.test/reset-logo.png","primaryColor":"#7C3AED"}'),
-       ($1, 'platform.locale', '"es"')`,
-    [tenants.open],
-  );
+  await admin.query(`INSERT INTO public.system_configurations (tenant_id, key, value_json) VALUES ($1, 'platform.locale', '"es"')`, [
+    tenants.open,
+  ]);
+  // PR 7e-2b: the brand is the published theme (company.branding is retired).
+  await publishTheme(admin, store, writtenKeys, tenants.open, { primary: "#7c3aed", light: { copy: { png: resetCopy, width: 160, height: 40 } } });
   for (const method of ["log", "error"] as const) {
     const original = console[method].bind(console);
     vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
@@ -205,14 +214,15 @@ beforeAll(async () => {
     email: { smtp: { host: "127.0.0.1", port: smtpPort }, from: FROM, appBaseUrl: APP, linkSecret: "test-link-secret-0000000000000000000000000000000" },
     backupDir: "/nonexistent",
     auth: { url: supabaseUrl, anonKey },
-    // Unused here: no job in this suite sweeps storage (D75).
-    storage: { url: "http://127.0.0.1:1", region: "local", accessKeyId: "unused-access-key", secretAccessKey: "unused-secret-access-key-for-tests" },
+    // PR 7e-2b: the reset email reads its logo from the local Storage.
+    storage: storageConfig,
   });
 });
 
 afterAll(async () => {
   try {
     vi.restoreAllMocks();
+    for (const key of writtenKeys) await store.delete(key);
     await queue.stop();
     await worker?.stop({ graceful: true, timeout: 5_000 });
     if (mailpitIds.length > 0) {
@@ -256,8 +266,15 @@ describe("«Olvidé mi contraseña» through the worker (D68, PR 6d-2)", () => {
     expect(m!.To.map((r) => r.Address)).toEqual([ana.email]);
     expect(m!.From.Address).toBe(FROM);
     expect(m!.Subject).toBe("Restablece tu contraseña de Reset Abierto");
-    expect(m!.HTML).toContain('src="https://cdn.example.test/reset-logo.png"');
-    expect(m!.HTML).toContain("#7C3AED");
+    // PR 7e-2b (D18): the published light logo's copy, inline under its Content-ID.
+    expect(m!.HTML).toContain('src="cid:logo@scaliahr"');
+    expect(m!.HTML).toMatch(/<img alt="Reset Abierto" height="40" src="cid:logo@scaliahr" [^>]*width="160"\/>/);
+    expect(m!.Inline.map(({ ContentType, ContentID, Size }) => ({ ContentType, ContentID, Size }))).toEqual([
+      { ContentType: "image/png", ContentID: "logo@scaliahr", Size: resetCopy.byteLength },
+    ]);
+    expect(m!.HTML).not.toContain("cdn.example.test");
+    // The published color, lowercase as theme_versions stores it (PR 7e-2b).
+    expect(m!.HTML).toContain("background-color:#7c3aed");
     expect(m!.Text).toContain("El enlace vence en 15 minutos.");
     const link = LINK.exec(m!.HTML);
     expect(link?.[1]).toBe(slug(tenants.open));
@@ -316,7 +333,7 @@ describe("«Olvidé mi contraseña» through the worker (D68, PR 6d-2)", () => {
     const deps: PasswordResetDeps = {
       sql: (sql, params) => worker.getDb().executeSql(sql, params),
       auth: { url: supabaseUrl, anonKey },
-      branding: brandingFromDb(worker),
+      branding: brandingFromDb(worker, createObjectStore(storageConfig, { retries: 0 })),
       transport: smtp,
       from: FROM,
       appBaseUrl: APP,

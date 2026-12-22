@@ -1392,6 +1392,55 @@ user's answers 2 to 4 and 9 of PR 7e-2 (ROADMAP, «Decisiones del usuario
   alert, with the focus on «Cargar la versión vigente»; and the logo's
   colors are named «Color del logo N», with the hex shown, not read.
 
+**Update (2026-12-22, Phase 11 PR 7e-2b): the brand in the emails.** The
+user's answers of 2026-12-21 (ROADMAP, «Decisiones del usuario
+(2026-12-21, PR 7e-2)», answer 5) and their precisions of 2026-12-22:
+- Every email of the common template (the reset, HR's link, the
+  notifications and the rest) carries the published logo for light
+  backgrounds, attached inline under the Content-ID `logo@scaliahr` and drawn
+  40 px high, or its own height when it is shorter (never enlarged). Its
+  `width` and `height` attributes keep that size in Outlook, and its style
+  (`max-width: 100%`, `height: auto`) lets a wide logo shrink on a narrow
+  screen. It does not depend on the login opt-in. With a logo for dark
+  backgrounds only, or none, the email shows the company's name in text. The
+  plain-text part starts with the company's name in both cases.
+- The image is a copy made when the light logo is uploaded or replaced
+  (purpose `email_logo`, D75): a PNG with an alpha channel, inside 480 × 80
+  px, of at most 100 KiB; when the full PNG is over that, it is made again
+  as a palette PNG, and one still over it fails the upload with its request
+  id and a message that says the logo is too complex for the emails and how
+  to simplify it (`EmailLogoTooComplex`, 422). A palette PNG of 480 × 80 px
+  is about 40 KB at most, so in practice the palette always fits. Any other
+  failure of the copy fails the upload as the server's (500, request id).
+  The logos uploaded in PR 7e-1 get no copy: their emails show the name in
+  text, and the worker logs `email.logo_omitted` with reason `no_copy` until
+  the logo is uploaded again.
+- The colors are the published version's, without the opt-in: its primary
+  color, or its preset's accent when it has none (`theme_preset_accent()`,
+  the map of `lib/theme/presets` in SQL, compared by
+  `theme-email-brand.test.ts`), and Scalia's without a published version.
+  The company's name in text takes the primary color only when it reaches
+  3:1 on white (20 px, bold; 4.5:1 for smaller or lighter text, the user's
+  precision 2), and the text's gray (`#111827`) otherwise. A published color
+  always reaches it: `theme_primary_ok` asks 3:1 on each of its preset's
+  four light surfaces (`theme_preset_light`), all white or just below it, so
+  the color is darker than them and its contrast on white is at least as
+  high. The gray is covered by the unit tests.
+- The worker reads the copy once per email, without retries (`retries: 0`)
+  and for 3 s at most (`EMAIL_LOGO_TIMEOUT_MS`); the bytes must be of the
+  row's tenant, purpose, size and SHA-256. With `retries: 0` the store signs
+  the request and fetches it by its URL: aws4fetch hands `fetch` a `Request`
+  built with the signal, and on Node 22 its abort stops reaching the request
+  once the garbage collector has run, so a stalled Storage would hold the
+  email past the 3 s (`packages/storage` has the regression test). Without them the email leaves
+  with the name in text and the log says why (`no_copy`, `missing`,
+  `mismatch`, `unavailable`, never the key). A push reads no logo.
+- `company.branding` is retired: its rows are removed without copying their
+  values, and `system_configurations_select` no longer names it.
+  `email_branding()` keeps its shape (D22): `logo_url` is always null and
+  the color is the published one. A `company.branding` row that comes back
+  is ignored.
+
 ## D19 — Sistema de diseño responsive
 
 **Decision:** Phase 9c builds one design system that every later module uses:
@@ -1569,6 +1618,19 @@ so the person asks again. A send that reached the server but failed to
 say so can still bring two emails; only the second link works. Resend
 delivers these emails in Phase 23, with click tracking off. Details in
 D68, «Implementation (Phase 11 PR 6d-2)».
+
+**Note (2026-12-22, Phase 11 PR 7e-2b, D18): branding comes from the
+published theme.** `email_branding()` reads the published version's colors
+(its primary, or its preset's accent) instead of `company.branding`, which
+is retired, and keeps its columns; `logo_url` is always null, because no
+email links an image. The logo is the light logo's email copy, read through
+`email_logo()` (SECURITY DEFINER, `search_path` '', EXECUTE for `worker_app`
+alone) in the same statement as the branding, then fetched from the private
+bucket by the worker (one attempt, 3 s) and attached inline. A storage that
+does not answer delays the email by at most those 3 s and never fails it:
+the email leaves with the company's name in text. This ends the risk
+accepted above («a tenant admin can point the logo at any `https` image»):
+uploads arrived in PR 7e-1, and no email loads an image from a URL.
 
 ---
 
@@ -2011,6 +2073,16 @@ privilege for any role and gets only what D75 lists; `service_role` keeps
 SELECT on it and nothing else, narrower than the rule above. Its two
 composite foreign keys have covering indexes, and the advisors report nothing
 after the migration (`npm run db:advisors`).
+
+**Update (2026-12-22, Phase 11 PR 7e-2b, D18):** `email_logo()` and the new
+`email_branding()` are SECURITY DEFINER with `search_path` '', revoked from
+PUBLIC, anon, authenticated, `service_role` and `prisma_app`, with EXECUTE for
+`worker_app` alone; `theme_preset_accent()`, the guards and
+`stored_file_copy_follows()` are executable by no application role (their
+owner alone). `prisma_app` gains
+INSERT on `stored_files.source_file_id` only. The self foreign key of
+`stored_files` is covered by its UNIQUE (`stored_files_source_key`), and the
+migration's proof checks all of it.
 
 ---
 
@@ -21378,6 +21450,25 @@ when it cannot be reached (D28). The favicon (purpose `favicon`) is stored
 only as a PNG: the server never stores an SVG, so an uploaded SVG is kept as
 its PNG and nothing else (choice B of the note in the ROADMAP, C1).
 
+**Note (2026-12-22, Phase 11 PR 7e-2b, D18): a copy and its source.** The
+purpose `email_logo` is the email copy of a logo for light backgrounds: a PNG
+of at most 480 × 80 px and 100 KiB (`stored_files_limits_check`, and the same
+numbers in `PURPOSE_LIMITS`). `stored_files.source_file_id` names its source,
+of the same tenant (`stored_files_source_fkey`); a row has it exactly when it
+is a copy (`stored_files_source_check`), and a source has one copy at most
+(`stored_files_source_key`, also the foreign key's index). The guard (v4)
+takes a copy only from a live logo of its tenant, locked until the insert
+commits, never lets the source change, and refuses the soft delete of a copy
+while its source lives (`storage.copy_follows_source`). The soft delete of a
+logo deletes its copy in the same statement, with the same time and author
+(`stored_file_copy_follows`, AFTER UPDATE), so the purge after 30 days takes
+both together. The upload writes the logo, then the copy, and records both
+rows in one transaction; a failure leaves both objects for the sweep.
+`prisma_app` may insert `source_file_id`, never update it. Deploy order
+(D22): the migration, then the worker, then the web; a worker of the release
+before refuses keys of the new purpose, so once a copy exists it must not run
+again.
+
 **Update (2026-12-22, D75): every request to Storage is signed here and sent
 by URL; the retries live in `@scaliahr/storage`.** Until now the store called
 aws4fetch's `fetch`, which builds a `Request` with the signal and hands it to
@@ -21404,9 +21495,12 @@ pass the request's signal) and the worker (`storage.sweep` and the backups).
   waits and the reading of the body. A listing whose body stalls or breaks
   off now ends as a `StorageError` too (`list()` read it outside any catch).
 - `createObjectStore(config, { retries })` sets the number of retries; `0` is
-  a single attempt. No caller passes it yet; the read of an email's logo (PR
-  7e-2b) is its first use. The value is not validated: it is never external
-  input.
+  a single attempt with no wait. The worker passes it for the read of an
+  email's logo (PR 7e-2b, `handlers.ts`, under its own 3 s); the web, the
+  sweep and the backups use the default. PR 7e-2b had added the option and,
+  only for `0`, the request sent by URL; this change makes that the one path
+  for every store, and aws4fetch no longer receives the option. The value is
+  not validated: it is never external input.
 - Tests (`packages/storage/__tests__/index.test.ts`): a local HTTP server that
   stalls before the headers and in the middle of the body, with the garbage
   collector forced every 20 ms, for the default store and for `retries: 0`

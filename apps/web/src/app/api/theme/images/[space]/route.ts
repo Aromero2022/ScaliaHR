@@ -3,7 +3,7 @@ import { readCappedBody, sameOriginRefusal } from "@/lib/http/upload-request";
 import { messages } from "@/lib/i18n/es-MX";
 import { limitThemeUpload } from "@/lib/rate-limit";
 import { ImageGateBusy } from "@/lib/storage/image-gate";
-import { ImageRejected } from "@/lib/storage/image";
+import { EmailLogoTooComplex, ImageRejected } from "@/lib/storage/image";
 import { PURPOSE_LIMITS } from "@/lib/storage/purposes";
 import { signedFileUrl } from "@/lib/storage/signed-link";
 import { storeObject, type StagedFile } from "@/lib/storage/store";
@@ -33,6 +33,11 @@ import { ThemeImageQuery, ThemeImageSpaceParam, type ThemeImageActionResult } fr
 //   6. storeObject(): image.ts checks and re-encodes it in one of the
 //      process's image slots (image-gate.ts: 503 with Retry-After when the
 //      queue is full or the wait runs out), 413, 415 or 422 with the reason;
+//      PR 7e-2b: the logo for light backgrounds is stored with its email copy,
+//      and the upload fails when the copy cannot be made: 422 with how to
+//      simplify the logo when it is over 100 KiB even as a palette PNG, 500
+//      otherwise, both with the request id (the user's answers of 2026-12-21
+//      and their precision 3 of 2026-12-22);
 //   7. one transaction (theme-images.ts): the file's row, the draft as
 //      reviewed or a new one, the old file's soft delete and THEME_UPDATED;
 //      409 when the screen was out of date.
@@ -96,9 +101,10 @@ export async function PUT(request: Request, context: { params: Promise<{ space: 
 
   let file: StagedFile;
   try {
-    file = await storeObject({ tenantId: auth.scope.tenantId, purpose, bytes: body.bytes });
+    file = await storeObject({ tenantId: auth.scope.tenantId, purpose, bytes: body.bytes, emailCopy: space.data === "logo_light" });
   } catch (error) {
     if (error instanceof ImageGateBusy) return refuse(503, ie.busy, { "Retry-After": String(error.retryAfter) });
+    if (error instanceof EmailLogoTooComplex) return refuse(422, await safeError("theme.email_logo", error, ie.emailLogoTooComplex));
     if (error instanceof ImageRejected) {
       const status = error.reason === "unsupported_type" ? 415 : error.reason === "too_large" ? 413 : 422;
       return refuse(status, ie[error.reason]);

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PgBoss } from "pg-boss";
+import { createObjectStore } from "@scaliahr/storage";
 import type { WorkerConfig } from "../src/config.js";
 import { registerHandlers } from "../src/handlers.js";
 import { QUEUES } from "../src/queues.js";
@@ -9,6 +10,11 @@ vi.mock("../src/storage-sweep.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/storage-sweep.js")>()),
   sweepStorage: vi.fn(),
 }));
+
+vi.mock("@scaliahr/storage", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@scaliahr/storage")>();
+  return { ...actual, createObjectStore: vi.fn(actual.createObjectStore) };
+});
 
 // D68 (PR 6d-2): the email.send handler reads the job's metadata and hands
 // pg-boss's retry count to the reset, so a retry inside the account's 60 s
@@ -64,6 +70,14 @@ const job = (retryCount: number) => ({
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+describe("the emails' logo store (D18, PR 7e-2b)", () => {
+  it("is made with retries 0, so a storage that does not answer gets one attempt; the sweep's keeps the default", async () => {
+    vi.mocked(createObjectStore).mockClear();
+    await handlers();
+    expect(vi.mocked(createObjectStore).mock.calls).toEqual([[config.storage, { retries: 0 }], [config.storage]]);
+  });
 });
 
 describe("the email.send handler (D68, PR 6d-2)", () => {

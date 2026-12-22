@@ -194,14 +194,14 @@ describe("stored_files and the bucket: privileges (D75)", () => {
     ]);
   });
 
-  it("lets prisma_app insert the file's description and update deleted_at, and no other column", async () => {
+  it("lets prisma_app insert the file's description (and, PR 7e-2b, a copy's source) and update deleted_at, and no other column", async () => {
     const { rows } = await db.query<{ column_name: string; ins: boolean; upd: boolean }>(
       `SELECT column_name, has_column_privilege('prisma_app', 'public.stored_files', column_name, 'INSERT') AS ins,
               has_column_privilege('prisma_app', 'public.stored_files', column_name, 'UPDATE') AS upd
          FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'stored_files' ORDER BY 1`,
     );
     expect(rows.filter((r) => r.ins).map((r) => r.column_name)).toEqual(
-      ["byte_size", "content_type", "height", "id", "purpose", "sha256", "tenant_id", "width"],
+      ["byte_size", "content_type", "height", "id", "purpose", "sha256", "source_file_id", "tenant_id", "width"],
     );
     expect(rows.filter((r) => r.upd).map((r) => r.column_name)).toEqual(["deleted_at"]);
   });
@@ -263,13 +263,15 @@ describe("stored_files: what a row can say (D75)", () => {
   // image the app accepts could fail at the INSERT (or the database could take one the app refuses).
   it.each(Object.keys(PURPOSE_LIMITS))("%s: the database takes exactly PURPOSE_LIMITS", async (purpose) => {
     const limits = PURPOSE_LIMITS[purpose as keyof typeof PURPOSE_LIMITS];
+    // PR 7e-2b: a copy names its source (stored_files_source_check); with triggers off, any id stands for one.
+    const source = purpose === "email_logo" ? randomUUID() : null;
     const insert = async (size: number, width: number, height: number, contentType = "image/png") =>
       (
         await attempt(
           db,
-          `INSERT INTO public.stored_files (id, tenant_id, purpose, content_type, byte_size, width, height, sha256, created_by)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-          [...row(a.id, purpose, contentType, size, width, height), a.admin.userId],
+          `INSERT INTO public.stored_files (id, tenant_id, purpose, content_type, byte_size, width, height, sha256, created_by, source_file_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+          [...row(a.id, purpose, contentType, size, width, height), a.admin.userId, source],
           null,
           true,
         )

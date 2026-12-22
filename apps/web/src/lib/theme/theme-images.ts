@@ -15,6 +15,9 @@
 // file any version names (storage.file_in_use), so a race reaches the person
 // as the draft's conflict. Only the upload route and «Tema»'s Server Actions
 // import this module (__tests__/theme/theme-paths.test.ts).
+// PR 7e-2b: the logo for light backgrounds is recorded with its email copy
+// (recordStoredFile), and the database soft-deletes the copy with its logo, so
+// release() deletes only the logo.
 import "server-only";
 import { Prisma } from "@/lib/db/tenant-client";
 import { recordStoredFile, softDeleteStoredFile, type StagedFile } from "@/lib/storage/store";
@@ -101,6 +104,8 @@ async function setImage(
   if (file !== null) {
     // The route stores the upload for this space's purpose and the session's tenant: anything else is a bug.
     if (file.purpose !== SPACE_PURPOSE[space] || file.tenantId !== scope.tenantId) throw new Error("theme image: the file is not this space's");
+    // PR 7e-2b: the logo for light backgrounds always comes with its email copy, and no other image has one.
+    if ((space === "logo_light") !== (file.emailCopy !== null)) throw new Error("theme image: the email copy does not match the space");
     await recordStoredFile(tx, file);
   }
   const column = COLUMN[space];

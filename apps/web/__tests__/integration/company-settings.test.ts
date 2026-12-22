@@ -16,9 +16,9 @@ import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
  *   platform.timezone and platform.locale only, in its tenant, with
  *   admin.manage_company_settings (edit) and AAL2; nobody of the app inserts
  *   or deletes, and every other key stays unwritable.
- * - The key at view or edit reads the two rows, and company.branding since
- *   PR 6b-3 retired «Configuración del sistema» (D68 decision 6: no role that
- *   read it there loses it); view writes nothing.
+ * - The key at view or edit reads the two rows; view writes nothing. From
+ *   PR 6b-3 it read company.branding too (D68 decision 6), until PR 7e-2b
+ *   retired that key: its row, put back here, is read by nobody of the app.
  * - The guard refuses a zone or a language outside its rule on every write,
  *   the platform's included, and the identity columns never change.
  * - Every zone the screen offers passes the guard: the list leaves out what
@@ -106,6 +106,7 @@ beforeAll(async () => {
       `INSERT INTO public.system_configurations (tenant_id, key, value_json)
        VALUES ($1, 'platform.timezone', '"America/Mexico_City"'), ($1, 'platform.locale', '"es"'),
               ($1, 'company.branding', '{"color": "#123456"}')`,
+      // PR 7e-2b retired company.branding: this row is one that comes back, and no policy names it.
       [tenant.id],
     );
   }
@@ -137,15 +138,16 @@ describe("system_configurations: schema and privileges (D68, PR 6a)", () => {
     expect(policies.map(({ policyname, cmd, permissive, roles }) => ({ policyname, cmd, permissive, roles }))).toEqual([
       { policyname: "no_hard_delete_authenticated", cmd: "DELETE", permissive: "RESTRICTIVE", roles: ["authenticated"] },
       { policyname: "system_configurations_company_update", cmd: "UPDATE", permissive: "PERMISSIVE", roles: ["prisma_app"] },
-      // One SELECT policy (D25): the key's two rows and company.branding only. PR 6b-3 retired «Configuración del
-      // sistema» and, with it, the tenant admins' reading of every key (D68, decision 6).
+      // One SELECT policy (D25): the key's two rows only (PR 7e-2b retired company.branding). PR 6b-3 retired
+      // «Configuración del sistema» and, with it, the tenant admins' reading of every key (D68, decision 6).
       { policyname: "system_configurations_select", cmd: "SELECT", permissive: "PERMISSIVE", roles: ["public"] },
     ]);
     expect(policies[0].qual).toBe("false");
     const select = policies[2].qual;
     expect(select).toContain("requesting_tenant_id()");
     expect(select).not.toContain("is_tenant_admin()");
-    expect(select).toContain("ARRAY['platform.timezone'::text, 'platform.locale'::text, 'company.branding'::text]");
+    expect(select).toContain("ARRAY['platform.timezone'::text, 'platform.locale'::text])");
+    expect(select).not.toContain("company.branding");
     expect(select).toContain("rbp_has_permission('admin.manage_company_settings'::text, 'view'::rbp_action)");
     expect(select).toContain("rbp_has_permission('admin.manage_company_settings'::text, 'edit'::rbp_action)");
     const update = policies[1];
@@ -210,11 +212,10 @@ describe("system_configurations: schema and privileges (D68, PR 6a)", () => {
 });
 
 describe("who reads and who writes the two rows (D68, PR 6a)", () => {
-  it("edit with AAL2 reads its tenant's two rows and company.branding, and updates the two rows only", async () => {
+  it("edit with AAL2 reads its tenant's two rows, not company.branding (retired, PR 7e-2b), and updates the two rows only", async () => {
     await asApp(editorA, a.id, async () => {
       const { rows } = await app.query(READ, [[a.id, b.id]]);
       expect(rows).toEqual([
-        { tenant_id: a.id, key: "company.branding", value: '{"color": "#123456"}' },
         { tenant_id: a.id, key: LOCALE, value: "es" },
         { tenant_id: a.id, key: TZ, value: "America/Mexico_City" },
       ]);
@@ -222,7 +223,7 @@ describe("who reads and who writes the two rows (D68, PR 6a)", () => {
       expect(await changed(app, SET_VALUE, [a.id, LOCALE, '"en"'])).toBe(1);
       expect(await changed(app, SET_VALUE, [a.id, "company.branding", '{"color": "#ff0000"}'])).toBe(0);
       const { rows: after } = await app.query(READ, [[a.id]]);
-      expect(after.map((r) => r.value)).toEqual(['{"color": "#123456"}', "en", "Asia/Tokyo"]);
+      expect(after.map((r) => r.value)).toEqual(["en", "Asia/Tokyo"]);
     });
     // Rolled back: nothing stayed.
     expect(await stored(a.id, TZ)).toBe("America/Mexico_City");
@@ -233,7 +234,7 @@ describe("who reads and who writes the two rows (D68, PR 6a)", () => {
       editorA,
       a.id,
       async () => {
-        expect((await app.query(READ, [[a.id]])).rows.map((r) => r.key)).toEqual(["company.branding", LOCALE, TZ]);
+        expect((await app.query(READ, [[a.id]])).rows.map((r) => r.key)).toEqual([LOCALE, TZ]);
         expect(await changed(app, SET_VALUE, [a.id, TZ, '"Asia/Tokyo"'])).toBe(0);
         expect(await changed(app, SET_VALUE, [a.id, LOCALE, '"en"'])).toBe(0);
       },
@@ -242,9 +243,9 @@ describe("who reads and who writes the two rows (D68, PR 6a)", () => {
     expect(await stored(a.id, TZ)).toBe("America/Mexico_City");
   });
 
-  it("view reads the two rows and company.branding, and writes nothing", async () => {
+  it("view reads the two rows, not company.branding (retired, PR 7e-2b), and writes nothing", async () => {
     await asApp(viewer, a.id, async () => {
-      expect((await app.query(READ, [[a.id, b.id]])).rows.map((r) => r.key)).toEqual(["company.branding", LOCALE, TZ]);
+      expect((await app.query(READ, [[a.id, b.id]])).rows.map((r) => r.key)).toEqual([LOCALE, TZ]);
       expect(await changed(app, SET_VALUE, [a.id, TZ, '"Asia/Tokyo"'])).toBe(0);
       expect(await changed(app, SET_VALUE, [a.id, LOCALE, '"en"'])).toBe(0);
     });
@@ -315,16 +316,17 @@ describe("who reads and who writes the two rows (D68, PR 6a)", () => {
     expect(await stored(a.id, TZ)).toBe("America/Mexico_City");
   });
 
-  it("who reads which row: the key (view or edit) its tenant's two rows and company.branding; nobody else any, a tenant admin without the key included (6b-3)", async () => {
-    // Each of a's and b's rows the session sees, as "<a|b> <key>". Both tenants have the two keys and one more.
+  it("who reads which row: the key (view or edit) its tenant's two rows; nobody else any, a tenant admin without the key included (6b-3), and nobody company.branding (7e-2b)", async () => {
+    // Each of a's and b's rows the session sees, as "<a|b> <key>". Both tenants have the two keys and company.branding.
     const seen = (rows: { tenant_id: string; key: string }[]) =>
       rows.map((r) => `${r.tenant_id === a.id ? "a" : r.tenant_id === b.id ? "b" : r.tenant_id} ${r.key}`).sort();
-    const three = (t: "a" | "b") => [`${t} company.branding`, `${t} ${LOCALE}`, `${t} ${TZ}`];
+    const two = (t: "a" | "b") => [`${t} ${LOCALE}`, `${t} ${TZ}`];
     const readers: [string, TestUser, TestTenant, string[]][] = [
-      // 6a's reading, and company.branding since 6b-3: the key, at view or edit, those rows of its tenant only.
-      ["edit", editorA, a, three("a")],
-      ["view", viewer, a, three("a")],
-      ["b's edit", editorB, b, three("b")],
+      // 6a's reading: the key, at view or edit, those rows of its tenant only. company.branding, read from 6b-3, is
+      // retired by 7e-2b: its row stays in the table, and no reader gets it.
+      ["edit", editorA, a, two("a")],
+      ["view", viewer, a, two("a")],
+      ["b's edit", editorB, b, two("b")],
       // Nobody else: a tenant admin without the key (every key of its tenant until 6b-3 retired «Configuración del
       // sistema», D68 decision 6), that tool's key alone, a manager, an employee.
       ["a's tenant admin without the key", a.admin, a, []],
