@@ -23,8 +23,10 @@ supabase db push --dry-run --db-url "$DB_URL"
 echo ""
 echo "=== Step 2: Apply pending migrations ==="
 # No --include-all: a migration older than the last applied one is refused
-# instead of being applied out of order.
-supabase db push --db-url "$DB_URL"
+# instead of being applied out of order. --yes: a hosted database asks for
+# confirmation, and this run cannot answer (D22, note of 2026-12-22). The dry
+# run above never asks.
+supabase db push --yes --db-url "$DB_URL"
 
 echo ""
 echo "=== Step 3: Verify migration count ==="

@@ -235,6 +235,12 @@ MCP `apply_migration` / `execute_sql` tools.
 - The Supabase MCP server is used in **read-only** mode for the remote project
   (queries, migration list, table inspection). DDL is prohibited via MCP.
 - Every sync run is traceable in the GitHub Actions history with its backup artifact.
+- Since 2026-12-22 (D22, note of that date): the trigger is no longer manual
+  only. After CI passes on main, `db-dev-sync.yml` prepares the dev sync in
+  production mode when the dev database lacks migrations, and the run waits for
+  the approval of `remote-db`. Every other target and mode is still started by
+  hand. The post-sync check uses `supabase db diff --db-url`, and the data
+  backup is uploaded encrypted.
 
 ---
 
@@ -259,6 +265,15 @@ a comment explaining why it is tolerated.
   allowlist are tolerated.
 - Adding an allowlist entry requires the reason in the file and an update to this
   section.
+- Entry added on 2026-12-22 (D22, note of that date):
+  `ALTER ROLE "db_drift_reader" WITH LOGIN;`. The migration creates the
+  detector's role NOLOGIN and without a password; LOGIN and the password are
+  set by hand on each hosted database, so no password lives in the repository.
+  A hosted database then differs from the migrations by that attribute
+  (seen on 2026-12-22 against the local database with CLI 3.6.0: after
+  `ALTER ROLE db_drift_reader WITH LOGIN PASSWORD '...'`,
+  `scripts/check-schema-drift.sh --db-url` reports this statement and
+  nothing for the password).
 - `custom_access_token_hook` is enabled locally in `supabase/config.toml`. The
   hosted project's Auth hook configuration lives in the dashboard
   (Authentication → Hooks), is not part of the database, and is untouched by
@@ -1812,6 +1827,124 @@ The rule is checked by review in each PR; there is no automated check yet.
 Since D57 a CHECK added in one release is allowed when no write path of the
 running or the previous image produces a value it rejects; the migration's
 header says why (D57's email CHECK is the first case).
+
+**Note of 2026-12-22 — the sync that could not confirm, and three layers so
+dev does not fall behind again.** DB Remote Sync run #12 (target dev, mode
+production, main 4ba853a) stopped at Step 2 of `scripts/db-migrate-sync.sh`:
+"Confirmation required: Apply 115 migrations... This run can't ask because
+stdout is not a terminal. Nothing was changed." The database kept its 49
+migrations. Two causes. The workflow installed the CLI with `version: latest`,
+and CLI 3 asks for confirmation before `db push` and `migration repair` change
+a database that is not the local one; only `--yes` (or `SUPABASE_YES` exported
+in the shell) answers it, and a run without a terminal fails. And no test saw
+it, because every test runs against the local database, which never asks. The
+same push sits at Step 3 of `scripts/db-reset-sync.sh`, after Step 1 has
+emptied the history and Step 2 has dropped `public`: on a hosted database a
+reset would have left it empty.
+
+Layer 1, the sync:
+- `db push` carries `--yes` wherever it applies (`db-migrate-sync.sh`,
+  `db-reset-sync.sh` and both pushes of repair-push), and so does every
+  `migration repair`. The dry run of the production mode stays without it.
+- `db-remote-sync.yml` uses the CLI version of `ci.yml`
+  (`SUPABASE_CLI_VERSION`); `supabase-cli-version.test.ts` keeps them equal
+  and refuses `version: latest` in any workflow.
+- `db-reset-sync.sh` and the repair-push step call
+  `require_unattended_db_push` (`scripts/lib/db-sync-guard.sh`) before they
+  erase anything: if the CLI's `db push` has no `--yes`, they stop with the
+  database untouched. It proves the flag exists, not that the push will
+  succeed; the backup covers the rest.
+- The backup is mandatory. `scripts/db-backup.sh` stops the run, before
+  anything is applied, when a dump fails or holds no SQL; the step no longer
+  has `continue-on-error`. The repository is public and any signed-in GitHub
+  user can download a run's artifacts, so both dumps are uploaded encrypted
+  with age for `BACKUP_AGE_RECIPIENT`, a public key kept as a secret of the
+  environment `remote-db`; the plain data dump is deleted once encrypted and
+  the plain schema dump stays on the runner for the rehearsal. Without that
+  secret the sync stops before any dump. The data dump includes the `auth`
+  schema (emails, password hashes, sessions, MFA secrets), and a schema
+  changed by hand can carry a token. A dump counts as taken when the schema
+  creates a table and the data reaches pg_dump's closing line: the CLI wraps
+  even an empty dump in SET statements. Artifacts of earlier runs hold the plain
+  schema and data: they are deleted by hand and their contents treated as exposed
+  (RUNBOOK, section 14).
+- "Verify: schema diff" uses `--db-url`, as the reset script does, and no
+  longer `--linked`: CLI 3 marks both flags as deprecated in favour of
+  `--remote` (removal announced for v4), and with a linked project it signs in
+  through a temporary role it creates on the database.
+
+Commands the workflow and its scripts run against a hosted database, with CLI
+3.6.0 (read from its help, its embedded command table and runs against a host
+that does not exist; no hosted project was touched):
+
+| Command | Writes | Asks without `--yes` |
+|---|---|---|
+| `link --project-ref` | runner only | no |
+| `db dump --db-url` (schema, `--data-only`) | no | no |
+| `db push --dry-run --db-url` | no | no |
+| `db push --db-url` (with or without `--include-all`) | yes | yes, once it has something to apply |
+| `migration repair --status reverted --db-url` | yes | yes, on every call |
+| `db diff --db-url` / `--linked` | no | no |
+
+Layer 2, the detector. `.github/workflows/db-drift-check.yml` runs
+`scripts/db-drift-check.sh` on every push to main, once a day and by hand. It
+compares the versions of `supabase/migrations` with
+`supabase_migrations.schema_migrations` of the dev database, as sets: green
+when they are the same, exit 1 when the database lacks migrations (it lists
+them), exit 2 when the database has a version main lacks (do not sync), exit 3
+when it cannot tell (credential missing, connection refused, empty history).
+It reads through `db_drift_reader`, a role created by migration
+`20270108000100` like `prisma_app` and `worker_app`, because a role made by
+hand on the hosted database would be reported as drift by the sync's own
+check. The migration creates it NOLOGIN and without a password, NOINHERIT,
+with `default_transaction_read_only`, a 10 s statement timeout and exactly
+one table grant, SELECT on the history table (`db-drift-reader.test.ts`,
+against the local database). It can write to no table; like every role it
+keeps what PUBLIC has in the database (temporary tables, large objects), so
+its URL is still a secret. LOGIN and the password are set by hand on the
+hosted database, so no password is ever in the repository;
+`supabase/drift-allowlist.txt` (D8) tolerates the resulting
+`ALTER ROLE "db_drift_reader" WITH LOGIN;`, the only statement by which the
+hosted database then differs from the migrations. Its URL is the secret `SUPABASE_DB_READONLY_URL` of the
+environment `remote-db-check`, which has no reviewers and holds nothing else.
+The workflow installs no Supabase CLI, so there is no version to pin there,
+and psql's errors, which name the host and the user, never reach the log. The
+detector is red after every merge with migrations until the sync is approved;
+that is its purpose.
+
+Layer 3, the dev sync with approval. `.github/workflows/db-dev-sync.yml` runs
+after `CI` completes on main (`workflow_run`: success, a push, main, this
+repository). Its first job holds no secret and no environment and fails unless
+the commit CI tested is on the branch main (a tag named main arrives with
+the same branch name) and the environment `remote-db` has a required reviewer
+(`scripts/require-env-reviewer.sh`, which reads the environments API and fails
+closed). The second asks the detector, through `remote-db-check`, whether dev
+lacks a migration of the commit CI tested. Only then the third calls
+`db-remote-sync.yml` with dev, the production mode and that commit, and its
+job waits in `remote-db` for the approval. The comparison is with the
+database and not with the files of the last push: `ci.yml` cancels the run of
+a push when the next one arrives, so a merge with migrations followed by one
+without would otherwise be forgotten. The price is that, while dev is behind,
+every green merge asks for approval again. `db-remote-sync.yml` accepts a
+caller only for dev and the production mode; target production, reset and
+repair-push are started by hand. Staging and production get their own detector
+and their own approval in Phase 23.
+
+This note corrects three earlier sentences without removing them: D7's
+"Trigger: `workflow_dispatch` only" (the dev sync in production mode is now
+also prepared automatically, and still needs the approval); D7's
+"verifies with `supabase db diff --linked`" (it is `--db-url`); and the Known
+Risk sentence "`db-remote-sync.yml` is not pinned" with its warning about the
+dump step's `continue-on-error` (it is pinned and the backup is mandatory).
+D7's "Secrets" line is also short by two: the environment `remote-db` holds
+`PRISMA_APP_PASSWORD` and, since this note, `BACKUP_AGE_RECIPIENT`.
+
+Not run before the merge, and confirmed on first use (RUNBOOK, section 14.5):
+that `GITHUB_TOKEN` with `actions: read` can read the reviewers of an
+environment (if it cannot, the gate fails on every run and nothing is
+prepared), that the environment's secrets reach the called workflow, and that
+the pooler accepts the reader role. The `--yes` path itself is exercised only
+against a fake CLI: the local database never asks.
 
 ---
 
@@ -21970,3 +22103,11 @@ it uploads (`pre-sync-schema.sql`
 and `pre-sync-data.sql`): its dump step has `continue-on-error`, so check it
 is not empty before relying on it. The workflow has no restore step; a
 restore is done by hand.
+
+Since 2026-12-22 (D22, note of that date) `db-remote-sync.yml` is pinned to
+`SUPABASE_CLI_VERSION` of `ci.yml`, and its backup step stops the run when a
+dump fails or is empty: the `continue-on-error` is gone. The artifact holds
+`pre-sync-schema.sql.age` and `pre-sync-data.sql.age`, both dumps encrypted
+with age; reading them needs the private key the owner keeps. A reset still
+erases the history before it pushes, so it first checks that the CLI can
+confirm without a prompt.

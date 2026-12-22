@@ -59,6 +59,14 @@ jobs:
       - name: Typecheck
         run: npx tsc --noEmit
 
+      # db-backup.test.ts encrypts and decrypts with the real age; without it
+      # that test would skip and only the fake age would be exercised.
+      - name: Install age
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends age
+        working-directory: .
+
       - name: Unit tests
         run: npx vitest run
 
