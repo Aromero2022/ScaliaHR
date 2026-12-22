@@ -21378,6 +21378,59 @@ when it cannot be reached (D28). The favicon (purpose `favicon`) is stored
 only as a PNG: the server never stores an SVG, so an uploaded SVG is kept as
 its PNG and nothing else (choice B of the note in the ROADMAP, C1).
 
+## D76 — Integration with the Scalia Suite: ScaliaNexo and Scalia Translate
+
+**Status:** decided by the user on 2026-11-25 and written down on
+2026-12-21, in Phase 11's docs PR, with the user's text of that day. Until
+then the decision was in no D. It complements D57 (identity between Scalia
+apps: `auth_uid` as the key, OIDC with PKCE, never the parent domain's
+cookies), which covers only the identity.
+
+**Decision.**
+- **Topology.** ScaliaHR has one outbound connector, to ScaliaNexo. Nexo
+  routes to Scalia Translate, Scalia Nóminas and external systems. ScaliaHR
+  does not talk directly to each product.
+- **Contract.** What Nexo queries goes through Phase 13's versioned public
+  API (REST + OpenAPI). The domain events ScaliaHR emits (an employee
+  created, updated or terminated; a position; the structure; and so on)
+  leave through Phase 10's outbox table and worker (pg-boss, D59), as
+  webhooks signed with HMAC, with an idempotency key, retries with backoff
+  and a dead-letter queue. Phase 13b only connects that outbox to Nexo.
+- **Identity between products.** The link between a ScaliaHR tenant and the
+  tenant of each Scalia product is registered in the platform console
+  (Phase 12). Credentials are per tenant (OAuth2 client credentials, with
+  scopes per rented module), never `service_role`. The suite's SSO is OIDC
+  (D57), without breaking D13 or D21.
+- **Scalia Translate, two uses.**
+  1. The interface: i18n message catalogs, a language per tenant and per
+     user, generated and cached; never a live translation on each request.
+  2. The content the customer configures (job profiles, PMGM templates,
+     picklists, courses, RCM offers, emails): multi-language fields in the
+     schema, assisted translation through Nexo, human review before
+     publishing and a cache per tenant.
+- **Personal data.** Only configuration content travels to Translate, never
+  employee data or sensitive data. The events to Nexo carry only the fields
+  the destination product needs (minimization, LFPDPPP). Between Scalia
+  products, the transfer (remisión) or the processing on behalf (encargo)
+  is documented.
+- **Input.** Everything that comes in from Nexo is validated with zod and
+  goes through the rate limiter and `safeError()`; the logs redact
+  sensitive data.
+- **Local first (Principle 8).** Local simulators of Nexo and Translate in
+  Docker, and contract tests in CI. The connection to the deployed Nexo and
+  Translate, the rotation of credentials between products and the remisión
+  or encargo agreements go in Phase 23.
+- **Where it goes.** Phases 12 (the tenants' link), 13 (the API), 13b (the
+  connector), 20 (blocking and suppression propagated through Nexo), 21
+  (payroll to Scalia Nóminas through Nexo) and 23. Since 2026-12-21 the
+  execution order puts 12, 13 and 13b after 22b (ROADMAP, the notes under
+  the phase table). Phases 14 to 22 keep their configurable content in
+  multi-language fields and emit their events through Phase 10's outbox
+  (the same note).
+
+Nothing of this is in the code on 2026-12-21.
+
+
 ## Known Risk — Effective Records Readable Across Tenants
 
 **Status:** resolved by Phase 11 PR 6b-2 (2026-12-13; D68,
