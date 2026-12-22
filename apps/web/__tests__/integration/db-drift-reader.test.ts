@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import pg from "pg";
@@ -157,5 +158,42 @@ describe("db_drift_reader: nothing else", () => {
       [ROLE],
     );
     expect(rows).toEqual([{ object: HISTORY, privilege: "SELECT" }]);
+  });
+});
+
+describe("db_drift_reader: nothing else, anywhere", () => {
+  // Every object a role is granted something on is a row of pg_shdepend, in
+  // this database: a grant on any schema, table, function or sequence shows.
+  it("is granted the history schema and the history table, and no other object", async () => {
+    const { rows } = await db.query<{ object: string }>(
+      `SELECT pg_describe_object(d.classid, d.objid, d.objsubid) AS object
+         FROM pg_shdepend d
+        WHERE d.refclassid = 'pg_authid'::regclass AND d.refobjid = $1::regrole
+          AND d.dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
+        ORDER BY 1`,
+      [ROLE],
+    );
+    expect(rows.map((r) => r.object)).toEqual(["schema supabase_migrations", "table supabase_migrations.schema_migrations"]);
+  });
+});
+
+describe("scripts/db-drift-check.sh against the local database", () => {
+  const REPO = path.resolve(__dirname, "../../../..");
+
+  it("finds every migration of this checkout applied", () => {
+    const result = spawnSync("bash", [path.join(REPO, "scripts/db-drift-check.sh")], {
+      cwd: REPO,
+      encoding: "utf-8",
+      env: { ...process.env, DB_READONLY_URL: env.dbUrl },
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toMatch(/^Remote is up to date: \d+ migrations\.$/m);
+  });
+
+  it("the script's statement runs as the role", async () => {
+    await asReader(async () => {
+      const { rows } = await db.query("SELECT version FROM supabase_migrations.schema_migrations");
+      expect(rows.length).toBeGreaterThan(100);
+    });
   });
 });

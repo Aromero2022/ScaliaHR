@@ -62,6 +62,7 @@ require_not_production_db() {
 require_unattended_db_push() {
   local help
   if ! help="$(supabase db push --help 2>&1)" || ! grep -q -- '--yes' <<<"$help"; then
+    printf '%s\n' "$help" >&2
     echo "::error::This Supabase CLI cannot confirm without a prompt (db push has no --yes). Nothing was changed." >&2
     return 1
   fi

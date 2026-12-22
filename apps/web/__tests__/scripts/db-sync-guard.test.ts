@@ -284,3 +284,38 @@ describe("every command that changes a database confirms itself", () => {
     expect(dryRuns.filter((line) => line.includes("--yes"))).toEqual([]);
   });
 });
+
+describe("db-remote-sync.yml: what the 2026-12-22 fix must not lose", () => {
+  const workflow = readFileSync(path.join(REPO, ".github/workflows/db-remote-sync.yml"), "utf-8");
+  /** The shell of the step with this name. */
+  function runOf(name: string): string {
+    const start = workflow.indexOf(`- name: "${name}"`);
+    if (start < 0) throw new Error(`no step "${name}"`);
+    const next = workflow.indexOf("\n      - ", start + 1);
+    return workflow.slice(start, next < 0 ? undefined : next);
+  }
+
+  // repair-push erases the history one version at a time and only then
+  // pushes: the check that the push can run comes before the first repair.
+  it("checks the CLI before repair-push reads or reverts the remote history", () => {
+    const step = runOf("Remote: revoke migration history (repair-push)");
+    const check = step.search(/^\s*require_unattended_db_push\s*$/m);
+    expect(check).toBeGreaterThan(-1);
+    expect(check).toBeGreaterThan(step.indexOf("require_not_production_db"));
+    expect(check).toBeLessThan(step.indexOf("REMOTE_VERSIONS="));
+    expect(check).toBeLessThan(step.indexOf("migration repair"));
+  });
+
+  it("verifies the schema through the database URL, not the linked project", () => {
+    const step = runOf("Verify: schema diff");
+    expect(step).toContain('bash scripts/check-schema-drift.sh --db-url "$SUPABASE_DB_URL"');
+    expect(step.replace(/^\s*#.*$/gm, "")).not.toContain("--linked");
+  });
+
+  it("stops the rehearsal when the schema backup does not restore", () => {
+    const step = runOf("Rehearsal: restore remote backup to local");
+    const restore = step.split("\n").find((line) => line.includes("backup/pre-sync-schema.sql"));
+    expect(restore).toContain("-v ON_ERROR_STOP=1");
+    expect(restore).not.toContain("||");
+  });
+});

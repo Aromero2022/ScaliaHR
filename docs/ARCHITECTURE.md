@@ -269,9 +269,11 @@ a comment explaining why it is tolerated.
   `ALTER ROLE "db_drift_reader" WITH LOGIN;`. The migration creates the
   detector's role NOLOGIN and without a password; LOGIN and the password are
   set by hand on each hosted database, so no password lives in the repository.
-  A hosted database then differs from the migrations by that one attribute
-  (seen locally: with LOGIN set by hand, `supabase db diff` prints exactly
-  this statement, and nothing for the password).
+  A hosted database then differs from the migrations by that attribute
+  (seen on 2026-12-22 against the local database with CLI 3.6.0: after
+  `ALTER ROLE db_drift_reader WITH LOGIN PASSWORD '...'`,
+  `scripts/check-schema-drift.sh --db-url` reports this statement and
+  nothing for the password).
 - `custom_access_token_hook` is enabled locally in `supabase/config.toml`. The
   hosted project's Auth hook configuration lives in the dashboard
   (Authentication → Hooks), is not part of the database, and is untouched by
@@ -1855,12 +1857,17 @@ Layer 1, the sync:
 - The backup is mandatory. `scripts/db-backup.sh` stops the run, before
   anything is applied, when a dump fails or holds no SQL; the step no longer
   has `continue-on-error`. The repository is public and any signed-in GitHub
-  user can download a run's artifacts, so the data dump is uploaded encrypted
+  user can download a run's artifacts, so both dumps are uploaded encrypted
   with age for `BACKUP_AGE_RECIPIENT`, a public key kept as a secret of the
-  environment `remote-db`; the plain dump never leaves the runner. Without
-  that secret the sync stops before any dump. The schema dump stays plain: it is what the public
-  migrations produce. Artifacts of earlier runs hold plain data and are
-  deleted by hand (RUNBOOK, section 14).
+  environment `remote-db`; the plain data dump is deleted once encrypted and
+  the plain schema dump stays on the runner for the rehearsal. Without that
+  secret the sync stops before any dump. The data dump includes the `auth`
+  schema (emails, password hashes, sessions, MFA secrets), and a schema
+  changed by hand can carry a token. A dump counts as taken when the schema
+  creates a table and the data reaches pg_dump's closing line: the CLI wraps
+  even an empty dump in SET statements. Artifacts of earlier runs hold plain
+  data: they are deleted by hand and their contents treated as exposed
+  (RUNBOOK, section 14).
 - "Verify: schema diff" uses `--db-url`, as the reset script does, and no
   longer `--linked`: CLI 3 marks both flags as deprecated in favour of
   `--remote` (removal announced for v4), and with a linked project it signs in
@@ -1892,7 +1899,9 @@ hand on the hosted database would be reported as drift by the sync's own
 check. The migration creates it NOLOGIN and without a password, NOINHERIT,
 with `default_transaction_read_only`, a 10 s statement timeout and exactly
 one table grant, SELECT on the history table (`db-drift-reader.test.ts`,
-against the local database). LOGIN and the password are set by hand on the
+against the local database). It can write to no table; like every role it
+keeps what PUBLIC has in the database (temporary tables, large objects), so
+its URL is still a secret. LOGIN and the password are set by hand on the
 hosted database, so no password is ever in the repository;
 `supabase/drift-allowlist.txt` (D8) tolerates the resulting
 `ALTER ROLE "db_drift_reader" WITH LOGIN;`, the only statement by which the
@@ -1906,7 +1915,8 @@ that is its purpose.
 Layer 3, the dev sync with approval. `.github/workflows/db-dev-sync.yml` runs
 after `CI` completes on main (`workflow_run`: success, a push, main, this
 repository). Its first job holds no secret and no environment and fails unless
-the environment `remote-db` has a required reviewer
+the commit CI tested is on the branch main (a tag named main arrives with
+the same branch name) and the environment `remote-db` has a required reviewer
 (`scripts/require-env-reviewer.sh`, which reads the environments API and fails
 closed). The second asks the detector, through `remote-db-check`, whether dev
 lacks a migration of the commit CI tested. Only then the third calls
@@ -1926,6 +1936,15 @@ also prepared automatically, and still needs the approval); D7's
 "verifies with `supabase db diff --linked`" (it is `--db-url`); and the Known
 Risk sentence "`db-remote-sync.yml` is not pinned" with its warning about the
 dump step's `continue-on-error` (it is pinned and the backup is mandatory).
+D7's "Secrets" line is also short by two: the environment `remote-db` holds
+`PRISMA_APP_PASSWORD` and, since this note, `BACKUP_AGE_RECIPIENT`.
+
+Not run before the merge, and confirmed on first use (RUNBOOK, section 14.5):
+that `GITHUB_TOKEN` with `actions: read` can read the reviewers of an
+environment (if it cannot, the gate fails on every run and nothing is
+prepared), that the environment's secrets reach the called workflow, and that
+the pooler accepts the reader role. The `--yes` path itself is exercised only
+against a fake CLI: the local database never asks.
 
 ---
 

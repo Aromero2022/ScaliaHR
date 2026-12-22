@@ -31,7 +31,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: false
+
+      # A tag named main also arrives with head_branch "main". Only a commit
+      # that is on the branch may go on to the jobs that hold secrets.
+      - name: Require a commit of main
+        env:
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if ! git merge-base --is-ancestor "$HEAD_SHA" origin/main; then
+            echo "::error::The commit CI tested is not on main; refusing to prepare the sync."
+            exit 1
+          fi
 
       - name: Require a reviewer on remote-db
         env:

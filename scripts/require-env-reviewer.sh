@@ -11,7 +11,8 @@ ENVIRONMENT="${1:?Usage: $0 <environment>}"
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}"
 
 # Never fail open: an environment that cannot be read counts as unprotected.
-if ! BODY="$(gh api "repos/$GITHUB_REPOSITORY/environments/$ENVIRONMENT" 2>/dev/null)"; then
+# gh's own error (403, 404, rate limit) goes to the log: this job holds no secret.
+if ! BODY="$(gh api "repos/$GITHUB_REPOSITORY/environments/$ENVIRONMENT")"; then
   echo "::error::Could not read the environment '$ENVIRONMENT'; refusing to prepare the sync." >&2
   exit 1
 fi

@@ -159,9 +159,10 @@ jobs:
       # ──────────────────────────────────────────────────────────
 
       # A failed or empty dump stops the run here, before anything is applied.
-      # The repository is public and so are its artifacts: the data dump is
+      # The repository is public and so are its artifacts: both dumps are
       # uploaded encrypted for BACKUP_AGE_RECIPIENT (an age public key, a
-      # secret of the environment), and the plain one never leaves the runner.
+      # secret of the environment). The plain schema dump stays on the runner
+      # for the rehearsal, and the plain data dump is deleted.
       - name: Backup current state
         env:
           BACKUP_AGE_RECIPIENT: ${{ secrets.BACKUP_AGE_RECIPIENT }}
@@ -199,7 +200,7 @@ jobs:
           CREATE SCHEMA public;
           GRANT ALL ON SCHEMA public TO postgres, anon, authenticated, service_role;
           SQL
-          psql "$LOCAL_DB_URL" < backup/pre-sync-schema.sql
+          psql "$LOCAL_DB_URL" -X -v ON_ERROR_STOP=1 < backup/pre-sync-schema.sql
           echo "Restored remote schema dump to local DB."
           psql "$LOCAL_DB_URL" -c "
             DELETE FROM supabase_migrations.schema_migrations;

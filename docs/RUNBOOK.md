@@ -564,11 +564,11 @@ Qué hay:
 
 ### 14.1 Puesta en marcha (una sola vez, después del merge)
 
-El orden importa: el rol de solo lectura lo crea una migración, así que existe en dev hasta después del primer sync (paso d). Por eso (d) va antes que (b) y (c).
+El orden importa: el rol de solo lectura lo crea una migración, así que no existe en dev hasta que el primer sync (paso d) aplica esa migración. Por eso (d) va antes que (b) y (c).
+
+**(0) Borrar los respaldos sin cifrar y tratarlos como expuestos.** Antes de todo lo demás, borra en GitHub los artefactos `db-backup-*` de las corridas anteriores de DB Remote Sync (Actions → cada run → Artifacts → papelera). Lo haces tú en GitHub; ningún script lo hace. Se subieron sin cifrar, el repositorio es público y cualquier usuario con sesión en GitHub pudo descargarlos mientras existieron (30 días por artefacto). El volcado de datos incluye el esquema `auth`: correos, hashes de contraseña, sesiones y refresh tokens, y los secretos de los factores MFA. Borrar no deshace una descarga, así que, si alguna corrida contra dev llegó a subir su artefacto: cambia las contraseñas de las cuentas de dev (y cualquier contraseña reutilizada en otro lado), cierra sus sesiones, vuelve a enrolar su MFA, rota `PRISMA_APP_PASSWORD` y revisa si esos datos incluían información personal real.
 
 **(a) Revisor obligatorio en `remote-db`.** GitHub → Settings → Environments → `remote-db` → Required reviewers: `Aromero2022`. Deja «Prevent self-review» apagado (eres quien hace los merges y quien aprueba) y, en Deployment branches and tags, deja solo `main`. Confirma que los secretos `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_URL`, `SUPABASE_PROJECT_REF` y `PRISMA_APP_PASSWORD` viven en ese environment y no como secretos del repositorio: un secreto del repositorio lo lee cualquier job sin aprobación.
-
-**(0) Borrar los respaldos sin cifrar.** Antes de todo lo demás, borra en GitHub los artefactos `db-backup-*` de las corridas anteriores de DB Remote Sync (Actions → cada run → Artifacts → papelera): se subieron sin cifrar y el repositorio es público. Lo haces tú en GitHub; ningún script lo hace.
 
 **(a-bis) Llave del respaldo.** Cualquier usuario con sesión en GitHub puede descargar los artefactos de un run de un repositorio público, así que el respaldo de datos se sube cifrado con age. En tu equipo:
 
@@ -580,13 +580,16 @@ El comando imprime la llave pública (`age1...`). Guarda el archivo `scalia-dev-
 
 **(d) Primer sync a mano.** Actions → DB Remote Sync → Run workflow: target `dev`, mode `production`, confirm `CONFIRM`. Aprueba el run cuando GitHub lo pida. Aplica las migraciones pendientes (entre ellas la que crea `db_drift_reader`) y deja el artefacto `db-backup-<run_id>`. El access-token hook se queda ENCENDIDO en modo production (D9).
 
-**(b) Acceso del rol de solo lectura.** La migración `20270108000100_d22_db_drift_reader.sql` crea `db_drift_reader` con NOLOGIN y sin contraseña; ninguna contraseña vive en el repositorio. Genera una contraseña larga en tu gestor y, conectado al proyecto de dev como `postgres`, habilita el acceso:
+**(b) Acceso del rol de solo lectura.** La migración `20270108000100_d22_db_drift_reader.sql` crea `db_drift_reader` con NOLOGIN y sin contraseña; ninguna contraseña vive en el repositorio. Genera en tu gestor una contraseña larga, solo de letras y números (así el URL no necesita codificarla), y, conectado al proyecto de dev como `postgres` con `psql`, habilita el acceso:
 
 ```sql
-ALTER ROLE db_drift_reader WITH LOGIN PASSWORD '<contraseña generada>';
+ALTER ROLE db_drift_reader WITH LOGIN;
+\password db_drift_reader
 ```
 
-Córrelo desde `psql` o desde el SQL Editor del dashboard, no lo guardes en ningún archivo y no lo pegues en un issue ni en un PR. Ese `LOGIN` es la única diferencia que el chequeo de esquema del sync tolera para este rol (`supabase/drift-allowlist.txt`).
+`\password` pide la contraseña en la terminal (pega ahí la generada) y manda al servidor un `ALTER ROLE` que solo lleva su hash. Escrita dentro de la sentencia (`ALTER ROLE ... PASSWORD '...'`) quedaría en claro en los logs de Postgres, que registran el DDL, en `~/.psql_history` y en el historial del SQL Editor; por eso no se usa el SQL Editor para este paso. Ese `LOGIN` es la única diferencia que el chequeo de esquema del sync tolera para este rol (`supabase/drift-allowlist.txt`). Para rotar la contraseña, repite `\password` y actualiza el secreto del paso (c).
+
+Qué puede hacer quien tenga ese URL: leer el historial de migraciones y nada más de la aplicación. Como cualquier rol de la base, conserva lo que tiene PUBLIC: tablas temporales y objetos grandes, que ocupan disco. Por eso el URL es un secreto y, si se filtra, se rota.
 
 Lo que la migración ya dejó hecho, para que puedas revisarlo (no hace falta correrlo):
 
@@ -619,6 +622,11 @@ Ese environment no lleva ningún otro secreto.
 
 - Merge con migraciones: DB Drift Check queda en rojo y lista las que faltan; DB Dev Sync deja un run «Waiting». Ábrelo, revisa la lista de migraciones del resumen y pulsa Review deployments → Approve. Al terminar, vuelve a correr DB Drift Check o espera al siguiente push.
 - Para no aplicar: Review deployments → Reject. El siguiente merge verde vuelve a pedir la aprobación mientras dev siga atrás.
+- Un run que espera aprobación aplica solo las migraciones de su resumen (las del commit que probó el CI), no las de merges posteriores; el run siguiente pide su propia aprobación.
+- Antes de arrancar DB Remote Sync a mano, rechaza o cancela el run de DB Dev Sync que esté esperando: los dos comparten el grupo de concurrencia `db-remote-sync`, el manual se quedaría en cola detrás del que espera y un run más nuevo lo cancelaría.
+- Si un sync aplicó las migraciones y falló después (chequeo de esquema, objetos críticos o contraseña de `prisma_app`), el run queda en rojo pero DB Drift Check queda en verde, porque solo compara el historial. Lee el log, corrige la causa y vuelve a correr DB Remote Sync (dev, production): no encuentra nada pendiente y completa los pasos que faltaron.
+- Para repetir un run de DB Dev Sync usa «Re-run all jobs», no «Re-run failed jobs»: así la comprobación del revisor obligatorio se repite.
+- Si el CI de main falla o se cancela, DB Dev Sync no prepara nada (queda como omitido). El aviso es DB Drift Check, en rojo en cada push y una vez al día.
 - Un run de DB Dev Sync aprobado tarde, cuando otro más nuevo ya se aplicó, no hace daño: `db push` no encuentra nada pendiente o se niega ante un historial que no conoce.
 
 ### 14.3 Qué significa cada rojo
@@ -626,59 +634,73 @@ Ese environment no lleva ningún otro secreto.
 | Mensaje | Causa | Qué hacer |
 |---|---|---|
 | `The database is behind main by N migration(s)` | Faltan migraciones en dev | Aprobar el run pendiente de DB Dev Sync, o correr DB Remote Sync (dev, production) |
-| `The database has N migration(s) that are not in main` | Alguien aplicó algo a dev fuera de main | No sincronizar. Averiguar de dónde salió; si hay que rehacer dev, es un reset a mano |
+| `The database has N migration(s) that are not in main` | Alguien aplicó algo a dev fuera de main, o el run es de un commit de main anterior al último sync (por ejemplo, un CI viejo vuelto a correr) | Si el run es de un commit viejo, es falsa alarma: mira el de la punta de main. Si no, no sincronizar: averiguar de dónde salió; si hay que rehacer dev, es DB Remote Sync en modo `reset`, arrancado a mano |
+| `The commit CI tested is not on main` | El CI corrió sobre algo que no es la rama main (un tag llamado `main`) | Nada se preparó. Revisar quién creó ese tag |
+| `DB Drift Check only runs on main` | Se arrancó a mano desde otra rama | Arrancarlo de nuevo con la rama `main` |
 | `The read-only credential is missing` | Falta el secreto o el environment `remote-db-check` | Paso (c) |
 | `Could not read the migration history (authentication failed)` | Contraseña o usuario del URL | Pasos (b) y (c) |
 | `Could not read the migration history (could not connect)` | Host del pooler, red o proyecto en pausa | Revisar el URL y el estado del proyecto |
 | `The migration history is empty or unreadable` | Base vacía o un reset que quedó a medias | Revisar la base a mano antes de cualquier sync |
 | `The environment 'remote-db' has no required reviewer` | Se quitó el revisor | Paso (a). El sync no se prepara sin revisor |
 | `BACKUP_AGE_RECIPIENT is missing` | Falta el secreto del environment `remote-db`, o no es una llave pública de age | Paso (a-bis) |
-| `The schema backup failed` / `is empty` | `supabase db dump` falló | Nada se aplicó. Revisar el log del paso y repetir |
+| `The schema backup failed` / `The data backup is empty or incomplete` | `supabase db dump` falló o no llegó al final | Nada se aplicó. Revisar el log del paso y repetir |
 
 ### 14.4 Descifrar y restaurar un respaldo
 
-Cada run de DB Remote Sync deja el artefacto `db-backup-<run_id>` (30 días) con `pre-sync-schema.sql`, en claro, y `pre-sync-data.sql.age`, cifrado. Descárgalo del run y descifra los datos con tu llave privada:
+Cada run de DB Remote Sync que supera el paso de respaldo deja el artefacto `db-backup-<run_id>` (30 días) con `pre-sync-schema.sql.age` y `pre-sync-data.sql.age`, los dos cifrados. Descárgalo del run y descífralos con tu llave privada:
 
 ```bash
 age -d -i scalia-dev-backup.key pre-sync-data.sql.age > pre-sync-data.sql
 ```
 
-El workflow no tiene paso de restauración: restaurar es manual y lo decides tú. El volcado de esquema del artefacto sirve para consultar cómo estaba la base, no para reconstruirla: no trae lo que vive fuera de los esquemas volcados (por ejemplo el trigger sobre `auth.users`) y, recargado, el chequeo de esquema lo marca como desfase. El esquema se reconstruye desde las migraciones y sobre él se cargan los datos. El volcado de datos trae las filas de `public` y `pgboss` y los buckets de `storage`; no trae `auth` ni el historial de migraciones.
-
-Ensayo en local, que no toca nada remoto (probado el 2026-12-22 contra Supabase local: las filas vuelven y `check-schema-drift.sh` queda sin desfase):
-
 ```bash
-bash scripts/db-reset-sync.sh "postgresql://postgres:postgres@127.0.0.1:54322/postgres" local
+age -d -i scalia-dev-backup.key pre-sync-schema.sql.age > pre-sync-schema.sql
 ```
 
-Guarda esto como `vaciar.sql`. Vacía las tablas que el volcado vuelve a llenar; las migraciones insertan filas propias que chocarían con las del respaldo:
+Qué contiene el volcado de datos (visto el 2026-12-22 con la CLI 3.6.0 contra la base local): filas de `auth` (cuentas, hashes de contraseña, sesiones, refresh tokens, factores MFA), de `public`, de `pgboss` y de `storage` (buckets y objetos; los archivos mismos no). No trae el historial de migraciones. El volcado de esquema no trae objetos fuera de los esquemas volcados, como el trigger sobre `auth.users`; por eso el esquema se reconstruye con las migraciones y no con ese archivo, que queda como referencia.
+
+Restaurar deja la base como estaba al tomar el respaldo: vuelven las cuentas, contraseñas y sesiones de ese momento y se pierde todo lo posterior. Pasos, para dev (production no se restaura así: es la Fase 23):
+
+1. Reconstruye el esquema con las migraciones del commit del respaldo (`git checkout <sha del run>`): DB Remote Sync en modo `reset`, arrancado a mano contra dev.
+2. Guarda esto como `vaciar.sql`. Se niega a correr sobre una base con la marca de producción y vacía solo las tablas que el volcado vuelve a llenar:
 
 ```sql
 DO $$
 DECLARE t text;
 BEGIN
+  IF to_regclass('ops.production_marker') IS NOT NULL AND EXISTS (SELECT 1 FROM ops.production_marker) THEN
+    RAISE EXCEPTION 'Esta base tiene la marca de producción: aquí no se restaura';
+  END IF;
   SELECT string_agg(format('%I.%I', schemaname, tablename), ', ') INTO t
     FROM pg_tables
-   WHERE schemaname IN ('public', 'pgboss') OR (schemaname = 'storage' AND tablename = 'buckets');
+   WHERE schemaname IN ('public', 'pgboss')
+      OR (schemaname = 'auth' AND tablename <> 'schema_migrations')
+      OR (schemaname = 'storage' AND tablename IN ('buckets', 'objects'));
   EXECUTE 'TRUNCATE ' || t || ' CASCADE';
 END $$;
 ```
 
-Y carga los datos en una sola transacción: si algo falla, no queda nada a medias.
+3. Vacía y carga en una sola transacción; si algo falla, no cambia nada:
 
 ```bash
-psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -X -1 -v ON_ERROR_STOP=1 -f vaciar.sql -f pre-sync-data.sql
+psql "$DB_URL" -X -1 -v ON_ERROR_STOP=1 -f vaciar.sql -f pre-sync-data.sql
 ```
 
-En dev es lo mismo con el URL de dev, después de reconstruir el esquema con DB Remote Sync en modo `reset` (dev), con el access-token hook APAGADO mientras dura (D9). Límites: los datos se cargan sobre el esquema de las migraciones de main, así que un respaldo anterior a una migración que quitó o renombró una columna no carga tal cual; y las cuentas de `auth` no están en el respaldo, se conservan las que tenga el proyecto. Para un proyecto con clientes (staging y producción) la restauración es la de los respaldos de la plataforma (D15) y se documenta en la Fase 23.
+4. Comprueba: `bash scripts/check-schema-drift.sh --db-url "$DB_URL"` debe decir `No schema drift.` y los conteos de `public.users` y `auth.users` deben ser los del respaldo.
 
-Al terminar, borra `pre-sync-data.sql` de tu equipo: es una copia en claro de los datos.
+Ensayado el 2026-12-22 contra la base local con una cuenta en `auth`, 37 usuarios en `public` y un bucket: respaldo cifrado con `scripts/db-backup.sh`, descifrado, `scripts/db-reset-sync.sh "$DB_URL" local`, pasos 2 a 4; quedaron 37 usuarios, 1 cuenta, 1 bucket, 166 migraciones y sin diferencias de esquema. No se ensayó contra el proyecto alojado: ahí `postgres` no es superusuario y podría no poder vaciar alguna tabla de `auth` o de `storage`; en ese caso la transacción falla completa y la base queda como el paso 1 la dejó.
+
+Al terminar, borra `pre-sync-data.sql` y `pre-sync-schema.sql` de tu equipo: son copias en claro.
 
 ### 14.5 Lo que no se pudo probar antes del merge
 
-Nada de esto corrió contra GitHub ni contra el proyecto alojado. Se confirma en el primer uso, y en todos los casos el fallo deja la base intacta:
+Nada de esto corrió contra GitHub ni contra el proyecto alojado. Se confirma en el primer uso. Si alguno de estos cuatro puntos falla, el fallo ocurre antes de aplicar nada:
 
-- Que el `GITHUB_TOKEN` (permiso `actions: read`) lea los revisores del environment. Si no puede, el job `gate` falla y DB Dev Sync no prepara nada; el sync manual no depende de él.
+- Que el `GITHUB_TOKEN` (permiso `actions: read`) lea los revisores del environment. Si no puede, el job `gate` falla en cada run y DB Dev Sync no prepara nada; el sync manual no depende de él y el log del job muestra el error de la API. En ese caso la corrección es un PR aparte (por ejemplo, un token de solo lectura como secreto del job).
+- Que la regla «Deployment branches and tags: main» de los dos environments esté puesta: es lo que impide que un workflow editado en otra rama lea sus secretos. Es configuración de GitHub y este repositorio no puede comprobarla.
 - Que los secretos del environment `remote-db` lleguen al workflow llamado desde DB Dev Sync. Si llegan vacíos, el paso «Validate environment secrets» detiene el run.
 - Que el pooler acepte al rol `db_drift_reader` con el usuario `db_drift_reader.<project-ref>`.
+- Que `postgres` pueda dar al rol el SELECT sobre el historial en el proyecto alojado. Si no puede, la migración falla con `db_drift_reader cannot read supabase_migrations.schema_migrations` y no queda registrada.
+
+Una excepción a «la base queda intacta»: el chequeo de esquema posterior al sync ahora usa `--db-url` y corre después de aplicar. Si en el primer sync encuentra una diferencia que solo existe en dev, las migraciones ya están aplicadas y el run queda en rojo; es el caso del tercer punto de 14.2.
 

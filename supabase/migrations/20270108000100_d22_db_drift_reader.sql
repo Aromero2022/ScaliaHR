@@ -20,10 +20,22 @@ BEGIN
   END IF;
 END $$;
 
--- The grants below are the barrier. These two settings are a second layer: a
--- session can turn the read-only default off, and still has nothing to write.
+-- The grants below are the barrier: the role can write to no table of the
+-- application nor to the history. These two settings are a second layer; a
+-- session can turn the read-only default off, and then still only has what
+-- PUBLIC has in the database (temporary tables, large objects).
 ALTER ROLE db_drift_reader SET default_transaction_read_only = on;
 ALTER ROLE db_drift_reader SET statement_timeout = '10s';
 
 GRANT USAGE ON SCHEMA supabase_migrations TO db_drift_reader;
 GRANT SELECT ON supabase_migrations.schema_migrations TO db_drift_reader;
+
+-- A GRANT by a role that cannot grant only warns, and the migration would be
+-- recorded as applied with a detector that cannot read. Fail here instead.
+DO $$
+BEGIN
+  IF NOT has_schema_privilege('db_drift_reader', 'supabase_migrations', 'USAGE')
+     OR NOT has_table_privilege('db_drift_reader', 'supabase_migrations.schema_migrations', 'SELECT') THEN
+    RAISE EXCEPTION 'db_drift_reader cannot read supabase_migrations.schema_migrations';
+  END IF;
+END $$;

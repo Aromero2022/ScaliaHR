@@ -24,23 +24,31 @@ trap 'rm -rf "$WORK"' EXIT
 
 # psql's own errors name the host and the user, and the logs of this
 # repository are public: they stay in a file and only a category is printed.
-if ! PGCONNECT_TIMEOUT=15 psql "$DB_READONLY_URL" -X -q -t -A -v ON_ERROR_STOP=1 \
+PSQL_STATUS=0
+PGCONNECT_TIMEOUT=15 psql "$DB_READONLY_URL" -X -q -t -A -v ON_ERROR_STOP=1 \
   -c "BEGIN TRANSACTION READ ONLY; SELECT version FROM supabase_migrations.schema_migrations; COMMIT;" \
-  >"$WORK/remote.raw" 2>"$WORK/psql.err"; then
-  if grep -qiE 'authentication|password' "$WORK/psql.err"; then
+  >"$WORK/remote.raw" 2>"$WORK/psql.err" || PSQL_STATUS=$?
+if [ "$PSQL_STATUS" -ne 0 ]; then
+  if grep -qiE 'authentication|password|tenant or user not found' "$WORK/psql.err"; then
     CAUSE="authentication failed"
+  elif grep -qiE 'statement timeout' "$WORK/psql.err"; then
+    CAUSE="the query timed out"
   elif grep -qiE 'permission denied' "$WORK/psql.err"; then
     CAUSE="permission denied"
-  elif grep -qiE 'timeout|timed out|could not connect|could not translate|refused' "$WORK/psql.err"; then
+  elif grep -qiE 'does not exist' "$WORK/psql.err"; then
+    CAUSE="the history table or the role does not exist"
+  elif grep -qiE 'too many connections' "$WORK/psql.err"; then
+    CAUSE="too many connections for the role"
+  elif grep -qiE 'unreachable|timeout|timed out|could not connect|could not translate|refused' "$WORK/psql.err"; then
     CAUSE="could not connect"
   else
     CAUSE="the query failed"
   fi
-  echo "::error::Could not read the migration history ($CAUSE). See docs/RUNBOOK.md, section 14." >&2
+  echo "::error::Could not read the migration history ($CAUSE; psql exit $PSQL_STATUS). See docs/RUNBOOK.md, section 14." >&2
   exit 3
 fi
 
-sed '/^[[:space:]]*$/d' "$WORK/remote.raw" | LC_ALL=C sort -u >"$WORK/remote"
+sed '/^[[:space:]]*$/d' "$WORK/remote.raw" | LC_ALL=C sort -u >"$WORK/remote" || exit 3
 if [ ! -s "$WORK/remote" ]; then
   echo "::error::The migration history is empty or unreadable. Refusing to call it drift; check the database by hand." >&2
   exit 3
@@ -57,11 +65,11 @@ if [ ! -s "$WORK/local" ]; then
   exit 3
 fi
 
-UNKNOWN="$(LC_ALL=C comm -13 "$WORK/local" "$WORK/remote")"
-MISSING="$(LC_ALL=C comm -23 "$WORK/local" "$WORK/remote")"
+UNKNOWN="$(LC_ALL=C comm -13 "$WORK/local" "$WORK/remote")" || exit 3
+MISSING="$(LC_ALL=C comm -23 "$WORK/local" "$WORK/remote")" || exit 3
 
 if [ -n "$UNKNOWN" ]; then
-  echo "::error::The database has $(wc -l <<<"$UNKNOWN") migration(s) that are not in main. Do not sync: find out where they came from first (docs/RUNBOOK.md, section 14)." >&2
+  echo "::error::The database has $(wc -l <<<"$UNKNOWN") migration(s) that are not in main. Do not sync: find out where they came from first. A run for an older commit of main also sees newer migrations this way (docs/RUNBOOK.md, section 14)." >&2
   printf '%s\n' "$UNKNOWN"
   exit 2
 fi
@@ -74,4 +82,6 @@ if [ -n "$MISSING" ]; then
   exit 1
 fi
 
+# Only the history is compared: a sync that applied the migrations and failed
+# in a later step still needs its own re-run.
 echo "Remote is up to date: $(wc -l <"$WORK/local") migrations."

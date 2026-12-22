@@ -80,6 +80,8 @@ describe("scripts/db-drift-check.sh: reading the remote", () => {
     expect(result.status, result.output).toBe(0);
     expect(result.log.match(/^CALL /gm)).toHaveLength(1);
     expect(result.log).toContain("SELECT version FROM supabase_migrations.schema_migrations");
+    // The whole statement: nothing may ride along with the SELECT.
+    expect(result.log).toContain("-c BEGIN TRANSACTION READ ONLY; SELECT version FROM supabase_migrations.schema_migrations; COMMIT;\n");
     expect(result.log).toMatch(/BEGIN( TRANSACTION)? READ ONLY[\s\S]*COMMIT|default_transaction_read_only=on/);
     expect(result.log).not.toMatch(/\b(INSERT|UPDATE|DELETE|TRUNCATE|DROP|ALTER|CREATE|GRANT)\b/i);
   });
@@ -186,9 +188,18 @@ describe(".github/workflows/db-drift-check.yml", () => {
 
   it("can only read the repository, in the environment without reviewers", () => {
     expect(workflow().permissions).toEqual({ contents: "read" });
-    expect(Object.keys(workflow().jobs)).toHaveLength(1);
+    expect(Object.keys(workflow().jobs)).toEqual(["drift", "not-main"]);
     expect(job().environment).toBe("remote-db-check");
     expect(job().permissions).toBeUndefined();
+  });
+
+  it("fails, with no environment, when started from another branch", () => {
+    const { drift, "not-main": notMain } = workflow().jobs as Record<string, { if?: string; environment?: unknown; steps: { run?: string }[] }>;
+    expect(drift.if).toBe("github.ref == 'refs/heads/main'");
+    expect(notMain.if).toBe("github.ref != 'refs/heads/main'");
+    expect(notMain.environment).toBeUndefined();
+    expect(JSON.stringify(notMain)).not.toContain("secrets.");
+    expect(notMain.steps.map((step) => step.run).join("\n")).toContain("exit 1");
   });
 
   it("holds no secret but the read-only URL", () => {

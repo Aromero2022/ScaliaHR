@@ -1,8 +1,9 @@
 name: "DB Drift Check"
 
-# Read-only detector (D22, note of 2026-12-22): red when the hosted dev
-# database lacks a migration that main has. It holds one credential, a role
-# that can only read the migration history, and it never writes anywhere.
+# Read-only detector (D22, note of 2026-12-22): red unless the hosted dev
+# database has exactly the migrations of main, and red when it cannot tell.
+# It holds one credential, a role that can only read the migration history,
+# and it never writes anywhere.
 on:
   push:
     branches: [main]
@@ -20,8 +21,9 @@ permissions:
 jobs:
   drift:
     name: "Dev database vs. main"
-    # The environment's secret is only for main; a manual run from another
-    # branch would compare that branch's migrations.
+    # A manual run from another branch would compare that branch's migrations.
+    # What keeps the secret from other branches is the environment's own
+    # deployment-branch rule (RUNBOOK, section 14), not this condition.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -35,3 +37,15 @@ jobs:
         env:
           DB_READONLY_URL: ${{ secrets.SUPABASE_DB_READONLY_URL }}
         run: bash scripts/db-drift-check.sh
+
+  # A manual run from another branch checks nothing: say so in red instead of
+  # leaving a skipped run that looks fine.
+  not-main:
+    name: "Only main is checked"
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - run: |
+          echo "::error::DB Drift Check only runs on main. Start it again with the branch main."
+          exit 1

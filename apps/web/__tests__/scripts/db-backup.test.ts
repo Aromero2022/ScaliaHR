@@ -39,13 +39,16 @@ function stub(dir: string, name: string, body: string) {
 }
 
 // STUB_SCHEMA_DUMP and STUB_DATA_DUMP choose how each dump behaves. A failing
-// dump still writes SQL, so only its exit status gives it away.
+// dump still writes SQL, so only its exit status gives it away. "wrapper" is
+// what CLI 3.6.0 prints around a dump that produced nothing: its own SET and
+// RESET lines, which are SQL but back nothing up.
 const SUPABASE = `case "$*" in
   *--data-only*) kind=data; mode="\${STUB_DATA_DUMP:-ok}" ;;
   *) kind=schema; mode="\${STUB_SCHEMA_DUMP:-ok}" ;;
 esac
 case "$mode" in
-  ok) printf '%s\\n' "-- header" "" "SELECT 'plaintext-$kind';" ;;
+  ok) printf '%s\\n' "-- header" "" "CREATE TABLE \\"public\\".\\"t\\" ();" "SELECT 'plaintext-$kind';" "-- PostgreSQL database dump complete" ;;
+  wrapper) printf '%s\\n' "SET session_replication_role = replica;" "" "RESET ALL;" ;;
   fail) echo "SELECT 'partial';"; echo "dump failed" >&2; exit 1 ;;
   empty) ;;
   comments) printf '%s\\n' "-- header" "" "-- footer" "" ;;
@@ -87,7 +90,7 @@ function run(options: { env?: Record<string, string | undefined>; bin?: string; 
 const uploaded = (out: string) => (existsSync(path.join(out, "upload")) ? readdirSync(path.join(out, "upload")).sort() : []);
 
 describe("scripts/db-backup.sh: success", () => {
-  it("leaves only the schema and the encrypted data to upload", () => {
+  it("leaves only the two encrypted dumps to upload, and no plain data on disk", () => {
     const result = run();
     expect(result.status, result.output).toBe(0);
     expect(result.log).toContain(`supabase db dump --db-url ${URL}\n`);
@@ -95,11 +98,16 @@ describe("scripts/db-backup.sh: success", () => {
     expect(result.log).toContain(
       `age -r ${RECIPIENT} -o ${result.out}/upload/pre-sync-data.sql.age ${result.out}/pre-sync-data.sql\n`,
     );
-    expect(uploaded(result.out)).toEqual(["pre-sync-data.sql.age", "pre-sync-schema.sql"]);
-    expect(readFileSync(path.join(result.out, "upload/pre-sync-schema.sql"), "utf-8")).toContain("plaintext-schema");
+    expect(result.log).toContain(
+      `age -r ${RECIPIENT} -o ${result.out}/upload/pre-sync-schema.sql.age ${result.out}/pre-sync-schema.sql\n`,
+    );
+    expect(uploaded(result.out)).toEqual(["pre-sync-data.sql.age", "pre-sync-schema.sql.age"]);
+    expect(readFileSync(path.join(result.out, "upload/pre-sync-schema.sql.age"), "utf-8")).toBe(`${MARKER}\n`);
     expect(readFileSync(path.join(result.out, "upload/pre-sync-data.sql.age"), "utf-8")).toBe(`${MARKER}\n`);
-    // The rehearsal restores the schema from here.
-    expect(existsSync(path.join(result.out, "pre-sync-schema.sql"))).toBe(true);
+    // The rehearsal restores the schema from here; the data (auth rows
+    // included) is gone once it is encrypted.
+    expect(readFileSync(path.join(result.out, "pre-sync-schema.sql"), "utf-8")).toContain("plaintext-schema");
+    expect(existsSync(path.join(result.out, "pre-sync-data.sql"))).toBe(false);
     expect(result.output).not.toMatch(URL_PARTS);
   });
 
@@ -111,7 +119,7 @@ describe("scripts/db-backup.sh: success", () => {
     writeFileSync(path.join(out, "stale.txt"), "stale");
     const result = run({ out });
     expect(result.status, result.output).toBe(0);
-    expect(uploaded(out)).toEqual(["pre-sync-data.sql.age", "pre-sync-schema.sql"]);
+    expect(uploaded(out)).toEqual(["pre-sync-data.sql.age", "pre-sync-schema.sql.age"]);
     expect(existsSync(path.join(out, "stale.txt"))).toBe(false);
   });
 });
@@ -142,6 +150,8 @@ describe("scripts/db-backup.sh: a backup that cannot be trusted stops the run", 
     ["the schema dump has only comments", { STUB_SCHEMA_DUMP: "comments" }],
     ["the data dump is empty", { STUB_DATA_DUMP: "empty" }],
     ["the data dump has only comments", { STUB_DATA_DUMP: "comments" }],
+    ["the schema dump is only the CLI's wrapper", { STUB_SCHEMA_DUMP: "wrapper" }],
+    ["the data dump is only the CLI's wrapper", { STUB_DATA_DUMP: "wrapper" }],
     ["age fails", { STUB_AGE: "fail" }],
     ["age writes an empty file", { STUB_AGE: "empty" }],
   ])("%s", (_name, env) => {
@@ -155,6 +165,7 @@ describe("scripts/db-backup.sh: a backup that cannot be trusted stops the run", 
     expect(result.log).toContain("supabase db dump");
     expect(result.output).not.toMatch(URL_PARTS);
     expect(uploaded(out)).not.toContain("pre-sync-data.sql");
+    expect(uploaded(out)).not.toContain("pre-sync-schema.sql");
     const age = path.join(out, "upload/pre-sync-data.sql.age");
     if (existsSync(age)) expect(readFileSync(age, "utf-8")).not.toContain("earlier run");
   });
@@ -163,7 +174,12 @@ describe("scripts/db-backup.sh: a backup that cannot be trusted stops the run", 
 const hasAge = ["age", "age-keygen"].every((tool) => spawnSync("bash", ["-c", `command -v ${tool}`]).status === 0);
 
 describe("scripts/db-backup.sh with the real age", () => {
-  it.skipIf(!hasAge)("writes a file the matching key decrypts back to the data dump", () => {
+  // CI installs age for this test (ci.yml): there it must run, not skip.
+  it("is installed where CI runs", () => {
+    if (process.env.CI) expect(hasAge).toBe(true);
+  });
+
+  it.skipIf(!hasAge)("writes files the matching key decrypts back to the dumps", () => {
     const key = path.join(mkdtempSync(path.join(root, "key-")), "key.txt");
     expect(spawnSync("age-keygen", ["-o", key]).status).toBe(0);
     const recipient = spawnSync("age-keygen", ["-y", key], { encoding: "utf-8" }).stdout.trim();
@@ -173,8 +189,10 @@ describe("scripts/db-backup.sh with the real age", () => {
     expect(readFileSync(encrypted, "utf-8")).not.toContain("plaintext-data");
     const decrypted = spawnSync("age", ["-d", "-i", key, encrypted], { encoding: "utf-8" });
     expect(decrypted.status, decrypted.stderr).toBe(0);
-    expect(decrypted.stdout).toBe(readFileSync(path.join(result.out, "pre-sync-data.sql"), "utf-8"));
     expect(decrypted.stdout).toContain("plaintext-data");
+    const schema = spawnSync("age", ["-d", "-i", key, path.join(result.out, "upload/pre-sync-schema.sql.age")], { encoding: "utf-8" });
+    expect(schema.status, schema.stderr).toBe(0);
+    expect(schema.stdout).toBe(readFileSync(path.join(result.out, "pre-sync-schema.sql"), "utf-8"));
   });
 });
 

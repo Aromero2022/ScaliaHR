@@ -16,8 +16,11 @@ const REPO = path.resolve(__dirname, "../../../..");
 const WORKFLOWS = path.join(REPO, ".github/workflows");
 
 interface Step {
+  id?: string;
+  if?: string;
   uses?: string;
   run?: string;
+  env?: Record<string, string>;
   with?: Record<string, unknown>;
 }
 interface Job {
@@ -148,8 +151,103 @@ describe(".github/workflows/db-dev-sync.yml", () => {
       expect(job("gate").if).not.toContain("||");
     });
 
+    // A tag named main reaches this workflow with head_branch "main".
+    it("refuses a commit that is not on the branch main, before the reviewer check", () => {
+      const steps = job("gate").steps ?? [];
+      const checkout = steps.find((step) => step.uses?.startsWith("actions/checkout@"));
+      expect(checkout?.with).toMatchObject({ "fetch-depth": 0, "persist-credentials": false });
+      expect(checkout?.with).not.toHaveProperty("ref");
+      const ancestor = steps.findIndex((step) => step.run?.includes('git merge-base --is-ancestor "$HEAD_SHA" origin/main'));
+      const reviewer = steps.findIndex((step) => step.run?.includes("require-env-reviewer.sh"));
+      expect(ancestor).toBeGreaterThan(-1);
+      expect(ancestor).toBeLessThan(reviewer);
+      expect(steps[ancestor].env).toEqual({ HEAD_SHA: "${{ github.event.workflow_run.head_sha }}" });
+      expect(steps[ancestor].run).not.toContain("${{");
+    });
+
     it("checks that remote-db has a required reviewer", () => {
       expect(scripts("gate")).toContain("bash scripts/require-env-reviewer.sh remote-db");
+    });
+
+    // `|| true` after the command, or a condition on the step, would let a
+    // sync through with nobody approving it.
+    it("runs the reviewer check as the whole step, unconditionally", () => {
+      const step = (job("gate").steps ?? []).find((s) => s.run?.includes("require-env-reviewer.sh"));
+      expect(step?.run?.trim()).toBe("bash scripts/require-env-reviewer.sh remote-db");
+      expect(step?.if).toBeUndefined();
+      expect(step?.env).toEqual({ GH_TOKEN: "${{ github.token }}" });
+    });
+
+    it("the commit check passes a commit of main and fails any other", () => {
+      const step = (job("gate").steps ?? []).find((s) => s.run?.includes("merge-base"));
+      const repo = mkdtempSync(path.join(tmpdir(), "db-dev-sync-git-"));
+      try {
+        const git = (...args: string[]) => {
+          const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: repo, encoding: "utf-8" });
+          if (r.status !== 0) throw new Error(r.stderr);
+          return r.stdout.trim();
+        };
+        git("init", "-q", "-b", "main");
+        git("commit", "-q", "--allow-empty", "-m", "on main");
+        const onMain = git("rev-parse", "HEAD");
+        git("update-ref", "refs/remotes/origin/main", onMain);
+        git("checkout", "-q", "-b", "other");
+        git("commit", "-q", "--allow-empty", "-m", "elsewhere");
+        const elsewhere = git("rev-parse", "HEAD");
+        git("checkout", "-q", "main");
+        const check = (sha: string) =>
+          spawnSync("bash", ["-e", "-c", step?.run ?? "exit 99"], { cwd: repo, encoding: "utf-8", env: { ...process.env, HEAD_SHA: sha } });
+        expect(check(onMain).status).toBe(0);
+        expect(check(elsewhere).status).toBe(1);
+        expect(check(elsewhere).stdout).toContain("::error::");
+        expect(check("not-a-sha").status).not.toBe(0);
+      } finally {
+        rmSync(repo, { recursive: true, force: true });
+      }
+    });
+  });
+
+  describe("pending: what each answer of the detector becomes", () => {
+    // The step's own shell, run as the runner does (bash -e), with a detector
+    // that exits as told.
+    function check(exit: number) {
+      const step = (job("pending").steps ?? []).find((s) => s.id === "check");
+      const dir = mkdtempSync(path.join(tmpdir(), "db-dev-sync-pending-"));
+      try {
+        spawnSync("mkdir", ["-p", path.join(dir, "scripts")]);
+        writeFileSync(path.join(dir, "scripts/db-drift-check.sh"), `echo "20270101000000_x.sql"\nexit ${exit}\n`);
+        const output = path.join(dir, "output");
+        const summary = path.join(dir, "summary");
+        writeFileSync(output, "");
+        writeFileSync(summary, "");
+        const result = spawnSync("bash", ["-e", "-c", step?.run ?? "exit 99"], {
+          cwd: dir,
+          encoding: "utf-8",
+          env: { ...process.env, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary },
+        });
+        return { status: result.status, output: readFileSync(output, "utf-8"), summary: readFileSync(summary, "utf-8") };
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+
+    it("up to date: no sync is prepared", () => {
+      expect(check(0)).toEqual({ status: 0, output: "behind=false\n", summary: "" });
+    });
+
+    it("behind: a sync is prepared and the summary lists what is pending", () => {
+      const result = check(1);
+      expect(result.status).toBe(0);
+      expect(result.output).toBe("behind=true\n");
+      expect(result.summary).toContain("20270101000000_x.sql");
+    });
+
+    it.each([2, 3, 127])("exit %i fails the job and prepares nothing", (exit) => {
+      expect(check(exit)).toEqual({ status: exit, output: "", summary: "" });
+    });
+
+    it("is the output the sync job reads", () => {
+      expect(job("pending").outputs).toEqual({ behind: "${{ steps.check.outputs.behind }}" });
     });
   });
 
