@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { EmailTransport, OutgoingEmail } from "@scaliahr/email";
 import { StorageError } from "@scaliahr/storage";
 import type { PgBoss } from "pg-boss";
-import { brandingFromDb, deliverEmail, type EmailDeps } from "../src/email.js";
+import { brandingFromDb, deliverEmail, type EmailDeps, type LogoFiles } from "../src/email.js";
 
 const tenantId = "a0000000-0000-0000-0000-000000000001";
 
@@ -100,7 +100,7 @@ describe("brandingFromDb: the logo's copy (D18, PR 7e-2b)", () => {
 
   it("reads email_branding and email_logo in one statement, and the copy once, with the timeout's signal", async () => {
     const { boss: b, executeSql } = boss([row]);
-    const getBytes = vi.fn(async (_key: string, _signal?: AbortSignal) => Uint8Array.from(copy));
+    const getBytes = vi.fn<LogoFiles["getBytes"]>(async () => Uint8Array.from(copy));
     const branding = await brandingFromDb(b, { getBytes })(tenantId);
     expect(executeSql).toHaveBeenCalledTimes(1);
     expect(executeSql.mock.calls[0]).toEqual([expect.stringMatching(/public\.email_branding\(\$1\)[\s\S]*public\.email_logo\(\$1\)/), [tenantId]]);
