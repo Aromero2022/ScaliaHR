@@ -6,8 +6,9 @@ import path from "node:path";
  * D26 and «Known Risk — Supabase CLI Version Pinned in CI»: CI and the local
  * scripts run one Supabase CLI, set in `SUPABASE_CLI_VERSION` at the top of
  * ci.yml. A bump that missed a script would run a different CLI locally, with
- * other images and another Auth. db-remote-sync.yml names no version
- * (`version: latest`), so this test does not cover it.
+ * other images and another Auth. db-remote-sync.yml runs it against hosted
+ * databases, so it pins the same version: `latest` once added a confirmation
+ * prompt that stopped the sync.
  */
 
 const REPO = path.resolve(__dirname, "../../../..");
@@ -38,10 +39,11 @@ describe("Supabase CLI version (D26)", () => {
   it("is the same in every script and workflow that names one", () => {
     const ciVersion = /^ {2}SUPABASE_CLI_VERSION: (\d+\.\d+\.\d+)$/m.exec(CI)?.[1];
     expect(ciVersion).toBeDefined();
-    // ci.yml, the four scripts with the constant and the two npx fallbacks.
+    // The two workflows, the four scripts with the constant and the two npx fallbacks.
     expect(new Set(pins.map((p) => p.file))).toEqual(
       new Set([
         ".github/workflows/ci.yml",
+        ".github/workflows/db-remote-sync.yml",
         "scripts/d56-ab.sh",
         "scripts/demo-pasada.mjs",
         "scripts/e2e.sh",
@@ -51,5 +53,19 @@ describe("Supabase CLI version (D26)", () => {
       ]),
     );
     expect(pins.filter((p) => p.version !== ciVersion)).toEqual([]);
+  });
+
+  it("is what db-remote-sync.yml installs", () => {
+    const sync = readFileSync(path.join(REPO, ".github/workflows/db-remote-sync.yml"), "utf-8");
+    expect(sync).toMatch(/^env:\n(?: {2}.*\n)*? {2}SUPABASE_CLI_VERSION: 3\.6\.0$/m);
+    expect(sync).toMatch(/uses: supabase\/setup-cli@\S+\n\s+with:\n\s+version: \$\{\{ env\.SUPABASE_CLI_VERSION \}\}/);
+  });
+
+  // A floating version has no number for the pin pattern to catch.
+  it("is never latest in anything under .github", () => {
+    const floating = files(".github").filter((file) =>
+      /version:\s*["']?latest\b/.test(readFileSync(path.join(REPO, file), "utf-8")),
+    );
+    expect(floating).toEqual([]);
   });
 });

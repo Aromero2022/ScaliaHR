@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -139,5 +139,148 @@ describe("db-remote-sync.yml (D7, D22)", () => {
   it("applies production through the migrations-only script", () => {
     expect(workflow).toContain('run: bash scripts/db-migrate-sync.sh "$SUPABASE_DB_URL" "$SYNC_TARGET"');
     expect(stepIf("Remote: apply pending migrations (production)")).toBe("inputs.mode == 'production'");
+  });
+});
+
+/**
+ * Supabase CLI 3.6.0 does not apply `db push` or `migration repair` to a
+ * hosted database from a non-TTY unless it gets --yes: it prints the plan,
+ * changes nothing and exits 1. The fake below does the same, so a sync that
+ * would stop in GitHub Actions stops here.
+ */
+describe("syncs run unattended against a CLI that asks for confirmation", () => {
+  const stubs = mkdtempSync(path.join(tmpdir(), "db-sync-unattended-"));
+  const calls = path.join(stubs, "calls.log");
+  const pushed = path.join(stubs, "pushed");
+  const migrations = readdirSync(path.join(REPO, "supabase/migrations")).filter((f) => f.endsWith(".sql")).length;
+  afterAll(() => rmSync(stubs, { recursive: true, force: true }));
+
+  const write = (name: string, body: string) => {
+    const file = path.join(stubs, name);
+    writeFileSync(file, `#!/usr/bin/env bash\n${body}\n`);
+    chmodSync(file, 0o755);
+  };
+
+  // argv and stdin are logged: db-reset-sync.sh sends its DROP SCHEMA on stdin.
+  write(
+    "psql",
+    `argv="$*"
+printf 'psql argv: %s\\n' "\${argv//$'\\n'/ }" >> "${calls}"
+if [ ! -t 0 ]; then
+  input="$(cat)"
+  if [ -n "$input" ]; then printf 'psql stdin: %s\\n' "\${input//$'\\n'/ }" >> "${calls}"; fi
+fi
+case "$argv" in
+  *production_marker*) echo f ;;
+  *"count(*)"*) if [ -f "${pushed}" ]; then echo ${migrations}; else echo 0; fi ;;
+esac
+exit 0`,
+  );
+
+  function supabaseStub(yesInHelp: boolean) {
+    const help = yesInHelp ? "  --yes    answer yes to all prompts" : "  --debug  output debug logs";
+    write(
+      "supabase",
+      `echo "supabase $*" >> "${calls}"
+args=" $* "
+case "$args" in
+  *" db push --help "*) printf '%s\\n' "Push new migrations to the remote database" "FLAGS" "  --dry-run" "${help}"; exit 0 ;;
+  *" db push "*|*" migration repair "*)
+    case "$args" in *" --dry-run "*) exit 0 ;; esac
+    if [[ "$args" != *" --yes "* && -z "\${SUPABASE_YES:-}" ]]; then
+      echo "Confirmation required: Apply ${migrations} migrations (target: custom Postgres). This run can't ask because stdout is not a terminal. Nothing was changed." >&2
+      echo "Re-run with --yes to confirm." >&2
+      exit 1
+    fi
+    case "$args" in *" db push "*) touch "${pushed}" ;; esac
+    exit 0 ;;
+esac
+exit 0`,
+    );
+  }
+
+  function run(script: string, yesInHelp = true) {
+    supabaseStub(yesInHelp);
+    rmSync(calls, { force: true });
+    rmSync(pushed, { force: true });
+    const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${stubs}:${process.env.PATH}` };
+    delete env.SUPABASE_YES;
+    delete env.SUPABASE_WORKDIR;
+    const result = spawnSync("bash", [path.join(REPO, script), "postgresql://postgres:pw@db.example.invalid:5432/postgres", "dev"], {
+      cwd: REPO,
+      encoding: "utf-8",
+      env,
+    });
+    const lines = existsSync(calls) ? readFileSync(calls, "utf-8").split("\n").filter(Boolean) : [];
+    return { status: result.status, output: `${result.stdout}\n${result.stderr}`, lines };
+  }
+
+  const pushes = (lines: string[]) =>
+    lines.filter((line) => line.startsWith("supabase db push ") && !line.includes("--help"));
+
+  it("db-migrate-sync.sh applies with --yes, and dry-runs without it", () => {
+    const result = run("scripts/db-migrate-sync.sh");
+    expect(result.status, result.output).toBe(0);
+    const [dryRun, apply, ...rest] = pushes(result.lines);
+    expect(rest).toEqual([]);
+    expect(dryRun).toContain("--dry-run");
+    expect(dryRun).not.toContain("--yes");
+    expect(apply).not.toContain("--dry-run");
+    expect(apply).toContain("--yes");
+  });
+
+  it("db-reset-sync.sh runs to the end, having checked the CLI before the truncate", () => {
+    const result = run("scripts/db-reset-sync.sh");
+    expect(result.status, result.output).toBe(0);
+    const help = result.lines.findIndex((line) => line.startsWith("supabase db push --help"));
+    const truncate = result.lines.findIndex((line) => line.includes("TRUNCATE"));
+    expect(help).toBeGreaterThanOrEqual(0);
+    expect(truncate).toBeGreaterThan(help);
+    expect(result.lines.some((line) => line.startsWith("psql stdin:") && line.includes("DROP SCHEMA public"))).toBe(true);
+    const applied = pushes(result.lines);
+    expect(applied).toHaveLength(1);
+    expect(applied[0]).toContain("--yes");
+    expect(applied[0]).toContain("--include-all");
+  });
+
+  // Failing after Step 1 would leave the history truncated and public dropped.
+  it("db-reset-sync.sh destroys nothing when the CLI cannot be told to skip the prompt", () => {
+    const result = run("scripts/db-reset-sync.sh", false);
+    expect(result.status).not.toBe(0);
+    expect(result.output).toContain("cannot confirm without a prompt");
+    expect(result.lines.join("\n")).not.toMatch(/TRUNCATE|DROP SCHEMA/);
+    expect(pushes(result.lines)).toEqual([]);
+  });
+});
+
+describe("every command that changes a database confirms itself", () => {
+  const FILES = [".github/workflows/db-remote-sync.yml", "scripts/db-migrate-sync.sh", "scripts/db-reset-sync.sh"];
+  // Comments dropped and backslash continuations joined, so a flag on the next line counts.
+  const commands = FILES.flatMap((file) =>
+    readFileSync(path.join(REPO, file), "utf-8")
+      .replace(/\\\n\s*/g, " ")
+      .split("\n")
+      .filter((line) => !line.trim().startsWith("#"))
+      .map((line) => `${file}: ${line.trim()}`),
+  );
+  const pushes = commands.filter((line) => line.includes("supabase db push"));
+
+  it("passes --yes to every db push that applies", () => {
+    const applying = pushes.filter((line) => !line.includes("--dry-run"));
+    // migrate, reset, and the rehearsal and remote apply of repair-push.
+    expect(applying.length).toBeGreaterThanOrEqual(4);
+    expect(applying.filter((line) => !/\s--yes(\s|$)/.test(line))).toEqual([]);
+  });
+
+  it("passes --yes to every migration repair", () => {
+    const repairs = commands.filter((line) => line.includes("supabase migration repair"));
+    expect(repairs.length).toBeGreaterThanOrEqual(2);
+    expect(repairs.filter((line) => !/\s--yes(\s|$)/.test(line))).toEqual([]);
+  });
+
+  it("passes --yes to no dry run", () => {
+    const dryRuns = pushes.filter((line) => line.includes("--dry-run"));
+    expect(dryRuns.length).toBeGreaterThanOrEqual(1);
+    expect(dryRuns.filter((line) => line.includes("--yes"))).toEqual([]);
   });
 });
