@@ -694,7 +694,7 @@ psql "$DB_URL" -X -1 -v ON_ERROR_STOP=1 -f vaciar.sql -f pre-sync-data.sql
 
 Si dev tiene webhooks creados a mano (`supabase_functions.hooks`), el volcado también trae sus filas y la carga puede fallar por llave duplicada; la transacción se revierte completa. Vacía esa tabla dentro de `vaciar.sql` y repite.
 
-Ensayado el 2026-12-22 contra la base local con una cuenta en `auth`, 37 usuarios en `public` y un bucket: respaldo cifrado con `scripts/db-backup.sh`, descifrado, `scripts/db-reset-sync.sh "$DB_URL" local`, pasos 2 a 4; quedaron 37 usuarios, 1 cuenta, 1 bucket, 166 migraciones y sin diferencias de esquema. No se ensayó contra el proyecto alojado: ahí `postgres` no es superusuario y podría no poder vaciar alguna tabla de `auth` o de `storage`; en ese caso la transacción falla completa y la base queda como el paso 1 la dejó.
+Ensayado el 2026-12-22 contra la base local, con una migración pendiente al tomar el respaldo (165 aplicadas de 166), 37 usuarios en `public` y una cuenta en `auth`: respaldo cifrado con `scripts/db-backup.sh` y descifrado; daño simulado (cuenta de `auth` borrada y los 37 nombres sobrescritos); paso 1 sin el archivo de la migración pendiente (`scripts/db-reset-sync.sh "$DB_URL" local`: 165 aplicadas, sin diferencias); pasos 2 a 4 (37 usuarios con sus nombres, 1 cuenta, `No schema drift.`); paso 5 con `scripts/db-migrate-sync.sh` (166 aplicadas, detector al día). No se ensayó contra el proyecto alojado: ahí `postgres` no es superusuario y podría no poder vaciar alguna tabla de `auth` o de `storage`; en ese caso la transacción falla completa y la base queda como el paso 1 la dejó.
 
 Al terminar, borra `pre-sync-data.sql` y `pre-sync-schema.sql` de tu equipo: son copias en claro.
 
