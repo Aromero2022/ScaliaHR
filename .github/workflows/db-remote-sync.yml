@@ -194,8 +194,14 @@ jobs:
       - name: "Rehearsal: restore remote backup to local"
         if: inputs.mode != 'production'
         run: |
-          echo "Replacing local public schema with remote backup..."
-          psql "$LOCAL_DB_URL" <<'SQL'
+          echo "Replacing the local schemas the migrations create with the remote backup..."
+          # Every schema db-reset-sync.sh drops: the dump recreates their
+          # objects, and the restore below stops at the first error.
+          psql "$LOCAL_DB_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
+          DROP SCHEMA IF EXISTS pgboss CASCADE;
+          DROP SCHEMA IF EXISTS ops CASCADE;
+          DROP SCHEMA IF EXISTS rbp_refresh CASCADE;
+          DROP SCHEMA IF EXISTS ec_field_guard CASCADE;
           DROP SCHEMA IF EXISTS public CASCADE;
           CREATE SCHEMA public;
           GRANT ALL ON SCHEMA public TO postgres, anon, authenticated, service_role;

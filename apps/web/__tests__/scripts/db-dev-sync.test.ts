@@ -163,6 +163,7 @@ describe(".github/workflows/db-dev-sync.yml", () => {
       expect(ancestor).toBeLessThan(reviewer);
       expect(steps[ancestor].env).toEqual({ HEAD_SHA: "${{ github.event.workflow_run.head_sha }}" });
       expect(steps[ancestor].run).not.toContain("${{");
+      expect(steps[ancestor].if).toBeUndefined();
     });
 
     it("checks that remote-db has a required reviewer", () => {
@@ -244,6 +245,10 @@ describe(".github/workflows/db-dev-sync.yml", () => {
 
     it.each([2, 3, 127])("exit %i fails the job and prepares nothing", (exit) => {
       expect(check(exit)).toEqual({ status: exit, output: "", summary: "" });
+    });
+
+    it("no step of the job may fail without failing it", () => {
+      expect(JSON.stringify(job("pending"))).not.toContain("continue-on-error");
     });
 
     it("is the output the sync job reads", () => {

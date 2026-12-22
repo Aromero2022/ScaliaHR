@@ -1865,8 +1865,8 @@ Layer 1, the sync:
   schema (emails, password hashes, sessions, MFA secrets), and a schema
   changed by hand can carry a token. A dump counts as taken when the schema
   creates a table and the data reaches pg_dump's closing line: the CLI wraps
-  even an empty dump in SET statements. Artifacts of earlier runs hold plain
-  data: they are deleted by hand and their contents treated as exposed
+  even an empty dump in SET statements. Artifacts of earlier runs hold the plain
+  schema and data: they are deleted by hand and their contents treated as exposed
   (RUNBOOK, section 14).
 - "Verify: schema diff" uses `--db-url`, as the reset script does, and no
   longer `--linked`: CLI 3 marks both flags as deprecated in favour of
@@ -22107,7 +22107,7 @@ restore is done by hand.
 Since 2026-12-22 (D22, note of that date) `db-remote-sync.yml` is pinned to
 `SUPABASE_CLI_VERSION` of `ci.yml`, and its backup step stops the run when a
 dump fails or is empty: the `continue-on-error` is gone. The artifact holds
-`pre-sync-schema.sql` and `pre-sync-data.sql.age`, the data dump encrypted
-with age; reading it needs the private key the owner keeps. A reset still
+`pre-sync-schema.sql.age` and `pre-sync-data.sql.age`, both dumps encrypted
+with age; reading them needs the private key the owner keeps. A reset still
 erases the history before it pushes, so it first checks that the CLI can
 confirm without a prompt.

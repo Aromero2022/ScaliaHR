@@ -163,13 +163,14 @@ describe("db_drift_reader: nothing else", () => {
 
 describe("db_drift_reader: nothing else, anywhere", () => {
   // Every object a role is granted something on is a row of pg_shdepend, in
-  // this database: a grant on any schema, table, function or sequence shows.
+  // this database or shared (dbid 0, a grant on the database itself): a grant
+  // on any schema, table, function or sequence shows.
   it("is granted the history schema and the history table, and no other object", async () => {
     const { rows } = await db.query<{ object: string }>(
       `SELECT pg_describe_object(d.classid, d.objid, d.objsubid) AS object
          FROM pg_shdepend d
         WHERE d.refclassid = 'pg_authid'::regclass AND d.refobjid = $1::regrole
-          AND d.dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
+          AND d.dbid IN (0, (SELECT oid FROM pg_database WHERE datname = current_database()))
         ORDER BY 1`,
       [ROLE],
     );

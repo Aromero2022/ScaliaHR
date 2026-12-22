@@ -306,6 +306,13 @@ describe("db-remote-sync.yml: what the 2026-12-22 fix must not lose", () => {
     expect(check).toBeLessThan(step.indexOf("migration repair"));
   });
 
+  it("clears, before the rehearsal restore, every schema the reset drops", () => {
+    const dropped = (text: string) => [...text.matchAll(/DROP SCHEMA (?:IF EXISTS )?(\w+) CASCADE/g)].map((m) => m[1]).sort();
+    const reset = dropped(readFileSync(path.join(REPO, "scripts/db-reset-sync.sh"), "utf-8"));
+    expect(reset.length).toBeGreaterThan(1);
+    expect(dropped(runOf("Rehearsal: restore remote backup to local"))).toEqual(reset);
+  });
+
   it("verifies the schema through the database URL, not the linked project", () => {
     const step = runOf("Verify: schema diff");
     expect(step).toContain('bash scripts/check-schema-drift.sh --db-url "$SUPABASE_DB_URL"');

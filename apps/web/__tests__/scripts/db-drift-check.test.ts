@@ -199,7 +199,7 @@ describe(".github/workflows/db-drift-check.yml", () => {
     expect(notMain.if).toBe("github.ref != 'refs/heads/main'");
     expect(notMain.environment).toBeUndefined();
     expect(JSON.stringify(notMain)).not.toContain("secrets.");
-    expect(notMain.steps.map((step) => step.run).join("\n")).toContain("exit 1");
+    expect(notMain.steps.map((step) => step.run).join("\n")).toMatch(/^\s*exit 1$/m);
   });
 
   it("holds no secret but the read-only URL", () => {
