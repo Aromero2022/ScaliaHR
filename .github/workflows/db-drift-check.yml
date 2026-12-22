@@ -1,0 +1,37 @@
+name: "DB Drift Check"
+
+# Read-only detector (D22, note of 2026-12-22): red when the hosted dev
+# database lacks a migration that main has. It holds one credential, a role
+# that can only read the migration history, and it never writes anywhere.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 13 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: db-drift-check
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    name: "Dev database vs. main"
+    # The environment's secret is only for main; a manual run from another
+    # branch would compare that branch's migrations.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: remote-db-check
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Compare migrations with the dev database
+        env:
+          DB_READONLY_URL: ${{ secrets.SUPABASE_DB_READONLY_URL }}
+        run: bash scripts/db-drift-check.sh

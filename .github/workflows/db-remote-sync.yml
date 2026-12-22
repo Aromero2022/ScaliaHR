@@ -34,6 +34,24 @@ on:
         required: false
         type: boolean
         default: false
+  # The automatic dev sync (db-dev-sync.yml) calls this workflow after CI on
+  # main. The job below only accepts dev and the production mode from a caller,
+  # and still waits for the approval of its environment.
+  workflow_call:
+    inputs:
+      target:
+        required: true
+        type: string
+      mode:
+        required: true
+        type: string
+      confirm:
+        required: true
+        type: string
+      ref:
+        description: "Commit to sync: the one whose CI passed"
+        required: true
+        type: string
 
 concurrency:
   group: db-remote-sync
@@ -47,6 +65,9 @@ permissions:
 
 env:
   DEMO_TENANT_ID: "a0000000-0000-0000-0000-000000000001"
+  # The same CLI as ci.yml (supabase-cli-version.test.ts keeps them equal): a
+  # CLI that changes by itself is how run #12 met a confirmation nobody tested.
+  SUPABASE_CLI_VERSION: 3.6.0
 
 jobs:
   sync:
@@ -55,7 +76,9 @@ jobs:
     # dev keeps the existing environment; staging and production get their own
     # environments, secrets and approvals in Phase 23 (D15).
     environment: ${{ inputs.target == 'dev' && 'remote-db' || format('remote-db-{0}', inputs.target) }}
-    if: inputs.confirm == 'CONFIRM'
+    # Only a person starting the workflow by hand can choose the target and
+    # the mode; a calling workflow gets dev and the production mode or nothing.
+    if: inputs.confirm == 'CONFIRM' && (github.event_name == 'workflow_dispatch' || (inputs.target == 'dev' && inputs.mode == 'production'))
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
@@ -66,6 +89,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.ref || github.sha }}
           # No later step runs git, so the token is not left in .git/config,
           # where the scripts and the Supabase CLI that follow could read it.
           persist-credentials: false
@@ -125,7 +149,7 @@ jobs:
 
       - uses: supabase/setup-cli@v3
         with:
-          version: latest
+          version: ${{ env.SUPABASE_CLI_VERSION }}
 
       - name: Link project
         run: supabase link --project-ref "$SUPABASE_PROJECT_REF"
@@ -134,18 +158,24 @@ jobs:
       # PHASE 1 — Backup remote state
       # ──────────────────────────────────────────────────────────
 
+      # A failed or empty dump stops the run here, before anything is applied.
+      # The repository is public and so are its artifacts: the data dump is
+      # uploaded encrypted for BACKUP_AGE_RECIPIENT (an age public key, a
+      # secret of the environment), and the plain one never leaves the runner.
       - name: Backup current state
+        env:
+          BACKUP_AGE_RECIPIENT: ${{ secrets.BACKUP_AGE_RECIPIENT }}
         run: |
-          mkdir -p backup
-          supabase db dump --db-url "$SUPABASE_DB_URL" > backup/pre-sync-schema.sql
-          supabase db dump --db-url "$SUPABASE_DB_URL" --data-only > backup/pre-sync-data.sql
-        continue-on-error: true
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends age
+          bash scripts/db-backup.sh "$SUPABASE_DB_URL" backup
 
       - name: Upload backup
         uses: actions/upload-artifact@v7
         with:
           name: db-backup-${{ github.run_id }}
-          path: backup/
+          path: backup/upload/
+          if-no-files-found: error
           retention-days: 30
 
       # ──────────────────────────────────────────────────────────
@@ -169,12 +199,8 @@ jobs:
           CREATE SCHEMA public;
           GRANT ALL ON SCHEMA public TO postgres, anon, authenticated, service_role;
           SQL
-          if [ -s backup/pre-sync-schema.sql ]; then
-            psql "$LOCAL_DB_URL" < backup/pre-sync-schema.sql
-            echo "Restored remote schema dump to local DB."
-          else
-            echo "No schema backup to restore (empty file). Starting from clean public."
-          fi
+          psql "$LOCAL_DB_URL" < backup/pre-sync-schema.sql
+          echo "Restored remote schema dump to local DB."
           psql "$LOCAL_DB_URL" -c "
             DELETE FROM supabase_migrations.schema_migrations;
             INSERT INTO supabase_migrations.schema_migrations (version)
@@ -196,7 +222,7 @@ jobs:
             COUNT=$(echo "$VERSIONS" | wc -l)
             echo "Revoking $COUNT migration(s) from local rehearsal DB..."
             for v in $VERSIONS; do
-              supabase migration repair --status reverted --db-url "$LOCAL_DB_URL" "$v"
+              supabase migration repair --yes --status reverted --db-url "$LOCAL_DB_URL" "$v"
             done
           else
             echo "No migrations to revoke."
@@ -204,7 +230,7 @@ jobs:
 
       - name: "Rehearsal: apply (repair-push)"
         if: inputs.mode == 'repair-push'
-        run: supabase db push --db-url "$LOCAL_DB_URL" --include-all
+        run: supabase db push --yes --db-url "$LOCAL_DB_URL" --include-all
 
       - name: "Rehearsal: verify (repair-push)"
         if: inputs.mode == 'repair-push'
@@ -288,13 +314,16 @@ jobs:
           source scripts/lib/db-sync-guard.sh
           require_db_sync_mode_allowed repair-push "$SYNC_TARGET"
           require_not_production_db "$SUPABASE_DB_URL"
+          # Before the history is erased: the push that follows must be able
+          # to run without asking.
+          require_unattended_db_push
           REMOTE_VERSIONS=$(psql "$SUPABASE_DB_URL" -t -A -c \
             "SELECT version FROM supabase_migrations.schema_migrations ORDER BY version;")
           if [ -n "$REMOTE_VERSIONS" ]; then
             COUNT=$(echo "$REMOTE_VERSIONS" | wc -l)
             echo "Revoking $COUNT remote migration(s)..."
             for v in $REMOTE_VERSIONS; do
-              supabase migration repair --status reverted --db-url "$SUPABASE_DB_URL" "$v"
+              supabase migration repair --yes --status reverted --db-url "$SUPABASE_DB_URL" "$v"
             done
           else
             echo "No remote migrations to revoke."
@@ -302,7 +331,7 @@ jobs:
 
       - name: "Remote: apply (repair-push)"
         if: inputs.mode == 'repair-push' && inputs.target != 'production'
-        run: supabase db push --db-url "$SUPABASE_DB_URL" --include-all
+        run: supabase db push --yes --db-url "$SUPABASE_DB_URL" --include-all
 
       # ──────────────────────────────────────────────────────────
       # PHASE 4 — Verify remote (reset is verified by its script; the
@@ -323,8 +352,11 @@ jobs:
 
       - name: "Verify: schema diff"
         if: inputs.mode != 'reset'
+        # --db-url, as scripts/db-reset-sync.sh does: with --linked the CLI
+        # signs in through a temporary role it creates on the database, and
+        # that path has never run under the pinned CLI.
         run: |
-          bash scripts/check-schema-drift.sh --linked
+          bash scripts/check-schema-drift.sh --db-url "$SUPABASE_DB_URL"
 
       - name: "Verify: critical objects"
         if: inputs.mode != 'reset'

@@ -1,0 +1,94 @@
+name: "DB Dev Sync"
+
+# Prepares the sync of the hosted dev database after CI passes on main (D22,
+# note of 2026-12-22). It never applies anything by itself: the last job calls
+# db-remote-sync.yml, whose job waits in the environment remote-db until a
+# required reviewer approves it.
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  # No secret and no environment: it only asks GitHub whether remote-db has a
+  # required reviewer. Without that rule the sync would start unapproved, so
+  # everything else depends on this job.
+  gate:
+    name: "remote-db requires a reviewer"
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Require a reviewer on remote-db
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/require-env-reviewer.sh remote-db
+
+  # Asks the dev database, through the read-only role, whether it lacks a
+  # migration of the commit CI just tested. Comparing with the database, and
+  # not with the files of the last push, keeps a merge whose CI run was
+  # cancelled by the next one from being forgotten.
+  pending:
+    name: "Migrations pending on dev"
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: remote-db-check
+    permissions:
+      contents: read
+    outputs:
+      behind: ${{ steps.check.outputs.behind }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
+      - id: check
+        name: Compare migrations with the dev database
+        env:
+          DB_READONLY_URL: ${{ secrets.SUPABASE_DB_READONLY_URL }}
+        run: |
+          status=0
+          bash scripts/db-drift-check.sh > pending.txt || status=$?
+          cat pending.txt
+          case "$status" in
+            0) echo "behind=false" >> "$GITHUB_OUTPUT" ;;
+            1)
+              echo "behind=true" >> "$GITHUB_OUTPUT"
+              {
+                echo "### Migrations waiting for approval"
+                echo '```'
+                cat pending.txt
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *) exit "$status" ;;
+          esac
+
+  sync:
+    needs: [gate, pending]
+    if: needs.pending.outputs.behind == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/db-remote-sync.yml
+    with:
+      target: dev
+      mode: production
+      confirm: CONFIRM
+      ref: ${{ github.event.workflow_run.head_sha }}
+    secrets: inherit

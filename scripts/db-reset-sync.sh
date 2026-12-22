@@ -14,6 +14,9 @@ TARGET="${2:?Usage: $0 <DB_URL> <TARGET>}"
 source "$(dirname "${BASH_SOURCE[0]}")/lib/db-sync-guard.sh"
 require_db_sync_mode_allowed reset "$TARGET"
 require_not_production_db "$DB_URL"
+# Before Step 1: once the history and the schema are gone, Step 3 must not be
+# the one that stops.
+require_unattended_db_push
 
 RESET_PUBLIC_SQL=$(cat <<'EOSQL'
 -- pgboss (D17), ops (D22), rbp_refresh (D63) and ec_field_guard (D73) are
@@ -66,7 +69,7 @@ echo "Public schema reset with grants applied."
 
 echo ""
 echo "=== Step 3: Push all migrations ==="
-supabase db push --db-url "$DB_URL" --include-all
+supabase db push --yes --db-url "$DB_URL" --include-all
 
 echo ""
 echo "=== Step 4: Verify migration count ==="
