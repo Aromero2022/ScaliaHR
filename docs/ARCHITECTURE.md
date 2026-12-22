@@ -1432,7 +1432,7 @@ user's answers of 2026-12-21 (ROADMAP, «Decisiones del usuario
   the request and fetches it by its URL: aws4fetch hands `fetch` a `Request`
   built with the signal, and on Node 22 its abort stops reaching the request
   once the garbage collector has run, so a stalled Storage would hold the
-  email past the 3 s (`packages/storage` has the regression test). Without them the email leaves
+  email past the 3 s (`packages/storage` has the regression test). From 2026-12-22 every store takes this path, with its retries (D75's note of PR #171). Without them the email leaves
   with the name in text and the log says why (`no_copy`, `missing`,
   `mismatch`, `unavailable`, never the key). A push reads no logo.
 - `company.branding` is retired: its rows are removed without copying their
@@ -21468,6 +21468,59 @@ rows in one transaction; a failure leaves both objects for the sweep.
 (D22): the migration, then the worker, then the web; a worker of the release
 before refuses keys of the new purpose, so once a copy exists it must not run
 again.
+
+**Update (2026-12-22, Phase 11 PR #171, D75): every request to Storage is signed here and sent
+by URL; the retries live in `@scaliahr/storage`.** Until now the store called
+aws4fetch's `fetch`, which builds a `Request` with the signal and hands it to
+the global `fetch`. On Node 22 the signal of that `Request` stops reaching the
+request once the garbage collector has run, so neither the caller's signal nor
+the store's own 30 s (`TIMEOUT_MS`) ended a read from a Storage that stalled,
+before the headers or in the middle of the body. This was on `main` since PR
+7a and reached the web (`readStoredFile` and the brand and login readers, which
+pass the request's signal) and the worker (`storage.sweep` and the backups).
+
+- `send()` now calls aws4fetch only to sign (`client.sign`) and then
+  `fetch(url, { method, headers, body, signal })` itself, for every attempt.
+- The retry loop is in the package, with aws4fetch's numbers: a 5xx or a 429
+  is sent again up to 10 times (11 attempts), after a wait of a random part of
+  50 ms doubled each time. The waits could add up to about 51 s, but the 30 s
+  cover the whole send, so a Storage that keeps failing ends there, with the
+  status of the last answer it retried, if any, in the error. Any other answer is
+  returned at once, and a request that fails without an answer is not sent
+  again, as before. Each attempt is signed again.
+- Two differences from aws4fetch's loop: the wait ends as soon as the signal
+  aborts (before, it ran to its end and the next attempt failed), and the body
+  of an answer that will be retried is cancelled before the wait.
+- The 30 s and the caller's signal cover all the attempts together, their
+  waits and the reading of the body. A listing whose body stalls or breaks
+  off now ends as a `StorageError` too (`list()` read it outside any catch).
+- `createObjectStore(config, { retries })` sets the number of retries; `0` is
+  a single attempt with no wait. The worker passes it for the read of an
+  email's logo (PR 7e-2b, `handlers.ts`, under its own 3 s); the web, the
+  sweep and the backups use the default. PR 7e-2b had added the option and,
+  only for `0`, the request sent by URL; this change makes that the one path
+  for every store, and aws4fetch no longer receives the option. The value is
+  not validated: it is never external input.
+- Tests (`packages/storage/__tests__/index.test.ts`): a local HTTP server that
+  stalls before the headers and in the middle of the body, with the garbage
+  collector forced every 20 ms, for the default store and for `retries: 0`
+  (the caller's 300 ms timeout must end the read; on the code before, the read
+  was still waiting after 5 s); a server that always answers 503 (the timeout
+  ends the retries); the 11 attempts, each sent by URL with its signature and
+  the same body; the waits (25, 50, 100, 200 ms for a random 0.5); a 429 sent
+  again and a 403 sent once; a request that fails without an answer sent
+  once; an abort during the wait before a retry; a listing stalled in its
+  body and a read whose caller never aborts, both ended by the store's own
+  limit (shortened to 300 ms in the tests).
+  After the review of the merge with PR 7e-2b: the tests with a real server
+  wait 1.5 s (1.2 s for the 503 loop) instead of 300 ms, so a busy machine
+  has time to deliver the request; and three cases were added: the store's
+  own limit ending the wait when the caller passes no signal (`delete`, as
+  the sweep sends it), an abort that lands before the wait starts, and a 502
+  and a negative `retries`.
+- Observations left as they were (unchanged lines): `put` and `delete` cancel
+  the body of a successful answer outside any catch, so a reset in that
+  instant would surface as a raw error.
 
 ## D76 — Integration with the Scalia Suite: ScaliaNexo and Scalia Translate
 
