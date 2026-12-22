@@ -221,7 +221,9 @@ describe("object store failures (D75)", () => {
     v8.setFlagsFromString("--expose-gc");
     const gc = vm.runInNewContext("gc") as () => void;
     for (const stall of ["headers", "body"] as const) {
+      let requests = 0;
       const server = http.createServer((_req, res) => {
+        requests += 1;
         if (stall === "body") {
           res.writeHead(200, { "content-type": "image/png", "content-length": "1000" });
           res.write("x");
@@ -233,7 +235,14 @@ describe("object store failures (D75)", () => {
       const started = Date.now();
       try {
         const store = createObjectStore({ ...config, url: `http://127.0.0.1:${port}` }, { retries: 0 });
-        await expect(store.getBytes(key, AbortSignal.timeout(300))).rejects.toMatchObject({ name: "StorageError", code: "request_failed" });
+        await expect(store.getBytes(key, AbortSignal.timeout(300))).rejects.toMatchObject({
+          name: "StorageError",
+          code: "request_failed",
+          detail: "TimeoutError",
+        });
+        // The request reached the server and stalled there: the timeout, not a connection error, ended it.
+        expect(requests, stall).toBe(1);
+        expect(Date.now() - started, stall).toBeGreaterThanOrEqual(290);
         expect(Date.now() - started, stall).toBeLessThan(2_000);
       } finally {
         clearInterval(collect);
