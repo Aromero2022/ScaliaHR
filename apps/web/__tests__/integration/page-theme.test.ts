@@ -94,16 +94,17 @@ afterAll(async () => {
   }
 });
 
+// PR 7e-2a: the page's theme carries the favicon's link; none of these versions names a favicon, so it is null.
 describe("the root layout's theme, from the session to the database (D18)", () => {
   it("is Clean before anything is published, and without a session", async () => {
-    expect(await pageThemeOf(a.id)).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS });
-    expect(await pageThemeOf(null)).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS });
+    expect(await pageThemeOf(a.id)).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS, favicon: null });
+    expect(await pageThemeOf(null)).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS, favicon: null });
   });
 
   it("is the session tenant's published preset, and only its own", async () => {
     await publishPreset(a, "soft");
-    expect(await pageThemeOf(a.id)).toEqual({ presetId: "soft", css: themeCss(PRESETS.soft) });
-    expect(await pageThemeOf(b.id)).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS });
+    expect(await pageThemeOf(a.id)).toEqual({ presetId: "soft", css: themeCss(PRESETS.soft), favicon: null });
+    expect(await pageThemeOf(b.id)).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS, favicon: null });
     await publishPreset(b, "editorial");
     expect((await pageThemeOf(b.id)).presetId).toBe("editorial");
     expect((await pageThemeOf(a.id)).presetId).toBe("soft");
@@ -112,18 +113,18 @@ describe("the root layout's theme, from the session to the database (D18)", () =
   it("without a session, is the published preset of a subdomain that opted in, and Clean on any other", async () => {
     const subdomain = (tenant: TestTenant) => `${tenant.slug}.${appHost()}:3000`;
     // b published Editorial without the opt-in: its subdomain stays Clean.
-    expect(await pageThemeOf(null, subdomain(b))).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS });
+    expect(await pageThemeOf(null, subdomain(b))).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS, favicon: null });
     await asAdmin(a, "INSERT INTO public.theme_versions (tenant_id, preset_id, login_brand) VALUES ($1, 'glass', true)", [a.id]);
     const { rows } = await db.query<{ id: string; updated_at: string }>(
       "SELECT id, updated_at::text AS updated_at FROM public.theme_versions WHERE tenant_id = $1 AND status = 'draft'",
       [a.id],
     );
     // The draft is not shown before it is published.
-    expect(await pageThemeOf(null, subdomain(a))).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS });
+    expect(await pageThemeOf(null, subdomain(a))).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS, favicon: null });
     await asAdmin(a, "SELECT public.theme_publish($1, $2::timestamptz)", [rows[0]!.id, rows[0]!.updated_at]);
-    expect(await pageThemeOf(null, subdomain(a))).toEqual({ presetId: "glass", css: themeCss(PRESETS.glass) });
-    expect(await pageThemeOf(null)).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS });
-    expect(await pageThemeOf(null, subdomain(b))).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS });
+    expect(await pageThemeOf(null, subdomain(a))).toEqual({ presetId: "glass", css: themeCss(PRESETS.glass), favicon: null });
+    expect(await pageThemeOf(null)).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS, favicon: null });
+    expect(await pageThemeOf(null, subdomain(b))).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS, favicon: null });
     // A session tenant wins over the subdomain.
     expect((await pageThemeOf(b.id, subdomain(a))).presetId).toBe("editorial");
   });
@@ -131,14 +132,14 @@ describe("the root layout's theme, from the session to the database (D18)", () =
   it("is Clean again once the tenant goes back to the default theme", async () => {
     const { rows } = await db.query<{ id: string }>("SELECT id FROM public.theme_versions WHERE tenant_id = $1 AND status = 'published'", [a.id]);
     await asAdmin(a, "SELECT public.theme_reset($1)", [rows[0]!.id]);
-    expect(await pageThemeOf(a.id)).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS });
+    expect(await pageThemeOf(a.id)).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS, favicon: null });
     expect((await pageThemeOf(b.id)).presetId).toBe("editorial");
     expect(mockReportError).not.toHaveBeenCalled();
   });
 
   it("is Clean, reported with the request id, when the read fails", async () => {
     // Not a uuid: the database refuses the cast, as it would refuse a connection that fails.
-    expect(await pageThemeOf("not-a-tenant")).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS });
+    expect(await pageThemeOf("not-a-tenant")).toEqual({ presetId: "clean", css: DEFAULT_THEME_CSS, favicon: null });
     expect(mockReportError).toHaveBeenCalledWith("theme.read", expect.anything(), { requestId: "req-theme" });
   });
 });

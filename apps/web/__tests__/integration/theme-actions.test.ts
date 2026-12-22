@@ -461,7 +461,27 @@ describe("the brand and «Descartar borrador» (D18, PR 7d)", () => {
     expect(plain).toMatchObject(NO_BRAND);
     expect(await actions.publishThemeAction({ id: plain.id, updatedAt: plain.updatedAt })).toMatchObject({ success: true });
     const { rows: published } = await db.query("SELECT * FROM public.tenant_theme($1::uuid)", [a.id]);
-    expect(published).toEqual([{ preset_id: "soft", primary_color: null, secondary_color: null, font_id: null }]);
+    // PR 7e-2a: tenant_theme() v3 also returns the company's name and its logos and favicon; this version names none.
+    const { rows: named } = await db.query<{ name: string }>("SELECT name FROM public.tenants WHERE id = $1", [a.id]);
+    expect(published).toEqual([
+      {
+        preset_id: "soft",
+        primary_color: null,
+        secondary_color: null,
+        font_id: null,
+        tenant_name: named[0]!.name,
+        logo_light_file_id: null,
+        logo_light_sha256: null,
+        logo_light_width: null,
+        logo_light_height: null,
+        logo_dark_file_id: null,
+        logo_dark_sha256: null,
+        logo_dark_width: null,
+        logo_dark_height: null,
+        favicon_file_id: null,
+        favicon_sha256: null,
+      },
+    ]);
   });
 
   it("spends a write token before anything else in every action of «Tema»: refused, it reads no input and writes, audits and revalidates nothing", async () => {
