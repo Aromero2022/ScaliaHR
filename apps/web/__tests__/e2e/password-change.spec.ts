@@ -25,7 +25,14 @@ import { installVirtualReader, VirtualReader } from "./support/virtual-reader";
 
 const REQUIRED = "/password-change";
 /** The required change's focus order (PR 7e-2a), the same in every window: the page has no navigation. */
-const REQUIRED_STOPS: readonly string[] = [];
+const REQUIRED_STOPS: readonly string[] = [
+  'link "Saltar al contenido"',
+  'button "Cerrar sesión"',
+  'textbox "Contraseña actual" [required]',
+  'textbox "Contraseña nueva" [required]',
+  'textbox "Confirma la contraseña nueva" [required]',
+  'button "Guardar contraseña"',
+];
 const OWN = "/profile/password";
 /** Above the run's password (36 characters, scripts/e2e-accounts.mjs), within the policy's 8 to 64. */
 const RAISED_MIN = 40;

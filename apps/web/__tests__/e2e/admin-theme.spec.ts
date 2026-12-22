@@ -51,7 +51,7 @@
 // 4 modes at 360 and 1280 px with the images and the logo's colors; the draft
 // is discarded at the end. The images are made on each run.
 import { randomInt } from "node:crypto";
-import { expect, request, test, type Browser, type Page, type Response } from "@playwright/test";
+import { expect, test, type Browser, type Page, type Response } from "@playwright/test";
 import sharp from "sharp";
 import { messages } from "../../src/lib/i18n/es-MX";
 import { BRAND_FONTS, NO_BRAND, brandedPreset, primaryPasses, primarySuggestions, secondarySuggestions, suggestPrimary, type Brand } from "../../src/lib/theme/brand";
@@ -160,19 +160,24 @@ async function expectBarLogos(page: Page, preset: ThemePreset, company: string, 
       alt: img.getAttribute("alt"),
       src: img.getAttribute("src") ?? "",
       variant: img.dataset.barLogo ?? null,
+      loading: img.getAttribute("loading"),
+      shown: getComputedStyle(img).display !== "none",
       loaded: img.complete && img.naturalWidth > 0,
       inControl: img.closest("a, button, [tabindex]") !== null,
     })),
   );
   const path = /^\/api\/brand\/[0-9a-f-]{36}\/[0-9a-f]{64}$/;
-  expect(facts.map(({ alt, variant, loaded, inControl }) => ({ alt, variant, loaded, inControl }))).toEqual(
-    (logos === "both" ? ["light", "dark"] : [null]).map((variant) => ({ alt: company, variant, loaded: true, inControl: false })),
+  expect(facts.map(({ alt, variant, loading, inControl }) => ({ alt, variant, loading, inControl }))).toEqual(
+    (logos === "both" ? ["light", "dark"] : [null]).map((variant) => ({ alt: company, variant, loading: logos === "both" ? "lazy" : null, inControl: false })),
   );
+  // With both, the one this mode hides is not loaded (PR 7e-2a): only the one shown costs a download.
+  if (logos === "both") expect(facts.filter((f) => !f.shown).map((f) => f.loaded)).toEqual([false]);
   for (const { src } of facts) expect(src).toMatch(path);
   for (const mode of MODES) {
     await setMode(page, preset, mode);
     const shown = bar.getByRole("img", { name: company, exact: true });
     await expect(shown, mode.name).toHaveCount(1);
+    await expect.poll(() => shown.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0), { message: `${mode.name}: loaded` }).toBe(true);
     if (logos === "both") await expect(shown, mode.name).toHaveAttribute("data-bar-logo", barLogoVariant(expectedColors(preset, mode).header));
     const box = await shown.boundingBox();
     expect(box && box.height <= 32 && box.width <= 160, `${mode.name}: ${JSON.stringify(box)}`).toBe(true);
@@ -184,28 +189,37 @@ async function expectBarLogos(page: Page, preset: ThemePreset, company: string, 
  * PR 7e-2a: the page links the published favicon, a PNG, at `route`: what it answers with the session's cookies (or
  * none, for /login/brand), with its own headers, and what a request without cookies gets (`bare`).
  */
-async function expectFavicon(page: Page, route: "/api/brand/" | "/login/brand/", bare: number) {
+async function expectFavicon(page: Page, route: "/api/brand/" | "/login/brand/", bare: 200 | "to the login") {
   const link = page.locator('head link[rel="icon"]');
   await expect(link).toHaveCount(1);
   await expect(link).toHaveAttribute("type", "image/png");
   const href = (await link.getAttribute("href")) ?? "";
   expect(href).toMatch(new RegExp(`^${route.replaceAll("/", "\\/")}[0-9a-f-]{36}\\/[0-9a-f]{64}$`));
-  const icon = await page.request.get(href, { maxRedirects: 0 });
-  expect(icon.status(), href).toBe(200);
-  expect(icon.headers()).toMatchObject({
+  // Fetched by the page itself, on its own host (the company's subdomain for /login/brand, which Node does not resolve):
+  // with the session's cookies, then with none.
+  const fetched = (credentials: RequestCredentials) =>
+    page.evaluate(
+      async ([url, mode]) => {
+        const r = await fetch(url, { credentials: mode, redirect: "manual", cache: "no-store" });
+        const bytes = r.status === 200 ? Array.from(new Uint8Array(await r.arrayBuffer())) : [];
+        return { status: r.status, type: r.type, headers: Object.fromEntries(r.headers), bytes };
+      },
+      [href, credentials] as const,
+    );
+  const icon = await fetched("include");
+  expect(icon.status, href).toBe(200);
+  expect(icon.headers).toMatchObject({
     "content-type": "image/png",
     "cache-control": "private, max-age=31536000, immutable",
     "x-content-type-options": "nosniff",
     "cross-origin-resource-policy": "same-origin",
   });
-  const meta = await sharp(await icon.body()).metadata();
+  const meta = await sharp(Buffer.from(icon.bytes)).metadata();
   expect({ format: meta.format, width: meta.width, height: meta.height }).toEqual({ format: "png", width: 64, height: 64 });
-  const none = await request.newContext({ baseURL: new URL(page.url()).origin, storageState: { cookies: [], origins: [] } });
-  try {
-    expect((await none.get(href, { maxRedirects: 0 })).status(), `${href} without cookies`).toBe(bare);
-  } finally {
-    await none.dispose();
-  }
+  // Without a session /api/brand sends to the login (the middleware's 307), which a manual fetch reads as an opaque
+  // redirect; /login/brand needs none.
+  const without = await fetched("omit");
+  expect(bare === 200 ? without.status : without.type, `${href} without cookies`).toBe(bare === 200 ? 200 : "opaqueredirect");
 }
 
 /** A browser without a session, which records every answer of /login/brand. */
@@ -759,7 +773,7 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       // PR 7e-2a: both logos in the bar, each where the bar's color asks for it, and the favicon by /api/brand: with
       // the session it is the PNG; without one the middleware sends the request to the login.
       await expectBarLogos(page, themed, name, "both");
-      await expectFavicon(page, "/api/brand/", 307);
+      await expectFavicon(page, "/api/brand/", "to the login");
 
       // The ring on the header bar is the bar's text, white on navy; inside the ⌘K dialog it is the preset's (PR 7d).
       const trigger = page.locator("[data-app-header] button[aria-keyshortcuts]");
@@ -874,9 +888,14 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       const dropDark = button(page, t.images.remove(t.images.spaces.logo_dark.label));
       await dropDark.focus();
       await page.keyboard.press("Enter");
+      // «Quitar» starts draft 3 from the published version; «Guardar» then saves that draft, so its notice has no number.
+      await expect(main(page).locator('[data-theme-image="logo_dark"] [aria-live="polite"]')).toHaveText(
+        t.images.removed(t.images.spaces.logo_dark.label, 3),
+        { timeout: 15_000 },
+      );
       await expect(main(page).locator('[data-theme-image="logo_dark"]')).toContainText(t.images.empty);
       await expect(main(page).locator("[data-bar-logo-fallback]")).toHaveText(t.images.barLogoFallback("dark"));
-      await saveWithKeyboard(page, "Guardamos el borrador 3.");
+      await saveWithKeyboard(page, "Guardamos el borrador.");
       await publishWithKeyboard(page, 3);
       await expect(main(page)).toContainText("El inicio de sesión lleva la marca de Scalia.");
       await page.reload();
@@ -1100,7 +1119,9 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       await expect(alert).toContainText(t.errors.draftChanged, { timeout: 30_000 });
       const reload = alert.getByRole("button", { name: t.errors.reloadCurrent });
       await expect(reload).toBeFocused();
-      await expect(reload).toHaveAccessibleDescription(t.errors.draftChanged);
+      // The editor's error, with the request id safeError adds (D27).
+      const why = t.errors.draftChanged.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      await expect(reload).toHaveAccessibleDescription(new RegExp(`^${why} Código: [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`));
       await expect(status(page, "logo_dark")).toHaveText("");
       await expect(fileInput(page, "logo_dark")).toHaveAttribute("aria-describedby", "theme-image-logo_dark-hint");
       await expect(fileInput(page, "login_background")).toBeDisabled();

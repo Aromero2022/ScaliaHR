@@ -81,9 +81,10 @@ for (const target of TARGETS) {
         expect(stops.closed, `the focus order closes within ${MAX_STOPS} Tab presses`).toBe(true);
         // Soft: a different order is reported with the misses of the same run.
         expect.soft(stops.names, "the focus order").toEqual(target.stops(view));
-        // «Buscar» and «Cerrar sesión» are on the bar, judged against on-header; the rest are not.
+        // Under 768 px «Buscar» and «Cerrar sesión» are on the bar, judged against on-header; from 768 px «Cerrar
+        // sesión» goes with the navigation and «Buscar» is the bar's only stop. The rest are not on the bar.
         const zones = (await measureStops(page, "page")).map((m) => m.zone);
-        expect.soft(zones.filter((z) => z === "header").length, "stops on the header bar").toBe(2);
+        expect.soft(zones.filter((z) => z === "header").length, "stops on the header bar").toBe(view.width < 768 ? 2 : 1);
         expect.soft(zones.filter((z) => z === "dialog"), "stops in a dialog").toEqual([]);
         const misses = await sweep(page, `${target.path} ${view.name}px`, target.variants, "page");
         if (target.path === "/dashboard") misses.push(...(await sweepPalette(page, `${view.name}px`, target.variants)));
