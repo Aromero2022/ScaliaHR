@@ -71,5 +71,26 @@ describe("GET /api/brand (D18, PR 7e-2a)", () => {
     getClaims.mockRejectedValueOnce(new Error("auth down"));
     expect((await call()).status).toBe(500);
     expect(safeError).toHaveBeenCalledTimes(2);
+    // The limiter inside the try: what it throws is reported too, and nothing is read.
+    limitBrandRead.mockRejectedValueOnce(new Error("limiter down"));
+    expect((await call()).status).toBe(500);
+    expect(safeError).toHaveBeenCalledTimes(3);
+    expect(safeError).toHaveBeenLastCalledWith("storage.session_brand_read", new Error("limiter down"));
+  });
+
+  it("reports nothing when the browser left and the read stopped for it; any other error is reported (PR 7e-2a)", async () => {
+    const left = () => {
+      const controller = new AbortController();
+      controller.abort();
+      return GET(new Request(`http://localhost:3000/api/brand/${FILE}/${HASH}`, { headers: { "sec-fetch-site": "same-origin" }, signal: controller.signal }), {
+        params: Promise.resolve({ fileId: FILE, sha256: HASH }),
+      });
+    };
+    readPublishedBrandFile.mockRejectedValueOnce(new DOMException("The operation was aborted.", "AbortError"));
+    expect((await left()).status).toBe(500);
+    expect(safeError).not.toHaveBeenCalled();
+    readPublishedBrandFile.mockRejectedValueOnce(new Error("stored file corrupt"));
+    expect((await left()).status).toBe(500);
+    expect(safeError.mock.calls).toEqual([["storage.session_brand_read", new Error("stored file corrupt")]]);
   });
 });

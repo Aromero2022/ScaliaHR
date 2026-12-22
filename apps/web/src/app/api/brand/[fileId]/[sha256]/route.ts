@@ -65,8 +65,9 @@ export async function GET(request: Request, context: { params: Promise<{ fileId:
       },
     });
   } catch (error) {
-    // The browser went away (a page left, a tab closed): no one reads the answer, and nothing failed on our side.
-    if (request.signal.aborted) return SERVER_ERROR();
+    // The browser went away (a page left, a tab closed) and the read stopped for it: no one reads the answer, and
+    // nothing failed on our side. Any other error is reported, even when the browser has gone too.
+    if (request.signal.aborted && error instanceof Error && error.name === "AbortError") return SERVER_ERROR();
     await safeError("storage.session_brand_read", error);
     return SERVER_ERROR();
   }
