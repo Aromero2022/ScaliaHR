@@ -100,6 +100,9 @@ const CLS_BUDGET = 0.02;
 // Both processes are polled on the hub: it spends no read token, and /dashboard does (listMyTakeAction, D28), so
 // polling it would use up the account's 30 reads a minute and the next page would answer «Demasiados intentos».
 const POLL = "/admin-center";
+// PR 7e-2a: one logo in the bar, an <img> from /api/brand with no variant anywhere in the page (its HTML or its RSC
+// payload). Version 2's two logos carry data-bar-logo, so this tells version 3's bar from version 2's.
+const ONE_BAR_LOGO = /^(?![\s\S]*data-bar-logo(?!-))[\s\S]*<img[^>]*src="\/api\/brand\//;
 
 const t = messages.themeManager;
 /** Version 1's primary color: the first suggestion of Soft that Editorial takes too, since version 2 is Editorial with it. */
@@ -898,6 +901,9 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       await saveWithKeyboard(page, "Guardamos el borrador.");
       await publishWithKeyboard(page, 3);
       await expect(main(page)).toContainText("El inicio de sesión lleva la marca de Scalia.");
+      // Versions 2 and 3 are both Editorial: the other process keeps version 2's two logos until its entry expires
+      // (D18's 60 s window), so the reload waits until both processes answer with version 3's one logo.
+      await untilBothShow(page.request, POLL, ONE_BAR_LOGO, { since: Date.now(), timeoutMs: BOTH_PROCESSES_MS });
       await page.reload();
       // Version 2 took Editorial with version 1's colors and the preset's font; version 3 keeps them.
       await expectBarLogos(page, brandedPreset(PRESETS.editorial, { ...V1_BRAND, font: null }), name, "light");
