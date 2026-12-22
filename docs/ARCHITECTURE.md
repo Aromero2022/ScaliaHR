@@ -21363,7 +21363,10 @@ on this route nor on `/login/brand` or `/api/files`: the middleware has
 already set the app's (D29), and Next keeps a header the response already
 holds (`send-response.js`), so the browser applies the app's policy to
 these images; whether the middleware should set the sandbox one for the
-file routes is left to the user (PR 7e-2a). The tenant comes from the session's claims, never
+file routes is left to the user (PR 7e-2a). The user's decision of
+2026-12-21: not changed in PR 7e-2a; it is an observation for PR 12, next to
+the middleware's body limit, and it is settled before any file that is not
+an image is served, in Phase 14b (attachments) at the latest. The tenant comes from the session's claims, never
 from the request: `tenant_brand_file(tenant, file, sha256)`, SECURITY
 DEFINER with `search_path` '', EXECUTE for `prisma_app` only, answers only a
 file of that tenant's published version, active and not suspended, whose
