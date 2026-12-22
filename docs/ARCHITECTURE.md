@@ -21378,6 +21378,50 @@ when it cannot be reached (D28). The favicon (purpose `favicon`) is stored
 only as a PNG: the server never stores an SVG, so an uploaded SVG is kept as
 its PNG and nothing else (choice B of the note in the ROADMAP, C1).
 
+**Update (2026-12-22, D75): every request to Storage is signed here and sent
+by URL; the retries live in `@scaliahr/storage`.** Until now the store called
+aws4fetch's `fetch`, which builds a `Request` with the signal and hands it to
+the global `fetch`. On Node 22 the signal of that `Request` stops reaching the
+request once the garbage collector has run, so neither the caller's signal nor
+the store's own 30 s (`TIMEOUT_MS`) ended a read from a Storage that stalled,
+before the headers or in the middle of the body. This was on `main` since PR
+7a and reached the web (`readStoredFile` and the brand and login readers, which
+pass the request's signal) and the worker (`storage.sweep` and the backups).
+
+- `send()` now calls aws4fetch only to sign (`client.sign`) and then
+  `fetch(url, { method, headers, body, signal })` itself, for every attempt.
+- The retry loop is in the package, with aws4fetch's numbers: a 5xx or a 429
+  is sent again up to 10 times (11 attempts), after a wait of a random part of
+  50 ms doubled each time. The waits could add up to about 51 s, but the 30 s
+  cover the whole send, so a Storage that keeps failing ends there, with the
+  status of its last answer in the error. Any other answer is
+  returned at once, and a request that fails without an answer is not sent
+  again, as before. Each attempt is signed again.
+- Two differences from aws4fetch's loop: the wait ends as soon as the signal
+  aborts (before, it ran to its end and the next attempt failed), and the body
+  of an answer that will be retried is cancelled before the wait.
+- The 30 s and the caller's signal cover all the attempts together, their
+  waits and the reading of the body. A listing whose body stalls or breaks
+  off now ends as a `StorageError` too (`list()` read it outside any catch).
+- `createObjectStore(config, { retries })` sets the number of retries; `0` is
+  a single attempt. No caller passes it yet; the read of an email's logo (PR
+  7e-2b) is its first use. The value is not validated: it is never external
+  input.
+- Tests (`packages/storage/__tests__/index.test.ts`): a local HTTP server that
+  stalls before the headers and in the middle of the body, with the garbage
+  collector forced every 20 ms, for the default store and for `retries: 0`
+  (the caller's 300 ms timeout must end the read; on the code before, the read
+  was still waiting after 5 s); a server that always answers 503 (the timeout
+  ends the retries); the 11 attempts, each sent by URL with its signature and
+  the same body; the waits (25, 50, 100, 200 ms for a random 0.5); a 429 sent
+  again and a 403 sent once; a request that fails without an answer sent
+  once; an abort during the wait before a retry; a listing stalled in its
+  body and a read whose caller never aborts, both ended by the store's own
+  limit (shortened to 300 ms in the tests).
+- Observations left as they were (unchanged lines): `put` and `delete` cancel
+  the body of a successful answer outside any catch, so a reset in that
+  instant would surface as a raw error.
+
 ## D76 — Integration with the Scalia Suite: ScaliaNexo and Scalia Translate
 
 **Status:** decided by the user on 2026-11-25 and written down on

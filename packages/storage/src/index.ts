@@ -243,21 +243,71 @@ async function readCapped(body: ReadableStream<Uint8Array>, max: number): Promis
   return bytes;
 }
 
-export function createObjectStore(config: StorageConfig): ObjectStore {
+export interface ObjectStoreOptions {
+  /**
+   * How many times a request is sent again after a 5xx or a 429, waiting between tries: 10 by default (11 attempts
+   * at most, within the store's 30 s), 0 or less for a single attempt. Any other answer, and a request that fails
+   * without one, is never sent again.
+   */
+  retries?: number;
+}
+
+const DEFAULT_RETRIES = 10;
+const RETRY_BASE_MS = 50;
+
+/** Resolves after `ms`, or rejects with the signal's reason as soon as it aborts. */
+function wait(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+export function createObjectStore(config: StorageConfig, options: ObjectStoreOptions = {}): ObjectStore {
   const client = new AwsClient({
     accessKeyId: config.accessKeyId,
     secretAccessKey: config.secretAccessKey,
     region: config.region,
     service: "s3",
   });
+  const retries = options.retries ?? DEFAULT_RETRIES;
   const bucketUrl = `${config.url}/${STORAGE_BUCKET}`;
   const objectUrl = (key: string) => `${bucketUrl}/${key.split("/").map(encodeURIComponent).join("/")}`;
-  const send = async (url: string, init: RequestInit = {}, signal?: AbortSignal) => {
+  /**
+   * One request, sent again after a 5xx or a 429 as aws4fetch's own fetch does (the same number of attempts and the
+   * same waits: a random part of 50 ms, doubled each time). TIMEOUT_MS and the caller's signal cover all the
+   * attempts, their waits and the answer's body.
+   *
+   * Every attempt is signed here and sent by URL. aws4fetch's fetch hands a Request to fetch, and on Node 22 the
+   * signal of a Request stopped aborting its request once the garbage collector had run: neither the timeout nor
+   * the caller could end a stalled read (the «stalled Storage» tests reproduce it).
+   */
+  const send = async (url: string, init: { method?: string; headers?: Record<string, string>; body?: Uint8Array<ArrayBuffer> } = {}, signal?: AbortSignal) => {
     const timeout = AbortSignal.timeout(TIMEOUT_MS);
+    const abort = signal ? AbortSignal.any([timeout, signal]) : timeout;
+    // The status of the last answer that was dropped: when the time runs out during the retries, the error says
+    // that Storage was answering 503 or 429, not only that it took too long.
+    let dropped: number | undefined;
     try {
-      return await client.fetch(url, { ...init, signal: signal ? AbortSignal.any([timeout, signal]) : timeout });
+      for (let attempt = 0; ; attempt++) {
+        const signed = await client.sign(url, init);
+        const response = await fetch(signed.url, { method: signed.method, headers: signed.headers, body: init.body, signal: abort });
+        if (attempt >= retries || (response.status < 500 && response.status !== 429)) return response;
+        // The answer is dropped: its body must not hold the connection during the wait.
+        dropped = response.status;
+        await response.body?.cancel().catch(() => undefined);
+        await wait(Math.random() * RETRY_BASE_MS * 2 ** attempt, abort);
+      }
     } catch (error) {
-      throw new StorageError("request_failed", undefined, failureDetail(error));
+      throw new StorageError("request_failed", dropped, failureDetail(error));
     }
   };
 
@@ -322,7 +372,14 @@ export function createObjectStore(config: StorageConfig): ObjectStore {
       if (continuationToken) params.set("continuation-token", continuationToken);
       const response = await send(`${bucketUrl}?${params.toString()}`);
       if (!response.ok) throw await failedResponse(response);
-      return parseListResult(await response.text());
+      let xml: string;
+      try {
+        xml = await response.text();
+      } catch (error) {
+        // A listing that stalls or breaks off in its body: the timeout's error, as a StorageError like every other.
+        throw new StorageError("request_failed", response.status, failureDetail(error));
+      }
+      return parseListResult(xml);
     },
   };
 }
