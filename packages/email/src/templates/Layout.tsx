@@ -32,7 +32,9 @@ export function Layout(props: {
                 alt={branding.tenantName}
                 width={branding.logo.width}
                 height={branding.logo.height}
-                style={{ border: 0, display: "block", height: branding.logo.height, width: branding.logo.width }}
+                // The attributes keep the size in Outlook; the style lets a wide logo shrink, never stretch, on a
+                // narrow screen (WCAG 1.4.10).
+                style={{ border: 0, display: "block", height: "auto", maxWidth: "100%", width: branding.logo.width }}
               />
             ) : (
               <Text style={{ color: branding.nameColor, ...NAME_TEXT, margin: 0 }}>{branding.tenantName}</Text>

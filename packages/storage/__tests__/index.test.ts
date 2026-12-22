@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import http from "node:http";
+import v8 from "node:v8";
+import vm from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   FILE_PURPOSES,
@@ -211,6 +214,33 @@ describe("object store failures (D75)", () => {
     vi.stubGlobal("fetch", twice);
     expect(await createObjectStore(config).getBytes(key)).toEqual(new Uint8Array([7]));
     expect(twice).toHaveBeenCalledTimes(2);
+  });
+
+  it("PR 7e-2b: with retries 0, the caller's timeout aborts a stalled Storage even after the garbage collector runs", async () => {
+    // aws4fetch's Request loses the signal's abort once collected (Node 22): the store must not depend on it.
+    v8.setFlagsFromString("--expose-gc");
+    const gc = vm.runInNewContext("gc") as () => void;
+    for (const stall of ["headers", "body"] as const) {
+      const server = http.createServer((_req, res) => {
+        if (stall === "body") {
+          res.writeHead(200, { "content-type": "image/png", "content-length": "1000" });
+          res.write("x");
+        }
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const { port } = server.address() as { port: number };
+      const collect = setInterval(gc, 20);
+      const started = Date.now();
+      try {
+        const store = createObjectStore({ ...config, url: `http://127.0.0.1:${port}` }, { retries: 0 });
+        await expect(store.getBytes(key, AbortSignal.timeout(300))).rejects.toMatchObject({ name: "StorageError", code: "request_failed" });
+        expect(Date.now() - started, stall).toBeLessThan(2_000);
+      } finally {
+        clearInterval(collect);
+        server.closeAllConnections();
+        server.close();
+      }
+    }
   });
 
   it("reports S3's error code, never its message", async () => {

@@ -87,7 +87,8 @@ const stagedFiles = new WeakSet<StagedFile>();
  */
 export async function storeObject(input: {
   tenantId: string;
-  purpose: FilePurpose;
+  /** Never email_logo: a copy is made here from its logo (emailCopy), not from an upload. */
+  purpose: Exclude<FilePurpose, "email_logo">;
   bytes: Uint8Array;
   /** PR 7e-2b: a logo for light backgrounds, stored with its email copy (EmailLogoTooComplex when it cannot be). */
   emailCopy?: boolean;

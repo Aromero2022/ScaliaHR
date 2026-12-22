@@ -1398,9 +1398,12 @@ user's answers of 2026-12-21 (ROADMAP, «Decisiones del usuario
 - Every email of the common template (the reset, HR's link, the
   notifications and the rest) carries the published logo for light
   backgrounds, attached inline under the Content-ID `logo@scaliahr` and drawn
-  40 px high, or its own height when it is shorter (never enlarged). It does
-  not depend on the login opt-in. With a logo for dark backgrounds only, or
-  none, the email shows the company's name in text.
+  40 px high, or its own height when it is shorter (never enlarged). Its
+  `width` and `height` attributes keep that size in Outlook, and its style
+  (`max-width: 100%`, `height: auto`) lets a wide logo shrink on a narrow
+  screen. It does not depend on the login opt-in. With a logo for dark
+  backgrounds only, or none, the email shows the company's name in text. The
+  plain-text part starts with the company's name in both cases.
 - The image is a copy made when the light logo is uploaded or replaced
   (purpose `email_logo`, D75): a PNG with an alpha channel, inside 480 × 80
   px, of at most 100 KiB; when the full PNG is over that, it is made again
@@ -1419,11 +1422,17 @@ user's answers of 2026-12-21 (ROADMAP, «Decisiones del usuario
   The company's name in text takes the primary color only when it reaches
   3:1 on white (20 px, bold; 4.5:1 for smaller or lighter text, the user's
   precision 2), and the text's gray (`#111827`) otherwise. A published color
-  always reaches it: `theme_primary_ok` asks 3:1 on each surface of its
-  preset, none lighter than white. The gray is covered by the unit tests.
+  always reaches it: `theme_primary_ok` asks 3:1 on each of its preset's
+  four light surfaces (`theme_preset_light`), all white or just below it, so
+  the color is darker than them and its contrast on white is at least as
+  high. The gray is covered by the unit tests.
 - The worker reads the copy once per email, without retries (`retries: 0`)
   and for 3 s at most (`EMAIL_LOGO_TIMEOUT_MS`); the bytes must be of the
-  row's tenant, purpose, size and SHA-256. Without them the email leaves
+  row's tenant, purpose, size and SHA-256. With `retries: 0` the store signs
+  the request and fetches it by its URL: aws4fetch hands `fetch` a `Request`
+  built with the signal, and on Node 22 its abort stops reaching the request
+  once the garbage collector has run, so a stalled Storage would hold the
+  email past the 3 s (`packages/storage` has the regression test). Without them the email leaves
   with the name in text and the log says why (`no_copy`, `missing`,
   `mismatch`, `unavailable`, never the key). A push reads no logo.
 - `company.branding` is retired: its rows are removed without copying their
@@ -1619,7 +1628,9 @@ email links an image. The logo is the light logo's email copy, read through
 alone) in the same statement as the branding, then fetched from the private
 bucket by the worker (one attempt, 3 s) and attached inline. A storage that
 does not answer delays the email by at most those 3 s and never fails it:
-the email leaves with the company's name in text.
+the email leaves with the company's name in text. This ends the risk
+accepted above («a tenant admin can point the logo at any `https` image»):
+uploads arrived in PR 7e-1, and no email loads an image from a URL.
 
 ---
 
@@ -2067,7 +2078,8 @@ after the migration (`npm run db:advisors`).
 `email_branding()` are SECURITY DEFINER with `search_path` '', revoked from
 PUBLIC, anon, authenticated, `service_role` and `prisma_app`, with EXECUTE for
 `worker_app` alone; `theme_preset_accent()`, the guards and
-`stored_file_copy_follows()` are executable by nobody. `prisma_app` gains
+`stored_file_copy_follows()` are executable by no application role (their
+owner alone). `prisma_app` gains
 INSERT on `stored_files.source_file_id` only. The self foreign key of
 `stored_files` is covered by its UNIQUE (`stored_files_source_key`), and the
 migration's proof checks all of it.

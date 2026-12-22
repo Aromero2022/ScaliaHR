@@ -241,7 +241,7 @@ describe("each template reaches Mailpit (D20)", () => {
     // PR 7e-2b (D18): the published light logo's copy, inline under its Content-ID, and the published color.
     expect(m.HTML.match(/<img[^>]*>/g)).toEqual([
       '<img alt="Mailpit Branded" height="40" src="cid:logo@scaliahr" ' +
-        'style="display:block;outline:none;border:0;text-decoration:none;height:40px;width:150px" width="150"/>',
+        'style="display:block;outline:none;border:0;text-decoration:none;height:auto;max-width:100%;width:150px" width="150"/>',
     ]);
     expect(m.Inline.map(({ FileName, ContentType, ContentID, Size, Checksums }) => ({ FileName, ContentType, ContentID, Size, sha256: Checksums.SHA256 }))).toEqual([
       { FileName: "logo.png", ContentType: "image/png", ContentID: "logo@scaliahr", Size: brandedCopy.byteLength, sha256: sha256Hex(brandedCopy) },
@@ -355,15 +355,16 @@ describe("the published brand in every email (D18, PR 7e-2b)", () => {
   });
 
   it.each([
-    ["a light logo uploaded before 7e-2b (no copy)", "noCopy", "no_copy"],
-    ["a copy whose object is gone", "missing", "missing"],
-    ["a copy whose bytes are not its row's", "mismatch", "mismatch"],
-  ] as const)("%s: the name in text, and email.logo_omitted %s in the log", async (_label, tenant, reason) => {
+    // The name's color: the published primary, or the accent of the preset (clean) when there is none.
+    ["a light logo uploaded before 7e-2b (no copy)", "noCopy", "no_copy", "#0f766e"],
+    ["a copy whose object is gone", "missing", "missing", "#4f46e5"],
+    ["a copy whose bytes are not its row's", "mismatch", "mismatch", "#4f46e5"],
+  ] as const)("%s: the name in text, and email.logo_omitted %s in the log", async (_label, tenant, reason, color) => {
     const { messages } = await deliver(invite(tenants[tenant]));
     expect(messages).toHaveLength(1);
     expect(messages[0]!.HTML).not.toContain("<img");
     expect(messages[0]!.Inline).toEqual([]);
-    expect(nameColorIn(messages[0]!.HTML, `Mailpit ${tenant === "noCopy" ? "NoCopy" : tenant[0]!.toUpperCase() + tenant.slice(1)}`)).not.toBeNull();
+    expect(nameColorIn(messages[0]!.HTML, `Mailpit ${tenant === "noCopy" ? "NoCopy" : tenant[0]!.toUpperCase() + tenant.slice(1)}`)).toBe(color);
     expect(omittedFor(tenants[tenant])).toEqual([{ reason }]);
     // The log never carries the key.
     expect(logged.filter((line) => line.includes("email.logo_omitted")).join("\n")).not.toContain(tenants[tenant] + "/");

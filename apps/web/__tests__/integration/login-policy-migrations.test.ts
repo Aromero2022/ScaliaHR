@@ -776,4 +776,29 @@ describe("20270107000100: company.branding retired (D18, PR 7e-2b)", () => {
       expect(await failure(tx, BRAND.proof)).toBe("D18: email_branding still reads company.branding");
     });
   });
+
+  it("its proof fails on a SELECT policy that lost the tenant's condition, and on a brand function without its empty search_path", async () => {
+    const clean = (tx: pg.Client) => tx.query("DELETE FROM public.system_configurations WHERE key = 'company.branding'");
+    await inRolledBack(async (tx) => {
+      await clean(tx);
+      await tx.query(
+        `ALTER POLICY system_configurations_select ON public.system_configurations
+           USING (key IN ('platform.timezone', 'platform.locale')
+                  AND ((SELECT public.rbp_has_permission('admin.manage_company_settings', 'view'))
+                       OR (SELECT public.rbp_has_permission('admin.manage_company_settings', 'edit'))))`,
+      );
+      expect(await failure(tx, BRAND.proof)).toMatch(
+        /^D18: system_configurations_select must ask admin\.manage_company_settings for the two platform rows of the session's tenant: /,
+      );
+    });
+    for (const fn of ["email_logo(uuid)", "email_branding(uuid)", "stored_file_guard()", "stored_file_copy_follows()"]) {
+      await inRolledBack(async (tx) => {
+        await clean(tx);
+        await tx.query(`ALTER FUNCTION public.${fn} RESET search_path`);
+        expect(await failure(tx, BRAND.proof), fn).toBe(
+          "D18: the email brand functions are SECURITY DEFINER, with an empty search_path and an owner that bypasses RLS",
+        );
+      });
+    }
+  });
 });

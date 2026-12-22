@@ -63,7 +63,8 @@ ALTER TABLE public.stored_files ADD CONSTRAINT stored_files_limits_check CHECK (
   END
 );
 
--- NO ACTION: a file is never hard deleted, and a tenant's cascade removes a copy and its source in one statement.
+-- NO ACTION: a file is never hard deleted, and deleting a tenant (stored_files_tenant_id_fkey, ON DELETE CASCADE)
+-- removes a copy and its source in one statement.
 -- The UNIQUE is also the index the foreign key needs (D25).
 ALTER TABLE public.stored_files
   ADD COLUMN source_file_id uuid,
@@ -154,8 +155,8 @@ REVOKE ALL ON FUNCTION public.stored_file_guard() FROM PUBLIC, anon, authenticat
 -- ─── 3. A logo's copy is soft-deleted with it ──────────────────────────────
 
 -- After the logo's row is updated, so the guard of the copy sees its source deleted; the guard stamps deleted_at
--- and deleted_by (the session's person) as for any other delete. The worker's purge then stamps both after 30
--- days, and the sweep keeps a live copy as any other live row (D75).
+-- and deleted_by (the session's person) as for any other delete. Both rows then have the same deleted_at, so the
+-- worker's purge removes both objects, and stamps purged_at on both, after the same 30 days (D75).
 CREATE FUNCTION public.stored_file_copy_follows()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -317,7 +318,8 @@ BEGIN
     SELECT 1 FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner
     WHERE p.pronamespace = 'public'::regnamespace
       AND p.proname IN ('stored_file_guard', 'stored_file_copy_follows', 'email_branding', 'email_logo')
-      AND (NOT p.prosecdef OR NOT (p.proconfig @> ARRAY['search_path=""']) OR NOT (r.rolbypassrls OR r.rolsuper))
+      -- coalesce: a function without any setting has a NULL proconfig, which would pass unseen.
+      AND (NOT p.prosecdef OR NOT coalesce(p.proconfig @> ARRAY['search_path=""'], false) OR NOT (r.rolbypassrls OR r.rolsuper))
   ) THEN
     RAISE EXCEPTION 'D18: the email brand functions are SECURITY DEFINER, with an empty search_path and an owner that bypasses RLS';
   END IF;
@@ -326,7 +328,7 @@ BEGIN
     RAISE EXCEPTION 'D18: theme_preset_accent is IMMUTABLE and invoker, with an empty search_path';
   END IF;
 
-  -- The worker alone reads what an email shows; nobody runs the guards or the map on their own.
+  -- The worker alone reads what an email shows; no application role runs the guards or theme_preset_accent().
   FOREACH v_fn IN ARRAY ARRAY['public.email_branding(uuid)', 'public.email_logo(uuid)'] LOOP
     FOREACH v_role IN ARRAY ARRAY['anon', 'authenticated', 'service_role', 'prisma_app'] LOOP
       IF has_function_privilege(v_role, v_fn, 'EXECUTE') THEN
@@ -366,10 +368,11 @@ BEGIN
   WHERE p.schemaname = 'public' AND p.tablename = 'system_configurations'
     AND p.policyname = 'system_configurations_select' AND p.cmd = 'SELECT';
   IF v_def IS NULL
+     OR v_def NOT LIKE '%tenant_id = ( SELECT requesting_tenant_id()%'
      OR v_def NOT LIKE '%''platform.timezone''::text, ''platform.locale''::text]%'
      OR v_def NOT LIKE '%rbp_has_permission(''admin.manage_company_settings''::text, ''view''::rbp_action)%'
      OR v_def NOT LIKE '%rbp_has_permission(''admin.manage_company_settings''::text, ''edit''::rbp_action)%' THEN
-    RAISE EXCEPTION 'D18: system_configurations_select must ask admin.manage_company_settings for the two platform rows: %',
+    RAISE EXCEPTION 'D18: system_configurations_select must ask admin.manage_company_settings for the two platform rows of the session''s tenant: %',
       coalesce(v_def, 'no policy');
   END IF;
   IF (SELECT prosrc FROM pg_proc WHERE oid = 'public.email_branding(uuid)'::regprocedure) LIKE '%company.branding%' THEN

@@ -64,7 +64,8 @@ interface BrandingRow {
  * Reads branding through public.email_branding (D20) and, PR 7e-2b (D18), the published light logo's email copy
  * through public.email_logo: one statement, so the colors and the logo are those of the same published version.
  * worker_app may also run password_reset_prepare and password_reset_token (D68, PR 6d-2). A failed query throws, as
- * before; the logo never does: without it the email shows the company name in text (readLogo).
+ * before. A storage that fails or does not answer never does: the email shows the company name in text, and the log
+ * says why (readLogo). Any other error of the logo is a bug, and throws.
  */
 export function brandingFromDb(boss: PgBoss, files: LogoFiles, timeoutMs = EMAIL_LOGO_TIMEOUT_MS): BrandingLookup {
   return async (tenantId, options = {}) => {

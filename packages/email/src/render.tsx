@@ -87,8 +87,10 @@ export async function renderEmail(job: RenderableEmail, tenant: TenantBranding |
     }
   }
 
-  const [html, text] = await Promise.all([render(element), render(element, { plainText: true })]);
+  const [html, plain] = await Promise.all([render(element), render(element, { plainText: true })]);
   const { logo } = branding;
+  // The plain text skips images: with the logo, it starts with the company name as it does without one.
+  const text = logo ? `${branding.tenantName}\n\n\n${plain}` : plain;
   return {
     subject,
     html,

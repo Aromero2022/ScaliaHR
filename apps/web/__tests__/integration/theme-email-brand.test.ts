@@ -12,7 +12,7 @@ import { TestWorld, type TestTenant } from "./helpers/world";
  * - email_logo(): the published light logo's copy, for worker_app alone; email_branding(): the published colors,
  *   with its shape kept (D22) and company.branding ignored even when its row comes back.
  * - stored_files: the copy (purpose email_logo) comes from a live logo of its tenant, once, never changes its
- *   source, follows its source's soft delete (and purge), and is never deleted alone.
+ *   source, follows its source's soft delete (so both fall due for the purge together), and is never deleted alone.
  */
 
 const env = integrationEnv();

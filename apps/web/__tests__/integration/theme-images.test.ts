@@ -34,7 +34,7 @@ process.env.DATABASE_URL = env.prismaAppDbUrl;
 process.env.STORAGE_LINK_SECRET = randomBytes(32).toString("base64url");
 
 // PR 7e-2b: what makes the email copy fail, per case. Its write fails at Storage, or the image is too complex for it.
-const copyFault = vi.hoisted(() => ({ put: false, tooComplex: false }));
+const copyFault = vi.hoisted(() => ({ put: false, tooComplex: false, sharp: false }));
 vi.mock("@scaliahr/storage", async () => {
   const actual = await vi.importActual<typeof import("@scaliahr/storage")>("@scaliahr/storage");
   return {
@@ -57,6 +57,7 @@ vi.mock("@/lib/storage/image", async () => {
     ...actual,
     processImage: async (...args: Parameters<typeof actual.processImage>) => {
       if (copyFault.tooComplex && args[2]?.emailCopy) throw new actual.EmailLogoTooComplex();
+      if (copyFault.sharp && args[2]?.emailCopy) throw new Error("vips: the copy could not be drawn");
       return actual.processImage(...args);
     },
   };
@@ -259,6 +260,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   copyFault.put = false;
   copyFault.tooComplex = false;
+  copyFault.sharp = false;
   // Each case starts with a fresh theme_upload bucket; the limiter's own case spends it.
   await db.query("DELETE FROM public.rate_limits WHERE action = 'theme_upload'");
   await resetTheme(a.id);
@@ -628,6 +630,39 @@ describe("the email copy of the logo for light backgrounds (D18, PR 7e-2b)", () 
     // The dark logo has no copy: it uploads with the same fault.
     const dark = await put({ space: "logo_dark", body: await png() });
     expect(dark.status).toBe(200);
+  });
+
+  it("when the copy cannot be drawn, the failure is the server's (500 with its request id), not the file's, and records nothing", async () => {
+    signIn(a, editorA);
+    const before = await snapshot(a.id);
+    copyFault.sharp = true;
+    const res = await put({ body: await png() });
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ success: false, error: withId(ie.failed) });
+    expect(await snapshot(a.id)).toEqual(before);
+  });
+
+  it("when the copy's row is refused, the logo's row, the draft and the audit entry roll back with it", async () => {
+    signIn(a, editorA);
+    const before = await snapshot(a.id);
+    // Of this tenant alone: other suites may share the database.
+    const name = `it_no_copy_${randomBytes(6).toString("hex")}`;
+    await db.query(`CREATE FUNCTION public.${name}() RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS
+      $fn$ BEGIN RAISE EXCEPTION 'no copy today'; END $fn$`);
+    try {
+      await db.query(`CREATE TRIGGER ${name} BEFORE INSERT ON public.stored_files FOR EACH ROW
+        WHEN (NEW.purpose = 'email_logo' AND NEW.tenant_id = '${a.id}') EXECUTE FUNCTION public.${name}()`);
+      const res = await put({ body: await png() });
+      expect(res.status).toBe(500);
+      expect(res.body.success).toBe(false);
+      expect(res.body.error).toContain("Código: req-theme-images");
+      expect(JSON.stringify(res.body)).not.toContain("no copy today");
+      expect(await snapshot(a.id)).toEqual(before);
+    } finally {
+      await db.query(`DROP FUNCTION public.${name}() CASCADE`);
+    }
+    // Without the fault, the same person's upload goes through.
+    expect((await put({ body: await png() })).status).toBe(200);
   });
 
   it("a logo too complex for the email refuses the upload (422) with the message that says how to reduce it and its request id", async () => {

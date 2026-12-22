@@ -225,8 +225,10 @@ describe("branding", () => {
     expect(r.html).toContain("#0F766E");
     expect(r.html.match(/<img[^>]*>/g)).toEqual([
       '<img alt="Acme Corp" height="40" src="cid:logo@scaliahr" ' +
-        'style="display:block;outline:none;border:0;text-decoration:none;height:40px;width:150px" width="150"/>',
+        'style="display:block;outline:none;border:0;text-decoration:none;height:auto;max-width:100%;width:150px" width="150"/>',
     ]);
+    // The plain text skips the image: it starts with the company name, as without a logo.
+    expect(r.text.startsWith("Acme Corp\n\n\nTE DAMOS LA BIENVENIDA A ACME CORP\n")).toBe(true);
     expect(r.attachments).toEqual([{ filename: "logo.png", content: png, contentType: "image/png", cid: EMAIL_LOGO_CID }]);
     expect(EMAIL_LOGO_CID).toBe("logo@scaliahr");
     // With the logo, the name is not in the header's text (the heading still names the company).
@@ -245,7 +247,7 @@ describe("branding", () => {
     expect(r.html).toContain(
       '<p style="font-size:20px;line-height:24px;color:#0F766E;font-weight:700;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">Acme Corp</p>',
     );
-    expect(r.text.startsWith("Acme Corp\n")).toBe(true);
+    expect(r.text.startsWith("Acme Corp\n\n\nTE DAMOS LA BIENVENIDA A ACME CORP\n")).toBe(true);
     expect("attachments" in r).toBe(false);
     for (const logo of [null, undefined, { png: new Uint8Array(0), width: 10, height: 10 }, { png, width: 0, height: 10 }, { png, width: 10, height: 1.5 }]) {
       expect(resolveBranding({ logo }).logo).toBeNull();

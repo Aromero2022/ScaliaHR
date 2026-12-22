@@ -266,8 +266,16 @@ export function createObjectStore(config: StorageConfig, options: ObjectStoreOpt
   const objectUrl = (key: string) => `${bucketUrl}/${key.split("/").map(encodeURIComponent).join("/")}`;
   const send = async (url: string, init: RequestInit = {}, signal?: AbortSignal) => {
     const timeout = AbortSignal.timeout(TIMEOUT_MS);
+    const combined = signal ? AbortSignal.any([timeout, signal]) : timeout;
     try {
-      return await client.fetch(url, { ...init, signal: signal ? AbortSignal.any([timeout, signal]) : timeout });
+      if (options.retries === 0) {
+        // PR 7e-2b: a single attempt, signed here and fetched by its URL. aws4fetch hands fetch a Request built with
+        // the signal, and on Node 22 that signal's abort stops reaching the request once the garbage collector has
+        // run: a stalled Storage would hold the email past its timeout. Fetched by URL, the abort reaches it.
+        const signed = await client.sign(url, init);
+        return await fetch(signed.url, { method: signed.method, headers: signed.headers, body: init.body, signal: combined });
+      }
+      return await client.fetch(url, { ...init, signal: combined });
     } catch (error) {
       throw new StorageError("request_failed", undefined, failureDetail(error));
     }
