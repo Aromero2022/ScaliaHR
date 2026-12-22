@@ -6,6 +6,12 @@
 // (objectKey), and the row's generated column must match it
 // (recordStoredFile), so no caller chooses a name or a path.
 //
+// PR 7e-2b (D18): a logo for light backgrounds is stored with its email copy
+// (purpose email_logo, image.ts): both objects are written before the
+// transaction, and recordStoredFile() inserts the copy's row, naming its source
+// (source_file_id), right after the logo's. The database soft-deletes the copy
+// with its logo (stored_file_copy_follows).
+//
 // A file is stored in two steps, so that no transaction waits on S3:
 // storeObject() checks and re-encodes the upload and writes the bytes (outside
 // any transaction); recordStoredFile() inserts the row in the caller's
@@ -63,6 +69,10 @@ export interface StagedFile {
   readonly width: number;
   readonly height: number;
   readonly sha256: string;
+  /** PR 7e-2b: the logo an email copy was made from; null for any other file. */
+  readonly sourceFileId: string | null;
+  /** PR 7e-2b: a logo's email copy, recorded with it; null for any other file. */
+  readonly emailCopy: StagedFile | null;
 }
 
 /** The files storeObject() returned, frozen; a copy or a hand-built object is not here. */
@@ -75,11 +85,41 @@ const stagedFiles = new WeakSet<StagedFile>();
  * with a new id under the tenant's prefix and writes the bytes. Call it before
  * the transaction that records the file, never inside one.
  */
-export async function storeObject(input: { tenantId: string; purpose: FilePurpose; bytes: Uint8Array }): Promise<StagedFile> {
-  const image = await processImage(input.bytes, input.purpose);
+export async function storeObject(input: {
+  tenantId: string;
+  /** Never email_logo: a copy is made here from its logo (emailCopy), not from an upload. */
+  purpose: Exclude<FilePurpose, "email_logo">;
+  bytes: Uint8Array;
+  /** PR 7e-2b: a logo for light backgrounds, stored with its email copy (EmailLogoTooComplex when it cannot be). */
+  emailCopy?: boolean;
+}): Promise<StagedFile> {
+  if (input.emailCopy === true && input.purpose !== "logo") throw new Error("stored_files: only a logo has an email copy");
+  const image = await processImage(input.bytes, input.purpose, { emailCopy: input.emailCopy === true });
   const id = randomUUID();
   const key = objectKey({ tenantId: input.tenantId, purpose: input.purpose, fileId: id, extension: image.extension });
   await objectStore().put(key, image.bytes, image.contentType);
+  let emailCopy: StagedFile | null = null;
+  if (image.emailCopy !== null) {
+    const copy = image.emailCopy;
+    const copyId = randomUUID();
+    const copyKey = objectKey({ tenantId: input.tenantId, purpose: "email_logo", fileId: copyId, extension: copy.extension });
+    // If this put fails, the logo's bytes have no row either: the sweep removes them after 24 hours.
+    await objectStore().put(copyKey, copy.bytes, copy.contentType);
+    // Not in stagedFiles: recordStoredFile() takes it only as the logo's copy, never on its own.
+    emailCopy = Object.freeze({
+      id: copyId,
+      tenantId: input.tenantId,
+      purpose: "email_logo",
+      key: copyKey,
+      contentType: copy.contentType,
+      byteSize: copy.bytes.byteLength,
+      width: copy.width,
+      height: copy.height,
+      sha256: copy.sha256,
+      sourceFileId: id,
+      emailCopy: null,
+    }) as StagedFile;
+  }
   const file = Object.freeze({
     id,
     tenantId: input.tenantId,
@@ -90,6 +130,8 @@ export async function storeObject(input: { tenantId: string; purpose: FilePurpos
     width: image.width,
     height: image.height,
     sha256: image.sha256,
+    sourceFileId: null,
+    emailCopy,
   }) as StagedFile;
   stagedFiles.add(file);
   return file;
@@ -103,10 +145,16 @@ export async function storeObject(input: { tenantId: string; purpose: FilePurpos
  */
 export async function recordStoredFile(tx: Tx, file: StagedFile): Promise<void> {
   if (!stagedFiles.has(file)) throw new Error("stored_files: the file was not staged by storeObject");
+  await insertRow(tx, file);
+  // PR 7e-2b: the email copy right after its logo (the guard checks that its source is a live logo of the tenant).
+  if (file.emailCopy !== null) await insertRow(tx, file.emailCopy);
+}
+
+async function insertRow(tx: Tx, file: StagedFile): Promise<void> {
   const rows = await tx.$queryRaw<{ key: string }[]>`
-    INSERT INTO public.stored_files (id, tenant_id, purpose, content_type, byte_size, width, height, sha256)
+    INSERT INTO public.stored_files (id, tenant_id, purpose, content_type, byte_size, width, height, sha256, source_file_id)
     VALUES (${file.id}::uuid, ${file.tenantId}::uuid, ${file.purpose}, ${file.contentType},
-            ${file.byteSize}, ${file.width}, ${file.height}, ${file.sha256})
+            ${file.byteSize}, ${file.width}, ${file.height}, ${file.sha256}, ${file.sourceFileId}::uuid)
     RETURNING key`;
   if (rows[0]?.key !== file.key) throw new Error("stored_files: the recorded key differs from the staged one");
 }
@@ -114,7 +162,8 @@ export async function recordStoredFile(tx: Tx, file: StagedFile): Promise<void> 
 /**
  * Soft-deletes a file in the caller's transaction (deleted_at once; the guard
  * stamps deleted_by). False when it is not the session tenant's, or already
- * deleted. The bytes stay until the 30-day purge.
+ * deleted. The bytes stay until the 30-day purge. PR 7e-2b: a logo's email
+ * copy goes with it (stored_file_copy_follows, in the database).
  */
 export async function softDeleteStoredFile(tx: Tx, fileId: string): Promise<boolean> {
   const rows = await tx.$queryRaw<{ id: string }[]>`

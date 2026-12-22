@@ -27,6 +27,12 @@ import { PURPOSE_LIMITS } from "./purposes";
  * 6. PR 7e-2a: a favicon is stored as a square PNG of 32 to 512 px, whatever
  *    came in: an SVG is drawn to PNG as any other, and a WebP is re-encoded to
  *    PNG, so the tab icon is always a PNG (Safari shows no SVG favicon).
+ * 7. PR 7e-2b: a logo for light backgrounds also gets its email copy (the
+ *    purpose email_logo), made from the stored image in the same slot: a PNG
+ *    that keeps the transparency, inside 480 x 80 px and never enlarged (a logo
+ *    shorter than 80 px keeps its height), and of 100 KiB at most. A PNG over
+ *    that is made again as a palette PNG; one still over it is EmailLogoTooComplex,
+ *    and the upload fails (the user's answers of 2026-12-22).
  */
 
 export type ImageRejection =
@@ -54,6 +60,20 @@ export interface ProcessedImage {
   width: number;
   height: number;
   sha256: string;
+}
+
+/** PR 7e-2b: the stored image and, when it was asked for, its email copy (always a PNG). */
+export type ProcessedUpload = ProcessedImage & { readonly emailCopy: ProcessedImage | null };
+
+/**
+ * PR 7e-2b: the logo's email copy is over 100 KiB even as a palette PNG. Not one of the file's refusals of
+ * ImageRejected: the logo itself passed every check, and the route says why the email cannot carry it.
+ */
+export class EmailLogoTooComplex extends Error {
+  constructor() {
+    super("the logo's email copy is over its limit, even as a palette PNG");
+    this.name = "EmailLogoTooComplex";
+  }
 }
 
 type SniffedType = "png" | "webp" | "svg";
@@ -326,14 +346,47 @@ async function reencodeRaster(
   return { data, width: info.width, height: info.height };
 }
 
+/**
+ * The email copy of a stored logo (its PNG or WebP, already re-encoded): inside 480 x 80 px without enlarging it,
+ * with an alpha channel, as a PNG; a palette PNG when the full one is over the limit.
+ */
+async function emailCopyOf(sharp: Sharp, stored: Buffer): Promise<Raster> {
+  const copy = PURPOSE_LIMITS.email_logo;
+  const source = PURPOSE_LIMITS.logo;
+  const image = sharp(stored, { limitInputPixels: source.maxWidth * source.maxHeight, failOn: "error" })
+    .timeout({ seconds: DECODE_TIMEOUT_SECONDS })
+    .resize(copy.maxWidth, copy.maxHeight, { fit: "inside", withoutEnlargement: true })
+    .ensureAlpha();
+  for (const options of [{ compressionLevel: 9 }, { compressionLevel: 9, palette: true }] as const) {
+    const { data, info } = await image.clone().png(options).toBuffer({ resolveWithObject: true });
+    if (data.byteLength <= copy.maxBytes) return { data, width: info.width, height: info.height };
+  }
+  throw new EmailLogoTooComplex();
+}
+
 function decodeFailure(error: unknown): never {
   if (error instanceof ImageRejected || error instanceof SvgRasterizerFailed) throw error;
   if (error instanceof Error && /pixel limit/i.test(error.message)) throw new ImageRejected("too_many_pixels");
   throw new ImageRejected("unreadable");
 }
 
-/** Checks and re-encodes an upload for a purpose; throws ImageRejected with the reason. */
-export async function processImage(bytes: Uint8Array, purpose: FilePurpose): Promise<ProcessedImage> {
+/** The stored image or its email copy, as the caller gets it. */
+function processed(raster: Raster, extension: FileExtension): ProcessedImage {
+  return {
+    bytes: new Uint8Array(raster.data.buffer, raster.data.byteOffset, raster.data.byteLength),
+    contentType: FILE_TYPES[extension],
+    extension,
+    width: raster.width,
+    height: raster.height,
+    sha256: sha256(raster.data),
+  };
+}
+
+/**
+ * Checks and re-encodes an upload for a purpose; throws ImageRejected with the reason. PR 7e-2b: with `emailCopy`
+ * (a logo for light backgrounds), also its email copy, or EmailLogoTooComplex.
+ */
+export async function processImage(bytes: Uint8Array, purpose: FilePurpose, options: { emailCopy?: boolean } = {}): Promise<ProcessedUpload> {
   const limits = PURPOSE_LIMITS[purpose];
   if (bytes.byteLength === 0) throw new ImageRejected("empty");
   if (bytes.byteLength > limits.maxBytes) throw new ImageRejected("too_large");
@@ -346,33 +399,31 @@ export async function processImage(bytes: Uint8Array, purpose: FilePurpose): Pro
   }
 
   // sharp loads outside the try: a server that cannot load it fails as the server's error, not as the file's.
-  const sharp = type === "svg" ? null : await loadSharp();
+  // PR 7e-2b: an SVG that needs its email copy loads it too, to make the copy from the drawn PNG.
+  const emailCopy = options.emailCopy === true;
+  const sharp = type === "svg" && !emailCopy ? null : await loadSharp();
   const stored: "png" | "webp" = type === "webp" && limits.pngOnly !== true ? "webp" : "png";
   // PR 7e-1 (the user's answer 9): the drawing and the re-encoding wait for a slot of the process (image-gate.ts),
   // only once the cheap checks above passed. A full line is ImageGateBusy, never the file's refusal.
-  const output = await withImageSlot(type === "svg" ? "svg" : "raster", async (): Promise<Raster> => {
+  const { output, copy } = await withImageSlot(type === "svg" ? "svg" : "raster", async () => {
+    let output: Raster;
     try {
-      return sharp === null || type === "svg"
-        ? await rasterizeSvg(bytes, limits.maxWidth, limits.maxHeight, limits.maxBytes)
-        : await reencodeRaster(sharp, bytes, type, stored, limits.maxWidth, limits.maxHeight);
+      output =
+        sharp === null || type === "svg"
+          ? await rasterizeSvg(bytes, limits.maxWidth, limits.maxHeight, limits.maxBytes)
+          : await reencodeRaster(sharp, bytes, type, stored, limits.maxWidth, limits.maxHeight);
     } catch (error) {
       decodeFailure(error);
     }
+    const { width, height } = output;
+    if (width > limits.maxWidth || height > limits.maxHeight) throw new ImageRejected("too_many_pixels");
+    if (limits.square && width !== height) throw new ImageRejected("not_square");
+    if (limits.minSide !== undefined && Math.min(width, height) < limits.minSide) throw new ImageRejected("too_small");
+    if (output.data.byteLength > limits.maxBytes) throw new ImageRejected("too_large");
+    // PR 7e-2b: the copy comes from the image as stored, in the same slot (no second wait after the checks). Its
+    // failures are the server's, or EmailLogoTooComplex, never one of the file's refusals.
+    return { output, copy: emailCopy && sharp !== null ? await emailCopyOf(sharp, output.data) : null };
   });
 
-  const { width, height } = output;
-  if (width > limits.maxWidth || height > limits.maxHeight) throw new ImageRejected("too_many_pixels");
-  if (limits.square && width !== height) throw new ImageRejected("not_square");
-  if (limits.minSide !== undefined && Math.min(width, height) < limits.minSide) throw new ImageRejected("too_small");
-  if (output.data.byteLength > limits.maxBytes) throw new ImageRejected("too_large");
-
-  const extension: FileExtension = stored;
-  return {
-    bytes: new Uint8Array(output.data.buffer, output.data.byteOffset, output.data.byteLength),
-    contentType: FILE_TYPES[extension],
-    extension,
-    width,
-    height,
-    sha256: sha256(output.data),
-  };
+  return { ...processed(output, stored), emailCopy: copy && processed(copy, "png") };
 }

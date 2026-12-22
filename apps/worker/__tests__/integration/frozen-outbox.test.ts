@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import type { PgBoss } from "pg-boss";
 import { createSmtpTransport } from "@scaliahr/email";
+import { createObjectStore } from "@scaliahr/storage";
 import { brandingFromDb } from "../../src/email.js";
 import { handleNotificationJob, type NotificationDeps } from "../../src/notifications.js";
 import { QUEUES } from "../../src/queues.js";
@@ -124,7 +125,7 @@ beforeAll(async () => {
   relay = startOutboxRelay(worker, { intervalMs: 3_600_000 });
   deps = {
     db: worker.getDb(),
-    branding: brandingFromDb(worker),
+    branding: brandingFromDb(worker, createObjectStore(config.storage, { retries: 0 })),
     transport: createSmtpTransport(config.email.smtp),
     push,
     from: config.email.from,

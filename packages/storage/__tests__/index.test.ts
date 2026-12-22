@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import http from "node:http";
+import v8 from "node:v8";
+import vm from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   FILE_PURPOSES,
@@ -23,7 +26,13 @@ describe("object keys (D75)", () => {
     }
   });
 
+  it("PR 7e-2b: the purposes are the six of stored_files_purpose_check, email_logo last", () => {
+    expect(FILE_PURPOSES).toEqual(["logo", "favicon", "login_background", "glass_background", "banner", "email_logo"]);
+    expect(parseObjectKey(`${tenantId}/email_logo/${fileId}.png`)).toEqual({ tenantId, purpose: "email_logo", fileId, extension: "png" });
+  });
+
   it.each([
+    `${tenantId}/email-logo/${fileId}.png`,
     `${tenantId}/logo/${fileId}.svg`,
     `${tenantId}/avatar/${fileId}.png`,
     `${tenantId}/logo/../${fileId}.png`,
@@ -188,6 +197,59 @@ describe("object store failures (D75)", () => {
     await expect(createObjectStore(config).delete(key)).resolves.toBeUndefined();
     vi.stubGlobal("fetch", vi.fn(async () => s3Error("NoSuchBucket", 404)));
     await expect(createObjectStore(config).delete(key)).rejects.toMatchObject({ code: "request_failed", status: 404, detail: "NoSuchBucket" });
+  });
+
+  it("PR 7e-2b: retries 0 sends a 5xx once and answers its failure; by default aws4fetch sends it again", async () => {
+    const once = vi.fn(async () => s3Error("InternalError", 503));
+    vi.stubGlobal("fetch", once);
+    await expect(createObjectStore(config, { retries: 0 }).getBytes(key)).rejects.toMatchObject({
+      code: "request_failed",
+      status: 503,
+      detail: "InternalError",
+    });
+    expect(once).toHaveBeenCalledTimes(1);
+
+    const twice = vi.fn(async () => s3Error("InternalError", 503));
+    twice.mockResolvedValueOnce(s3Error("InternalError", 503)).mockResolvedValueOnce(new Response(new Uint8Array([7])));
+    vi.stubGlobal("fetch", twice);
+    expect(await createObjectStore(config).getBytes(key)).toEqual(new Uint8Array([7]));
+    expect(twice).toHaveBeenCalledTimes(2);
+  });
+
+  it("PR 7e-2b: with retries 0, the caller's timeout aborts a stalled Storage even after the garbage collector runs", async () => {
+    // aws4fetch's Request loses the signal's abort once collected (Node 22): the store must not depend on it.
+    v8.setFlagsFromString("--expose-gc");
+    const gc = vm.runInNewContext("gc") as () => void;
+    for (const stall of ["headers", "body"] as const) {
+      let requests = 0;
+      const server = http.createServer((_req, res) => {
+        requests += 1;
+        if (stall === "body") {
+          res.writeHead(200, { "content-type": "image/png", "content-length": "1000" });
+          res.write("x");
+        }
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const { port } = server.address() as { port: number };
+      const collect = setInterval(gc, 20);
+      const started = Date.now();
+      try {
+        const store = createObjectStore({ ...config, url: `http://127.0.0.1:${port}` }, { retries: 0 });
+        await expect(store.getBytes(key, AbortSignal.timeout(300))).rejects.toMatchObject({
+          name: "StorageError",
+          code: "request_failed",
+          detail: "TimeoutError",
+        });
+        // The request reached the server and stalled there: the timeout, not a connection error, ended it.
+        expect(requests, stall).toBe(1);
+        expect(Date.now() - started, stall).toBeGreaterThanOrEqual(290);
+        expect(Date.now() - started, stall).toBeLessThan(2_000);
+      } finally {
+        clearInterval(collect);
+        server.closeAllConnections();
+        server.close();
+      }
+    }
   });
 
   it("reports S3's error code, never its message", async () => {

@@ -280,7 +280,8 @@ export async function deliverNotification(outboxId: string, deps: NotificationDe
     return `suppressed:${row.suppress_code}`;
   }
 
-  const branding = await deps.branding(row.tenant_id).catch((error: unknown) => {
+  // A push shows no logo (PR 7e-2b): it is not read.
+  const branding = await deps.branding(row.tenant_id, { logo: row.channel === "email" }).catch((error: unknown) => {
     throw new DeliveryError("db.error", { cause: error });
   });
   if (!branding) {

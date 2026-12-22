@@ -20,11 +20,13 @@ import net from "node:net";
 import pg from "pg";
 import type { PgBoss } from "pg-boss";
 import { createSmtpTransport } from "@scaliahr/email";
+import { createObjectStore, storageConfigFromEnv } from "@scaliahr/storage";
 import { brandingFromDb } from "../../src/email.js";
 import { QUEUES } from "../../src/queues.js";
 import { startOutboxRelay, type Relay } from "../../src/relay.js";
 import { RESET_LINK_FAILURES, deliverResetLink, type ResetLinkDeps } from "../../src/reset-link.js";
 import { startWorker } from "../../src/worker.js";
+import { png, publishTheme } from "./theme-fixture.js";
 
 function localUrl(name: string): string {
   const value = process.env[name];
@@ -50,6 +52,13 @@ const anonKey = required("SUPABASE_ANON_KEY");
 // itself gets the anon key and nothing else.
 const serviceKey = required("SUPABASE_SERVICE_ROLE_KEY");
 const smtpPort = Number(process.env.MAILPIT_SMTP_PORT);
+localUrl("STORAGE_S3_URL");
+// PR 7e-2b (D18): HR's link reads the published light logo's copy from the local Storage.
+const storageConfig = storageConfigFromEnv(process.env);
+const store = createObjectStore(storageConfig);
+const writtenKeys: string[] = [];
+/** The tenant's email copy: 480 × 80 (the largest), drawn at 240 × 40. */
+const linkCopy = png(480, 80);
 if (!Number.isInteger(smtpPort)) throw new Error("MAILPIT_SMTP_PORT is missing: source scripts/supabase-test-env.sh first.");
 
 const APP = "http://localhost:3000";
@@ -82,6 +91,7 @@ interface MailpitMessage {
   To: { Address: string }[];
   HTML: string;
   Text: string;
+  Inline: { ContentType: string; ContentID: string; Size: number }[];
 }
 
 function authAdmin(path: string, init: RequestInit = {}): Promise<Response> {
@@ -269,7 +279,7 @@ function workerDeps(transport: ResetLinkDeps["transport"]): ResetLinkDeps {
   return {
     sql: (sql, params) => worker.getDb().executeSql(sql, params),
     auth: { url: supabaseUrl, anonKey },
-    branding: brandingFromDb(worker),
+    branding: brandingFromDb(worker, createObjectStore(storageConfig, { retries: 0 })),
     transport,
     from: FROM,
     appBaseUrl: APP,
@@ -281,12 +291,9 @@ beforeAll(async () => {
   await admin.connect();
   await admin.query("INSERT INTO public.tenants (id, name, slug) VALUES ($1, 'Enlace RH', $2)", [tenantId, slug]);
   await admin.query("INSERT INTO public.tenant_login_policies (tenant_id, self_service_reset_enabled) VALUES ($1, false)", [tenantId]);
-  await admin.query(
-    `INSERT INTO public.system_configurations (tenant_id, key, value_json) VALUES
-       ($1, 'company.branding', '{"logoUrl":"https://cdn.example.test/enlace-logo.png","primaryColor":"#0F766E"}'),
-       ($1, 'platform.locale', '"es"')`,
-    [tenantId],
-  );
+  await admin.query(`INSERT INTO public.system_configurations (tenant_id, key, value_json) VALUES ($1, 'platform.locale', '"es"')`, [tenantId]);
+  // PR 7e-2b: the brand is the published theme (company.branding is retired).
+  await publishTheme(admin, store, writtenKeys, tenantId, { primary: "#0f766e", light: { copy: { png: linkCopy, width: 480, height: 80 } } });
   for (const method of ["log", "error"] as const) {
     const original = console[method].bind(console);
     vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
@@ -300,8 +307,8 @@ beforeAll(async () => {
     email: { smtp: { host: "127.0.0.1", port: smtpPort }, from: FROM, appBaseUrl: APP, linkSecret: randomBytes(24).toString("hex") },
     backupDir: "/nonexistent",
     auth: { url: supabaseUrl, anonKey },
-    // Unused here: no job in this suite sweeps storage (D75).
-    storage: { url: "http://127.0.0.1:1", region: "local", accessKeyId: "unused-access-key", secretAccessKey: "unused-secret-access-key-for-tests" },
+    // PR 7e-2b: HR's link reads its logo from the local Storage.
+    storage: storageConfig,
   });
   relay = startOutboxRelay(worker, { intervalMs: 250 });
 });
@@ -309,6 +316,7 @@ beforeAll(async () => {
 afterAll(async () => {
   try {
     vi.restoreAllMocks();
+    for (const key of writtenKeys) await store.delete(key);
     await relay?.stop();
     await worker?.stop({ graceful: true, timeout: 5_000 });
     if (mailpitIds.length > 0) {
@@ -360,8 +368,14 @@ describe("HR's one-time link through the worker (D68, PR 6e-2)", () => {
     expect(m!.Subject).toBe("Restablece tu contraseña de Enlace RH");
     expect(m!.Text).toContain("El área de Recursos Humanos de Enlace RH pidió que elijas una contraseña nueva para tu cuenta.");
     expect(m!.Text).toContain("Tu contraseña anterior ya no funciona.");
-    expect(m!.HTML).toContain('src="https://cdn.example.test/enlace-logo.png"');
-    expect(m!.HTML).toContain("#0F766E");
+    // PR 7e-2b (D18): the published light logo's copy, inline under its Content-ID.
+    expect(m!.HTML).toMatch(/<img alt="Enlace RH" height="40" src="cid:logo@scaliahr" [^>]*width="240"\/>/);
+    expect(m!.Inline.map(({ ContentType, ContentID, Size }) => ({ ContentType, ContentID, Size }))).toEqual([
+      { ContentType: "image/png", ContentID: "logo@scaliahr", Size: linkCopy.byteLength },
+    ]);
+    expect(m!.HTML).not.toContain("cdn.example.test");
+    // The published color, lowercase as theme_versions stores it (PR 7e-2b).
+    expect(m!.HTML).toContain("background-color:#0f766e");
     const link = LINK.exec(m!.HTML);
     expect(link?.[1]).toBe(slug);
     const token = link![2]!;

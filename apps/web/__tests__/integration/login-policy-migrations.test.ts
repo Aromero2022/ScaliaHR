@@ -25,6 +25,10 @@ import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
  *   Manager (D68 item 8). The tenant admins' reading of every key through
  *   is_tenant_admin() ends: the user's decision («su policy SELECT queda solo
  *   con la llave»).
+ * - 20270107000100 (D18, PR 7e-2b): company.branding is retired. From 6b-3's
+ *   state it removes the rows without copying them and leaves the policy with
+ *   the two platform rows; a row that comes back is read by nobody of the app
+ *   and ignored by email_branding(); its proof fails on each of the three.
  *
  * D68 (Phase 11 PR 6c, decision 12): 20261226000100's check of the employee
  * numbers already stored passes on clean data and fails on a number outside
@@ -91,6 +95,16 @@ const POLICY_6A = (() => {
   return match[0];
 })();
 const RETIRED_KEYS = ["security.password_policy", "security.session_timeout_minutes", "modules.active"];
+/** PR 7e-2b (D18): the retirement of company.branding (section 6 of 20270107000100) and the migration's proof. */
+const BRAND_FILE = "20270107000100_d18_email_brand.sql";
+const BRAND = (() => {
+  const sql = read(BRAND_FILE);
+  const start = sql.indexOf("-- ─── 6. company.branding is retired");
+  const end = sql.indexOf("-- ─── 7. The proof");
+  if (start < 0 || end < start) throw new Error(`${BRAND_FILE}: the retirement's markers are gone`);
+  return { retire: sql.slice(start, end), proof: from(sql, "-- ─── 7. The proof", BRAND_FILE) };
+})();
+const COMEBACK = "INSERT INTO public.system_configurations (tenant_id, key, value_json) VALUES ($1, 'company.branding', '{\"primaryColor\": \"#123456\", \"logoUrl\": \"https://cdn.example.test/l.png\"}')";
 
 const db = new pg.Client({ connectionString: env.dbUrl });
 await db.connect();
@@ -222,7 +236,8 @@ beforeAll(async () => {
   viewer = await world.addMember(a.id, "employee");
   await world.grantRoleTo(a.id, viewerRole, viewer.userId);
 
-  // As create-tenant.ts writes them for a new tenant, and company.branding as the Theme Manager will.
+  // As create-tenant.ts writes them for a new tenant, and company.branding as 6b-3 found it (PR 7e-2b retired it: here
+  // it is a row that comes back).
   await db.query(
     `INSERT INTO public.system_configurations (tenant_id, key, value_json)
      VALUES ($1, 'platform.timezone', '"America/Mexico_City"'), ($1, 'platform.locale', '"es"'),
@@ -631,9 +646,10 @@ describe("20261225000300: «Configuración del sistema» retired (D68, PR 6b-3, 
           who,
         ).toBe(companyAfter);
       }
-      // company.branding stays, read by email_branding() as its owner, for the tenant's emails.
+      // 6b-3 kept company.branding for email_branding(); PR 7e-2b retired it (20270107000100, below), so the
+      // email_branding() of today ignores the row 6b-3 kept: the tenant has no published theme, so no color.
       const { rows: branding } = await tx.query("SELECT primary_color FROM public.email_branding($1)", [a.id]);
-      expect(branding).toEqual([{ primary_color: "#123456" }]);
+      expect(branding).toEqual([{ primary_color: null }]);
     });
   });
 
@@ -687,5 +703,102 @@ describe("20261225000300: «Configuración del sistema» retired (D68, PR 6b-3, 
         /^D68: roles that managed the configuration and cannot read the rows that stay: .*Custom /,
       );
     });
+  });
+});
+
+describe("20270107000100: company.branding retired (D18, PR 7e-2b)", () => {
+  const selectPolicy = async (tx: pg.Client) =>
+    (
+      await tx.query<{ qual: string }>(
+        "SELECT qual FROM pg_policies WHERE schemaname = 'public' AND tablename = 'system_configurations' AND policyname = 'system_configurations_select'",
+      )
+    ).rows.map((r) => r.qual);
+
+  it("before → after: from 6b-3's state, removes every company.branding row without copying it, and the policy no longer names it", async () => {
+    await inRolledBack(async (tx) => {
+      // 6b-3's state: its policy names company.branding, and the key's holders read the row (the fixture's).
+      await tx.query(RETIRE.all);
+      expect(await readsAs(tx, viewer)).toEqual(["company.branding", "platform.locale", "platform.timezone"]);
+      expect((await selectPolicy(tx))[0]).toContain("'company.branding'::text");
+
+      await tx.query(BRAND.retire);
+
+      const { rows } = await tx.query("SELECT tenant_id FROM public.system_configurations WHERE key = 'company.branding'");
+      expect(rows).toEqual([]);
+      expect(await readsAs(tx, viewer)).toEqual(["platform.locale", "platform.timezone"]);
+      const [qual] = await selectPolicy(tx);
+      expect(qual).not.toContain("company.branding");
+      expect(qual).toContain("ARRAY['platform.timezone'::text, 'platform.locale'::text])");
+      // Without copying values: no theme version comes from the row.
+      const { rows: versions } = await tx.query("SELECT count(*)::int AS n FROM public.theme_versions WHERE tenant_id = $1", [a.id]);
+      expect(versions).toEqual([{ n: 0 }]);
+      expect(await failure(tx, BRAND.proof)).toBeNull();
+    });
+  });
+
+  it("a row that comes back is read by nobody of the app, and email_branding ignores it", async () => {
+    await inRolledBack(async (tx) => {
+      await tx.query("DELETE FROM public.system_configurations WHERE tenant_id = $1 AND key = 'company.branding'", [a.id]);
+      await tx.query(COMEBACK, [a.id]);
+      for (const user of [viewer, owner, configUser, a.admin, a.employee]) {
+        expect((await readsAs(tx, user)).includes("company.branding"), user.email).toBe(false);
+      }
+      const { rows } = await tx.query("SELECT logo_url, primary_color FROM public.email_branding($1)", [a.id]);
+      expect(rows).toEqual([{ logo_url: null, primary_color: null }]);
+    });
+  });
+
+  it("its proof holds as the migrations leave it, and fails on a company.branding row, a policy that names it, or an email_branding that reads it", async () => {
+    const clean = (tx: pg.Client) => tx.query("DELETE FROM public.system_configurations WHERE key = 'company.branding'");
+    await inRolledBack(async (tx) => {
+      await clean(tx);
+      expect(await failure(tx, BRAND.proof)).toBeNull();
+      await tx.query(COMEBACK, [a.id]);
+      expect(await failure(tx, BRAND.proof)).toBe("D18: company.branding rows are left");
+    });
+    await inRolledBack(async (tx) => {
+      // 6b-3's policy, which names it.
+      await tx.query(RETIRE.all);
+      await clean(tx);
+      expect(await failure(tx, BRAND.proof)).toBe("D18: a policy of system_configurations still names company.branding");
+    });
+    await inRolledBack(async (tx) => {
+      await clean(tx);
+      await tx.query(`CREATE OR REPLACE FUNCTION public.email_branding(p_tenant_id uuid)
+        RETURNS TABLE (tenant_name text, logo_url text, primary_color text, locale text)
+        LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+        AS $fn$
+          SELECT t.name, c.value_json ->> 'logoUrl', c.value_json ->> 'primaryColor', NULL::text
+          FROM public.tenants t
+          LEFT JOIN public.system_configurations c ON c.tenant_id = t.id AND c.key = 'company.branding'
+          WHERE t.id = p_tenant_id AND t.suspended_at IS NULL
+        $fn$`);
+      expect(await failure(tx, BRAND.proof)).toBe("D18: email_branding still reads company.branding");
+    });
+  });
+
+  it("its proof fails on a SELECT policy that lost the tenant's condition, and on a brand function without its empty search_path", async () => {
+    const clean = (tx: pg.Client) => tx.query("DELETE FROM public.system_configurations WHERE key = 'company.branding'");
+    await inRolledBack(async (tx) => {
+      await clean(tx);
+      await tx.query(
+        `ALTER POLICY system_configurations_select ON public.system_configurations
+           USING (key IN ('platform.timezone', 'platform.locale')
+                  AND ((SELECT public.rbp_has_permission('admin.manage_company_settings', 'view'))
+                       OR (SELECT public.rbp_has_permission('admin.manage_company_settings', 'edit'))))`,
+      );
+      expect(await failure(tx, BRAND.proof)).toMatch(
+        /^D18: system_configurations_select must ask admin\.manage_company_settings for the two platform rows of the session's tenant: /,
+      );
+    });
+    for (const fn of ["email_logo(uuid)", "email_branding(uuid)", "stored_file_guard()", "stored_file_copy_follows()"]) {
+      await inRolledBack(async (tx) => {
+        await clean(tx);
+        await tx.query(`ALTER FUNCTION public.${fn} RESET search_path`);
+        expect(await failure(tx, BRAND.proof), fn).toBe(
+          "D18: the email brand functions are SECURITY DEFINER, with an empty search_path and an owner that bypasses RLS",
+        );
+      });
+    }
   });
 });

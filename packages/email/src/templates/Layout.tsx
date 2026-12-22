@@ -1,6 +1,6 @@
 import { Body, Button, Container, Head, Heading, Hr, Html, Img, Link, Preview, Section, Text } from "@react-email/components";
 import type { ReactNode } from "react";
-import type { ResolvedBranding } from "../branding.js";
+import { NAME_TEXT, type ResolvedBranding } from "../branding.js";
 import type { Locale } from "../contract.js";
 import { messagesFor } from "../messages.js";
 
@@ -25,12 +25,19 @@ export function Layout(props: {
       <Body style={{ backgroundColor: "#F3F4F6", fontFamily: font, margin: 0, padding: "24px 0" }}>
         <Container style={{ backgroundColor: "#FFFFFF", borderRadius: 8, maxWidth: 560, padding: "32px" }}>
           <Section style={{ marginBottom: 24 }}>
-            {branding.logoUrl ? (
-              <Img src={branding.logoUrl} alt={branding.tenantName} height={40} style={{ height: 40, width: "auto" }} />
+            {/* PR 7e-2b (D18): the logo for light backgrounds, attached inline (cid:), or the company name in text. */}
+            {branding.logo ? (
+              <Img
+                src={`cid:${branding.logo.cid}`}
+                alt={branding.tenantName}
+                width={branding.logo.width}
+                height={branding.logo.height}
+                // The attributes keep the size in Outlook; the style lets a wide logo shrink, never stretch, on a
+                // narrow screen (WCAG 1.4.10).
+                style={{ border: 0, display: "block", height: "auto", maxWidth: "100%", width: branding.logo.width }}
+              />
             ) : (
-              <Text style={{ color: branding.primaryColor, fontSize: 20, fontWeight: 700, margin: 0 }}>
-                {branding.tenantName}
-              </Text>
+              <Text style={{ color: branding.nameColor, ...NAME_TEXT, margin: 0 }}>{branding.tenantName}</Text>
             )}
           </Section>
           <Heading as="h1" style={{ color: "#111827", fontSize: 22, lineHeight: "30px", margin: "0 0 16px" }}>

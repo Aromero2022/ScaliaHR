@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { randomBytes, randomInt } from "node:crypto";
+import { createHash, randomBytes, randomInt } from "node:crypto";
 import pg from "pg";
 import sharp from "sharp";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { createObjectStore, storageConfigFromEnv } from "@scaliahr/storage";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
 
@@ -32,6 +33,35 @@ const env = integrationEnv();
 process.env.DATABASE_URL = env.prismaAppDbUrl;
 process.env.STORAGE_LINK_SECRET = randomBytes(32).toString("base64url");
 
+// PR 7e-2b: what makes the email copy fail, per case. Its write fails at Storage, or the image is too complex for it.
+const copyFault = vi.hoisted(() => ({ put: false, tooComplex: false, sharp: false }));
+vi.mock("@scaliahr/storage", async () => {
+  const actual = await vi.importActual<typeof import("@scaliahr/storage")>("@scaliahr/storage");
+  return {
+    ...actual,
+    createObjectStore: (...args: Parameters<typeof actual.createObjectStore>) => {
+      const real = actual.createObjectStore(...args);
+      return {
+        ...real,
+        put: async (...put: Parameters<typeof real.put>) => {
+          if (copyFault.put && put[0].includes("/email_logo/")) throw new actual.StorageError("request_failed", 503);
+          return real.put(...put);
+        },
+      };
+    },
+  };
+});
+vi.mock("@/lib/storage/image", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/storage/image")>("@/lib/storage/image");
+  return {
+    ...actual,
+    processImage: async (...args: Parameters<typeof actual.processImage>) => {
+      if (copyFault.tooComplex && args[2]?.emailCopy) throw new actual.EmailLogoTooComplex();
+      if (copyFault.sharp && args[2]?.emailCopy) throw new Error("vips: the copy could not be drawn");
+      return actual.processImage(...args);
+    },
+  };
+});
 const mockGetClaims = vi.fn();
 const session: { client: SupabaseClient | null } = { client: null };
 vi.mock("server-only", () => ({}));
@@ -60,6 +90,7 @@ const HOST = "acme.scalia.test";
 const db = new pg.Client({ connectionString: env.dbUrl });
 await db.connect();
 const world = new TestWorld(env, db);
+const store = createObjectStore(storageConfigFromEnv(process.env));
 
 let a: TestTenant;
 let b: TestTenant;
@@ -144,6 +175,43 @@ async function files(tenantId: string): Promise<{ id: string; sha256: string; de
   return (await db.query("SELECT id::text, sha256, deleted_at::text, purpose FROM public.stored_files WHERE tenant_id = $1 ORDER BY created_at, id", [tenantId])).rows;
 }
 
+interface CopyRow {
+  id: string;
+  key: string;
+  content_type: string;
+  byte_size: number;
+  width: number;
+  height: number;
+  sha256: string;
+  deleted_at: string | null;
+  deleted_by: string | null;
+}
+
+/** PR 7e-2b: the email copies of a logo (one at most, stored_files_source_key). */
+async function copiesOf(sourceId: string): Promise<CopyRow[]> {
+  return (
+    await db.query<CopyRow>(
+      `SELECT id::text, key, content_type, byte_size, width, height, sha256, deleted_at::text, deleted_by::text
+         FROM public.stored_files WHERE source_file_id = $1 AND purpose = 'email_logo'`,
+      [sourceId],
+    )
+  ).rows;
+}
+
+/** The copy of an uploaded logo of `width` × `height`: inside 480 × 80, never enlarged, its bytes stored as recorded. */
+async function expectCopy(copy: CopyRow, width: number, height: number) {
+  const scale = Math.min(1, 480 / width, 80 / height);
+  expect(copy).toMatchObject({ content_type: "image/png", deleted_at: null });
+  expect(Math.abs(copy.width - width * scale)).toBeLessThanOrEqual(1);
+  expect(Math.abs(copy.height - height * scale)).toBeLessThanOrEqual(1);
+  expect(copy.byte_size).toBeLessThanOrEqual(102_400);
+  const bytes = await store.getBytes(copy.key);
+  expect(bytes).not.toBeNull();
+  expect(bytes!.byteLength).toBe(copy.byte_size);
+  expect(createHash("sha256").update(bytes!).digest("hex")).toBe(copy.sha256);
+  expect(await sharp(bytes!).metadata()).toMatchObject({ format: "png", width: copy.width, height: copy.height, hasAlpha: true });
+}
+
 async function audits(tenantId: string): Promise<{ entity_id: string; diff: Record<string, unknown> }[]> {
   return (
     await db.query(
@@ -190,6 +258,9 @@ beforeAll(async () => {
 }, 180_000);
 
 beforeEach(async () => {
+  copyFault.put = false;
+  copyFault.tooComplex = false;
+  copyFault.sharp = false;
   // Each case starts with a fresh theme_upload bucket; the limiter's own case spends it.
   await db.query("DELETE FROM public.rate_limits WHERE action = 'theme_upload'");
   await resetTheme(a.id);
@@ -207,6 +278,7 @@ afterAll(async () => {
 describe("uploading an image into the draft (D18, PR 7e-1)", () => {
   it("starts the draft when there is none, records the file and writes one THEME_UPDATED with its SHA-256", async () => {
     signIn(a, editorA);
+    const before = new Set((await files(a.id)).map((f) => f.id));
     const body = await png();
     const res = await put({ body });
     expect(res.status).toBe(200);
@@ -218,8 +290,14 @@ describe("uploading an image into the draft (D18, PR 7e-1)", () => {
     expect(res.body.success).toBe(true);
     expect(res.body.message).toBeUndefined();
     expect((res.body.data as { message: string }).message).toBe(t.images.uploaded(t.images.spaces.logo_light.label, draft!.version));
-    const [file] = await files(a.id);
-    expect(file).toMatchObject({ id: data.image.fileId, sha256: data.image.sha256, purpose: "logo", deleted_at: null });
+    // PR 7e-2b: the logo for light backgrounds is recorded with its email copy, linked to it by source_file_id.
+    const stored = (await files(a.id)).filter((f) => !before.has(f.id));
+    expect(stored.map((f) => f.purpose).sort()).toEqual(["email_logo", "logo"]);
+    expect(stored.find((f) => f.purpose === "logo")).toMatchObject({ id: data.image.fileId, sha256: data.image.sha256, deleted_at: null });
+    const copies = await copiesOf(data.image.fileId);
+    expect(copies).toHaveLength(1);
+    const { width, height } = await sharp(body).metadata();
+    await expectCopy(copies[0]!, width!, height!);
     const entries = await audits(a.id);
     expect(entries).toHaveLength(1);
     expect(entries[0]!.entity_id).toBe(draft!.id);
@@ -314,6 +392,8 @@ describe("uploading an image into the draft (D18, PR 7e-1)", () => {
     expect(second.status).toBe(200);
     expect(secondData.draft.id).not.toBe(firstData.draft.id);
     expect((await files(a.id)).find((f) => f.id === firstData.image.fileId)!.deleted_at).toBeNull();
+    // PR 7e-2b: the published logo's copy stays with it.
+    expect((await copiesOf(firstData.image.fileId)).map((c) => c.deleted_at)).toEqual([null]);
 
     // «Quitar» the draft's new logo: only the draft named it, so it is soft-deleted; the published one stays.
     const removed = await actions.removeThemeImageAction({ draft: { id: secondData.draft.id, updatedAt: secondData.draft.updatedAt }, space: "logo_light" });
@@ -321,6 +401,10 @@ describe("uploading an image into the draft (D18, PR 7e-1)", () => {
     const stored = await files(a.id);
     expect(stored.find((f) => f.id === secondData.image.fileId)!.deleted_at).not.toBeNull();
     expect(stored.find((f) => f.id === firstData.image.fileId)!.deleted_at).toBeNull();
+    // PR 7e-2b: the removed logo's copy goes with it, at the same time; the published logo's copy stays.
+    const removedLogo = stored.find((f) => f.id === secondData.image.fileId)!;
+    expect((await copiesOf(secondData.image.fileId)).map((c) => c.deleted_at)).toEqual([removedLogo.deleted_at]);
+    expect((await copiesOf(firstData.image.fileId)).map((c) => c.deleted_at)).toEqual([null]);
     expect((await draftOf(a.id))!.logo_light_file_id).toBeNull();
     const count = (await audits(a.id)).length;
 
@@ -493,6 +577,102 @@ describe("uploading an image into the draft (D18, PR 7e-1)", () => {
       stale: true,
     });
     expect((await draftOf(a.id))!.logo_light_file_id).not.toBeNull();
+  });
+});
+
+describe("the email copy of the logo for light backgrounds (D18, PR 7e-2b)", () => {
+  it("only the logo for light backgrounds gets one: the dark logo, the background and the favicon do not", async () => {
+    signIn(a, editorA);
+    const before = new Set((await files(a.id)).map((f) => f.id));
+    const dark = await put({ space: "logo_dark", body: await png() });
+    expect(dark.status).toBe(200);
+    const darkData = dark.body.data as { draft: { id: string; updatedAt: string }; image: { fileId: string } };
+    const background = await put({ space: "login_background", query: refQuery(darkData.draft), body: await png(800, 450) });
+    expect(background.status).toBe(200);
+    const backgroundData = background.body.data as { draft: { id: string; updatedAt: string } };
+    const favicon = await put({ space: "favicon", query: refQuery(backgroundData.draft), body: await png(64, 64) });
+    expect(favicon.status).toBe(200);
+    const written = (await files(a.id)).filter((f) => !before.has(f.id));
+    expect(written.map((f) => f.purpose).sort()).toEqual(["favicon", "login_background", "logo"]);
+  });
+
+  it("replacing the light logo soft-deletes the old one and its copy together, by the same person", async () => {
+    signIn(a, editorA);
+    const before = new Set((await files(a.id)).map((f) => f.id));
+    const first = await put({ body: await png(1200, 300) });
+    const firstData = first.body.data as { draft: { id: string; updatedAt: string }; image: { fileId: string } };
+    const [firstCopy] = await copiesOf(firstData.image.fileId);
+    await expectCopy(firstCopy!, 1200, 300);
+    expect(firstCopy).toMatchObject({ width: 320, height: 80 });
+    const second = await put({ query: refQuery(firstData.draft), body: await png(100, 30) });
+    expect(second.status).toBe(200);
+    const secondData = second.body.data as { image: { fileId: string } };
+    const stored = (await files(a.id)).filter((f) => !before.has(f.id));
+    const old = stored.find((f) => f.id === firstData.image.fileId)!;
+    expect(old.deleted_at).not.toBeNull();
+    const [oldCopy] = await copiesOf(firstData.image.fileId);
+    expect(oldCopy).toMatchObject({ deleted_at: old.deleted_at, deleted_by: editorA.userId });
+    // The new logo is small: its copy keeps its size (never enlarged).
+    const [newCopy] = await copiesOf(secondData.image.fileId);
+    await expectCopy(newCopy!, 100, 30);
+    expect(newCopy).toMatchObject({ width: 100, height: 30 });
+    expect(stored.filter((f) => f.deleted_at === null).map((f) => f.purpose).sort()).toEqual(["email_logo", "logo"]);
+  });
+
+  it("when the copy cannot be written, the upload fails with its request id and records nothing", async () => {
+    signIn(a, editorA);
+    const before = await snapshot(a.id);
+    copyFault.put = true;
+    const res = await put({ body: await png(600, 200) });
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ success: false, error: withId(ie.failed) });
+    expect(await snapshot(a.id)).toEqual(before);
+    // The dark logo has no copy: it uploads with the same fault.
+    const dark = await put({ space: "logo_dark", body: await png() });
+    expect(dark.status).toBe(200);
+  });
+
+  it("when the copy cannot be drawn, the failure is the server's (500 with its request id), not the file's, and records nothing", async () => {
+    signIn(a, editorA);
+    const before = await snapshot(a.id);
+    copyFault.sharp = true;
+    const res = await put({ body: await png() });
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ success: false, error: withId(ie.failed) });
+    expect(await snapshot(a.id)).toEqual(before);
+  });
+
+  it("when the copy's row is refused, the logo's row, the draft and the audit entry roll back with it", async () => {
+    signIn(a, editorA);
+    const before = await snapshot(a.id);
+    // Of this tenant alone: other suites may share the database.
+    const name = `it_no_copy_${randomBytes(6).toString("hex")}`;
+    await db.query(`CREATE FUNCTION public.${name}() RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS
+      $fn$ BEGIN RAISE EXCEPTION 'no copy today'; END $fn$`);
+    try {
+      await db.query(`CREATE TRIGGER ${name} BEFORE INSERT ON public.stored_files FOR EACH ROW
+        WHEN (NEW.purpose = 'email_logo' AND NEW.tenant_id = '${a.id}') EXECUTE FUNCTION public.${name}()`);
+      const res = await put({ body: await png() });
+      expect(res.status).toBe(500);
+      expect(res.body.success).toBe(false);
+      expect(res.body.error).toContain("Código: req-theme-images");
+      expect(JSON.stringify(res.body)).not.toContain("no copy today");
+      expect(await snapshot(a.id)).toEqual(before);
+    } finally {
+      await db.query(`DROP FUNCTION public.${name}() CASCADE`);
+    }
+    // Without the fault, the same person's upload goes through.
+    expect((await put({ body: await png() })).status).toBe(200);
+  });
+
+  it("a logo too complex for the email refuses the upload (422) with the message that says how to reduce it and its request id", async () => {
+    signIn(a, editorA);
+    const before = await snapshot(a.id);
+    copyFault.tooComplex = true;
+    const res = await put({ body: await png() });
+    expect(res.status).toBe(422);
+    expect(res.body).toEqual({ success: false, error: withId(ie.emailLogoTooComplex) });
+    expect(await snapshot(a.id)).toEqual(before);
   });
 });
 

@@ -9,8 +9,8 @@ import { DEFAULT_TENANT_TIME_ZONE } from "./platform-defaults";
 // D42: the tenant's time zone (system_configurations key platform.timezone),
 // read through public.tenant_time_zone(), which only prisma_app can run: the
 // SELECT policy of system_configurations is, since D68 (PR 6b-3), only for
-// the holders of admin.manage_company_settings (the two platform rows and
-// company.branding), and the cached entry is shared by everyone in the
+// the holders of admin.manage_company_settings (the two platform rows; until
+// PR 7e-2b also company.branding), and the cached entry is shared by everyone in the
 // tenant, so the read cannot depend on the reader's session. Cached per tenant, as D35 kept
 // the module flags until PR 3c; «Configuración de la empresa» revalidates
 // tenantTimeZoneTag(id) in its own process when the zone is saved (D68). The

@@ -1,5 +1,13 @@
 import nodemailer from "nodemailer";
 
+/** PR 7e-2b (D18): an image the HTML shows as `cid:<cid>`, sent inline in the message. */
+export interface InlineAttachment {
+  filename: string;
+  content: Uint8Array;
+  contentType: "image/png";
+  cid: string;
+}
+
 export interface OutgoingEmail {
   from: string;
   to: string;
@@ -9,6 +17,7 @@ export interface OutgoingEmail {
   headers?: Record<string, string>;
   /** The Message-ID, angle brackets included; without it the transport makes one up. */
   messageId?: string;
+  attachments?: InlineAttachment[];
 }
 
 /**
@@ -53,7 +62,19 @@ export function createSmtpTransport(options: SmtpOptions): EmailTransport {
   });
   return {
     async send(email) {
-      const info = await transporter.sendMail(email);
+      const { attachments, ...message } = email;
+      const info = await transporter.sendMail({
+        ...message,
+        ...(attachments && {
+          attachments: attachments.map((a) => ({
+            filename: a.filename,
+            content: Buffer.from(a.content.buffer, a.content.byteOffset, a.content.byteLength),
+            contentType: a.contentType,
+            cid: a.cid,
+            contentDisposition: "inline" as const,
+          })),
+        }),
+      });
       return { messageId: info.messageId };
     },
     async close() {
