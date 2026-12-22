@@ -2390,6 +2390,9 @@ export const messages = {
       tooMany: "Subiste muchas imágenes seguidas. Espera unos minutos y vuelve a intentarlo.",
       badRequest: "No se pudo subir la imagen: la solicitud no vino de esta página o llegó incompleta.",
       failed: "No se pudo subir la imagen.",
+      // PR 7e-2b (the user's precision 3 of 2026-12-22): the copy for the emails is over 100 KiB even as a palette PNG.
+      emailLogoTooComplex:
+        "El logo es demasiado complejo para mostrarse en los correos. Sube una versión más simple: con menos colores, sin degradados ni sombras y con fondo transparente.",
     },
   },
   // D59 (Phase 10, PR 6): workflow configuration in Admin Center.

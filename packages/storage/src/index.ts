@@ -13,8 +13,11 @@ import { z } from "zod";
 
 export const STORAGE_BUCKET = "tenant-files";
 
-/** What a file is for; each purpose has its own limits in the web app (D75). */
-export const FILE_PURPOSES = ["logo", "favicon", "login_background", "glass_background", "banner"] as const;
+/**
+ * What a file is for; each purpose has its own limits in the web app (D75). PR 7e-2b (D18): `email_logo` is the
+ * small PNG copy of a logo for light backgrounds that the emails attach inline; stored_files ties it to its logo.
+ */
+export const FILE_PURPOSES = ["logo", "favicon", "login_background", "glass_background", "banner", "email_logo"] as const;
 export type FilePurpose = (typeof FILE_PURPOSES)[number];
 
 /** The only formats stored: SVG is rasterized to PNG before it gets here. */
@@ -243,12 +246,21 @@ async function readCapped(body: ReadableStream<Uint8Array>, max: number): Promis
   return bytes;
 }
 
-export function createObjectStore(config: StorageConfig): ObjectStore {
+export interface ObjectStoreOptions {
+  /**
+   * PR 7e-2b (D18): how many times aws4fetch sends a request again after a 5xx or a 429, waiting between tries (its
+   * default is 10). The worker reads an email's logo with 0: a single attempt, and the email leaves without it.
+   */
+  retries?: number;
+}
+
+export function createObjectStore(config: StorageConfig, options: ObjectStoreOptions = {}): ObjectStore {
   const client = new AwsClient({
     accessKeyId: config.accessKeyId,
     secretAccessKey: config.secretAccessKey,
     region: config.region,
     service: "s3",
+    ...(options.retries !== undefined && { retries: options.retries }),
   });
   const bucketUrl = `${config.url}/${STORAGE_BUCKET}`;
   const objectUrl = (key: string) => `${bucketUrl}/${key.split("/").map(encodeURIComponent).join("/")}`;

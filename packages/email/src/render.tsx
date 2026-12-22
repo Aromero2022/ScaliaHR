@@ -2,6 +2,7 @@ import { render } from "@react-email/components";
 import type { ReactElement } from "react";
 import { resolveBranding, type TenantBranding } from "./branding.js";
 import type { Locale, RenderableEmail } from "./contract.js";
+import type { InlineAttachment } from "./transport.js";
 import {
   AccountLocked,
   accountLockedSubject,
@@ -21,6 +22,8 @@ export interface RenderedEmail {
   subject: string;
   html: string;
   text: string;
+  /** PR 7e-2b (D18): the logo, attached inline under the Content-ID the HTML names; absent without a logo. */
+  attachments?: InlineAttachment[];
 }
 
 export interface RenderOptions {
@@ -85,5 +88,11 @@ export async function renderEmail(job: RenderableEmail, tenant: TenantBranding |
   }
 
   const [html, text] = await Promise.all([render(element), render(element, { plainText: true })]);
-  return { subject, html, text };
+  const { logo } = branding;
+  return {
+    subject,
+    html,
+    text,
+    ...(logo && { attachments: [{ filename: "logo.png", content: logo.png, contentType: "image/png" as const, cid: logo.cid }] }),
+  };
 }

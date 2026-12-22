@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import type { PgBoss } from "pg-boss";
 import { createSmtpTransport, verifyUnsubscribeToken, type EmailTransport } from "@scaliahr/email";
+import { createObjectStore } from "@scaliahr/storage";
 import { brandingFromDb } from "../../src/email.js";
 import {
   formatMoment,
@@ -215,7 +216,7 @@ beforeAll(async () => {
   relay = startOutboxRelay(worker, { intervalMs: 3_600_000 });
   deps = {
     db: worker.getDb(),
-    branding: brandingFromDb(worker),
+    branding: brandingFromDb(worker, createObjectStore(config.storage, { retries: 0 })),
     transport: createSmtpTransport(config.email.smtp),
     push,
     from: config.email.from,
@@ -630,12 +631,13 @@ describe("outbox relay and notification.deliver (D59)", () => {
            WHERE x.grantee = 0 AND x.privilege_type = 'EXECUTE')
        ORDER BY 1`,
     );
-    // D23's backup functions, D20's branding, D59's three, D64's freeze (PR 3c), D66's published notice text
+    // D23's backup functions, D20's branding and D18's email logo (PR 7e-2b), D59's three, D64's freeze (PR 3c), D66's published notice text
     // (PR 5g), D68's two steps of a reset link (PR 6d-2), the four of HR's link (PR 6e-2) and D75's two of the
     // storage sweep (PR 7a); nothing in any other schema.
     expect(functions.rows.map((r) => r.name)).toEqual([
       "public.backup_schema_version",
       "public.email_branding",
+      "public.email_logo",
       "public.notification_delivery",
       "public.notification_outbox_claim",
       "public.notification_outbox_freeze",

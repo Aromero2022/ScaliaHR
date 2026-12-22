@@ -23,4 +23,8 @@ export const PURPOSE_LIMITS: Readonly<Record<FilePurpose, PurposeLimits>> = {
   login_background: { maxBytes: 4_194_304, maxWidth: 3840, maxHeight: 2160, square: false },
   glass_background: { maxBytes: 4_194_304, maxWidth: 3840, maxHeight: 2160, square: false },
   banner: { maxBytes: 2_097_152, maxWidth: 3000, maxHeight: 1000, square: false },
+  // PR 7e-2b (D18): the copy of a logo for light backgrounds that the emails attach inline, made by the server from
+  // the stored logo (never uploaded): 80 px high at most (shown at 40), 480 wide, 100 KiB exactly (the user's
+  // answers of 2026-12-22).
+  email_logo: { maxBytes: 102_400, maxWidth: 480, maxHeight: 80, square: false, pngOnly: true },
 };

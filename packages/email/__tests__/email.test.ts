@@ -3,7 +3,9 @@ import net from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   DEFAULT_BRANDING,
+  EMAIL_LOGO_CID,
   EmailJobSchema,
+  NAME_TEXT,
   PasswordResetEmailSchema,
   PasswordResetRequestJobSchema,
   RESET_LINK_MINUTES,
@@ -14,6 +16,8 @@ import {
   recoveryLink,
   renderEmail,
   resolveBranding,
+  TEXT_COLOR,
+  textContrastMinimum,
   type EmailJob,
   type EmailJobInput,
 } from "../src/index.js";
@@ -213,17 +217,78 @@ describe("branding", () => {
     expect(r.text).toContain("ScaliaHR");
   });
 
-  it("uses the tenant's primary color and logo", async () => {
-    const r = await renderEmail(invitation, { tenantName: "Acme Corp", primaryColor: "#0F766E", logoUrl: "https://cdn.acme.test/logo.png" }, APP);
+  // PR 7e-2b (D18): the logo is the email copy, attached inline under a fixed Content-ID; never a URL.
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+  it("uses the tenant's primary color and its logo, attached inline (cid:) and drawn 40 px high", async () => {
+    const r = await renderEmail(invitation, { tenantName: "Acme Corp", primaryColor: "#0F766E", logo: { png, width: 300, height: 80 } }, APP);
     expect(r.html).toContain("#0F766E");
-    expect(r.html).toContain('src="https://cdn.acme.test/logo.png"');
-    expect(r.html).toContain('alt="Acme Corp"');
+    expect(r.html.match(/<img[^>]*>/g)).toEqual([
+      '<img alt="Acme Corp" height="40" src="cid:logo@scaliahr" ' +
+        'style="display:block;outline:none;border:0;text-decoration:none;height:40px;width:150px" width="150"/>',
+    ]);
+    expect(r.attachments).toEqual([{ filename: "logo.png", content: png, contentType: "image/png", cid: EMAIL_LOGO_CID }]);
+    expect(EMAIL_LOGO_CID).toBe("logo@scaliahr");
+    // With the logo, the name is not in the header's text (the heading still names the company).
+    expect(r.html).not.toMatch(/<p[^>]*font-weight:700[^>]*>Acme Corp<\/p>/);
   });
 
-  it("ignores logos that are not http(s) and invalid colors", () => {
-    const b = resolveBranding({ tenantName: "Acme", logoUrl: "javascript:alert(1)", primaryColor: "red" });
-    expect(b.logoUrl).toBeNull();
+  it("draws a logo shorter than 40 px at its own height, never enlarged", () => {
+    expect(resolveBranding({ logo: { png, width: 120, height: 24 } }).logo).toEqual({ cid: EMAIL_LOGO_CID, png, width: 120, height: 24 });
+    expect(resolveBranding({ logo: { png, width: 480, height: 80 } }).logo).toMatchObject({ width: 240, height: 40 });
+    expect(resolveBranding({ logo: { png, width: 1, height: 80 } }).logo).toMatchObject({ width: 1, height: 40 });
+  });
+
+  it("without a logo, the company name in text and no attachment", async () => {
+    const r = await renderEmail(invitation, { tenantName: "Acme Corp", primaryColor: "#0F766E" }, APP);
+    expect(r.html).not.toContain("<img");
+    expect(r.html).toContain(
+      '<p style="font-size:20px;line-height:24px;color:#0F766E;font-weight:700;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">Acme Corp</p>',
+    );
+    expect(r.text.startsWith("Acme Corp\n")).toBe(true);
+    expect("attachments" in r).toBe(false);
+    for (const logo of [null, undefined, { png: new Uint8Array(0), width: 10, height: 10 }, { png, width: 0, height: 10 }, { png, width: 10, height: 1.5 }]) {
+      expect(resolveBranding({ logo }).logo).toBeNull();
+    }
+  });
+
+  it("ignores a logoUrl (D18: never an external URL) and invalid colors", async () => {
+    // The field no longer exists: a caller that still passed one (an old row's shape) gets the name in text.
+    const old = { tenantName: "Acme", logoUrl: "https://cdn.acme.test/logo.png", primaryColor: "red" };
+    const b = resolveBranding(old);
+    expect(b.logo).toBeNull();
+    expect(b).not.toHaveProperty("logoUrl");
     expect(b.primaryColor).toBe(DEFAULT_BRANDING.primaryColor);
+    const r = await renderEmail(invitation, old, APP);
+    expect(r.html).not.toContain("cdn.acme.test");
+    expect(r.html).not.toContain("<img");
+  });
+
+  it("the company name keeps the published color only when it reaches 3:1 on white (20 px, bold), else the text's gray", async () => {
+    // WCAG 1.4.3 as set on 2026-12-22: 4.5:1, or 3:1 only from 18.66 px and bold.
+    expect(NAME_TEXT).toEqual({ fontSize: 20, fontWeight: 700 });
+    expect(textContrastMinimum(NAME_TEXT)).toBe(3);
+    expect(textContrastMinimum({ fontSize: 18.66, fontWeight: 700 })).toBe(3);
+    expect(textContrastMinimum({ fontSize: 18.65, fontWeight: 700 })).toBe(4.5);
+    expect(textContrastMinimum({ fontSize: 20, fontWeight: 600 })).toBe(4.5);
+
+    // Just above and just below 3:1, measured.
+    expect(contrastRatio("#949494", "#FFFFFF")).toBeCloseTo(3.0335, 4);
+    expect(contrastRatio("#959595", "#FFFFFF")).toBeCloseTo(2.9953, 4);
+    expect(resolveBranding({ primaryColor: "#949494" }).nameColor).toBe("#949494");
+    expect(resolveBranding({ primaryColor: "#959595" }).nameColor).toBe(TEXT_COLOR);
+    expect(TEXT_COLOR).toBe("#111827");
+    expect(contrastRatio(TEXT_COLOR, "#FFFFFF")).toBeGreaterThanOrEqual(4.5);
+    // A color the button cannot use (it falls back to Scalia's) still names the company when it reaches 3:1.
+    expect(resolveBranding({ primaryColor: "#777777" })).toMatchObject({ primaryColor: DEFAULT_BRANDING.primaryColor, nameColor: "#777777" });
+
+    for (const color of ["#949494", "#959595", "#FACC15", "#0EA5E9", "#0F766E", "#777777", "red", null]) {
+      const { nameColor } = resolveBranding({ primaryColor: color });
+      expect(contrastRatio(nameColor, "#FFFFFF")).toBeGreaterThanOrEqual(textContrastMinimum(NAME_TEXT));
+    }
+    const yellow = await renderEmail(invitation, { tenantName: "Acme Corp", primaryColor: "#FACC15" }, APP);
+    expect(yellow.html).toMatch(/<p style="font-size:20px;line-height:24px;color:#111827;font-weight:700;[^"]*">Acme Corp<\/p>/);
+    expect(yellow.html).not.toMatch(/color:#FACC15;font-weight:700/);
   });
 
   it("picks button text with at least 4.5:1 contrast, or falls back to the default color", () => {

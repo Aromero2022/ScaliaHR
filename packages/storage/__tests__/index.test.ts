@@ -23,7 +23,13 @@ describe("object keys (D75)", () => {
     }
   });
 
+  it("PR 7e-2b: the purposes are the six of stored_files_purpose_check, email_logo last", () => {
+    expect(FILE_PURPOSES).toEqual(["logo", "favicon", "login_background", "glass_background", "banner", "email_logo"]);
+    expect(parseObjectKey(`${tenantId}/email_logo/${fileId}.png`)).toEqual({ tenantId, purpose: "email_logo", fileId, extension: "png" });
+  });
+
   it.each([
+    `${tenantId}/email-logo/${fileId}.png`,
     `${tenantId}/logo/${fileId}.svg`,
     `${tenantId}/avatar/${fileId}.png`,
     `${tenantId}/logo/../${fileId}.png`,
@@ -188,6 +194,23 @@ describe("object store failures (D75)", () => {
     await expect(createObjectStore(config).delete(key)).resolves.toBeUndefined();
     vi.stubGlobal("fetch", vi.fn(async () => s3Error("NoSuchBucket", 404)));
     await expect(createObjectStore(config).delete(key)).rejects.toMatchObject({ code: "request_failed", status: 404, detail: "NoSuchBucket" });
+  });
+
+  it("PR 7e-2b: retries 0 sends a 5xx once and answers its failure; by default aws4fetch sends it again", async () => {
+    const once = vi.fn(async () => s3Error("InternalError", 503));
+    vi.stubGlobal("fetch", once);
+    await expect(createObjectStore(config, { retries: 0 }).getBytes(key)).rejects.toMatchObject({
+      code: "request_failed",
+      status: 503,
+      detail: "InternalError",
+    });
+    expect(once).toHaveBeenCalledTimes(1);
+
+    const twice = vi.fn(async () => s3Error("InternalError", 503));
+    twice.mockResolvedValueOnce(s3Error("InternalError", 503)).mockResolvedValueOnce(new Response(new Uint8Array([7])));
+    vi.stubGlobal("fetch", twice);
+    expect(await createObjectStore(config).getBytes(key)).toEqual(new Uint8Array([7]));
+    expect(twice).toHaveBeenCalledTimes(2);
   });
 
   it("reports S3's error code, never its message", async () => {
