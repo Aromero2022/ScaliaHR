@@ -1432,7 +1432,7 @@ user's answers of 2026-12-21 (ROADMAP, «Decisiones del usuario
   the request and fetches it by its URL: aws4fetch hands `fetch` a `Request`
   built with the signal, and on Node 22 its abort stops reaching the request
   once the garbage collector has run, so a stalled Storage would hold the
-  email past the 3 s (`packages/storage` has the regression test). Without them the email leaves
+  email past the 3 s (`packages/storage` has the regression test). From 2026-12-22 every store takes this path, with its retries (D75's note of PR #171). Without them the email leaves
   with the name in text and the log says why (`no_copy`, `missing`,
   `mismatch`, `unavailable`, never the key). A push reads no logo.
 - `company.branding` is retired: its rows are removed without copying their
@@ -21469,7 +21469,7 @@ rows in one transaction; a failure leaves both objects for the sweep.
 before refuses keys of the new purpose, so once a copy exists it must not run
 again.
 
-**Update (2026-12-22, D75): every request to Storage is signed here and sent
+**Update (2026-12-22, Phase 11 PR #171, D75): every request to Storage is signed here and sent
 by URL; the retries live in `@scaliahr/storage`.** Until now the store called
 aws4fetch's `fetch`, which builds a `Request` with the signal and hands it to
 the global `fetch`. On Node 22 the signal of that `Request` stops reaching the
@@ -21485,7 +21485,7 @@ pass the request's signal) and the worker (`storage.sweep` and the backups).
   is sent again up to 10 times (11 attempts), after a wait of a random part of
   50 ms doubled each time. The waits could add up to about 51 s, but the 30 s
   cover the whole send, so a Storage that keeps failing ends there, with the
-  status of its last answer in the error. Any other answer is
+  status of the last answer it retried, if any, in the error. Any other answer is
   returned at once, and a request that fails without an answer is not sent
   again, as before. Each attempt is signed again.
 - Two differences from aws4fetch's loop: the wait ends as soon as the signal
@@ -21512,6 +21512,12 @@ pass the request's signal) and the worker (`storage.sweep` and the backups).
   once; an abort during the wait before a retry; a listing stalled in its
   body and a read whose caller never aborts, both ended by the store's own
   limit (shortened to 300 ms in the tests).
+  After the review of the merge with PR 7e-2b: the tests with a real server
+  wait 1.5 s (1.2 s for the 503 loop) instead of 300 ms, so a busy machine
+  has time to deliver the request; and three cases were added: the store's
+  own limit ending the wait when the caller passes no signal (`delete`, as
+  the sweep sends it), an abort that lands before the wait starts, and a 502
+  and a negative `retries`.
 - Observations left as they were (unchanged lines): `put` and `delete` cancel
   the body of a successful answer outside any catch, so a reset in that
   instant would surface as a raw error.

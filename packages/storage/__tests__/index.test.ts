@@ -231,6 +231,19 @@ describe("object store failures (D75)", () => {
     await expect(createObjectStore(config).delete(key)).resolves.toBeUndefined();
     expect(slowDown).toHaveBeenCalledTimes(2);
 
+    // Every 5xx is sent again, not only 500 and 503.
+    const badGateway = vi.fn<typeof fetch>();
+    badGateway.mockResolvedValueOnce(s3Error("BadGateway", 502)).mockResolvedValueOnce(new Response(new Uint8Array([8])));
+    vi.stubGlobal("fetch", badGateway);
+    expect(await createObjectStore(config).getBytes(key)).toEqual(new Uint8Array([8]));
+    expect(badGateway).toHaveBeenCalledTimes(2);
+
+    // Less than 0 is a single attempt too.
+    const negative = vi.fn(async () => s3Error("InternalError", 503));
+    vi.stubGlobal("fetch", negative);
+    await expect(createObjectStore(config, { retries: -1 }).getBytes(key)).rejects.toMatchObject({ status: 503, detail: "InternalError" });
+    expect(negative).toHaveBeenCalledTimes(1);
+
     // Any other failure is the answer: asking again would not change it.
     const denied = vi.fn(async () => s3Error("AccessDenied", 403));
     vi.stubGlobal("fetch", denied);
@@ -259,6 +272,42 @@ describe("object store failures (D75)", () => {
       detail: "AbortError",
     });
     expect(failing).toHaveBeenCalledTimes(1);
+  });
+
+  it("with no caller signal, the store's own limit ends the wait before a retry", async () => {
+    // The store's limit, fired by hand during the first wait; the wait's timer never fires.
+    const limit = new AbortController();
+    vi.spyOn(AbortSignal, "timeout").mockImplementation(() => limit.signal);
+    vi.spyOn(globalThis, "setTimeout").mockImplementation((() => {
+      queueMicrotask(() => limit.abort(new DOMException("The operation timed out.", "TimeoutError")));
+      return 0;
+    }) as unknown as typeof setTimeout);
+    const failing = vi.fn(async () => s3Error("InternalError", 503));
+    vi.stubGlobal("fetch", failing);
+    await expect(createObjectStore(config).delete(key)).rejects.toMatchObject({
+      code: "request_failed",
+      status: 503,
+      detail: "TimeoutError",
+    });
+    expect(failing).toHaveBeenCalledTimes(1);
+  });
+
+  it("an abort that lands before the wait starts ends the request without waiting at all", async () => {
+    const caller = new AbortController();
+    // No timer ever fires: a wait that started would never end.
+    const timers = vi.spyOn(globalThis, "setTimeout").mockImplementation((() => 0) as unknown as typeof setTimeout);
+    const failing = vi.fn(async () => {
+      caller.abort();
+      return s3Error("InternalError", 503);
+    });
+    vi.stubGlobal("fetch", failing);
+    await expect(createObjectStore(config).getBytes(key, caller.signal)).rejects.toMatchObject({
+      code: "request_failed",
+      status: 503,
+      detail: "AbortError",
+    });
+    expect(failing).toHaveBeenCalledTimes(1);
+    expect(timers.mock.calls.filter(([, ms]) => ms !== 30_000)).toEqual([]);
   });
 
   it("by default gives up after 11 attempts (10 retries), each signed and sent by URL with the same body", async () => {
@@ -421,7 +470,7 @@ describe("a stalled Storage (D75)", () => {
       it(`${storeName}: the caller's timeout aborts a Storage stalled ${stallName}, even after the garbage collector runs`, async () => {
         await withServer(answer, async (url, requests) => {
           const store = createObjectStore({ url, region: "local", accessKeyId: "a".repeat(16), secretAccessKey: "b".repeat(32) }, options);
-          const outcome = await outcomeUnderGc(store.getBytes(key, AbortSignal.timeout(300)));
+          const outcome = await outcomeUnderGc(store.getBytes(key, AbortSignal.timeout(1_500)));
           expect(outcome).toBeInstanceOf(StorageError);
           expect(outcome).toMatchObject({ code: "request_failed", detail: "TimeoutError" });
           expect(requests()).toBe(1);
@@ -432,7 +481,7 @@ describe("a stalled Storage (D75)", () => {
 
   it("the store's own limit ends a stalled read whose caller never aborts", async () => {
     const timeout = AbortSignal.timeout.bind(AbortSignal);
-    vi.spyOn(AbortSignal, "timeout").mockImplementation(() => timeout(300));
+    vi.spyOn(AbortSignal, "timeout").mockImplementation(() => timeout(1_500));
     try {
       await withServer(
         () => undefined,
@@ -448,9 +497,10 @@ describe("a stalled Storage (D75)", () => {
   }, 10_000);
 
   it("a listing stalled in the middle of its body ends at the store's own limit as a StorageError", async () => {
-    // list() takes no signal: the store's 30 s are the only limit, here with the clock of AbortSignal.timeout shortened.
+    // list() takes no signal: the store's 30 s are the only limit, here with the clock of AbortSignal.timeout shortened to 1.5 s (long enough
+    // for the request to reach the server on a busy machine).
     const timeout = AbortSignal.timeout.bind(AbortSignal);
-    vi.spyOn(AbortSignal, "timeout").mockImplementation(() => timeout(300));
+    vi.spyOn(AbortSignal, "timeout").mockImplementation(() => timeout(1_500));
     const answer = (response: ServerResponse) => {
       response.writeHead(200, { "content-type": "application/xml" });
       response.write("<ListBucketResult>");
@@ -467,21 +517,44 @@ describe("a stalled Storage (D75)", () => {
     }
   }, 10_000);
 
+  it("the store's own limit ends the retries of a request with no caller signal (delete, as the sweep sends it)", async () => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    vi.spyOn(AbortSignal, "timeout").mockImplementation(() => timeout(1_200));
+    vi.spyOn(Math, "random").mockReturnValue(0.999);
+    const answer = (response: ServerResponse) => {
+      response.writeHead(503, { "content-type": "application/xml" });
+      response.end("<Error><Code>InternalError</Code></Error>");
+    };
+    try {
+      await withServer(answer, async (url, requests) => {
+        const store = createObjectStore({ url, region: "local", accessKeyId: "a".repeat(16), secretAccessKey: "b".repeat(32) });
+        // Without the limit the waits alone would take about 51 s: the 5 s of outcomeUnderGc would say "still waiting".
+        const outcome = await outcomeUnderGc(store.delete(key));
+        expect(outcome).toBeInstanceOf(StorageError);
+        expect(outcome).toMatchObject({ code: "request_failed", status: 503, detail: "TimeoutError" });
+        expect(requests()).toBeGreaterThan(1);
+        expect(requests()).toBeLessThan(7);
+      });
+    } finally {
+      vi.restoreAllMocks();
+    }
+  }, 10_000);
+
   it("the default store: the caller's timeout ends the retries of a Storage that keeps answering 503", async () => {
     const answer = (response: ServerResponse) => {
       response.writeHead(503, { "content-type": "application/xml" });
       response.end("<Error><Code>InternalError</Code></Error>");
     };
     await withServer(answer, async (url, requests) => {
-      // Waits of about 50, 100 and 200 ms: the 300 ms pass during the third, before a fourth request.
+      // Waits of about 50, 100, 200, 400 and 800 ms: the 1.2 s pass during the fifth, before a sixth request.
       vi.spyOn(Math, "random").mockReturnValue(0.999);
       try {
         const store = createObjectStore({ url, region: "local", accessKeyId: "a".repeat(16), secretAccessKey: "b".repeat(32) });
-        const outcome = await outcomeUnderGc(store.getBytes(key, AbortSignal.timeout(300)));
+        const outcome = await outcomeUnderGc(store.getBytes(key, AbortSignal.timeout(1_200)));
         // The status of the answers dropped so far comes with the timeout.
         expect(outcome).toMatchObject({ code: "request_failed", status: 503, detail: "TimeoutError" });
         expect(requests()).toBeGreaterThan(1);
-        expect(requests()).toBeLessThan(5);
+        expect(requests()).toBeLessThan(7);
       } finally {
         vi.restoreAllMocks();
       }

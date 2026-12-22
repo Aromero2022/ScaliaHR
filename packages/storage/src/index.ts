@@ -249,11 +249,12 @@ async function readCapped(body: ReadableStream<Uint8Array>, max: number): Promis
 export interface ObjectStoreOptions {
   /**
    * How many times a request is sent again after a 5xx or a 429, waiting between tries: 10 by default (11 attempts
-   * at most, within the store's 30 s), 0 or less for a single attempt. Any other answer, and a request that fails
+   * at most; the store's 30 s cover all the attempts and their waits, so fewer may be sent), 0 or less for a single
+   * attempt. Any other answer, and a request that fails
    * without one, is never sent again.
    *
-   * PR 7e-2b (D18): the worker reads an email's logo with 0, a single attempt with no wait, and the email leaves
-   * without it.
+   * PR 7e-2b (D18): the worker reads an email's logo with 0, a single attempt with no wait; if that read fails,
+   * the email leaves without the logo.
    */
   retries?: number;
 }
@@ -299,8 +300,9 @@ export function createObjectStore(config: StorageConfig, options: ObjectStoreOpt
   const send = async (url: string, init: { method?: string; headers?: Record<string, string>; body?: Uint8Array<ArrayBuffer> } = {}, signal?: AbortSignal) => {
     const timeout = AbortSignal.timeout(TIMEOUT_MS);
     const abort = signal ? AbortSignal.any([timeout, signal]) : timeout;
-    // The status of the last answer that was dropped: when the time runs out during the retries, the error says
-    // that Storage was answering 503 or 429, not only that it took too long.
+    // The status of the last answer that was dropped. It goes with any failure after it (the time running out
+    // during the retries, or a later attempt that gets no answer): the error says that Storage was answering 503 or
+    // 429, not only how the send ended.
     let dropped: number | undefined;
     try {
       for (let attempt = 0; ; attempt++) {
