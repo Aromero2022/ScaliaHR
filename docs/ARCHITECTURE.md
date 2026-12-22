@@ -21357,7 +21357,13 @@ never stored.
 the favicon.** `GET /api/brand/<id>/<sha256>` serves the published version's
 logos and favicon to any session of the tenant, AAL1 or AAL2, with the same
 headers as `/login/brand` (`private, max-age=31536000, immutable`,
-`nosniff`, `same-origin`). The tenant comes from the session's claims, never
+`nosniff`, `same-origin`, plus `Content-Disposition: inline` and its own
+CSP, `default-src 'none'; sandbox`). That CSP does not reach the browser,
+on this route nor on `/login/brand` or `/api/files`: the middleware has
+already set the app's (D29), and Next keeps a header the response already
+holds (`send-response.js`), so the browser applies the app's policy to
+these images; whether the middleware should set the sandbox one for the
+file routes is left to the user (PR 7e-2a). The tenant comes from the session's claims, never
 from the request: `tenant_brand_file(tenant, file, sha256)`, SECURITY
 DEFINER with `search_path` '', EXECUTE for `prisma_app` only, answers only a
 file of that tenant's published version, active and not suspended, whose
