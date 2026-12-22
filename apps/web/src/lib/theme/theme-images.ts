@@ -21,12 +21,26 @@ import { recordStoredFile, softDeleteStoredFile, type StagedFile } from "@/lib/s
 import type { Tx } from "@/lib/rbp/session-write";
 import { SPACE_PURPOSE, type ThemeImageSpace } from "./image-spaces";
 import type { RemoveThemeImageInput, ThemeDraftRefInput, ThemeDraftStamp } from "./theme-input";
-import { audit, change, lockedDraft, publishedForNewDraft, t, ThemeRefusal, type ThemeResult, type ThemeScope, type ThemeValues, write } from "./theme-write";
+import {
+  audit,
+  change,
+  lockedDraft,
+  publishedForNewDraft,
+  t,
+  ThemeRefusal,
+  type ThemeResult,
+  type ThemeScope,
+  type ThemeValues,
+  type ThemeWriteAnswer,
+  write,
+  writeWithStatus,
+} from "./theme-write";
 
 /** The column of theme_versions each space names its file in: a new space does not compile without one. */
 const COLUMN = {
   logo_light: "logo_light_file_id",
   logo_dark: "logo_dark_file_id",
+  favicon: "favicon_file_id",
   login_background: "login_background_file_id",
 } as const satisfies Record<ThemeImageSpace, Extract<keyof ThemeValues, `${string}_file_id`>>;
 
@@ -41,18 +55,22 @@ const CLEAN: ThemeValues = {
   logo_light_file_id: null,
   logo_dark_file_id: null,
   login_background_file_id: null,
+  favicon_file_id: null,
   primary_color: null,
   secondary_color: null,
   font_id: null,
 };
 
-export interface ThemeImageWrite {
-  draft: ThemeDraftStamp;
-  created: boolean;
-  /** False: the draft already had no image there («Quitar» twice); nothing was written or audited. */
-  changed: boolean;
-  image: { fileId: string; sha256: string; width: number; height: number } | null;
-}
+/** The space's image as stored_files describes it, or null once removed. */
+type WrittenImage = { fileId: string; sha256: string; width: number; height: number } | null;
+
+/**
+ * What an image write did. PR 7e-2a (an observation of PR 166): a union, so a write that changed nothing («Quitar»
+ * twice: the draft already had no image there, and nothing was written or audited) never says it created a draft.
+ */
+export type ThemeImageWrite =
+  | { draft: ThemeDraftStamp; image: WrittenImage; changed: true; created: boolean }
+  | { draft: ThemeDraftStamp; image: WrittenImage; changed: false; created: false };
 
 async function fileHash(tx: Tx, fileId: string | null): Promise<{ id: string; sha256: string } | null> {
   if (fileId === null) return null;
@@ -100,9 +118,9 @@ async function setImage(
     const [row] = await tx.$queryRaw<{ id: string; version: number; updated_at: string }[]>`
       INSERT INTO public.theme_versions
         (tenant_id, preset_id, login_brand, logo_light_file_id, logo_dark_file_id, login_background_file_id,
-         primary_color, secondary_color, font_id)
+         favicon_file_id, primary_color, secondary_color, font_id)
       VALUES (${scope.tenantId}::uuid, ${after.preset_id}, ${after.login_brand}, ${after.logo_light_file_id}::uuid,
-        ${after.logo_dark_file_id}::uuid, ${after.login_background_file_id}::uuid,
+        ${after.logo_dark_file_id}::uuid, ${after.login_background_file_id}::uuid, ${after.favicon_file_id}::uuid,
         ${after.primary_color}, ${after.secondary_color}, ${after.font_id})
       RETURNING id::text AS id, version, updated_at::text AS updated_at`;
     draft = { id: row.id, updatedAt: row.updated_at, version: row.version };
@@ -134,14 +152,17 @@ async function setImage(
   return { draft, created, changed: true, image };
 }
 
-/** The upload route: the staged file becomes the space's image of the draft as reviewed, or of a new draft. */
+/**
+ * The upload route: the staged file becomes the space's image of the draft as reviewed, or of a new draft. PR 7e-2a:
+ * with the status the route answers with (409 out of date, 403 the key or AAL2 lost, 422 refused, 500 the server's).
+ */
 export function setThemeImage(
   scope: ThemeScope,
   ref: ThemeDraftRefInput | null,
   space: ThemeImageSpace,
   file: StagedFile,
-): Promise<ThemeResult<ThemeImageWrite>> {
-  return write("theme.image_upload", scope, (tx) => setImage(tx, scope, ref, space, file));
+): Promise<ThemeWriteAnswer<ThemeImageWrite>> {
+  return writeWithStatus("theme.image_upload", scope, (tx) => setImage(tx, scope, ref, space, file));
 }
 
 /** «Quitar»: the draft as reviewed, or a new draft from the published version, no longer names the space's image. */

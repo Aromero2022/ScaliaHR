@@ -11,11 +11,15 @@ export interface PurposeLimits {
   maxWidth: number;
   maxHeight: number;
   square: boolean;
+  /** PR 7e-2a: the smallest side the stored image may have (the favicon: 32 px). */
+  minSide?: number;
+  /** PR 7e-2a: stored as PNG whatever came in (the favicon: Safari shows neither SVG nor every WebP as a tab icon). */
+  pngOnly?: true;
 }
 
 export const PURPOSE_LIMITS: Readonly<Record<FilePurpose, PurposeLimits>> = {
   logo: { maxBytes: 1_048_576, maxWidth: 2000, maxHeight: 2000, square: false },
-  favicon: { maxBytes: 262_144, maxWidth: 512, maxHeight: 512, square: true },
+  favicon: { maxBytes: 262_144, maxWidth: 512, maxHeight: 512, square: true, minSide: 32, pngOnly: true },
   login_background: { maxBytes: 4_194_304, maxWidth: 3840, maxHeight: 2160, square: false },
   glass_background: { maxBytes: 4_194_304, maxWidth: 3840, maxHeight: 2160, square: false },
   banner: { maxBytes: 2_097_152, maxWidth: 3000, maxHeight: 1000, square: false },

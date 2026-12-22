@@ -40,6 +40,8 @@ export default async function RootLayout({
         {/* D40: a stored theme choice, applied before the first paint, with the CSP nonce (D29). */}
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
         <ThemeStyle css={theme.css} />
+        {/* D18 (PR 7e-2a): the tenant's favicon, always a PNG; none keeps the browser's own. */}
+        {theme.favicon && <link rel="icon" type="image/png" href={theme.favicon} />}
       </head>
       <body className="bg-canvas font-sans text-fg antialiased">{children}</body>
     </html>

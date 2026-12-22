@@ -242,7 +242,7 @@ async function seedArrastre(db) {
  * D18 (PR 7c): what admin-theme.spec.ts's administrator holds and starts from. A role with admin.manage_theme (edit)
  * alone, granted to a group of Teresa Lozano (e37) over herself, removed by name after the run (cleanupRoles,
  * cleanupGroups). The company's brand files, stored through local Storage as the upload of PR 7e will store them: a
- * logo for light mode, one for dark mode and a login background, solid PNGs made at setup. A draft of Clean without the
+ * logo for light mode, one for dark mode and a login background (and, since PR 7e-2a, a favicon), solid PNGs made at setup. A draft of Clean without the
  * login brand names them; the suite saves and publishes it from «Tema», and a draft copies its files (theme-admin.ts).
  * cleanupTheme removes the demo tenant's versions (seed.sql has none), then these files and their objects.
  */
@@ -254,6 +254,8 @@ export const E2E_TEMA = {
     { column: "logo_light_file_id", purpose: "logo", width: 320, height: 80, background: "#1e3a8a" },
     { column: "logo_dark_file_id", purpose: "logo", width: 320, height: 80, background: "#bfdbfe" },
     { column: "login_background_file_id", purpose: "login_background", width: 1600, height: 900, background: "#0f766e" },
+    // PR 7e-2a: the tab's icon, square and within 32 to 512 px.
+    { column: "favicon_file_id", purpose: "favicon", width: 64, height: 64, background: "#0ea5e9" },
   ],
 };
 
@@ -314,9 +316,9 @@ async function seedTemaBrand(db, adminAuthId) {
       }
       const column = (name) => files.find((file) => file.column === name).id;
       await db.query(
-        `INSERT INTO public.theme_versions (tenant_id, preset_id, login_brand, logo_light_file_id, logo_dark_file_id, login_background_file_id)
-         VALUES ($1, 'clean', false, $2, $3, $4)`,
-        [DEMO_TENANT, column("logo_light_file_id"), column("logo_dark_file_id"), column("login_background_file_id")],
+        `INSERT INTO public.theme_versions (tenant_id, preset_id, login_brand, logo_light_file_id, logo_dark_file_id, login_background_file_id, favicon_file_id)
+         VALUES ($1, 'clean', false, $2, $3, $4, $5)`,
+        [DEMO_TENANT, column("logo_light_file_id"), column("logo_dark_file_id"), column("login_background_file_id"), column("favicon_file_id")],
       );
       await db.query("COMMIT");
     } catch (error) {

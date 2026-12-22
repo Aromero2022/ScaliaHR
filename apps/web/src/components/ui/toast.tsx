@@ -55,7 +55,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           </p>
         ))}
       </div>
-      <div className="pointer-events-none fixed inset-x-4 top-16 z-[70] flex flex-col items-end gap-2 md:left-auto md:w-96">
+      <div className="pointer-events-none fixed inset-x-4 top-[calc(var(--app-header-height)+0.5rem)] z-(--z-toast) flex flex-col items-end gap-2 md:left-auto md:w-96">
         <AnimatePresence initial={false}>
           {toasts.map((t) => (
             <ToastItem key={t.id} toast={t} textId={textId(t.id)} onDismiss={dismiss} />

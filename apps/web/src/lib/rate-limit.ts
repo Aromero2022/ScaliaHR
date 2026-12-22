@@ -55,6 +55,10 @@ export const RATE_LIMITS = {
   // D75 (PR 7e-1, the user's answer 11): a stored file read through /api/files, per signed-in person. Its own
   // bucket, so the images of «Tema» (up to three, again after each upload) do not spend the person's api tokens.
   file_read: { maxTokens: 120, windowSeconds: 60, failClosed: false },
+  // D18 (PR 7e-2a, the user's answer 3): the tenant's logo and favicon through /api/brand, per signed-in person,
+  // on every page of the app. Its own bucket, so the bar does not spend the person's api tokens; it lets the
+  // request through when the limiter cannot answer: a logo is not worth a page without it.
+  brand_read: { maxTokens: 120, windowSeconds: 60, failClosed: false },
 } as const satisfies Record<string, Policy>;
 
 export type RateLimitAction = keyof typeof RATE_LIMITS;
@@ -127,7 +131,7 @@ export function tooManyRequests(result: Refused): Response {
  * D68 (PR 6b-1): a step token carries an empty tenant_id (decision 17), which
  * no longer reaches the ::uuid cast; its tenant comes from users.auth_uid.
  */
-async function consumeForCaller(action: "write" | "api" | "import" | "theme_upload" | "file_read"): Promise<RateLimitResult> {
+async function consumeForCaller(action: "write" | "api" | "import" | "theme_upload" | "file_read" | "brand_read"): Promise<RateLimitResult> {
   const claims: SessionClaims | null = await getClaims();
   if (!claims) return consumeRateLimit(action, ["ip", await clientIp()]);
   const tenantId = await callerTenantId(claims);
@@ -184,6 +188,12 @@ export async function limitThemeUpload(): Promise<Response | null> {
 /** D75 (PR 7e-1): first line of GET /api/files/<id>: a token of the person's file_read bucket; the 429, or null. */
 export async function limitFileRead(): Promise<Response | null> {
   const result = await consumeForCaller("file_read");
+  return result.allowed ? null : tooManyRequests(result);
+}
+
+/** D18 (PR 7e-2a): first line of GET /api/brand/<id>/<sha256>: a token of the person's brand_read bucket; the 429, or null. */
+export async function limitBrandRead(): Promise<Response | null> {
+  const result = await consumeForCaller("brand_read");
   return result.allowed ? null : tooManyRequests(result);
 }
 

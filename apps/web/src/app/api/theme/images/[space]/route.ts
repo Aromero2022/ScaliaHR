@@ -22,7 +22,7 @@ import { ThemeImageQuery, ThemeImageSpaceParam, type ThemeImageActionResult } fr
 //      fails closed): 429 with Retry-After;
 //   2. the request came from this page (Sec-Fetch-Site same-origin, Origin =
 //      Host): 403;
-//   3. zod: the space (logo_light, logo_dark, login_background), the query
+//   3. zod: the space (logo_light, logo_dark, favicon, login_background), the query
 //      (the draft and its updated_at, or nothing) and Content-Length: 400, 411
 //      without it, 413 past the purpose's limit;
 //   4. a session of the tenant with AAL2 and can() for admin.manage_theme
@@ -36,6 +36,10 @@ import { ThemeImageQuery, ThemeImageSpaceParam, type ThemeImageActionResult } fr
 //   7. one transaction (theme-images.ts): the file's row, the draft as
 //      reviewed or a new one, the old file's soft delete and THEME_UPDATED;
 //      409 when the screen was out of date.
+//      PR 7e-2a (an observation of PR 166): a refusal is no longer a 500. It
+//      is 403 when the key, AAL2 or the session was lost since step 4, and
+//      422 for a value the database refuses; only the server's own fault is a
+//      500 (theme-write.ts, writeWithStatus).
 // The answer is the draft as it is now and the image with a signed link, so
 // the editor keeps the draft without loading the page again (no
 // revalidation: the draft is shown on this page only). Every answer is
@@ -92,7 +96,7 @@ export async function PUT(request: Request, context: { params: Promise<{ space: 
 
   let file: StagedFile;
   try {
-    file = await storeObject({ tenantId: auth.ok.tenantId, purpose, bytes: body.bytes });
+    file = await storeObject({ tenantId: auth.scope.tenantId, purpose, bytes: body.bytes });
   } catch (error) {
     if (error instanceof ImageGateBusy) return refuse(503, ie.busy, { "Retry-After": String(error.retryAfter) });
     if (error instanceof ImageRejected) {
@@ -103,12 +107,12 @@ export async function PUT(request: Request, context: { params: Promise<{ space: 
     return refuse(500, await safeError("theme.image_store", error, ie.failed));
   }
 
-  const written = await setThemeImage(auth.ok, query.data, space.data, file);
+  const { result: written, status } = await setThemeImage(auth.scope, query.data, space.data, file);
   // The bytes stay without a row: the worker's storage.sweep removes them after 24 hours (D75).
-  if (!written.success) return answer(written.stale ? 409 : 500, written);
+  if (!written.success) return answer(status, written);
   const { draft, image } = written.data;
   try {
-    const url = signedFileUrl({ tenantId: auth.ok.tenantId, authUid: auth.ok.userId, fileId: file.id });
+    const url = signedFileUrl({ tenantId: auth.scope.tenantId, authUid: auth.scope.userId, fileId: file.id });
     return answer(200, {
       success: true,
       data: { message: im.uploaded(im.spaces[space.data].label, draft.version), draft, image: image && { ...image, url } },

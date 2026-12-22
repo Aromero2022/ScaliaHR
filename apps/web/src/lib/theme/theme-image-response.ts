@@ -24,7 +24,11 @@ const Answer = z.union([
     }),
   }),
   z.strictObject({ success: z.literal(false), error: z.string(), stale: z.optional(z.literal(true)) }),
-]);
+  // PR 7e-2a: what the route answers and what the editor keeps cannot drift apart.
+]) satisfies z.ZodMiniType<ThemeImageActionResult>;
+
+/** What the schema reads; theme-schema-types.test.ts holds it equal to ThemeImageActionResult, both ways (PR 7e-2a). */
+export type ImageAnswerRead = z.infer<typeof Answer>;
 
 /** The route's answer as the editor takes it. */
 export function readImageAnswer(status: number, body: unknown): ThemeImageActionResult {

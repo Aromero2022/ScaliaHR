@@ -55,17 +55,41 @@ import { expect, test, type Browser, type Page, type Response } from "@playwrigh
 import sharp from "sharp";
 import { messages } from "../../src/lib/i18n/es-MX";
 import { BRAND_FONTS, NO_BRAND, brandedPreset, primaryPasses, primarySuggestions, secondarySuggestions, suggestPrimary, type Brand } from "../../src/lib/theme/brand";
+import { barLogoVariant } from "../../src/lib/theme/bar-logo";
 import { THEME_IMAGE_SPACES } from "../../src/lib/theme/image-spaces";
 import { PRESETS } from "../../src/lib/theme/presets";
-import { FONT_STACKS, PRESET_IDS, type FontId, type PresetId } from "../../src/lib/theme/tokens";
+import { FONT_STACKS, PRESET_IDS, type FontId, type PresetId, type ThemePreset } from "../../src/lib/theme/tokens";
 import { expectNoWcagViolations } from "./support/axe";
 import { storageStatePath } from "./support/env";
 import { withDb } from "./support/local-stack";
 import { HEIGHTS, THEMES, WIDTHS, openProtected, setTheme, watchPage } from "./support/pages";
+import { CLEAN_VARIANTS, FOCUS_WINDOWS, collectStops, shellStops, sweep } from "./support/focus-ring";
 import { DEMO_TENANT, untilBothShow } from "./support/tenant-zone";
-import { axeEveryPreset, expectServerTheme } from "./support/theme";
+import { MODES, axeEveryPreset, expectServerTheme, expectedColors, setMode } from "./support/theme";
 
 const PAGE = "/admin-center/theme";
+/** «Tema» as the seed leaves it: a draft with both logos, the favicon and the login's background. */
+const THEME_EDITOR = [
+  'link "Volver a Administración"',
+  'radio "Clean" [checked]',
+  'radio "Usar el del preset" [checked]',
+  'radio "Usar el del preset" [checked]',
+  'radio "Usar la del preset" [checked]',
+  'button "Opciones avanzadas"',
+  'checkbox "Usar la marca de la empresa en el inicio de sesión"',
+  'button "Subir: Logo para fondos claros"',
+  'button "Quitar: Logo para fondos claros"',
+  'button "Subir: Logo para fondos oscuros"',
+  'button "Quitar: Logo para fondos oscuros"',
+  'button "Subir: Favicon"',
+  'button "Quitar: Favicon"',
+  'button "Subir: Fondo del inicio de sesión"',
+  'button "Quitar: Fondo del inicio de sesión"',
+  'button "Guardar borrador"',
+  'button "Publicar"',
+  'button "Descartar borrador"',
+];
+
 const DEMO_SLUG = "acme-corp";
 /** Both processes serve a new published version within 60 s (get-tenant-theme.ts); 15 s of margin. */
 const BOTH_PROCESSES_MS = 75_000;
@@ -76,6 +100,9 @@ const CLS_BUDGET = 0.02;
 // Both processes are polled on the hub: it spends no read token, and /dashboard does (listMyTakeAction, D28), so
 // polling it would use up the account's 30 reads a minute and the next page would answer «Demasiados intentos».
 const POLL = "/admin-center";
+// PR 7e-2a: one logo in the bar, an <img> from /api/brand with no variant anywhere in the page (its HTML or its RSC
+// payload). Version 2's two logos carry data-bar-logo, so this tells version 3's bar from version 2's.
+const ONE_BAR_LOGO = /^(?![\s\S]*data-bar-logo(?!-))[\s\S]*<img[^>]*src="\/api\/brand\//;
 
 const t = messages.themeManager;
 /** Version 1's primary color: the first suggestion of Soft that Editorial takes too, since version 2 is Editorial with it. */
@@ -119,6 +146,83 @@ async function signedIn(browser: Browser) {
   const page = await context.newPage();
   const problems = watchPage(page);
   return { page, problems, done: () => context.close() };
+}
+
+/**
+ * PR 7e-2a: the published logo in the top bar, in each of the four modes: the company's name as its alternative, in
+ * place of Scalia's mark, loaded, at most 32 × 160 px, and neither a link nor a stop of its own. With both logos the
+ * one that shows follows the bar's color in that mode (barLogoVariant); with one, that one shows in every mode.
+ */
+async function expectBarLogos(page: Page, preset: ThemePreset, company: string, logos: "both" | "light") {
+  const bar = page.locator("[data-app-header]");
+  await expect(bar.getByText("Scalia HR", { exact: true })).toHaveCount(0);
+  const images = bar.locator("img");
+  await expect(images).toHaveCount(logos === "both" ? 2 : 1);
+  const facts = await images.evaluateAll((all) =>
+    (all as HTMLImageElement[]).map((img) => ({
+      alt: img.getAttribute("alt"),
+      src: img.getAttribute("src") ?? "",
+      variant: img.dataset.barLogo ?? null,
+      loading: img.getAttribute("loading"),
+      shown: getComputedStyle(img).display !== "none",
+      loaded: img.complete && img.naturalWidth > 0,
+      inControl: img.closest("a, button, [tabindex]") !== null,
+    })),
+  );
+  const path = /^\/api\/brand\/[0-9a-f-]{36}\/[0-9a-f]{64}$/;
+  expect(facts.map(({ alt, variant, loading, inControl }) => ({ alt, variant, loading, inControl }))).toEqual(
+    (logos === "both" ? ["light", "dark"] : [null]).map((variant) => ({ alt: company, variant, loading: logos === "both" ? "lazy" : null, inControl: false })),
+  );
+  // With both, the one this mode hides is not loaded (PR 7e-2a): only the one shown costs a download.
+  if (logos === "both") expect(facts.filter((f) => !f.shown).map((f) => f.loaded)).toEqual([false]);
+  for (const { src } of facts) expect(src).toMatch(path);
+  for (const mode of MODES) {
+    await setMode(page, preset, mode);
+    const shown = bar.getByRole("img", { name: company, exact: true });
+    await expect(shown, mode.name).toHaveCount(1);
+    await expect.poll(() => shown.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0), { message: `${mode.name}: loaded` }).toBe(true);
+    if (logos === "both") await expect(shown, mode.name).toHaveAttribute("data-bar-logo", barLogoVariant(expectedColors(preset, mode).header));
+    const box = await shown.boundingBox();
+    expect(box && box.height <= 32 && box.width <= 160, `${mode.name}: ${JSON.stringify(box)}`).toBe(true);
+  }
+  await setMode(page, preset, MODES[0]);
+}
+
+/**
+ * PR 7e-2a: the page links the published favicon, a PNG, at `route`: what it answers with the session's cookies (or
+ * none, for /login/brand), with its own headers, and what a request without cookies gets (`bare`).
+ */
+async function expectFavicon(page: Page, route: "/api/brand/" | "/login/brand/", bare: 200 | "to the login") {
+  const link = page.locator('head link[rel="icon"]');
+  await expect(link).toHaveCount(1);
+  await expect(link).toHaveAttribute("type", "image/png");
+  const href = (await link.getAttribute("href")) ?? "";
+  expect(href).toMatch(new RegExp(`^${route.replaceAll("/", "\\/")}[0-9a-f-]{36}\\/[0-9a-f]{64}$`));
+  // Fetched by the page itself, on its own host (the company's subdomain for /login/brand, which Node does not resolve):
+  // with the session's cookies, then with none.
+  const fetched = (credentials: RequestCredentials) =>
+    page.evaluate(
+      async ([url, mode]) => {
+        const r = await fetch(url, { credentials: mode, redirect: "manual", cache: "no-store" });
+        const bytes = r.status === 200 ? Array.from(new Uint8Array(await r.arrayBuffer())) : [];
+        return { status: r.status, type: r.type, headers: Object.fromEntries(r.headers), bytes };
+      },
+      [href, credentials] as const,
+    );
+  const icon = await fetched("include");
+  expect(icon.status, href).toBe(200);
+  expect(icon.headers).toMatchObject({
+    "content-type": "image/png",
+    "cache-control": "private, max-age=31536000, immutable",
+    "x-content-type-options": "nosniff",
+    "cross-origin-resource-policy": "same-origin",
+  });
+  const meta = await sharp(Buffer.from(icon.bytes)).metadata();
+  expect({ format: meta.format, width: meta.width, height: meta.height }).toEqual({ format: "png", width: 64, height: 64 });
+  // Without a session /api/brand sends to the login (the middleware's 307), which a manual fetch reads as an opaque
+  // redirect; /login/brand needs none.
+  const without = await fetched("omit");
+  expect(bare === 200 ? without.status : without.type, `${href} without cookies`).toBe(bare === 200 ? 200 : "opaqueredirect");
 }
 
 /** A browser without a session, which records every answer of /login/brand. */
@@ -328,6 +432,29 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
     }
   });
 
+  test("el anillo de foco de «Tema» a 360, 768 y 1280 px y al 200 %: las paradas esperadas; el token del preset (on-header en la barra), 3:1 y visible desde el final de la página, en Clean, claro, oscuro y alto contraste, también con encabezado de marca (PR 7e-2a)", async ({ browser }) => {
+    // The focus sweep (the user's answer 8 of PR 7e-2), measured as a11y-focus-presets.spec.ts measures the other
+    // pages, here with this suite's own administrator (D66); the draft is still the seed's. Nothing is sent.
+    test.setTimeout(240_000);
+    const admin = await signedIn(browser);
+    const { page } = admin;
+    try {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const misses: string[] = [];
+      for (const view of FOCUS_WINDOWS) {
+        await page.setViewportSize({ width: view.width, height: view.height });
+        await openProtected(page, PAGE);
+        const stops = await collectStops(page, "page", false);
+        expect.soft(stops, `${view.name} px: the focus order`).toEqual({ closed: true, names: [...shellStops(view, true), ...THEME_EDITOR] });
+        misses.push(...(await sweep(page, `${PAGE} ${view.name}px`, CLEAN_VARIANTS, "page")));
+      }
+      expect([...new Set(misses)]).toEqual([]);
+      expect(admin.problems()).toEqual([]);
+    } finally {
+      await admin.done();
+    }
+  });
+
   test("axe en los 6 presets y los 4 modos a 360 y 1280 px: la confirmación de «Publicar», cancelada, sin enviar nada (PR 7d-2)", async ({ browser }) => {
     test.setTimeout(300_000);
     const admin = await signedIn(browser);
@@ -419,8 +546,10 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       for (const legend of [t.primaryLegend, t.secondaryLegend]) {
         await expect(colorRadio(page, legend, t.usePresetColor), legend).toBeChecked();
         // PR 7e-1: the seeded draft's logos are of one color each, so each group also offers one «Color del logo», unchecked.
-        const fromLogo = group(page, legend).getByRole("radio", { name: /^Color del logo \(#[0-9a-f]{6}\)$/ });
+        // PR 7e-2a: named by its place, «Color del logo 1»; the hex beside it is shown, not read (an observation of PR 166).
+        const fromLogo = group(page, legend).getByRole("radio", { name: "Color del logo 1", exact: true });
         await expect(fromLogo, legend).toHaveCount(1);
+        await expect(fromLogo.locator("xpath=..")).toContainText(/^Color del logo 1 #[0-9a-f]{6}$/);
         await expect(fromLogo, legend).not.toBeChecked();
         await expect(group(page, legend).getByRole("radio"), legend).toHaveCount(9 + 1);
       }
@@ -607,7 +736,8 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       await expect(brandBox(page)).toBeFocused();
       await page.keyboard.press("Space");
       await expect(brandBox(page)).toBeChecked();
-      // PR 7e-1: then the draft's images, each «Elegir» and its «Quitar» (the seeded draft has the three).
+      // PR 7e-1: then the draft's images, each «Elegir» and its «Quitar» (the seeded draft has the four, the favicon
+      // since PR 7e-2a).
       for (const space of THEME_IMAGE_SPACES) {
         await page.keyboard.press("Tab");
         await expect(main(page).locator(`[data-theme-image="${space}"] input[type="file"]`), space).toBeFocused();
@@ -642,9 +772,13 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       await expect(main(page)).toContainText("El inicio de sesión del subdominio de tu empresa lleva su marca.");
       await expect(main(page)).toContainText("Tiene logo y fondo.");
       await expect(page.locator("[data-app-header]")).toHaveCSS("background-color", rgb(NAVY.hex));
+      const themed = brandedPreset(PRESETS.soft, V1_BRAND);
+      // PR 7e-2a: both logos in the bar, each where the bar's color asks for it, and the favicon by /api/brand: with
+      // the session it is the PNG; without one the middleware sends the request to the login.
+      await expectBarLogos(page, themed, name, "both");
+      await expectFavicon(page, "/api/brand/", "to the login");
 
       // The ring on the header bar is the bar's text, white on navy; inside the ⌘K dialog it is the preset's (PR 7d).
-      const themed = brandedPreset(PRESETS.soft, V1_BRAND);
       const trigger = page.locator("[data-app-header] button[aria-keyshortcuts]");
       await trigger.focus();
       expect(await trigger.evaluate((el) => el.matches(":focus-visible")), "the ⌘K button shows its ring").toBe(true);
@@ -671,6 +805,8 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
         await page.goto(onSubdomain(pathname));
         await expectBranded(page, name, "soft", V1_BRAND);
         await axeEverywhere(page, `${pathname} de la empresa`, name);
+        // PR 7e-2a: with the opt-in, the favicon by /login/brand, which needs no session.
+        await expectFavicon(page, "/login/brand/", 200);
       }
       // What /login/brand answered the browser: the files with their hash, kept for a year, for this origin only.
       expect(visitor.brandAnswers.length).toBeGreaterThan(0);
@@ -688,6 +824,7 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       const asked = visitor.brandAnswers.length;
       await page.goto(onAppHost("/login"));
       await expectScalia(page, name);
+      await expect(page.locator('head link[rel="icon"]'), "no favicon on the app's own host").toHaveCount(0);
       await main(page).getByLabel("Código de empresa (opcional)").fill(DEMO_SLUG);
       await page.waitForLoadState("networkidle");
       await expectScalia(page, name);
@@ -750,11 +887,29 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       await brandBox(page).focus();
       await page.keyboard.press("Space");
       await expect(brandBox(page)).not.toBeChecked();
-      await saveWithKeyboard(page, "Guardamos el borrador 3.");
+      // PR 7e-2a: and without the logo for dark backgrounds, so the bar has one logo in every mode.
+      const dropDark = button(page, t.images.remove(t.images.spaces.logo_dark.label));
+      await dropDark.focus();
+      await page.keyboard.press("Enter");
+      // «Quitar» starts draft 3 from the published version; «Guardar» then saves that draft, so its notice has no number.
+      await expect(main(page).locator('[data-theme-image="logo_dark"] [aria-live="polite"]')).toHaveText(
+        t.images.removed(t.images.spaces.logo_dark.label, 3),
+        { timeout: 15_000 },
+      );
+      await expect(main(page).locator('[data-theme-image="logo_dark"]')).toContainText(t.images.empty);
+      await expect(main(page).locator("[data-bar-logo-fallback]")).toHaveText(t.images.barLogoFallback("dark"));
+      await saveWithKeyboard(page, "Guardamos el borrador.");
       await publishWithKeyboard(page, 3);
       await expect(main(page)).toContainText("El inicio de sesión lleva la marca de Scalia.");
+      // Versions 2 and 3 are both Editorial: the other process keeps version 2's two logos until its entry expires
+      // (D18's 60 s window), so the reload waits until both processes answer with version 3's one logo.
+      await untilBothShow(page.request, POLL, ONE_BAR_LOGO, { since: Date.now(), timeoutMs: BOTH_PROCESSES_MS });
+      await page.reload();
+      // Version 2 took Editorial with version 1's colors and the preset's font; version 3 keeps them.
+      await expectBarLogos(page, brandedPreset(PRESETS.editorial, { ...V1_BRAND, font: null }), name, "light");
       await visitor.page.goto(onSubdomain("/login"));
       await expectScalia(visitor.page, name);
+      await expect(visitor.page.locator('head link[rel="icon"]'), "no favicon without the opt-in").toHaveCount(0);
       await axeEverywhere(visitor.page, "login de la empresa sin la marca");
       expect(visitor.brandAnswers, "requests to /login/brand without the opt-in").toEqual([]);
 
@@ -911,7 +1066,7 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       expect(first).toMatchObject({ content_type: "image/webp", width: 2000, deleted_at: null });
 
       // The logo's colors are offered under «Color principal» and «Color del encabezado»; none is checked on its own.
-      const fromLogo = group(page, t.primaryLegend).getByRole("radio", { name: /^Color del logo/ });
+      const fromLogo = group(page, t.primaryLegend).getByRole("radio", { name: /^Color del logo \d+$/ });
       await expect(fromLogo.first()).toBeVisible();
       await expect(group(page, t.primaryLegend)).toContainText(im.fromLogoHint);
       for (const radio of await fromLogo.all()) await expect(radio).not.toBeChecked();
@@ -965,13 +1120,20 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       await expect(status(tab, "logo_dark")).toHaveText(im.uploaded(dark, version), { timeout: 30_000 });
       await fileInput(page, "logo_dark").setInputFiles({ name: "oscuro.png", mimeType: "image/png", buffer: await pngFile(randomInt(200, 400), randomInt(60, 120)) });
       const alert = main(page).getByRole("alert");
-      await expect(status(page, "logo_dark")).toContainText(t.errors.draftChanged, { timeout: 30_000 });
-      await expect(alert.getByRole("button", { name: t.errors.reloadCurrent })).toBeVisible();
-      await expect(alert).toContainText(t.errors.draftChanged);
+      // PR 7e-2a: said once, by the editor's alert, and the focus waits on «Cargar la versión vigente», described by
+      // why; the space's own status stays empty and its input is not described by it.
+      await expect(alert).toContainText(t.errors.draftChanged, { timeout: 30_000 });
+      const reload = alert.getByRole("button", { name: t.errors.reloadCurrent });
+      await expect(reload).toBeFocused();
+      // The editor's error, with the request id safeError adds (D27).
+      const why = t.errors.draftChanged.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      await expect(reload).toHaveAccessibleDescription(new RegExp(`^${why} Código: [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`));
+      await expect(status(page, "logo_dark")).toHaveText("");
+      await expect(fileInput(page, "logo_dark")).toHaveAttribute("aria-describedby", "theme-image-logo_dark-hint");
       await expect(fileInput(page, "login_background")).toBeDisabled();
       await expect(button(page, t.save)).toHaveAttribute("aria-disabled", "true");
       await expectNoWcagViolations(page, "«Tema», imagen rechazada por un borrador que cambió");
-      await alert.getByRole("button", { name: t.errors.reloadCurrent }).focus();
+      await expect(reload).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(slot(page, "logo_dark").getByRole("img", { name: im.preview(dark) })).toBeVisible({ timeout: 15_000 });
       await expect(main(page).getByRole("alert")).toHaveCount(0);

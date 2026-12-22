@@ -24,6 +24,9 @@ import { PURPOSE_LIMITS } from "./purposes";
  *    file (a polyglot keeps only its image).
  * 5. The result must fit the purpose's size and dimensions; its SHA-256 names
  *    its content.
+ * 6. PR 7e-2a: a favicon is stored as a square PNG of 32 to 512 px, whatever
+ *    came in: an SVG is drawn to PNG as any other, and a WebP is re-encoded to
+ *    PNG, so the tab icon is always a PNG (Safari shows no SVG favicon).
  */
 
 export type ImageRejection =
@@ -34,7 +37,8 @@ export type ImageRejection =
   | "unreadable"
   | "animated"
   | "too_many_pixels"
-  | "not_square";
+  | "not_square"
+  | "too_small";
 
 export class ImageRejected extends Error {
   constructor(readonly reason: ImageRejection) {
@@ -299,7 +303,15 @@ function rasterizeSvg(bytes: Uint8Array, maxWidth: number, maxHeight: number, ma
   });
 }
 
-async function reencodeRaster(sharp: Sharp, bytes: Uint8Array, type: "png" | "webp", maxWidth: number, maxHeight: number): Promise<Raster> {
+/** `out` is the stored type: the input's own, or PNG for a purpose that stores only PNG (PR 7e-2a, the favicon). */
+async function reencodeRaster(
+  sharp: Sharp,
+  bytes: Uint8Array,
+  type: "png" | "webp",
+  out: "png" | "webp",
+  maxWidth: number,
+  maxHeight: number,
+): Promise<Raster> {
   const options = { limitInputPixels: maxWidth * maxHeight, failOn: "error" as const, animated: true };
   const meta = await sharp(bytes, options).metadata();
   if (meta.format !== type) throw new ImageRejected("unreadable");
@@ -308,7 +320,7 @@ async function reencodeRaster(sharp: Sharp, bytes: Uint8Array, type: "png" | "we
   const image = sharp(bytes, { ...options, animated: false })
     .timeout({ seconds: DECODE_TIMEOUT_SECONDS })
     .rotate();
-  const { data, info } = await (type === "png" ? image.png({ compressionLevel: 9 }) : image.webp({ quality: 90 })).toBuffer({
+  const { data, info } = await (out === "png" ? image.png({ compressionLevel: 9 }) : image.webp({ quality: 90 })).toBuffer({
     resolveWithObject: true,
   });
   return { data, width: info.width, height: info.height };
@@ -335,13 +347,14 @@ export async function processImage(bytes: Uint8Array, purpose: FilePurpose): Pro
 
   // sharp loads outside the try: a server that cannot load it fails as the server's error, not as the file's.
   const sharp = type === "svg" ? null : await loadSharp();
+  const stored: "png" | "webp" = type === "webp" && limits.pngOnly !== true ? "webp" : "png";
   // PR 7e-1 (the user's answer 9): the drawing and the re-encoding wait for a slot of the process (image-gate.ts),
   // only once the cheap checks above passed. A full line is ImageGateBusy, never the file's refusal.
   const output = await withImageSlot(type === "svg" ? "svg" : "raster", async (): Promise<Raster> => {
     try {
       return sharp === null || type === "svg"
         ? await rasterizeSvg(bytes, limits.maxWidth, limits.maxHeight, limits.maxBytes)
-        : await reencodeRaster(sharp, bytes, type, limits.maxWidth, limits.maxHeight);
+        : await reencodeRaster(sharp, bytes, type, stored, limits.maxWidth, limits.maxHeight);
     } catch (error) {
       decodeFailure(error);
     }
@@ -350,9 +363,10 @@ export async function processImage(bytes: Uint8Array, purpose: FilePurpose): Pro
   const { width, height } = output;
   if (width > limits.maxWidth || height > limits.maxHeight) throw new ImageRejected("too_many_pixels");
   if (limits.square && width !== height) throw new ImageRejected("not_square");
+  if (limits.minSide !== undefined && Math.min(width, height) < limits.minSide) throw new ImageRejected("too_small");
   if (output.data.byteLength > limits.maxBytes) throw new ImageRejected("too_large");
 
-  const extension: FileExtension = type === "webp" ? "webp" : "png";
+  const extension: FileExtension = stored;
   return {
     bytes: new Uint8Array(output.data.buffer, output.data.byteOffset, output.data.byteLength),
     contentType: FILE_TYPES[extension],

@@ -134,6 +134,8 @@ describe("/login/forgot: the brand and the privacy notice (D18, PR 7c)", () => {
       logoLight: `/login/brand/0f6c3a52-1b7e-4c2d-9a4f-6d1e2b3c4d5e/${"a".repeat(64)}`,
       logoDark: null,
       background: `/login/brand/2f6c3a52-1b7e-4c2d-9a4f-6d1e2b3c4d5e/${"c".repeat(64)}`,
+      // PR 7e-2a: the favicon is the page's (layout.tsx), never the form's.
+      favicon: null,
       theme: { primary: null, secondary: null, font: null },
     };
     await act(() => root.render(createElement(ForgotPasswordForm, { showCompanyCode: false, brand })));

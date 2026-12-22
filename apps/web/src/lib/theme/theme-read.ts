@@ -53,7 +53,7 @@ export interface StoredThemeImage {
   height: number;
 }
 
-const NO_IMAGES: Record<ThemeImageSpace, StoredThemeImage | null> = { logo_light: null, logo_dark: null, login_background: null };
+const NO_IMAGES: Record<ThemeImageSpace, StoredThemeImage | null> = { logo_light: null, logo_dark: null, favicon: null, login_background: null };
 
 export type ThemeManagerRead =
   | { draft: ThemeVersionRow | null; published: ThemeVersionRow | null; history: ThemeVersionRow[]; error: null }
@@ -78,6 +78,8 @@ const Row = z
     logo_light_file_id: z.guid().nullable(),
     logo_dark_file_id: z.guid().nullable(),
     login_background_file_id: z.guid().nullable(),
+    // PR 7e-2a: the tab's icon.
+    favicon_file_id: z.guid().nullable(),
     restored_from_version: z.number().int().min(1).nullable(),
     updated_at: z.string().min(1),
     published_at: z.string().min(1).nullable(),
@@ -120,7 +122,7 @@ export async function loadThemeManager(scope: SessionScope): Promise<ThemeManage
           (t.logo_light_file_id IS NOT NULL OR t.logo_dark_file_id IS NOT NULL) AS has_logo,
           t.login_background_file_id IS NOT NULL AS has_background,
           t.logo_light_file_id::text AS logo_light_file_id, t.logo_dark_file_id::text AS logo_dark_file_id,
-          t.login_background_file_id::text AS login_background_file_id,
+          t.login_background_file_id::text AS login_background_file_id, t.favicon_file_id::text AS favicon_file_id,
           t.restored_from_version, t.updated_at::text AS updated_at,
           t.published_at::text AS published_at, t.retired_at::text AS retired_at
         FROM public.theme_versions t
@@ -130,7 +132,7 @@ export async function loadThemeManager(scope: SessionScope): Promise<ThemeManage
       // PR 7e-1: the files of the draft and the published version, which the editor shows, by their primary key.
       const named = parsed
         .filter((row) => row.status === "draft" || row.status === "published")
-        .flatMap((row) => [row.logo_light_file_id, row.logo_dark_file_id, row.login_background_file_id])
+        .flatMap((row) => [row.logo_light_file_id, row.logo_dark_file_id, row.favicon_file_id, row.login_background_file_id])
         .filter((id): id is string => id !== null);
       const files =
         named.length === 0
@@ -157,6 +159,7 @@ export async function loadThemeManager(scope: SessionScope): Promise<ThemeManage
             images: {
               logo_light: imageOf(row.logo_light_file_id),
               logo_dark: imageOf(row.logo_dark_file_id),
+              favicon: imageOf(row.favicon_file_id),
               login_background: imageOf(row.login_background_file_id),
             },
           };

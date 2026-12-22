@@ -2,6 +2,7 @@
 // the Tailwind utilities. Every value is checked against a strict format first:
 // a theme is data, never a stylesheet (D18), and in Phase 11 tenant values go
 // through this same function.
+import { barLogoVariant } from "./bar-logo";
 import { deriveHighContrast } from "./high-contrast";
 import {
   COLOR_TOKENS,
@@ -31,10 +32,14 @@ function check(name: string, value: string, format: RegExp): string {
 }
 
 function colorVars(colors: ColorSet): string {
-  return COLOR_TOKENS.map((token) => {
+  const vars = COLOR_TOKENS.map((token) => {
     const format = TRANSLUCENT_TOKENS.includes(token) ? TRANSLUCENT : OPAQUE;
     return `--theme-${token}:${check(token, colors[token], format)};`;
   }).join("");
+  // PR 7e-2a (D18): which of the tenant's two logos the top bar shows in this mode, from the bar's color
+  // (bar-logo.ts); globals.css reads them on data-bar-logo. The header was checked above.
+  const dark = barLogoVariant(colors.header) === "dark";
+  return `${vars}--theme-bar-logo-light:${dark ? "none" : "block"};--theme-bar-logo-dark:${dark ? "block" : "none"};`;
 }
 
 function shadowVars(shadows: ShadowSet): string {

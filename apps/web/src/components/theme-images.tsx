@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import { messages } from "@/lib/i18n/es-MX";
 import { PURPOSE_LIMITS } from "@/lib/storage/purposes";
@@ -15,6 +15,11 @@ import type { RemoveThemeImageInput, ThemeDraftStamp, ThemeImageActionResult, Th
 // what is not saved yet). What happened is said in each space's own live
 // region, the new image once it has been decoded; a refusal stays there in
 // words. The size limits are said in text, never as ratios.
+// PR 7e-2a: the favicon is a space too. From the review of PR 166: a field is
+// described by its status only while that is an error; a write that finds the
+// screen out of date says so once, in the editor's alert, and the focus goes
+// to «Cargar la versión vigente» (the space's own region stays quiet); and the
+// status text carries the radius token, so its focus ring is drawn whole.
 const t = messages.themeManager;
 const im = t.images;
 const ie = t.imageErrors;
@@ -31,16 +36,18 @@ export interface ThemeImagesProps {
   remove: (input: RemoveThemeImageInput) => Promise<ThemeImageActionResult>;
   /** The preview's light and dark modes (their --theme-* variables): each logo is seen on the ground it is for. */
   grounds: { light: CSSProperties; dark: CSSProperties };
+  /** «Cargar la versión vigente», which a write that found the screen out of date gives the focus to. */
+  reload: RefObject<HTMLButtonElement | null>;
 }
 
-export function ThemeImages({ images, stamp, disabled, onBusy, onResult, remove, grounds }: ThemeImagesProps) {
+export function ThemeImages({ images, stamp, disabled, onBusy, onResult, remove, grounds, reload }: ThemeImagesProps) {
   return (
     <section aria-labelledby="theme-images" className="space-y-4">
       <h3 id="theme-images" className="text-sm font-semibold text-fg">
         {im.heading}
       </h3>
       <p className="text-xs text-fg-subtle">{im.intro}</p>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {THEME_IMAGE_SPACES.map((space) => (
           <ImageSpace
             key={space}
@@ -51,6 +58,7 @@ export function ThemeImages({ images, stamp, disabled, onBusy, onResult, remove,
             onBusy={onBusy}
             onResult={onResult}
             remove={remove}
+            reload={reload}
             ground={space === "logo_dark" ? grounds.dark : grounds.light}
           />
         ))}
@@ -74,6 +82,7 @@ function ImageSpace({
   onBusy,
   onResult,
   remove,
+  reload,
   ground,
 }: Omit<ThemeImagesProps, "images" | "grounds"> & { space: ThemeImageSpace; image: ThemeImageView | null; ground: CSSProperties }) {
   const [status, setStatus] = useState<Status>(null);
@@ -83,7 +92,7 @@ function ImageSpace({
   const box = useRef<HTMLDivElement>(null);
   // The control a finished write gives the focus back to (WCAG 2.4.3): its own while it is there and enabled, else
   // «Elegir», else the words of what happened (the screen is out of date: nothing here can be used until it is loaded).
-  const refocus = useRef<"input" | "remove" | null>(null);
+  const refocus = useRef<"input" | "remove" | "reload" | null>(null);
   const { label, hint } = im.spaces[space];
   const hintId = `theme-image-${space}-hint`;
   const statusId = `theme-image-${space}-status`;
@@ -96,18 +105,25 @@ function ImageSpace({
     // Only a focus the write took away comes back: one the person moved elsewhere meanwhile stays there (WCAG 3.2.2).
     const active = document.activeElement;
     if (active && active !== document.body && !box.current?.contains(active)) return;
+    // Out of date: the editor's alert says it, beside the button that loads the theme as it is now.
+    if (from === "reload" && reload.current) {
+      reload.current.focus();
+      return;
+    }
     const control = [from === "remove" ? removeButton.current : null, input.current].find((element) => element && !element.disabled);
     (control ?? statusText.current)?.focus();
-  }, [status, disabled, working]);
+  }, [status, disabled, working, reload]);
 
   async function settle(from: "input" | "remove", result: ThemeImageActionResult) {
     if (result.success && result.data.image) await decoded(result.data.image.url);
     // One render: the editor takes the answer, the space says it and is enabled again, then the focus comes back.
+    const stale = !result.success && result.stale === true;
     try {
       onResult(space, result);
-      setStatus(result.success ? { kind: "done", text: result.data.message } : { kind: "error", text: result.error });
+      // A screen out of date is said once, by the editor's alert: this space says nothing more.
+      setStatus(result.success ? { kind: "done", text: result.data.message } : stale ? null : { kind: "error", text: result.error });
     } finally {
-      refocus.current = from;
+      refocus.current = stale ? "reload" : from;
       onBusy(false);
     }
   }
@@ -183,7 +199,7 @@ function ImageSpace({
             accept="image/png,image/webp,image/svg+xml,image/jpeg"
             className="sr-only"
             disabled={disabled}
-            aria-describedby={`${hintId} ${statusId}`}
+            aria-describedby={status?.kind === "error" ? `${hintId} ${statusId}` : hintId}
             onChange={(e) => {
               const file = e.target.files?.[0];
               if (file) void upload(file);
@@ -196,7 +212,13 @@ function ImageSpace({
           </Button>
         )}
       </div>
-      <p ref={statusText} id={statusId} tabIndex={-1} aria-live="polite" className={`min-h-5 text-sm ${status?.kind === "error" ? "text-danger-fg" : "text-fg-muted"}`}>
+      <p
+        ref={statusText}
+        id={statusId}
+        tabIndex={-1}
+        aria-live="polite"
+        className={`min-h-5 rounded-md text-sm ${status?.kind === "error" ? "text-danger-fg" : "text-fg-muted"}`}
+      >
         {status?.text}
       </p>
     </div>

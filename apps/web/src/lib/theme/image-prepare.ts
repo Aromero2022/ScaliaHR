@@ -5,12 +5,15 @@
 // PNG); an SVG goes as it is. The orientation the photo carries is applied
 // (imageOrientation "from-image"). The server still accepts only PNG, WebP and
 // SVG and checks everything again (image.ts): this only spares a refusal.
+// PR 7e-2a: for the favicon (square, from 32 px, PNG only) a raster that is not
+// square or is smaller than 32 px is refused here, and any raster is sent as
+// PNG; an SVG still goes as it is (the server draws it to a square PNG).
 // Loaded with import() when a file is picked, on the main thread (the CSP has
 // no worker-src). No zod and no preset: pure checks and the canvas.
 import type { PurposeLimits } from "@/lib/storage/purposes";
 
 export type PickedKind = "png" | "webp" | "jpeg" | "svg";
-export type PrepareError = "unsupported_type" | "too_large" | "unreadable";
+export type PrepareError = "unsupported_type" | "too_large" | "unreadable" | "not_square" | "too_small";
 
 /** A file past this is refused before it is decoded: no logo or background needs more to start from. */
 export const MAX_PICKED_BYTES = 25 * 1024 * 1024;
@@ -31,9 +34,12 @@ export function fitInside(width: number, height: number, maxWidth: number, maxHe
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
 
-/** What a raster is sent as: a JPEG as WebP; a PNG or WebP keeps its type; PNG whenever WebP cannot be written. */
-export function outputType(kind: Exclude<PickedKind, "svg">, canWriteWebp: boolean): "image/webp" | "image/png" {
-  if (kind === "png") return "image/png";
+/**
+ * What a raster is sent as: a JPEG as WebP; a PNG or WebP keeps its type; PNG whenever WebP cannot be written, and
+ * always for a purpose that stores only PNG (the favicon).
+ */
+export function outputType(kind: Exclude<PickedKind, "svg">, canWriteWebp: boolean, pngOnly = false): "image/webp" | "image/png" {
+  if (kind === "png" || pngOnly) return "image/png";
   return canWriteWebp ? "image/webp" : "image/png";
 }
 
@@ -57,10 +63,14 @@ export async function prepareImage(file: Blob, limits: PurposeLimits): Promise<{
     return { error: "unreadable" };
   }
   try {
+    if (limits.square && bitmap.width !== bitmap.height) return { error: "not_square" };
+    if (limits.minSide !== undefined && Math.min(bitmap.width, bitmap.height) < limits.minSide) return { error: "too_small" };
     const size = fitInside(bitmap.width, bitmap.height, limits.maxWidth, limits.maxHeight);
     const fits = size.width === bitmap.width && size.height === bitmap.height;
-    // A PNG or WebP that already fits goes untouched: drawing it again would only lose detail.
-    if (kind !== "jpeg" && fits && file.size <= limits.maxBytes) {
+    const pngOnly = limits.pngOnly === true;
+    // A PNG or WebP that already fits goes untouched: drawing it again would only lose detail. A WebP for a purpose
+    // that stores only PNG is drawn again as PNG.
+    if (kind !== "jpeg" && fits && file.size <= limits.maxBytes && (kind === "png" || !pngOnly)) {
       return { blob: new Blob([file], { type: kind === "png" ? "image/png" : "image/webp" }) };
     }
     const canvas = document.createElement("canvas");
@@ -70,7 +80,7 @@ export async function prepareImage(file: Blob, limits: PurposeLimits): Promise<{
     if (!context) return { error: "unreadable" };
     context.imageSmoothingQuality = "high";
     context.drawImage(bitmap, 0, 0, size.width, size.height);
-    let blob = await encode(canvas, outputType(kind, true));
+    let blob = await encode(canvas, outputType(kind, true, pngOnly));
     // A browser that cannot write WebP answers PNG (or nothing): then PNG it is.
     if (blob === null || (blob.type !== "image/webp" && blob.type !== "image/png")) blob = await encode(canvas, "image/png");
     if (blob === null) return { error: "unreadable" };

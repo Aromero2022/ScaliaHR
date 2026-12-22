@@ -62,12 +62,23 @@ describe("themeCss (D40)", () => {
     // must be deliberate and update this digest. PR 7d added only the four
     // header variables (each mode's surface, fg, control and surface-hover):
     // without them the text is still the one before PR 7b.
+    // PR 7e-2a added only the two bar-logo variables of each of the nine rules (bar-logo.ts): without them the
+    // text is still PR 7d's, and without the header variables too, the one before PR 7b.
     const sha = (text: string) => createHash("sha256").update(text).digest("hex");
-    expect(sha(DEFAULT_THEME_CSS)).toBe("ee7adbbd99a2d7a59b0c0960b1468f4b84b3be6098328f66f6876f43fa7c01f5");
+    expect(sha(DEFAULT_THEME_CSS)).toBe("03b045170249b157bec2c15d97dde8a341ea73dea33665fdf366b44925fe16f7");
+    const bar = /--theme-bar-logo-(light|dark):(block|none);/g;
+    // Clean's bar is light in the light rules and dark in the dark ones, in the order themeCss writes the nine rules.
+    expect(DEFAULT_THEME_CSS.match(bar)?.join("")).toBe(
+      [true, false, false, true, false, false, true, false, false]
+        .map((light) => (light ? "--theme-bar-logo-light:block;--theme-bar-logo-dark:none;" : "--theme-bar-logo-light:none;--theme-bar-logo-dark:block;"))
+        .join(""),
+    );
+    const withoutBar = DEFAULT_THEME_CSS.replace(bar, "");
+    expect(sha(withoutBar)).toBe("ee7adbbd99a2d7a59b0c0960b1468f4b84b3be6098328f66f6876f43fa7c01f5");
     const header = /--theme-(header|on-header|header-control|header-hover):#[0-9a-f]{6};/g;
     // Nine rules carry colors: light once, dark twice, high-contrast light twice and dark four times.
-    expect(DEFAULT_THEME_CSS.match(header)).toHaveLength(4 * 9);
-    expect(sha(DEFAULT_THEME_CSS.replace(header, ""))).toBe("73c0fd409bf296691cd45fa89c7157d7f0eb7df3cdb423ad7b1841c39be4b87b");
+    expect(withoutBar.match(header)).toHaveLength(4 * 9);
+    expect(sha(withoutBar.replace(header, ""))).toBe("73c0fd409bf296691cd45fa89c7157d7f0eb7df3cdb423ad7b1841c39be4b87b");
   });
 
   it("refuses any value that is not a plain color, length or shadow (a theme is data, D18)", () => {

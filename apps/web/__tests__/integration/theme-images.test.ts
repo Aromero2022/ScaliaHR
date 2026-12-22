@@ -124,13 +124,14 @@ interface DraftRow {
   logo_light_file_id: string | null;
   logo_dark_file_id: string | null;
   login_background_file_id: string | null;
+  favicon_file_id: string | null;
 }
 
 async function versions(tenantId: string): Promise<DraftRow[]> {
   return (
     await db.query<DraftRow>(
       `SELECT id::text, version, status, updated_at::text, logo_light_file_id::text, logo_dark_file_id::text,
-              login_background_file_id::text
+              login_background_file_id::text, favicon_file_id::text
          FROM public.theme_versions WHERE tenant_id = $1 ORDER BY version`,
       [tenantId],
     )
@@ -467,7 +468,8 @@ describe("uploading an image into the draft (D18, PR 7e-1)", () => {
 
     await db.query("DELETE FROM public.rate_limits WHERE action = 'theme_upload'");
     const before = await snapshot(a.id);
-    expect((await put({ space: "favicon", body })).status).toBe(400);
+    // PR 7e-2a: the favicon is a space now; the banner (PR 8) and Glass's background (PR 7f) are not yet.
+    expect((await put({ space: "banner", body })).status).toBe(400);
     expect((await put({ space: "glass_background", body })).status).toBe(400);
     expect((await put({ query: "?extra=1", body })).status).toBe(400);
     expect((await put({ query: `?draft=${crypto.randomUUID()}`, body })).status).toBe(400);
@@ -479,7 +481,8 @@ describe("uploading an image into the draft (D18, PR 7e-1)", () => {
     signIn(a, editorA);
     const data = (await put({ body: await png() })).body.data as { draft: { id: string; updatedAt: string } };
     const ref = { id: data.draft.id, updatedAt: data.draft.updatedAt };
-    expect(await actions.removeThemeImageAction({ draft: ref, space: "favicon" })).toEqual({ success: false, error: t.errors.invalidInput });
+    // PR 7e-2a: the favicon is a space now; the banner (PR 8) is not yet.
+    expect(await actions.removeThemeImageAction({ draft: ref, space: "banner" })).toEqual({ success: false, error: t.errors.invalidInput });
     expect(await actions.removeThemeImageAction({ draft: ref, space: "logo_light", extra: 1 })).toEqual({ success: false, error: t.errors.invalidInput });
     signIn(a, editorA, "aal1");
     expect(await actions.removeThemeImageAction({ draft: ref, space: "logo_light" })).toEqual({ success: false, error: t.errors.needsMfa });
@@ -490,5 +493,69 @@ describe("uploading an image into the draft (D18, PR 7e-1)", () => {
       stale: true,
     });
     expect((await draftOf(a.id))!.logo_light_file_id).not.toBeNull();
+  });
+});
+
+describe("uploading the favicon (D18, PR 7e-2a)", () => {
+  it("stores a square PNG of 32 to 512 px as the draft's favicon, audited, and a WebP as a PNG", async () => {
+    signIn(a, editorA);
+    // stored_files keeps the earlier cases' files (the app deletes none): only this case's are compared.
+    const earlier = new Set((await files(a.id)).map((f) => f.id));
+    const res = await put({ space: "favicon", body: await png(64, 64) });
+    expect(res.status).toBe(200);
+    const data = res.body.data as { draft: { id: string; updatedAt: string; version: number }; image: { fileId: string; sha256: string; width: number } };
+    expect(data.image.width).toBe(64);
+    expect(await draftOf(a.id)).toMatchObject({ id: data.draft.id, favicon_file_id: data.image.fileId, logo_light_file_id: null });
+    expect((res.body.data as { message: string }).message).toBe(t.images.uploaded(t.images.spaces.favicon.label, data.draft.version));
+    expect((await files(a.id)).filter((f) => !earlier.has(f.id)).map((f) => ({ id: f.id, purpose: f.purpose, deleted_at: f.deleted_at }))).toEqual([
+      { id: data.image.fileId, purpose: "favicon", deleted_at: null },
+    ]);
+    const entries = await audits(a.id);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.diff).toMatchObject({
+      action: "save_draft",
+      favicon: [null, data.image.fileId],
+      logo_light: [null, null],
+      image: { space: "favicon", before: null, after: { id: data.image.fileId, sha256: data.image.sha256 }, before_deleted: false },
+    });
+    const webp = new Uint8Array(await sharp({ create: { width: 48, height: 48, channels: 4, background: { r: 1, g: 2, b: 3, alpha: 1 } } }).webp().toBuffer());
+    const second = await put({ space: "favicon", query: refQuery(data.draft), body: webp, headers: { "content-type": "image/webp" } });
+    expect(second.status).toBe(200);
+    const { rows } = await db.query<{ content_type: string; width: number }>("SELECT content_type, width FROM public.stored_files WHERE id = $1", [
+      (second.body.data as { image: { fileId: string } }).image.fileId,
+    ]);
+    expect(rows).toEqual([{ content_type: "image/png", width: 48 }]);
+    // PR 7e-2a: an SVG is drawn to a PNG too, as large as the space allows (512 px square, whatever size it says);
+    // the server keeps no SVG (D75).
+    const side = randomInt(32, 129);
+    const svg = new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg" width="${side}" height="${side}"><rect width="${side}" height="${side}" fill="#0ea5e9"/></svg>`);
+    const third = await put({ space: "favicon", query: refQuery((second.body.data as { draft: { id: string; updatedAt: string; version: number } }).draft), body: svg, headers: { "content-type": "image/svg+xml" } });
+    expect(third.status).toBe(200);
+    const drawn = third.body.data as { draft: { id: string; updatedAt: string }; image: { fileId: string } };
+    const { rows: svgRows } = await db.query<{ content_type: string; width: number; height: number }>(
+      "SELECT content_type, width, height FROM public.stored_files WHERE id = $1",
+      [drawn.image.fileId],
+    );
+    expect(svgRows).toEqual([{ content_type: "image/png", width: 512, height: 512 }]);
+    // Published, a new draft saved from no draft keeps the published favicon, as it keeps the logos (theme-admin.ts).
+    expect((await actions.publishThemeAction({ id: drawn.draft.id, updatedAt: drawn.draft.updatedAt })).success).toBe(true);
+    expect(await actions.saveThemeDraftAction({ draft: null, presetId: "bento", loginBrand: false, primary: null, secondary: null, font: null })).toMatchObject({ success: true });
+    const kept = await draftOf(a.id);
+    expect(kept).toMatchObject({ status: "draft", favicon_file_id: drawn.image.fileId });
+    expect(kept!.id).not.toBe(drawn.draft.id);
+  });
+
+  it("refuses a favicon that is not square, smaller than 32 px, larger than 512 px or over 256 KB, and writes nothing", async () => {
+    signIn(a, editorA);
+    const before = await snapshot(a.id);
+    const notSquare = await put({ space: "favicon", body: await png(64, 32) });
+    expect({ status: notSquare.status, body: notSquare.body }).toEqual({ status: 422, body: { success: false, error: ie.not_square } });
+    const small = await put({ space: "favicon", body: await png(31, 31) });
+    expect({ status: small.status, body: small.body }).toEqual({ status: 422, body: { success: false, error: ie.too_small } });
+    const big = await put({ space: "favicon", body: await png(513, 513) });
+    expect({ status: big.status, body: big.body }).toEqual({ status: 422, body: { success: false, error: ie.too_many_pixels } });
+    const heavy = await put({ space: "favicon", body: new Uint8Array(262_145) });
+    expect({ status: heavy.status, body: heavy.body }).toEqual({ status: 413, body: { success: false, error: ie.too_large } });
+    expect(await snapshot(a.id)).toEqual(before);
   });
 });

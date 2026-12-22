@@ -21,6 +21,10 @@ import { sourceFiles } from "../static/source-exports";
  *     the draft's images, by the upload route and «Tema»'s Server Actions
  *     alone; and theme-authorize.ts, the actions' check for the route, by
  *     the route alone.
+ *   - PR 7e-2a: public.tenant_brand_file, the published logos and favicon of
+ *     any tenant to prisma_app, runs only in lib/storage/store.ts, and only
+ *     the session's brand route imports that reader: it names the tenant of
+ *     the session's claims, never one the request carries.
  * Comments are left out of the search: only code calls a function.
  */
 
@@ -67,6 +71,14 @@ describe("the theme's database functions (D18, PR 7c)", () => {
   it("login_brand runs only in login-brand.ts, and login_brand_file only in store.ts", () => {
     expect(callers("login_brand")).toEqual(["lib/theme/login-brand.ts"]);
     expect(callers("login_brand_file")).toEqual(["lib/storage/store.ts"]);
+  });
+
+  it("tenant_brand_file runs only in store.ts, and the session's brand route takes the tenant from the claims", () => {
+    expect(callers("tenant_brand_file")).toEqual(["lib/storage/store.ts"]);
+    const route = code(files.find(({ rel }) => rel === "app/api/brand/[fileId]/[sha256]/route.ts")!.source);
+    expect(route.match(/readPublishedBrandFile\(([^,]+),/)?.[1]).toBe("tenantId");
+    expect(route).toMatch(/const tenantId = \(await getClaims\(\)\)\?\.tenantId;/);
+    expect(route).not.toMatch(/searchParams|headers\.get\(["'](?:x-tenant|host)|cookies\(/);
   });
 
   it("only the page theme and the two login pages import login-brand.ts, which reads the host alone", () => {
