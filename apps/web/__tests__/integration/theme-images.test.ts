@@ -525,6 +525,23 @@ describe("uploading the favicon (D18, PR 7e-2a)", () => {
       (second.body.data as { image: { fileId: string } }).image.fileId,
     ]);
     expect(rows).toEqual([{ content_type: "image/png", width: 48 }]);
+    // PR 7e-2a: an SVG is drawn to a PNG too, square at its own size; the server keeps no SVG (D75).
+    const side = randomInt(32, 129);
+    const svg = new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg" width="${side}" height="${side}"><rect width="${side}" height="${side}" fill="#0ea5e9"/></svg>`);
+    const third = await put({ space: "favicon", query: refQuery((second.body.data as { draft: { id: string; updatedAt: string; version: number } }).draft), body: svg, headers: { "content-type": "image/svg+xml" } });
+    expect(third.status).toBe(200);
+    const drawn = third.body.data as { draft: { id: string; updatedAt: string }; image: { fileId: string } };
+    const { rows: svgRows } = await db.query<{ content_type: string; width: number; height: number }>(
+      "SELECT content_type, width, height FROM public.stored_files WHERE id = $1",
+      [drawn.image.fileId],
+    );
+    expect(svgRows).toEqual([{ content_type: "image/png", width: side, height: side }]);
+    // Published, a new draft saved from no draft keeps the published favicon, as it keeps the logos (theme-admin.ts).
+    expect((await actions.publishThemeAction({ id: drawn.draft.id, updatedAt: drawn.draft.updatedAt })).success).toBe(true);
+    expect(await actions.saveThemeDraftAction({ draft: null, presetId: "bento", loginBrand: false, primary: null, secondary: null, font: null })).toMatchObject({ success: true });
+    const kept = await draftOf(a.id);
+    expect(kept).toMatchObject({ status: "draft", favicon_file_id: drawn.image.fileId });
+    expect(kept!.id).not.toBe(drawn.draft.id);
   });
 
   it("refuses a favicon that is not square, smaller than 32 px, larger than 512 px or over 256 KB, and writes nothing", async () => {

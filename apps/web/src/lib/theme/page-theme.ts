@@ -99,7 +99,10 @@ export async function tenantPageTheme(tenantId: string): Promise<PageTheme> {
   }
   if (raw === null) return CLEAN_PAGE_THEME;
   try {
-    return { ...(await pageThemeOf(raw)), favicon: raw.favicon ? sessionBrandPath(raw.favicon.fileId, raw.favicon.sha256) : null };
+    const favicon = raw.favicon ? sessionBrandPath(raw.favicon.fileId, raw.favicon.sha256) : null;
+    // PR 7e-2a: a published favicon whose path cannot be built is left out, and said, like the bar's logo.
+    if (raw.favicon && favicon === null) await safeError("theme.favicon", new Error("the published favicon's id or hash is out of shape"));
+    return { ...(await pageThemeOf(raw)), favicon };
   } catch (error) {
     await safeError("theme.invalid", error);
     return CLEAN_PAGE_THEME;

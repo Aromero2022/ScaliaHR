@@ -1095,13 +1095,18 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       await expect(status(tab, "logo_dark")).toHaveText(im.uploaded(dark, version), { timeout: 30_000 });
       await fileInput(page, "logo_dark").setInputFiles({ name: "oscuro.png", mimeType: "image/png", buffer: await pngFile(randomInt(200, 400), randomInt(60, 120)) });
       const alert = main(page).getByRole("alert");
-      await expect(status(page, "logo_dark")).toContainText(t.errors.draftChanged, { timeout: 30_000 });
-      await expect(alert.getByRole("button", { name: t.errors.reloadCurrent })).toBeVisible();
-      await expect(alert).toContainText(t.errors.draftChanged);
+      // PR 7e-2a: said once, by the editor's alert, and the focus waits on «Cargar la versión vigente», described by
+      // why; the space's own status stays empty and its input is not described by it.
+      await expect(alert).toContainText(t.errors.draftChanged, { timeout: 30_000 });
+      const reload = alert.getByRole("button", { name: t.errors.reloadCurrent });
+      await expect(reload).toBeFocused();
+      await expect(reload).toHaveAccessibleDescription(t.errors.draftChanged);
+      await expect(status(page, "logo_dark")).toHaveText("");
+      await expect(fileInput(page, "logo_dark")).toHaveAttribute("aria-describedby", "theme-image-logo_dark-hint");
       await expect(fileInput(page, "login_background")).toBeDisabled();
       await expect(button(page, t.save)).toHaveAttribute("aria-disabled", "true");
       await expectNoWcagViolations(page, "«Tema», imagen rechazada por un borrador que cambió");
-      await alert.getByRole("button", { name: t.errors.reloadCurrent }).focus();
+      await expect(reload).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(slot(page, "logo_dark").getByRole("img", { name: im.preview(dark) })).toBeVisible({ timeout: 15_000 });
       await expect(main(page).getByRole("alert")).toHaveCount(0);

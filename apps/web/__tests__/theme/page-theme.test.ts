@@ -95,10 +95,14 @@ describe("the page theme (D18)", () => {
     getClaims.mockResolvedValueOnce({ tenantId: TENANT });
     getTenantTheme.mockResolvedValueOnce({ ...stored("soft"), favicon: { fileId: FAVICON.toUpperCase(), sha256: "c".repeat(64) } });
     expect(await getPageTheme()).toEqual({ presetId: "soft", css: themeCss(PRESETS.soft), favicon: `/api/brand/${FAVICON}/${"c".repeat(64)}` });
-    // A hash that is not as stored_files keeps it gives no link at all.
+    expect(safeError).not.toHaveBeenCalled();
+    // A hash that is not as stored_files keeps it gives no link at all, and is reported once.
     getClaims.mockResolvedValueOnce({ tenantId: TENANT });
     getTenantTheme.mockResolvedValueOnce({ ...stored("soft"), favicon: { fileId: FAVICON, sha256: "C".repeat(64) } });
     expect(await getPageTheme()).toEqual({ presetId: "soft", css: themeCss(PRESETS.soft), favicon: null });
+    expect(safeError).toHaveBeenCalledTimes(1);
+    expect(safeError).toHaveBeenCalledWith("theme.favicon", new Error("the published favicon's id or hash is out of shape"));
+    safeError.mockClear();
     host.value = "acme-corp.localhost:3000";
     const path = `/login/brand/${FAVICON}/${"c".repeat(64)}`;
     getLoginBrand.mockResolvedValue({ tenantName: "Acme", presetId: "soft", logoLight: null, logoDark: null, background: null, favicon: path, theme: NO_THEME });

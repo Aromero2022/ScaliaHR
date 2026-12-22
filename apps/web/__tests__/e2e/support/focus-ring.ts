@@ -279,6 +279,8 @@ export function measureStops(page: Page, set: StopSet): Promise<Measured[]> {
             ...along.map((f) => [r.right + out, r.top + r.height * f]),
           ];
           for (const [x, y] of points) if (x >= 0 && y >= 0 && x < innerWidth && y < innerHeight) behind.push(behindAt(el, x, y));
+          // PR 7e-2a: a ring wholly outside the window cannot be judged, and is a miss rather than a pass.
+          if (behind.length === 0) behind.push({ unreadable: "no point of the ring falls inside the window" });
         }
         const name = (el.getAttribute("aria-label") ?? el.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 40);
         return {
@@ -378,7 +380,10 @@ export async function sweep(
       const at = `${where} ${v.label} ${mode.name}`;
       const { want, misses: tokens } = await readTokens(page, v, mode, at);
       misses.push(...tokens);
-      for (const m of await measureStops(page, set)) misses.push(...extra(m, at), ...judge(m, want, at));
+      const measured = await measureStops(page, set);
+      // PR 7e-2a: a sweep that measured nothing would pass without having looked.
+      if (measured.length === 0) misses.push(`${at}: no stop was measured`);
+      for (const m of measured) misses.push(...extra(m, at), ...judge(m, want, at));
     }
   }
   return misses;

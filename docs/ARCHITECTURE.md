@@ -1378,7 +1378,13 @@ user's answers 2 to 4 and 9 of PR 7e-2 (ROADMAP, «Decisiones del usuario
   hash and size, and the favicon with its hash, so the bar, the favicon and
   the page's theme come from one read, cached as before (key
   `tenant-theme-v3`, 60 s at most). A logo the server cannot vouch for
-  (a missing hash or size) reads as none.
+  (a missing hash or size) reads as none. Because of that cache, right
+  after a publish another web process may still link the previous logo or
+  favicon for up to 60 s; `/api/brand` serves only the version published
+  now, so a browser that had not kept that file gets the 404 and shows the
+  company's name in its place until the cache turns (answer 3: a broken
+  logo for up to 60 s is accepted). A favicon whose id or hash is out of
+  shape is left out and reported (`theme.favicon`).
 - From the review of PR 166: a refusal that is not about a stale screen is
   a 422 (409 when it is, 403 when the session lost the right), not a 500;
   an image space is described by its status only while that is an error; a

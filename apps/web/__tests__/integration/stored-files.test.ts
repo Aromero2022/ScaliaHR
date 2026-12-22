@@ -230,10 +230,14 @@ describe("stored_files: what a row can say (D75)", () => {
     ["favicon", "image/png", 262_145, 16, 16, "23514"],
     ["favicon", "image/png", 100, 64, 32, "23514"],
     ["favicon", "image/png", 100, 513, 513, "23514"],
-    // PR 7e-2a: a favicon is a PNG of 32 px at least.
+    // PR 7e-2a: a favicon is a square PNG of 32 to 512 px, up to 256 KB.
     ["favicon", "image/png", 100, 32, 32, null],
     ["favicon", "image/png", 100, 31, 31, "23514"],
     ["favicon", "image/webp", 100, 64, 64, "23514"],
+    ["favicon", "image/png", 262_144, 512, 512, null],
+    ["favicon", "image/png", 100, 513, 513, "23514"],
+    ["favicon", "image/png", 100, 64, 65, "23514"],
+    ["favicon", "image/png", 262_145, 64, 64, "23514"],
     ["banner", "image/webp", 2_097_152, 3000, 1000, null],
     ["banner", "image/webp", 100, 3000, 1001, "23514"],
     ["login_background", "image/webp", 4_194_304, 3840, 2160, null],

@@ -27,6 +27,9 @@ const Answer = z.union([
   // PR 7e-2a: what the route answers and what the editor keeps cannot drift apart.
 ]) satisfies z.ZodMiniType<ThemeImageActionResult>;
 
+/** What the schema reads; theme-schema-types.test.ts holds it equal to ThemeImageActionResult, both ways (PR 7e-2a). */
+export type ImageAnswerRead = z.infer<typeof Answer>;
+
 /** The route's answer as the editor takes it. */
 export function readImageAnswer(status: number, body: unknown): ThemeImageActionResult {
   if (status === 429) return { success: false, error: ie.tooMany };

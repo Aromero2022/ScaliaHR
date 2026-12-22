@@ -62,8 +62,9 @@ function png(width: number, height: number): Promise<Buffer> {
 }
 
 /** A file of the tenant, stored and recorded by its theme editor through lib/storage. */
-async function storeFile(tenant: TestTenant, editor: TestUser, purpose: "logo" | "login_background"): Promise<Stored> {
-  const staged = await storeObject({ tenantId: tenant.id, purpose, bytes: await png(64, 32) });
+async function storeFile(tenant: TestTenant, editor: TestUser, purpose: "logo" | "login_background" | "favicon"): Promise<Stored> {
+  // PR 7e-2a: a favicon is square (stored_files_limits_check).
+  const staged = await storeObject({ tenantId: tenant.id, purpose, bytes: purpose === "favicon" ? await png(64, 64) : await png(64, 32) });
   writtenKeys.push(staged.key);
   await asSession(scope(tenant, editor), (tx) => recordStoredFile(tx, staged));
   const { rows } = await db.query<{ sha256: string }>("SELECT sha256 FROM public.stored_files WHERE id = $1", [staged.id]);
@@ -81,6 +82,7 @@ async function publish(
     light?: string | null;
     dark?: string | null;
     background?: string | null;
+    favicon?: string | null;
     primary?: string | null;
     secondary?: string | null;
     font?: string | null;
@@ -89,9 +91,10 @@ async function publish(
   await asSession(scope(tenant, editor), async (tx) => {
     const rows = await tx.$queryRaw<{ id: string; updated_at: string }[]>`
       INSERT INTO public.theme_versions (tenant_id, preset_id, login_brand, logo_light_file_id, logo_dark_file_id, login_background_file_id,
-                                         primary_color, secondary_color, font_id)
+                                         favicon_file_id, primary_color, secondary_color, font_id)
       VALUES (${tenant.id}::uuid, ${values.preset}, ${values.loginBrand}, ${values.light ?? null}::uuid, ${values.dark ?? null}::uuid,
-              ${values.background ?? null}::uuid, ${values.primary ?? null}, ${values.secondary ?? null}, ${values.font ?? null})
+              ${values.background ?? null}::uuid, ${values.favicon ?? null}::uuid, ${values.primary ?? null}, ${values.secondary ?? null},
+              ${values.font ?? null})
       RETURNING id::text, updated_at::text`;
     await tx.$queryRaw`SELECT public.theme_publish(${rows[0]!.id}::uuid, ${rows[0]!.updated_at}::timestamptz)`;
   });
@@ -116,7 +119,9 @@ let light: Stored;
 let dark: Stored;
 let background: Stored;
 let unnamed: Stored;
+let favicon: Stored;
 let bLogo: Stored;
+let bFavicon: Stored;
 let cLogo: Stored;
 
 beforeAll(async () => {
@@ -127,11 +132,12 @@ beforeAll(async () => {
     editors.set(tenant.id, editor);
   }
   const ea = editors.get(a.id)!;
-  [light, dark, background, unnamed] = [
+  [light, dark, background, unnamed, favicon] = [
     await storeFile(a, ea, "logo"),
     await storeFile(a, ea, "logo"),
     await storeFile(a, ea, "login_background"),
     await storeFile(a, ea, "logo"),
+    await storeFile(a, ea, "favicon"),
   ];
   await publish(a, ea, {
     preset: "soft",
@@ -139,14 +145,16 @@ beforeAll(async () => {
     light: light.id,
     dark: dark.id,
     background: background.id,
+    favicon: favicon.id,
     primary: "#0f766e",
     secondary: "#1f2a44",
     font: "source-sans-3",
   });
   // b publishes a logo without the opt-in; c has the opt-in and is then suspended.
   bLogo = await storeFile(b, editors.get(b.id)!, "logo");
-  // Without the opt-in, its colors and font stay off the login too.
-  await publish(b, editors.get(b.id)!, { preset: "midnight", loginBrand: false, light: bLogo.id, primary: "#7e22ce", font: "inter" });
+  bFavicon = await storeFile(b, editors.get(b.id)!, "favicon");
+  // Without the opt-in, its colors, font and favicon stay off the login too.
+  await publish(b, editors.get(b.id)!, { preset: "midnight", loginBrand: false, light: bLogo.id, favicon: bFavicon.id, primary: "#7e22ce", font: "inter" });
   cLogo = await storeFile(c, editors.get(c.id)!, "logo");
   await publish(c, editors.get(c.id)!, { preset: "bento", loginBrand: true, light: cLogo.id });
   await db.query("UPDATE public.tenants SET suspended_at = now() WHERE id = $1", [c.id]);
@@ -172,6 +180,8 @@ describe("getLoginBrand: a subdomain's published brand (D18, PR 7c)", () => {
       logoLight: path(light),
       logoDark: path(dark),
       background: path(background),
+      // PR 7e-2a: the published favicon, by /login/brand, with the opt-in.
+      favicon: path(favicon),
       theme: { primary: "#0f766e", secondary: "#1f2a44", font: "source-sans-3" },
     });
     // PR 7d-1: a live draft with other colors and font changes nothing on the login; only the published version shows.
@@ -205,7 +215,7 @@ describe("getLoginBrand: a subdomain's published brand (D18, PR 7c)", () => {
 
 describe("GET /login/brand/<fileId>/<sha256> (D18, PR 7c)", () => {
   it("serves each file of the published version with its bytes, private for a year and immutable", async () => {
-    for (const file of [light, dark, background]) {
+    for (const file of [light, dark, background, favicon]) {
       for (const site of ["same-origin", "none", null]) {
         const response = await fetchBrand(hostOf(a), path(file), site);
         expect(response.status, `${file.id} ${site}`).toBe(200);
@@ -238,6 +248,9 @@ describe("GET /login/brand/<fileId>/<sha256> (D18, PR 7c)", () => {
       // Another tenant's file on a's subdomain, and a's file on b's.
       [hostOf(a), path(bLogo), "same-origin"],
       [hostOf(b), path(light), "same-origin"],
+      // PR 7e-2a: b's published favicon, without the opt-in, on its own subdomain and on a's.
+      [hostOf(b), path(bFavicon), "same-origin"],
+      [hostOf(a), path(bFavicon), "same-origin"],
       // b's own logo: published without the opt-in.
       [hostOf(b), path(bLogo), "same-origin"],
       // c's own logo: c is suspended.
