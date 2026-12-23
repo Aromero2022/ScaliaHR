@@ -299,6 +299,23 @@ describe("migration 20270109000100 (D8, D22)", () => {
     });
   });
 
+  // It fails after it has dropped two constraints: the block is one transaction,
+  // so they are back, and no table is left without its constraint.
+  it("leaves every constraint in place when it fails after dropping some", async () => {
+    await rolledBack(async () => {
+      await beforeTheMigration();
+      await db.query(`ALTER TABLE public.ec_compensation DROP CONSTRAINT ${constraintOf("ec_compensation")}`);
+      const before = await identities();
+      const remaining = EXPECTED_CONSTRAINTS.filter((constraint) => constraint.table !== "ec_compensation");
+      expect(await constraints()).toEqual(remaining);
+      await db.query("SAVEPOINT migration");
+      await expect(runMigration()).rejects.toThrow(/2 of the three expected exclusion constraints/);
+      await db.query("ROLLBACK TO SAVEPOINT migration");
+      expect(await identities()).toEqual(before);
+      expect(await constraints()).toEqual(remaining);
+    });
+  });
+
   it("recreates btree_gist and puts the three constraints back as they were", async () => {
     await rolledBack(async () => {
       await beforeTheMigration();

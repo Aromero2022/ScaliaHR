@@ -284,6 +284,66 @@ also enables the Send Email Hook (`public.send_email_hook`) locally. On the
 hosted project it lives in the dashboard as well (Phase 23), and D9's
 amendment says how a sync handles it.
 
+**Note of 2026-12-23 — the first schema diff against dev (Phase 11,
+maintenance).** The run 51214460048 of DB Remote Sync (dev, production mode)
+applied the 117 migrations dev lacked and failed at «Verify: schema diff» with
+572 statements that are not in the allowlist: 564
+`REVOKE ALL ON FUNCTION "extensions".<function of btree_gist> FROM` anon,
+authenticated and service_role, 7 about the schema `public`, and
+`SET local check_function_bodies = off;`. The diff is written as what turns the
+result of the migrations into the target, so a REVOKE means the target lacks a
+privilege a database created from scratch has.
+
+The cause, confirmed on 2026-12-23 by rebuilding dev's state on the local
+database (the diff gave the same 572 statements, compared line by line): dev
+was last rebuilt with the Step 2 that `scripts/db-reset-sync.sh` had before
+2026-12-13.
+
+- `public`: that step created it with `CREATE SCHEMA public;`, so in dev it was
+  owned by `postgres`, PUBLIC had no USAGE, it had no comment and
+  `service_role` could create objects in it. Created from scratch it is owned
+  by `pg_database_owner`, PUBLIC has USAGE, the comment is
+  `standard public schema` and only the owner has CREATE.
+- `btree_gist`: it lived in `public` then, so that step's
+  `DROP SCHEMA public CASCADE` dropped it, together with the default
+  privileges `supabase_admin` has for `public`. The migrations created it
+  again in a `public` without those defaults, and in dev its 188 functions
+  have a NULL ACL (the owner and PUBLIC). From scratch it is created under
+  those defaults, with explicit grants to postgres, anon, authenticated and
+  service_role, and `20261028010000` moves it to `extensions` with them. A
+  later reset does not repair it: `extensions` is not dropped, so
+  `CREATE EXTENSION IF NOT EXISTS` finds it there.
+
+No allowlist entry was added and nothing is excluded by pattern or by schema:
+migration `20270109000100_d8_public_and_btree_gist_as_fresh.sql` leaves both
+the same on a database created from scratch and on one in dev's state (D22,
+note of 2026-12-23, says how). The allowlist keeps its two entries; the
+sentence above that calls `pg_net` "the only allowlist entry" was true until
+the entry of 2026-12-22.
+
+The `SET local check_function_bodies = off;` line needs no treatment: the CLI
+prints it with a diff that has statements about functions. With the allowlisted
+`ALTER ROLE "db_drift_reader" WITH LOGIN;` as the only difference it is not
+printed and the check ends in «No schema drift.» (seen on 2026-12-23 against
+the local database, CLI 3.6.0).
+
+Two things the diff did not report, so the check does not cover them: the
+grant to `postgres` on those functions (a database from scratch had it, dev
+did not), and the default privileges of `supabase_admin` for `public`, which
+the reproduction of dev's state lacks and a migration cannot restore
+(`postgres` is not a member of `supabase_admin`). Their absence is less
+privilege, and it matters only for what `supabase_admin` creates in `public`,
+such as an extension created without a schema. Rule from this note on: a new
+extension is created `WITH SCHEMA extensions`, never in `public`.
+
+Two CI steps keep it so: «Schema drift from scratch» (job «Database
+migrations», right after the reset) and «Schema drift from dev's state» (job
+«DB reset sync test», `scripts/test-drift-from-dev-state.sh`, which rebuilds
+dev's state from `scripts/fixtures/dev-state-before-2026-12-13.sql`, applies
+the pending migrations with `scripts/db-migrate-sync.sh` and requires «No
+schema drift.»). `db-public-and-btree-gist.test.ts` pins the privileges
+against the local database.
+
 ---
 
 ## D9 — Remote Sync and the Access-Token Hook
@@ -1945,6 +2005,83 @@ environment (if it cannot, the gate fails on every run and nothing is
 prepared), that the environment's secrets reach the called workflow, and that
 the pooler accepts the reader role. The `--yes` path itself is exercised only
 against a fake CLI: the local database never asks.
+
+**Note of 2026-12-23 — the dev sync applied its migrations and stopped at the
+schema diff (Phase 11, maintenance).** The run 51214460048 (dev, production
+mode, main `0064743`) applied with `--yes` the 117 migrations dev lacked and
+left the history at 166. «Verify: schema diff» then failed, and «Verify:
+critical objects», «Remote: set prisma_app password» and the reminder steps
+were skipped. D8's note of this date has the two causes. The migrations stay
+applied: the correction is one more pending migration,
+`20270109000100_d8_public_and_btree_gist_as_fresh.sql`, with no reset and no
+repair of the history, and the next sync in production mode applies it and
+runs the steps that were skipped (RUNBOOK, section 14.6).
+
+The rehearsal could not see it: in production mode it starts from a fresh
+local stack, never from the remote's state. `scripts/test-drift-from-dev-state.sh`
+now does that for the state dev was in, on every PR.
+
+What the migration does, as `postgres`, which is not a superuser on the hosted
+project:
+
+- `public`: `ALTER SCHEMA public OWNER TO pg_database_owner` (the owner of the
+  database may, being an implicit member of that role), the comment, USAGE to
+  PUBLIC and to postgres, and `REVOKE CREATE` from anon, authenticated and
+  service_role. The USAGE of prisma_app, worker_app and supabase_auth_admin is
+  not touched. It then raises unless the owner, the comment and the
+  privileges are those of a database created from scratch.
+- `btree_gist`: its functions belong to `supabase_admin` (supautils creates a
+  privileged extension as that role), and `postgres` can neither grant nor
+  revoke on them: a REVOKE only warns and changes nothing (seen locally). So
+  the extension is created again. One DO block, which is one transaction:
+  it lists in `pg_depend` everything that depends on an object of the
+  extension and raises, naming it, if that is anything but the indexes of the
+  three EXCLUDE constraints (`ec_compensation`, `ec_job_information`,
+  `ec_personal_information`); locks the three tables (`lock_timeout` 5 s);
+  drops the constraints; `DROP EXTENSION btree_gist` without CASCADE;
+  `CREATE EXTENSION btree_gist WITH SCHEMA extensions`; adds each constraint
+  back with the text `pg_get_constraintdef` gave and compares it with the new
+  one. Rows that overlap, a lock that does not arrive or any other error
+  undoes all of it, so no table is ever left without its constraint. It is
+  not a contract step: names and definitions are the same before and after.
+  While it runs the three tables are locked for the time it takes to rebuild
+  three GiST indexes.
+- It runs on a database created from scratch too (there the functions carry
+  the explicit grants), on empty tables, and does nothing when the extension
+  is already as expected.
+
+**PUBLIC keeps EXECUTE on the functions of btree_gist**, in dev, locally and on
+any new project. The request was that anon and authenticated could not execute
+them; that cannot be had on the hosted project, because only the owner of the
+functions (`supabase_admin`) or a superuser can revoke PUBLIC's EXECUTE, and
+`postgres` is neither. What the migration removes are the explicit grants to
+anon, authenticated and service_role. Accepted by the user on 2026-12-23, on
+these facts: of the 188 functions, 164 take an argument of type `internal`
+and cannot be called from SQL; the other 24 (12 distances such as
+`int4_dist`, and the 12 input and output functions of the index key types)
+compute on their arguments and read no table; and the schema `extensions` is
+not exposed by the Data API (`supabase/config.toml` exposes `public` and
+`storage`; on a hosted project that list lives in the dashboard and must stay
+so). `db-public-and-btree-gist.test.ts` pins the 164, the 24 names and what
+anon and authenticated can call.
+
+Proven only locally until the next sync of dev is green: that the hosted
+project lets `postgres` change the owner of `public`, drop and create
+`btree_gist`, and that `supabase_admin`'s default privileges for `extensions`
+there give the functions the same ACL as locally (owner, PUBLIC and postgres).
+If any of it differs, the migration raises with a message that starts with
+`D8:` or with PostgreSQL's own error, changes nothing and is not recorded
+(RUNBOOK, sections 14.3 and 14.5).
+
+Staging and production (Phase 23) are new projects that never ran the old
+Step 2: they follow the from-scratch path, on empty tables. Their defaults are
+as unverified as dev's; the migration's own checks and the first schema diff
+of staging decide before production (Roadmap, the Phase 23 item on
+`supabase_admin`'s default privileges).
+
+Confirmed on first use, of the points the note of 2026-12-22 left open: the
+`GITHUB_TOKEN` with `actions: read` can read the reviewers of an environment
+(job «remote-db requires a reviewer» of DB Dev Sync, run 51205197960, passed).
 
 ---
 
@@ -22103,6 +22240,11 @@ it uploads (`pre-sync-schema.sql`
 and `pre-sync-data.sql`): its dump step has `continue-on-error`, so check it
 is not empty before relying on it. The workflow has no restore step; a
 restore is done by hand.
+
+Note of 2026-12-23 (D8, note of that date): "also recreates `public` as above"
+holds for a reset only. Dev was synced in production mode, which drops
+nothing, so it kept the `public` an older reset had left; migration
+`20270109000100` corrects it without a reset.
 
 Since 2026-12-22 (D22, note of that date) `db-remote-sync.yml` is pinned to
 `SUPABASE_CLI_VERSION` of `ci.yml`, and its backup step stops the run when a
