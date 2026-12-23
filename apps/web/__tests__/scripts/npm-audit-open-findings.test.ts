@@ -9,8 +9,8 @@ import { parse } from "yaml";
  * npm audit, 2026-12-23 (docs/ROADMAP.md, «Tabla de cumplimiento», row «Cadena
  * de suministro de npm»). Five groups of findings stay open because their fix
  * is a major version or does not exist yet. Four of them stay open on a
- * condition that keeps the vulnerable code from running, from listening or
- * from parsing HTML written outside the repository, and these tests fail when one of those
+ * condition, listed below, on where the vulnerable code is installed, runs
+ * or listens, or on what it reads, and these tests fail when one of those
  * conditions stops holding in one of the forms they read:
  *  - mobile (Expo 52): CI runs no Expo tooling and builds no apps/mobile;
  *  - emails (htmlparser2 8 and domutils 3): only packages/email reaches them,
@@ -18,7 +18,8 @@ import { parse } from "yaml";
  *    of a notification for one, enters that JSX as a text child, which React
  *    escapes, as it does the attribute values; no test here looks at where
  *    they come from);
- *  - Prisma CLI (deepmerge-ts 7): it is in neither production image;
+ *  - Prisma CLI (deepmerge-ts 7): it is in neither production image (CI
+ *    and the build stage of the web image do run it);
  *  - Vitest 3: CI runs it without a listening server (--ui, --api, browser mode).
  * The fifth, the postcss inside next, has no test here: Next runs it on the
  * repository's CSS and the CSS it imports from npm packages (`tailwindcss`), and no code of ours calls it
