@@ -25,7 +25,7 @@ import { parse } from "yaml";
 const REPO = path.resolve(__dirname, "../../../..");
 const read = (file: string) => readFileSync(path.join(REPO, file), "utf-8");
 
-/** Every file under the given folders of the repository, without the folders npm or a build writes, at any depth. */
+/** Every file under the given folders of the repository, without the folders npm, a build or a test run writes, at any depth. */
 const SKIPPED = new Set(["node_modules", ".next", "dist", ".turbo", ".expo", "coverage", "test-results", "playwright-report"]);
 function files(...dirs: string[]): string[] {
   return dirs.flatMap((dir) =>
@@ -81,31 +81,31 @@ const COMMANDS: Command[] = CI_FILES.flatMap((file) => {
 });
 
 /**
- * What a CI job can execute: the workflows, their actions, the files of
- * scripts/ that `files` reads (its saved results among them) and the image
- * builds, which are the Dockerfiles of apps/, packages/ and load/ and the
- * compose file.
+ * The text files of CI that the checks read whole: the workflows, their
+ * actions, the files of scripts/ that `files` reads (its saved results among
+ * them) and the image builds, which are the Dockerfiles of apps/, packages/
+ * and load/ (`Dockerfile`, `Dockerfile.dev`, `api.Dockerfile`) and the compose
+ * file. The scripts of the package.json files are read apart, from MANIFESTS.
  */
 const SCRIPT_FILES = files("scripts");
-const isDockerfile = (file: string) => /(?:^|\/)Dockerfile[^/]*$/.test(file);
+const isDockerfile = (file: string) => /(?:^|\/)(?:[^/]*\.)?Dockerfile[^/]*$/.test(file);
 const CI_TEXT_FILES = [...CI_FILES, ...SCRIPT_FILES, ...files("apps", "packages", "load").filter(isDockerfile), "docker-compose.yml"];
 
 /** The scripts of the root package.json and of each workspace's. */
 const MANIFESTS = ["package.json", ...files("apps", "packages").filter((file) => /^(?:apps|packages)\/[^/]+\/package\.json$/.test(file))];
 const isJs = (file: string) => /\.[cm]?[jt]sx?$/.test(file);
-/**
- * In a JavaScript file and in a Dockerfile's exec form, two string literals
- * separated by a comma (and an optional `[`, on one line or on several) become
- * one text with a space between them, so the command of
- * `execFileSync("npx", ["vitest", "run"])` reads as `npx vitest run`. Line
- * comments and one-line block comments go first, and `=>` is not a
- * redirection. Not read: what follows ` //` inside a string, and a command
- * whose word and arguments sit in different fields of an object.
- */
+// In a JavaScript file and in a Dockerfile's exec form, two string literals
+// separated by a comma (and an optional `[`, on one line or on several) become
+// one text with a space between them, so the command of
+// `execFileSync("npx", ["vitest", "run"])` reads as `npx vitest run`. Line
+// comments and one-line block comments (`/* once */`) go first, and `=>` is
+// not a redirection. Not read: what follows ` //` inside a string, what lies
+// between ` /* ` and ` */` inside a string, and a command whose word and
+// arguments sit in different fields of an object.
 const joinArguments = (text: string) =>
   text
     .replace(/(^|[\s,])\/\/.*$/gm, "$1")
-    .replace(/(^|[\s,([])\/\*.*?\*\//gm, "$1")
+    .replace(/(^|[\s,([])\/\*\s.*?\s\*\//gm, "$1")
     .replace(/=>/g, " ")
     .replace(/(["'`])\s*,\s*\[?\s*["'`]/g, " ")
     .replace(/[[\]]/g, " ");
@@ -171,7 +171,7 @@ function commandsOf(text: string): string[] {
         } else if (char === "#" && /(?:^|\s)$/.test(current)) {
           i = line.length;
         } else if (char === "<" || char === ">" || (char === "&" && line[i + 1] === ">")) {
-          // `2>&1`, `> "$out"`, `<<'EOF'`: the descriptor and the operator go here, the target as the next word.
+          // `2>&1`, `> "$out"`, `<<'EOF'`: the descriptor and the operator are dropped here; the target, the next word, when that word ends.
           endWord();
           current = current.replace(/(^|\s)\d+$/, "$1") + " ";
           while (i + 1 < line.length && "<>&".includes(line[i + 1])) i++;
@@ -225,32 +225,30 @@ function npmRuns(text: string): NpmRun[] {
   });
 }
 function npmRun(args: string): NpmRun[] {
-  {
-    const words = args.split(/\s+/).map(unquoted);
-    // What follows `--` goes to the script, not to npm.
-    const own = words.includes("--") ? words.slice(0, words.indexOf("--")) : words;
-    const workspaces: string[] = [];
-    const positional: string[] = [];
-    let prefix: string | undefined;
-    let everyWorkspace = false;
-    for (let i = 0; i < own.length; i++) {
-      if (!own[i].startsWith("-")) {
-        positional.push(own[i]);
-        continue;
-      }
-      // `--prefix=apps/web` and `--prefix apps/web`.
-      const equals = own[i].indexOf("=");
-      const flag = equals < 0 ? own[i] : own[i].slice(0, equals);
-      const value = () => (equals < 0 ? (own[++i] ?? "") : own[i].slice(equals + 1));
-      if (flag === "-w" || flag === "--workspace") workspaces.push(value());
-      else if (flag === "--prefix" || flag === "-C") prefix = value();
-      else if (/^(?:--workspaces|--ws|-ws)$/.test(flag)) everyWorkspace = equals < 0 || value() !== "false";
-      else if (NPM_VALUE_FLAG.test(flag)) value();
+  const words = args.split(/\s+/).map(unquoted);
+  // What follows `--` goes to the script, not to npm.
+  const own = words.includes("--") ? words.slice(0, words.indexOf("--")) : words;
+  const workspaces: string[] = [];
+  const positional: string[] = [];
+  let prefix: string | undefined;
+  let everyWorkspace = false;
+  for (let i = 0; i < own.length; i++) {
+    if (!own[i].startsWith("-")) {
+      positional.push(own[i]);
+      continue;
     }
-    const [verb, script] = positional;
-    const name = verb === "run" || verb === "run-script" ? script : verb === "t" ? "test" : ["test", "start", "stop", "restart"].includes(verb) ? verb : undefined;
-    return name === undefined ? [] : [{ name, everyWorkspace, workspaces, prefix }];
+    // `--prefix=apps/web` and `--prefix apps/web`.
+    const equals = own[i].indexOf("=");
+    const flag = equals < 0 ? own[i] : own[i].slice(0, equals);
+    const value = () => (equals < 0 ? (own[++i] ?? "") : own[i].slice(equals + 1));
+    if (flag === "-w" || flag === "--workspace") workspaces.push(value());
+    else if (flag === "--prefix" || flag === "-C") prefix = value();
+    else if (/^(?:--workspaces|--ws|-ws)$/.test(flag)) everyWorkspace = equals < 0 || value() !== "false";
+    else if (NPM_VALUE_FLAG.test(flag)) value();
   }
+  const [verb, script] = positional;
+  const name = verb === "run" || verb === "run-script" ? script : verb === "t" ? "test" : ["test", "start", "stop", "restart"].includes(verb) ? verb : undefined;
+  return name === undefined ? [] : [{ name, everyWorkspace, workspaces, prefix }];
 }
 
 // `turbo`, `npx turbo@2`, `./node_modules/.bin/turbo` and `npm exec turbo --`, with the rest of the command.
@@ -362,9 +360,11 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
     if (run.everyWorkspace) return MOBILE_TASKS.includes(run.name);
     // `-w apps` is every workspace under apps/.
     if (run.workspaces.length > 0) return MOBILE_TASKS.includes(run.name) && run.workspaces.some((w) => /^(?:\.\/)?apps\/?$|mobile/.test(w));
-    // --prefix moves npm to another folder; one that is not a plain relative path is read as the root.
-    const from =
-      run.prefix === undefined ? directory : /^[\w./-]+$/.test(run.prefix) && !run.prefix.startsWith("/") ? path.posix.normalize(path.posix.join(directory, run.prefix)).replace(/\/$/, "") || "." : ".";
+    // A folder that is not a plain relative path (an absolute one, a variable, a GitHub expression) could be the root or apps/mobile.
+    const plain = (folder: string) => /^[\w./-]+$/.test(folder) && !folder.startsWith("/");
+    if (!plain(directory) || (run.prefix !== undefined && !plain(run.prefix))) return MOBILE_TASKS.includes(run.name) || MOBILE_SCRIPTS.includes(run.name);
+    // --prefix moves npm to another folder.
+    const from = path.posix.normalize(path.posix.join(directory, run.prefix ?? "")).replace(/\/$/, "") || ".";
     if (from === "apps/mobile") return MOBILE_TASKS.includes(run.name);
     return from === "." && MOBILE_SCRIPTS.includes(run.name);
   }
@@ -546,6 +546,7 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
       'const job = { cmd: "npm run lint" };',
       'RUN ["npm", "run", "lint"]',
       'spawnSync("npm", ["run", /* once */ "lint"]);',
+      'execSync("rm -rf /*.tmp && npm run lint && ls */");',
       'for (const s of ["npm ci", "npm run lint"]) execSync(s);',
       'const steps = [\n  "npm run db:sync",\n  "npm run lint",\n];',
     ]) {
@@ -557,6 +558,9 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
     expect(mobileScript("npm run lint --workspaces", "packages/email")).toBe("lint");
     expect(mobileScript("npm --prefix ../.. run lint", "apps/web")).toBe("lint");
     expect(mobileScript("npm --prefix ../mobile run ios", "apps/web")).toBe("ios");
+    expect(mobileScript('npm --prefix "$GITHUB_WORKSPACE/apps/mobile" run android', ".")).toBe("android");
+    expect(mobileScript("npm run ios", "${{ matrix.dir }}")).toBe("ios");
+    expect(mobileScript('npm --prefix "$ROOT" run check:forbidden', "apps/web")).toBeUndefined();
   });
 
   it("no workflow, action, script or image build names Expo tooling or the mobile workspace", () => {
@@ -613,7 +617,7 @@ describe("emails: only packages/email reaches htmlparser2 8 and domutils 3", () 
   // This file quotes the imports it looks for, so it is not read.
   const SELF = "apps/web/__tests__/scripts/npm-audit-open-findings.test.ts";
   const isSource = (file: string) => /\.(?:[cm]?[jt]s|[jt]sx)$/.test(file);
-  // The folders with the code that ships and the code CI runs: every file of theirs, whatever its type.
+  // The folders with the code that ships and the code CI runs: every file of theirs outside packages/email, but this one, whatever its type.
   const OUTSIDE_EMAIL = files("apps", "packages", "scripts", "load").filter((file) => !file.startsWith("packages/email/") && file !== SELF);
   const SOURCES = OUTSIDE_EMAIL.filter(isSource);
   const EMAIL_SOURCES = files("packages/email").filter((file) => isSource(file) && !file.startsWith("packages/email/__tests__/"));
