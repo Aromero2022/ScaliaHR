@@ -21,7 +21,8 @@ import { parse } from "yaml";
  *  - Prisma CLI (deepmerge-ts 7): it is in neither production image;
  *  - Vitest 3: CI runs it without a listening server (--ui, --api, browser mode).
  * The fifth, the postcss inside next, has no test here: Next runs it on the
- * repository's CSS and the CSS it imports from npm packages (`tailwindcss`), and no code of ours calls it.
+ * repository's CSS and the CSS it imports from npm packages (`tailwindcss`), and no code of ours calls it
+ * (apps/web/postcss.config.mjs names the plugin that Next loads into it).
  * These tests read text: the end of that ROADMAP row lists the forms the reviews
  * found that they do not see, and the list is not complete.
  */
@@ -863,7 +864,7 @@ describe("Prisma CLI: in neither production image", () => {
 describe("Vitest 3: CI runs it without a listening server", () => {
   // --ui and --api start an HTTP server; browser mode starts one and a browser.
   const SERVER_FLAG = /(?:^|[\s"'`])--(?:ui|api|browser)(?![\w-])/;
-  const CONFIGS = files("apps", "packages").filter((file) => /(?:^|\/)(?:vitest(?:\.[\w-]+)?\.(?:config|workspace)|vite\.config)\.[cm]?[jt]s$/.test(file));
+  const CONFIGS = files("apps", "packages", "scripts", "load").filter((file) => /(?:^|\/)(?:vitest(?:\.[\w-]+)?\.(?:config|workspace)|vite\.config)\.[cm]?[jt]s$/.test(file));
   // `vitest`, `npx "vitest@3.2.7"`, `./node_modules/.bin/vitest` and `node node_modules/vitest/vitest.mjs`.
   const VITEST = /(?:^|[\s/"'`])vitest(?:@[^\s"'`]+|\.[cm]?js)?["'`]?(?=\s|$)/;
   // The npm scripts that run vitest, directly or through another of them:
