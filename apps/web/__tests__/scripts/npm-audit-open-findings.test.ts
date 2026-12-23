@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,18 +14,20 @@ import { parse } from "yaml";
  * conditions stops holding:
  *  - mobile (Expo 52): CI runs no Expo tooling and builds no apps/mobile;
  *  - emails (htmlparser2 8 and domutils 3): only packages/email reaches them,
- *    and only with the HTML its own JSX renders (React escapes the texts that
- *    JSX shows; no test here looks at where they come from);
+ *    and only with the HTML its own JSX renders (React escapes the text
+ *    children and the attribute values of that JSX; no test here looks at
+ *    where they come from);
  *  - Prisma CLI (deepmerge-ts 7): it is in neither production image;
  *  - Vitest 3: CI runs it without a listening server (--ui, --api, browser mode).
  * The fifth, the postcss inside next, has no test here: Next runs it on the
  * repository's own CSS, and no code of ours calls it.
+ * These tests read text: the end of that ROADMAP row lists what they do not see.
  */
 
 const REPO = path.resolve(__dirname, "../../../..");
 const read = (file: string) => readFileSync(path.join(REPO, file), "utf-8");
 
-/** Every file under the given folders of the repository, without the folders npm, a build or a test run writes, at any depth. */
+/** Every file under the given folders of the repository, without the entries named like the folders npm, a build or a test run writes, at any depth. */
 const SKIPPED = new Set(["node_modules", ".next", "dist", ".turbo", ".expo", "coverage", "test-results", "playwright-report"]);
 function files(...dirs: string[]): string[] {
   return dirs.flatMap((dir) =>
@@ -42,12 +44,11 @@ interface Step {
   if?: unknown;
   shell?: unknown;
   "continue-on-error"?: unknown;
-  uses?: string;
   run?: string;
   "working-directory"?: string;
 }
 interface RunDefaults {
-  defaults?: { run?: { "working-directory"?: string } };
+  defaults?: { run?: { shell?: unknown; "working-directory"?: string } };
 }
 interface Job extends RunDefaults {
   steps?: Step[];
@@ -84,8 +85,8 @@ const COMMANDS: Command[] = CI_FILES.flatMap((file) => {
  * The text files of CI that the checks read whole: the workflows, their
  * actions, the files of scripts/ that `files` reads (saved results such as
  * scripts/perf/results among them) and the image builds, which are the Dockerfiles of apps/, packages/
- * and load/ (`Dockerfile`, `Dockerfile.dev`, `api.Dockerfile`) and the compose
- * file. The scripts of the package.json files are read apart, from MANIFESTS.
+ * and load/ (a file named `Dockerfile`, `Dockerfile.*` or `*.Dockerfile`; today
+ * apps/web/Dockerfile and apps/worker/Dockerfile) and the compose file. The scripts of the package.json files are read apart, from MANIFESTS.
  */
 const SCRIPT_FILES = files("scripts");
 const isDockerfile = (file: string) => /(?:^|\/)(?:[^/]*\.)?Dockerfile[^/]*$/.test(file);
@@ -394,9 +395,9 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
       // `cd x`, `cd -P x`, `cd -- x`, `then cd x`, `{ cd x`.
       const cd = /^(?:(?:then|do|else|\{|!)\s+)*cd(?:\s+(?:-[LP]|--))*(?:\s+(.+))?$/.exec(command);
       const to = unquoted(cd?.[1] ?? "");
-      // A `cd` to a plain relative folder goes there. Any other target, and a `cd` inside
-      // a longer command (`sh -c 'cd x && npm run y'`), leaves an unknown folder.
-      if (cd) moved = /^[\w./-]+$/.test(to) && !to.startsWith("/") && !/[^\w./-]/.test(moved) ? path.posix.join(moved, to) : "$";
+      // A `cd` to a plain relative folder goes there. Any other target (`cd -` among them), and a `cd`
+      // inside a longer command (`sh -c 'cd x && npm run y'`), leaves an unknown folder.
+      if (cd) moved = /^[\w./-]+$/.test(to) && to !== "-" && !to.startsWith("/") && !/[^\w./-]/.test(moved) ? path.posix.join(moved, to) : "$";
       else if (/(?:^|[\s"'`])cd\s/.test(command)) moved = "$";
       const run = npmRuns(command).find((run) => reachesMobile(run, directory) || reachesMobile(run, moved));
       if (run !== undefined) return run.name;
@@ -414,6 +415,19 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
       ".github/actions/supabase-images/action.yml",
     ]);
     expect(COMMANDS.length).toBeGreaterThan(80);
+    // The other lists the checks read: a pattern that stopped matching would leave a check with nothing to read.
+    expect(CI_TEXT_FILES).toEqual(
+      expect.arrayContaining(["apps/web/Dockerfile", "apps/worker/Dockerfile", "docker-compose.yml", "scripts/run-integration-tests.sh", "scripts/local-up.sh", "scripts/d56-ab.mjs", "scripts/perf/route-cpu.sh"]),
+    );
+    expect(MANIFESTS).toEqual([
+      "package.json",
+      "apps/mobile/package.json",
+      "apps/web/package.json",
+      "apps/worker/package.json",
+      "packages/email/package.json",
+      "packages/shared/package.json",
+      "packages/storage/package.json",
+    ]);
     // The directory of a step comes from the job's default: the web's unit tests run in apps/web.
     expect(COMMANDS.find((c) => c.file.endsWith("ci.yml") && c.step === "Unit tests")?.directory).toBe("apps/web");
     expect(COMMANDS.find((c) => c.file.endsWith("ci.yml") && c.step === "Check forbidden strings")?.directory).toBe(".");
@@ -596,14 +610,17 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
     expect(mobileScript('cd "$ROOT"\nnpm run android', "apps/web")).toBe("android");
     expect(mobileScript("(cd apps/web && npm ci)\nnpm run lint", ".")).toBe("lint");
     expect(mobileScript("cd ../worker && npm run lint", "apps/web")).toBeUndefined();
+    expect(mobileScript("cd - && npm run lint", "apps/web")).toBe("lint");
     expect(mobileScript('npm --prefix "$ROOT" run check:forbidden', "apps/web")).toBeUndefined();
   });
 
   it("no workflow, action, script or image build names Expo tooling or the mobile workspace", () => {
     // A comment may name them: a line that is only a comment runs nothing. `*)` in a shell script is a case arm,
-    // and in JavaScript the code after a `*/` on the same line is code.
-    const comment = (file: string) => (isJs(file) ? /^\s*(?:\/\/|\/\*(?:(?!\*\/).)*(?:\*\/\s*)?$|\*(?!\/)|\*\/\s*$)/ : /^\s*#/);
+    // and in JavaScript a line with code after a `*/` is code, also when it begins like a line of a block comment.
+    const comment = (file: string) => (isJs(file) ? /^\s*(?:\/\/|\/\*(?:(?!\*\/).)*(?:\*\/\s*)?$|\*(?!\/)(?:(?!\*\/).)*(?:\*\/\s*)?$|\*\/\s*$)/ : /^\s*#/);
     expect(' */ execSync("npx expo export");').not.toMatch(comment("scripts/x.mjs"));
+    expect(' * done */ execSync("npx expo export");').not.toMatch(comment("scripts/x.mjs"));
+    expect("   * runs expo export */").toMatch(comment("scripts/x.mjs"));
     expect("   * runs expo export").toMatch(comment("scripts/x.mjs"));
     expect("  *) npx expo export ;;").not.toMatch(comment("scripts/x.sh"));
     expect('/* lint */ execSync("npx expo export");').not.toMatch(comment("scripts/x.mjs"));
@@ -624,7 +641,7 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
     expect(CI_TEXT_FILES.filter((file) => !CI_FILES.includes(file) && mobileScript(shellOf(file), ".") !== undefined)).toEqual([]);
   });
 
-  // `npm ci` runs the root's install hooks, and CI runs the other workspaces' scripts.
+  // `npm ci` would run an install hook of the root (it has none today), and CI runs the other workspaces' scripts.
   it("no npm script outside apps/mobile reaches it, but the root's dev, lint and dev:mobile", () => {
     const reaching = MANIFESTS.filter((file) => file !== "apps/mobile/package.json").flatMap((file) =>
       Object.entries(scriptsOf(file))
@@ -693,8 +710,9 @@ describe("emails: only packages/email reaches htmlparser2 8 and domutils 3", () 
 
   // The HTML that reaches the parser is the one our own JSX renders: one call
   // turns it into text; no file of the package, its own tests apart, uses
-  // dangerouslySetInnerHTML, toPlainText or the Markdown component (the ways
-  // to put a string of HTML in it) or imports the parser; and the package
+  // dangerouslySetInnerHTML or toPlainText, names Markdown, Font or Tailwind
+  // (the installed @react-email components that set inner HTML from what they
+  // are given; Button sets numbers it computes) or imports the parser; and the package
   // gives nobody else @react-email's render: its only door is renderEmail,
   // which takes the data of a job and not an element.
   it("packages/email parses only the HTML it renders from its own JSX", () => {
@@ -703,7 +721,7 @@ describe("emails: only packages/email reaches htmlparser2 8 and domutils 3", () 
     expect(EMAIL_SOURCES.filter((file) => /plainText/.test(read(file)))).toEqual(["packages/email/src/render.tsx"]);
     expect(read("packages/email/src/render.tsx").match(/plainText/g)).toHaveLength(1);
     expect(read("packages/email/src/render.tsx")).toContain("render(element, { plainText: true })");
-    expect(EMAIL_SOURCES.filter((file) => PARSER_IMPORT.test(read(file)) || /dangerouslySetInnerHTML|toPlainText/.test(read(file)))).toEqual([]);
+    expect(EMAIL_SOURCES.filter((file) => PARSER_IMPORT.test(read(file)) || /dangerouslySetInnerHTML|toPlainText|\b(?:Markdown|Font|Tailwind)\b/.test(read(file)))).toEqual([]);
     expect(EMAIL_SOURCES.filter((file) => /\bexport\b[^;]*?\bfrom\s*["']@react-email\//.test(read(file)))).toEqual([]);
     // Only render.tsx holds @react-email's render: the other files take named imports that are not render,
     // toPlainText, pretty or Markdown, never the whole module or a module loaded at run time.
@@ -777,15 +795,13 @@ describe("Prisma CLI: in neither production image", () => {
   const job = ci.jobs.images;
   const steps = job.steps;
   const step = steps.find((s) => s.name === STEP);
-  const tmp = mkdtempSync(path.join(tmpdir(), "prisma-cli-"));
-  afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
   it("CI searches both built images before they leave the job, and the search cannot be skipped", () => {
     expect(step?.run).toBe(RUN);
     // With the default shell (bash -e), a docker run or a find that fails stops the step, and the step the job.
     expect([step?.if, step?.shell, step?.["continue-on-error"]]).toEqual([undefined, undefined, undefined]);
     expect([job.if, job["continue-on-error"]]).toEqual([undefined, undefined]);
-    expect([ci.defaults?.run, job.defaults?.run].map((run) => (run as { shell?: unknown } | undefined)?.shell)).toEqual([undefined, undefined]);
+    expect([ci.defaults?.run?.shell, job.defaults?.run?.shell]).toEqual([undefined, undefined]);
     const names = steps.map((s) => s.name);
     expect(names.indexOf("Build the web and worker images (npm run local:up -- --build-only)")).toBeGreaterThanOrEqual(0);
     expect(names.indexOf(STEP)).toBeGreaterThan(names.indexOf("Build the web and worker images (npm run local:up -- --build-only)"));
@@ -798,10 +814,22 @@ describe("Prisma CLI: in neither production image", () => {
   it("its search finds the CLI's four packages and not the Prisma client", () => {
     const planted = ["app/node_modules/prisma", "app/node_modules/@prisma/config", "app/apps/web/node_modules/effect", "node_modules/deepmerge-ts"];
     const allowed = ["app/node_modules/@prisma/client", "app/node_modules/.prisma/client", "app/node_modules/prisma-extension", "app/prisma"];
-    for (const dir of [...planted, ...allowed]) mkdirSync(path.join(tmp, dir), { recursive: true });
-    const found = spawnSync("sh", ["-c", FIND.replace("find / ", 'find "$0" '), tmp], { encoding: "utf-8" });
-    expect(found.status, found.stderr).toBe(0);
-    expect(found.stdout.trim().split("\n").sort()).toEqual(planted.map((dir) => path.join(tmp, dir)).sort());
+    const tmp = mkdtempSync(path.join(tmpdir(), "prisma-cli-"));
+    try {
+      for (const dir of [...planted, ...allowed]) mkdirSync(path.join(tmp, dir), { recursive: true });
+      const found = spawnSync("sh", ["-c", FIND.replace("find / ", 'find "$0" '), tmp], { encoding: "utf-8" });
+      expect(found.status, found.stderr).toBe(0);
+      expect(found.stdout.trim().split("\n").sort()).toEqual(planted.map((dir) => path.join(tmp, dir)).sort());
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  // npm audit lists effect up to 3.22.0, and @prisma/config 6.19.3 asks for 3.21.0: the override holds it above.
+  it("the override of the root package.json keeps the lockfile's only effect at 3.22.6", () => {
+    expect((JSON.parse(read("package.json")) as { overrides?: unknown }).overrides).toEqual({ "@prisma/config@6.19.3": { effect: "3.22.6" } });
+    expect(copies("effect").map((copy) => copy.version)).toEqual(["3.22.6"]);
+    expect(LOCK["node_modules/@prisma/config"]).toMatchObject({ version: "6.19.3", dependencies: { effect: "3.21.0" } });
   });
 
   // The worker image installs with `npm ci --omit=dev`, which the lockfile
