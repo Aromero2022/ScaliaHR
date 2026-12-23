@@ -161,6 +161,12 @@ jobs:
       - name: Validate migrations (db reset)
         run: supabase db reset
 
+      # D8, D22: a database built from the migrations shows no diff against them.
+      # Before anything creates other roles: the integration tests add
+      # prisma_test, which the diff would report.
+      - name: Schema drift from scratch
+        run: bash scripts/check-schema-drift.sh --db-url postgresql://postgres:postgres@127.0.0.1:54322/postgres
+
       - name: Prisma drift check
         run: |
           cd apps/web
@@ -228,6 +234,11 @@ jobs:
 
       - name: Start Supabase
         run: supabase start -x "$SUPABASE_EXCLUDE"
+
+      # D8, D22: nor does a database in the state dev was in, once the pending
+      # migrations are applied. It rebuilds that state, destroying this one.
+      - name: Schema drift from dev's state
+        run: bash scripts/test-drift-from-dev-state.sh postgresql://postgres:postgres@127.0.0.1:54322/postgres
 
       - name: Insert fake divergent history
         run: |
