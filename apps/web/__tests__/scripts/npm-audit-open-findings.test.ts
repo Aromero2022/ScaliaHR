@@ -11,7 +11,7 @@ import { parse } from "yaml";
  * is a major version or does not exist yet. Four of them stay open on a
  * condition that keeps the vulnerable code from running, from listening or
  * from reading external input, and these tests fail when one of those
- * conditions stops holding:
+ * conditions stops holding in one of the forms they read:
  *  - mobile (Expo 52): CI runs no Expo tooling and builds no apps/mobile;
  *  - emails (htmlparser2 8 and domutils 3): only packages/email reaches them,
  *    and only with the HTML its own JSX renders (React escapes the text
@@ -314,7 +314,7 @@ function copies(name: string): { entry: string; version: string | undefined; dep
 
 /**
  * The most a workspace installs with `npm ci --omit=dev`: its dependencies and
- * theirs, and every peer the lockfile holds, optional or not (npm keeps a
+ * theirs, and every peer of those packages, optional or not (npm keeps a
  * development package that is also somebody's optional peer).
  */
 function productionClosure(workspace: string): Set<string> {
@@ -733,11 +733,11 @@ describe("emails: only packages/email reaches htmlparser2 8 and domutils 3", () 
     expect(read("packages/email/src/render.tsx")).toContain("render(element, { plainText: true })");
     expect(EMAIL_SOURCES.filter((file) => PARSER_IMPORT.test(read(file)) || /dangerouslySetInnerHTML|toPlainText|\b(?:Markdown|Font|Tailwind)\b/.test(read(file)))).toEqual([]);
     expect(EMAIL_SOURCES.filter((file) => /\bexport\b[^;]*?\bfrom\s*["']@react-email\//.test(read(file)))).toEqual([]);
-    // Only render.tsx holds @react-email's render: the other files take named imports that are not render,
-    // toPlainText, pretty or Markdown, never the whole module or a module loaded at run time.
+    // Only render.tsx holds @react-email's render: in the other files, a name of @react-email between quotes
+    // stands only in a static import of named bindings that are not render, toPlainText, pretty or Markdown.
+    const NAMED_IMPORT = /\bimport\s*(?:type\s+)?\{([^}]*)\}\s*from\s*["']@react-email\/[^"']+["']/g;
     const holdsRender = (file: string) =>
-      /(?:\bimport\s*\(|\brequire\s*\()\s*["'`]@react-email\//.test(read(file)) ||
-      [...read(file).matchAll(/\bimport\s*(?:type\s+)?([^;"']*?)\s*from\s*["']@react-email\/[^"']+["']/g)].some(([, names]) => !/^\{[^}]*\}$/.test(names) || /\b(?:render|toPlainText|pretty|Markdown)\b/.test(names));
+      /["'`]@react-email\//.test(read(file).replace(NAMED_IMPORT, (whole, names: string) => (/\b(?:render|toPlainText|pretty|Markdown)\b/.test(names) ? whole : "")));
     expect(EMAIL_SOURCES.filter(holdsRender)).toEqual(["packages/email/src/render.tsx"]);
     expect(EMAIL_SOURCES.filter((file) => /@react-email\//.test(read(file))).length).toBeGreaterThan(1);
     expect(read("packages/email/src/render.tsx").match(/^export\b(?! interface | type ).*$/gm)).toEqual([
@@ -939,8 +939,12 @@ describe("Vitest 3: CI runs it without a listening server", () => {
     const commands = COMMANDS.flatMap((c) => vitestCommands(c.run));
     expect(commands.length).toBeGreaterThanOrEqual(5);
     expect(commands.filter((command) => SERVER_FLAG.test(command))).toEqual([]);
-    // A word that a GitHub expression writes whole (`npx vitest run ${{ matrix.flags }}`) could be one of those flags.
-    expect(commands.filter((command) => /(?:^|\s)["'`]?\$\{\{/.test(command))).toEqual([]);
+    // A word with a GitHub expression before any `=` (`${{ matrix.flags }}`, `--${{ matrix.flag }}`) could be one of
+    // those flags; the value of an option written with `=` (`--shard=${{ matrix.shard }}/4`) is not.
+    const EXPRESSION_WORD = /(?:^|\s)[^\s=]*\$\{\{/;
+    expect("npx vitest run --${{}}").toMatch(EXPRESSION_WORD);
+    expect("npx vitest run --shard=${{}}/4").not.toMatch(EXPRESSION_WORD);
+    expect(commands.filter((command) => EXPRESSION_WORD.test(command))).toEqual([]);
     expect(vitestCommands("npx vitest run ${{ matrix.flags }}\nnpm run ${{ matrix.script }} -- --ui\nnpm run e2e -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}")).toEqual([
       "npx vitest run ${{}}",
       "npm run ${{}} -- --ui",
@@ -974,6 +978,13 @@ describe("Vitest 3: CI runs it without a listening server", () => {
     // An alias to a folder named api is not the option.
     expect('alias: { "@/lib/api": "./src/lib/api" }').not.toMatch(SERVER_KEY);
     expect(CONFIGS.filter((file) => SERVER_KEY.test(read(file)))).toEqual([]);
+    // A vitest command that names its config names one of those files.
+    const texts = [...COMMANDS.map((c) => c.run), ...MANIFESTS.flatMap((file) => Object.values(scriptsOf(file))), ...SCRIPT_FILES.map(shellOf)];
+    const configs = texts
+      .flatMap(vitestCommands)
+      .flatMap((command) => [...command.replace(/^.*?\bvitest\b/, "").matchAll(/(?:^|\s)(?:--config|-c)[=\s]+["'`]?([^\s"'`]+)/g)].map(([, config]) => path.posix.basename(config)));
+    expect(configs).toContain("vitest.integration.config.ts");
+    expect(configs.filter((config) => !CONFIGS.some((file) => path.posix.basename(file) === config))).toEqual([]);
   });
 
   it("the packages those modes need are not installed", () => {
