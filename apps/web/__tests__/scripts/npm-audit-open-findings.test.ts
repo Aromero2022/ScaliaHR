@@ -21,7 +21,7 @@ import { parse } from "yaml";
  *  - Prisma CLI (deepmerge-ts 7): it is in neither production image;
  *  - Vitest 3: CI runs it without a listening server (--ui, --api, browser mode).
  * The fifth, the postcss inside next, has no test here: Next runs it on the
- * repository's CSS and the CSS it imports from packages, and no code of ours calls it.
+ * repository's CSS and the CSS it imports from npm packages (`tailwindcss`), and no code of ours calls it.
  * These tests read text: the end of that ROADMAP row lists the forms the reviews
  * found that they do not see, and the list is not complete.
  */
@@ -982,10 +982,11 @@ describe("Vitest 3: CI runs it without a listening server", () => {
     // A vitest command that names its config (`--config x`, or `-c x` with x a JavaScript or TypeScript file)
     // names one of those files, by its name or by the end of its path.
     const texts = [...COMMANDS.map((c) => c.run), ...MANIFESTS.flatMap((file) => Object.values(scriptsOf(file))), ...SCRIPT_FILES.map(shellOf)];
-    const CONFIG_OPTION = /(?:^|\s)(?:--config[=\s]+["'`]?([^\s"'`]+)|-c[=\s]+["'`]?([^\s"'`]+\.[cm]?[jt]s)(?=["'`\s]|$))/g;
+    const CONFIG_OPTION = /(?:^|[\s"'`])(?:--config["'`]?[=\s]+["'`]?([^\s"'`]+)|-c["'`]?[=\s]+["'`]?([^\s"'`]+\.[cm]?[jt]s)(?=["'`\s]|$))/g;
     const configsOf = (text: string) => vitestCommands(text).flatMap((command) => [...command.matchAll(CONFIG_OPTION)].map(([, long, short]) => (long ?? short).replace(/^\.\//, "")));
     const known = (config: string) => CONFIGS.some((file) => file === config || file.endsWith(`/${config}`));
     expect(configsOf("npm test -- --config vitest.config.browser.ts\nturbo run test -- -c ./vitest.ci.ts\nbash -c 'npm test'")).toEqual(["vitest.config.browser.ts", "vitest.ci.ts"]);
+    expect(configsOf('npx vitest run "--config=vitest.ci.ts"\nnpx vitest run "--config" "vitest.b.ts"\nnpx vitest run "-c" vitest.c.ts')).toEqual(["vitest.ci.ts", "vitest.b.ts", "vitest.c.ts"]);
     expect(["vitest.config.ts", "web/vitest.integration.config.ts", "scripts/vitest.config.ts", "../../vitest.config.ts", "vitest.ci.ts"].filter(known)).toEqual(["vitest.config.ts", "web/vitest.integration.config.ts"]);
     expect(texts.flatMap(configsOf)).toContain("vitest.integration.config.ts");
     expect(texts.flatMap(configsOf).filter((config) => !known(config))).toEqual([]);
