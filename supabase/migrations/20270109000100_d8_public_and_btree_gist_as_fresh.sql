@@ -2,7 +2,8 @@
 -- database created from scratch and on dev.
 --
 -- Dev was rebuilt with the Step 2 that scripts/db-reset-sync.sh had before
--- 2026-12-13. That step created public owned by postgres, without USAGE for
+-- 2026-12-13 (inferred: a local database taken through that step gives the
+-- diff dev gave). That step created public owned by postgres, without USAGE for
 -- PUBLIC and without its comment, and its DROP SCHEMA public CASCADE took with
 -- it btree_gist (it lived in public then) and supabase_admin's default
 -- privileges for public. The migrations created the extension again, in a public
@@ -11,8 +12,10 @@
 -- scratch. The schema diff of the remote sync reports both differences.
 --
 -- Both halves are idempotent and are written for postgres, which is not a
--- superuser. What postgres cannot change raises and leaves the database as it
--- was: nothing is skipped.
+-- superuser. What postgres cannot change raises, and nothing is skipped. The
+-- file has no BEGIN or COMMIT: supabase db push applies it in one transaction,
+-- so a failure in the second half undoes the first too
+-- (scripts/test-drift-from-dev-state.sh, step 5).
 
 -- 1. public as Supabase's image creates it (Step 2 of db-reset-sync.sh). The
 --    USAGE of prisma_app, worker_app and supabase_auth_admin is left untouched.
@@ -52,12 +55,13 @@ BEGIN
     RAISE EXCEPTION 'D8: only its owner may create objects in schema public, and these also can: % (%)', v_wrong, v_acl;
   END IF;
 
-  SELECT string_agg(r.rolname, ', ')
+  -- A role that does not exist counts as one without USAGE.
+  SELECT string_agg(name, ', ')
     INTO v_wrong
-    FROM pg_roles r
-   WHERE r.rolname IN ('postgres', 'anon', 'authenticated', 'service_role',
-                       'prisma_app', 'worker_app', 'supabase_auth_admin')
-     AND NOT EXISTS (SELECT 1 FROM aclexplode(v_acl) a WHERE a.grantee = r.oid AND a.privilege_type = 'USAGE');
+    FROM unnest(ARRAY['postgres', 'anon', 'authenticated', 'service_role',
+                      'prisma_app', 'worker_app', 'supabase_auth_admin']) AS name
+   WHERE NOT EXISTS (SELECT 1 FROM aclexplode(v_acl) a
+                      WHERE a.grantee = to_regrole(name) AND a.privilege_type = 'USAGE');
   IF v_wrong IS NOT NULL THEN
     RAISE EXCEPTION 'D8: these roles have no USAGE of their own on schema public: % (%)', v_wrong, v_acl;
   END IF;
@@ -65,8 +69,8 @@ END $$;
 
 -- 2. btree_gist with the privileges a CREATE EXTENSION in schema extensions
 --    gives: its owner (supabase_admin), postgres and PUBLIC. postgres does not
---    own its functions and cannot grant or revoke on them, so the extension is
---    created again. PUBLIC keeps EXECUTE for the same reason (D22).
+--    own its functions and cannot revoke what their owner granted, so the
+--    extension is created again. PUBLIC keeps EXECUTE for the same reason (D22).
 --
 --    One DO block, so one transaction: an error (an overlap in the data, a lock
 --    that does not arrive in 5 s, something else that depends on the extension)
@@ -96,15 +100,20 @@ BEGIN
                 JOIN pg_proc p ON p.oid = d.objid
                WHERE d.classid = 'pg_proc'::regclass AND d.deptype = 'e'
                  AND d.refclassid = 'pg_extension'::regclass AND d.refobjid = e.oid
-                 AND (p.proacl IS NULL
-                      OR EXISTS (SELECT 1 FROM aclexplode(p.proacl) a
-                                  WHERE a.grantee NOT IN (0, p.proowner, 'postgres'::regrole))))))
+                 -- Not exactly PUBLIC, the owner and postgres. A NULL ACL explodes to
+                 -- no row, so it is not those three either.
+                 AND (SELECT count(DISTINCT a.grantee) FILTER (WHERE a.grantee IN (0, p.proowner, 'postgres'::regrole)) <> 3
+                             OR count(*) FILTER (WHERE a.grantee NOT IN (0, p.proowner, 'postgres'::regrole)) > 0
+                        FROM aclexplode(p.proacl) a
+                       WHERE a.privilege_type = 'EXECUTE'))))
     INTO v_recreate;
 
   IF v_recreate THEN
     -- Everything that depends on an object of the extension without being part
-    -- of it. The operators and support functions of its own operator families
-    -- are part of it; an index of one of the three constraints is expected.
+    -- of it, or on the extension itself (another extension that requires it, an
+    -- object marked DEPENDS ON EXTENSION, which a DROP takes without CASCADE).
+    -- The operators and support functions of its own operator families are part
+    -- of it; an index of one of the three constraints is expected.
     WITH member AS (
       SELECT d.classid, d.objid
         FROM pg_depend d
@@ -114,7 +123,10 @@ BEGIN
     SELECT string_agg(DISTINCT pg_describe_object(d.classid, d.objid, d.objsubid), '; ')
       INTO v_other
       FROM pg_depend d
-      JOIN member m ON m.classid = d.refclassid AND m.objid = d.refobjid
+      JOIN (SELECT classid, objid FROM member
+            UNION ALL
+            SELECT 'pg_extension'::regclass, e.oid FROM pg_extension e WHERE e.extname = 'btree_gist') m
+        ON m.classid = d.refclassid AND m.objid = d.refobjid
      WHERE NOT EXISTS (SELECT 1 FROM member x WHERE x.classid = d.classid AND x.objid = d.objid)
        AND NOT (d.classid = 'pg_amop'::regclass AND EXISTS (
                   SELECT 1 FROM pg_amop o JOIN member f ON f.classid = 'pg_opfamily'::regclass AND f.objid = o.amopfamily
@@ -158,7 +170,7 @@ BEGIN
         jsonb_array_length(v_saved), v_saved;
     END IF;
 
-    -- No CASCADE: whatever the list above missed stops the DROP.
+    -- No CASCADE: a dependent the list above missed stops the DROP.
     DROP EXTENSION btree_gist;
     CREATE EXTENSION btree_gist WITH SCHEMA extensions;
 
@@ -178,11 +190,11 @@ BEGIN
     RAISE NOTICE 'D8: btree_gist created again in schema extensions; % exclusion constraints put back unchanged', jsonb_array_length(v_saved);
   END IF;
 
-  -- Whether or not it was created again. A NULL ACL, or a grant to anyone but
-  -- PUBLIC, the owner and postgres, means this database gives the extension's
-  -- functions other privileges than a local one (default privileges of the
-  -- owner that postgres cannot read or change): the schema diff would still
-  -- report them.
+  -- Whether or not it was created again. A NULL ACL, a grant to anyone but
+  -- PUBLIC, the owner and postgres, or one of those three missing, means this
+  -- database gives the extension's functions other privileges than a local one
+  -- (default privileges of the owner, which postgres cannot change): the
+  -- schema diff would still report them.
   IF NOT EXISTS (SELECT 1 FROM pg_extension e WHERE e.extname = 'btree_gist' AND e.extnamespace = 'extensions'::regnamespace) THEN
     RAISE EXCEPTION 'D8: btree_gist is not installed in schema extensions';
   END IF;
@@ -192,11 +204,12 @@ BEGIN
     JOIN pg_extension e ON e.oid = d.refobjid AND e.extname = 'btree_gist'
     JOIN pg_proc p ON p.oid = d.objid
    WHERE d.classid = 'pg_proc'::regclass AND d.deptype = 'e' AND d.refclassid = 'pg_extension'::regclass
-     AND (p.proacl IS NULL
-          OR EXISTS (SELECT 1 FROM aclexplode(p.proacl) a
-                      WHERE a.grantee NOT IN (0, p.proowner, 'postgres'::regrole)));
+     AND (SELECT count(DISTINCT a.grantee) FILTER (WHERE a.grantee IN (0, p.proowner, 'postgres'::regrole)) <> 3
+                 OR count(*) FILTER (WHERE a.grantee NOT IN (0, p.proowner, 'postgres'::regrole)) > 0
+            FROM aclexplode(p.proacl) a
+           WHERE a.privilege_type = 'EXECUTE');
   IF v_other IS NOT NULL THEN
-    RAISE EXCEPTION 'D8: the functions of btree_gist are expected to grant EXECUTE to PUBLIC, their owner and postgres only, and have: %', v_other
+    RAISE EXCEPTION 'D8: the functions of btree_gist are expected to grant EXECUTE to PUBLIC, their owner and postgres, and to no one else, and have: %', v_other
       USING HINT = 'postgres cannot change these privileges: the owner of the functions has to. Nothing was changed.';
   END IF;
 END $$;

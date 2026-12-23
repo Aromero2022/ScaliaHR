@@ -1,3 +1,7 @@
+-- DESTROYS the database it runs on: it drops schema public and empties the
+-- migration history. Only scripts/test-drift-from-dev-state.sh runs it, on a
+-- local database it has checked.
+--
 -- History of dev, as far as the repository shows it: a reset with the Step 2
 -- of before 2026-12-13, run while btree_gist still lived in public.
 ALTER EXTENSION btree_gist SET SCHEMA public;

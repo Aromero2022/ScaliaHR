@@ -235,8 +235,9 @@ jobs:
       - name: Start Supabase
         run: supabase start -x "$SUPABASE_EXCLUDE"
 
-      # D8, D22: nor does a database in the state dev was in, once the pending
-      # migrations are applied. It rebuilds that state, destroying this one.
+      # D8, D22: a database in the state dev was in shows no diff either, once
+      # the pending migrations are applied. The script rebuilds that state on
+      # this database, destroying what it had.
       - name: Schema drift from dev's state
         run: bash scripts/test-drift-from-dev-state.sh postgresql://postgres:postgres@127.0.0.1:54322/postgres
 

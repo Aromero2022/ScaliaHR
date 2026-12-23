@@ -22,7 +22,9 @@ const statements = (text: string, comment: string) =>
   text.split("\n").map((line) => line.trim()).filter((line) => line !== "" && !line.startsWith(comment));
 
 type Step = Record<string, unknown> & { name?: string; run?: string };
-const ci = parse(read(".github/workflows/ci.yml")) as { jobs: Record<string, { steps: Step[] }> };
+const ci = parse(read(".github/workflows/ci.yml")) as {
+  jobs: Record<string, Record<string, unknown> & { steps: Step[] }>;
+};
 const steps = (job: string) => ci.jobs[job].steps;
 const names = (job: string) => steps(job).map((step) => step.name ?? "");
 
@@ -33,6 +35,9 @@ describe("ci.yml proves there is no schema drift (D8, D22)", () => {
   ])("job %s runs '%s' unconditionally and lets it fail the job", (job, name, command) => {
     // Exactly a name and a command: no if, no continue-on-error, no other shell or env.
     expect(steps(job).filter((step) => step.name === name)).toEqual([{ name, run: command }]);
+    // Nor on the job.
+    expect(ci.jobs[job]).not.toHaveProperty("if");
+    expect(ci.jobs[job]).not.toHaveProperty("continue-on-error");
   });
 
   it("checks the database from scratch right after the reset, before the tests add their roles", () => {
@@ -58,17 +63,25 @@ describe("scripts/test-drift-from-dev-state.sh destroys only a local database", 
   afterAll(() => rmSync(root, { recursive: true, force: true }));
   const calls = path.join(root, "calls.log");
   // Both stubs log and fail, so a run that gets past the guard stops there.
-  for (const name of ["psql", "supabase"]) {
-    writeFileSync(path.join(root, name), `#!/usr/bin/env bash\necho "${name} $*" >> "${calls}"\nexit 1\n`);
+  // psql also logs what would send libpq to another host than the URL's, and
+  // answers PSQL_ANSWER when the test sets it.
+  const stub = (name: string, body: string) => {
+    writeFileSync(path.join(root, name), `#!/usr/bin/env bash\n${body}\n`);
     chmodSync(path.join(root, name), 0o755);
-  }
+  };
+  stub("supabase", `echo "supabase $*" >> "${calls}"\nexit 1`);
+  stub(
+    "psql",
+    `echo "psql [\${PGHOSTADDR:-}|\${PGSERVICE:-}|\${PGSERVICEFILE:-}] $*" >> "${calls}"\n` +
+      `if [ -n "\${PSQL_ANSWER:-}" ]; then echo "$PSQL_ANSWER"; exit 0; fi\nexit 1`,
+  );
 
-  function run(args: string[]) {
+  function run(args: string[], extraEnv: Record<string, string> = {}) {
     rmSync(calls, { force: true });
     const result = spawnSync("bash", [SCRIPT, ...args], {
       cwd: REPO,
       encoding: "utf-8",
-      env: { ...process.env, PATH: `${root}:${process.env.PATH}` },
+      env: { ...process.env, PATH: `${root}:${process.env.PATH}`, ...extraEnv },
     });
     const log = existsSync(calls) ? readFileSync(calls, "utf-8") : "";
     return { status: result.status, output: `${result.stdout}\n${result.stderr}`, log };
@@ -93,14 +106,45 @@ describe("scripts/test-drift-from-dev-state.sh destroys only a local database", 
   it.each(["127.0.0.1", "localhost"])("accepts %s", (host) => {
     const result = run([`postgresql://postgres:postgres@${host}:54322/postgres`]);
     expect(result.output).not.toContain("takes only a local URL");
-    expect(result.log).toContain(`psql postgresql://postgres:postgres@${host}:54322/postgres`);
+    expect(result.log).toContain(`] postgresql://postgres:postgres@${host}:54322/postgres`);
+  });
+
+  it("drops the variables that would send psql to another host than the URL's", () => {
+    const result = run([LOCAL_URL], {
+      PGHOSTADDR: "203.0.113.7",
+      PGSERVICE: "elsewhere",
+      PGSERVICEFILE: "/tmp/elsewhere.conf",
+    });
+    const psqlCalls = result.log.split("\n").filter((line) => line.startsWith("psql "));
+    expect(psqlCalls.length).toBeGreaterThan(0);
+    for (const call of psqlCalls) expect(call).toMatch(/^psql \[\|\|\] /);
+  });
+
+  // A tunnel on 127.0.0.1 passes the URL check; the production marker does not.
+  it("refuses a database marked as production before it changes anything", () => {
+    const result = run([LOCAL_URL], { PSQL_ANSWER: "t" });
+    expect(result.status).not.toBe(0);
+    expect(result.output).toContain("marked as production");
+    const lines = result.log.trim().split("\n");
+    // Two reads of the marker and nothing else: no fixture, no push.
+    expect(lines).toHaveLength(2);
+    for (const line of lines) expect(line).toContain("ops.production_marker");
+  });
+
+  it("stops when the marker cannot be read", () => {
+    const result = run([LOCAL_URL]);
+    expect(result.status).not.toBe(0);
+    expect(result.output).toContain("Could not check the production marker");
+    expect(result.log.trim().split("\n")).toHaveLength(1);
   });
 
   it("never ignores a failed command", () => {
     const script = read("scripts/test-drift-from-dev-state.sh");
     expect(script).toContain("set -euo pipefail");
-    expect(script).not.toMatch(/\|\|\s*true/);
+    // No fallback after a failure; the only || left are SQL concatenations.
+    expect(script).not.toMatch(/\|\|\s*(true|:|echo|exit 0|return 0)/);
     expect(script).not.toMatch(/set\s+\+[a-z]*e/);
+    expect(script).not.toContain("2>/dev/null");
   });
 });
 
@@ -128,13 +172,56 @@ describe("drift is fixed, never tolerated (D8)", () => {
     ]);
   });
 
-  it("diffs every schema and filters the output by nothing but the allowlist", () => {
+  it("passes no schema or pattern to the diff, and drops only blank lines, SQL comments and the allowlist from its output", () => {
     const sql = statements(read("scripts/check-schema-drift.sh"), "#");
     expect(sql.filter((line) => line.includes("supabase db diff --"))).toEqual([
       'if ! supabase db diff --agent no --output-format text "$@" >"$WORK/diff.sql" 2>"$WORK/diff.log"; then',
     ]);
-    // Only blank and SQL comment lines are left out of what the diff printed.
-    expect(sql).toContain(`trim <"$WORK/diff.sql" | sed -e '/^$/d' -e '/^--/d' | sort -u >"$WORK/found"`);
-    expect(sql).toContain('UNEXPECTED="$(comm -23 "$WORK/found" "$WORK/allowed")"');
+    // Every line that reads or writes what the diff printed: a new one is a new filter.
+    expect(sql.filter((line) => /\$WORK\/(diff\.sql|found)/.test(line))).toEqual([
+      'if ! supabase db diff --agent no --output-format text "$@" >"$WORK/diff.sql" 2>"$WORK/diff.log"; then',
+      'cat "$WORK/diff.sql"',
+      `trim <"$WORK/diff.sql" | sed -e '/^$/d' -e '/^--/d' | sort -u >"$WORK/found"`,
+      'UNEXPECTED="$(comm -23 "$WORK/found" "$WORK/allowed")"',
+      'ALLOWED_SEEN="$(comm -12 "$WORK/found" "$WORK/allowed")"',
+    ]);
+  });
+});
+
+describe("migration 20270109000100 recreates btree_gist in one statement (D22)", () => {
+  const sql = read("supabase/migrations/20270109000100_d8_public_and_btree_gist_as_fresh.sql");
+  const withoutComments = (text: string) =>
+    text.split("\n").filter((line) => !line.trim().startsWith("--")).join("\n");
+  const blocks = sql.split(/^DO \$\$$/m).slice(1).map((block) => withoutComments(block.split(/^END \$\$;$/m)[0]));
+  const outside = withoutComments(sql.replace(/^DO \$\$$[\s\S]*?^END \$\$;$/gm, ""));
+
+  // One DO block is one statement: PostgreSQL undoes all of it on an error,
+  // whoever runs the file. Split in two, a failure could leave a table without
+  // its constraint.
+  it("locks, drops the constraints, drops and creates the extension and adds the constraints back inside one DO block", () => {
+    expect(blocks).toHaveLength(2);
+    const [publicCheck, recreate] = blocks;
+    const parts = [
+      "LOCK TABLE",
+      "DROP CONSTRAINT",
+      "DROP EXTENSION btree_gist;",
+      "CREATE EXTENSION btree_gist WITH SCHEMA extensions;",
+      "ADD CONSTRAINT",
+    ];
+    for (const part of parts) {
+      expect(recreate, part).toContain(part);
+      expect(publicCheck, part).not.toContain(part);
+      expect(outside, part).not.toContain(part);
+    }
+    // In this order.
+    expect(parts.map((part) => recreate.indexOf(part))).toEqual(
+      parts.map((part) => recreate.indexOf(part)).sort((a, b) => a - b),
+    );
+  });
+
+  it("never drops with CASCADE and never ends a transaction", () => {
+    const code = withoutComments(sql);
+    expect(code).not.toMatch(/\bCASCADE\b/);
+    expect(code).not.toMatch(/^\s*(BEGIN|COMMIT|ROLLBACK|START TRANSACTION)\s*;/im);
   });
 });

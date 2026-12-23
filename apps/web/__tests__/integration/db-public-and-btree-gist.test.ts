@@ -54,6 +54,8 @@ const SQL_CALLABLE = [
 
 async function rolledBack(body: () => Promise<void>) {
   await db.query("BEGIN");
+  // These tests take the locks a DROP takes: a busy table fails the test, it does not hang it.
+  await db.query("SET LOCAL lock_timeout = '5s'");
   try {
     await body();
   } finally {
@@ -114,12 +116,15 @@ async function expectBtreeGistAsFresh() {
      FROM (${FUNCTIONS}) f`,
   );
   expect(count.rows).toEqual([{ total: 188, without_acl: 0 }]);
-  // Over all 188: no explicit entry for anon, authenticated or service_role.
-  const grantees = await db.query<{ role: string }>(
-    `SELECT DISTINCT CASE a.grantee WHEN 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END AS role
-     FROM (${FUNCTIONS}) f, aclexplode(f.proacl) a`,
+  // Every one of the 188 has this owner and this ACL, and no other: PUBLIC, the
+  // owner and postgres, with no entry for anon, authenticated or service_role.
+  const acls = await db.query<{ owner: string; acl: string }>(
+    `SELECT DISTINCT p.proowner::regrole::text AS owner, f.proacl::text AS acl
+     FROM (${FUNCTIONS}) f JOIN pg_proc p ON p.oid = f.oid`,
   );
-  expect(grantees.rows.map((row) => row.role).sort()).toEqual(["PUBLIC", "postgres", "supabase_admin"]);
+  expect(acls.rows).toEqual([
+    { owner: "supabase_admin", acl: "{=X/supabase_admin,supabase_admin=X/supabase_admin,postgres=X*/supabase_admin}" },
+  ]);
 }
 
 /** Inside a transaction: a second open range for the same user must be refused on each table. */
@@ -151,9 +156,16 @@ async function expectOverlapsRejected() {
 
 const runMigration = () => db.query(readFileSync(MIGRATION, "utf-8"));
 
+interface Identities {
+  constraints: [string, string][];
+  extension: string;
+  functions: [string, string | null][];
+  public: [string, string, string | null];
+}
+
 /** What a re-creation or a re-grant would change. */
 async function identities() {
-  const { rows } = await db.query(
+  const { rows } = await db.query<Identities>(
     `SELECT (SELECT jsonb_agg(jsonb_build_array(conname, oid::int8) ORDER BY conname)
              FROM pg_constraint WHERE contype = 'x') AS constraints,
             (SELECT oid::int8 FROM pg_extension WHERE extname = 'btree_gist') AS extension,
@@ -193,6 +205,16 @@ async function beforeTheMigration() {
   expect(rows).toEqual([{ stale: true }]);
 }
 
+describe("the role that runs the migrations", () => {
+  // As on the hosted project: everything below is done without superuser rights.
+  it("is postgres, and is not a superuser", async () => {
+    const { rows } = await db.query(
+      "SELECT current_user::text AS role, rolsuper AS superuser FROM pg_roles WHERE rolname = current_user",
+    );
+    expect(rows).toEqual([{ role: "postgres", superuser: false }]);
+  });
+});
+
 describe("schema public is as on a fresh database (D8)", () => {
   it("is owned by pg_database_owner, with its comment and exactly these privileges", async () => {
     await expectPublicAsFresh();
@@ -214,6 +236,15 @@ describe("schema public is as on a fresh database (D8)", () => {
       await expectPublicAsFresh();
     });
   });
+
+  // The migration grants and revokes for the roles it knows; any other role that
+  // can create objects in public stops it.
+  it("makes the migration fail when another role can create objects in it", async () => {
+    await rolledBack(async () => {
+      await db.query("GRANT CREATE ON SCHEMA public TO prisma_app");
+      await expect(runMigration()).rejects.toThrow(/only its owner may create objects in schema public.*prisma_app/);
+    });
+  });
 });
 
 describe("btree_gist is as on a fresh database (D8)", () => {
@@ -232,25 +263,43 @@ describe("btree_gist is as on a fresh database (D8)", () => {
     expect(rows.filter((row) => !row.internal).map((row) => row.proname).sort()).toEqual(SQL_CALLABLE);
   });
 
-  it.each(["anon", "authenticated"])("%s cannot call an internal one, and runs a distance through PUBLIC", async (role) => {
+  // The real situation, stated as it is: EXECUTE on all 188, through PUBLIC and
+  // not through a grant of its own. The 164 cannot be used all the same, because
+  // SQL has no way to produce a value of type internal, whatever the role.
+  it.each(["anon", "authenticated"])("%s holds EXECUTE on all 188 through PUBLIC only", async (role) => {
+    const { rows } = await db.query(
+      `SELECT count(*) FILTER (WHERE has_function_privilege($1, f.oid, 'EXECUTE'))::int AS executable,
+              count(*) FILTER (WHERE EXISTS (
+                SELECT 1 FROM aclexplode(f.proacl) a WHERE a.grantee = $1::regrole))::int AS granted_to_it,
+              count(*) FILTER (WHERE EXISTS (
+                SELECT 1 FROM aclexplode(f.proacl) a WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE'))::int AS granted_to_public
+       FROM (${FUNCTIONS}) f`,
+      [role],
+    );
+    expect(rows).toEqual([{ executable: 188, granted_to_it: 0, granted_to_public: 188 }]);
     await rolledBack(async () => {
       await db.query(`SET LOCAL ROLE ${role}`);
-      await expect(db.query("SELECT extensions.gbt_int4_compress(NULL::internal)")).rejects.toMatchObject({
-        message: expect.stringContaining("cannot cast type unknown to internal"),
-      });
+      const distance = await db.query("SELECT extensions.int4_dist(1, 5) AS distance");
+      expect(distance.rows).toEqual([{ distance: 4 }]);
     });
-    await rolledBack(async () => {
-      // Through PUBLIC: the role has no entry of its own.
-      const own = await db.query(
-        `SELECT 1 FROM (${FUNCTIONS}) f, aclexplode(f.proacl) a
-         WHERE f.proname = 'int4_dist' AND a.grantee = $1::regrole`,
-        [role],
-      );
-      expect(own.rows).toEqual([]);
-      await db.query(`SET LOCAL ROLE ${role}`);
-      const { rows } = await db.query("SELECT extensions.int4_dist(1, 5) AS distance");
-      expect(rows).toEqual([{ distance: 4 }]);
+  });
+
+  // What makes PUBLIC's EXECUTE reachable only by a role with a database
+  // connection: the Data API does not serve the schema.
+  it.each(["anon", "service"] as const)("is not exposed by the Data API (%s key)", async (who) => {
+    const key = who === "anon" ? env.anonKey : env.serviceKey;
+    const res = await fetch(`${env.supabaseUrl}/rest/v1/rpc/int4_dist`, {
+      method: "POST",
+      headers: {
+        apikey: key,
+        Authorization: `Bearer ${key}`,
+        "Content-Type": "application/json",
+        "Content-Profile": "extensions",
+      },
+      body: JSON.stringify({}),
     });
+    expect(res.status).toBe(406);
+    expect(await res.json()).toMatchObject({ code: "PGRST106" });
   });
 });
 
@@ -284,35 +333,36 @@ describe("migration 20270109000100 (D8, D22)", () => {
     });
   });
 
-  it("stops, naming the object, when something else depends on btree_gist", async () => {
+  // These two prove the refusal and its message. That a failed run leaves the
+  // database as it was is proven where no transaction of the test surrounds it:
+  // scripts/test-drift-from-dev-state.sh, step 5.
+  it("refuses, naming the object, when something else depends on btree_gist", async () => {
     await rolledBack(async () => {
       await beforeTheMigration();
       await db.query("CREATE INDEX drift_probe_gist ON public.ec_job_information USING gist (user_id)");
-      const before = await identities();
-      await db.query("SAVEPOINT migration");
-      await expect(runMigration()).rejects.toThrow(/drift_probe_gist/);
-      await db.query("ROLLBACK TO SAVEPOINT migration");
-      expect(await identities()).toEqual(before);
-      expect(await constraints()).toEqual(EXPECTED_CONSTRAINTS);
-      const { rows } = await db.query("SELECT to_regclass('public.drift_probe_gist') IS NOT NULL AS kept");
-      expect(rows).toEqual([{ kept: true }]);
+      await expect(runMigration()).rejects.toThrow(
+        /more than the three expected exclusion constraints depends on it: index drift_probe_gist/,
+      );
     });
   });
 
-  // It fails after it has dropped two constraints: the block is one transaction,
-  // so they are back, and no table is left without its constraint.
-  it("leaves every constraint in place when it fails after dropping some", async () => {
+  it("refuses, naming it, when an object is marked as depending on the extension itself", async () => {
+    await rolledBack(async () => {
+      await beforeTheMigration();
+      // DROP EXTENSION would take this index with it, CASCADE or not.
+      await db.query("CREATE INDEX drift_probe_marked ON public.ec_job_information (start_date)");
+      await db.query("ALTER INDEX public.drift_probe_marked DEPENDS ON EXTENSION btree_gist");
+      await expect(runMigration()).rejects.toThrow(
+        /more than the three expected exclusion constraints depends on it: index drift_probe_marked/,
+      );
+    });
+  });
+
+  it("refuses when one of the three constraints is missing", async () => {
     await rolledBack(async () => {
       await beforeTheMigration();
       await db.query(`ALTER TABLE public.ec_compensation DROP CONSTRAINT ${constraintOf("ec_compensation")}`);
-      const before = await identities();
-      const remaining = EXPECTED_CONSTRAINTS.filter((constraint) => constraint.table !== "ec_compensation");
-      expect(await constraints()).toEqual(remaining);
-      await db.query("SAVEPOINT migration");
-      await expect(runMigration()).rejects.toThrow(/2 of the three expected exclusion constraints/);
-      await db.query("ROLLBACK TO SAVEPOINT migration");
-      expect(await identities()).toEqual(before);
-      expect(await constraints()).toEqual(remaining);
+      await expect(runMigration()).rejects.toThrow(/2 of the three expected exclusion constraints exist/);
     });
   });
 

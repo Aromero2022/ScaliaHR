@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # D8, D22: puts a local database in the state dev was in when its schema diff
-# failed, applies the pending migrations as the dev sync does, and requires
-# "No schema drift." with every exclusion constraint unchanged and enforced.
+# failed, requires that diff to fail the same way, applies the pending
+# migrations as the dev sync does, and requires "No schema drift." with the
+# three exclusion constraints unchanged and enforced. On the way it makes the
+# sync fail once, to see that a failed migration leaves the database as it was.
 #
 # It DESTROYS the database it is given: local hosts only.
 #
@@ -22,6 +24,12 @@ fi
 unset PGHOSTADDR PGSERVICE PGSERVICEFILE SUPABASE_WORKDIR
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# A tunnel on 127.0.0.1 passes the check above: a database marked as production
+# is refused all the same, as the reset script does.
+# shellcheck source=scripts/lib/db-sync-guard.sh
+source "$REPO_ROOT/scripts/lib/db-sync-guard.sh"
+require_not_production_db "$DB_URL"
+
 FIXTURE="$REPO_ROOT/scripts/fixtures/dev-state-before-2026-12-13.sql"
 # The last migration dev had applied when its schema diff failed.
 BASELINE=20270108000100
@@ -66,11 +74,43 @@ if [ "$STATE" != "t|t|t|t|188|188" ]; then
 fi
 echo "public and btree_gist are as in dev."
 
+echo ""
+echo "=== Step 3: the schema diff sees dev's state ==="
+# Against the migrations dev had, as in the run that failed: if the diff stopped
+# reporting a schema's owner or a function's privileges, step 6 would prove nothing.
+if SUPABASE_WORKDIR="$WORK" bash "$REPO_ROOT/scripts/check-schema-drift.sh" --db-url "$DB_URL" >"$WORK/drift-before.log" 2>&1; then
+  cat "$WORK/drift-before.log"
+  echo "::error::the schema diff reports nothing for a database in dev's state"
+  exit 1
+fi
+for statement in \
+  'REVOKE ALL ON SCHEMA "public" FROM PUBLIC;' \
+  'REVOKE ALL ON FUNCTION "extensions"."int4_dist"(integer, integer) FROM "anon";'; do
+  if ! grep -qxF "$statement" "$WORK/drift-before.log"; then
+    tail -n 40 "$WORK/drift-before.log"
+    echo "::error::the schema diff of dev's state lacks: $statement"
+    exit 1
+  fi
+done
+echo "The diff fails with $(grep -c '^REVOKE ALL ON FUNCTION' "$WORK/drift-before.log") function statements and those of schema public."
+
+# The three that use btree_gist: a later migration may add others.
 CONSTRAINTS="SELECT conrelid::regclass, conname, pg_get_constraintdef(oid), condeferrable, condeferred
-             FROM pg_constraint WHERE contype = 'x' ORDER BY 1, 2"
+             FROM pg_constraint
+             WHERE contype = 'x'
+               AND conname IN ('ec_compensation_user_id_daterange_excl', 'ec_job_information_user_id_daterange_excl',
+                               'ec_personal_information_user_id_daterange_excl')
+             ORDER BY 1, 2"
+# What a failed sync must leave untouched: public, the extension, the
+# constraints that are left (by oid: dropped and added back would differ) and
+# the history.
+UNTOUCHED="SELECT (SELECT nspowner::regrole::text || ' ' || coalesce(nspacl::text, 'NULL') FROM pg_namespace WHERE nspname = 'public'),
+                  (SELECT oid FROM pg_extension WHERE extname = 'btree_gist'),
+                  (SELECT string_agg(conname || '=' || oid, ',' ORDER BY conname) FROM pg_constraint WHERE contype = 'x'),
+                  (SELECT count(*) FROM supabase_migrations.schema_migrations)"
 
 echo ""
-echo "=== Step 3: save the exclusion constraints ==="
+echo "=== Step 4: save the exclusion constraints ==="
 query "$CONSTRAINTS" >"$WORK/constraints.before"
 cat "$WORK/constraints.before"
 if [ "$(wc -l <"$WORK/constraints.before")" -ne 3 ]; then
@@ -79,11 +119,37 @@ if [ "$(wc -l <"$WORK/constraints.before")" -ne 3 ]; then
 fi
 
 echo ""
-echo "=== Step 4: apply the pending migrations as the dev sync does ==="
+echo "=== Step 5: a sync that fails midway changes nothing ==="
+# Without one of the three constraints the migration raises after it has dropped
+# the other two. No transaction of this script surrounds it: only the
+# migration's own can put them back.
+EXCLUDE_DEFINITION="$(query "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'ec_compensation_user_id_daterange_excl'")"
+query "ALTER TABLE public.ec_compensation DROP CONSTRAINT ec_compensation_user_id_daterange_excl"
+query "$UNTOUCHED" >"$WORK/untouched.before"
+if bash "$REPO_ROOT/scripts/db-migrate-sync.sh" "$DB_URL" local >"$WORK/failed-sync.log" 2>&1; then
+  cat "$WORK/failed-sync.log"
+  echo "::error::the sync succeeded without one of the three exclusion constraints"
+  exit 1
+fi
+if ! grep -q "2 of the three expected exclusion constraints exist" "$WORK/failed-sync.log"; then
+  tail -n 40 "$WORK/failed-sync.log"
+  echo "::error::the sync failed for another reason than the missing constraint"
+  exit 1
+fi
+query "$UNTOUCHED" >"$WORK/untouched.after"
+if ! diff "$WORK/untouched.before" "$WORK/untouched.after"; then
+  echo "::error::a failed migration changed the database or was recorded"
+  exit 1
+fi
+query "ALTER TABLE public.ec_compensation ADD CONSTRAINT ec_compensation_user_id_daterange_excl $EXCLUDE_DEFINITION"
+echo "The sync failed, and public, btree_gist, the other two constraints and the history are as they were."
+
+echo ""
+echo "=== Step 6: apply the pending migrations as the dev sync does ==="
 bash "$REPO_ROOT/scripts/db-migrate-sync.sh" "$DB_URL" local
 
 echo ""
-echo "=== Step 5: schema diff ==="
+echo "=== Step 7: schema diff ==="
 if ! bash "$REPO_ROOT/scripts/check-schema-drift.sh" --db-url "$DB_URL" | tee "$WORK/drift.log"; then
   echo "::error::a database in dev's state still drifts after the pending migrations"
   exit 1
@@ -92,9 +158,24 @@ if ! grep -qx "No schema drift." "$WORK/drift.log"; then
   echo "::error::the schema diff did not report 'No schema drift.'"
   exit 1
 fi
+# From the catalog too: the diff does not report every privilege (D8).
+STATE="$(query "
+  SELECT n.nspowner::regrole, obj_description(n.oid, 'pg_namespace'),
+         (SELECT string_agg(DISTINCT p.proowner::regrole || ' ' || coalesce(p.proacl::text, 'NULL'), ' | ')
+          FROM pg_depend d
+          JOIN pg_extension e ON e.oid = d.refobjid AND e.extname = 'btree_gist'
+          JOIN pg_proc p ON p.oid = d.objid
+          WHERE d.classid = 'pg_proc'::regclass AND d.refclassid = 'pg_extension'::regclass AND d.deptype = 'e')
+  FROM pg_namespace n WHERE n.nspname = 'public'")"
+EXPECTED='pg_database_owner|standard public schema|supabase_admin {=X/supabase_admin,supabase_admin=X/supabase_admin,postgres=X*/supabase_admin}'
+if [ "$STATE" != "$EXPECTED" ]; then
+  echo "::error::public or btree_gist are not as on a database created from scratch: $STATE"
+  exit 1
+fi
+echo "public and btree_gist are as on a database created from scratch."
 
 echo ""
-echo "=== Step 6: the exclusion constraints are unchanged and reject overlaps ==="
+echo "=== Step 8: the exclusion constraints are unchanged and reject overlaps ==="
 query "$CONSTRAINTS" >"$WORK/constraints.after"
 if ! diff "$WORK/constraints.before" "$WORK/constraints.after"; then
   echo "::error::the exclusion constraints changed"
