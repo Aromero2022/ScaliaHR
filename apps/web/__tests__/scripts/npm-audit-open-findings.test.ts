@@ -80,9 +80,15 @@ const COMMANDS: Command[] = CI_FILES.flatMap((file) => {
   );
 });
 
-/** What a CI job can execute: the workflows, their actions, every file under scripts/ (its saved results too) and the image builds. */
+/**
+ * What a CI job can execute: the workflows, their actions, the files of
+ * scripts/ that `files` reads (its saved results among them) and the image
+ * builds, which are the Dockerfiles of apps/, packages/ and load/ and the
+ * compose file.
+ */
 const SCRIPT_FILES = files("scripts");
-const CI_TEXT_FILES = [...CI_FILES, ...SCRIPT_FILES, "apps/web/Dockerfile", "apps/worker/Dockerfile", "docker-compose.yml"];
+const isDockerfile = (file: string) => /(?:^|\/)Dockerfile[^/]*$/.test(file);
+const CI_TEXT_FILES = [...CI_FILES, ...SCRIPT_FILES, ...files("apps", "packages", "load").filter(isDockerfile), "docker-compose.yml"];
 
 /** The scripts of the root package.json and of each workspace's. */
 const MANIFESTS = ["package.json", ...files("apps", "packages").filter((file) => /^(?:apps|packages)\/[^/]+\/package\.json$/.test(file))];
@@ -92,15 +98,19 @@ const isJs = (file: string) => /\.[cm]?[jt]sx?$/.test(file);
  * separated by a comma (and an optional `[`, on one line or on several) become
  * one text with a space between them, so the command of
  * `execFileSync("npx", ["vitest", "run"])` reads as `npx vitest run`. Line
- * comments go first, and `=>` is not a redirection.
+ * comments and one-line block comments go first, and `=>` is not a
+ * redirection. Not read: what follows ` //` inside a string, and a command
+ * whose word and arguments sit in different fields of an object.
  */
 const joinArguments = (text: string) =>
   text
     .replace(/(^|[\s,])\/\/.*$/gm, "$1")
+    .replace(/(^|[\s,([])\/\*.*?\*\//gm, "$1")
     .replace(/=>/g, " ")
     .replace(/(["'`])\s*,\s*\[?\s*["'`]/g, " ")
     .replace(/[[\]]/g, " ");
-const shellOf = (file: string) => (isJs(file) || /(?:^|\/)Dockerfile$/.test(file) ? joinArguments(read(file)) : read(file));
+/** A JavaScript file or a Dockerfile with its argument lists joined; any other file as it is. */
+const shellOf = (file: string) => (isJs(file) || isDockerfile(file) ? joinArguments(read(file)) : read(file));
 const scriptsOf = (file: string) => (JSON.parse(read(file)) as { scripts?: Record<string, string> }).scripts ?? {};
 
 /**
@@ -202,21 +212,27 @@ interface NpmRun {
 // npm options that take a value as the next word: it is not the verb.
 const NPM_VALUE_FLAG = /^(?:--loglevel|--cache|--userconfig|--globalconfig|--registry|--tag|--script-shell)$/;
 /**
- * The npm scripts a shell text runs with `npm run`, `run-script`, `test`,
- * `start`, `stop` or `restart`, with flags, the options above, -w and --prefix
- * before or after the verb and the name. Any other option is read as a flag
- * without a value: `npm --omit dev run lint` is not seen.
+ * The npm scripts a shell text runs with `npm run`, `run-script`, `test` (or
+ * `t`), `start`, `stop` or `restart`, with flags, the options above, -w and
+ * --prefix (or -C) before or after the verb and the name. Any other option is
+ * read as a flag without a value: `npm --omit dev run lint` is not seen. A
+ * command with `npm` in it more than once is read once from each.
  */
 function npmRuns(text: string): NpmRun[] {
   return commandsOf(text).flatMap((command) => {
-    const args = /(?:^|[\s("'`/])npm\s+(.*)$/.exec(command)?.[1];
-    if (args === undefined) return [];
+    const starts = [...command.matchAll(/(?:^|[\s("'`/])npm\s+/g)];
+    return starts.flatMap((start, n) => npmRun(command.slice(start.index + start[0].length, starts[n + 1]?.index)));
+  });
+}
+function npmRun(args: string): NpmRun[] {
+  {
     const words = args.split(/\s+/).map(unquoted);
     // What follows `--` goes to the script, not to npm.
     const own = words.includes("--") ? words.slice(0, words.indexOf("--")) : words;
     const workspaces: string[] = [];
     const positional: string[] = [];
     let prefix: string | undefined;
+    let everyWorkspace = false;
     for (let i = 0; i < own.length; i++) {
       if (!own[i].startsWith("-")) {
         positional.push(own[i]);
@@ -228,12 +244,13 @@ function npmRuns(text: string): NpmRun[] {
       const value = () => (equals < 0 ? (own[++i] ?? "") : own[i].slice(equals + 1));
       if (flag === "-w" || flag === "--workspace") workspaces.push(value());
       else if (flag === "--prefix" || flag === "-C") prefix = value();
+      else if (/^(?:--workspaces|--ws|-ws)$/.test(flag)) everyWorkspace = equals < 0 || value() !== "false";
       else if (NPM_VALUE_FLAG.test(flag)) value();
     }
     const [verb, script] = positional;
     const name = verb === "run" || verb === "run-script" ? script : verb === "t" ? "test" : ["test", "start", "stop", "restart"].includes(verb) ? verb : undefined;
-    return name === undefined ? [] : [{ name, everyWorkspace: own.some((word) => /^(?:--workspaces|--ws|-ws)$/.test(word)), workspaces, prefix }];
-  });
+    return name === undefined ? [] : [{ name, everyWorkspace, workspaces, prefix }];
+  }
 }
 
 // `turbo`, `npx turbo@2`, `./node_modules/.bin/turbo` and `npm exec turbo --`, with the rest of the command.
@@ -394,7 +411,7 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
       'f "$()" j',
       'k "l # (m) & n" o',
     ]);
-    // A redirection goes with its whole target, and a quote left open ends with its line.
+    // A redirection and its whole target are dropped (a `$()` in the target is still read), and a quote left open ends with its line.
     expect(commandsOf('a > "$(mktemp)" b\nread -r c <<<"$(cat f)"\nd >> "$RUNNER_TEMP/x y" e\ncat <<EOF\nit\'s here\nEOF\nbash -c \'\n  f g\n\'\nh ${{ matrix.w || 2 }} i')).toEqual([
       "mktemp",
       "a b",
@@ -510,6 +527,9 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
       "bash -c '\n  npm run lint\n'\necho done",
       "psql x <<'SQL'\n  -- don't\nSQL\nnpm run lint\necho ok",
       "./node_modules/.bin/npm run lint",
+      "/usr/bin/npm run lint",
+      "npm run android --workspaces=true",
+      'bash -c "\n  x\n"; npm run db:sync; npm run lint',
     ]) {
       expect(mobileScript(run, "."), run).toBeDefined();
     }
@@ -525,6 +545,9 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
       'const run = () => "npm run lint";',
       'const job = { cmd: "npm run lint" };',
       'RUN ["npm", "run", "lint"]',
+      'spawnSync("npm", ["run", /* once */ "lint"]);',
+      'for (const s of ["npm ci", "npm run lint"]) execSync(s);',
+      'const steps = [\n  "npm run db:sync",\n  "npm run lint",\n];',
     ]) {
       expect(mobileScript(joinArguments(js), "."), js).toBe("lint");
     }
@@ -581,15 +604,18 @@ describe("emails: only packages/email reaches htmlparser2 8 and domutils 3", () 
   // @react-email/render turns HTML into text with html-to-text, which parses it
   // with htmlparser2; htmlparser2 loads domutils, whose advisories keep the
   // chain open. npm hoists them all to the root node_modules, so any workspace
-  // could import them without declaring them.
+  // could import them without declaring them. An import is read with its
+  // quotes escaped too, as a package.json or an exec form writes them.
   const HTML_PARSERS = ["htmlparser2", "domutils", "html-to-text", "@selderee/plugin-htmlparser2"];
-  const importOf = (names: string) => new RegExp(`(?:\\bfrom\\s*|\\bimport\\s*\\(?\\s*|\\brequire\\s*\\(\\s*)["'\`](?:${names})(?:/[^"'\`]*)?["'\`]`);
+  const importOf = (names: string) => new RegExp(`(?:\\bfrom\\s*|\\bimport\\s*\\(?\\s*|\\brequire\\s*\\(\\s*)\\\\*["'\`](?:${names})(?:/[^"'\`]*)?\\\\*["'\`]`);
   const PARSER_IMPORT = importOf(HTML_PARSERS.join("|"));
   const IMPORT = importOf([...HTML_PARSERS, "@react-email/[\\w-]+"].join("|"));
+  // This file quotes the imports it looks for, so it is not read.
   const SELF = "apps/web/__tests__/scripts/npm-audit-open-findings.test.ts";
   const isSource = (file: string) => /\.(?:[cm]?[jt]s|[jt]sx)$/.test(file);
-  // The folders with the code that ships and the code CI runs.
-  const SOURCES = files("apps", "packages", "scripts", "load").filter((file) => isSource(file) && !file.startsWith("packages/email/") && file !== SELF);
+  // The folders with the code that ships and the code CI runs: every file of theirs, whatever its type.
+  const OUTSIDE_EMAIL = files("apps", "packages", "scripts", "load").filter((file) => !file.startsWith("packages/email/") && file !== SELF);
+  const SOURCES = OUTSIDE_EMAIL.filter(isSource);
   const EMAIL_SOURCES = files("packages/email").filter((file) => isSource(file) && !file.startsWith("packages/email/__tests__/"));
 
   it("recognises an import of those packages", () => {
@@ -610,13 +636,14 @@ describe("emails: only packages/email reaches htmlparser2 8 and domutils 3", () 
     }
   });
 
-  it("no source file outside packages/email imports them or @react-email", () => {
+  it("no file outside packages/email imports them or @react-email", () => {
     expect(SOURCES.length).toBeGreaterThan(500);
     expect(SOURCES.some((file) => file.startsWith("apps/worker/src/"))).toBe(true);
-    expect(SOURCES.filter((file) => IMPORT.test(read(file)))).toEqual([]);
-    // Nor a workflow, a script or an image build, in a `node -e` for instance.
-    expect(CI_TEXT_FILES.filter((file) => IMPORT.test(read(file)))).toEqual([]);
+    // Nor a shell script, an npm script, a workflow or an image build, in a `node -e` for instance.
+    expect([...OUTSIDE_EMAIL, "package.json", ...CI_FILES, "docker-compose.yml"].filter((file) => IMPORT.test(read(file)))).toEqual([]);
     expect("node -e 'require(\"domutils\")'").toMatch(IMPORT);
+    expect(String.raw`"x": "node -e \"require(\"domutils\")\""`).toMatch(IMPORT);
+    expect(JSON.stringify({ x: String.raw`node -e "require(\"domutils\")"` })).toMatch(IMPORT);
   });
 
   // The HTML that reaches the parser is the one our own JSX renders: one call
