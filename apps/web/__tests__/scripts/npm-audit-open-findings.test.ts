@@ -82,8 +82,8 @@ const COMMANDS: Command[] = CI_FILES.flatMap((file) => {
 
 /**
  * The text files of CI that the checks read whole: the workflows, their
- * actions, the files of scripts/ that `files` reads (its saved results among
- * them) and the image builds, which are the Dockerfiles of apps/, packages/
+ * actions, the files of scripts/ that `files` reads (saved results such as
+ * scripts/perf/results among them) and the image builds, which are the Dockerfiles of apps/, packages/
  * and load/ (`Dockerfile`, `Dockerfile.dev`, `api.Dockerfile`) and the compose
  * file. The scripts of the package.json files are read apart, from MANIFESTS.
  */
@@ -98,14 +98,15 @@ const isJs = (file: string) => /\.[cm]?[jt]sx?$/.test(file);
 // separated by a comma (and an optional `[`, on one line or on several) become
 // one text with a space between them, so the command of
 // `execFileSync("npx", ["vitest", "run"])` reads as `npx vitest run`. Line
-// comments and one-line block comments (`/* once */`) go first, and `=>` is
-// not a redirection. Not read: what follows ` //` inside a string, what lies
+// comments and one-line block comments (`/* once */`, `/*once*/`: spaces
+// inside the delimiters, or one word) go first, and `=>` is not a
+// redirection. Not read: what follows ` //` inside a string, what lies
 // between ` /* ` and ` */` inside a string, and a command whose word and
 // arguments sit in different fields of an object.
 const joinArguments = (text: string) =>
   text
     .replace(/(^|[\s,])\/\/.*$/gm, "$1")
-    .replace(/(^|[\s,([])\/\*\s.*?\s\*\//gm, "$1")
+    .replace(/(^|[\s,([])\/\*(?:\s.*?\s|[\w*-]*)\*\//gm, "$1")
     .replace(/=>/g, " ")
     .replace(/(["'`])\s*,\s*\[?\s*["'`]/g, " ")
     .replace(/[[\]]/g, " ");
@@ -383,8 +384,21 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
     }
   }
 
-  /** The mobile script that a shell text reaches through npm, run from `directory`. */
-  const mobileScript = (text: string, directory: string) => npmRuns(text).find((run) => reachesMobile(run, directory))?.name;
+  /**
+   * The mobile script that a shell text reaches through npm, run from
+   * `directory` or from the folder the last `cd` before it names.
+   */
+  function mobileScript(text: string, directory: string): string | undefined {
+    let moved = directory;
+    for (const command of commandsOf(text)) {
+      const to = /^cd(?:\s+(\S+))?$/.exec(command)?.[1];
+      // A `cd` to a folder that is not a plain relative path leaves an unknown folder.
+      if (command === "cd" || to !== undefined) moved = to !== undefined && /^[\w./-]+$/.test(unquoted(to)) && !unquoted(to).startsWith("/") && !/[^\w./-]/.test(moved) ? path.posix.join(moved, unquoted(to)) : "$";
+      const run = npmRuns(command).find((run) => reachesMobile(run, directory) || reachesMobile(run, moved));
+      if (run !== undefined) return run.name;
+    }
+    return undefined;
+  }
 
   it("reads the four workflows, their two actions and their commands", () => {
     expect(CI_FILES).toEqual([
@@ -546,6 +560,7 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
       'const job = { cmd: "npm run lint" };',
       'RUN ["npm", "run", "lint"]',
       'spawnSync("npm", ["run", /* once */ "lint"]);',
+      'spawnSync("npm", ["run", /*once*/ "lint"]);',
       'execSync("rm -rf /*.tmp && npm run lint && ls */");',
       'for (const s of ["npm ci", "npm run lint"]) execSync(s);',
       'const steps = [\n  "npm run db:sync",\n  "npm run lint",\n];',
@@ -560,13 +575,22 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
     expect(mobileScript("npm --prefix ../mobile run ios", "apps/web")).toBe("ios");
     expect(mobileScript('npm --prefix "$GITHUB_WORKSPACE/apps/mobile" run android', ".")).toBe("android");
     expect(mobileScript("npm run ios", "${{ matrix.dir }}")).toBe("ios");
+    // A `cd` before the command moves it; a subshell's `cd` may not last, so both folders are read.
+    expect(mobileScript("cd ../mobile && npm run lint", "apps/web")).toBe("lint");
+    expect(mobileScript("cd ../.. && npm run lint", "apps/web")).toBe("lint");
+    expect(mobileScript('cd "$ROOT"\nnpm run android', "apps/web")).toBe("android");
+    expect(mobileScript("(cd apps/web && npm ci)\nnpm run lint", ".")).toBe("lint");
+    expect(mobileScript("cd ../worker && npm run lint", "apps/web")).toBeUndefined();
     expect(mobileScript('npm --prefix "$ROOT" run check:forbidden', "apps/web")).toBeUndefined();
   });
 
   it("no workflow, action, script or image build names Expo tooling or the mobile workspace", () => {
-    // A comment may name them: a line that is only a comment runs nothing. `*)` in a shell script is a case arm.
-    const comment = (file: string) => (isJs(file) ? /^\s*(?:\/\/|\/\*|\*)/ : /^\s*#/);
+    // A comment may name them: a line that is only a comment runs nothing. `*)` in a shell script is a case arm,
+    // and code after a block comment on the same line is code.
+    const comment = (file: string) => (isJs(file) ? /^\s*(?:\/\/|\/\*(?:(?!\*\/).)*(?:\*\/\s*)?$|\*)/ : /^\s*#/);
     expect("  *) npx expo export ;;").not.toMatch(comment("scripts/x.sh"));
+    expect('/* lint */ execSync("npx expo export");').not.toMatch(comment("scripts/x.mjs"));
+    expect("  /* runs expo export */").toMatch(comment("scripts/x.mjs"));
     const named = CI_TEXT_FILES.flatMap((file) =>
       read(file)
         .split("\n")
@@ -590,7 +614,7 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
         .filter(([name, body]) =>
           file === "package.json"
             ? MOBILE_SCRIPTS.includes(name)
-            : mobileTask(body) !== undefined || EXPO_TOOLING.test(body) || MOBILE_WORKSPACE.test(body) || npmRuns(body).some((run) => run.everyWorkspace),
+            : mobileTask(body) !== undefined || EXPO_TOOLING.test(body) || MOBILE_WORKSPACE.test(body) || mobileScript(body, path.posix.dirname(file)) !== undefined,
         )
         .map(([name]) => `${file}: ${name}`),
     );
