@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * D18 (PR 7c, 7d): the published preset of a tenant and its brand values, read through public.tenant_theme(), cached
  * per tenant under its tag.
+ *
+ * PR 7e-2a: the same read carries the tenant's name, the logos (id, hash and size) and the favicon; every value is
+ * fixed here, and an entry of 7d's shape is never read (v3).
  */
 
 vi.mock("server-only", () => ({}));
@@ -22,14 +25,40 @@ vi.mock("next/cache", () => ({
 const { TENANT_THEME_BOUND_MS, getTenantTheme, readTenantTheme, tenantThemeTag } = await import("@/lib/theme/get-tenant-theme");
 
 const TENANT = "11111111-1111-1111-1111-111111111111";
+const NO_FILES = {
+  logo_light_file_id: null,
+  logo_light_sha256: null,
+  logo_light_width: null,
+  logo_light_height: null,
+  logo_dark_file_id: null,
+  logo_dark_sha256: null,
+  logo_dark_width: null,
+  logo_dark_height: null,
+  favicon_file_id: null,
+  favicon_sha256: null,
+};
 const row = (preset_id: string, brand: { primary_color?: string; secondary_color?: string; font_id?: string } = {}) => ({
   preset_id,
   primary_color: null,
   secondary_color: null,
   font_id: null,
+  tenant_name: "Acme Corp",
+  ...NO_FILES,
   ...brand,
 });
-const theme = (presetId: string) => ({ presetId, primary: null, secondary: null, font: null });
+const theme = (presetId: string) => ({
+  presetId,
+  primary: null,
+  secondary: null,
+  font: null,
+  tenantName: "Acme Corp",
+  logoLight: null,
+  logoDark: null,
+  favicon: null,
+});
+const LIGHT = "0f6c3a52-1b7e-4c2d-9a4f-6d1e2b3c4d5e";
+const DARK = "1f6c3a52-1b7e-4c2d-9a4f-6d1e2b3c4d5e";
+const FAVICON = "2f6c3a52-1b7e-4c2d-9a4f-6d1e2b3c4d5e";
 
 beforeEach(() => {
   queryRaw.mockReset();
@@ -40,10 +69,13 @@ beforeEach(() => {
 describe("the tenant's theme (D18)", () => {
   it("reads one tenant through public.tenant_theme(): its preset and brand values, or null with nothing published", async () => {
     queryRaw.mockResolvedValueOnce([row("soft", { primary_color: "#0f766e", secondary_color: "#1f2a44", font_id: "inter" })]);
-    expect(await readTenantTheme(TENANT)).toEqual({ presetId: "soft", primary: "#0f766e", secondary: "#1f2a44", font: "inter" });
+    expect(await readTenantTheme(TENANT)).toEqual({ ...theme("soft"), primary: "#0f766e", secondary: "#1f2a44", font: "inter" });
     const [strings, tenantId] = queryRaw.mock.calls[0] as [TemplateStringsArray, string];
-    expect(strings.join("?")).toMatch(
-      /SELECT preset_id, primary_color, secondary_color, font_id FROM public\.tenant_theme\(\?::uuid\)/,
+    expect(strings.join("?").replace(/\s+/g, " ").trim()).toBe(
+      "SELECT preset_id, primary_color, secondary_color, font_id, tenant_name, " +
+        "logo_light_file_id::text, logo_light_sha256, logo_light_width, logo_light_height, " +
+        "logo_dark_file_id::text, logo_dark_sha256, logo_dark_width, logo_dark_height, " +
+        "favicon_file_id::text, favicon_sha256 FROM public.tenant_theme(?::uuid)",
     );
     expect(tenantId).toBe(TENANT);
     queryRaw.mockResolvedValueOnce([row("clean")]);
@@ -52,12 +84,38 @@ describe("the tenant's theme (D18)", () => {
     expect(await readTenantTheme(TENANT)).toBeNull();
   });
 
+  it("reads the name, both logos with their sizes and the favicon, and a logo without a size as none (PR 7e-2a)", async () => {
+    queryRaw.mockResolvedValueOnce([
+      {
+        ...row("midnight"),
+        logo_light_file_id: LIGHT,
+        logo_light_sha256: "a".repeat(64),
+        logo_light_width: 480,
+        logo_light_height: 120,
+        logo_dark_file_id: DARK,
+        logo_dark_sha256: "b".repeat(64),
+        logo_dark_width: 300,
+        logo_dark_height: 100,
+        favicon_file_id: FAVICON,
+        favicon_sha256: "c".repeat(64),
+      },
+    ]);
+    expect(await readTenantTheme(TENANT)).toEqual({
+      ...theme("midnight"),
+      logoLight: { fileId: LIGHT, sha256: "a".repeat(64), width: 480, height: 120 },
+      logoDark: { fileId: DARK, sha256: "b".repeat(64), width: 300, height: 100 },
+      favicon: { fileId: FAVICON, sha256: "c".repeat(64) },
+    });
+    queryRaw.mockResolvedValueOnce([{ ...row("midnight"), logo_dark_file_id: DARK, logo_dark_sha256: "b".repeat(64), logo_dark_width: null, logo_dark_height: 100 }]);
+    expect(await readTenantTheme(TENANT)).toEqual(theme("midnight"));
+  });
+
   it("caches per tenant under tenantThemeTag(id), which «Tema» revalidates", async () => {
     queryRaw.mockResolvedValueOnce([row("bento")]);
     expect(tenantThemeTag(TENANT)).toBe(`tenant:${TENANT}:theme`);
     expect(await getTenantTheme(TENANT)).toEqual(theme("bento"));
-    // v2 (PR 7d): an entry of 7c's shape (the preset id alone) is never read.
-    expect(cacheCalls).toEqual([{ keyParts: ["tenant-theme-v2", TENANT], options: { tags: [`tenant:${TENANT}:theme`], revalidate: 50 } }]);
+    // v2 (PR 7d): an entry of 7c's shape (the preset id alone) is never read; v3 (PR 7e-2a): nor one of 7d's.
+    expect(cacheCalls).toEqual([{ keyParts: ["tenant-theme-v3", TENANT], options: { tags: [`tenant:${TENANT}:theme`], revalidate: 50 } }]);
   });
 
   it("serves an entry read up to 60 s ago, and reads the theme itself for an older one or one without its time", async () => {

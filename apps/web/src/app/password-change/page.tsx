@@ -51,14 +51,16 @@ export default async function RequiredPasswordChangePage() {
     <ToastProvider>
     <ReloadNotice />
     <div className="min-h-dvh bg-canvas">
-      {/* As in protected-shell: the header's «Cerrar sesión» comes before the form, and the link shows under the bar (PR 7d-2). */}
-      <a
-        href="#contenido"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-16 focus:left-3 focus:z-[80] focus:rounded-lg focus:bg-surface focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-fg focus:shadow-lg"
+      {/* As in protected-shell: the header's «Cerrar sesión» comes before the form, and the link shows under the bar (PR 7d-2), on its box (PR 7e-2a). */}
+      <div
+        data-skip-link
+        className="focus-within:fixed focus-within:top-[calc(var(--app-header-height)+0.5rem)] focus-within:left-3 focus-within:z-(--z-skip-link) focus-within:rounded-xl focus-within:bg-surface focus-within:p-1.5 focus-within:shadow-lg"
       >
-        Saltar al contenido
-      </a>
-      <header data-app-header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-header px-4 md:px-6">
+        <a href="#contenido" className="sr-only focus:not-sr-only focus:block focus:rounded-lg focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-fg">
+          Saltar al contenido
+        </a>
+      </div>
+      <header data-app-header className="sticky top-0 z-(--z-app-header) flex h-(--app-header-height) items-center gap-3 border-b border-line bg-header px-4 md:px-6">
         <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-sm font-bold text-on-accent" aria-hidden="true">
           S
         </div>

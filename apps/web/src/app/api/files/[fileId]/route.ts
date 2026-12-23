@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { safeError } from "@/lib/errors/safe-error";
-import { limitApi } from "@/lib/rate-limit";
+import { limitFileRead } from "@/lib/rate-limit";
 import { FILE_LINK_TTL_SECONDS, FileLinkQuery, verifyFileLink } from "@/lib/storage/signed-link";
 import { readStoredFile } from "@/lib/storage/store";
 import { getClaims } from "@/lib/supabase/claims";
@@ -17,7 +17,8 @@ import { getClaims } from "@/lib/supabase/claims";
 // exists (D62). The bytes of a file id never change (the row freezes its hash),
 // so a 200 may stay in the person's own browser cache while the link holds
 // (PR 7c): private, max-age the seconds the signature has left, immutable.
-// Refusals are never stored. The limiter answers 429, and an unexpected error 500, logged
+// Refusals are never stored. The limiter answers 429 (PR 7e-1: its own file_read bucket, so the images of
+// «Tema» do not spend the person's api tokens), and an unexpected error 500, logged
 // with the request id. The path never ends in an image extension, so the
 // middleware (session and tenant host, D21) runs on it.
 
@@ -29,7 +30,7 @@ const NOT_FOUND = () => new Response(null, { status: 404, headers: NO_STORE });
 const SERVER_ERROR = () => new Response(null, { status: 500, headers: NO_STORE });
 
 export async function GET(request: Request, context: { params: Promise<{ fileId: string }> }): Promise<Response> {
-  const limited = await limitApi();
+  const limited = await limitFileRead();
   if (limited) return limited;
 
   // An image is loaded by the app's own pages: another site cannot embed or fetch it with the person's

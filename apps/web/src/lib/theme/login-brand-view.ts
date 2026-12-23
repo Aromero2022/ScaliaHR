@@ -12,6 +12,8 @@ export interface LoginBrandView {
   logoLight: string | null;
   logoDark: string | null;
   background: string | null;
+  /** PR 7e-2a: /login/brand/<fileId>/<sha256> of the favicon, the tab's icon on the subdomain's pages, or null. */
+  favicon: string | null;
   /** The published brand values as stored (PR 7d); page-theme.ts checks them before any CSS uses them. */
   theme: { primary: string | null; secondary: string | null; font: string | null };
 }

@@ -235,6 +235,12 @@ MCP `apply_migration` / `execute_sql` tools.
 - The Supabase MCP server is used in **read-only** mode for the remote project
   (queries, migration list, table inspection). DDL is prohibited via MCP.
 - Every sync run is traceable in the GitHub Actions history with its backup artifact.
+- Since 2026-12-22 (D22, note of that date): the trigger is no longer manual
+  only. After CI passes on main, `db-dev-sync.yml` prepares the dev sync in
+  production mode when the dev database lacks migrations, and the run waits for
+  the approval of `remote-db`. Every other target and mode is still started by
+  hand. The post-sync check uses `supabase db diff --db-url`, and the data
+  backup is uploaded encrypted.
 
 ---
 
@@ -259,6 +265,15 @@ a comment explaining why it is tolerated.
   allowlist are tolerated.
 - Adding an allowlist entry requires the reason in the file and an update to this
   section.
+- Entry added on 2026-12-22 (D22, note of that date):
+  `ALTER ROLE "db_drift_reader" WITH LOGIN;`. The migration creates the
+  detector's role NOLOGIN and without a password; LOGIN and the password are
+  set by hand on each hosted database, so no password lives in the repository.
+  A hosted database then differs from the migrations by that attribute
+  (seen on 2026-12-22 against the local database with CLI 3.6.0: after
+  `ALTER ROLE db_drift_reader WITH LOGIN PASSWORD '...'`,
+  `scripts/check-schema-drift.sh --db-url` reports this statement and
+  nothing for the password).
 - `custom_access_token_hook` is enabled locally in `supabase/config.toml`. The
   hosted project's Auth hook configuration lives in the dashboard
   (Authentication → Hooks), is not part of the database, and is untouched by
@@ -268,6 +283,70 @@ a comment explaining why it is tolerated.
 also enables the Send Email Hook (`public.send_email_hook`) locally. On the
 hosted project it lives in the dashboard as well (Phase 23), and D9's
 amendment says how a sync handles it.
+
+**Note of 2026-12-23 — the first schema diff against dev (Phase 11,
+maintenance).** The run 51214460048 of DB Remote Sync (dev, production mode)
+applied the 117 migrations dev lacked and failed at «Verify: schema diff» with
+572 statements that are not in the allowlist: 564
+`REVOKE ALL ON FUNCTION "extensions".<function of btree_gist> FROM` anon,
+authenticated and service_role, 7 about the schema `public`, and
+`SET local check_function_bodies = off;`. The diff is written as what turns the
+result of the migrations into the target, so a REVOKE means the target lacks a
+privilege a database created from scratch has.
+
+The cause: dev was last rebuilt with the Step 2 that `scripts/db-reset-sync.sh`
+had before 2026-12-13 (commit `8e099f6` changed it). That history is inferred,
+not read from dev: nothing was run against it. What was confirmed on 2026-12-23
+is that a local database taken through that old step and then through the
+migrations gives the same 572 statements, compared line by line.
+
+- `public`: that step created it with `CREATE SCHEMA public;`, so in dev it was
+  owned by `postgres`, PUBLIC had no USAGE, it had no comment and
+  `service_role` could create objects in it. Created from scratch it is owned
+  by `pg_database_owner`, PUBLIC has USAGE, the comment is
+  `standard public schema` and only the owner has CREATE.
+- `btree_gist`: it lived in `public` then, so that step's
+  `DROP SCHEMA public CASCADE` dropped it, together with the default
+  privileges `supabase_admin` has for `public`. The migrations created it
+  again in a `public` without those defaults, and in dev its 188 functions
+  have a NULL ACL (the owner and PUBLIC). From scratch it is created under
+  those defaults, with explicit grants to postgres, anon, authenticated and
+  service_role, and `20261028010000` moves it to `extensions` with them. A
+  later reset does not repair it: `extensions` is not dropped, so
+  `CREATE EXTENSION IF NOT EXISTS` finds it there.
+
+No allowlist entry was added and nothing is excluded by pattern or by schema:
+migration `20270109000100_d8_public_and_btree_gist_as_fresh.sql` leaves both
+the same on a database created from scratch and on one in dev's state (D22,
+note of 2026-12-23, says how). The allowlist keeps its two entries; the
+sentence above that calls `pg_net` "the only allowlist entry" was true until
+the entry of 2026-12-22.
+
+The `SET local check_function_bodies = off;` line needs no treatment: the CLI
+prints it with a diff that has statements about functions. With the allowlisted
+`ALTER ROLE "db_drift_reader" WITH LOGIN;` as the only difference it is not
+printed and the check ends in «No schema drift.» (seen on 2026-12-23 against
+the local database, CLI 3.6.0).
+
+Two things the diff did not report, so the check does not cover them: the
+grant to `postgres` on those functions (a database from scratch had it, dev
+did not), and the default privileges of `supabase_admin` for `public`, which
+the reproduction of dev's state lacks and a migration cannot restore
+(`postgres` is not a member of `supabase_admin`). Their absence is less
+privilege, and it matters only for what `supabase_admin` creates in `public`,
+such as an extension created without a schema. Rule from this note on: a new
+extension is created `WITH SCHEMA extensions`, never in `public`.
+
+Two CI steps keep it so: «Schema drift from scratch» (job «Database
+migrations», right after the reset) and «Schema drift from dev's state» (job
+«DB reset sync test», `scripts/test-drift-from-dev-state.sh`). The script
+rebuilds dev's state from `scripts/fixtures/dev-state-before-2026-12-13.sql`,
+requires the diff against the migrations dev had to fail with statements of
+both kinds (so a CLI that stopped reporting them is noticed), applies the
+pending migrations with `scripts/db-migrate-sync.sh`, requires «No schema
+drift.» and reads the result from the catalog as well, because of the two
+things above that the diff does not report. `db-public-and-btree-gist.test.ts`
+pins the privileges against the local database.
 
 ---
 
@@ -1250,7 +1329,196 @@ does is unchanged; existing tests only got stricter.
   now checks `--theme-canvas` and `--theme-focus` besides `--theme-fg`, so
   two presets or modes that share a text color cannot pass for each other;
   that makes theme-presets.spec.ts stricter too.
+
+**Update (2026-12-21, Phase 11 PR 7e-1): uploading the draft's images.** The
+user's 17 answers of 2026-12-21 are in ROADMAP («Decisiones del usuario
+(2026-12-21, PR 7e)»); 7e-1 takes answers 1 to 10 and 16, and 7e-2 (the
+favicon, the logo in the bar, the logo and the colors in the emails, the
+removal of `company.branding` and the focus sweep) opens once 7e-1 is merged
+and main is green.
+- The spaces: the light logo, the dark logo and the login's background
+  (`lib/theme/image-spaces.ts`, purposes `logo` and `login_background`). The
+  favicon comes in 7e-2, the banner in PR 8 and Glass's background in 7f.
+  The background can be uploaded without the login opt-in, with a hint that
+  says when it is seen.
+- `PUT /api/theme/images/<space>` uploads one image into the draft. It is a
+  Route Handler and not a Server Action: an action's body is capped at 2 MB
+  and arrives whole before any check, and a background may weigh 4 MB. In
+  this order:
+  1. a token of `theme_upload` (10 every 5 minutes per person; it fails
+     closed);
+  2. the browser says the request came from this page: `Sec-Fetch-Site`
+     exactly `same-origin` and the Origin's host equal to Host
+     (`lib/http/upload-request.ts`);
+  3. zod `.strict()` on the space, the query (the draft's id and
+     `updated_at`, or nothing) and `Content-Length` (411 without it, 413 past
+     the purpose's limit);
+  4. a session of the tenant with AAL2 and `can()` for `admin.manage_theme`
+     (edit), the same checks as the actions' `authorize()`
+     (`lib/theme/theme-authorize.ts`);
+  5. the body, read up to the declared length: cut and refused past it (413),
+     refused short of it (400);
+  6. `storeObject()`;
+  7. one transaction (`lib/theme/theme-images.ts`) with the file's row, the
+     draft as reviewed or a new one, the space's column, the old file's soft
+     delete and `THEME_UPDATED`.
+  Every answer is `no-store`; an unexpected failure carries the request id.
+- The draft as reviewed is locked as in 7d (`lockedDraft`, `FOR UPDATE` and
+  the `updated_at` the screen read). A stale one is the same conflict, and a
+  draft another person started first is 23505; another person's draft is
+  never overwritten. Without a draft, the upload starts one with the
+  published version's values (or Clean's). `THEME_UPDATED` (`save_draft`)
+  carries the column's change and `image: {space, before: {id, sha256},
+  after: {id, sha256}, before_deleted}`.
+- Replacing or removing an image soft-deletes the old file only when no other
+  version names it; a published, retired or discarded version keeps it, and
+  the worker purges a deleted file after 30 days (D75). The database's guard
+  (`storage.file_in_use`) refuses the rest, so a race reaches the person as
+  the draft's conflict.
+- «Quitar» is a Server Action (`removeThemeImageAction`: `limitWrite`, zod
+  `.strict()`, AAL2, `can()`, the same transaction).
+- Neither the route nor «Quitar» revalidates anything: the draft is shown on
+  this page only. The editor keeps the draft they answer (its id,
+  `updated_at` and number) and the images in its own state, with no reload,
+  and the form keeps what is not saved yet. This is a precision of D70 for
+  this screen: an image's notice is said in its space's own live region once
+  the image is decoded, and the toast stays for the saves that reload.
+- In the browser (`lib/theme/image-prepare.ts`, loaded when a file is picked,
+  on the main thread since the CSP has no `worker-src`):
+  - a JPEG is drawn and sent as WebP, or as PNG when the browser cannot write
+    WebP;
+  - a PNG or WebP larger than the purpose's box is made smaller;
+  - an SVG goes as it is.
+  The server still accepts only PNG, WebP and SVG and checks everything again.
+- The logo's colors (`lib/theme/logo-colors.ts`): up to 3 for the primary
+  color, each moved until it reaches 3:1 on the preset, and up to 3 for the
+  header, offered as «Color del logo (#hex)» in each group and never applied
+  on their own.
+- A refusal because the screen is out of date (`stale` in `ThemeResult`:
+  the draft or the published version changed, 23505, `storage.file_in_use`),
+  or a write whose answer was lost, is said with «Cargar la versión vigente».
+  Saving, publishing and uploading wait until then. `run()` no longer turns a
+  lost answer into «No se pudo guardar»: it says the result is not known.
+  The confirmation dialog keeps its text while it closes.
+- What the theme's writes share (`ThemeRefusal`, `write`, `audit`, `change`,
+  `lockedDraft`) moved, unchanged but for `stale`, from `theme-admin.ts` to
+  `lib/theme/theme-write.ts`. `theme-paths.test.ts` now also pins who imports
+  `theme-write.ts`, `theme-images.ts` and `theme-authorize.ts`. `errorText()`
+  gives a known Prisma error's own message when it has no `meta.message`.
+  The schemas of `theme-input.ts` are checked against their types with
+  `satisfies` instead of being typed `z.ZodType<T>`.
+- From the review of the PR (Etapa 3):
+  - The body has 60 s to arrive whole (`UPLOAD_READ_MS`, 4 MB at about
+    70 kB/s). A body that is not whole by then is answered 400 and no longer
+    read: one sent drop by drop does not keep its buffer and its connection,
+    since the limiter counts uploads, not the ones still open.
+  - A new draft, made by a save or by an upload without a draft, takes the
+    tenant's version lock (the one `theme_version_guard` takes on every
+    insert, and `theme_restore` with its copy) before it reads the published
+    version (`publishedForNewDraft`). A draft is never copied from a version
+    that a restore retired meanwhile, which would undo the restore once
+    published.
+  - In the browser, a failure before the request leaves (a module that does
+    not load, a file that cannot be prepared) says «No se pudo subir la
+    imagen.» and does not mark the screen out of date. After a 200, or with a
+    5xx, an answer that is not the route's (a proxy's page) is uncertain and
+    marks it.
+  - After an upload or «Quitar», the focus goes back to the control that
+    started it, or to «Elegir» when that one is gone, or to the space's message
+    when the screen is out of date (WCAG 2.4.3). The alert says why beside
+    «Cargar la versión vigente», never the button alone.
 ---
+
+**Update (2026-12-21, Phase 11 PR 7e-2a): the brand in the app.** The
+user's answers 2 to 4 and 9 of PR 7e-2 (ROADMAP, «Decisiones del usuario
+(2026-12-21, PR 7e-2)»):
+- Every session of the tenant, AAL1 or AAL2, sees the published logo in the
+  top bar in place of «S» and «Scalia HR», with the company's name as its
+  text alternative, no link and no stop of its own, at most 32 px high and
+  160 px wide, its stored size reserved (`BrandMark`, `getBarBrand`).
+  Without a published logo the bar stays Scalia's. /password-change, the MFA
+  step and «no disponible» keep Scalia's mark.
+- Which logo shows comes from the bar's own color in each of the four
+  modes, not from the mode's name: the logo for dark backgrounds when the
+  bar takes white text better than black (`barLogoVariant`). `themeCss()`
+  writes the answer of each rule as `--theme-bar-logo-light` and
+  `--theme-bar-logo-dark`, and `globals.css` reads them on
+  `[data-bar-logo]`, so the choice needs no script and follows the mode the
+  browser asks for. With one logo only, that one shows in every mode, and
+  the editor warns when the bar's color asks for the missing one in some
+  mode. Clean's CSS changed only by these two variables per rule
+  (`theme-css.test.ts` keeps the digest of the text without them).
+- The favicon is an image space of the draft: square, 32 to 512 px, up to
+  256 KB, always stored as a PNG (an SVG or a WebP is rasterized; D75). The
+  root layout links it, `<link rel="icon" type="image/png">`: through
+  `/api/brand` with a session, through `/login/brand` on the company's
+  subdomain with the login opt-in, and not at all otherwise.
+- `tenant_theme()` (v3) returns the company's name, both logos with their
+  hash and size, and the favicon with its hash, so the bar, the favicon and
+  the page's theme come from one read, cached as before (key
+  `tenant-theme-v3`, 60 s at most). A logo the server cannot vouch for
+  (a missing hash or size) reads as none. Because of that cache, right
+  after a publish another web process may still link the previous logo or
+  favicon for up to 60 s; `/api/brand` serves only the version published
+  now, so a browser that had not kept that file gets the 404 and shows the
+  company's name in its place until the cache turns (answer 3: a broken
+  logo for up to 60 s is accepted). A favicon whose id or hash is out of
+  shape is left out and reported (`theme.favicon`).
+- From the review of PR 166: a refusal that is not about a stale screen is
+  a 422 (409 when it is, 403 when the session lost the right), not a 500;
+  an image space is described by its status only while that is an error; a
+  write that finds the screen out of date is said once, by the editor's
+  alert, with the focus on «Cargar la versión vigente»; and the logo's
+  colors are named «Color del logo N», with the hex shown, not read.
+
+**Update (2026-12-22, Phase 11 PR 7e-2b): the brand in the emails.** The
+user's answers of 2026-12-21 (ROADMAP, «Decisiones del usuario
+(2026-12-21, PR 7e-2)», answer 5) and their precisions of 2026-12-22:
+- Every email of the common template (the reset, HR's link, the
+  notifications and the rest) carries the published logo for light
+  backgrounds, attached inline under the Content-ID `logo@scaliahr` and drawn
+  40 px high, or its own height when it is shorter (never enlarged). Its
+  `width` and `height` attributes keep that size in Outlook, and its style
+  (`max-width: 100%`, `height: auto`) lets a wide logo shrink on a narrow
+  screen. It does not depend on the login opt-in. With a logo for dark
+  backgrounds only, or none, the email shows the company's name in text. The
+  plain-text part starts with the company's name in both cases.
+- The image is a copy made when the light logo is uploaded or replaced
+  (purpose `email_logo`, D75): a PNG with an alpha channel, inside 480 × 80
+  px, of at most 100 KiB; when the full PNG is over that, it is made again
+  as a palette PNG, and one still over it fails the upload with its request
+  id and a message that says the logo is too complex for the emails and how
+  to simplify it (`EmailLogoTooComplex`, 422). A palette PNG of 480 × 80 px
+  is about 40 KB at most, so in practice the palette always fits. Any other
+  failure of the copy fails the upload as the server's (500, request id).
+  The logos uploaded in PR 7e-1 get no copy: their emails show the name in
+  text, and the worker logs `email.logo_omitted` with reason `no_copy` until
+  the logo is uploaded again.
+- The colors are the published version's, without the opt-in: its primary
+  color, or its preset's accent when it has none (`theme_preset_accent()`,
+  the map of `lib/theme/presets` in SQL, compared by
+  `theme-email-brand.test.ts`), and Scalia's without a published version.
+  The company's name in text takes the primary color only when it reaches
+  3:1 on white (20 px, bold; 4.5:1 for smaller or lighter text, the user's
+  precision 2), and the text's gray (`#111827`) otherwise. A published color
+  always reaches it: `theme_primary_ok` asks 3:1 on each of its preset's
+  four light surfaces (`theme_preset_light`), all white or just below it, so
+  the color is darker than them and its contrast on white is at least as
+  high. The gray is covered by the unit tests.
+- The worker reads the copy once per email, without retries (`retries: 0`)
+  and for 3 s at most (`EMAIL_LOGO_TIMEOUT_MS`); the bytes must be of the
+  row's tenant, purpose, size and SHA-256. With `retries: 0` the store signs
+  the request and fetches it by its URL: aws4fetch hands `fetch` a `Request`
+  built with the signal, and on Node 22 its abort stops reaching the request
+  once the garbage collector has run, so a stalled Storage would hold the
+  email past the 3 s (`packages/storage` has the regression test). From 2026-12-22 every store takes this path, with its retries (D75's note of PR #171). Without them the email leaves
+  with the name in text and the log says why (`no_copy`, `missing`,
+  `mismatch`, `unavailable`, never the key). A push reads no logo.
+- `company.branding` is retired: its rows are removed without copying their
+  values, and `system_configurations_select` no longer names it.
+  `email_branding()` keeps its shape (D22): `logo_url` is always null and
+  the color is the published one. A `company.branding` row that comes back
+  is ignored.
 
 ## D19 — Sistema de diseño responsive
 
@@ -1429,6 +1697,19 @@ so the person asks again. A send that reached the server but failed to
 say so can still bring two emails; only the second link works. Resend
 delivers these emails in Phase 23, with click tracking off. Details in
 D68, «Implementation (Phase 11 PR 6d-2)».
+
+**Note (2026-12-22, Phase 11 PR 7e-2b, D18): branding comes from the
+published theme.** `email_branding()` reads the published version's colors
+(its primary, or its preset's accent) instead of `company.branding`, which
+is retired, and keeps its columns; `logo_url` is always null, because no
+email links an image. The logo is the light logo's email copy, read through
+`email_logo()` (SECURITY DEFINER, `search_path` '', EXECUTE for `worker_app`
+alone) in the same statement as the branding, then fetched from the private
+bucket by the worker (one attempt, 3 s) and attached inline. A storage that
+does not answer delays the email by at most those 3 s and never fails it:
+the email leaves with the company's name in text. This ends the risk
+accepted above («a tenant admin can point the logo at any `https` image»):
+uploads arrived in PR 7e-1, and no email loads an image from a URL.
 
 ---
 
@@ -1610,6 +1891,216 @@ The rule is checked by review in each PR; there is no automated check yet.
 Since D57 a CHECK added in one release is allowed when no write path of the
 running or the previous image produces a value it rejects; the migration's
 header says why (D57's email CHECK is the first case).
+
+**Note of 2026-12-22 — the sync that could not confirm, and three layers so
+dev does not fall behind again.** DB Remote Sync run #12 (target dev, mode
+production, main 4ba853a) stopped at Step 2 of `scripts/db-migrate-sync.sh`:
+"Confirmation required: Apply 115 migrations... This run can't ask because
+stdout is not a terminal. Nothing was changed." The database kept its 49
+migrations. Two causes. The workflow installed the CLI with `version: latest`,
+and CLI 3 asks for confirmation before `db push` and `migration repair` change
+a database that is not the local one; only `--yes` (or `SUPABASE_YES` exported
+in the shell) answers it, and a run without a terminal fails. And no test saw
+it, because every test runs against the local database, which never asks. The
+same push sits at Step 3 of `scripts/db-reset-sync.sh`, after Step 1 has
+emptied the history and Step 2 has dropped `public`: on a hosted database a
+reset would have left it empty.
+
+Layer 1, the sync:
+- `db push` carries `--yes` wherever it applies (`db-migrate-sync.sh`,
+  `db-reset-sync.sh` and both pushes of repair-push), and so does every
+  `migration repair`. The dry run of the production mode stays without it.
+- `db-remote-sync.yml` uses the CLI version of `ci.yml`
+  (`SUPABASE_CLI_VERSION`); `supabase-cli-version.test.ts` keeps them equal
+  and refuses `version: latest` in any workflow.
+- `db-reset-sync.sh` and the repair-push step call
+  `require_unattended_db_push` (`scripts/lib/db-sync-guard.sh`) before they
+  erase anything: if the CLI's `db push` has no `--yes`, they stop with the
+  database untouched. It proves the flag exists, not that the push will
+  succeed; the backup covers the rest.
+- The backup is mandatory. `scripts/db-backup.sh` stops the run, before
+  anything is applied, when a dump fails or holds no SQL; the step no longer
+  has `continue-on-error`. The repository is public and any signed-in GitHub
+  user can download a run's artifacts, so both dumps are uploaded encrypted
+  with age for `BACKUP_AGE_RECIPIENT`, a public key kept as a secret of the
+  environment `remote-db`; the plain data dump is deleted once encrypted and
+  the plain schema dump stays on the runner for the rehearsal. Without that
+  secret the sync stops before any dump. The data dump includes the `auth`
+  schema (emails, password hashes, sessions, MFA secrets), and a schema
+  changed by hand can carry a token. A dump counts as taken when the schema
+  creates a table and the data reaches pg_dump's closing line: the CLI wraps
+  even an empty dump in SET statements. Artifacts of earlier runs hold the plain
+  schema and data: they are deleted by hand and their contents treated as exposed
+  (RUNBOOK, section 14).
+- "Verify: schema diff" uses `--db-url`, as the reset script does, and no
+  longer `--linked`: CLI 3 marks both flags as deprecated in favour of
+  `--remote` (removal announced for v4), and with a linked project it signs in
+  through a temporary role it creates on the database.
+
+Commands the workflow and its scripts run against a hosted database, with CLI
+3.6.0 (read from its help, its embedded command table and runs against a host
+that does not exist; no hosted project was touched):
+
+| Command | Writes | Asks without `--yes` |
+|---|---|---|
+| `link --project-ref` | runner only | no |
+| `db dump --db-url` (schema, `--data-only`) | no | no |
+| `db push --dry-run --db-url` | no | no |
+| `db push --db-url` (with or without `--include-all`) | yes | yes, once it has something to apply |
+| `migration repair --status reverted --db-url` | yes | yes, on every call |
+| `db diff --db-url` / `--linked` | no | no |
+
+Layer 2, the detector. `.github/workflows/db-drift-check.yml` runs
+`scripts/db-drift-check.sh` on every push to main, once a day and by hand. It
+compares the versions of `supabase/migrations` with
+`supabase_migrations.schema_migrations` of the dev database, as sets: green
+when they are the same, exit 1 when the database lacks migrations (it lists
+them), exit 2 when the database has a version main lacks (do not sync), exit 3
+when it cannot tell (credential missing, connection refused, empty history).
+It reads through `db_drift_reader`, a role created by migration
+`20270108000100` like `prisma_app` and `worker_app`, because a role made by
+hand on the hosted database would be reported as drift by the sync's own
+check. The migration creates it NOLOGIN and without a password, NOINHERIT,
+with `default_transaction_read_only`, a 10 s statement timeout and exactly
+one table grant, SELECT on the history table (`db-drift-reader.test.ts`,
+against the local database). It can write to no table; like every role it
+keeps what PUBLIC has in the database (temporary tables, large objects), so
+its URL is still a secret. LOGIN and the password are set by hand on the
+hosted database, so no password is ever in the repository;
+`supabase/drift-allowlist.txt` (D8) tolerates the resulting
+`ALTER ROLE "db_drift_reader" WITH LOGIN;`, the only statement by which the
+hosted database then differs from the migrations. Its URL is the secret `SUPABASE_DB_READONLY_URL` of the
+environment `remote-db-check`, which has no reviewers and holds nothing else.
+The workflow installs no Supabase CLI, so there is no version to pin there,
+and psql's errors, which name the host and the user, never reach the log. The
+detector is red after every merge with migrations until the sync is approved;
+that is its purpose.
+
+Layer 3, the dev sync with approval. `.github/workflows/db-dev-sync.yml` runs
+after `CI` completes on main (`workflow_run`: success, a push, main, this
+repository). Its first job holds no secret and no environment and fails unless
+the commit CI tested is on the branch main (a tag named main arrives with
+the same branch name) and the environment `remote-db` has a required reviewer
+(`scripts/require-env-reviewer.sh`, which reads the environments API and fails
+closed). The second asks the detector, through `remote-db-check`, whether dev
+lacks a migration of the commit CI tested. Only then the third calls
+`db-remote-sync.yml` with dev, the production mode and that commit, and its
+job waits in `remote-db` for the approval. The comparison is with the
+database and not with the files of the last push: `ci.yml` cancels the run of
+a push when the next one arrives, so a merge with migrations followed by one
+without would otherwise be forgotten. The price is that, while dev is behind,
+every green merge asks for approval again. `db-remote-sync.yml` accepts a
+caller only for dev and the production mode; target production, reset and
+repair-push are started by hand. Staging and production get their own detector
+and their own approval in Phase 23.
+
+This note corrects three earlier sentences without removing them: D7's
+"Trigger: `workflow_dispatch` only" (the dev sync in production mode is now
+also prepared automatically, and still needs the approval); D7's
+"verifies with `supabase db diff --linked`" (it is `--db-url`); and the Known
+Risk sentence "`db-remote-sync.yml` is not pinned" with its warning about the
+dump step's `continue-on-error` (it is pinned and the backup is mandatory).
+D7's "Secrets" line is also short by two: the environment `remote-db` holds
+`PRISMA_APP_PASSWORD` and, since this note, `BACKUP_AGE_RECIPIENT`.
+
+Not run before the merge, and confirmed on first use (RUNBOOK, section 14.5):
+that `GITHUB_TOKEN` with `actions: read` can read the reviewers of an
+environment (if it cannot, the gate fails on every run and nothing is
+prepared), that the environment's secrets reach the called workflow, and that
+the pooler accepts the reader role. The `--yes` path itself is exercised only
+against a fake CLI: the local database never asks.
+
+**Note of 2026-12-23 — the dev sync applied its migrations and stopped at the
+schema diff (Phase 11, maintenance).** The run 51214460048 (dev, production
+mode, main `0064743`) applied with `--yes` the 117 migrations dev lacked and
+left the history at 166. «Verify: schema diff» then failed, and «Verify:
+critical objects» and «Remote: set prisma_app password» were skipped. D8's
+note of this date has the two causes. The migrations stay
+applied: the correction is one more pending migration,
+`20270109000100_d8_public_and_btree_gist_as_fresh.sql`, with no reset and no
+repair of the history, and the next sync in production mode applies it and
+runs the steps that were skipped (RUNBOOK, section 14.6).
+
+The rehearsal could not see it: in production mode it starts from a fresh
+local stack, never from the remote's state. `scripts/test-drift-from-dev-state.sh`
+now does that for the state dev was in, on every PR.
+
+What the migration does, as `postgres`, which is not a superuser on the hosted
+project:
+
+- `public`: `ALTER SCHEMA public OWNER TO pg_database_owner` (the owner of the
+  database may, being an implicit member of that role), the comment, USAGE to
+  PUBLIC and to postgres, and `REVOKE CREATE` from anon, authenticated and
+  service_role. The USAGE of prisma_app, worker_app and supabase_auth_admin is
+  not touched. It then raises unless the owner, the comment and the
+  privileges are those of a database created from scratch.
+- `btree_gist`: its functions belong to `supabase_admin` (locally, where
+  supautils creates a privileged extension as that role), and `postgres`
+  cannot revoke what their owner granted: a REVOKE only warns and changes
+  nothing (seen locally). So the extension is created again. One DO block,
+  which is one statement and so one transaction, whoever runs the file:
+  it lists in `pg_depend` everything that depends on an object of the
+  extension or on the extension itself and raises, naming it, if that is
+  anything but the indexes of the three EXCLUDE constraints
+  (`ec_compensation`, `ec_job_information`, `ec_personal_information`; the
+  operators and support functions of the extension's own operator families are
+  part of it and do not count); locks the three tables (`lock_timeout` 5 s,
+  per lock);
+  drops the constraints; `DROP EXTENSION btree_gist` without CASCADE;
+  `CREATE EXTENSION btree_gist WITH SCHEMA extensions`; adds each constraint
+  back with the text `pg_get_constraintdef` gave and compares it with the new
+  one. Rows that overlap, a lock that does not arrive or any other error
+  undoes all of it, so no table is ever left without its constraint. It is
+  not a contract step: names and definitions are the same before and after
+  (a comment set by hand on one of those constraints or its index would be
+  lost; the repository sets none). While it runs the three tables are locked
+  for the time it takes to rebuild three GiST indexes.
+- A failed migration also leaves `public` as it was and is not recorded:
+  `supabase db push` applies a migration file and its row of the history in
+  one transaction. Step 5 of `scripts/test-drift-from-dev-state.sh` proves
+  both on every PR, with no transaction of its own around the sync: it removes
+  one of the three constraints, runs the sync, which fails after the migration
+  has dropped the other two, and requires `public`, the extension, those two
+  constraints (by oid) and the history to be exactly as before.
+- It runs on a database created from scratch too (there the functions carry
+  the explicit grants), on empty tables, and does nothing when the extension
+  is already as expected.
+
+**PUBLIC keeps EXECUTE on the functions of btree_gist**, in dev, locally and on
+any new project. The request was that anon and authenticated could not execute
+them; that cannot be had on the hosted project, because only the owner of the
+functions (`supabase_admin`) or a superuser can revoke PUBLIC's EXECUTE, and
+`postgres` is neither. What the migration removes are the explicit grants to
+anon, authenticated and service_role. Accepted by the user on 2026-12-23, on
+these facts: of the 188 functions, 164 take an argument of type `internal`
+and cannot be called from SQL; the other 24 (12 distances such as
+`int4_dist`, and the 12 input and output functions of the index key types)
+compute on their arguments and read no table; and the schema `extensions` is
+not exposed by the Data API (`supabase/config.toml` exposes `public` and
+`storage`; on a hosted project that list lives in the dashboard and must stay
+so). `db-public-and-btree-gist.test.ts` pins the 164, the 24 names, that anon
+and authenticated hold EXECUTE on all 188 through PUBLIC and through no grant
+of their own, and that the Data API answers PGRST106 for the schema
+`extensions`. The counts are those of btree_gist 1.7 in the image of CLI 3.6.0.
+
+Proven only locally until the next sync of dev is green: that the hosted
+project lets `postgres` change the owner of `public`, drop and create
+`btree_gist`, and that `supabase_admin`'s default privileges for `extensions`
+there give the functions the same ACL as locally (owner, PUBLIC and postgres).
+If `postgres` may not make one of those changes, or the functions come back
+with a grant to anyone else or without one of those three, the migration
+raises with a message that starts with `D8:` or with PostgreSQL's own error,
+changes nothing and is not recorded (RUNBOOK, sections 14.3 and 14.5).
+
+Staging and production (Phase 23) are new projects that never ran the old
+Step 2: they follow the from-scratch path, on empty tables. Their defaults are
+as unverified as dev's; the migration's own checks and the first schema diff
+of staging decide before production (Roadmap, the Phase 23 item on
+`supabase_admin`'s default privileges).
+
+Confirmed on first use, of the points the note of 2026-12-22 left open: the
+`GITHUB_TOKEN` with `actions: read` can read the reviewers of an environment
+(job «remote-db requires a reviewer» of DB Dev Sync, run 51205197960, passed).
 
 ---
 
@@ -1872,6 +2363,16 @@ SELECT on it and nothing else, narrower than the rule above. Its two
 composite foreign keys have covering indexes, and the advisors report nothing
 after the migration (`npm run db:advisors`).
 
+**Update (2026-12-22, Phase 11 PR 7e-2b, D18):** `email_logo()` and the new
+`email_branding()` are SECURITY DEFINER with `search_path` '', revoked from
+PUBLIC, anon, authenticated, `service_role` and `prisma_app`, with EXECUTE for
+`worker_app` alone; `theme_preset_accent()`, the guards and
+`stored_file_copy_follows()` are executable by no application role (their
+owner alone). `prisma_app` gains
+INSERT on `stored_files.source_file_id` only. The self foreign key of
+`stored_files` is covered by its UNIQUE (`stored_files_source_key`), and the
+migration's proof checks all of it.
+
 ---
 
 ## D26 — CI: Supabase Images from the Actions Cache
@@ -2053,6 +2554,9 @@ service: the limiter is a table and a function in the database (Principle 8).
 | `tenant_create` | user | 3 / 3600 s | refuse |
 | `write` | tenant + user (IP before a session) | 30 / 60 s, per tenant | allow |
 | `api` | tenant + user (IP before a session) | 30 / 60 s, per tenant | allow |
+| `theme_upload` | tenant + user (PR 7e-1, D18) | 10 / 300 s | refuse |
+| `file_read` | tenant + user, `/api/files` (PR 7e-1, D75) | 120 / 60 s | allow |
+| `brand_read` | tenant + user, `/api/brand` (PR 7e-2a, D18, D75) | 120 / 60 s | allow |
 
 - Keys are SHA-256 hashes of the bucket name and its parts: `rate_limits`
   stores no email or IP.
@@ -4451,6 +4955,22 @@ will follow the tenant's time zone (`platform.timezone`).
   reload; `payload.spec.ts` counts one navigation in the response.
 
 ---
+
+**Update (2026-12-21, Phase 11 PR 7e-2a): the bar's height and the layers,
+named once; the focus sweep.** `globals.css` names the header bar's height
+(`--app-header-height`, 3.5rem) and the layers over the page
+(`--z-app-header` 30, `--z-toast` 70, `--z-skip-link` 80); every bar, the
+skip links, the notices, the navigation and `scroll-padding-top` read them,
+and `static/skip-link.test.ts` fixes their values and classes. The focus
+sweep (the user's answer 8 of PR 7e-2) measures the ring in the browser on
+/dashboard, /employees, /profile, «Tema» and /password-change, at 360, 768
+and 1280 px and at 1280 px with the browser at 200 % (a 640 × 400 window),
+with each page's expected focus order stop by stop and each stop also
+focused from the page's end, where it must show between the bar and the
+dock (WCAG 2.4.11). It found the skip link's ring under 3:1 when the page is
+scrolled and the link shows over whatever is there (the editor's previews
+and buttons): the link now shows on a box of the surface's color, wider
+than its ring.
 
 ## D42 — Spanish Interface Texts and Dates in the Tenant's Time Zone
 
@@ -21142,6 +21662,37 @@ icons, preferences, propagation, audit) belong to 7b–7i and are in
   with the first upload, bounds how many SVGs are drawn at once and decides
   whether those caps are relaxed.
 
+**Note (2026-12-21, Phase 11 PR 7e-1): the first upload, and what the
+«Accepted for now» above became.**
+- The upload's path is a Route Handler, `PUT /api/theme/images/<space>` (D18's
+  update of 7e-1). It reads the body only after its checks, and only up to
+  the declared length. Its limiter is a bucket of its own, `theme_upload`
+  (10 every 5 minutes, fails closed), instead of `write`.
+- `/api/files` now spends `file_read` (120 a minute per person, fails open)
+  instead of the general `api` bucket.
+- A theme version's images are soft-deleted when the draft replaces or
+  removes them and no other version names them (D18's update of 7e-1).
+- How many images are drawn at once: each web process has 2 image slots, only
+  1 of them for an SVG, and a line of 4 that waits at most 15 s
+  (`lib/storage/image-gate.ts`). A full line or a wait that runs out answers
+  503 with `Retry-After`. The checks before the slot (size, type, the SVG's
+  caps) are cheap next to drawing, and the S3 write is outside it.
+- `sharp.cache(false)`: no decoded image stays in memory between uploads.
+- The SVG caps stay as they are (the user's answer 10). A refused SVG is
+  answered «Exporta el SVG con el texto convertido en trazos y sin puntas de
+  flecha, o sube un PNG».
+- The middleware's body limit stays as it is (the user's decision of
+  2026-12-21, in the review of PR 166). The middleware's matcher covers the
+  upload's path, and Next 15.5 clones the body of a request that is not GET or
+  HEAD for the middleware, up to `middlewareClientMaxBodySize` (10 MiB by
+  default; past it, only a `console.warn`), before the route reads it. The
+  route still reads at most the declared length (4 MB for a background) and
+  refuses the rest. Raising or lowering that limit is global, and taking the
+  path out of the matcher would drop, for it, the request id the middleware
+  sets (D27, the one `safeError` answers with), the removal of a tenant header
+  sent by the client and the session's refresh (`updateSession`), so neither
+  was done.
+
 
 **Note (2026-12-19, Phase 11 PR 7c, D18): the branded login's files.** Before
 sign-in the logo and the background come from `GET
@@ -21163,6 +21714,156 @@ the opt-in off stops serving the files; a browser that kept one keeps it.
 `/api/files` now lets its 200 stay in the person's own browser while the
 signature holds (`private, max-age=<seconds left>, immutable`); refusals are
 never stored.
+**Note (2026-12-21, Phase 11 PR 7e-2a): the brand files of a session, and
+the favicon.** `GET /api/brand/<id>/<sha256>` serves the published version's
+logos and favicon to any session of the tenant, AAL1 or AAL2, with the same
+headers as `/login/brand` (`private, max-age=31536000, immutable`,
+`nosniff`, `same-origin`, plus `Content-Disposition: inline` and its own
+CSP, `default-src 'none'; sandbox`). That CSP does not reach the browser,
+on this route nor on `/login/brand` or `/api/files`: the middleware has
+already set the app's (D29), and Next keeps a header the response already
+holds (`send-response.js`), so the browser applies the app's policy to
+these images; whether the middleware should set the sandbox one for the
+file routes is left to the user (PR 7e-2a). The user's decision of
+2026-12-21: not changed in PR 7e-2a; it is an observation for PR 12, next to
+the middleware's body limit, and it is settled before any file that is not
+an image is served, in Phase 14b (attachments) at the latest. The tenant comes from the session's claims, never
+from the request: `tenant_brand_file(tenant, file, sha256)`, SECURITY
+DEFINER with `search_path` '', EXECUTE for `prisma_app` only, answers only a
+file of that tenant's published version, active and not suspended, whose
+hash is the one asked for; a draft's file, the login's background, another
+tenant's file, a deleted or retired file and a token of the MFA step or the
+password change all get the same empty 404 (`private, no-store`). Its
+limiter is `brand_read`, 120 a minute per person, and lets requests through
+when it cannot be reached (D28). The favicon (purpose `favicon`) is stored
+only as a PNG: the server never stores an SVG, so an uploaded SVG is kept as
+its PNG and nothing else (choice B of the note in the ROADMAP, C1).
+
+**Note (2026-12-22, Phase 11 PR 7e-2b, D18): a copy and its source.** The
+purpose `email_logo` is the email copy of a logo for light backgrounds: a PNG
+of at most 480 × 80 px and 100 KiB (`stored_files_limits_check`, and the same
+numbers in `PURPOSE_LIMITS`). `stored_files.source_file_id` names its source,
+of the same tenant (`stored_files_source_fkey`); a row has it exactly when it
+is a copy (`stored_files_source_check`), and a source has one copy at most
+(`stored_files_source_key`, also the foreign key's index). The guard (v4)
+takes a copy only from a live logo of its tenant, locked until the insert
+commits, never lets the source change, and refuses the soft delete of a copy
+while its source lives (`storage.copy_follows_source`). The soft delete of a
+logo deletes its copy in the same statement, with the same time and author
+(`stored_file_copy_follows`, AFTER UPDATE), so the purge after 30 days takes
+both together. The upload writes the logo, then the copy, and records both
+rows in one transaction; a failure leaves both objects for the sweep.
+`prisma_app` may insert `source_file_id`, never update it. Deploy order
+(D22): the migration, then the worker, then the web; a worker of the release
+before refuses keys of the new purpose, so once a copy exists it must not run
+again.
+
+**Update (2026-12-22, Phase 11 PR #171, D75): every request to Storage is signed here and sent
+by URL; the retries live in `@scaliahr/storage`.** Until now the store called
+aws4fetch's `fetch`, which builds a `Request` with the signal and hands it to
+the global `fetch`. On Node 22 the signal of that `Request` stops reaching the
+request once the garbage collector has run, so neither the caller's signal nor
+the store's own 30 s (`TIMEOUT_MS`) ended a read from a Storage that stalled,
+before the headers or in the middle of the body. This was on `main` since PR
+7a and reached the web (`readStoredFile` and the brand and login readers, which
+pass the request's signal) and the worker (`storage.sweep` and the backups).
+
+- `send()` now calls aws4fetch only to sign (`client.sign`) and then
+  `fetch(url, { method, headers, body, signal })` itself, for every attempt.
+- The retry loop is in the package, with aws4fetch's numbers: a 5xx or a 429
+  is sent again up to 10 times (11 attempts), after a wait of a random part of
+  50 ms doubled each time. The waits could add up to about 51 s, but the 30 s
+  cover the whole send, so a Storage that keeps failing ends there, with the
+  status of the last answer it retried, if any, in the error. Any other answer is
+  returned at once, and a request that fails without an answer is not sent
+  again, as before. Each attempt is signed again.
+- Two differences from aws4fetch's loop: the wait ends as soon as the signal
+  aborts (before, it ran to its end and the next attempt failed), and the body
+  of an answer that will be retried is cancelled before the wait.
+- The 30 s and the caller's signal cover all the attempts together, their
+  waits and the reading of the body. A listing whose body stalls or breaks
+  off now ends as a `StorageError` too (`list()` read it outside any catch).
+- `createObjectStore(config, { retries })` sets the number of retries; `0` is
+  a single attempt with no wait. The worker passes it for the read of an
+  email's logo (PR 7e-2b, `handlers.ts`, under its own 3 s); the web, the
+  sweep and the backups use the default. PR 7e-2b had added the option and,
+  only for `0`, the request sent by URL; this change makes that the one path
+  for every store, and aws4fetch no longer receives the option. The value is
+  not validated: it is never external input.
+- Tests (`packages/storage/__tests__/index.test.ts`): a local HTTP server that
+  stalls before the headers and in the middle of the body, with the garbage
+  collector forced every 20 ms, for the default store and for `retries: 0`
+  (the caller's 300 ms timeout must end the read; on the code before, the read
+  was still waiting after 5 s); a server that always answers 503 (the timeout
+  ends the retries); the 11 attempts, each sent by URL with its signature and
+  the same body; the waits (25, 50, 100, 200 ms for a random 0.5); a 429 sent
+  again and a 403 sent once; a request that fails without an answer sent
+  once; an abort during the wait before a retry; a listing stalled in its
+  body and a read whose caller never aborts, both ended by the store's own
+  limit (shortened to 300 ms in the tests).
+  After the review of the merge with PR 7e-2b: the tests with a real server
+  wait 1.5 s (1.2 s for the 503 loop) instead of 300 ms, so a busy machine
+  has time to deliver the request; and three cases were added: the store's
+  own limit ending the wait when the caller passes no signal (`delete`, as
+  the sweep sends it), an abort that lands before the wait starts, and a 502
+  and a negative `retries`.
+- Observations left as they were (unchanged lines): `put` and `delete` cancel
+  the body of a successful answer outside any catch, so a reset in that
+  instant would surface as a raw error.
+
+## D76 — Integration with the Scalia Suite: ScaliaNexo and Scalia Translate
+
+**Status:** decided by the user on 2026-11-25 and written down on
+2026-12-21, in Phase 11's docs PR, with the user's text of that day. Until
+then the decision was in no D. It complements D57 (identity between Scalia
+apps: `auth_uid` as the key, OIDC with PKCE, never the parent domain's
+cookies), which covers only the identity.
+
+**Decision.**
+- **Topology.** ScaliaHR has one outbound connector, to ScaliaNexo. Nexo
+  routes to Scalia Translate, Scalia Nóminas and external systems. ScaliaHR
+  does not talk directly to each product.
+- **Contract.** What Nexo queries goes through Phase 13's versioned public
+  API (REST + OpenAPI). The domain events ScaliaHR emits (an employee
+  created, updated or terminated; a position; the structure; and so on)
+  leave through Phase 10's outbox table and worker (pg-boss, D59), as
+  webhooks signed with HMAC, with an idempotency key, retries with backoff
+  and a dead-letter queue. Phase 13b only connects that outbox to Nexo.
+- **Identity between products.** The link between a ScaliaHR tenant and the
+  tenant of each Scalia product is registered in the platform console
+  (Phase 12). Credentials are per tenant (OAuth2 client credentials, with
+  scopes per rented module), never `service_role`. The suite's SSO is OIDC
+  (D57), without breaking D13 or D21.
+- **Scalia Translate, two uses.**
+  1. The interface: i18n message catalogs, a language per tenant and per
+     user, generated and cached; never a live translation on each request.
+  2. The content the customer configures (job profiles, PMGM templates,
+     picklists, courses, RCM offers, emails): multi-language fields in the
+     schema, assisted translation through Nexo, human review before
+     publishing and a cache per tenant.
+- **Personal data.** Only configuration content travels to Translate, never
+  employee data or sensitive data. The events to Nexo carry only the fields
+  the destination product needs (minimization, LFPDPPP). Between Scalia
+  products, the transfer (remisión) or the processing on behalf (encargo)
+  is documented.
+- **Input.** Everything that comes in from Nexo is validated with zod and
+  goes through the rate limiter and `safeError()`; the logs redact
+  sensitive data.
+- **Local first (Principle 8).** Local simulators of Nexo and Translate in
+  Docker, and contract tests in CI. The connection to the deployed Nexo and
+  Translate, the rotation of credentials between products and the remisión
+  or encargo agreements go in Phase 23.
+- **Where it goes.** Phases 12 (the tenants' link), 13 (the API), 13b (the
+  connector), 20 (blocking and suppression propagated through Nexo), 21
+  (payroll to Scalia Nóminas through Nexo) and 23. Since 2026-12-21 the
+  execution order puts 12, 13 and 13b after 22b (ROADMAP, the notes under
+  the phase table). Phases 14 to 22 keep their configurable content in
+  multi-language fields and emit their events through Phase 10's outbox
+  (the same note).
+
+Nothing of this is in the code on 2026-12-21.
+
+
 ## Known Risk — Effective Records Readable Across Tenants
 
 **Status:** resolved by Phase 11 PR 6b-2 (2026-12-13; D68,
@@ -21558,3 +22259,16 @@ it uploads (`pre-sync-schema.sql`
 and `pre-sync-data.sql`): its dump step has `continue-on-error`, so check it
 is not empty before relying on it. The workflow has no restore step; a
 restore is done by hand.
+
+Note of 2026-12-23 (D8, note of that date): "also recreates `public` as above"
+holds for a reset only. Dev was synced in production mode, which drops
+nothing, so it kept the `public` an older reset had left; migration
+`20270109000100` corrects it without a reset.
+
+Since 2026-12-22 (D22, note of that date) `db-remote-sync.yml` is pinned to
+`SUPABASE_CLI_VERSION` of `ci.yml`, and its backup step stops the run when a
+dump fails or is empty: the `continue-on-error` is gone. The artifact holds
+`pre-sync-schema.sql.age` and `pre-sync-data.sql.age`, both dumps encrypted
+with age; reading them needs the private key the owner keeps. A reset still
+erases the history before it pushes, so it first checks that the CLI can
+confirm without a prompt.

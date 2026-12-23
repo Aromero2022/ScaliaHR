@@ -87,6 +87,37 @@ describe("processImage (D75)", () => {
     expect(await rejection(processImage(svg("<rect width='100' height='50'/>"), "favicon"))).toBe("not_square");
   });
 
+  // PR 7e-2a (the user's answers 4 and 7): a favicon is a square PNG of 32 to 512 px and 256 KB at most, whatever came in.
+  it("takes a favicon from 32 to 512 px a side, and refuses a smaller or a bigger one", async () => {
+    expect(await rejection(processImage(await png(31, 31), "favicon"))).toBe("too_small");
+    expect(await rejection(processImage(await png(16, 16), "favicon"))).toBe("too_small");
+    expect(await processImage(await png(32, 32), "favicon")).toMatchObject({ contentType: "image/png", extension: "png", width: 32, height: 32 });
+    expect(await processImage(await png(512, 512), "favicon")).toMatchObject({ contentType: "image/png", extension: "png", width: 512, height: 512 });
+    expect(await rejection(processImage(await png(513, 513), "favicon"))).toBe("too_many_pixels");
+    // Not square is checked as before, and a 31 × 31 favicon is too small whatever its shape would say.
+    expect(await rejection(processImage(await png(64, 32), "favicon"))).toBe("not_square");
+    expect(await rejection(processImage(await png(32, 31), "favicon"))).toBe("not_square");
+  });
+
+  it("refuses a favicon of more than 256 KB, as it arrives and as it is stored", async () => {
+    const atLimit = Buffer.concat([await png(32, 32), Buffer.alloc(262_144 - (await png(32, 32)).byteLength)]);
+    expect(atLimit.byteLength).toBe(262_144);
+    expect(await processImage(atLimit, "favicon")).toMatchObject({ width: 32, height: 32 });
+    expect(await rejection(processImage(Buffer.concat([atLimit, Buffer.alloc(1)]), "favicon"))).toBe("too_large");
+  });
+
+  // The server takes no JPEG (D75): the browser turns one into a PNG first (image-prepare.test.ts).
+  it("stores a WebP or an SVG favicon as a PNG, and a logo's WebP stays a WebP", async () => {
+    const fromWebp = await processImage(await webp(64, 64), "favicon");
+    expect(fromWebp).toMatchObject({ contentType: "image/png", extension: "png", width: 64, height: 64 });
+    expect(sniffImageType(fromWebp.bytes)).toBe("png");
+    expect(await rejection(processImage(await solid(48, 48).jpeg().toBuffer(), "favicon"))).toBe("unsupported_type");
+    const fromSvg = await processImage(svg("<circle cx='50' cy='50' r='40'/>", 'width="100" height="100" viewBox="0 0 100 100"'), "favicon");
+    expect(fromSvg).toMatchObject({ contentType: "image/png", extension: "png", width: 512, height: 512 });
+    expect(Buffer.from(fromSvg.bytes).includes("<svg")).toBe(false);
+    expect(await processImage(await webp(64, 64), "logo")).toMatchObject({ contentType: "image/webp", extension: "webp" });
+  });
+
   it("refuses an animated WebP", async () => {
     const frames = await Promise.all([png(20, 20), solid(20, 20).negate().png().toBuffer()]);
     const animated = await sharp(frames, { join: { animated: true } }).webp().toBuffer();
@@ -278,11 +309,76 @@ describe("processImage (D75)", () => {
   });
 });
 
+describe("the email copy of a logo for light backgrounds (D18, PR 7e-2b)", () => {
+  async function copyOf(bytes: Buffer | Uint8Array) {
+    const image = await processImage(bytes, "logo", { emailCopy: true });
+    const copy = image.emailCopy!;
+    const meta = await sharp(copy.bytes).metadata();
+    return { image, copy, meta };
+  }
+
+  it("is a PNG with an alpha channel, 80 px high at most and 480 wide, of 100 KiB at most, named by its SHA-256", async () => {
+    const { image, copy, meta } = await copyOf(await png(2000, 400));
+    expect(image).toMatchObject({ width: 2000, height: 400, extension: "png" });
+    expect(copy).toMatchObject({ contentType: "image/png", extension: "png", width: 400, height: 80 });
+    expect(Buffer.from(copy.bytes.subarray(0, 8)).equals(PNG_SIGNATURE)).toBe(true);
+    expect(meta).toMatchObject({ format: "png", width: 400, height: 80, hasAlpha: true });
+    expect(copy.bytes.byteLength).toBeLessThanOrEqual(102_400);
+    expect(PURPOSE_LIMITS.email_logo).toEqual({ maxBytes: 102_400, maxWidth: 480, maxHeight: 80, square: false, pngOnly: true });
+    expect(copy.sha256).toBe(createHash("sha256").update(copy.bytes).digest("hex"));
+    expect(copy.sha256).not.toBe(image.sha256);
+  });
+
+  it("fits inside 480 × 80 by its width too, and never enlarges a small logo", async () => {
+    expect((await copyOf(await png(2000, 100))).copy).toMatchObject({ width: 480, height: 24 });
+    expect((await copyOf(await png(120, 40))).copy).toMatchObject({ width: 120, height: 40 });
+    expect((await copyOf(await png(480, 80))).copy).toMatchObject({ width: 480, height: 80 });
+  });
+
+  it("keeps the logo's transparency", async () => {
+    const clear = await sharp({ create: { width: 400, height: 100, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+      .png()
+      .toBuffer();
+    const { copy } = await copyOf(clear);
+    const { data, info } = await sharp(copy.bytes).raw().toBuffer({ resolveWithObject: true });
+    expect(info.channels).toBe(4);
+    expect(data[3]).toBe(0);
+  });
+
+  it("is made from an SVG as drawn, and from a WebP as a PNG", async () => {
+    const drawn = await copyOf(svg("<rect width='100' height='50' fill='#0f766e'/>"));
+    expect(drawn.image).toMatchObject({ extension: "png", width: 2000, height: 1000 });
+    expect(drawn.copy).toMatchObject({ extension: "png", width: 160, height: 80 });
+    const fromWebp = await copyOf(await webp(600, 200));
+    expect(fromWebp.image.extension).toBe("webp");
+    expect(fromWebp.copy).toMatchObject({ extension: "png", contentType: "image/png", width: 240, height: 80 });
+  });
+
+  it("is made only when asked: a dark logo or any other purpose has none", async () => {
+    expect((await processImage(await png(400, 100), "logo")).emailCopy).toBeNull();
+    expect((await processImage(await png(300, 100), "banner")).emailCopy).toBeNull();
+    expect((await processImage(svg("<rect width='100' height='50'/>"), "logo")).emailCopy).toBeNull();
+  });
+
+  it("the refusals of the logo come first: a refused logo makes no copy", async () => {
+    expect(await rejection(processImage(await png(2001, 100), "logo", { emailCopy: true }))).toBe("too_many_pixels");
+    expect(await rejection(processImage(Buffer.from("not an image"), "logo", { emailCopy: true }))).toBe("unsupported_type");
+  });
+});
+
 describe("PURPOSE_LIMITS (D75)", () => {
   it("never accepts a file larger than the adapter reads back", () => {
     // getBytes refuses an object over MAX_OBJECT_BYTES (too_large): a larger limit would store files nobody can read.
     for (const [purpose, limits] of Object.entries(PURPOSE_LIMITS)) {
       expect(limits.maxBytes, purpose).toBeLessThanOrEqual(MAX_OBJECT_BYTES);
     }
+  });
+});
+
+describe("sharp's cache (PR 7e-1, the user's answer 9)", () => {
+  it("is off once an image was processed, so no decoded image stays in memory between uploads", async () => {
+    await processImage(new Uint8Array(await png(12, 8)), "logo");
+    const { memory, files, items } = sharp.cache();
+    expect([memory.max, files.max, items.max]).toEqual([0, 0, 0]);
   });
 });

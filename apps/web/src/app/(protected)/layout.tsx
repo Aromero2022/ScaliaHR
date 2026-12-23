@@ -9,6 +9,7 @@ import { SIDEBAR_COOKIE, isSidebarCollapsed } from "@/lib/navigation/shell";
 import { SignOutButton, type ShellNavItem } from "@/components/navigation/app-navigation";
 import type { PaletteTool } from "@/components/navigation/command-palette";
 import { ProtectedShell } from "@/components/navigation/protected-shell";
+import { getBarBrand } from "@/lib/theme/bar-brand";
 import { usableAdminTools } from "@/lib/admin-center/access";
 import { ReloadNotice } from "@/components/navigation/reload-notice";
 import { SessionKeeper } from "@/components/navigation/session-keeper";
@@ -79,6 +80,8 @@ export default async function ProtectedLayout({
     ({ href, label, shortLabel }) => ({ href, label, shortLabel }),
   );
   const collapsed = isSidebarCollapsed((await cookies()).get(SIDEBAR_COOKIE)?.value);
+  // D18 (PR 7e-2a): the tenant's logo in the bar, for every session of it; none keeps Scalia's mark.
+  const brand = claims.tenantId ? await getBarBrand(claims.tenantId) : null;
 
   return (
     <MotionProvider>
@@ -88,7 +91,13 @@ export default async function ProtectedLayout({
     {/* D67 (PR 5i): renews the session before its token expires while the person uses the page. */}
     <SessionKeeper expiresIn={tokenSecondsLeft(claims)} />
     {/* One client element with plain data: see ProtectedShell on why the shell is not markup here. */}
-    <ProtectedShell items={items} tools={adminTools} people={items.some((item) => item.href === "/employees")} initialCollapsed={collapsed}>
+    <ProtectedShell
+      items={items}
+      tools={adminTools}
+      people={items.some((item) => item.href === "/employees")}
+      initialCollapsed={collapsed}
+      brand={brand}
+    >
       {children}
     </ProtectedShell>
     </ToastProvider>
@@ -100,7 +109,7 @@ export default async function ProtectedLayout({
 function UnavailableShell({ message }: { message: string }) {
   return (
     <div className="min-h-dvh bg-canvas">
-      <header data-app-header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-header px-4 md:px-6">
+      <header data-app-header className="sticky top-0 z-(--z-app-header) flex h-(--app-header-height) items-center gap-3 border-b border-line bg-header px-4 md:px-6">
         <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-sm font-bold text-on-accent" aria-hidden="true">
           S
         </div>

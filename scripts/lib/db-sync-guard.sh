@@ -53,3 +53,17 @@ require_not_production_db() {
     fi
   fi
 }
+
+# Refuses to go on unless this CLI can run `supabase db push` unattended. Since
+# CLI 3 a push to a hosted database stops with "Confirmation required" when it
+# cannot ask, and only --yes confirms it. A destructive sync calls this before
+# it erases anything: a CLI that does not know the flag would fail at the push,
+# after the history and the schema were already gone.
+require_unattended_db_push() {
+  local help
+  if ! help="$(supabase db push --help 2>&1)" || ! grep -q -- '--yes' <<<"$help"; then
+    printf '%s\n' "$help" >&2
+    echo "::error::This Supabase CLI cannot confirm without a prompt (db push has no --yes). Nothing was changed." >&2
+    return 1
+  fi
+}
