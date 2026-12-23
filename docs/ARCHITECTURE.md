@@ -15714,6 +15714,19 @@ clock; `components/navigation/session-keeper.tsx`;
 - If they fail, the update does not merge. It must not go through with
   the pin off (`session.action_pin_unavailable`).
 
+**Note of 2026-12-23 (Dependabot #167).**
+
+- The exact pin of `apps/web/package.json` moves to
+  `@supabase/supabase-js` 2.120.1. `@supabase/ssr` stays at 0.12.7.
+- `packages/shared` and `apps/mobile` now ask for `^2.120.1`. The lockfile
+  still resolves one copy for every workspace, with auth-js 2.120.1.
+- Both `action-session.test.ts` files passed with these versions
+  installed: the unit one, and the integration one against the local
+  Auth.
+- The release notes of 2.120.1 list fixes only. Its one auth-js entry is
+  about the error returned for a JWT that is not valid JSON; none names
+  `__loadSession` or the storage the pin reads.
+
 **Removal (Phase 23).**
 
 - Update to a version of Next.js whose React includes
