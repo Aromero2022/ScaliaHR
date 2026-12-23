@@ -331,9 +331,9 @@ function productionClosure(workspace: string): Set<string> {
 }
 
 describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
-  // `expo`, `@expo/cli`, `eas`, `eas-cli`, `metro` and `react-native` as words:
-  // "export" and "metropolis" are not matches.
-  const EXPO_TOOLING = /(?<![\w-])(?:expo|eas|metro|react-native)(?![\w])/i;
+  // `expo`, `@expo/cli`, `create-expo-app`, `eas`, `eas-cli`, `metro` and
+  // `react-native` as words: "export" and "metropolis" are not matches.
+  const EXPO_TOOLING = /(?<![\w])(?:expo|eas|metro|react-native)(?![\w])/i;
   const MOBILE_WORKSPACE = /apps\/mobile|@scaliahr\/mobile|dev:mobile/;
   // turbo runs a task in every workspace that has a script of that name, so the
   // tasks that reach Expo are the scripts of apps/mobile: `turbo lint` runs `expo lint`.
@@ -386,14 +386,18 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
 
   /**
    * The mobile script that a shell text reaches through npm, run from
-   * `directory` or from the folder the last `cd` before it names.
+   * `directory` or from the folder the `cd`s before it lead to.
    */
   function mobileScript(text: string, directory: string): string | undefined {
     let moved = directory;
     for (const command of commandsOf(text)) {
-      const to = /^cd(?:\s+(\S+))?$/.exec(command)?.[1];
-      // A `cd` to a folder that is not a plain relative path leaves an unknown folder.
-      if (command === "cd" || to !== undefined) moved = to !== undefined && /^[\w./-]+$/.test(unquoted(to)) && !unquoted(to).startsWith("/") && !/[^\w./-]/.test(moved) ? path.posix.join(moved, unquoted(to)) : "$";
+      // `cd x`, `cd -P x`, `cd -- x`, `then cd x`, `{ cd x`.
+      const cd = /^(?:(?:then|do|else|\{|!)\s+)*cd(?:\s+(?:-[LP]|--))*(?:\s+(.+))?$/.exec(command);
+      const to = unquoted(cd?.[1] ?? "");
+      // A `cd` to a plain relative folder goes there. Any other target, and a `cd` inside
+      // a longer command (`sh -c 'cd x && npm run y'`), leaves an unknown folder.
+      if (cd) moved = /^[\w./-]+$/.test(to) && !to.startsWith("/") && !/[^\w./-]/.test(moved) ? path.posix.join(moved, to) : "$";
+      else if (/(?:^|[\s"'`])cd\s/.test(command)) moved = "$";
       const run = npmRuns(command).find((run) => reachesMobile(run, directory) || reachesMobile(run, moved));
       if (run !== undefined) return run.name;
     }
@@ -443,7 +447,7 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
   });
 
   it("recognises the tooling and the turbo tasks it forbids", () => {
-    for (const run of ["npx expo start", "npx @expo/cli export", "eas build --platform all", "npx eas-cli build", "npx metro build", "npx react-native bundle", "EXPO lint"]) {
+    for (const run of ["npx expo start", "npx @expo/cli export", "eas build --platform all", "npx eas-cli build", "npx metro build", "npx react-native bundle", "EXPO lint", "npx create-expo-app x"]) {
       expect(run, run).toMatch(EXPO_TOOLING);
     }
     for (const run of ["export FOO=1", "ls *.export.gz", "echo metropolis", "node scripts/demo-pasada.mjs"]) {
@@ -575,8 +579,19 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
     expect(mobileScript("npm --prefix ../mobile run ios", "apps/web")).toBe("ios");
     expect(mobileScript('npm --prefix "$GITHUB_WORKSPACE/apps/mobile" run android', ".")).toBe("android");
     expect(mobileScript("npm run ios", "${{ matrix.dir }}")).toBe("ios");
-    // A `cd` before the command moves it; a subshell's `cd` may not last, so both folders are read.
+    // The folder after a `cd` and the starting folder are both read: a subshell's `cd` may not last.
     expect(mobileScript("cd ../mobile && npm run lint", "apps/web")).toBe("lint");
+    for (const moving of [
+      "cd -P ../mobile && npm run lint",
+      "cd -- ../mobile && npm run lint",
+      "if [ -d ../mobile ]; then cd ../mobile && npm run lint; fi",
+      "{ cd ../mobile && npm run lint; }",
+      'cd "../my dir" && npm run lint',
+      "sh -c 'cd ../mobile && npm run lint'",
+      'for d in ../*; do cd "$d" && npm run android --if-present; done',
+    ]) {
+      expect(mobileScript(moving, "apps/web"), moving).toBeDefined();
+    }
     expect(mobileScript("cd ../.. && npm run lint", "apps/web")).toBe("lint");
     expect(mobileScript('cd "$ROOT"\nnpm run android', "apps/web")).toBe("android");
     expect(mobileScript("(cd apps/web && npm ci)\nnpm run lint", ".")).toBe("lint");
@@ -586,8 +601,10 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
 
   it("no workflow, action, script or image build names Expo tooling or the mobile workspace", () => {
     // A comment may name them: a line that is only a comment runs nothing. `*)` in a shell script is a case arm,
-    // and code after a block comment on the same line is code.
-    const comment = (file: string) => (isJs(file) ? /^\s*(?:\/\/|\/\*(?:(?!\*\/).)*(?:\*\/\s*)?$|\*)/ : /^\s*#/);
+    // and in JavaScript the code after a `*/` on the same line is code.
+    const comment = (file: string) => (isJs(file) ? /^\s*(?:\/\/|\/\*(?:(?!\*\/).)*(?:\*\/\s*)?$|\*(?!\/)|\*\/\s*$)/ : /^\s*#/);
+    expect(' */ execSync("npx expo export");').not.toMatch(comment("scripts/x.mjs"));
+    expect("   * runs expo export").toMatch(comment("scripts/x.mjs"));
     expect("  *) npx expo export ;;").not.toMatch(comment("scripts/x.sh"));
     expect('/* lint */ execSync("npx expo export");').not.toMatch(comment("scripts/x.mjs"));
     expect("  /* runs expo export */").toMatch(comment("scripts/x.mjs"));
@@ -808,8 +825,8 @@ describe("Vitest 3: CI runs it without a listening server", () => {
   // --ui and --api start an HTTP server; browser mode starts one and a browser.
   const SERVER_FLAG = /(?:^|[\s"'`])--(?:ui|api|browser)(?![\w-])/;
   const CONFIGS = files("apps", "packages").filter((file) => /(?:^|\/)(?:vitest(?:\.[\w-]+)?\.(?:config|workspace)|vite\.config)\.[cm]?[jt]s$/.test(file));
-  // `vitest`, `npx "vitest@3.2.7"` and `./node_modules/.bin/vitest`.
-  const VITEST = /(?:^|[\s/"'`])vitest(?:@[^\s"'`]+)?["'`]?(?=\s|$)/;
+  // `vitest`, `npx "vitest@3.2.7"`, `./node_modules/.bin/vitest` and `node node_modules/vitest/vitest.mjs`.
+  const VITEST = /(?:^|[\s/"'`])vitest(?:@[^\s"'`]+|\.[cm]?js)?["'`]?(?=\s|$)/;
   // The npm scripts that run vitest, directly or through another of them:
   // `npm test -- --ui` and `turbo run test -- --ui` give the flag to vitest.
   const VITEST_SCRIPTS = new Set<string>();
@@ -857,6 +874,7 @@ describe("Vitest 3: CI runs it without a listening server", () => {
       'npx vitest run > "$(mktemp)" --ui',
       "npx vitest run --maxWorkers=${{ matrix.w || 2 }} --ui",
       "npx vitest run > $(mktemp) --ui",
+      "node node_modules/vitest/vitest.mjs --ui",
       "psql x <<'SQL'\n  -- don't\nSQL\nnpm test -- --ui\necho ok",
     ]) {
       expect(vitestCommands(run).filter((command) => SERVER_FLAG.test(command)), run).toHaveLength(1);
