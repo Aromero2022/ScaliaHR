@@ -158,9 +158,10 @@ describe("the images are built once, checked, and shared (D72)", () => {
       "Build the web and worker images (npm run local:up -- --build-only)",
       "Images run as non-root and carry no secrets",
       "No e2e tooling in the web image (D44)",
+      "No Prisma CLI in the web or worker image",
       "The images, for the e2e shards and the docker job (D72)",
     ].map((name) => names("images").indexOf(name));
-    expect(order).toEqual([0, 1, 2, 3].map((i) => i + names("images").indexOf("Build the web and worker images (npm run local:up -- --build-only)")));
+    expect(order).toEqual([0, 1, 2, 3, 4].map((i) => i + names("images").indexOf("Build the web and worker images (npm run local:up -- --build-only)")));
     expect(step("images", "The images, for the e2e shards and the docker job (D72)")).toMatch(/\n {10}mode: save\n/);
   });
 
