@@ -80,20 +80,27 @@ const COMMANDS: Command[] = CI_FILES.flatMap((file) => {
   );
 });
 
-/** What a CI job can execute: the workflows, their actions, every file under scripts/ and the image builds. */
-const SCRIPT_FILES = files("scripts").filter((file) => !file.startsWith("scripts/perf/results/"));
+/** What a CI job can execute: the workflows, their actions, every file under scripts/ (its saved results too) and the image builds. */
+const SCRIPT_FILES = files("scripts");
 const CI_TEXT_FILES = [...CI_FILES, ...SCRIPT_FILES, "apps/web/Dockerfile", "apps/worker/Dockerfile", "docker-compose.yml"];
 
 /** The scripts of the root package.json and of each workspace's. */
 const MANIFESTS = ["package.json", ...files("apps", "packages").filter((file) => /^(?:apps|packages)\/[^/]+\/package\.json$/.test(file))];
-/**
- * The text of a file as commands: in a JavaScript file, the strings of an
- * argument list are joined, so `execFileSync("npx", ["vitest", "run"])` reads
- * as `npx vitest run`.
- */
 const isJs = (file: string) => /\.[cm]?[jt]sx?$/.test(file);
-const joinArguments = (text: string) => text.replace(/(["'`])\s*,\s*\[?\s*["'`]/g, " ").replace(/[[\]]/g, " ");
-const shellOf = (file: string) => (isJs(file) ? joinArguments(read(file)) : read(file));
+/**
+ * In a JavaScript file and in a Dockerfile's exec form, two string literals
+ * separated by a comma (and an optional `[`, on one line or on several) become
+ * one text with a space between them, so the command of
+ * `execFileSync("npx", ["vitest", "run"])` reads as `npx vitest run`. Line
+ * comments go first, and `=>` is not a redirection.
+ */
+const joinArguments = (text: string) =>
+  text
+    .replace(/(^|[\s,])\/\/.*$/gm, "$1")
+    .replace(/=>/g, " ")
+    .replace(/(["'`])\s*,\s*\[?\s*["'`]/g, " ")
+    .replace(/[[\]]/g, " ");
+const shellOf = (file: string) => (isJs(file) || /(?:^|\/)Dockerfile$/.test(file) ? joinArguments(read(file)) : read(file));
 const scriptsOf = (file: string) => (JSON.parse(read(file)) as { scripts?: Record<string, string> }).scripts ?? {};
 
 /**
@@ -101,8 +108,8 @@ const scriptsOf = (file: string) => (JSON.parse(read(file)) as { scripts?: Recor
  * redirections dropped, and each line split at `;`, `&`, `|` and parentheses
  * outside quotes. What a `$(...)` or a pair of backticks runs is a command of
  * its own, and `$()` stands in its place. Quotes are read within one line: a
- * quoted text that spans lines (a heredoc, a multi-line `bash -c '...'`) is read
- * line by line, so a command inside it is still read as a command.
+ * quoted text that spans lines (a multi-line `bash -c '...'`) and the body of
+ * a heredoc are read line by line, each line as commands.
  */
 function commandsOf(text: string): string[] {
   const commands: string[] = [];
@@ -179,7 +186,8 @@ function commandsOf(text: string): string[] {
   }
   return commands;
 }
-const unquoted = (word: string) => word.replace(/^["'`]+|["'`]+$/g, "");
+// `lint` of `"lint",` and of `lint";`: the quotes, and what a line of JavaScript leaves after them.
+const unquoted = (word: string) => word.replace(/^["'`]+|["'`,;}]+$/g, "");
 
 interface NpmRun {
   /** The script: `lint` of `npm run lint`, `test` of `npm test`. */
@@ -194,13 +202,14 @@ interface NpmRun {
 // npm options that take a value as the next word: it is not the verb.
 const NPM_VALUE_FLAG = /^(?:--loglevel|--cache|--userconfig|--globalconfig|--registry|--tag|--script-shell)$/;
 /**
- * The npm scripts a shell text runs, with flags, the options above, -w and
- * --prefix before or after `run` and the name. Any other option is read as a
- * flag without a value: `npm --omit dev run lint` is not seen.
+ * The npm scripts a shell text runs with `npm run`, `run-script`, `test`,
+ * `start`, `stop` or `restart`, with flags, the options above, -w and --prefix
+ * before or after the verb and the name. Any other option is read as a flag
+ * without a value: `npm --omit dev run lint` is not seen.
  */
 function npmRuns(text: string): NpmRun[] {
   return commandsOf(text).flatMap((command) => {
-    const args = /(?:^|[\s("'`])npm\s+(.*)$/.exec(command)?.[1];
+    const args = /(?:^|[\s("'`/])npm\s+(.*)$/.exec(command)?.[1];
     if (args === undefined) return [];
     const words = args.split(/\s+/).map(unquoted);
     // What follows `--` goes to the script, not to npm.
@@ -222,7 +231,7 @@ function npmRuns(text: string): NpmRun[] {
       else if (NPM_VALUE_FLAG.test(flag)) value();
     }
     const [verb, script] = positional;
-    const name = verb === "run" || verb === "run-script" ? script : verb === "test" || verb === "t" ? "test" : undefined;
+    const name = verb === "run" || verb === "run-script" ? script : verb === "t" ? "test" : ["test", "start", "stop", "restart"].includes(verb) ? verb : undefined;
     return name === undefined ? [] : [{ name, everyWorkspace: own.some((word) => /^(?:--workspaces|--ws|-ws)$/.test(word)), workspaces, prefix }];
   });
 }
@@ -452,7 +461,13 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
     ]) {
       expect(mobileTask(run), run).toBeUndefined();
     }
-    expect(mobileTask(joinArguments("spawn('npx', ['turbo', 'run', 'build', 'lint']);"))).toBe("lint");
+    for (const js of [
+      "spawn('npx', ['turbo', 'run', 'build', 'lint']);",
+      'execSync("npx turbo run build lint", { stdio: "inherit" });',
+      'spawnSync("npx", [\n  "turbo",\n  "run",\n  "lint",\n], { stdio: "inherit" });',
+    ]) {
+      expect(mobileTask(joinArguments(js)), js).toBe("lint");
+    }
     // A task that depends on another runs it too: none may pull in a task of apps/mobile.
     const graph = (JSON.parse(read("turbo.json")) as { tasks: Record<string, { dependsOn?: string[] }> }).tasks;
     expect(Object.keys(graph)).toContain("build");
@@ -494,13 +509,26 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
       "cat <<EOF\nit's a note\nEOF\nnpm run lint\necho done",
       "bash -c '\n  npm run lint\n'\necho done",
       "psql x <<'SQL'\n  -- don't\nSQL\nnpm run lint\necho ok",
+      "./node_modules/.bin/npm run lint",
     ]) {
       expect(mobileScript(run, "."), run).toBeDefined();
     }
     for (const run of ["npm run lint -w @scaliahr/email", "npm -w @scaliahr/worker run test:integration", "npm run db:sync", "npm run build --workspaces", "npm ci", "npm run local:up -- lint", "npm --prefix apps/web run lint"]) {
       expect(mobileScript(run, "."), run).toBeUndefined();
     }
-    expect(mobileScript(joinArguments('spawnSync("npm", ["run", "lint"]);'), ".")).toBe("lint");
+    for (const js of [
+      'spawnSync("npm", ["run", "lint"]);',
+      'execSync("npm run lint", { stdio: "inherit" });',
+      'spawnSync("npm", [\n  "run",\n  "lint",\n]);',
+      'execFileSync("npm", ["run", "lint", ...extra], { stdio: "inherit" });',
+      'spawnSync("npm", [\n  "run", // once\n  "lint",\n]);',
+      'const run = () => "npm run lint";',
+      'const job = { cmd: "npm run lint" };',
+      'RUN ["npm", "run", "lint"]',
+    ]) {
+      expect(mobileScript(joinArguments(js), "."), js).toBe("lint");
+    }
+    expect(npmRuns("npm start && npm restart -w @scaliahr/web; npm t").map((run) => run.name)).toEqual(["start", "restart", "test"]);
     // Inside a workspace, `npm run lint` is that workspace's own script.
     expect(mobileScript("npm run lint", "packages/email")).toBeUndefined();
     expect(mobileScript("npm run lint --workspaces", "packages/email")).toBe("lint");
@@ -524,8 +552,8 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
     expect(COMMANDS.filter((c) => mobileTask(c.run) !== undefined).map((c) => `${c.file}: ${c.step}`)).toEqual([]);
     expect(COMMANDS.flatMap((c) => (mobileScript(c.run, c.directory) ? [`${c.file}: ${c.step}: npm run ${mobileScript(c.run, c.directory)}`] : []))).toEqual([]);
     expect(CI_TEXT_FILES.filter((file) => mobileTask(shellOf(file)) !== undefined)).toEqual([]);
-    // A script can run from any folder: it is read as run from the root.
-    expect(SCRIPT_FILES.filter((file) => mobileScript(shellOf(file), ".") !== undefined)).toEqual([]);
+    // A script can run from any folder, and an image is built from the root: both are read as run from the root.
+    expect(CI_TEXT_FILES.filter((file) => !CI_FILES.includes(file) && mobileScript(shellOf(file), ".") !== undefined)).toEqual([]);
   });
 
   // `npm ci` runs the root's install hooks, and CI runs the other workspaces' scripts.
@@ -586,14 +614,17 @@ describe("emails: only packages/email reaches htmlparser2 8 and domutils 3", () 
     expect(SOURCES.length).toBeGreaterThan(500);
     expect(SOURCES.some((file) => file.startsWith("apps/worker/src/"))).toBe(true);
     expect(SOURCES.filter((file) => IMPORT.test(read(file)))).toEqual([]);
+    // Nor a workflow, a script or an image build, in a `node -e` for instance.
+    expect(CI_TEXT_FILES.filter((file) => IMPORT.test(read(file)))).toEqual([]);
+    expect("node -e 'require(\"domutils\")'").toMatch(IMPORT);
   });
 
   // The HTML that reaches the parser is the one our own JSX renders: one call
-  // turns it into text, no file uses dangerouslySetInnerHTML, toPlainText or
-  // the Markdown component (the ways to put a string of HTML in it), nothing
-  // in the package imports the parser, and the package gives nobody else
-  // @react-email's render: its only door is renderEmail, which takes the data
-  // of a job and not an element.
+  // turns it into text; no file of the package, its own tests apart, uses
+  // dangerouslySetInnerHTML, toPlainText or the Markdown component (the ways
+  // to put a string of HTML in it) or imports the parser; and the package
+  // gives nobody else @react-email's render: its only door is renderEmail,
+  // which takes the data of a job and not an element.
   it("packages/email parses only the HTML it renders from its own JSX", () => {
     expect(EMAIL_SOURCES.length).toBeGreaterThan(10);
     expect(EMAIL_SOURCES.filter((file) => /@react-email\//.test(read(file)))).toContain("packages/email/src/render.tsx");
@@ -779,7 +810,13 @@ describe("Vitest 3: CI runs it without a listening server", () => {
       expect(vitestCommands(run), run).toHaveLength(1);
       expect(vitestCommands(run).filter((command) => SERVER_FLAG.test(command)), run).toEqual([]);
     }
-    expect(vitestCommands(joinArguments('execFileSync("npx", ["vitest", "run", "--ui"], { stdio: "inherit" });')).filter((command) => SERVER_FLAG.test(command))).toHaveLength(1);
+    for (const js of [
+      'execFileSync("npx", ["vitest", "run", "--ui"], { stdio: "inherit" });',
+      'spawnSync("npx", [\n  "vitest",\n  "run", // once\n  "--ui",\n]);',
+      'execSync("npm test -- --api", { cwd });',
+    ]) {
+      expect(vitestCommands(joinArguments(js)).filter((command) => SERVER_FLAG.test(command)), js).toHaveLength(1);
+    }
     // Another tool's flag, and a word that only contains "vitest".
     expect(vitestCommands('npx playwright test --ui\necho "vitest finished"\nnpm run check:forbidden')).toEqual([]);
   });
