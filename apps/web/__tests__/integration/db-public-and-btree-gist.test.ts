@@ -366,6 +366,32 @@ describe("migration 20270109000100 (D8, D22)", () => {
     });
   });
 
+  // What cannot be known of a hosted project before its sync, made to happen
+  // here: the owner's default privileges give the new functions to someone else.
+  // supabase_admin only sets the stage; the migration runs as postgres.
+  it("fails when the extension comes back with a grant postgres cannot remove", async () => {
+    const url = new URL(env.dbUrl);
+    url.username = "supabase_admin";
+    const admin = new pg.Client({ connectionString: url.toString() });
+    await admin.connect();
+    try {
+      await admin.query("BEGIN");
+      await admin.query("SET LOCAL lock_timeout = '5s'");
+      await admin.query(
+        "ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA extensions GRANT EXECUTE ON FUNCTIONS TO anon",
+      );
+      // One stale function is enough for the migration to create the extension again.
+      await admin.query("GRANT EXECUTE ON FUNCTION extensions.int4_dist(integer, integer) TO anon");
+      await admin.query("SET LOCAL ROLE postgres");
+      await expect(admin.query(readFileSync(MIGRATION, "utf-8"))).rejects.toThrow(
+        /expected to grant EXECUTE to PUBLIC, their owner and postgres, and to no one else, and have: .*anon=X/,
+      );
+    } finally {
+      await admin.query("ROLLBACK");
+      await admin.end();
+    }
+  });
+
   it("recreates btree_gist and puts the three constraints back as they were", async () => {
     await rolledBack(async () => {
       await beforeTheMigration();

@@ -92,7 +92,7 @@ for statement in \
     exit 1
   fi
 done
-echo "The diff fails with $(grep -c '^REVOKE ALL ON FUNCTION' "$WORK/drift-before.log") function statements and those of schema public."
+echo "The diff fails with $(grep '^REVOKE ALL ON FUNCTION' "$WORK/drift-before.log" | sort -u | wc -l) function statements and those of schema public."
 
 # The three that use btree_gist: a later migration may add others.
 CONSTRAINTS="SELECT conrelid::regclass, conname, pg_get_constraintdef(oid), condeferrable, condeferred
