@@ -13,11 +13,12 @@ import { parse } from "yaml";
  * tests fail when one of those conditions stops holding:
  *  - mobile (Expo 52): CI runs no Expo tooling and builds no apps/mobile;
  *  - emails (htmlparser2 8 and domutils 3): only packages/email reaches them,
- *    and only with the HTML its own JSX renders;
+ *    and only with the HTML its own JSX renders (React escapes the texts that
+ *    JSX shows; no test here looks at where they come from);
  *  - Prisma CLI (deepmerge-ts 7): it is in neither production image;
  *  - Vitest 3: CI runs it without a listening server (--ui, --api, browser mode).
- * The fifth, the postcss inside next, has no test here: it only processes the
- * repository's own CSS at build time.
+ * The fifth, the postcss inside next, has no test here: Next runs it on the
+ * repository's own CSS, and no code of ours calls it.
  */
 
 const REPO = path.resolve(__dirname, "../../../..");
@@ -86,13 +87,17 @@ const CI_TEXT_FILES = [...CI_FILES, ...SCRIPT_FILES, "apps/web/Dockerfile", "app
 const MANIFESTS = ["package.json", ...files("apps", "packages").filter((file) => /^(?:apps|packages)\/[^/]+\/package\.json$/.test(file))];
 const scriptsOf = (file: string) => (JSON.parse(read(file)) as { scripts?: Record<string, string> }).scripts ?? {};
 
-/** The commands of a shell text: `\` continuations joined, then split at line ends, `;`, `&&`, `||` and `|`. */
+/**
+ * The commands of a shell text: `\` continuations joined and comments dropped,
+ * then split at line ends and at `;`, `&`, `|`, parentheses and redirections.
+ */
 function commandsOf(text: string): string[] {
   return text
     .replace(/[ \t]*\\\r?\n[ \t]*/g, " ")
-    .split(/\r?\n|;|&&|\|\|?/)
+    .split(/\r?\n/)
+    .flatMap((line) => line.replace(/(?:^|\s)#.*$/, "").split(/[;&|()<>]/))
     .map((command) => command.trim())
-    .filter((command) => command !== "" && !command.startsWith("#"));
+    .filter((command) => command !== "");
 }
 const unquoted = (word: string) => word.replace(/^["'`]+|["'`]+$/g, "");
 
@@ -103,8 +108,15 @@ interface NpmRun {
   everyWorkspace: boolean;
   /** The values of -w and --workspace. */
   workspaces: string[];
+  /** The value of --prefix or -C: the folder npm runs in. */
+  prefix?: string;
 }
-/** The npm scripts a shell text runs, whatever flags stand before or after `run` and the name. */
+// npm options that take a value as the next word: it is not the verb.
+const NPM_VALUE_FLAG = /^(?:--loglevel|--cache|--userconfig|--globalconfig|--registry|--tag|--script-shell)$/;
+/**
+ * The npm scripts a shell text runs, with boolean flags, the options above, -w
+ * and --prefix before or after `run` and the name.
+ */
 function npmRuns(text: string): NpmRun[] {
   return commandsOf(text).flatMap((command) => {
     const args = /(?:^|[\s("'`])npm\s+(.*)$/.exec(command)?.[1];
@@ -114,15 +126,36 @@ function npmRuns(text: string): NpmRun[] {
     const own = words.includes("--") ? words.slice(0, words.indexOf("--")) : words;
     const workspaces: string[] = [];
     const positional: string[] = [];
+    let prefix: string | undefined;
     for (let i = 0; i < own.length; i++) {
-      if (own[i] === "-w" || own[i] === "--workspace") workspaces.push(own[++i] ?? "");
-      else if (/^(?:-w|--workspace)=/.test(own[i])) workspaces.push(own[i].slice(own[i].indexOf("=") + 1));
-      else if (!own[i].startsWith("-")) positional.push(own[i]);
+      if (!own[i].startsWith("-")) {
+        positional.push(own[i]);
+        continue;
+      }
+      // `--prefix=apps/web` and `--prefix apps/web`.
+      const equals = own[i].indexOf("=");
+      const flag = equals < 0 ? own[i] : own[i].slice(0, equals);
+      const value = () => (equals < 0 ? (own[++i] ?? "") : own[i].slice(equals + 1));
+      if (flag === "-w" || flag === "--workspace") workspaces.push(value());
+      else if (flag === "--prefix" || flag === "-C") prefix = value();
+      else if (NPM_VALUE_FLAG.test(flag)) value();
     }
     const [verb, script] = positional;
     const name = verb === "run" || verb === "run-script" ? script : verb === "test" || verb === "t" ? "test" : undefined;
-    return name === undefined ? [] : [{ name, everyWorkspace: own.some((word) => /^(?:--workspaces|--ws|-ws)$/.test(word)), workspaces }];
+    return name === undefined ? [] : [{ name, everyWorkspace: own.some((word) => /^(?:--workspaces|--ws|-ws)$/.test(word)), workspaces, prefix }];
   });
+}
+
+// `turbo`, `npx turbo@2`, `./node_modules/.bin/turbo` and `npm exec turbo --`, with the rest of the command.
+const TURBO = /(?:^|[\s"'`/=])turbo(?:@[^\s"'`]+)?["'`]?(?=\s|$)(.*)$/;
+/** What a command hands to turbo, up to `--` (the rest goes to the tasks), or nothing when it does not run turbo. */
+function turboWords(command: string): string[] | undefined {
+  const rest = TURBO.exec(command)?.[1];
+  if (rest === undefined) return undefined;
+  const all = rest.trim().split(/\s+/).map(unquoted);
+  // In `npm exec turbo -- lint` the first `--` is npm's own.
+  const words = all[0] === "--" ? all.slice(1) : all;
+  return words.includes("--") ? words.slice(0, words.indexOf("--")) : words;
 }
 
 interface Lockfile {
@@ -199,15 +232,12 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
   // turbo runs a task in every workspace that has a script of that name, so the
   // tasks that reach Expo are the scripts of apps/mobile: `turbo lint` runs `expo lint`.
   const MOBILE_TASKS = Object.keys(scriptsOf("apps/mobile/package.json"));
-  // `turbo`, `npx turbo@2`, `./node_modules/.bin/turbo` and `npm exec turbo --`, with the rest of the command.
-  const TURBO = /(?:^|[\s("'`/=])turbo(?:@[^\s"'`]+)?["'`]?(?=\s|$)(.*)$/;
 
   /** The mobile task among those a shell text hands to turbo, unless every filter names another workspace. */
   function mobileTask(text: string): string | undefined {
     for (const command of commandsOf(text)) {
-      const rest = TURBO.exec(command)?.[1];
-      if (rest === undefined) continue;
-      const words = rest.trim().split(/\s+/).map(unquoted);
+      const words = turboWords(command);
+      if (words === undefined) continue;
       // `turbo prune <workspace>` only copies files.
       if (words.find((word) => !word.startsWith("-")) === "prune") continue;
       const filters = words.flatMap((word, i) =>
@@ -225,7 +255,11 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
     if (run.everyWorkspace) return MOBILE_TASKS.includes(run.name);
     // `-w apps` is every workspace under apps/.
     if (run.workspaces.length > 0) return MOBILE_TASKS.includes(run.name) && run.workspaces.some((w) => /^(?:\.\/)?apps\/?$|mobile/.test(w));
-    return directory === "." && MOBILE_SCRIPTS.includes(run.name);
+    // --prefix moves npm to another folder; one that is not a plain relative path is read as the root.
+    const from =
+      run.prefix === undefined ? directory : /^[\w./-]+$/.test(run.prefix) && !run.prefix.startsWith("/") ? path.posix.normalize(path.posix.join(directory, run.prefix)).replace(/\/$/, "") || "." : ".";
+    if (from === "apps/mobile") return MOBILE_TASKS.includes(run.name);
+    return from === "." && MOBILE_SCRIPTS.includes(run.name);
   }
 
   // The root scripts that reach apps/mobile: through turbo, by naming Expo's
@@ -258,13 +292,17 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
     // The directory of a step comes from the job's default: the web's unit tests run in apps/web.
     expect(COMMANDS.find((c) => c.file.endsWith("ci.yml") && c.step === "Unit tests")?.directory).toBe("apps/web");
     expect(COMMANDS.find((c) => c.file.endsWith("ci.yml") && c.step === "Check forbidden strings")?.directory).toBe(".");
-    expect(commandsOf("set -e\nnpx vitest run \\\n  --config x.ts && echo done # not a comment\n# a comment\na | b; c")).toEqual([
+    expect(commandsOf("set -e\nnpx vitest run \\\n  --config x.ts && echo done # a comment\n# a comment\n(a | b); c>d 2>&1; $(e)")).toEqual([
       "set -e",
       "npx vitest run --config x.ts",
-      "echo done # not a comment",
+      "echo done",
       "a",
       "b",
       "c",
+      "d 2",
+      "1",
+      "$",
+      "e",
     ]);
   });
 
@@ -291,6 +329,11 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
       "turbo dev --filter=@scaliahr/web --filter=@scaliahr/mobile",
       "turbo lint --filter=./apps/*",
       "cd /repo && turbo lint",
+      "(cd /repo && turbo lint)",
+      'out="$(turbo lint)"',
+      "turbo lint>out.txt",
+      "turbo lint -- --filter=@scaliahr/web",
+      "turbo lint # --filter=@scaliahr/web",
     ]) {
       expect(mobileTask(run), run).toBeDefined();
     }
@@ -303,9 +346,15 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
       'npx --yes "turbo@${TURBO_VERSION}" prune @scaliahr/web --docker',
       "node scripts/check-turbo-version.mjs",
       "cat turbo.json",
+      "turbo build -- lint",
     ]) {
       expect(mobileTask(run), run).toBeUndefined();
     }
+    // A task that depends on another runs it too: none may pull in a task of apps/mobile.
+    const graph = (JSON.parse(read("turbo.json")) as { tasks: Record<string, { dependsOn?: string[] }> }).tasks;
+    expect(Object.keys(graph)).toContain("build");
+    const pulled = Object.entries(graph).filter(([, task]) => (task.dependsOn ?? []).some((name) => MOBILE_TASKS.includes(name.replace(/^\^/, "").split("#").pop() ?? "")));
+    expect(pulled.map(([name]) => name)).toEqual([]);
   });
 
   it("recognises the npm scripts that reach apps/mobile", () => {
@@ -324,22 +373,34 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
       "npm run android -ws",
       "npm run lint -w apps",
       "npm -w ./apps/mobile run ios",
+      "(cd . && npm run lint)",
+      "npm run lint>out.txt",
+      "npm run lint&",
+      "npm --prefix . run lint",
+      "npm --prefix=apps/mobile run android",
+      "npm -C apps/mobile run ios",
+      'npm --prefix "$GITHUB_WORKSPACE" run lint',
+      "npm --loglevel silent run lint",
+      "npm run lint --loglevel=error",
     ]) {
       expect(mobileScript(run, "."), run).toBeDefined();
     }
-    for (const run of ["npm run lint -w @scaliahr/email", "npm -w @scaliahr/worker run test:integration", "npm run db:sync", "npm run build --workspaces", "npm ci", "npm run local:up -- lint"]) {
+    for (const run of ["npm run lint -w @scaliahr/email", "npm -w @scaliahr/worker run test:integration", "npm run db:sync", "npm run build --workspaces", "npm ci", "npm run local:up -- lint", "npm --prefix apps/web run lint"]) {
       expect(mobileScript(run, "."), run).toBeUndefined();
     }
     // Inside a workspace, `npm run lint` is that workspace's own script.
     expect(mobileScript("npm run lint", "packages/email")).toBeUndefined();
     expect(mobileScript("npm run lint --workspaces", "packages/email")).toBe("lint");
+    expect(mobileScript("npm --prefix ../.. run lint", "apps/web")).toBe("lint");
+    expect(mobileScript("npm --prefix ../mobile run ios", "apps/web")).toBe("ios");
   });
 
   it("no workflow, action, script or image build names Expo tooling or the mobile workspace", () => {
+    // A comment may name them: a line that is only a comment runs nothing.
     const named = CI_TEXT_FILES.flatMap((file) =>
       read(file)
         .split("\n")
-        .flatMap((line, index) => (EXPO_TOOLING.test(line) || MOBILE_WORKSPACE.test(line) ? [`${file}:${index + 1}: ${line.trim()}`] : [])),
+        .flatMap((line, index) => (!/^\s*(?:#|\/\/|\*)/.test(line) && (EXPO_TOOLING.test(line) || MOBILE_WORKSPACE.test(line)) ? [`${file}:${index + 1}: ${line.trim()}`] : [])),
     );
     expect(named).toEqual([]);
   });
@@ -367,7 +428,7 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
   });
 
   // The root's `npm run build` is `turbo build`: it would build apps/mobile if it had a build script.
-  it("apps/mobile has no build script and stays out of both image builds", () => {
+  it("apps/mobile has no build script and is in .dockerignore, which both image builds share", () => {
     expect(MOBILE_TASKS).not.toContain("build");
     expect(read(".dockerignore").split("\n")).toContain("apps/mobile");
   });
@@ -383,9 +444,9 @@ describe("emails: only packages/email reaches htmlparser2 8 and domutils 3", () 
   const IMPORT = importOf([...HTML_PARSERS, "@react-email/[\\w-]+"].join("|"));
   const SELF = "apps/web/__tests__/scripts/npm-audit-open-findings.test.ts";
   const isSource = (file: string) => /\.(?:[cm]?[jt]s|[jt]sx)$/.test(file);
-  // Every folder of the repository with code of ours.
+  // The folders with the code that ships and the code CI runs.
   const SOURCES = files("apps", "packages", "scripts", "load").filter((file) => isSource(file) && !file.startsWith("packages/email/") && file !== SELF);
-  const EMAIL_SOURCES = files("packages/email/src").filter(isSource);
+  const EMAIL_SOURCES = files("packages/email").filter((file) => isSource(file) && !file.startsWith("packages/email/__tests__/"));
 
   it("recognises an import of those packages", () => {
     for (const line of [
@@ -412,8 +473,10 @@ describe("emails: only packages/email reaches htmlparser2 8 and domutils 3", () 
   });
 
   // The HTML that reaches the parser is the one our own JSX renders: one call
-  // turns it into text, no template inserts HTML as a string, and nothing in
-  // the package hands the parser an HTML of its own.
+  // turns it into text, no template inserts HTML as a string, nothing in the
+  // package hands the parser an HTML of its own, and the package gives nobody
+  // else @react-email's render: its only door is renderEmail, which takes the
+  // data of a job and not an element.
   it("packages/email parses only the HTML it renders from its own JSX", () => {
     expect(EMAIL_SOURCES.length).toBeGreaterThan(10);
     expect(EMAIL_SOURCES.filter((file) => /@react-email\//.test(read(file)))).toContain("packages/email/src/render.tsx");
@@ -421,6 +484,13 @@ describe("emails: only packages/email reaches htmlparser2 8 and domutils 3", () 
     expect(read("packages/email/src/render.tsx").match(/plainText/g)).toHaveLength(1);
     expect(read("packages/email/src/render.tsx")).toContain("render(element, { plainText: true })");
     expect(EMAIL_SOURCES.filter((file) => PARSER_IMPORT.test(read(file)) || /dangerouslySetInnerHTML|toPlainText/.test(read(file)))).toEqual([]);
+    expect(EMAIL_SOURCES.filter((file) => /\bexport\b[^;]*?\bfrom\s*["']@react-email\//.test(read(file)))).toEqual([]);
+    expect(read("packages/email/src/render.tsx").match(/^export (?!interface |type ).*$/gm)).toEqual([
+      "export async function renderEmail(job: RenderableEmail, tenant: TenantBranding | null, options: RenderOptions): Promise<RenderedEmail> {",
+    ]);
+    expect(read("packages/email/src/index.ts").split("\n").filter((line) => /render\.js/.test(line))).toEqual([
+      'export { renderEmail, type RenderedEmail, type RenderOptions } from "./render.js";',
+    ]);
   });
 
   it("no workspace other than packages/email declares them or @react-email", () => {
@@ -454,21 +524,41 @@ describe("emails: only packages/email reaches htmlparser2 8 and domutils 3", () 
 describe("Prisma CLI: in neither production image", () => {
   const PRISMA_CLI = ["prisma", "@prisma/config", "effect", "deepmerge-ts"];
   const STEP = "No Prisma CLI in the web or worker image";
-  // The whole line: nothing after the search (`|| true`, `2>/dev/null`) can hide a docker or find that failed.
-  const SEARCH = /^ *found="\$\(docker run --rm --user 0 --entrypoint sh "\$image" -c '(find \/ [^'\n]+)'\)"$/m;
-  const ci = parse(read(".github/workflows/ci.yml")) as { jobs: Record<string, { steps: Step[] }> };
-  const steps = ci.jobs.images.steps;
+  // As root, like the D44 search: the image's own user cannot read every folder.
+  const FIND =
+    'find / -xdev -type d \\( -path "*/node_modules/prisma" -o -path "*/node_modules/@prisma/config" -o -path "*/node_modules/effect" -o -path "*/node_modules/deepmerge-ts" \\)';
+  // The whole script: a line before the search (`set +e`, `exit 0`) or after it
+  // (`|| true`) could hide a docker run or a find that failed.
+  const RUN = [
+    "for image in scaliahr-web:local scaliahr-worker:local; do",
+    `  found="$(docker run --rm --user 0 --entrypoint sh "$image" -c '${FIND}')"`,
+    '  if [ -n "$found" ]; then',
+    '    echo "::error::$image carries packages of the Prisma CLI, which no production image may have:"',
+    '    echo "$found"',
+    "    exit 1",
+    "  fi",
+    '  echo "$image carries no prisma, @prisma/config, effect or deepmerge-ts package."',
+    "done",
+    "",
+  ].join("\n");
+  interface Conditional extends RunDefaults {
+    if?: unknown;
+    "continue-on-error"?: unknown;
+    steps: Step[];
+  }
+  const ci = parse(read(".github/workflows/ci.yml")) as RunDefaults & { jobs: Record<string, Conditional> };
+  const job = ci.jobs.images;
+  const steps = job.steps;
   const step = steps.find((s) => s.name === STEP);
   const tmp = mkdtempSync(path.join(tmpdir(), "prisma-cli-"));
   afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
   it("CI searches both built images before they leave the job, and the search cannot be skipped", () => {
-    expect(step?.run).toContain("for image in scaliahr-web:local scaliahr-worker:local; do");
-    // As root, like the D44 search: the image's own user cannot read every folder.
-    expect(step?.run).toMatch(SEARCH);
-    expect(step?.run).toMatch(/if \[ -n "\$found" \]; then\n\s+echo "::error::[^\n]*\n\s+echo "\$found"\n\s+exit 1\n/);
-    // With the default shell (bash -e), a docker run or a find that fails stops the step.
+    expect(step?.run).toBe(RUN);
+    // With the default shell (bash -e), a docker run or a find that fails stops the step, and the step the job.
     expect([step?.if, step?.shell, step?.["continue-on-error"]]).toEqual([undefined, undefined, undefined]);
+    expect([job.if, job["continue-on-error"]]).toEqual([undefined, undefined]);
+    expect([ci.defaults?.run, job.defaults?.run].map((run) => (run as { shell?: unknown } | undefined)?.shell)).toEqual([undefined, undefined]);
     const names = steps.map((s) => s.name);
     expect(names.indexOf("Build the web and worker images (npm run local:up -- --build-only)")).toBeGreaterThanOrEqual(0);
     expect(names.indexOf(STEP)).toBeGreaterThan(names.indexOf("Build the web and worker images (npm run local:up -- --build-only)"));
@@ -477,19 +567,18 @@ describe("Prisma CLI: in neither production image", () => {
 
   // The step's own find, run here on a folder instead of the image's root.
   it("its search finds the CLI's four packages and not the Prisma client", () => {
-    const find = SEARCH.exec(step?.run ?? "")?.[1];
-    expect(find).toBeDefined();
     const planted = ["app/node_modules/prisma", "app/node_modules/@prisma/config", "app/apps/web/node_modules/effect", "node_modules/deepmerge-ts"];
     const allowed = ["app/node_modules/@prisma/client", "app/node_modules/.prisma/client", "app/node_modules/prisma-extension", "app/prisma"];
     for (const dir of [...planted, ...allowed]) mkdirSync(path.join(tmp, dir), { recursive: true });
-    const found = spawnSync("sh", ["-c", (find as string).replace("find / ", 'find "$0" '), tmp], { encoding: "utf-8" });
+    const found = spawnSync("sh", ["-c", FIND.replace("find / ", 'find "$0" '), tmp], { encoding: "utf-8" });
     expect(found.status, found.stderr).toBe(0);
     expect(found.stdout.trim().split("\n").sort()).toEqual(planted.map((dir) => path.join(tmp, dir)).sort());
   });
 
   // The worker image installs with `npm ci --omit=dev`, which the lockfile
-  // describes. The web image ships Next's standalone output, which it does not:
-  // there the search of the step above is the proof.
+  // describes. The web image ships the files Next traces into its standalone
+  // output, which the lockfile does not describe: there the search of the step
+  // above is the proof.
   it("the worker's production dependencies do not include the CLI", () => {
     const closure = productionClosure("apps/worker");
     expect(closure.size).toBeGreaterThan(50);
@@ -505,12 +594,25 @@ describe("Prisma CLI: in neither production image", () => {
 
 describe("Vitest 3: CI runs it without a listening server", () => {
   // --ui and --api start an HTTP server; browser mode starts one and a browser.
-  const SERVER_FLAG = /(?:^|\s)--(?:ui|api|browser)(?![\w-])/;
+  const SERVER_FLAG = /(?:^|[\s"'`])--(?:ui|api|browser)(?![\w-])/;
   const CONFIGS = files("apps", "packages").filter((file) => /(?:^|\/)(?:vitest(?:\.[\w-]+)?\.(?:config|workspace)|vite\.config)\.[cm]?[jt]s$/.test(file));
-  // The npm scripts that run vitest: `npm test -- --ui` gives the flag to vitest.
-  const VITEST_SCRIPTS = new Set(MANIFESTS.flatMap((file) => Object.entries(scriptsOf(file)).flatMap(([name, body]) => (/\bvitest\b/.test(body) ? [name] : []))));
-  const VITEST = /(?:^|[\s/])vitest(?:\s|$)/;
-  const runsVitest = (command: string) => VITEST.test(command) || npmRuns(command).some((run) => VITEST_SCRIPTS.has(run.name));
+  // `vitest`, `npx "vitest@3.2.7"` and `./node_modules/.bin/vitest`.
+  const VITEST = /(?:^|[\s/"'`])vitest(?:@[^\s"'`]+)?["'`]?(?=\s|$)/;
+  // The npm scripts that run vitest, directly or through another of them:
+  // `npm test -- --ui` and `turbo run test -- --ui` give the flag to vitest.
+  const VITEST_SCRIPTS = new Set<string>();
+  const runsVitest = (command: string) =>
+    !/^(?:echo|printf)\s/.test(command) &&
+    (VITEST.test(command) || npmRuns(command).some((run) => VITEST_SCRIPTS.has(run.name)) || (turboWords(command) ?? []).some((word) => VITEST_SCRIPTS.has(word)));
+  const ALL_SCRIPTS = MANIFESTS.flatMap((file) => Object.entries(scriptsOf(file)));
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const [name, body] of ALL_SCRIPTS) {
+      if (VITEST_SCRIPTS.has(name) || !commandsOf(body).some(runsVitest)) continue;
+      VITEST_SCRIPTS.add(name);
+      grew = true;
+    }
+  }
   /** The commands of a shell text that run vitest, each on one line. */
   const vitestCommands = (text: string) => commandsOf(text).filter(runsVitest);
 
@@ -526,6 +628,12 @@ describe("Vitest 3: CI runs it without a listening server", () => {
       "npm run test:integration -w @scaliahr/worker -- --api",
       "npm -w @scaliahr/worker run test:integration -- --browser",
       "./node_modules/.bin/vitest run --api",
+      'npx --yes "vitest@3.2.7" run --ui',
+      "npx vitest@3 --api",
+      'npm test -w @scaliahr/web -- "--ui"',
+      "npm --prefix apps/web test -- --ui",
+      "turbo run test -- --ui",
+      "npx turbo test -- --api",
     ]) {
       expect(vitestCommands(run).filter((command) => SERVER_FLAG.test(command)), run).toHaveLength(1);
     }
@@ -563,10 +671,12 @@ describe("Vitest 3: CI runs it without a listening server", () => {
       "packages/storage/vitest.config.ts",
     ]);
     // `ui: true`, `"api": { port }` and the shorthand `{ browser }`.
-    const SERVER_KEY = /["']?\b(?:ui|api|browser)\b["']?\s*[:,}]/;
+    const SERVER_KEY = /(?<![\w/@.-])["']?(?:ui|api|browser)["']?\s*[:,}]/;
     for (const text of ["test: { ui: true }", 'test: { "api": { port: 51204 } }', "test: { browser }", "test: { globals: true, ui }"]) {
       expect(text, text).toMatch(SERVER_KEY);
     }
+    // An alias to a folder named api is not the option.
+    expect('alias: { "@/lib/api": "./src/lib/api" }').not.toMatch(SERVER_KEY);
     expect(CONFIGS.filter((file) => SERVER_KEY.test(read(file)))).toEqual([]);
   });
 

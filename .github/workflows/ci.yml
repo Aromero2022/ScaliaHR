@@ -346,9 +346,9 @@ jobs:
       # npm audit, 2026-12-23: the Prisma CLI (prisma, @prisma/config and its
       # deepmerge-ts; effect comes with it) stays with open findings until the
       # Prisma migration. Neither image may carry it: the web's builder stage runs
-      # `prisma generate` and its runner stage copies Next's standalone output,
-      # with @prisma/client and the generated client; the worker installs with
-      # `npm ci --omit=dev`.
+      # `prisma generate` and its runner stage copies Next's standalone output
+      # (the files Next traces, @prisma/client and the generated client among
+      # them); the worker installs with `npm ci --omit=dev`.
       - name: No Prisma CLI in the web or worker image
         run: |
           for image in scaliahr-web:local scaliahr-worker:local; do
