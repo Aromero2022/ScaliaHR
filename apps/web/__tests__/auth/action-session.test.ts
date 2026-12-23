@@ -225,4 +225,19 @@ describe("middleware: a Server Action inside the renewal window (D67)", () => {
     expect(new URL(res.headers.get("location")!).pathname).toBe("/login");
     expect(renewals).not.toHaveBeenCalled();
   });
+
+  // auth-js 2.120.1 answers such a token with an error instead of throwing. Either way the
+  // visit must end at /login: a later auth-js that lets it through, or throws, fails here.
+  it.each([
+    ["a header that is not JSON", () => `${b64url("not json")}.${b64url(JSON.stringify({ sub: SUB, exp: nowSeconds() + 900 }))}.${b64url("signature")}`],
+    ["a payload that is not JSON", () => `${b64url(JSON.stringify({ alg: "ES256", kid: KID, typ: "JWT" }))}.${b64url("not json")}.${b64url("signature")}`],
+  ])("a token with %s is sent to /login, with or without Next-Action, and nothing is renewed", async (_name, malformed) => {
+    // 900 s left in expires_at: auth-js has no reason to renew before it reads the token.
+    const stored = { ...(await session(900)), access_token: malformed() };
+    for (const action of [true, false]) {
+      const res = await visit(stored, action);
+      expect(new URL(res.headers.get("location")!).pathname).toBe("/login");
+    }
+    expect(renewals).not.toHaveBeenCalled();
+  });
 });

@@ -10,7 +10,7 @@
     "lint": "expo lint"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.120.0",
+    "@supabase/supabase-js": "^2.120.1",
     "@scaliahr/shared": "*",
     "expo": "~52.0.0",
     "expo-router": "~4.0.0",
