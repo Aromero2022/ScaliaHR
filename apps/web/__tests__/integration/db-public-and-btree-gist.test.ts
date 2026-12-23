@@ -245,6 +245,14 @@ describe("schema public is as on a fresh database (D8)", () => {
       await expect(runMigration()).rejects.toThrow(/only its owner may create objects in schema public.*prisma_app/);
     });
   });
+
+  // The diff compares each role's own entry, so USAGE through PUBLIC is not enough.
+  it("makes the migration fail when a role of the app lost its own USAGE", async () => {
+    await rolledBack(async () => {
+      await db.query("REVOKE USAGE ON SCHEMA public FROM prisma_app");
+      await expect(runMigration()).rejects.toThrow(/no USAGE of their own on schema public: prisma_app /);
+    });
+  });
 });
 
 describe("btree_gist is as on a fresh database (D8)", () => {
@@ -367,9 +375,23 @@ describe("migration 20270109000100 (D8, D22)", () => {
   });
 
   // What cannot be known of a hosted project before its sync, made to happen
-  // here: the owner's default privileges give the new functions to someone else.
+  // here: the owner's default privileges give the new functions to someone
+  // else, or do not give them to postgres (the ACL is then NULL).
   // supabase_admin only sets the stage; the migration runs as postgres.
-  it("fails when the extension comes back with a grant postgres cannot remove", async () => {
+  it.each([
+    [
+      "a grant postgres cannot remove",
+      "ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA extensions GRANT EXECUTE ON FUNCTIONS TO anon",
+      "GRANT EXECUTE ON FUNCTION extensions.int4_dist(integer, integer) TO anon",
+      /and have: .*anon=X/,
+    ],
+    [
+      "no grant to postgres",
+      "ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA extensions REVOKE ALL ON FUNCTIONS FROM postgres",
+      "REVOKE EXECUTE ON FUNCTION extensions.int4_dist(integer, integer) FROM PUBLIC",
+      /and have: NULL$/,
+    ],
+  ])("fails when the extension comes back with %s", async (_name, defaults, stale, found) => {
     const url = new URL(env.dbUrl);
     url.username = "supabase_admin";
     const admin = new pg.Client({ connectionString: url.toString() });
@@ -377,15 +399,15 @@ describe("migration 20270109000100 (D8, D22)", () => {
     try {
       await admin.query("BEGIN");
       await admin.query("SET LOCAL lock_timeout = '5s'");
-      await admin.query(
-        "ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA extensions GRANT EXECUTE ON FUNCTIONS TO anon",
-      );
+      await admin.query(defaults);
       // One stale function is enough for the migration to create the extension again.
-      await admin.query("GRANT EXECUTE ON FUNCTION extensions.int4_dist(integer, integer) TO anon");
+      await admin.query(stale);
       await admin.query("SET LOCAL ROLE postgres");
-      await expect(admin.query(readFileSync(MIGRATION, "utf-8"))).rejects.toThrow(
-        /expected to grant EXECUTE to PUBLIC, their owner and postgres, and to no one else, and have: .*anon=X/,
+      const run = admin.query(readFileSync(MIGRATION, "utf-8"));
+      await expect(run).rejects.toThrow(
+        /expected to grant EXECUTE to PUBLIC, their owner and postgres, and to no one else/,
       );
+      await expect(run).rejects.toThrow(found);
     } finally {
       await admin.query("ROLLBACK");
       await admin.end();

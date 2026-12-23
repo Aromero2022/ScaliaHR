@@ -34,7 +34,14 @@ FIXTURE="$REPO_ROOT/scripts/fixtures/dev-state-before-2026-12-13.sql"
 # The last migration dev had applied when its schema diff failed.
 BASELINE=20270108000100
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+on_exit() {
+  local status=$?
+  rm -rf "$WORK"
+  if [ "$status" -ne 0 ]; then
+    echo "The database may be left in dev's state, without one of its constraints: supabase db reset rebuilds it." >&2
+  fi
+}
+trap on_exit EXIT
 cd "$REPO_ROOT"
 
 query() { psql "$DB_URL" -X -q -t -A -F'|' -v ON_ERROR_STOP=1 -c "$1"; }
@@ -121,8 +128,10 @@ fi
 echo ""
 echo "=== Step 5: a sync that fails midway changes nothing ==="
 # Without one of the three constraints the migration raises after it has dropped
-# the other two. No transaction of this script surrounds it: only the
-# migration's own can put them back.
+# the other two. No transaction of this script surrounds the sync, so each
+# comparison has its own reason: the two constraints are back (same oids)
+# because the DO block is one statement; public is still dev's and the history
+# has no new row because the CLI applies the whole file in one transaction.
 EXCLUDE_DEFINITION="$(query "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'ec_compensation_user_id_daterange_excl'")"
 query "ALTER TABLE public.ec_compensation DROP CONSTRAINT ec_compensation_user_id_daterange_excl"
 query "$UNTOUCHED" >"$WORK/untouched.before"

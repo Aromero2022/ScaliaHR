@@ -138,6 +138,27 @@ describe("scripts/test-drift-from-dev-state.sh destroys only a local database", 
     expect(result.log.trim().split("\n")).toHaveLength(1);
   });
 
+  // The only proof that a failed migration leaves the database as it was: no
+  // transaction of a test surrounds this sync.
+  it("makes the sync fail once and compares the database before and after", () => {
+    const script = statements(read("scripts/test-drift-from-dev-state.sh"), "#");
+    const at = (line: string) => {
+      const index = script.indexOf(line);
+      expect(index, line).toBeGreaterThan(-1);
+      return index;
+    };
+    const order = [
+      at('query "ALTER TABLE public.ec_compensation DROP CONSTRAINT ec_compensation_user_id_daterange_excl"'),
+      at('query "$UNTOUCHED" >"$WORK/untouched.before"'),
+      at('if bash "$REPO_ROOT/scripts/db-migrate-sync.sh" "$DB_URL" local >"$WORK/failed-sync.log" 2>&1; then'),
+      at('if ! grep -q "2 of the three expected exclusion constraints exist" "$WORK/failed-sync.log"; then'),
+      at('query "$UNTOUCHED" >"$WORK/untouched.after"'),
+      at('if ! diff "$WORK/untouched.before" "$WORK/untouched.after"; then'),
+      at('bash "$REPO_ROOT/scripts/db-migrate-sync.sh" "$DB_URL" local'),
+    ];
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
   it("never ignores a failed command", () => {
     const script = read("scripts/test-drift-from-dev-state.sh");
     expect(script).toContain("set -euo pipefail");
