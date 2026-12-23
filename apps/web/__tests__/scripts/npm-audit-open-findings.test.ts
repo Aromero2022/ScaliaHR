@@ -21,7 +21,8 @@ import { parse } from "yaml";
  *  - Vitest 3: CI runs it without a listening server (--ui, --api, browser mode).
  * The fifth, the postcss inside next, has no test here: Next runs it on the
  * repository's own CSS, and no code of ours calls it.
- * These tests read text: the end of that ROADMAP row lists what they do not see.
+ * These tests read text: the end of that ROADMAP row lists the forms the reviews
+ * found that they do not see, and the list is not complete.
  */
 
 const REPO = path.resolve(__dirname, "../../../..");
@@ -85,8 +86,8 @@ const COMMANDS: Command[] = CI_FILES.flatMap((file) => {
  * The text files of CI that the checks read whole: the workflows, their
  * actions, the files of scripts/ that `files` reads (saved results such as
  * scripts/perf/results among them) and the image builds, which are the Dockerfiles of apps/, packages/
- * and load/ (a file named `Dockerfile`, `Dockerfile.*` or `*.Dockerfile`; today
- * apps/web/Dockerfile and apps/worker/Dockerfile) and the compose file. The scripts of the package.json files are read apart, from MANIFESTS.
+ * and load/ (a file whose name begins with `Dockerfile` or holds `.Dockerfile`;
+ * today apps/web/Dockerfile and apps/worker/Dockerfile) and the compose file. The scripts of the package.json files are read apart, from MANIFESTS.
  */
 const SCRIPT_FILES = files("scripts");
 const isDockerfile = (file: string) => /(?:^|\/)(?:[^/]*\.)?Dockerfile[^/]*$/.test(file);
@@ -351,7 +352,8 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
         word.startsWith("--filter=") ? [word.slice("--filter=".length)] : word === "--filter" || word === "-F" ? [words[i + 1] ?? ""] : [],
       );
       if (filters.length > 0 && filters.every((filter) => /^@scaliahr\/(?!mobile$)[\w-]+$/.test(filter))) continue;
-      const task = words.find((word) => MOBILE_TASKS.includes(word));
+      // A word that a GitHub expression writes could be any task.
+      const task = words.find((word) => MOBILE_TASKS.includes(word) || (!word.startsWith("-") && word.includes("${{")));
       if (task !== undefined) return task;
     }
     return undefined;
@@ -359,16 +361,18 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
 
   /** Whether an npm script run from `directory` ends in a script of apps/mobile. */
   function reachesMobile(run: NpmRun, directory: string): boolean {
-    if (run.everyWorkspace) return MOBILE_TASKS.includes(run.name);
+    // A name that a GitHub expression writes (`npm run ${{ matrix.script }}`) could be any script.
+    const named = (scripts: string[]) => scripts.includes(run.name) || run.name.includes("${{");
+    if (run.everyWorkspace) return named(MOBILE_TASKS);
     // `-w apps` is every workspace under apps/.
-    if (run.workspaces.length > 0) return MOBILE_TASKS.includes(run.name) && run.workspaces.some((w) => /^(?:\.\/)?apps\/?$|mobile/.test(w));
+    if (run.workspaces.length > 0) return named(MOBILE_TASKS) && run.workspaces.some((w) => /^(?:\.\/)?apps\/?$|mobile/.test(w));
     // A folder that is not a plain relative path (an absolute one, a variable, a GitHub expression) could be the root or apps/mobile.
     const plain = (folder: string) => /^[\w./-]+$/.test(folder) && !folder.startsWith("/");
-    if (!plain(directory) || (run.prefix !== undefined && !plain(run.prefix))) return MOBILE_TASKS.includes(run.name) || MOBILE_SCRIPTS.includes(run.name);
+    if (!plain(directory) || (run.prefix !== undefined && !plain(run.prefix))) return named(MOBILE_TASKS) || named(MOBILE_SCRIPTS);
     // --prefix moves npm to another folder.
     const from = path.posix.normalize(path.posix.join(directory, run.prefix ?? "")).replace(/\/$/, "") || ".";
-    if (from === "apps/mobile") return MOBILE_TASKS.includes(run.name);
-    return from === "." && MOBILE_SCRIPTS.includes(run.name);
+    if (from === "apps/mobile") return named(MOBILE_TASKS);
+    return from === "." && named(MOBILE_SCRIPTS);
   }
 
   // The root scripts that reach apps/mobile: through turbo, by naming Expo's
@@ -616,7 +620,8 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
 
   it("no workflow, action, script or image build names Expo tooling or the mobile workspace", () => {
     // A comment may name them: a line that is only a comment runs nothing. `*)` in a shell script is a case arm,
-    // and in JavaScript a line with code after a `*/` is code, also when it begins like a line of a block comment.
+    // and in JavaScript a line that begins with `/*` or like the middle line of a block comment (`*`) and has
+    // code after its `*/` is code. A line that begins with `//` is a comment to its end.
     const comment = (file: string) => (isJs(file) ? /^\s*(?:\/\/|\/\*(?:(?!\*\/).)*(?:\*\/\s*)?$|\*(?!\/)(?:(?!\*\/).)*(?:\*\/\s*)?$|\*\/\s*$)/ : /^\s*#/);
     expect(' */ execSync("npx expo export");').not.toMatch(comment("scripts/x.mjs"));
     expect(' * done */ execSync("npx expo export");').not.toMatch(comment("scripts/x.mjs"));
@@ -666,10 +671,13 @@ describe("emails: only packages/email reaches htmlparser2 8 and domutils 3", () 
   // @react-email/render turns HTML into text with html-to-text, which parses it
   // with htmlparser2; htmlparser2 loads domutils, whose advisories keep the
   // chain open. npm hoists them all to the root node_modules, so any workspace
-  // could import them without declaring them. An import is read with its
-  // quotes escaped too, as a package.json or an exec form writes them.
+  // could import them without declaring them. A name of those packages
+  // between quotes counts as an import, whatever stands before it: `from`,
+  // `require(`, or a variable that an `import()` or a `createRequire` takes
+  // later. The quotes may be escaped, as a package.json or an exec form
+  // writes them.
   const HTML_PARSERS = ["htmlparser2", "domutils", "html-to-text", "@selderee/plugin-htmlparser2"];
-  const importOf = (names: string) => new RegExp(`(?:\\bfrom\\s*|\\bimport\\s*\\(?\\s*|\\brequire\\s*\\(\\s*)\\\\*["'\`](?:${names})(?:/[^"'\`]*)?\\\\*["'\`]`);
+  const importOf = (names: string) => new RegExp(`\\\\*["'\`](?:${names})(?:/[^"'\`]*)?\\\\*["'\`]`);
   const PARSER_IMPORT = importOf(HTML_PARSERS.join("|"));
   const IMPORT = importOf([...HTML_PARSERS, "@react-email/[\\w-]+"].join("|"));
   // This file quotes the imports it looks for, so it is not read.
@@ -680,7 +688,7 @@ describe("emails: only packages/email reaches htmlparser2 8 and domutils 3", () 
   const SOURCES = OUTSIDE_EMAIL.filter(isSource);
   const EMAIL_SOURCES = files("packages/email").filter((file) => isSource(file) && !file.startsWith("packages/email/__tests__/"));
 
-  it("recognises an import of those packages", () => {
+  it("recognises those packages named between quotes", () => {
     for (const line of [
       'import { parseDocument } from "htmlparser2";',
       "import * as domutils from 'domutils'",
@@ -689,16 +697,18 @@ describe("emails: only packages/email reaches htmlparser2 8 and domutils 3", () 
       'import "domutils";',
       'import { toPlainText } from "@react-email/render";',
       'import { render } from "@react-email/components";',
+      'const name = "domutils";',
+      'const utils = createRequire(import.meta.url)("domutils");',
     ]) {
       expect(line, line).toMatch(IMPORT);
     }
     expect('import { toPlainText } from "@react-email/render";').not.toMatch(PARSER_IMPORT);
-    for (const line of ['import { render } from "@scaliahr/email/render";', "// htmlparser2 parses the HTML of the email", 'const name = "domutils";']) {
+    for (const line of ['import { render } from "@scaliahr/email/render";', "// htmlparser2 parses the HTML of the email", 'const name = "domutils-like";']) {
       expect(line, line).not.toMatch(IMPORT);
     }
   });
 
-  it("no file outside packages/email imports them or @react-email", () => {
+  it("no file outside packages/email names them or @react-email between quotes", () => {
     expect(SOURCES.length).toBeGreaterThan(500);
     expect(SOURCES.some((file) => file.startsWith("apps/worker/src/"))).toBe(true);
     // Nor a shell script, an npm script, a workflow or an image build, in a `node -e` for instance.
@@ -730,7 +740,7 @@ describe("emails: only packages/email reaches htmlparser2 8 and domutils 3", () 
       [...read(file).matchAll(/\bimport\s*(?:type\s+)?([^;"']*?)\s*from\s*["']@react-email\/[^"']+["']/g)].some(([, names]) => !/^\{[^}]*\}$/.test(names) || /\b(?:render|toPlainText|pretty|Markdown)\b/.test(names));
     expect(EMAIL_SOURCES.filter(holdsRender)).toEqual(["packages/email/src/render.tsx"]);
     expect(EMAIL_SOURCES.filter((file) => /@react-email\//.test(read(file))).length).toBeGreaterThan(1);
-    expect(read("packages/email/src/render.tsx").match(/^export (?!interface |type ).*$/gm)).toEqual([
+    expect(read("packages/email/src/render.tsx").match(/^export\b(?! interface | type ).*$/gm)).toEqual([
       "export async function renderEmail(job: RenderableEmail, tenant: TenantBranding | null, options: RenderOptions): Promise<RenderedEmail> {",
     ]);
     expect(read("packages/email/src/index.ts").split("\n").filter((line) => /render\.js/.test(line))).toEqual([
@@ -796,9 +806,9 @@ describe("Prisma CLI: in neither production image", () => {
   const steps = job.steps;
   const step = steps.find((s) => s.name === STEP);
 
-  it("CI searches both built images before they leave the job, and the search cannot be skipped", () => {
+  it("CI searches both built images before they leave the job, and nothing in the job skips the search", () => {
     expect(step?.run).toBe(RUN);
-    // With the default shell (bash -e), a docker run or a find that fails stops the step, and the step the job.
+    // With the default shell (bash -e), a docker run or a find that fails stops the step, and a failed step stops the job.
     expect([step?.if, step?.shell, step?.["continue-on-error"]]).toEqual([undefined, undefined, undefined]);
     expect([job.if, job["continue-on-error"]]).toEqual([undefined, undefined]);
     expect([ci.defaults?.run?.shell, job.defaults?.run?.shell]).toEqual([undefined, undefined]);
@@ -857,10 +867,13 @@ describe("Vitest 3: CI runs it without a listening server", () => {
   const VITEST = /(?:^|[\s/"'`])vitest(?:@[^\s"'`]+|\.[cm]?js)?["'`]?(?=\s|$)/;
   // The npm scripts that run vitest, directly or through another of them:
   // `npm test -- --ui` and `turbo run test -- --ui` give the flag to vitest.
+  // A script or a task that a GitHub expression names could be one of them.
   const VITEST_SCRIPTS = new Set<string>();
   const runsVitest = (command: string) =>
     !/^(?:echo|printf)\s/.test(command) &&
-    (VITEST.test(command) || npmRuns(command).some((run) => VITEST_SCRIPTS.has(run.name)) || (turboWords(command) ?? []).some((word) => VITEST_SCRIPTS.has(word)));
+    (VITEST.test(command) ||
+      npmRuns(command).some((run) => VITEST_SCRIPTS.has(run.name) || run.name.includes("${{")) ||
+      (turboWords(command) ?? []).some((word) => VITEST_SCRIPTS.has(word) || (!word.startsWith("-") && word.includes("${{"))));
   const ALL_SCRIPTS = MANIFESTS.flatMap((file) => Object.entries(scriptsOf(file)));
   for (let grew = true; grew; ) {
     grew = false;
@@ -926,6 +939,12 @@ describe("Vitest 3: CI runs it without a listening server", () => {
     const commands = COMMANDS.flatMap((c) => vitestCommands(c.run));
     expect(commands.length).toBeGreaterThanOrEqual(5);
     expect(commands.filter((command) => SERVER_FLAG.test(command))).toEqual([]);
+    // A word that a GitHub expression writes whole (`npx vitest run ${{ matrix.flags }}`) could be one of those flags.
+    expect(commands.filter((command) => /(?:^|\s)["'`]?\$\{\{/.test(command))).toEqual([]);
+    expect(vitestCommands("npx vitest run ${{ matrix.flags }}\nnpm run ${{ matrix.script }} -- --ui\nnpm run e2e -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}")).toEqual([
+      "npx vitest run ${{}}",
+      "npm run ${{}} -- --ui",
+    ]);
     expect(commands.filter((command) => VITEST.test(command) && !/^npx vitest run(?:\s|$)/.test(command))).toEqual([]);
   });
 
