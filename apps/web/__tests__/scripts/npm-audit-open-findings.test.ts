@@ -10,17 +10,18 @@ import { parse } from "yaml";
  * de suministro de npm»). Five groups of findings stay open because their fix
  * is a major version or does not exist yet. Four of them stay open on a
  * condition that keeps the vulnerable code from running, from listening or
- * from reading external input, and these tests fail when one of those
+ * from parsing HTML written outside the repository, and these tests fail when one of those
  * conditions stops holding in one of the forms they read:
  *  - mobile (Expo 52): CI runs no Expo tooling and builds no apps/mobile;
  *  - emails (htmlparser2 8 and domutils 3): only packages/email reaches them,
- *    and only with the HTML its own JSX renders (React escapes the text
- *    children and the attribute values of that JSX; no test here looks at
- *    where they come from);
+ *    and only with the HTML its own JSX renders (a tenant's text, the body
+ *    of a notification for one, enters that JSX as a text child, which React
+ *    escapes, as it does the attribute values; no test here looks at where
+ *    they come from);
  *  - Prisma CLI (deepmerge-ts 7): it is in neither production image;
  *  - Vitest 3: CI runs it without a listening server (--ui, --api, browser mode).
  * The fifth, the postcss inside next, has no test here: Next runs it on the
- * repository's own CSS, and no code of ours calls it.
+ * repository's CSS and the CSS it imports from packages, and no code of ours calls it.
  * These tests read text: the end of that ROADMAP row lists the forms the reviews
  * found that they do not see, and the list is not complete.
  */
@@ -313,9 +314,9 @@ function copies(name: string): { entry: string; version: string | undefined; dep
 }
 
 /**
- * The most a workspace installs with `npm ci --omit=dev`: its dependencies and
- * theirs, and every peer of those packages, optional or not (npm keeps a
- * development package that is also somebody's optional peer).
+ * An upper bound, computed from the lockfile, of what a workspace installs
+ * with `npm ci --omit=dev`: its dependencies and theirs, and every peer of
+ * those packages that the lockfile holds, optional or not.
  */
 function productionClosure(workspace: string): Set<string> {
   const seen = new Set<string>();
@@ -978,13 +979,16 @@ describe("Vitest 3: CI runs it without a listening server", () => {
     // An alias to a folder named api is not the option.
     expect('alias: { "@/lib/api": "./src/lib/api" }').not.toMatch(SERVER_KEY);
     expect(CONFIGS.filter((file) => SERVER_KEY.test(read(file)))).toEqual([]);
-    // A vitest command that names its config names one of those files.
+    // A vitest command that names its config (`--config x`, or `-c x` with x a JavaScript or TypeScript file)
+    // names one of those files, by its name or by the end of its path.
     const texts = [...COMMANDS.map((c) => c.run), ...MANIFESTS.flatMap((file) => Object.values(scriptsOf(file))), ...SCRIPT_FILES.map(shellOf)];
-    const configs = texts
-      .flatMap(vitestCommands)
-      .flatMap((command) => [...command.replace(/^.*?\bvitest\b/, "").matchAll(/(?:^|\s)(?:--config|-c)[=\s]+["'`]?([^\s"'`]+)/g)].map(([, config]) => path.posix.basename(config)));
-    expect(configs).toContain("vitest.integration.config.ts");
-    expect(configs.filter((config) => !CONFIGS.some((file) => path.posix.basename(file) === config))).toEqual([]);
+    const CONFIG_OPTION = /(?:^|\s)(?:--config[=\s]+["'`]?([^\s"'`]+)|-c[=\s]+["'`]?([^\s"'`]+\.[cm]?[jt]s)(?=["'`\s]|$))/g;
+    const configsOf = (text: string) => vitestCommands(text).flatMap((command) => [...command.matchAll(CONFIG_OPTION)].map(([, long, short]) => (long ?? short).replace(/^\.\//, "")));
+    const known = (config: string) => CONFIGS.some((file) => file === config || file.endsWith(`/${config}`));
+    expect(configsOf("npm test -- --config vitest.config.browser.ts\nturbo run test -- -c ./vitest.ci.ts\nbash -c 'npm test'")).toEqual(["vitest.config.browser.ts", "vitest.ci.ts"]);
+    expect(["vitest.config.ts", "web/vitest.integration.config.ts", "scripts/vitest.config.ts", "../../vitest.config.ts", "vitest.ci.ts"].filter(known)).toEqual(["vitest.config.ts", "web/vitest.integration.config.ts"]);
+    expect(texts.flatMap(configsOf)).toContain("vitest.integration.config.ts");
+    expect(texts.flatMap(configsOf).filter((config) => !known(config))).toEqual([]);
   });
 
   it("the packages those modes need are not installed", () => {
