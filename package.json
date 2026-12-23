@@ -46,6 +46,11 @@
     "turbo": "^2.11.17",
     "typescript": "^5.7.0"
   },
+  "overrides": {
+    "@prisma/config@6.19.3": {
+      "effect": "3.22.6"
+    }
+  },
   "packageManager": "npm@10.9.4",
   "repository": {
     "type": "git",
