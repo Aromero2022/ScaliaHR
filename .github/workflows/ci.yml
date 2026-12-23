@@ -343,15 +343,18 @@ jobs:
           fi
           echo "scaliahr-web:local carries no axe or Playwright package."
 
-      # npm audit, 2026-12-23: prisma, @prisma/config and deepmerge-ts stay open
-      # until Prisma 7. They are the Prisma CLI, which only the build uses: the
-      # web image carries @prisma/client and its generated client, never the CLI.
+      # npm audit, 2026-12-23: the Prisma CLI (prisma, @prisma/config and its
+      # deepmerge-ts; effect comes with it) stays with open findings until the
+      # Prisma migration. Neither image may carry it: the web's builder stage runs
+      # `prisma generate` and its runner stage copies Next's standalone output,
+      # with @prisma/client and the generated client; the worker installs with
+      # `npm ci --omit=dev`.
       - name: No Prisma CLI in the web or worker image
         run: |
           for image in scaliahr-web:local scaliahr-worker:local; do
             found="$(docker run --rm --user 0 --entrypoint sh "$image" -c 'find / -xdev -type d \( -path "*/node_modules/prisma" -o -path "*/node_modules/@prisma/config" -o -path "*/node_modules/effect" -o -path "*/node_modules/deepmerge-ts" \)')"
             if [ -n "$found" ]; then
-              echo "::error::Prisma CLI packages in $image:"
+              echo "::error::$image carries packages of the Prisma CLI, which no production image may have:"
               echo "$found"
               exit 1
             fi
