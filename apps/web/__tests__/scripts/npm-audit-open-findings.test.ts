@@ -24,7 +24,7 @@ import { parse } from "yaml";
 const REPO = path.resolve(__dirname, "../../../..");
 const read = (file: string) => readFileSync(path.join(REPO, file), "utf-8");
 
-/** Every file under the given folders of the repository, without what npm or a build writes. */
+/** Every file under the given folders of the repository, without the folders npm or a build writes, at any depth. */
 const SKIPPED = new Set(["node_modules", ".next", "dist", ".turbo", ".expo", "coverage", "test-results", "playwright-report"]);
 function files(...dirs: string[]): string[] {
   return dirs.flatMap((dir) =>
@@ -88,16 +88,72 @@ const MANIFESTS = ["package.json", ...files("apps", "packages").filter((file) =>
 const scriptsOf = (file: string) => (JSON.parse(read(file)) as { scripts?: Record<string, string> }).scripts ?? {};
 
 /**
- * The commands of a shell text: `\` continuations joined and comments dropped,
- * then split at line ends and at `;`, `&`, `|`, parentheses and redirections.
+ * The commands of a shell text, each on one line: `\` continuations joined,
+ * comments and redirections dropped, and the text split at line ends, `;`, `&`,
+ * `|` and parentheses, all of them only outside quotes. What a `$(...)` or a
+ * pair of backticks runs is a command of its own, and `$()` stands in its place.
  */
 function commandsOf(text: string): string[] {
-  return text
-    .replace(/[ \t]*\\\r?\n[ \t]*/g, " ")
-    .split(/\r?\n/)
-    .flatMap((line) => line.replace(/(?:^|\s)#.*$/, "").split(/[;&|()<>]/))
-    .map((command) => command.trim())
-    .filter((command) => command !== "");
+  const source = text.replace(/[ \t]*\\\r?\n[ \t]*/g, " ");
+  const commands: string[] = [];
+  let i = 0;
+  /** Reads up to the `)` or the backtick that closes a substitution, or to the end of the text. */
+  function readUntil(close?: ")" | "`"): void {
+    let current = "";
+    let inDouble = false;
+    let depth = 0;
+    const end = () => {
+      if (current.trim() !== "") commands.push(current.trim().replace(/[ \t]+/g, " "));
+      current = "";
+    };
+    for (; i < source.length; i++) {
+      const char = source[i];
+      if (char === "\\" && i + 1 < source.length) {
+        current += char + source[++i];
+      } else if (char === "$" && source[i + 1] === "(") {
+        i += 2;
+        readUntil(")");
+        current += "$()";
+      } else if (char === "`") {
+        if (close === "`") return end();
+        i++;
+        readUntil("`");
+        current += "$()";
+      } else if (char === '"') {
+        inDouble = !inDouble;
+        current += char;
+      } else if (inDouble) {
+        current += char;
+      } else if (char === "'") {
+        const closing = source.indexOf("'", i + 1);
+        current += source.slice(i, closing < 0 ? source.length : closing + 1);
+        i = closing < 0 ? source.length : closing;
+      } else if (char === "#" && /(?:^|\s)$/.test(current)) {
+        while (i + 1 < source.length && source[i + 1] !== "\n") i++;
+      } else if (char === "<" || char === ">" || (char === "&" && source[i + 1] === ">")) {
+        // `2>&1`, `> out.txt`, `<<'EOF'`: the descriptor, the operator and its target go.
+        current = current.replace(/(^|\s)\d+$/, "$1") + " ";
+        while (i < source.length && "<>&".includes(source[i])) i++;
+        while (source[i] === " " || source[i] === "\t") i++;
+        while (i < source.length && !/[\s;|&()]/.test(source[i])) i++;
+        i--;
+      } else if (char === "(") {
+        depth++;
+        end();
+      } else if (char === ")") {
+        if (depth === 0 && close === ")") return end();
+        depth = Math.max(depth - 1, 0);
+        end();
+      } else if (char === "\n" || char === ";" || char === "&" || char === "|") {
+        end();
+      } else {
+        current += char;
+      }
+    }
+    end();
+  }
+  readUntil();
+  return commands;
 }
 const unquoted = (word: string) => word.replace(/^["'`]+|["'`]+$/g, "");
 
@@ -114,8 +170,9 @@ interface NpmRun {
 // npm options that take a value as the next word: it is not the verb.
 const NPM_VALUE_FLAG = /^(?:--loglevel|--cache|--userconfig|--globalconfig|--registry|--tag|--script-shell)$/;
 /**
- * The npm scripts a shell text runs, with boolean flags, the options above, -w
- * and --prefix before or after `run` and the name.
+ * The npm scripts a shell text runs, with flags, the options above, -w and
+ * --prefix before or after `run` and the name. Any other option is read as a
+ * flag without a value: `npm --omit dev run lint` is not seen.
  */
 function npmRuns(text: string): NpmRun[] {
   return commandsOf(text).flatMap((command) => {
@@ -292,17 +349,17 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
     // The directory of a step comes from the job's default: the web's unit tests run in apps/web.
     expect(COMMANDS.find((c) => c.file.endsWith("ci.yml") && c.step === "Unit tests")?.directory).toBe("apps/web");
     expect(COMMANDS.find((c) => c.file.endsWith("ci.yml") && c.step === "Check forbidden strings")?.directory).toBe(".");
-    expect(commandsOf("set -e\nnpx vitest run \\\n  --config x.ts && echo done # a comment\n# a comment\n(a | b); c>d 2>&1; $(e)")).toEqual([
+    expect(commandsOf("set -e\nnpx vitest run \\\n  --config x.ts && echo done # a comment\n# a comment\n(a | b); c>d 2>&1 e; f \"$(g 'h)' | i)\" j; k \"l # (m) & n\" o")).toEqual([
       "set -e",
       "npx vitest run --config x.ts",
       "echo done",
       "a",
       "b",
-      "c",
-      "d 2",
-      "1",
-      "$",
-      "e",
+      "c e",
+      "g 'h)'",
+      "i",
+      'f "$()" j',
+      'k "l # (m) & n" o',
     ]);
   });
 
@@ -334,6 +391,9 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
       "turbo lint>out.txt",
       "turbo lint -- --filter=@scaliahr/web",
       "turbo lint # --filter=@scaliahr/web",
+      'turbo run build --concurrency="$(nproc)" lint',
+      'turbo run --cache-dir="$(pwd)/.cache" lint',
+      "turbo run build 2>&1 lint",
     ]) {
       expect(mobileTask(run), run).toBeDefined();
     }
@@ -382,6 +442,10 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
       'npm --prefix "$GITHUB_WORKSPACE" run lint',
       "npm --loglevel silent run lint",
       "npm run lint --loglevel=error",
+      'npm --prefix "$(pwd)" run lint',
+      'npm --prefix "$(git rev-parse --show-toplevel)" run lint',
+      'echo "step # 1" && npm run lint',
+      'echo "a (b" && npm run lint',
     ]) {
       expect(mobileScript(run, "."), run).toBeDefined();
     }
@@ -396,11 +460,13 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
   });
 
   it("no workflow, action, script or image build names Expo tooling or the mobile workspace", () => {
-    // A comment may name them: a line that is only a comment runs nothing.
+    // A comment may name them: a line that is only a comment runs nothing. `*)` in a shell script is a case arm.
+    const comment = (file: string) => (/\.[cm]?[jt]s$/.test(file) ? /^\s*(?:\/\/|\/\*|\*)/ : /^\s*#/);
+    expect("  *) npx expo export ;;").not.toMatch(comment("scripts/x.sh"));
     const named = CI_TEXT_FILES.flatMap((file) =>
       read(file)
         .split("\n")
-        .flatMap((line, index) => (!/^\s*(?:#|\/\/|\*)/.test(line) && (EXPO_TOOLING.test(line) || MOBILE_WORKSPACE.test(line)) ? [`${file}:${index + 1}: ${line.trim()}`] : [])),
+        .flatMap((line, index) => (!comment(file).test(line) && (EXPO_TOOLING.test(line) || MOBILE_WORKSPACE.test(line)) ? [`${file}:${index + 1}: ${line.trim()}`] : [])),
     );
     expect(named).toEqual([]);
   });
@@ -436,8 +502,9 @@ describe("mobile: CI runs no Expo tooling and builds no apps/mobile", () => {
 
 describe("emails: only packages/email reaches htmlparser2 8 and domutils 3", () => {
   // @react-email/render turns HTML into text with html-to-text, which parses it
-  // with htmlparser2 and domutils. npm hoists them all to the root node_modules,
-  // so any workspace could import them without declaring them.
+  // with htmlparser2, and that walks the result with domutils. npm hoists them
+  // all to the root node_modules, so any workspace could import them without
+  // declaring them.
   const HTML_PARSERS = ["htmlparser2", "domutils", "html-to-text", "@selderee/plugin-htmlparser2"];
   const importOf = (names: string) => new RegExp(`(?:\\bfrom\\s*|\\bimport\\s*\\(?\\s*|\\brequire\\s*\\(\\s*)["'\`](?:${names})(?:/[^"'\`]*)?["'\`]`);
   const PARSER_IMPORT = importOf(HTML_PARSERS.join("|"));
@@ -485,6 +552,13 @@ describe("emails: only packages/email reaches htmlparser2 8 and domutils 3", () 
     expect(read("packages/email/src/render.tsx")).toContain("render(element, { plainText: true })");
     expect(EMAIL_SOURCES.filter((file) => PARSER_IMPORT.test(read(file)) || /dangerouslySetInnerHTML|toPlainText/.test(read(file)))).toEqual([]);
     expect(EMAIL_SOURCES.filter((file) => /\bexport\b[^;]*?\bfrom\s*["']@react-email\//.test(read(file)))).toEqual([]);
+    // Only render.tsx holds @react-email's render: the other files import named components, never the
+    // render, the whole module or a module loaded at run time, so none can hand it on.
+    const holdsRender = (file: string) =>
+      /(?:\bimport\s*\(|\brequire\s*\()\s*["'`]@react-email\//.test(read(file)) ||
+      [...read(file).matchAll(/\bimport\s+(?:type\s+)?([^;"']*?)\s*from\s*["']@react-email\/[\w-]+["']/g)].some(([, names]) => !/^\{[^}]*\}$/.test(names) || /\b(?:render|toPlainText|pretty)\b/.test(names));
+    expect(EMAIL_SOURCES.filter(holdsRender)).toEqual(["packages/email/src/render.tsx"]);
+    expect(EMAIL_SOURCES.filter((file) => /@react-email\//.test(read(file))).length).toBeGreaterThan(1);
     expect(read("packages/email/src/render.tsx").match(/^export (?!interface |type ).*$/gm)).toEqual([
       "export async function renderEmail(job: RenderableEmail, tenant: TenantBranding | null, options: RenderOptions): Promise<RenderedEmail> {",
     ]);
@@ -563,6 +637,8 @@ describe("Prisma CLI: in neither production image", () => {
     expect(names.indexOf("Build the web and worker images (npm run local:up -- --build-only)")).toBeGreaterThanOrEqual(0);
     expect(names.indexOf(STEP)).toBeGreaterThan(names.indexOf("Build the web and worker images (npm run local:up -- --build-only)"));
     expect(names.indexOf(STEP)).toBeLessThan(names.indexOf("The images, for the e2e shards and the docker job (D72)"));
+    // No step of the job runs after one that failed: the images are not saved when the search finds the CLI.
+    expect(steps.filter((s) => s.if !== undefined || s["continue-on-error"] !== undefined).map((s) => s.name)).toEqual([]);
   });
 
   // The step's own find, run here on a folder instead of the image's root.
@@ -634,6 +710,14 @@ describe("Vitest 3: CI runs it without a listening server", () => {
       "npm --prefix apps/web test -- --ui",
       "turbo run test -- --ui",
       "npx turbo test -- --api",
+      'npx vitest run --maxWorkers="$(nproc)" --ui',
+      'npx vitest run --config "$(pwd)/vitest.config.ts" --api',
+      'npx vitest run -t "parses (empty)" --ui',
+      'npx vitest run -t "issue #12" --ui',
+      'npx vitest run -t "a & b" --ui',
+      "npx vitest run 2>&1 --ui",
+      "npx vitest run > out.txt --ui",
+      "npm test 2>&1 -- --ui",
     ]) {
       expect(vitestCommands(run).filter((command) => SERVER_FLAG.test(command)), run).toHaveLength(1);
     }
