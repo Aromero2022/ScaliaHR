@@ -16,6 +16,10 @@
 - `service_role` y conexiones privilegiadas nunca en codigo cliente.
 - Toda entrada externa se valida con Zod.
 - Trabaja SOLO contra el entorno local (`supabase start`). Nunca ejecutes nada contra un proyecto Supabase remoto sin confirmacion explicita del usuario.
+- D77: toda tabla, secuencia y función nueva de public nace sin privilegios para anon, authenticated y service_role. Cada migración da su GRANT explícito solo a los roles que la usan, incluido service_role si lo necesita.
+- D77: toda función nueva nace sin EXECUTE para PUBLIC en cualquier schema. Si una política RLS llama a la función, la migración da GRANT EXECUTE explícito a los roles de esa política (authenticated y, solo si la política aplica a anon, anon).
+- D77: ningún objeto de public tiene un dueño distinto de postgres.
+- D77: «Automatically expose new tables» (Data API) se queda apagado. Nunca se cambian privilegios desde el dashboard: solo con una migración (RUNBOOK 14.7).
 
 ## Estructura del proyecto
 
