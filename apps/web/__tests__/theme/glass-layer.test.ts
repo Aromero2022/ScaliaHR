@@ -112,24 +112,31 @@ describe("Glass's layer, «Panel» (D18, D40, PR 7f-1)", () => {
     });
   }
 
-  it("turns everything opaque with prefers-reduced-transparency, with prefers-contrast and with the app's own high contrast", () => {
+  it("turns everything opaque with prefers-reduced-transparency, with prefers-contrast, with forced colors and with the app's own high contrast", () => {
     const off = { "--glass-display": "none", "--glass-canvas": "var(--theme-canvas)", "--glass-surface": "var(--theme-surface)", "--glass-filter": "none" };
     // Every other preset has the same four values, so the layer's boxes never show in them.
     expect(rule(":root")).toEqual(off);
     expect(rule(':root[data-preset="glass"]', "(prefers-reduced-transparency: reduce)")).toEqual(off);
     expect(rule(':root[data-preset="glass"][data-contrast="auto"]', "(prefers-contrast: more)")).toEqual(off);
     expect(rule(':root[data-preset="glass"][data-contrast="more"]')).toEqual(off);
+    expect(rule(':root[data-preset="glass"]', "(forced-colors: active)")).toEqual(off);
+    // The two with the specificity of the rule that turns the layer on come after it.
+    const on = globals.indexOf(':root[data-preset="glass"] {');
+    for (const media of ["(prefers-reduced-transparency: reduce)", "(forced-colors: active)"]) expect(globals.indexOf(`@media ${media} {`), media).toBeGreaterThan(on);
   });
 
-  it("adds no stacking context to the shell, so the skip link stays above the notices (static/skip-link.test.ts)", () => {
+  it("gives the shell's root and <main> no class, and the layer no property, that makes a stacking context of them, so the skip link stays above the notices (static/skip-link.test.ts)", () => {
     const shell = readFileSync(path.resolve(__dirname, "../../src/components/navigation/protected-shell.tsx"), "utf-8");
     // The notices are drawn outside the shell (ToastProvider). A stacking context on the shell or on <main> would
     // keep the skip link's layer inside it, under the notices; so the layer orders itself by position alone.
-    const layering = /(^|:)(isolate|-?z-|opacity-|backdrop-|filter|blur|transform|will-change|contain-)/;
+    const layering =
+      /(^|:)(isolate|-?z-|fixed|sticky|opacity-|backdrop-|filter|blur|transform|-?scale-|-?rotate-|-?translate-|perspective-|mix-blend-|will-change|contain-|\[(isolation|z-index|opacity|filter|backdrop-filter|transform|scale|rotate|translate|perspective|mix-blend-mode|will-change|contain|clip-path|mask):)/;
     const root = /return \(\s*<div className="([^"]*)">/.exec(shell)?.[1].split(/\s+/);
     expect(root).toEqual(["min-h-dvh", "bg-canvas"]);
     const main = /<main\s[^>]*?className="([^"]*)"/.exec(shell)?.[1].split(/\s+/) ?? [];
     expect(main).toContain("relative");
+    // <main>, and the pane with it, reaches the window's end on a page shorter than the window.
+    expect(main).toContain("min-h-[calc(100dvh-var(--app-header-height))]");
     expect(main.filter((c) => layering.test(c))).toEqual([]);
     // The background is the shell's first box; the frost is <main>'s first box, and the page comes after it, positioned.
     expect(shell).toMatch(/<div className="min-h-dvh bg-canvas">\s*(\{\/\*[\s\S]*?\*\/\}\s*)?<GlassBackdrop \/>/);
@@ -138,27 +145,29 @@ describe("Glass's layer, «Panel» (D18, D40, PR 7f-1)", () => {
     );
     expect(shell).toMatch(/function GlassBackdrop\(\) \{\s*return \(\s*<div data-glass-backdrop aria-hidden="true">\s*<div data-glass-image \/>\s*<div data-glass-veil \/>\s*<\/div>\s*\);/);
     const layer = globals.slice(globals.indexOf(":root[data-preset=\"glass\"]"));
-    expect(layer).not.toMatch(/z-index|isolation|opacity|transform|will-change/);
-    // The frost alone is cut (which makes it a stacking context of its own): an empty box, with the copy and the pane.
+    // contain, transform, perspective, will-change and the like on the frost would also make it the containing
+    // block of the copy, which would then scroll with the page and be blurred at the page's whole height.
+    expect(layer).not.toMatch(/z-index|isolation|opacity|transform|perspective|will-change|content-visibility|(?<![\w-])(contain|translate|scale|rotate)\s*:/);
+    // The frost alone is cut (which makes it a stacking context of its own); it holds only the copy and the pane.
     expect(layer.match(/clip-path/g)).toHaveLength(1);
     expect(rule("[data-glass-frost]")).toMatchObject({ position: "absolute", "clip-path": "inset(0 round var(--theme-radius-2xl))" });
     expect(rule("[data-glass-backdrop]").position).toBe("fixed");
   });
 
-  it("blurs once, a copy of the background fixed to the window, and nothing on every frame", () => {
+  it("blurs with a filter on a copy of the background that is fixed to the window, and has no backdrop-filter", () => {
     const layer = globals.slice(globals.indexOf(":root[data-preset=\"glass\"]"));
     // A backdrop-filter on a pane that scrolls over a fixed background blurs the pane again on every frame.
     expect(globals).not.toMatch(/backdrop-filter/);
     expect(layer.match(/(?<![\w-])filter:/g)).toHaveLength(1);
     // The copy's image: blurred, and past the window by twice the blur, so no transparent edge is blurred in.
     expect(rule("[data-glass-frost] [data-glass-image]")).toEqual({ inset: "calc(var(--glass-blur) * -2)", filter: "var(--glass-filter)" });
-    // The same image and the same veil as the page's background, under the pane's color.
+    // The page's background and its copy share the image's rule and the veil's, under the pane's color.
     expect(Object.keys(rule("[data-glass-image]"))).toEqual(["position", "inset", "background-image"]);
     expect(rule("[data-glass-veil]")["background-color"]).toBe("var(--glass-canvas)");
     expect(rule("[data-glass-pane]")).toMatchObject({ position: "absolute", inset: "0", "background-color": "var(--glass-surface)" });
   });
 
-  it("stays out of the theme's CSS: the tokens are opaque as before (D40)", () => {
+  it("stays out of the theme's CSS (D40)", () => {
     expect(themeCss(glass)).not.toMatch(/glass|color-mix|backdrop-filter/);
   });
 });

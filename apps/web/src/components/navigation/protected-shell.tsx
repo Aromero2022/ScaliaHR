@@ -46,8 +46,9 @@ export function ProtectedShell({
     <div className="min-h-dvh bg-canvas">
       {/* PR 7f-1 (D18, D40): Glass's background and its veil (globals.css). It is the shell's first box and has no
           z-index, so it paints over the shell's canvas and under the bar, the navigation and <main>, which come
-          later and are positioned; no stacking context is added, so the skip link stays above the notices. No
-          other preset shows it, and Glass does not with reduced transparency or high contrast. */}
+          later and are positioned; neither the shell nor <main> becomes a stacking context, so the skip link stays
+          above the notices. No other preset shows it, and Glass does not with reduced transparency, high contrast
+          or forced colors. */}
       <GlassBackdrop />
       {/* PR 7d-2: shown under the bar (--app-header-height, PR 7e-2a), so its ring (the preset's focus token) rests on the page's surfaces,
           where it reaches 3:1; over a dark brand header it did not (a11y-focus-presets.spec.ts). There it shares
@@ -99,7 +100,7 @@ export function ProtectedShell({
   );
 }
 
-/** PR 7f-1: Glass's background, its image under its veil (globals.css). Empty and decorative. */
+/** PR 7f-1: Glass's background, its image under its veil (globals.css). Decorative: it holds nothing of the page. */
 function GlassBackdrop() {
   return (
     <div data-glass-backdrop aria-hidden="true">

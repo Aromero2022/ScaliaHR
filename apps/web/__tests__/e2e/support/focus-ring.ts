@@ -20,11 +20,12 @@
 //   it cannot parse, no opaque layer, a ring drawn over the element itself and
 //   a ring with no point inside the window. The ::backdrop of a modal dialog
 //   is not an element, so a point outside the dialog's box reads the page
-//   under it. PR 7f-1: a background image or gradient can show any color, so
-//   it is read as its two ends, black and white, each under the translucent
-//   layers over it (Glass's veil and panes): the ring must not lie between
-//   the two and must reach 3:1 on both. With nothing over it, that is a miss,
-//   as before;
+//   under it. A background image or gradient is a miss as well, but for the
+//   image of Glass's layer (PR 7f-1, [data-glass-image]): it can show any
+//   color, so it is read as its two ends, black and white, each under the
+//   translucent layers over it (Glass's veil and panes). The ring must not
+//   lie between the two and must reach 3:1 on both; with nothing over the
+//   image the two ends are black and white, which no ring passes;
 // - in the page zone, with the page first scrolled to its end, the focused
 //   element shows between the header bar and the dock (WCAG 2.4.11, D41): all
 //   of it when it fits there, some of it when it is taller.
@@ -116,8 +117,8 @@ type Indicator =
   | { kind: "none" };
 
 /**
- * The color under one point of the ring, or why it could not be read. PR 7f-1: under an image or a gradient, the
- * two colors the point lies between: the layers over the image, on black and on white.
+ * The color under one point of the ring, or why it could not be read. PR 7f-1: over the image of Glass's layer,
+ * the two colors the point lies between: the layers over the image, on black and on white.
  */
 type Sample = { hex: string } | { between: [string, string] } | { unreadable: string };
 
@@ -196,9 +197,9 @@ export function measureStops(page: Page, set: StopSet): Promise<Measured[]> {
     };
     /**
      * The color under (x, y) without `el`: the layers from the top down to the first opaque one, blended. PR 7f-1:
-     * an image or a gradient ends the list too, as black and as white, and the answer is the two blends.
+     * the image of Glass's layer ends the list too, as black and as white, and the answer is the two blends.
      */
-    const behindAt = (el: Element, x: number, y: number): { hex: string } | { between: [string, string] } | { unreadable: string } => {
+    const behindAt = (el: Element, x: number, y: number): Sample => {
       const layers: [number, number, number, number][] = [];
       let bases: number[][] | null = null;
       for (const layer of document.elementsFromPoint(x, y)) {
@@ -206,6 +207,7 @@ export function measureStops(page: Page, set: StopSet): Promise<Measured[]> {
         const s = getComputedStyle(layer);
         const name = layer.tagName.toLowerCase();
         const image = s.backgroundImage !== "none";
+        if (image && !layer.matches("[data-glass-image]")) return { unreadable: `${name} background-image` };
         const c = parse(s.backgroundColor);
         if (!c) return { unreadable: `${name} background ${s.backgroundColor}` };
         if (c[3] === 0 && !image) continue;

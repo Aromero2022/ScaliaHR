@@ -253,9 +253,10 @@
  * The values are not a company's to change: __tests__/theme/glass-layer.test.ts proves that a pane over the veil
  * keeps D40's pairs over any background, pure black and pure white included.
  * The rules stay outside @layer, so the navigation's background wins over its bg-surface utility.
- * With prefers-reduced-transparency, with prefers-contrast and with the app's own high contrast there is no layer:
- * its boxes are not drawn and every color of it is solid again, so Glass is the solid preset of PR 7b. The last
- * three rules do that, so they stay last.
+ * With prefers-reduced-transparency, with prefers-contrast, with forced colors and with the app's own high contrast
+ * there is no layer: its boxes are not drawn and every color of it is solid again, so Glass is the solid preset of
+ * PR 7b. The last four rules do that. Two of them have the specificity of the rule that turns the layer on (reduced
+ * transparency and forced colors), so they come after it.
  */
 :root {
   --glass-display: none;
@@ -276,7 +277,8 @@
 
 /* The page's background with its veil, fixed to the window. It is drawn twice (GlassBackdrop, protected-shell.tsx):
    as the shell's first box, and inside the frost. With no z-index: it paints under the positioned boxes that come
-   after it, and adds no stacking context. */
+   after it. A fixed box is a stacking context of its own, which holds only its image and its veil; it makes none
+   of the shell or of <main>. */
 [data-glass-backdrop] {
   display: var(--glass-display);
   position: fixed;
@@ -298,12 +300,13 @@
   background-color: var(--glass-canvas);
 }
 
-/* The frost under the page's content: <main>'s first box, an empty one, cut to the pane's shape. It holds a copy
-   of the page's background with its image blurred, and over the copy the pane. The copy is fixed to the window as
-   the background is, so it is blurred once and scrolling blurs nothing again; a backdrop-filter on the pane blurred
-   all of it on every frame (measured without a GPU: 30 frames a second at 1280 px, in place of 60). clip-path cuts
-   the copy although it is fixed; the frost is empty, so it cuts nothing else. The copy's image reaches past the
-   window by twice the blur, so the blur takes in no transparent edge. */
+/* The frost under the page's content: <main>'s first box, cut to the pane's shape. It holds nothing of the page:
+   only a copy of the page's background with its image blurred, and over the copy the pane. The copy is fixed to
+   the window as the background is, so it is blurred once and scrolling blurs nothing again; a backdrop-filter on
+   the pane blurred all of it on every frame (measured without a GPU: 30 frames a second at 1280 px, in place of
+   60). clip-path cuts the copy although it is fixed, and nothing else, since the frost holds nothing else. The
+   copy's image reaches past the window by twice the blur, so the blur takes in no transparent edge; its gradient
+   sits that far from the page's own, a shift within the 6 of 255 measured between the two ways to blur. */
 [data-glass-frost] {
   display: var(--glass-display);
   position: absolute;
@@ -348,6 +351,17 @@
 }
 
 @media (prefers-reduced-transparency: reduce) {
+  :root[data-preset="glass"] {
+    --glass-display: none;
+    --glass-canvas: var(--theme-canvas);
+    --glass-surface: var(--theme-surface);
+    --glass-filter: none;
+  }
+}
+
+/* Forced colors give a background the person's own color and keep its alpha; they drop a gradient and keep an image
+   by URL (read in Chromium, 2026-12-24). So the image of PR 7f-2 would show through the veil and the panes. */
+@media (forced-colors: active) {
   :root[data-preset="glass"] {
     --glass-display: none;
     --glass-canvas: var(--theme-canvas);
