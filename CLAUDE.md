@@ -19,7 +19,7 @@
 - D77: toda tabla, vista, secuencia y función nueva que postgres cree en public nace sin privilegios para anon, authenticated y service_role. Cada migración mantiene su REVOKE ALL explícito (que también cubre a prisma_app) y da su GRANT explícito solo a los roles que la usan, incluido service_role si lo necesita.
 - D77: toda función nueva que postgres cree nace sin EXECUTE para PUBLIC en cualquier schema. Si una política RLS llama a la función, la migración da GRANT EXECUTE explícito a los roles de esa política (authenticated y, solo si la política aplica a anon, anon). Lo mismo vale para una función en un CHECK o un DEFAULT y para las que llaman prisma_app y worker_app.
 - D77: ninguna relación, función ni tipo de public tiene un dueño distinto de postgres.
-- D77: «Automatically expose new tables» (Data API) debe quedar apagado: se apaga o se confirma apagado en el dashboard después del sync y no se vuelve a encender (RUNBOOK 14.7). Los privilegios solo se cambian con una migración.
+- D77: «Automatically expose new tables» (Data API) debe quedar apagado: se apaga o se confirma apagado en el dashboard después del sync y no se vuelve a encender (RUNBOOK 14.7). Fuera de ese paso, los privilegios solo se cambian con una migración.
 
 ## Estructura del proyecto
 
