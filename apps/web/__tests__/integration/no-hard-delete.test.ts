@@ -121,7 +121,7 @@ describe("no hard delete from the Data API (D46)", () => {
          ORDER BY 1, 2`,
       );
       // Since D77 Supabase's default SELECT is gone too.
-      expect(rows.every((row) => !row.select && !row.delete)).toBe(true);
+      expect(rows.filter((row) => row.select || row.delete)).toEqual([]);
       expect(rows).toHaveLength(6);
     } finally {
       await db.query("ROLLBACK");

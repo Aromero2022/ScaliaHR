@@ -313,6 +313,20 @@ describe("db-remote-sync.yml: what the 2026-12-22 fix must not lose", () => {
     expect(dropped(runOf("Rehearsal: restore remote backup to local"))).toEqual(reset);
   });
 
+  // D77 revokes PUBLIC's EXECUTE on the functions postgres creates, in every schema, and DROP SCHEMA
+  // does not undo that. The functions the reset and the rehearsal create next would lack the
+  // EXECUTE that the earlier migrations, or the dump, count on.
+  it("puts PostgreSQL's built-in EXECUTE for PUBLIC back before the reset and the rehearsal create the functions again", () => {
+    const builtIn = "ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT EXECUTE ON FUNCTIONS TO PUBLIC;";
+    const reset = readFileSync(path.join(REPO, "scripts/db-reset-sync.sh"), "utf-8");
+    // Inside RESET_PUBLIC_SQL, the one transaction of Step 2.
+    expect(reset.indexOf(builtIn)).toBeGreaterThan(reset.indexOf("DROP SCHEMA public CASCADE;"));
+    expect(reset.indexOf(builtIn)).toBeLessThan(reset.indexOf("\nEOSQL\n"));
+    const step = runOf("Rehearsal: restore remote backup to local");
+    expect(step.indexOf(builtIn)).toBeGreaterThan(step.indexOf("DROP SCHEMA IF EXISTS public CASCADE;"));
+    expect(step.indexOf(builtIn)).toBeLessThan(step.indexOf("< backup/pre-sync-schema.sql"));
+  });
+
   it("verifies the schema through the database URL, not the linked project", () => {
     const step = runOf("Verify: schema diff");
     expect(step).toContain('bash scripts/check-schema-drift.sh --db-url "$SUPABASE_DB_URL"');

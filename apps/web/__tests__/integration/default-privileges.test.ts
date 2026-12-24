@@ -59,8 +59,10 @@ async function defaultPrivileges(creator: string, client: pg.Client = db) {
 const ALL_ON_TABLES = ["DELETE", "INSERT", "MAINTAIN", "REFERENCES", "SELECT", "TRIGGER", "TRUNCATE", "UPDATE"];
 const ALL_ON_SEQUENCES = ["SELECT", "UPDATE", "USAGE"];
 
-// What 20270110000100 leaves. prisma_app comes from 20261023030300_app_roles.sql, which D77 does not
-// touch, and prisma_test from scripts/supabase-test-env.sh.
+// What 20270110000100 leaves. prisma_app's entries are what D66 left of 20261023030300_app_roles.sql,
+// which D77 does not touch. prisma_test's come from scripts/supabase-test-env.sh, which sets them
+// only when it creates the role: on a local database rebuilt by scripts/db-reset-sync.sh after the
+// tests ran, the role is still there without them, and `supabase db reset` brings them back.
 const POSTGRES_DEFAULTS = {
   "* functions postgres": ["EXECUTE"],
   "public functions postgres": ["EXECUTE"],
@@ -110,7 +112,14 @@ async function createProbes() {
 
 /** What each role may do on the probes; `public` is the PUBLIC pseudo-role. */
 async function probePrivileges(roles: string[]) {
-  const { rows } = await db.query(
+  const { rows } = await db.query<{
+    role: string;
+    table: boolean;
+    view: boolean;
+    sequence: boolean;
+    function: boolean;
+    functionElsewhere: boolean;
+  }>(
     `SELECT r AS role,
             has_table_privilege(r, 'public.d77_table', $2) AS table,
             has_table_privilege(r, 'public.d77_view', $2) AS view,
@@ -228,6 +237,17 @@ describe("the default privileges of public are exactly those of the migration (D
     expect([SUPABASE_ADMIN_DEFAULTS, {}]).toContainEqual(await defaultPrivileges("supabase_admin"));
   });
 
+  // The pin above reads public and the row for every schema. A default of postgres in another
+  // schema (pgboss, storage) could still open the functions created there.
+  it("postgres: no default privilege, in any schema, gives a new function to PUBLIC", async () => {
+    const { rows } = await db.query(
+      `SELECT d.defaclnamespace::regnamespace::text AS schema, d.defaclobjtype::text AS type
+       FROM pg_default_acl d CROSS JOIN LATERAL aclexplode(d.defaclacl) a
+       WHERE d.defaclrole = 'postgres'::regrole AND d.defaclobjtype = 'f' AND a.grantee = 0`,
+    );
+    expect(rows).toEqual([]);
+  });
+
   it("the migration can run again and changes nothing", async () => {
     await rolledBack(async () => {
       await db.query(readFileSync(MIGRATION, "utf-8"));
@@ -235,13 +255,14 @@ describe("the default privileges of public are exactly those of the migration (D
     });
   });
 
-  it("the migration closes the defaults Supabase sets, whatever state it finds", async () => {
+  it("the migration closes the defaults Supabase sets, and a default for PUBLIC in public", async () => {
     await rolledBack(async () => {
-      // As scripts/db-reset-sync.sh leaves them before it replays the migrations.
+      // Supabase's, as scripts/db-reset-sync.sh leaves them before it replays the migrations, and
+      // one more for PUBLIC, which nothing in the repository sets.
       await db.query(
-        `ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role;
-         ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authenticated, service_role;
-         ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON FUNCTIONS TO anon, authenticated, service_role;
+        `ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON TABLES TO PUBLIC, anon, authenticated, service_role;
+         ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON SEQUENCES TO PUBLIC, anon, authenticated, service_role;
+         ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON FUNCTIONS TO PUBLIC, anon, authenticated, service_role;
          ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT EXECUTE ON FUNCTIONS TO PUBLIC`,
       );
       expect(await defaultPrivileges("postgres")).not.toEqual(POSTGRES_DEFAULTS);
@@ -281,7 +302,8 @@ describe("negative controls", () => {
   it("PostgreSQL's built-in EXECUTE for PUBLIC is reported by the pin, and reaches the next function in any schema", async () => {
     await rolledBack(async () => {
       await db.query("ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT EXECUTE ON FUNCTIONS TO PUBLIC");
-      // The built-in default has no row at all.
+      // With that grant the ACL equals PostgreSQL's built-in default, and PostgreSQL deletes the row
+      // instead of keeping one that names PUBLIC: what the pin sees is that the row is gone.
       const { "* functions postgres": _global, ...withoutGlobal } = POSTGRES_DEFAULTS;
       expect(await defaultPrivileges("postgres")).toEqual(withoutGlobal);
       await createProbes();

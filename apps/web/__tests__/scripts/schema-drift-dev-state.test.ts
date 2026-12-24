@@ -159,6 +159,15 @@ describe("scripts/test-drift-from-dev-state.sh destroys only a local database", 
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 
+  // D77: the fixture's DROP SCHEMA leaves the default that revokes PUBLIC's EXECUTE on new
+  // functions, and dev was built without it.
+  it("puts PostgreSQL's built-in EXECUTE for PUBLIC back before it rebuilds dev's state", () => {
+    const script = statements(read("scripts/test-drift-from-dev-state.sh"), "#");
+    const builtIn = script.indexOf('query "ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT EXECUTE ON FUNCTIONS TO PUBLIC"');
+    expect(builtIn).toBeGreaterThan(-1);
+    expect(builtIn).toBeLessThan(script.indexOf('psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 -1 -f "$FIXTURE"'));
+  });
+
   it("never ignores a failed command", () => {
     const script = read("scripts/test-drift-from-dev-state.sh");
     expect(script).toContain("set -euo pipefail");
