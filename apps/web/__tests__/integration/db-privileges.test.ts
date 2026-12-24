@@ -64,12 +64,13 @@ describe("table privileges of the app roles (D25)", () => {
                   OR has_table_privilege(r, 'public.d25_probe', 'TRIGGER')
                   OR has_table_privilege(r, 'public.d25_probe', 'REFERENCES')
                   OR has_table_privilege(r, 'public.d25_probe', 'MAINTAIN') AS risky
-         FROM unnest(ARRAY['anon', 'authenticated']) r ORDER BY 1`,
+         FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) r ORDER BY 1`,
       );
-      // Supabase's default grants still apply (RLS guards rows); the risky ones are gone.
+      // Since D77 none of Supabase's default grants apply to a new table.
       expect(rows).toEqual([
-        { role: "anon", select: true, risky: false },
-        { role: "authenticated", select: true, risky: false },
+        { role: "anon", select: false, risky: false },
+        { role: "authenticated", select: false, risky: false },
+        { role: "service_role", select: false, risky: false },
       ]);
     } finally {
       await db.query("ROLLBACK");

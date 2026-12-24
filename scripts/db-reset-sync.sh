@@ -48,6 +48,12 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
   GRANT ALL ON FUNCTIONS TO postgres, anon, authenticated, service_role;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
   GRANT ALL ON SEQUENCES TO postgres, anon, authenticated, service_role;
+-- D77 revokes PUBLIC's EXECUTE on the functions postgres creates, in every
+-- schema. That default belongs to no schema, so the DROPs above leave it in
+-- place, and the migrations before D77 would create their functions without
+-- the EXECUTE for PUBLIC they have on a database created from scratch. This
+-- puts PostgreSQL's built-in default back; D77 revokes it again in Step 3.
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT EXECUTE ON FUNCTIONS TO PUBLIC;
 EOSQL
 )
 

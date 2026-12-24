@@ -255,13 +255,15 @@ describe("writes in public are closed to whoever the RBP does not allow (D66, PR
                 has_table_privilege(r, 'public.d66_new', 'INSERT') AS insert,
                 has_table_privilege(r, 'public.d66_new', 'UPDATE') AS update,
                 has_table_privilege(r, 'public.d66_new', 'SELECT') AS select
-         FROM unnest(ARRAY['anon', 'authenticated', 'prisma_app']) r ORDER BY 1`,
+         FROM unnest(ARRAY['anon', 'authenticated', 'prisma_app', 'service_role']) r ORDER BY 1`,
       );
-      // SELECT stays (RLS guards the rows); INSERT and UPDATE are named by each migration.
+      // Since D77 the Data API roles start with nothing; prisma_app keeps the default SELECT of
+      // 20261023030300_app_roles.sql. INSERT and UPDATE are named by each migration.
       expect(rows).toEqual([
-        { role: "anon", insert: false, update: false, select: true },
-        { role: "authenticated", insert: false, update: false, select: true },
+        { role: "anon", insert: false, update: false, select: false },
+        { role: "authenticated", insert: false, update: false, select: false },
         { role: "prisma_app", insert: false, update: false, select: true },
+        { role: "service_role", insert: false, update: false, select: false },
       ]);
     } finally {
       await db.query("ROLLBACK");

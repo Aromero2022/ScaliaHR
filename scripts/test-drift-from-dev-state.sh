@@ -47,6 +47,11 @@ cd "$REPO_ROOT"
 query() { psql "$DB_URL" -X -q -t -A -F'|' -v ON_ERROR_STOP=1 -c "$1"; }
 
 echo "=== Step 1: dev's state (old reset, then migrations up to $BASELINE) ==="
+# Dev had PostgreSQL's built-in default then: EXECUTE for PUBLIC on every new
+# function. D77 revokes it for postgres in every schema, and the fixture's DROP
+# SCHEMA does not undo that on a database that already has D77. Not in the
+# fixture: the reset dev ran had no such statement.
+query "ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT EXECUTE ON FUNCTIONS TO PUBLIC"
 psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 -1 -f "$FIXTURE"
 
 mkdir -p "$WORK/supabase"
