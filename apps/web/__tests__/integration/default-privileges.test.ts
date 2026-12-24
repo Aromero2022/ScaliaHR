@@ -63,7 +63,8 @@ const ALL_ON_SEQUENCES = ["SELECT", "UPDATE", "USAGE"];
 // which D77 does not touch. prisma_test's come from scripts/supabase-test-env.sh, which sets them
 // only when it creates the role. On a local database rebuilt by scripts/db-reset-sync.sh after the
 // tests ran, the role is still there without them and this pin fails for that reason. Seen with
-// CLI 3.6.0: `supabase db reset` removes the role, so the script creates it again with them.
+// CLI 3.6.0: `supabase db reset` removes the role, so scripts/supabase-test-env.sh creates it
+// again with them.
 const POSTGRES_DEFAULTS = {
   "* functions postgres": ["EXECUTE"],
   "public functions postgres": ["EXECUTE"],
@@ -135,7 +136,7 @@ async function probePrivileges(roles: string[]) {
 
 const NOTHING = { table: false, view: false, sequence: false, function: false, functionElsewhere: false };
 
-/** The schemas where a default privilege of postgres gives EXECUTE on new functions to PUBLIC. */
+/** The schemas ("-" is every schema) where a default of postgres gives EXECUTE on new functions to PUBLIC. */
 async function functionDefaultsForPublic() {
   const { rows } = await db.query<{ schema: string }>(
     `SELECT d.defaclnamespace::regnamespace::text AS schema
@@ -263,8 +264,9 @@ describe("the default privileges of public are exactly those of the migration (D
 
   it("the migration closes the defaults Supabase sets, and a default for PUBLIC in public", async () => {
     await rolledBack(async () => {
-      // Supabase's, as scripts/db-reset-sync.sh leaves them before it replays the migrations, and
-      // one more for PUBLIC, which nothing in the repository sets.
+      // The defaults scripts/db-reset-sync.sh sets before it replays the migrations: Supabase's
+      // for the three roles and the built-in EXECUTE for PUBLIC. PUBLIC is added to each default
+      // of public, which no script does.
       await db.query(
         `ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON TABLES TO PUBLIC, anon, authenticated, service_role;
          ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON SEQUENCES TO PUBLIC, anon, authenticated, service_role;
