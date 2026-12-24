@@ -1524,6 +1524,74 @@ user's answers of 2026-12-21 (ROADMAP, «Decisiones del usuario
   the color is the published one. A `company.branding` row that comes back
   is ignored.
 
+**Update (2026-12-24, Phase 11 PR 7f-1): Glass's translucency, in three
+variants.** The user's decisions of that day are in the ROADMAP («Decisiones
+del usuario (2026-12-24, PR 7f)»); the rule and its proof are in D40's update
+of the same day. PR 7f is three PRs, one at a time: 7f-1 (this one: the layer
+with «Panel» and the theme's own gradient, with no migration), 7f-2 (the image
+space «fondo de Glass») and 7f-3 («Tarjetas» and «Intenso», the column that
+keeps a company's variant and its selector in «Tema»).
+- The line above, «Glass keeps a solid surface behind text», now reads: every
+  text has behind it a solid surface, or a pane of Glass's layer whose
+  contrast holds over any background. Decision 1 of PR 7b («Glass opaco
+  ahora») ends here for light and dark; it still describes Glass in high
+  contrast and with reduced transparency.
+- The layer has three parts: the page's background (the theme's gradient; a
+  company's image from PR 7f-2), a veil of the canvas color over it, and panes
+  of the surface color over the veil. The veil, the panes and the blur are
+  fixed per variant: a closed list, with no setting a company can change.
+- The three variants. An administrator picks one in «Tema» from PR 7f-3;
+  until then every company with Glass has «Panel», which stays the default.
+
+  | Variant | Veil | Panes | Blur | Of the background, where text sits | What is a pane | Arrives |
+  |---|---|---|---|---|---|---|
+  | «Panel» | 72 % | 80 % | 12 px | at most 5.6 % | one pane under all of a page's content, and the navigation from 768 px | PR 7f-1 |
+  | «Tarjetas» | 72 % | 80 % | 12 px | at most 5.6 % | the cards and the navigation; the background shows between the cards | PR 7f-3 |
+  | «Intenso» | 45 % | 60 % | 12 px | at most 22 % | as «Tarjetas» | PR 7f-3 |
+
+  «Panel»'s values are proven in this PR (D40). The mock-up of 2026-12-24
+  showed a veil of 70 %; the proof asked for 72 %. «Tarjetas» takes the same
+  values. «Intenso» is the reference the user saw with twice the
+  transparency: with Glass's colors as they are it does not pass (in light,
+  tertiary text 3.41:1 and field boundaries 2.03:1), so in that variant alone
+  secondary and tertiary text and the boundaries are darkened (lightened in
+  dark mode), and the company's primary color is checked against the variant,
+  on the server and in the database. No variant ships with text under 4.5:1 or
+  boundaries and controls under 3:1: PR 7f-3's tests fix the final values of
+  «Tarjetas» and «Intenso» with the proof of D40, and a value the proof
+  refuses changes before it ships. For «Tarjetas», the e2e goes through every
+  protected route and fails on a text outside a solid surface or a card.
+- Solid always, in every variant: the header bar (its color is the company's,
+  PR 7d), the dock under 768 px (the page's content passes under it), dialogs,
+  menus, ⌘K, notices, fields, buttons and color labels; in «Panel», the cards
+  too. Page headings, which sat on the canvas, rest on the pane.
+- Without an image, which is every company until PR 7f-2: the theme's own
+  gradient, drawn from its accent and one category color, under the same veil
+  and panes.
+- No layer at all with `prefers-reduced-transparency`, with
+  `prefers-contrast: more` and with the app's own high contrast, in the three
+  variants: no translucent color, no blur, no gradient and no image. Glass is
+  then the solid preset of PR 7b. Safari and Firefox do not implement
+  `prefers-reduced-transparency` (Chrome and Edge do), so there Glass is
+  translucent unless contrast is raised; a person's own «Reducir
+  transparencia» preference is noted for PR 7h.
+- Dark mode: the same layer with the dark veil and panes, and one image for
+  both modes.
+- Where it shows: the shell of the signed-in app. The sign-in pages,
+  `/password-change`, the «no disponible» bar, the emails and the PDFs have
+  no layer. The editor's preview in «Tema» stays as it is in PR 7f-1: it
+  draws the bar and one card, which are solid in «Panel»; the background
+  joins it in PR 7f-2 and the variants in PR 7f-3. The image of
+  PR 7f-2 covers the window, centered, and does not scroll; a company gets no
+  position or repeat options. It can be uploaded with any preset and shows
+  only while the published preset is Glass.
+- Only the pane under the page's content has a blurred background, as
+  decided; the navigation shows the background as it is. The blur is painted
+  once: under the pane lies a copy of the page's background, fixed to the
+  window like it, with its image blurred and cut to the pane's shape. A
+  `backdrop-filter` on the pane gave the same picture and blurred the whole
+  pane again on every frame of a scroll; the measure is in D40.
+
 ## D19 — Sistema de diseño responsive
 
 **Decision:** Phase 9c builds one design system that every later module uses:
@@ -4825,6 +4893,106 @@ company may choose is in D18's update of the same day; here, how it is built.
   `contrast.ts` and the database share.
 - The cache key of a tenant's theme is `tenant-theme-v2`, since the cached
   row now carries the brand; each process keeps a bounded map of built CSS.
+
+**Update (2026-12-24, Phase 11 PR 7f-1): Glass's layer, the one translucency
+outside the tokens.** What a company sees, and the three variants, are in
+D18's update of the same day; here, the rule and how it is proven.
+- **The rule now.** Every color token stays opaque except `overlay`, as
+  above: `themeCss()` still refuses any other value for them and still emits
+  only `color-scheme` and the `--theme-*` variables, and a preset is still
+  only token values. Glass may also draw a layer: a closed list of boxes that
+  paint an opaque token at a fixed alpha (the veil, `canvas`; the panes,
+  `surface`), only without `prefers-reduced-transparency`, without
+  `prefers-contrast: more` and without the app's own high contrast. Each pane
+  keeps this decision's contrast pairs over any background. So a pair has one
+  ratio to test on every token, and two more on a pane: its two ends.
+- **Where it lives.** `globals.css`, outside `@layer` (so the navigation's
+  background wins over its `bg-surface` utility), on
+  `:root[data-preset="glass"]`: the variant's values (`--glass-veil`,
+  `--glass-pane`, `--glass-blur`) and the four variables the boxes read
+  (`--glass-display`, `--glass-canvas`, `--glass-surface`, `--glass-filter`).
+  Every other preset, and Glass under the three conditions above, gets `none`
+  and the solid tokens, so the boxes are not drawn and no color of theirs is
+  translucent. The boxes are in the protected shell: `[data-glass-backdrop]`
+  (fixed to the window; inside it `[data-glass-image]`, the gradient, under
+  `[data-glass-veil]`), `[data-glass-frost]` (an empty box under `<main>`'s
+  content, cut to the pane's shape; it holds a second `[data-glass-backdrop]`
+  with its image blurred, and over it `[data-glass-pane]`) and
+  `[data-glass-nav]` on the navigation from 48rem. The layer gives the shell
+  and `<main>` no stacking context and no `z-index`: the background is the
+  shell's first box and the frost is `<main>`'s first box, and what comes
+  after each (the bar, the navigation, `<main>`, the page) is positioned, so
+  it paints over them. The skip link keeps its layer above the notices, which
+  are drawn outside the shell (D41). Only the frost is a stacking context
+  (its clip), and it is empty. No preset file, no token and no line of
+  `themeCss()` changes.
+- **The blur, painted once.** The pane scrolls with the page over a
+  background that does not, so a `backdrop-filter` on the pane blurs all of
+  it again on every frame. Measured while scrolling /employees in the e2e's
+  browser, which has no GPU (the worst case; a browser with a GPU was not
+  measured): 60 frames per second at 360 px, about 30 at 1280 px and 12 at
+  1920 px, against 60 with no blur. So the blur is a `filter` on the image of
+  a copy of the background, fixed to the window as the background is and cut
+  by the frost's `clip-path`: it is blurred once, and a scroll only moves the
+  cut. The picture is the same (the two differ by at most 6 of 255 per
+  channel) and the three widths keep 60 frames per second.
+  `glass-layer.test.ts` keeps `backdrop-filter` out of `globals.css`. The
+  copy's image reaches past the window by twice the blur, so no transparent
+  edge is blurred in.
+- **The values, by variant.** The proof below is the same for the three; only
+  «Panel» ships in this PR.
+
+  | Variant | Veil | Panes | Blur | Worst pair on a pane, light | Worst pair on a pane, dark |
+  |---|---|---|---|---|---|
+  | «Panel» (PR 7f-1) | 72 % | 80 % | 12 px | `control` 3.05:1 (min 3); `fg-subtle` 5.13:1; `warning-fg` 5.00:1 | `danger` 3.29:1 (min 3); `control` 3.48:1; `fg-subtle` 6.75:1 |
+  | «Tarjetas» (PR 7f-3) | 72 % | 80 % | 12 px | as «Panel» | as «Panel» |
+  | «Intenso» (PR 7f-3) | 45 % | 60 % | 12 px | with today's colors: `control` 2.03:1, `fg-subtle` 3.41:1, `fg-muted` 4.48:1, the tinted `-fg` tokens 3.3:1 to 3.4:1 | with today's colors: the solid indicators and `control` 1.9:1 to 2.0:1, `fg-subtle` 3.89:1 |
+
+  «Intenso» does not pass with Glass's colors as they are; PR 7f-3 gives that
+  variant its own values for the tokens that fall short and a stricter check
+  of the company's primary color, and ships nothing under 4.5:1 for text or
+  3:1 for boundaries and controls (D18).
+- **The proof by construction** (`__tests__/theme/glass-layer.test.ts`). It
+  reads the values from `globals.css` and never looks at the background. Each
+  channel of any pixel of any image lies between pure black and pure white,
+  and a blur only averages pixels, so a pane's color lies between two ends:
+  the pane over the veil over black, and over white. In light and in dark,
+  both ends must keep every pair this decision tests on `surface`, and no
+  text or indicator color may lie between the two. Both ends must also stay
+  inside the luminance range of the mode's resting surfaces: a company's
+  colors (`brand.ts`) and the database's check of the primary color are valid
+  on those surfaces already, so they are valid on a pane without a new rule.
+  «Panel»'s ends are `#edeeef` and `#fcfdfe` in light and `#0c1421` and
+  `#1b2331` in dark; a 70 % veil leaves that range in light, which is why the
+  value is 72 %. The same check fails, as a control, for a 45 % veil with
+  60 % panes.
+- **The proof in the browser** (`e2e/theme-glass.spec.ts` with
+  `e2e/support/text-contrast.ts`). On /dashboard, /employees and /profile, at
+  360, 768 and 1280 px, in light and dark, over the gradient and over three
+  images at their worst (black, white, and a board of both with hard edges):
+  every text's boxes and color are read, the text is hidden, the page is
+  photographed, and each pixel of each box is compared with the text's color.
+  A text's ratio is its worst pixel, against 4.5:1 (3:1 for large text); an
+  icon drawn in the text's color is measured the same way against 3:1. axe
+  cannot judge text over an image (it reports it as incomplete), so this
+  measure is the one that counts there; axe still runs on every combination.
+  A control gives the pane 30 % and expects misses. The spec also reads the
+  closed list from the page (the veil, the pane, the navigation from 768 px;
+  nothing else translucent, one `filter` and no `backdrop-filter`) and that
+  high contrast, the app's own setting and `prefers-reduced-transparency`
+  leave no translucent color and no blur, on any element, drawn or not.
+- **The focus ring** (`e2e/support/focus-ring.ts`). A background image or
+  gradient behind a ring used to be a miss. Now it is read as its two ends,
+  black and white, each under the translucent layers over it: the ring's own
+  luminance must lie outside the two results and reach 3:1 on both. With no
+  layer over the image the two ends are black and white themselves, which no
+  ring passes, as before.
+- **The older tests.** `theme-css.test.ts` keeps forbidding translucency in
+  `themeCss()` for every preset; `no-literal-colors.test.ts` is unchanged (the
+  layer's alphas are in `globals.css`, not in a class). The e2e of reduced
+  transparency (`theme-fonts-motion.spec.ts`) keeps its assertions, counts a
+  `filter` as well as a `backdrop-filter`, and gains a control: without the
+  preference, Glass does have translucent colors and its one blur.
 ---
 
 ## D41 — Responsive Layout and Navigation

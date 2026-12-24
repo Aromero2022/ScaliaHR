@@ -154,6 +154,8 @@ describe("the six presets (D18)", () => {
     // D18, decision 1 of PR 7b: until PR 7f every surface is solid, so text
     // keeps a solid background and prefers-reduced-transparency has nothing to
     // turn off. Only the modal backdrop may be translucent.
+    // PR 7f-1: the tokens stay so. Glass's translucency is a layer outside
+    // themeCss (globals.css), with its own proof in glass-layer.test.ts.
     it(`${id}: every color but the overlay is opaque, in light, dark and both high-contrast variants`, () => {
       const colors = [...out.matchAll(/--theme-([a-z0-9-]+):(#[0-9a-f]+);/g)].filter(([, token]) => (COLOR_TOKENS as readonly string[]).includes(token));
       expect(colors.length).toBe(COLOR_TOKENS.length * 9);

@@ -139,11 +139,11 @@ test.describe("movimiento y transparencia reducidos (D18, D40)", () => {
     // page's media features go through CDP, all four in each call (a later
     // emulateMedia would replace them).
     const cdp = await page.context().newCDPSession(page);
-    const emulate = (motion: "reduce" | "no-preference") =>
+    const emulate = (motion: "reduce" | "no-preference", transparency: "reduce" | "no-preference" = "reduce") =>
       cdp.send("Emulation.setEmulatedMedia", {
         features: [
           { name: "prefers-reduced-motion", value: motion },
-          { name: "prefers-reduced-transparency", value: "reduce" },
+          { name: "prefers-reduced-transparency", value: transparency },
           { name: "prefers-color-scheme", value: "light" },
           { name: "prefers-contrast", value: "no-preference" },
         ],
@@ -173,7 +173,9 @@ test.describe("movimiento y transparencia reducidos (D18, D40)", () => {
           const a = alpha(s.backgroundColor);
           if (Number.isNaN(a)) unread.push(`${name} ${s.backgroundColor}`);
           else if (a > 0 && a < 1) translucent.push(`${name} ${s.backgroundColor}`);
-          if (s.backdropFilter !== "none" && s.backdropFilter !== "") filtered.push(name);
+          if (s.backdropFilter !== "none" && s.backdropFilter !== "") filtered.push(`${name} backdrop-filter`);
+          // PR 7f-1: Glass's blur is a filter on a copy of its background, so a filter counts too.
+          if (s.filter !== "none" && s.filter !== "") filtered.push(`${name} filter`);
         }
         return {
           motion: ["--motion-fast", "--motion-base", "--motion-slow"].map((v) => Number.parseFloat(root.getPropertyValue(v))),
@@ -214,6 +216,15 @@ test.describe("movimiento y transparencia reducidos (D18, D40)", () => {
     expect(control.motion.every((ms) => ms > 0), "motion tokens without the preference").toBe(true);
     expect(control.moving.length, "elements with a transition without the preference").toBeGreaterThan(0);
 
+    // Control, transparency not reduced (PR 7f-1): Glass does have translucent surfaces and a blur to remove.
+    await emulate("reduce", "no-preference");
+    expect(await media(), "the emulated media features apply").toEqual([true, false, true, true]);
+    await applyPreset(page, PRESETS.glass);
+    const glass = await probe();
+    expect(glass.translucent.length, "Glass's translucent backgrounds without the preference").toBeGreaterThan(0);
+    expect(glass.filtered, "Glass's one blur without the preference").toEqual(["div filter"]);
+    await applyPreset(page, PRESETS.clean);
+
     await emulate("reduce");
     expect(await media(), "the emulated media features apply").toEqual([true, true, true, true]);
     for (const id of PRESET_IDS) {
@@ -223,11 +234,12 @@ test.describe("movimiento y transparencia reducidos (D18, D40)", () => {
       expect(state.motion, `${id}: motion tokens`).toEqual([0, 0, 0]);
       expect(state.moving, `${id}: elements whose transitions last`).toEqual([]);
       expect(state.running, `${id}: animations under way`).toEqual([]);
-      // Glass included (decision 1 of PR 7b): every surface is solid, so text always has a solid background.
+      // Glass included: its layer (PR 7f-1) is not drawn with the preference, so every surface is solid and text
+      // always has a solid background, as decision 1 of PR 7b left it.
       expect(state.unread, `${id}: background colors the check cannot read`).toEqual([]);
       expect(state.canvas, `${id}: the page's own background is solid`).toBe(1);
       expect(state.translucent, `${id}: translucent backgrounds`).toEqual([]);
-      expect(state.filtered, `${id}: backdrop filters`).toEqual([]);
+      expect(state.filtered, `${id}: filters and backdrop filters`).toEqual([]);
     }
     await cdp.detach();
     expect(problems()).toEqual([]);
