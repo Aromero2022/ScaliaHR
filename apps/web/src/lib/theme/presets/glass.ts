@@ -1,7 +1,8 @@
 // D18 — "Glass": cool blue neutrals, a blue accent and rounder corners.
-// Opaque until PR 7f (decision 1 of PR 7b): every token but the overlay is a solid color (D40), so
-// text always sits on a solid surface. The translucent surfaces and the
-// background image come in PR 7f, after the uploads of PR 7e.
+// Every token but the overlay is a solid color (D40). Since PR 7f-1 Glass's translucency is a layer
+// outside these tokens and outside themeCss (globals.css): a veil and panes that paint `canvas` and
+// `surface` at a fixed alpha, with its proof in glass-layer.test.ts. The background image comes in
+// PR 7f-2, after the uploads of PR 7e.
 import type { ColorSet, ThemePreset } from "../tokens";
 import { shadows } from "./shadows";
 

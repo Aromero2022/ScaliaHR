@@ -242,3 +242,130 @@
     background-position: -100% 0;
   }
 }
+
+/*
+ * D18 + D40 (PR 7f-1): Glass's layer, the one translucency outside the tokens. Every token stays opaque (themeCss);
+ * this is a closed list of fixed values, the «Panel» variant: a veil of the canvas color over the page's background
+ * (the theme's own gradient; an image arrives in PR 7f-2), and over the veil two panes of the surface color, one
+ * under the page's content, over a blurred background, and the navigation from 768 px, where no content passes
+ * under it (the dock under 768 px and the header bar stay solid). Cards, dialogs, menus, fields and buttons keep
+ * their solid tokens.
+ * The values are not a company's to change: __tests__/theme/glass-layer.test.ts proves that a pane over the veil
+ * keeps D40's pairs over any background, pure black and pure white included.
+ * The rules stay outside @layer, so the navigation's background wins over its bg-surface utility.
+ * With prefers-reduced-transparency, with prefers-contrast, with forced colors and with the app's own high contrast
+ * there is no layer: its boxes are not drawn and every color of it is solid again, so Glass is the solid preset of
+ * PR 7b. The last four rules do that. Two of them have the specificity of the rule that turns the layer on (reduced
+ * transparency and forced colors), so they come after it.
+ */
+:root {
+  --glass-display: none;
+  --glass-canvas: var(--theme-canvas);
+  --glass-surface: var(--theme-surface);
+  --glass-filter: none;
+}
+
+:root[data-preset="glass"] {
+  --glass-veil: 72%;
+  --glass-pane: 80%;
+  --glass-blur: 12px;
+  --glass-display: block;
+  --glass-canvas: color-mix(in srgb, var(--theme-canvas) var(--glass-veil), transparent);
+  --glass-surface: color-mix(in srgb, var(--theme-surface) var(--glass-pane), transparent);
+  --glass-filter: blur(var(--glass-blur));
+}
+
+/* The page's background with its veil, fixed to the window. It is drawn twice (GlassBackdrop, protected-shell.tsx):
+   as the shell's first box, and inside the frost. With no z-index: it paints under the positioned boxes that come
+   after it. A fixed box is a stacking context of its own, which holds only its image and its veil; it makes none
+   of the shell or of <main>. */
+[data-glass-backdrop] {
+  display: var(--glass-display);
+  position: fixed;
+  inset: 0;
+  background-color: var(--theme-canvas);
+}
+
+[data-glass-image] {
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(56rem 32rem at 85% 0%, var(--theme-accent), transparent 60%),
+    radial-gradient(44rem 32rem at 0% 100%, var(--theme-category-2-fg), transparent 60%);
+}
+
+[data-glass-veil] {
+  position: absolute;
+  inset: 0;
+  background-color: var(--glass-canvas);
+}
+
+/* The frost under the page's content: <main>'s first box, cut to the pane's shape. It holds nothing of the page:
+   only a copy of the page's background with its image blurred, and over the copy the pane. The copy is fixed to
+   the window as the background is, so it is blurred once and scrolling blurs nothing again; a backdrop-filter on
+   the pane blurred all of it on every frame (measured without a GPU: 30 frames a second at 1280 px, in place of
+   60). clip-path cuts the copy although it is fixed, and nothing else, since the frost holds nothing else. The
+   copy's image reaches past the window by twice the blur, so the blur takes in no transparent edge; its gradient
+   sits that far from the page's own, a shift within the 6 of 255 measured between the two ways to blur. */
+[data-glass-frost] {
+  display: var(--glass-display);
+  position: absolute;
+  inset: 0.5rem;
+  border-radius: var(--theme-radius-2xl);
+  clip-path: inset(0 round var(--theme-radius-2xl));
+}
+
+[data-glass-frost] [data-glass-image] {
+  inset: calc(var(--glass-blur) * -2);
+  filter: var(--glass-filter);
+}
+
+[data-glass-pane] {
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--theme-line);
+  border-radius: inherit;
+  background-color: var(--glass-surface);
+}
+
+@media (min-width: 48rem) {
+  [data-glass-nav] {
+    background-color: var(--glass-surface);
+  }
+}
+
+:root[data-preset="glass"][data-contrast="more"] {
+  --glass-display: none;
+  --glass-canvas: var(--theme-canvas);
+  --glass-surface: var(--theme-surface);
+  --glass-filter: none;
+}
+
+@media (prefers-contrast: more) {
+  :root[data-preset="glass"][data-contrast="auto"] {
+    --glass-display: none;
+    --glass-canvas: var(--theme-canvas);
+    --glass-surface: var(--theme-surface);
+    --glass-filter: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-preset="glass"] {
+    --glass-display: none;
+    --glass-canvas: var(--theme-canvas);
+    --glass-surface: var(--theme-surface);
+    --glass-filter: none;
+  }
+}
+
+/* Forced colors give a background the person's own color and keep its alpha; they drop a gradient and keep an image
+   by URL (read in Chromium, 2026-12-24). So the image of PR 7f-2 would show through the veil and the panes. */
+@media (forced-colors: active) {
+  :root[data-preset="glass"] {
+    --glass-display: none;
+    --glass-canvas: var(--theme-canvas);
+    --glass-surface: var(--theme-surface);
+    --glass-filter: none;
+  }
+}

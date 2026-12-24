@@ -16,11 +16,16 @@
 //   from document.elementsFromPoint, blended down to the first opaque layer.
 //   While it measures, every element takes pointer events, so a layer with
 //   pointer-events: none is read too; a layer drawn with an opacity under 1
-//   (its own or an ancestor's) is a miss, as are a background image, a color
+//   (its own or an ancestor's) is a miss, as are a color
 //   it cannot parse, no opaque layer, a ring drawn over the element itself and
 //   a ring with no point inside the window. The ::backdrop of a modal dialog
 //   is not an element, so a point outside the dialog's box reads the page
-//   under it;
+//   under it. A background image or gradient is a miss as well, but for the
+//   image of Glass's layer (PR 7f-1, [data-glass-image]): it can show any
+//   color, so it is read as its two ends, black and white, each under the
+//   translucent layers over it (Glass's veil and panes). The ring must not
+//   lie between the two and must reach 3:1 on both; with nothing over the
+//   image the two ends are black and white, which no ring passes;
 // - in the page zone, with the page first scrolled to its end, the focused
 //   element shows between the header bar and the dock (WCAG 2.4.11, D41): all
 //   of it when it fits there, some of it when it is taller.
@@ -28,7 +33,7 @@
 // miss is collected, so one run reports all of them.
 import type { Page } from "@playwright/test";
 import { NO_BRAND, brandedPreset, secondarySuggestions, type Brand } from "../../../src/lib/theme/brand";
-import { contrastRatio } from "../../../src/lib/theme/contrast";
+import { contrastRatio, luminance } from "../../../src/lib/theme/contrast";
 import { PRESETS } from "../../../src/lib/theme/presets";
 import { PRESET_IDS, type PresetId } from "../../../src/lib/theme/tokens";
 import { MODES, applyPreset, expectedColors, setMode, type Mode } from "./theme";
@@ -111,8 +116,11 @@ type Indicator =
   | { kind: "ring"; spread: number; thickness: number; color: string | null; borders: [string | null, string | null, string | null, string | null] }
   | { kind: "none" };
 
-/** The color under one point of the ring, or why it could not be read. */
-type Sample = { hex: string } | { unreadable: string };
+/**
+ * The color under one point of the ring, or why it could not be read. PR 7f-1: over the image of Glass's layer,
+ * the two colors the point lies between: the layers over the image, on black and on white.
+ */
+type Sample = { hex: string } | { between: [string, string] } | { unreadable: string };
 
 /** What the page says about one focused element; judged in Node with contrast.ts. */
 export interface Measured {
@@ -187,27 +195,36 @@ export function measureStops(page: Page, set: StopSet): Promise<Measured[]> {
       for (let p: Element | null = el; p; p = p.parentElement) o *= Number(getComputedStyle(p).opacity);
       return o;
     };
-    /** The color under (x, y) without `el`: the layers from the top down to the first opaque one, blended. */
-    const behindAt = (el: Element, x: number, y: number): { hex: string } | { unreadable: string } => {
+    /**
+     * The color under (x, y) without `el`: the layers from the top down to the first opaque one, blended. PR 7f-1:
+     * the image of Glass's layer ends the list too, as black and as white, and the answer is the two blends.
+     */
+    const behindAt = (el: Element, x: number, y: number): Sample => {
       const layers: [number, number, number, number][] = [];
+      let bases: number[][] | null = null;
       for (const layer of document.elementsFromPoint(x, y)) {
         if (layer === el || el.contains(layer)) continue;
         const s = getComputedStyle(layer);
         const name = layer.tagName.toLowerCase();
-        if (s.backgroundImage !== "none") return { unreadable: `${name} background-image` };
+        const image = s.backgroundImage !== "none";
+        if (image && !layer.matches("[data-glass-image]")) return { unreadable: `${name} background-image` };
         const c = parse(s.backgroundColor);
         if (!c) return { unreadable: `${name} background ${s.backgroundColor}` };
-        if (c[3] === 0) continue;
+        if (c[3] === 0 && !image) continue;
         const o = drawnOpacity(layer);
         if (o < 1) return { unreadable: `${name} drawn at opacity ${o}` };
-        layers.push(c);
-        if (c[3] === 1) break;
+        if (image) bases = [[0, 0, 0], [255, 255, 255]];
+        else if (c[3] === 1) bases = [c.slice(0, 3)];
+        else layers.push(c);
+        if (bases) break;
       }
-      const base = layers.pop();
-      if (!base || base[3] !== 1) return { unreadable: `no opaque layer under (${Math.round(x)}, ${Math.round(y)})` };
-      let rgb = base.slice(0, 3);
-      for (const [r, g, b, a] of layers.reverse()) rgb = [r * a + rgb[0] * (1 - a), g * a + rgb[1] * (1 - a), b * a + rgb[2] * (1 - a)];
-      return { hex: hex(rgb) };
+      if (!bases) return { unreadable: `no opaque layer under (${Math.round(x)}, ${Math.round(y)})` };
+      const blended = bases.map((base) => {
+        let rgb = base;
+        for (const [r, g, b, a] of [...layers].reverse()) rgb = [r * a + rgb[0] * (1 - a), g * a + rgb[1] * (1 - a), b * a + rgb[2] * (1 - a)];
+        return hex(rgb);
+      });
+      return blended.length === 2 ? { between: [blended[0], blended[1]] } : { hex: blended[0] };
     };
     /** The nearest fixed or sticky box around el: the header, the navigation, a dialog's. */
     const barOf = (el: Element) => {
@@ -331,8 +348,16 @@ function judge(m: Measured, want: FocusTokens, where: string): string[] {
       misses.push(`${at}: cannot read what is behind the ring (${sample.unreadable})`);
       continue;
     }
-    const ratio = contrastRatio(color, sample.hex);
-    if (ratio < RING_MIN) misses.push(`${at}: ${ratio.toFixed(2)}:1 on ${sample.hex}`);
+    // PR 7f-1: under an image, the ring's luminance outside the two ends, and 3:1 on both.
+    if ("between" in sample) {
+      const [low, high] = sample.between.map((end) => luminance(end)).sort((a, b) => a - b);
+      const own = luminance(color);
+      if (own >= low && own <= high) misses.push(`${at}: an image behind the ring can show the ring's own color (between ${sample.between.join(" and ")})`);
+    }
+    for (const behind of "between" in sample ? sample.between : [sample.hex]) {
+      const ratio = contrastRatio(color, behind);
+      if (ratio < RING_MIN) misses.push(`${at}: ${ratio.toFixed(2)}:1 on ${behind}`);
+    }
   }
   return misses;
 }

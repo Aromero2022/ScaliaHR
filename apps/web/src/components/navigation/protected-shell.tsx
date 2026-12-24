@@ -44,6 +44,12 @@ export function ProtectedShell({
 }) {
   return (
     <div className="min-h-dvh bg-canvas">
+      {/* PR 7f-1 (D18, D40): Glass's background and its veil (globals.css). It is the shell's first box and has no
+          z-index, so it paints over the shell's canvas and under the bar, the navigation and <main>, which come
+          later and are positioned; neither the shell nor <main> becomes a stacking context, so the skip link stays
+          above the notices. No other preset shows it, and Glass does not with reduced transparency, high contrast
+          or forced colors. */}
+      <GlassBackdrop />
       {/* PR 7d-2: shown under the bar (--app-header-height, PR 7e-2a), so its ring (the preset's focus token) rests on the page's surfaces,
           where it reaches 3:1; over a dark brand header it did not (a11y-focus-presets.spec.ts). There it shares
           the notices' top (toast.tsx), so it sits above them while it has the focus (static/skip-link.test.ts).
@@ -75,11 +81,31 @@ export function ProtectedShell({
         <main
           id="contenido"
           tabIndex={-1}
-          className="min-w-0 flex-1 px-4 pt-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] focus:outline-none md:px-6 md:pb-8 xl:px-8"
+          className="relative min-h-[calc(100dvh-var(--app-header-height))] min-w-0 flex-1 px-4 pt-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] focus:outline-none md:px-6 md:pb-8 xl:px-8"
         >
-          <PageSlot>{children}</PageSlot>
+          {/* PR 7f-1: Glass's pane under the page's content, inside main's padding, over a copy of the background
+              that is blurred once (the frost, globals.css). main fills the window under the bar, so a short page
+              has the pane under all of it at 360 px too. The page comes after the frost and is positioned as
+              well, so it paints over it without a z-index. */}
+          <div data-glass-frost aria-hidden="true">
+            <GlassBackdrop />
+            <div data-glass-pane />
+          </div>
+          <div className="relative">
+            <PageSlot>{children}</PageSlot>
+          </div>
         </main>
       </div>
+    </div>
+  );
+}
+
+/** PR 7f-1: Glass's background, its image under its veil (globals.css). Decorative: it holds nothing of the page. */
+function GlassBackdrop() {
+  return (
+    <div data-glass-backdrop aria-hidden="true">
+      <div data-glass-image />
+      <div data-glass-veil />
     </div>
   );
 }
