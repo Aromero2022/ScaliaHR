@@ -2331,7 +2331,7 @@ local database, checked in CI. Phase 9b, PR 1
   the app (D4).
 - **Note of 2026-12-24 (D77).** True for the tables that existed. Since D77 a
   new table of `public` starts with nothing for `service_role` either, and its
-  migration grants it.
+  migration grants it what it needs.
 - `pgboss` and `ops` already granted nothing of the sort.
 - `db-reset-sync.sh` still recreates Supabase's default grants before pushing
   the migrations, and this migration narrows them again.
@@ -10573,9 +10573,9 @@ Checked on 2026-12-05 against the local database with every migration through
   included, wherever a policy lets it. New tables in `public` get the same
   defaults (`pg_default_acl`), and new functions get EXECUTE for `anon`,
   `authenticated` and `service_role`, unless a migration revokes them.
-  **Note of 2026-12-24 (D77):** no longer. New tables and functions of
-  `public` start with nothing for the three roles, and new functions without
-  EXECUTE for PUBLIC.
+  **Note of 2026-12-24 (D77):** no longer, for what `postgres` creates. Its
+  new tables and functions of `public` start with nothing for the three roles,
+  and its new functions without EXECUTE for PUBLIC.
 - **No permission catalog.** Keys are free text; the module comes from the
   prefix (`PERMISSION_MODULE_MAP`, `apps/web/src/lib/authz/can.ts:15-28`, and
   the CASE in `rbp_module_active`). The sign-up seed writes 26 keys
@@ -21916,8 +21916,9 @@ Phase 11; decisions of the user of 2026-12-24.
   table to anon and authenticated.
 - The switch alone cannot be the fix. `supabase/migrations` is the only source
   of the schema (D7), and the schema diff reports the default privileges of
-  `postgres` and tolerates no exclusion (D8): turned off by hand, the hosted
-  database would differ from the migrations.
+  `postgres`. D8 tolerates only the exact statements of its allowlist, never a
+  pattern, and none is added for this: turned off by hand, the hosted database
+  would differ from the migrations and the diff would fail.
 
 **What the switch does, and where that comes from:**
 - Turned off, it runs these three statements, each `FOR ROLE postgres IN
@@ -21971,9 +21972,10 @@ from scratch, before this migration):
   (what D66 left of `20261023030300_app_roles.sql`; not in scope). On a new
   function it no longer has EXECUTE through PUBLIC or through `authenticated`.
 - No allowlist entry (D8). The diff reports the rows of `public` and the one
-  for every schema (seen on 2026-12-24 on the local database, CLI 3.6.0:
-  granting EXECUTE back to PUBLIC makes `scripts/check-schema-drift.sh` fail
-  with that statement).
+  for every schema. Seen on 2026-12-24 on the local database, CLI 3.6.0: after
+  `ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT EXECUTE ON FUNCTIONS TO
+  PUBLIC`, `scripts/check-schema-drift.sh` fails and prints `ALTER DEFAULT
+  PRIVILEGES FOR ROLE "postgres" GRANT EXECUTE ON FUNCTIONS TO PUBLIC;`.
 
 After it, for `postgres`:
 
@@ -22053,10 +22055,11 @@ After it, for `postgres`:
 - `__tests__/integration/default-privileges.test.ts`, against the local
   database: in a transaction that is rolled back, `postgres` creates a table,
   a view, a sequence and a function in `public` and a function in another
-  schema; anon, authenticated, `service_role` and PUBLIC hold nothing on them,
-  and their ACLs name the owner, `prisma_app` and `prisma_test` and no one
-  else. A query through an RLS policy that calls a new function fails with
-  42501 until the function is granted.
+  schema; anon, authenticated, `service_role` and PUBLIC hold nothing on them.
+  The ACLs of the table, the view and the sequence name the owner,
+  `prisma_app` and `prisma_test` and no one else, and those of the functions
+  the owner alone. A SELECT through an RLS policy that calls a new function
+  fails with 42501 until the function is granted.
 - The same file pins `pg_default_acl` entry by entry: the rows of `postgres`
   for `public` and for every schema, and those of `supabase_admin` (as the
   image sets them, or none). It fails if a default of `postgres` in any schema
@@ -22065,8 +22068,9 @@ After it, for `postgres`:
   `supabase_auth_admin` and the owner may execute the two hooks, and runs the
   migration again, from Supabase's defaults too.
 - Negative controls: a default grant to anon, and the built-in EXECUTE for
-  PUBLIC, are each reported by the pin and reach the next object; a table and
-  a function created by `supabase_admin` are reported.
+  PUBLIC, are each reported by the pin and reach the next object; a default
+  grant of EXECUTE to PUBLIC in `pgboss` is reported; a table and a function
+  created by `supabase_admin` are reported, with the table's two types.
 - `write-privileges.test.ts`, `db-privileges.test.ts` and
   `no-hard-delete.test.ts` expected SELECT for anon and authenticated on a new
   table; they now expect none, and none for `service_role`.
@@ -22076,8 +22080,9 @@ After it, for `postgres`:
   built-in default back and fail if the statement is gone or comes after the
   functions are created; nothing in CI runs the rehearsal restore itself.
 - The worker's integration suite (pg-boss, backup and restore) runs in CI's
-  «integration» job, on a database from `supabase db reset`. It passed
-  complete on 2026-12-24 against the local database with D77: 87 tests.
+  job «Database migrations» (`db` in `ci.yml`), step «Run worker integration
+  tests», on a database from `supabase db reset`. It passed complete on
+  2026-12-24 against the local database with D77: 87 tests.
 
 **Observations, not changed here:**
 - `compute_arco_due_date(date)` is the one function of `public` that PUBLIC

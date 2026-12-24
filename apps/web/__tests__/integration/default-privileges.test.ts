@@ -61,8 +61,9 @@ const ALL_ON_SEQUENCES = ["SELECT", "UPDATE", "USAGE"];
 
 // What 20270110000100 leaves. prisma_app's entries are what D66 left of 20261023030300_app_roles.sql,
 // which D77 does not touch. prisma_test's come from scripts/supabase-test-env.sh, which sets them
-// only when it creates the role: on a local database rebuilt by scripts/db-reset-sync.sh after the
-// tests ran, the role is still there without them, and `supabase db reset` brings them back.
+// only when it creates the role. On a local database rebuilt by scripts/db-reset-sync.sh after the
+// tests ran, the role is still there without them and this pin fails for that reason. Seen with
+// CLI 3.6.0: `supabase db reset` removes the role, so the script creates it again with them.
 const POSTGRES_DEFAULTS = {
   "* functions postgres": ["EXECUTE"],
   "public functions postgres": ["EXECUTE"],
@@ -133,6 +134,16 @@ async function probePrivileges(roles: string[]) {
 }
 
 const NOTHING = { table: false, view: false, sequence: false, function: false, functionElsewhere: false };
+
+/** The schemas where a default privilege of postgres gives EXECUTE on new functions to PUBLIC. */
+async function functionDefaultsForPublic() {
+  const { rows } = await db.query<{ schema: string }>(
+    `SELECT d.defaclnamespace::regnamespace::text AS schema
+     FROM pg_default_acl d CROSS JOIN LATERAL aclexplode(d.defaclacl) a
+     WHERE d.defaclrole = 'postgres'::regrole AND d.defaclobjtype = 'f' AND a.grantee = 0`,
+  );
+  return rows;
+}
 
 describe("the role that creates the objects of public", () => {
   it("is postgres, and is not a superuser", async () => {
@@ -238,14 +249,9 @@ describe("the default privileges of public are exactly those of the migration (D
   });
 
   // The pin above reads public and the row for every schema. A default of postgres in another
-  // schema (pgboss, storage) could still open the functions created there.
+  // schema, such as pgboss, could still open the functions created there.
   it("postgres: no default privilege, in any schema, gives a new function to PUBLIC", async () => {
-    const { rows } = await db.query(
-      `SELECT d.defaclnamespace::regnamespace::text AS schema, d.defaclobjtype::text AS type
-       FROM pg_default_acl d CROSS JOIN LATERAL aclexplode(d.defaclacl) a
-       WHERE d.defaclrole = 'postgres'::regrole AND d.defaclobjtype = 'f' AND a.grantee = 0`,
-    );
-    expect(rows).toEqual([]);
+    expect(await functionDefaultsForPublic()).toEqual([]);
   });
 
   it("the migration can run again and changes nothing", async () => {
@@ -311,6 +317,13 @@ describe("negative controls", () => {
         { role: "anon", ...NOTHING, function: true, functionElsewhere: true },
         { role: "public", ...NOTHING, function: true, functionElsewhere: true },
       ]);
+    });
+  });
+
+  it("a default grant of EXECUTE to PUBLIC in another schema is reported", async () => {
+    await rolledBack(async () => {
+      await db.query("ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA pgboss GRANT EXECUTE ON FUNCTIONS TO PUBLIC");
+      expect(await functionDefaultsForPublic()).toEqual([{ schema: "pgboss" }]);
     });
   });
 
