@@ -117,12 +117,12 @@ describe("no hard delete from the Data API (D46)", () => {
                 has_table_privilege(r, rel, 'SELECT') AS select,
                 has_table_privilege(r, rel, 'DELETE') AS delete
          FROM unnest(ARRAY['public.d46_new', 'public.d46_new_view']) rel
-         CROSS JOIN unnest(ARRAY['anon', 'authenticated']) r
+         CROSS JOIN unnest(ARRAY['anon', 'authenticated', 'service_role']) r
          ORDER BY 1, 2`,
       );
-      // Supabase's default SELECT still applies (RLS guards the rows); DELETE is gone.
-      expect(rows.every((row) => row.select && !row.delete)).toBe(true);
-      expect(rows).toHaveLength(4);
+      // Since D77 Supabase's default SELECT is gone too.
+      expect(rows.every((row) => !row.select && !row.delete)).toBe(true);
+      expect(rows).toHaveLength(6);
     } finally {
       await db.query("ROLLBACK");
     }

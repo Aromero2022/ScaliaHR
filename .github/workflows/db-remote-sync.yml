@@ -205,6 +205,11 @@ jobs:
           DROP SCHEMA IF EXISTS public CASCADE;
           CREATE SCHEMA public;
           GRANT ALL ON SCHEMA public TO postgres, anon, authenticated, service_role;
+          -- D77: this local database revokes PUBLIC's EXECUTE on the functions
+          -- postgres creates, and a dump never writes that EXECUTE out for a
+          -- function that has it: PostgreSQL's built-in default goes back
+          -- first. A dump taken after D77 revokes it again in its last lines.
+          ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT EXECUTE ON FUNCTIONS TO PUBLIC;
           SQL
           psql "$LOCAL_DB_URL" -X -v ON_ERROR_STOP=1 < backup/pre-sync-schema.sql
           echo "Restored remote schema dump to local DB."

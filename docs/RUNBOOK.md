@@ -675,7 +675,7 @@ Qué contiene el volcado de datos (visto el 2026-12-22 con la CLI 3.6.0 contra l
 
 Restaurar deja la base como estaba al tomar el respaldo: vuelven las cuentas, contraseñas y sesiones de ese momento y se pierde todo lo posterior. Pasos, para dev (production no se restaura así: es la Fase 23):
 
-1. Reconstruye el esquema que la base tenía al tomar el respaldo. El respaldo se toma antes de aplicar, así que ese esquema es el de las migraciones del commit del run menos las que ese run tenía pendientes (las lista su log, en el paso «Dry run», y el resumen de DB Dev Sync). DB Remote Sync en modo `reset` no sirve aquí: siempre aplica todas las de main, y `vaciar.sql` borraría después las filas que esas migraciones nuevas siembran sin que el volcado viejo las devuelva. Hazlo desde tu equipo, en un worktree aparte del commit del run: borra ahí (sin commit) los archivos de las migraciones pendientes y corre `bash scripts/db-reset-sync.sh "$DB_URL" dev`.
+1. Reconstruye el esquema que la base tenía al tomar el respaldo. El respaldo se toma antes de aplicar, así que ese esquema es el de las migraciones del commit del run menos las que ese run tenía pendientes (las lista su log, en el paso «Dry run», y el resumen de DB Dev Sync). DB Remote Sync en modo `reset` no sirve aquí: siempre aplica todas las de main, y `vaciar.sql` borraría después las filas que esas migraciones nuevas siembran sin que el volcado viejo las devuelva. Hazlo desde tu equipo, en un worktree aparte del commit del run: borra ahí (sin commit) los archivos de las migraciones pendientes y corre `bash scripts/db-reset-sync.sh "$DB_URL" dev`. Agregado el 2026-12-24 (D77): si la base ya tiene aplicada la migración `20270110000100_d77_new_objects_without_privileges.sql` y el worktree es de un commit anterior a ella, corre antes, conectado como `postgres`, `ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT EXECUTE ON FUNCTIONS TO PUBLIC;`. El script de ese commit todavía no lo hace, y sin eso el paso 4 marca la función `compute_arco_due_date` y esa misma sentencia. Con un worktree de un commit que ya trae la migración, el script lo hace solo.
 2. Guarda esto como `vaciar.sql`. Se niega a correr sobre una base con la marca de producción y vacía solo las tablas que el volcado vuelve a llenar:
 
 ```sql
@@ -750,3 +750,31 @@ El run 51214460048 dejó aplicadas las 166 migraciones y se detuvo en «Verify: 
    - «Remote: set prisma_app password»: `prisma_app password set from PRISMA_APP_PASSWORD secret.` Si rotaste esa contraseña (paso (0) de 14.1), el secreto ya debe tener la nueva antes de arrancar.
 4. Si el run falla al aplicar la migración, dev queda como estaba, con 166 migraciones, y los pasos siguientes vuelven a saltarse: busca el mensaje en 14.3. Si falla después, corrige la causa y repite el mismo sync: ya no encuentra nada pendiente y solo corre las verificaciones y la contraseña.
 5. Para repetir solo las verificaciones y la contraseña en cualquier otro momento, sin migraciones nuevas en main: el mismo DB Remote Sync (dev, production). Con el historial al día no aplica nada.
+
+### 14.7 Tablas nuevas sin exponer por defecto: el interruptor «Automatically expose new tables» (D77)
+
+Qué es: en el dashboard de Supabase, el proyecto tiene un interruptor que decide si cada tabla nueva de `public` queda abierta a la API desde que nace. La migración `20270110000100_d77_new_objects_without_privileges.sql` ya deja la base como si estuviera apagado. Este paso solo pone el dashboard de acuerdo con la base. Se hace una vez, y **después** de que el sync aplique la migración: si lo apagas antes, dev queda distinto de las migraciones hasta que corra el sync.
+
+1. Mergea el PR y espera el CI de main en verde.
+2. DB Dev Sync deja un run en «Waiting», porque el merge trae una migración. Ábrelo, revisa que el resumen liste `20270110000100_d77_new_objects_without_privileges.sql` y pulsa Review deployments → `remote-db` → Approve and deploy (14.2).
+3. Espera a que el run termine en verde. En el log, «Verify: schema diff» debe decir `No schema drift.`. Si el run falla, no sigas: busca el mensaje en 14.3.
+4. Abre el dashboard de Supabase y entra al proyecto de dev.
+5. En el menú de la izquierda entra a Data API y abre Settings.
+6. Busca el interruptor «Automatically expose new tables». Hay dos casos:
+   - **Ya aparece apagado.** No cambies nada.
+   - **Aparece encendido.** Haz clic en el interruptor para apagarlo y, si la página muestra un botón para guardar o confirmar, púlsalo. Al apagarlo, Supabase quita de los privilegios por defecto lo mismo que la migración ya quitó, así que la base no cambia.
+7. Qué debe verse al terminar: el interruptor apagado y el contador de tablas expuestas en 0 de N, donde N es el número de tablas de `public` (91 el 2026-12-24; sube con cada migración que crea tablas).
+8. Comprueba que dev sigue igual que las migraciones: Actions → DB Remote Sync → Run workflow, con target `dev`, mode `production` y confirm `CONFIRM`, y aprueba el run. Con el historial al día no aplica nada. «Verify: schema diff» debe decir otra vez `No schema drift.`.
+
+Si algo no se ve así:
+
+- **El contador no está en 0.** No lo corrijas desde el dashboard. Anota qué tablas aparecen como expuestas y avisa: los privilegios de una tabla solo se cambian con una migración.
+- **«Verify: schema diff» falla en el paso 8.** Copia las sentencias que imprime. Si empiezan con `ALTER DEFAULT PRIVILEGES FOR ROLE "postgres"`, el interruptor cambió algo que la migración no cubre: no lo arregles a mano en dev y avisa, porque hace falta otra migración.
+
+De aquí en adelante:
+
+- No vuelvas a encender el interruptor. Si alguien lo enciende, Supabase vuelve a dar privilegios por defecto a anon, authenticated y `service_role`, y dev queda distinto de las migraciones. DB Drift Check no lo ve, porque solo compara el historial de migraciones. Lo detecta el «Verify: schema diff» del siguiente sync, que falla con sentencias `ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public"`. El arreglo es apagarlo otra vez y repetir el paso 8.
+- Cada tabla nueva sigue necesitando sus GRANT en su propia migración. Con el interruptor apagado, una tabla a la que se le olvide el GRANT queda cerrada en vez de abierta.
+- Lo que este paso no cubre: los privilegios por defecto del rol interno `supabase_admin`, que ni la migración ni el interruptor cambian (D77; pendiente de la Fase 23).
+
+Lo que no se pudo probar antes del merge, porque nada corrió contra el proyecto alojado: si el interruptor se apaga solo al aplicarse la migración o hay que apagarlo a mano, y qué cuenta exactamente el dashboard como «tabla expuesta». Por eso el paso 6 cubre los dos casos.

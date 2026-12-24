@@ -448,6 +448,10 @@ settings live in the dashboard and are not reproduced by `db-remote-sync`:
   the project owner when the plan allows it. The `auth_leaked_password_protection`
   advisor stays until it is turned on.
 - **Custom access token hook**: see D9.
+- **Note of 2026-12-24 (D77).** «Automatically expose new tables» (Data API →
+  Settings) is a dashboard setting of another kind: its effect on the database
+  is in a migration, which is the source, and the dashboard is only turned off
+  or confirmed off after the sync (RUNBOOK 14.7).
 
 **Privileged RPCs (SECURITY DEFINER, executable by `authenticated`):**
 - `write_audit_log(...)`: ignores the tenant and actor it receives and always
@@ -2325,6 +2329,9 @@ local database, checked in CI. Phase 9b, PR 1
   migrations start without them.
 - `service_role` keeps them. It bypasses RLS by design and is never used by
   the app (D4).
+- **Note of 2026-12-24 (D77).** True for the tables that existed. Since D77 a
+  new table of `public` starts with nothing for `service_role` either, and its
+  migration grants it.
 - `pgboss` and `ops` already granted nothing of the sort.
 - `db-reset-sync.sh` still recreates Supabase's default grants before pushing
   the migrations, and this migration narrows them again.
@@ -5743,6 +5750,9 @@ population) is D47.
   to relations `supabase_admin` creates, a migration (run as `postgres`)
   cannot change them on the hosted project, and the catalog test below checks
   every relation whatever its owner.
+- **Note of 2026-12-24 (D77).** Those defaults of `supabase_admin` are pinned
+  by `default-privileges.test.ts`, which also fails if `supabase_admin` owns
+  anything in `public`.
 - A delete from the Data API now gets 42501 instead of an empty result.
 
 **Ids (`z.guid()`):**
@@ -10563,6 +10573,9 @@ Checked on 2026-12-05 against the local database with every migration through
   included, wherever a policy lets it. New tables in `public` get the same
   defaults (`pg_default_acl`), and new functions get EXECUTE for `anon`,
   `authenticated` and `service_role`, unless a migration revokes them.
+  **Note of 2026-12-24 (D77):** no longer. New tables and functions of
+  `public` start with nothing for the three roles, and new functions without
+  EXECUTE for PUBLIC.
 - **No permission catalog.** Keys are free text; the module comes from the
   prefix (`PERMISSION_MODULE_MAP`, `apps/web/src/lib/authz/can.ts:15-28`, and
   the CASE in `rbp_module_active`). The sign-up seed writes 26 keys
@@ -13114,7 +13127,10 @@ D61, «What the framework never does»).
   Known Risk below), so each migration revokes them, and grants
   `prisma_app` INSERT and UPDATE by an explicit column list; a column
   added later has no grant until a migration gives it one (as D47 does
-  for SELECT on `users`). `id`, `tenant_id`, `code` and the timestamps
+  for SELECT on `users`). **Note of 2026-12-24 (D77):** the default
+  privileges give them nothing on a new table since D77 (INSERT and UPDATE
+  went in PR 5a, SELECT in D77); the rule stands, and each migration keeps
+  its explicit REVOKE. `id`, `tenant_id`, `code` and the timestamps
   have no UPDATE grant, and `updated_by` is set by a trigger from the
   session, never by the client.
 - The existing catalogs gain a `UNIQUE (tenant_id, id)` where they lack
@@ -13739,6 +13755,9 @@ app path wrote these tables as `authenticated`, and the one that writes
 - The default privileges of `postgres` give INSERT and UPDATE on new tables
   to none of `anon`, `authenticated` and `prisma_app`; SELECT stays. Each
   migration names its writers from now on.
+  **Note of 2026-12-24 (D77):** SELECT stayed until D77, which takes it from
+  anon and authenticated (and everything from `service_role`); `prisma_app`
+  keeps its default SELECT.
 
 **Per table:**
 
@@ -21875,6 +21894,179 @@ cookies), which covers only the identity.
   (the same note).
 
 Nothing of this is in the code on 2026-12-21.
+
+---
+
+## D77 — New Objects of `public` Are Born Without Privileges
+
+**Decision:** a table, view, sequence or function that `postgres` creates in
+`public` starts with no privilege for anon, authenticated or `service_role`,
+and a function that `postgres` creates in any schema starts without EXECUTE
+for PUBLIC. Each migration grants what its object needs. No existing grant
+changes, and neither does the column list of `users` (D47). Maintenance PR of
+Phase 11; decisions of the user of 2026-12-24.
+
+**Why (the dashboard switch):**
+- The hosted project has, under Data API → Settings, the switch
+  «Automatically expose new tables». It is on in dev. The user read 0 of 91
+  tables exposed there on 2026-12-24: every migration revokes and grants its
+  own. A migration that forgot its REVOKE would have handed its table to anon
+  and authenticated.
+- The switch alone cannot be the fix. `supabase/migrations` is the only source
+  of the schema (D7), and the schema diff reports the default privileges of
+  `postgres` and tolerates no exclusion (D8): turned off by hand, the hosted
+  database would differ from the migrations.
+
+**What the switch does, and where that comes from:**
+- Turned off, it runs these three statements, each `FOR ROLE postgres IN
+  SCHEMA public` and `FROM anon, authenticated, service_role`: `REVOKE SELECT,
+  INSERT, UPDATE, DELETE ON TABLES`, `REVOKE USAGE, SELECT ON SEQUENCES` and
+  `REVOKE EXECUTE ON FUNCTIONS`.
+- Source: the SQL that Supabase CLI 3.6.0 runs for `[api]
+  auto_expose_new_tables = false`, which its help describes as matching a cloud
+  project with the toggle turned off, and Supabase's announcement
+  (github.com/orgs/supabase/discussions/45329), which gives the statements for
+  tables and sequences. `supabase/config.toml` does not set the key: the local
+  database gets its defaults from the migrations, as the hosted one does.
+- It changes default privileges only: no existing object, no other creating
+  role, no other schema. All of it can be written in a migration.
+- Not known: how the dashboard decides whether the switch shows on or off,
+  and whether it keeps a setting outside the database. Nothing was run against
+  the hosted project; RUNBOOK 14.7 covers both outcomes.
+
+**What was there** (`pg_default_acl` of `postgres` on a local database created
+from scratch, before this migration):
+
+| Objects | Default privileges |
+|---|---|
+| Tables of `public` | anon and authenticated: SELECT (D25, D46 and D66 had taken the rest); `service_role`: everything; `prisma_app`: SELECT |
+| Sequences of `public` | anon, authenticated and `service_role`: everything; `prisma_app`: USAGE |
+| Functions of `public` | anon, authenticated and `service_role`: EXECUTE |
+| Functions, every schema | no row: PostgreSQL's built-in default, EXECUTE for PUBLIC |
+
+**The change
+(`supabase/migrations/20270110000100_d77_new_objects_without_privileges.sql`):**
+- `ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON
+  TABLES`, `ON SEQUENCES` and `ON FUNCTIONS`, each `FROM anon, authenticated,
+  service_role`. ALL is everything the switch revokes and what it leaves
+  (TRUNCATE, REFERENCES, TRIGGER and MAINTAIN on tables, UPDATE on
+  sequences). Turning the switch off afterwards therefore changes nothing in
+  the database. Turning it on again would grant the defaults back: that is
+  drift, and the schema diff of the next sync reports it.
+- `ALTER DEFAULT PRIVILEGES FOR ROLE postgres REVOKE EXECUTE ON FUNCTIONS FROM
+  PUBLIC`, without `IN SCHEMA`: PostgreSQL's built-in default belongs to no
+  schema, and a per-schema REVOKE cannot remove it. It reaches the functions
+  `postgres` creates in `pgboss`, `rbp_refresh`, `ec_field_guard` and any
+  later schema; all of those already carry their own REVOKE and GRANT.
+- `prisma_app` keeps its default SELECT on tables and USAGE on sequences
+  (`20261023030300_app_roles.sql`, not in scope). On a new function it no
+  longer has EXECUTE through PUBLIC or through `authenticated`.
+- No allowlist entry (D8). The diff reports the rows of `public` and the one
+  for every schema (seen on 2026-12-24 on the local database, CLI 3.6.0:
+  granting EXECUTE back to PUBLIC makes `scripts/check-schema-drift.sh` fail
+  with that statement).
+
+After it, for `postgres`:
+
+| Objects | Default privileges |
+|---|---|
+| Tables of `public` | `prisma_app`: SELECT |
+| Sequences of `public` | `prisma_app`: USAGE |
+| Functions of `public` | none |
+| Functions, every schema | a row with the owner alone: no EXECUTE for PUBLIC |
+
+**What a migration cannot do:**
+- The default privileges of `supabase_admin` in `public` still give
+  everything to anon, authenticated and `service_role`. `postgres` is not a
+  member of that role and may not change them («permission denied to change
+  default privileges»), and the switch does not touch them either. They apply
+  only to what `supabase_admin` creates. They are a known exception, pinned by
+  the test below, and stay pending for Phase 23 (ROADMAP, «Privilegios por
+  defecto de `supabase_admin`»).
+- The switch itself. It is turned off, or confirmed off, in the dashboard
+  after the dev sync has applied the migration (RUNBOOK 14.7). The order
+  matters for D7: turned off first, the hosted database would differ from the
+  migrations until the sync ran.
+
+**The scripts that rebuild a database:**
+- The default for every schema is not removed by `DROP SCHEMA public`. A
+  script that drops the schemas and creates the functions again, on a database
+  that already has D77, would create them without the EXECUTE for PUBLIC that
+  the earlier migrations count on. Today that is one function,
+  `compute_arco_due_date(date)`: seen on 2026-12-24, `scripts/db-reset-sync.sh`
+  ended with that function in the schema diff.
+- Three places therefore put the built-in default back first, with `ALTER
+  DEFAULT PRIVILEGES FOR ROLE postgres GRANT EXECUTE ON FUNCTIONS TO PUBLIC`:
+  Step 2 of `scripts/db-reset-sync.sh`, Step 1 of
+  `scripts/test-drift-from-dev-state.sh` and the rehearsal restore of
+  `.github/workflows/db-remote-sync.yml` (a dump never writes out a PUBLIC
+  EXECUTE that equals the built-in default). D77, or the last lines of a dump
+  taken after it, revokes it again.
+- `scripts/restore-full.sh` needs nothing: it restores as `supabase_admin`,
+  whose defaults for every schema are the built-in ones.
+- A database rebuilt by `scripts/db-reset-sync.sh` has no default privileges
+  of `supabase_admin` for `public` (D8, note of 2026-12-23), so the test
+  accepts those rows as Supabase's image sets them, or none.
+
+**Rules from now on:**
+1. Every new table, view, sequence and function names its grants,
+   `service_role` included. The explicit `REVOKE ALL ... FROM PUBLIC, anon,
+   authenticated, service_role, prisma_app` that migrations write stays: it
+   also covers `prisma_app`, and a database whose defaults were changed by
+   hand.
+2. A new function that an RLS policy calls needs its explicit GRANT EXECUTE to
+   the roles that policy applies to: authenticated, and anon when a policy
+   that applies to anon calls it. Without it, every query on that table by
+   that role fails with 42501 («permission denied for function»); it fails
+   closed. The same holds for a function in a CHECK or a DEFAULT, and for the
+   functions `prisma_app` and `worker_app` call.
+3. A function dropped and created again starts closed; `CREATE OR REPLACE`
+   keeps its grants.
+4. The auth hooks (`custom_access_token_hook`, `send_email_hook`) keep
+   EXECUTE for `supabase_auth_admin` only.
+5. No object of `public` is owned by `supabase_admin`, or by any role but
+   `postgres`: it would be born with that role's defaults. A new extension is
+   created `WITH SCHEMA extensions` (D8).
+6. pg-boss never installs or upgrades itself: the worker and the web app start
+   it with `migrate: false` and `createSchema: false`, as `worker_app` and
+   `email_enqueuer`, which own nothing and cannot create (D17). Its schema
+   comes from `20261104010000_d17_worker_queue_pgboss.sql`, run by `postgres`.
+   An upgrade arrives as a migration, and that migration grants EXECUTE on any
+   new function to `worker_app`.
+
+**Tests:**
+- `__tests__/integration/default-privileges.test.ts`, against the local
+  database: in a transaction that is rolled back, `postgres` creates a table,
+  a view, a sequence and a function in `public` and a function in another
+  schema; anon, authenticated, `service_role` and PUBLIC hold nothing on them,
+  and their ACLs name the owner, `prisma_app` and `prisma_test` and no one
+  else. A query through an RLS policy that calls a new function fails with
+  42501 until the function is granted.
+- The same file pins `pg_default_acl` entry by entry: the rows of `postgres`
+  for `public` and for every schema, and those of `supabase_admin`. It fails
+  if anything in `public` is owned by another role than `postgres`, checks
+  that only `supabase_auth_admin` and the owner may execute the two hooks, and
+  runs the migration again, from Supabase's defaults too.
+- Negative controls: a default grant to anon, and the built-in EXECUTE for
+  PUBLIC, are each reported by the pin and reach the next object; a table and
+  a function created by `supabase_admin` are reported.
+- `write-privileges.test.ts`, `db-privileges.test.ts` and
+  `no-hard-delete.test.ts` expected SELECT for anon and authenticated on a new
+  table; they now expect none, and none for `service_role`.
+- CI's «DB reset sync test» runs both rebuilding scripts on a database that
+  already has D77, then the integration suite. The worker's integration suite
+  runs complete against the same database (pg-boss, backup and restore).
+
+**Observations, not changed here:**
+- `compute_arco_due_date(date)` is the one function of `public` that PUBLIC
+  may execute (`20261023050200_arco_requests.sql` has no REVOKE for it). It
+  computes a date from a date and reads nothing. Closing it is a change to an
+  existing grant: Phase 23, with the review of `supabase_admin`'s defaults.
+- Mode `repair-push` of DB Remote Sync replays every migration on a database
+  that keeps its objects and, after D77, the default for every schema. A
+  function a migration drops and creates again would lose a PUBLIC EXECUTE it
+  never revoked; today none does, and the mode's own schema diff would report
+  it.
 
 
 ## Known Risk — Effective Records Readable Across Tenants
