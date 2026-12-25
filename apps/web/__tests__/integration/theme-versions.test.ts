@@ -393,6 +393,8 @@ describe("theme_versions: publish, restore and back to Clean", () => {
         login_background: [null, background.id],
         // PR 7e-2a: the favicon, [before, after].
         favicon: [null, null],
+        // PR 7f-2: Glass's background, [before, after].
+        glass_background: [null, null],
         // PR 7d: the brand values, null for the preset's own.
         primary: [null, "#0f766e"],
         secondary: [null, null],
@@ -495,6 +497,8 @@ describe("theme_versions: publish, restore and back to Clean", () => {
         login_background: [null, background.id],
         // PR 7e-2a: the favicon, [before, after].
         favicon: [null, null],
+        // PR 7f-2: Glass's background, [before, after].
+        glass_background: [null, null],
         primary: [null, "#0f766e"],
         secondary: [null, null],
         font: [null, "inter"],
@@ -530,6 +534,8 @@ describe("theme_versions: publish, restore and back to Clean", () => {
         login_background: [background.id, null],
         // PR 7e-2a: the favicon, [before, after].
         favicon: [null, null],
+        // PR 7f-2: Glass's background, [before, after].
+        glass_background: [null, null],
         primary: ["#0f766e", null],
         secondary: [null, null],
         font: ["inter", null],
@@ -771,6 +777,9 @@ describe("tenant_brand_file and tenant_theme: the brand of a session's tenant (P
         logo_dark_height: 10,
         favicon_file_id: favicon.id,
         favicon_sha256: favicon.sha256,
+        // PR 7f-2: Glass's background, last; this version names none, and its preset is not Glass.
+        glass_background_file_id: null,
+        glass_background_sha256: null,
       },
     ]);
   });

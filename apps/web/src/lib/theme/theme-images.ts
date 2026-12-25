@@ -45,6 +45,7 @@ const COLUMN = {
   logo_dark: "logo_dark_file_id",
   favicon: "favicon_file_id",
   login_background: "login_background_file_id",
+  glass_background: "glass_background_file_id",
 } as const satisfies Record<ThemeImageSpace, Extract<keyof ThemeValues, `${string}_file_id`>>;
 
 /** The columns as SQL identifiers (constants of this module, never input), for the UPDATE and release(). */
@@ -59,6 +60,7 @@ const CLEAN: ThemeValues = {
   logo_dark_file_id: null,
   login_background_file_id: null,
   favicon_file_id: null,
+  glass_background_file_id: null,
   primary_color: null,
   secondary_color: null,
   font_id: null,
@@ -123,10 +125,10 @@ async function setImage(
     const [row] = await tx.$queryRaw<{ id: string; version: number; updated_at: string }[]>`
       INSERT INTO public.theme_versions
         (tenant_id, preset_id, login_brand, logo_light_file_id, logo_dark_file_id, login_background_file_id,
-         favicon_file_id, primary_color, secondary_color, font_id)
+         favicon_file_id, glass_background_file_id, primary_color, secondary_color, font_id)
       VALUES (${scope.tenantId}::uuid, ${after.preset_id}, ${after.login_brand}, ${after.logo_light_file_id}::uuid,
         ${after.logo_dark_file_id}::uuid, ${after.login_background_file_id}::uuid, ${after.favicon_file_id}::uuid,
-        ${after.primary_color}, ${after.secondary_color}, ${after.font_id})
+        ${after.glass_background_file_id}::uuid, ${after.primary_color}, ${after.secondary_color}, ${after.font_id})
       RETURNING id::text AS id, version, updated_at::text AS updated_at`;
     draft = { id: row.id, updatedAt: row.updated_at, version: row.version };
     created = true;

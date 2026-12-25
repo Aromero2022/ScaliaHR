@@ -1598,6 +1598,46 @@ keeps a company's variant and its selector in «Tema»).
   255 apart per channel) and blurred the whole pane again on every frame of a
   scroll; the measure is in D40.
 
+**Update (2026-12-25, Phase 11 PR 7f-2): the image behind Glass's layer.**
+The decisions are 7 and 8 of 2026-12-24 and the user's five answers to
+PR 7f-2 (ROADMAP, «Decisiones del usuario (2026-12-24, PR 7f-2)»); the
+storage side is in D75's note of this day and the layer's in D40's update.
+- «Tema» has a fifth image space, «Fondo de Glass», under the heading «Logos,
+  favicon y fondos». It is there with any preset, with the help «Solo se ve
+  con el estilo Glass.» and its limits (PNG, WebP, SVG or JPEG; up to 4 MB;
+  an image larger than 3840 × 2160 px is made smaller). It goes through the
+  upload of PR 7e as a fifth entry of that route's closed list, and «Quitar»
+  is the action that existed.
+- The image is a value of the version
+  (`theme_versions.glass_background_file_id`): it travels with the draft, a
+  publish, a restore and the next draft, and changing the preset does not
+  remove it. The history says «Con fondo de Glass.» on a version that has
+  one; «Tiene logo y fondo.» stays as it was.
+- It shows only while the published preset is Glass, in the shell of the
+  signed-in app, and in the editor's preview. Never on the sign-in pages, in
+  the emails or in the PDFs: `login_brand()`, `login_brand_file()`,
+  `email_branding()` and `email_logo()` do not change.
+- The framing is fixed: the image covers the window, centered, is not
+  repeated and does not scroll; a company gets no option for it. The theme's
+  gradient stays under it and shows while the image loads, if it does not
+  arrive, and through its transparent parts. Dark mode uses the same image.
+- With `prefers-reduced-transparency`, `prefers-contrast: more`, forced
+  colors and the app's own high contrast there is no layer, as in PR 7f-1,
+  and the image is not requested at all (the e2e counts the requests).
+- The preview: with Glass chosen in the form, the samples «Claro» and
+  «Oscuro» draw the background (the draft's image, or the gradient) under
+  the veil and a pane; the two «Más contraste» samples stay solid. For an
+  administrator whose own browser asks for less transparency, more contrast
+  or forced colors, or who has the app's high contrast on, the two samples
+  are solid too. A line under the preview says so.
+- After a publish the image reaches both web processes within the same 60 s
+  as the theme (D36).
+- The navigation. This amends the last bullet of the update above: since
+  this PR the background is blurred under the navigation as well, from
+  768 px (the user's answer 5: only if it kept 60 frames per second as the
+  pane does and the navigation's text kept AA over the adverse images, both
+  measured; the numbers are in D40). Under 768 px the dock stays solid.
+
 ## D19 — Sistema de diseño responsive
 
 **Decision:** Phase 9c builds one design system that every later module uses:
@@ -5044,6 +5084,82 @@ D18's update of the same day; here, the rule and how it is proven.
   transparency (`theme-fonts-motion.spec.ts`) keeps its assertions, counts a
   `filter` as well as a `backdrop-filter`, and gains a control: without the
   preference, Glass does have translucent colors and its one blur.
+
+**Update (2026-12-25, Phase 11 PR 7f-2): the image in the layer, the
+navigation's frost and the preview's layer.** What a company sees is in D18's
+update of this day.
+- **The image.** The protected layout reads the published version's image
+  (`getGlassBackground()`: null unless the published preset is Glass and the
+  version has one) and the shell writes its address,
+  `/api/brand/<id>/<sha256>`, in `--glass-photo` on the image's boxes, inline
+  and through `cssUrl()` (quotes, backslashes and line breaks escaped; the
+  address is built from a uuid and a hex hash). `[data-glass-image]` paints
+  `var(--glass-photo, none)` over the two gradients, with
+  `background-size: cover`, `background-position: center` and `no-repeat`;
+  its box is fixed to the window, so nothing needs `background-attachment`.
+  The veil and the panes keep their values, and the proof by construction,
+  which never looks at the background, covers any image.
+- **The navigation's frost.** Until this PR the navigation had the pane's
+  color over the background as it was. Now `[data-glass-nav-frost]`, the
+  navigation's first box, holds a third copy of the background with its image
+  blurred, cut to the navigation's box, and over it `[data-glass-nav-pane]`
+  (the surface color at the panes' alpha, with no border of its own). It is
+  drawn from 48rem; under that the dock is solid. The navigation keeps its
+  solid `bg-surface` under the frost, no rule of the layer names the
+  navigation itself, and its other boxes are positioned, so they paint over
+  the frost with no `z-index`. Measured as the pane's blur was (scrolling
+  /employees in the e2e's browser, which has no GPU; 300 frames, three
+  rounds, over a photograph): at 768 px, 16.67 to 16.72 ms a frame with the
+  frost against 16.67 to 17.0 ms without it; at 1280 px, 16.67 ms both; at
+  1920 px, 16.83 to 17.17 ms against 16.67 to 16.89 ms (58.3 to 59.4 frames
+  per second against 59.2 to 60; PR 7f-1 measured the pane's blur alone at
+  16.8 to 17.1 ms there). The navigation's text and icons over black, white
+  and the board, in light and dark, at 768, 1280 and 1920 px: no miss; the
+  worst text 6.8:1 in light and 9.02:1 in dark (4.5:1 asked) and the worst
+  icon 5.17:1 and 6.84:1 (3:1 asked); over the board the frost raises the
+  worst case (text 7.17:1 against 6.8:1 in light), since it averages the
+  squares. The frames were measured once, by hand, for the user's answer 5,
+  and no test repeats them; the e2e measures the navigation's contrast on
+  every run.
+- **The closed list now** (`e2e/support/glass.ts`, read from the page on
+  every element, drawn or not): the veil at 72 % on the background and on
+  its two copies, the pane under the content at 80 % and the navigation's
+  pane at 80 %; two blurs, each a `filter` on a copy's image; no
+  `backdrop-filter`. `glass-layer.test.ts` pins the three `<GlassBackdrop>`
+  of the shell, the three `filter` declarations of `globals.css` (the third
+  is the preview's), the two `clip-path`, and that only the three panes (the
+  preview's included) take the pane's color.
+- **The preview's layer.** The samples of «Tema» cannot use the shell's
+  boxes, which are fixed to the window, so the preview has its own
+  (`[data-glass-preview]` and its `-backdrop`, `-image`, `-veil`, `-frost`
+  and `-pane`), inside the sample, which is `inert`. `[data-glass-preview]`
+  declares the same values again (the test holds the two lists equal) and has
+  the same four ways to turn off, for whoever looks at the editor. Its
+  blurred copy is cut by `overflow: hidden`; it has no `backdrop-filter`
+  either. The draft's image is read once from its signed link while the link
+  is fresh and kept as a blob while the editor is open: the link lasts 300 s
+  and the samples must not go blank after that.
+- **The proof in the browser** (the last group of `e2e/admin-theme.spec.ts`,
+  with `e2e/support/glass-image.ts`; the tests are in «Tema»'s suite because
+  «Tema» opens with that suite's administrator alone). The administrator
+  uploads a picture made on the run (a drawing with a photograph's character;
+  no picture is kept in the repository) and publishes it with Glass. On
+  /dashboard and /employees, at 360, 768 and 1280 px, in light and dark, an
+  employee's page is measured over that picture as the app serves it and over
+  black, white and the board, each served at the image's own address so it
+  goes through the page's own CSS: 48 combinations, 5 936 texts and 416
+  icons, no miss, and none straight on the background. Worst text on a pane:
+  6.80:1 in light (black image) and 9.02:1 in dark (white image); on the
+  navigation, 6.80:1 and 9.02:1; worst navigation icon, 5.17:1 and 6.84:1;
+  over the picture itself, 6.92:1 and 10.18:1 on the pane. «Tema» is measured
+  over the picture too. The spec also reads the framing from the page (cover,
+  centered, no repeat, the background's box equal to the window's before and
+  after a scroll), waits until the image is painted (the strip beside the
+  pane against the same strip under the gradient alone), and counts the
+  requests for the image: none in high contrast, with the app's own setting,
+  with forced colors and with `prefers-reduced-transparency`, each set before
+  the page loads. A 404 at the image's address leaves the gradient and the
+  same contrast.
 ---
 
 ## D41 — Responsive Layout and Navigation
@@ -22062,6 +22178,53 @@ pass the request's signal) and the worker (`storage.sweep` and the backups).
 - Observations left as they were (unchanged lines): `put` and `delete` cancel
   the body of a successful answer outside any catch, so a reset in that
   instant would surface as a raw error.
+
+**Note (2026-12-25, Phase 11 PR 7f-2, D18): the background of Glass.** The
+purpose `glass_background` and its limits (4 MiB, 3840 × 2160 px) were in
+`stored_files` and in `PURPOSE_LIMITS` already; this PR gives it its place.
+- `theme_versions.glass_background_file_id`, with its foreign key on
+  `(tenant_id, id)` and its index, written under the policies of the other
+  files of a version (the key `admin.manage_theme` with edit, and AAL2).
+  `prisma_app` gets INSERT and UPDATE of the column; no other role gains
+  anything. The guard takes only a live file of that purpose
+  (`theme.file_not_valid`) and freezes it with a published or discarded
+  version; `stored_file_guard` refuses the soft delete of a file a version
+  names as its Glass background (`storage.file_in_use`), as its logos;
+  `theme_audit_change` records it under `glass_background` and
+  `theme_restore` copies it. No table is new, no DELETE is granted and
+  nothing is dropped with CASCADE.
+- The upload is PR 7e's route with a fifth space in its closed list: the
+  limiter (`theme_upload`), the same origin, zod, AAL2 and the key, the type
+  by its magic bytes, the re-encoding without metadata (WebP or PNG; an SVG
+  is drawn to a PNG) and the refusal of a dangerous SVG. It makes no email
+  copy. Against the local database and Storage
+  (`integration/theme-glass-background.test.ts`): another tenant, no key,
+  view only, AAL1 and no session, on the route and on the table itself (RLS);
+  a false type, 4 194 305 declared bytes, a body past its declared length,
+  3841 × 2160 px and six dangerous SVGs, each writing nothing; and a
+  published version that neither the editor nor the platform can change.
+- Reading it. The draft's image in «Tema» comes from its signed link
+  (`/api/files`, AAL2, 300 s), as every image of a draft. The published image
+  comes from `/api/brand/<id>/<sha256>`, as the logos (decision 11 of
+  2026-12-21): `tenant_brand_file()` answers it only to a session of the
+  tenant and only while the published preset is Glass. Any other case (a
+  draft, another published preset, another tenant, another hash, no session,
+  a suspended tenant, a retired version) gets the route's one 404: an empty
+  body with `private, no-store`, after the same single query and with no read
+  of the bucket, which is what keeps the answer's time from saying whether
+  the image exists (the test counts the bucket's reads: 0 for every refusal,
+  1 for the image). Its limiter is `brand_read` and its cache is immutable by
+  hash. `tenant_theme()` returns the image's id and hash only when the
+  published preset is Glass, so a page of another preset never names it. The
+  function was dropped and created again, because its return type grew, with
+  its EXECUTE for `prisma_app` alone restated (D77); every other function is
+  replaced in place.
+- Deploy order (D22): the migration, then the web. The web of the release
+  before reads `tenant_theme()` by column name, so it runs unchanged on the
+  new schema.
+- Observation for PR 12: the image is served at its stored size (up to
+  3840 × 2160 px and 4 MiB) to every window; a smaller copy for small
+  screens is not made.
 
 ## D76 — Integration with the Scalia Suite: ScaliaNexo and Scalia Translate
 

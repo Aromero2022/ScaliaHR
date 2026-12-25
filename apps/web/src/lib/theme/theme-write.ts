@@ -154,6 +154,7 @@ export interface ThemeValues {
   logo_dark_file_id: string | null;
   login_background_file_id: string | null;
   favicon_file_id: string | null;
+  glass_background_file_id: string | null;
   primary_color: string | null;
   secondary_color: string | null;
   font_id: string | null;
@@ -168,6 +169,7 @@ export function change(before: ThemeValues | null, after: ThemeValues): Record<s
     logo_dark: [before?.logo_dark_file_id ?? null, after.logo_dark_file_id],
     login_background: [before?.login_background_file_id ?? null, after.login_background_file_id],
     favicon: [before?.favicon_file_id ?? null, after.favicon_file_id],
+    glass_background: [before?.glass_background_file_id ?? null, after.glass_background_file_id],
     primary: [before?.primary_color ?? null, after.primary_color],
     secondary: [before?.secondary_color ?? null, after.secondary_color],
     font: [before?.font_id ?? null, after.font_id],
@@ -184,7 +186,8 @@ export async function audit(tx: Tx, versionId: string, diff: Record<string, unkn
 
 export const VALUES = Prisma.sql`t.preset_id, t.login_brand, t.logo_light_file_id::text AS logo_light_file_id,
   t.logo_dark_file_id::text AS logo_dark_file_id, t.login_background_file_id::text AS login_background_file_id,
-  t.favicon_file_id::text AS favicon_file_id, t.primary_color, t.secondary_color, t.font_id`;
+  t.favicon_file_id::text AS favicon_file_id, t.glass_background_file_id::text AS glass_background_file_id,
+  t.primary_color, t.secondary_color, t.font_id`;
 
 /**
  * The published version a new draft starts from (PR 7e-1). The tenant's

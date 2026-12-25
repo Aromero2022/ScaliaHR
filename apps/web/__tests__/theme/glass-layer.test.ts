@@ -13,6 +13,9 @@ import { type ColorSet, SURFACE_TOKENS } from "@/lib/theme/tokens";
  * between pure black and pure white, so a pane's color lies between the pane over the veil over black and the
  * same over white. Both must stay inside the range of the mode's resting surfaces, where D40's pairs, a
  * company's brand colors (brand.ts) and the database's check of the primary color already hold.
+ *
+ * PR 7f-2: the company's image lies over the gradient with a fixed framing, and the editor's preview draws the
+ * same layer on boxes of its own, with the same values and the same four ways to turn it off.
  */
 const globals = readFileSync(path.resolve(__dirname, "../../src/app/globals.css"), "utf-8").replace(/\/\*[\s\S]*?\*\//g, "");
 
@@ -139,18 +142,29 @@ describe("Glass's layer, «Panel» (D18, D40, PR 7f-1)", () => {
     expect(main).toContain("min-h-[calc(100dvh-var(--app-header-height))]");
     expect(main.filter((c) => layering.test(c))).toEqual([]);
     // The background is the shell's first box; the frost is <main>'s first box, and the page comes after it, positioned.
-    expect(shell).toMatch(/<div className="min-h-dvh bg-canvas">\s*(\{\/\*[\s\S]*?\*\/\}\s*)?<GlassBackdrop \/>/);
+    // PR 7f-2: both take the same image, and the image's box carries it in --glass-photo, or no style at all.
+    expect(shell).toMatch(/<div className="min-h-dvh bg-canvas">\s*(\{\/\*[\s\S]*?\*\/\}\s*)?<GlassBackdrop image=\{glassImage\} \/>/);
     expect(shell).toMatch(
-      />\s*(\{\/\*[\s\S]*?\*\/\}\s*)?<div data-glass-frost aria-hidden="true">\s*<GlassBackdrop \/>\s*<div data-glass-pane \/>\s*<\/div>\s*<div className="relative">\s*<PageSlot>\{children\}<\/PageSlot>\s*<\/div>\s*<\/main>/,
+      />\s*(\{\/\*[\s\S]*?\*\/\}\s*)?<div data-glass-frost aria-hidden="true">\s*<GlassBackdrop image=\{glassImage\} \/>\s*<div data-glass-pane \/>\s*<\/div>\s*<div className="relative">\s*<PageSlot>\{children\}<\/PageSlot>\s*<\/div>\s*<\/main>/,
     );
-    expect(shell).toMatch(/function GlassBackdrop\(\) \{\s*return \(\s*<div data-glass-backdrop aria-hidden="true">\s*<div data-glass-image \/>\s*<div data-glass-veil \/>\s*<\/div>\s*\);/);
+    // PR 7f-2: and a third copy under the navigation, in a frost of its own that the shell hands to it: the copy,
+    // then the navigation's pane.
+    expect(shell).toMatch(
+      /frost=\{\s*<div data-glass-nav-frost aria-hidden="true">\s*<GlassBackdrop image=\{glassImage\} \/>\s*<div data-glass-nav-pane \/>\s*<\/div>\s*\}/,
+    );
+    expect(shell.match(/<GlassBackdrop /g)).toHaveLength(3);
+    expect(shell).toMatch(
+      /function GlassBackdrop\(\{ image \}: \{ image: string \| null \}\) \{\s*return \(\s*<div data-glass-backdrop aria-hidden="true">\s*<div data-glass-image style=\{image === null \? undefined : \(\{ "--glass-photo": cssUrl\(image\) \} as CSSProperties\)\} \/>\s*<div data-glass-veil \/>\s*<\/div>\s*\);/,
+    );
     const layer = globals.slice(globals.indexOf(":root[data-preset=\"glass\"]"));
     // contain, transform, perspective, will-change and the like on the frost would also make it the containing
     // block of the copy, which would then scroll with the page and be blurred at the page's whole height.
     expect(layer).not.toMatch(/z-index|isolation|opacity|transform|perspective|will-change|content-visibility|(?<![\w-])(contain|translate|scale|rotate)\s*:/);
     // The frost alone is cut (which makes it a stacking context of its own); it holds only the copy and the pane.
-    expect(layer.match(/clip-path/g)).toHaveLength(1);
+    // PR 7f-2: the two frosts are cut, and nothing else: the one under the page's content and the navigation's.
+    expect(layer.match(/clip-path/g)).toHaveLength(2);
     expect(rule("[data-glass-frost]")).toMatchObject({ position: "absolute", "clip-path": "inset(0 round var(--theme-radius-2xl))" });
+    expect(rule("[data-glass-nav-frost]", "(min-width: 48rem)")).toEqual({ display: "var(--glass-display)", position: "absolute", inset: "0", "clip-path": "inset(0)" });
     expect(rule("[data-glass-backdrop]").position).toBe("fixed");
   });
 
@@ -158,16 +172,143 @@ describe("Glass's layer, «Panel» (D18, D40, PR 7f-1)", () => {
     const layer = globals.slice(globals.indexOf(":root[data-preset=\"glass\"]"));
     // A backdrop-filter on a pane that scrolls over a fixed background blurs the pane again on every frame.
     expect(globals).not.toMatch(/backdrop-filter/);
-    expect(layer.match(/(?<![\w-])filter:/g)).toHaveLength(1);
+    // PR 7f-2: three, and no other: the copy under the page's pane, the copy under the navigation's pane, and the
+    // copy under the pane of the editor's preview.
+    expect(layer.match(/(?<![\w-])filter:/g)).toHaveLength(3);
+    expect(rule("[data-glass-nav-frost] [data-glass-image]")).toEqual(rule("[data-glass-frost] [data-glass-image]"));
     // The copy's image: blurred, and past the window by twice the blur, so no transparent edge is blurred in.
     expect(rule("[data-glass-frost] [data-glass-image]")).toEqual({ inset: "calc(var(--glass-blur) * -2)", filter: "var(--glass-filter)" });
+    expect(rule("[data-glass-preview-frost] [data-glass-preview-image]")).toEqual({ inset: "-0.5rem", filter: "var(--glass-filter)" });
     // The page's background and its copy share the image's rule and the veil's, under the pane's color.
-    expect(Object.keys(rule("[data-glass-image]"))).toEqual(["position", "inset", "background-image"]);
+    // PR 7f-2: the rule also frames the company's image (the next block of tests).
+    expect(Object.keys(rule("[data-glass-image]"))).toEqual(["position", "inset", "background-image", "background-position", "background-size", "background-repeat"]);
     expect(rule("[data-glass-veil]")["background-color"]).toBe("var(--glass-canvas)");
     expect(rule("[data-glass-pane]")).toMatchObject({ position: "absolute", inset: "0", "background-color": "var(--glass-surface)" });
   });
 
   it("stays out of the theme's CSS (D40)", () => {
     expect(themeCss(glass)).not.toMatch(/glass|color-mix|backdrop-filter/);
+  });
+
+  it("PR 7f-2: the navigation has a frost of its own from 768 px, drawn first, with a pane of the layer's color and no color of the navigation's own", () => {
+    // The navigation's code, without its comments (one of them names the frost's box).
+    const nav = readFileSync(path.resolve(__dirname, "../../src/components/navigation/app-navigation.tsx"), "utf-8")
+      .replace(/\{\/\*[\s\S]*?\*\/\}/g, "{}")
+      .replace(/^\s*\/\/.*$/gm, "")
+      .replace(/\/\*[\s\S]*?\*\//g, "");
+    // Under 768 px the dock is solid: its frost is not drawn, whatever the layer says.
+    expect(rule("[data-glass-nav-frost]")).toEqual({ display: "none" });
+    // The pane: the layer's surface color over the copy, with no border of its own (the navigation has its own).
+    expect(rule("[data-glass-nav-pane]")).toEqual({ position: "absolute", inset: "0", "background-color": "var(--glass-surface)" });
+    // The navigation itself keeps its solid color: no rule of the layer names it, and only the two panes take the pane's color.
+    expect(globals).not.toMatch(/\[data-glass-nav\]/);
+    expect(nav).not.toMatch(/data-glass/);
+    expect(globals.match(/background-color: var\(--glass-surface\)/g)).toHaveLength(3);
+    expect(rule("[data-glass-preview-pane]")["background-color"]).toBe("var(--glass-surface)");
+    // The frost is the navigation's first box; each box after it is positioned, so it paints over the frost with no z-index.
+    const body = /<nav\b[^>]*>([\s\S]*?)<\/nav>/.exec(nav)?.[1] ?? "";
+    expect(body).toMatch(/^\s*(\{\}\s*)?\{frost\}/);
+    const boxes = [...body.matchAll(/\n {6}<(div|ul)\b[^>]*?className=(?:\{clsx\()?"([^"]*)"/g)].map((m) => m[2].split(/\s+/)[0]);
+    expect(boxes).toEqual(["relative", "relative", "relative"]);
+    expect(nav).not.toMatch(/z-\[|isolate/);
+  });
+});
+
+describe("Glass's image (D18, D40, PR 7f-2)", () => {
+  const GRADIENTS = (first: string, second: string) =>
+    `radial-gradient(${first} at 85% 0%, var(--theme-accent), transparent 60%), radial-gradient(${second} at 0% 100%, var(--theme-category-2-fg), transparent 60%)`;
+  const FRAMING = { "background-position": "center", "background-size": "cover, auto, auto", "background-repeat": "no-repeat" };
+
+  it("lies over the gradient, which stays under it: it covers the box, centered, never repeated, and nothing scrolls it", () => {
+    expect(rule("[data-glass-image]")).toEqual({
+      position: "absolute",
+      inset: "0",
+      "background-image": `var(--glass-photo, none), ${GRADIENTS("56rem 32rem", "44rem 32rem")}`,
+      ...FRAMING,
+    });
+    // Its box is fixed to the window (the test above), so nothing asks the background to stay put by itself.
+    expect(globals).not.toMatch(/background-attachment/);
+  });
+
+  it("comes only from the shell: no rule gives --glass-photo a value, so without a published image there is none", () => {
+    expect(globals).not.toMatch(/--glass-photo\s*:/);
+    expect(globals.match(/var\(--glass-photo, none\)/g)).toHaveLength(2);
+    // Not in the theme's CSS either, which is shared by every tenant with the same preset and brand (D40).
+    expect(themeCss(glass)).not.toMatch(/url\(|glass-photo/);
+  });
+
+  it("writes an address as a quoted CSS url() that a quote, a backslash or a line end cannot close", async () => {
+    const { cssUrl } = await import("@/lib/theme/css-url");
+    expect(cssUrl("/api/brand/0f6c3a52-1b7e-4c2d-9a4f-6d1e2b3c4d5e/" + "a".repeat(64))).toBe(`url("/api/brand/0f6c3a52-1b7e-4c2d-9a4f-6d1e2b3c4d5e/${"a".repeat(64)}")`);
+    expect(cssUrl("/api/files/x?e=1&s=abc")).toBe('url("/api/files/x?e=1&s=abc")');
+    expect(cssUrl("blob:http://localhost:3000/0f6c3a52")).toBe('url("blob:http://localhost:3000/0f6c3a52")');
+    expect(cssUrl('a");color:red;--x:url("b')).toBe('url("a\\22 );color:red;--x:url(\\22 b")');
+    expect(cssUrl("a\\b\nc\rd\fe")).toBe('url("a\\5c b\\a c\\d d\\c e")');
+    for (const hostile of ['"', "\\", "\n", '")', '\\"']) expect(cssUrl(hostile).slice(5, -2)).not.toMatch(/"|\\(?![0-9a-f]+ )|\n/);
+  });
+});
+
+describe("Glass in the editor's preview (D18, D40, PR 7f-2)", () => {
+  const off = { "--glass-display": "none", "--glass-canvas": "var(--theme-canvas)", "--glass-surface": "var(--theme-surface)", "--glass-filter": "none" };
+
+  it("declares the layer's values again on the preview's box, the same closed list as the page's", () => {
+    expect(rule("[data-glass-preview]")).toEqual(ON);
+    expect(Object.keys(ON)).toHaveLength(7);
+  });
+
+  it("turns off as the page's layer does, for the person who looks at the editor, whatever preset the page has", () => {
+    expect(rule(':root[data-contrast="more"] [data-glass-preview]')).toEqual(off);
+    expect(rule(':root[data-contrast="auto"] [data-glass-preview]', "(prefers-contrast: more)")).toEqual(off);
+    expect(rule("[data-glass-preview]", "(prefers-reduced-transparency: reduce)")).toEqual(off);
+    expect(rule("[data-glass-preview]", "(forced-colors: active)")).toEqual(off);
+    // The two with the specificity of the rule that turns it on come after it.
+    const on = globals.indexOf("\n[data-glass-preview] {");
+    expect(on).toBeGreaterThan(-1);
+    for (const media of ["(prefers-reduced-transparency: reduce)", "(forced-colors: active)"]) expect(globals.indexOf(`@media ${media} {`), media).toBeGreaterThan(on);
+    // Each @media block is written once, with the page's rule and the preview's in it.
+    for (const media of ["(prefers-contrast: more)", "(prefers-reduced-transparency: reduce)", "(forced-colors: active)"]) {
+      expect(globals.split(`@media ${media} {`), media).toHaveLength(2);
+    }
+  });
+
+  it("draws the background, its veil, a blurred copy and the pane on boxes of its own, inside the sample and not fixed to the window", () => {
+    expect(rule("[data-glass-preview-backdrop]")).toEqual({ display: "var(--glass-display)", position: "absolute", inset: "0", "background-color": "var(--theme-canvas)" });
+    // The same framing of the company's image as the page's, over a gradient sized by the box (the page's is sized in rem, for a window).
+    expect(rule("[data-glass-preview-image]")).toEqual({
+      position: "absolute",
+      inset: "0",
+      "background-image":
+        "var(--glass-photo, none), radial-gradient(70% 64% at 85% 0%, var(--theme-accent), transparent 60%), radial-gradient(55% 64% at 0% 100%, var(--theme-category-2-fg), transparent 60%)",
+      "background-position": "center",
+      "background-size": "cover, auto, auto",
+      "background-repeat": "no-repeat",
+    });
+    expect(rule("[data-glass-preview-veil]")).toEqual({ position: "absolute", inset: "0", "background-color": "var(--glass-canvas)" });
+    // The frost is cut by its overflow (its copy is positioned inside it); the copy lies exactly over the background's image.
+    expect(rule("[data-glass-preview-frost]")).toEqual({ position: "absolute", inset: "0.5rem", overflow: "hidden", "border-radius": "var(--theme-radius-lg)" });
+    expect(rule("[data-glass-preview-pane]")).toEqual({
+      position: "absolute",
+      inset: "0",
+      border: "1px solid var(--theme-line)",
+      "border-radius": "inherit",
+      "background-color": "var(--glass-surface)",
+    });
+    // No box of the page's layer is used by the preview, and none of the preview's is fixed.
+    const preview = globals.slice(globals.indexOf("\n[data-glass-preview] {"), globals.indexOf(':root[data-preset="glass"][data-contrast="more"]'));
+    expect(preview).not.toMatch(/fixed|clip-path|z-index|data-glass-(backdrop|image|veil|frost|pane|nav)\b/);
+  });
+
+  it("is drawn by the sample only with Glass chosen, in light and dark, and never in the two high-contrast samples", () => {
+    const editor = readFileSync(path.resolve(__dirname, "../../src/components/theme-manager.tsx"), "utf-8");
+    expect(editor).toMatch(/const glass = preset\.id === "glass";/);
+    expect(editor).toMatch(/key: "light",[^}]*scheme: "light" as const, glass \}/);
+    expect(editor).toMatch(/key: "dark",[^}]*scheme: "dark" as const, glass \}/);
+    expect(editor).toMatch(/key: "more-light",[^}]*glass: false,\s*\}/);
+    expect(editor).toMatch(/key: "more-dark",[^}]*glass: false,\s*\}/);
+    expect(editor).toMatch(/<PreviewSample style=\{mode\.style\} glass=\{mode\.glass \? \{ photo: glassPhoto \} : null\} \/>/);
+    expect(editor).toMatch(/data-glass-preview=\{glass === null \? undefined : ""\}/);
+    expect(editor).toMatch(/\{glass !== null && \(\s*<div data-glass-preview-backdrop>/);
+    // The sample is inert and its figure is hidden from assistive technology: the layer adds nothing to read.
+    expect(editor).toMatch(/<figure key=\{mode\.key\} aria-hidden="true"/);
   });
 });

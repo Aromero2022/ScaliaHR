@@ -480,6 +480,9 @@ describe("the brand and «Descartar borrador» (D18, PR 7d)", () => {
         logo_dark_height: null,
         favicon_file_id: null,
         favicon_sha256: null,
+        // PR 7f-2: and Glass's background.
+        glass_background_file_id: null,
+        glass_background_sha256: null,
       },
     ]);
   });

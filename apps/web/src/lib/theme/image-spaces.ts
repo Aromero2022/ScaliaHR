@@ -9,8 +9,10 @@ import type { FilePurpose } from "@scaliahr/storage";
  * editor imports this.
  * PR 7e-2a: the favicon joins them (the column favicon_file_id), between the
  * logos and the background, as the editor shows them.
+ * PR 7f-2: and Glass's background (the column glass_background_file_id), last.
+ * A version of any preset may name one; only a published Glass shows it.
  */
-export const THEME_IMAGE_SPACES = ["logo_light", "logo_dark", "favicon", "login_background"] as const;
+export const THEME_IMAGE_SPACES = ["logo_light", "logo_dark", "favicon", "login_background", "glass_background"] as const;
 export type ThemeImageSpace = (typeof THEME_IMAGE_SPACES)[number];
 
 export const SPACE_PURPOSE = {
@@ -18,4 +20,5 @@ export const SPACE_PURPOSE = {
   logo_dark: "logo",
   favicon: "favicon",
   login_background: "login_background",
+  glass_background: "glass_background",
 } as const satisfies Record<ThemeImageSpace, FilePurpose>;

@@ -28,6 +28,15 @@ import { getClaims } from "@/lib/supabase/claims";
 // headers of /login/brand. An unexpected error is a 500 logged with the
 // request id (D27). It has no extension, so the middleware runs on it (the
 // request id, the session's cookies and the CSP nonce, D21).
+//
+// PR 7f-2 (D18, D40; the user's answer 1 on that PR): the same route serves
+// the image behind Glass's layer, to any session of the tenant and only while
+// its published preset is Glass (tenant_brand_file asks on every request).
+// With any other preset published, and for an image of a draft, of a retired
+// version or of another tenant, the answer is the 404 of a file that does not
+// exist: the same empty body and headers, after the same single query that
+// finds no row and with no read of the bucket. So neither the answer nor what
+// it costs says whether a company keeps an image.
 
 export const dynamic = "force-dynamic";
 
