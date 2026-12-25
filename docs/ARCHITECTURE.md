@@ -5160,7 +5160,11 @@ update of this day.
   icons, no miss, and none straight on the background. Worst text on a pane:
   6.80:1 in light (black image) and 9.02:1 in dark (white image); on the
   navigation, 6.80:1 and 9.02:1; worst navigation icon, 5.17:1 and 6.84:1;
-  over the picture itself, 6.92:1 and 10.18:1 on the pane. «Tema» is measured
+  over the picture itself, 6.92:1 and 10.18:1 on the pane. In high contrast,
+  light and dark, the same pages and widths are measured as well (12 more
+  measures, 1 484 texts and 104 icons): there is no layer, so every one of
+  them lies on a solid surface, none on a pane or on the background, and the
+  worst text is 7.10:1 in light and 8.03:1 in dark. «Tema» is measured
   over the picture too. The spec also reads the framing from the page (cover,
   centered, no repeat, the background's box equal to the window's before and
   after a scroll), waits until the image is painted (the strip beside the
