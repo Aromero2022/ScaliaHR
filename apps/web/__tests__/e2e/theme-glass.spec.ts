@@ -174,27 +174,6 @@ for (const variant of GLASS_VARIANTS) test.describe(`la capa de vidrio de Glass,
     expect(lighter.misses.filter((m) => m.includes("its boundary")).length, "misses of the boundary").toBeGreaterThan(0);
   });
 
-  // The three variants pass here as shipped; only «Intenso» needs the line, and without it the measure fails.
-  test("la medida de las casillas que dibuja el navegador se hace contra lo que las rodea: sin su línea, «Intenso» falla", async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: HEIGHTS[1280] });
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await openProtected(page, "/profile/notifications");
-    await applyPreset(page, glass, variant);
-    await setMode(page, themed, LIGHT);
-    await setBackdrop(page, await black());
-    const shipped = await textContrast(page, "control");
-    expect(shipped.native, "checkboxes measured").toBeGreaterThan(0);
-    expect(shipped.misses).toEqual([]);
-    await page.addStyleTag({ content: "input[type='checkbox'], input[type='radio'] { box-shadow: none !important; }" });
-    await settle(page);
-    const bare = await textContrast(page, "control");
-    expect(bare.native).toBe(shipped.native);
-    if (variant === "intense") {
-      expect(bare.worstNative, "the worst checkbox without its line").toBeLessThan(3);
-      expect(bare.misses.filter((m) => m.includes("the edge the browser draws")).length, "misses of a checkbox").toBeGreaterThan(0);
-    } else expect(bare.misses).toEqual([]);
-  });
-
   test("el barrido del foco lee la imagen bajo la capa: pasa con los valores de la variante y falla sin velo ni panel", async ({ page }) => {
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 1280, height: HEIGHTS[1280] });

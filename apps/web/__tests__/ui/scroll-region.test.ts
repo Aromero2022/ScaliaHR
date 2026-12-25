@@ -70,6 +70,21 @@ describe("the scroller of a table (D59, PR 7)", () => {
     expect(box().hasAttribute("tabindex")).toBe(false);
   });
 
+  it("a control the keyboard reaches is brought whole into view, and one a click focuses stays under the pointer (PR 7f-3)", async () => {
+    await show(true);
+    const link = container.querySelector("a") as HTMLElement;
+    const into = vi.fn();
+    link.scrollIntoView = into;
+    const visible = vi.spyOn(link, "matches").mockReturnValue(false);
+    act(() => link.focus());
+    expect(into).not.toHaveBeenCalled();
+    act(() => link.blur());
+    visible.mockReturnValue(true);
+    act(() => link.focus());
+    expect(visible).toHaveBeenLastCalledWith(":focus-visible");
+    expect(into.mock.calls).toEqual([[{ block: "nearest", inline: "nearest" }]]);
+  });
+
   it("a change of size says again which it is", async () => {
     width = { scroll: 640, client: 640 };
     await show(false);

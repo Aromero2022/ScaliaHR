@@ -9,14 +9,15 @@
 // __tests__/static/glass-route-coverage.test.ts fails when a page is in neither.
 // The suite signs in with its own administrator (D66): many of these pages spend the reader's «api» bucket.
 import { expect, test } from "@playwright/test";
-import { withGlassVariant } from "../../src/lib/theme/glass-variant";
+import { GLASS_VARIANTS, withGlassVariant, type GlassVariant } from "../../src/lib/theme/glass-variant";
 import { PRESETS } from "../../src/lib/theme/presets";
 import { e2eAccounts, storageStatePath } from "./support/env";
 import { LIGHT_AND_DARK, VARIANT_NAME, WORST_IMAGE, measured, setBackdrop, walkGlass } from "./support/glass";
 import { withDb } from "./support/local-stack";
 import { HEIGHTS, openProtected, watchPage } from "./support/pages";
 import { DEMO_TENANT } from "./support/tenant-zone";
-import { applyPreset, setMode } from "./support/theme";
+import { textContrast } from "./support/text-contrast";
+import { applyPreset, setMode, type Mode } from "./support/theme";
 
 interface Route {
   /** The page's folder under app/(protected). */
@@ -89,6 +90,13 @@ const licenseLms = (licensed: boolean) =>
     if (!licensed) await db.query("UPDATE public.tenant_modules SET licensed = false WHERE tenant_id = $1 AND module = 'lms'", [DEMO_TENANT]);
   });
 
+/** The image that is worst in this mode. */
+function worstImage(mode: Mode) {
+  const worst = WORST_IMAGE[mode.name as keyof typeof WORST_IMAGE];
+  if (!worst) throw new Error(`no worst image for ${mode.name}`);
+  return worst;
+}
+
 test.describe("Glass en las páginas protegidas, en sus tres variantes (D18, D40, PR 7f-3)", () => {
   test.use({ storageState: async ({}, provide) => provide(storageStatePath("adminVidrio")) });
 
@@ -109,6 +117,35 @@ test.describe("Glass en las páginas protegidas, en sus tres variantes (D18, D40
     });
   }
 
+  // The three variants pass here as shipped; only «Intenso» needs the line, and without it the measure fails.
+  test("la medida de las casillas que dibuja el navegador se hace contra lo que las rodea: sin su línea, «Intenso» falla", async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 1280, height: HEIGHTS[1280] });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openProtected(page, "/admin-center/login-policy");
+    // For every variant and mode: how many native controls, the lowest of their edges and how many fall short.
+    const native = async () => {
+      const found: { variant: GlassVariant; at: string; native: number; worst: number | null; misses: number }[] = [];
+      for (const variant of GLASS_VARIANTS) {
+        await applyPreset(page, PRESETS.glass, variant);
+        for (const mode of LIGHT_AND_DARK) {
+          await setBackdrop(page, await worstImage(mode).background());
+          await setMode(page, withGlassVariant(PRESETS.glass, variant), mode);
+          const at = `${VARIANT_NAME[variant]} ${mode.name}`;
+          const report = await textContrast(page, at);
+          found.push({ variant, at, native: report.native, worst: report.worstNative, misses: report.misses.filter((miss) => miss.includes("the edge the browser draws")).length });
+        }
+      }
+      return found;
+    };
+    const shipped = await native();
+    expect(shipped.filter((m) => m.native === 0 || m.misses > 0), "with the line: none measured, or one that falls short").toEqual([]);
+    await page.addStyleTag({ content: "input[type='checkbox'], input[type='radio'] { box-shadow: none !important; }" });
+    const bare = await native();
+    expect(bare.map((m) => m.native), "the same controls").toEqual(shipped.map((m) => m.native));
+    expect(bare.filter((m) => (m.misses > 0) !== (m.variant === "intense")), "without the line: only «Intenso» falls short").toEqual([]);
+  });
+
   test("el aviso de que no se pudo guardar, que ninguna página muestra al abrirse, se lee sobre su franja: «Contraseña e inicio de sesión»", async ({ page }) => {
     test.setTimeout(90_000);
     const route = "/admin-center/login-policy";
@@ -123,8 +160,7 @@ test.describe("Glass en las páginas protegidas, en sus tres variantes (D18, D40
     for (const variant of ["cards", "intense"] as const) {
       await applyPreset(page, PRESETS.glass, variant);
       for (const mode of LIGHT_AND_DARK) {
-        const worst = WORST_IMAGE[mode.name as keyof typeof WORST_IMAGE];
-        if (!worst) throw new Error(`no worst image for ${mode.name}`);
+        const worst = worstImage(mode);
         await setBackdrop(page, await worst.background());
         await setMode(page, withGlassVariant(PRESETS.glass, variant), mode);
         const at = `contrasena-e-inicio con error, ${VARIANT_NAME[variant]} ${mode.name}`;

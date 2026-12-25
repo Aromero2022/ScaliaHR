@@ -84,6 +84,8 @@ async function escape() {
 }
 
 beforeAll(() => {
+  // jsdom lays nothing out: a control of the table that takes the focus has nothing to scroll into (scroll-region.tsx).
+  Element.prototype.scrollIntoView = vi.fn();
   const proto = HTMLDialogElement.prototype as HTMLDialogElement & {
     showModal: () => void;
     close: () => void;
