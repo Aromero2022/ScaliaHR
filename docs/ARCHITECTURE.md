@@ -1709,6 +1709,49 @@ them and every measure are in D40's update of this day.
   ring never lies on what the page has behind. And in a table that scrolls
   sideways, a control the keyboard reaches is brought whole into view.
 
+**Update (2026-12-25, Phase 11 PR 7g-1): the crop, refusals that say what to
+do, and «Se ve en…».** PR 7g is split in two by the user's answer 1 of this day
+(ROADMAP, «Decisiones del usuario (2026-12-25, PR 7g)»): this PR changes what
+«Tema» already had; the three-step assistant is PR 7g-2. No migration, no new
+Server Action and no dependency.
+
+- Picking a PNG, a JPEG or a WebP opens a crop before anything is sent
+  (`components/image-crop.tsx`). The favicon's frame is a square and stays one;
+  the backgrounds of the login and of Glass start with a computer screen's
+  shape (16:9) and can take another; a logo starts whole. «Usar la imagen
+  completa» is there except for a favicon that is not square. An SVG is sent as
+  it is, without a crop. Leaving (Esc, the X or «Cancelar») sends nothing,
+  spends no upload and gives the focus back to «Subir».
+- One frame, two ways to move it. With a pointer, the frame and its corner are
+  dragged. Everything is also done with the browser's own sliders (size, or
+  width and height, and the two positions), with the keyboard, a screen reader
+  or single taps (WCAG 2.1.1 and 2.5.7): each says its value in pixels, and
+  Page Up and Page Down move a tenth. The dialog says the size it will be
+  stored at and the most the space takes.
+- The geometry is pure (`lib/theme/image-crop.ts`): whole pixels, never outside
+  the image, a square stays square and the favicon's never goes under 32 px.
+  `prepareImage()` cuts and shrinks in one drawing and encodes once, so the crop
+  comes before the compression and nothing is compressed twice. The whole image
+  goes as before: a PNG or WebP that fits, byte for byte.
+- An animated WebP larger than the space's box was drawn in the browser and
+  sent as a still picture of its first frame, without a word, against the
+  decision of 2026-12-17 (answer 6). It is now refused before it is drawn, by
+  the flag of its header, with what to do. One within the box was, and is,
+  refused by the server.
+- Every refusal says what to do, and the limit of its own space when it is about
+  one: «La imagen pesa más de 256 KB, lo máximo en este espacio…». One function
+  writes them for the browser and for the route (`imageErrorText()`), from
+  `PURPOSE_LIMITS`. A file over 25 MB, which the browser does not open, has a
+  text of its own.
+- «Se ve en…» says where each choice of «Tema» is seen: the style, Glass's
+  variant, both colors (and their exact values), the font, the login's brand
+  and the five images. It is text always in sight beside an information icon,
+  never a tooltip, and part of the field's description.
+- The crop and the preparation load with `import()` when a file is picked, so
+  the page's first JavaScript does not carry them.
+- Observation, not decided: an animated PNG is stored as its first frame, since
+  PR 7a. The decision of 2026-12-17 names WebP only.
+
 ## D19 — Sistema de diseño responsive
 
 **Decision:** Phase 9c builds one design system that every later module uses:
@@ -5373,6 +5416,14 @@ routes.** What a company sees is in D18's update of this day.
 - **Found on the way.** Showing the link of `/lms` was enough for Next to ask
   for `/lms/launch` ahead of a click, and that route creates the person's
   Moodle account: the link is not prefetched any more.
+
+**Update (2026-12-25, Phase 11 PR 7g-1): the crop's frame.** It lies on
+a picture of any color, so no single token is sure to be seen on it: the frame
+is two lines, `fg` outside and `canvas` inside, which contrast with each other
+in every preset and mode, and what is left out is dimmed with `overlay`. With
+forced colors the dimming goes and the lines stay. The sliders are the
+browser's own, 44 px high, with the `accent` token. Only the dialog of
+`components/ui` is used (D43), so with Glass the crop is solid.
 ---
 
 ## D41 — Responsive Layout and Navigation
@@ -22438,6 +22489,17 @@ purpose `glass_background` and its limits (4 MiB, 3840 × 2160 px) were in
 - Observation for PR 12: the image is served at its stored size (up to
   3840 × 2160 px and 4 MiB) to every window; a smaller copy for small
   screens is not made.
+
+**Update (2026-12-25, Phase 11 PR 7g-1): the browser's crop is not
+trusted.** «Tema» now crops an image before it is compressed and sent (D18, note
+of this day). The server does not know it and does not ask: the file goes through
+every check above, and through the same re-encoding, as any other. Against the
+local database and Storage (`integration/theme-images.test.ts`), in each of the
+five spaces, a file sent in place of the cropped one is refused with the status
+and the text of PR 7e, writing nothing: another type, a broken WebP, one byte
+over the limit, one column over the box, three dangerous SVGs, an animated WebP
+and, for the favicon, one that is not square. `MAX_PICKED_BYTES` (25 MB, what
+the browser opens at most) now lives in `purposes.ts` with the other limits.
 
 ## D76 — Integration with the Scalia Suite: ScaliaNexo and Scalia Translate
 

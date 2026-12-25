@@ -28,3 +28,9 @@ export const PURPOSE_LIMITS: Readonly<Record<FilePurpose, PurposeLimits>> = {
   // user's precisions of 2026-12-22.
   email_logo: { maxBytes: 102_400, maxWidth: 480, maxHeight: 80, square: false, pngOnly: true },
 };
+
+/**
+ * PR 7e-1: the browser refuses a file past this before it opens it: no logo or background needs more to start from
+ * (image-prepare.ts). Here since PR 7g-1, so its error can say it without loading that module.
+ */
+export const MAX_PICKED_BYTES = 25 * 1024 * 1024;

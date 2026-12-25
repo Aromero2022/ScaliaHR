@@ -7,6 +7,7 @@ import { EmailLogoTooComplex, ImageRejected } from "@/lib/storage/image";
 import { PURPOSE_LIMITS } from "@/lib/storage/purposes";
 import { signedFileUrl } from "@/lib/storage/signed-link";
 import { storeObject, type StagedFile } from "@/lib/storage/store";
+import { imageErrorText } from "@/lib/theme/image-error-text";
 import { SPACE_PURPOSE } from "@/lib/theme/image-spaces";
 import { authorizeTheme } from "@/lib/theme/theme-authorize";
 import { setThemeImage } from "@/lib/theme/theme-images";
@@ -50,6 +51,9 @@ import { ThemeImageQuery, ThemeImageSpaceParam, type ThemeImageActionResult } fr
 // the editor keeps the draft without loading the page again (no
 // revalidation: the draft is shown on this page only). Every answer is
 // no-store; an unexpected failure carries the request id (D27).
+// PR 7g-1: the image arrives already cropped in the browser, and nothing here
+// trusts that: every check above runs on it as on any other file. A refusal
+// says the space's own limit and what to do (image-error-text.ts).
 
 const im = messages.themeManager.images;
 const ie = messages.themeManager.imageErrors;
@@ -91,14 +95,15 @@ export async function PUT(request: Request, context: { params: Promise<{ space: 
   const query = rawQuery === null ? null : ThemeImageQuery.safeParse(rawQuery);
   if (!space.success || query === null || !query.success) return refuse(400, ie.badRequest);
   const purpose = SPACE_PURPOSE[space.data];
-  const declared = declaredLength(request, PURPOSE_LIMITS[purpose].maxBytes);
-  if (declared.status !== undefined) return refuse(declared.status, declared.status === 413 ? ie.too_large : ie.badRequest);
+  const limits = PURPOSE_LIMITS[purpose];
+  const declared = declaredLength(request, limits.maxBytes);
+  if (declared.status !== undefined) return refuse(declared.status, declared.status === 413 ? imageErrorText("too_large", limits) : ie.badRequest);
 
   const auth = await authorizeTheme();
   if (auth.error !== undefined) return refuse(auth.status, auth.error);
 
   const body = await readCappedBody(request, declared.length);
-  if (body.error !== undefined) return refuse(body.error === "too_large" ? 413 : 400, body.error === "too_large" ? ie.too_large : ie.badRequest);
+  if (body.error !== undefined) return refuse(body.error === "too_large" ? 413 : 400, body.error === "too_large" ? imageErrorText("too_large", limits) : ie.badRequest);
 
   let file: StagedFile;
   try {
@@ -108,7 +113,7 @@ export async function PUT(request: Request, context: { params: Promise<{ space: 
     if (error instanceof EmailLogoTooComplex) return refuse(422, await safeError("theme.email_logo", error, ie.emailLogoTooComplex));
     if (error instanceof ImageRejected) {
       const status = error.reason === "unsupported_type" ? 415 : error.reason === "too_large" ? 413 : 422;
-      return refuse(status, ie[error.reason]);
+      return refuse(status, imageErrorText(error.reason, limits));
     }
     // The server's fault (S3, the SVG rasterizer, the environment): logged with the request id.
     return refuse(500, await safeError("theme.image_store", error, ie.failed));

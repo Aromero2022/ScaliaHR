@@ -8,15 +8,17 @@
 // PR 7e-2a: for the favicon (square, from 32 px, PNG only) a raster that is not
 // square or is smaller than 32 px is refused here, and any raster is sent as
 // PNG; an SVG still goes as it is (the server draws it to a square PNG).
+// PR 7g-1: inspectImage() opens the file before the crop, and prepareImage()
+// cuts the part kept (image-crop.ts) and encodes it once, so nothing is
+// compressed twice. An animated WebP is refused before it is drawn: drawing one
+// larger than the box sent its first frame as a still picture, without a word.
 // Loaded with import() when a file is picked, on the main thread (the CSP has
 // no worker-src). No zod and no preset: pure checks and the canvas.
-import type { PurposeLimits } from "@/lib/storage/purposes";
+import { MAX_PICKED_BYTES, type PurposeLimits } from "@/lib/storage/purposes";
+import { isWhole, type CropArea, type ImageSize } from "./image-crop";
 
 export type PickedKind = "png" | "webp" | "jpeg" | "svg";
-export type PrepareError = "unsupported_type" | "too_large" | "unreadable" | "not_square" | "too_small";
-
-/** A file past this is refused before it is decoded: no logo or background needs more to start from. */
-export const MAX_PICKED_BYTES = 25 * 1024 * 1024;
+export type PrepareError = "unsupported_type" | "too_heavy" | "too_large" | "unreadable" | "animated" | "not_square" | "too_small";
 
 /** The type the first bytes name (the same signatures as the server's), or null. */
 export function sniffKind(head: Uint8Array): PickedKind | null {
@@ -26,6 +28,11 @@ export function sniffKind(head: Uint8Array): PickedKind | null {
   if (at(0, [0xff, 0xd8, 0xff])) return "jpeg";
   const text = new TextDecoder("utf-8", { fatal: false }).decode(head).replace(/^\uFEFF/, "").trimStart();
   return text.startsWith("<") && /<svg[\s>]/i.test(text) ? "svg" : null;
+}
+
+/** Whether a WebP says it is animated: the flag of its extended header (VP8X), in its first bytes. */
+export function isAnimatedWebp(head: Uint8Array): boolean {
+  return [0x56, 0x50, 0x38, 0x58].every((b, i) => head[12 + i] === b) && ((head[20] ?? 0) & 0x02) !== 0;
 }
 
 /** The size that fits inside the box, never larger than the image. */
@@ -47,30 +54,61 @@ function encode(canvas: HTMLCanvasElement, type: string): Promise<Blob | null> {
   return new Promise((resolve) => canvas.toBlob(resolve, type, 0.92));
 }
 
-/** The file to send for a purpose, or why it cannot be. */
-export async function prepareImage(file: Blob, limits: PurposeLimits): Promise<{ blob: Blob } | { error: PrepareError }> {
+/** The file's type, or why it is refused before it is decoded. */
+async function readKind(file: Blob): Promise<{ kind: PickedKind } | { error: PrepareError }> {
   if (file.size === 0) return { error: "unreadable" };
-  if (file.size > MAX_PICKED_BYTES) return { error: "too_large" };
-  const kind = sniffKind(new Uint8Array(await file.slice(0, 512).arrayBuffer()));
+  if (file.size > MAX_PICKED_BYTES) return { error: "too_heavy" };
+  const head = new Uint8Array(await file.slice(0, 512).arrayBuffer());
+  const kind = sniffKind(head);
   if (kind === null) return { error: "unsupported_type" };
+  return kind === "webp" && isAnimatedWebp(head) ? { error: "animated" } : { kind };
+}
+
+/** The picture as it is seen, its orientation applied, or null when it cannot be decoded. */
+async function decode(file: Blob): Promise<ImageBitmap | null> {
+  try {
+    return await createImageBitmap(file, { imageOrientation: "from-image" });
+  } catch {
+    return null;
+  }
+}
+
+const tooSmall = (size: ImageSize, limits: PurposeLimits) => limits.minSide !== undefined && Math.min(size.width, size.height) < limits.minSide;
+
+/** What the person picked: an SVG, sent as it is, or a picture and its size, to be cropped; or why it cannot be used. */
+export async function inspectImage(file: Blob, limits: PurposeLimits): Promise<{ kind: "svg" } | ({ kind: "raster" } & ImageSize) | { error: PrepareError }> {
+  const read = await readKind(file);
+  if ("error" in read) return read;
+  if (read.kind === "svg") return { kind: "svg" };
+  const bitmap = await decode(file);
+  if (bitmap === null) return { error: "unreadable" };
+  const { width, height } = bitmap;
+  bitmap.close();
+  // No part of it is large enough either.
+  if (tooSmall({ width, height }, limits)) return { error: "too_small" };
+  return { kind: "raster", width, height };
+}
+
+/** The file to send for a purpose, whole or only the `area` kept, or why it cannot be. */
+export async function prepareImage(file: Blob, limits: PurposeLimits, area: CropArea | null = null): Promise<{ blob: Blob } | { error: PrepareError }> {
+  const read = await readKind(file);
+  if ("error" in read) return read;
+  const { kind } = read;
   if (kind === "svg") {
     return file.size > limits.maxBytes ? { error: "too_large" } : { blob: new Blob([file], { type: "image/svg+xml" }) };
   }
-  let bitmap: ImageBitmap;
+  const bitmap = await decode(file);
+  if (bitmap === null) return { error: "unreadable" };
   try {
-    bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
-  } catch {
-    return { error: "unreadable" };
-  }
-  try {
-    if (limits.square && bitmap.width !== bitmap.height) return { error: "not_square" };
-    if (limits.minSide !== undefined && Math.min(bitmap.width, bitmap.height) < limits.minSide) return { error: "too_small" };
-    const size = fitInside(bitmap.width, bitmap.height, limits.maxWidth, limits.maxHeight);
-    const fits = size.width === bitmap.width && size.height === bitmap.height;
+    const kept = area ?? { x: 0, y: 0, width: bitmap.width, height: bitmap.height };
+    if (limits.square && kept.width !== kept.height) return { error: "not_square" };
+    if (tooSmall(kept, limits)) return { error: "too_small" };
+    const size = fitInside(kept.width, kept.height, limits.maxWidth, limits.maxHeight);
+    const untouched = isWhole(kept, bitmap) && size.width === bitmap.width && size.height === bitmap.height;
     const pngOnly = limits.pngOnly === true;
     // A PNG or WebP that already fits goes untouched: drawing it again would only lose detail. A WebP for a purpose
     // that stores only PNG is drawn again as PNG.
-    if (kind !== "jpeg" && fits && file.size <= limits.maxBytes && (kind === "png" || !pngOnly)) {
+    if (kind !== "jpeg" && untouched && file.size <= limits.maxBytes && (kind === "png" || !pngOnly)) {
       return { blob: new Blob([file], { type: kind === "png" ? "image/png" : "image/webp" }) };
     }
     const canvas = document.createElement("canvas");
@@ -79,7 +117,7 @@ export async function prepareImage(file: Blob, limits: PurposeLimits): Promise<{
     const context = canvas.getContext("2d");
     if (!context) return { error: "unreadable" };
     context.imageSmoothingQuality = "high";
-    context.drawImage(bitmap, 0, 0, size.width, size.height);
+    context.drawImage(bitmap, kept.x, kept.y, kept.width, kept.height, 0, 0, size.width, size.height);
     let blob = await encode(canvas, outputType(kind, true, pngOnly));
     // A browser that cannot write WebP answers PNG (or nothing): then PNG it is.
     if (blob === null || (blob.type !== "image/webp" && blob.type !== "image/png")) blob = await encode(canvas, "image/png");

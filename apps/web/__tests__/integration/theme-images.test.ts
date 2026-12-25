@@ -84,6 +84,18 @@ const { prisma } = await import("@/lib/db/tenant-client");
 
 const t = messages.themeManager;
 const ie = t.imageErrors;
+
+// PR 7g-1: the refusals say the space's own limit, written out here as the person reads them.
+const tooLarge = (most: string, lighter: string) => `La imagen pesa más de ${most}, lo máximo en este espacio. Sube una más ligera: ${lighter}.`;
+const LIGHTER = "más pequeña, con menos detalle o en formato JPEG o WebP";
+const TOO_LARGE = {
+  logo_light: tooLarge("1 MB", LIGHTER),
+  logo_dark: tooLarge("1 MB", LIGHTER),
+  favicon: tooLarge("256 KB", "más pequeña o con menos detalle"),
+  login_background: tooLarge("4 MB", LIGHTER),
+  glass_background: tooLarge("4 MB", LIGHTER),
+} as const;
+const tooManyPixels = (box: string) => `La imagen mide más de ${box}, lo máximo en este espacio. Achícala y vuelve a subirla.`;
 const withId = (text: string) => `${text} Código: req-theme-images`;
 const HOST = "acme.scalia.test";
 
@@ -488,10 +500,10 @@ describe("uploading an image into the draft (D18, PR 7e-1)", () => {
     expect((await put({ body, headers: { "content-length": null } })).status).toBe(411);
     expect((await put({ body, headers: { "content-length": "abc" } })).status).toBe(400);
     expect((await put({ body, headers: { "content-length": "0" } })).status).toBe(400);
-    expect(await put({ body, headers: { "content-length": String(1_048_577) } })).toMatchObject({ status: 413, body: { error: ie.too_large } });
+    expect(await put({ body, headers: { "content-length": String(1_048_577) } })).toMatchObject({ status: 413, body: { success: false, error: TOO_LARGE.logo_light } });
     // The body is larger than declared: cut where the declaration ends and refused, nothing stored.
     const lie = await put({ body, headers: { "content-length": String(body.byteLength - randomInt(1, 32)) } });
-    expect(lie).toMatchObject({ status: 413, body: { success: false, error: ie.too_large } });
+    expect(lie).toMatchObject({ status: 413, body: { success: false, error: TOO_LARGE.logo_light } });
     // And smaller than declared.
     expect((await put({ body, headers: { "content-length": String(body.byteLength + 1) } })).status).toBe(400);
     expect(await snapshot(a.id)).toEqual(before);
@@ -733,11 +745,83 @@ describe("uploading the favicon (D18, PR 7e-2a)", () => {
     const notSquare = await put({ space: "favicon", body: await png(64, 32) });
     expect({ status: notSquare.status, body: notSquare.body }).toEqual({ status: 422, body: { success: false, error: ie.not_square } });
     const small = await put({ space: "favicon", body: await png(31, 31) });
-    expect({ status: small.status, body: small.body }).toEqual({ status: 422, body: { success: false, error: ie.too_small } });
+    expect({ status: small.status, body: small.body }).toEqual({ status: 422, body: { success: false, error: "La imagen tiene que medir al menos 32 × 32 px. Sube una más grande." } });
     const big = await put({ space: "favicon", body: await png(513, 513) });
-    expect({ status: big.status, body: big.body }).toEqual({ status: 422, body: { success: false, error: ie.too_many_pixels } });
+    expect({ status: big.status, body: big.body }).toEqual({ status: 422, body: { success: false, error: tooManyPixels("512 × 512 px") } });
     const heavy = await put({ space: "favicon", body: new Uint8Array(262_145) });
-    expect({ status: heavy.status, body: heavy.body }).toEqual({ status: 413, body: { success: false, error: ie.too_large } });
+    expect({ status: heavy.status, body: heavy.body }).toEqual({ status: 413, body: { success: false, error: TOO_LARGE.favicon } });
     expect(await snapshot(a.id)).toEqual(before);
+  });
+});
+
+/**
+ * PR 7g-1 (the user's condition on answer 13 of 2026-12-25): the browser crops the image before it is sent, and the
+ * server takes that on nobody's word. A file sent in a cropped one's place, with its header and its name, is refused
+ * in every space for the same reason and with the same status as one that never went through the crop (PR 7e).
+ */
+describe("a file sent in place of the cropped one (PR 7g-1)", () => {
+  const SPACES = [
+    { space: "logo_light", most: 1_048_576, box: [2000, 2000] },
+    { space: "logo_dark", most: 1_048_576, box: [2000, 2000] },
+    { space: "favicon", most: 262_144, box: [512, 512] },
+    { space: "login_background", most: 4_194_304, box: [3840, 2160] },
+    { space: "glass_background", most: 4_194_304, box: [3840, 2160] },
+  ] as const;
+
+  const flat = (width: number, height: number) =>
+    sharp({ create: { width, height, channels: 3, background: { r: randomInt(0, 256), g: randomInt(0, 256), b: randomInt(0, 256) } } });
+
+  it.each(SPACES)("is refused in $space: another type, too heavy, too many pixels, a dangerous SVG or an animated WebP; nothing is written", async ({ space, most, box: [width, height] }) => {
+    signIn(a, editorA);
+    const before = await snapshot(a.id);
+    // As the crop sends it: a WebP, or a PNG for the favicon.
+    const sent = { "content-type": space === "favicon" ? "image/png" : "image/webp" };
+    const tampered = (body: Uint8Array) => put({ space, body, headers: sent });
+    const n = randomInt(1, 1e6);
+
+    // Another type under the header of the crop's.
+    const jpeg = new Uint8Array(await flat(64, 64).jpeg().toBuffer());
+    for (const [name, body] of [
+      ["a GIF", new TextEncoder().encode(`GIF89a${randomBytes(64).toString("hex")}`)],
+      ["a JPEG", jpeg],
+      ["a page", new TextEncoder().encode(`<!doctype html><html><body><script>alert(${n})</script></body></html>`)],
+    ] as const) {
+      expect(await tampered(body), name).toMatchObject({ status: 415, body: { success: false, error: ie.unsupported_type } });
+    }
+    // The first bytes of a WebP and nothing a decoder can read.
+    const broken = new Uint8Array([...new TextEncoder().encode("RIFF"), 0, 1, 0, 0, ...new TextEncoder().encode("WEBPVP8 "), ...randomBytes(200)]);
+    expect(await tampered(broken), "a broken WebP").toMatchObject({ status: 422, body: { success: false, error: ie.unreadable } });
+
+    expect(await tampered(new Uint8Array(most + 1)), "one byte over the limit").toMatchObject({ status: 413, body: { success: false, error: TOO_LARGE[space] } });
+    const wide = new Uint8Array(await flat(width + 1, height).png({ compressionLevel: 9 }).toBuffer());
+    expect(await tampered(wide), "a column over the box").toMatchObject({ status: 422, body: { success: false, error: tooManyPixels(`${width} × ${height} px`) } });
+
+    await db.query("DELETE FROM public.rate_limits WHERE action = 'theme_upload'");
+    const svg = (inner: string, attributes = "") => new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" ${attributes}>${inner}</svg>`);
+    for (const [name, body] of [
+      ["a script", svg(`<script>fetch("/api/${n}")</script><rect width="10" height="10"/>`)],
+      ["an event handler", svg(`<rect width="10" height="10"/>`, `onload="alert(${n})"`)],
+      ["an image from another site", svg(`<image href="https://evil.example/${n}.png" width="10" height="10"/>`)],
+    ] as const) {
+      expect(await tampered(body), name).toMatchObject({ status: 422, body: { success: false, error: ie.unsafe_svg } });
+    }
+    const frames = await Promise.all([0, 1].map(() => flat(48, 48).png().toBuffer()));
+    const animated = new Uint8Array(await sharp(frames, { join: { animated: true } }).webp().toBuffer());
+    expect(await tampered(animated), "an animated WebP").toMatchObject({
+      status: 422,
+      body: { success: false, error: "Las imágenes animadas no se aceptan. Sube una imagen fija, por ejemplo en PNG o JPEG." },
+    });
+    if (space === "favicon") {
+      const oblong = new Uint8Array(await flat(64, 63).png().toBuffer());
+      expect(await tampered(oblong), "not the square the crop keeps").toMatchObject({ status: 422, body: { success: false, error: ie.not_square } });
+    }
+    expect(await snapshot(a.id)).toEqual(before);
+
+    // What the crop really sends goes through, encoded again by the server.
+    const kept = flat(64, 64);
+    const good = new Uint8Array(await (space === "favicon" ? kept.png() : kept.webp({ quality: 92 })).toBuffer());
+    const stored = await tampered(good);
+    expect(stored.status, "the crop's own file").toBe(200);
+    expect((stored.body.data as { image: { width: number; height: number } }).image).toMatchObject({ width: 64, height: 64 });
   });
 });

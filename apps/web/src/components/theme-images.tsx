@@ -1,9 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useEffect, useRef, useState, type ComponentType, type CSSProperties, type RefObject } from "react";
+import type { ImageCropProps } from "@/components/image-crop";
+import { SeenIn } from "@/components/seen-in";
 import { Button } from "@/components/ui/button";
 import { messages } from "@/lib/i18n/es-MX";
 import { PURPOSE_LIMITS } from "@/lib/storage/purposes";
+import type { CropArea } from "@/lib/theme/image-crop";
+import { imageErrorText } from "@/lib/theme/image-error-text";
 import { SPACE_PURPOSE, THEME_IMAGE_SPACES, type ThemeImageSpace } from "@/lib/theme/image-spaces";
 import type { RemoveThemeImageInput, ThemeDraftStamp, ThemeImageActionResult, ThemeImageView } from "@/lib/theme/theme-input";
 
@@ -21,9 +25,16 @@ import type { RemoveThemeImageInput, ThemeDraftStamp, ThemeImageActionResult, Th
 // to «Cargar la versión vigente» (the space's own region stays quiet); and the
 // status text carries the radius token, so its focus ring is drawn whole.
 // PR 7f-2: Glass's background is a space too; the fields are THEME_IMAGE_SPACES, in its order.
+// PR 7g-1: a PNG, JPEG or WebP opens the crop (image-crop.tsx, loaded then)
+// before anything is sent; an SVG is sent as it is, and leaving the crop sends
+// nothing. The editor stays busy meanwhile. Each space says where it is seen,
+// and a refusal says the space's limit and what to do (image-error-text.ts).
 const t = messages.themeManager;
 const im = t.images;
 const ie = t.imageErrors;
+
+/** The picture being cropped, and the dialog that crops it. */
+type Crop = Pick<ImageCropProps, "file" | "image"> & { Dialog: ComponentType<ImageCropProps> };
 
 type Status = { kind: "working" | "done" | "error"; text: string } | null;
 
@@ -87,6 +98,7 @@ function ImageSpace({
   ground,
 }: Omit<ThemeImagesProps, "images" | "grounds"> & { space: ThemeImageSpace; image: ThemeImageView | null; ground: CSSProperties }) {
   const [status, setStatus] = useState<Status>(null);
+  const [crop, setCrop] = useState<Crop | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const removeButton = useRef<HTMLButtonElement>(null);
   const statusText = useRef<HTMLParagraphElement>(null);
@@ -94,7 +106,8 @@ function ImageSpace({
   // The control a finished write gives the focus back to (WCAG 2.4.3): its own while it is there and enabled, else
   // «Elegir», else the words of what happened (the screen is out of date: nothing here can be used until it is loaded).
   const refocus = useRef<"input" | "remove" | "reload" | null>(null);
-  const { label, hint } = im.spaces[space];
+  const { label, seenIn, hint } = im.spaces[space];
+  const limits = PURPOSE_LIMITS[SPACE_PURPOSE[space]];
   const hintId = `theme-image-${space}-hint`;
   const statusId = `theme-image-${space}-status`;
   const working = status?.kind === "working";
@@ -129,21 +142,50 @@ function ImageSpace({
     }
   }
 
-  async function upload(file: File) {
+  async function pick(file: File) {
     onBusy(true);
-    setStatus({ kind: "working", text: im.uploading });
+    setStatus({ kind: "working", text: im.opening });
     // The file is read from `file`: the input is cleared now, so the same file can be picked again.
     if (input.current) input.current.value = "";
-    await settle("input", await uploaded(file));
+    const opened = await openPicked(file);
+    if ("error" in opened) return settle("input", { success: false, error: opened.error });
+    if (opened.crop === null) return upload(file, null);
+    setStatus(null);
+    setCrop(opened.crop);
+  }
+
+  /** What the crop needs, null for an SVG, or why the file cannot be used. Nothing is sent. */
+  async function openPicked(file: File): Promise<{ crop: Crop | null } | { error: string }> {
+    try {
+      const [{ inspectImage }, { ImageCrop }] = await Promise.all([import("@/lib/theme/image-prepare"), import("@/components/image-crop")]);
+      const found = await inspectImage(file, limits);
+      if ("error" in found) return { error: imageErrorText(found.error, limits) };
+      return { crop: found.kind === "svg" ? null : { file, image: { width: found.width, height: found.height }, Dialog: ImageCrop } };
+    } catch {
+      return { error: ie.failed };
+    }
+  }
+
+  /** The crop was left: nothing was sent, and the focus goes back to «Subir». */
+  function leaveCrop() {
+    refocus.current = "input";
+    setCrop(null);
+    onBusy(false);
+  }
+
+  async function upload(file: Blob, area: CropArea | null) {
+    setCrop(null);
+    setStatus({ kind: "working", text: im.uploading });
+    await settle("input", await uploaded(file, area));
   }
 
   /** The route's answer. Nothing has been sent while the modules load or the file is prepared; once the request has left, a lost answer is uncertain. */
-  async function uploaded(file: File): Promise<ThemeImageActionResult> {
+  async function uploaded(file: Blob, area: CropArea | null): Promise<ThemeImageActionResult> {
     let request: { body: Blob; read: (status: number, body: unknown) => ThemeImageActionResult };
     try {
       const [{ prepareImage }, { readImageAnswer }] = await Promise.all([import("@/lib/theme/image-prepare"), import("@/lib/theme/theme-image-response")]);
-      const prepared = await prepareImage(file, PURPOSE_LIMITS[SPACE_PURPOSE[space]]);
-      if ("error" in prepared) return { success: false, error: ie[prepared.error] };
+      const prepared = await prepareImage(file, limits, area);
+      if ("error" in prepared) return { success: false, error: imageErrorText(prepared.error, limits) };
       request = { body: prepared.blob, read: readImageAnswer };
     } catch {
       return { success: false, error: ie.failed };
@@ -178,9 +220,12 @@ function ImageSpace({
   return (
     <div ref={box} className="space-y-2 rounded-lg border border-line p-3" data-theme-image={space}>
       <p className="text-sm font-medium text-fg">{label}</p>
-      <p id={hintId} className="text-xs text-fg-subtle">
-        {hint}
-      </p>
+      <div id={hintId} className="space-y-1 text-xs text-fg-subtle">
+        <p>
+          <SeenIn>{seenIn}</SeenIn>
+        </p>
+        <p>{hint}</p>
+      </div>
       {/* The light logo and the login's background on the preview's light canvas, the dark logo on its dark canvas: as each will be seen. */}
       <div style={ground} className="flex h-24 items-center justify-center rounded-md border border-line bg-canvas">
         {image ? (
@@ -203,7 +248,7 @@ function ImageSpace({
             aria-describedby={status?.kind === "error" ? `${hintId} ${statusId}` : hintId}
             onChange={(e) => {
               const file = e.target.files?.[0];
-              if (file) void upload(file);
+              if (file) void pick(file);
             }}
           />
         </label>
@@ -222,6 +267,7 @@ function ImageSpace({
       >
         {status?.text}
       </p>
+      {crop && <crop.Dialog file={crop.file} image={crop.image} space={space} onUse={(area) => void upload(crop.file, area)} onCancel={leaveCrop} />}
     </div>
   );
 }

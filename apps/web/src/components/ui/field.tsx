@@ -8,7 +8,7 @@ import { useId, type ComponentProps, type ReactNode } from "react";
 // from D19: label to control 8 px, control to help 4 px; forms put 20 px
 // between fields (space-y-5).
 
-type FieldText = { label: string; hint?: string; error?: string | null };
+type FieldText = { label: string; hint?: ReactNode; error?: string | null };
 
 const CONTROL =
   "w-full rounded-lg border border-control bg-surface-raised px-3 py-2.5 text-sm text-fg placeholder:text-fg-subtle focus:border-focus focus:ring-1 focus:ring-focus focus:outline-none aria-invalid:border-danger";
