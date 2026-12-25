@@ -280,12 +280,13 @@ async function expectWholePage(page: Page, name: string): Promise<void> {
   expect((await main.getByRole("alert").allInnerTexts()).filter((text) => text.trim() !== ""), `${name}: alerts on a page just opened`).toEqual([]);
 }
 
-/** Takes the focus off the page, so the next Tab starts from its top. */
+/** Leaves the page as it opened: no focus, so the next Tab starts from its top, and every scroller back at its start, where a sweep of the focus moved it. */
 const startOver = (page: Page) =>
   page.evaluate(() => {
     document.body.tabIndex = -1;
     document.body.focus();
     document.body.removeAttribute("tabindex");
+    for (const el of document.querySelectorAll("body *")) if (el.scrollLeft !== 0 || el.scrollTop !== 0) el.scrollTo(0, 0);
   });
 
 /** The two editors whose messages take a solid box of their own along with their text (mdf-config-editor.tsx, template-editor.tsx). */
@@ -293,7 +294,8 @@ const BOXED_WITH_TEXT = "#config-status, #template-status";
 
 /**
  * PR 7f-3: the places of the page's messages (alert, status, aria-live) that have no card, strip or solid color
- * behind them. Most are empty when a page opens, so no measure of its texts reads them.
+ * behind them. Most are empty when a page opens, so no measure of its texts reads them. One that is not in the page
+ * until it has something to say is glass-cards.test.ts's, in the source.
  */
 const bareMessages = (page: Page) =>
   page.evaluate((boxed) =>
@@ -327,7 +329,7 @@ export async function walkGlass(page: Page, route: string, name: string): Promis
     await page.setViewportSize({ width, height: HEIGHTS[width] });
     await startOver(page);
     const stops = await collectStops(page, "page", false);
-    expect(stops.closed, `${name} ${width}px: the page's focus order closes`).toBe(true);
+    expect([stops.names[0], stops.closed], `${name} ${width}px: the page's focus order, from its first stop to its last`).toEqual(['link "Saltar al contenido"', true]);
     misses.push(...(await sweep(page, `${name} ${width}px, foco`, GLASS_VARIANT_SWEEP, "page")));
     await startOver(page);
     await growToPage(page);

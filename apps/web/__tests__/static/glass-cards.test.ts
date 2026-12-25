@@ -31,6 +31,20 @@ const SOLID: Readonly<Record<string, { count: number; why: string }>> = {
   "app/error.tsx": { count: 1, why: "replaces the shell: no layer there" },
 };
 
+/**
+ * Messages (alert, status, aria-live) with no card, strip, dialog or color around them in their own file, how many,
+ * and what holds them. Most show only after an action, so the browser's measure of a page just opened does not read
+ * them: one that lay straight on the background would be seen by nobody but the person it speaks to.
+ */
+const HELD: Readonly<Record<string, { count: number; by: string }>> = {
+  "components/company-settings-form.tsx": { count: 2, by: "the page's card" },
+  "components/theme-images.tsx": { count: 1, by: "the draft's card, in theme-manager.tsx" },
+  "components/role-editor.tsx": { count: 1, by: "a solid box of its own, inside it" },
+  "components/navigation/command-palette.tsx": { count: 1, by: "⌘K, a dialog: always solid" },
+  "components/ui/skeleton.tsx": { count: 1, by: "nothing: its text is for the screen reader alone" },
+  "components/workflows/take-action-frame.tsx": { count: 1, by: "nothing: its text is for the screen reader alone" },
+};
+
 const RADIUS = new Set(["rounded-lg", "rounded-xl", "rounded-2xl"]);
 
 const attribute = (element: ts.JsxOpeningLikeElement, name: string) =>
@@ -60,17 +74,30 @@ interface Found {
   notPlain: number[];
   /** How many elements are strips. */
   strips: number;
+  /** Messages with nothing of their own file behind them. */
+  bare: number[];
 }
 
 function scan(rel: string, source: string): Found {
   const file = ts.createSourceFile(rel, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const constants = new Map<string, ts.Expression>();
-  const found: Found = { cards: [], misplaced: [], notPlain: [], strips: 0 };
+  const found: Found = { cards: [], misplaced: [], notPlain: [], strips: 0, bare: [] };
   const constantsOf = (node: ts.Node) => {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) constants.set(node.name.text, node.initializer);
     ts.forEachChild(node, constantsOf);
   };
   constantsOf(file);
+  // Whether an element of the file around `node` has a card's or a strip's mark, a color, or is a dialog.
+  const held = (node: ts.Node): boolean => {
+    for (let n: ts.Node | undefined = node; n; n = n.parent) {
+      const open = ts.isJsxElement(n) ? n.openingElement : ts.isJsxSelfClosingElement(n) ? n : undefined;
+      if (!open) continue;
+      if (/^(Dialog|dialog)$/.test(open.tagName.getText()) || attribute(open, "data-glass-card") || attribute(open, "data-glass-strip")) return true;
+      const className = attribute(open, "className")?.initializer;
+      if (className && strings(className, constants).some((s) => /(^|\s)(bg-[a-z]|sr-only)/.test(s))) return true;
+    }
+    return false;
+  };
   const visit = (node: ts.Node) => {
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
       const className = attribute(node, "className")?.initializer;
@@ -80,6 +107,8 @@ function scan(rel: string, source: string): Found {
       const line = file.getLineAndCharacterOfPosition(node.getStart()).line + 1;
       if (card) found.cards.push({ line, marked });
       else if (marked) found.misplaced.push(line);
+      const role = attribute(node, "role")?.initializer?.getText() ?? "";
+      if ((/["'](alert|status)["']/.test(role) || attribute(node, "aria-live")) && !held(node)) found.bare.push(line);
       if (attribute(node, "data-glass-strip")) found.strips++;
       if (attribute(node, "data-glass-strip") && [...tokens].some((t) => /^(border(-[trblxyse])?(-\d+)?|rounded(-.+)?)$/.test(t))) found.notPlain.push(line);
     }
@@ -119,6 +148,21 @@ describe("Glass's cards (D18, D40, PR 7f-3)", () => {
 
   it("leave a strip as a plain block, with no border and no radius of its own", () => {
     expect([...scanned].filter(([, { notPlain }]) => notPlain.length > 0).map(([rel, { notPlain }]) => `${rel}:${notPlain.join(",")}`)).toEqual([]);
+  });
+
+  it("reads a message with nothing behind it, and one a card, a strip, a color or a dialog holds", () => {
+    const bare = (source: string) => scan("x.tsx", `const x = ${source};`).bare.length;
+    expect(bare('<form><p role="alert" className="text-danger-fg">t</p></form>')).toBe(1);
+    expect(bare('<form>{error && <p role="status">t</p>}<div aria-live="polite" /></form>')).toBe(2);
+    expect(["<div data-glass-strip>", "<section data-glass-card>", '<div className="bg-surface p-2">', '<div className={a ? "border bg-danger-subtle" : undefined}>', "<Dialog open>"].map((o) => bare(`${o}{error && <p role="alert">t</p>}</${/^<(\w+)/.exec(o)![1]}>`))).toEqual([0, 0, 0, 0, 0]);
+  });
+
+  it("no message of the signed-in app lies straight on the background, or what holds it is named", () => {
+    // The pages without the shell have no layer.
+    const shell = [...scanned].filter(([rel]) => rel.startsWith("components/") || rel.startsWith("app/(protected)/"));
+    const bare = Object.fromEntries(shell.filter(([, found]) => found.bare.length > 0).map(([rel, found]) => [rel, found.bare]));
+    expect(Object.entries(bare).filter(([rel, lines]) => lines.length !== (HELD[rel]?.count ?? 0)), "a message needs a card, a strip or a color around it, or its holder in HELD").toEqual([]);
+    expect(Object.keys(HELD).filter((rel) => !(rel in bare))).toEqual([]);
   });
 
   it("have a strip in their place on the states a page shows only when something fails, which no measure in the browser opens", () => {

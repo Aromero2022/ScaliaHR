@@ -421,13 +421,14 @@ export async function textContrast(page: Page, where: string): Promise<TextContr
   for (const { label, box } of collected.native) {
     const [left, top, right, bottom] = box;
     const [cx, cy] = [Math.round((left + right) / 2), Math.round((top + bottom) / 2)];
-    // Across the middle of each side: a pixel outside, and the ones its edge may be drawn on. The edge is judged
-    // against the outside alone: against the control's own inside an unchecked one would always pass.
+    // Across the middle of each side: a pixel outside, past the 2 px line «Intenso» draws around it, and the ones that
+    // line and the control's own edge may be drawn on. They are judged against the outside alone: against the control's
+    // own inside an unchecked one would always pass.
     const across = [
-      [-2, -1, 0, 1, 2].map((d) => [Math.floor(left) + d, cy]),
-      [-2, -1, 0, 1, 2].map((d) => [Math.ceil(right) - 1 - d, cy]),
-      [-2, -1, 0, 1, 2].map((d) => [cx, Math.floor(top) + d]),
-      [-2, -1, 0, 1, 2].map((d) => [cx, Math.ceil(bottom) - 1 - d]),
+      [-3, -2, -1, 0, 1, 2].map((d) => [Math.floor(left) + d, cy]),
+      [-3, -2, -1, 0, 1, 2].map((d) => [Math.ceil(right) - 1 - d, cy]),
+      [-3, -2, -1, 0, 1, 2].map((d) => [cx, Math.floor(top) + d]),
+      [-3, -2, -1, 0, 1, 2].map((d) => [cx, Math.ceil(bottom) - 1 - d]),
     ];
     const lowest = Math.min(
       ...across.map((points) => {
