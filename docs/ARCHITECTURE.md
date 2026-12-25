@@ -1742,7 +1742,7 @@ Server Action and no dependency.
   one: «La imagen pesa más de 256 KB, lo máximo en este espacio…». One function
   writes them for the browser and for the route (`imageErrorText()`), from
   `PURPOSE_LIMITS`. A file over 25 MB, which the browser does not open, has a
-  text of its own.
+  text of its own, and so does an image that failed before anything was sent.
 - «Se ve en…» says where each choice of «Tema» is seen: the style, Glass's
   variant, both colors (and their exact values), the font, the login's brand
   and the five images. It is text always in sight beside an information icon,
@@ -5420,9 +5420,10 @@ routes.** What a company sees is in D18's update of this day.
 **Update (2026-12-25, Phase 11 PR 7g-1): the crop's frame.** It lies on
 a picture of any color, so no single token is sure to be seen on it: the frame
 is two lines, `fg` outside and `canvas` inside, which contrast with each other
-in every preset and mode, and what is left out is dimmed with `overlay`. With
-forced colors the dimming goes and the lines stay. The sliders are the
-browser's own, 44 px high, with the `accent` token. Only the dialog of
+in every preset and mode, and what is left out is dimmed with `overlay`. Forced
+colors paint both lines alike, so there the dimming gives its place to a second
+line in the `Canvas` system color. The sliders are the browser's own, 44 px
+high, with the `accent` token. Only the dialog of
 `components/ui` is used (D43), so with Glass the crop is solid.
 ---
 
