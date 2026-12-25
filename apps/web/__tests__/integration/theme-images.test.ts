@@ -86,14 +86,13 @@ const t = messages.themeManager;
 const ie = t.imageErrors;
 
 // PR 7g-1: the refusals say the space's own limit, written out here as the person reads them.
-const tooLarge = (most: string, lighter: string) => `La imagen pesa más de ${most}, lo máximo en este espacio. Sube una más ligera: ${lighter}.`;
-const LIGHTER = "más pequeña, con menos detalle o en formato JPEG o WebP";
+const tooLarge = (most: string) => `La imagen pesa más de ${most}, lo máximo en este espacio. Sube una más pequeña o con menos detalle.`;
 const TOO_LARGE = {
-  logo_light: tooLarge("1 MB", LIGHTER),
-  logo_dark: tooLarge("1 MB", LIGHTER),
-  favicon: tooLarge("256 KB", "más pequeña o con menos detalle"),
-  login_background: tooLarge("4 MB", LIGHTER),
-  glass_background: tooLarge("4 MB", LIGHTER),
+  logo_light: tooLarge("1 MB"),
+  logo_dark: tooLarge("1 MB"),
+  favicon: tooLarge("256 KB"),
+  login_background: tooLarge("4 MB"),
+  glass_background: tooLarge("4 MB"),
 } as const;
 const tooManyPixels = (box: string) => `La imagen mide más de ${box}, lo máximo en este espacio. Achícala y vuelve a subirla.`;
 const withId = (text: string) => `${text} Código: req-theme-images`;
@@ -817,11 +816,13 @@ describe("a file sent in place of the cropped one (PR 7g-1)", () => {
     }
     expect(await snapshot(a.id)).toEqual(before);
 
-    // What the crop really sends goes through, encoded again by the server.
-    const kept = flat(64, 64);
+    // What the crop really sends goes through, encoded again by the server: the note it carries here is not kept.
+    const kept = flat(64, 64).withExif({ IFD0: { Copyright: `nota ${randomInt(1e6)}` } });
     const good = new Uint8Array(await (space === "favicon" ? kept.png() : kept.webp({ quality: 92 })).toBuffer());
     const stored = await tampered(good);
     expect(stored.status, "the crop's own file").toBe(200);
-    expect((stored.body.data as { image: { width: number; height: number } }).image).toMatchObject({ width: 64, height: 64 });
+    const { image } = stored.body.data as { image: { width: number; height: number; sha256: string } };
+    expect(image).toMatchObject({ width: 64, height: 64 });
+    expect(image.sha256, "it is written again by the server, not kept as it came").not.toBe(createHash("sha256").update(good).digest("hex"));
   });
 });

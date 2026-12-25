@@ -60,14 +60,14 @@ const SLIDER_STEPS = 400;
 /**
  * A slider over `room` pixels. Its steps are of `unit` pixels, so a press is
  * seen on a large image too and always moves a small one; its last step is the
- * very end, whatever the unit.
+ * very end, whatever the unit, and is shown only there.
  */
 export function sliderOf(room: number, pixels: number): { max: number; value: number; pixelsAt: (step: number) => number } {
   const unit = Math.max(1, Math.round(room / SLIDER_STEPS));
   const max = Math.ceil(room / unit);
   return {
     max,
-    value: pixels >= room ? max : Math.round(pixels / unit),
+    value: pixels >= room ? max : Math.min(max - 1, Math.round(pixels / unit)),
     pixelsAt: (step) => Math.min(room, step * unit),
   };
 }

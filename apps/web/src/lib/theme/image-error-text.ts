@@ -20,7 +20,7 @@ export function imageErrorText(problem: ImageProblem, limits: PurposeLimits): st
   const box = `${limits.maxWidth} × ${limits.maxHeight} px`;
   switch (problem) {
     case "too_large":
-      return ie.too_large(sizeText(limits.maxBytes), limits.pngOnly === true);
+      return ie.too_large(sizeText(limits.maxBytes));
     case "too_heavy":
       return ie.too_heavy(sizeText(MAX_PICKED_BYTES), box);
     case "too_many_pixels":

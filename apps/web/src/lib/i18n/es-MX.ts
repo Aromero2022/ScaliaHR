@@ -2222,7 +2222,7 @@ export const messages = {
     // PR 7g-1 (the user's answers of 2026-12-25): where each choice is seen, always in sight beside it.
     seenIn: {
       preset: "Se ve en toda la aplicación: sus fondos, sus sombras y la forma de sus botones y tarjetas.",
-      glassVariant: "Se ve en las tarjetas y en el fondo de las páginas, después de iniciar sesión.",
+      glassVariant: "Se ve en el fondo de las páginas y, según la opción, en sus tarjetas, después de iniciar sesión.",
       primary: "Se ve en los botones, en los enlaces, en lo que está seleccionado y en los correos.",
       secondary: "Se ve en la barra de arriba de la aplicación.",
       font: "Se ve en todos los textos y títulos de la aplicación.",
@@ -2433,7 +2433,7 @@ export const messages = {
         box: (width: number, height: number) => `${width} × ${height} px`,
         fromLeft: (n: number) => `a ${n} px del borde izquierdo`,
         fromTop: (n: number) => `a ${n} px del borde de arriba`,
-        result: (box: string, most: string) => `Se guarda de ${box}. Lo máximo en este espacio es ${most}.`,
+        result: (box: string, most: string) => `Medida final: ${box}. Lo máximo en este espacio es ${most}.`,
         use: "Usar este recorte",
         whole: "Usar la imagen completa",
         cancel: "Cancelar",
@@ -2442,9 +2442,8 @@ export const messages = {
     // PR 7g-1: each one says what to do, and the space's own limit when that is what it is about (image-error-text.ts).
     imageErrors: {
       empty: "El archivo está vacío. Elige otro.",
-      too_large: (most: string, pngOnly: boolean) =>
-        `La imagen pesa más de ${most}, lo máximo en este espacio. Sube una más ligera: más pequeña${pngOnly ? " o con menos detalle" : ", con menos detalle o en formato JPEG o WebP"}.`,
-      too_heavy: (most: string, box: string) => `El archivo pesa más de ${most} y no podemos abrirlo. Achica la imagen antes de subirla: en este espacio bastan ${box}.`,
+      too_large: (most: string) => `La imagen pesa más de ${most}, lo máximo en este espacio. Sube una más pequeña o con menos detalle.`,
+      too_heavy: (most: string, box: string) => `El archivo pesa más de ${most} y no podemos abrirlo. Achica la imagen antes de subirla: en este espacio basta con ${box}.`,
       unsupported_type: "Ese archivo no es una imagen PNG, WebP, SVG o JPEG. Guárdalo en uno de esos formatos y vuelve a subirlo.",
       unsafe_svg: "Exporta el SVG con el texto convertido en trazos y sin puntas de flecha, o sube un PNG.",
       unreadable: "No se pudo leer la imagen. Revisa el archivo o súbelo en otro formato.",
@@ -2456,6 +2455,8 @@ export const messages = {
       tooMany: "Subiste muchas imágenes seguidas. Espera unos minutos y vuelve a intentarlo.",
       badRequest: "No se pudo subir la imagen: la solicitud no vino de esta página o llegó incompleta. Recarga la página y vuelve a intentarlo.",
       failed: "No se pudo subir la imagen. Vuelve a intentarlo en unos minutos.",
+      // Before anything is sent: the page is older than the last deploy, or the file was moved after it was picked.
+      notOpened: "No se pudo abrir la imagen y no se envió nada. Recarga la página y vuelve a elegirla.",
       // PR 7e-2b (the user's precision 3 of 2026-12-22): the copy for the emails is over 100 KiB even as a palette PNG.
       emailLogoTooComplex:
         "No se guardó el logo: es demasiado complejo para mostrarse en los correos. Sube una versión más simple: con menos colores, sin degradados ni sombras y con fondo transparente.",

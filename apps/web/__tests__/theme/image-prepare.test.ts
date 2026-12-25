@@ -120,7 +120,9 @@ describe("the file before the crop (PR 7g-1)", () => {
   it("is a picture with its size as it is drawn, and its bitmap is let go", async () => {
     const bytes = await picture("jpeg", randomInt(40, 400), randomInt(40, 400));
     const { width, height, decoded, close } = await withCanvas(bytes);
-    expect(await inspectImage(blobOf(bytes), PURPOSE_LIMITS.favicon)).toEqual({ kind: "raster", width, height });
+    // Its type is the one its bytes name, whatever the file's name said: the page shows it from a blob: URL.
+    const found = await inspectImage(new Blob([new Uint8Array(bytes)], { type: "text/html" }), PURPOSE_LIMITS.favicon);
+    expect(found).toMatchObject({ kind: "raster", width, height, picture: { type: "image/jpeg", size: bytes.length } });
     expect(decoded.mock.calls[0]![1]).toEqual({ imageOrientation: "from-image" });
     expect(close).toHaveBeenCalledTimes(1);
   });
@@ -128,6 +130,9 @@ describe("the file before the crop (PR 7g-1)", () => {
   it("is an SVG, which is not decoded", async () => {
     const { decoded } = await withCanvas(await picture("png", 10, 10));
     expect(await inspectImage(new Blob(['<svg xmlns="http://www.w3.org/2000/svg"/>']), PURPOSE_LIMITS.logo)).toEqual({ kind: "svg" });
+    // A drawing program may write a long note before the root.
+    const note = `<?xml version="1.0"?>\n<!-- ${"nota ".repeat(randomInt(200, 4000))} -->\n`;
+    expect(await inspectImage(new Blob([note, '<svg xmlns="http://www.w3.org/2000/svg"/>']), PURPOSE_LIMITS.logo)).toEqual({ kind: "svg" });
     expect(decoded).not.toHaveBeenCalled();
   });
 

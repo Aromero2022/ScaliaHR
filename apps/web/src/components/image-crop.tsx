@@ -34,7 +34,8 @@ export function ImageCrop({ file, image, space, onUse, onCancel }: ImageCropProp
   const [area, setArea] = useState(() => startArea(image, ratio));
   const [url, setUrl] = useState<string | null>(null);
   const stage = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ part: "frame" | "corner"; x: number; y: number; from: CropArea } | null>(null);
+  const drag = useRef<{ pointer: number; part: "frame" | "corner"; x: number; y: number; from: CropArea } | null>(null);
+  const resultId = useId();
 
   useEffect(() => {
     const made = URL.createObjectURL(file);
@@ -46,20 +47,22 @@ export function ImageCrop({ file, image, space, onUse, onCancel }: ImageCropProp
     if (!e.isPrimary || e.button !== 0) return;
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { part, x: e.clientX, y: e.clientY, from: area };
+    drag.current = { pointer: e.pointerId, part, x: e.clientX, y: e.clientY, from: area };
   }
 
   function follow(e: PointerEvent<HTMLElement>) {
     const held = drag.current;
     const shown = stage.current?.clientWidth;
-    if (!held || !shown) return;
+    // A second finger on the frame neither moves it nor ends the drag of the first.
+    if (held?.pointer !== e.pointerId || !shown) return;
     const { from } = held;
-    const [dx, dy] = [e.clientX - held.x, e.clientY - held.y].map((d) => (d * image.width) / shown) as [number, number];
-    setArea(
-      held.part === "frame"
-        ? moveArea(from, image, from.x + dx, from.y + dy)
-        : resizeArea(from, image, { width: from.width + dx, height: from.height + dy }, rule, "corner"),
-    );
+    const scale = image.width / shown;
+    const [dx, dy] = [(e.clientX - held.x) * scale, (e.clientY - held.y) * scale];
+    if (held.part === "frame") return setArea(moveArea(from, image, from.x + dx, from.y + dy));
+    // A square follows the pointer on the axis it moved most, so a drag straight to a side counts too.
+    const both = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+    const [wider, taller] = rule.square ? [both, both] : [dx, dy];
+    setArea(resizeArea(from, image, { width: from.width + wider, height: from.height + taller }, rule, "corner"));
   }
 
   const resize = (to: Partial<ImageSize>) => setArea((a) => resizeArea(a, image, { width: a.width, height: a.height, ...to }, rule, "center"));
@@ -76,8 +79,9 @@ export function ImageCrop({ file, image, space, onUse, onCancel }: ImageCropProp
         <div
           ref={stage}
           data-crop-stage=""
-          // As wide as the dialog and at most 16rem high, with the picture's own shape: the frame is placed in percentages of it.
-          style={{ aspectRatio: `${image.width} / ${image.height}`, width: `min(100%, ${(16 * image.width) / image.height}rem)` }}
+          // As wide as the dialog and at most 16rem high (less in a low window, so a swipe beside it still scrolls), with
+          // the picture's own shape: the frame is placed in percentages of it.
+          style={{ aspectRatio: `${image.width} / ${image.height}`, width: `min(100%, min(16rem, 40dvh) * ${image.width / image.height})` }}
           className="relative mx-auto overflow-hidden rounded-md bg-surface-muted select-none"
         >
           {url && (
@@ -90,8 +94,8 @@ export function ImageCrop({ file, image, space, onUse, onCancel }: ImageCropProp
             data-crop-frame=""
             onPointerDown={(e) => grab(e, "frame")}
             onPointerMove={follow}
-            onLostPointerCapture={() => {
-              drag.current = null;
+            onLostPointerCapture={(e) => {
+              if (drag.current?.pointer === e.pointerId) drag.current = null;
             }}
             style={{
               left: percent(area.x, image.width),
@@ -99,14 +103,15 @@ export function ImageCrop({ file, image, space, onUse, onCancel }: ImageCropProp
               width: percent(area.width, image.width),
               height: percent(area.height, image.height),
             }}
-            // Two lines, dark and light, so one of them is seen on any picture; what is outside is dimmed.
-            className="absolute cursor-move touch-none border-2 border-fg outline-[9999px] outline-overlay forced-colors:outline-none"
+            // Two lines, dark and light, so one of them is seen on any picture; what is outside is dimmed. Forced colors
+            // paint both lines alike and drop the dimming: there the outline is the second line.
+            className="absolute cursor-move touch-none border-2 border-fg outline-[9999px] outline-overlay forced-colors:outline-2 forced-colors:outline-[Canvas]"
           >
             <span className="pointer-events-none absolute inset-0 border-2 border-canvas" />
             <span
               data-crop-corner=""
               onPointerDown={(e) => grab(e, "corner")}
-              className="absolute right-0 bottom-0 h-6 w-6 cursor-nwse-resize touch-none border-2 border-canvas bg-fg"
+              className="absolute right-0 bottom-0 h-6 max-h-1/2 w-6 max-w-1/2 cursor-nwse-resize touch-none border-2 border-canvas bg-fg"
             />
           </div>
         </div>
@@ -129,11 +134,13 @@ export function ImageCrop({ file, image, space, onUse, onCancel }: ImageCropProp
           <Slider label={c.across} least={0} most={image.width - area.width} value={area.x} text={c.fromLeft(area.x)} onChange={(x) => setArea((a) => moveArea(a, image, x, a.y))} />
           <Slider label={c.down} least={0} most={image.height - area.height} value={area.y} text={c.fromTop(area.y)} onChange={(y) => setArea((a) => moveArea(a, image, a.x, y))} />
         </div>
-        <p className="text-sm text-fg" data-crop-result="">
+        <p id={resultId} className="text-sm text-fg" data-crop-result="">
           {c.result(c.box(stored.width, stored.height), c.box(limits.maxWidth, limits.maxHeight))}
         </p>
         <div className="flex flex-wrap gap-3">
-          <Button onClick={() => onUse(isWhole(area, image) ? null : area)}>{c.use}</Button>
+          <Button aria-describedby={resultId} onClick={() => onUse(isWhole(area, image) ? null : area)}>
+            {c.use}
+          </Button>
           {(!limits.square || image.width === image.height) && (
             <Button variant="secondary" onClick={() => onUse(null)}>
               {c.whole}

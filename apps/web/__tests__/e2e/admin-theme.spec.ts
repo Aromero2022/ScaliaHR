@@ -2183,10 +2183,29 @@ test.describe.serial("el recorte antes de subir una imagen (D18, PR 7g-1)", () =
   test.beforeAll(async ({ browser }) => {
     test.setTimeout(BOTH_PROCESSES_MS + 30_000);
     await backToTheDefaultTheme(browser);
+    // The groups above upload with this account too, and a person has 10 uploads every 5 minutes.
+    await withDb((db) => db.query("DELETE FROM public.rate_limits WHERE action = 'theme_upload'"));
   });
 
   test.afterAll(async () => {
     await discardDraft();
+  });
+
+  test("cada opción de «Tema» y cada imagen dice dónde se ve, a la vista y sin abrir nada", async ({ browser }) => {
+    const admin = await signedIn(browser);
+    const { page } = admin;
+    try {
+      await page.setViewportSize({ width: 360, height: HEIGHTS[360] });
+      await openProtected(page, PAGE);
+      await presetRadio(page, "glass").check();
+      await button(page, t.advanced).click();
+      for (const [choice, text] of [...Object.entries(t.seenIn), ...THEME_IMAGE_SPACES.map((space) => [space, im.spaces[space].seenIn] as const)]) {
+        await expect(main(page).getByText(text, { exact: true }).first(), choice).toBeVisible();
+      }
+      expect(admin.problems()).toEqual([]);
+    } finally {
+      await admin.done();
+    }
   });
 
   test("con el teclado, una foto que no es cuadrada queda como favicon cuadrado, y se guarda la parte elegida", async ({ browser }) => {
@@ -2204,7 +2223,7 @@ test.describe.serial("el recorte antes de subir una imagen (D18, PR 7g-1)", () =
       await expect(dialog.getByRole("img", { name: "La imagen que vas a recortar", exact: true })).toBeVisible();
       // It is not square: the whole image is not offered.
       await expect(dialog.getByRole("button", { name: "Usar la imagen completa" })).toHaveCount(0);
-      await expect(result(page, "favicon")).toHaveText("Se guarda de 512 × 512 px. Lo máximo en este espacio es 512 × 512 px.");
+      await expect(result(page, "favicon")).toHaveText("Medida final: 512 × 512 px. Lo máximo en este espacio es 512 × 512 px.");
 
       // The frame starts in the middle (the green band). Tab reaches each slider; End takes it to the right (the blue one).
       const across = dialog.getByRole("slider", { name: "Posición de izquierda a derecha", exact: true });
@@ -2225,8 +2244,7 @@ test.describe.serial("el recorte antes de subir una imagen (D18, PR 7g-1)", () =
       // Smaller, from its middle: then it can move up and down too.
       await page.keyboard.press("Shift+Tab");
       await page.keyboard.press("PageDown");
-      const smaller = await size.getAttribute("aria-valuetext");
-      expect(smaller).toMatch(/^5\d\d × 5\d\d px$/);
+      await expect(size).toHaveAttribute("aria-valuetext", /^5\d\d × 5\d\d px$/);
       await expect(dialog.getByRole("slider", { name: "Posición de arriba a abajo", exact: true })).toBeEnabled();
       expect(sent, "nothing is sent while cropping").toEqual([]);
 
@@ -2258,7 +2276,7 @@ test.describe.serial("el recorte antes de subir una imagen (D18, PR 7g-1)", () =
       // A logo starts whole. Its corner is dragged to a third of the width; the frame, then, to the right end and past it.
       await fileInput(page, "logo_light").setInputFiles(pngFile(await bands(900, 300, "png")));
       const dialog = crop(page, "logo_light");
-      await expect(result(page, "logo_light")).toHaveText("Se guarda de 900 × 300 px. Lo máximo en este espacio es 2000 × 2000 px.");
+      await expect(result(page, "logo_light")).toHaveText("Medida final: 900 × 300 px. Lo máximo en este espacio es 2000 × 2000 px.");
       const stage = (await dialog.locator("[data-crop-stage]").boundingBox())!;
       const scale = 900 / stage.width;
       const drag = async (from: Locator, dx: number, dy: number) => {
@@ -2272,20 +2290,22 @@ test.describe.serial("el recorte antes de subir una imagen (D18, PR 7g-1)", () =
       const width = dialog.getByRole("slider", { name: "Ancho del recuadro", exact: true });
       const across = dialog.getByRole("slider", { name: "Posición de izquierda a derecha", exact: true });
       const pixels = async (slider: Locator) => Number(/\d+/.exec((await slider.getAttribute("aria-valuetext"))!)![0]);
-      expect(Math.abs((await pixels(width)) - 280)).toBeLessThanOrEqual(3);
+      await expect.poll(async () => Math.abs((await pixels(width)) - 280)).toBeLessThanOrEqual(3);
       expect(await pixels(across), "the corner leaves the top left where it is").toBe(0);
       await drag(dialog.locator("[data-crop-frame]"), stage.width * 2, 40);
       const kept = await pixels(width);
-      expect(await pixels(across), "it stops at the edge").toBe(900 - kept);
-      await expect(result(page, "logo_light")).toHaveText(`Se guarda de ${kept} × 300 px. Lo máximo en este espacio es 2000 × 2000 px.`);
-      await dialog.getByRole("button", { name: "Usar este recorte", exact: true }).click();
+      await expect.poll(() => pixels(across), "it stops at the edge").toBe(900 - kept);
+      await expect(result(page, "logo_light")).toHaveText(`Medida final: ${kept} × 300 px. Lo máximo en este espacio es 2000 × 2000 px.`);
+      const use = dialog.getByRole("button", { name: "Usar este recorte", exact: true });
+      await expect(use).toHaveAccessibleDescription(`Medida final: ${kept} × 300 px. Lo máximo en este espacio es 2000 × 2000 px.`);
+      await use.click();
       await expect(status(page, "logo_light")).toHaveText(/^Guardamos logo para fondos claros en el borrador \d+\.$/, { timeout: 30_000 });
       const logo = await stored(page, "logo_light");
       expect(logo).toMatchObject({ format: "png", width: kept, height: 300, mean: [0, 0, 255] });
 
       // The login's background starts as wide as the photo, with a screen's shape, and is stored so.
       await fileInput(page, "login_background").setInputFiles(jpegFile(await bands(1600, 1200, "jpeg")));
-      await expect(result(page, "login_background")).toHaveText("Se guarda de 1600 × 900 px. Lo máximo en este espacio es 3840 × 2160 px.");
+      await expect(result(page, "login_background")).toHaveText("Medida final: 1600 × 900 px. Lo máximo en este espacio es 3840 × 2160 px.");
       await crop(page, "login_background").getByRole("button", { name: "Usar este recorte", exact: true }).click();
       await expect(status(page, "login_background")).toHaveText(/^Guardamos fondo del inicio de sesión en el borrador \d+\.$/, { timeout: 30_000 });
       expect(await stored(page, "login_background")).toMatchObject({ format: "webp", width: 1600, height: 900 });
@@ -2318,6 +2338,27 @@ test.describe.serial("el recorte antes de subir una imagen (D18, PR 7g-1)", () =
         await expect(button(page, t.save), `${leave}: the editor can be used again`).toBeEnabled();
       }
 
+      // Every slider of a free shape does what it says, with the keyboard; a square picture may go whole as the favicon.
+      await fileInput(page, "logo_dark").setInputFiles(photo);
+      const free = (name: string) => crop(page, "logo_dark").getByRole("slider", { name, exact: true });
+      const says = async (name: string, key: string, value: string, stores: string) => {
+        await free(name).press(key);
+        await expect(free(name)).toHaveAttribute("aria-valuetext", value);
+        await expect(result(page, "logo_dark")).toHaveText(`Medida final: ${stores} px. Lo máximo en este espacio es 2000 × 2000 px.`);
+      };
+      await says("Alto del recuadro", "Home", "1 px", "900 × 1");
+      await says("Posición de arriba a abajo", "End", "a 599 px del borde de arriba", "900 × 1");
+      await says("Posición de arriba a abajo", "Home", "a 0 px del borde de arriba", "900 × 1");
+      await says("Alto del recuadro", "End", "600 px", "900 × 600");
+      await says("Ancho del recuadro", "Home", "1 px", "1 × 600");
+      await says("Posición de izquierda a derecha", "End", "a 899 px del borde izquierdo", "1 × 600");
+      await expect(free("Posición de arriba a abajo")).toBeDisabled();
+      await page.keyboard.press("Escape");
+      await fileInput(page, "favicon").setInputFiles(pngFile(await bands(300, 300, "png")));
+      await expect(crop(page, "favicon").getByRole("button", { name: "Usar la imagen completa", exact: true })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(crop(page, "favicon")).toHaveCount(0);
+
       // Refused before the crop, and said in the space's own status.
       const refused = async (space: ThemeImageSpace, file: { name: string; mimeType: string; buffer: Buffer }, text: string) => {
         await fileInput(page, space).focus();
@@ -2338,7 +2379,7 @@ test.describe.serial("el recorte antes de subir una imagen (D18, PR 7g-1)", () =
       const noise = await sharp(randomBytes(side * side * 3), { raw: { width: side, height: side, channels: 3 } }).png().toBuffer();
       await pickWhole(page, "logo_dark", pngFile(noise));
       await expect(status(page, "logo_dark")).toHaveText(
-        "La imagen pesa más de 1 MB, lo máximo en este espacio. Sube una más ligera: más pequeña, con menos detalle o en formato JPEG o WebP.",
+        "La imagen pesa más de 1 MB, lo máximo en este espacio. Sube una más pequeña o con menos detalle.",
         { timeout: 30_000 },
       );
       await expect(fileInput(page, "logo_dark")).toBeFocused();

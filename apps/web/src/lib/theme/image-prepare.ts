@@ -5,9 +5,10 @@
 // PNG); an SVG goes as it is. The orientation the photo carries is applied
 // (imageOrientation "from-image"). The server still accepts only PNG, WebP and
 // SVG and checks everything again (image.ts): this only spares a refusal.
-// PR 7e-2a: for the favicon (square, from 32 px, PNG only) a raster that is not
-// square or is smaller than 32 px is refused here, and any raster is sent as
-// PNG; an SVG still goes as it is (the server draws it to a square PNG).
+// PR 7e-2a: for the favicon (square, from 32 px, PNG only) a raster smaller than
+// 32 px is refused here, as is a part that is not square (the crop of PR 7g-1
+// never keeps one), and any raster is sent as PNG; an SVG still goes as it is
+// (the server draws it to a square PNG).
 // PR 7g-1: inspectImage() opens the file before the crop, and prepareImage()
 // cuts the part kept (image-crop.ts) and encodes it once, so nothing is
 // compressed twice. An animated WebP is refused before it is drawn: drawing one
@@ -54,11 +55,14 @@ function encode(canvas: HTMLCanvasElement, type: string): Promise<Blob | null> {
   return new Promise((resolve) => canvas.toBlob(resolve, type, 0.92));
 }
 
+/** How much of a file is read to name its type: a drawing program may write a long note before the SVG's root. */
+const HEAD_BYTES = 64 * 1024;
+
 /** The file's type, or why it is refused before it is decoded. */
 async function readKind(file: Blob): Promise<{ kind: PickedKind } | { error: PrepareError }> {
   if (file.size === 0) return { error: "unreadable" };
   if (file.size > MAX_PICKED_BYTES) return { error: "too_heavy" };
-  const head = new Uint8Array(await file.slice(0, 512).arrayBuffer());
+  const head = new Uint8Array(await file.slice(0, HEAD_BYTES).arrayBuffer());
   const kind = sniffKind(head);
   if (kind === null) return { error: "unsupported_type" };
   return kind === "webp" && isAnimatedWebp(head) ? { error: "animated" } : { kind };
@@ -75,8 +79,11 @@ async function decode(file: Blob): Promise<ImageBitmap | null> {
 
 const tooSmall = (size: ImageSize, limits: PurposeLimits) => limits.minSide !== undefined && Math.min(size.width, size.height) < limits.minSide;
 
-/** What the person picked: an SVG, sent as it is, or a picture and its size, to be cropped; or why it cannot be used. */
-export async function inspectImage(file: Blob, limits: PurposeLimits): Promise<{ kind: "svg" } | ({ kind: "raster" } & ImageSize) | { error: PrepareError }> {
+/**
+ * What the person picked: an SVG, sent as it is, or a picture and its size, to be cropped; or why it cannot be used.
+ * The picture carries the type its bytes name, not the one its file name says: the page shows it from a blob: URL.
+ */
+export async function inspectImage(file: Blob, limits: PurposeLimits): Promise<{ kind: "svg" } | ({ kind: "raster"; picture: Blob } & ImageSize) | { error: PrepareError }> {
   const read = await readKind(file);
   if ("error" in read) return read;
   if (read.kind === "svg") return { kind: "svg" };
@@ -84,9 +91,9 @@ export async function inspectImage(file: Blob, limits: PurposeLimits): Promise<{
   if (bitmap === null) return { error: "unreadable" };
   const { width, height } = bitmap;
   bitmap.close();
-  // No part of it is large enough either.
+  // Then no part of it is large enough either.
   if (tooSmall({ width, height }, limits)) return { error: "too_small" };
-  return { kind: "raster", width, height };
+  return { kind: "raster", picture: new Blob([file], { type: `image/${read.kind}` }), width, height };
 }
 
 /** The file to send for a purpose, whole or only the `area` kept, or why it cannot be. */

@@ -51,8 +51,8 @@ import { ThemeImageQuery, ThemeImageSpaceParam, type ThemeImageActionResult } fr
 // the editor keeps the draft without loading the page again (no
 // revalidation: the draft is shown on this page only). Every answer is
 // no-store; an unexpected failure carries the request id (D27).
-// PR 7g-1: the image arrives already cropped in the browser, and nothing here
-// trusts that: every check above runs on it as on any other file. A refusal
+// PR 7g-1: the image may arrive cropped by the browser. Nothing here knows or
+// trusts it: every check above runs on it as on any other file. A refusal
 // says the space's own limit and what to do (image-error-text.ts).
 
 const im = messages.themeManager.images;

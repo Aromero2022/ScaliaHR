@@ -111,7 +111,7 @@ const { prisma } = await import("@/lib/db/tenant-client");
 const t = messages.themeManager;
 const ie = t.imageErrors;
 // PR 7g-1: with this space's own limit, as the person reads it.
-const TOO_LARGE = "La imagen pesa más de 4 MB, lo máximo en este espacio. Sube una más ligera: más pequeña, con menos detalle o en formato JPEG o WebP.";
+const TOO_LARGE = "La imagen pesa más de 4 MB, lo máximo en este espacio. Sube una más pequeña o con menos detalle.";
 const TOO_MANY_PIXELS = "La imagen mide más de 3840 × 2160 px, lo máximo en este espacio. Achícala y vuelve a subirla.";
 const HOST = "acme.scalia.test";
 const SPACE = "glass_background";

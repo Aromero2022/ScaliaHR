@@ -160,9 +160,9 @@ function ImageSpace({
       const [{ inspectImage }, { ImageCrop }] = await Promise.all([import("@/lib/theme/image-prepare"), import("@/components/image-crop")]);
       const found = await inspectImage(file, limits);
       if ("error" in found) return { error: imageErrorText(found.error, limits) };
-      return { crop: found.kind === "svg" ? null : { file, image: { width: found.width, height: found.height }, Dialog: ImageCrop } };
+      return { crop: found.kind === "svg" ? null : { file: found.picture, image: { width: found.width, height: found.height }, Dialog: ImageCrop } };
     } catch {
-      return { error: ie.failed };
+      return { error: ie.notOpened };
     }
   }
 
@@ -188,7 +188,7 @@ function ImageSpace({
       if ("error" in prepared) return { success: false, error: imageErrorText(prepared.error, limits) };
       request = { body: prepared.blob, read: readImageAnswer };
     } catch {
-      return { success: false, error: ie.failed };
+      return { success: false, error: ie.notOpened };
     }
     const query = stamp ? `?${new URLSearchParams({ draft: stamp.id, updatedAt: stamp.updatedAt }).toString()}` : "";
     try {

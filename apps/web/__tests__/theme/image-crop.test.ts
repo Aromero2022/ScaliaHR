@@ -100,6 +100,8 @@ describe("the sliders of the crop (PR 7g-1)", () => {
         // The value shown for those pixels is that same step: a press is never swallowed.
         expect(sliderOf(room, pixels).value, `room ${room}, step ${step}`).toBe(step);
       }
+      // One pixel short of the end is not shown as the end: End still moves there.
+      if (room > 0) expect(sliderOf(room, room - 1).value, `room ${room}`).toBeLessThan(max);
     }
   });
 });

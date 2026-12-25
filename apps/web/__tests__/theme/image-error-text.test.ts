@@ -37,10 +37,9 @@ const textOf = (problem: ImageProblem, space: ThemeImageSpace) => imageErrorText
 describe("why an image was refused (PR 7g-1)", () => {
   it.each(THEME_IMAGE_SPACES)("says the limit of %s and what to do", (space) => {
     const { bytes, box } = LIMITS[space];
-    const lighter = space === "favicon" ? "más pequeña o con menos detalle" : "más pequeña, con menos detalle o en formato JPEG o WebP";
-    expect(textOf("too_large", space)).toBe(`La imagen pesa más de ${bytes}, lo máximo en este espacio. Sube una más ligera: ${lighter}.`);
+    expect(textOf("too_large", space)).toBe(`La imagen pesa más de ${bytes}, lo máximo en este espacio. Sube una más pequeña o con menos detalle.`);
     expect(textOf("too_many_pixels", space)).toBe(`La imagen mide más de ${box}, lo máximo en este espacio. Achícala y vuelve a subirla.`);
-    expect(textOf("too_heavy", space)).toBe(`El archivo pesa más de 25 MB y no podemos abrirlo. Achica la imagen antes de subirla: en este espacio bastan ${box}.`);
+    expect(textOf("too_heavy", space)).toBe(`El archivo pesa más de 25 MB y no podemos abrirlo. Achica la imagen antes de subirla: en este espacio basta con ${box}.`);
     // The hint beside the button says the same limits.
     const { hint } = messages.themeManager.images.spaces[space];
     expect(hint).toContain(bytes);
