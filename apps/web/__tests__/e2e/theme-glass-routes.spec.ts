@@ -123,9 +123,9 @@ test.describe("Glass en las páginas protegidas, en sus tres variantes (D18, D40
     await page.setViewportSize({ width: 1280, height: HEIGHTS[1280] });
     await page.emulateMedia({ reducedMotion: "reduce" });
     await openProtected(page, "/admin-center/login-policy");
-    // For every variant and mode: how many native controls, the lowest of their edges and how many fall short.
+    // For every variant and mode: how many native controls and how many of their edges fall short.
     const native = async () => {
-      const found: { variant: GlassVariant; at: string; native: number; worst: number | null; misses: number }[] = [];
+      const found: { variant: GlassVariant; at: string; native: number; misses: number }[] = [];
       for (const variant of GLASS_VARIANTS) {
         await applyPreset(page, PRESETS.glass, variant);
         for (const mode of LIGHT_AND_DARK) {
@@ -133,7 +133,7 @@ test.describe("Glass en las páginas protegidas, en sus tres variantes (D18, D40
           await setMode(page, withGlassVariant(PRESETS.glass, variant), mode);
           const at = `${VARIANT_NAME[variant]} ${mode.name}`;
           const report = await textContrast(page, at);
-          found.push({ variant, at, native: report.native, worst: report.worstNative, misses: report.misses.filter((miss) => miss.includes("the edge the browser draws")).length });
+          found.push({ variant, at, native: report.native, misses: report.misses.filter((miss) => miss.includes("the edge the browser draws")).length });
         }
       }
       return found;

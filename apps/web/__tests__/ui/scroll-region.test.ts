@@ -79,7 +79,15 @@ describe("the scroller of a table (D59, PR 7)", () => {
     act(() => link.focus());
     expect(into).not.toHaveBeenCalled();
     act(() => link.blur());
+    // A text field matches :focus-visible on a click too.
     visible.mockReturnValue(true);
+    act(() => {
+      link.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      link.focus();
+    });
+    expect(into).not.toHaveBeenCalled();
+    act(() => link.blur());
+    await new Promise((resolve) => setTimeout(resolve));
     act(() => link.focus());
     expect(visible).toHaveBeenLastCalledWith(":focus-visible");
     expect(into.mock.calls).toEqual([[{ block: "nearest", inline: "nearest" }]]);
