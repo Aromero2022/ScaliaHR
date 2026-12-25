@@ -22,3 +22,14 @@ export const SPACE_PURPOSE = {
   login_background: "login_background",
   glass_background: "glass_background",
 } as const satisfies Record<ThemeImageSpace, FilePurpose>;
+
+/**
+ * PR 7g-1 (the user's answer 13 of 2026-12-25): the shape, width over height,
+ * the crop's frame starts with. The backgrounds start as a computer's screen
+ * (16:9) and can take another; a logo starts whole; the favicon is square, by
+ * its purpose's own limits (PURPOSE_LIMITS).
+ */
+export const SPACE_START_RATIO: Readonly<Partial<Record<ThemeImageSpace, number>>> = {
+  login_background: 16 / 9,
+  glass_background: 16 / 9,
+};

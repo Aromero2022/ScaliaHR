@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
 import { ThemeImages } from "@/components/theme-images";
+import { SeenIn } from "@/components/seen-in";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { InputField } from "@/components/ui/field";
@@ -469,8 +470,11 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
             {t.draftHeading}
           </h2>
           <p className="text-sm text-fg-muted">{stamp ? t.draftStatus(stamp.version) : t.noDraft}</p>
-          <fieldset>
+          <fieldset aria-describedby="theme-preset-seen">
             <legend className="mb-1 text-sm font-medium text-fg-muted">{t.presetLegend}</legend>
+            <p id="theme-preset-seen" className="mb-1 text-xs text-fg-subtle">
+              <SeenIn>{t.seenIn.preset}</SeenIn>
+            </p>
             {presets.map((p) => (
               <label key={p.id} className={OPTION}>
                 <input
@@ -488,8 +492,11 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
 
           {/* PR 7f-3: only with Glass chosen. Each option is described by what it looks like. */}
           {preset.id === "glass" && (
-            <fieldset aria-describedby="theme-glass-variant-hint">
+            <fieldset aria-describedby="theme-glass-variant-seen theme-glass-variant-hint">
               <legend className="mb-1 text-sm font-medium text-fg-muted">{t.glassVariantLegend}</legend>
+              <p id="theme-glass-variant-seen" className="mb-1 text-xs text-fg-subtle">
+                <SeenIn>{t.seenIn.glassVariant}</SeenIn>
+              </p>
               <p id="theme-glass-variant-hint" className="mb-1 text-xs text-fg-subtle">
                 {t.glassVariantHint}
               </p>
@@ -518,6 +525,7 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
           <ColorChoice
             name="theme-primary"
             legend={t.primaryLegend}
+            seenIn={t.seenIn.primary}
             hint={t.primaryHint}
             value={form.primary}
             options={primaryOptions}
@@ -549,6 +557,7 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
           <ColorChoice
             name="theme-secondary"
             legend={t.secondaryLegend}
+            seenIn={t.seenIn.secondary}
             hint={t.secondaryHint}
             value={form.secondary}
             options={secondaryOptions}
@@ -556,8 +565,11 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
             onPick={setSecondary}
           />
 
-          <fieldset aria-describedby="theme-font-hint">
+          <fieldset aria-describedby="theme-font-seen theme-font-hint">
             <legend className="mb-1 text-sm font-medium text-fg-muted">{t.fontLegend}</legend>
+            <p id="theme-font-seen" className="mb-1 text-xs text-fg-subtle">
+              <SeenIn>{t.seenIn.font}</SeenIn>
+            </p>
             <p id="theme-font-hint" className="mb-1 text-xs text-fg-subtle">
               {t.fontHint}
             </p>
@@ -584,6 +596,7 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
               <p className="text-xs text-fg-subtle">{t.advancedHint}</p>
               <InputField
                 label={t.primaryHexLabel}
+                hint={<SeenIn>{t.seenIn.primaryHex}</SeenIn>}
                 value={primaryText}
                 onChange={(e) => typeColor(e.target.value, setPrimaryText, "primary")}
                 error={primaryTextBad ? t.hexFormat : null}
@@ -593,6 +606,7 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
               />
               <InputField
                 label={t.secondaryHexLabel}
+                hint={<SeenIn>{t.seenIn.secondaryHex}</SeenIn>}
                 value={secondaryText}
                 onChange={(e) => typeColor(e.target.value, setSecondaryText, "secondary")}
                 error={secondaryTextBad ? t.hexFormat : null}
@@ -609,11 +623,14 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
                 type="checkbox"
                 checked={form.loginBrand}
                 onChange={(e) => setForm((f) => ({ ...f, loginBrand: e.target.checked }))}
-                aria-describedby="theme-login-brand-hint"
+                aria-describedby="theme-login-brand-seen theme-login-brand-hint"
                 className={CHECK}
               />
               <span>{t.loginBrandLabel}</span>
             </label>
+            <p id="theme-login-brand-seen" className="text-xs text-fg-subtle">
+              <SeenIn>{t.seenIn.loginBrand}</SeenIn>
+            </p>
             <p id="theme-login-brand-hint" className="text-xs text-fg-subtle">
               {t.loginBrandHint}
             </p>
@@ -766,6 +783,7 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
 function ColorChoice({
   name,
   legend,
+  seenIn,
   hint,
   value,
   options,
@@ -775,6 +793,8 @@ function ColorChoice({
 }: {
   name: string;
   legend: string;
+  /** PR 7g-1: where the color is seen. */
+  seenIn: string;
   hint: string;
   value: string | null;
   options: readonly { id: string; hex: string; label: string }[];
@@ -787,8 +807,11 @@ function ColorChoice({
   const fromLogo = logoOptions.filter((hex) => !options.some((o) => o.hex === hex));
   const own = value !== null && isBrandHex(value) && !options.some((o) => o.hex === value) && !fromLogo.includes(value) ? value : null;
   return (
-    <fieldset aria-describedby={[`${name}-hint`, fromLogo.length > 0 ? `${name}-logo-hint` : null, problemId].filter(Boolean).join(" ")}>
+    <fieldset aria-describedby={[`${name}-seen`, `${name}-hint`, fromLogo.length > 0 ? `${name}-logo-hint` : null, problemId].filter(Boolean).join(" ")}>
       <legend className="mb-1 text-sm font-medium text-fg-muted">{legend}</legend>
+      <p id={`${name}-seen`} className="mb-1 text-xs text-fg-subtle">
+        <SeenIn>{seenIn}</SeenIn>
+      </p>
       <p id={`${name}-hint`} className="mb-1 text-xs text-fg-subtle">
         {hint}
       </p>

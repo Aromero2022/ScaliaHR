@@ -2219,6 +2219,17 @@ export const messages = {
     noDraft: "No hay borrador. Elige un estilo y guárdalo para empezar uno con lo que se usa ahora.",
     draftSummary: (preset: string, loginBrand: boolean) =>
       `Estilo ${preset}; ${loginBrand ? "con" : "sin"} la marca de la empresa en el inicio de sesión.`,
+    // PR 7g-1 (the user's answers of 2026-12-25): where each choice is seen, always in sight beside it.
+    seenIn: {
+      preset: "Se ve en toda la aplicación: sus fondos, sus sombras y la forma de sus botones y tarjetas.",
+      glassVariant: "Se ve en el fondo de las páginas y, según la opción, en sus tarjetas, después de iniciar sesión.",
+      primary: "Se ve en los botones, en los enlaces, en lo que está seleccionado y en los correos.",
+      secondary: "Se ve en la barra de arriba de la aplicación.",
+      font: "Se ve en todos los textos y títulos de la aplicación.",
+      primaryHex: "Se ve en los mismos lugares que «Color principal».",
+      secondaryHex: "Se ve en el mismo lugar que «Color del encabezado».",
+      loginBrand: "Se ve en el inicio de sesión y en la página para recuperar la contraseña.",
+    },
     presetLegend: "Estilo",
     // PR 7f-3 (the user's answers 8 and 12): Glass's variants, offered only with Glass chosen and named with it in the versions.
     glassVariantLegend: "Variante de Glass",
@@ -2240,9 +2251,9 @@ export const messages = {
     brandSummary: (primary: string | null, secondary: string | null, font: string | null) =>
       `Color principal: ${primary ?? "el del preset"}. Encabezado: ${secondary ?? "el del preset"}. Tipografía: ${font ?? "la del preset"}.`,
     primaryLegend: "Color principal",
-    primaryHint: "Botones, enlaces y selección. Tiene que distinguirse bien de los fondos claros.",
+    primaryHint: "Tiene que distinguirse bien de los fondos claros.",
     secondaryLegend: "Color del encabezado",
-    secondaryHint: "La barra de arriba. Su texto se ajusta solo para que se lea.",
+    secondaryHint: "Su texto se ajusta solo para que se lea.",
     usePresetColor: "Usar el del preset",
     customColor: (hex: string) => `Color propio (${hex})`,
     primaryHues: {
@@ -2357,24 +2368,29 @@ export const messages = {
       spaces: {
         logo_light: {
           label: "Logo para fondos claros",
+          seenIn: "Se ve en la barra de arriba cuando es clara, en los correos y en el inicio de sesión con la marca de la empresa.",
           hint: "PNG, WebP, SVG o JPEG. Hasta 1 MB; si es más grande que 2000 × 2000 px, lo achicamos.",
         },
         logo_dark: {
           label: "Logo para fondos oscuros",
-          hint: "El que se ve en los modos oscuros. PNG, WebP, SVG o JPEG. Hasta 1 MB; si es más grande que 2000 × 2000 px, lo achicamos.",
+          seenIn: "Se ve en la barra de arriba cuando es oscura y, en modo oscuro, en el inicio de sesión con la marca de la empresa.",
+          hint: "PNG, WebP, SVG o JPEG. Hasta 1 MB; si es más grande que 2000 × 2000 px, lo achicamos.",
         },
         // PR 7e-2a (the user's answer 4): the tab's icon, always stored as a PNG.
         favicon: {
           label: "Favicon",
-          hint: "El ícono de la pestaña del navegador. PNG, WebP, SVG o JPEG, cuadrado, de 32 a 512 px y hasta 256 KB; si es más grande que 512 × 512 px, lo achicamos. Se guarda como PNG.",
+          seenIn: "Se ve en la pestaña del navegador, junto al nombre de la página.",
+          hint: "PNG, WebP, SVG o JPEG. Es cuadrado, de 32 a 512 px y hasta 256 KB: si tu imagen no es cuadrada, la recortas aquí; si es más grande que 512 × 512 px, la achicamos. Se guarda como PNG.",
         },
         login_background: {
           label: "Fondo del inicio de sesión",
+          seenIn: "Se ve detrás del formulario para iniciar sesión y del formulario para recuperar la contraseña.",
           hint: "PNG, WebP, SVG o JPEG. Hasta 4 MB; si es más grande que 3840 × 2160 px, lo achicamos. Puedes subirlo ya: se ve en el inicio de sesión solo cuando actives la marca de la empresa en el inicio de sesión.",
         },
         // PR 7f-2 (the user's decision 7 of 2026-12-24): shown with any style, seen only with Glass published.
         glass_background: {
           label: "Fondo de Glass",
+          seenIn: "Se ve detrás del contenido de todas las páginas, después de iniciar sesión.",
           hint: "Solo se ve con el estilo Glass. PNG, WebP, SVG o JPEG. Hasta 4 MB; si es más grande que 3840 × 2160 px, lo achicamos.",
         },
       },
@@ -2382,6 +2398,7 @@ export const messages = {
       choose: (label: string) => `Subir: ${label}`,
       remove: (label: string) => `Quitar: ${label}`,
       preview: (label: string) => `${label} del borrador`,
+      opening: "Abriendo la imagen…",
       uploading: "Subiendo la imagen…",
       removing: "Quitando la imagen…",
       // PR 7f-2: only the label's first letter goes to lowercase, so «Fondo de Glass» keeps the style's name.
@@ -2397,21 +2414,49 @@ export const messages = {
         missing === "dark"
           ? "La barra superior es oscura en algún modo y falta el logo para fondos oscuros: ahí usará el logo para fondos claros."
           : "La barra superior es clara en algún modo y falta el logo para fondos claros: ahí usará el logo para fondos oscuros.",
+      // PR 7g-1 (the user's answer 13 of 2026-12-25): the crop before an upload.
+      crop: {
+        title: (label: string) => `Recortar: ${label}`,
+        intro: "Se guarda lo que queda dentro del recuadro. Arrástralo o usa los controles; si no se mueve, achícalo primero.",
+        shapes: {
+          square: "El recuadro siempre es cuadrado, como el favicon.",
+          screen: "El recuadro empieza con la forma de una pantalla de computadora; puedes cambiarla.",
+          whole: "El recuadro empieza con la imagen completa: quítale los bordes que sobren.",
+        },
+        picture: "La imagen que vas a recortar",
+        size: "Tamaño del recuadro",
+        width: "Ancho del recuadro",
+        height: "Alto del recuadro",
+        across: "Posición de izquierda a derecha",
+        down: "Posición de arriba a abajo",
+        pixels: (n: number) => `${n} px`,
+        box: (width: number, height: number) => `${width} × ${height} px`,
+        fromLeft: (n: number) => `a ${n} px del borde izquierdo`,
+        fromTop: (n: number) => `a ${n} px del borde de arriba`,
+        result: (box: string, most: string) => `Medida final: ${box}. Lo máximo en este espacio es ${most}.`,
+        use: "Usar este recorte",
+        whole: "Usar la imagen completa",
+        cancel: "Cancelar",
+      },
     },
+    // PR 7g-1: each one says what to do, and the space's own limit when that is what it is about (image-error-text.ts).
     imageErrors: {
-      empty: "El archivo está vacío.",
-      too_large: "El archivo pesa más de lo permitido para este espacio.",
-      unsupported_type: "Ese archivo no es una imagen PNG, WebP, SVG o JPEG.",
+      empty: "El archivo está vacío. Elige otro.",
+      too_large: (most: string) => `La imagen pesa más de ${most}, lo máximo en este espacio. Sube una más pequeña o con menos detalle.`,
+      too_heavy: (most: string, box: string) => `El archivo pesa más de ${most} y no podemos abrirlo. Achica la imagen antes de subirla: en este espacio basta con ${box}.`,
+      unsupported_type: "Ese archivo no es una imagen PNG, WebP, SVG o JPEG. Guárdalo en uno de esos formatos y vuelve a subirlo.",
       unsafe_svg: "Exporta el SVG con el texto convertido en trazos y sin puntas de flecha, o sube un PNG.",
       unreadable: "No se pudo leer la imagen. Revisa el archivo o súbelo en otro formato.",
-      animated: "Las imágenes animadas no se aceptan. Sube una imagen fija.",
-      too_many_pixels: "La imagen es demasiado grande. Achícala y vuelve a subirla.",
-      not_square: "La imagen tiene que ser cuadrada.",
-      too_small: "La imagen tiene que medir al menos 32 × 32 px.",
+      animated: "Las imágenes animadas no se aceptan. Sube una imagen fija, por ejemplo en PNG o JPEG.",
+      too_many_pixels: (box: string) => `La imagen mide más de ${box}, lo máximo en este espacio. Achícala y vuelve a subirla.`,
+      not_square: "La imagen tiene que ser cuadrada. Sube una cuadrada, o súbela en PNG, WebP o JPEG para recortarla aquí.",
+      too_small: (side: number) => `La imagen tiene que medir al menos ${side} × ${side} px. Sube una más grande.`,
       busy: "Estamos procesando otras imágenes. Intenta de nuevo en unos segundos.",
       tooMany: "Subiste muchas imágenes seguidas. Espera unos minutos y vuelve a intentarlo.",
-      badRequest: "No se pudo subir la imagen: la solicitud no vino de esta página o llegó incompleta.",
-      failed: "No se pudo subir la imagen.",
+      badRequest: "No se pudo subir la imagen: la solicitud no vino de esta página o llegó incompleta. Recarga la página y vuelve a intentarlo.",
+      failed: "No se pudo subir la imagen. Vuelve a intentarlo en unos minutos.",
+      // Before anything is sent: the page is older than the last deploy, or the file was moved after it was picked.
+      notOpened: "No se pudo abrir la imagen y no se envió nada. Recarga la página y vuelve a elegirla.",
       // PR 7e-2b (the user's precision 3 of 2026-12-22): the copy for the emails is over 100 KiB even as a palette PNG.
       emailLogoTooComplex:
         "No se guardó el logo: es demasiado complejo para mostrarse en los correos. Sube una versión más simple: con menos colores, sin degradados ni sombras y con fondo transparente.",

@@ -81,7 +81,15 @@
 // «Glass · Intenso». The variant waits in the draft with another style chosen; a restore brings its version's; after
 // «Volver al tema predeterminado» the next draft starts in «Panel». The contrast of every page in the three variants
 // is theme-glass-routes.spec.ts's.
-import { randomInt } from "node:crypto";
+//
+// PR 7g-1 (the user's answer 13 of 2026-12-25), a last group: the crop. The uploads above choose «Usar la imagen
+// completa» in it, so what they store is what they stored before. Here a JPEG that is not square becomes the favicon
+// with the keyboard alone, and the part stored is the part chosen (its color says so); a logo is cropped by dragging
+// the frame and its corner; a background starts with the shape of a screen; leaving the crop by any of its three ways
+// sends nothing and gives the focus back. An animated WebP, larger than the space's box, is refused in words instead
+// of being sent as a still picture, and an image that is too heavy or too small says the space's limit and what to do,
+// all before any request. axe and no side scroll with the crop open, at 360, 768 and 1280 px, in light and dark.
+import { randomBytes, randomInt } from "node:crypto";
 import path from "node:path";
 import { expect, test, type Browser, type Locator, type Page, type Response, type Route } from "@playwright/test";
 import sharp from "sharp";
@@ -89,7 +97,7 @@ import { messages } from "../../src/lib/i18n/es-MX";
 import { BRAND_FONTS, NO_BRAND, brandedPreset, primaryPasses, primarySuggestions, secondarySuggestions, suggestPrimary, type Brand } from "../../src/lib/theme/brand";
 import { barLogoVariant } from "../../src/lib/theme/bar-logo";
 import { CONTRAST_STORAGE_KEY } from "../../src/lib/theme/boot-script";
-import { THEME_IMAGE_SPACES } from "../../src/lib/theme/image-spaces";
+import { THEME_IMAGE_SPACES, type ThemeImageSpace } from "../../src/lib/theme/image-spaces";
 import { GLASS_LAYER, GLASS_VARIANTS, paintedColors, withGlassVariant, type GlassVariant } from "../../src/lib/theme/glass-variant";
 import { PRESETS } from "../../src/lib/theme/presets";
 import { FONT_STACKS, PRESET_IDS, type FontId, type PresetId, type ThemePreset } from "../../src/lib/theme/tokens";
@@ -238,6 +246,16 @@ const GLASS_PHOTO = { width: 2400, height: 1600 };
 /** A second photo, told apart from the first by its size. */
 const SECOND_PHOTO = { width: 1800, height: 1200 };
 const glassSlot = (page: Page) => main(page).locator('[data-theme-image="glass_background"]');
+/**
+ * PR 7g-1: a PNG, JPEG or WebP opens the crop, and the whole image is sent. With the keyboard, so the focus comes back
+ * as it did when nothing was asked.
+ */
+async function pickWhole(page: Page, space: ThemeImageSpace, file: { name: string; mimeType: string; buffer: Buffer }) {
+  await main(page).locator(`[data-theme-image="${space}"] input[type="file"]`).setInputFiles(file);
+  const crop = page.getByRole("dialog", { name: `Recortar: ${t.images.spaces[space].label}`, exact: true });
+  await crop.getByRole("button", { name: "Usar la imagen completa", exact: true }).press("Enter");
+  await expect(crop).toHaveCount(0);
+}
 const previewTile = (page: Page, mode: string) => page.locator(`[data-theme-preview="${mode}"]`);
 
 /**
@@ -599,7 +617,7 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
         await primaryField.focus();
         await page.keyboard.type("#14d");
         await expect(primaryField).toHaveAttribute("aria-invalid", "true");
-        await expect(primaryField).toHaveAccessibleDescription(t.hexFormat);
+        await expect(primaryField).toHaveAccessibleDescription(`${t.seenIn.primaryHex} ${t.hexFormat}`);
         await expect(button(page, t.save)).toHaveAttribute("aria-disabled", "true");
         await axeEveryPreset(page, `«Tema», editor con un color mal escrito ${width} px`, async () => {
           await expect(primaryField).toHaveValue("#14d");
@@ -691,7 +709,7 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       await page.keyboard.press("Control+a");
       await page.keyboard.type("12345");
       await expect(primaryField).toHaveAttribute("aria-invalid", "true");
-      await expect(primaryField).toHaveAccessibleDescription(t.hexFormat);
+      await expect(primaryField).toHaveAccessibleDescription(`${t.seenIn.primaryHex} ${t.hexFormat}`);
       await expect(save).toHaveAttribute("aria-disabled", "true");
       await expect(save).toHaveAccessibleDescription(t.brandBlocked);
 
@@ -705,7 +723,7 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       await expect(draft.getByText(t.primaryLow, { exact: true })).toBeVisible();
       await expect(colorRadio(page, t.primaryLegend, t.customColor(LOW))).toBeChecked();
       // The message is read with the color group, not only where it appears (WCAG 3.3.1); PR 7e-1: after the hint of the seeded logo's colors.
-      await expect(group(page, t.primaryLegend)).toHaveAccessibleDescription(`${t.primaryHint} ${t.images.fromLogoHint} ${t.primaryLow} ${t.applySuggestion}`);
+      await expect(group(page, t.primaryLegend)).toHaveAccessibleDescription(`${t.seenIn.primary} ${t.primaryHint} ${t.images.fromLogoHint} ${t.primaryLow} ${t.applySuggestion}`);
       expect(await draft.innerText(), "no contrast ratio is shown").not.toMatch(/\d\s*:\s*1(?!\d)/);
       await expect.poll(() => previewVar(page, "light", "--theme-accent")).toBe(PRESETS.clean.light.colors.accent);
       await expect(save).toHaveAttribute("aria-disabled", "true");
@@ -727,7 +745,7 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       await expect(colorRadio(page, t.primaryLegend, t.customColor(fixed))).toBeChecked();
       // The button is gone: the focus is on the color now checked, not lost to the page (WCAG 2.4.3).
       await expect(colorRadio(page, t.primaryLegend, t.customColor(fixed))).toBeFocused();
-      await expect(group(page, t.primaryLegend)).toHaveAccessibleDescription(`${t.primaryHint} ${t.images.fromLogoHint}`);
+      await expect(group(page, t.primaryLegend)).toHaveAccessibleDescription(`${t.seenIn.primary} ${t.primaryHint} ${t.images.fromLogoHint}`);
       await expect.poll(() => previewVar(page, "light", "--theme-accent")).toBe(fixed);
       await expect(save).not.toHaveAttribute("aria-disabled", "true");
 
@@ -1156,7 +1174,7 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       await presetRadio(page, "soft").focus();
       await page.keyboard.press("Space");
       const light = im.spaces.logo_light.label;
-      await fileInput(page, "logo_light").setInputFiles({ name: "logo.jpg", mimeType: "image/jpeg", buffer: await jpeg(randomInt(2100, 2600), randomInt(200, 500)) });
+      await pickWhole(page, "logo_light", { name: "logo.jpg", mimeType: "image/jpeg", buffer: await jpeg(randomInt(2100, 2600), randomInt(200, 500)) });
       await expect(status(page, "logo_light")).toHaveText(im.uploaded(light, version), { timeout: 30_000 });
       await expect(slot(page, "logo_light").getByRole("img", { name: im.preview(light) })).toBeVisible();
       await expect(presetRadio(page, "soft")).toBeChecked();
@@ -1182,7 +1200,7 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       await expect(brandBox(page)).not.toBeChecked();
       await expect(slot(page, "login_background")).toContainText(im.spaces.login_background.hint);
       const background = im.spaces.login_background.label;
-      await fileInput(page, "login_background").setInputFiles({ name: "fondo.jpg", mimeType: "image/jpeg", buffer: await jpeg(randomInt(800, 1200), randomInt(400, 700)) });
+      await pickWhole(page, "login_background", { name: "fondo.jpg", mimeType: "image/jpeg", buffer: await jpeg(randomInt(800, 1200), randomInt(400, 700)) });
       await expect(status(page, "login_background")).toHaveText(im.uploaded(background, version), { timeout: 30_000 });
       expect(await stored("login_background_file_id")).toMatchObject({ content_type: "image/png", deleted_at: null });
 
@@ -1190,11 +1208,12 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><defs><marker id="m${randomInt(1, 1e6)}"/></defs><path d="M0 0L40 40"/></svg>`;
       await fileInput(page, "logo_dark").setInputFiles({ name: "logo.svg", mimeType: "image/svg+xml", buffer: Buffer.from(svg) });
       await expect(status(page, "logo_dark")).toHaveText(t.imageErrors.unsafe_svg, { timeout: 30_000 });
+      await expect(page.getByRole("dialog"), "an SVG is not cropped").toHaveCount(0);
       await expect(slot(page, "logo_dark")).toContainText(im.empty);
 
       // Replacing the light logo soft-deletes the old file (only this draft named it); the focus comes back to «Elegir».
       await fileInput(page, "logo_light").focus();
-      await fileInput(page, "logo_light").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: await pngFile(randomInt(200, 400), randomInt(60, 120)) });
+      await pickWhole(page, "logo_light", { name: "logo.png", mimeType: "image/png", buffer: await pngFile(randomInt(200, 400), randomInt(60, 120)) });
       await expect(status(page, "logo_light")).toHaveText(im.uploaded(light, version), { timeout: 30_000 });
       await expect(fileInput(page, "logo_light")).toBeFocused();
       const second = await stored("logo_light_file_id");
@@ -1215,9 +1234,9 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       const tabProblems = watchPage(tab);
       await openProtected(tab, PAGE);
       const dark = im.spaces.logo_dark.label;
-      await fileInput(tab, "logo_dark").setInputFiles({ name: "oscuro.png", mimeType: "image/png", buffer: await pngFile(randomInt(200, 400), randomInt(60, 120)) });
+      await pickWhole(tab, "logo_dark", { name: "oscuro.png", mimeType: "image/png", buffer: await pngFile(randomInt(200, 400), randomInt(60, 120)) });
       await expect(status(tab, "logo_dark")).toHaveText(im.uploaded(dark, version), { timeout: 30_000 });
-      await fileInput(page, "logo_dark").setInputFiles({ name: "oscuro.png", mimeType: "image/png", buffer: await pngFile(randomInt(200, 400), randomInt(60, 120)) });
+      await pickWhole(page, "logo_dark", { name: "oscuro.png", mimeType: "image/png", buffer: await pngFile(randomInt(200, 400), randomInt(60, 120)) });
       const alert = main(page).getByRole("alert");
       // PR 7e-2a: said once, by the editor's alert, and the focus waits on «Cargar la versión vigente», described by
       // why; the space's own status stays empty and its input is not described by it.
@@ -1332,7 +1351,7 @@ test.describe.serial("la imagen de fondo de Glass (D18, D40, D75, PR 7f-2)", () 
 
       // A JPEG of 2400 × 1600 px: the browser sends it as WebP, within the space's 3840 × 2160 px, and the server
       // stores its own copy. The draft starts with it, the style still Clean.
-      await glassSlot(page).locator('input[type="file"]').setInputFiles({ name: "atardecer.jpg", mimeType: "image/jpeg", buffer: await glassPhoto(GLASS_PHOTO.width, GLASS_PHOTO.height) });
+      await pickWhole(page, "glass_background", { name: "atardecer.jpg", mimeType: "image/jpeg", buffer: await glassPhoto(GLASS_PHOTO.width, GLASS_PHOTO.height) });
       await expect(glassSlot(page).locator('[aria-live="polite"]')).toHaveText(`Guardamos fondo de Glass en el borrador ${version}.`, { timeout: 30_000 });
       await expect(main(page)).toContainText(t.draftStatus(version));
       const thumbnail = glassSlot(page).getByRole("img", { name: t.images.preview(GLASS_SPACE.label) });
@@ -1483,7 +1502,7 @@ test.describe.serial("la imagen de fondo de Glass (D18, D40, D75, PR 7f-2)", () 
       // answer, and only it.
       const failRead = (route: Route) => (route.request().resourceType() === "fetch" ? route.fulfill({ status: 503, body: "" }) : route.continue());
       await page.route("**/api/files/**", failRead);
-      await glassSlot(page).locator('input[type="file"]').setInputFiles({ name: "otra.jpg", mimeType: "image/jpeg", buffer: await glassPhoto(SECOND_PHOTO.width, SECOND_PHOTO.height) });
+      await pickWhole(page, "glass_background", { name: "otra.jpg", mimeType: "image/jpeg", buffer: await glassPhoto(SECOND_PHOTO.width, SECOND_PHOTO.height) });
       await expect(glassSlot(page).locator('[aria-live="polite"]')).toHaveText(`Guardamos fondo de Glass en el borrador ${version}.`, { timeout: 30_000 });
       await expect(thumbnail).toBeVisible();
       await expect(main(page)).toContainText(t.previewGlassFailed);
@@ -1511,7 +1530,7 @@ test.describe.serial("la imagen de fondo de Glass (D18, D40, D75, PR 7f-2)", () 
       // Replaced while its picture is drawn, in the same document: the samples change to the new image's picture,
       // on the background and on its blurred copy, and nothing of the replaced one stays drawn.
       const secondPicture = (await pictures("light"))[0];
-      await glassSlot(page).locator('input[type="file"]').setInputFiles({ name: "atardecer.jpg", mimeType: "image/jpeg", buffer: await glassPhoto(GLASS_PHOTO.width, GLASS_PHOTO.height) });
+      await pickWhole(page, "glass_background", { name: "atardecer.jpg", mimeType: "image/jpeg", buffer: await glassPhoto(GLASS_PHOTO.width, GLASS_PHOTO.height) });
       await expect(glassSlot(page).locator('[aria-live="polite"]')).toHaveText(`Guardamos fondo de Glass en el borrador ${version}.`, { timeout: 30_000 });
       for (const mode of ["light", "dark"]) {
         await expect.poll(() => sizeOf(mode), { message: `${mode}: the replacement's picture`, timeout: 20_000 }).toEqual(GLASS_PHOTO);
@@ -1910,7 +1929,7 @@ test.describe.serial("las variantes de Glass (D18, D40, PR 7f-3)", () => {
       // With Glass: right after «Estilo», described, each option with its own help, «Panel» the first time.
       await presetRadio(page, "glass").check();
       await expect(choice).toBeVisible();
-      await expect(choice).toHaveAccessibleDescription(t.glassVariantHint);
+      await expect(choice).toHaveAccessibleDescription(`${t.seenIn.glassVariant} ${t.glassVariantHint}`);
       expect(
         await group(page, t.presetLegend).evaluate((el) => el.nextElementSibling?.querySelector("legend")?.textContent),
         "the group after «Estilo»",
@@ -2119,6 +2138,273 @@ test.describe.serial("las variantes de Glass (D18, D40, PR 7f-3)", () => {
     } finally {
       await admin.done();
       await employee.done();
+    }
+  });
+});
+
+test.describe.serial("el recorte antes de subir una imagen (D18, PR 7g-1)", () => {
+  const im = t.images;
+  const slot = (page: Page, space: ThemeImageSpace) => main(page).locator(`[data-theme-image="${space}"]`);
+  const fileInput = (page: Page, space: ThemeImageSpace) => slot(page, space).locator('input[type="file"]');
+  const status = (page: Page, space: ThemeImageSpace) => slot(page, space).locator('[aria-live="polite"]');
+  const crop = (page: Page, space: ThemeImageSpace) => page.getByRole("dialog", { name: `Recortar: ${im.spaces[space].label}`, exact: true });
+  const result = (page: Page, space: ThemeImageSpace) => crop(page, space).locator("[data-crop-result]");
+  const jpegFile = (buffer: Buffer) => ({ name: "foto.jpg", mimeType: "image/jpeg", buffer });
+  const pngFile = (buffer: Buffer) => ({ name: "imagen.png", mimeType: "image/png", buffer });
+
+  /** An image in three bands of equal width: red, green and blue. */
+  async function bands(width: number, height: number, format: "jpeg" | "png"): Promise<Buffer> {
+    const band = Math.round(width / 3);
+    const block = (background: string, left: number) => ({ input: { create: { width: band, height, channels: 3 as const, background } }, left, top: 0 });
+    const image = sharp({ create: { width, height, channels: 3, background: "#ff0000" } }).composite([block("#00ff00", band), block("#0000ff", width - band)]);
+    return format === "jpeg" ? image.jpeg({ quality: 95 }).toBuffer() : image.png().toBuffer();
+  }
+
+  /** The draft's image in a space as it is stored, read through the link the page shows. */
+  async function stored(page: Page, space: ThemeImageSpace) {
+    const src = await slot(page, space).getByRole("img", { name: im.preview(im.spaces[space].label) }).getAttribute("src");
+    const answer = await page.request.get(src!);
+    expect(answer.status()).toBe(200);
+    const image = sharp(await answer.body());
+    const { format, width, height } = await image.metadata();
+    const { channels } = await image.stats();
+    return { format, width, height, mean: channels.slice(0, 3).map((c) => Math.round(c.mean)) };
+  }
+
+  /** Every upload the page sends, by its space. */
+  function uploads(page: Page): string[] {
+    const sent: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "PUT") sent.push(new URL(request.url()).pathname);
+    });
+    return sent;
+  }
+
+  test.beforeAll(async ({ browser }) => {
+    test.setTimeout(BOTH_PROCESSES_MS + 30_000);
+    await backToTheDefaultTheme(browser);
+    // The groups above upload with this account too, and a person has 10 uploads every 5 minutes.
+    await withDb((db) => db.query("DELETE FROM public.rate_limits WHERE action = 'theme_upload'"));
+  });
+
+  test.afterAll(async () => {
+    await discardDraft();
+  });
+
+  test("cada opción de «Tema» y cada imagen dice dónde se ve, a la vista y sin abrir nada", async ({ browser }) => {
+    const admin = await signedIn(browser);
+    const { page } = admin;
+    try {
+      await page.setViewportSize({ width: 360, height: HEIGHTS[360] });
+      await openProtected(page, PAGE);
+      await presetRadio(page, "glass").check();
+      await button(page, t.advanced).click();
+      for (const [choice, text] of [...Object.entries(t.seenIn), ...THEME_IMAGE_SPACES.map((space) => [space, im.spaces[space].seenIn] as const)]) {
+        await expect(main(page).getByText(text, { exact: true }).first(), choice).toBeVisible();
+      }
+      expect(admin.problems()).toEqual([]);
+    } finally {
+      await admin.done();
+    }
+  });
+
+  test("con el teclado, una foto que no es cuadrada queda como favicon cuadrado, y se guarda la parte elegida", async ({ browser }) => {
+    test.setTimeout(120_000);
+    const admin = await signedIn(browser);
+    const { page } = admin;
+    const sent = uploads(page);
+    try {
+      await openProtected(page, PAGE);
+      const label = im.spaces.favicon.label;
+      await fileInput(page, "favicon").focus();
+      await fileInput(page, "favicon").setInputFiles(jpegFile(await bands(1800, 600, "jpeg")));
+      const dialog = crop(page, "favicon");
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole("img", { name: "La imagen que vas a recortar", exact: true })).toBeVisible();
+      // It is not square: the whole image is not offered.
+      await expect(dialog.getByRole("button", { name: "Usar la imagen completa" })).toHaveCount(0);
+      await expect(result(page, "favicon")).toHaveText("Medida final: 512 × 512 px. Lo máximo en este espacio es 512 × 512 px.");
+
+      // The frame starts in the middle (the green band). Tab reaches each slider; End takes it to the right (the blue one).
+      const across = dialog.getByRole("slider", { name: "Posición de izquierda a derecha", exact: true });
+      const size = dialog.getByRole("slider", { name: "Tamaño del recuadro", exact: true });
+      await expect(across).toHaveAttribute("aria-valuetext", "a 600 px del borde izquierdo");
+      await expect(size).toHaveAttribute("aria-valuetext", "600 × 600 px");
+      await expect(dialog.getByRole("slider", { name: "Posición de arriba a abajo", exact: true }), "no room up or down").toBeDisabled();
+      await expect(dialog.getByRole("button", { name: messages.common.close, exact: true })).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(size).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(across).toBeFocused();
+      await page.keyboard.press("End");
+      await expect(across).toHaveAttribute("aria-valuetext", "a 1200 px del borde izquierdo");
+      await page.keyboard.press("Home");
+      await expect(across).toHaveAttribute("aria-valuetext", "a 0 px del borde izquierdo");
+      await page.keyboard.press("End");
+      // Smaller, from its middle: then it can move up and down too.
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("PageDown");
+      await expect(size).toHaveAttribute("aria-valuetext", /^5\d\d × 5\d\d px$/);
+      await expect(dialog.getByRole("slider", { name: "Posición de arriba a abajo", exact: true })).toBeEnabled();
+      expect(sent, "nothing is sent while cropping").toEqual([]);
+
+      const use = dialog.getByRole("button", { name: "Usar este recorte", exact: true });
+      for (let i = 0; i < 3; i++) await page.keyboard.press("Tab");
+      await expect(use).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(dialog).toHaveCount(0);
+      await expect(status(page, "favicon")).toHaveText(/^Guardamos favicon en el borrador \d+\.$/, { timeout: 30_000 });
+      await expect(fileInput(page, "favicon")).toBeFocused();
+      const kept = await stored(page, "favicon");
+      // The blue band alone, as a square PNG as large as the space allows.
+      expect(kept).toMatchObject({ format: "png", width: 512, height: 512 });
+      expect(kept.mean[2], `${label}: ${kept.mean.join()}`).toBeGreaterThan(245);
+      expect(Math.max(kept.mean[0]!, kept.mean[1]!), `${label}: ${kept.mean.join()}`).toBeLessThan(10);
+      expect(sent).toEqual(["/api/theme/images/favicon"]);
+      expect(admin.problems()).toEqual([]);
+    } finally {
+      await admin.done();
+    }
+  });
+
+  test("arrastrando: el logo se recorta con la esquina y el recuadro, sin salirse de la imagen; un fondo empieza con la forma de una pantalla", async ({ browser }) => {
+    test.setTimeout(120_000);
+    const admin = await signedIn(browser);
+    const { page } = admin;
+    try {
+      await openProtected(page, PAGE);
+      // A logo starts whole. Its corner is dragged to a third of the width; the frame, then, to the right end and past it.
+      await fileInput(page, "logo_light").setInputFiles(pngFile(await bands(900, 300, "png")));
+      const dialog = crop(page, "logo_light");
+      await expect(result(page, "logo_light")).toHaveText("Medida final: 900 × 300 px. Lo máximo en este espacio es 2000 × 2000 px.");
+      const stage = (await dialog.locator("[data-crop-stage]").boundingBox())!;
+      const scale = 900 / stage.width;
+      const drag = async (from: Locator, dx: number, dy: number) => {
+        const box = (await from.boundingBox())!;
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy, { steps: 8 });
+        await page.mouse.up();
+      };
+      await drag(dialog.locator("[data-crop-corner]"), -620 / scale, 0);
+      const width = dialog.getByRole("slider", { name: "Ancho del recuadro", exact: true });
+      const across = dialog.getByRole("slider", { name: "Posición de izquierda a derecha", exact: true });
+      const pixels = async (slider: Locator) => Number(/\d+/.exec((await slider.getAttribute("aria-valuetext"))!)![0]);
+      await expect.poll(async () => Math.abs((await pixels(width)) - 280)).toBeLessThanOrEqual(3);
+      expect(await pixels(across), "the corner leaves the top left where it is").toBe(0);
+      await drag(dialog.locator("[data-crop-frame]"), stage.width * 2, 40);
+      const kept = await pixels(width);
+      await expect.poll(() => pixels(across), "it stops at the edge").toBe(900 - kept);
+      await expect(result(page, "logo_light")).toHaveText(`Medida final: ${kept} × 300 px. Lo máximo en este espacio es 2000 × 2000 px.`);
+      const use = dialog.getByRole("button", { name: "Usar este recorte", exact: true });
+      await expect(use).toHaveAccessibleDescription(`Medida final: ${kept} × 300 px. Lo máximo en este espacio es 2000 × 2000 px.`);
+      await use.click();
+      await expect(status(page, "logo_light")).toHaveText(/^Guardamos logo para fondos claros en el borrador \d+\.$/, { timeout: 30_000 });
+      const logo = await stored(page, "logo_light");
+      expect(logo).toMatchObject({ format: "png", width: kept, height: 300, mean: [0, 0, 255] });
+
+      // The login's background starts as wide as the photo, with a screen's shape, and is stored so.
+      await fileInput(page, "login_background").setInputFiles(jpegFile(await bands(1600, 1200, "jpeg")));
+      await expect(result(page, "login_background")).toHaveText("Medida final: 1600 × 900 px. Lo máximo en este espacio es 3840 × 2160 px.");
+      await crop(page, "login_background").getByRole("button", { name: "Usar este recorte", exact: true }).click();
+      await expect(status(page, "login_background")).toHaveText(/^Guardamos fondo del inicio de sesión en el borrador \d+\.$/, { timeout: 30_000 });
+      expect(await stored(page, "login_background")).toMatchObject({ format: "webp", width: 1600, height: 900 });
+      expect(admin.problems()).toEqual([]);
+    } finally {
+      await admin.done();
+    }
+  });
+
+  test("nada se envía: salir del recorte, un WebP animado más grande que el espacio, y una imagen pesada, pequeña o de otro tipo, con su límite y qué hacer; axe y sin scroll horizontal", async ({ browser }) => {
+    test.setTimeout(180_000);
+    const admin = await signedIn(browser);
+    const { page } = admin;
+    const sent = uploads(page);
+    try {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await openProtected(page, PAGE);
+      const before = await slot(page, "logo_dark").innerText();
+      const photo = pngFile(await bands(900, 600, "png"));
+      for (const leave of ["Escape", "Cancelar", messages.common.close]) {
+        await fileInput(page, "logo_dark").focus();
+        await fileInput(page, "logo_dark").setInputFiles(photo);
+        const dialog = crop(page, "logo_dark");
+        await expect(dialog, leave).toBeVisible();
+        if (leave === "Escape") await page.keyboard.press("Escape");
+        else await dialog.getByRole("button", { name: leave, exact: true }).click();
+        await expect(dialog, leave).toHaveCount(0);
+        await expect(fileInput(page, "logo_dark"), `${leave}: the focus comes back`).toBeFocused();
+        expect(await slot(page, "logo_dark").innerText(), leave).toBe(before);
+        await expect(button(page, t.save), `${leave}: the editor can be used again`).toBeEnabled();
+      }
+
+      // Every slider of a free shape does what it says, with the keyboard; a square picture may go whole as the favicon.
+      await fileInput(page, "logo_dark").setInputFiles(photo);
+      const free = (name: string) => crop(page, "logo_dark").getByRole("slider", { name, exact: true });
+      const says = async (name: string, key: string, value: string, stores: string) => {
+        await free(name).press(key);
+        await expect(free(name)).toHaveAttribute("aria-valuetext", value);
+        await expect(result(page, "logo_dark")).toHaveText(`Medida final: ${stores} px. Lo máximo en este espacio es 2000 × 2000 px.`);
+      };
+      await says("Alto del recuadro", "Home", "1 px", "900 × 1");
+      await says("Posición de arriba a abajo", "End", "a 599 px del borde de arriba", "900 × 1");
+      await says("Posición de arriba a abajo", "Home", "a 0 px del borde de arriba", "900 × 1");
+      await says("Alto del recuadro", "End", "600 px", "900 × 600");
+      await says("Ancho del recuadro", "Home", "1 px", "1 × 600");
+      await says("Posición de izquierda a derecha", "End", "a 899 px del borde izquierdo", "1 × 600");
+      await expect(free("Posición de arriba a abajo")).toBeDisabled();
+      await page.keyboard.press("Escape");
+      await fileInput(page, "favicon").setInputFiles(pngFile(await bands(300, 300, "png")));
+      await expect(crop(page, "favicon").getByRole("button", { name: "Usar la imagen completa", exact: true })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(crop(page, "favicon")).toHaveCount(0);
+
+      // Refused before the crop, and said in the space's own status.
+      const refused = async (space: ThemeImageSpace, file: { name: string; mimeType: string; buffer: Buffer }, text: string) => {
+        await fileInput(page, space).focus();
+        await fileInput(page, space).setInputFiles(file);
+        await expect(status(page, space)).toHaveText(text, { timeout: 30_000 });
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+        await expect(fileInput(page, space)).toBeFocused();
+        await expect(fileInput(page, space)).toHaveAttribute("aria-describedby", `theme-image-${space}-hint theme-image-${space}-status`);
+      };
+      const frames = await Promise.all(["#ff0000", "#0000ff"].map((background) => sharp({ create: { width: 2100, height: 60, channels: 3, background } }).png().toBuffer()));
+      const animated = await sharp(frames, { join: { animated: true } }).webp().toBuffer();
+      await refused("logo_dark", { name: "logo.webp", mimeType: "image/webp", buffer: animated }, "Las imágenes animadas no se aceptan. Sube una imagen fija, por ejemplo en PNG o JPEG.");
+      await refused("favicon", pngFile(await bands(300, 30, "png")), "La imagen tiene que medir al menos 32 × 32 px. Sube una más grande.");
+      await refused("logo_dark", { name: "logo.png", mimeType: "image/png", buffer: Buffer.from("GIF89a, no es un PNG") }, "Ese archivo no es una imagen PNG, WebP, SVG o JPEG. Guárdalo en uno de esos formatos y vuelve a subirlo.");
+
+      // Noise does not compress: over 1 MB however it is written. It is known after the crop, and nothing is sent either.
+      const side = 900;
+      const noise = await sharp(randomBytes(side * side * 3), { raw: { width: side, height: side, channels: 3 } }).png().toBuffer();
+      await pickWhole(page, "logo_dark", pngFile(noise));
+      await expect(status(page, "logo_dark")).toHaveText(
+        "La imagen pesa más de 1 MB, lo máximo en este espacio. Sube una más pequeña o con menos detalle.",
+        { timeout: 30_000 },
+      );
+      await expect(fileInput(page, "logo_dark")).toBeFocused();
+      expect(sent, "no upload left the page").toEqual([]);
+
+      for (const width of WIDTHS) {
+        await page.setViewportSize({ width, height: HEIGHTS[width] });
+        for (const space of ["favicon", "login_background"] as const) {
+          await fileInput(page, space).setInputFiles(photo);
+          const dialog = crop(page, space);
+          await expect(dialog).toBeVisible();
+          for (const theme of THEMES) {
+            await setTheme(page, theme);
+            await expectNoWcagViolations(page, `recorte de ${space}, ${width} px, ${theme}`);
+          }
+          expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth), `${space}, ${width} px: the dialog scrolls sideways`).toBe(0);
+          await expectNoSideScroll(page, `recorte de ${space}, ${width} px`);
+          await page.keyboard.press("Escape");
+          await expect(dialog).toHaveCount(0);
+        }
+      }
+      expect(sent).toEqual([]);
+      expect(admin.problems()).toEqual([]);
+    } finally {
+      await admin.done();
     }
   });
 });

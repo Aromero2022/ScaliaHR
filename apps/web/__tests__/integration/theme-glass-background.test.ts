@@ -110,6 +110,9 @@ const { prisma } = await import("@/lib/db/tenant-client");
 
 const t = messages.themeManager;
 const ie = t.imageErrors;
+// PR 7g-1: with this space's own limit, as the person reads it.
+const TOO_LARGE = "La imagen pesa más de 4 MB, lo máximo en este espacio. Sube una más pequeña o con menos detalle.";
+const TOO_MANY_PIXELS = "La imagen mide más de 3840 × 2160 px, lo máximo en este espacio. Achícala y vuelve a subirla.";
 const HOST = "acme.scalia.test";
 const SPACE = "glass_background";
 
@@ -494,13 +497,13 @@ describe("Glass's background in the draft: PUT /api/theme/images/glass_backgroun
     // Too large: declared past the purpose's 4 MB, a body past what it declared, and more pixels than the box.
     await freshUploads();
     const small = await png(320, 200);
-    expect(await put({ body: small, headers: { "content-length": String(4_194_305) } })).toMatchObject({ status: 413, body: { success: false, error: ie.too_large } });
+    expect(await put({ body: small, headers: { "content-length": String(4_194_305) } })).toMatchObject({ status: 413, body: { success: false, error: TOO_LARGE } });
     expect(await put({ body: small, headers: { "content-length": String(small.byteLength - randomInt(1, 32)) } })).toMatchObject({
       status: 413,
-      body: { success: false, error: ie.too_large },
+      body: { success: false, error: TOO_LARGE },
     });
-    expect(await put({ body: await png(3841, 2160) })).toMatchObject({ status: 422, body: { success: false, error: ie.too_many_pixels } });
-    expect(await put({ body: await png(3840, 2161) })).toMatchObject({ status: 422, body: { success: false, error: ie.too_many_pixels } });
+    expect(await put({ body: await png(3841, 2160) })).toMatchObject({ status: 422, body: { success: false, error: TOO_MANY_PIXELS } });
+    expect(await put({ body: await png(3840, 2161) })).toMatchObject({ status: 422, body: { success: false, error: TOO_MANY_PIXELS } });
 
     const svg = (inner: string, attrs = "") =>
       new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1600" height="900" ${attrs}>${inner}</svg>`);
