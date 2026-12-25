@@ -87,7 +87,7 @@ export function UserAccountsList({ accounts, canEdit }: UserAccountsListProps) {
   }
 
   return (
-    <section aria-labelledby={headingId} className="space-y-4 rounded-xl border border-line bg-surface py-6">
+    <section aria-labelledby={headingId} data-glass-card className="space-y-4 rounded-xl border border-line bg-surface py-6">
       <div className="space-y-2 px-6">
         <h2 id={headingId} className="text-base font-semibold text-fg">
           {t.heading}

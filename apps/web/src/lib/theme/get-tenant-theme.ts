@@ -20,6 +20,7 @@ import { tenantThemeTag } from "./theme-tag";
 // PR 7f-2: and Glass's background (id and hash), which tenant_theme gives only
 // while the published preset is Glass: a version of another preset may name
 // one, and no session is told of it.
+// PR 7f-3: and the variant of Glass, under the same condition.
 
 /** As TENANT_TIME_ZONE_REVALIDATE_SECONDS (get-tenant-time-zone.ts): under the 60 s bound, with margin. */
 export const TENANT_THEME_REVALIDATE_SECONDS = 50;
@@ -40,6 +41,7 @@ export interface StoredLogo {
  * The published version as stored: its preset id and, since PR 7d, its brand values (null: the preset's own).
  * PR 7e-2a: the tenant's name, the logos and the favicon (null: none).
  * PR 7f-2: Glass's background (null: none, or the published preset is not Glass).
+ * PR 7f-3: Glass's variant (null: the published preset is not Glass).
  */
 export interface StoredTheme {
   presetId: string;
@@ -51,6 +53,7 @@ export interface StoredTheme {
   logoDark: StoredLogo | null;
   favicon: { fileId: string; sha256: string } | null;
   glassBackground: { fileId: string; sha256: string } | null;
+  glassVariant: string | null;
 }
 
 interface TenantThemeRow {
@@ -71,6 +74,7 @@ interface TenantThemeRow {
   favicon_sha256: string | null;
   glass_background_file_id: string | null;
   glass_background_sha256: string | null;
+  glass_variant: string | null;
 }
 
 function logoOf(fileId: string | null, sha256: string | null, width: number | null, height: number | null): StoredLogo | null {
@@ -84,7 +88,7 @@ export async function readTenantTheme(tenantId: string): Promise<StoredTheme | n
            logo_light_file_id::text, logo_light_sha256, logo_light_width, logo_light_height,
            logo_dark_file_id::text, logo_dark_sha256, logo_dark_width, logo_dark_height,
            favicon_file_id::text, favicon_sha256,
-           glass_background_file_id::text, glass_background_sha256
+           glass_background_file_id::text, glass_background_sha256, glass_variant
     FROM public.tenant_theme(${tenantId}::uuid)`;
   const row = rows[0];
   if (!row) return null;
@@ -101,6 +105,7 @@ export async function readTenantTheme(tenantId: string): Promise<StoredTheme | n
       row.glass_background_file_id !== null && row.glass_background_sha256 !== null
         ? { fileId: row.glass_background_file_id, sha256: row.glass_background_sha256 }
         : null,
+    glassVariant: row.glass_variant,
   };
 }
 
@@ -114,7 +119,8 @@ export const getTenantTheme = cache(async (tenantId: string): Promise<StoredThem
     // v2 (PR 7d): the entry holds the brand values too, so an entry of 7c's shape is never read.
     // v3 (PR 7e-2a): and the name, the logos and the favicon, so an entry of 7d's shape is never read.
     // v4 (PR 7f-2): and Glass's background, so an entry of 7e-2a's shape is never read.
-    ["tenant-theme-v4", tenantId],
+    // v5 (PR 7f-3): and its variant, so an entry of 7f-2's shape is never read.
+    ["tenant-theme-v5", tenantId],
     { tags: [tenantThemeTag(tenantId)], revalidate: TENANT_THEME_REVALIDATE_SECONDS },
   )();
   if (!(Date.now() - entry.readAt <= TENANT_THEME_BOUND_MS)) return readTenantTheme(tenantId);

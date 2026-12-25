@@ -166,30 +166,30 @@ describe("the theme from draft to publication, restore and back to Clean (D18, P
     signIn(a, editorA);
     expect(await inForce(a.id)).toBeNull();
 
-    const created = await actions.saveThemeDraftAction({ draft: null, presetId: "soft", loginBrand: true, ...NO_BRAND });
+    const created = await actions.saveThemeDraftAction({ draft: null, presetId: "soft", loginBrand: true, glassVariant: "panel", ...NO_BRAND });
     const first = (await draftOf(a, editorA)).draft!;
     expect(created).toEqual({ success: true, data: { message: t.created(first.version) } });
     expect(first).toMatchObject({ presetId: "soft", loginBrand: true, status: "draft" });
     // A second draft is refused: another administrator started one first.
-    expect(await actions.saveThemeDraftAction({ draft: null, presetId: "glass", loginBrand: false, ...NO_BRAND })).toEqual({
+    expect(await actions.saveThemeDraftAction({ draft: null, presetId: "glass", loginBrand: false, glassVariant: "panel", ...NO_BRAND })).toEqual({
       success: false,
       error: withId(e.draftExists), stale: true,
     });
 
     // The same values again write nothing and no entry.
     const ref1 = { id: first.id, updatedAt: first.updatedAt };
-    expect(await actions.saveThemeDraftAction({ draft: ref1, presetId: "soft", loginBrand: true, ...NO_BRAND })).toEqual({
+    expect(await actions.saveThemeDraftAction({ draft: ref1, presetId: "soft", loginBrand: true, glassVariant: "panel", ...NO_BRAND })).toEqual({
       success: true,
       data: { message: t.unchanged },
     });
-    expect(await actions.saveThemeDraftAction({ draft: ref1, presetId: "midnight", loginBrand: true, ...NO_BRAND })).toEqual({
+    expect(await actions.saveThemeDraftAction({ draft: ref1, presetId: "midnight", loginBrand: true, glassVariant: "panel", ...NO_BRAND })).toEqual({
       success: true,
       data: { message: t.saved },
     });
     const second = (await draftOf(a, editorA)).draft!;
     expect(second.updatedAt).not.toBe(first.updatedAt);
     // What the screen showed before the save is stale now.
-    expect(await actions.saveThemeDraftAction({ draft: ref1, presetId: "bento", loginBrand: false, ...NO_BRAND })).toEqual({
+    expect(await actions.saveThemeDraftAction({ draft: ref1, presetId: "bento", loginBrand: false, glassVariant: "panel", ...NO_BRAND })).toEqual({
       success: false,
       error: withId(e.draftChanged), stale: true,
     });
@@ -208,13 +208,13 @@ describe("the theme from draft to publication, restore and back to Clean (D18, P
     expect(afterPublish.published).toMatchObject({ id: second.id, presetId: "midnight", loginBrand: true });
 
     // A published version is never the draft again.
-    expect(await actions.saveThemeDraftAction({ draft: { id: second.id, updatedAt: second.updatedAt }, presetId: "clean", loginBrand: false, ...NO_BRAND })).toEqual({
+    expect(await actions.saveThemeDraftAction({ draft: { id: second.id, updatedAt: second.updatedAt }, presetId: "clean", loginBrand: false, glassVariant: "panel", ...NO_BRAND })).toEqual({
       success: false,
       error: withId(e.notDraft), stale: true,
     });
 
     // The next draft starts from what is in force, and is published over it.
-    await actions.saveThemeDraftAction({ draft: null, presetId: "editorial", loginBrand: false, ...NO_BRAND });
+    await actions.saveThemeDraftAction({ draft: null, presetId: "editorial", loginBrand: false, glassVariant: "panel", ...NO_BRAND });
     const third = (await draftOf(a, editorA)).draft!;
     await actions.publishThemeAction({ id: third.id, updatedAt: third.updatedAt });
     expect(await inForce(a.id)).toBe("editorial");
@@ -242,7 +242,7 @@ describe("the theme from draft to publication, restore and back to Clean (D18, P
     expect(await inForce(a.id)).toBe("midnight");
 
     // A draft is kept through a restore and through going back to Clean.
-    await actions.saveThemeDraftAction({ draft: null, presetId: "glass", loginBrand: false, ...NO_BRAND });
+    await actions.saveThemeDraftAction({ draft: null, presetId: "glass", loginBrand: false, glassVariant: "panel", ...NO_BRAND });
     const kept = (await draftOf(a, editorA)).draft!;
 
     vi.mocked(revalidateTag).mockClear();
@@ -283,12 +283,12 @@ describe("who may change the theme (D18, PR 7c)", () => {
     const before = await rows(a.id);
     const entries = (await audits(a.id)).length;
     signIn(a, editorA, "aal1");
-    expect(await actions.saveThemeDraftAction({ draft: null, presetId: "bento", loginBrand: false, ...NO_BRAND })).toEqual({
+    expect(await actions.saveThemeDraftAction({ draft: null, presetId: "bento", loginBrand: false, glassVariant: "panel", ...NO_BRAND })).toEqual({
       success: false,
       error: e.needsMfa,
     });
     signIn(a, viewer);
-    expect(await actions.saveThemeDraftAction({ draft: null, presetId: "bento", loginBrand: false, ...NO_BRAND })).toEqual({
+    expect(await actions.saveThemeDraftAction({ draft: null, presetId: "bento", loginBrand: false, glassVariant: "panel", ...NO_BRAND })).toEqual({
       success: false,
       error: e.noPermission,
     });
@@ -312,7 +312,7 @@ describe("who may change the theme (D18, PR 7c)", () => {
     const published = before.find((row) => row.status === "published")!;
     const retired = before.find((row) => row.status === "retired")!;
     signIn(b, editorB);
-    expect(await actions.saveThemeDraftAction({ draft: { id: draft.id, updatedAt: draft.updated_at }, presetId: "bento", loginBrand: true, ...NO_BRAND })).toEqual({
+    expect(await actions.saveThemeDraftAction({ draft: { id: draft.id, updatedAt: draft.updated_at }, presetId: "bento", loginBrand: true, glassVariant: "panel", ...NO_BRAND })).toEqual({
       success: false,
       error: withId(e.notDraft), stale: true,
     });
@@ -333,18 +333,21 @@ describe("who may change the theme (D18, PR 7c)", () => {
     mockGetClaims.mockClear();
     const before = await rows(a.id);
     for (const input of [
-      { draft: null, presetId: "neon", loginBrand: false, ...NO_BRAND },
-      { draft: null, presetId: "clean", loginBrand: "yes", ...NO_BRAND },
-      { draft: null, presetId: "clean", loginBrand: false, ...NO_BRAND, tenantId: b.id },
-      { draft: { id: "not-a-uuid", updatedAt: "2026-12-19 00:00:00+00" }, presetId: "clean", loginBrand: false, ...NO_BRAND },
+      { draft: null, presetId: "neon", loginBrand: false, glassVariant: "panel", ...NO_BRAND },
+      { draft: null, presetId: "clean", loginBrand: "yes", glassVariant: "panel", ...NO_BRAND },
+      { draft: null, presetId: "clean", loginBrand: false, glassVariant: "panel", ...NO_BRAND, tenantId: b.id },
+      { draft: { id: "not-a-uuid", updatedAt: "2026-12-19 00:00:00+00" }, presetId: "clean", loginBrand: false, glassVariant: "panel", ...NO_BRAND },
       // PR 7d: the brand values, in the database's formats only, and each one sent.
-      { draft: null, presetId: "clean", loginBrand: false },
-      { draft: null, presetId: "clean", loginBrand: false, ...NO_BRAND, primary: "#1D4ED8" },
-      { draft: null, presetId: "clean", loginBrand: false, ...NO_BRAND, primary: "#14d" },
-      { draft: null, presetId: "clean", loginBrand: false, ...NO_BRAND, secondary: "navy" },
-      { draft: null, presetId: "clean", loginBrand: false, ...NO_BRAND, secondary: "#1f2a44; color: red" },
-      { draft: null, presetId: "clean", loginBrand: false, ...NO_BRAND, font: "source-serif-4" },
-      { draft: null, presetId: "clean", loginBrand: false, ...NO_BRAND, font: "comic-sans" },
+      { draft: null, presetId: "clean", loginBrand: false, glassVariant: "panel" },
+      { draft: null, presetId: "clean", loginBrand: false, glassVariant: "panel", ...NO_BRAND, primary: "#1D4ED8" },
+      { draft: null, presetId: "clean", loginBrand: false, glassVariant: "panel", ...NO_BRAND, primary: "#14d" },
+      { draft: null, presetId: "clean", loginBrand: false, glassVariant: "panel", ...NO_BRAND, secondary: "navy" },
+      { draft: null, presetId: "clean", loginBrand: false, glassVariant: "panel", ...NO_BRAND, secondary: "#1f2a44; color: red" },
+      { draft: null, presetId: "clean", loginBrand: false, glassVariant: "panel", ...NO_BRAND, font: "source-serif-4" },
+      { draft: null, presetId: "clean", loginBrand: false, glassVariant: "panel", ...NO_BRAND, font: "comic-sans" },
+      // PR 7f-3: a variant outside the list, or none.
+      { draft: null, presetId: "glass", loginBrand: false, glassVariant: "neon", ...NO_BRAND },
+      { draft: null, presetId: "glass", loginBrand: false, ...NO_BRAND },
     ]) {
       expect(await actions.saveThemeDraftAction(input), JSON.stringify(input)).toEqual({ success: false, error: e.invalidInput });
     }
@@ -353,7 +356,7 @@ describe("who may change the theme (D18, PR 7c)", () => {
     expect(await actions.resetThemeAction({ publishedId: before[0].id, extra: true })).toEqual({ success: false, error: e.invalidInput });
     expect(await actions.discardThemeDraftAction({ id: before[0].id })).toEqual({ success: false, error: e.invalidInput });
     // limitWrite reads the claims once per call for its bucket; authorize would read them a second time.
-    expect(mockGetClaims).toHaveBeenCalledTimes(15);
+    expect(mockGetClaims).toHaveBeenCalledTimes(17);
     expect(await rows(a.id)).toEqual(before);
   });
 });
@@ -407,7 +410,7 @@ describe("the brand and «Descartar borrador» (D18, PR 7d)", () => {
     const primary = primarySuggestions(PRESETS.soft)[0]!.hex;
     // The header color takes any color: its text is derived (white header included).
     const brand = { primary, secondary: "#ffffff", font: "atkinson-hyperlegible" as const };
-    expect(await actions.saveThemeDraftAction({ draft: null, presetId: "soft", loginBrand: false, ...brand })).toMatchObject({ success: true });
+    expect(await actions.saveThemeDraftAction({ draft: null, presetId: "soft", loginBrand: false, glassVariant: "panel", ...brand })).toMatchObject({ success: true });
     const draft = (await draftOf(a, editorA)).draft!;
     expect(draft).toMatchObject({ presetId: "soft", ...brand });
     expect((await audits(a.id)).at(-1)!.diff).toMatchObject({
@@ -417,7 +420,7 @@ describe("the brand and «Descartar borrador» (D18, PR 7d)", () => {
       font: [null, "atkinson-hyperlegible"],
     });
     const ref = { id: draft.id, updatedAt: draft.updatedAt };
-    expect(await actions.saveThemeDraftAction({ draft: ref, presetId: "soft", loginBrand: false, ...brand })).toEqual({
+    expect(await actions.saveThemeDraftAction({ draft: ref, presetId: "soft", loginBrand: false, glassVariant: "panel", ...brand })).toEqual({
       success: true,
       data: { message: t.unchanged },
     });
@@ -425,7 +428,7 @@ describe("the brand and «Descartar borrador» (D18, PR 7d)", () => {
     const rowsBefore = await rows(a.id);
     const entries = (await audits(a.id)).length;
     // White on white: refused by the server before anything is written, with no ratio in the text.
-    expect(await actions.saveThemeDraftAction({ draft: ref, presetId: "soft", loginBrand: false, ...brand, primary: "#ffffff" })).toEqual({
+    expect(await actions.saveThemeDraftAction({ draft: ref, presetId: "soft", loginBrand: false, glassVariant: "panel", ...brand, primary: "#ffffff" })).toEqual({
       success: false,
       error: withId(e.primaryLow),
     });
@@ -439,14 +442,14 @@ describe("the brand and «Descartar borrador» (D18, PR 7d)", () => {
       if (from && to) pair = { color, from, to };
     }
     expect(pair).not.toBeNull();
-    expect(await actions.saveThemeDraftAction({ draft: ref, presetId: pair!.from, loginBrand: false, ...brand, primary: pair!.color })).toEqual({
+    expect(await actions.saveThemeDraftAction({ draft: ref, presetId: pair!.from, loginBrand: false, glassVariant: "panel", ...brand, primary: pair!.color })).toEqual({
       success: true,
       data: { message: t.saved },
     });
     const moved = (await draftOf(a, editorA)).draft!;
     const movedRef = { id: moved.id, updatedAt: moved.updatedAt };
     const rowsMoved = await rows(a.id);
-    expect(await actions.saveThemeDraftAction({ draft: movedRef, presetId: pair!.to, loginBrand: false, ...brand, primary: pair!.color })).toEqual({
+    expect(await actions.saveThemeDraftAction({ draft: movedRef, presetId: pair!.to, loginBrand: false, glassVariant: "panel", ...brand, primary: pair!.color })).toEqual({
       success: false,
       error: withId(e.primaryLow),
     });
@@ -456,7 +459,7 @@ describe("the brand and «Descartar borrador» (D18, PR 7d)", () => {
     expect(await brandOf(moved.id)).toMatchObject({ primary_color: pair!.color, secondary_color: "#ffffff", font_id: "atkinson-hyperlegible" });
 
     // Back to the preset's own values: null again, and published as such.
-    expect(await actions.saveThemeDraftAction({ draft: movedRef, presetId: "soft", loginBrand: false, ...NO_BRAND })).toMatchObject({ success: true });
+    expect(await actions.saveThemeDraftAction({ draft: movedRef, presetId: "soft", loginBrand: false, glassVariant: "panel", ...NO_BRAND })).toMatchObject({ success: true });
     const plain = (await draftOf(a, editorA)).draft!;
     expect(plain).toMatchObject(NO_BRAND);
     expect(await actions.publishThemeAction({ id: plain.id, updatedAt: plain.updatedAt })).toMatchObject({ success: true });
@@ -483,6 +486,8 @@ describe("the brand and «Descartar borrador» (D18, PR 7d)", () => {
         // PR 7f-2: and Glass's background.
         glass_background_file_id: null,
         glass_background_sha256: null,
+        // PR 7f-3: and its variant, null for another preset.
+        glass_variant: null,
       },
     ]);
   });
@@ -490,7 +495,7 @@ describe("the brand and «Descartar borrador» (D18, PR 7d)", () => {
   it("spends a write token before anything else in every action of «Tema»: refused, it reads no input and writes, audits and revalidates nothing", async () => {
     signIn(a, editorA);
     const start = await draftOf(a, editorA);
-    expect(await actions.saveThemeDraftAction({ draft: null, presetId: "glass", loginBrand: false, ...NO_BRAND })).toMatchObject({ success: true });
+    expect(await actions.saveThemeDraftAction({ draft: null, presetId: "glass", loginBrand: false, glassVariant: "panel", ...NO_BRAND })).toMatchObject({ success: true });
     const { draft, published } = await draftOf(a, editorA);
     expect(start.draft).toBeNull();
     const ref = { id: draft!.id, updatedAt: draft!.updatedAt };
@@ -506,7 +511,7 @@ describe("the brand and «Descartar borrador» (D18, PR 7d)", () => {
       const entries = (await audits(a.id)).length;
       const tooMany = { success: false, error: expect.stringMatching(/^Demasiados intentos\. Intenta de nuevo en /) };
       for (const [name, send] of [
-        ["save", () => actions.saveThemeDraftAction({ draft: ref, presetId: "bento", loginBrand: true, ...NO_BRAND })],
+        ["save", () => actions.saveThemeDraftAction({ draft: ref, presetId: "bento", loginBrand: true, glassVariant: "panel", ...NO_BRAND })],
         ["publish", () => actions.publishThemeAction(ref)],
         ["discard", () => actions.discardThemeDraftAction(ref)],
         ["restore", () => actions.restoreThemeVersionAction({ versionId: retired.id, publishedId: published!.id })],

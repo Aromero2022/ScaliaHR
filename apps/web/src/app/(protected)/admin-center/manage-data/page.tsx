@@ -37,7 +37,7 @@ export default async function ManageDataPage() {
 
   return (
     <div className="space-y-6">
-      <div>
+      <div data-glass-strip>
         <nav aria-label={p.breadcrumb} className="flex items-center gap-2">
           <Link href="/admin-center" className="inline-flex min-h-11 items-center text-sm text-fg-muted transition hover:text-fg">
             {messages.adminCenter.heading}
@@ -58,7 +58,7 @@ export default async function ManageDataPage() {
               <li key={object}>
                 <Link
                   href={`/admin-center/manage-data/${object}`}
-                  className="flex min-h-11 flex-col gap-1 rounded-xl border border-control bg-surface p-4 transition hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                  data-glass-card className="flex min-h-11 flex-col gap-1 rounded-xl border border-control bg-surface p-4 transition hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                 >
                   <span className="font-medium text-accent-fg">{name}</span>
                   <span className="text-sm text-fg-muted">{p.recordsCount(counts[object] ?? 0)}</span>

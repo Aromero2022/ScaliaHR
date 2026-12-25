@@ -48,7 +48,7 @@ export default async function NotificationsPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-8">
-      <div>
+      <div data-glass-strip>
         <nav aria-label={messages.mdf.page.breadcrumb} className="flex items-center gap-2">
           <Link href="/admin-center" className="inline-flex min-h-11 items-center text-sm text-fg-muted transition hover:text-fg">
             {messages.adminCenter.heading}
@@ -59,10 +59,10 @@ export default async function NotificationsPage() {
         <h1 className="mt-2 text-2xl font-bold text-fg">{t.heading}</h1>
         <p className="mt-1 text-sm text-fg-muted">{t.subheading}</p>
       </div>
-      {!edit.allowed && <p className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{t.viewOnly}</p>}
+      {!edit.allowed && <p data-glass-card className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{t.viewOnly}</p>}
 
       <section aria-labelledby="notice-texts" className="space-y-3">
-        <div>
+        <div data-glass-strip>
           <h2 id="notice-texts" className="text-lg font-semibold text-fg">
             {t.textsHeading}
           </h2>
@@ -81,7 +81,7 @@ export default async function NotificationsPage() {
       </section>
 
       <section aria-labelledby="notice-defaults" className="space-y-3">
-        <div>
+        <div data-glass-strip>
           <h2 id="notice-defaults" className="text-lg font-semibold text-fg">
             {t.defaultsHeading}
           </h2>
@@ -107,7 +107,7 @@ function statusText(state: TemplateStatus): string {
 function EventTexts({ event, states, canEdit }: { event: NotificationEvent; states: Readonly<Record<TemplateLocale, TemplateStatus>>; canEdit: boolean }) {
   const name = n.events[event].name;
   return (
-    <li className="rounded-xl border border-line bg-surface p-4">
+    <li data-glass-card className="rounded-xl border border-line bg-surface p-4">
       <h3 className="font-medium text-fg">{name}</h3>
       <p className="mt-1 text-sm text-fg-muted">{n.events[event].description}</p>
       {isCriticalNotification(event) && <p className="mt-1 text-sm text-fg-muted">{n.alwaysOnNoteCompany}</p>}
@@ -133,7 +133,7 @@ function EventTexts({ event, states, canEdit }: { event: NotificationEvent; stat
 /** What a person gets until they choose, read only (admin.manage_notifications at view). */
 function DefaultsSummary({ company }: { company: Preferences["company"] }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-line bg-surface">
+    <div data-glass-card className="overflow-x-auto rounded-xl border border-line bg-surface">
       <table className="w-full text-left text-sm">
         <caption className="sr-only">{t.defaultsCaption}</caption>
         <thead>

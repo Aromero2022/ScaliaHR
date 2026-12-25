@@ -67,11 +67,11 @@ export function AdminHub({
 
   return (
     <div className="space-y-8">
-      <div className="max-w-2xl">
+      <div data-glass-strip className="max-w-2xl">
         <ToolSearch tools={tools} />
       </div>
 
-      <section aria-labelledby="admin-favorites" className="rounded-xl border border-line bg-surface p-6">
+      <section aria-labelledby="admin-favorites" data-glass-card className="rounded-xl border border-line bg-surface p-6">
         <h2 id="admin-favorites" className="mb-4 text-lg font-semibold text-fg">
           {t.favoritesHeading}
         </h2>
@@ -96,7 +96,7 @@ export function AdminHub({
       </section>
 
       <section aria-labelledby="admin-tools" className="space-y-6">
-        <h2 id="admin-tools" className="text-lg font-semibold text-fg">
+        <h2 id="admin-tools" data-glass-strip className="text-lg font-semibold text-fg">
           {t.toolsHeading}
         </h2>
         {ADMIN_SECTIONS.map((section) => {
@@ -104,7 +104,7 @@ export function AdminHub({
           if (inSection.length === 0) return null;
           const headingId = `admin-section-${section}`;
           return (
-            <section key={section} aria-labelledby={headingId} className="rounded-xl border border-line bg-surface p-6">
+            <section key={section} aria-labelledby={headingId} data-glass-card className="rounded-xl border border-line bg-surface p-6">
               <h3 id={headingId} className="mb-4 text-base font-semibold text-fg">
                 {messages.adminCenter.sections[section]}
               </h3>

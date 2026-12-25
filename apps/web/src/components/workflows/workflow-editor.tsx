@@ -255,7 +255,7 @@ export function WorkflowEditor({ initial, canEdit }: { initial: WorkflowView; ca
 
   return (
     <>
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div data-glass-strip className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-bold text-fg wrap-anywhere">{definition.name}</h1>
           <p className="mt-1 text-sm text-fg-muted">{t.versionLabel(definition.version)}</p>
@@ -263,7 +263,7 @@ export function WorkflowEditor({ initial, canEdit }: { initial: WorkflowView; ca
         <Badge enumName="workflow_definition_status" value={definition.status} />
       </div>
 
-      <div className="flex flex-wrap gap-3">
+      <div data-glass-strip className="flex flex-wrap gap-3">
         {editable ? (
           <>
             <Button onClick={() => open({ kind: "publish" })} disabled={pending}>
@@ -294,7 +294,7 @@ export function WorkflowEditor({ initial, canEdit }: { initial: WorkflowView; ca
         {!canEdit && <> {t.notices.readOnly}</>}
       </p>
 
-      <dl className="grid grid-cols-1 gap-4 rounded-xl border border-line bg-surface p-6 text-sm sm:grid-cols-2">
+      <dl data-glass-card className="grid grid-cols-1 gap-4 rounded-xl border border-line bg-surface p-6 text-sm sm:grid-cols-2">
         <div>
           <dt className="text-fg-subtle">{f.code}</dt>
           <dd className="mt-1 font-mono text-fg wrap-anywhere">{definition.code}</dd>
@@ -334,7 +334,7 @@ export function WorkflowEditor({ initial, canEdit }: { initial: WorkflowView; ca
       </dl>
 
       <section aria-labelledby={ROUTE_HEADING} className="space-y-4">
-        <h2 id={ROUTE_HEADING} tabIndex={-1} className="text-lg font-semibold text-fg outline-none">
+        <h2 id={ROUTE_HEADING} tabIndex={-1} data-glass-strip className="text-lg font-semibold text-fg outline-none">
           {t.steps.heading}
         </h2>
         {error && !dialog && (
@@ -346,7 +346,7 @@ export function WorkflowEditor({ initial, canEdit }: { initial: WorkflowView; ca
           {moved}
         </p>
         {data.steps.length === 0 ? (
-          <p className="text-sm text-fg-muted">{editable ? t.steps.empty : t.steps.nobody}</p>
+          <p data-glass-strip className="text-sm text-fg-muted">{editable ? t.steps.empty : t.steps.nobody}</p>
         ) : (
           <ol className="space-y-4">
             {data.steps.map((step, index) => (
@@ -367,9 +367,11 @@ export function WorkflowEditor({ initial, canEdit }: { initial: WorkflowView; ca
           </ol>
         )}
         {editable && (
-          <Button variant="secondary" onClick={() => open({ kind: "step" })} disabled={pending}>
-            {t.steps.add}
-          </Button>
+          <div data-glass-strip>
+            <Button variant="secondary" onClick={() => open({ kind: "step" })} disabled={pending}>
+              {t.steps.add}
+            </Button>
+          </div>
         )}
       </section>
 
@@ -388,10 +390,10 @@ export function WorkflowEditor({ initial, canEdit }: { initial: WorkflowView; ca
       />
 
       <section aria-labelledby="workflow-versions-heading" className="space-y-3">
-        <h2 id="workflow-versions-heading" className="text-lg font-semibold text-fg">
+        <h2 id="workflow-versions-heading" data-glass-strip className="text-lg font-semibold text-fg">
           {t.versions.heading}
         </h2>
-        <div className="rounded-xl border border-line bg-surface">
+        <div data-glass-card className="rounded-xl border border-line bg-surface">
           <Table caption={t.versions.caption} columns={versionColumns} rows={data.versions} rowKey={(v) => v.id} empty={t.versions.empty} />
         </div>
       </section>
@@ -428,7 +430,7 @@ function StepItem({
     { role: "cc" as const, label: s.cc },
   ];
   return (
-    <li className="rounded-xl border border-line bg-surface p-4 sm:p-5">
+    <li data-glass-card className="rounded-xl border border-line bg-surface p-4 sm:p-5">
       <h3 className="text-base font-semibold text-fg">{s.label(place)}</h3>
       <dl className="mt-3 space-y-3 text-sm">
         <div>

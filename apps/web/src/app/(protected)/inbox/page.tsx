@@ -56,14 +56,14 @@ export default async function InboxPage({
 
   return (
     <div className="space-y-6">
-      <div>
+      <div data-glass-strip>
         <h1 className="text-2xl font-bold text-fg">{t.heading}</h1>
         <p className="mt-1 text-sm text-fg-muted">{t.subheading}</p>
         {inbox.data.truncated && <p className="mt-2 text-sm text-fg-muted">{t.truncated(INBOX_LIMIT)}</p>}
       </div>
 
       {filterNote !== null && (
-        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-fg-muted">
+        <p data-glass-strip className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-fg-muted">
           <span className="wrap-anywhere">{filterNote}</span>
           {/* A full load, not the client router: from /inbox?… back to /inbox, with rows on the page, Next 15.5's router applies
               the server's patch and still never commits (reproduced on main from the menu; D59, PR 6b, observation for PR 7). */}
@@ -74,7 +74,7 @@ export default async function InboxPage({
         </p>
       )}
 
-      <div className="overflow-hidden rounded-xl border border-line bg-surface">
+      <div data-glass-card className="overflow-hidden rounded-xl border border-line bg-surface">
         {/* D59 (PR 7): a client table, so an action from ⌘K on this page shows in its rows (inbox-table.tsx). */}
         <InboxTable
           caption={filterNote === null ? t.caption : `${t.caption} · ${filterNote}`}

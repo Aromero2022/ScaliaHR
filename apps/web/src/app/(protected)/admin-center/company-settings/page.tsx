@@ -39,8 +39,8 @@ export default async function CompanySettingsPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <ToolPageHeader tool={tool} />
-      {!edit.allowed && <p className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{t.viewOnly}</p>}
-      <div className="rounded-xl border border-line bg-surface p-6">
+      {!edit.allowed && <p data-glass-card className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{t.viewOnly}</p>}
+      <div data-glass-card className="rounded-xl border border-line bg-surface p-6">
         {read.error !== null ? (
           <LoadError message={read.error} />
         ) : (

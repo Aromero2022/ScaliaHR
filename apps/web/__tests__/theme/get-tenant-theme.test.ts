@@ -8,6 +8,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * fixed here, and an entry of 7d's shape is never read (v3).
  *
  * PR 7f-2: and Glass's background (id and hash), as tenant_theme() gives it; an entry of 7e-2a's shape is never read (v4).
+ *
+ * PR 7f-3: and Glass's variant, null for another preset; an entry of 7f-2's shape is never read (v5).
  */
 
 vi.mock("server-only", () => ({}));
@@ -40,6 +42,7 @@ const NO_FILES = {
   favicon_sha256: null,
   glass_background_file_id: null,
   glass_background_sha256: null,
+  glass_variant: null,
 };
 const row = (preset_id: string, brand: { primary_color?: string; secondary_color?: string; font_id?: string } = {}) => ({
   preset_id,
@@ -60,6 +63,7 @@ const theme = (presetId: string) => ({
   logoDark: null,
   favicon: null,
   glassBackground: null,
+  glassVariant: null,
 });
 const LIGHT = "0f6c3a52-1b7e-4c2d-9a4f-6d1e2b3c4d5e";
 const DARK = "1f6c3a52-1b7e-4c2d-9a4f-6d1e2b3c4d5e";
@@ -81,7 +85,7 @@ describe("the tenant's theme (D18)", () => {
       "SELECT preset_id, primary_color, secondary_color, font_id, tenant_name, " +
         "logo_light_file_id::text, logo_light_sha256, logo_light_width, logo_light_height, " +
         "logo_dark_file_id::text, logo_dark_sha256, logo_dark_width, logo_dark_height, " +
-        "favicon_file_id::text, favicon_sha256, glass_background_file_id::text, glass_background_sha256 " +
+        "favicon_file_id::text, favicon_sha256, glass_background_file_id::text, glass_background_sha256, glass_variant " +
         "FROM public.tenant_theme(?::uuid)",
     );
     expect(tenantId).toBe(TENANT);
@@ -117,6 +121,11 @@ describe("the tenant's theme (D18)", () => {
     expect(await readTenantTheme(TENANT)).toEqual(theme("midnight"));
   });
 
+  it.each(["panel", "cards", "intense"])("reads Glass's variant as tenant_theme() gives it: %s (PR 7f-3)", async (variant) => {
+    queryRaw.mockResolvedValueOnce([{ ...row("glass"), glass_variant: variant }]);
+    expect(await readTenantTheme(TENANT)).toEqual({ ...theme("glass"), glassVariant: variant });
+  });
+
   it("reads Glass's background by id and hash as tenant_theme() gives it, and one without its hash as none (PR 7f-2)", async () => {
     queryRaw.mockResolvedValueOnce([{ ...row("glass"), glass_background_file_id: GLASS, glass_background_sha256: "d".repeat(64) }]);
     expect(await readTenantTheme(TENANT)).toEqual({ ...theme("glass"), glassBackground: { fileId: GLASS, sha256: "d".repeat(64) } });
@@ -135,7 +144,7 @@ describe("the tenant's theme (D18)", () => {
     expect(await getTenantTheme(TENANT)).toEqual(theme("bento"));
     // v2 (PR 7d): an entry of 7c's shape (the preset id alone) is never read; v3 (PR 7e-2a): nor one of 7d's;
     // v4 (PR 7f-2): nor one of 7e-2a's, which has no Glass background.
-    expect(cacheCalls).toEqual([{ keyParts: ["tenant-theme-v4", TENANT], options: { tags: [`tenant:${TENANT}:theme`], revalidate: 50 } }]);
+    expect(cacheCalls).toEqual([{ keyParts: ["tenant-theme-v5", TENANT], options: { tags: [`tenant:${TENANT}:theme`], revalidate: 50 } }]);
   });
 
   it("serves an entry read up to 60 s ago, and reads the theme itself for an older one or one without its time", async () => {

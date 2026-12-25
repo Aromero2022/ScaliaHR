@@ -3,6 +3,7 @@
 // a theme is data, never a stylesheet (D18), and in Phase 11 tenant values go
 // through this same function.
 import { barLogoVariant } from "./bar-logo";
+import { paintedColors } from "./glass-variant";
 import { deriveHighContrast } from "./high-contrast";
 import {
   COLOR_TOKENS,
@@ -68,13 +69,15 @@ function radiusVars(radius: RadiusSet): string {
  * CSS for one preset: light by default, dark for data-theme="dark" (or
  * "system" with a dark OS), high contrast for data-contrast="more" (or "auto"
  * with prefers-contrast: more). Later rules win where both apply.
+ * PR 7f-3: light and dark are the preset's painted colors (Glass's «Intenso» corrects some); high contrast is
+ * derived from the preset's own, so it is the same in every variant.
  */
 export function themeCss(preset: ThemePreset): string {
   const font = `--theme-font-sans:${fontStack(preset.font)};`;
   // Only a preset with its own heading font sets the variable; headings fall back to the body's.
   const heading = preset.headingFont === undefined ? "" : `--theme-font-heading:${fontStack(preset.headingFont)};`;
-  const light = `color-scheme:light;${colorVars(preset.light.colors)}${shadowVars(preset.light.shadows)}`;
-  const dark = `color-scheme:dark;${colorVars(preset.dark.colors)}${shadowVars(preset.dark.shadows)}`;
+  const light = `color-scheme:light;${colorVars(paintedColors(preset, "light"))}${shadowVars(preset.light.shadows)}`;
+  const dark = `color-scheme:dark;${colorVars(paintedColors(preset, "dark"))}${shadowVars(preset.dark.shadows)}`;
   const moreLight = colorVars(deriveHighContrast(preset.light.colors, preset.contrastOverrides?.light));
   const moreDark = colorVars(deriveHighContrast(preset.dark.colors, preset.contrastOverrides?.dark));
   return [

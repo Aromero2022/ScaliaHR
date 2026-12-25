@@ -49,7 +49,7 @@ export default function MfaVerifyPage() {
   }
 
   return (
-    <div className="mx-auto max-w-md space-y-6 py-12">
+    <div data-glass-strip className="mx-auto max-w-md space-y-6 py-12">
       <h1 className="text-2xl font-bold text-fg">Verificar identidad</h1>
       <p className="text-sm text-fg-muted">
         Ingresa el código de 6 dígitos de tu aplicación de autenticación.

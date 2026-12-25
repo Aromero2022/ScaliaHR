@@ -6,9 +6,13 @@
 // public.theme_primary_ok() in the database. Every other value is derived to
 // pass by construction: the dark and high-contrast variants, the text on each
 // fill, and the header's text, which is also the focus ring inside the header.
+// PR 7f-3: with Glass and «Intenso» (preset.intense) the primary also needs
+// 3:1 on both ends of a light pane, the same as theme_primary_ok() with the
+// variant; in dark mode paintedColors() derives its fill and text.
 // No zod and no preset palette here: the editor's preview runs this in the
 // browser with the palettes its page passes as props.
 import { contrastFailures, contrastRatio, ensureContrast, mix } from "./contrast";
+import { paintedColors, paneEnds } from "./glass-variant";
 import { deriveHighContrast } from "./high-contrast";
 import type { ColorSet, ColorToken, FontId, ThemePreset } from "./tokens";
 
@@ -52,12 +56,16 @@ const SURFACES = [...RESTING, "surface-hover"] as const;
 const ACCENT_TOKENS: readonly ColorToken[] = ["accent", "accent-hover", "accent-fg", "accent-subtle", "accent-line", "on-accent"];
 const HEADER_TOKENS: readonly ColorToken[] = ["header", "on-header", "header-control", "header-hover"];
 
-/** The light surfaces the primary color rests on, in the order public.theme_preset_light() returns them. */
+/**
+ * The light surfaces the primary color rests on, in the order public.theme_preset_light() returns them; with
+ * «Intenso», the two ends of its panes after them (PR 7f-3).
+ */
 export function restingLight(preset: ThemePreset): string[] {
-  return RESTING.map((token) => preset.light.colors[token]);
+  const { colors } = preset.light;
+  return [...RESTING.map((token) => colors[token]), ...(preset.intense ? paneEnds(colors, "intense") : [])];
 }
 
-/** Whether `color` may be the primary color of `preset`: 3:1 on each resting light surface, unrounded. */
+/** Whether `color` may be the primary color of `preset`: 3:1 on each surface of restingLight(), unrounded. */
 export function primaryPasses(preset: ThemePreset, color: string): boolean {
   return isBrandHex(color) && restingLight(preset).every((bg) => contrastRatio(color, bg) >= PRIMARY_MIN);
 }
@@ -124,7 +132,8 @@ export function brandedPreset(preset: ThemePreset, brand: Brand): ThemePreset {
 /**
  * The roles of `brand` that `preset` cannot take: a malformed value, a
  * primary under 3:1, or (defensively, since the rest is derived to pass) any
- * failing pair of the four color sets. Empty means the brand may be saved.
+ * failing pair of the four color sets (with «Intenso», also with either end
+ * of a pane as the surface). Empty means the brand may be saved.
  */
 export function brandProblems(preset: ThemePreset, input: BrandInput): BrandRole[] {
   const problems = new Set<BrandRole>();
@@ -133,21 +142,26 @@ export function brandProblems(preset: ThemePreset, input: BrandInput): BrandRole
   if (input.font !== null && !isBrandFont(input.font)) problems.add("font");
   if (problems.size > 0) return [...problems];
   const brand: Brand = { primary: input.primary, secondary: input.secondary, font: input.font as BrandFontId | null };
-  let themed: ThemePreset;
+  let sets: [ColorSet, boolean][];
   try {
-    themed = brandedPreset(preset, brand);
+    const themed = brandedPreset(preset, brand);
+    const painted = (mode: "light" | "dark"): [ColorSet, boolean][] => {
+      const colors = paintedColors(themed, mode);
+      const panes = themed.intense ? paneEnds(themed[mode].colors, "intense").map((surface) => ({ ...colors, surface })) : [];
+      return [colors, ...panes].map((set) => [set, false]);
+    };
+    sets = [
+      ...painted("light"),
+      ...painted("dark"),
+      [deriveHighContrast(themed.light.colors, themed.contrastOverrides?.light), true],
+      [deriveHighContrast(themed.dark.colors, themed.contrastOverrides?.dark), true],
+    ];
   } catch {
     // ensureContrast found no color: blame the colors the brand sets.
     if (brand.primary !== null) problems.add("primary");
     if (brand.secondary !== null) problems.add("secondary");
     return [...problems];
   }
-  const sets: [ColorSet, boolean][] = [
-    [themed.light.colors, false],
-    [themed.dark.colors, false],
-    [deriveHighContrast(themed.light.colors, themed.contrastOverrides?.light), true],
-    [deriveHighContrast(themed.dark.colors, themed.contrastOverrides?.dark), true],
-  ];
   for (const [colors, highContrast] of sets) {
     for (const failure of contrastFailures(colors, highContrast)) {
       if (ACCENT_TOKENS.includes(failure.fg) || ACCENT_TOKENS.includes(failure.bg)) problems.add("primary");

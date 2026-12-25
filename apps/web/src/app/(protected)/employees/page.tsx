@@ -135,7 +135,7 @@ export default async function EmployeesPage({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div data-glass-strip className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-fg">{t.heading}</h1>
           <p className="mt-1 text-sm text-fg-muted">
@@ -154,7 +154,7 @@ export default async function EmployeesPage({
       </p>
 
       {person !== undefined && (
-        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-fg-muted">
+        <p data-glass-strip className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-fg-muted">
           <span>{t.filteredByPerson}</span>
           {/* D59 (PR 7): a full load, as the pagination below: the same route with another query. */}
           {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- a full load on purpose: see above. */}
@@ -164,7 +164,7 @@ export default async function EmployeesPage({
         </p>
       )}
 
-      <div className="overflow-hidden rounded-xl border border-line bg-surface">
+      <div data-glass-card className="overflow-hidden rounded-xl border border-line bg-surface">
         <EmployeesTable
           rows={rows}
           empty={person !== undefined ? t.personNotFound : search ? t.noResultsFor(search) : t.none}

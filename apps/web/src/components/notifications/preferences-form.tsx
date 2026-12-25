@@ -103,7 +103,7 @@ export function PreferencesForm(props: Props) {
   return (
     <form onSubmit={submit} className="space-y-4" noValidate>
       {CRITICAL.map((event) => (
-        <div key={event} className="rounded-xl border border-line bg-surface p-4 sm:p-6">
+        <div key={event} data-glass-card className="rounded-xl border border-line bg-surface p-4 sm:p-6">
           <h2 className="text-base font-semibold text-fg">{t.events[event].name}</h2>
           <p className="mt-1 text-sm text-fg-muted">{t.events[event].description}</p>
           <p className="mt-3 text-sm font-medium text-fg">
@@ -113,7 +113,7 @@ export function PreferencesForm(props: Props) {
         </div>
       ))}
       {EDITABLE_NOTIFICATION_EVENTS.map((event) => (
-        <div key={event} className="rounded-xl border border-line bg-surface p-4 sm:p-6">
+        <div key={event} data-glass-card className="rounded-xl border border-line bg-surface p-4 sm:p-6">
           <fieldset aria-describedby={`${id}-${event}`}>
             <legend>
               <h2 className="text-base font-semibold text-fg">{t.events[event].name}</h2>
@@ -143,15 +143,17 @@ export function PreferencesForm(props: Props) {
           </fieldset>
         </div>
       ))}
-      <p className="text-sm text-fg-subtle">{t.pushNote}</p>
-      {error && (
-        <p role="alert" className="text-sm text-danger-fg">
-          {error}
-        </p>
-      )}
-      <Button ref={saveButton} type="submit" loading={saving}>
-        {t.save}
-      </Button>
+      <div data-glass-strip className="space-y-4">
+        <p className="text-sm text-fg-subtle">{t.pushNote}</p>
+        {error && (
+          <p role="alert" className="text-sm text-danger-fg">
+            {error}
+          </p>
+        )}
+        <Button ref={saveButton} type="submit" loading={saving}>
+          {t.save}
+        </Button>
+      </div>
     </form>
   );
 }

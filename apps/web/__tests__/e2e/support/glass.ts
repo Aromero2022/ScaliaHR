@@ -1,14 +1,19 @@
 // D18 + D40, PR 7f-1: what the e2e reads of Glass's layer, shared since PR 7f-2 by theme-glass.spec.ts (the layer
 // over the theme's gradient, with each image put on the background itself) and the last group of
 // admin-theme.spec.ts (the company's image, served by the app). Moved here from theme-glass.spec.ts as they were.
+// PR 7f-3: the three variants («Panel», «Tarjetas», «Intenso»). In the last two the panes are the cards and the strips
+// behind loose text and controls, each a marked element, over one blurred background.
 import { appendFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import sharp from "sharp";
+import { GLASS_LAYER, GLASS_VARIANTS, withGlassVariant, type GlassVariant } from "../../../src/lib/theme/glass-variant";
+import { PRESETS } from "../../../src/lib/theme/presets";
 import { artifactsDir } from "./env";
-import { layoutProblems } from "./pages";
-import { textContrast } from "./text-contrast";
-import { settle } from "./theme";
+import { glassPhoto } from "./glass-photo";
+import { HEIGHTS, WIDTHS, layoutProblems } from "./pages";
+import { growToPage, textContrast, type TextContrast } from "./text-contrast";
+import { MODES, applyPreset, setMode, settle, type Mode } from "./theme";
 
 /** A PNG of `size` × `size` px as a CSS image, each pixel a gray from 0 (black) to 255 (white). */
 export async function png(size: number, pixel: (x: number, y: number) => number): Promise<string> {
@@ -21,15 +26,38 @@ export async function png(size: number, pixel: (x: number, y: number) => number)
 export const black = async () => `${await png(8, () => 0)} center / cover`;
 /** Black and white squares of 24 px, with hard edges. */
 export const board = async () => `${await png(48, (x, y) => ((x < 24) === (y < 24) ? 0 : 255))} 0 0 / 48px 48px repeat`;
+export const white = async () => `${await png(8, () => 255)} center / cover`;
 export const BOARD = "imagen de tablero";
+const BLACK = "imagen negra";
+const WHITE = "imagen blanca";
+export const GRADIENT = "degradado";
+export const PHOTO = "foto generada";
 
-/** The backgrounds every text is measured over: the theme's gradient (null), and an image at its worst. */
+/** The names of the three variants in the tests' titles, records and pictures. */
+export const VARIANT_NAME: Readonly<Record<GlassVariant, string>> = { panel: "Panel", cards: "Tarjetas", intense: "Intenso" };
+/** Glass without high contrast: the modes that have the layer. */
+export const LIGHT_AND_DARK = MODES.filter((m) => m.contrast === "no-preference");
+type LayerMode = (typeof LIGHT_AND_DARK)[number]["name"];
+
+/**
+ * PR 7f-3: the image under which a pane is worst in each mode, in the three variants: a light pane is darkest over
+ * black, and a dark one lightest over white. theme-glass.spec.ts proves it on its three pages, where every
+ * background is measured (expectWorstImage); the walk over the 38 routes measures over this one.
+ */
+export const WORST_IMAGE: Readonly<Partial<Record<LayerMode, { name: string; background: () => Promise<string> }>>> = {
+  claro: { name: BLACK, background: black },
+  oscuro: { name: WHITE, background: white },
+};
+
+/** The backgrounds every text is measured over: the theme's gradient (null), an image at its worst and, since PR 7f-3, a generated photograph (glass-photo.ts). */
 export async function backdrops(): Promise<{ name: string; background: string | null; axe: boolean }[]> {
+  const photo = `url("data:image/jpeg;base64,${(await glassPhoto(1200, 800)).toString("base64")}") center / cover`;
   return [
-    { name: "degradado", background: null, axe: true },
-    { name: "imagen negra", background: await black(), axe: false },
-    { name: "imagen blanca", background: `${await png(8, () => 255)} center / cover`, axe: false },
+    { name: GRADIENT, background: null, axe: true },
+    { name: BLACK, background: await black(), axe: false },
+    { name: WHITE, background: await white(), axe: false },
     { name: BOARD, background: await board(), axe: true },
+    { name: PHOTO, background: photo, axe: false },
   ];
 }
 
@@ -60,8 +88,9 @@ export const layer = (page: Page) =>
       const a = slash.length === 2 ? slash[1].trim() : commas.length === 4 ? commas[3].trim() : "1";
       return a.endsWith("%") ? Number(a.slice(0, -1)) / 100 : Number(a);
     };
+    // PR 7f-3: a card and a strip are named by their mark alone, whatever element carries it.
     const name = (el: Element) =>
-      `${el.parentElement?.closest("[data-glass-frost]") ? "frost " : el.parentElement?.closest("[data-glass-nav-frost]") ? "nav frost " : ""}${el.tagName.toLowerCase()}${[...el.attributes].filter((a) => a.name.startsWith("data-glass")).map((a) => `[${a.name}]`).join("")}`;
+      el.matches("[data-glass-card]") ? "card" : el.matches("[data-glass-strip]") ? "strip" : `${el.parentElement?.closest("[data-glass-frost]") ? "frost " : el.parentElement?.closest("[data-glass-nav-frost]") ? "nav frost " : ""}${el.tagName.toLowerCase()}${[...el.attributes].filter((a) => a.name.startsWith("data-glass")).map((a) => `[${a.name}]`).join("")}`;
     const translucent: Record<string, number> = {};
     const blurred: Record<string, string> = {};
     const unread: string[] = [];
@@ -82,26 +111,68 @@ export const layer = (page: Page) =>
 
 export const SOLID = { backdrop: "none", frost: "none", navFrost: "none", translucent: {}, blurred: {}, unread: [] };
 
+/** PR 7f-3: the alphas of every marked card and strip, drawn or not, without repeats. */
+const marks = (page: Page) =>
+  page.evaluate(() => {
+    const alphas = (selector: string) => [
+      ...new Set(
+        [...document.querySelectorAll(selector)].map((el) => {
+          const color = getComputedStyle(el).backgroundColor;
+          const m = /^rgb\(|^rgba\(.*, ([\d.]+)\)$|^color\(srgb .*?(?: \/ ([\d.]+))?\)$/.exec(color);
+          return m ? Math.round(Number(m[1] ?? m[2] ?? 1) * 100) / 100 : Number.NaN;
+        }),
+      ),
+    ];
+    return { card: alphas("[data-glass-card]"), strip: alphas("[data-glass-strip]") };
+  });
+
+/**
+ * PR 7f-3: the page has the variant's layer and nothing else translucent. Every marked card and strip has the pane's
+ * color in «Tarjetas» and «Intenso»; in «Panel», and without the layer (null), a card is solid and a strip paints
+ * nothing. Returns whether the page has cards and strips.
+ */
+export async function expectLayer(page: Page, at: string, width: number, variant: GlassVariant | null): Promise<{ card: boolean; strip: boolean }> {
+  const found = await marks(page);
+  const panes = variant !== null && variant !== "panel";
+  expect(found.card.filter((a) => a !== (panes ? GLASS_LAYER[variant].pane : 1)), `${at}: cards with another opacity`).toEqual([]);
+  expect(found.strip.filter((a) => a !== (panes ? GLASS_LAYER[variant].pane : 0)), `${at}: strips with another opacity`).toEqual([]);
+  const has = { card: found.card.length > 0, strip: found.strip.length > 0 };
+  expect(await layer(page), `${at}: ${variant === null ? "no layer" : "the layer"}`).toEqual(variant === null ? SOLID : shown(width, variant, has));
+  return has;
+}
+
 /**
  * The closed list: the veil (the background's and its copies'), the pane under the content and the navigation's
  * pane; the blurs are the images of the two copies under those panes. PR 7f-2: the navigation's pane lies in a
  * frost of its own, drawn from 768 px (under it, the dock is solid: the frost's boxes keep the layer's colors and
  * are not drawn), and the navigation itself has no translucent color.
+ * PR 7f-3: in «Tarjetas» and «Intenso» there is no pane under the content (its frost is not drawn): the page's
+ * background is the one that is blurred, and the panes are the cards and the strips `has` says the page has.
  */
-export const shown = (width: number) => ({
-  backdrop: "block",
-  frost: "block",
-  navFrost: width >= 768 ? "block" : "none",
-  translucent: {
-    "div[data-glass-veil]": 0.72,
-    "frost div[data-glass-veil]": 0.72,
-    "frost div[data-glass-pane]": 0.8,
-    "nav frost div[data-glass-veil]": 0.72,
-    "nav frost div[data-glass-nav-pane]": 0.8,
-  },
-  blurred: { "frost div[data-glass-image]": "blur(12px)", "nav frost div[data-glass-image]": "blur(12px)" },
-  unread: [],
-});
+export const shown = (width: number, variant: GlassVariant = "panel", has: { card: boolean; strip: boolean } = { card: true, strip: true }) => {
+  const { veil, pane } = GLASS_LAYER[variant];
+  const panel = variant === "panel";
+  return {
+    backdrop: "block",
+    frost: panel ? "block" : "none",
+    navFrost: width >= 768 ? "block" : "none",
+    translucent: {
+      "div[data-glass-veil]": veil,
+      "frost div[data-glass-veil]": veil,
+      "frost div[data-glass-pane]": pane,
+      "nav frost div[data-glass-veil]": veil,
+      "nav frost div[data-glass-nav-pane]": pane,
+      ...(!panel && has.card ? { card: pane } : {}),
+      ...(!panel && has.strip ? { strip: pane } : {}),
+    },
+    blurred: {
+      ...(panel ? {} : { "div[data-glass-image]": "blur(12px)" }),
+      "frost div[data-glass-image]": "blur(12px)",
+      "nav frost div[data-glass-image]": "blur(12px)",
+    },
+    unread: [],
+  };
+};
 
 /** The theme's own gradient on the background and on its two copies, and where the frost lies inside <main>. */
 export const shape = (page: Page) =>
@@ -133,12 +204,32 @@ export function record(entry: Record<string, unknown>): void {
  * disabled control.
  */
 export async function measure(page: Page, at: string, width: number, entry: Record<string, unknown>, nothingDisabled: boolean): Promise<string[]> {
+  return (await measured(page, at, width, "panel", entry, nothingDisabled)).misses;
+}
+
+/** measure() in any of the variants (PR 7f-3), with the whole report. */
+export async function measured(
+  page: Page,
+  at: string,
+  width: number,
+  variant: GlassVariant,
+  entry: Record<string, unknown>,
+  nothingDisabled: boolean,
+): Promise<TextContrast> {
   const report = await textContrast(page, at);
-  const { misses, ...numbers } = report;
-  record({ ...entry, ...numbers });
+  const { misses: _misses, ...numbers } = report;
+  record({ ...entry, variant: VARIANT_NAME[variant], ...numbers });
   // Text on the pane and, on the navigation, its icons from 768 px (the rail shows nothing else) and its labels
   // at 1280 px, where it is expanded; under 768 px the dock is solid.
-  expect(report.measured.pane, `${at}: texts measured on the pane`).toBeGreaterThan(0);
+  // PR 7f-3: the panes are the one under the content in «Panel», and the cards and the strips in the other two.
+  const { pane, card, strip } = report.measured;
+  if (variant === "panel") {
+    expect(pane, `${at}: texts measured on the pane`).toBeGreaterThan(0);
+    expect([card, strip, report.icons.card, report.icons.strip], `${at}: nothing on a translucent card or strip`).toEqual([0, 0, 0, 0]);
+  } else {
+    expect(card + strip, `${at}: texts measured on the cards and the strips`).toBeGreaterThan(0);
+    expect([pane, report.icons.pane], `${at}: nothing on a pane under the content`).toEqual([0, 0]);
+  }
   if (width >= 768) expect(report.icons.nav, `${at}: icons measured on the navigation`).toBeGreaterThan(0);
   if (width >= 1280) expect(report.measured.nav, `${at}: texts measured on the navigation`).toBeGreaterThan(0);
   if (width < 768) expect([report.measured.nav, report.icons.nav], `${at}: the dock is solid`).toEqual([0, 0]);
@@ -146,11 +237,73 @@ export async function measure(page: Page, at: string, width: number, entry: Reco
   expect([report.measured.backdrop, report.icons.backdrop], `${at}: texts and icons straight on the background`).toEqual([0, 0]);
   expect([report.measured.other, report.icons.other], `${at}: texts and icons on another translucent layer`).toEqual([0, 0]);
   // A field's own text is not read: every field keeps a solid color under it, where D40's pairs and axe judge it.
-  expect({ ...report.fields, solid: 0 }, `${at}: fields on a translucent layer`).toEqual({ pane: 0, nav: 0, backdrop: 0, solid: 0, other: 0 });
+  expect({ ...report.fields, solid: 0 }, `${at}: fields on a translucent layer`).toEqual({ pane: 0, nav: 0, card: 0, strip: 0, backdrop: 0, solid: 0, other: 0 });
   // Nothing is left out because something is painted over it; nor, where no control is disabled, for that.
   expect(report.covered, `${at}: texts, icons and fields something is painted over`).toBe(0);
   if (nothingDisabled) expect(report.inactive, `${at}: texts, icons and fields of a disabled control`).toBe(0);
-  return misses;
+  return report;
+}
+
+/** The lowest ratios of a report over the layer: of its texts and icons on a pane, and of its controls' boundaries; Infinity for a kind it has none of. */
+function lowest(report: TextContrast): Record<"texts" | "icons" | "boundaries", number> {
+  const onPanes = (worst: TextContrast["worst"]) => Math.min(...(["pane", "nav", "card", "strip"] as const).map((under) => worst[under] ?? Number.POSITIVE_INFINITY));
+  return { texts: onPanes(report.worst), icons: onPanes(report.worstIcon), boundaries: report.worstBorder ?? Number.POSITIVE_INFINITY };
+}
+
+/** PR 7f-3: over every background of one page, width, variant and mode, the lowest ratio of each kind is over the mode's worst image (WORST_IMAGE). */
+export function expectWorstImage(reports: ReadonlyMap<string, TextContrast>, mode: Mode, at: string): void {
+  const worst = WORST_IMAGE[mode.name as LayerMode];
+  const own = worst && reports.get(worst.name);
+  if (!own) throw new Error(`${at}: nothing measured over the worst image`);
+  for (const kind of ["texts", "icons", "boundaries"] as const) {
+    const lower = [...reports].filter(([, report]) => lowest(report)[kind] < lowest(own)[kind]).map(([name, report]) => `${name}: ${lowest(report)[kind].toFixed(2)}:1`);
+    expect(lower, `${at}: backgrounds with ${kind} under the ${lowest(own)[kind].toFixed(2)}:1 of «${worst.name}»`).toEqual([]);
+  }
+}
+
+/** The place and size of everything the page shows, without the layer's own boxes: a variant moves nothing (D41). */
+const places = (page: Page) =>
+  page.evaluate(() =>
+    [...document.body.querySelectorAll("*")]
+      .filter((el) => !el.closest("[data-glass-backdrop], [data-glass-frost], [data-glass-nav-frost], script, style"))
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        return `${el.tagName.toLowerCase()} ${[r.x, r.y, r.width, r.height].map((v) => Math.round(v * 2) / 2).join(" ")}`;
+      }),
+  );
+
+/**
+ * PR 7f-3: measures one protected page, already open, in the three variants, in light and dark, at 360, 768 and
+ * 1280 px, each over its mode's worst image, and checks that a variant moves nothing. Returns its misses, for the
+ * caller to assert once. The page is loaded once: the window grows to the page's height at each width, and the
+ * variant, the mode and the image are put in place.
+ */
+export async function walkGlass(page: Page, route: string, name: string): Promise<string[]> {
+  const misses: string[] = [];
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: HEIGHTS[width] });
+    await growToPage(page);
+    let still: string[] | null = null;
+    for (const variant of GLASS_VARIANTS) {
+      await applyPreset(page, PRESETS.glass, variant);
+      for (const mode of LIGHT_AND_DARK) {
+        const worst = WORST_IMAGE[mode.name as LayerMode];
+        if (!worst) throw new Error(`no worst image for ${mode.name}`);
+        await setBackdrop(page, await worst.background());
+        await setMode(page, withGlassVariant(PRESETS.glass, variant), mode);
+        const at = `${name} ${width}px ${VARIANT_NAME[variant]} ${mode.name}, ${worst.name}`;
+        await expectLayer(page, at, width, variant);
+        misses.push(...(await measured(page, at, width, variant, { suite: "rutas", route, page: name, width, mode: mode.name, background: worst.name }, false)).misses);
+        const now = await places(page);
+        still ??= now;
+        expect(now.filter((place, i) => place !== still?.[i]).slice(0, 5), `${at}: what the variant or the mode moved`).toEqual([]);
+        expect(now.length, `${at}: elements on the page`).toBe(still.length);
+      }
+    }
+    await expectNoSideScroll(page, `${name} ${width}px`);
+  }
+  return [...new Set(misses)];
 }
 
 /** Gives the veil and the panes another alpha than the variant's, for a control. */

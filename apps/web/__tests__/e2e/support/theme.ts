@@ -5,9 +5,10 @@
 // the test edits. PR 7c: expectServerTheme checks the theme the server itself
 // rendered for a company's published version. PR 7d: with its brand values.
 import { expect, type Page } from "@playwright/test";
-import { DEFAULT_THEME_CSS } from "../../../src/lib/theme";
+import { DEFAULT_THEME_CSS, themeAttributes } from "../../../src/lib/theme";
 import { NO_BRAND, brandedPreset, type Brand } from "../../../src/lib/theme/brand";
 import { themeCss } from "../../../src/lib/theme/css";
+import { DEFAULT_GLASS_VARIANT, paintedColors, withGlassVariant, type GlassVariant } from "../../../src/lib/theme/glass-variant";
 import { deriveHighContrast } from "../../../src/lib/theme/high-contrast";
 import { PRESETS } from "../../../src/lib/theme/presets";
 import { PRESET_IDS, type ColorSet, type PresetId, type ThemePreset } from "../../../src/lib/theme/tokens";
@@ -22,11 +23,13 @@ export const MODES = [
 ] as const;
 export type Mode = (typeof MODES)[number];
 
-/** PR 7d-2: the colors a mode must leave on <html>: the preset's own set, or the high-contrast set derived from it. */
+/**
+ * PR 7d-2: the colors a mode must leave on <html>: the preset's own set, or the high-contrast set derived from it.
+ * PR 7f-3: Glass in «Intenso» (withGlassVariant) paints its corrected colors; high contrast does not change with it.
+ */
 export function expectedColors(preset: ThemePreset, mode: Mode): ColorSet {
   const scheme = mode.colorScheme === "dark" ? "dark" : "light";
-  const colors = preset[scheme].colors;
-  return mode.contrast === "more" ? deriveHighContrast(colors, preset.contrastOverrides?.[scheme]) : colors;
+  return mode.contrast === "more" ? deriveHighContrast(preset[scheme].colors, preset.contrastOverrides?.[scheme]) : paintedColors(preset, scheme);
 }
 
 /** The --theme-fg a mode must leave on <html>: proof that its block of the CSS applies. */
@@ -47,19 +50,24 @@ export async function settle(page: Page): Promise<void> {
  * Replaces the theme's CSS with the preset's. The page must hold exactly one
  * <style>, the layout's (data-theme-style), with the default theme's text or
  * with a preset this helper put there before, and no other <style> with either.
+ * PR 7f-3: Glass takes one of its variants, as the layout does: its name on
+ * <html data-glass-variant> and, in «Intenso», its colors. No other preset has the attribute.
  */
-export async function applyPreset(page: Page, preset: ThemePreset): Promise<void> {
+export async function applyPreset(page: Page, preset: ThemePreset, glassVariant: GlassVariant = DEFAULT_GLASS_VARIANT): Promise<void> {
+  const variant = themeAttributes(preset.id, preset.id === "glass" ? glassVariant : null)["data-glass-variant"] ?? null;
   const swapped = await page.evaluate(
-    ({ known, css, id }) => {
+    ({ known, css, id, variant }) => {
       const all = [...document.querySelectorAll("style")].filter((s) => s.dataset.e2ePreset !== undefined || s.textContent === known);
       const styles = all.filter((s) => s.parentElement === document.head && s.dataset.themeStyle !== undefined);
       if (styles.length !== 1 || all.length !== 1) return -all.length;
       styles[0].textContent = css;
       styles[0].dataset.e2ePreset = id;
       document.documentElement.setAttribute("data-preset", id);
+      if (variant === null) document.documentElement.removeAttribute("data-glass-variant");
+      else document.documentElement.setAttribute("data-glass-variant", variant);
       return 1;
     },
-    { known: DEFAULT_THEME_CSS, css: themeCss(preset), id: preset.id },
+    { known: DEFAULT_THEME_CSS, css: themeCss(withGlassVariant(preset, glassVariant)), id: preset.id, variant },
   );
   expect(swapped, "the page holds the default theme's <style> once").toBe(1);
   await settle(page);
@@ -113,17 +121,27 @@ export async function axeEveryPreset(page: Page, where: string, state: () => Pro
  * The page holds the theme the server rendered for the preset: <html data-preset="id"> and exactly one theme
  * <style> (data-theme-style), whose text is themeCss of that preset. Polls: another web process may serve the
  * previous version for up to 60 s (get-tenant-theme.ts). PR 7d: with `brand`, themeCss of the preset with it
- * (brandedPreset); without one, the preset alone, as before.
+ * (brandedPreset); without one, the preset alone, as before. PR 7f-3: Glass names its variant on
+ * <html data-glass-variant>, «Panel» unless another is given, and no other preset has the attribute; null for a page
+ * without the layer (the login), which names none and keeps Glass's own colors.
  */
-export async function expectServerTheme(page: Page, id: PresetId, brand: Brand = NO_BRAND, timeout = 5_000): Promise<void> {
+export async function expectServerTheme(
+  page: Page,
+  id: PresetId,
+  brand: Brand = NO_BRAND,
+  timeout = 5_000,
+  glassVariant: GlassVariant | null = DEFAULT_GLASS_VARIANT,
+): Promise<void> {
+  const themed = withGlassVariant(brandedPreset(PRESETS[id], brand), glassVariant ?? DEFAULT_GLASS_VARIANT);
   await expect
     .poll(
       () =>
         page.evaluate(() => {
           const styles = [...document.querySelectorAll("style[data-theme-style]")];
-          return { preset: document.documentElement.dataset.preset ?? null, count: styles.length, css: styles[0]?.textContent ?? null };
+          const { preset, glassVariant } = document.documentElement.dataset;
+          return { preset: preset ?? null, variant: glassVariant ?? null, count: styles.length, css: styles[0]?.textContent ?? null };
         }),
       { message: `the server's theme is ${id}`, timeout },
     )
-    .toEqual({ preset: id, count: 1, css: themeCss(brandedPreset(PRESETS[id], brand)) });
+    .toEqual({ preset: id, variant: id === "glass" ? glassVariant : null, count: 1, css: themeCss(themed) });
 }

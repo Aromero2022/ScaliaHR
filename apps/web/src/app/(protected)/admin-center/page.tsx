@@ -46,7 +46,7 @@ export default async function AdminCenterPage() {
 
   return (
     <div className="space-y-8">
-      <div>
+      <div data-glass-strip>
         <h1 className="text-2xl font-bold text-fg">{t.heading}</h1>
         <p className="mt-1 text-sm text-fg-muted">{t.subheading}</p>
       </div>
@@ -91,7 +91,7 @@ async function Summary() {
 
   return (
     <section aria-labelledby="admin-summary" className="space-y-4">
-      <h2 id="admin-summary" className="text-lg font-semibold text-fg">
+      <h2 id="admin-summary" data-glass-strip className="text-lg font-semibold text-fg">
         {t.hub.summaryHeading}
       </h2>
       {statsError ? (

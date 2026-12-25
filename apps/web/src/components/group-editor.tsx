@@ -181,7 +181,7 @@ export default function GroupEditor({
         : "";
 
   return (
-    <section aria-labelledby={`${formId}-heading`} className="rounded-xl border border-line bg-surface">
+    <section aria-labelledby={`${formId}-heading`} data-glass-card className="rounded-xl border border-line bg-surface">
       <div className="border-b border-line px-4 py-4 md:px-6">
         <h2 id={`${formId}-heading`} ref={headingRef} tabIndex={-1} className="text-lg font-semibold text-fg focus:outline-none">
           {group ? e.editTitle(group.name) : e.newTitle}

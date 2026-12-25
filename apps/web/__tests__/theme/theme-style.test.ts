@@ -67,7 +67,7 @@ describe("the theme's <style> (D40, D18)", () => {
     expect(layout.split("<ThemeStyle").length - 1).toBe(1);
     expect(layout).toContain("<ThemeStyle css={theme.css} />");
     expect(layout).toContain("const theme = await getPageTheme();");
-    expect(layout).toContain("{...themeAttributes(theme.presetId)}");
+    expect(layout).toContain("{...themeAttributes(theme.presetId, theme.glassVariant)}");
     expect(layout).not.toMatch(/DEFAULT_THEME_CSS|DEFAULT_THEME_ATTRIBUTES|themeCss\(|PRESETS/);
   });
 

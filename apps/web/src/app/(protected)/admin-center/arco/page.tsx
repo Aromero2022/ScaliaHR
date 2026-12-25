@@ -64,7 +64,7 @@ export default async function ArcoPage({
       {/* D59 (PR 7): the pages are full loads, not the client router: going to this same route with another query,
           Next 15.5's router sometimes never commits (on main, /employees' «Siguiente →» 5 of 10). */}
       {pages > 1 && (
-        <div className="flex items-center justify-between text-sm text-fg-muted">
+        <div data-glass-strip className="flex items-center justify-between text-sm text-fg-muted">
           {page > 1 ? <a href={`/admin-center/arco?page=${page - 1}`} className="hover:text-fg">← Anteriores</a> : <span />}
           <span>
             {page} / {pages}

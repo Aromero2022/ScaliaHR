@@ -103,7 +103,7 @@ export default function GroupManager({ initialView, groupsError = null, optionsE
           }}
         />
       ) : (
-        <div className="rounded-xl border border-line bg-surface">
+        <div data-glass-card className="rounded-xl border border-line bg-surface">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-6 py-4">
             <h2 className="text-lg font-semibold text-fg">{t.heading(groupsError ? null : view.groups.length)}</h2>
             {canWrite && (

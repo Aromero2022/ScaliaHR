@@ -63,7 +63,11 @@ export default async function ThemePage() {
     id: row.id,
     version: row.version,
     status: row.status === "published" ? "published" : "retired",
-    presetLabel: PRESETS[row.presetId].label,
+    // PR 7f-3: a Glass version says its variant too («Glass · Tarjetas»).
+    presetLabel:
+      row.presetId === "glass"
+        ? t.presetWithVariant(PRESETS.glass.label, t.glassVariants[row.glassVariant].name)
+        : PRESETS[row.presetId].label,
     loginBrand: row.loginBrand,
     files: t.files(row.hasLogo, row.hasBackground, row.hasGlassBackground),
     brand:
@@ -79,6 +83,7 @@ export default async function ThemePage() {
     primary: read.published.primary,
     secondary: read.published.secondary,
     font: read.published.font,
+    glassVariant: read.published.glassVariant,
   };
 
   // PR 7e-1: the images the editor shows (the draft's, or the published version's), with links signed for this session.
@@ -108,7 +113,7 @@ export default async function ThemePage() {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <ToolPageHeader tool={tool} />
-      {!edit.allowed && <p className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{t.viewOnly}</p>}
+      {!edit.allowed && <p data-glass-card className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{t.viewOnly}</p>}
       {read.error !== null || images === null ? (
         <LoadError message={read.error ?? imagesError ?? t.errors.loadError} />
       ) : (
@@ -136,6 +141,7 @@ export default async function ThemePage() {
               primary: read.draft.primary,
               secondary: read.draft.secondary,
               font: read.draft.font,
+              glassVariant: read.draft.glassVariant,
             }
           }
           history={read.history.map(toView)}

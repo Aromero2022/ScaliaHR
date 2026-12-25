@@ -59,9 +59,9 @@ export default async function LoginPolicyPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <ToolPageHeader tool={tool} />
-      {!edit.allowed && <p className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{t.viewOnly}</p>}
+      {!edit.allowed && <p data-glass-card className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{t.viewOnly}</p>}
       {read.error !== null ? (
-        <div className="rounded-xl border border-line bg-surface p-6">
+        <div data-glass-card className="rounded-xl border border-line bg-surface p-6">
           <LoadError message={read.error} />
         </div>
       ) : (

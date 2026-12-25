@@ -2,7 +2,7 @@ import Link from "next/link";
 
 export default function AccessDenied() {
   return (
-    <div className="flex flex-col items-center justify-center gap-4 py-24">
+    <div data-glass-strip className="flex flex-col items-center justify-center gap-4 py-24">
       <div className="flex h-16 w-16 items-center justify-center rounded-full bg-danger-subtle">
         <svg
           className="h-8 w-8 text-danger-fg"

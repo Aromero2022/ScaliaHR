@@ -139,13 +139,13 @@ export default function ArcoPanel({ requests: initial }: { requests: ArcoRow[] }
       </div>
 
       {stale && (
-        <p role="alert" className="text-sm text-danger-fg">
+        <p role="alert" data-glass-strip className="text-sm text-danger-fg">
           {stale}
         </p>
       )}
 
       {/* Actions bar */}
-      <div className="flex justify-end">
+      <div data-glass-strip className="flex justify-end">
         <button
           onClick={() => setShowCreate(true)}
           className="min-h-11 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-on-accent transition hover:bg-accent-hover"
@@ -156,7 +156,7 @@ export default function ArcoPanel({ requests: initial }: { requests: ArcoRow[] }
 
       {/* Pending requests */}
       {pending.length > 0 && (
-        <section className="rounded-xl border border-line bg-surface p-6">
+        <section data-glass-card className="rounded-xl border border-line bg-surface p-6">
           <h2 className="mb-4 text-lg font-semibold text-fg">
             {t.pendingHeading}
           </h2>
@@ -173,7 +173,7 @@ export default function ArcoPanel({ requests: initial }: { requests: ArcoRow[] }
       )}
 
       {/* Resolved requests */}
-      <section className="rounded-xl border border-line bg-surface p-6">
+      <section data-glass-card className="rounded-xl border border-line bg-surface p-6">
         <h2 className="mb-4 text-lg font-semibold text-fg">
           {t.historyHeading}
         </h2>

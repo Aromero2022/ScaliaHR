@@ -88,7 +88,7 @@ export default function RoleManager({ initialView, rolesError = null, groupsErro
           }}
         />
       ) : (
-        <div className="rounded-xl border border-line bg-surface">
+        <div data-glass-card className="rounded-xl border border-line bg-surface">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-6 py-4">
             <h2 className="text-lg font-semibold text-fg">{t.rolesHeading(rolesError ? null : view.roles.length)}</h2>
             {!rolesError && !groupsError && (
@@ -305,7 +305,7 @@ function RoleRow({
 
 function GroupList({ groups, error }: { groups: GroupView[]; error: string | null }) {
   return (
-    <div className="rounded-xl border border-line bg-surface">
+    <div data-glass-card className="rounded-xl border border-line bg-surface">
       <div className="border-b border-line px-6 py-4">
         <h2 className="text-lg font-semibold text-fg">{t.groupsHeading(error ? null : groups.length)}</h2>
       </div>

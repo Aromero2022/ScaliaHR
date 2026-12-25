@@ -166,7 +166,7 @@ export default function PicklistDetail({ initialPicklist, initialParent, canEdit
 
   return (
     <div className="space-y-6">
-      {!canEdit && <p className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{p.viewOnly}</p>}
+      {!canEdit && <p data-glass-card className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{p.viewOnly}</p>}
       {stale && (
         <p id="picklist-stale" tabIndex={-1} role="alert" className="rounded-lg border border-warning-line bg-warning-subtle px-4 py-2 text-sm text-warning-fg">
           {p.errors.viewStale}
@@ -178,7 +178,7 @@ export default function PicklistDetail({ initialPicklist, initialParent, canEdit
         </p>
       )}
 
-      <section className="space-y-4 rounded-xl border border-line bg-surface p-4 md:p-6">
+      <section data-glass-card className="space-y-4 rounded-xl border border-line bg-surface p-4 md:p-6">
         <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <dt className="text-fg-subtle">{d.code}</dt>
@@ -206,7 +206,7 @@ export default function PicklistDetail({ initialPicklist, initialParent, canEdit
       </section>
 
       <section aria-labelledby="picklist-values-heading" className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div data-glass-strip className="flex flex-wrap items-center justify-between gap-3">
           <h2 id="picklist-values-heading" tabIndex={-1} className="text-lg font-semibold text-fg">
             {d.valuesHeading}
           </h2>
@@ -216,7 +216,7 @@ export default function PicklistDetail({ initialPicklist, initialParent, canEdit
             </Button>
           )}
         </div>
-        <div className="rounded-xl border border-line bg-surface">
+        <div data-glass-card className="rounded-xl border border-line bg-surface">
           <Table caption={d.valuesLabel(name)} columns={columns} rows={[...picklist.values].sort(byOrder)} rowKey={(v) => v.id} empty={d.noValues} />
         </div>
       </section>

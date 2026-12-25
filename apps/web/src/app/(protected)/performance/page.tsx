@@ -67,7 +67,7 @@ export default async function PerformancePage({
 
   return (
     <div className="space-y-6">
-      <div>
+      <div data-glass-strip>
         <h1 className="text-2xl font-bold text-fg">{messages.performance.heading}</h1>
         <p className="mt-1 text-sm text-fg-muted">
           {messages.performance.subheading}

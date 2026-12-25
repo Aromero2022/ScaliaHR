@@ -2572,6 +2572,7 @@ model theme_versions {
   discarded_by                                                                 String?          @db.Uuid
   favicon_file_id                                                              String?          @db.Uuid
   glass_background_file_id                                                     String?          @db.Uuid
+  glass_variant                                                                String           @default("panel")
   users_theme_versions_tenant_id_created_byTousers                             User?            @relation("theme_versions_tenant_id_created_byTousers", fields: [tenant_id, created_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "theme_versions_created_by_fkey")
   users_theme_versions_tenant_id_discarded_byTousers                           User?            @relation("theme_versions_tenant_id_discarded_byTousers", fields: [tenant_id, discarded_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "theme_versions_discarded_by_fkey")
   stored_files_theme_versions_tenant_id_favicon_file_idTostored_files          stored_files?    @relation("theme_versions_tenant_id_favicon_file_idTostored_files", fields: [tenant_id, favicon_file_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "theme_versions_favicon_fkey")

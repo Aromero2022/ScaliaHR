@@ -104,7 +104,7 @@ export default function MdfList({ object, records, inUseIds, canEdit, options, t
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div data-glass-strip className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex w-full flex-wrap gap-4 md:w-auto">
           <div className="w-full max-w-xs">
             <InputField
@@ -145,7 +145,7 @@ export default function MdfList({ object, records, inUseIds, canEdit, options, t
       <p role="status" className="sr-only">
         {announced}
       </p>
-      <section className="rounded-xl border border-line bg-surface">
+      <section data-glass-card className="rounded-xl border border-line bg-surface">
         <Table caption={name.many} columns={columns} rows={rows} rowKey={(r) => r.id} empty={l.empty} />
       </section>
       {canEdit && (

@@ -69,6 +69,18 @@
 // its address answers as one that never existed. The contrast measured goes to the artifacts as numbers
 // (glass/contrast-admin-theme.jsonl), never with the page's text. These tests live here because «Tema» opens with this
 // suite's administrator and no other suite's (__tests__/scripts/e2e-suite-admins.test.ts).
+//
+// PR 7f-3 (D18, D40; the user's answers 8 to 12 of 2026-12-25), a third group, from the default theme again: Glass's
+// variants in the editor. «Variante de Glass» is there only with Glass chosen, right under «Estilo», with «Panel» the
+// first time; the preview's «Claro» and «Oscuro» change as the arrows move it, before saving, with the variant's own
+// values and colors, and its texts are measured on their pixels; the samples with more contrast, and all of them for
+// whoever asks for more contrast, forced colors or less transparency, stay solid. #dc2626 is taken by «Panel»,
+// «Tarjetas» and another style and refused by «Intenso», with today's notice: nothing is saved, and «Aplicar
+// sugerencia» puts a color that passes. «Tarjetas» and then «Intenso» are saved and published with the keyboard: both
+// web processes serve each one, an employee gets its layer and its colors, and the versions say «Glass · Tarjetas» and
+// «Glass · Intenso». The variant waits in the draft with another style chosen; a restore brings its version's; after
+// «Volver al tema predeterminado» the next draft starts in «Panel». The contrast of every page in the three variants
+// is theme-glass-routes.spec.ts's.
 import { randomInt } from "node:crypto";
 import path from "node:path";
 import { expect, test, type Browser, type Locator, type Page, type Response, type Route } from "@playwright/test";
@@ -78,11 +90,12 @@ import { BRAND_FONTS, NO_BRAND, brandedPreset, primaryPasses, primarySuggestions
 import { barLogoVariant } from "../../src/lib/theme/bar-logo";
 import { CONTRAST_STORAGE_KEY } from "../../src/lib/theme/boot-script";
 import { THEME_IMAGE_SPACES } from "../../src/lib/theme/image-spaces";
+import { GLASS_LAYER, GLASS_VARIANTS, paintedColors, withGlassVariant, type GlassVariant } from "../../src/lib/theme/glass-variant";
 import { PRESETS } from "../../src/lib/theme/presets";
 import { FONT_STACKS, PRESET_IDS, type FontId, type PresetId, type ThemePreset } from "../../src/lib/theme/tokens";
 import { expectNoWcagViolations } from "./support/axe";
 import { artifactsDir, storageStatePath } from "./support/env";
-import { SOLID, expectNoSideScroll, layer, measure, record, shape, shown } from "./support/glass";
+import { SOLID, expectLayer, expectNoSideScroll, layer, measure, record, shape, shown } from "./support/glass";
 import {
   FRAMED,
   LIGHT_AND_DARK,
@@ -201,7 +214,19 @@ async function asEmployee(browser: Browser) {
   return { page, problems, done: () => context.close() };
 }
 
-// PR 7f-2: the image behind Glass's layer (the last group of tests).
+/** As postgres: no draft and nothing published; if something was, waits until both processes serve Clean. */
+async function backToTheDefaultTheme(browser: Browser) {
+  await discardDraft();
+  if (!(await retirePublished())) return;
+  const admin = await signedIn(browser);
+  try {
+    await untilBothShow(admin.page.request, POLL, /data-preset="clean"/, { since: Date.now(), timeoutMs: BOTH_PROCESSES_MS });
+  } finally {
+    await admin.done();
+  }
+}
+
+// PR 7f-2: the image behind Glass's layer (the second group of tests).
 const glass = PRESETS.glass;
 const GLASS_SPACE = t.images.spaces.glass_background;
 const GLASS_PAGES = [
@@ -1272,28 +1297,14 @@ test.describe.serial("la imagen de fondo de Glass (D18, D40, D75, PR 7f-2)", () 
   // they run alone): their version and its number are their own.
   test.beforeAll(async ({ browser }) => {
     test.setTimeout(BOTH_PROCESSES_MS + 30_000);
-    await discardDraft();
-    if (!(await retirePublished())) return;
-    const admin = await signedIn(browser);
-    try {
-      await untilBothShow(admin.page.request, POLL, /data-preset="clean"/, { since: Date.now(), timeoutMs: BOTH_PROCESSES_MS });
-    } finally {
-      await admin.done();
-    }
+    await backToTheDefaultTheme(browser);
   });
 
   // If a step failed with Glass published, the next suite would start from it: as postgres it goes to retired, and
   // the suite waits for both processes as at its end.
   test.afterAll(async ({ browser }) => {
     test.setTimeout(BOTH_PROCESSES_MS + 30_000);
-    await discardDraft();
-    if (!(await retirePublished())) return;
-    const admin = await signedIn(browser);
-    try {
-      await untilBothShow(admin.page.request, POLL, /data-preset="clean"/, { since: Date.now(), timeoutMs: BOTH_PROCESSES_MS });
-    } finally {
-      await admin.done();
-    }
+    await backToTheDefaultTheme(browser);
   });
 
   test("«Tema»: el espacio «Fondo de Glass» está con cualquier estilo; una foto subida se ve en la vista previa al elegir Glass, no con más contraste ni con transparencia reducida, y se publica con Glass", async ({ browser }) => {
@@ -1751,8 +1762,8 @@ test.describe.serial("la imagen de fondo de Glass (D18, D40, D75, PR 7f-2)", () 
         asked.length = 0;
         const response = await page.goto(onSubdomain(pathname));
         expect(response?.status(), pathname).toBe(200);
-        // The company's own style, from its published version (the login's opt-in); nothing of the layer.
-        await expectServerTheme(page, "glass");
+        // The company's own style, from its published version (the login's opt-in); nothing of the layer, nor (PR 7f-3) its variant.
+        await expectServerTheme(page, "glass", NO_BRAND, 5_000, null);
         await page.waitForLoadState("networkidle");
         const html = await page.content();
         // The messages name what is looked for and never carry the id or the hash: next to a path such as
@@ -1815,6 +1826,296 @@ test.describe.serial("la imagen de fondo de Glass (D18, D40, D75, PR 7f-2)", () 
       expect(missing).toEqual(NOT_FOUND);
       expect(await fetched(employee.page, photoPath(image)), "the image, with nothing published").toEqual(missing);
       expect(admin.problems()).toEqual([]);
+    } finally {
+      await admin.done();
+      await employee.done();
+    }
+  });
+});
+
+// PR 7f-3: a red that «Panel», «Tarjetas» and every other style take, and «Intenso» does not (2.76:1 on its light pane's dark end).
+const RED = "#dc2626";
+const variantRadio = (page: Page, variant: GlassVariant) => group(page, t.glassVariantLegend).getByRole("radio", { name: t.glassVariants[variant].name, exact: true });
+const named = (variant: GlassVariant) => t.presetWithVariant(glass.label, t.glassVariants[variant].name);
+/** A new version's number: the next after the ones the tests above left. */
+const nextVersion = async () =>
+  ((await withDb((db) => db.query<{ version: number | null }>("SELECT max(version) AS version FROM public.theme_versions WHERE tenant_id = $1", [DEMO_TENANT]))).rows[0]?.version ?? 0) + 1;
+
+/** What a sample of the preview is drawn with: the background's boxes, and the alpha of each pane it has (null for one it has not). */
+const sampleLayer = (page: Page, mode: string) =>
+  previewTile(page, mode)
+    .locator("[inert]")
+    .evaluate((root) => {
+      const style = (selector: string) => {
+        const el = root.querySelector(selector);
+        return el ? getComputedStyle(el) : null;
+      };
+      const alpha = (selector: string) => {
+        const color = style(selector)?.backgroundColor;
+        if (color === undefined) return null;
+        const m = /^rgb\(|^rgba\(.*, ([\d.]+)\)$|^color\(srgb .*?(?: \/ ([\d.]+))?\)$/.exec(color);
+        return m ? Number(m[1] ?? m[2] ?? 1) : Number.NaN;
+      };
+      return {
+        variant: (root as HTMLElement).dataset.glassPreviewVariant ?? null,
+        backdrop: style("[data-glass-preview-backdrop]")?.display ?? null,
+        veil: alpha("[data-glass-preview-veil]"),
+        blur: style("[data-glass-preview-backdrop] > [data-glass-preview-image]")?.filter ?? null,
+        pane: alpha("[data-glass-preview-pane]"),
+        card: alpha("[data-glass-preview-card]"),
+        strip: alpha("[data-glass-preview-strip]"),
+      };
+    });
+
+/** The closed list of a sample in a variant: «Panel» has one pane; the others, a card and a strip over the blurred background. */
+function sampleShown(variant: GlassVariant) {
+  const { veil, pane } = GLASS_LAYER[variant];
+  return variant === "panel"
+    ? { variant, backdrop: "block", veil, blur: "none", pane, card: null, strip: null }
+    : { variant, backdrop: "block", veil, blur: "blur(12px)", pane: null, card: pane, strip: pane };
+}
+
+test.describe.serial("las variantes de Glass (D18, D40, PR 7f-3)", () => {
+  test.beforeAll(async ({ browser }) => {
+    test.setTimeout(BOTH_PROCESSES_MS + 30_000);
+    await backToTheDefaultTheme(browser);
+  });
+
+  test.afterAll(async ({ browser }) => {
+    test.setTimeout(BOTH_PROCESSES_MS + 30_000);
+    await backToTheDefaultTheme(browser);
+  });
+
+  test("«Tema»: «Variante de Glass» solo con Glass; la vista previa cambia con las flechas, sin guardar, y queda sólida con más contraste o sin transparencia; un color que «Intenso» no admite se marca y «Aplicar sugerencia» lo corrige", async ({ browser }) => {
+    test.setTimeout(240_000);
+    const admin = await signedIn(browser);
+    const { page } = admin;
+    // Nothing is saved in this test: no Server Action leaves the page.
+    const sent: string[] = [];
+    page.on("request", (request) => {
+      if (request.headers()["next-action"]) sent.push(request.url());
+    });
+    try {
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await openProtected(page, PAGE);
+      await expectServerTheme(page, "clean");
+      await expect(main(page)).toContainText(t.noDraft);
+      const choice = group(page, t.glassVariantLegend);
+      for (const id of PRESET_IDS.filter((preset) => preset !== "glass")) {
+        await presetRadio(page, id).check();
+        await expect(choice, id).toHaveCount(0);
+      }
+
+      // With Glass: right after «Estilo», described, each option with its own help, «Panel» the first time.
+      await presetRadio(page, "glass").check();
+      await expect(choice).toBeVisible();
+      await expect(choice).toHaveAccessibleDescription(t.glassVariantHint);
+      expect(
+        await group(page, t.presetLegend).evaluate((el) => el.nextElementSibling?.querySelector("legend")?.textContent),
+        "the group after «Estilo»",
+      ).toBe(t.glassVariantLegend);
+      await expect(choice.getByRole("radio")).toHaveCount(GLASS_VARIANTS.length);
+      for (const variant of GLASS_VARIANTS) await expect(variantRadio(page, variant)).toHaveAccessibleDescription(t.glassVariants[variant].hint);
+      await expect(variantRadio(page, "panel")).toBeChecked();
+
+      // The arrows move it, and the two samples follow, each with the variant's values and colors; the two with more contrast draw no layer.
+      await variantRadio(page, "panel").focus();
+      for (const variant of GLASS_VARIANTS) {
+        if (variant !== "panel") await page.keyboard.press("ArrowDown");
+        await expect(variantRadio(page, variant)).toBeChecked();
+        const painted = withGlassVariant(glass, variant);
+        for (const mode of ["light", "dark"] as const) {
+          expect(await sampleLayer(page, mode), `${variant}, ${mode}`).toEqual(sampleShown(variant));
+          for (const token of ["fg-muted", "control", "accent", "on-accent"] as const) {
+            expect(await previewVar(page, mode, `--theme-${token}`), `${variant}, ${mode}: ${token}`).toBe(paintedColors(painted, mode)[token]);
+          }
+        }
+        for (const mode of ["more-light", "more-dark"]) await expect(previewTile(page, mode).locator("[data-glass-preview], [data-glass-preview-backdrop], [data-glass-preview-card]"), `${variant}, ${mode}`).toHaveCount(0);
+
+        // The samples are pictures (inert), which the measure leaves out: without the attribute their texts are measured too.
+        await page.locator("[data-theme-preview] [inert]").evaluateAll((els) => {
+          for (const el of els) {
+            el.removeAttribute("inert");
+            el.setAttribute("data-measured", "");
+          }
+        });
+        const report = await textContrast(page, `tema 1280px con la muestra de Glass, ${variant}`);
+        expect(report.measured.other, `${variant}: texts of the samples measured on their panes`).toBeGreaterThanOrEqual(4);
+        expect(report.misses, `${variant}: the samples and the form`).toEqual([]);
+        await page.locator("[data-measured]").evaluateAll((els) => {
+          for (const el of els) {
+            el.removeAttribute("data-measured");
+            el.setAttribute("inert", "");
+          }
+        });
+        await expectNoWcagViolations(page, `glass-variantes/tema con la muestra (${variant})`);
+      }
+
+      // Whoever looks at the editor with more contrast, forced colors, the app's own high contrast or less transparency
+      // gets the samples solid in the two new variants, as «Panel»'s are (the group above).
+      const cdp = await page.context().newCDPSession(page);
+      const off: [string, () => Promise<unknown>, () => Promise<unknown>][] = [
+        ["prefers-contrast: more", () => page.emulateMedia({ contrast: "more", reducedMotion: "reduce" }), () => page.emulateMedia({ contrast: "no-preference", reducedMotion: "reduce" })],
+        ["the app's own high contrast", () => page.evaluate(() => document.documentElement.setAttribute("data-contrast", "more")), () => page.evaluate(() => document.documentElement.setAttribute("data-contrast", "auto"))],
+        ["reduced transparency", () => cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-transparency", value: "reduce" }] }), () => cdp.send("Emulation.setEmulatedMedia", { features: [] })],
+        ["forced colors", () => page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" }), () => page.emulateMedia({ forcedColors: "none", reducedMotion: "reduce" })],
+      ];
+      for (const variant of ["cards", "intense"] as const) {
+        await variantRadio(page, variant).check();
+        for (const [what, turnOn, turnOff] of off) {
+          await turnOn();
+          await settle(page);
+          for (const mode of ["light", "dark"]) {
+            const { backdrop, blur, card, strip: behindTitle } = await sampleLayer(page, mode);
+            expect({ backdrop, blur }, `${variant}, ${mode}, ${what}`).toEqual({ backdrop: "none", blur: "none" });
+            // Forced colors paint their own backgrounds; elsewhere the card is solid and nothing lies behind the title.
+            if (what !== "forced colors") expect([card, behindTitle], `${variant}, ${mode}, ${what}: the card and the strip`).toEqual([1, 0]);
+          }
+          await turnOff();
+          await settle(page);
+          expect(await sampleLayer(page, "light"), `${variant}, after ${what}: the layer is back`).toEqual(sampleShown(variant));
+        }
+      }
+      await cdp.detach();
+
+      // The selector and its samples at 360 and 768 px: nothing wider than the window.
+      for (const width of [360, 768, 1280] as const) {
+        await page.setViewportSize({ width, height: HEIGHTS[width] });
+        await settle(page);
+        await expectNoSideScroll(page, `tema ${width}px, la variante de Glass`);
+        for (const variant of ["cards", "intense"] as const) {
+          await variantRadio(page, variant).check();
+          await captureFullPage(page, path.join(artifactsDir(), "glass", `tema-selector-${variant === "cards" ? "tarjetas" : "intenso"}-${width}.png`));
+        }
+      }
+
+      // The red: taken by «Panel», «Tarjetas» and another style; «Intenso» marks it, and nothing can be saved.
+      const save = button(page, t.save);
+      const low = main(page).getByText(t.primaryLow, { exact: true });
+      await button(page, t.advanced).click();
+      await variantRadio(page, "panel").check();
+      await main(page).getByLabel(t.primaryHexLabel, { exact: true }).fill(RED);
+      for (const variant of ["panel", "cards"] as const) {
+        await variantRadio(page, variant).check();
+        await expect(low, variant).toHaveCount(0);
+        await expect(save, variant).not.toHaveAttribute("aria-disabled", "true");
+      }
+      await variantRadio(page, "intense").check();
+      await expect(low).toBeVisible();
+      await expect(save).toHaveAttribute("aria-disabled", "true");
+      await expect(save).toHaveAccessibleDescription(t.brandBlocked);
+      await save.click({ force: true });
+      await presetRadio(page, "clean").check();
+      await expect(low, "another style takes the color").toHaveCount(0);
+      await presetRadio(page, "glass").check();
+      await expect(variantRadio(page, "intense"), "the variant waits while another style is chosen").toBeChecked();
+      await expect(low).toBeVisible();
+      await expectNoWcagViolations(page, "glass-variantes/tema con un color que «Intenso» no admite");
+      const suggested = suggestPrimary(withGlassVariant(glass, "intense"), RED);
+      expect(suggested, "a color that passes, near the red").toMatch(/^#[0-9a-f]{6}$/);
+      await button(page, t.applySuggestion).focus();
+      await page.keyboard.press("Enter");
+      await expect(low).toHaveCount(0);
+      await expect(main(page).getByLabel(t.primaryHexLabel, { exact: true })).toHaveValue(suggested!);
+      await expect(save).not.toHaveAttribute("aria-disabled", "true");
+      await expect(page.locator('input[name="theme-primary"]:checked'), "the focus is on the color now chosen").toBeFocused();
+
+      await button(page, t.discardChanges).click();
+      await expect(presetRadio(page, "clean")).toBeChecked();
+      await presetRadio(page, "glass").check();
+      await expect(variantRadio(page, "panel"), "«Descartar cambios» took the variant back too").toBeChecked();
+      expect(sent, "Server Actions sent").toEqual([]);
+      expect(admin.problems()).toEqual([]);
+    } finally {
+      await admin.done();
+    }
+  });
+
+  test("con el teclado publica «Tarjetas» y luego «Intenso»: los dos procesos los sirven, las versiones dicen su variante, restaurar trae la de su versión y el tema predeterminado empieza de nuevo en «Panel»", async ({ browser }) => {
+    test.setTimeout(4 * BOTH_PROCESSES_MS + 180_000);
+    const admin = await signedIn(browser);
+    const employee = await asEmployee(browser);
+    const { page } = admin;
+    const served = (variant: GlassVariant) => untilBothShow(page.request, POLL, new RegExp(`data-glass-variant="${variant}"`), { since: Date.now(), timeoutMs: BOTH_PROCESSES_MS });
+    /** Both processes serve the variant: «Tema» says so and an employee's page has its layer and its colors. */
+    const expectServed = async (variant: GlassVariant, version: number) => {
+      await served(variant);
+      await page.reload();
+      await expectServerTheme(page, "glass", NO_BRAND, 5_000, variant);
+      await expect(main(page)).toContainText(t.publishedStatus(version, named(variant)));
+      await expect(main(page).getByRole("table").getByRole("row").filter({ hasText: t.statusNames.published })).toContainText(named(variant));
+      await openProtected(employee.page, "/dashboard");
+      await expectServerTheme(employee.page, "glass", NO_BRAND, 5_000, variant);
+      for (const mode of LIGHT_AND_DARK) {
+        await setMode(employee.page, withGlassVariant(glass, variant), mode);
+        await expectLayer(employee.page, `inicio ${mode.name} con ${named(variant)} publicado`, 1280, variant);
+      }
+    };
+    try {
+      for (const visitor of [page, employee.page]) {
+        await visitor.setViewportSize({ width: 1280, height: 900 });
+        await visitor.emulateMedia({ reducedMotion: "reduce" });
+      }
+      const first = await nextVersion();
+      await openProtected(page, PAGE);
+      await presetRadio(page, "glass").focus();
+      await page.keyboard.press("Space");
+      await variantRadio(page, "panel").focus();
+      await page.keyboard.press("ArrowDown");
+      await expect(variantRadio(page, "cards")).toBeChecked();
+      await saveWithKeyboard(page, t.created(first));
+      await expect(variantRadio(page, "cards"), "the draft keeps the variant").toBeChecked();
+      await publishWithKeyboard(page, first);
+      await expectServed("cards", first);
+
+      // A draft with another style keeps the variant (answer 9): saved with Soft and «Intenso», it shows «Intenso» again with Glass.
+      await variantRadio(page, "intense").check();
+      await presetRadio(page, "soft").check();
+      await saveWithKeyboard(page, t.created(first + 1));
+      await expect(presetRadio(page, "soft")).toBeChecked();
+      await presetRadio(page, "glass").check();
+      await expect(variantRadio(page, "intense")).toBeChecked();
+      await saveWithKeyboard(page, "Guardamos el borrador.");
+      await publishWithKeyboard(page, first + 1);
+      await expectServed("intense", first + 1);
+      // The version before says its own.
+      await expect(main(page).getByRole("table").getByRole("row").filter({ hasText: t.restore(first) })).toContainText(named("cards"));
+
+      // «Restaurar»: a copy of «Tarjetas»' version, with its variant.
+      await main(page).getByRole("button", { name: t.restore(first), exact: true }).focus();
+      await page.keyboard.press("Enter");
+      const restoring = page.getByRole("dialog", { name: t.restoreDialog.title(first) });
+      await expect(restoring).toBeVisible();
+      await restoring.getByRole("button", { name: t.restoreDialog.submit }).focus();
+      await page.keyboard.press("Enter");
+      await expect(toast(page, `Publicamos la versión ${first + 2}. Ya se usa.`)).toBeVisible({ timeout: 15_000 });
+      await expectServed("cards", first + 2);
+
+      // The default theme: no variant anywhere, and Glass chosen again starts in «Panel».
+      await button(page, t.reset).click();
+      const reset = page.getByRole("dialog", { name: t.resetDialog.title });
+      await expect(reset).toBeVisible();
+      await reset.getByRole("button", { name: t.resetDialog.submit }).click();
+      await expect(toast(page, `Retiramos la versión ${first + 2}. Ya se usa el tema de Scalia.`)).toBeVisible({ timeout: 15_000 });
+      await untilBothShow(page.request, POLL, /data-preset="clean"/, { since: Date.now(), timeoutMs: BOTH_PROCESSES_MS });
+      expect(await (await page.request.get(POLL)).text(), "the hub's HTML with Clean names no variant").not.toContain("data-glass-variant=");
+      await presetRadio(page, "glass").check();
+      await expect(variantRadio(page, "panel")).toBeChecked();
+
+      const { rows } = await withDb((db) =>
+        db.query<{ version: number; status: string; preset_id: string; glass_variant: string; restored_from_version: number | null }>(
+          "SELECT version, status, preset_id, glass_variant, restored_from_version FROM public.theme_versions WHERE tenant_id = $1 AND version >= $2 ORDER BY version",
+          [DEMO_TENANT, first],
+        ),
+      );
+      expect(rows).toEqual([
+        { version: first, status: "retired", preset_id: "glass", glass_variant: "cards", restored_from_version: null },
+        { version: first + 1, status: "retired", preset_id: "glass", glass_variant: "intense", restored_from_version: null },
+        { version: first + 2, status: "retired", preset_id: "glass", glass_variant: "cards", restored_from_version: first },
+      ]);
+      expect(admin.problems()).toEqual([]);
+      expect(employee.problems()).toEqual([]);
     } finally {
       await admin.done();
       await employee.done();

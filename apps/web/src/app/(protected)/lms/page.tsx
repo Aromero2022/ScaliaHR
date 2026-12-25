@@ -23,7 +23,7 @@ export default async function LmsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
+      <div data-glass-strip>
         <h1 className="text-2xl font-bold text-fg">
           Formación (LMS)
         </h1>

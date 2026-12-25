@@ -66,11 +66,11 @@ export default async function WorkflowsPage() {
 
   return (
     <div className="space-y-6">
-      <Link href="/admin-center" className="inline-flex min-h-11 items-center text-sm font-medium text-accent-fg underline-offset-4 hover:underline">
+      <Link href="/admin-center" data-glass-strip className="inline-flex min-h-11 items-center text-sm font-medium text-accent-fg underline-offset-4 hover:underline">
         <span aria-hidden="true">←&nbsp;</span>
         {t.adminBack}
       </Link>
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div data-glass-strip className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 max-w-3xl">
           <h1 className="text-2xl font-bold text-fg">{t.heading}</h1>
           <p className="mt-1 text-sm text-fg-muted">{t.subheading}</p>
@@ -87,7 +87,7 @@ export default async function WorkflowsPage() {
       {list.error !== null ? (
         <LoadError message={list.error} />
       ) : (
-        <div className="rounded-xl border border-line bg-surface">
+        <div data-glass-card className="rounded-xl border border-line bg-surface">
           <Table caption={t.caption} columns={columns} rows={list.data} rowKey={(row) => row.code} empty={t.empty} />
         </div>
       )}

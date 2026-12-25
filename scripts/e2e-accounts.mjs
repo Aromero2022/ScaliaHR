@@ -122,6 +122,10 @@ export const E2E_ACCOUNTS = {
   // and ⌘K show her «Tema» only (the user's answer 5). With TOTP: an administrator-category key asks AAL2 everywhere
   // (D63, G4).
   adminTema: { email: `admin-tema@${E2E_EMAIL_DOMAIN}`, userId: employee(37), appRole: "employee", totp: true },
+  // D18 (PR 7f-3): the walk over every protected page with Glass's three variants (theme-glass-routes.spec.ts), which
+  // opens the pages that spend the reader's «api» bucket. Irene Valdés (e38) was added to seed.sql for this suite and
+  // is no other suite's account.
+  adminVidrio: { email: `admin-vidrio@${E2E_EMAIL_DOMAIN}`, userId: employee(38), appRole: "hr_admin", totp: true, adminGroup: true },
 };
 
 /** The domain of 6c's reserved addresses: an account that signs in by employee number only. */
@@ -152,6 +156,7 @@ export const E2E_SUITE_ADMINS = {
   "admin-reset-link.spec.ts": "adminEnlace",
   "admin-mfa-reset.spec.ts": "adminMfa",
   "admin-theme.spec.ts": "adminTema",
+  "theme-glass-routes.spec.ts": "adminVidrio",
 };
 
 /**
@@ -487,6 +492,18 @@ export const E2E_PLANTILLA = {
 };
 
 /**
+ * D18 (PR 7f-3): what the walk over the protected pages (theme-glass-routes.spec.ts) opens by id. A workflow
+ * whose only step is the suite's own administrator's (e38), so the request's page shows her what an approver may do;
+ * Hugo Benítez (e35, escritorCampos, who opens no inbox) starts its one request about himself, so nobody else's inbox
+ * or Home changes. And a draft of its next version, whose page shows the editor's controls.
+ */
+export const E2E_VIDRIO = {
+  approver: employee(38),
+  workflows: [{ code: "e2e-vidrio", name: `${E2E_MARK} Recorrido con Glass`, objectType: "e2e_vidrio" }],
+  requests: [[0, employee(35)]],
+};
+
+/**
  * D66 (PR 5h): the change that waits for approval (ec-pending-changes.spec.ts).
  * The setup publishes a workflow of Job Information whose only step is
  * Natalia Jiménez's (e19, the `aprobadoraCambios` account) and adds an event
@@ -513,6 +530,7 @@ const E2E_WORKFLOW_CODES = [
   E2E_STALLED.code,
   E2E_PLANTILLA.code,
   E2E_APROBACION.code,
+  ...E2E_VIDRIO.workflows.map((w) => w.code),
 ];
 const E2E_OBJECT_TYPES = [
   E2E_INBOX.objectType,
@@ -522,6 +540,7 @@ const E2E_OBJECT_TYPES = [
   E2E_STALLED.objectType,
   E2E_PLANTILLA.objectType,
   E2E_APROBACION.objectType,
+  ...E2E_VIDRIO.workflows.map((w) => w.objectType),
 ];
 
 /**
@@ -781,8 +800,12 @@ async function cleanupObjectConfig(db) {
  * stopped half way is undone by switching each licensed module back on. Runs
  * as postgres: the guard still checks the license and the dependencies. Its
  * audit entries stay, as every audit entry does.
+ * D18 (PR 7f-3): the walk with Glass licenses «Aprendizaje» while it measures
+ * its page and takes the license back; a run that stopped half way is undone
+ * here, before the rest.
  */
 async function cleanupModules(db) {
+  await db.query("UPDATE public.tenant_modules SET licensed = false WHERE tenant_id = $1 AND module = 'lms' AND licensed", [DEMO_TENANT]);
   const { rowCount } = await db.query(
     "UPDATE public.tenant_modules SET enabled = true WHERE tenant_id = $1 AND licensed AND NOT enabled",
     [DEMO_TENANT],
@@ -1035,6 +1058,24 @@ async function seedApprovals(db, initiatorAuthId, spec, what) {
     throw new Error(`the ${what} setup left ${ids.length} requests and ${waiting.n} assignments of ${spec.requests.length}`);
   }
   return ids;
+}
+
+/** D18 (PR 7f-3): E2E_VIDRIO's workflow, its request and the draft of its second version, with one step. Returns both ids. */
+async function seedVidrio(db) {
+  const { rows: [initiator] } = await db.query("SELECT auth_uid FROM public.users WHERE id = $1", [E2E_ACCOUNTS.escritorCampos.userId]);
+  if (!initiator?.auth_uid) throw new Error("the field writer's account is not linked: the Glass walk's request needs it as its initiator");
+  const [requestId] = await seedApprovals(db, initiator.auth_uid, E2E_VIDRIO, "Glass walk's");
+  const [workflow] = E2E_VIDRIO.workflows;
+  const { rows: [draft] } = await db.query(
+    `INSERT INTO public.workflow_definitions (tenant_id, code, version, name, object_type)
+     VALUES ($1, $2, 2, $3, $4) RETURNING id`,
+    [DEMO_TENANT, workflow.code, workflow.name, workflow.objectType],
+  );
+  await db.query(
+    "INSERT INTO public.workflow_steps (tenant_id, definition_id, position, assignee_type, user_id) VALUES ($1, $2, 10, 'person', $3)",
+    [DEMO_TENANT, draft.id, E2E_VIDRIO.approver],
+  );
+  return { requestId, definitionId: draft.id };
 }
 
 /**
@@ -1455,10 +1496,12 @@ async function setup([dbUrl, supabaseUrl, serviceKey, anonKey]) {
     );
     const pending = { subjectId: E2E_APROBACION.subject, reason: E2E_APROBACION.reason.label, reasonCode: E2E_APROBACION.reason.code };
     console.log("e2e pending changes ready: a published workflow and the reason that names it");
+    const vidrio = await seedVidrio(db);
+    console.log("e2e Glass walk ready: a request for its administrator and a workflow's draft");
     const unsubscribe = await seedNotice(db);
     console.log("e2e notice ready: one sent email with its unsubscribe link");
     const file = path.join(dir, ACCOUNTS_FILE);
-    writeFileSync(file, JSON.stringify({ password, accounts, demo, inbox, home, stalled, unsubscribe, pending, arrastre }), { mode: 0o600 });
+    writeFileSync(file, JSON.stringify({ password, accounts, demo, inbox, home, stalled, unsubscribe, pending, arrastre, vidrio }), { mode: 0o600 });
     // The link's token is a secret of the run from the start: the scan looks for it.
     writeFileSync(path.join(dir, RUNTIME_SECRETS_FILE), `${unsubscribe.token}\n`, { mode: 0o600 });
   } finally {

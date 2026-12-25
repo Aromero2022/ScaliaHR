@@ -3,6 +3,8 @@
 // outside these tokens and outside themeCss (globals.css): a veil and panes that paint `canvas` and
 // `surface` at a fixed alpha, with its proof in glass-layer.test.ts. Since PR 7f-2 the company's
 // background image lies under that layer, over the theme's gradient (protected-shell.tsx).
+// Since PR 7f-3 that layer has three variants, and «Intenso» corrects the colors that fall short on its panes
+// (glass-variant.ts): these are the preset's own, which the other two, high contrast and the login keep.
 import type { ColorSet, ThemePreset } from "../tokens";
 import { shadows } from "./shadows";
 
@@ -19,7 +21,8 @@ const lightColors: ColorSet = {
   "fg-muted": "#3f5370",
   "fg-subtle": "#52657f",
   line: "#d3e0ee",
-  control: "#778aa1",
+  // PR 7f-3: 3.34:1 at worst on a pane of «Panel» or «Tarjetas»; it was #778aa1, 3.05:1.
+  control: "#718399",
   focus: "#0b6bcb",
   accent: "#0b6bcb",
   "accent-hover": "#0a5eb3",

@@ -91,7 +91,7 @@ export default function MfaEnrollPage() {
   }
 
   return (
-    <div className="mx-auto max-w-md space-y-6 py-12">
+    <div data-glass-strip className="mx-auto max-w-md space-y-6 py-12">
       <h1 className="text-2xl font-bold text-fg">
         {t.heading}
       </h1>

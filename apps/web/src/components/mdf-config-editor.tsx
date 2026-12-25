@@ -332,7 +332,7 @@ export default function MdfConfigEditor({ object, objectName, fields, initial, c
 
   return (
     <div className="space-y-6">
-      {!canEdit && <p className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{t.page.viewOnly}</p>}
+      {!canEdit && <p data-glass-card className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{t.page.viewOnly}</p>}
 
       {/* Live regions stay in the page and only their text changes, so screen readers announce it (4.1.3). */}
       <div ref={statusRef} id={STATUS_ID} tabIndex={-1} className="space-y-2 focus:outline-none">
@@ -354,7 +354,7 @@ export default function MdfConfigEditor({ object, objectName, fields, initial, c
         <LoadError message={initial.error} />
       ) : (
         <>
-          <div className="space-y-1 text-sm text-fg-muted">
+          <div data-glass-strip className="space-y-1 text-sm text-fg-muted">
             <p>{published ? ed.publishedStatus(published.version) : ed.platformStatus}</p>
             <p>{draft ? ed.draftStatus(draft.version) : ed.noDraft}</p>
             <p id="config-required-visible">{ed.requiredIsVisible}</p>
@@ -363,16 +363,18 @@ export default function MdfConfigEditor({ object, objectName, fields, initial, c
             {element && <p>{ed.elementOrderNote}</p>}
           </div>
 
-          <Table
-            caption={ed.tableCaption(objectName)}
-            columns={columns}
-            rows={fields}
-            rowKey={(f) => f.code}
-            empty={ed.noDraft}
-          />
+          <div data-glass-strip>
+            <Table
+              caption={ed.tableCaption(objectName)}
+              columns={columns}
+              rows={fields}
+              rowKey={(f) => f.code}
+              empty={ed.noDraft}
+            />
+          </div>
 
           {canEdit && (
-            <div className="flex flex-wrap gap-3">
+            <div data-glass-strip className="flex flex-wrap gap-3">
               {draft === null ? (
                 <Button id={CREATE_ID} loading={busy} onClick={() => void run(() => createConfigDraftAction({ object }), STATUS_ID)}>
                   {ed.createDraft}

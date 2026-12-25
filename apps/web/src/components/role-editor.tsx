@@ -224,7 +224,7 @@ export default function RoleEditor({
   ];
 
   return (
-    <section aria-labelledby={`${problemsId}-heading`} className="rounded-xl border border-line bg-surface">
+    <section aria-labelledby={`${problemsId}-heading`} data-glass-card className="rounded-xl border border-line bg-surface">
       <div className="border-b border-line px-4 py-4 md:px-6">
         <h2 id={`${problemsId}-heading`} ref={headingRef} tabIndex={-1} className="text-lg font-semibold text-fg focus:outline-none">
           {role ? e.editTitle(role.name) : e.newTitle}

@@ -1,11 +1,13 @@
 // D44: an hr_admin without a factor is sent to the forced enrollment, and
 // enrolling with the app's code takes her to the page she asked for. The
 // enrollment page shows a new TOTP secret: the test registers it for the
-// artifact scan, and no screenshot of this page is ever taken.
+// artifact scan, and no screenshot of this page is ever kept. PR 7f-3 (D18, D40): the page is measured with Glass's three
+// variants too (walkGlass), once the secret and its QR code have left it; the measure photographs it in memory only.
 import { expect, test } from "@playwright/test";
 import { generateSync } from "otplib";
 import { expectNoWcagViolations } from "./support/axe";
 import { e2eAccounts, fillSecret, registerSecret, signIn } from "./support/env";
+import { walkGlass } from "./support/glass";
 import { THEMES, setTheme, watchPage } from "./support/pages";
 
 // The page snapshot Playwright adds to a failure (error-context) would copy the
@@ -16,6 +18,8 @@ test.afterEach(async ({ page }) => {
 });
 
 test("admin sin factor: alta obligatoria de MFA y entrada al inicio", async ({ page }) => {
+  // PR 7f-3: 18 measures of the page with Glass.
+  test.setTimeout(240_000);
   const problems = watchPage(page);
   await page.goto("/login");
   await signIn(page, e2eAccounts().accounts.adminSinFactor.email, /\/mfa\/enroll\?next=%2Fdashboard$/);
@@ -36,6 +40,13 @@ test("admin sin factor: alta obligatoria de MFA y entrada al inicio", async ({ p
   await secretBox.evaluate((el) => {
     el.textContent = "••••";
   });
+  // Its QR code as well, before anything photographs the page: a white square in its place.
+  const qr = page.locator('main img[src^="data:"]');
+  await expect(qr).toHaveCount(1);
+  await qr.evaluate((el) => {
+    (el as HTMLImageElement).src = "data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACwAAAAAAQABAAACAkQBADs=";
+  });
+  expect(await walkGlass(page, "/mfa/enroll", "mfa-alta")).toEqual([]);
 
   await fillSecret(page.getByLabel("Código de verificación"), generateSync({ secret }));
   await page.getByRole("button", { name: "Activar MFA" }).click();

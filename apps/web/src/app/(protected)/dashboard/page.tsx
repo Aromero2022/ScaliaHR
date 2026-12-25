@@ -39,7 +39,7 @@ export default async function DashboardPage() {
   }
   if (!profile) {
     return (
-      <div className="text-fg-muted">
+      <div data-glass-strip className="text-fg-muted">
         {t.noProfile}
       </div>
     );
@@ -86,7 +86,7 @@ export default async function DashboardPage() {
 
   return (
     <div className="space-y-8">
-      <div>
+      <div data-glass-strip>
         <h1 className="text-2xl font-bold text-fg">
           {t.welcome(profile.first_name)}
         </h1>
@@ -125,7 +125,7 @@ export default async function DashboardPage() {
           Columns in rem (D44). */}
       <div data-dashboard-grid="" className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,26rem),1fr))] items-start gap-6">
       {/* Profile Summary */}
-      <section className="rounded-xl border border-line bg-surface p-6">
+      <section data-glass-card className="rounded-xl border border-line bg-surface p-6">
         <h2 className="mb-4 text-lg font-semibold text-fg">
           {t.myInformation}
         </h2>
@@ -141,7 +141,7 @@ export default async function DashboardPage() {
       </section>
 
       {/* Goals */}
-      <section className="rounded-xl border border-line bg-surface p-6">
+      <section data-glass-card className="rounded-xl border border-line bg-surface p-6">
         <h2 className="mb-4 text-lg font-semibold text-fg">
           {t.myGoals}
         </h2>

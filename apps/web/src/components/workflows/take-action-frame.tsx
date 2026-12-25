@@ -15,7 +15,7 @@ export const TAKE_ACTION_TITLE_ID = "tomar-accion";
 
 export function TakeActionFrame({ summary, children }: { summary?: ReactNode; children: ReactNode }) {
   return (
-    <section aria-labelledby={TAKE_ACTION_TITLE_ID} className="rounded-xl border border-line bg-surface p-6">
+    <section aria-labelledby={TAKE_ACTION_TITLE_ID} data-glass-card className="rounded-xl border border-line bg-surface p-6">
       <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 id={TAKE_ACTION_TITLE_ID} tabIndex={-1} className="text-lg font-semibold text-fg">
           {t.title}
