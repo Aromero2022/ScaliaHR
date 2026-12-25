@@ -33,7 +33,8 @@ export function ScrollRegion({ label, children }: { label: string; children: Rea
 
   return (
     // relative: visually hidden text (absolute) is contained here instead of widening the page; the scroller exists from 768 px.
-    <div ref={box} className="relative md:overflow-x-auto" {...(needsFocus ? { role: "region", "aria-label": label, tabIndex: 0 } : {})}>
+    // scroll-px-2 (PR 7f-3): a control the focus brings into view stops short of the edge, which would cut its ring.
+    <div ref={box} className="relative md:scroll-px-2 md:overflow-x-auto" {...(needsFocus ? { role: "region", "aria-label": label, tabIndex: 0 } : {})}>
       {children}
     </div>
   );

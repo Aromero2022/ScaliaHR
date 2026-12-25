@@ -30,7 +30,7 @@
 //   card with a box-shadow with no blur, a strip with a border image:
 //   globals.css), and the ring of what lies in it rests there; elementsFromPoint
 //   finds neither, so each one is read and put where it is painted: right over
-//   what its box lies on;
+//   what its box lies on, or over the page for the dock's;
 // - in the page zone, with the page first scrolled to its end, the focused
 //   element shows between the header bar and the dock (WCAG 2.4.11, D41): all
 //   of it when it fits there, some of it when it is taller.
@@ -212,16 +212,17 @@ export function measureStops(page: Page, set: StopSet): Promise<Measured[]> {
     };
     /**
      * PR 7f-3: the panes Glass paints beyond the box of a card (a box-shadow with no offset and no blur, in the pane's
-     * color) or of a strip (a border image in the strip's own color, solid up to its last tenth).
+     * color) or of a strip (a border image in the strip's own color, solid up to its last tenth); and the dock's, over
+     * the page (`over`).
      */
     const spreads = () =>
-      [...document.querySelectorAll("[data-glass-card], [data-glass-strip]")].flatMap((box) => {
+      [...document.querySelectorAll("[data-glass-card], [data-glass-strip], nav[data-collapsed]")].flatMap((box) => {
         const s = getComputedStyle(box);
         const shadow = /^(.+\)) 0px 0px 0px ([\d.]+)px$/.exec(s.boxShadow);
         const outset = s.borderImageSource.startsWith("radial-gradient(") ? /^([\d.]+)px$/.exec(s.borderImageOutset) : null;
         const [color, spread] = shadow ? [shadow[1], Number(shadow[2])] : outset ? [s.backgroundColor, Number(outset[1]) * 0.9] : [null, 0];
         const c = color && parse(color);
-        return c && c[3] > 0 ? [{ box, rect: box.getBoundingClientRect(), spread, color: c }] : [];
+        return c && c[3] > 0 ? [{ box, rect: box.getBoundingClientRect(), spread, color: c, over: s.position === "fixed" }] : [];
       });
     /**
      * The color under (x, y) without `el`: the layers from the top down to the first opaque one, blended. PR 7f-1:
@@ -235,6 +236,7 @@ export function measureStops(page: Page, set: StopSet): Promise<Measured[]> {
         const beyond = Math.max(r.left - x, x - r.right, r.top - y, y - r.bottom);
         return beyond > 0 && beyond <= spread;
       });
+      for (let i = shadows.length - 1; i >= 0; i--) if (shadows[i].over) layers.push(shadows.splice(i, 1)[0].color);
       for (const layer of document.elementsFromPoint(x, y)) {
         if (layer === el || el.contains(layer)) continue;
         for (let i = shadows.length - 1; i >= 0; i--) if (layer.contains(shadows[i].box)) layers.push(shadows.splice(i, 1)[0].color);

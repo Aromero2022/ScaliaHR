@@ -159,7 +159,7 @@ export default function SkillsHubDashboard({
             key={tab.key}
             onClick={() => setActiveTab(tab.key)}
             className={clsx(
-              "flex-1 rounded-md px-4 py-2 text-sm font-medium transition",
+              "flex-1 rounded-md px-3 py-2 text-sm font-medium transition sm:px-4",
               activeTab === tab.key
                 ? "bg-accent text-on-accent shadow-sm"
                 : "text-fg-muted hover:text-fg"

@@ -280,15 +280,26 @@ async function expectWholePage(page: Page, name: string): Promise<void> {
   expect((await main.getByRole("alert").allInnerTexts()).filter((text) => text.trim() !== ""), `${name}: alerts on a page just opened`).toEqual([]);
 }
 
+/** Takes the focus off the page, so the next Tab starts from its top. */
+const startOver = (page: Page) =>
+  page.evaluate(() => {
+    document.body.tabIndex = -1;
+    document.body.focus();
+    document.body.removeAttribute("tabindex");
+  });
+
+/** The two editors whose messages take a solid box of their own along with their text (mdf-config-editor.tsx, template-editor.tsx). */
+const BOXED_WITH_TEXT = "#config-status, #template-status";
+
 /**
  * PR 7f-3: the places of the page's messages (alert, status, aria-live) that have no card, strip or solid color
  * behind them. Most are empty when a page opens, so no measure of its texts reads them.
  */
 const bareMessages = (page: Page) =>
-  page.evaluate(() =>
+  page.evaluate((boxed) =>
     [...document.querySelectorAll("main :is([role='alert'], [role='status'], [aria-live])")]
       .filter((el) => {
-        if (el.closest("dialog, .sr-only")) return false;
+        if (el.closest(`dialog, .sr-only, ${boxed}`)) return false;
         for (let p: Element | null = el; p && p.tagName !== "MAIN"; p = p.parentElement) {
           if (p.matches("[data-glass-card], [data-glass-strip]")) return false;
           const color = getComputedStyle(p).backgroundColor;
@@ -297,6 +308,7 @@ const bareMessages = (page: Page) =>
         return true;
       })
       .map((el) => `${el.tagName.toLowerCase()}#${el.id} ${el.getAttribute("role") ?? "aria-live"} in ${el.parentElement?.className}`),
+    BOXED_WITH_TEXT,
   );
 
 /**
@@ -313,10 +325,11 @@ export async function walkGlass(page: Page, route: string, name: string): Promis
   expect(await bareMessages(page), `${name}: messages that would show straight on the background`).toEqual([]);
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: HEIGHTS[width] });
+    await startOver(page);
     const stops = await collectStops(page, "page", false);
     expect(stops.closed, `${name} ${width}px: the page's focus order closes`).toBe(true);
     misses.push(...(await sweep(page, `${name} ${width}px, foco`, GLASS_VARIANT_SWEEP, "page")));
-    await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+    await startOver(page);
     await growToPage(page);
     let still: string[] | null = null;
     for (const variant of GLASS_VARIANTS) {

@@ -167,6 +167,14 @@
   [data-app-header] :focus-visible:not(dialog *) {
     outline-color: var(--theme-on-header);
   }
+
+  /* PR 7f-3: under 768 px the links of the dock fill it, and their ring passes its top edge over whatever the page
+     has there: a button of the ring's own color, or Glass's background. The dock's color reaches under the ring. */
+  @media (width < 48rem) {
+    nav[data-collapsed]:has(:focus-visible) {
+      box-shadow: 0 0 0 0.375rem var(--theme-surface);
+    }
+  }
 }
 
 /* D18 (PR 7c): a company's two logos on its login; the page's mode picks one
@@ -421,9 +429,10 @@
 }
 
 /* A checkbox and a radio button are drawn by the browser, in its own gray, which falls under 3:1 on the panes of
-   «Intenso». A line in the controls' color goes around them. */
+   «Intenso». A line in the controls' color goes around them, 2 px wide so that a radio button's, which is round, has a
+   whole pixel of that color wherever it falls. */
 :root[data-preset="glass"]:where([data-glass-variant="intense"]) :is(input[type="checkbox"], input[type="radio"]) {
-  box-shadow: 0 0 0 1px var(--theme-control);
+  box-shadow: 0 0 0 2px var(--theme-control);
 }
 
 :root[data-preset="glass"]:where([data-glass-variant="intense"]) input[type="radio"] {

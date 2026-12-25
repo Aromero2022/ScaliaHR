@@ -359,9 +359,11 @@ describe("Glass's variants «Tarjetas» and «Intenso» (D18, D40, PR 7f-3)", ()
     // Nothing that would move the page (D41): a color and a border image in the ring outside the box.
     expect(rule(`${BOTH} [data-glass-strip]`)).toEqual({ "background-color": "var(--glass-strip)", "border-image": "radial-gradient(farthest-side, var(--glass-strip) 90%, transparent) 49% / 0.5rem / 0.5rem" });
     expect(rule(`${BOTH} [data-glass-card]:is(:focus-visible, :has(> :focus-visible, > ul > li > :focus-visible))`)).toEqual({ "box-shadow": "0 0 0 0.375rem var(--glass-strip)" });
+    // The dock's ring rests on the dock's own color, with any preset.
+    expect(rule("nav[data-collapsed]:has(:focus-visible)", "(width < 48rem)")).toEqual({ "box-shadow": "0 0 0 0.375rem var(--theme-surface)" });
     // «Intenso» alone draws a line around the browser's own checkboxes and radio buttons.
     const intense = ':root[data-preset="glass"]:where([data-glass-variant="intense"])';
-    expect(rule(`${intense} :is(input[type="checkbox"], input[type="radio"])`)).toEqual({ "box-shadow": "0 0 0 1px var(--theme-control)" });
+    expect(rule(`${intense} :is(input[type="checkbox"], input[type="radio"])`)).toEqual({ "box-shadow": "0 0 0 2px var(--theme-control)" });
     expect(rule(`${intense} input[type="radio"]`)).toEqual({ "border-radius": "9999px" });
     // No rule paints a card or a strip in «Panel» or in another preset.
     for (const m of globals.matchAll(/[^{}]*\[data-glass-(card|strip)\][^{}]*\{/g)) expect(m[0].trim().startsWith(BOTH), m[0]).toBe(true);
