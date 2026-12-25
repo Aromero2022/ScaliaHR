@@ -1605,9 +1605,12 @@ storage side is in D75's note of this day and the layer's in D40's update.
 - «Tema» has a fifth image space, «Fondo de Glass», under the heading «Logos,
   favicon y fondos». It is there with any preset, with the help «Solo se ve
   con el estilo Glass.» and its limits (PNG, WebP, SVG or JPEG; up to 4 MB;
-  an image larger than 3840 × 2160 px is made smaller). It goes through the
-  upload of PR 7e as a fifth entry of that route's closed list, and «Quitar»
-  is the action that existed.
+  a PNG, WebP or JPEG wider than 3840 px or taller than 2160 px is made
+  smaller by the editor, in the browser, before it is sent, as for every
+  space, and the route itself refuses one that arrives wider or taller than
+  that; an SVG is sent as it is and the server draws it to fit). It goes
+  through the upload of PR 7e as a fifth entry of that route's closed list,
+  and «Quitar» is the action that existed.
 - The image is a value of the version
   (`theme_versions.glass_background_file_id`): it travels with the draft, a
   publish, a restore and the next draft, and changing the preset does not
@@ -1629,7 +1632,11 @@ storage side is in D75's note of this day and the layer's in D40's update.
   the veil and a pane; the two «Más contraste» samples stay solid. For an
   administrator whose own browser asks for less transparency, more contrast
   or forced colors, or who has the app's high contrast on, the two samples
-  are solid too. A line under the preview says so.
+  are solid too. A sentence in the paragraph above the samples says so. The
+  preview reads the draft's image once, from its signed link; if that read
+  fails, the samples show the gradient and a second sentence there, announced
+  to assistive technology (WCAG 4.1.3), says that the picture could not be
+  loaded.
 - After a publish the image reaches both web processes within the same 60 s
   as the theme (D36).
 - The navigation. This amends the last bullet of the update above: since
@@ -5100,7 +5107,9 @@ update of this day.
   The veil and the panes keep their values, and the proof by construction,
   which never looks at the background, covers any image.
 - **The navigation's frost.** Until this PR the navigation had the pane's
-  color over the background as it was. Now `[data-glass-nav-frost]`, the
+  color over the background as it was, through the rule `[data-glass-nav]`
+  that the update of 2026-12-24 names: that rule and its attribute are gone.
+  Now `[data-glass-nav-frost]`, the
   navigation's first box, holds a third copy of the background with its image
   blurred, cut to the navigation's box, and over it `[data-glass-nav-pane]`
   (the surface color at the panes' alpha, with no border of its own). It is

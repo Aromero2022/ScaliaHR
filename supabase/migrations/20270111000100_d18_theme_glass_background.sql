@@ -457,7 +457,8 @@ BEGIN
     SELECT 1 FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner
     WHERE p.pronamespace = 'public'::regnamespace
       AND p.proname IN ('theme_version_guard', 'theme_restore', 'stored_file_guard', 'tenant_theme', 'tenant_brand_file')
-      AND (NOT p.prosecdef OR NOT (p.proconfig @> ARRAY['search_path=""']) OR NOT (r.rolbypassrls OR r.rolsuper))
+      -- coalesce: a function without any setting has a NULL proconfig, which would pass unseen.
+      AND (NOT p.prosecdef OR NOT coalesce(p.proconfig @> ARRAY['search_path=""'], false) OR NOT (r.rolbypassrls OR r.rolsuper))
   ) THEN
     RAISE EXCEPTION 'D18: the theme functions are SECURITY DEFINER, with an empty search_path and an owner that bypasses RLS';
   END IF;

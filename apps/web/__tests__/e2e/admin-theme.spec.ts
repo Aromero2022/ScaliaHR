@@ -71,7 +71,7 @@
 // suite's administrator and no other suite's (__tests__/scripts/e2e-suite-admins.test.ts).
 import { randomInt } from "node:crypto";
 import path from "node:path";
-import { expect, test, type Browser, type Locator, type Page, type Response } from "@playwright/test";
+import { expect, test, type Browser, type Locator, type Page, type Response, type Route } from "@playwright/test";
 import sharp from "sharp";
 import { messages } from "../../src/lib/i18n/es-MX";
 import { BRAND_FONTS, NO_BRAND, brandedPreset, primaryPasses, primarySuggestions, secondarySuggestions, suggestPrimary, type Brand } from "../../src/lib/theme/brand";
@@ -82,7 +82,7 @@ import { PRESETS } from "../../src/lib/theme/presets";
 import { FONT_STACKS, PRESET_IDS, type FontId, type PresetId, type ThemePreset } from "../../src/lib/theme/tokens";
 import { expectNoWcagViolations } from "./support/axe";
 import { artifactsDir, storageStatePath } from "./support/env";
-import { SOLID, expectNoSideScroll, layer, measure, shape, shown } from "./support/glass";
+import { SOLID, expectNoSideScroll, layer, measure, record, shape, shown } from "./support/glass";
 import {
   FRAMED,
   LIGHT_AND_DARK,
@@ -210,6 +210,8 @@ const GLASS_PAGES = [
 ] as const;
 /** The picture uploaded: within the space's 3840 × 2160 px, so it is stored at its own size. */
 const GLASS_PHOTO = { width: 2400, height: 1600 };
+/** A second photo, told apart from the first by its size. */
+const SECOND_PHOTO = { width: 1800, height: 1200 };
 const glassSlot = (page: Page) => main(page).locator('[data-theme-image="glass_background"]');
 const previewTile = (page: Page, mode: string) => page.locator(`[data-theme-preview="${mode}"]`);
 
@@ -1418,6 +1420,96 @@ test.describe.serial("la imagen de fondo de Glass (D18, D40, D75, PR 7f-2)", () 
       await settle(page);
       for (const mode of ["light", "dark"]) expect(await sample(mode), `${mode}: the layer is back`).toEqual(SAMPLE_ON);
 
+      // Under 1280 px the editor with Glass's samples has no side scroll either.
+      for (const width of [360, 768] as const) {
+        await page.setViewportSize({ width, height: HEIGHTS[width] });
+        await settle(page);
+        for (const mode of ["light", "dark"]) expect(await sample(mode), `${width}px ${mode}`).toEqual(SAMPLE_ON);
+        await expectNoSideScroll(page, `tema ${width}px, la vista previa de Glass`);
+      }
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await settle(page);
+
+      // «Quitar»: the samples go back to the gradient (nothing of the removed image stays drawn), under the same layer.
+      const pictures = (mode: string) =>
+        previewTile(page, mode)
+          .locator("[data-glass-preview-image]")
+          .evaluateAll((els) => els.map((el) => /^url\("(blob:[^"]+)"\)/.exec(getComputedStyle(el).backgroundImage)?.[1] ?? null));
+      // The picture a sample draws, by its address and its own size (the blob the page made from the draft's image):
+      // two images of different sizes are told apart by it. Null without a picture, or with one that no longer loads.
+      const drawnPicture = (mode: string) =>
+        previewTile(page, mode)
+          .locator("[data-glass-preview-image]")
+          .first()
+          .evaluate(async (el) => {
+            const url = /^url\("(blob:[^"]+)"\)/.exec(getComputedStyle(el).backgroundImage)?.[1];
+            if (url === undefined) return null;
+            const picture = new Image();
+            picture.src = url;
+            try {
+              await picture.decode();
+            } catch {
+              return null;
+            }
+            return { url, width: picture.naturalWidth, height: picture.naturalHeight };
+          });
+      const firstPicture = (await pictures("light"))[0];
+      expect(firstPicture, "the first image's picture").toEqual(expect.stringMatching(/^blob:/));
+      expect(await pictures("light"), "one picture, on the background and on its blurred copy").toEqual([firstPicture, firstPicture]);
+      expect(await drawnPicture("light"), "the first image's picture is the stored image").toEqual({ url: firstPicture, ...GLASS_PHOTO });
+      await button(page, t.images.remove(GLASS_SPACE.label)).click();
+      await expect(glassSlot(page).locator('[aria-live="polite"]')).toHaveText(`Quitamos fondo de Glass del borrador ${version}.`, { timeout: 15_000 });
+      await expect(thumbnail).toHaveCount(0);
+      for (const mode of ["light", "dark"]) {
+        await expect.poll(() => pictures(mode), { message: `${mode}: no picture after «Quitar»` }).toEqual([null, null]);
+        expect(await sample(mode), `${mode}: the layer over the gradient`).toEqual(SAMPLE_ON);
+      }
+      await expect(main(page)).not.toContainText(t.previewGlassFailed);
+      expect(admin.problems(), "nothing failed in the page up to here").toEqual([]);
+
+      // A new image, of another size, whose read for the preview fails (the field's own <img> does load): the
+      // samples keep the gradient and a line says that the picture could not be loaded. The browser logs that
+      // answer, and only it.
+      const failRead = (route: Route) => (route.request().resourceType() === "fetch" ? route.fulfill({ status: 503, body: "" }) : route.continue());
+      await page.route("**/api/files/**", failRead);
+      await glassSlot(page).locator('input[type="file"]').setInputFiles({ name: "otra.jpg", mimeType: "image/jpeg", buffer: await glassPhoto(SECOND_PHOTO.width, SECOND_PHOTO.height) });
+      await expect(glassSlot(page).locator('[aria-live="polite"]')).toHaveText(`Guardamos fondo de Glass en el borrador ${version}.`, { timeout: 30_000 });
+      await expect(thumbnail).toBeVisible();
+      await expect(main(page)).toContainText(t.previewGlassFailed);
+      for (const mode of ["light", "dark"]) expect(await pictures(mode), `${mode}: no picture while its read failed`).toEqual([null, null]);
+      await page.unroute("**/api/files/**", failRead);
+      const logged = admin.problems();
+      expect(logged.length, "the failed read is logged by the browser").toBeGreaterThan(0);
+      for (const problem of logged) expect(problem).toMatch(/^console: Failed to load resource: the server responded with a status of 503 .*\(\/api\/files\/[0-9a-f-]{36}\)$/);
+
+      // The page loaded again reads the image with a fresh link: Glass chosen once more (the form's choice is not
+      // saved yet), the samples draw the second image's picture (its size says so) and the line is gone.
+      await openProtected(page, PAGE);
+      await expect(main(page)).toContainText(t.draftStatus(version));
+      await presetRadio(page, "glass").check();
+      const sizeOf = async (mode: string) => {
+        const picture = await drawnPicture(mode);
+        return picture === null ? null : { width: picture.width, height: picture.height };
+      };
+      for (const mode of ["light", "dark"]) {
+        await expect.poll(() => sizeOf(mode), { message: `${mode}: the second image's picture`, timeout: 20_000 }).toEqual(SECOND_PHOTO);
+      }
+      await expect(main(page)).toContainText(t.previewGlassHint);
+      await expect(main(page)).not.toContainText(t.previewGlassFailed);
+
+      // Replaced while its picture is drawn, in the same document: the samples change to the new image's picture,
+      // on the background and on its blurred copy, and nothing of the replaced one stays drawn.
+      const secondPicture = (await pictures("light"))[0];
+      await glassSlot(page).locator('input[type="file"]').setInputFiles({ name: "atardecer.jpg", mimeType: "image/jpeg", buffer: await glassPhoto(GLASS_PHOTO.width, GLASS_PHOTO.height) });
+      await expect(glassSlot(page).locator('[aria-live="polite"]')).toHaveText(`Guardamos fondo de Glass en el borrador ${version}.`, { timeout: 30_000 });
+      for (const mode of ["light", "dark"]) {
+        await expect.poll(() => sizeOf(mode), { message: `${mode}: the replacement's picture`, timeout: 20_000 }).toEqual(GLASS_PHOTO);
+        const [onBackground, onBlurredCopy] = await pictures(mode);
+        expect(onBackground, `${mode}: one picture on both boxes`).toBe(onBlurredCopy);
+        expect(onBackground, `${mode}: not the replaced image's picture`).not.toBe(secondPicture);
+      }
+      await expect(main(page)).not.toContainText(t.previewGlassFailed);
+
       // Saved with Glass and the company's brand on its login, then published.
       await brandBox(page).check();
       await button(page, "Guardar borrador").click();
@@ -1467,7 +1559,8 @@ test.describe.serial("la imagen de fondo de Glass (D18, D40, D75, PR 7f-2)", () 
       await expect(glassSlot(page).getByRole("img", { name: t.images.preview(GLASS_SPACE.label) })).toBeVisible();
       await button(page, t.discardChanges).click();
       await expect(presetRadio(page, "glass")).toBeChecked();
-      expect(admin.problems()).toEqual([]);
+      // Nothing else failed in the page after the read that was made to fail.
+      expect(admin.problems().slice(logged.length)).toEqual([]);
     } finally {
       await admin.done();
     }
@@ -1525,6 +1618,15 @@ test.describe.serial("la imagen de fondo de Glass (D18, D40, D75, PR 7f-2)", () 
             await setMode(page, glass, mode);
             const at = `${target.name} ${width}px ${mode.name}`;
             expect(await layer(page), `${at}: no layer`).toEqual(SOLID);
+            // Measured on pixels here too: every text lies on a solid color, and none misses.
+            const { misses: missed, ...numbers } = await textContrast(page, at);
+            record({ suite: "imagen", page: target.name, width, mode: mode.name, background: "sin capa (alto contraste)", ...numbers });
+            expect(numbers.measured.solid, `${at}: texts measured`).toBeGreaterThan(0);
+            expect(
+              [numbers.measured.pane, numbers.measured.nav, numbers.measured.backdrop, numbers.measured.other, numbers.icons.nav, numbers.icons.backdrop, numbers.icons.other],
+              `${at}: nothing on the layer, which is not drawn`,
+            ).toEqual([0, 0, 0, 0, 0, 0, 0]);
+            misses.push(...missed);
             await expectNoWcagViolations(page, `glass-imagen/${target.name} ${width}px (${mode.name})`);
             await expectNoSideScroll(page, at);
           }
@@ -1608,14 +1710,13 @@ test.describe.serial("la imagen de fondo de Glass (D18, D40, D75, PR 7f-2)", () 
       expect(await page.evaluate(() => document.documentElement.getAttribute("data-contrast"))).toBe("more");
       expect(await layer(page), "the app's own high contrast").toEqual(SOLID);
       expect(asked, "the image is not asked for with the app's own high contrast").toEqual([]);
-      await page.evaluate((key) => localStorage.removeItem(key), CONTRAST_STORAGE_KEY);
-      await page.goto("about:blank");
       // Up to here nothing failed in the page; what follows are answers of 404, which the browser logs.
       expect(employee.problems()).toEqual([]);
 
-      // Another hash, or another file: the 404 of a file that does not exist.
+      // Another hash, or another file: the 404 of a file that does not exist (asked from the app's page, still solid).
       expect(await fetched(page, `/api/brand/${image.fileId}/${"0".repeat(64)}`)).toEqual(NOT_FOUND);
       expect(await fetched(page, `/api/brand/00000000-0000-4000-8000-000000000000/${image.sha256}`)).toEqual(NOT_FOUND);
+      await page.evaluate((key) => localStorage.removeItem(key), CONTRAST_STORAGE_KEY);
 
       // The image does not arrive (a 404 at its address): the layer stays, over the theme's gradient, and every text keeps its contrast.
       serve.status = 404;
@@ -1654,14 +1755,24 @@ test.describe.serial("la imagen de fondo de Glass (D18, D40, D75, PR 7f-2)", () 
         await expectServerTheme(page, "glass");
         await page.waitForLoadState("networkidle");
         const html = await page.content();
-        for (const part of [image.fileId, image.sha256, "--glass-photo", "data-glass"]) expect(html, `${pathname}: ${part}`).not.toContain(part);
+        // The messages name what is looked for and never carry the id or the hash: next to a path such as
+        // /forgot-password, the secret scan of the artifacts reads such a value as a credential.
+        for (const [what, part] of [
+          ["the file's id", image.fileId],
+          ["the file's hash", image.sha256],
+          ["the image's variable", "--glass-photo"],
+          ["a box of the layer", "data-glass"],
+        ]) {
+          expect(html, `${pathname} names ${what}`).not.toContain(part);
+        }
         expect(await page.locator("[data-glass-backdrop], [data-glass-image], [data-glass-frost], [data-glass-nav-frost]").count(), pathname).toBe(0);
         expect(asked.filter((asking) => asking.includes(image.fileId) || asking.startsWith("/api/brand/")), `${pathname}: requests for the image`).toEqual([]);
         expect(await layer(page), `${pathname}: nothing translucent`).toMatchObject({ backdrop: "missing", frost: "missing", navFrost: "missing", translucent: {}, blurred: {} });
       }
+      // Nothing failed in either page; the answer asked for next is a 404, which the browser logs.
+      expect(problems()).toEqual([]);
       // The login's own route for the company's files does not serve it either.
       expect(await fetched(page, `/login/brand/${image.fileId}/${image.sha256}`)).toMatchObject({ status: 404, size: 0 });
-      expect(problems().filter((problem) => !problem.includes("404"))).toEqual([]);
     } finally {
       await context.close();
     }
@@ -1684,7 +1795,10 @@ test.describe.serial("la imagen de fondo de Glass (D18, D40, D75, PR 7f-2)", () 
       // Neither process names the image any more.
       for (let i = 0; i < 6; i++) {
         const answer = await page.request.get(POLL, { headers: { connection: "close" } });
-        expect(await answer.text(), "the hub's HTML").not.toMatch(/--glass-photo|\/api\/brand\//);
+        expect(answer.status(), "the hub answers").toBe(200);
+        const html = await answer.text();
+        expect(html, "the hub's HTML, with Clean").toMatch(/data-preset="clean"/);
+        expect(html, "the hub's HTML").not.toMatch(/--glass-photo|\/api\/brand\//);
       }
 
       const asked: string[] = [];

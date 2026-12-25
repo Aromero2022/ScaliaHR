@@ -18,8 +18,9 @@ import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
  *   changes.
  * - GET /api/brand/<id>/<sha256> serves it to any session of the tenant (AAL1 or AAL2) only while the published
  *   preset is Glass. Every other case answers the 404 of a file that does not exist: the same status, headers and
- *   empty body, and no read of the bucket (counted here), so the answer does not say whether a company keeps an
- *   image.
+ *   empty body, the same statements sent to the database (named here: the limiter's and one tenant_brand_file;
+ *   without a session the limiter's alone, whatever the file) and no read of the bucket (counted here), so the
+ *   answer does not say whether a company keeps an image.
  * The images are generated with random colors on each run.
  */
 
@@ -45,6 +46,45 @@ vi.mock("@scaliahr/storage", async () => {
     },
   };
 });
+// Every statement the app's code sends through its database client (prisma_app's: the one the route and what it
+// calls use), by the function it calls or, for a call on a model, by its model and method: a refusal of /api/brand
+// sends what a file that does not exist sends, and nothing else.
+const database = vi.hoisted(() => ({ statements: [] as string[] }));
+vi.mock("@/lib/db/tenant-client", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/db/tenant-client")>("@/lib/db/tenant-client");
+  const named = (first: unknown) => {
+    const sql = Array.isArray(first) ? first.join("?") : String((first as { sql?: unknown } | null)?.sql ?? first);
+    return /public\.(\w+)\(/.exec(sql)?.[1] ?? sql.trim().slice(0, 40);
+  };
+  const RAW = new Set<PropertyKey>(["$queryRaw", "$executeRaw", "$queryRawUnsafe", "$executeRawUnsafe"]);
+  const prisma = new Proxy(actual.prisma, {
+    get(target, property) {
+      const value: unknown = Reflect.get(target, property, target);
+      // A model (prisma.stored_files, say): each of its calls is a statement too.
+      if (typeof value === "object" && value !== null && typeof property === "string" && !/^[$_]/.test(property)) {
+        return new Proxy(value, {
+          get(model, method) {
+            const member: unknown = Reflect.get(model, method, model);
+            if (typeof member !== "function") return member;
+            return (...args: unknown[]) => {
+              database.statements.push(`${property}.${String(method)}`);
+              return (member as (...a: unknown[]) => unknown).apply(model, args);
+            };
+          },
+        });
+      }
+      if (typeof value !== "function") return value;
+      const call = value as (...args: unknown[]) => unknown;
+      if (!RAW.has(property) && property !== "$transaction") return call.bind(target);
+      return (...args: unknown[]) => {
+        database.statements.push(property === "$transaction" ? "transaction" : named(args[0]));
+        return call.apply(target, args);
+      };
+    },
+  });
+  return { ...actual, prisma };
+});
+
 const mockGetClaims = vi.fn();
 const session: { client: SupabaseClient | null } = { client: null };
 vi.mock("server-only", () => ({}));
@@ -216,20 +256,32 @@ interface Answer {
   body: string;
   /** The bucket reads the request made. */
   reads: number;
+  /** The statements the request sent to the database, by the function each calls. */
+  statements: string[];
 }
 
 async function brand(fileId: string, hash: string): Promise<Answer & { bytes: Uint8Array }> {
   const request = new Request(new URL(`/api/brand/${fileId}/${hash}`, "http://localhost:3000"), { headers: { "sec-fetch-site": "same-origin" } });
   const before = bucket.reads;
+  const sent = database.statements.length;
   const response = await GET(request, { params: Promise.resolve({ fileId, sha256: hash }) });
   const bytes = new Uint8Array(await response.arrayBuffer());
-  return { status: response.status, headers: Object.fromEntries(response.headers), body: new TextDecoder().decode(response.status === 200 ? new Uint8Array() : bytes), reads: bucket.reads - before, bytes };
+  return {
+    status: response.status,
+    headers: Object.fromEntries(response.headers),
+    body: new TextDecoder().decode(response.status === 200 ? new Uint8Array() : bytes),
+    reads: bucket.reads - before,
+    statements: database.statements.slice(sent),
+    bytes,
+  };
 }
 
 /** The 404 of a file that does not exist, for the session that asks; every refusal must equal it, header by header. */
 async function missing(): Promise<Answer> {
   const { bytes: _bytes, ...answer } = await brand(randomUUID(), randomBytes(32).toString("hex"));
-  expect(answer).toEqual({ status: 404, headers: { "cache-control": "private, no-store" }, body: "", reads: 0 });
+  // The limiter's token and, with a session, the one query that finds no row; without one, the limiter's alone.
+  const statements = (await mockGetClaims()) ? ["rate_limit_consume", "tenant_brand_file"] : ["rate_limit_consume"];
+  expect(answer).toEqual({ status: 404, headers: { "cache-control": "private, no-store" }, body: "", reads: 0, statements });
   return answer;
 }
 
@@ -239,8 +291,8 @@ async function expectRefused(image: { fileId: string; sha256: string }, why: str
   expect(answer, why).toEqual(reference);
 }
 
-async function expectServed(image: { fileId: string; sha256: string }, why: string) {
-  const row = (await files(a.id)).find((f) => f.id === image.fileId)!;
+async function expectServed(image: { fileId: string; sha256: string }, why: string, tenant: TestTenant = a) {
+  const row = (await files(tenant.id)).find((f) => f.id === image.fileId)!;
   const answer = await brand(image.fileId, image.sha256);
   expect(answer.status, why).toBe(200);
   expect(createHash("sha256").update(answer.bytes).digest("hex"), why).toBe(image.sha256);
@@ -253,8 +305,9 @@ async function expectServed(image: { fileId: string; sha256: string }, why: stri
     "cross-origin-resource-policy": "same-origin",
     "content-security-policy": "default-src 'none'; sandbox",
   });
-  // The one read of the bucket is for a file that is served.
+  // The one read of the bucket is for a file that is served, after the same two statements as a refusal.
   expect(answer.reads, why).toBe(1);
+  expect(answer.statements, why).toEqual(["rate_limit_consume", "tenant_brand_file"]);
 }
 
 beforeAll(async () => {
@@ -647,26 +700,44 @@ describe("Glass's background in the versions (D18, PR 7f-2)", () => {
     signIn(a, a.employee, "aal1");
     await expectRefused({ fileId: image.fileId, sha256: randomBytes(32).toString("hex") }, "another hash");
 
-    // Another preset published: the version still names the image, and it is no longer served.
+    // Glass published with one image and another in the draft: the draft's is not served, to the editor either.
+    signIn(a, editorA);
+    const next = ((await put({ body: await png(1024, 640) })).body.data as Uploaded).image;
+    expect(next.fileId).not.toBe(image.fileId);
+    expect(await draftOf(a.id)).toMatchObject({ preset_id: "glass", glass_background_file_id: next.fileId });
+    await expectRefused(next, "Glass published with another image: the draft's");
+    await expectServed(image, "Glass published: its own image, with another in the draft");
+    // Published: the new image is served, and the one that only retired versions name is not (v2 is a Glass too).
+    const v3 = await publishDraft();
+    expect(v3).toMatchObject({ preset_id: "glass", glass_background_file_id: next.fileId });
+    expect(await getGlassBackground(a.id)).toBe(`/api/brand/${next.fileId}/${next.sha256}`);
+    signIn(a, a.employee, "aal1");
+    await expectServed(next, "Glass published with the new image");
+    await expectRefused(image, "the image of a retired Glass version");
+
+    // Another preset published: the version still names its image, and it is no longer served.
     signIn(a, editorA);
     await save("clean", null);
-    const v3 = await publishDraft();
-    expect(v3).toMatchObject({ preset_id: "clean", glass_background_file_id: image.fileId });
+    const v4 = await publishDraft();
+    expect(v4).toMatchObject({ preset_id: "clean", glass_background_file_id: next.fileId });
     expect(await readTenantTheme(a.id)).toMatchObject({ presetId: "clean", glassBackground: null });
     expect(await getGlassBackground(a.id)).toBeNull();
-    await expectRefused(image, "published with Clean again");
+    await expectRefused(next, "published with Clean again");
+    await expectRefused(image, "published with Clean again: the older image");
     signIn(a, a.employee, "aal1");
-    await expectRefused(image, "published with Clean again: an employee");
+    await expectRefused(next, "published with Clean again: an employee");
 
-    // Restoring the Glass version publishes a copy of it, image included: it is served again.
+    // Restoring the first Glass version publishes a copy of it with ITS image, not the one published now: that one
+    // is served again, and the newer one is not.
     signIn(a, editorA);
-    expect(await actions.restoreThemeVersionAction({ versionId: v2.id, publishedId: v3.id })).toMatchObject({ success: true });
-    const v4 = (await publishedOf(a.id))!;
-    expect(v4).toMatchObject({ preset_id: "glass", glass_background_file_id: image.fileId });
-    expect(v4.id).not.toBe(v2.id);
-    expect((await audits(a.id)).at(-1)!.diff).toMatchObject({ action: "restore", preset: ["clean", "glass"], glass_background: [image.fileId, image.fileId] });
+    expect(await actions.restoreThemeVersionAction({ versionId: v2.id, publishedId: v4.id })).toMatchObject({ success: true });
+    const v5 = (await publishedOf(a.id))!;
+    expect(v5).toMatchObject({ preset_id: "glass", glass_background_file_id: image.fileId });
+    expect(v5.id).not.toBe(v2.id);
+    expect((await audits(a.id)).at(-1)!.diff).toMatchObject({ action: "restore", preset: ["clean", "glass"], glass_background: [next.fileId, image.fileId] });
     signIn(a, a.employee, "aal1");
     await expectServed(image, "restored with Glass");
+    await expectRefused(next, "restored with Glass: the image of the versions it replaced");
 
     // A suspended tenant reads nothing, and back to Clean (nothing published) neither.
     await db.query("UPDATE public.tenants SET suspended_at = now() WHERE id = $1", [a.id]);
@@ -676,17 +747,67 @@ describe("Glass's background in the versions (D18, PR 7f-2)", () => {
       await db.query("UPDATE public.tenants SET suspended_at = NULL WHERE id = $1", [a.id]);
     }
     signIn(a, editorA);
-    expect(await actions.resetThemeAction({ publishedId: v4.id })).toMatchObject({ success: true });
+    expect(await actions.resetThemeAction({ publishedId: v5.id })).toMatchObject({ success: true });
     expect(await readTenantTheme(a.id)).toBeNull();
     expect(await getGlassBackground(a.id)).toBeNull();
     await expectRefused(image, "back to Clean");
-    // The image was never erased: the retired versions still name it.
+    await expectRefused(next, "back to Clean: the newer image");
+    // Neither image was ever erased: the retired versions still name them.
+    for (const kept of [image, next]) expect((await files(a.id)).find((f) => f.id === kept.fileId)!.deleted_at).toBeNull();
+  });
+
+  it("two companies with Glass published, each with its image: each reads its own and gets the other's as a file that does not exist", async () => {
+    const publishGlass = async (tenant: TestTenant, editor: TestUser) => {
+      signIn(tenant, editor);
+      const uploaded = (await put({ body: await png() })).body.data as Uploaded;
+      expect(await actions.saveThemeDraftAction({ draft: refOf(uploaded.draft), presetId: "glass", loginBrand: false, ...NO_BRAND })).toMatchObject({ success: true });
+      const draft = (await draftOf(tenant.id))!;
+      expect(await actions.publishThemeAction({ id: draft.id, updatedAt: draft.updated_at })).toMatchObject({ success: true });
+      expect(await publishedOf(tenant.id)).toMatchObject({ preset_id: "glass", glass_background_file_id: uploaded.image.fileId });
+      return uploaded.image;
+    };
+    const ofA = await publishGlass(a, editorA);
+    const ofB = await publishGlass(b, editorB);
+    expect(await getGlassBackground(a.id)).toBe(`/api/brand/${ofA.fileId}/${ofA.sha256}`);
+    expect(await getGlassBackground(b.id)).toBe(`/api/brand/${ofB.fileId}/${ofB.sha256}`);
+    for (const [user, aal] of [
+      [b.employee, "aal1"],
+      [editorB, "aal2"],
+    ] as const) {
+      signIn(b, user, aal);
+      await expectServed(ofB, `the other company's own image: ${aal}`, b);
+      await expectRefused(ofA, `this company's image asked by the other company: ${aal}`);
+      // Its own file's id with the other image's hash, and the other way round, name no file either.
+      await expectRefused({ fileId: ofB.fileId, sha256: ofA.sha256 }, "its own file with the other's hash");
+      await expectRefused({ fileId: ofA.fileId, sha256: ofB.sha256 }, "the other's file with its own hash");
+    }
+    signIn(a, a.employee, "aal1");
+    await expectServed(ofA, "this company's own image");
+    await expectRefused(ofB, "the other company's image asked by this company");
+  });
+
+  it("a draft that an image of another space starts takes the published Glass background with it", async () => {
+    signIn(a, editorA);
+    const image = ((await put({ body: await png() })).body.data as Uploaded).image;
+    const published = await publishDraft();
+    expect(published.glass_background_file_id).toBe(image.fileId);
+    expect(await draftOf(a.id)).toBeNull();
+    // A logo uploaded with no draft: the draft starts as a copy of the published version, Glass's image included.
+    const logo = await put({ space: "logo_light", body: await png(320, 96) });
+    expect(logo.status).toBe(200);
+    const started = (await draftOf(a.id))!;
+    expect(started).toMatchObject({ preset_id: published.preset_id, glass_background_file_id: image.fileId, logo_light_file_id: (logo.body.data as Uploaded).image.fileId });
+    // Published, the image is still the version's: nothing dropped it on the way.
+    expect(await publishDraft()).toMatchObject({ glass_background_file_id: image.fileId });
     expect((await files(a.id)).find((f) => f.id === image.fileId)!.deleted_at).toBeNull();
   });
 
   it("is never the login's: login_brand and login_brand_file give nothing of it, with the opt-in and Glass published", async () => {
     signIn(a, editorA);
-    const image = ((await put({ body: await png() })).body.data as Uploaded).image;
+    const first = (await put({ body: await png() })).body.data as Uploaded;
+    const image = first.image;
+    // With the logo for light backgrounds too, so that the login and the emails do have a brand to give.
+    const logo = ((await put({ space: "logo_light", query: refQuery(first.draft), body: await png(320, 96) })).body.data as Uploaded).image;
     const draft = (await draftOf(a.id))!;
     expect(await actions.saveThemeDraftAction({ draft: refOf({ id: draft.id, updatedAt: draft.updated_at }), presetId: "glass", loginBrand: true, ...NO_BRAND })).toMatchObject({
       success: true,
@@ -697,6 +818,8 @@ describe("Glass's background in the versions (D18, PR 7f-2)", () => {
     expect(login).toHaveLength(1);
     expect(Object.keys(login[0]!).filter((key) => key.includes("glass"))).toEqual([]);
     expect(JSON.stringify(login[0])).not.toContain(image.fileId);
+    // The login does give the logo: the answer is not an empty one that names nothing.
+    expect(JSON.stringify(login[0])).toContain(logo.fileId);
     const file = await asSession({ userId: editorA.authId, tenantId: a.id, aal: "aal2" }, (tx) =>
       tx.$queryRaw<unknown[]>`SELECT * FROM public.login_brand_file(${slug}, ${image.fileId}::uuid, ${image.sha256})`,
     );
@@ -705,6 +828,8 @@ describe("Glass's background in the versions (D18, PR 7f-2)", () => {
     const branding = await db.query("SELECT * FROM public.email_branding($1)", [a.id]);
     expect(branding.rowCount).toBe(1);
     const emailLogo = await db.query("SELECT * FROM public.email_logo($1)", [a.id]);
+    // The emails' logo is there (the copy of the light logo), so the two checks below read a real answer.
+    expect(emailLogo.rowCount).toBe(1);
     for (const text of [JSON.stringify(branding.rows), JSON.stringify(emailLogo.rows)]) {
       expect(text).not.toContain(image.fileId);
       expect(text).not.toContain(image.sha256);

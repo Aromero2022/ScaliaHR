@@ -1,8 +1,8 @@
 // D18 — "Glass": cool blue neutrals, a blue accent and rounder corners.
 // Every token but the overlay is a solid color (D40). Since PR 7f-1 Glass's translucency is a layer
 // outside these tokens and outside themeCss (globals.css): a veil and panes that paint `canvas` and
-// `surface` at a fixed alpha, with its proof in glass-layer.test.ts. The background image comes in
-// PR 7f-2, after the uploads of PR 7e.
+// `surface` at a fixed alpha, with its proof in glass-layer.test.ts. Since PR 7f-2 the company's
+// background image lies under that layer, over the theme's gradient (protected-shell.tsx).
 import type { ColorSet, ThemePreset } from "../tokens";
 import { shadows } from "./shadows";
 

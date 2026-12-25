@@ -1,6 +1,6 @@
 // D18 + D40, PR 7f-1: what the e2e reads of Glass's layer, shared since PR 7f-2 by theme-glass.spec.ts (the layer
-// over the theme's gradient, with each image put on the background itself) and theme-glass-image.spec.ts (the
-// company's image, served by the app). Moved here from theme-glass.spec.ts as they were.
+// over the theme's gradient, with each image put on the background itself) and the last group of
+// admin-theme.spec.ts (the company's image, served by the app). Moved here from theme-glass.spec.ts as they were.
 import { appendFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { expect, type Page } from "@playwright/test";

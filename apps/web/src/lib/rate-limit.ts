@@ -54,6 +54,7 @@ export const RATE_LIMITS = {
   theme_upload: { maxTokens: 10, windowSeconds: 300, failClosed: true },
   // D75 (PR 7e-1, the user's answer 11): a stored file read through /api/files, per signed-in person. Its own
   // bucket, so the images of «Tema» (up to three, again after each upload) do not spend the person's api tokens.
+  // PR 7f-2: up to five since the favicon (PR 7e-2a) and Glass's background, which the preview reads once more.
   file_read: { maxTokens: 120, windowSeconds: 60, failClosed: false },
   // D18 (PR 7e-2a, the user's answer 3): the tenant's logo and favicon through /api/brand, per signed-in person,
   // on every page of the app. Its own bucket, so the bar does not spend the person's api tokens; it lets the

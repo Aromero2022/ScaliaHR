@@ -246,17 +246,18 @@
 /*
  * D18 + D40 (PR 7f-1): Glass's layer, the one translucency outside the tokens. Every token stays opaque (themeCss);
  * this is a closed list of fixed values, the «Panel» variant: a veil of the canvas color over the page's background
- * (the theme's own gradient; an image arrives in PR 7f-2), and over the veil two panes of the surface color, one
- * under the page's content, over a blurred background, and the navigation from 768 px, where no content passes
- * under it (the dock under 768 px and the header bar stay solid). Cards, dialogs, menus, fields and buttons keep
- * their solid tokens.
+ * (the theme's own gradient and, since PR 7f-2, the company's image over it), and over the veil two panes of the
+ * surface color, each over a blurred background: one under the page's content and, from 768 px, one under the
+ * navigation (blurred since PR 7f-2; the dock under 768 px and the header bar stay solid). Cards, dialogs, menus,
+ * fields and buttons keep their solid tokens.
  * The values are not a company's to change: __tests__/theme/glass-layer.test.ts proves that a pane over the veil
  * keeps D40's pairs over any background, pure black and pure white included.
  * The rules stay outside @layer, so no utility on one of the layer's boxes wins over them.
  * With prefers-reduced-transparency, with prefers-contrast, with forced colors and with the app's own high contrast
  * there is no layer: its boxes are not drawn and every color of it is solid again, so Glass is the solid preset of
- * PR 7b. The last four rules do that. Two of them have the specificity of the rule that turns the layer on (reduced
- * transparency and forced colors), so they come after it.
+ * PR 7b. The last rules of this block do that: four conditions, each with a rule for the page and, since PR 7f-2,
+ * one for the editor's preview. Two of the conditions have the specificity of the rule that turns the layer on
+ * (reduced transparency and forced colors), so they come after it.
  * PR 7f-2: the company's image for Glass, when the published version has one, lies over the gradient. The shell puts
  * its address in --glass-photo on the image's boxes (protected-shell.tsx), and only while the published preset
  * is Glass. It covers the window, centered, and is neither repeated nor scrolled (its box is fixed to the window):
@@ -320,7 +321,7 @@
    copy's image reaches past the window by twice the blur, so the blur takes in no transparent edge; its gradient
    sits that far from the page's own, a shift within the 6 of 255 measured between the two ways to blur.
    PR 7f-2: the company's image covers that larger box, so under the pane it is drawn a little larger than on the
-   page (48 px more each way), blurred, under the veil and the pane. */
+   page (24 px more on each side), blurred, under the veil and the pane. */
 [data-glass-frost] {
   display: var(--glass-display);
   position: absolute;
@@ -347,8 +348,8 @@
    the navigation's box, and over the copy a pane of the surface color with no border (the navigation has its
    own). The navigation's other boxes come after it and are positioned (app-navigation.tsx), so they paint over
    it. Under 768 px the dock is solid and its frost is not drawn. Measured while scrolling without a GPU, as the
-   frost under the content was: 60 frames a second at 768 and 1280 px, and at 1920 px within one frame a second
-   of the layer without it. */
+   frost under the content was: 60 frames a second at 768 and 1280 px, and at 1920 px 58.3 to 59.4 frames a
+   second, against 59.2 to 60 without it. */
 [data-glass-nav-frost] {
   display: none;
 }

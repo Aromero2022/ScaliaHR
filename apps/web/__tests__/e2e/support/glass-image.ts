@@ -188,5 +188,8 @@ export const fetched = (page: Page, url: string) =>
     return { status: response.status, headers: Object.fromEntries(own.filter((name) => name in headers).map((name) => [name, headers[name]])), size: (await response.arrayBuffer()).byteLength };
   }, url);
 
-/** The 404 of a file that does not exist, as the page's own fetch reads it. */
-export const NOT_FOUND = { status: 404, headers: { "cache-control": "private, no-store" }, size: 0 };
+/**
+ * The 404 of a file that does not exist, as the page's own fetch reads it: the route's one header, and the nosniff
+ * that next.config.ts puts on every answer of the app.
+ */
+export const NOT_FOUND = { status: 404, headers: { "cache-control": "private, no-store", "x-content-type-options": "nosniff" }, size: 0 };

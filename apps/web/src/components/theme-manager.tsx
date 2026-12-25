@@ -181,7 +181,7 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
   const reloadButton = useRef<HTMLButtonElement>(null);
   const [logoRead, setLogoRead] = useState<{ url: string; palette: readonly string[] } | null>(null);
   // PR 7f-2: Glass's background as the preview draws it, a blob address made from the signed link `url`.
-  const [glassRead, setGlassRead] = useState<{ url: string; blob: string } | null>(null);
+  const [glassRead, setGlassRead] = useState<{ url: string; blob: string | null } | null>(null);
   const [form, setForm] = useState<ThemeForm>(saved);
   // The exact-color fields as typed; the form takes a value only once it is a color (or empty).
   const [primaryText, setPrimaryText] = useState(saved.primary ?? "");
@@ -240,26 +240,40 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
 
   // PR 7f-2: the draft's Glass background for the preview, read while its link is fresh. Without it (none, still
   // loading, or a read that failed) the preview shows the theme's gradient, as the app does without the image.
-  const glassUrl = images.glass_background?.url ?? null;
+  // Only who can edit is shown the preview, so only they read the image.
+  const glassUrl = canEdit ? (images.glass_background?.url ?? null) : null;
   useEffect(() => {
     if (glassUrl === null) return;
     let current = true;
     let blob: string | null = null;
-    void fetch(glassUrl, { credentials: "same-origin" })
-      .then((response) => (response.ok ? response.blob() : null))
-      .then((body) => {
-        if (!current || body === null) return;
+    const reading = new AbortController();
+    // A read that failed is said under the preview's heading (previewGlassFailed): the field above may well show
+    // the image while the samples show the gradient. A read that was dropped (the image changed, the page was
+    // left) says nothing.
+    const failed = () => {
+      if (current) setGlassRead({ url: glassUrl, blob: null });
+    };
+    void fetch(glassUrl, { credentials: "same-origin", signal: reading.signal })
+      .then(async (response) => {
+        if (!response.ok) return failed();
+        const body = await response.blob();
+        // A session that ended since the page was drawn is sent to /login, which answers 200 with a page.
+        if (!body.type.startsWith("image/")) return failed();
+        if (!current) return;
         blob = URL.createObjectURL(body);
         setGlassRead({ url: glassUrl, blob });
       })
-      // A picture only: the field above still shows the image, or says that it could not be loaded.
-      .catch(() => undefined);
+      .catch(failed);
     return () => {
       current = false;
+      reading.abort();
       if (blob !== null) URL.revokeObjectURL(blob);
     };
   }, [glassUrl]);
-  const glassPhoto = glassRead !== null && glassRead.url === glassUrl ? glassRead.blob : null;
+  // Only the shown image's read: a removed or replaced image's is not drawn, and its failure is not said.
+  const glassShown = glassRead !== null && glassRead.url === glassUrl ? glassRead : null;
+  const glassPhoto = glassShown?.blob ?? null;
+  const glassFailed = glassShown !== null && glassShown.blob === null;
 
   // Only what passes is drawn: a primary under 3:1 is left out, as a page leaves out a stored one that no longer passes.
   const preview = useMemo(() => {
@@ -582,6 +596,8 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
             <p className="text-xs text-fg-subtle">
               {t.previewHint}
               {preset.id === "glass" && ` ${t.previewGlassHint}`}
+              {/* Always there, so a read that failed is announced when it happens (WCAG 4.1.3). */}
+              <span aria-live="polite">{preset.id === "glass" && glassFailed && ` ${t.previewGlassFailed}`}</span>
             </p>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {preview.map((mode) => (
