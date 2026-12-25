@@ -1537,7 +1537,7 @@ test.describe.serial("la imagen de fondo de Glass (D18, D40, D75, PR 7f-2)", () 
       await untilBothShow(page.request, POLL, PHOTO_IN_PAGE, { since: Date.now(), timeoutMs: BOTH_PROCESSES_MS });
       await page.reload();
       await expectServerTheme(page, "glass");
-      await expect(main(page)).toContainText(t.publishedStatus(version, glass.label));
+      await expect(main(page)).toContainText(t.publishedStatus(version, t.presetWithVariant(glass.label, t.glassVariants.panel.name)));
       // The version's line in the history says it has the image.
       await expect(main(page)).toContainText("Con fondo de Glass.");
 

@@ -88,6 +88,8 @@ export interface TextContrast {
   /** Controls whose boundary was measured, and the lowest ratio of one with a side of it; null with none. */
   borders: number;
   worstBorder: number | null;
+  /** Whose it is, its color and what it is on, so a report can tell a field's border from the edge of a filled button. */
+  worstBorderOf: string | null;
   /** The same for the checkboxes and radio buttons the browser draws. */
   native: number;
   worstNative: number | null;
@@ -356,6 +358,7 @@ export async function textContrast(page: Page, where: string): Promise<TextContr
     fields: zero(),
     borders: 0,
     worstBorder: null,
+    worstBorderOf: null,
     native: 0,
     worstNative: null,
     inactive: collected.inactive,
@@ -409,7 +412,10 @@ export async function textContrast(page: Page, where: string): Promise<TextContr
       continue;
     }
     report.borders++;
-    report.worstBorder = Math.min(report.worstBorder ?? Number.POSITIVE_INFINITY, worst.ratio);
+    if (worst.ratio < (report.worstBorder ?? Number.POSITIVE_INFINITY)) {
+      report.worstBorder = worst.ratio;
+      report.worstBorderOf = `${boundary.label}: ${hex(boundary.color)} on ${worst.on}`;
+    }
     if (worst.ratio < BORDER_MIN) report.misses.push(`${where}: ${boundary.label}: its boundary ${worst.ratio.toFixed(2)}:1 on ${worst.on}, under ${BORDER_MIN}:1`);
   }
   for (const { label, box } of collected.native) {

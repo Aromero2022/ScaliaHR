@@ -2282,7 +2282,7 @@ export const messages = {
     previewHint: "Así se ve con lo que elegiste, también en modo oscuro y con más contraste. Un color que no cumple no aparece aquí.",
     // PR 7f-2: said only with Glass chosen; the samples are pictures, hidden from assistive technology.
     previewGlassHint:
-      "Con el estilo Glass, «Claro» y «Oscuro» muestran el fondo detrás del panel. Con más contraste, y en los equipos configurados para reducir la transparencia o forzar los colores, Glass se ve sin fondo ni transparencia.",
+      "Con el estilo Glass, «Claro» y «Oscuro» muestran el fondo. Con más contraste, y en los equipos configurados para reducir la transparencia o forzar los colores, Glass se ve sin fondo ni transparencia.",
     // PR 7f-2 (review): the preview's own read of the draft's image failed; the field above may still show it.
     previewGlassFailed: "No pudimos cargar la imagen de fondo en esta vista previa, así que se ve el degradado del tema. Recarga la página para verla.",
     previewModes: { light: "Claro", dark: "Oscuro", moreLight: "Más contraste, claro", moreDark: "Más contraste, oscuro" },

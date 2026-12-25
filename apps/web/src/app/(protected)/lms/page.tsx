@@ -40,8 +40,10 @@ export default async function LmsPage() {
           Se abrirá Moodle en una nueva ventana con tu sesión activa.
           Tus cursos y avances están asociados a tu organización.
         </p>
+        {/* Not prefetched: the route creates the person's Moodle account and asks for a login. */}
         <Link
           href="/lms/launch"
+          prefetch={false}
           className="mt-4 inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-on-accent transition hover:bg-accent-hover"
         >
           <svg
