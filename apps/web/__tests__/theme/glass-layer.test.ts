@@ -360,7 +360,7 @@ describe("Glass's variants «Tarjetas» and «Intenso» (D18, D40, PR 7f-3)", ()
     expect(rule(`${BOTH} [data-glass-strip]`)).toEqual({ "background-color": "var(--glass-strip)", "border-image": "radial-gradient(farthest-side, var(--glass-strip) 90%, transparent) 49% / 0.5rem / 0.5rem" });
     expect(rule(`${BOTH} [data-glass-card]:is(:focus-visible, :has(> :focus-visible, > ul > li > :focus-visible))`)).toEqual({ "box-shadow": "0 0 0 0.375rem var(--glass-strip)" });
     // The dock's ring rests on the dock's own color, with any preset.
-    expect(rule("nav[data-collapsed]:has(:focus-visible)", "(width < 48rem)")).toEqual({ "box-shadow": "0 0 0 0.375rem var(--theme-surface)" });
+    expect(globals).toMatch(/@media \(width < 48rem\) \{\s*nav\[data-collapsed\]:has\(:focus-visible\) \{\s*box-shadow: 0 0 0 0\.375rem var\(--theme-surface\);\s*\}\s*\}/);
     // «Intenso» alone draws a line around the browser's own checkboxes and radio buttons.
     const intense = ':root[data-preset="glass"]:where([data-glass-variant="intense"])';
     expect(rule(`${intense} :is(input[type="checkbox"], input[type="radio"])`)).toEqual({ "box-shadow": "0 0 0 2px var(--theme-control)" });
