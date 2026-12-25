@@ -357,15 +357,17 @@ function SkillRadar({
                   </span>
                 </div>
                 <div className="flex items-center gap-1">
+                  {/* An empty mark is an outline: with «Intenso» it is as light or dark as a filled one (WCAG 1.4.1). */}
                   {Array.from({ length: 5 }).map((_, i) => (
                     <span
                       key={i}
                       className={clsx(
                         "h-2 w-2 rounded-full",
-                        i < ms.self_assessed_level ? "bg-accent" : "bg-surface-strong"
+                        i < ms.self_assessed_level ? "bg-accent" : "border border-surface-strong"
                       )}
                     />
                   ))}
+                  <span className="ml-1 text-xs text-fg-muted">{ms.self_assessed_level}/5</span>
                 </div>
               </div>
             ))}
@@ -578,7 +580,7 @@ function SkillCard({
                 key={i}
                 className={clsx(
                   "h-1.5 w-1.5 rounded-full",
-                  i < myLevel ? "bg-accent" : "bg-surface-strong"
+                  i < myLevel ? "bg-accent" : "border border-surface-strong"
                 )}
               />
             ))}
@@ -754,7 +756,7 @@ function TeamSkillRow({
                   "h-2 w-2 rounded-full",
                   i < skill.self_assessed_level
                     ? "bg-accent"
-                    : "bg-surface-strong"
+                    : "border border-surface-strong"
                 )}
               />
             ))}
@@ -775,7 +777,7 @@ function TeamSkillRow({
                       "h-2 w-2 rounded-full",
                       i < (managerLevel ?? 0)
                         ? "bg-success"
-                        : "bg-surface-strong"
+                        : "border border-surface-strong"
                     )}
                   />
                 ))}

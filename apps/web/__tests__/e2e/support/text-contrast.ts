@@ -421,18 +421,18 @@ export async function textContrast(page: Page, where: string): Promise<TextContr
   for (const { label, box } of collected.native) {
     const [left, top, right, bottom] = box;
     const [cx, cy] = [Math.round((left + right) / 2), Math.round((top + bottom) / 2)];
-    // Across the middle of each side: a pixel outside, the ones its edge may be drawn on, and one inside.
+    // Across the middle of each side: a pixel outside, and the ones its edge may be drawn on. The edge is judged
+    // against the outside alone: against the control's own inside an unchecked one would always pass.
     const across = [
-      [-2, -1, 0, 1, 2, 4].map((d) => [Math.floor(left) + d, cy]),
-      [-2, -1, 0, 1, 2, 4].map((d) => [Math.ceil(right) - 1 - d, cy]),
-      [-2, -1, 0, 1, 2, 4].map((d) => [cx, Math.floor(top) + d]),
-      [-2, -1, 0, 1, 2, 4].map((d) => [cx, Math.ceil(bottom) - 1 - d]),
+      [-2, -1, 0, 1, 2].map((d) => [Math.floor(left) + d, cy]),
+      [-2, -1, 0, 1, 2].map((d) => [Math.ceil(right) - 1 - d, cy]),
+      [-2, -1, 0, 1, 2].map((d) => [cx, Math.floor(top) + d]),
+      [-2, -1, 0, 1, 2].map((d) => [cx, Math.ceil(bottom) - 1 - d]),
     ];
     const lowest = Math.min(
       ...across.map((points) => {
-        const [outside, ...rest] = points.map(([x, y]) => hex(pixel(Math.min(Math.max(x, 0), info.width - 1), Math.min(Math.max(y, 0), info.height - 1))));
-        const inside = rest[rest.length - 1];
-        return Math.max(...rest.slice(0, -1).map((edge) => Math.max(contrastRatio(edge, outside), contrastRatio(edge, inside))));
+        const [outside, ...edge] = points.map(([x, y]) => hex(pixel(Math.min(Math.max(x, 0), info.width - 1), Math.min(Math.max(y, 0), info.height - 1))));
+        return Math.max(...edge.map((color) => contrastRatio(color, outside)));
       }),
     );
     report.native++;

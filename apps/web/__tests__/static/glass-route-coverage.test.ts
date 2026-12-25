@@ -45,7 +45,7 @@ function read(source: string): Walk {
     if (ts.isCallExpression(node)) {
       const [, route] = node.arguments;
       if (node.expression.getText() === "walkGlass" && route && ts.isStringLiteral(route)) walk.routes.push(route.text);
-      if (/^test(\.describe)?\.(skip|fixme|only)$/.test(node.expression.getText())) walk.left.push(node.expression.getText());
+      if (/^test(\.describe(\.(serial|parallel))?)?\.(skip|fixme|only)$/.test(node.expression.getText())) walk.left.push(node.expression.getText());
     }
     ts.forEachChild(node, visit);
   };
@@ -62,6 +62,7 @@ describe("Glass is measured on every protected page (D18, D40, PR 7f-3)", () => 
     expect(read('const ROUTES = [{ route: "/a", name: "a" }]; for (const target of ROUTES) { await walkGlass(page, target.route, target.name); }')).toEqual({ routes: ["/a"], loops: true, left: [] });
     expect(read('const ROUTES = [{ route: "/a" }]; for (const target of ROUTES.slice(1)) { await walkGlass(page, target.route, "a"); }').loops).toBe(false);
     expect(read('test.skip("x", async () => { await walkGlass(page, "/b", "b"); });')).toEqual({ routes: ["/b"], loops: false, left: ["test.skip"] });
+    expect(read('test.describe.serial.only("x", () => {}); test.describe.fixme("y", () => {}); test.describe.serial("z", () => {});').left).toEqual(["test.describe.serial.only", "test.describe.fixme"]);
     expect(() => read("const ROUTES = [other];")).toThrow("a route that is not a string");
   });
 

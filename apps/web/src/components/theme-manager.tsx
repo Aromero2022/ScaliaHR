@@ -208,6 +208,7 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
   const busy = pending !== null || imageBusy;
 
   const chosen = presets.find((p) => p.id === form.presetId) ?? presets[0]!;
+  const draftLabel = presets.find((p) => p.id === draft?.presetId)?.label ?? draft?.presetId ?? "";
   // PR 7f-3: as its variant paints it, so the checks, the suggestions and the preview are «Intenso»'s when it is chosen.
   const preset = useMemo(() => withGlassVariant(chosen, form.glassVariant), [chosen, form.glassVariant]);
   const problems = useMemo(
@@ -451,7 +452,7 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
             <p>{t.draftStatus(draft.version)}</p>
             <p className="text-fg-muted">
               {t.draftSummary(
-                draft.presetId === "glass" ? t.presetWithVariant(chosen.label, t.glassVariants[draft.glassVariant].name) : chosen.label,
+                draft.presetId === "glass" ? t.presetWithVariant(draftLabel, t.glassVariants[draft.glassVariant].name) : draftLabel,
                 draft.loginBrand,
               )}
             </p>
@@ -886,7 +887,7 @@ function PreviewSample({ style, glass }: { style: CSSProperties; glass: { photo:
             )}
           </div>
         )}
-        {/* After the layer and positioned, so it paints over it; with Glass, inside the pane (0.5rem in). */}
+        {/* After the layer and positioned, so it paints over it; with «Panel», inside the pane (0.5rem in). */}
         {cards ? (
           <div className="relative space-y-5 p-5">
             <div data-glass-preview-strip>{title}</div>

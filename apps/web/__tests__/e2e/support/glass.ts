@@ -10,6 +10,7 @@ import sharp from "sharp";
 import { GLASS_LAYER, GLASS_VARIANTS, withGlassVariant, type GlassVariant } from "../../../src/lib/theme/glass-variant";
 import { PRESETS } from "../../../src/lib/theme/presets";
 import { artifactsDir } from "./env";
+import { GLASS_VARIANT_SWEEP, collectStops, sweep } from "./focus-ring";
 import { glassPhoto } from "./glass-photo";
 import { HEIGHTS, WIDTHS, layoutProblems } from "./pages";
 import { growToPage, textContrast, type TextContrast } from "./text-contrast";
@@ -272,17 +273,50 @@ const places = (page: Page) =>
       }),
   );
 
+/** PR 7f-3: the page is the one its route names, whole: not a denied access or a missing record, and no read of it failed. */
+async function expectWholePage(page: Page, name: string): Promise<void> {
+  const main = page.getByRole("main");
+  await expect(main.getByRole("heading", { level: 1, name: /^(Acceso denegado|404)$/ }), `${name}: the page itself`).toHaveCount(0);
+  expect((await main.getByRole("alert").allInnerTexts()).filter((text) => text.trim() !== ""), `${name}: alerts on a page just opened`).toEqual([]);
+}
+
+/**
+ * PR 7f-3: the places of the page's messages (alert, status, aria-live) that have no card, strip or solid color
+ * behind them. Most are empty when a page opens, so no measure of its texts reads them.
+ */
+const bareMessages = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll("main :is([role='alert'], [role='status'], [aria-live])")]
+      .filter((el) => {
+        if (el.closest("dialog, .sr-only")) return false;
+        for (let p: Element | null = el; p && p.tagName !== "MAIN"; p = p.parentElement) {
+          if (p.matches("[data-glass-card], [data-glass-strip]")) return false;
+          const color = getComputedStyle(p).backgroundColor;
+          if (color !== "transparent" && !/, 0\)$/.test(color)) return false;
+        }
+        return true;
+      })
+      .map((el) => `${el.tagName.toLowerCase()}#${el.id} ${el.getAttribute("role") ?? "aria-live"} in ${el.parentElement?.className}`),
+  );
+
 /**
  * PR 7f-3: measures one protected page, already open, in the three variants, in light and dark, at 360, 768 and
- * 1280 px, each over its mode's worst image, and checks that a variant moves nothing. Returns its misses, for the
- * caller to assert once. The page is loaded once: the window grows to the page's height at each width, and the
- * variant, the mode and the image are put in place.
+ * 1280 px, each over its mode's worst image, and checks that a variant moves nothing. At each width it also reads
+ * the focus ring of every control of the page over any image (focus-ring.ts). Returns its misses, for the caller to
+ * assert once. The page is loaded once: the window grows to the page's height at each width, and the variant, the
+ * mode and the image are put in place.
  */
 export async function walkGlass(page: Page, route: string, name: string): Promise<string[]> {
   const misses: string[] = [];
   await page.emulateMedia({ reducedMotion: "reduce" });
+  await expectWholePage(page, name);
+  expect(await bareMessages(page), `${name}: messages that would show straight on the background`).toEqual([]);
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: HEIGHTS[width] });
+    const stops = await collectStops(page, "page", false);
+    expect(stops.closed, `${name} ${width}px: the page's focus order closes`).toBe(true);
+    misses.push(...(await sweep(page, `${name} ${width}px, foco`, GLASS_VARIANT_SWEEP, "page")));
+    await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
     await growToPage(page);
     let still: string[] | null = null;
     for (const variant of GLASS_VARIANTS) {

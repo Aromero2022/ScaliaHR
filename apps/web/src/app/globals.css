@@ -267,8 +267,8 @@
  * PR 7f-2 too: the navigation has a frost of its own (below), so the background is blurred under it as under the
  * page's content. Until then the navigation itself had the pane's color, over the background as it was.
  * PR 7f-3: two more variants, each a closed list as well, chosen in «Tema» and named on <html data-glass-variant>
- * (none of it: «Panel»). In «Tarjetas» and «Intenso» there is no pane under the content: the whole background is
- * blurred once, and the pane's color goes to the cards ([data-glass-card]) and, behind each block of text or
+ * (none of it: «Panel»). In «Tarjetas» and «Intenso» there is no pane under the content: the page's background
+ * itself is blurred, and the pane's color goes to the cards ([data-glass-card]) and, behind each block of text or
  * controls that lies outside a card, to a strip ([data-glass-strip]). «Intenso» lets about twice as much of the
  * background through, and its colors are corrected for that (lib/theme/glass-variant.ts). A card is marked one by
  * one: without the mark it keeps its solid color (static/glass-cards.test.ts asks for the mark or a reason).
@@ -293,7 +293,7 @@
 }
 
 /* PR 7f-3: the values of «Tarjetas» and «Intenso». :where() keeps the specificity of the rule above, so the four
-   conditions that turn the layer off, at the end of this block, win over them as they do over «Panel». */
+   conditions that turn the layer off, further down, win over them as they do over «Panel». */
 :root[data-preset="glass"]:where([data-glass-variant="cards"], [data-glass-variant="intense"]) {
   --glass-strip: var(--glass-surface);
 }
@@ -304,8 +304,8 @@
 }
 
 /* The page's background with its veil, fixed to the window. It is drawn three times (GlassBackdrop,
-   protected-shell.tsx): as the shell's first box, inside the frost and, since PR 7f-2, inside the navigation's
-   frost. With no z-index: it paints under the positioned boxes that come after it. A fixed box is a stacking
+   protected-shell.tsx): as the shell's first box, inside the frost («Panel» alone draws it) and, since PR 7f-2,
+   inside the navigation's frost. With no z-index: it paints under the positioned boxes that come after it. A fixed box is a stacking
    context of its own, which holds only its image and its veil; it makes none of the shell or of <main>. */
 [data-glass-backdrop] {
   display: var(--glass-display);
@@ -430,9 +430,10 @@
   border-radius: 9999px;
 }
 
-/* The focus ring of a card, or of a box that fills it, lies outside the card, where only the veil covers the
-   background and the ring would fall under 3:1. While it shows, the card's color reaches under it. */
-:root[data-preset="glass"]:where([data-glass-variant="cards"], [data-glass-variant="intense"]) [data-glass-card]:is(:focus-visible, :has(> :focus-visible)) {
+/* The focus ring of a card, of a box that fills it or of a row of its list, as wide as the card, lies outside the
+   card, where only the veil covers the background and the ring would fall under 3:1. While it shows, the card's color
+   reaches under it. */
+:root[data-preset="glass"]:where([data-glass-variant="cards"], [data-glass-variant="intense"]) [data-glass-card]:is(:focus-visible, :has(> :focus-visible, > ul > li > :focus-visible)) {
   box-shadow: 0 0 0 0.375rem var(--glass-strip);
 }
 

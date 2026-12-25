@@ -13,7 +13,7 @@ import { type ColorSet, onToken, PRESET_IDS, SOLID_TOKENS } from "@/lib/theme/to
  * and 10 of 2026-12-25). Its panes let 60 % of the surface color and 45 % of the canvas show over the background,
  * so a pane is any color between its two ends (over black and over white), and every pair has to hold on both. The
  * values are derived, never written by hand: the test holds what they must reach, for the preset and for a
- * company's primary color.
+ * company's primary color, and the final values of the preset, so none changes unseen.
  */
 const INTENSE = withGlassVariant(PRESETS.glass, "intense");
 const MODES = ["light", "dark"] as const;
@@ -93,6 +93,55 @@ describe("«Intenso»'s colors", () => {
       }
     });
   }
+
+  it("are these, and every other token is the preset's", () => {
+    const corrected = (mode: (typeof MODES)[number]) =>
+      Object.fromEntries(Object.entries(paintedColors(INTENSE, mode)).filter(([token, value]) => value !== PRESETS.glass[mode].colors[token as keyof ColorSet]));
+    expect(corrected("light")).toEqual({
+      "surface-strong": "#5e6d7f",
+      "fg-muted": "#3e526f",
+      "fg-subtle": "#425267",
+      control: "#5a697a",
+      "accent-fg": "#095199",
+      success: "#147c3b",
+      "success-hover": "#126d34",
+      "success-fg": "#0f5e2d",
+      warning: "#af5109",
+      "warning-hover": "#9a4708",
+      "warning-fg": "#833d06",
+      danger: "#d12424",
+      "danger-hover": "#b82020",
+      "danger-fg": "#a11818",
+      "info-fg": "#025684",
+      "category-1-fg": "#1a45c0",
+      "category-2-fg": "#6525ca",
+      "category-3-fg": "#0b596e",
+    });
+    expect(corrected("dark")).toEqual({
+      "surface-strong": "#8497b0",
+      "fg-subtle": "#a9b8cc",
+      control: "#899bb3",
+      accent: "#5e99d9",
+      "accent-hover": "#71a5de",
+      "on-accent": NEAR_BLACK,
+      success: "#50a66f",
+      "success-hover": "#65b180",
+      "on-success": NEAR_BLACK,
+      warning: "#c48841",
+      "warning-hover": "#cb9658",
+      "on-warning": NEAR_BLACK,
+      danger: "#e87171",
+      "danger-hover": "#eb8282",
+      "danger-fg": "#fa9e9e",
+      "on-danger": NEAR_BLACK,
+      info: "#449ecd",
+      "info-hover": "#5aaad3",
+      "info-fg": "#4ac3f9",
+      "on-info": NEAR_BLACK,
+      "category-1-fg": "#85bafc",
+      "category-2-fg": "#bfabfc",
+    });
+  });
 
   it("light keeps white text on its solids; dark takes near black on the five", () => {
     for (const solid of SOLID_TOKENS) {

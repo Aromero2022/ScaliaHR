@@ -2,17 +2,21 @@
 // of the app, in its three variants («Panel», «Tarjetas», «Intenso»), in light and dark, at 360, 768 and 1280 px, over
 // the image that is worst in each mode (WORST_IMAGE, support/glass.ts; theme-glass.spec.ts proves it on its three
 // pages). On each: the layer is the variant's and nothing else is translucent; every text, icon and boundary of a
-// control is measured on the pixels behind it; none sits straight on the background; and the variant moves nothing.
+// control is measured on the pixels behind it; none sits straight on the background; the focus ring of every control
+// shows over any image; and the variant moves nothing. A page that opens denied, missing or with a failed read fails.
 // A page is loaded once and measured 18 times (walkGlass). ROUTES and the two pages of MFA, which only a session
 // without its second factor shows (mfa-enroll.spec.ts, mfa-step.spec.ts), are the app's whole (protected) tree:
 // __tests__/static/glass-route-coverage.test.ts fails when a page is in neither.
 // The suite signs in with its own administrator (D66): many of these pages spend the reader's «api» bucket.
 import { expect, test } from "@playwright/test";
+import { withGlassVariant } from "../../src/lib/theme/glass-variant";
+import { PRESETS } from "../../src/lib/theme/presets";
 import { e2eAccounts, storageStatePath } from "./support/env";
-import { walkGlass } from "./support/glass";
+import { LIGHT_AND_DARK, VARIANT_NAME, WORST_IMAGE, measured, setBackdrop, walkGlass } from "./support/glass";
 import { withDb } from "./support/local-stack";
-import { openProtected, watchPage } from "./support/pages";
+import { HEIGHTS, openProtected, watchPage } from "./support/pages";
 import { DEMO_TENANT } from "./support/tenant-zone";
+import { applyPreset, setMode } from "./support/theme";
 
 interface Route {
   /** The page's folder under app/(protected). */
@@ -90,7 +94,7 @@ test.describe("Glass en las páginas protegidas, en sus tres variantes (D18, D40
 
   for (const target of ROUTES) {
     test(`${target.name}: «Panel», «Tarjetas» e «Intenso» en claro y oscuro a 360, 768 y 1280 px, sobre la imagen peor de cada modo`, async ({ page }) => {
-      // One load and 18 measures.
+      // One load, 18 measures and 18 sweeps of the focus.
       test.setTimeout(240_000);
       const lms = target.route === "/lms";
       if (lms) await licenseLms(true);
@@ -104,4 +108,29 @@ test.describe("Glass en las páginas protegidas, en sus tres variantes (D18, D40
       }
     });
   }
+
+  test("el aviso de que no se pudo guardar, que ninguna página muestra al abrirse, se lee sobre su franja: «Contraseña e inicio de sesión»", async ({ page }) => {
+    test.setTimeout(90_000);
+    const route = "/admin-center/login-policy";
+    await page.setViewportSize({ width: 1280, height: HEIGHTS[1280] });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openProtected(page, route);
+    // The save never reaches the server: the page shows its own error, and nothing is written.
+    await page.route(`**${route}`, (request) => (request.request().method() === "POST" ? request.abort() : request.continue()));
+    await page.getByRole("main").getByRole("button", { name: "Guardar cambios" }).click();
+    await expect(page.getByRole("main").getByRole("alert")).toHaveText("No se pudo guardar la política de contraseña e inicio de sesión.");
+    const misses: string[] = [];
+    for (const variant of ["cards", "intense"] as const) {
+      await applyPreset(page, PRESETS.glass, variant);
+      for (const mode of LIGHT_AND_DARK) {
+        const worst = WORST_IMAGE[mode.name as keyof typeof WORST_IMAGE];
+        if (!worst) throw new Error(`no worst image for ${mode.name}`);
+        await setBackdrop(page, await worst.background());
+        await setMode(page, withGlassVariant(PRESETS.glass, variant), mode);
+        const at = `contrasena-e-inicio con error, ${VARIANT_NAME[variant]} ${mode.name}`;
+        misses.push(...(await measured(page, at, 1280, variant, { suite: "error", route, width: 1280, mode: mode.name, background: worst.name }, false)).misses);
+      }
+    }
+    expect(misses).toEqual([]);
+  });
 });

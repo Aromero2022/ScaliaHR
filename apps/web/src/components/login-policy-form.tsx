@@ -484,7 +484,7 @@ function EditForm({ settings, withoutNumber }: { settings: LoginPolicySettings; 
           </div>
         </section>
 
-        <div className="space-y-2">
+        <div data-glass-strip className="space-y-2">
           <Button
             ref={saveRef}
             type="submit"

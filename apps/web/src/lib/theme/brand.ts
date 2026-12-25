@@ -7,8 +7,8 @@
 // pass by construction: the dark and high-contrast variants, the text on each
 // fill, and the header's text, which is also the focus ring inside the header.
 // PR 7f-3: with Glass and «Intenso» (preset.intense) the primary also needs
-// 3:1 on both ends of a light pane, the same as theme_primary_ok() with the
-// variant; in dark mode paintedColors() derives its fill and text.
+// 3:1 on both ends of a light pane, the same verdict as theme_primary_ok()
+// with the variant; in dark mode paintedColors() derives its fill and text.
 // No zod and no preset palette here: the editor's preview runs this in the
 // browser with the palettes its page passes as props.
 import { contrastFailures, contrastRatio, ensureContrast, mix } from "./contrast";

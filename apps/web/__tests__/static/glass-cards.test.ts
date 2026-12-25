@@ -58,12 +58,14 @@ interface Found {
   misplaced: number[];
   /** Strips with a border or a radius of their own. */
   notPlain: number[];
+  /** How many elements are strips. */
+  strips: number;
 }
 
 function scan(rel: string, source: string): Found {
   const file = ts.createSourceFile(rel, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const constants = new Map<string, ts.Expression>();
-  const found: Found = { cards: [], misplaced: [], notPlain: [] };
+  const found: Found = { cards: [], misplaced: [], notPlain: [], strips: 0 };
   const constantsOf = (node: ts.Node) => {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) constants.set(node.name.text, node.initializer);
     ts.forEachChild(node, constantsOf);
@@ -78,6 +80,7 @@ function scan(rel: string, source: string): Found {
       const line = file.getLineAndCharacterOfPosition(node.getStart()).line + 1;
       if (card) found.cards.push({ line, marked });
       else if (marked) found.misplaced.push(line);
+      if (attribute(node, "data-glass-strip")) found.strips++;
       if (attribute(node, "data-glass-strip") && [...tokens].some((t) => /^(border(-[trblxyse])?(-\d+)?|rounded(-.+)?)$/.test(t))) found.notPlain.push(line);
     }
     ts.forEachChild(node, visit);
@@ -116,6 +119,10 @@ describe("Glass's cards (D18, D40, PR 7f-3)", () => {
 
   it("leave a strip as a plain block, with no border and no radius of its own", () => {
     expect([...scanned].filter(([, { notPlain }]) => notPlain.length > 0).map(([rel, { notPlain }]) => `${rel}:${notPlain.join(",")}`)).toEqual([]);
+  });
+
+  it("have a strip in their place on the states a page shows only when something fails, which no measure in the browser opens", () => {
+    for (const rel of ["components/access-denied.tsx", "components/ui/load-error.tsx"]) expect(scanned.get(rel)?.strips, rel).toBe(1);
   });
 
   it("are the only ones with the mark, and there are many", () => {

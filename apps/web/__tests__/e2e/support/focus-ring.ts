@@ -66,6 +66,8 @@ export const GLASS_FOCUS_VARIANTS: readonly Variant[] = [
   { id: "glass", brand: NO_BRAND, label: "glass «Tarjetas»", modes: CONTRAST_MODES, glass: "cards" },
   { id: "glass", brand: NO_BRAND, label: "glass «Intenso»", modes: CONTRAST_MODES, glass: "intense" },
 ];
+/** PR 7f-3: the three variants, for the walk over every protected page (walkGlass). */
+export const GLASS_VARIANT_SWEEP: readonly Variant[] = [{ id: "glass", brand: NO_BRAND, label: "glass «Panel»", modes: CONTRAST_MODES }, ...GLASS_FOCUS_VARIANTS];
 const variantsOf = (id: PresetId): Variant[] => [
   { id, brand: NO_BRAND, label: id, modes: MODES },
   { id, brand: NAVY, label: `${id} con encabezado de marca`, modes: CONTRAST_MODES },

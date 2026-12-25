@@ -43,8 +43,9 @@ GRANT UPDATE (glass_variant) ON public.theme_versions TO prisma_app;
 -- ─── 2. The primary color, checked against the variant ─────────────────────
 
 -- theme_primary_ok(preset, color) and, with Glass and «Intenso», 3:1 on #c3c4c5: a light pane of that variant (60 %
--- of the surface over 45 % of the canvas) over a black image, the darkest it can be. The other end is lighter than
--- the canvas, which the first form already checks. In dark the app derives the accent, so nothing is checked here.
+-- of the surface over 45 % of the canvas) over a black image, the darkest it can be. What reaches 3:1 there is darker
+-- than it, so it reaches more on the pane's other end, #fcfdfe. In dark the app derives the accent, so nothing is
+-- checked here.
 -- glass-variant.ts computes the same color from the presets (theme-glass-variant.test.ts compares the verdicts).
 CREATE FUNCTION public.theme_primary_ok(p_preset text, p_variant text, p_color text)
 RETURNS boolean
