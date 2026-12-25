@@ -265,8 +265,14 @@ function collect(page: Page): Promise<Collected> {
         }));
         // A card that is the pane itself: the background lies around it.
         const pane = el.matches("[data-glass-card]") && (parse(s.backgroundColor)?.[3] ?? 0) < 1;
-        const [x0, x1] = [Math.ceil(r.left + r.width / 4), Math.floor(r.right - r.width / 4)];
-        const [y0, y1] = [Math.ceil(r.top + r.height / 4), Math.floor(r.bottom - r.height / 4)];
+        // The straight part of each side, at most its middle half: along a rounded corner a pixel mixes the line with what is beside it.
+        const radius = Math.max(...[s.borderTopLeftRadius, s.borderTopRightRadius, s.borderBottomRightRadius, s.borderBottomLeftRadius].flatMap((v) => v.split(" ").map(Number.parseFloat)));
+        const straight = (from: number, to: number): [number, number] => {
+          const cut = Math.min(Math.max((to - from) / 4, radius), (to - from) / 2 - 1);
+          return [Math.floor(from + cut), Math.ceil(to - cut)];
+        };
+        const [x0, x1] = straight(r.left, r.right);
+        const [y0, y1] = straight(r.top, r.bottom);
         // The row or column of whole pixels just outside each side, and the one just inside its line; a side a scroller cuts away has none.
         const sides: { side: { width: number; color: string }; seen: boolean; outside: Box; inside: Box }[] = [
           { side: top, seen: box[1] === r.top, outside: [x0, Math.floor(r.top) - 1, x1, Math.floor(r.top)], inside: [x0, Math.ceil(r.top + top.width), x1, Math.ceil(r.top + top.width) + 1] },
@@ -282,7 +288,14 @@ function collect(page: Page): Promise<Collected> {
           out.unread.push(`${label}: a boundary in ${[...colors].join(", ")} at opacity ${drawnOpacity(el)}`);
           continue;
         }
-        const lines = drawn.filter(({ seen }) => seen).flatMap(({ outside, inside }) => (pane ? [inside] : [outside, inside]));
+        // A side the window or a scroller cuts short is measured only where it shows.
+        const [sx, sy, ex, ey] = box;
+        const lines = drawn
+          .filter(({ seen }) => seen)
+          .flatMap(({ side, outside, inside }) =>
+            (pane ? [inside] : [outside, inside]).map(([l, t, rt, b]): Box => (side === top || side === bottom ? [Math.max(l, sx), t, Math.min(rt, ex), b] : [l, Math.max(t, sy), rt, Math.min(b, ey)])),
+          )
+          .filter(([l, t, rt, b]) => rt - l >= 1 && b - t >= 1);
         if (lines.length === 0) out.clipped++;
         else out.boundaries.push({ label, color, lines });
       }

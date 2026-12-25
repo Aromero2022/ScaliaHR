@@ -26,10 +26,11 @@
 //   translucent layers over it (Glass's veil and panes). The ring must not
 //   lie between the two and must reach 3:1 on both; with nothing over the
 //   image the two ends are black and white, which no ring passes. PR 7f-3: a
-//   card or a strip of Glass can paint its pane a few px beyond its own box, as
-//   a box-shadow with no blur (globals.css), and the ring of what lies in it
-//   rests there; elementsFromPoint does not find a shadow, so each one is read
-//   and put where it is painted: right over what its box lies on;
+//   card or a strip of Glass can paint its pane a few px beyond its own box (a
+//   card with a box-shadow with no blur, a strip with a border image:
+//   globals.css), and the ring of what lies in it rests there; elementsFromPoint
+//   finds neither, so each one is read and put where it is painted: right over
+//   what its box lies on;
 // - in the page zone, with the page first scrolled to its end, the focused
 //   element shows between the header bar and the dock (WCAG 2.4.11, D41): all
 //   of it when it fits there, some of it when it is taller.
@@ -207,12 +208,18 @@ export function measureStops(page: Page, set: StopSet): Promise<Measured[]> {
       for (let p: Element | null = el; p; p = p.parentElement) o *= Number(getComputedStyle(p).opacity);
       return o;
     };
-    /** PR 7f-3: the panes Glass paints beyond the box of a card or a strip: a box-shadow with no offset and no blur, in the pane's color. */
+    /**
+     * PR 7f-3: the panes Glass paints beyond the box of a card (a box-shadow with no offset and no blur, in the pane's
+     * color) or of a strip (a border image in the strip's own color, solid up to its last tenth).
+     */
     const spreads = () =>
       [...document.querySelectorAll("[data-glass-card], [data-glass-strip]")].flatMap((box) => {
-        const m = /^(.+\)) 0px 0px 0px ([\d.]+)px$/.exec(getComputedStyle(box).boxShadow);
-        const c = m && parse(m[1]);
-        return m && c && c[3] > 0 ? [{ box, rect: box.getBoundingClientRect(), spread: Number(m[2]), color: c }] : [];
+        const s = getComputedStyle(box);
+        const shadow = /^(.+\)) 0px 0px 0px ([\d.]+)px$/.exec(s.boxShadow);
+        const outset = s.borderImageSource.startsWith("radial-gradient(") ? /^([\d.]+)px$/.exec(s.borderImageOutset) : null;
+        const [color, spread] = shadow ? [shadow[1], Number(shadow[2])] : outset ? [s.backgroundColor, Number(outset[1]) * 0.9] : [null, 0];
+        const c = color && parse(color);
+        return c && c[3] > 0 ? [{ box, rect: box.getBoundingClientRect(), spread, color: c }] : [];
       });
     /**
      * The color under (x, y) without `el`: the layers from the top down to the first opaque one, blended. PR 7f-1:

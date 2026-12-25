@@ -91,25 +91,27 @@ export default function PerformanceDashboard({
         </div>
       )}
 
-      <div data-glass-strip className="flex items-center gap-2 border-b border-line">
-        <button
-          onClick={() => setActiveTab("goals")}
-          aria-pressed={activeTab === "goals"}
-          className={`min-h-11 px-4 py-2.5 text-sm font-medium transition ${
-            activeTab === "goals" ? "border-b-2 border-accent text-accent-fg" : "text-fg-muted hover:text-fg"
-          }`}
-        >
-          {t.tabs.goals(goalsError ? null : goals.length)}
-        </button>
-        <button
-          onClick={() => setActiveTab("feedback")}
-          aria-pressed={activeTab === "feedback"}
-          className={`min-h-11 px-4 py-2.5 text-sm font-medium transition ${
-            activeTab === "feedback" ? "border-b-2 border-accent text-accent-fg" : "text-fg-muted hover:text-fg"
-          }`}
-        >
-          {t.tabs.feedback(feedbackError ? null : feedbackTotal)}
-        </button>
+      <div data-glass-strip>
+        <div className="flex items-center gap-2 border-b border-line">
+          <button
+            onClick={() => setActiveTab("goals")}
+            aria-pressed={activeTab === "goals"}
+            className={`min-h-11 px-4 py-2.5 text-sm font-medium transition ${
+              activeTab === "goals" ? "border-b-2 border-accent text-accent-fg" : "text-fg-muted hover:text-fg"
+            }`}
+          >
+            {t.tabs.goals(goalsError ? null : goals.length)}
+          </button>
+          <button
+            onClick={() => setActiveTab("feedback")}
+            aria-pressed={activeTab === "feedback"}
+            className={`min-h-11 px-4 py-2.5 text-sm font-medium transition ${
+              activeTab === "feedback" ? "border-b-2 border-accent text-accent-fg" : "text-fg-muted hover:text-fg"
+            }`}
+          >
+            {t.tabs.feedback(feedbackError ? null : feedbackTotal)}
+          </button>
+        </div>
       </div>
 
       {activeTab === "goals" && (

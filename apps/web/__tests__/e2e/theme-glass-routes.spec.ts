@@ -28,7 +28,7 @@ const VALUES = "/admin-center/manage-data/event_reason";
 /** The record of «Motivo del evento» the setup creates for the run (E2E_DEMO, scripts/e2e-accounts.mjs). */
 async function reasonRecord(): Promise<string> {
   const { rows } = await withDb((db) =>
-    db.query<{ id: string }>("SELECT id FROM public.event_reasons WHERE tenant_id = $1 AND code = $2 AND deleted_at IS NULL", [DEMO_TENANT, e2eAccounts().demo.reasonCode]),
+    db.query<{ id: string }>("SELECT id FROM public.event_reasons WHERE tenant_id = $1 AND code = $2", [DEMO_TENANT, e2eAccounts().demo.reasonCode]),
   );
   if (rows.length !== 1) throw new Error("the setup's event reason is missing");
   return `${VALUES}/${rows[0].id}`;

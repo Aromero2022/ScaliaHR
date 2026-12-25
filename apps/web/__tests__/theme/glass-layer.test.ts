@@ -356,8 +356,8 @@ describe("Glass's variants «Tarjetas» and «Intenso» (D18, D40, PR 7f-3)", ()
     expect(rule(`${BOTH} [data-glass-frost]`)).toEqual({ display: "none" });
     expect(rule(`${BOTH} [data-glass-image]`)).toEqual(rule("[data-glass-frost] [data-glass-image]"));
     expect(rule(`${BOTH} [data-glass-card]`)).toEqual({ "background-color": "var(--glass-surface)" });
-    // Nothing that would move the page (D41): a color, a radius and a shadow.
-    expect(rule(`${BOTH} [data-glass-strip]`)).toEqual({ "border-radius": "var(--theme-radius-xs)", "background-color": "var(--glass-strip)", "box-shadow": "0 0 0 0.5rem var(--glass-strip)" });
+    // Nothing that would move the page (D41): a color and a border image in the ring outside the box.
+    expect(rule(`${BOTH} [data-glass-strip]`)).toEqual({ "background-color": "var(--glass-strip)", "border-image": "radial-gradient(farthest-side, var(--glass-strip) 90%, transparent) 49% / 0.5rem / 0.5rem" });
     expect(rule(`${BOTH} [data-glass-card]:is(:focus-visible, :has(> :focus-visible))`)).toEqual({ "box-shadow": "0 0 0 0.375rem var(--glass-strip)" });
     // No rule paints a card or a strip in «Panel» or in another preset.
     for (const m of globals.matchAll(/[^{}]*\[data-glass-(card|strip)\][^{}]*\{/g)) expect(m[0].trim().startsWith(BOTH), m[0]).toBe(true);

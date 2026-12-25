@@ -409,12 +409,25 @@
   background-color: var(--glass-surface);
 }
 
-/* The strip reaches 0.5rem past its block on every side with a shadow, so it moves nothing (D41). With the layer
-   off its color is transparent: the text lies on the canvas, as in the solid preset. */
+/* The strip reaches 0.5rem past its block on every side, so it moves nothing (D41). What lies past the block is a
+   border image: a disc whose quarters are the four corners, in the ring outside the block alone. A shadow around a
+   rounded block would meet it along its corners, where each covers part of the same pixel, more of the background
+   shows and the text falls under its contrast. A border image takes the place of the element's own border, so a
+   block with one is not marked itself. With the layer off its color is transparent: the text lies on the canvas, as
+   in the solid preset. */
 :root[data-preset="glass"]:where([data-glass-variant="cards"], [data-glass-variant="intense"]) [data-glass-strip] {
-  border-radius: var(--theme-radius-xs);
   background-color: var(--glass-strip);
-  box-shadow: 0 0 0 0.5rem var(--glass-strip);
+  border-image: radial-gradient(farthest-side, var(--glass-strip) 90%, transparent) 49% / 0.5rem / 0.5rem;
+}
+
+/* A checkbox and a radio button are drawn by the browser, in its own gray, which falls under 3:1 on the panes of
+   «Intenso». A line in the controls' color goes around them. */
+:root[data-preset="glass"]:where([data-glass-variant="intense"]) :is(input[type="checkbox"], input[type="radio"]) {
+  box-shadow: 0 0 0 1px var(--theme-control);
+}
+
+:root[data-preset="glass"]:where([data-glass-variant="intense"]) input[type="radio"] {
+  border-radius: 9999px;
 }
 
 /* The focus ring of a card, or of a box that fills it, lies outside the card, where only the veil covers the
@@ -515,9 +528,8 @@
 }
 
 [data-glass-preview-strip] {
-  border-radius: var(--theme-radius-xs);
   background-color: var(--glass-strip);
-  box-shadow: 0 0 0 0.5rem var(--glass-strip);
+  border-image: radial-gradient(farthest-side, var(--glass-strip) 90%, transparent) 49% / 0.5rem / 0.5rem;
 }
 
 :root[data-preset="glass"][data-contrast="more"] {

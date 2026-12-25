@@ -10,6 +10,9 @@ import { sourceFiles } from "./source-exports";
  *
  * And no other element has it: the mark replaces the background, so on a box of another color it would take that
  * color away.
+ *
+ * A strip (data-glass-strip) is a plain block: its color past the block is a border image, which takes the place of a
+ * border of its own, and along a rounded corner the background would show through.
  */
 
 /** Cards without the mark, how many in each file, and why. A new one is added here only with a reason. */
@@ -53,12 +56,14 @@ interface Found {
   cards: { line: number; marked: boolean }[];
   /** Marks on something that is not a card. */
   misplaced: number[];
+  /** Strips with a border or a radius of their own. */
+  notPlain: number[];
 }
 
 function scan(rel: string, source: string): Found {
   const file = ts.createSourceFile(rel, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const constants = new Map<string, ts.Expression>();
-  const found: Found = { cards: [], misplaced: [] };
+  const found: Found = { cards: [], misplaced: [], notPlain: [] };
   const constantsOf = (node: ts.Node) => {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) constants.set(node.name.text, node.initializer);
     ts.forEachChild(node, constantsOf);
@@ -73,6 +78,7 @@ function scan(rel: string, source: string): Found {
       const line = file.getLineAndCharacterOfPosition(node.getStart()).line + 1;
       if (card) found.cards.push({ line, marked });
       else if (marked) found.misplaced.push(line);
+      if (attribute(node, "data-glass-strip") && [...tokens].some((t) => /^(border(-[trblxyse])?(-\d+)?|rounded(-.+)?)$/.test(t))) found.notPlain.push(line);
     }
     ts.forEachChild(node, visit);
   };
@@ -94,6 +100,8 @@ describe("Glass's cards (D18, D40, PR 7f-3)", () => {
     // Another color, a control's radius or no border is not a card.
     expect(cards('const x = <><i className="rounded-lg border bg-surface-muted" /><i className="rounded-md border bg-surface" /><i className="rounded-lg bg-surface" /></>;')).toEqual([]);
     expect(scan("x.tsx", 'const x = <div data-glass-card className="rounded-lg bg-surface-muted" />;').misplaced).toEqual([1]);
+    const plain = (className: string) => scan("x.tsx", `const x = <div data-glass-strip className="${className}" />;`).notPlain.length === 0;
+    expect(["flex gap-4", "border-b border-line", "border", "rounded-lg", "border-2"].map(plain)).toEqual([true, false, false, false, false]);
   });
 
   it("have the mark, or a reason to stay solid", () => {
@@ -104,6 +112,10 @@ describe("Glass's cards (D18, D40, PR 7f-3)", () => {
     expect(unexplained, "a card needs data-glass-card, or its reason in SOLID").toEqual([]);
     // And no reason outlives its card.
     expect(Object.keys(SOLID).filter((rel) => !(rel in unmarked))).toEqual([]);
+  });
+
+  it("leave a strip as a plain block, with no border and no radius of its own", () => {
+    expect([...scanned].filter(([, { notPlain }]) => notPlain.length > 0).map(([rel, { notPlain }]) => `${rel}:${notPlain.join(",")}`)).toEqual([]);
   });
 
   it("are the only ones with the mark, and there are many", () => {
