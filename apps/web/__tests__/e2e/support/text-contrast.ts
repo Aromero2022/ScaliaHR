@@ -414,7 +414,7 @@ export async function textContrast(page: Page, where: string): Promise<TextContr
     report.borders++;
     if (worst.ratio < (report.worstBorder ?? Number.POSITIVE_INFINITY)) {
       report.worstBorder = worst.ratio;
-      report.worstBorderOf = `${boundary.label}: ${hex(boundary.color)} on ${worst.on}`;
+      report.worstBorderOf = `${boundary.label}: ${hex(boundary.color.slice(0, 3))} on ${worst.on}`;
     }
     if (worst.ratio < BORDER_MIN) report.misses.push(`${where}: ${boundary.label}: its boundary ${worst.ratio.toFixed(2)}:1 on ${worst.on}, under ${BORDER_MIN}:1`);
   }
