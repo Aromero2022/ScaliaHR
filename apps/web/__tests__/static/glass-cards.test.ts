@@ -87,14 +87,15 @@ function scan(rel: string, source: string): Found {
     ts.forEachChild(node, constantsOf);
   };
   constantsOf(file);
-  // Whether an element of the file around `node` has a card's or a strip's mark, a color, or is a dialog.
+  // Whether an element of the file around `node` has a card's or a strip's mark, a color (in any branch of its classes:
+  // a box that takes its color along with the text counts), or is a dialog.
   const held = (node: ts.Node): boolean => {
     for (let n: ts.Node | undefined = node; n; n = n.parent) {
       const open = ts.isJsxElement(n) ? n.openingElement : ts.isJsxSelfClosingElement(n) ? n : undefined;
       if (!open) continue;
       if (/^(Dialog|dialog)$/.test(open.tagName.getText()) || attribute(open, "data-glass-card") || attribute(open, "data-glass-strip")) return true;
       const className = attribute(open, "className")?.initializer;
-      if (className && strings(className, constants).some((s) => /(^|\s)(bg-[a-z]|sr-only)/.test(s))) return true;
+      if (className && strings(className, constants).some((s) => /(^|\s)(bg-(?!transparent|none)[a-z]|sr-only)/.test(s))) return true;
     }
     return false;
   };
@@ -154,6 +155,7 @@ describe("Glass's cards (D18, D40, PR 7f-3)", () => {
     const bare = (source: string) => scan("x.tsx", `const x = ${source};`).bare.length;
     expect(bare('<form><p role="alert" className="text-danger-fg">t</p></form>')).toBe(1);
     expect(bare('<form>{error && <p role="status">t</p>}<div aria-live="polite" /></form>')).toBe(2);
+    expect(bare('<div className="bg-transparent"><p role="alert">t</p></div>')).toBe(1);
     expect(["<div data-glass-strip>", "<section data-glass-card>", '<div className="bg-surface p-2">', '<div className={a ? "border bg-danger-subtle" : undefined}>', "<Dialog open>"].map((o) => bare(`${o}{error && <p role="alert">t</p>}</${/^<(\w+)/.exec(o)![1]}>`))).toEqual([0, 0, 0, 0, 0]);
   });
 
