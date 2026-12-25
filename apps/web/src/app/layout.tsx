@@ -35,7 +35,7 @@ export default async function RootLayout({
   return (
     // The boot script may change data-theme and data-contrast before React
     // hydrates, so those attributes may differ from the server's.
-    <html lang="es-MX" className={FONT_VARIABLES} {...themeAttributes(theme.presetId)} suppressHydrationWarning>
+    <html lang="es-MX" className={FONT_VARIABLES} {...themeAttributes(theme.presetId, theme.glassVariant)} suppressHydrationWarning>
       <head>
         {/* D40: a stored theme choice, applied before the first paint, with the CSP nonce (D29). */}
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />

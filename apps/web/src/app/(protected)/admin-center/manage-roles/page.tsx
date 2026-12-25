@@ -23,7 +23,7 @@ export default async function ManageRolesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div data-glass-strip className="flex items-center justify-between">
         <div>
           <nav aria-label={messages.rolesPage.breadcrumb} className="flex items-center gap-2">
             <Link

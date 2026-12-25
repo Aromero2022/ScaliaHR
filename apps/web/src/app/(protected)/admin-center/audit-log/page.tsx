@@ -54,7 +54,7 @@ export default async function AuditLogPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <ToolPageHeader tool={tool} />
-      <section aria-labelledby="audit-heading" className="rounded-xl border border-line bg-surface p-6">
+      <section aria-labelledby="audit-heading" data-glass-card className="rounded-xl border border-line bg-surface p-6">
         <h2 id="audit-heading" className="mb-4 text-lg font-semibold text-fg">
           {t.auditHeading}
         </h2>

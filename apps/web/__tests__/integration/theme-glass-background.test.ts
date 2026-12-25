@@ -183,6 +183,7 @@ interface VersionRow {
   preset_id: string;
   updated_at: string;
   glass_background_file_id: string | null;
+  glass_variant: string;
   login_background_file_id: string | null;
   logo_light_file_id: string | null;
 }
@@ -190,7 +191,7 @@ interface VersionRow {
 async function versions(tenantId: string): Promise<VersionRow[]> {
   return (
     await db.query<VersionRow>(
-      `SELECT id::text, version, status, preset_id, updated_at::text, glass_background_file_id::text,
+      `SELECT id::text, version, status, preset_id, updated_at::text, glass_background_file_id::text, glass_variant,
               login_background_file_id::text, logo_light_file_id::text
          FROM public.theme_versions WHERE tenant_id = $1 ORDER BY version`,
       [tenantId],
@@ -240,7 +241,7 @@ async function snapshot(tenantId: string) {
 
 /** Saves the form as the editor does: the draft named (or none), with this preset and the preset's own brand. */
 async function save(presetId: "clean" | "soft" | "glass" | "midnight" | "editorial" | "bento", draft: { id: string; updatedAt: string } | null) {
-  expect(await actions.saveThemeDraftAction({ draft, presetId, loginBrand: false, ...NO_BRAND })).toMatchObject({ success: true });
+  expect(await actions.saveThemeDraftAction({ draft, presetId, loginBrand: false, glassVariant: "panel", ...NO_BRAND })).toMatchObject({ success: true });
   return (await draftOf(a.id))!;
 }
 
@@ -760,7 +761,7 @@ describe("Glass's background in the versions (D18, PR 7f-2)", () => {
     const publishGlass = async (tenant: TestTenant, editor: TestUser) => {
       signIn(tenant, editor);
       const uploaded = (await put({ body: await png() })).body.data as Uploaded;
-      expect(await actions.saveThemeDraftAction({ draft: refOf(uploaded.draft), presetId: "glass", loginBrand: false, ...NO_BRAND })).toMatchObject({ success: true });
+      expect(await actions.saveThemeDraftAction({ draft: refOf(uploaded.draft), presetId: "glass", loginBrand: false, glassVariant: "panel", ...NO_BRAND })).toMatchObject({ success: true });
       const draft = (await draftOf(tenant.id))!;
       expect(await actions.publishThemeAction({ id: draft.id, updatedAt: draft.updated_at })).toMatchObject({ success: true });
       expect(await publishedOf(tenant.id)).toMatchObject({ preset_id: "glass", glass_background_file_id: uploaded.image.fileId });
@@ -788,15 +789,18 @@ describe("Glass's background in the versions (D18, PR 7f-2)", () => {
 
   it("a draft that an image of another space starts takes the published Glass background with it", async () => {
     signIn(a, editorA);
-    const image = ((await put({ body: await png() })).body.data as Uploaded).image;
+    const uploaded = (await put({ body: await png() })).body.data as Uploaded;
+    const image = uploaded.image;
+    // PR 7f-3: with a variant of its own, which the new draft takes too.
+    expect(await actions.saveThemeDraftAction({ draft: refOf(uploaded.draft), presetId: "glass", loginBrand: false, glassVariant: "intense", ...NO_BRAND })).toMatchObject({ success: true });
     const published = await publishDraft();
-    expect(published.glass_background_file_id).toBe(image.fileId);
+    expect(published).toMatchObject({ glass_background_file_id: image.fileId, glass_variant: "intense" });
     expect(await draftOf(a.id)).toBeNull();
     // A logo uploaded with no draft: the draft starts as a copy of the published version, Glass's image included.
     const logo = await put({ space: "logo_light", body: await png(320, 96) });
     expect(logo.status).toBe(200);
     const started = (await draftOf(a.id))!;
-    expect(started).toMatchObject({ preset_id: published.preset_id, glass_background_file_id: image.fileId, logo_light_file_id: (logo.body.data as Uploaded).image.fileId });
+    expect(started).toMatchObject({ preset_id: "glass", glass_variant: "intense", glass_background_file_id: image.fileId, logo_light_file_id: (logo.body.data as Uploaded).image.fileId });
     // Published, the image is still the version's: nothing dropped it on the way.
     expect(await publishDraft()).toMatchObject({ glass_background_file_id: image.fileId });
     expect((await files(a.id)).find((f) => f.id === image.fileId)!.deleted_at).toBeNull();
@@ -809,7 +813,7 @@ describe("Glass's background in the versions (D18, PR 7f-2)", () => {
     // With the logo for light backgrounds too, so that the login and the emails do have a brand to give.
     const logo = ((await put({ space: "logo_light", query: refQuery(first.draft), body: await png(320, 96) })).body.data as Uploaded).image;
     const draft = (await draftOf(a.id))!;
-    expect(await actions.saveThemeDraftAction({ draft: refOf({ id: draft.id, updatedAt: draft.updated_at }), presetId: "glass", loginBrand: true, ...NO_BRAND })).toMatchObject({
+    expect(await actions.saveThemeDraftAction({ draft: refOf({ id: draft.id, updatedAt: draft.updated_at }), presetId: "glass", loginBrand: true, glassVariant: "panel", ...NO_BRAND })).toMatchObject({
       success: true,
     });
     await publishDraft();

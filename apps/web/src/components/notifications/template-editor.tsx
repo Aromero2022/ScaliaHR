@@ -179,7 +179,7 @@ export default function TemplateEditor({ event, locale, eventName, platform, ini
 
   return (
     <div className="space-y-6">
-      {!canEdit && <p className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{ed.readOnly}</p>}
+      {!canEdit && <p data-glass-card className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{ed.readOnly}</p>}
 
       {/* Live regions stay in the page and only their text changes, so screen readers announce it (4.1.3). */}
       <div ref={statusRef} id={STATUS_ID} tabIndex={-1} className="space-y-2 focus:outline-none">
@@ -201,13 +201,13 @@ export default function TemplateEditor({ event, locale, eventName, platform, ini
         <LoadError message={initial.error} />
       ) : (
         <>
-          <div className="space-y-1 text-sm text-fg-muted">
+          <div data-glass-strip className="space-y-1 text-sm text-fg-muted">
             <p>{published ? ed.publishedStatus(published.version) : ed.platformStatus}</p>
             {draft && <p>{ed.draftStatus(draft.version)}</p>}
             {critical && <p>{ed.critical}</p>}
           </div>
 
-          <div className="space-y-5">
+          <div data-glass-strip className="space-y-5">
             <div>
               <label htmlFor={FIELD_ID.subject} className="mb-2 block text-sm font-medium text-fg-muted">
                 {ed.subject}
@@ -250,7 +250,7 @@ export default function TemplateEditor({ event, locale, eventName, platform, ini
             </div>
           </div>
 
-          <section aria-labelledby="template-placeholders" className="space-y-2">
+          <section aria-labelledby="template-placeholders" data-glass-strip className="space-y-2">
             <h2 id="template-placeholders" className="text-base font-semibold text-fg">
               {ed.placeholdersHeading}
             </h2>
@@ -264,7 +264,7 @@ export default function TemplateEditor({ event, locale, eventName, platform, ini
             </dl>
           </section>
 
-          <div className="flex flex-wrap gap-3">
+          <div data-glass-strip className="flex flex-wrap gap-3">
             <Button id={PREVIEW_ID} variant="secondary" loading={pending === PREVIEW_ID} disabled={busy} onClick={() => void showPreview()}>
               {ed.preview}
             </Button>
@@ -325,7 +325,7 @@ export default function TemplateEditor({ event, locale, eventName, platform, ini
           </div>
 
           {preview && (
-            <section aria-labelledby={PREVIEW_HEADING_ID} className="space-y-3 rounded-xl border border-line bg-surface p-4">
+            <section aria-labelledby={PREVIEW_HEADING_ID} data-glass-card className="space-y-3 rounded-xl border border-line bg-surface p-4">
               <h2 id={PREVIEW_HEADING_ID} tabIndex={-1} className="text-base font-semibold text-fg focus:outline-none">
                 {ed.previewHeading}
               </h2>

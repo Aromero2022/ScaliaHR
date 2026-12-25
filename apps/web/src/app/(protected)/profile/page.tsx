@@ -85,7 +85,7 @@ export default async function ProfilePage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-8">
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div data-glass-strip className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-fg">{t.heading}</h1>
           <p className="mt-1 text-sm text-fg-muted">
@@ -106,7 +106,7 @@ export default async function ProfilePage() {
       </div>
 
       {/* Avatar + headline */}
-      <div className="flex items-center gap-5">
+      <div data-glass-strip className="flex items-center gap-5">
         <div className="flex h-16 w-16 items-center justify-center rounded-full bg-accent text-xl font-bold text-on-accent">
           {profile.first_name[0]}
           {profile.last_name[0]}
@@ -123,7 +123,7 @@ export default async function ProfilePage() {
       </div>
 
       {/* Details card */}
-      <section className="rounded-xl border border-line bg-surface p-6">
+      <section data-glass-card className="rounded-xl border border-line bg-surface p-6">
         <h2 className="mb-4 text-lg font-semibold text-fg">{t.personalData}</h2>
         {personalError ? (
           <LoadError message={personalError} />
@@ -147,7 +147,7 @@ export default async function ProfilePage() {
       </section>
 
       {/* Job Info card */}
-      <section className="rounded-xl border border-line bg-surface p-6">
+      <section data-glass-card className="rounded-xl border border-line bg-surface p-6">
         <h2 className="mb-4 text-lg font-semibold text-fg">
           {t.jobInformation}
         </h2>
@@ -158,7 +158,7 @@ export default async function ProfilePage() {
       </section>
 
       {/* 9-Box scores */}
-      <section className="rounded-xl border border-line bg-surface p-6">
+      <section data-glass-card className="rounded-xl border border-line bg-surface p-6">
         <h2 className="mb-4 text-lg font-semibold text-fg">
           {t.talentReview}
         </h2>
@@ -173,7 +173,7 @@ export default async function ProfilePage() {
       </section>
 
       {/* Feedback */}
-      <section className="rounded-xl border border-line bg-surface p-6">
+      <section data-glass-card className="rounded-xl border border-line bg-surface p-6">
         <h2 className="mb-4 text-lg font-semibold text-fg">
           {t.feedbackReceived}
         </h2>

@@ -118,8 +118,8 @@ export function StalledRequests({
   return (
     <>
       {stale && <LoadError message={t.listStale} />}
-      {truncated && <p className="text-sm text-fg-muted">{t.truncated(limit)}</p>}
-      <div className="rounded-xl border border-line bg-surface">
+      {truncated && <p data-glass-strip className="text-sm text-fg-muted">{t.truncated(limit)}</p>}
+      <div data-glass-card className="rounded-xl border border-line bg-surface">
         <Table caption={t.caption} columns={columns} rows={rows} rowKey={(row) => row.requestId} empty={t.empty} />
       </div>
       {canEdit && (

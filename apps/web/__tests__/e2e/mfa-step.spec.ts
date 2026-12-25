@@ -4,10 +4,12 @@
 // page that was asked for, with the tenant. A tenant suspended while the step is pending gets a 404 from the
 // step itself (the protected layout reads the tenant through users.auth_uid). A hostile `next` lands on
 // /dashboard of this same origin (D69). The suite signs in with its own administrator (E2E_SUITE_ADMINS).
+// PR 7f-3 (D18, D40): the step's page is measured with Glass's three variants too (walkGlass).
 import { expect, test } from "@playwright/test";
 import { generateSync } from "otplib";
 import { expectNoWcagViolations } from "./support/axe";
 import { e2eAccounts, fillSecret, signIn } from "./support/env";
+import { walkGlass } from "./support/glass";
 import { withDb } from "./support/local-stack";
 import { DEMO_TENANT } from "./support/tenant-zone";
 import { watchPage } from "./support/pages";
@@ -16,6 +18,8 @@ const suspend = (on: boolean) =>
   withDb((db) => db.query("UPDATE public.tenants SET suspended_at = CASE WHEN $2 THEN now() END WHERE id = $1", [DEMO_TENANT, on]));
 
 test("admin con código de empresa: solo el paso MFA antes del código, y la página pedida después", async ({ page }) => {
+  // PR 7f-3: 18 measures of the step's page with Glass.
+  test.setTimeout(240_000);
   const problems = watchPage(page);
   const account = e2eAccounts().accounts.adminPasoMfa;
   await page.goto("/login");
@@ -57,6 +61,7 @@ test("admin con código de empresa: solo el paso MFA antes del código, y la pá
   await page.goto("/mfa/verify?next=/%09/evil.com");
   await expect(page.getByRole("heading", { name: "Verificar identidad" })).toBeVisible();
   await expectNoWcagViolations(page, "mfa-verify (next hostil)");
+  expect(await walkGlass(page, "/mfa/verify", "mfa-verificar")).toEqual([]);
 
   const secret = account.totp?.secret;
   if (!secret) throw new Error("the adminPasoMfa account has no TOTP factor");

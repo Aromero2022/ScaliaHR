@@ -238,7 +238,7 @@ export default async function EmployeeDetailPage({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div data-glass-strip className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-center gap-4">
           <div className="flex h-14 w-14 items-center justify-center rounded-full bg-accent-subtle text-lg font-bold text-accent-fg">
             {initials}
@@ -267,7 +267,7 @@ export default async function EmployeeDetailPage({
       {reasons.error && <LoadError message={reasons.error} />}
       {pending.error && <LoadError message={pending.error} />}
 
-      <section className="rounded-xl border border-line bg-surface p-6">
+      <section data-glass-card className="rounded-xl border border-line bg-surface p-6">
         <h2 className="mb-4 text-lg font-semibold text-fg">
           {t.personalInformation}
         </h2>
@@ -328,7 +328,7 @@ export default async function EmployeeDetailPage({
         )}
       </section>
 
-      <section className="rounded-xl border border-line bg-surface p-6">
+      <section data-glass-card className="rounded-xl border border-line bg-surface p-6">
         <h2 className="mb-4 text-lg font-semibold text-fg">
           {t.jobInformation}
         </h2>
@@ -369,7 +369,7 @@ export default async function EmployeeDetailPage({
       </section>
 
       {canViewComp && (
-        <section className="rounded-xl border border-line bg-surface p-6">
+        <section data-glass-card className="rounded-xl border border-line bg-surface p-6">
           <h2 className="mb-4 text-lg font-semibold text-fg">
             {t.compensation}
           </h2>

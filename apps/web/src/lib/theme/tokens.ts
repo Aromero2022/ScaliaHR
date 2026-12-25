@@ -83,6 +83,8 @@ export interface ThemePreset {
   dark: { colors: ColorSet; shadows: ShadowSet };
   /** Optional values that replace the derived high-contrast ones (D18: the variant is automatic). */
   contrastOverrides?: { light?: Partial<ColorSet>; dark?: Partial<ColorSet> };
+  /** PR 7f-3: Glass as «Intenso», whose colors are corrected for its panes. Only withGlassVariant() (glass-variant.ts) sets it. */
+  intense?: true;
 }
 
 export const THEME_MODES = ["light", "dark", "system"] as const;

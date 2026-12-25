@@ -29,11 +29,11 @@ export default async function NotificationPreferencesPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <Link href="/profile" className="inline-flex min-h-11 items-center text-sm font-medium text-accent-fg underline-offset-4 hover:underline">
+      <Link href="/profile" data-glass-strip className="inline-flex min-h-11 items-center text-sm font-medium text-accent-fg underline-offset-4 hover:underline">
         <span aria-hidden="true">←&nbsp;</span>
         {t.back}
       </Link>
-      <div>
+      <div data-glass-strip>
         <h1 className="text-2xl font-bold text-fg">{t.heading}</h1>
         <p className="mt-1 text-sm text-fg-muted">{t.subheading}</p>
       </div>

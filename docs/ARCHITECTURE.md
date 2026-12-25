@@ -1645,6 +1645,70 @@ storage side is in D75's note of this day and the layer's in D40's update.
   pane does and the navigation's text kept AA over the adverse images, both
   measured; the numbers are in D40). Under 768 px the dock stays solid.
 
+**Update (2026-12-25, Phase 11 PR 7f-3): the variants «Tarjetas» and
+«Intenso», and their selector.** The last of PR 7f's three parts. The
+decisions are those of 2026-12-24 and the user's thirteen answers to PR 7f-3
+(ROADMAP, «Decisiones del usuario (2026-12-25, PR 7f-3)»); how the layer paints
+them and every measure are in D40's update of this day.
+- The final values are the starting ones of the table above: 72 % / 80 % /
+  12 px for «Panel» and «Tarjetas», 45 % / 60 % / 12 px for «Intenso». The
+  proof refused none of them: what changed for it are «Intenso»'s colors
+  (below) and the boundary of the controls in light mode.
+- What is glass in «Tarjetas» and «Intenso»: the navigation from 768 px;
+  every card, that is every box with a card's radius, a border and the surface
+  color; and a strip behind the text that sat on the canvas (titles, their
+  subtitles, breadcrumbs, filters, tabs, section headings, empty and error
+  messages). There is no pane under the content. The background between the
+  cards is blurred. Solid, as in «Panel»: the header bar, the dock, dialogs,
+  menus, ⌘K, notices, fields, buttons, color labels, and whatever lies in a
+  card with a color of its own (gray boxes, table headings, banners).
+- Cards are marked one by one, and one without the mark stays solid. A static
+  test (`static/glass-cards.test.ts`) fails on a card with neither the mark
+  nor a written reason, and on a mark on something that is not a card.
+- The strip moves nothing (D41): it is painted 0.5rem past its block, outside
+  the box the layout knows.
+- «Intenso» has its own values for the colors that fail on its panes, in light
+  and in dark, worked out from Glass's own (or the company's) until each pair
+  reaches its minimum. In dark mode the five solid colors take dark text. The
+  text on each solid is not written down anywhere: it is the one of white and
+  near-black with more contrast. These colors are used everywhere in the
+  signed-in app, dialogs included, and in the editor's preview; the sign-in
+  pages, the emails and the PDFs keep Glass's. With reduced transparency or
+  forced colors there is no layer and the corrected colors stay; with high
+  contrast, the colors of high contrast.
+- The primary color. With Glass and «Intenso» it also needs 3:1 on `#c3c4c5`,
+  the darkest color a light pane of that variant can show, on the server
+  (`brandProblems()`) and in the database (`theme_primary_ok()` with the
+  variant, in the table's CHECK). `#dc2626` gives 2.76:1: refused with
+  «Intenso», accepted with «Panel», with «Tarjetas» and with another preset.
+  Choosing «Intenso» with such a color shows the usual notice with «Aplicar
+  sugerencia» and saves nothing.
+- The variant is a value of the version (`theme_versions.glass_variant`:
+  `panel`, `cards` or `intense`, never null, `panel` by default, also for every
+  version that existed). It travels with the draft, a publish, a restore, the
+  next draft and the audit entry, and stays when the preset changes. «Volver
+  al tema predeterminado» leaves no published version, so the next draft
+  starts at «Panel».
+- The selector shows only with Glass chosen, right under «Estilo»: the legend
+  «Variante de Glass», three radio buttons and a help text for each. The
+  preview follows it before anything is saved: with «Tarjetas» and «Intenso»
+  the samples «Claro» and «Oscuro» draw the title on its strip and the text and
+  its button in a card of glass; the two «Más contraste» samples stay solid.
+  A version with Glass says its variant («Glass · Tarjetas»).
+- `<html>` carries the variant in `data-glass-variant`, only with Glass
+  published and only in the signed-in app.
+- One color changes outside «Intenso»: the boundary of the controls of Glass in
+  light mode is `#718399` instead of `#778aa1`, in the three variants and
+  wherever Glass is solid, so it stays over 3.2:1 on the panes (the user's
+  answer 13).
+- Three things change with every preset. An empty level mark of «Habilidades» is
+  an outline, and the list of other skills says «3/5» next to its marks: with
+  «Intenso» a filled and an empty mark are equally light or dark, and color
+  alone would tell them apart. And under 768 px the dock's own color reaches a
+  few pixels past its top edge while one of its links has the focus, so the
+  ring never lies on what the page has behind. And in a table that scrolls
+  sideways, a control the keyboard reaches is brought whole into view.
+
 ## D19 — Sistema de diseño responsive
 
 **Decision:** Phase 9c builds one design system that every later module uses:
@@ -5173,6 +5237,142 @@ update of this day.
   with forced colors and with `prefers-reduced-transparency`, each set before
   the page loads. A 404 at the image's address leaves the gradient and the
   same contrast.
+
+**Update (2026-12-25, Phase 11 PR 7f-3): how «Tarjetas» and «Intenso» are
+painted, the colors «Intenso» derives, and the measure of the 38 protected
+routes.** What a company sees is in D18's update of this day.
+- **One attribute.** `<html data-glass-variant>` names the variant
+  (`page-theme.ts`), only with Glass and only in the signed-in app; without it
+  the layer is «Panel». In `globals.css` every rule of a variant is inside
+  `:where()`, so it has the specificity of the rule that turns the layer on
+  and the four conditions that turn it off, further down, win over it.
+- **The background.** With «Tarjetas» and «Intenso» the frost under the content
+  is not drawn, and the page's own background takes the blur in its place,
+  reaching 24 px past the window as the copies do. There are still two blurs,
+  each a `filter` on a fixed box, and no `backdrop-filter`.
+- **The cards.** `[data-glass-card]` takes the pane's color. The mark is
+  written on each card; `static/glass-cards.test.ts` reads every `.tsx` with
+  the TypeScript parser, and a card (its radius, a border and `bg-surface`,
+  however the classes are written) needs the mark or a line in the test with
+  the reason it stays solid.
+- **The strips.** `[data-glass-strip]` paints its block in the pane's color and
+  0.5rem more on each side with a `border-image` whose slices are the quarters
+  of a disc: it adds nothing to the layout (D41). It was a rounded box with a
+  `box-shadow` first, and the browser's measure refused it: along a rounded
+  corner the box and its shadow each cover part of the same pixel, more of the
+  background shows there, and the text beside it fell to 4.14:1 over black. A
+  border image takes the place of a border of the element's own, so a strip is
+  a plain block, with no border and no radius (the same static test).
+- **The focus ring.** A card with the focus, or where a child that fills it or
+  a row of its list has it, gets a ring of the pane's color 0.375rem wide, so
+  the focus ring outside the card never lies on the bare background; inside a
+  strip its reach does the same. Under 768 px the dock does it in its own solid
+  color, with every preset, since its links fill it. `focus-ring.ts` reads the
+  three, since no element is there to find.
+- **«Intenso»'s colors** (`lib/theme/glass-variant.ts`). Derived, as high
+  contrast is, and not written in the app (the test pins the result):
+  `paneEnds()` gives the two colors a pane
+  shows over black and over white (light `#c3c4c5` and `#fcfdfe`; dark
+  `#090f1a` and `#424954`), and each text, boundary and indicator that falls
+  short on them moves until it holds there and on the solid surfaces: 4.5:1 for
+  text, 3:1 for a solid color, an indicator and the focus, 3.2:1 for a
+  control's boundary. A solid color takes the text, white or `#070d18`, that
+  reads better on it. A company's primary color goes through the same path.
+  With Glass's own colors:
+
+  | Mode | Changes |
+  |---|---|
+  | Light | `fg-muted` `#3e526f`, `fg-subtle` `#425267`, `control` `#5a697a`, `surface-strong` `#5e6d7f`, `accent-fg` `#095199`, `success` `#147c3b` and its text `#0f5e2d`, `warning` `#af5109` and `#833d06`, `danger` `#d12424` and `#a11818`, `info-fg` `#025684`, the three categories `#1a45c0`, `#6525ca` and `#0b596e`; the text on every solid stays white |
+  | Dark | `fg-subtle` `#a9b8cc`, `control` `#899bb3`, `surface-strong` `#8497b0`, `accent` `#5e99d9`, `success` `#50a66f`, `warning` `#c48841`, `danger` `#e87171` and its text `#fa9e9e`, `info` `#449ecd` and `#4ac3f9`, the first two categories `#85bafc` and `#bfabfc`; the text on the five solids becomes `#070d18` |
+
+- **Checkboxes and radio buttons.** The browser draws them in its own gray,
+  which gave 2.41:1 in light and 2.72:1 in dark on «Intenso»'s panes: in that
+  variant a line of 2 px in the controls' color goes around them. At 1 px a
+  radio button's line, which is round, fell to 2.82:1 where it had no whole
+  pixel. The measure judges the edge against what surrounds the control, never
+  against the control's own inside, where an unchecked one always passes.
+- **The boundary of the controls** (the user's answer 13). `#718399` in light
+  mode: 3.34:1 on the darkest pane of «Panel» and «Tarjetas» (3.05:1 with the
+  color before) and 3.32:1 on a field's own color.
+- **The proof by construction** (`theme/glass-layer.test.ts`,
+  `theme/glass-variant.test.ts`). As in PR 7f-1, on black and on white, for the
+  three variants. For «Intenso», also with the sample primary color, the two
+  ends of the list of suggestions, and a light and a dark primary color an
+  administrator could choose: the text on every solid reaches 4.5:1 and every
+  solid 3:1 on the panes. `glass-variant.ts` works the panes' ends out in the
+  app; the test works them out on its own and compares.
+- **The proof in the browser.** Three measures, on the production image.
+  - *The whole matrix* on /dashboard, /employees and /profile
+    (`theme-glass.spec.ts`): three variants, light and dark, 360, 768 and
+    1280 px, over the gradient, the picture made on the run, black, white and
+    the board: 270 combinations. It is also what says which image is the worst:
+    black in light and white in dark, in each of the three variants (the spec
+    fails if another one is worse). Worst text on glass:
+
+    | Variant | Light, over black | Dark, over white |
+    |---|---|---|
+    | «Panel» | 6.80:1 | 9.02:1 |
+    | «Tarjetas» | 5.04:1 | 6.84:1 |
+    | «Intenso» | 4.50:1 | 4.57:1 |
+
+  - *The 38 pages under `(protected)`* (`theme-glass-routes.spec.ts`, with
+    `mfa-enroll.spec.ts` and `mfa-step.spec.ts` for the two of `/mfa`): three
+    variants, light and dark, the same three widths, over the worst image of
+    each mode: 684 combinations, 35 292 texts, 7 008 icons and 3 150 boundaries, no
+    miss and none straight on the background. A page that needs a record's id
+    gets one made for the run, and `/lms`, which the demo company has not
+    licensed, is licensed while it is measured.
+    `static/glass-route-coverage.test.ts` fails if a page under `(protected)`
+    is in no walk. The walk also fails on a page that opens denied, missing or
+    with a read that failed, and on a place for messages (an alert, a status)
+    with no card, strip or solid color behind it, since most are empty when the
+    page opens; `static/glass-cards.test.ts` reads in the source the ones that
+    are not in the page until they have something to say. And at each width it reads the focus ring of every control in
+    the three variants, light and dark, over any image: 3:1 on the panes over
+    black and over white. Worst values:
+
+    | Variant and mode | Text | Icon | Border | Edge of a solid |
+    |---|---|---|---|---|
+    | «Panel», light | 4.83:1 | 4.96:1 | 3.21:1 | over 3.21:1 |
+    | «Panel», dark | 4.56:1 | 4.56:1 | 3.18:1 | 3.08:1 |
+    | «Tarjetas», light | 4.83:1 | 4.96:1 | 3.21:1 | over 3.21:1 |
+    | «Tarjetas», dark | 4.56:1 | 4.56:1 | 3.18:1 | 3.08:1 |
+    | «Intenso», light | 4.50:1 | 4.54:1 | 3.21:1 | 3.02:1 |
+    | «Intenso», dark | 4.57:1 | 4.57:1 | 3.24:1 | 3.09:1 |
+
+    «Border» is the outline of a field or a button: in light mode its worst is
+    always the search button of the solid header bar (`#778aa1`), and the
+    fields and buttons of the page are over it. «Edge of a solid» is a filled
+    button or the line of the chosen tab (the worst, in /performance), whose
+    minimum is 3:1. The worst of the checkboxes and radio buttons the browser
+    draws («Contraseña e inicio de sesión» and «Tema»): 3.21:1.
+  - *What turns it off*: high contrast (the system's and the app's), forced
+    colors and `prefers-reduced-transparency` leave no layer and no image in
+    the three variants, as before.
+- **The boundary's measure is exact now.** It reads only the straight part of
+  each side that shows: at a rounded corner a pixel mixes the line with what is
+  beside it, and a side that the window cuts short has no pixel to read.
+- **Frames.** Scrolling /employees and /org-chart over the picture at 768,
+  1280 and 1920 px, in the e2e's browser, with no GPU (180 frames, five
+  rounds, the variants in another order each round): 60 frames per second in
+  the three variants at every width, 95 % of the frames within 16.8 ms. 60 is
+  the browser's cap, so the processor's time per frame was read too, and
+  «Tarjetas» and «Intenso» cost less than «Panel» at every width, since one
+  copy of the background is not drawn: 6.3, 8.2 and 12.4 ms against 7.3, 11.0
+  and 15.0 ms on /employees, and 8.4, 6.2 and 7.5 ms against 9.1, 7.1 and
+  8.9 ms on /org-chart. Measured once, by hand; no test repeats it.
+- **The walk's own administrator.** `theme-glass-routes.spec.ts` opens the
+  Admin Center with an account of its own (`adminVidrio`: Irene Valdés, e38,
+  in the seed), as D66 asks of every suite.
+- **Found by the walk's focus sweep**, and fixed for every preset: the three
+  tabs of «Habilidades» were 1 px wider than their bar at 360 px; and in a table
+  that scrolls sideways, a button half cut by the edge stayed so when the
+  keyboard reached it, and its ring with it, since Chromium does not scroll to
+  a control while 32 px of it show. `scroll-region.tsx` brings it whole into
+  view, 0.5rem short of the edge; a click moves nothing.
+- **Found on the way.** Showing the link of `/lms` was enough for Next to ask
+  for `/lms/launch` ahead of a click, and that route creates the person's
+  Moodle account: the link is not prefetched any more.
 ---
 
 ## D41 — Responsive Layout and Navigation

@@ -41,7 +41,7 @@ export default async function ConfigureObjectsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
+      <div data-glass-strip>
         <nav aria-label={messages.mdf.page.breadcrumb} className="flex items-center gap-2">
           <Link href="/admin-center" className="inline-flex min-h-11 items-center text-sm text-fg-muted transition hover:text-fg">
             {messages.adminCenter.heading}
@@ -52,13 +52,13 @@ export default async function ConfigureObjectsPage() {
         <h1 className="mt-2 text-2xl font-bold text-fg">{p.heading}</h1>
         <p className="mt-1 text-sm text-fg-muted">{p.subheading}</p>
       </div>
-      {!edit.allowed && <p className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{p.viewOnly}</p>}
+      {!edit.allowed && <p data-glass-card className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{p.viewOnly}</p>}
       {overview.error ? (
         <LoadError message={overview.error} />
       ) : (
         groups.map((group) => (
           <section key={group.id} aria-labelledby={`config-group-${group.id}`} className="space-y-3">
-            <div>
+            <div data-glass-strip>
               <h2 id={`config-group-${group.id}`} className="text-lg font-semibold text-fg">
                 {group.heading}
               </h2>
@@ -84,7 +84,7 @@ function ObjectLink({ object, state }: { object: MdfConfigurable; state: { publi
     <li>
       <Link
         href={`/admin-center/configure-objects/${object.code}`}
-        className="flex min-h-11 flex-col gap-1 rounded-xl border border-control bg-surface p-4 transition hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+        data-glass-card className="flex min-h-11 flex-col gap-1 rounded-xl border border-control bg-surface p-4 transition hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
       >
         <span className="font-medium text-accent-fg">{name}</span>
         <span className="text-sm text-fg-muted">

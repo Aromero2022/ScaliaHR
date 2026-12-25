@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { contrastPairs, contrastRatio, luminance } from "@/lib/theme/contrast";
 import { themeCss } from "@/lib/theme/css";
+import { GLASS_LAYER, GLASS_VARIANTS, paintedColors, paneEnds, withGlassVariant } from "@/lib/theme/glass-variant";
 import { glass } from "@/lib/theme/presets/glass";
 import { type ColorSet, SURFACE_TOKENS } from "@/lib/theme/tokens";
 
@@ -16,6 +17,9 @@ import { type ColorSet, SURFACE_TOKENS } from "@/lib/theme/tokens";
  *
  * PR 7f-2: the company's image lies over the gradient with a fixed framing, and the editor's preview draws the
  * same layer on boxes of its own, with the same values and the same four ways to turn it off.
+ *
+ * PR 7f-3: the variants «Tarjetas» and «Intenso» (the last block). The values of the three are glass-variant.ts's,
+ * and «Intenso»'s corrected colors are held in glass-variant.test.ts.
  */
 const globals = readFileSync(path.resolve(__dirname, "../../src/app/globals.css"), "utf-8").replace(/\/\*[\s\S]*?\*\//g, "");
 
@@ -101,6 +105,7 @@ describe("Glass's layer, «Panel» (D18, D40, PR 7f-1)", () => {
     expect(ON["--glass-canvas"]).toBe("color-mix(in srgb, var(--theme-canvas) var(--glass-veil), transparent)");
     expect(ON["--glass-surface"]).toBe("color-mix(in srgb, var(--theme-surface) var(--glass-pane), transparent)");
     expect(ON["--glass-filter"]).toBe("blur(var(--glass-blur))");
+    expect(ON["--glass-strip"]).toBe("transparent");
   });
 
   for (const mode of ["light", "dark"] as const) {
@@ -116,8 +121,8 @@ describe("Glass's layer, «Panel» (D18, D40, PR 7f-1)", () => {
   }
 
   it("turns everything opaque with prefers-reduced-transparency, with prefers-contrast, with forced colors and with the app's own high contrast", () => {
-    const off = { "--glass-display": "none", "--glass-canvas": "var(--theme-canvas)", "--glass-surface": "var(--theme-surface)", "--glass-filter": "none" };
-    // Every other preset has the same four values, so the layer's boxes never show in them.
+    const off = { "--glass-display": "none", "--glass-canvas": "var(--theme-canvas)", "--glass-surface": "var(--theme-surface)", "--glass-strip": "transparent", "--glass-filter": "none" };
+    // Every other preset has the same five values (PR 7f-3: the strips are not drawn either), so the layer's boxes never show in them.
     expect(rule(":root")).toEqual(off);
     expect(rule(':root[data-preset="glass"]', "(prefers-reduced-transparency: reduce)")).toEqual(off);
     expect(rule(':root[data-preset="glass"][data-contrast="auto"]', "(prefers-contrast: more)")).toEqual(off);
@@ -174,7 +179,8 @@ describe("Glass's layer, «Panel» (D18, D40, PR 7f-1)", () => {
     expect(globals).not.toMatch(/backdrop-filter/);
     // PR 7f-2: three, and no other: the copy under the page's pane, the copy under the navigation's pane, and the
     // copy under the pane of the editor's preview.
-    expect(layer.match(/(?<![\w-])filter:/g)).toHaveLength(3);
+    // PR 7f-3: and the background itself in «Tarjetas» and «Intenso», on the page and in the preview.
+    expect(layer.match(/(?<![\w-])filter:/g)).toHaveLength(5);
     expect(rule("[data-glass-nav-frost] [data-glass-image]")).toEqual(rule("[data-glass-frost] [data-glass-image]"));
     // The copy's image: blurred, and past the window by twice the blur, so no transparent edge is blurred in.
     expect(rule("[data-glass-frost] [data-glass-image]")).toEqual({ inset: "calc(var(--glass-blur) * -2)", filter: "var(--glass-filter)" });
@@ -203,7 +209,8 @@ describe("Glass's layer, «Panel» (D18, D40, PR 7f-1)", () => {
     // The navigation itself keeps its solid color: no rule of the layer names it, and only the two panes take the pane's color.
     expect(globals).not.toMatch(/\[data-glass-nav\]/);
     expect(nav).not.toMatch(/data-glass/);
-    expect(globals.match(/background-color: var\(--glass-surface\)/g)).toHaveLength(3);
+    // PR 7f-3: and the cards of «Tarjetas» and «Intenso», on the page and in the preview.
+    expect(globals.match(/background-color: var\(--glass-surface\)/g)).toHaveLength(5);
     expect(rule("[data-glass-preview-pane]")["background-color"]).toBe("var(--glass-surface)");
     // The frost is the navigation's first box; each box after it is positioned, so it paints over the frost with no z-index.
     const body = /<nav\b[^>]*>([\s\S]*?)<\/nav>/.exec(nav)?.[1] ?? "";
@@ -249,11 +256,11 @@ describe("Glass's image (D18, D40, PR 7f-2)", () => {
 });
 
 describe("Glass in the editor's preview (D18, D40, PR 7f-2)", () => {
-  const off = { "--glass-display": "none", "--glass-canvas": "var(--theme-canvas)", "--glass-surface": "var(--theme-surface)", "--glass-filter": "none" };
+  const off = { "--glass-display": "none", "--glass-canvas": "var(--theme-canvas)", "--glass-surface": "var(--theme-surface)", "--glass-strip": "transparent", "--glass-filter": "none" };
 
   it("declares the layer's values again on the preview's box, the same closed list as the page's", () => {
     expect(rule("[data-glass-preview]")).toEqual(ON);
-    expect(Object.keys(ON)).toHaveLength(7);
+    expect(Object.keys(ON)).toHaveLength(8);
   });
 
   it("turns off as the page's layer does, for the person who looks at the editor, whatever preset the page has", () => {
@@ -305,10 +312,86 @@ describe("Glass in the editor's preview (D18, D40, PR 7f-2)", () => {
     expect(editor).toMatch(/key: "dark",[^}]*scheme: "dark" as const, glass \}/);
     expect(editor).toMatch(/key: "more-light",[^}]*glass: false,\s*\}/);
     expect(editor).toMatch(/key: "more-dark",[^}]*glass: false,\s*\}/);
-    expect(editor).toMatch(/<PreviewSample style=\{mode\.style\} glass=\{mode\.glass \? \{ photo: glassPhoto \} : null\} \/>/);
+    expect(editor).toMatch(/<PreviewSample style=\{mode\.style\} glass=\{mode\.glass \? \{ photo: glassPhoto, variant: form\.glassVariant \} : null\} \/>/);
     expect(editor).toMatch(/data-glass-preview=\{glass === null \? undefined : ""\}/);
     expect(editor).toMatch(/\{glass !== null && \(\s*<div data-glass-preview-backdrop>/);
     // The sample is inert and its figure is hidden from assistive technology: the layer adds nothing to read.
     expect(editor).toMatch(/<figure key=\{mode\.key\} aria-hidden="true"/);
+  });
+});
+
+describe("Glass's variants «Tarjetas» and «Intenso» (D18, D40, PR 7f-3)", () => {
+  const BOTH = ':root[data-preset="glass"]:where([data-glass-variant="cards"], [data-glass-variant="intense"])';
+  const PREVIEW = '[data-glass-preview]:where([data-glass-preview-variant="cards"], [data-glass-preview-variant="intense"])';
+  const INTENSE = rule(':root[data-preset="glass"]:where([data-glass-variant="intense"])');
+
+  it("have the values of glass-variant.ts, a closed list with «Panel»'s: only «Intenso» lets more through, and none has a blur of its own", () => {
+    expect(GLASS_VARIANTS).toEqual(["panel", "cards", "intense"]);
+    expect(GLASS_LAYER).toEqual({ panel: { veil: 0.72, pane: 0.8 }, cards: { veil: 0.72, pane: 0.8 }, intense: { veil: 0.45, pane: 0.6 } });
+    const css = { panel: ON, cards: { ...ON, ...rule(BOTH) }, intense: { ...ON, ...rule(BOTH), ...INTENSE } };
+    for (const variant of GLASS_VARIANTS) {
+      expect({ veil: percent(css[variant]["--glass-veil"]), pane: percent(css[variant]["--glass-pane"]) }, variant).toEqual(GLASS_LAYER[variant]);
+      expect(css[variant]["--glass-blur"], variant).toBe("12px");
+    }
+    expect(rule(BOTH)).toEqual({ "--glass-strip": "var(--glass-surface)" });
+    expect(INTENSE).toEqual({ "--glass-veil": "45%", "--glass-pane": "60%" });
+    // The preview declares the same.
+    expect(rule(PREVIEW)).toEqual(rule(BOTH));
+    expect(rule('[data-glass-preview]:where([data-glass-preview-variant="intense"])')).toEqual(INTENSE);
+  });
+
+  it("lose to the four conditions that turn the layer off: the same specificity as the rule that turns it on, and before them", () => {
+    const off = Math.min(...[':root[data-preset="glass"][data-contrast="more"] {', "@media (prefers-contrast: more) {", "@media (prefers-reduced-transparency: reduce) {", "@media (forced-colors: active) {"].map((r) => globals.indexOf(r)));
+    expect(off).toBeGreaterThan(-1);
+    // Every mention of a variant is inside :where(), which adds no specificity.
+    const named = globals.match(/\[data-glass-(preview-)?variant="[a-z]+"\]/g)!.length;
+    const inWhere = [...globals.matchAll(/:where\(([^)]*)\)/g)].reduce((n, m) => n + (m[1].match(/data-glass-(preview-)?variant=/g)?.length ?? 0), 0);
+    expect(inWhere).toBe(named);
+    for (const m of globals.matchAll(/\[data-glass-(preview-)?variant=/g)) expect(m.index).toBeLessThan(off);
+    // What those conditions reset is what the variants' rules paint with.
+    expect(globals.slice(globals.indexOf(`${BOTH} {`), off)).not.toMatch(/#[0-9a-f]{3,8}\b|\b(rgb|hsl)a?\(/);
+  });
+
+  it("have no pane under the content: the page's background itself is blurred, and only marked cards and strips take the pane's color", () => {
+    expect(rule(`${BOTH} [data-glass-frost]`)).toEqual({ display: "none" });
+    expect(rule(`${BOTH} [data-glass-image]`)).toEqual(rule("[data-glass-frost] [data-glass-image]"));
+    expect(rule(`${BOTH} [data-glass-card]`)).toEqual({ "background-color": "var(--glass-surface)" });
+    // Nothing that would move the page (D41): a color and a border image in the ring outside the box.
+    expect(rule(`${BOTH} [data-glass-strip]`)).toEqual({ "background-color": "var(--glass-strip)", "border-image": "radial-gradient(farthest-side, var(--glass-strip) 90%, transparent) 49% / 0.5rem / 0.5rem" });
+    expect(rule(`${BOTH} [data-glass-card]:is(:focus-visible, :has(> :focus-visible, > ul > li > :focus-visible))`)).toEqual({ "box-shadow": "0 0 0 0.375rem var(--glass-strip)" });
+    // The dock's ring rests on the dock's own color, with any preset.
+    expect(globals).toMatch(/@media \(width < 48rem\) \{\s*nav\[data-collapsed\]:has\(:focus-visible\) \{\s*box-shadow: 0 0 0 0\.375rem var\(--theme-surface\);\s*\}\s*\}/);
+    // «Intenso» alone draws a line around the browser's own checkboxes and radio buttons.
+    const intense = ':root[data-preset="glass"]:where([data-glass-variant="intense"])';
+    expect(rule(`${intense} :is(input[type="checkbox"], input[type="radio"])`)).toEqual({ "box-shadow": "0 0 0 2px var(--theme-control)" });
+    expect(rule(`${intense} input[type="radio"]`)).toEqual({ "border-radius": "9999px" });
+    // No rule paints a card or a strip in «Panel» or in another preset.
+    for (const m of globals.matchAll(/[^{}]*\[data-glass-(card|strip)\][^{}]*\{/g)) expect(m[0].trim().startsWith(BOTH), m[0]).toBe(true);
+  });
+
+  it("are drawn in the preview as on the page: the background blurred and cut by its own box, a strip and a card", () => {
+    expect(rule(`${PREVIEW} [data-glass-preview-backdrop]`)).toEqual({ overflow: "hidden" });
+    expect(rule(`${PREVIEW} [data-glass-preview-image]`)).toEqual(rule("[data-glass-preview-frost] [data-glass-preview-image]"));
+    expect(rule("[data-glass-preview-card]")).toEqual(rule(`${BOTH} [data-glass-card]`));
+    expect(rule("[data-glass-preview-strip]")).toEqual(rule(`${BOTH} [data-glass-strip]`));
+  });
+
+  for (const variant of GLASS_VARIANTS) {
+    for (const mode of ["light", "dark"] as const) {
+      it(`${variant}, ${mode}: the border of a control reaches 3.2:1 on a pane over any background (the user's answer 13)`, () => {
+        const { control } = paintedColors(withGlassVariant(glass, variant), mode);
+        for (const end of paneEnds(glass[mode].colors, variant)) expect(contrastRatio(control, end), end).toBeGreaterThanOrEqual(3.2);
+      });
+    }
+  }
+
+  it("the pane's two ends in glass-variant.ts are the ones this file works out on its own", () => {
+    for (const variant of GLASS_VARIANTS) {
+      for (const mode of ["light", "dark"] as const) {
+        const { veil, pane } = GLASS_LAYER[variant];
+        const mine = paneExtremes(glass[mode].colors, veil, pane);
+        paneEnds(glass[mode].colors, variant).forEach((end, i) => channels(end).forEach((c, j) => expect(Math.abs(c - channels(mine[i])[j]), `${variant} ${mode} ${end}`).toBeLessThanOrEqual(1)));
+      }
+    }
   });
 });

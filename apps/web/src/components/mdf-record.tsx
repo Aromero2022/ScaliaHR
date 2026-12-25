@@ -115,7 +115,7 @@ export default function MdfRecord({ object, initialRecord, canEdit, inUse, optio
         </p>
       )}
 
-      <section aria-labelledby="mdf-record-heading" className="space-y-4 rounded-xl border border-line bg-surface p-4 md:p-6">
+      <section aria-labelledby="mdf-record-heading" data-glass-card className="space-y-4 rounded-xl border border-line bg-surface p-4 md:p-6">
         <h2 id="mdf-record-heading" tabIndex={-1} className="text-lg font-semibold text-fg">
           {d.heading}
         </h2>

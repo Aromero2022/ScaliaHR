@@ -159,7 +159,7 @@ export default function SkillsHubDashboard({
             key={tab.key}
             onClick={() => setActiveTab(tab.key)}
             className={clsx(
-              "flex-1 rounded-md px-4 py-2 text-sm font-medium transition",
+              "flex-1 rounded-md px-3 py-2 text-sm font-medium transition sm:px-4",
               activeTab === tab.key
                 ? "bg-accent text-on-accent shadow-sm"
                 : "text-fg-muted hover:text-fg"
@@ -204,7 +204,7 @@ function StatTile({
           ? "border-success-line"
           : "border-line";
   return (
-    <div className={clsx("rounded-xl border bg-surface p-4", ring)}>
+    <div data-glass-card className={clsx("rounded-xl border bg-surface p-4", ring)}>
       <p className="text-xs font-medium uppercase tracking-wider text-fg-subtle">{label}</p>
       <p className="mt-1 text-2xl font-bold text-fg">{value}</p>
     </div>
@@ -244,7 +244,7 @@ function SkillRadar({
 
   if (roleSkills.length === 0) {
     return (
-      <div className="rounded-xl border border-line bg-surface p-8 text-center">
+      <div data-glass-card className="rounded-xl border border-line bg-surface p-8 text-center">
         <p className="text-fg-muted">{t.noRoleSkills}</p>
         <p className="mt-2 text-sm text-fg-subtle">{t.noRoleSkillsHint}</p>
       </div>
@@ -254,7 +254,7 @@ function SkillRadar({
   return (
     <div className="space-y-4">
       {/* Visual radar bars */}
-      <div className="rounded-xl border border-line bg-surface p-6">
+      <div data-glass-card className="rounded-xl border border-line bg-surface p-6">
         <h2 className="mb-4 text-sm font-semibold uppercase tracking-wider text-fg-muted">
           {t.profileVsRole}
         </h2>
@@ -334,7 +334,7 @@ function SkillRadar({
 
       {/* Skills not required by role but self-assessed */}
       {unmatched.length > 0 && (
-        <div className="rounded-xl border border-line bg-surface p-6">
+        <div data-glass-card className="rounded-xl border border-line bg-surface p-6">
           <h2 className="mb-4 text-sm font-semibold uppercase tracking-wider text-fg-muted">
             {t.additional}
           </h2>
@@ -357,15 +357,17 @@ function SkillRadar({
                   </span>
                 </div>
                 <div className="flex items-center gap-1">
+                  {/* An empty mark is an outline: with «Intenso» it is as light or dark as a filled one (WCAG 1.4.1). */}
                   {Array.from({ length: 5 }).map((_, i) => (
                     <span
                       key={i}
                       className={clsx(
                         "h-2 w-2 rounded-full",
-                        i < ms.self_assessed_level ? "bg-accent" : "bg-surface-strong"
+                        i < ms.self_assessed_level ? "bg-accent" : "border border-surface-strong"
                       )}
                     />
                   ))}
+                  <span className="ml-1 text-xs text-fg-muted">{ms.self_assessed_level}/5</span>
                 </div>
               </div>
             ))}
@@ -468,7 +470,7 @@ function SkillCatalog({
   return (
     <div className="space-y-4">
       {/* Filters */}
-      <div className="flex flex-wrap items-center gap-3">
+      <div data-glass-strip className="flex flex-wrap items-center gap-3">
         <label className="flex flex-col gap-2 text-sm font-medium text-fg">
           {t.search}
           <input
@@ -512,6 +514,7 @@ function SkillCatalog({
       {Object.entries(grouped).map(([cat, skills]) => (
         <div key={cat}>
           <h2
+            data-glass-strip
             className={clsx(
               "mb-3 text-sm font-semibold uppercase tracking-wider",
               CATEGORY_CONFIG[cat]?.color ?? "text-fg-muted"
@@ -531,7 +534,7 @@ function SkillCatalog({
       ))}
 
       {filtered.length === 0 && (
-        <div className="rounded-xl border border-line bg-surface p-8 text-center">
+        <div data-glass-card className="rounded-xl border border-line bg-surface p-8 text-center">
           <p className="text-fg-muted">{t.noResults}</p>
         </div>
       )}
@@ -556,6 +559,8 @@ function SkillCard({
 
   return (
     <div
+      // PR 7f-3: a skill of a known category keeps its category's solid color; one without is a card as any other.
+      data-glass-card={catConf ? undefined : ""}
       className={clsx(
         "rounded-xl border p-4 transition hover:border-control",
         catConf?.bg ?? "bg-surface border-line"
@@ -575,7 +580,7 @@ function SkillCard({
                 key={i}
                 className={clsx(
                   "h-1.5 w-1.5 rounded-full",
-                  i < myLevel ? "bg-accent" : "bg-surface-strong"
+                  i < myLevel ? "bg-accent" : "border border-surface-strong"
                 )}
               />
             ))}
@@ -617,7 +622,7 @@ function TeamView({ members }: { members: TeamMember[] }) {
 
   if (members.length === 0) {
     return (
-      <div className="rounded-xl border border-line bg-surface p-8 text-center">
+      <div data-glass-card className="rounded-xl border border-line bg-surface p-8 text-center">
         <p className="text-fg-muted">{t.noReports}</p>
         <p className="mt-2 text-sm text-fg-subtle">{t.noReportsHint}</p>
       </div>
@@ -643,7 +648,7 @@ function TeamView({ members }: { members: TeamMember[] }) {
         return (
           <div
             key={member.user_id}
-            className="rounded-xl border border-line bg-surface overflow-hidden"
+            data-glass-card className="rounded-xl border border-line bg-surface overflow-hidden"
           >
             <button
               onClick={() =>
@@ -751,7 +756,7 @@ function TeamSkillRow({
                   "h-2 w-2 rounded-full",
                   i < skill.self_assessed_level
                     ? "bg-accent"
-                    : "bg-surface-strong"
+                    : "border border-surface-strong"
                 )}
               />
             ))}
@@ -772,7 +777,7 @@ function TeamSkillRow({
                       "h-2 w-2 rounded-full",
                       i < (managerLevel ?? 0)
                         ? "bg-success"
-                        : "bg-surface-strong"
+                        : "border border-surface-strong"
                     )}
                   />
                 ))}

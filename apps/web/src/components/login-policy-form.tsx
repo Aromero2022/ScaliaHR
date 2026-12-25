@@ -83,7 +83,7 @@ export function LoginPolicyForm({ settings, canEdit, withoutNumber }: LoginPolic
 
 function ReadOnly({ settings }: { settings: LoginPolicySettings }) {
   return (
-    <div className={CARD}>
+    <div data-glass-card className={CARD}>
       <h2 className="text-base font-semibold text-fg">{t.password.heading}</h2>
       <p className="text-sm text-fg-muted">{t.password.floor}</p>
       <dl className="space-y-4 text-sm">
@@ -279,7 +279,7 @@ function EditForm({ settings, withoutNumber }: { settings: LoginPolicySettings; 
   return (
     <>
       <form ref={formRef} onSubmit={submit} className="space-y-6" noValidate>
-        <section aria-labelledby={`${mfaName}-password`} className={CARD}>
+        <section aria-labelledby={`${mfaName}-password`} data-glass-card className={CARD}>
           <h2 id={`${mfaName}-password`} className="text-base font-semibold text-fg">
             {t.password.heading}
           </h2>
@@ -345,7 +345,7 @@ function EditForm({ settings, withoutNumber }: { settings: LoginPolicySettings; 
           <p className="rounded-lg bg-surface-muted px-4 py-3 text-sm text-fg-muted">{t.password.apiLimit}</p>
         </section>
 
-        <section aria-labelledby={`${mfaName}-mfa`} className={CARD}>
+        <section aria-labelledby={`${mfaName}-mfa`} data-glass-card className={CARD}>
           <h2 id={`${mfaName}-mfa`} className="text-base font-semibold text-fg">
             {t.mfa.heading}
           </h2>
@@ -373,7 +373,7 @@ function EditForm({ settings, withoutNumber }: { settings: LoginPolicySettings; 
           </fieldset>
         </section>
 
-        <section aria-labelledby={`${mfaName}-sign-in`} className={CARD}>
+        <section aria-labelledby={`${mfaName}-sign-in`} data-glass-card className={CARD}>
           <h2 id={`${mfaName}-sign-in`} className="text-base font-semibold text-fg">
             {t.signIn.heading}
           </h2>
@@ -405,7 +405,7 @@ function EditForm({ settings, withoutNumber }: { settings: LoginPolicySettings; 
           <p className="rounded-lg bg-surface-muted px-4 py-3 text-sm text-fg-muted">{t.signIn.apiLimit}</p>
         </section>
 
-        <section aria-labelledby={`${mfaName}-lockout`} className={CARD}>
+        <section aria-labelledby={`${mfaName}-lockout`} data-glass-card className={CARD}>
           <h2 id={`${mfaName}-lockout`} className="text-base font-semibold text-fg">
             {t.lockout.heading}
           </h2>
@@ -460,7 +460,7 @@ function EditForm({ settings, withoutNumber }: { settings: LoginPolicySettings; 
           <p className="rounded-lg bg-surface-muted px-4 py-3 text-sm text-fg-muted">{t.lockout.account}</p>
         </section>
 
-        <section aria-labelledby={`${mfaName}-self-service`} className={CARD}>
+        <section aria-labelledby={`${mfaName}-self-service`} data-glass-card className={CARD}>
           <h2 id={`${mfaName}-self-service`} className="text-base font-semibold text-fg">
             {t.selfServiceReset.heading}
           </h2>
@@ -484,7 +484,7 @@ function EditForm({ settings, withoutNumber }: { settings: LoginPolicySettings; 
           </div>
         </section>
 
-        <div className="space-y-2">
+        <div data-glass-strip className="space-y-2">
           <Button
             ref={saveRef}
             type="submit"
@@ -585,7 +585,7 @@ function RequestAll() {
   }
 
   return (
-    <section aria-labelledby={headingId} className={CARD}>
+    <section aria-labelledby={headingId} data-glass-card className={CARD}>
       <h2 id={headingId} className="text-base font-semibold text-fg">
         {t.requestAll.heading}
       </h2>

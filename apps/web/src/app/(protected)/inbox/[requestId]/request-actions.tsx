@@ -102,7 +102,7 @@ export default function RequestActions({ initial }: { initial: RequestView }) {
 
   return (
     <>
-      <div className="rounded-xl border border-line bg-surface p-6">
+      <div data-glass-card className="rounded-xl border border-line bg-surface p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             {/* tabIndex -1: after an action that leaves none, the focus lands here. */}
@@ -134,7 +134,7 @@ export default function RequestActions({ initial }: { initial: RequestView }) {
 
       {view.change && <ProposedChange change={view.change} />}
 
-      <section aria-labelledby={SECTION_HEADING} className="rounded-xl border border-line bg-surface p-6">
+      <section aria-labelledby={SECTION_HEADING} data-glass-card className="rounded-xl border border-line bg-surface p-6">
         {/* tabIndex -1: after an action that leaves some, the dialog's opener may be gone; the focus lands here. */}
         <h2 id={SECTION_HEADING} tabIndex={-1} className="text-lg font-semibold text-fg focus:outline-none">
           {d.actionsHeading}
@@ -165,7 +165,7 @@ export default function RequestActions({ initial }: { initial: RequestView }) {
         />
       </section>
 
-      <section aria-labelledby="request-log" className="rounded-xl border border-line bg-surface p-6">
+      <section aria-labelledby="request-log" data-glass-card className="rounded-xl border border-line bg-surface p-6">
         <h2 id="request-log" className="text-lg font-semibold text-fg">
           {d.log}
         </h2>
@@ -317,7 +317,7 @@ function ActionDialog({
 function ProposedChange({ change }: { change: PendingChangeView }) {
   const p = messages.ecPending;
   return (
-    <section aria-labelledby="request-change" className="rounded-xl border border-line bg-surface p-6">
+    <section aria-labelledby="request-change" data-glass-card className="rounded-xl border border-line bg-surface p-6">
       <h2 id="request-change" className="text-lg font-semibold text-fg">
         {p.proposedTitle}
       </h2>

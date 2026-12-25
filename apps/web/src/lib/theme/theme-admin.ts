@@ -24,8 +24,13 @@
 // PR 7e-1: what these writes share with the image writes (the refusals, the
 // lock on the draft as reviewed, the audit entry) lives in theme-write.ts;
 // the images themselves change only through theme-images.ts.
+//
+// PR 7f-3: the draft keeps the variant of Glass too, whatever its preset, and
+// the primary color is checked against it: with Glass and «Intenso» the rule
+// is stricter, here and in the same CHECK.
 import "server-only";
 import { brandProblems } from "./brand";
+import { withGlassVariant } from "./glass-variant";
 import { PRESETS } from "./presets";
 import type { ResetThemeInput, RestoreThemeVersionInput, SaveThemeDraftInput, ThemeDraftRefInput } from "./theme-input";
 import {
@@ -44,7 +49,7 @@ import {
 export type { ThemeResult, ThemeScope } from "./theme-write";
 
 /**
- * Saves the preset, the opt-in and the brand values as the tenant's draft:
+ * Saves the preset, the opt-in, the brand values and the Glass variant as the tenant's draft:
  * starts one when the screen had none, with the published version's files
  * (the images change only through theme-images.ts, PR 7e-1, so a save never drops a logo), or
  * changes the one it showed. Nothing is written, or audited, when nothing
@@ -55,7 +60,7 @@ export function saveThemeDraft(
   input: SaveThemeDraftInput,
 ): Promise<ThemeResult<{ version: number; created: boolean; changed: boolean }>> {
   return write("theme.save_draft", scope, async (tx) => {
-    const problems = brandProblems(PRESETS[input.presetId], input);
+    const problems = brandProblems(withGlassVariant(PRESETS[input.presetId], input.glassVariant), input);
     // zod already checked the formats and the font, so a problem is the primary color's contrast.
     if (problems.length > 0) throw new ThemeRefusal(problems.includes("primary") ? t.primaryLow : t.invalidInput);
     const brand = { primary_color: input.primary, secondary_color: input.secondary, font_id: input.font };
@@ -71,15 +76,17 @@ export function saveThemeDraft(
         favicon_file_id: published?.favicon_file_id ?? null,
         // PR 7f-2: and Glass's background, whatever preset the draft takes.
         glass_background_file_id: published?.glass_background_file_id ?? null,
+        glass_variant: input.glassVariant,
         ...brand,
       };
       const [draft] = await tx.$queryRaw<{ id: string; version: number }[]>`
         INSERT INTO public.theme_versions
           (tenant_id, preset_id, login_brand, logo_light_file_id, logo_dark_file_id, login_background_file_id,
-           favicon_file_id, glass_background_file_id, primary_color, secondary_color, font_id)
+           favicon_file_id, glass_background_file_id, glass_variant, primary_color, secondary_color, font_id)
         VALUES (${scope.tenantId}::uuid, ${after.preset_id}, ${after.login_brand}, ${after.logo_light_file_id}::uuid,
           ${after.logo_dark_file_id}::uuid, ${after.login_background_file_id}::uuid, ${after.favicon_file_id}::uuid,
-          ${after.glass_background_file_id}::uuid, ${after.primary_color}, ${after.secondary_color}, ${after.font_id})
+          ${after.glass_background_file_id}::uuid, ${after.glass_variant}, ${after.primary_color}, ${after.secondary_color},
+          ${after.font_id})
         RETURNING id::text AS id, version`;
       await audit(tx, draft.id, { action: "save_draft", version: draft.version, ...change(published ?? null, after) });
       return { version: draft.version, created: true, changed: true };
@@ -88,6 +95,7 @@ export function saveThemeDraft(
     if (
       draft.preset_id === input.presetId &&
       draft.login_brand === input.loginBrand &&
+      draft.glass_variant === input.glassVariant &&
       draft.primary_color === brand.primary_color &&
       draft.secondary_color === brand.secondary_color &&
       draft.font_id === brand.font_id
@@ -96,12 +104,13 @@ export function saveThemeDraft(
     }
     await tx.$executeRaw`
       UPDATE public.theme_versions SET preset_id = ${input.presetId}, login_brand = ${input.loginBrand},
+        glass_variant = ${input.glassVariant},
         primary_color = ${brand.primary_color}, secondary_color = ${brand.secondary_color}, font_id = ${brand.font_id}
       WHERE tenant_id = ${scope.tenantId}::uuid AND id = ${draft.id}::uuid`;
     await audit(tx, draft.id, {
       action: "save_draft",
       version: draft.version,
-      ...change(draft, { ...draft, preset_id: input.presetId, login_brand: input.loginBrand, ...brand }),
+      ...change(draft, { ...draft, preset_id: input.presetId, login_brand: input.loginBrand, glass_variant: input.glassVariant, ...brand }),
     });
     return { version: draft.version, created: false, changed: true };
   });

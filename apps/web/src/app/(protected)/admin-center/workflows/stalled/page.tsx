@@ -35,11 +35,11 @@ export default async function StalledRequestsPage() {
 
   return (
     <div className="space-y-6">
-      <Link href="/admin-center/workflows" className="inline-flex min-h-11 items-center text-sm font-medium text-accent-fg underline-offset-4 hover:underline">
+      <Link href="/admin-center/workflows" data-glass-strip className="inline-flex min-h-11 items-center text-sm font-medium text-accent-fg underline-offset-4 hover:underline">
         <span aria-hidden="true">←&nbsp;</span>
         {t.back}
       </Link>
-      <div className="min-w-0 max-w-3xl">
+      <div data-glass-strip className="min-w-0 max-w-3xl">
         {/* tabIndex -1: the focus comes here after a reassignment, when its row is gone. */}
         <h1 id={HEADING} tabIndex={-1} className="text-2xl font-bold text-fg focus:outline-none">
           {t.heading}

@@ -22,6 +22,7 @@ import {
 } from "@/lib/theme/brand";
 import { barLogoVariant } from "@/lib/theme/bar-logo";
 import { cssUrl } from "@/lib/theme/css-url";
+import { DEFAULT_GLASS_VARIANT, GLASS_VARIANTS, type GlassVariant, paintedColors, withGlassVariant } from "@/lib/theme/glass-variant";
 import { deriveHighContrast } from "@/lib/theme/high-contrast";
 import { logoSuggestions, paletteOf } from "@/lib/theme/logo-colors";
 import type { ThemeImageSpace } from "@/lib/theme/image-spaces";
@@ -83,6 +84,13 @@ import { COLOR_TOKENS, FONT_STACKS, type ColorSet, type PresetId, type ThemePres
 // for less transparency, more contrast or forced colors. The image is read
 // once, while its signed link is fresh, and kept as a blob: the link lasts
 // minutes, and Glass may be chosen later.
+//
+// PR 7f-3 (the user's answers 8 to 12 on this PR): with Glass chosen, its
+// variant is chosen right under the style, and «Claro» and «Oscuro» show it as
+// it moves, before saving. The form keeps the variant while another style is
+// chosen, and it is saved with the draft all the same. With «Intenso» the
+// primary color has a stricter rule (brand.ts): one that does not pass is
+// said, and blocks, as always.
 const t = messages.themeManager;
 
 const CARD = "space-y-5 rounded-xl border border-line bg-surface p-6";
@@ -118,6 +126,7 @@ export interface ThemeDraftView extends ThemeBrandValues {
   updatedAt: string;
   presetId: PresetId;
   loginBrand: boolean;
+  glassVariant: GlassVariant;
 }
 
 /** «Tema»'s Server Actions (app/(protected)/admin-center/theme/actions.ts), handed over by the page. */
@@ -135,7 +144,7 @@ export interface ThemeManagerProps {
   actions: ThemeActions;
   /** The six presets, as data: the editor checks colors and draws the preview with them. */
   presets: readonly ThemePreset[];
-  published: (ThemeVersionView & ThemeBrandValues & { presetId: PresetId }) | null;
+  published: (ThemeVersionView & ThemeBrandValues & { presetId: PresetId; glassVariant: GlassVariant }) | null;
   draft: ThemeDraftView | null;
   /** PR 7e-1: the draft's images, or the published version's when there is no draft, with signed links. */
   images: Readonly<Record<ThemeImageSpace, ThemeImageView | null>>;
@@ -149,18 +158,24 @@ type DialogState = { kind: "publish" } | { kind: "reset" } | { kind: "discard" }
 interface ThemeForm extends ThemeBrandValues {
   presetId: PresetId;
   loginBrand: boolean;
+  glassVariant: GlassVariant;
 }
 
-const CLEAN_FORM: ThemeForm = { presetId: "clean", loginBrand: false, primary: null, secondary: null, font: null };
+const CLEAN_FORM: ThemeForm = { presetId: "clean", loginBrand: false, primary: null, secondary: null, font: null, glassVariant: DEFAULT_GLASS_VARIANT };
 
 function formOf(saved: ThemeForm | null): ThemeForm {
   if (!saved) return CLEAN_FORM;
-  const { presetId, loginBrand, primary, secondary, font } = saved;
-  return { presetId, loginBrand, primary, secondary, font };
+  const { presetId, loginBrand, primary, secondary, font, glassVariant } = saved;
+  return { presetId, loginBrand, primary, secondary, font, glassVariant };
 }
 
 const sameForm = (a: ThemeForm, b: ThemeForm) =>
-  a.presetId === b.presetId && a.loginBrand === b.loginBrand && a.primary === b.primary && a.secondary === b.secondary && a.font === b.font;
+  a.presetId === b.presetId &&
+  a.loginBrand === b.loginBrand &&
+  a.primary === b.primary &&
+  a.secondary === b.secondary &&
+  a.font === b.font &&
+  a.glassVariant === b.glassVariant;
 
 /** What the exact-color field holds, as the form takes it: "" is the preset's own; "1a2b3c" gets its "#". */
 function normalizeHex(text: string): string {
@@ -192,7 +207,10 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
   const [error, setError] = useState<string | null>(null);
   const busy = pending !== null || imageBusy;
 
-  const preset = presets.find((p) => p.id === form.presetId) ?? presets[0]!;
+  const chosen = presets.find((p) => p.id === form.presetId) ?? presets[0]!;
+  const draftLabel = presets.find((p) => p.id === draft?.presetId)?.label ?? draft?.presetId ?? "";
+  // PR 7f-3: as its variant paints it, so the checks, the suggestions and the preview are «Intenso»'s when it is chosen.
+  const preset = useMemo(() => withGlassVariant(chosen, form.glassVariant), [chosen, form.glassVariant]);
   const problems = useMemo(
     () => brandProblems(preset, { primary: form.primary, secondary: form.secondary, font: form.font }),
     [preset, form.primary, form.secondary, form.font],
@@ -283,8 +301,8 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
     // PR 7f-2: Glass's layer shows in light and dark only; in high contrast Glass is solid.
     const glass = preset.id === "glass";
     return [
-      { key: "light", label: t.previewModes.light, colors: branded.light.colors, scheme: "light" as const, glass },
-      { key: "dark", label: t.previewModes.dark, colors: branded.dark.colors, scheme: "dark" as const, glass },
+      { key: "light", label: t.previewModes.light, colors: paintedColors(branded, "light"), scheme: "light" as const, glass },
+      { key: "dark", label: t.previewModes.dark, colors: paintedColors(branded, "dark"), scheme: "dark" as const, glass },
       {
         key: "more-light",
         label: t.previewModes.moreLight,
@@ -408,7 +426,7 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
 
   return (
     <div className="space-y-6">
-      <section aria-labelledby="theme-published" className={CARD}>
+      <section aria-labelledby="theme-published" data-glass-card className={CARD}>
         <h2 id="theme-published" className="text-base font-semibold text-fg">
           {t.publishedHeading}
         </h2>
@@ -426,14 +444,17 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
       </section>
 
       {!canEdit && draft && (
-        <section aria-labelledby="theme-draft" className={CARD}>
+        <section aria-labelledby="theme-draft" data-glass-card className={CARD}>
           <h2 id="theme-draft" className="text-base font-semibold text-fg">
             {t.draftHeading}
           </h2>
           <div className="space-y-1 text-sm text-fg">
             <p>{t.draftStatus(draft.version)}</p>
             <p className="text-fg-muted">
-              {t.draftSummary(presets.find((p) => p.id === draft.presetId)?.label ?? draft.presetId, draft.loginBrand)}
+              {t.draftSummary(
+                draft.presetId === "glass" ? t.presetWithVariant(draftLabel, t.glassVariants[draft.glassVariant].name) : draftLabel,
+                draft.loginBrand,
+              )}
             </p>
             {(draft.primary ?? draft.secondary ?? draft.font) !== null && (
               <p className="text-fg-muted">{t.brandSummary(draft.primary, draft.secondary, draft.font && t.fontNames[draft.font])}</p>
@@ -443,7 +464,7 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
       )}
 
       {canEdit && (
-        <section aria-labelledby="theme-draft" className={CARD}>
+        <section aria-labelledby="theme-draft" data-glass-card className={CARD}>
           <h2 id="theme-draft" className="text-base font-semibold text-fg">
             {t.draftHeading}
           </h2>
@@ -464,6 +485,35 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
               </label>
             ))}
           </fieldset>
+
+          {/* PR 7f-3: only with Glass chosen. Each option is described by what it looks like. */}
+          {preset.id === "glass" && (
+            <fieldset aria-describedby="theme-glass-variant-hint">
+              <legend className="mb-1 text-sm font-medium text-fg-muted">{t.glassVariantLegend}</legend>
+              <p id="theme-glass-variant-hint" className="mb-1 text-xs text-fg-subtle">
+                {t.glassVariantHint}
+              </p>
+              {GLASS_VARIANTS.map((variant) => (
+                <div key={variant} className="pb-1">
+                  <label className={OPTION}>
+                    <input
+                      type="radio"
+                      name="theme-glass-variant"
+                      value={variant}
+                      checked={form.glassVariant === variant}
+                      onChange={() => setForm((f) => ({ ...f, glassVariant: variant }))}
+                      aria-describedby={`theme-glass-variant-${variant}`}
+                      className={RADIO}
+                    />
+                    <span>{t.glassVariants[variant].name}</span>
+                  </label>
+                  <p id={`theme-glass-variant-${variant}`} className="pl-7 text-xs text-fg-subtle">
+                    {t.glassVariants[variant].hint}
+                  </p>
+                </div>
+              ))}
+            </fieldset>
+          )}
 
           <ColorChoice
             name="theme-primary"
@@ -604,7 +654,7 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
                 // A picture only (previewHint says so): hidden from assistive technology, not four empty figures.
                 <figure key={mode.key} aria-hidden="true" className="space-y-1" data-theme-preview={mode.key}>
                   <figcaption className="text-xs text-fg-muted">{mode.label}</figcaption>
-                  <PreviewSample style={mode.style} glass={mode.glass ? { photo: glassPhoto } : null} />
+                  <PreviewSample style={mode.style} glass={mode.glass ? { photo: glassPhoto, variant: form.glassVariant } : null} />
                 </figure>
               ))}
             </div>
@@ -666,7 +716,7 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
       )}
 
       {(error || stale) && !dialog && (
-        <div role="alert" className="flex flex-wrap items-center gap-3">
+        <div role="alert" data-glass-strip className="flex flex-wrap items-center gap-3">
           {error && (
             <p id="theme-error" className="text-sm text-danger-fg">
               {error}
@@ -682,7 +732,7 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
         </div>
       )}
 
-      <section aria-labelledby="theme-history" className="space-y-3">
+      <section aria-labelledby="theme-history" data-glass-strip className="space-y-3">
         <h2 id="theme-history" className="text-base font-semibold text-fg">
           {t.historyHeading}
         </h2>
@@ -795,41 +845,62 @@ function previewStyle(colors: ColorSet, sans: string, heading: string, scheme: "
  * PR 7f-2: with `glass`, the body lies on Glass's layer (globals.css, [data-glass-preview]): the background (the
  * draft's image in `photo`, over the gradient) under its veil, and the pane over a blurred copy. The body keeps its
  * solid surface under them, which is what shows when the layer is off for the person looking at it.
+ * PR 7f-3: in «Tarjetas» and «Intenso» there is no pane under the body: the title lies on a strip and the text, with
+ * its button, in a glass card, over the blurred background; with the layer off, a solid card on the canvas.
  */
-function PreviewSample({ style, glass }: { style: CSSProperties; glass: { photo: string | null } | null }) {
+function PreviewSample({ style, glass }: { style: CSSProperties; glass: { photo: string | null; variant: GlassVariant } | null }) {
   const s = t.previewSample;
   const photo = glass === null || glass.photo === null ? undefined : ({ "--glass-photo": cssUrl(glass.photo) } as CSSProperties);
+  const cards = glass !== null && glass.variant !== "panel";
+  const title = <p className="text-sm font-semibold text-fg [font-family:var(--theme-font-heading)]">{s.title}</p>;
+  const body = (
+    <>
+      <p className="text-sm text-fg-muted">
+        {s.body} <span className="text-accent-fg underline">{s.link}</span>.
+      </p>
+      <span className="inline-flex rounded-md bg-accent px-3 py-1 text-sm font-medium text-on-accent">{s.button}</span>
+    </>
+  );
   return (
     <div
       inert
       style={style}
       data-glass-preview={glass === null ? undefined : ""}
+      data-glass-preview-variant={glass?.variant}
       className="overflow-hidden rounded-lg border border-line bg-canvas font-sans text-fg"
     >
       <div className="flex items-center justify-between gap-2 bg-header px-3 py-2 text-on-header">
         <span className="text-sm font-semibold">{s.app}</span>
         <span className="rounded-md border border-header-control px-2 py-0.5 text-xs">⌘K</span>
       </div>
-      <div className="relative bg-surface">
+      <div className={cards ? "relative bg-canvas" : "relative bg-surface"}>
         {glass !== null && (
           <div data-glass-preview-backdrop>
             <div data-glass-preview-image style={photo} />
             <div data-glass-preview-veil />
-            <div data-glass-preview-frost>
-              <div data-glass-preview-image style={photo} />
-              <div data-glass-preview-veil />
-              <div data-glass-preview-pane />
-            </div>
+            {!cards && (
+              <div data-glass-preview-frost>
+                <div data-glass-preview-image style={photo} />
+                <div data-glass-preview-veil />
+                <div data-glass-preview-pane />
+              </div>
+            )}
           </div>
         )}
-        {/* After the layer and positioned, so it paints over it; with Glass, inside the pane (0.5rem in). */}
-        <div className={`relative space-y-2 ${glass === null ? "p-3" : "p-5"}`}>
-          <p className="text-sm font-semibold text-fg [font-family:var(--theme-font-heading)]">{s.title}</p>
-          <p className="text-sm text-fg-muted">
-            {s.body} <span className="text-accent-fg underline">{s.link}</span>.
-          </p>
-          <span className="inline-flex rounded-md bg-accent px-3 py-1 text-sm font-medium text-on-accent">{s.button}</span>
-        </div>
+        {/* After the layer and positioned, so it paints over it; with «Panel», inside the pane (0.5rem in). */}
+        {cards ? (
+          <div className="relative space-y-5 p-5">
+            <div data-glass-preview-strip>{title}</div>
+            <div data-glass-preview-card className="space-y-2 rounded-lg border border-line p-3">
+              {body}
+            </div>
+          </div>
+        ) : (
+          <div className={`relative space-y-2 ${glass === null ? "p-3" : "p-5"}`}>
+            {title}
+            {body}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -721,7 +721,7 @@ describe("uploading the favicon (D18, PR 7e-2a)", () => {
     expect(svgRows).toEqual([{ content_type: "image/png", width: 512, height: 512 }]);
     // Published, a new draft saved from no draft keeps the published favicon, as it keeps the logos (theme-admin.ts).
     expect((await actions.publishThemeAction({ id: drawn.draft.id, updatedAt: drawn.draft.updatedAt })).success).toBe(true);
-    expect(await actions.saveThemeDraftAction({ draft: null, presetId: "bento", loginBrand: false, primary: null, secondary: null, font: null })).toMatchObject({ success: true });
+    expect(await actions.saveThemeDraftAction({ draft: null, presetId: "bento", loginBrand: false, glassVariant: "panel", primary: null, secondary: null, font: null })).toMatchObject({ success: true });
     const kept = await draftOf(a.id);
     expect(kept).toMatchObject({ status: "draft", favicon_file_id: drawn.image.fileId });
     expect(kept!.id).not.toBe(drawn.draft.id);

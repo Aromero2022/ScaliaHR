@@ -80,8 +80,8 @@ export default function PicklistList({ picklists, loadError, canEdit }: Props) {
 
   return (
     <div className="space-y-6">
-      {!canEdit && <p className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{p.viewOnly}</p>}
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      {!canEdit && <p data-glass-card className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">{p.viewOnly}</p>}
+      <div data-glass-strip className="flex flex-wrap items-end justify-between gap-4">
         <div className="w-full max-w-xs">
           <SelectField
             label={p.filterLabel}
@@ -106,7 +106,7 @@ export default function PicklistList({ picklists, loadError, canEdit }: Props) {
       <p role="status" className="sr-only">
         {announced}
       </p>
-      <section className="rounded-xl border border-line bg-surface">
+      <section data-glass-card className="rounded-xl border border-line bg-surface">
         <Table caption={p.listLabel} columns={columns} rows={rows} rowKey={(pl) => pl.id} empty={p.empty} />
       </section>
       <CreatePicklistDialog

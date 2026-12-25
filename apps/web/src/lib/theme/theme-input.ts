@@ -17,6 +17,7 @@
 // `z.ZodType<T>` annotation hid it behind T).
 import { z } from "zod";
 import { BRAND_FONTS, BRAND_HEX, type BrandFontId } from "./brand";
+import { GLASS_VARIANTS, type GlassVariant } from "./glass-variant";
 import { THEME_IMAGE_SPACES, type ThemeImageSpace } from "./image-spaces";
 import { PRESET_IDS, type PresetId } from "./tokens";
 
@@ -40,6 +41,8 @@ export interface SaveThemeDraftInput {
   primary: string | null;
   secondary: string | null;
   font: BrandFontId | null;
+  /** PR 7f-3: the variant of Glass, sent and kept whatever the preset. */
+  glassVariant: GlassVariant;
 }
 
 export interface RestoreThemeVersionInput {
@@ -100,6 +103,7 @@ export const SaveThemeDraft = z
     primary: brandHex,
     secondary: brandHex,
     font: z.enum(BRAND_FONTS).nullable(),
+    glassVariant: z.enum(GLASS_VARIANTS),
   })
   .strict() satisfies z.ZodType<SaveThemeDraftInput>;
 

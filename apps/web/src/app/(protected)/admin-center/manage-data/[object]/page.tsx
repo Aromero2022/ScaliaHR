@@ -50,7 +50,7 @@ export default async function ManageDataObjectPage({ params }: { params: Promise
 
   return (
     <div className="space-y-6">
-      <div>
+      <div data-glass-strip>
         <nav aria-label={p.breadcrumb} className="flex flex-wrap items-center gap-2">
           <Link href="/admin-center" className="inline-flex min-h-11 items-center text-sm text-fg-muted transition hover:text-fg">
             {messages.adminCenter.heading}
@@ -66,7 +66,7 @@ export default async function ManageDataObjectPage({ params }: { params: Promise
       </div>
       {!canWrite && (
         // The key at view only: MFA would not help, so the page says it is read-only (D66, PR 5c).
-        <p className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">
+        <p data-glass-card className="rounded-lg border border-line bg-surface px-4 py-2 text-sm text-fg-muted">
           {access.write ? messages.mdf.errors.needsMfa : messages.mdf.page.viewOnly}
         </p>
       )}

@@ -49,6 +49,7 @@ export const SUITE_ADMIN_KEYS = [
   "adminEnlace",
   "adminMfa",
   "adminTema",
+  "adminVidrio",
 ] as const;
 export type SuiteAdminKey = (typeof SUITE_ADMIN_KEYS)[number];
 type Account = { email: string; userId: string; totp?: { secret: string } };
@@ -76,6 +77,8 @@ type Accounts = {
   pending: PendingChange;
   /** D73 (PR 127): whose job record escritorCampos changes with E2E_ARRASTRE's role. */
   arrastre: { subjectId: string };
+  /** D18 (PR 7f-3): the request and the workflow's draft that the walk with Glass opens by id (E2E_VIDRIO). */
+  vidrio: { requestId: string; definitionId: string };
 };
 
 function privateDir(): string {

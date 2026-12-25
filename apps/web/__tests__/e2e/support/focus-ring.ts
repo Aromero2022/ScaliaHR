@@ -25,7 +25,12 @@
 //   color, so it is read as its two ends, black and white, each under the
 //   translucent layers over it (Glass's veil and panes). The ring must not
 //   lie between the two and must reach 3:1 on both; with nothing over the
-//   image the two ends are black and white, which no ring passes;
+//   image the two ends are black and white, which no ring passes. PR 7f-3: a
+//   card or a strip of Glass can paint its pane a few px beyond its own box (a
+//   card with a box-shadow with no blur, a strip with a border image:
+//   globals.css), and the ring of what lies in it rests there; elementsFromPoint
+//   finds neither, so each one is read and put where it is painted: right over
+//   what its box lies on, or over the page for the dock's;
 // - in the page zone, with the page first scrolled to its end, the focused
 //   element shows between the header bar and the dock (WCAG 2.4.11, D41): all
 //   of it when it fits there, some of it when it is taller.
@@ -34,6 +39,7 @@
 import type { Page } from "@playwright/test";
 import { NO_BRAND, brandedPreset, secondarySuggestions, type Brand } from "../../../src/lib/theme/brand";
 import { contrastRatio, luminance } from "../../../src/lib/theme/contrast";
+import { withGlassVariant, type GlassVariant } from "../../../src/lib/theme/glass-variant";
 import { PRESETS } from "../../../src/lib/theme/presets";
 import { PRESET_IDS, type PresetId } from "../../../src/lib/theme/tokens";
 import { MODES, applyPreset, expectedColors, setMode, type Mode } from "./theme";
@@ -52,13 +58,22 @@ export interface Variant {
   brand: Brand;
   label: string;
   modes: readonly Mode[];
+  /** PR 7f-3: Glass's variant; «Panel» without it. */
+  glass?: GlassVariant;
 }
+/** PR 7f-3: Glass's other two variants. High contrast has no layer and the same colors in the three, so «Panel» measures it. */
+export const GLASS_FOCUS_VARIANTS: readonly Variant[] = [
+  { id: "glass", brand: NO_BRAND, label: "glass «Tarjetas»", modes: CONTRAST_MODES, glass: "cards" },
+  { id: "glass", brand: NO_BRAND, label: "glass «Intenso»", modes: CONTRAST_MODES, glass: "intense" },
+];
+/** PR 7f-3: the three variants, for the walk over every protected page (walkGlass). */
+export const GLASS_VARIANT_SWEEP: readonly Variant[] = [{ id: "glass", brand: NO_BRAND, label: "glass «Panel»", modes: CONTRAST_MODES }, ...GLASS_FOCUS_VARIANTS];
 const variantsOf = (id: PresetId): Variant[] => [
   { id, brand: NO_BRAND, label: id, modes: MODES },
   { id, brand: NAVY, label: `${id} con encabezado de marca`, modes: CONTRAST_MODES },
 ];
-/** Every preset in its 4 modes, and with the navy header in light and dark. */
-export const VARIANTS: readonly Variant[] = PRESET_IDS.flatMap(variantsOf);
+/** Every preset in its 4 modes, and with the navy header in light and dark; and Glass's other two variants in light and dark (PR 7f-3). */
+export const VARIANTS: readonly Variant[] = [...PRESET_IDS.flatMap(variantsOf), ...GLASS_FOCUS_VARIANTS];
 /** Clean, the theme every company has until it publishes one, in its 4 modes and with the navy header. */
 export const CLEAN_VARIANTS: readonly Variant[] = variantsOf("clean");
 
@@ -196,14 +211,35 @@ export function measureStops(page: Page, set: StopSet): Promise<Measured[]> {
       return o;
     };
     /**
+     * PR 7f-3: the panes Glass paints beyond the box of a card (a box-shadow with no offset and no blur, in the pane's
+     * color) or of a strip (a border image in the strip's own color, solid up to its last tenth); and the dock's, over
+     * the page (`over`).
+     */
+    const spreads = () =>
+      [...document.querySelectorAll("[data-glass-card], [data-glass-strip], nav[data-collapsed]")].flatMap((box) => {
+        const s = getComputedStyle(box);
+        const shadow = /^(.+\)) 0px 0px 0px ([\d.]+)px$/.exec(s.boxShadow);
+        const outset = s.borderImageSource.startsWith("radial-gradient(") ? /^([\d.]+)px$/.exec(s.borderImageOutset) : null;
+        const [color, spread] = shadow ? [shadow[1], Number(shadow[2])] : outset ? [s.backgroundColor, Number(outset[1]) * 0.9] : [null, 0];
+        const c = color && parse(color);
+        return c && c[3] > 0 ? [{ box, rect: box.getBoundingClientRect(), spread, color: c, over: s.position === "fixed" }] : [];
+      });
+    /**
      * The color under (x, y) without `el`: the layers from the top down to the first opaque one, blended. PR 7f-1:
      * the image of Glass's layer ends the list too, as black and as white, and the answer is the two blends.
      */
     const behindAt = (el: Element, x: number, y: number): Sample => {
       const layers: [number, number, number, number][] = [];
       let bases: number[][] | null = null;
+      // Those whose shadow is under the point: outside the box and within its spread.
+      const shadows = spreads().filter(({ rect: r, spread }) => {
+        const beyond = Math.max(r.left - x, x - r.right, r.top - y, y - r.bottom);
+        return beyond > 0 && beyond <= spread;
+      });
+      for (let i = shadows.length - 1; i >= 0; i--) if (shadows[i].over) layers.push(shadows.splice(i, 1)[0].color);
       for (const layer of document.elementsFromPoint(x, y)) {
         if (layer === el || el.contains(layer)) continue;
+        for (let i = shadows.length - 1; i >= 0; i--) if (layer.contains(shadows[i].box)) layers.push(shadows.splice(i, 1)[0].color);
         const s = getComputedStyle(layer);
         const name = layer.tagName.toLowerCase();
         const image = s.backgroundImage !== "none";
@@ -380,9 +416,10 @@ async function readTokens(page: Page, v: Variant, mode: Mode, where: string): Pr
     return { focus: s.getPropertyValue("--theme-focus"), onHeader: s.getPropertyValue("--theme-on-header") };
   });
   const read = { focus: hexOf(raw.focus.trim().toLowerCase()), onHeader: hexOf(raw.onHeader.trim().toLowerCase()) };
+  const own = withGlassVariant(PRESETS[v.id], v.glass ?? "panel");
   const want: FocusTokens = {
-    focus: tokenHex(expectedColors(PRESETS[v.id], mode).focus, `${v.id} ${mode.name} focus`),
-    onHeader: tokenHex(expectedColors(brandedPreset(PRESETS[v.id], v.brand), mode)["on-header"], `${v.label} ${mode.name} on-header`),
+    focus: tokenHex(expectedColors(own, mode).focus, `${v.label} ${mode.name} focus`),
+    onHeader: tokenHex(expectedColors(brandedPreset(own, v.brand), mode)["on-header"], `${v.label} ${mode.name} on-header`),
   };
   const same = read.focus === want.focus && read.onHeader === want.onHeader;
   return { want, misses: same ? [] : [`${where}: the focus tokens on <html> are ${JSON.stringify(raw)}, not ${JSON.stringify(want)}`] };
@@ -398,8 +435,8 @@ export async function sweep(
 ): Promise<string[]> {
   const misses: string[] = [];
   for (const v of variants) {
-    const preset = brandedPreset(PRESETS[v.id], v.brand);
-    await applyPreset(page, preset);
+    const preset = withGlassVariant(brandedPreset(PRESETS[v.id], v.brand), v.glass ?? "panel");
+    await applyPreset(page, preset, v.glass);
     for (const mode of v.modes) {
       await setMode(page, preset, mode);
       const at = `${where} ${v.label} ${mode.name}`;

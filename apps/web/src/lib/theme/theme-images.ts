@@ -22,6 +22,7 @@ import "server-only";
 import { Prisma } from "@/lib/db/tenant-client";
 import { recordStoredFile, softDeleteStoredFile, type StagedFile } from "@/lib/storage/store";
 import type { Tx } from "@/lib/rbp/session-write";
+import { DEFAULT_GLASS_VARIANT } from "./glass-variant";
 import { SPACE_PURPOSE, type ThemeImageSpace } from "./image-spaces";
 import type { RemoveThemeImageInput, ThemeDraftRefInput, ThemeDraftStamp } from "./theme-input";
 import {
@@ -61,6 +62,7 @@ const CLEAN: ThemeValues = {
   login_background_file_id: null,
   favicon_file_id: null,
   glass_background_file_id: null,
+  glass_variant: DEFAULT_GLASS_VARIANT,
   primary_color: null,
   secondary_color: null,
   font_id: null,
@@ -125,10 +127,11 @@ async function setImage(
     const [row] = await tx.$queryRaw<{ id: string; version: number; updated_at: string }[]>`
       INSERT INTO public.theme_versions
         (tenant_id, preset_id, login_brand, logo_light_file_id, logo_dark_file_id, login_background_file_id,
-         favicon_file_id, glass_background_file_id, primary_color, secondary_color, font_id)
+         favicon_file_id, glass_background_file_id, glass_variant, primary_color, secondary_color, font_id)
       VALUES (${scope.tenantId}::uuid, ${after.preset_id}, ${after.login_brand}, ${after.logo_light_file_id}::uuid,
         ${after.logo_dark_file_id}::uuid, ${after.login_background_file_id}::uuid, ${after.favicon_file_id}::uuid,
-        ${after.glass_background_file_id}::uuid, ${after.primary_color}, ${after.secondary_color}, ${after.font_id})
+        ${after.glass_background_file_id}::uuid, ${after.glass_variant}, ${after.primary_color}, ${after.secondary_color},
+        ${after.font_id})
       RETURNING id::text AS id, version, updated_at::text AS updated_at`;
     draft = { id: row.id, updatedAt: row.updated_at, version: row.version };
     created = true;

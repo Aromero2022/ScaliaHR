@@ -2220,6 +2220,15 @@ export const messages = {
     draftSummary: (preset: string, loginBrand: boolean) =>
       `Estilo ${preset}; ${loginBrand ? "con" : "sin"} la marca de la empresa en el inicio de sesión.`,
     presetLegend: "Estilo",
+    // PR 7f-3 (the user's answers 8 and 12): Glass's variants, offered only with Glass chosen and named with it in the versions.
+    glassVariantLegend: "Variante de Glass",
+    glassVariantHint: "Con más contraste, o en equipos configurados para reducir la transparencia, las tres se ven sólidas.",
+    glassVariants: {
+      panel: { name: "Panel", hint: "Un panel translúcido bajo todo el contenido; las tarjetas son sólidas." },
+      cards: { name: "Tarjetas", hint: "Cada tarjeta es de vidrio y el fondo se ve entre ellas." },
+      intense: { name: "Intenso", hint: "Como Tarjetas, con el doble de transparencia. Usa textos y bordes más marcados para que todo se lea." },
+    },
+    presetWithVariant: (preset: string, variant: string) => `${preset} · ${variant}`,
     loginBrandLabel: "Usar la marca de la empresa en el inicio de sesión",
     loginBrandHint:
       "Solo en el subdominio de tu empresa, y solo con la versión publicada: su estilo, su logo y su fondo. Quien entra con el código de empresa siempre ve la marca de Scalia, y el aviso de privacidad siempre se ve.",
@@ -2273,7 +2282,7 @@ export const messages = {
     previewHint: "Así se ve con lo que elegiste, también en modo oscuro y con más contraste. Un color que no cumple no aparece aquí.",
     // PR 7f-2: said only with Glass chosen; the samples are pictures, hidden from assistive technology.
     previewGlassHint:
-      "Con el estilo Glass, «Claro» y «Oscuro» muestran el fondo detrás del panel. Con más contraste, y en los equipos configurados para reducir la transparencia o forzar los colores, Glass se ve sin fondo ni transparencia.",
+      "Con el estilo Glass, «Claro» y «Oscuro» muestran el fondo. Con más contraste, y en los equipos configurados para reducir la transparencia o forzar los colores, Glass se ve sin fondo ni transparencia.",
     // PR 7f-2 (review): the preview's own read of the draft's image failed; the field above may still show it.
     previewGlassFailed: "No pudimos cargar la imagen de fondo en esta vista previa, así que se ve el degradado del tema. Recarga la página para verla.",
     previewModes: { light: "Claro", dark: "Oscuro", moreLight: "Más contraste, claro", moreDark: "Más contraste, oscuro" },

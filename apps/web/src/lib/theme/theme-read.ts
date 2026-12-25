@@ -15,6 +15,7 @@ import { safeError } from "@/lib/errors/safe-error";
 import { messages } from "@/lib/i18n/es-MX";
 import { asSession, type SessionScope } from "@/lib/workflows/engine";
 import { BRAND_FONTS, BRAND_HEX, type BrandFontId } from "./brand";
+import { GLASS_VARIANTS, type GlassVariant } from "./glass-variant";
 import type { ThemeImageSpace } from "./image-spaces";
 import { PRESET_IDS, type PresetId } from "./tokens";
 
@@ -39,6 +40,8 @@ export interface ThemeVersionRow {
   hasBackground: boolean;
   /** PR 7f-2: Glass's background, which a version of any preset may name. */
   hasGlassBackground: boolean;
+  /** PR 7f-3: the variant of Glass, which a version of any preset keeps. */
+  glassVariant: GlassVariant;
   /** PR 7e-1: the files the version names, by space; filled for the draft and the published version only. */
   images: Record<ThemeImageSpace, StoredThemeImage | null>;
   restoredFrom: number | null;
@@ -85,6 +88,7 @@ const Row = z
     has_logo: z.boolean(),
     has_background: z.boolean(),
     has_glass_background: z.boolean(),
+    glass_variant: z.enum(GLASS_VARIANTS),
     logo_light_file_id: z.guid().nullable(),
     logo_dark_file_id: z.guid().nullable(),
     login_background_file_id: z.guid().nullable(),
@@ -112,6 +116,7 @@ function toRow(raw: z.infer<typeof Row>): ThemeVersionRow {
     hasLogo: raw.has_logo,
     hasBackground: raw.has_background,
     hasGlassBackground: raw.has_glass_background,
+    glassVariant: raw.glass_variant,
     images: NO_IMAGES,
     restoredFrom: raw.restored_from_version,
     updatedAt: raw.updated_at,
@@ -134,7 +139,7 @@ export async function loadThemeManager(scope: SessionScope): Promise<ThemeManage
           t.login_brand,
           (t.logo_light_file_id IS NOT NULL OR t.logo_dark_file_id IS NOT NULL) AS has_logo,
           t.login_background_file_id IS NOT NULL AS has_background,
-          t.glass_background_file_id IS NOT NULL AS has_glass_background,
+          t.glass_background_file_id IS NOT NULL AS has_glass_background, t.glass_variant,
           t.logo_light_file_id::text AS logo_light_file_id, t.logo_dark_file_id::text AS logo_dark_file_id,
           t.login_background_file_id::text AS login_background_file_id, t.favicon_file_id::text AS favicon_file_id,
           t.glass_background_file_id::text AS glass_background_file_id,

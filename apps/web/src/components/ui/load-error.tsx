@@ -13,7 +13,7 @@ export function LoadError({ message }: { message: string }) {
 export function PageLoadError({ title, message }: { title: string; message: string }) {
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold text-fg">{title}</h1>
+      <h1 data-glass-strip className="text-2xl font-bold text-fg">{title}</h1>
       <LoadError message={message} />
     </div>
   );

@@ -27,7 +27,7 @@ const VALUE: Record<StatTone, string> = {
 
 export function StatCard({ label, value, tone = "neutral", icon }: { label: string; value: string | number; tone?: StatTone; icon?: ReactNode }) {
   return (
-    <div className={`rounded-xl border bg-surface p-5 ${BORDER[tone]}`}>
+    <div data-glass-card className={`rounded-xl border bg-surface p-5 ${BORDER[tone]}`}>
       <div className="flex items-start justify-between gap-3">
         <p className="text-xs font-medium uppercase tracking-wider text-fg-subtle">{label}</p>
         {icon && (

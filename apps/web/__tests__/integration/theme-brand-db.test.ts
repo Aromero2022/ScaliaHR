@@ -271,7 +271,7 @@ describe("the brand values in theme_versions (D18, PR 7d)", () => {
     try {
       const written = await saveThemeDraft(
         { userId: a.admin.authId, tenantId: a.id, aal: "aal2" },
-        { draft: null, presetId: "clean", loginBrand: false, primary: "#ffffff", secondary: null, font: null },
+        { draft: null, presetId: "clean", loginBrand: false, glassVariant: "panel", primary: "#ffffff", secondary: null, font: null },
       );
       expect(written).toEqual({ success: false, error: `${messages.themeManager.errors.primaryLow} Código: req-theme-brand` });
     } finally {

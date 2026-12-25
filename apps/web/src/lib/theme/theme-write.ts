@@ -24,6 +24,7 @@ import { safeError } from "@/lib/errors/safe-error";
 import { messages } from "@/lib/i18n/es-MX";
 import { auditContext, errorText, sqlState, type Tx } from "@/lib/rbp/session-write";
 import { asSession, type SessionScope } from "@/lib/workflows/engine";
+import { DEFAULT_GLASS_VARIANT } from "./glass-variant";
 import type { ThemeDraftRefInput } from "./theme-input";
 
 export const t = messages.themeManager.errors;
@@ -116,7 +117,7 @@ async function themeError(event: string, error: unknown): Promise<ThemeFailure> 
   if (state === "23505") return { error: await safeError(`${event}.${state}`, error, t.draftExists), stale: true, status: 409 };
   // The policies refused: the key or AAL2, lost since the action checked them.
   if (state === "42501") return { error: await safeError(`${event}.${state}`, error, t.noPermission), stale: false, status: 403 };
-  // The primary color's contrast: brandProblems() checks it first, so a write that skipped it (or a preset changed under it).
+  // The primary color's contrast: brandProblems() checks it first, so a write that skipped it (or a preset or a Glass variant changed under it).
   if (state === "23514" && text.includes("theme_versions_primary_contrast")) {
     return { error: await safeError(`${event}.${state}.primary_contrast`, error, t.primaryLow), stale: false, status: 422 };
   }
@@ -155,12 +156,13 @@ export interface ThemeValues {
   login_background_file_id: string | null;
   favicon_file_id: string | null;
   glass_background_file_id: string | null;
+  glass_variant: string;
   primary_color: string | null;
   secondary_color: string | null;
   font_id: string | null;
 }
 
-/** The values a version would be, with Clean for none: the shape theme_audit_change() gives the database's entries. */
+/** The values a version would be, with Clean and «Panel» for none: the shape theme_audit_change() gives the database's entries. */
 export function change(before: ThemeValues | null, after: ThemeValues): Record<string, [unknown, unknown]> {
   return {
     preset: [before?.preset_id ?? "clean", after.preset_id],
@@ -170,6 +172,7 @@ export function change(before: ThemeValues | null, after: ThemeValues): Record<s
     login_background: [before?.login_background_file_id ?? null, after.login_background_file_id],
     favicon: [before?.favicon_file_id ?? null, after.favicon_file_id],
     glass_background: [before?.glass_background_file_id ?? null, after.glass_background_file_id],
+    glass_variant: [before?.glass_variant ?? DEFAULT_GLASS_VARIANT, after.glass_variant],
     primary: [before?.primary_color ?? null, after.primary_color],
     secondary: [before?.secondary_color ?? null, after.secondary_color],
     font: [before?.font_id ?? null, after.font_id],
@@ -187,7 +190,7 @@ export async function audit(tx: Tx, versionId: string, diff: Record<string, unkn
 export const VALUES = Prisma.sql`t.preset_id, t.login_brand, t.logo_light_file_id::text AS logo_light_file_id,
   t.logo_dark_file_id::text AS logo_dark_file_id, t.login_background_file_id::text AS login_background_file_id,
   t.favicon_file_id::text AS favicon_file_id, t.glass_background_file_id::text AS glass_background_file_id,
-  t.primary_color, t.secondary_color, t.font_id`;
+  t.glass_variant, t.primary_color, t.secondary_color, t.font_id`;
 
 /**
  * The published version a new draft starts from (PR 7e-1). The tenant's

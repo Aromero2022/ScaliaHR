@@ -77,7 +77,7 @@ export default function PerformanceDashboard({
   return (
     <div className="space-y-6">
       {stale && (
-        <p role="alert" className="text-sm text-danger-fg">
+        <p role="alert" data-glass-strip className="text-sm text-danger-fg">
           {stale}
         </p>
       )}
@@ -91,30 +91,32 @@ export default function PerformanceDashboard({
         </div>
       )}
 
-      <div className="flex items-center gap-2 border-b border-line">
-        <button
-          onClick={() => setActiveTab("goals")}
-          aria-pressed={activeTab === "goals"}
-          className={`min-h-11 px-4 py-2.5 text-sm font-medium transition ${
-            activeTab === "goals" ? "border-b-2 border-accent text-accent-fg" : "text-fg-muted hover:text-fg"
-          }`}
-        >
-          {t.tabs.goals(goalsError ? null : goals.length)}
-        </button>
-        <button
-          onClick={() => setActiveTab("feedback")}
-          aria-pressed={activeTab === "feedback"}
-          className={`min-h-11 px-4 py-2.5 text-sm font-medium transition ${
-            activeTab === "feedback" ? "border-b-2 border-accent text-accent-fg" : "text-fg-muted hover:text-fg"
-          }`}
-        >
-          {t.tabs.feedback(feedbackError ? null : feedbackTotal)}
-        </button>
+      <div data-glass-strip>
+        <div className="flex items-center gap-2 border-b border-line">
+          <button
+            onClick={() => setActiveTab("goals")}
+            aria-pressed={activeTab === "goals"}
+            className={`min-h-11 px-4 py-2.5 text-sm font-medium transition ${
+              activeTab === "goals" ? "border-b-2 border-accent text-accent-fg" : "text-fg-muted hover:text-fg"
+            }`}
+          >
+            {t.tabs.goals(goalsError ? null : goals.length)}
+          </button>
+          <button
+            onClick={() => setActiveTab("feedback")}
+            aria-pressed={activeTab === "feedback"}
+            className={`min-h-11 px-4 py-2.5 text-sm font-medium transition ${
+              activeTab === "feedback" ? "border-b-2 border-accent text-accent-fg" : "text-fg-muted hover:text-fg"
+            }`}
+          >
+            {t.tabs.feedback(feedbackError ? null : feedbackTotal)}
+          </button>
+        </div>
       </div>
 
       {activeTab === "goals" && (
         <div className="space-y-4">
-          <div className="flex justify-end">
+          <div data-glass-strip className="flex justify-end">
             <Button onClick={() => setGoalOpen(true)}>{t.newGoal}</Button>
           </div>
 
@@ -134,7 +136,7 @@ export default function PerformanceDashboard({
 
       {activeTab === "feedback" && (
         <div className="space-y-4">
-          <div className="flex justify-end">
+          <div data-glass-strip className="flex justify-end">
             <Button onClick={() => setFeedbackOpen(true)}>{t.sendFeedback}</Button>
           </div>
 
@@ -152,7 +154,7 @@ export default function PerformanceDashboard({
           {/* D59 (PR 7): the pages are full loads, not the client router: going to this same route with another query,
               Next 15.5's router sometimes never commits (on main, /employees' «Siguiente →» 5 of 10). */}
           {!feedbackError && feedbackPages > 1 && (
-            <div className="flex items-center justify-between text-sm text-fg-muted">
+            <div data-glass-strip className="flex items-center justify-between text-sm text-fg-muted">
               {feedbackPage > 1 ? (
                 <a href={`/performance?fb=${feedbackPage - 1}`} className="inline-flex min-h-11 items-center hover:text-fg">
                   {t.previous}
@@ -224,7 +226,7 @@ function GoalCard({ goal }: { goal: GoalRow }) {
   const config = STATUS_CONFIG[goal.status] || STATUS_CONFIG.NOT_STARTED;
 
   return (
-    <div className="flex items-start gap-4 rounded-xl border border-line bg-surface p-5">
+    <div data-glass-card className="flex items-start gap-4 rounded-xl border border-line bg-surface p-5">
       <ProgressRing percentage={goal.progress_percentage} status={goal.status} />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
@@ -261,7 +263,7 @@ function FeedbackCard({ feedback }: { feedback: FeedbackRow }) {
   const subjectName = feedback.subject ? `${feedback.subject.first_name} ${feedback.subject.last_name}` : t.feedback.unknown;
 
   return (
-    <div className="rounded-xl border border-line bg-surface p-5">
+    <div data-glass-card className="rounded-xl border border-line bg-surface p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Badge enumName="FeedbackCategory" value={feedback.category} />
@@ -287,7 +289,7 @@ function FeedbackCard({ feedback }: { feedback: FeedbackRow }) {
 
 function EmptyState({ message }: { message: string }) {
   return (
-    <div className="rounded-xl border border-line bg-surface px-6 py-12 text-center">
+    <div data-glass-card className="rounded-xl border border-line bg-surface px-6 py-12 text-center">
       <p className="text-sm text-fg-subtle">{message}</p>
     </div>
   );
