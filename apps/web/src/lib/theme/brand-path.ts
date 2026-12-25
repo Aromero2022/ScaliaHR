@@ -2,6 +2,8 @@
 // version's logos or its favicon to a session of the tenant
 // (app/api/brand/<fileId>/<sha256>). Null unless both are as the route takes
 // them: a UUID and a SHA-256 in lowercase hex.
+// PR 7f-2: Glass's background goes by the same path while the published
+// preset is Glass.
 
 const FILE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SHA256 = /^[0-9a-f]{64}$/;

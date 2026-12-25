@@ -65,7 +65,7 @@ export default async function ThemePage() {
     status: row.status === "published" ? "published" : "retired",
     presetLabel: PRESETS[row.presetId].label,
     loginBrand: row.loginBrand,
-    files: t.files(row.hasLogo, row.hasBackground),
+    files: t.files(row.hasLogo, row.hasBackground, row.hasGlassBackground),
     brand:
       row.primary === null && row.secondary === null && row.font === null
         ? null
@@ -97,6 +97,8 @@ export default async function ThemePage() {
       // PR 7e-2a: the tab's icon.
       favicon: signed("favicon"),
       login_background: signed("login_background"),
+      // PR 7f-2: Glass's background, shown in the field and in the preview's Glass.
+      glass_background: signed("glass_background"),
     };
   } catch (error) {
     // FileLinkUnavailable: a deployment without the link secret cannot show the images, and says so with the request id.

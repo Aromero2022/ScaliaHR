@@ -1,7 +1,8 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import type { BarBrand } from "@/lib/theme/bar-brand-view";
+import { cssUrl } from "@/lib/theme/css-url";
 import { AppNavigation, SignOutButton, type ShellNavItem } from "./app-navigation";
 import { BrandMark } from "./brand-mark";
 import { CommandPalette, type PaletteTool } from "./command-palette";
@@ -26,6 +27,11 @@ import { CommandPalette, type PaletteTool } from "./command-palette";
  *
  * PR 7e-2a (D18): `brand`, the tenant's logo for the bar, is plain data too,
  * and optional: without it the bar keeps Scalia's mark (BrandMark).
+ *
+ * PR 7f-2 (D18, D40): `glassImage`, the path of the image behind Glass's
+ * layer (/api/brand, glass-background.ts), plain data as well. The layout
+ * gives it only while the published preset is Glass and the version has an
+ * image; without it the layer keeps the theme's gradient.
  */
 export function ProtectedShell({
   items,
@@ -33,6 +39,7 @@ export function ProtectedShell({
   people,
   initialCollapsed,
   brand,
+  glassImage = null,
   children,
 }: {
   items: ShellNavItem[];
@@ -40,6 +47,7 @@ export function ProtectedShell({
   people: boolean;
   initialCollapsed: boolean;
   brand?: BarBrand | null;
+  glassImage?: string | null;
   children?: ReactNode;
 }) {
   return (
@@ -49,7 +57,7 @@ export function ProtectedShell({
           later and are positioned; neither the shell nor <main> becomes a stacking context, so the skip link stays
           above the notices. No other preset shows it, and Glass does not with reduced transparency, high contrast
           or forced colors. */}
-      <GlassBackdrop />
+      <GlassBackdrop image={glassImage} />
       {/* PR 7d-2: shown under the bar (--app-header-height, PR 7e-2a), so its ring (the preset's focus token) rests on the page's surfaces,
           where it reaches 3:1; over a dark brand header it did not (a11y-focus-presets.spec.ts). There it shares
           the notices' top (toast.tsx), so it sits above them while it has the focus (static/skip-link.test.ts).
@@ -77,7 +85,18 @@ export function ProtectedShell({
       </header>
       <div className="flex">
         {/* D41: one navigation; under md the CSS fixes it to the bottom as the dock. */}
-        <AppNavigation items={items} initialCollapsed={initialCollapsed} />
+        <AppNavigation
+          items={items}
+          initialCollapsed={initialCollapsed}
+          // PR 7f-2: Glass's frost under the sidebar (globals.css): a third copy of the background, blurred as the
+          // one under <main>'s pane, and over it the sidebar's pane.
+          frost={
+            <div data-glass-nav-frost aria-hidden="true">
+              <GlassBackdrop image={glassImage} />
+              <div data-glass-nav-pane />
+            </div>
+          }
+        />
         <main
           id="contenido"
           tabIndex={-1}
@@ -88,7 +107,7 @@ export function ProtectedShell({
               has the pane under all of it at 360 px too. The page comes after the frost and is positioned as
               well, so it paints over it without a z-index. */}
           <div data-glass-frost aria-hidden="true">
-            <GlassBackdrop />
+            <GlassBackdrop image={glassImage} />
             <div data-glass-pane />
           </div>
           <div className="relative">
@@ -100,11 +119,15 @@ export function ProtectedShell({
   );
 }
 
-/** PR 7f-1: Glass's background, its image under its veil (globals.css). Decorative: it holds nothing of the page. */
-function GlassBackdrop() {
+/**
+ * PR 7f-1: Glass's background, its image under its veil (globals.css). Decorative: it holds nothing of the page.
+ * PR 7f-2: with `image`, the company's picture lies over the gradient (--glass-photo); it is a CSS background, so
+ * it has no text alternative to give and is asked for only where the layer is drawn.
+ */
+function GlassBackdrop({ image }: { image: string | null }) {
   return (
     <div data-glass-backdrop aria-hidden="true">
-      <div data-glass-image />
+      <div data-glass-image style={image === null ? undefined : ({ "--glass-photo": cssUrl(image) } as CSSProperties)} />
       <div data-glass-veil />
     </div>
   );

@@ -50,25 +50,69 @@
 // «Cargar la versión vigente» shows the draft as it is. axe in the 6 presets ×
 // 4 modes at 360 and 1280 px with the images and the logo's colors; the draft
 // is discarded at the end. The images are made on each run.
+//
+// PR 7f-2 (D18, D40, D75), a second group of tests after all of that, with a version of its own: the company's
+// image behind Glass's layer. The administrator finds the space «Fondo de Glass» with any style, uploads a picture
+// made on this run (support/glass-photo.ts: a drawing with a photograph's character; no picture is kept in the
+// repository), sees it in the preview once Glass is the style chosen (the draft's image, from its signed link;
+// «Claro» and «Oscuro» only, and solid for whoever asks for more contrast, forced colors or less transparency) and
+// publishes it with Glass. Both web processes then name the image in the page (/api/brand/<id>/<sha256>, as the
+// logos). As an employee, on /dashboard and /employees at 360, 768 and 1280 px, in light and dark, the layer is
+// the closed list of support/glass.ts over that image, framed as decided (it covers the window, centered, and
+// does not scroll), and every text and icon is measured on the pixels behind it (support/text-contrast.ts, WCAG
+// 2.2 AA), over the picture and over the three adverse images of PR 7f-1 (black, white, a board of both), which
+// the test serves in the image's place at its own address, so each one goes through the page's own CSS. In high
+// contrast (the system's, or the app's own setting), with forced colors and with prefers-reduced-transparency,
+// set before the page loads, there is no layer and the image is never asked for. No page scrolls sideways. The
+// company's login, with its brand and Glass published, neither names nor asks for the image. At the end the
+// administrator goes back to the default theme: both processes serve Clean again, no page names the image, and
+// its address answers as one that never existed. The contrast measured goes to the artifacts as numbers
+// (glass/contrast-admin-theme.jsonl), never with the page's text. These tests live here because «Tema» opens with this
+// suite's administrator and no other suite's (__tests__/scripts/e2e-suite-admins.test.ts).
 import { randomInt } from "node:crypto";
-import { expect, test, type Browser, type Page, type Response } from "@playwright/test";
+import path from "node:path";
+import { expect, test, type Browser, type Locator, type Page, type Response, type Route } from "@playwright/test";
 import sharp from "sharp";
 import { messages } from "../../src/lib/i18n/es-MX";
 import { BRAND_FONTS, NO_BRAND, brandedPreset, primaryPasses, primarySuggestions, secondarySuggestions, suggestPrimary, type Brand } from "../../src/lib/theme/brand";
 import { barLogoVariant } from "../../src/lib/theme/bar-logo";
+import { CONTRAST_STORAGE_KEY } from "../../src/lib/theme/boot-script";
 import { THEME_IMAGE_SPACES } from "../../src/lib/theme/image-spaces";
 import { PRESETS } from "../../src/lib/theme/presets";
 import { FONT_STACKS, PRESET_IDS, type FontId, type PresetId, type ThemePreset } from "../../src/lib/theme/tokens";
 import { expectNoWcagViolations } from "./support/axe";
-import { storageStatePath } from "./support/env";
+import { artifactsDir, storageStatePath } from "./support/env";
+import { SOLID, expectNoSideScroll, layer, measure, record, shape, shown } from "./support/glass";
+import {
+  FRAMED,
+  LIGHT_AND_DARK,
+  NOT_FOUND,
+  PHOTO_IN_PAGE,
+  SHOWS,
+  discardDraft,
+  distance,
+  fetched,
+  framing,
+  images,
+  intercept,
+  photoPath,
+  published,
+  retirePublished,
+  strip,
+  untilImageShows,
+  withoutPhoto,
+  type Published,
+} from "./support/glass-image";
+import { glassPhoto } from "./support/glass-photo";
 import { withDb } from "./support/local-stack";
-import { HEIGHTS, THEMES, WIDTHS, openProtected, setTheme, watchPage } from "./support/pages";
+import { HEIGHTS, THEMES, WIDTHS, captureFullPage, openProtected, setTheme, watchPage } from "./support/pages";
 import { CLEAN_VARIANTS, FOCUS_WINDOWS, collectStops, shellStops, sweep } from "./support/focus-ring";
 import { DEMO_TENANT, untilBothShow } from "./support/tenant-zone";
-import { MODES, axeEveryPreset, expectServerTheme, expectedColors, setMode } from "./support/theme";
+import { textContrast } from "./support/text-contrast";
+import { MODES, axeEveryPreset, expectServerTheme, expectedColors, setMode, settle } from "./support/theme";
 
 const PAGE = "/admin-center/theme";
-/** «Tema» as the seed leaves it: a draft with both logos, the favicon and the login's background. */
+/** «Tema» as the seed leaves it: a draft with both logos, the favicon and the login's background; PR 7f-2: and no background for Glass, whose space has no «Quitar». */
 const THEME_EDITOR = [
   'link "Volver a Administración"',
   'radio "Clean" [checked]',
@@ -85,6 +129,7 @@ const THEME_EDITOR = [
   'button "Quitar: Favicon"',
   'button "Subir: Fondo del inicio de sesión"',
   'button "Quitar: Fondo del inicio de sesión"',
+  'button "Subir: Fondo de Glass"',
   'button "Guardar borrador"',
   'button "Publicar"',
   'button "Descartar borrador"',
@@ -147,6 +192,28 @@ async function signedIn(browser: Browser) {
   const problems = watchPage(page);
   return { page, problems, done: () => context.close() };
 }
+
+/** PR 7f-2: an employee with no key of «Tema»: who sees the published theme, and its image, in the app. */
+async function asEmployee(browser: Browser) {
+  const context = await browser.newContext({ storageState: storageStatePath("empleada") });
+  const page = await context.newPage();
+  const problems = watchPage(page);
+  return { page, problems, done: () => context.close() };
+}
+
+// PR 7f-2: the image behind Glass's layer (the last group of tests).
+const glass = PRESETS.glass;
+const GLASS_SPACE = t.images.spaces.glass_background;
+const GLASS_PAGES = [
+  { name: "inicio", path: "/dashboard" },
+  { name: "empleados", path: "/employees" },
+] as const;
+/** The picture uploaded: within the space's 3840 × 2160 px, so it is stored at its own size. */
+const GLASS_PHOTO = { width: 2400, height: 1600 };
+/** A second photo, told apart from the first by its size. */
+const SECOND_PHOTO = { width: 1800, height: 1200 };
+const glassSlot = (page: Page) => main(page).locator('[data-theme-image="glass_background"]');
+const previewTile = (page: Page, mode: string) => page.locator(`[data-theme-preview="${mode}"]`);
 
 /**
  * PR 7e-2a: the published logo in the top bar, in each of the four modes: the company's name as its alternative, in
@@ -741,6 +808,13 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       for (const space of THEME_IMAGE_SPACES) {
         await page.keyboard.press("Tab");
         await expect(main(page).locator(`[data-theme-image="${space}"] input[type="file"]`), space).toBeFocused();
+        // PR 7f-2: the seeded draft has no background for Glass: its space is there, empty and with no «Quitar».
+        if (space === "glass_background") {
+          await expect(main(page).locator(`[data-theme-image="${space}"]`)).toContainText(t.images.empty);
+          await expect(main(page).locator(`[data-theme-image="${space}"]`)).toContainText("Solo se ve con el estilo Glass.");
+          await expect(button(page, t.images.remove(t.images.spaces[space].label)), space).toHaveCount(0);
+          continue;
+        }
         await page.keyboard.press("Tab");
         await expect(button(page, t.images.remove(t.images.spaces[space].label)), space).toBeFocused();
       }
@@ -1187,6 +1261,563 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       expect(admin.problems()).toEqual([]);
     } finally {
       await admin.done();
+    }
+  });
+});
+
+test.describe.serial("la imagen de fondo de Glass (D18, D40, D75, PR 7f-2)", () => {
+  let image: Published;
+
+  // These tests start from the default theme and no draft, whatever the tests above left (or the seed's draft, when
+  // they run alone): their version and its number are their own.
+  test.beforeAll(async ({ browser }) => {
+    test.setTimeout(BOTH_PROCESSES_MS + 30_000);
+    await discardDraft();
+    if (!(await retirePublished())) return;
+    const admin = await signedIn(browser);
+    try {
+      await untilBothShow(admin.page.request, POLL, /data-preset="clean"/, { since: Date.now(), timeoutMs: BOTH_PROCESSES_MS });
+    } finally {
+      await admin.done();
+    }
+  });
+
+  // If a step failed with Glass published, the next suite would start from it: as postgres it goes to retired, and
+  // the suite waits for both processes as at its end.
+  test.afterAll(async ({ browser }) => {
+    test.setTimeout(BOTH_PROCESSES_MS + 30_000);
+    await discardDraft();
+    if (!(await retirePublished())) return;
+    const admin = await signedIn(browser);
+    try {
+      await untilBothShow(admin.page.request, POLL, /data-preset="clean"/, { since: Date.now(), timeoutMs: BOTH_PROCESSES_MS });
+    } finally {
+      await admin.done();
+    }
+  });
+
+  test("«Tema»: el espacio «Fondo de Glass» está con cualquier estilo; una foto subida se ve en la vista previa al elegir Glass, no con más contraste ni con transparencia reducida, y se publica con Glass", async ({ browser }) => {
+    test.setTimeout(300_000);
+    const admin = await signedIn(browser);
+    const { page } = admin;
+    try {
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await openProtected(page, PAGE);
+      await expectServerTheme(page, "clean");
+      await expect(main(page)).toContainText(t.noDraft);
+      const { rows: last } = await withDb((db) => db.query<{ version: number | null }>("SELECT max(version) AS version FROM public.theme_versions WHERE tenant_id = $1", [DEMO_TENANT]));
+      const version = (last[0]?.version ?? 0) + 1;
+
+      // The space is there with Clean chosen, with its help, and the preview draws no layer.
+      await expect(presetRadio(page, "clean")).toBeChecked();
+      await expect(main(page).getByRole("heading", { name: "Logos, favicon y fondos", exact: true })).toBeVisible();
+      await expect(glassSlot(page)).toContainText("Fondo de Glass");
+      await expect(glassSlot(page)).toContainText("Solo se ve con el estilo Glass.");
+      await expect(glassSlot(page)).toContainText(GLASS_SPACE.hint);
+      await expect(glassSlot(page)).toContainText(t.images.empty);
+      await expect(button(page, t.images.remove(GLASS_SPACE.label))).toHaveCount(0);
+      await expect(page.locator("[data-glass-preview]")).toHaveCount(0);
+
+      // A JPEG of 2400 × 1600 px: the browser sends it as WebP, within the space's 3840 × 2160 px, and the server
+      // stores its own copy. The draft starts with it, the style still Clean.
+      await glassSlot(page).locator('input[type="file"]').setInputFiles({ name: "atardecer.jpg", mimeType: "image/jpeg", buffer: await glassPhoto(GLASS_PHOTO.width, GLASS_PHOTO.height) });
+      await expect(glassSlot(page).locator('[aria-live="polite"]')).toHaveText(`Guardamos fondo de Glass en el borrador ${version}.`, { timeout: 30_000 });
+      await expect(main(page)).toContainText(t.draftStatus(version));
+      const thumbnail = glassSlot(page).getByRole("img", { name: t.images.preview(GLASS_SPACE.label) });
+      await expect(thumbnail).toBeVisible();
+      // The draft's image comes from its signed link (/api/files), never from /api/brand.
+      await expect(thumbnail).toHaveAttribute("src", /^\/api\/files\/[0-9a-f-]{36}\?e=\d+&s=/);
+      await expect(button(page, t.images.remove(GLASS_SPACE.label))).toBeVisible();
+      const { rows: stored } = await withDb((db) =>
+        db.query<{ preset_id: string; purpose: string; content_type: string; width: number; height: number; byte_size: number }>(
+          `SELECT v.preset_id, f.purpose, f.content_type, f.width, f.height, f.byte_size
+             FROM public.theme_versions v JOIN public.stored_files f ON f.tenant_id = v.tenant_id AND f.id = v.glass_background_file_id
+            WHERE v.tenant_id = $1 AND v.status = 'draft' AND f.deleted_at IS NULL`,
+          [DEMO_TENANT],
+        ),
+      );
+      expect(stored).toEqual([{ preset_id: "clean", purpose: "glass_background", content_type: "image/webp", width: GLASS_PHOTO.width, height: GLASS_PHOTO.height, byte_size: expect.any(Number) }]);
+      expect(stored[0].byte_size).toBeGreaterThan(10_000);
+      expect(stored[0].byte_size).toBeLessThanOrEqual(4 * 1024 * 1024);
+      await expect(page.locator("[data-glass-preview]"), "with Clean chosen the preview draws no layer").toHaveCount(0);
+
+      // Glass chosen in the form: «Claro» and «Oscuro» draw the layer with the draft's image, read once into the
+      // page; the two samples with more contrast stay solid. The page itself is still Clean.
+      await presetRadio(page, "glass").check();
+      await expect(main(page)).toContainText(t.previewGlassHint);
+      for (const mode of ["light", "dark"]) {
+        await expect(previewTile(page, mode).locator("[data-glass-preview]"), mode).toHaveCount(1);
+        await expect
+          .poll(() => previewTile(page, mode).locator("[data-glass-preview-image]").evaluateAll((els) => els.map((el) => getComputedStyle(el).backgroundImage.startsWith('url("blob:'))), {
+            message: `${mode}: the draft's image on the sample's background and on its blurred copy`,
+            timeout: 20_000,
+          })
+          .toEqual([true, true]);
+      }
+      for (const mode of ["more-light", "more-dark"]) await expect(previewTile(page, mode).locator("[data-glass-preview], [data-glass-preview-backdrop]"), mode).toHaveCount(0);
+      await expectServerTheme(page, "clean");
+      const sample = (mode: string) =>
+        previewTile(page, mode)
+          .locator("[data-glass-preview]")
+          .evaluate((root) => {
+            const style = (selector: string) => getComputedStyle(root.querySelector(selector)!);
+            return {
+              backdrop: style("[data-glass-preview-backdrop]").display,
+              veil: style("[data-glass-preview-veil]").backgroundColor.match(/[\d.]+\)$/)?.[0] ?? "",
+              pane: style("[data-glass-preview-pane]").backgroundColor.match(/[\d.]+\)$/)?.[0] ?? "",
+              blur: style("[data-glass-preview-frost] [data-glass-preview-image]").filter,
+              sharp: style("[data-glass-preview-backdrop] > [data-glass-preview-image]").filter,
+            };
+          });
+      const SAMPLE_ON = { backdrop: "block", veil: "0.72)", pane: "0.8)", blur: "blur(12px)", sharp: "none" };
+      for (const mode of ["light", "dark"]) expect(await sample(mode), mode).toEqual(SAMPLE_ON);
+      // The picture is really drawn in the sample: the strip beside its pane, down its right edge, differs from the
+      // same strip with the gradient alone (the whole height: the sky, the horizon and the ridges, so in dark too).
+      const edge = async (box: Locator) => {
+        const at = (await box.boundingBox())!;
+        return sharp(await page.screenshot({ clip: { x: at.x + at.width - 7, y: at.y + 1, width: 6, height: at.height - 2 }, scale: "css" })).removeAlpha().raw().toBuffer();
+      };
+      for (const mode of ["light", "dark"]) {
+        const box = previewTile(page, mode).locator("[data-glass-preview-backdrop]");
+        await box.scrollIntoViewIfNeeded();
+        const gradient = await withoutPhoto(page, `[data-theme-preview="${mode}"] [data-glass-preview-image]`, () => edge(box));
+        await expect.poll(async () => distance(await edge(box), gradient), { message: `${mode}: the sample shows the picture`, timeout: 20_000 }).toBeGreaterThan(SHOWS);
+      }
+      for (const mode of LIGHT_AND_DARK) {
+        await page.emulateMedia({ colorScheme: mode.colorScheme, contrast: "no-preference", reducedMotion: "reduce" });
+        await settle(page);
+        await expectNoWcagViolations(page, `glass-imagen/tema con la vista previa de Glass (${mode.name})`);
+      }
+      await page.emulateMedia({ colorScheme: "light", contrast: "no-preference", reducedMotion: "reduce" });
+
+      // Whoever looks at the editor with more contrast, forced colors, the app's own high contrast or reduced
+      // transparency gets the two samples solid: their layer is not drawn, and nothing in them is blurred.
+      const drawn = async (mode: string) => {
+        const { backdrop, blur } = await sample(mode);
+        return { backdrop, blur };
+      };
+      const SAMPLE_OFF = { backdrop: "none", blur: "none" };
+      await page.emulateMedia({ contrast: "more", reducedMotion: "reduce" });
+      await settle(page);
+      for (const mode of ["light", "dark"]) expect(await drawn(mode), `${mode}, prefers-contrast: more`).toEqual(SAMPLE_OFF);
+      await page.emulateMedia({ contrast: "no-preference", forcedColors: "active", reducedMotion: "reduce" });
+      await settle(page);
+      for (const mode of ["light", "dark"]) expect(await drawn(mode), `${mode}, forced colors`).toEqual(SAMPLE_OFF);
+      await page.emulateMedia({ forcedColors: "none", reducedMotion: "reduce" });
+      await page.evaluate(() => document.documentElement.setAttribute("data-contrast", "more"));
+      await settle(page);
+      for (const mode of ["light", "dark"]) expect(await drawn(mode), `${mode}, the app's own high contrast`).toEqual(SAMPLE_OFF);
+      await page.evaluate(() => document.documentElement.setAttribute("data-contrast", "auto"));
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-transparency", value: "reduce" }] });
+      await settle(page);
+      expect(await page.evaluate(() => matchMedia("(prefers-reduced-transparency: reduce)").matches), "reduced transparency applies").toBe(true);
+      for (const mode of ["light", "dark"]) expect(await drawn(mode), `${mode}, reduced transparency`).toEqual(SAMPLE_OFF);
+      await cdp.send("Emulation.setEmulatedMedia", { features: [] });
+      await cdp.detach();
+      await page.emulateMedia({ colorScheme: "light", contrast: "no-preference", reducedMotion: "reduce" });
+      await settle(page);
+      for (const mode of ["light", "dark"]) expect(await sample(mode), `${mode}: the layer is back`).toEqual(SAMPLE_ON);
+
+      // Under 1280 px the editor with Glass's samples has no side scroll either.
+      for (const width of [360, 768] as const) {
+        await page.setViewportSize({ width, height: HEIGHTS[width] });
+        await settle(page);
+        for (const mode of ["light", "dark"]) expect(await sample(mode), `${width}px ${mode}`).toEqual(SAMPLE_ON);
+        await expectNoSideScroll(page, `tema ${width}px, la vista previa de Glass`);
+      }
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await settle(page);
+
+      // «Quitar»: the samples go back to the gradient (nothing of the removed image stays drawn), under the same layer.
+      const pictures = (mode: string) =>
+        previewTile(page, mode)
+          .locator("[data-glass-preview-image]")
+          .evaluateAll((els) => els.map((el) => /^url\("(blob:[^"]+)"\)/.exec(getComputedStyle(el).backgroundImage)?.[1] ?? null));
+      // The picture a sample draws, by its address and its own size (the blob the page made from the draft's image):
+      // two images of different sizes are told apart by it. Null without a picture, or with one that no longer loads.
+      const drawnPicture = (mode: string) =>
+        previewTile(page, mode)
+          .locator("[data-glass-preview-image]")
+          .first()
+          .evaluate(async (el) => {
+            const url = /^url\("(blob:[^"]+)"\)/.exec(getComputedStyle(el).backgroundImage)?.[1];
+            if (url === undefined) return null;
+            const picture = new Image();
+            picture.src = url;
+            try {
+              await picture.decode();
+            } catch {
+              return null;
+            }
+            return { url, width: picture.naturalWidth, height: picture.naturalHeight };
+          });
+      const firstPicture = (await pictures("light"))[0];
+      expect(firstPicture, "the first image's picture").toEqual(expect.stringMatching(/^blob:/));
+      expect(await pictures("light"), "one picture, on the background and on its blurred copy").toEqual([firstPicture, firstPicture]);
+      expect(await drawnPicture("light"), "the first image's picture is the stored image").toEqual({ url: firstPicture, ...GLASS_PHOTO });
+      await button(page, t.images.remove(GLASS_SPACE.label)).click();
+      await expect(glassSlot(page).locator('[aria-live="polite"]')).toHaveText(`Quitamos fondo de Glass del borrador ${version}.`, { timeout: 15_000 });
+      await expect(thumbnail).toHaveCount(0);
+      for (const mode of ["light", "dark"]) {
+        await expect.poll(() => pictures(mode), { message: `${mode}: no picture after «Quitar»` }).toEqual([null, null]);
+        expect(await sample(mode), `${mode}: the layer over the gradient`).toEqual(SAMPLE_ON);
+      }
+      await expect(main(page)).not.toContainText(t.previewGlassFailed);
+      expect(admin.problems(), "nothing failed in the page up to here").toEqual([]);
+
+      // A new image, of another size, whose read for the preview fails (the field's own <img> does load): the
+      // samples keep the gradient and a line says that the picture could not be loaded. The browser logs that
+      // answer, and only it.
+      const failRead = (route: Route) => (route.request().resourceType() === "fetch" ? route.fulfill({ status: 503, body: "" }) : route.continue());
+      await page.route("**/api/files/**", failRead);
+      await glassSlot(page).locator('input[type="file"]').setInputFiles({ name: "otra.jpg", mimeType: "image/jpeg", buffer: await glassPhoto(SECOND_PHOTO.width, SECOND_PHOTO.height) });
+      await expect(glassSlot(page).locator('[aria-live="polite"]')).toHaveText(`Guardamos fondo de Glass en el borrador ${version}.`, { timeout: 30_000 });
+      await expect(thumbnail).toBeVisible();
+      await expect(main(page)).toContainText(t.previewGlassFailed);
+      for (const mode of ["light", "dark"]) expect(await pictures(mode), `${mode}: no picture while its read failed`).toEqual([null, null]);
+      await page.unroute("**/api/files/**", failRead);
+      const logged = admin.problems();
+      expect(logged.length, "the failed read is logged by the browser").toBeGreaterThan(0);
+      for (const problem of logged) expect(problem).toMatch(/^console: Failed to load resource: the server responded with a status of 503 .*\(\/api\/files\/[0-9a-f-]{36}\)$/);
+
+      // The page loaded again reads the image with a fresh link: Glass chosen once more (the form's choice is not
+      // saved yet), the samples draw the second image's picture (its size says so) and the line is gone.
+      await openProtected(page, PAGE);
+      await expect(main(page)).toContainText(t.draftStatus(version));
+      await presetRadio(page, "glass").check();
+      const sizeOf = async (mode: string) => {
+        const picture = await drawnPicture(mode);
+        return picture === null ? null : { width: picture.width, height: picture.height };
+      };
+      for (const mode of ["light", "dark"]) {
+        await expect.poll(() => sizeOf(mode), { message: `${mode}: the second image's picture`, timeout: 20_000 }).toEqual(SECOND_PHOTO);
+      }
+      await expect(main(page)).toContainText(t.previewGlassHint);
+      await expect(main(page)).not.toContainText(t.previewGlassFailed);
+
+      // Replaced while its picture is drawn, in the same document: the samples change to the new image's picture,
+      // on the background and on its blurred copy, and nothing of the replaced one stays drawn.
+      const secondPicture = (await pictures("light"))[0];
+      await glassSlot(page).locator('input[type="file"]').setInputFiles({ name: "atardecer.jpg", mimeType: "image/jpeg", buffer: await glassPhoto(GLASS_PHOTO.width, GLASS_PHOTO.height) });
+      await expect(glassSlot(page).locator('[aria-live="polite"]')).toHaveText(`Guardamos fondo de Glass en el borrador ${version}.`, { timeout: 30_000 });
+      for (const mode of ["light", "dark"]) {
+        await expect.poll(() => sizeOf(mode), { message: `${mode}: the replacement's picture`, timeout: 20_000 }).toEqual(GLASS_PHOTO);
+        const [onBackground, onBlurredCopy] = await pictures(mode);
+        expect(onBackground, `${mode}: one picture on both boxes`).toBe(onBlurredCopy);
+        expect(onBackground, `${mode}: not the replaced image's picture`).not.toBe(secondPicture);
+      }
+      await expect(main(page)).not.toContainText(t.previewGlassFailed);
+
+      // Saved with Glass and the company's brand on its login, then published.
+      await brandBox(page).check();
+      await button(page, "Guardar borrador").click();
+      await expect(toast(page, "Guardamos el borrador.")).toBeVisible({ timeout: 15_000 });
+      await button(page, "Publicar").click();
+      const dialog = page.getByRole("dialog", { name: "Publicar el borrador del tema" });
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole("button", { name: "Publicar versión" }).click();
+      await expect(toast(page, `Publicamos la versión ${version}. Ya se usa.`)).toBeVisible({ timeout: 15_000 });
+      const now = await published();
+      expect(now).toMatchObject({ version, preset: "glass", purpose: "glass_background", contentType: "image/webp", width: GLASS_PHOTO.width, height: GLASS_PHOTO.height });
+      image = now!;
+      // Both processes name the image on the layer's boxes within their 60 s.
+      await untilBothShow(page.request, POLL, PHOTO_IN_PAGE, { since: Date.now(), timeoutMs: BOTH_PROCESSES_MS });
+      await page.reload();
+      await expectServerTheme(page, "glass");
+      await expect(main(page)).toContainText(t.publishedStatus(version, glass.label));
+      // The version's line in the history says it has the image.
+      await expect(main(page)).toContainText("Con fondo de Glass.");
+
+      // «Tema» itself now lies on the layer, over the picture: its texts are measured too, in light and dark. The
+      // closed list here is the page's layer and the two samples' (the same values on the preview's own boxes).
+      const pageLayer = shown(1280);
+      const withSamples = {
+        ...pageLayer,
+        translucent: { ...pageLayer.translucent, "div[data-glass-preview-veil]": 0.72, "div[data-glass-preview-pane]": 0.8 },
+        blurred: { ...pageLayer.blurred, "div[data-glass-preview-image]": "blur(12px)" },
+      };
+      const misses: string[] = [];
+      for (const mode of LIGHT_AND_DARK) {
+        await setMode(page, glass, mode);
+        if (mode === LIGHT_AND_DARK[0]) await untilImageShows(page, "tema");
+        expect(await layer(page), `tema ${mode.name}: the layer`).toEqual(withSamples);
+        const report = await textContrast(page, `tema 1280px ${mode.name}, foto`);
+        expect(report.measured.pane + report.measured.solid, `tema ${mode.name}: texts measured`).toBeGreaterThan(20);
+        expect(report.measured.nav + report.icons.nav, `tema ${mode.name}: measured on the navigation`).toBeGreaterThan(0);
+        expect([report.measured.backdrop, report.icons.backdrop, report.measured.other, report.icons.other], `tema ${mode.name}: nothing straight on the background or on another translucent layer`).toEqual([0, 0, 0, 0]);
+        misses.push(...report.misses);
+        await expectNoWcagViolations(page, `glass-imagen/tema publicado con Glass (${mode.name})`);
+      }
+      expect([...new Set(misses)]).toEqual([]);
+      await setMode(page, glass, LIGHT_AND_DARK[0]);
+
+      // Another style chosen in the form: the image stays in its space and the samples draw no layer («Descartar cambios» puts Glass back).
+      await presetRadio(page, "soft").check();
+      await expect(page.locator("[data-glass-preview]")).toHaveCount(0);
+      await expect(glassSlot(page).getByRole("img", { name: t.images.preview(GLASS_SPACE.label) })).toBeVisible();
+      await button(page, t.discardChanges).click();
+      await expect(presetRadio(page, "glass")).toBeChecked();
+      // Nothing else failed in the page after the read that was made to fail.
+      expect(admin.problems().slice(logged.length)).toEqual([]);
+    } finally {
+      await admin.done();
+    }
+  });
+
+  for (const target of GLASS_PAGES) {
+    for (const width of WIDTHS) {
+      test(`${target.name} a ${width} px: la imagen bajo la capa en claro y oscuro, con el contraste medido sobre la foto y sobre las imágenes adversas; sin imagen ni capa en alto contraste y con transparencia reducida`, async ({ browser }) => {
+        // 4 loads with an image, each measured in 2 modes, 4 axe scans and 2 captures; then 2 loads without the layer.
+        test.setTimeout(300_000);
+        const employee = await asEmployee(browser);
+        const { page } = employee;
+        try {
+          const { serve, asked } = await intercept(page, photoPath(image));
+          await page.setViewportSize({ width, height: HEIGHTS[width] });
+          await page.emulateMedia({ reducedMotion: "reduce" });
+          const misses: string[] = [];
+
+          for (const picture of await images()) {
+            serve.bytes = picture.bytes;
+            asked.length = 0;
+            await openProtected(page, target.path);
+            // The server's own theme and image: nothing is swapped in the page.
+            await expectServerTheme(page, "glass");
+            const loaded = `${target.name} ${width}px, ${picture.name}`;
+            await setMode(page, glass, picture.seenIn);
+            await untilImageShows(page, loaded);
+            // The page asked for it at the published version's own address.
+            expect(asked.length, `${loaded}: requests for the image`).toBeGreaterThan(0);
+            for (const mode of LIGHT_AND_DARK) {
+              await setMode(page, glass, mode);
+              const at = `${target.name} ${width}px ${mode.name}, ${picture.name}`;
+              expect(await layer(page), `${at}: the layer`).toEqual(shown(width));
+              // The gradient stays under the image, on the background and on its two copies; the pane 8 px inside <main>.
+              expect(await shape(page), `${at}: the gradient under the image and the pane's place`).toEqual({ gradients: [2, 2, 2], inset: [8, 8, 8, 8], mainFillsWindow: true });
+              expect(await framing(page), `${at}: the image's framing`).toEqual(FRAMED);
+              misses.push(...(await measure(page, at, width, { suite: "imagen", page: target.name, width, mode: mode.name, background: picture.name }, true)));
+              if (picture.axe) await expectNoWcagViolations(page, `glass-imagen/${target.name} ${width}px (${mode.name}, ${picture.name})`);
+              if (picture.capture) await captureFullPage(page, path.join(artifactsDir(), "captures", "glass-imagen", `${target.name}-${width}-${mode.name}.png`));
+              await expectNoSideScroll(page, at);
+            }
+            // The image does not scroll: at the page's end the background is still the window's box.
+            await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+            await settle(page);
+            expect(await framing(page), `${loaded}: the framing at the page's end`).toEqual(FRAMED);
+          }
+
+          // High contrast, chosen before the page loads: no layer, and the image is never asked for.
+          serve.bytes = null;
+          asked.length = 0;
+          await page.emulateMedia({ colorScheme: "light", contrast: "more", reducedMotion: "reduce" });
+          await openProtected(page, target.path);
+          await expectServerTheme(page, "glass");
+          for (const mode of MODES.filter((m) => m.contrast === "more")) {
+            await setMode(page, glass, mode);
+            const at = `${target.name} ${width}px ${mode.name}`;
+            expect(await layer(page), `${at}: no layer`).toEqual(SOLID);
+            // Measured on pixels here too: every text lies on a solid color, and none misses.
+            const { misses: missed, ...numbers } = await textContrast(page, at);
+            record({ suite: "imagen", page: target.name, width, mode: mode.name, background: "sin capa (alto contraste)", ...numbers });
+            expect(numbers.measured.solid, `${at}: texts measured`).toBeGreaterThan(0);
+            expect(
+              [numbers.measured.pane, numbers.measured.nav, numbers.measured.backdrop, numbers.measured.other, numbers.icons.nav, numbers.icons.backdrop, numbers.icons.other],
+              `${at}: nothing on the layer, which is not drawn`,
+            ).toEqual([0, 0, 0, 0, 0, 0, 0]);
+            misses.push(...missed);
+            await expectNoWcagViolations(page, `glass-imagen/${target.name} ${width}px (${mode.name})`);
+            await expectNoSideScroll(page, at);
+          }
+          expect(asked, `${target.name} ${width}px: the image is not asked for in high contrast`).toEqual([]);
+
+          // prefers-reduced-transparency goes through CDP (Playwright has no option for it), all the features in
+          // each call and before the page loads; after this the page's media are the CDP's, so it comes last.
+          const cdp = await page.context().newCDPSession(page);
+          for (const scheme of ["light", "dark"] as const) {
+            await cdp.send("Emulation.setEmulatedMedia", {
+              features: [
+                { name: "prefers-reduced-transparency", value: "reduce" },
+                { name: "prefers-color-scheme", value: scheme },
+                { name: "prefers-contrast", value: "no-preference" },
+                { name: "prefers-reduced-motion", value: "reduce" },
+              ],
+            });
+            if (scheme === "light") await openProtected(page, target.path);
+            await settle(page);
+            const media = await page.evaluate(() =>
+              ["(prefers-reduced-transparency: reduce)", "(prefers-color-scheme: dark)", "(prefers-contrast: more)"].map((q) => matchMedia(q).matches),
+            );
+            expect(media, "the emulated media features apply").toEqual([true, scheme === "dark", false]);
+            expect(await layer(page), `${target.name} ${width}px ${scheme}: no layer with reduced transparency`).toEqual(SOLID);
+            await expectNoSideScroll(page, `${target.name} ${width}px ${scheme}, reduced transparency`);
+          }
+          await cdp.detach();
+          expect(asked, `${target.name} ${width}px: the image is not asked for with reduced transparency`).toEqual([]);
+
+          expect([...new Set(misses)]).toEqual([]);
+          expect(employee.problems()).toEqual([]);
+        } finally {
+          await employee.done();
+        }
+      });
+    }
+  }
+
+  test("la imagen llega solo con la capa: se sirve inmutable a la sesión de la empresa; con colores forzados y con el alto contraste de la app no se pide; si no llega, queda el degradado", async ({ browser }) => {
+    test.setTimeout(120_000);
+    const employee = await asEmployee(browser);
+    const { page } = employee;
+    try {
+      const { serve, asked } = await intercept(page, photoPath(image));
+      await page.setViewportSize({ width: 1280, height: HEIGHTS[1280] });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await openProtected(page, "/dashboard");
+      await expectServerTheme(page, "glass");
+      await untilImageShows(page, "inicio 1280px");
+      expect(asked.length, "requests for the image").toBeGreaterThan(0);
+
+      // The image as the app serves it to this session: its stored bytes, cached for good by its hash, as the logos.
+      expect(await fetched(page, photoPath(image))).toEqual({
+        status: 200,
+        headers: {
+          "cache-control": "private, max-age=31536000, immutable",
+          "content-type": image.contentType,
+          "content-disposition": "inline",
+          "x-content-type-options": "nosniff",
+          "cross-origin-resource-policy": "same-origin",
+        },
+        size: image.bytes,
+      });
+      // Forced colors, set before the page loads: no layer, nothing asked.
+      asked.length = 0;
+      await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
+      await openProtected(page, "/dashboard");
+      expect(await page.evaluate(() => matchMedia("(forced-colors: active)").matches), "forced colors apply").toBe(true);
+      expect(await layer(page), "forced colors").toEqual(SOLID);
+      expect(asked, "the image is not asked for with forced colors").toEqual([]);
+
+      // The app's own high contrast (stored in the browser, applied before the first paint): no layer, nothing asked.
+      // The setting is stored first and the page is left before forced colors end: a page still open would draw
+      // its layer again at that moment, and ask for the image.
+      await page.evaluate((key) => localStorage.setItem(key, "more"), CONTRAST_STORAGE_KEY);
+      await page.goto("about:blank");
+      await page.emulateMedia({ forcedColors: "none", reducedMotion: "reduce" });
+      expect(asked, "nothing asked while leaving forced colors").toEqual([]);
+      await openProtected(page, "/dashboard");
+      expect(await page.evaluate(() => matchMedia("(forced-colors: active)").matches), "forced colors ended").toBe(false);
+      expect(await page.evaluate(() => document.documentElement.getAttribute("data-contrast"))).toBe("more");
+      expect(await layer(page), "the app's own high contrast").toEqual(SOLID);
+      expect(asked, "the image is not asked for with the app's own high contrast").toEqual([]);
+      // Up to here nothing failed in the page; what follows are answers of 404, which the browser logs.
+      expect(employee.problems()).toEqual([]);
+
+      // Another hash, or another file: the 404 of a file that does not exist (asked from the app's page, still solid).
+      expect(await fetched(page, `/api/brand/${image.fileId}/${"0".repeat(64)}`)).toEqual(NOT_FOUND);
+      expect(await fetched(page, `/api/brand/00000000-0000-4000-8000-000000000000/${image.sha256}`)).toEqual(NOT_FOUND);
+      await page.evaluate((key) => localStorage.removeItem(key), CONTRAST_STORAGE_KEY);
+
+      // The image does not arrive (a 404 at its address): the layer stays, over the theme's gradient, and every text keeps its contrast.
+      serve.status = 404;
+      asked.length = 0;
+      await openProtected(page, "/dashboard");
+      await expect.poll(() => asked.length, { message: "the page asks for the image, which answers 404" }).toBeGreaterThan(0);
+      const misses: string[] = [];
+      for (const mode of LIGHT_AND_DARK) {
+        await setMode(page, glass, mode);
+        expect(await layer(page), `${mode.name}: the layer without its image`).toEqual(shown(1280));
+        expect(await shape(page), `${mode.name}: the gradient`).toEqual({ gradients: [2, 2, 2], inset: [8, 8, 8, 8], mainFillsWindow: true });
+        misses.push(...(await measure(page, `inicio 1280px ${mode.name}, la imagen no llega`, 1280, { suite: "imagen", page: "inicio", width: 1280, mode: mode.name, background: "sin imagen (404)" }, true)));
+      }
+      expect([...new Set(misses)]).toEqual([]);
+      // Beside the pane there is the gradient alone: the same strip as with the image taken off the boxes.
+      await setMode(page, glass, LIGHT_AND_DARK[0]);
+      const gradient = await withoutPhoto(page, "[data-glass-image]", () => strip(page));
+      expect(distance(await strip(page), gradient), "the gradient alone beside the pane").toBeLessThan(1);
+    } finally {
+      await employee.done();
+    }
+  });
+
+  test("el inicio de sesión de la empresa, con su marca y Glass publicado, no nombra ni pide la imagen", async ({ browser }) => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const problems = watchPage(page);
+    const asked: string[] = [];
+    page.on("request", (request) => asked.push(new URL(request.url()).pathname));
+    try {
+      for (const pathname of ["/login", "/forgot-password"]) {
+        asked.length = 0;
+        const response = await page.goto(onSubdomain(pathname));
+        expect(response?.status(), pathname).toBe(200);
+        // The company's own style, from its published version (the login's opt-in); nothing of the layer.
+        await expectServerTheme(page, "glass");
+        await page.waitForLoadState("networkidle");
+        const html = await page.content();
+        // The messages name what is looked for and never carry the id or the hash: next to a path such as
+        // /forgot-password, the secret scan of the artifacts reads such a value as a credential.
+        for (const [what, part] of [
+          ["the file's id", image.fileId],
+          ["the file's hash", image.sha256],
+          ["the image's variable", "--glass-photo"],
+          ["a box of the layer", "data-glass"],
+        ]) {
+          expect(html, `${pathname} names ${what}`).not.toContain(part);
+        }
+        expect(await page.locator("[data-glass-backdrop], [data-glass-image], [data-glass-frost], [data-glass-nav-frost]").count(), pathname).toBe(0);
+        expect(asked.filter((asking) => asking.includes(image.fileId) || asking.startsWith("/api/brand/")), `${pathname}: requests for the image`).toEqual([]);
+        expect(await layer(page), `${pathname}: nothing translucent`).toMatchObject({ backdrop: "missing", frost: "missing", navFrost: "missing", translucent: {}, blurred: {} });
+      }
+      // Nothing failed in either page; the answer asked for next is a 404, which the browser logs.
+      expect(problems()).toEqual([]);
+      // The login's own route for the company's files does not serve it either.
+      expect(await fetched(page, `/login/brand/${image.fileId}/${image.sha256}`)).toMatchObject({ status: 404, size: 0 });
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("al volver al tema predeterminado, ninguna página nombra la imagen y su dirección responde como una que no existe", async ({ browser }) => {
+    test.setTimeout(BOTH_PROCESSES_MS + 90_000);
+    const admin = await signedIn(browser);
+    const employee = await asEmployee(browser);
+    try {
+      const { page } = admin;
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await openProtected(page, PAGE);
+      await button(page, t.reset).click();
+      const dialog = page.getByRole("dialog", { name: t.resetDialog.title });
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole("button", { name: t.resetDialog.submit }).click();
+      await expect(toast(page, `Retiramos la versión ${image.version}. Ya se usa el tema de Scalia.`)).toBeVisible({ timeout: 15_000 });
+      await untilBothShow(page.request, POLL, /data-preset="clean"/, { since: Date.now(), timeoutMs: BOTH_PROCESSES_MS });
+      // Neither process names the image any more.
+      for (let i = 0; i < 6; i++) {
+        const answer = await page.request.get(POLL, { headers: { connection: "close" } });
+        expect(answer.status(), "the hub answers").toBe(200);
+        const html = await answer.text();
+        expect(html, "the hub's HTML, with Clean").toMatch(/data-preset="clean"/);
+        expect(html, "the hub's HTML").not.toMatch(/--glass-photo|\/api\/brand\//);
+      }
+
+      const asked: string[] = [];
+      employee.page.on("request", (request) => asked.push(new URL(request.url()).pathname));
+      await employee.page.setViewportSize({ width: 1280, height: HEIGHTS[1280] });
+      await openProtected(employee.page, "/dashboard");
+      await expectServerTheme(employee.page, "clean");
+      expect(await layer(employee.page), "Clean has no layer").toEqual(SOLID);
+      expect(asked.filter((asking) => asking.startsWith("/api/brand/")), "nothing asked of /api/brand").toEqual([]);
+      // The version still names the file (it is not deleted), and its address answers as one that never existed.
+      const { rows } = await withDb((db) => db.query<{ deleted_at: string | null }>("SELECT deleted_at::text FROM public.stored_files WHERE id = $1", [image.fileId]));
+      expect(rows).toEqual([{ deleted_at: null }]);
+      const missing = await fetched(employee.page, `/api/brand/00000000-0000-4000-8000-000000000000/${"0".repeat(64)}`);
+      expect(missing).toEqual(NOT_FOUND);
+      expect(await fetched(employee.page, photoPath(image)), "the image, with nothing published").toEqual(missing);
+      expect(admin.problems()).toEqual([]);
+    } finally {
+      await admin.done();
+      await employee.done();
     }
   });
 });

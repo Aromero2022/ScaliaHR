@@ -249,6 +249,9 @@ async function checkedBrandBytes(tenantId: string, row: BrandFileRow, signal?: A
  * the login's background, and nothing of a draft or a retired version. The
  * tenant is the one of the session's claims, never one the request names:
  * another tenant's file reads as null, the same as one that does not exist.
+ * PR 7f-2: and Glass's background, only while the published preset is Glass;
+ * with any other preset it reads as null too. Every null is one query that
+ * finds no row: the bucket is read only for a file that is served.
  */
 export async function readPublishedBrandFile(tenantId: string, fileId: string, sha256: string, signal?: AbortSignal): Promise<ReadFile | null> {
   const rows = await prisma.$queryRaw<BrandFileRow[]>`

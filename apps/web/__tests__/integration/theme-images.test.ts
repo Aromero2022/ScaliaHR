@@ -553,8 +553,10 @@ describe("uploading an image into the draft (D18, PR 7e-1)", () => {
     await db.query("DELETE FROM public.rate_limits WHERE action = 'theme_upload'");
     const before = await snapshot(a.id);
     // PR 7e-2a: the favicon is a space now; the banner (PR 8) and Glass's background (PR 7f) are not yet.
+    // PR 7f-2: Glass's background is a space now (theme-glass-background.test.ts); the banner still is not, and
+    // neither is a purpose that is no space of the theme (the emails' copy of the logo).
     expect((await put({ space: "banner", body })).status).toBe(400);
-    expect((await put({ space: "glass_background", body })).status).toBe(400);
+    expect((await put({ space: "email_logo", body })).status).toBe(400);
     expect((await put({ query: "?extra=1", body })).status).toBe(400);
     expect((await put({ query: `?draft=${crypto.randomUUID()}`, body })).status).toBe(400);
     expect((await put({ query: `?draft=${crypto.randomUUID()}&updatedAt=2026-12-21T00:00:00Z&draft=${crypto.randomUUID()}`, body })).status).toBe(400);

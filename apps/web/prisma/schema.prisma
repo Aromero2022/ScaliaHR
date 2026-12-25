@@ -2532,6 +2532,7 @@ model stored_files {
   other_stored_files                                                             stored_files?    @relation("stored_filesTostored_files")
   tenants                                                                        Tenant           @relation(fields: [tenant_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   theme_versions_theme_versions_tenant_id_favicon_file_idTostored_files          theme_versions[] @relation("theme_versions_tenant_id_favicon_file_idTostored_files")
+  theme_versions_theme_versions_tenant_id_glass_background_file_idTostored_files theme_versions[] @relation("theme_versions_tenant_id_glass_background_file_idTostored_files")
   theme_versions_theme_versions_tenant_id_login_background_file_idTostored_files theme_versions[] @relation("theme_versions_tenant_id_login_background_file_idTostored_files")
   theme_versions_theme_versions_tenant_id_logo_dark_file_idTostored_files        theme_versions[] @relation("theme_versions_tenant_id_logo_dark_file_idTostored_files")
   theme_versions_theme_versions_tenant_id_logo_light_file_idTostored_files       theme_versions[] @relation("theme_versions_tenant_id_logo_light_file_idTostored_files")
@@ -2570,9 +2571,11 @@ model theme_versions {
   discarded_at                                                                 DateTime?        @db.Timestamptz(6)
   discarded_by                                                                 String?          @db.Uuid
   favicon_file_id                                                              String?          @db.Uuid
+  glass_background_file_id                                                     String?          @db.Uuid
   users_theme_versions_tenant_id_created_byTousers                             User?            @relation("theme_versions_tenant_id_created_byTousers", fields: [tenant_id, created_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "theme_versions_created_by_fkey")
   users_theme_versions_tenant_id_discarded_byTousers                           User?            @relation("theme_versions_tenant_id_discarded_byTousers", fields: [tenant_id, discarded_by], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "theme_versions_discarded_by_fkey")
   stored_files_theme_versions_tenant_id_favicon_file_idTostored_files          stored_files?    @relation("theme_versions_tenant_id_favicon_file_idTostored_files", fields: [tenant_id, favicon_file_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "theme_versions_favicon_fkey")
+  stored_files_theme_versions_tenant_id_glass_background_file_idTostored_files stored_files?    @relation("theme_versions_tenant_id_glass_background_file_idTostored_files", fields: [tenant_id, glass_background_file_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "theme_versions_glass_background_fkey")
   stored_files_theme_versions_tenant_id_login_background_file_idTostored_files stored_files?    @relation("theme_versions_tenant_id_login_background_file_idTostored_files", fields: [tenant_id, login_background_file_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "theme_versions_login_background_fkey")
   stored_files_theme_versions_tenant_id_logo_dark_file_idTostored_files        stored_files?    @relation("theme_versions_tenant_id_logo_dark_file_idTostored_files", fields: [tenant_id, logo_dark_file_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "theme_versions_logo_dark_fkey")
   stored_files_theme_versions_tenant_id_logo_light_file_idTostored_files       stored_files?    @relation("theme_versions_tenant_id_logo_light_file_idTostored_files", fields: [tenant_id, logo_light_file_id], references: [tenant_id, id], onDelete: NoAction, onUpdate: NoAction, map: "theme_versions_logo_light_fkey")
@@ -2593,6 +2596,7 @@ model theme_versions {
   @@index([tenant_id, updated_by], map: "idx_theme_versions_updated_by")
   @@index([tenant_id, discarded_by], map: "idx_theme_versions_discarded_by")
   @@index([tenant_id, favicon_file_id], map: "idx_theme_versions_favicon")
+  @@index([tenant_id, glass_background_file_id], map: "idx_theme_versions_glass_background")
   @@schema("public")
 }
 

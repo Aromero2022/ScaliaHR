@@ -11,7 +11,7 @@
 // too) or, for the names of icon-only entries, visually hidden text.
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { clsx } from "clsx";
 import { createClient } from "@/lib/supabase/client";
 import { focusableIn, trapTab } from "@/lib/navigation/focus-trap";
@@ -325,8 +325,8 @@ const dockItemClass = (active: boolean) =>
     active ? "text-accent-fg" : "text-fg-muted hover:text-fg",
   );
 
-/** The shell's navigation at every width (see the top of this file). */
-export function AppNavigation({ items, initialCollapsed }: { items: ShellNavItem[]; initialCollapsed: boolean }) {
+/** The shell's navigation at every width (see the top of this file). PR 7f-2: `frost` is Glass's frost under the sidebar, which the shell draws. */
+export function AppNavigation({ items, initialCollapsed, frost }: { items: ShellNavItem[]; initialCollapsed: boolean; frost?: ReactNode }) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [open, setOpen] = useState(false);
@@ -361,15 +361,17 @@ export function AppNavigation({ items, initialCollapsed }: { items: ShellNavItem
     <nav
       aria-label="Principal"
       data-collapsed={collapsed ? "1" : "0"}
-      // PR 7f-1 (D18): from 768 px, in Glass, the sidebar is a pane of the glass layer (globals.css); the dock stays solid.
-      data-glass-nav
       className={clsx(
         "fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)]",
         "md:sticky md:inset-x-auto md:top-(--app-header-height) md:bottom-auto md:z-auto md:flex md:h-[calc(100dvh-var(--app-header-height))] md:w-20 md:shrink-0 md:flex-col md:border-t-0 md:border-r md:pb-0",
         !collapsed && "xl:w-64",
       )}
     >
-      <div className={clsx("hidden p-3 xl:flex", collapsed ? "justify-center" : "justify-end")}>
+      {/* PR 7f-2 (D18): in Glass, from 768 px, the frost under the sidebar (globals.css, [data-glass-nav-frost]):
+          the shell's, drawn first; the boxes after it are positioned, so they paint over it without a z-index.
+          The dock stays solid. */}
+      {frost}
+      <div className={clsx("relative hidden p-3 xl:flex", collapsed ? "justify-center" : "justify-end")}>
         <button
           type="button"
           onClick={toggle}
@@ -384,7 +386,7 @@ export function AppNavigation({ items, initialCollapsed }: { items: ShellNavItem
       {/* D44: with large text the list can be taller than the window; from md it scrolls in its
           own box so the last modules and "Cerrar sesión" stay reachable. 9c PR 6b: collapsed
           too, now that the tooltips live in the top layer and no box can cut them. */}
-      <ul id={listId} className="flex md:min-h-0 md:flex-1 md:flex-col md:gap-1 md:overflow-y-auto md:px-3 md:py-3 xl:py-0">
+      <ul id={listId} className="relative flex md:min-h-0 md:flex-1 md:flex-col md:gap-1 md:overflow-y-auto md:px-3 md:py-3 xl:py-0">
         {items.map((item, index) => (
           // Under md the dock keeps its first entries; the rest are in "Más".
           <li key={item.href} className={clsx("min-w-0 flex-1 md:flex-none", index >= dock.length && "max-md:hidden")}>
@@ -408,7 +410,7 @@ export function AppNavigation({ items, initialCollapsed }: { items: ShellNavItem
           </li>
         )}
       </ul>
-      <div className="hidden border-t border-line p-3 md:block">
+      <div className="relative hidden border-t border-line p-3 md:block">
         <NavSignOut collapsed={collapsed} tooltip={iconOnly} />
       </div>
       {open && <MoreDialog id={dialogId} items={more} onClose={closeMore} />}

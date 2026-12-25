@@ -8,7 +8,8 @@ import { getClaims } from "@/lib/supabase/claims";
 // tenant, for any session of it (AAL1 or AAL2; the user's answers 11 and 3 of
 // PR 7e-2). It serves a file only when the session has a tenant, the tenant is
 // active, and the file is the logo for a light or a dark background or the
-// favicon of its published version with that hash (public.tenant_brand_file).
+// favicon of its published version with that hash (public.tenant_brand_file);
+// since PR 7f-2 also Glass's background, as said below.
 // The tenant is the one of the session's claims: the path names a file, never
 // a tenant. The bucket stays private and /api/files keeps asking AAL2: this
 // route reads the bytes on the server, as /login/brand does.
@@ -28,6 +29,16 @@ import { getClaims } from "@/lib/supabase/claims";
 // headers of /login/brand. An unexpected error is a 500 logged with the
 // request id (D27). It has no extension, so the middleware runs on it (the
 // request id, the session's cookies and the CSP nonce, D21).
+//
+// PR 7f-2 (D18, D40; the user's answer 1 on that PR): the same route serves
+// the image behind Glass's layer, to any session of the tenant and only while
+// its published preset is Glass (tenant_brand_file asks on every request).
+// With any other preset published, and for an image of a draft, of a retired
+// version or of another tenant, the answer is the 404 of a file that does not
+// exist: the same empty body and headers, after the same queries (the
+// limiter's and one tenant_brand_file that finds no row; without a session
+// the limiter's alone, whatever the file) and with no read of the bucket. So
+// neither the answer nor what it costs says whether a company keeps an image.
 
 export const dynamic = "force-dynamic";
 

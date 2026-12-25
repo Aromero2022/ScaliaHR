@@ -141,9 +141,10 @@ function collect(page: Page): Promise<Collected> {
         const fs = getComputedStyle(first);
         const c = parse(fs.backgroundColor);
         if (first.matches("[data-glass-pane]")) under = "pane";
+        // PR 7f-2: the navigation's pane is a box of its frost; until then the navigation itself had the pane's color.
+        else if (first.matches("[data-glass-nav-pane]")) under = "nav";
         else if (first.matches("[data-glass-veil], [data-glass-image], [data-glass-backdrop]")) under = "backdrop";
         else if (fs.backgroundImage === "none" && c !== null && c[3] === 1 && drawnOpacity(first) === 1) under = "solid";
-        else if (first.matches("[data-glass-nav]")) under = "nav";
       }
       return under;
     };

@@ -20,6 +20,7 @@ import type { RemoveThemeImageInput, ThemeDraftStamp, ThemeImageActionResult, Th
 // screen out of date says so once, in the editor's alert, and the focus goes
 // to «Cargar la versión vigente» (the space's own region stays quiet); and the
 // status text carries the radius token, so its focus ring is drawn whole.
+// PR 7f-2: Glass's background is a space too; the fields are THEME_IMAGE_SPACES, in its order.
 const t = messages.themeManager;
 const im = t.images;
 const ie = t.imageErrors;

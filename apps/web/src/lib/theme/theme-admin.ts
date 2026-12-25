@@ -69,15 +69,17 @@ export function saveThemeDraft(
         login_background_file_id: published?.login_background_file_id ?? null,
         // PR 7e-2a: the published favicon stays, as the logos and the background do.
         favicon_file_id: published?.favicon_file_id ?? null,
+        // PR 7f-2: and Glass's background, whatever preset the draft takes.
+        glass_background_file_id: published?.glass_background_file_id ?? null,
         ...brand,
       };
       const [draft] = await tx.$queryRaw<{ id: string; version: number }[]>`
         INSERT INTO public.theme_versions
           (tenant_id, preset_id, login_brand, logo_light_file_id, logo_dark_file_id, login_background_file_id,
-           favicon_file_id, primary_color, secondary_color, font_id)
+           favicon_file_id, glass_background_file_id, primary_color, secondary_color, font_id)
         VALUES (${scope.tenantId}::uuid, ${after.preset_id}, ${after.login_brand}, ${after.logo_light_file_id}::uuid,
           ${after.logo_dark_file_id}::uuid, ${after.login_background_file_id}::uuid, ${after.favicon_file_id}::uuid,
-          ${after.primary_color}, ${after.secondary_color}, ${after.font_id})
+          ${after.glass_background_file_id}::uuid, ${after.primary_color}, ${after.secondary_color}, ${after.font_id})
         RETURNING id::text AS id, version`;
       await audit(tx, draft.id, { action: "save_draft", version: draft.version, ...change(published ?? null, after) });
       return { version: draft.version, created: true, changed: true };

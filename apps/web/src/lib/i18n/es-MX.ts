@@ -2223,8 +2223,10 @@ export const messages = {
     loginBrandLabel: "Usar la marca de la empresa en el inicio de sesión",
     loginBrandHint:
       "Solo en el subdominio de tu empresa, y solo con la versión publicada: su estilo, su logo y su fondo. Quien entra con el código de empresa siempre ve la marca de Scalia, y el aviso de privacidad siempre se ve.",
-    files: (logo: boolean, background: boolean) =>
-      logo && background ? "Tiene logo y fondo." : logo ? "Tiene logo, sin fondo." : background ? "Tiene fondo, sin logo." : "Sin logo ni fondo.",
+    // PR 7f-2 (the user's answer 3): «fondo» here is the login's; Glass's background is said apart, only when the version names one.
+    files: (logo: boolean, background: boolean, glassBackground: boolean) =>
+      (logo && background ? "Tiene logo y fondo." : logo ? "Tiene logo, sin fondo." : background ? "Tiene fondo, sin logo." : "Sin logo ni fondo.") +
+      (glassBackground ? " Con fondo de Glass." : ""),
     // PR 7d: the brand values. No ratio is ever shown (the user's answer 2).
     brandSummary: (primary: string | null, secondary: string | null, font: string | null) =>
       `Color principal: ${primary ?? "el del preset"}. Encabezado: ${secondary ?? "el del preset"}. Tipografía: ${font ?? "la del preset"}.`,
@@ -2269,6 +2271,11 @@ export const messages = {
     brandBlocked: "Corrige el color marcado para poder guardar y publicar.",
     previewHeading: "Vista previa",
     previewHint: "Así se ve con lo que elegiste, también en modo oscuro y con más contraste. Un color que no cumple no aparece aquí.",
+    // PR 7f-2: said only with Glass chosen; the samples are pictures, hidden from assistive technology.
+    previewGlassHint:
+      "Con el estilo Glass, «Claro» y «Oscuro» muestran el fondo detrás del panel. Con más contraste, y en los equipos configurados para reducir la transparencia o forzar los colores, Glass se ve sin fondo ni transparencia.",
+    // PR 7f-2 (review): the preview's own read of the draft's image failed; the field above may still show it.
+    previewGlassFailed: "No pudimos cargar la imagen de fondo en esta vista previa, así que se ve el degradado del tema. Recarga la página para verla.",
     previewModes: { light: "Claro", dark: "Oscuro", moreLight: "Más contraste, claro", moreDark: "Más contraste, oscuro" },
     previewSample: { app: "Tu empresa", title: "Título de ejemplo", body: "Texto de ejemplo con", link: "un enlace", button: "Botón" },
     discardChanges: "Descartar cambios",
@@ -2336,7 +2343,7 @@ export const messages = {
     },
     // PR 7e-1: the logos and the login's background (the user's answers 6, 7 and 10). Sizes in plain text, no ratios.
     images: {
-      heading: "Logos, favicon y fondo",
+      heading: "Logos, favicon y fondos",
       intro: "Se guardan en el borrador al subirlos; se usan cuando publicas la versión.",
       spaces: {
         logo_light: {
@@ -2356,6 +2363,11 @@ export const messages = {
           label: "Fondo del inicio de sesión",
           hint: "PNG, WebP, SVG o JPEG. Hasta 4 MB; si es más grande que 3840 × 2160 px, lo achicamos. Puedes subirlo ya: se ve en el inicio de sesión solo cuando actives la marca de la empresa en el inicio de sesión.",
         },
+        // PR 7f-2 (the user's decision 7 of 2026-12-24): shown with any style, seen only with Glass published.
+        glass_background: {
+          label: "Fondo de Glass",
+          hint: "Solo se ve con el estilo Glass. PNG, WebP, SVG o JPEG. Hasta 4 MB; si es más grande que 3840 × 2160 px, lo achicamos.",
+        },
       },
       empty: "Sin imagen.",
       choose: (label: string) => `Subir: ${label}`,
@@ -2363,8 +2375,9 @@ export const messages = {
       preview: (label: string) => `${label} del borrador`,
       uploading: "Subiendo la imagen…",
       removing: "Quitando la imagen…",
-      uploaded: (label: string, n: number) => `Guardamos ${label.toLowerCase()} en el borrador ${n}.`,
-      removed: (label: string, n: number) => `Quitamos ${label.toLowerCase()} del borrador ${n}.`,
+      // PR 7f-2: only the label's first letter goes to lowercase, so «Fondo de Glass» keeps the style's name.
+      uploaded: (label: string, n: number) => `Guardamos ${label.charAt(0).toLowerCase()}${label.slice(1)} en el borrador ${n}.`,
+      removed: (label: string, n: number) => `Quitamos ${label.charAt(0).toLowerCase()}${label.slice(1)} del borrador ${n}.`,
       unchanged: "El borrador ya no tenía esa imagen.",
       // PR 7e-1 (the user's answer 8): colors taken from the logo, never applied on their own.
       fromLogoHint: "Colores tomados del logo del borrador, ya ajustados para que se lean. Elige uno si quieres usarlo.",

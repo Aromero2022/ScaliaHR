@@ -22,9 +22,10 @@ import { ThemeImageQuery, ThemeImageSpaceParam, type ThemeImageActionResult } fr
 //      fails closed): 429 with Retry-After;
 //   2. the request came from this page (Sec-Fetch-Site same-origin, Origin =
 //      Host): 403;
-//   3. zod: the space (logo_light, logo_dark, favicon, login_background), the query
-//      (the draft and its updated_at, or nothing) and Content-Length: 400, 411
-//      without it, 413 past the purpose's limit;
+//   3. zod: the space (logo_light, logo_dark, favicon, login_background,
+//      glass_background), the query (the draft and its updated_at, or
+//      nothing) and Content-Length: 400, 411 without it, 413 past the
+//      purpose's limit;
 //   4. a session of the tenant with AAL2 and can() for admin.manage_theme
 //      (edit): 401 or 403, 500 when they cannot be read (theme-authorize.ts, as
 //      the Server Actions ask);

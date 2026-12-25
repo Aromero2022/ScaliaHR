@@ -21,6 +21,7 @@ import {
   type BrandFontId,
 } from "@/lib/theme/brand";
 import { barLogoVariant } from "@/lib/theme/bar-logo";
+import { cssUrl } from "@/lib/theme/css-url";
 import { deriveHighContrast } from "@/lib/theme/high-contrast";
 import { logoSuggestions, paletteOf } from "@/lib/theme/logo-colors";
 import type { ThemeImageSpace } from "@/lib/theme/image-spaces";
@@ -73,6 +74,15 @@ import { COLOR_TOKENS, FONT_STACKS, type ColorSet, type PresetId, type ThemePres
 // whose answer was lost, is said with «Cargar la versión vigente», and saving,
 // publishing and uploading wait until then. A dialog keeps its text while it
 // closes.
+//
+// PR 7f-2 (the user's answer 2 on this PR): with Glass chosen in the form,
+// the samples «Claro» and «Oscuro» show Glass's layer (globals.css,
+// [data-glass-preview]): the draft's image, or the theme's gradient, under
+// the veil and the pane. The two high-contrast samples stay solid, as Glass
+// is in those modes, and so do all four for a person whose own browser asks
+// for less transparency, more contrast or forced colors. The image is read
+// once, while its signed link is fresh, and kept as a blob: the link lasts
+// minutes, and Glass may be chosen later.
 const t = messages.themeManager;
 
 const CARD = "space-y-5 rounded-xl border border-line bg-surface p-6";
@@ -170,6 +180,8 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
   // PR 7e-2a: where an image write that found the screen out of date puts the focus.
   const reloadButton = useRef<HTMLButtonElement>(null);
   const [logoRead, setLogoRead] = useState<{ url: string; palette: readonly string[] } | null>(null);
+  // PR 7f-2: Glass's background as the preview draws it, a blob address made from the signed link `url`.
+  const [glassRead, setGlassRead] = useState<{ url: string; blob: string | null } | null>(null);
   const [form, setForm] = useState<ThemeForm>(saved);
   // The exact-color fields as typed; the form takes a value only once it is a color (or empty).
   const [primaryText, setPrimaryText] = useState(saved.primary ?? "");
@@ -226,25 +238,66 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
     [preset, logoPalette],
   );
 
+  // PR 7f-2: the draft's Glass background for the preview, read while its link is fresh. Without it (none, still
+  // loading, or a read that failed) the preview shows the theme's gradient, as the app does without the image.
+  // Only who can edit is shown the preview, so only they read the image.
+  const glassUrl = canEdit ? (images.glass_background?.url ?? null) : null;
+  useEffect(() => {
+    if (glassUrl === null) return;
+    let current = true;
+    let blob: string | null = null;
+    const reading = new AbortController();
+    // A read that failed is said under the preview's heading (previewGlassFailed): the field above may well show
+    // the image while the samples show the gradient. A read that was dropped (the image changed, the page was
+    // left) says nothing.
+    const failed = () => {
+      if (current) setGlassRead({ url: glassUrl, blob: null });
+    };
+    void fetch(glassUrl, { credentials: "same-origin", signal: reading.signal })
+      .then(async (response) => {
+        if (!response.ok) return failed();
+        const body = await response.blob();
+        // A session that ended since the page was drawn is sent to /login, which answers 200 with a page.
+        if (!body.type.startsWith("image/")) return failed();
+        if (!current) return;
+        blob = URL.createObjectURL(body);
+        setGlassRead({ url: glassUrl, blob });
+      })
+      .catch(failed);
+    return () => {
+      current = false;
+      reading.abort();
+      if (blob !== null) URL.revokeObjectURL(blob);
+    };
+  }, [glassUrl]);
+  // Only the shown image's read: a removed or replaced image's is not drawn, and its failure is not said.
+  const glassShown = glassRead !== null && glassRead.url === glassUrl ? glassRead : null;
+  const glassPhoto = glassShown?.blob ?? null;
+  const glassFailed = glassShown !== null && glassShown.blob === null;
+
   // Only what passes is drawn: a primary under 3:1 is left out, as a page leaves out a stored one that no longer passes.
   const preview = useMemo(() => {
     const branded = brandedPreset(preset, usableBrand(preset, { primary: form.primary, secondary: form.secondary, font: form.font }).brand);
     const sans = FONT_STACKS[branded.font];
     const heading = FONT_STACKS[branded.headingFont ?? branded.font];
+    // PR 7f-2: Glass's layer shows in light and dark only; in high contrast Glass is solid.
+    const glass = preset.id === "glass";
     return [
-      { key: "light", label: t.previewModes.light, colors: branded.light.colors, scheme: "light" as const },
-      { key: "dark", label: t.previewModes.dark, colors: branded.dark.colors, scheme: "dark" as const },
+      { key: "light", label: t.previewModes.light, colors: branded.light.colors, scheme: "light" as const, glass },
+      { key: "dark", label: t.previewModes.dark, colors: branded.dark.colors, scheme: "dark" as const, glass },
       {
         key: "more-light",
         label: t.previewModes.moreLight,
         colors: deriveHighContrast(branded.light.colors, branded.contrastOverrides?.light),
         scheme: "light" as const,
+        glass: false,
       },
       {
         key: "more-dark",
         label: t.previewModes.moreDark,
         colors: deriveHighContrast(branded.dark.colors, branded.contrastOverrides?.dark),
         scheme: "dark" as const,
+        glass: false,
       },
     ].map((mode) => ({ ...mode, style: previewStyle(mode.colors, sans, heading, mode.scheme) }));
   }, [preset, form.primary, form.secondary, form.font]);
@@ -540,13 +593,18 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
             <h3 id="theme-preview" className="text-sm font-semibold text-fg">
               {t.previewHeading}
             </h3>
-            <p className="text-xs text-fg-subtle">{t.previewHint}</p>
+            <p className="text-xs text-fg-subtle">
+              {t.previewHint}
+              {preset.id === "glass" && ` ${t.previewGlassHint}`}
+              {/* Always there, so a read that failed is announced when it happens (WCAG 4.1.3). */}
+              <span aria-live="polite">{preset.id === "glass" && glassFailed && ` ${t.previewGlassFailed}`}</span>
+            </p>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {preview.map((mode) => (
                 // A picture only (previewHint says so): hidden from assistive technology, not four empty figures.
                 <figure key={mode.key} aria-hidden="true" className="space-y-1" data-theme-preview={mode.key}>
                   <figcaption className="text-xs text-fg-muted">{mode.label}</figcaption>
-                  <PreviewSample style={mode.style} />
+                  <PreviewSample style={mode.style} glass={mode.glass ? { photo: glassPhoto } : null} />
                 </figure>
               ))}
             </div>
@@ -732,21 +790,46 @@ function previewStyle(colors: ColorSet, sans: string, heading: string, scheme: "
   return vars as CSSProperties;
 }
 
-/** A header bar, a heading, text with a link and a button: inert, it is a picture of the theme, not a control. */
-function PreviewSample({ style }: { style: CSSProperties }) {
+/**
+ * A header bar, a heading, text with a link and a button: inert, it is a picture of the theme, not a control.
+ * PR 7f-2: with `glass`, the body lies on Glass's layer (globals.css, [data-glass-preview]): the background (the
+ * draft's image in `photo`, over the gradient) under its veil, and the pane over a blurred copy. The body keeps its
+ * solid surface under them, which is what shows when the layer is off for the person looking at it.
+ */
+function PreviewSample({ style, glass }: { style: CSSProperties; glass: { photo: string | null } | null }) {
   const s = t.previewSample;
+  const photo = glass === null || glass.photo === null ? undefined : ({ "--glass-photo": cssUrl(glass.photo) } as CSSProperties);
   return (
-    <div inert style={style} className="overflow-hidden rounded-lg border border-line bg-canvas font-sans text-fg">
+    <div
+      inert
+      style={style}
+      data-glass-preview={glass === null ? undefined : ""}
+      className="overflow-hidden rounded-lg border border-line bg-canvas font-sans text-fg"
+    >
       <div className="flex items-center justify-between gap-2 bg-header px-3 py-2 text-on-header">
         <span className="text-sm font-semibold">{s.app}</span>
         <span className="rounded-md border border-header-control px-2 py-0.5 text-xs">⌘K</span>
       </div>
-      <div className="space-y-2 bg-surface p-3">
-        <p className="text-sm font-semibold text-fg [font-family:var(--theme-font-heading)]">{s.title}</p>
-        <p className="text-sm text-fg-muted">
-          {s.body} <span className="text-accent-fg underline">{s.link}</span>.
-        </p>
-        <span className="inline-flex rounded-md bg-accent px-3 py-1 text-sm font-medium text-on-accent">{s.button}</span>
+      <div className="relative bg-surface">
+        {glass !== null && (
+          <div data-glass-preview-backdrop>
+            <div data-glass-preview-image style={photo} />
+            <div data-glass-preview-veil />
+            <div data-glass-preview-frost>
+              <div data-glass-preview-image style={photo} />
+              <div data-glass-preview-veil />
+              <div data-glass-preview-pane />
+            </div>
+          </div>
+        )}
+        {/* After the layer and positioned, so it paints over it; with Glass, inside the pane (0.5rem in). */}
+        <div className={`relative space-y-2 ${glass === null ? "p-3" : "p-5"}`}>
+          <p className="text-sm font-semibold text-fg [font-family:var(--theme-font-heading)]">{s.title}</p>
+          <p className="text-sm text-fg-muted">
+            {s.body} <span className="text-accent-fg underline">{s.link}</span>.
+          </p>
+          <span className="inline-flex rounded-md bg-accent px-3 py-1 text-sm font-medium text-on-accent">{s.button}</span>
+        </div>
       </div>
     </div>
   );

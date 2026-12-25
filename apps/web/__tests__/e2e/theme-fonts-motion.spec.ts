@@ -222,7 +222,8 @@ test.describe("movimiento y transparencia reducidos (D18, D40)", () => {
     await applyPreset(page, PRESETS.glass);
     const glass = await probe();
     expect(glass.translucent.length, "Glass's translucent backgrounds without the preference").toBeGreaterThan(0);
-    expect(glass.filtered, "Glass's one blur without the preference").toEqual(["div filter"]);
+    // PR 7f-2: the blur is on two copies of the background (under the content's pane and under the navigation's); both are a div's filter.
+    expect(glass.filtered, "Glass's blur without the preference: a filter on a div, and nothing else").toEqual(["div filter"]);
     await applyPreset(page, PRESETS.clean);
 
     await emulate("reduce");

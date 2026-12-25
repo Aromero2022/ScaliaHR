@@ -10,6 +10,7 @@ import { SignOutButton, type ShellNavItem } from "@/components/navigation/app-na
 import type { PaletteTool } from "@/components/navigation/command-palette";
 import { ProtectedShell } from "@/components/navigation/protected-shell";
 import { getBarBrand } from "@/lib/theme/bar-brand";
+import { getGlassBackground } from "@/lib/theme/glass-background";
 import { usableAdminTools } from "@/lib/admin-center/access";
 import { ReloadNotice } from "@/components/navigation/reload-notice";
 import { SessionKeeper } from "@/components/navigation/session-keeper";
@@ -82,6 +83,8 @@ export default async function ProtectedLayout({
   const collapsed = isSidebarCollapsed((await cookies()).get(SIDEBAR_COOKIE)?.value);
   // D18 (PR 7e-2a): the tenant's logo in the bar, for every session of it; none keeps Scalia's mark.
   const brand = claims.tenantId ? await getBarBrand(claims.tenantId) : null;
+  // D18, D40 (PR 7f-2): the image behind Glass's layer, only while the published preset is Glass; none keeps the gradient.
+  const glassImage = claims.tenantId ? await getGlassBackground(claims.tenantId) : null;
 
   return (
     <MotionProvider>
@@ -97,6 +100,7 @@ export default async function ProtectedLayout({
       people={items.some((item) => item.href === "/employees")}
       initialCollapsed={collapsed}
       brand={brand}
+      glassImage={glassImage}
     >
       {children}
     </ProtectedShell>

@@ -246,17 +246,26 @@
 /*
  * D18 + D40 (PR 7f-1): Glass's layer, the one translucency outside the tokens. Every token stays opaque (themeCss);
  * this is a closed list of fixed values, the «Panel» variant: a veil of the canvas color over the page's background
- * (the theme's own gradient; an image arrives in PR 7f-2), and over the veil two panes of the surface color, one
- * under the page's content, over a blurred background, and the navigation from 768 px, where no content passes
- * under it (the dock under 768 px and the header bar stay solid). Cards, dialogs, menus, fields and buttons keep
- * their solid tokens.
+ * (the theme's own gradient and, since PR 7f-2, the company's image over it), and over the veil two panes of the
+ * surface color, each over a blurred background: one under the page's content and, from 768 px, one under the
+ * navigation (blurred since PR 7f-2; the dock under 768 px and the header bar stay solid). Cards, dialogs, menus,
+ * fields and buttons keep their solid tokens.
  * The values are not a company's to change: __tests__/theme/glass-layer.test.ts proves that a pane over the veil
  * keeps D40's pairs over any background, pure black and pure white included.
- * The rules stay outside @layer, so the navigation's background wins over its bg-surface utility.
+ * The rules stay outside @layer, so no utility on one of the layer's boxes wins over them.
  * With prefers-reduced-transparency, with prefers-contrast, with forced colors and with the app's own high contrast
  * there is no layer: its boxes are not drawn and every color of it is solid again, so Glass is the solid preset of
- * PR 7b. The last four rules do that. Two of them have the specificity of the rule that turns the layer on (reduced
- * transparency and forced colors), so they come after it.
+ * PR 7b. The last rules of this block do that: four conditions, each with a rule for the page and, since PR 7f-2,
+ * one for the editor's preview. Two of the conditions have the specificity of the rule that turns the layer on
+ * (reduced transparency and forced colors), so they come after it.
+ * PR 7f-2: the company's image for Glass, when the published version has one, lies over the gradient. The shell puts
+ * its address in --glass-photo on the image's boxes (protected-shell.tsx), and only while the published preset
+ * is Glass. It covers the window, centered, and is neither repeated nor scrolled (its box is fixed to the window):
+ * a fixed framing, with nothing for a company to choose. The gradient stays under it: it shows while the image
+ * loads, if it does not arrive, and through its transparent parts. With the layer off, its boxes are not drawn, so
+ * the image is not asked for either.
+ * PR 7f-2 too: the navigation has a frost of its own (below), so the background is blurred under it as under the
+ * page's content. Until then the navigation itself had the pane's color, over the background as it was.
  */
 :root {
   --glass-display: none;
@@ -275,10 +284,10 @@
   --glass-filter: blur(var(--glass-blur));
 }
 
-/* The page's background with its veil, fixed to the window. It is drawn twice (GlassBackdrop, protected-shell.tsx):
-   as the shell's first box, and inside the frost. With no z-index: it paints under the positioned boxes that come
-   after it. A fixed box is a stacking context of its own, which holds only its image and its veil; it makes none
-   of the shell or of <main>. */
+/* The page's background with its veil, fixed to the window. It is drawn three times (GlassBackdrop,
+   protected-shell.tsx): as the shell's first box, inside the frost and, since PR 7f-2, inside the navigation's
+   frost. With no z-index: it paints under the positioned boxes that come after it. A fixed box is a stacking
+   context of its own, which holds only its image and its veil; it makes none of the shell or of <main>. */
 [data-glass-backdrop] {
   display: var(--glass-display);
   position: fixed;
@@ -290,8 +299,12 @@
   position: absolute;
   inset: 0;
   background-image:
+    var(--glass-photo, none),
     radial-gradient(56rem 32rem at 85% 0%, var(--theme-accent), transparent 60%),
     radial-gradient(44rem 32rem at 0% 100%, var(--theme-category-2-fg), transparent 60%);
+  background-position: center;
+  background-size: cover, auto, auto;
+  background-repeat: no-repeat;
 }
 
 [data-glass-veil] {
@@ -306,7 +319,9 @@
    the pane blurred all of it on every frame (measured without a GPU: 30 frames a second at 1280 px, in place of
    60). clip-path cuts the copy although it is fixed, and nothing else, since the frost holds nothing else. The
    copy's image reaches past the window by twice the blur, so the blur takes in no transparent edge; its gradient
-   sits that far from the page's own, a shift within the 6 of 255 measured between the two ways to blur. */
+   sits that far from the page's own, a shift within the 6 of 255 measured between the two ways to blur.
+   PR 7f-2: the company's image covers that larger box, so under the pane it is drawn a little larger than on the
+   page (24 px more on each side), blurred, under the veil and the pane. */
 [data-glass-frost] {
   display: var(--glass-display);
   position: absolute;
@@ -328,10 +343,101 @@
   background-color: var(--glass-surface);
 }
 
+/* PR 7f-2: the frost under the navigation, from 768 px. It is the navigation's first box, over the navigation's
+   own solid color: a copy of the page's background with its image blurred, as under the page's content, cut to
+   the navigation's box, and over the copy a pane of the surface color with no border (the navigation has its
+   own). The navigation's other boxes come after it and are positioned (app-navigation.tsx), so they paint over
+   it. Under 768 px the dock is solid and its frost is not drawn. Measured while scrolling without a GPU, as the
+   frost under the content was: 60 frames a second at 768 and 1280 px, and at 1920 px 58.3 to 59.4 frames a
+   second, against 59.2 to 60 without it. */
+[data-glass-nav-frost] {
+  display: none;
+}
+
+[data-glass-nav-frost] [data-glass-image] {
+  inset: calc(var(--glass-blur) * -2);
+  filter: var(--glass-filter);
+}
+
+[data-glass-nav-pane] {
+  position: absolute;
+  inset: 0;
+  background-color: var(--glass-surface);
+}
+
 @media (min-width: 48rem) {
-  [data-glass-nav] {
-    background-color: var(--glass-surface);
+  [data-glass-nav-frost] {
+    display: var(--glass-display);
+    position: absolute;
+    inset: 0;
+    clip-path: inset(0);
   }
+}
+
+/*
+ * PR 7f-2: Glass in the editor's preview («Tema», theme-manager.tsx), drawn when Glass is the style chosen in the
+ * form, whatever preset the page itself has. The preview's box holds its own mode's --theme-* variables, so the
+ * layer's values are declared on it again: the same closed list (glass-layer.test.ts holds the two rules equal).
+ * Its boxes have names of their own, since they lie inside the preview and are not fixed to the window, and the
+ * page's layer keeps its closed list of boxes. The background covers the sample's body (its bar is solid, as the
+ * page's), with the draft's image in --glass-photo over the gradient, whose size follows the box (the page's is
+ * sized for a window). The copy under the pane lies exactly over the background's image, blurred; the frost's
+ * overflow cuts it. The rules that turn the page's layer off turn this one off too, for the person who looks at
+ * the editor: the body then shows its solid surface, as the samples of the high-contrast modes always do.
+ */
+[data-glass-preview] {
+  --glass-veil: 72%;
+  --glass-pane: 80%;
+  --glass-blur: 12px;
+  --glass-display: block;
+  --glass-canvas: color-mix(in srgb, var(--theme-canvas) var(--glass-veil), transparent);
+  --glass-surface: color-mix(in srgb, var(--theme-surface) var(--glass-pane), transparent);
+  --glass-filter: blur(var(--glass-blur));
+}
+
+[data-glass-preview-backdrop] {
+  display: var(--glass-display);
+  position: absolute;
+  inset: 0;
+  background-color: var(--theme-canvas);
+}
+
+[data-glass-preview-image] {
+  position: absolute;
+  inset: 0;
+  background-image:
+    var(--glass-photo, none),
+    radial-gradient(70% 64% at 85% 0%, var(--theme-accent), transparent 60%),
+    radial-gradient(55% 64% at 0% 100%, var(--theme-category-2-fg), transparent 60%);
+  background-position: center;
+  background-size: cover, auto, auto;
+  background-repeat: no-repeat;
+}
+
+[data-glass-preview-veil] {
+  position: absolute;
+  inset: 0;
+  background-color: var(--glass-canvas);
+}
+
+[data-glass-preview-frost] {
+  position: absolute;
+  inset: 0.5rem;
+  overflow: hidden;
+  border-radius: var(--theme-radius-lg);
+}
+
+[data-glass-preview-frost] [data-glass-preview-image] {
+  inset: -0.5rem;
+  filter: var(--glass-filter);
+}
+
+[data-glass-preview-pane] {
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--theme-line);
+  border-radius: inherit;
+  background-color: var(--glass-surface);
 }
 
 :root[data-preset="glass"][data-contrast="more"] {
@@ -341,8 +447,22 @@
   --glass-filter: none;
 }
 
+:root[data-contrast="more"] [data-glass-preview] {
+  --glass-display: none;
+  --glass-canvas: var(--theme-canvas);
+  --glass-surface: var(--theme-surface);
+  --glass-filter: none;
+}
+
 @media (prefers-contrast: more) {
   :root[data-preset="glass"][data-contrast="auto"] {
+    --glass-display: none;
+    --glass-canvas: var(--theme-canvas);
+    --glass-surface: var(--theme-surface);
+    --glass-filter: none;
+  }
+
+  :root[data-contrast="auto"] [data-glass-preview] {
     --glass-display: none;
     --glass-canvas: var(--theme-canvas);
     --glass-surface: var(--theme-surface);
@@ -357,12 +477,26 @@
     --glass-surface: var(--theme-surface);
     --glass-filter: none;
   }
+
+  [data-glass-preview] {
+    --glass-display: none;
+    --glass-canvas: var(--theme-canvas);
+    --glass-surface: var(--theme-surface);
+    --glass-filter: none;
+  }
 }
 
 /* Forced colors give a background the person's own color and keep its alpha; they drop a gradient and keep an image
    by URL (read in Chromium, 2026-12-24). So the image of PR 7f-2 would show through the veil and the panes. */
 @media (forced-colors: active) {
   :root[data-preset="glass"] {
+    --glass-display: none;
+    --glass-canvas: var(--theme-canvas);
+    --glass-surface: var(--theme-surface);
+    --glass-filter: none;
+  }
+
+  [data-glass-preview] {
     --glass-display: none;
     --glass-canvas: var(--theme-canvas);
     --glass-surface: var(--theme-surface);
