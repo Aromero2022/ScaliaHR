@@ -3,7 +3,7 @@
 // admin-theme.spec.ts (the company's image, served by the app). Moved here from theme-glass.spec.ts as they were.
 import { appendFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
-import { expect, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import sharp from "sharp";
 import { artifactsDir } from "./env";
 import { layoutProblems } from "./pages";
@@ -116,8 +116,13 @@ export const shape = (page: Page) =>
     };
   });
 
+/**
+ * Appends a measure to the running spec file's own record (glass/contrast-<spec file>.jsonl). One per spec file,
+ * not one for all: CI runs the suite in shards (D72), a spec file runs whole in one of them, and the merge of
+ * their artifacts refuses a path two shards wrote (scripts/e2e-shards.mjs).
+ */
 export function record(entry: Record<string, unknown>): void {
-  const file = path.join(artifactsDir(), "glass", "contrast.jsonl");
+  const file = path.join(artifactsDir(), "glass", `contrast-${path.basename(test.info().file, ".spec.ts")}.jsonl`);
   mkdirSync(path.dirname(file), { recursive: true });
   appendFileSync(file, `${JSON.stringify(entry)}\n`);
 }

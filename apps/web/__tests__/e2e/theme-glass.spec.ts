@@ -10,7 +10,7 @@
 // 1280 px, since the pane lies under all of a page's content. The pages outside that list are not measured here.
 // In high contrast (the system's, or the app's own setting), with forced colors and with
 // prefers-reduced-transparency there is no layer: no translucent color, no blur, no background; that is read on
-// every element, drawn or not. The contrast measured goes to the artifacts as numbers (glass/contrast.jsonl),
+// every element, drawn or not. The contrast measured goes to the artifacts as numbers (glass/contrast-theme-glass.jsonl),
 // never with the page's text.
 // PR 7f-2: the company's own image, served by the app, has its tests in «Tema»'s suite (admin-theme.spec.ts); this one keeps
 // putting each image on the background itself, with nothing published. What both read of the layer is in

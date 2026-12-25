@@ -67,7 +67,7 @@
 // company's login, with its brand and Glass published, neither names nor asks for the image. At the end the
 // administrator goes back to the default theme: both processes serve Clean again, no page names the image, and
 // its address answers as one that never existed. The contrast measured goes to the artifacts as numbers
-// (glass/contrast.jsonl), never with the page's text. These tests live here because «Tema» opens with this
+// (glass/contrast-admin-theme.jsonl), never with the page's text. These tests live here because «Tema» opens with this
 // suite's administrator and no other suite's (__tests__/scripts/e2e-suite-admins.test.ts).
 import { randomInt } from "node:crypto";
 import path from "node:path";
