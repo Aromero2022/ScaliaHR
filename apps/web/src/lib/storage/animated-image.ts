@@ -50,8 +50,9 @@ export function isAnimatedWebp(head: Uint8Array): boolean {
   return [0x56, 0x50, 0x38, 0x58].every((b, i) => head[12 + i] === b) && ((head[20] ?? 0) & 0x02) !== 0;
 }
 
-// An element or attribute name may carry a namespace prefix (<svg:script>, x:onload), with letters of any alphabet.
-export const PREFIX = "(?:[^\\s<>/=\"':]+:)?";
+// An element or attribute name may carry a namespace prefix (<svg:script>, x:onload), with letters of any alphabet:
+// only XML's own four spaces end it, since \s also covers characters a name may hold (U+FEFF, U+1680).
+export const PREFIX = "(?:[^ \\t\\r\\n<>/=\"':]+:)?";
 
 // The XML parser resolves character references before CSS reads a style, and CSS resolves its own escapes:
 // u&#114;l( and u\72l( both reach the renderer as url(. So the patterns also run on the text with both resolved.
@@ -105,19 +106,19 @@ const ANIMATION_ELEMENT = new RegExp(`<${PREFIX}(?:set|animate\\w*)\\b`, "i");
 // Its value is looked at, not taken: the words style=" in a title do not hide the attribute that follows.
 const STYLE_ATTRIBUTE = /[\s"']style\s*=\s*(?=(?:"([^"]*)"|'([^']*)'))/gi;
 // What a comment would be inside a string, or after an escape, is no comment (content:"/*").
-const CSS_ESCAPE_STRING_OR_COMMENT = /(\\[\s\S])|("(?:[^"\\\n]|\\[\s\S])*"?|'(?:[^'\\\n]|\\[\s\S])*'?)|\/\*[\s\S]*?(?:\*\/|$)/g;
+const CSS_ESCAPE_STRING_OR_COMMENT = /(\\[\s\S])|("(?:[^"\\\n\r\f]|\\[\s\S])*"?|'(?:[^'\\\n\r\f]|\\[\s\S])*'?)|\/\*[\s\S]*?(?:\*\/|$)/g;
 // @keyframes, or animation and its longhands (animation-name…), each with a vendor's prefix or without. A selector
 // with the word (.animation:hover) and a custom property (--animation) are not the property.
 const CSS_ANIMATION = /@(?:-[a-z]+-)?keyframes\b|(?<![\w.#-])(?:-[a-z]+-)?animation(?:-[a-z]+)*\s*:/i;
 
-/** The CSS with its comments as a space and its strings empty. */
+/** The CSS of the SVG's text, its references resolved, with its comments as a space and its strings empty. */
 const cssCode = (css: string) =>
-  css.replace(CSS_ESCAPE_STRING_OR_COMMENT, (_whole, escape: string | undefined, string: string | undefined) => escape ?? (string === undefined ? " " : '""'));
+  resolveXmlReferences(css.replace(/&quot;/g, '"').replace(/&apos;/g, "'")).replace(CSS_ESCAPE_STRING_OR_COMMENT, (_whole, escape: string | undefined, string: string | undefined) => escape ?? (string === undefined ? " " : '""'));
 
 /** Whether the SVG is animated. */
 export function isAnimatedSvg(text: string): boolean {
   const markup = svgMarkup(text);
   if (ANIMATION_ELEMENT.test(markup)) return true;
   const attributes = [...markup.matchAll(STYLE_ATTRIBUTE)].map((match) => match[1] ?? match[2] ?? "");
-  return [...styleContents(markup), ...attributes].some((css) => CSS_ANIMATION.test(resolveCssEscapes(cssCode(resolveXmlReferences(css)))));
+  return [...styleContents(markup), ...attributes].some((css) => CSS_ANIMATION.test(resolveCssEscapes(cssCode(css))));
 }

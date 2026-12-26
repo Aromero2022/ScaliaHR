@@ -1771,7 +1771,8 @@ its own, 7g-3. No migration, no new Server Action and no dependency.
 - While an image is opened, sent or removed its controls wait, and a disabled
   control loses the focus to the page. The focus waits on the image's space
   instead, a group with the space's name, and comes back at the end to «Subir»
-  or «Quitar»; what happens is said by the space's live region, once. A focus
+  or «Quitar» (or to the button that loads the current version, when the screen is
+  out of date); what happens is said by the space's live region, once. A focus
   the person moved elsewhere meanwhile stays there.
 - Two pieces left `theme-manager.tsx` as they were, so the assistant can use
   them: the logo's colors read from its pixels (`lib/theme/logo-read.ts`) and
