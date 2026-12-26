@@ -791,7 +791,7 @@ Los botones de GitHub están en inglés, y aquí se escriben igual. Las pestaña
 
 ### 15.1 Antes de la primera vez: que no te cobren
 
-El plan gratuito de GitHub da cada mes 120 horas-núcleo, que con 4 núcleos son 30 horas de uso, y 15 GB de almacenamiento. Un Codespace detenido no gasta horas, pero sí almacenamiento, y uno de estos ocupa cerca de 15 GB. Haz esto una sola vez:
+El plan gratuito de GitHub da cada mes 120 horas-núcleo, que con 4 núcleos son 30 horas de uso, y 15 GB de almacenamiento. Un Codespace detenido no gasta horas, pero sí almacenamiento, y uno de estos ocupa cerca de 16 GB. Haz esto una sola vez:
 
 1. **Presupuesto en 0.** Con él, GitHub bloquea los Codespaces cuando se acaba lo gratuito, en vez de cobrarte.
    1. Abre https://github.com/settings/billing y elige «Budgets and alerts».

@@ -22939,7 +22939,7 @@ started by the same script.
 **Cost (GitHub Free, checked in its documentation on 2026-12-26):** 120
 core-hours a month are 30 hours with 4 cores. Storage is 15 GB-month and is
 counted while the Codespace is stopped, until it is deleted; one of these
-takes about 15 GB. By decision of the user, the Codespace is stopped at every
+takes about 16 GB. By decision of the user, the Codespace is stopped at every
 pause and deleted when the review of the PR ends, with a Codespaces budget of
 0, so GitHub blocks instead of charging, and automatic deletion after 7 days.
 
