@@ -69,7 +69,8 @@ const withoutTheme = () =>
     const { rows } = await db.query<{ version: Record<string, unknown> }>("DELETE FROM public.theme_versions v WHERE tenant_id = $1 RETURNING to_jsonb(v) AS version", [DEMO_TENANT]);
     for (const { version } of rows)
       for (const [column, value] of Object.entries(version)) if (column.endsWith("_file_id") && typeof value === "string") deletedImages.add(value);
-    await db.query("DELETE FROM public.rate_limits WHERE action = 'theme_upload'");
+    // The suite's own account opens these pages many times a minute: each test starts with its uploads and its reads.
+    await db.query("DELETE FROM public.rate_limits WHERE action IN ('theme_upload', 'api')");
   });
 const versions = () =>
   withDb(async (db) => (await db.query<{ status: string; preset_id: string }>("SELECT status, preset_id FROM public.theme_versions WHERE tenant_id = $1 ORDER BY version", [DEMO_TENANT])).rows);
