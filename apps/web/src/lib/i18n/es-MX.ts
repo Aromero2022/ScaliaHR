@@ -2249,12 +2249,12 @@ export const messages = {
       (glassBackground ? " Con fondo de Glass." : ""),
     // PR 7d: the brand values. No ratio is ever shown (the user's answer 2).
     brandSummary: (primary: string | null, secondary: string | null, font: string | null) =>
-      `Color principal: ${primary ?? "el del preset"}. Encabezado: ${secondary ?? "el del preset"}. Tipografía: ${font ?? "la del preset"}.`,
+      `Color principal: ${primary ?? "el del estilo"}. Encabezado: ${secondary ?? "el del estilo"}. Tipografía: ${font ?? "la del estilo"}.`,
     primaryLegend: "Color principal",
     primaryHint: "Tiene que distinguirse bien de los fondos claros.",
     secondaryLegend: "Color del encabezado",
     secondaryHint: "Su texto se ajusta solo para que se lea.",
-    usePresetColor: "Usar el del preset",
+    usePresetColor: "Usar el del estilo",
     customColor: (hex: string) => `Color propio (${hex})`,
     primaryHues: {
       blue: "Azul",
@@ -2279,7 +2279,7 @@ export const messages = {
     },
     fontLegend: "Tipografía",
     fontHint: "Una sola para el texto y los títulos.",
-    usePresetFont: "Usar la del preset",
+    usePresetFont: "Usar la del estilo",
     fontNames: { inter: "Inter", "source-sans-3": "Source Sans 3", "atkinson-hyperlegible": "Atkinson Hyperlegible" },
     advanced: "Opciones avanzadas",
     advancedHint: "Escribe un color exacto: # y seis caracteres, del 0 al 9 y de la a a la f. Pasa por la misma revisión que las sugerencias.",
@@ -2402,8 +2402,9 @@ export const messages = {
       uploading: "Subiendo la imagen…",
       removing: "Quitando la imagen…",
       // PR 7f-2: only the label's first letter goes to lowercase, so «Fondo de Glass» keeps the style's name.
-      uploaded: (label: string, n: number) => `Guardamos ${label.charAt(0).toLowerCase()}${label.slice(1)} en el borrador ${n}.`,
-      removed: (label: string, n: number) => `Quitamos ${label.charAt(0).toLowerCase()}${label.slice(1)} del borrador ${n}.`,
+      // PR 7g-2: every label takes «el» (image-error-text.test.ts holds the sentences).
+      uploaded: (label: string, n: number) => `Guardamos el ${label.charAt(0).toLowerCase()}${label.slice(1)} en el borrador ${n}.`,
+      removed: (label: string, n: number) => `Quitamos el ${label.charAt(0).toLowerCase()}${label.slice(1)} del borrador ${n}.`,
       unchanged: "El borrador ya no tenía esa imagen.",
       // PR 7e-1 (the user's answer 8): colors taken from the logo, never applied on their own.
       fromLogoHint: "Colores tomados del logo del borrador, ya ajustados para que se lean. Elige uno si quieres usarlo.",
@@ -2448,6 +2449,8 @@ export const messages = {
       unsafe_svg: "Exporta el SVG con el texto convertido en trazos y sin puntas de flecha, o sube un PNG.",
       unreadable: "No se pudo leer la imagen. Revisa el archivo o súbelo en otro formato.",
       animated: "Las imágenes animadas no se aceptan. Sube una imagen fija, por ejemplo en PNG o JPEG.",
+      // PR 7g-2: an SVG that passes every check and draws nothing: its canvas comes out clear or of one color.
+      blank: "La imagen quedó vacía: el SVG sale todo transparente o todo de un mismo color, sin ningún dibujo. Revisa que el dibujo se vea, expórtalo de nuevo y vuelve a subirlo, o súbelo en PNG.",
       too_many_pixels: (box: string) => `La imagen mide más de ${box}, lo máximo en este espacio. Achícala y vuelve a subirla.`,
       not_square: "La imagen tiene que ser cuadrada. Sube una cuadrada, o súbela en PNG, WebP o JPEG para recortarla aquí.",
       too_small: (side: number) => `La imagen tiene que medir al menos ${side} × ${side} px. Sube una más grande.`,

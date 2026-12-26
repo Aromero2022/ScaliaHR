@@ -2,6 +2,7 @@ import "server-only";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createHash } from "node:crypto";
 import { FILE_TYPES, type FileContentType, type FileExtension, type FilePurpose } from "@scaliahr/storage";
+import { isAnimatedPng, isAnimatedSvg, isAnimatedWebp, PREFIX, resolveCssEscapes, resolveXmlReferences, styleContents, svgMarkup } from "./animated-image";
 import { withImageSlot } from "./image-gate";
 import { PURPOSE_LIMITS } from "./purposes";
 
@@ -12,14 +13,18 @@ import { PURPOSE_LIMITS } from "./purposes";
  * 1. The type comes from the bytes (magic bytes), never from a name or a header:
  *    PNG, WebP, or an SVG document. Anything else is refused.
  * 2. An SVG is refused if it could reach outside itself or run anything (DOCTYPE
- *    or entities, scripts, event attributes, foreignObject, XInclude, animation,
- *    a link or url() that is not a #fragment, image-set(), cross-fade(),
- *    @import, a marker, an element inside a <style>, more than 10 <use> or
- *    more than 4,000 elements). Any
- *    other is rasterized to PNG in a child process that is killed after 10
- *    seconds and may not take more than 1 GiB of data: no SVG is ever stored.
- * 3. sharp decodes with a pixel limit and fails on any decoding error; an image
- *    with more than one frame (animated WebP) is refused.
+ *    or entities, scripts, event attributes, foreignObject, XInclude, a link or
+ *    url() that is not a #fragment, image-set(), cross-fade(), @import, a
+ *    marker, an element inside a <style>, more than 10 <use> or more than 4,000
+ *    elements). Any other is rasterized to PNG in a child process that is killed
+ *    after 10 seconds and may not take more than 1 GiB of data: no SVG is ever
+ *    stored.
+ * 3. sharp decodes with a pixel limit and fails on any decoding error. PR 7g-2:
+ *    no animated image is accepted: a PNG, WebP or SVG that says it is animated
+ *    (animated-image.ts) is refused before anything is decoded or drawn, and so
+ *    is a WebP in which sharp counts more than one frame. An SVG that passes
+ *    every check and draws nothing (blank) is refused too: no empty logo is
+ *    stored.
  * 4. Re-encoding drops EXIF, ICC and text chunks, and anything appended to the
  *    file (a polyglot keeps only its image).
  * 5. The result must fit the purpose's size and dimensions; its SHA-256 names
@@ -42,6 +47,7 @@ export type ImageRejection =
   | "unsafe_svg"
   | "unreadable"
   | "animated"
+  | "blank"
   | "too_many_pixels"
   | "not_square"
   | "too_small";
@@ -82,14 +88,11 @@ const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 // A comment's body is matched one character at a time up to the first "-->" (no lazy [\s\S]*? inside a repeated
 // group), so a run of comments without a root fails in linear time.
 const SVG_ROOT = /^\s*(?:<\?xml[^>]*\?>\s*)?(?:<!--(?:(?!-->)[\s\S])*-->\s*)*<svg[\s>]/;
-// An element or attribute name may carry a namespace prefix (<svg:script>, x:onload).
-const PREFIX = "(?:[\\w.-]+:)?";
 const SVG_UNSAFE: readonly RegExp[] = [
   /<!DOCTYPE|<!ENTITY/i,
   new RegExp(`<${PREFIX}script`, "i"),
   new RegExp(`<${PREFIX}foreignObject`, "i"),
   new RegExp(`<${PREFIX}include\\b`, "i"),
-  new RegExp(`<${PREFIX}(?:set|animate\\w*)\\b`, "i"),
   new RegExp(`[\\s/"']${PREFIX}on\\w+\\s*=`, "i"),
   /\bhref\s*=\s*(?!["']#)/i,
   /url\(\s*(?!["']?#)/i,
@@ -191,24 +194,6 @@ export function sniffImageType(bytes: Uint8Array): SniffedType | null {
   return svgText(bytes) ? "svg" : null;
 }
 
-// The XML parser resolves character references before CSS reads a style, and CSS resolves its own escapes:
-// u&#114;l( and u\72l( both reach the renderer as url(. So the patterns also run on the text with both resolved.
-function resolveXmlReferences(text: string): string {
-  return text.replace(/&#(?:x([0-9a-f]+)|([0-9]+));?/gi, (whole, hex: string | undefined, dec: string | undefined) => {
-    const code = hex === undefined ? Number(dec) : Number.parseInt(hex, 16);
-    return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
-  });
-}
-
-function resolveCssEscapes(text: string): string {
-  return text
-    .replace(/\\([0-9a-f]{1,6})\s?/gi, (whole, hex: string) => {
-      const code = Number.parseInt(hex, 16);
-      return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
-    })
-    .replace(/\\([^\n0-9a-f])/gi, "$1");
-}
-
 // The parser joins the text around a comment, a CDATA section or a processing instruction: @imp<!---->ort and
 // u<![CDATA[r]]>l( reach CSS as @import and url(. So the patterns also run on the text without them.
 function withoutMarkup(text: string): string {
@@ -217,23 +202,10 @@ function withoutMarkup(text: string): string {
 }
 
 // librsvg reads a <style> as the text around any element inside it and drops the element's own text, so
-// u<x>zz</x>rl( reaches CSS as url(: a <style> may hold text only. Comments, processing instructions and whole CDATA
-// sections are removed first (what they hold is not an element). The opening tag is read with its quoted values, so
-// title="/>" does not pass for a self-closing <style/>. Each part of the text is read once: every alternative starts
-// with a different character, and an unclosed value or tag runs to the end of the text.
+// u<x>zz</x>rl( reaches CSS as url(: a <style> may hold text only. What a comment, a processing instruction or a CDATA
+// section holds is not an element (svgMarkup).
 function styleHoldsElement(text: string): boolean {
-  const content = text.replace(/<!--[\s\S]*?(?:-->|$)|<\?[\s\S]*?(?:\?>|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)/g, "");
-  const open = new RegExp(`<${PREFIX}style\\b(?:"[^"]*(?:"|$)|'[^']*(?:'|$)|[^>"'])*(?:>|$)`, "gi");
-  const close = new RegExp(`</${PREFIX}style\\s*>`, "gi");
-  for (let start = open.exec(content); start !== null; start = open.exec(content)) {
-    if (start[0].endsWith("/>")) continue;
-    close.lastIndex = open.lastIndex;
-    const end = close.exec(content);
-    if (/<[A-Za-z_]/.test(content.slice(open.lastIndex, end === null ? content.length : end.index))) return true;
-    if (end === null) return false;
-    open.lastIndex = close.lastIndex;
-  }
-  return false;
+  return styleContents(svgMarkup(text)).some((content) => content.includes("<"));
 }
 
 function count(text: string, pattern: RegExp): number {
@@ -364,6 +336,23 @@ async function emailCopyOf(sharp: Sharp, stored: Buffer): Promise<Raster> {
   throw new EmailLogoTooComplex();
 }
 
+/**
+ * PR 7g-2: whether a drawn SVG shows nothing: every pixel is the same, so its canvas is clear or of one color (the
+ * user's definition of 2026-12-26). One color over a clear canvas is a drawing. The outermost line of pixels does not
+ * count (in a canvas over 2 px): librsvg softens it when the canvas does not divide evenly into the box, so one rectangle over the whole
+ * canvas has another color there.
+ */
+async function isBlank(sharp: Sharp, { data, width, height }: Raster): Promise<boolean> {
+  const edge = Math.min(width, height) > 2 ? 1 : 0;
+  const pixels = await sharp(data)
+    .extract({ left: edge, top: edge, width: width - 2 * edge, height: height - 2 * edge })
+    .ensureAlpha()
+    .raw()
+    .toBuffer();
+  // Four bytes a pixel: each one equals the next.
+  return pixels.subarray(4).equals(pixels.subarray(0, -4));
+}
+
 function decodeFailure(error: unknown): never {
   if (error instanceof ImageRejected || error instanceof SvgRasterizerFailed) throw error;
   if (error instanceof Error && /pixel limit/i.test(error.message)) throw new ImageRejected("too_many_pixels");
@@ -393,15 +382,18 @@ export async function processImage(bytes: Uint8Array, purpose: FilePurpose, opti
 
   const type = sniffImageType(bytes);
   if (!type) throw new ImageRejected("unsupported_type");
+  if (type === "webp" && isAnimatedWebp(bytes)) throw new ImageRejected("animated");
+  if (type === "png" && (await isAnimatedPng(bytes.byteLength, async (from, to) => bytes.subarray(from, to)))) throw new ImageRejected("animated");
   if (type === "svg") {
     const text = svgText(bytes);
+    // Animated first: the browser, which looks for nothing else in an SVG, then says the same as here.
+    if (text !== null && isAnimatedSvg(text)) throw new ImageRejected("animated");
     if (text === null || !safeSvg(text)) throw new ImageRejected("unsafe_svg");
   }
 
   // sharp loads outside the try: a server that cannot load it fails as the server's error, not as the file's.
-  // PR 7e-2b: an SVG that needs its email copy loads it too, to make the copy from the drawn PNG.
   const emailCopy = options.emailCopy === true;
-  const sharp = type === "svg" && !emailCopy ? null : await loadSharp();
+  const sharp = await loadSharp();
   const stored: "png" | "webp" = type === "webp" && limits.pngOnly !== true ? "webp" : "png";
   // PR 7e-1 (the user's answer 9): the drawing and the re-encoding wait for a slot of the process (image-gate.ts),
   // only once the cheap checks above passed. A full line is ImageGateBusy, never the file's refusal.
@@ -409,7 +401,7 @@ export async function processImage(bytes: Uint8Array, purpose: FilePurpose, opti
     let output: Raster;
     try {
       output =
-        sharp === null || type === "svg"
+        type === "svg"
           ? await rasterizeSvg(bytes, limits.maxWidth, limits.maxHeight, limits.maxBytes)
           : await reencodeRaster(sharp, bytes, type, stored, limits.maxWidth, limits.maxHeight);
     } catch (error) {
@@ -420,9 +412,10 @@ export async function processImage(bytes: Uint8Array, purpose: FilePurpose, opti
     if (limits.square && width !== height) throw new ImageRejected("not_square");
     if (limits.minSide !== undefined && Math.min(width, height) < limits.minSide) throw new ImageRejected("too_small");
     if (output.data.byteLength > limits.maxBytes) throw new ImageRejected("too_large");
+    if (type === "svg" && (await isBlank(sharp, output))) throw new ImageRejected("blank");
     // PR 7e-2b: the copy comes from the image as stored, in the same slot (no second wait after the checks). Its
     // failures are the server's, or EmailLogoTooComplex, never one of the file's refusals.
-    return { output, copy: emailCopy && sharp !== null ? await emailCopyOf(sharp, output.data) : null };
+    return { output, copy: emailCopy ? await emailCopyOf(sharp, output.data) : null };
   });
 
   return { ...processed(output, stored), emailCopy: copy && processed(copy, "png") };

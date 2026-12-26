@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
 import { ThemeImages } from "@/components/theme-images";
+import { useGlassPhoto } from "@/components/use-glass-photo";
 import { SeenIn } from "@/components/seen-in";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -25,7 +26,8 @@ import { barLogoVariant } from "@/lib/theme/bar-logo";
 import { cssUrl } from "@/lib/theme/css-url";
 import { DEFAULT_GLASS_VARIANT, GLASS_VARIANTS, type GlassVariant, paintedColors, withGlassVariant } from "@/lib/theme/glass-variant";
 import { deriveHighContrast } from "@/lib/theme/high-contrast";
-import { logoSuggestions, paletteOf } from "@/lib/theme/logo-colors";
+import { logoSuggestions } from "@/lib/theme/logo-colors";
+import { logoPaletteOf } from "@/lib/theme/logo-read";
 import type { ThemeImageSpace } from "@/lib/theme/image-spaces";
 import type {
   RemoveThemeImageInput,
@@ -51,7 +53,7 @@ import { COLOR_TOKENS, FONT_STACKS, type ColorSet, type PresetId, type ThemePres
 // said once it has loaded.
 //
 // PR 7d, the editor (the user's answers 2 to 7): a primary color, a header
-// color and one font on top of the preset, each «del preset» by default. The
+// color and one font on top of the preset, each «del estilo» by default. The
 // basic view offers eight suggestions per color that already pass; the
 // advanced one, hidden until asked for, takes an exact #rrggbb. A primary
 // color under 3:1 is said in plain words, with «Aplicar sugerencia», and
@@ -196,8 +198,6 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
   // PR 7e-2a: where an image write that found the screen out of date puts the focus.
   const reloadButton = useRef<HTMLButtonElement>(null);
   const [logoRead, setLogoRead] = useState<{ url: string; palette: readonly string[] } | null>(null);
-  // PR 7f-2: Glass's background as the preview draws it, a blob address made from the signed link `url`.
-  const [glassRead, setGlassRead] = useState<{ url: string; blob: string | null } | null>(null);
   const [form, setForm] = useState<ThemeForm>(saved);
   // The exact-color fields as typed; the form takes a value only once it is a color (or empty).
   const [primaryText, setPrimaryText] = useState(saved.primary ?? "");
@@ -257,42 +257,9 @@ export function ThemeManager({ actions, presets, published, draft, images: shown
     [preset, logoPalette],
   );
 
-  // PR 7f-2: the draft's Glass background for the preview, read while its link is fresh. Without it (none, still
-  // loading, or a read that failed) the preview shows the theme's gradient, as the app does without the image.
-  // Only who can edit is shown the preview, so only they read the image.
-  const glassUrl = canEdit ? (images.glass_background?.url ?? null) : null;
-  useEffect(() => {
-    if (glassUrl === null) return;
-    let current = true;
-    let blob: string | null = null;
-    const reading = new AbortController();
-    // A read that failed is said under the preview's heading (previewGlassFailed): the field above may well show
-    // the image while the samples show the gradient. A read that was dropped (the image changed, the page was
-    // left) says nothing.
-    const failed = () => {
-      if (current) setGlassRead({ url: glassUrl, blob: null });
-    };
-    void fetch(glassUrl, { credentials: "same-origin", signal: reading.signal })
-      .then(async (response) => {
-        if (!response.ok) return failed();
-        const body = await response.blob();
-        // A session that ended since the page was drawn is sent to /login, which answers 200 with a page.
-        if (!body.type.startsWith("image/")) return failed();
-        if (!current) return;
-        blob = URL.createObjectURL(body);
-        setGlassRead({ url: glassUrl, blob });
-      })
-      .catch(failed);
-    return () => {
-      current = false;
-      reading.abort();
-      if (blob !== null) URL.revokeObjectURL(blob);
-    };
-  }, [glassUrl]);
-  // Only the shown image's read: a removed or replaced image's is not drawn, and its failure is not said.
-  const glassShown = glassRead !== null && glassRead.url === glassUrl ? glassRead : null;
-  const glassPhoto = glassShown?.blob ?? null;
-  const glassFailed = glassShown !== null && glassShown.blob === null;
+  // PR 7f-2: the draft's Glass background for the preview (use-glass-photo.ts). Only who can edit is shown the
+  // preview, so only they read the image.
+  const { photo: glassPhoto, failed: glassFailed } = useGlassPhoto(canEdit ? (images.glass_background?.url ?? null) : null);
 
   // Only what passes is drawn: a primary under 3:1 is left out, as a page leaves out a stored one that no longer passes.
   const preview = useMemo(() => {
@@ -972,24 +939,4 @@ function ConfirmDialog({
       </div>
     </Dialog>
   );
-}
-
-/** The logo's colors, read from its pixels (logo-colors.ts); none when the image cannot be read. */
-async function logoPaletteOf(url: string): Promise<string[]> {
-  try {
-    const img = new Image();
-    img.src = url;
-    await img.decode();
-    const side = 64;
-    const canvas = document.createElement("canvas");
-    canvas.width = side;
-    canvas.height = side;
-    const context = canvas.getContext("2d", { willReadFrequently: true });
-    if (!context) return [];
-    context.drawImage(img, 0, 0, side, side);
-    return paletteOf(context.getImageData(0, 0, side, side).data);
-  } catch {
-    // Only suggestions: without them the editor offers its own.
-    return [];
-  }
 }

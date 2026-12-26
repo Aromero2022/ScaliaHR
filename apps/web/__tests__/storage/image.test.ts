@@ -5,9 +5,12 @@ import sharp from "sharp";
 import { MAX_OBJECT_BYTES } from "@scaliahr/storage";
 import { ImageRejected, processImage, sniffImageType, SvgRasterizerFailed, type ImageRejection } from "@/lib/storage/image";
 import { PURPOSE_LIMITS } from "@/lib/storage/purposes";
+import { ANIMATED_SVGS, EMPTY_SVGS, STILL_SVGS, acTL, animatedPng, pngChunk, pngText, pngWith, u32 } from "./image-fixtures";
 
 /**
  * D75 (Phase 11, PR 7a): what the server stores from an upload. Every image is generated here at run time.
+ * PR 7g-2: no animated image is stored, whatever its format, and no SVG that draws nothing. The safe SVGs of these
+ * tests used to fill their whole canvas with one color, which is now an empty one: each draws something in it.
  */
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -17,6 +20,7 @@ function solid(width: number, height: number) {
 }
 const png = (width: number, height: number) => solid(width, height).png().toBuffer();
 const webp = (width: number, height: number) => solid(width, height).webp().toBuffer();
+const GRADIENT = "<linearGradient id='g'><stop offset='0' stop-color='#0f766e'/><stop offset='1' stop-color='#1d4ed8'/></linearGradient>";
 const svg = (body: string, attrs = 'width="100" height="50" viewBox="0 0 100 50"') =>
   Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" ${attrs}>${body}</svg>`);
 
@@ -123,6 +127,85 @@ describe("processImage (D75)", () => {
     const animated = await sharp(frames, { join: { animated: true } }).webp().toBuffer();
     expect((await sharp(animated, { animated: true }).metadata()).pages).toBe(2);
     expect(await rejection(processImage(animated, "logo"))).toBe("animated");
+    // PR 7g-2: also when its frames together go over the box, which was said to be too many pixels.
+    const [width, height] = [PURPOSE_LIMITS.logo.maxWidth, PURPOSE_LIMITS.logo.maxHeight];
+    const wide = await Promise.all(["#f00", "#00f"].map((background) => sharp({ create: { width, height: Math.ceil(height * 0.6), channels: 3, background } }).png().toBuffer()));
+    expect(await rejection(processImage(await sharp(wide, { join: { animated: true } }).webp().toBuffer(), "logo"))).toBe("animated");
+  });
+
+  // PR 7g-2 (the user's decision of 2026-12-25, which widens answer 6 of 2026-12-17): these were stored as their first frame.
+  it.each(Object.entries({
+    "of two frames": animatedPng(),
+    "of one frame": pngWith([acTL(1)]),
+    "whose animation chunk has a wrong checksum": pngWith([pngChunk("acTL", u32(2, 0), true)]),
+    "whose animation chunk says no frames": pngWith([acTL(0)]),
+    "whose animation chunk is cut short": pngWith([pngChunk("acTL", u32(2))]),
+    "whose animation chunk is empty": pngWith([pngChunk("acTL")]),
+    "that says so after 100 KB of text": animatedPng([64, 64], [pngText("a".repeat(100_000))]),
+    "that says so after thousands of small chunks": animatedPng([64, 64], Array.from({ length: 9_000 }, () => pngText("a"))),
+  }))("refuses an animated PNG %s", async (_name, bytes) => {
+    for (const purpose of ["logo", "favicon", "login_background", "glass_background"] as const) {
+      expect(await rejection(processImage(bytes, purpose)), purpose).toBe("animated");
+    }
+  });
+
+  it.each(Object.entries({
+    "that is still": pngWith([]),
+    "with the letters of an animation inside a text": pngWith([pngText("acTL y nada más")]),
+    "with an animation chunk after its pixels": pngWith([], [acTL()]),
+  }))("stores a PNG %s", async (_name, bytes) => {
+    const image = await processImage(bytes, "logo");
+    expect(image).toMatchObject({ contentType: "image/png", width: 64, height: 64 });
+    expect((await sharp(image.bytes).stats()).dominant.r, "its own pixels").toBeGreaterThan(200);
+    expect(Buffer.from(image.bytes).includes("acTL")).toBe(false);
+  });
+
+  it("answers that a PNG with no pixels, or a chunk longer than the file, cannot be read", async () => {
+    const whole = pngWith([]);
+    expect(await rejection(processImage(whole.subarray(0, 33), "logo"))).toBe("unreadable");
+    expect(await rejection(processImage(Buffer.concat([whole.subarray(0, 33), u32(0xffffffff), Buffer.from("tEXt")]), "logo"))).toBe("unreadable");
+  });
+
+  it.each(Object.entries(ANIMATED_SVGS))("refuses an SVG animated with %s", async (_name, bytes) => {
+    expect(await rejection(processImage(bytes, "logo"))).toBe("animated");
+  });
+
+  it("says an SVG is animated before it says it is not safe, as the browser does", async () => {
+    expect(await rejection(processImage(svg("<rect width='10' height='10'><animate attributeName='x' to='5'/></rect><script/>"), "logo"))).toBe("animated");
+  });
+
+  it("refuses an element of any alphabet inside a <style>, which would split a word of its CSS", async () => {
+    expect(await rejection(processImage(svg("<style>rect{anim<é>zz</é>ation:g 1s}</style><rect width='60' height='50'/>"), "logo"))).toBe("unsafe_svg");
+    expect(await rejection(processImage(svg("<é:script xmlns:é='http://www.w3.org/2000/svg'/><rect width='60' height='50'/>"), "logo"))).toBe("unsafe_svg");
+  });
+
+  it.each(Object.entries(STILL_SVGS))("stores an SVG with %s", async (_name, bytes) => {
+    for (const purpose of ["logo", "favicon", "login_background", "glass_background"] as const) {
+      expect(await processImage(bytes, purpose), purpose).toMatchObject({ contentType: "image/png" });
+    }
+  });
+
+  it.each(Object.entries(EMPTY_SVGS))("refuses an SVG that comes out empty: %s", async (name, bytes) => {
+    for (const purpose of ["logo", "login_background", "glass_background"] as const) {
+      expect(await rejection(processImage(bytes, purpose)), purpose).toBe("blank");
+    }
+    expect(await rejection(processImage(bytes, "favicon")), "favicon").toBe(name.includes("softened") ? "not_square" : "blank");
+  });
+
+  it("measures a canvas one or two pixels high whole", async () => {
+    for (const height of [1, 2]) {
+      const canvas = `viewBox="0 0 2000 ${height}"`;
+      expect(await rejection(processImage(svg(`<rect width='2000' height='${height}'/>`, canvas), "logo")), `${height} px`).toBe("blank");
+      expect(await processImage(svg(`<rect width='900' height='${height}'/>`, canvas), "logo"), `${height} px`).toMatchObject({ width: 2000, height });
+    }
+  });
+
+  it("reads an SVG's animation in linear time", async () => {
+    for (const hostile of ["<style>animation", " style=\"animation", "<!--", "animation-a", "<style>/*", " style=", "<style>'", " style='\"", "<style>\\", "<é"]) {
+      const started = performance.now();
+      expect(["animated", "unsafe_svg"]).toContain(await rejection(processImage(svg(`${hostile.repeat(Math.floor(900_000 / Buffer.byteLength(hostile)))}<script/>`), "logo")));
+      expect(performance.now() - started, hostile).toBeLessThan(2_000);
+    }
   });
 
   it("strips EXIF and other metadata", async () => {
@@ -139,10 +222,10 @@ describe("processImage (D75)", () => {
   });
 
   it("rasterizes a safe SVG to a PNG that fits the purpose's box", async () => {
-    const image = await processImage(svg("<defs><linearGradient id='g'/></defs><rect width='100' height='50' fill='url(#g)'/>"), "logo");
+    const image = await processImage(svg(`<defs>${GRADIENT}</defs><rect width='100' height='50' fill='url(#g)'/>`), "logo");
     expect(image).toMatchObject({ contentType: "image/png", extension: "png", width: 2000, height: 1000 });
     expect(Buffer.from(image.bytes).includes("<svg")).toBe(false);
-    const wide = await processImage(svg("<rect width='300' height='100'/>", 'viewBox="0 0 300 100"'), "banner");
+    const wide = await processImage(svg("<rect width='150' height='100'/>", 'viewBox="0 0 300 100"'), "banner");
     expect(wide).toMatchObject({ width: 3000, height: 1000 });
   });
 
@@ -157,8 +240,6 @@ describe("processImage (D75)", () => {
       svg("<rect width='10' height='10' style='fill:url(https://example.invalid/p.svg#x)'/>"),
       svg("<style>@import url('https://example.invalid/x.css');</style>"),
       svg("<xi:include xmlns:xi='http://www.w3.org/2001/XInclude' href='/etc/passwd'/>"),
-      svg("<rect width='10' height='10'><animate attributeName='x' to='5'/></rect>"),
-      svg("<rect width='10' height='10'><set attributeName='x' to='5'/></rect>"),
       svg("<!ENTITY x SYSTEM 'file:///etc/passwd'><text>&x;</text>"),
     ];
     for (const input of unsafe) {
@@ -174,7 +255,6 @@ describe("processImage (D75)", () => {
       svg("<style>@\\69mport 'https://example.invalid/x.css';</style>"),
       svg("<svg:script xmlns:svg='http://www.w3.org/2000/svg'>alert(1)</svg:script>"),
       svg("<x:foreignObject xmlns:x='http://www.w3.org/2000/svg'/>"),
-      svg("<rect width='10' height='10'><x:animate xmlns:x='http://www.w3.org/2000/svg' attributeName='x' to='5'/></rect>"),
       svg("<rect width='10' height='10' x:onload='alert(1)' xmlns:x='http://www.w3.org/2000/svg'/>"),
       // CSS functions that take a URL as a plain string, and an event attribute right after a quote.
       svg("<rect width='10' height='10' style=\"fill:image-set('https://example.invalid/p.png' 1x)\"/>"),
@@ -209,7 +289,7 @@ describe("processImage (D75)", () => {
 
   it("keeps a safe SVG that uses character references and #fragment links", async () => {
     const image = await processImage(
-      svg("<defs><linearGradient id='g'/></defs><rect width='100' height='50' fill='url(#g)'/><text>&#169; &#x41;</text>"),
+      svg(`<defs>${GRADIENT}</defs><rect width='100' height='50' fill='url(#g)'/><text>&#169; &#x41;</text>`),
       "logo",
     );
     expect(image).toMatchObject({ contentType: "image/png", width: 2000, height: 1000 });
@@ -287,13 +367,13 @@ describe("processImage (D75)", () => {
 
   it("keeps a safe SVG with a comment and a CDATA style", async () => {
     const image = await processImage(
-      svg("<!-- drawn by hand --><style><![CDATA[rect{fill:#0f766e}]]></style><rect width='100' height='50'/>"),
+      svg("<!-- drawn by hand --><style><![CDATA[rect{fill:#0f766e}]]></style><rect width='60' height='50'/>"),
       "logo",
     );
     expect(image).toMatchObject({ contentType: "image/png", width: 2000, height: 1000 });
     // A "<" inside a CDATA section or a comment in a <style> is text, and an empty <style/> holds nothing: both pass.
     const text = await processImage(
-      svg("<style><![CDATA[text::after{content:'a<b'}]]><!-- <b> --></style><style/><rect width='100' height='50'/><style>rect{}</style>"),
+      svg("<style><![CDATA[text::after{content:'a<b'}]]><!-- <b> --></style><style/><rect width='60' height='50'/><style>rect{}</style>"),
       "logo",
     );
     expect(text).toMatchObject({ contentType: "image/png", width: 2000, height: 1000 });
@@ -346,7 +426,7 @@ describe("the email copy of a logo for light backgrounds (D18, PR 7e-2b)", () =>
   });
 
   it("is made from an SVG as drawn, and from a WebP as a PNG", async () => {
-    const drawn = await copyOf(svg("<rect width='100' height='50' fill='#0f766e'/>"));
+    const drawn = await copyOf(svg("<rect width='60' height='50' fill='#0f766e'/>"));
     expect(drawn.image).toMatchObject({ extension: "png", width: 2000, height: 1000 });
     expect(drawn.copy).toMatchObject({ extension: "png", width: 160, height: 80 });
     const fromWebp = await copyOf(await webp(600, 200));
@@ -357,7 +437,7 @@ describe("the email copy of a logo for light backgrounds (D18, PR 7e-2b)", () =>
   it("is made only when asked: a dark logo or any other purpose has none", async () => {
     expect((await processImage(await png(400, 100), "logo")).emailCopy).toBeNull();
     expect((await processImage(await png(300, 100), "banner")).emailCopy).toBeNull();
-    expect((await processImage(svg("<rect width='100' height='50'/>"), "logo")).emailCopy).toBeNull();
+    expect((await processImage(svg("<rect width='60' height='50'/>"), "logo")).emailCopy).toBeNull();
   });
 
   it("the refusals of the logo come first: a refused logo makes no copy", async () => {
