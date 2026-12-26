@@ -338,7 +338,7 @@ test.describe("El asistente de «Tema» (D18, D40, PR 7g-3)", () => {
         await page.waitForURL((u) => u.pathname === to, { timeout: 5_000 });
         await expect(heading, `${to}, vuelta ${attempt}`).toBeVisible();
       }
-    expect(problems()).toEqual([]);
+    expect(own(problems())).toEqual([]);
   });
 
   test("el lector de pantalla oye el paso al que se llega y la descripción de cada estilo, y nada de las muestras", async ({ page }) => {

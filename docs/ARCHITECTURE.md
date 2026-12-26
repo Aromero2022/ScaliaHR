@@ -1828,6 +1828,19 @@ and 2026-12-26 (ROADMAP). No migration, no new Server Action, no dependency.
 - **Glass.** The walk of PR 7f-3 (`theme-glass-routes.spec.ts`) covers the
   assistant's page, 39 protected pages in all, and also its steps 2 and 3, in the
   three variants; and «Tema» with the invitation and without it, once published.
+- **Its own loading state** (`theme/loading.tsx`, as the Workflows' of D62).
+  The assistant hangs from «Tema», so from one to the other the boundary above
+  the page was one that stays mounted, and sometimes the page asked for never
+  came: React kept the transition suspended, with nothing left to resume it.
+  Measured on the production image with a processor 4 times slower, each try in
+  a new browser: to the assistant 5 of 21 tries held, and back 7 of 10; with
+  the file, 0 of 47 and 0 of 41.
+- Observation, not decided: the same happens, before this PR, from a list to the
+  page that hangs from it where there is no loading state between them. Measured
+  the same way: Picklists to one of its lists 8 of 10 and back 6 of 23, «Gestionar
+  datos» to an object 8 of 12, «Configurar objetos» to an object 6 of 19. It is
+  the likely cause of the failure of `admin-picklists.spec.ts` at line 91 that
+  D51's note of 2026-12-14 left without one.
 - Observation, not decided: in the Admin Center a page without permission
   answers its 404 page with status 200, because `loading.tsx` starts the answer
   before the page decides; the tab keeps the title of the address asked for.
