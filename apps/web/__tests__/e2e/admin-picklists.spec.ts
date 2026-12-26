@@ -15,6 +15,7 @@ import path from "node:path";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { expectNoWcagViolations } from "./support/axe";
 import { artifactsDir, storageStatePath } from "./support/env";
+import { expectAccessibleLoading, expectLinksArrive } from "./support/nested-links";
 import { HEIGHTS, THEMES, WIDTHS, captureFullPage, layoutProblems, openProtected, setTheme, watchPage } from "./support/pages";
 
 const LIST = "/admin-center/picklists";
@@ -325,5 +326,18 @@ test.describe.serial("Picklist Center (D65, PR 4a)", () => {
     } finally {
       await employee.done();
     }
+  });
+});
+
+// D62, D18 (Phase 11): support/nested-links.ts says why.
+test.describe("Picklist Center: de la lista a una picklist y de vuelta", () => {
+  test.use({ storageState: async ({}, provide) => provide(storageStatePath("adminPicklists")), viewport: { width: 1280, height: 800 } });
+
+  test("lista y picklist: los enlaces llegan siempre, ida y vuelta, en una computadora lenta", async ({ browser, storageState }) => {
+    await expectLinksArrive(browser, storageState, { list: LIST, detail: STATE });
+  });
+
+  test("lista y picklist: la pantalla de carga, con axe a 360 y 1280 px, en claro y oscuro", async ({ page }) => {
+    await expectAccessibleLoading(page, { list: LIST, detail: STATE });
   });
 });

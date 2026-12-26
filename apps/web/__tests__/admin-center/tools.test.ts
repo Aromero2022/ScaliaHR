@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -199,6 +199,42 @@ describe("the Admin Center's tool registry (D62)", () => {
     for (const segment of ["admin-center", "admin-center/workflows", "admin-center/theme"]) {
       expect(existsSync(path.join(PROTECTED, segment, "loading.tsx")), segment).toBe(true);
     }
+  });
+
+  /**
+   * D62, D18: the segments that need a loading.tsx, from the paths of the pages: those with a page of their own and
+   * another below it, and those with a dynamic segment below ([id]), where a link goes from one to the next.
+   */
+  function segmentsToLoad(pages: readonly string[]): string[] {
+    const below = new Map<string, Set<string>>();
+    for (const page of pages) {
+      const parts = page.split("/");
+      parts.forEach((child, depth) => {
+        const segment = parts.slice(0, depth).join("/");
+        below.set(segment, (below.get(segment) ?? new Set()).add(child));
+      });
+    }
+    return [...below]
+      .filter(([, children]) => (children.has("page.tsx") && children.size > 1) || [...children].some((child) => child.startsWith("[")))
+      .map(([segment]) => segment);
+  }
+
+  it("keeps a loading boundary in every protected segment where a page hangs from another, read from the pages themselves", () => {
+    const pages = readdirSync(PROTECTED, { recursive: true, encoding: "utf-8" })
+      .map((file) => file.split(path.sep).join("/"))
+      .filter((file) => path.posix.basename(file) === "page.tsx");
+    const segments = segmentsToLoad(pages);
+    // The walk reads the app: a list and its detail, a page two levels down and one outside the Admin Center are there.
+    expect(segments).toEqual(expect.arrayContaining(["admin-center/picklists", "admin-center/manage-data/[object]", "employees"]));
+    expect(segments.filter((segment) => !existsSync(path.join(PROTECTED, segment, "loading.tsx")))).toEqual([]);
+  });
+
+  it("asks for that boundary for a new page that hangs from another, straight or through a segment with no page, and not for a page alone", () => {
+    expect(segmentsToLoad(["list/page.tsx", "list/[id]/page.tsx"])).toEqual(["list"]);
+    expect(segmentsToLoad(["list/page.tsx", "list/new/page.tsx"])).toEqual(["list"]);
+    expect(segmentsToLoad(["list/page.tsx", "list/new/first/page.tsx"])).toEqual(["list"]);
+    expect(segmentsToLoad(["list/page.tsx", "list/[id]/[locale]/page.tsx"])).toEqual(["list", "list/[id]"]);
+    expect(segmentsToLoad(["alone/page.tsx", "group/one/page.tsx"])).toEqual([]);
   });
 
   it("names every tool, with synonyms, in a section the hub shows", () => {

@@ -32,7 +32,8 @@ import path from "node:path";
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { expectNoWcagViolations } from "./support/axe";
 import { artifactsDir, e2eAccounts, storageStatePath } from "./support/env";
-import { closedNotice, emailOf, outcome, removeNoticeTexts, startRequestAs, userEmail } from "./support/local-stack";
+import { closedNotice, emailOf, outcome, removeNoticeTexts, startRequestAs, userEmail, withDb } from "./support/local-stack";
+import { expectAccessibleLoading, expectAccessibleSkeleton, expectLinksArrive } from "./support/nested-links";
 import { HEIGHTS, THEMES, WIDTHS, captureFullPage, layoutProblems, openProtected, setTheme, textAt200, watchPage, type LayoutReport } from "./support/pages";
 
 async function signedIn(browser: Browser, person: "empleada" | "adminAvisos"): Promise<{ page: Page; done: () => Promise<void>; problems: () => string[] }> {
@@ -414,5 +415,51 @@ test.describe("Textos de los avisos (D66, PR 5g)", () => {
     } finally {
       await admin.done();
     }
+  });
+});
+
+// D62, D18 (Phase 11): support/nested-links.ts says why.
+test.describe("Avisos de la empresa: de la lista al texto de un aviso y de vuelta", () => {
+  test.use({ storageState: async ({}, provide) => provide(storageStatePath("adminAvisos")), viewport: { width: 1280, height: 800 } });
+
+  test("lista y texto: los enlaces llegan siempre, ida y vuelta, en una computadora lenta", async ({ browser, storageState }) => {
+    await expectLinksArrive(browser, storageState, { list: LIST, detail: EDITOR });
+  });
+
+  test("lista y texto: la pantalla de carga, con axe a 360 y 1280 px, en claro y oscuro", async ({ page }) => {
+    await expectAccessibleLoading(page, { list: LIST, detail: EDITOR });
+  });
+
+  // No link goes from a text to the same one in another language: the text's own loading screen is seen on a full load,
+  // while a lock on the table it reads (taken by the test, as postgres) keeps the page from answering.
+  test("un texto que tarda: su pantalla de carga, con axe a 360 y 1280 px, en claro y oscuro", async ({ page }) => {
+    for (const width of [360, 1280] as const) {
+      await page.setViewportSize({ width, height: HEIGHTS[width] });
+      await withDb(async (db) => {
+        await db.query("BEGIN");
+        await db.query("LOCK TABLE public.notification_templates IN ACCESS EXCLUSIVE MODE");
+        await page.goto(EDITOR, { waitUntil: "commit" });
+        await expectAccessibleSkeleton(page, `${EDITOR}: pantalla de carga ${width}px`);
+        await db.query("ROLLBACK");
+      });
+      await expect(page.getByRole("heading", { level: 1, name: HEADING })).toBeVisible();
+    }
+  });
+});
+
+test.describe("Mi perfil: a sus dos páginas y de vuelta", () => {
+  test.use({ storageState: async ({}, provide) => provide(storageStatePath("empleada")), viewport: { width: 1280, height: 800 } });
+
+  test("perfil y avisos: los enlaces llegan siempre, ida y vuelta, en una computadora lenta", async ({ browser, storageState }) => {
+    await expectLinksArrive(browser, storageState, { list: "/profile", detail: "/profile/notifications" });
+  });
+
+  // «Cambiar contraseña» and its way back are full loads (D68); the menu's «Mi perfil» is not.
+  test("perfil y contraseña: el menú «Mi perfil» llega siempre, en una computadora lenta", async ({ browser, storageState }) => {
+    await expectLinksArrive(browser, storageState, { list: "/profile", detail: "/profile/password", back: (p) => p.locator("nav[data-collapsed]") });
+  });
+
+  test("perfil y avisos: la pantalla de carga, con axe a 360 y 1280 px, en claro y oscuro", async ({ page }) => {
+    await expectAccessibleLoading(page, { list: "/profile", detail: "/profile/notifications" });
   });
 });
