@@ -33,7 +33,7 @@ async function expectArrived(page: Page, to: string, left: string, how: string):
 
 /**
  * There and back, twice with the mouse and twice with Enter, on a processor 4 times slower. Each time in a new context, with
- * nothing of the app in its cache: with one context for all, four of the nine tests that call this passed on `main`.
+ * nothing of the app in its cache, as when this was measured (D18).
  */
 export async function expectLinksArrive(
   browser: Browser,
@@ -66,7 +66,8 @@ export async function expectLinksArrive(
 
 /** The loading screen on display: its announcement, shown in full, and axe in light and dark, with no side scroll. */
 export async function expectAccessibleSkeleton(page: Page, name: string): Promise<void> {
-  // On a full load another one can wait for a moment in what React has not revealed yet (D51): only the one on screen counts.
+  // On a full load a second one waits for some milliseconds in the hidden <div id="S:0"> of what React has not revealed yet
+  // (D51), and then takes the first one's place: only the one on screen counts.
   const shown = skeleton(page).filter({ visible: true });
   await expect(shown).toHaveRole("status");
   await expect(shown).toHaveText(messages.common.loading);
