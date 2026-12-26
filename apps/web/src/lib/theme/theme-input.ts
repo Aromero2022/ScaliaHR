@@ -45,6 +45,14 @@ export interface SaveThemeDraftInput {
   glassVariant: GlassVariant;
 }
 
+export interface PublishThemeInput extends ThemeDraftRefInput {
+  /**
+   * PR 7g-3: the published version the screen showed, null for none: another person's publication since then is refused,
+   * not replaced. The assistant always sends it; «Tema» does not.
+   */
+  publishedId?: string | null;
+}
+
 export interface RestoreThemeVersionInput {
   versionId: string;
   /** The published version the screen showed; null when the tenant used Clean. */
@@ -77,9 +85,7 @@ export interface ThemeDraftStamp extends ThemeDraftRefInput {
  * PR 7g-3: what a save of the draft answers: the draft as it is now too, so the assistant's next step, or its
  * publishing, sends that reference back without loading the page.
  */
-export type ThemeSaveResult =
-  | { success: true; data: { message: string; draft: ThemeDraftStamp } }
-  | { success: false; error: string; stale?: true };
+export type ThemeSaveResult = { success: true; data: { message: string; draft: ThemeDraftStamp } } | Extract<ThemeActionResult, { success: false }>;
 
 /** An image the draft names, with a signed link for this session (FILE_LINK_TTL_SECONDS). */
 export interface ThemeImageView {
@@ -114,6 +120,8 @@ export const SaveThemeDraft = z
     glassVariant: z.enum(GLASS_VARIANTS),
   })
   .strict() satisfies z.ZodType<SaveThemeDraftInput>;
+
+export const PublishTheme = ThemeDraftRef.extend({ publishedId: id.nullable().optional() }).strict() satisfies z.ZodType<PublishThemeInput>;
 
 export const RestoreThemeVersion = z
   .object({ versionId: id, publishedId: id.nullable() })

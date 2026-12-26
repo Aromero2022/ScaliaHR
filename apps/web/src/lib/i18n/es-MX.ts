@@ -2478,6 +2478,7 @@ export const messages = {
       next: "Siguiente",
       draftFound: (n: number) => `Ya había un borrador sin publicar (el ${n}) y el asistente empieza con él.`,
       startOver: "Empezar de nuevo",
+      imagesFailed: "Puede que falte alguna imagen en estas vistas previas. Recarga la página para verlas.",
       logo: {
         heading: "Logo",
         intro: "Puedes seguir sin logo. Nada se usa hasta que lo publiques.",
@@ -2506,6 +2507,9 @@ export const messages = {
         screens: { login: "Inicio de sesión", home: "Inicio", form: "Un formulario" },
         loginBrandHint: "Se ve en el subdominio de tu empresa.",
         noChanges: "No hay cambios que publicar.",
+        // For who does not see the pictures, which are hidden from assistive technology.
+        shown: (style: string) =>
+          `Las imágenes muestran el inicio de sesión, el inicio y un formulario con el estilo ${style}. «Pantalla» y «Modo» solo cambian cómo se ven aquí.`,
         alsoChanges: (items: string) => `Frente al tema en uso, también cambia: ${items}.`,
         alsoRemoved: (items: string) => `Se quita: ${items}.`,
         items: { font: "la tipografía", favicon: "el favicon", login_background: "el fondo del inicio de sesión", glass_background: "el fondo de Glass" },

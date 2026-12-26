@@ -71,7 +71,7 @@ export default async function ThemeAssistantPage() {
           actions={{ save: saveThemeDraftAction, publish: publishThemeAction, discard: discardThemeDraftAction, removeImage: removeThemeImageAction }}
           presets={PRESET_IDS.map((id) => PRESETS[id])}
           company={shown.company}
-          published={read.published && { ...formOf(read.published), images: read.published.images }}
+          published={read.published && { ...formOf(read.published), id: read.published.id, images: read.published.images }}
           draft={read.draft && { ...formOf(read.draft), id: read.draft.id, updatedAt: read.draft.updatedAt, version: read.draft.version }}
           images={images}
           everPublished={read.history.length > 0}

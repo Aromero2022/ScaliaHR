@@ -37,6 +37,8 @@ const a = t.assistant;
 const DRAFT = { id: "11111111-1111-4111-8111-111111111111", updatedAt: "2026-12-26 00:00:00+00", version: 4 };
 const SAVED = { ...DRAFT, updatedAt: "2026-12-26 00:01:00+00" };
 const refOf = ({ id, updatedAt }: typeof DRAFT) => ({ id, updatedAt });
+/** The version published now, as the page hands it over. */
+const PUBLISHED_ID = "33333333-3333-4333-8333-333333333333";
 const CLEAN = formOf(null);
 const SOFT: ThemeForm = { ...CLEAN, presetId: "soft" };
 const image = (n: number): ThemeImageView => ({ fileId: `2222222${n}-2222-4222-8222-222222222222`, sha256: String(n).repeat(64), url: `/api/files/${n}`, width: 320, height: 80 });
@@ -84,6 +86,12 @@ function words(): string {
   for (const picture of copy.querySelectorAll("[inert], [aria-hidden=true]")) picture.remove();
   return copy.textContent ?? "";
 }
+/** Until the images, read outside of React, are on the screen (or said to have failed). */
+const shown = (check: () => void) =>
+  vi.waitFor(async () => {
+    await act(async () => undefined);
+    check();
+  });
 /** To the last step, choosing nothing. */
 async function toReview() {
   await click(control(a.next));
@@ -106,7 +114,7 @@ beforeEach(() => {
   for (const mock of [fullReload, fullNavigate, ...Object.values(actions)]) mock.mockReset();
   actions.save.mockResolvedValue({ success: true, data: { message: t.saved, draft: SAVED } });
   actions.publish.mockResolvedValue({ success: true, data: { message: "Publicada." } });
-  vi.stubGlobal("fetch", async () => new Response(new Blob(["imagen"]), { status: 200 }));
+  vi.stubGlobal("fetch", async () => new Response("imagen", { status: 200, headers: { "content-type": "image/png" } }));
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -136,7 +144,7 @@ describe("the steps (PR 7g-3)", () => {
   });
 
   it("«Siguiente» saves what changed on the draft as it is, and the publishing sends the draft the save answered", async () => {
-    await open({ draft: { ...DRAFT, ...CLEAN }, published: { ...CLEAN, images: NONE }, everPublished: true });
+    await open({ draft: { ...DRAFT, ...CLEAN }, published: { ...CLEAN, id: PUBLISHED_ID, images: NONE }, everPublished: true });
     await click(control(a.next));
     await click(radio("assistant-style", "soft"));
     await click(control(a.next));
@@ -144,7 +152,7 @@ describe("the steps (PR 7g-3)", () => {
     await click(control(t.publish));
     await click(control(t.publishDialog.submit, dialog()!));
     expect(actions.save).toHaveBeenCalledTimes(1);
-    expect(actions.publish.mock.calls).toEqual([[refOf(SAVED)]]);
+    expect(actions.publish.mock.calls).toEqual([[{ ...refOf(SAVED), publishedId: PUBLISHED_ID }]]);
     expect(fullNavigate.mock.calls).toEqual([["/admin-center/theme", "Publicada."]]);
   });
 
@@ -155,7 +163,52 @@ describe("the steps (PR 7g-3)", () => {
     await click(control(t.publish));
     await click(control(t.publishDialog.submit, dialog()!));
     expect(actions.save.mock.calls).toEqual([[{ draft: refOf(DRAFT), ...SOFT, loginBrand: true }]]);
-    expect(actions.publish.mock.calls).toEqual([[refOf(SAVED)]]);
+    expect(actions.publish.mock.calls).toEqual([[{ ...refOf(SAVED), publishedId: null }]]);
+  });
+
+  it("starts from the theme in use when there is no draft, and a change of it starts one", async () => {
+    await open({ published: { ...SOFT, loginBrand: true, id: PUBLISHED_ID, images: NONE }, everPublished: true });
+    await click(control(a.next));
+    expect(radio("assistant-style", "soft").checked).toBe(true);
+    await click(radio("assistant-style", "bento"));
+    await click(control(a.next));
+    expect(actions.save.mock.calls).toEqual([[{ draft: null, ...SOFT, loginBrand: true, presetId: "bento" }]]);
+  });
+
+  it("the second click of a double click, which lands on the next step's button, does nothing", async () => {
+    await open({ published: { ...SOFT, id: PUBLISHED_ID, images: NONE }, everPublished: true });
+    const second = async (el: HTMLElement) => {
+      const event = new MouseEvent("click", { bubbles: true, cancelable: true, detail: 2 });
+      await act(async () => void el.dispatchEvent(event));
+      return event.defaultPrevented;
+    };
+    await click(control(a.next));
+    await second(control(a.next));
+    expect(title().textContent).toBe("Paso 2 de 3: Elige un estilo");
+    await click(control(a.next));
+    expect(await second(control(a.back)), "the link that leaves").toBe(true);
+    await click(control(a.previous));
+    await second(control(a.previous));
+    expect(title().textContent).toBe("Paso 2 de 3: Elige un estilo");
+    await click(radio("assistant-style", "bento"));
+    await click(control(a.next));
+    await second(control(t.publish));
+    expect(dialog()).toBeNull();
+  });
+
+  it("no choice moves while a step is saved: neither the style nor Glass's variant", async () => {
+    let answer: (result: Awaited<ReturnType<ThemeAssistantProps["actions"]["save"]>>) => void = () => undefined;
+    actions.save.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await open();
+    await click(control(a.next));
+    await click(radio("assistant-style", "glass"));
+    const choices = () => all('input[name="assistant-style"], input[name="theme-glass-variant"]') as HTMLInputElement[];
+    expect(choices().filter((input) => input.disabled)).toEqual([]);
+    await click(control(a.next));
+    expect(choices()).toHaveLength(PRESET_IDS.length + 3);
+    expect(choices().filter((input) => !input.disabled)).toEqual([]);
+    await act(async () => answer({ success: true, data: { message: t.saved, draft: SAVED } }));
+    expect(title().textContent).toBe("Paso 3 de 3: Revisa y publica");
   });
 
   it("«Atrás» keeps the choice and saves nothing", async () => {
@@ -226,6 +279,46 @@ describe("the pictures (PR 7g-3)", () => {
     expect(login().querySelectorAll("img")).toHaveLength(1);
   });
 
+  it("step 1 shows the copies it keeps, not the signed links, which expire while one is in the others", async () => {
+    await open({ images: { ...NONE, logo_light: image(1), logo_dark: image(2) } });
+    await toReview();
+    await click(control(a.previous));
+    await click(control(a.previous));
+    await shown(() => expect(all("[data-theme-image] img").map((img) => img.getAttribute("src"))).toEqual(["blob:imagen", "blob:imagen"]));
+  });
+
+  it("the last step says in words which style the pictures show, for who does not see them", async () => {
+    await open({ draft: { ...DRAFT, ...CLEAN, presetId: "glass", glassVariant: "cards" } });
+    await toReview();
+    expect(container.querySelector("section > p.sr-only")!.textContent).toBe(a.review.shown(`Glass, ${t.glassVariants.cards.name}`));
+  });
+
+  it.each([
+    ["a logo", { logo_light: image(1) }, {}, a.imagesFailed],
+    ["the login's background, with the company's brand", { login_background: image(1) }, { loginBrand: true }, a.imagesFailed],
+    ["Glass's background", { glass_background: image(1) }, { presetId: "glass" as const }, t.previewGlassFailed],
+  ])("%s that cannot be read is said from step 2 on, in the region that announces it", async (_, images, form, said) => {
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 404 }));
+    await open({ draft: { ...DRAFT, ...CLEAN, ...form }, images: { ...NONE, ...images } });
+    const region = container.querySelector("section > [aria-live='polite']")!;
+    await click(control(a.next));
+    await shown(() => expect(region.textContent).toBe(said));
+    await click(control(a.previous));
+    expect(region.textContent, "step 1 has its own images and says nothing of the pictures").toBe("");
+  });
+
+  it("and nothing is said of an image no picture shows: the login's background without the company's brand", async () => {
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 404 }));
+    await open({ draft: { ...DRAFT, ...CLEAN }, images: { ...NONE, login_background: image(1), glass_background: image(2) } });
+    await toReview();
+    await click(radio("assistant-mode", "dark"));
+    expect(words()).not.toContain(a.imagesFailed);
+    expect(words()).not.toContain(t.previewGlassFailed);
+    // It had failed all along: the company's brand brings it.
+    await click(container.querySelector<HTMLInputElement>('input[type="checkbox"]')!);
+    await shown(() => expect(words()).toContain(a.imagesFailed));
+  });
+
   it("says that a bar will use the other logo when one is missing, in the mode shown or not", async () => {
     await open({ draft: { ...DRAFT, ...CLEAN }, images: { ...NONE, logo_light: image(1) } });
     await toReview();
@@ -281,11 +374,11 @@ describe("what there is to publish (the user's answers of 2026-12-26)", () => {
     expect(dialog()!.textContent).not.toMatch(/retirada/);
     await click(control(t.publishDialog.submit, dialog()!));
     expect(actions.save.mock.calls).toEqual([[{ draft: null, ...CLEAN }]]);
-    expect(actions.publish.mock.calls).toEqual([[refOf(SAVED)]]);
+    expect(actions.publish.mock.calls).toEqual([[{ ...refOf(SAVED), publishedId: null }]]);
   });
 
   it.each([
-    ["with a published theme", { published: { ...SOFT, images: NONE } }],
+    ["with a published theme", { published: { ...SOFT, id: PUBLISHED_ID, images: NONE } }],
     ["with one published before, back to Scalia's theme", { published: null }],
   ])("nothing %s and no change: no «Publicar», says so and offers to go back", async (_, props) => {
     await open({ ...props, everPublished: true });
@@ -303,7 +396,7 @@ describe("what there is to publish (the user's answers of 2026-12-26)", () => {
 
   it("the confirmation names only what the steps do not show and changes against the theme in use, and what goes away", async () => {
     const images = { ...NONE, logo_light: image(1), favicon: image(2), login_background: image(3) };
-    const published = { ...SOFT, images: { ...NONE, logo_light: image(9), favicon: image(2), glass_background: image(4) } };
+    const published = { ...SOFT, id: PUBLISHED_ID, images: { ...NONE, logo_light: image(9), favicon: image(2), glass_background: image(4) } };
     await open({ draft: { ...DRAFT, ...SOFT, presetId: "bento", font: "atkinson-hyperlegible" }, published, images, everPublished: true });
     await toReview();
     await click(control(t.publish));
@@ -314,7 +407,7 @@ describe("what there is to publish (the user's answers of 2026-12-26)", () => {
   });
 
   it("and says nothing more when only the logo, the style or the colors change", async () => {
-    await open({ draft: { ...DRAFT, ...SOFT }, published: { ...CLEAN, images: NONE }, images: { ...NONE, logo_light: image(1) }, everPublished: true });
+    await open({ draft: { ...DRAFT, ...SOFT }, published: { ...CLEAN, id: PUBLISHED_ID, images: NONE }, images: { ...NONE, logo_light: image(1) }, everPublished: true });
     await toReview();
     await click(control(t.publish));
     expect(dialog()!.querySelectorAll("p")).toHaveLength(1);
@@ -388,8 +481,78 @@ describe("the draft and the refusals (PR 7g-3)", () => {
       }
     }
     expect(actions.save).toHaveBeenCalledTimes(1);
-    expect(actions.publish.mock.calls).toEqual([[refOf(SAVED)], [refOf(SAVED)]]);
+    expect(actions.publish.mock.calls).toEqual([[{ ...refOf(SAVED), publishedId: null }], [{ ...refOf(SAVED), publishedId: null }]]);
     expect(fullNavigate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("answers that are lost and screens out of date (PR 7g-3)", () => {
+  /** Said once, with the theme as it is now to load, and nothing else to write. */
+  const outOfDate = (error: string) => {
+    expect(dialog()).toBeNull();
+    expect(container.querySelector('[role="alert"]')!.textContent).toContain(error);
+    expect(document.activeElement).toBe(control(t.errors.reloadCurrent));
+    expect(fullNavigate).not.toHaveBeenCalled();
+    expect(fullReload).not.toHaveBeenCalled();
+  };
+
+  it.each([
+    ["a lost answer", () => actions.publish.mockRejectedValue(new Error("network")), t.errors.uncertain],
+    ["another person's publication", () => actions.publish.mockResolvedValue({ success: false, error: t.errors.publishedChanged, stale: true }), t.errors.publishedChanged],
+  ])("publishing, %s: not said to be published, and not sent again", async (_, answer, error) => {
+    answer();
+    await open();
+    await toReview();
+    await click(control(t.publish));
+    await click(control(t.publishDialog.submit, dialog()!));
+    outOfDate(error);
+    expect((control(t.publish) as HTMLButtonElement).disabled).toBe(true);
+    // «Atrás» still works, and what happened stays said: only loading the page solves it.
+    await click(control(a.previous));
+    expect(container.querySelector('[role="alert"]')!.textContent).toContain(error);
+    expect((control(a.next) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("«Empezar de nuevo», a lost answer", async () => {
+    actions.discard.mockRejectedValue(new Error("network"));
+    await open({ draft: { ...DRAFT, ...SOFT } });
+    await click(control(a.startOver));
+    await click(control(t.discardDialog.submit, dialog()!));
+    outOfDate(t.errors.uncertain);
+    expect((control(a.startOver) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("«Quitar» a logo on a draft another person changed: the logo stays shown and nothing more is sent", async () => {
+    actions.removeImage.mockResolvedValue({ success: false, error: t.errors.draftChanged, stale: true });
+    await open({ draft: { ...DRAFT, ...SOFT }, images: { ...NONE, logo_light: image(1) } });
+    const field = all('[data-theme-image="logo_light"]')[0]!;
+    await click([...field.querySelectorAll<HTMLElement>("button")].at(-1)!);
+    expect(actions.removeImage.mock.calls).toEqual([[{ draft: refOf(DRAFT), space: "logo_light" }]]);
+    outOfDate(t.errors.draftChanged);
+    expect(field.querySelectorAll("img")).toHaveLength(1);
+    expect((control(a.next) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("and one that worked: the next save goes on the draft it answered, with the logo gone from the pictures", async () => {
+    actions.removeImage.mockResolvedValue({ success: true, data: { message: "Quitada.", draft: SAVED, image: null } });
+    await open({ draft: { ...DRAFT, ...CLEAN }, images: { ...NONE, logo_light: image(1) } });
+    await click([...all('[data-theme-image="logo_light"]')[0]!.querySelectorAll<HTMLElement>("button")].at(-1)!);
+    await click(control(a.next));
+    expect(all("label [inert] img")).toHaveLength(0);
+    await click(radio("assistant-style", "soft"));
+    await click(control(a.next));
+    expect(actions.save.mock.calls).toEqual([[{ draft: refOf(SAVED), ...SOFT }]]);
+  });
+
+  it("a refusal that is not about the draft does not follow to another step", async () => {
+    actions.publish.mockResolvedValue({ success: false, error: t.errors.saveError });
+    await open();
+    await toReview();
+    await click(control(t.publish));
+    await click(control(t.publishDialog.submit, dialog()!));
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe(t.errors.saveError);
+    await click(control(a.previous));
+    expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 });
 
@@ -405,12 +568,12 @@ describe("its words (D43)", () => {
 
 describe("the first publication in «Tema» itself (the user's answer 6)", () => {
   const editor = (published: boolean): ThemeManagerProps => {
-    const version = { id: DRAFT.id, version: 1, presetId: "soft" as const, label: "Soft", hasLogo: false, hasBackground: false, hasGlassBackground: false, status: "published" as const, restoredFrom: null, when: "" };
+    const version = { id: PUBLISHED_ID, version: 1, status: "published" as const, presetLabel: "Soft", files: "", brand: null, restoredFrom: null, when: "" };
     return {
       actions: { ...actions, restore: vi.fn(), reset: vi.fn() },
       presets: PRESET_LIST,
       images: NONE,
-      published: published ? ({ ...SOFT, ...version } as unknown as ThemeManagerProps["published"]) : null,
+      published: published ? { ...SOFT, ...version } : null,
       draft: { ...DRAFT, ...SOFT },
       history: [],
       canEdit: true,

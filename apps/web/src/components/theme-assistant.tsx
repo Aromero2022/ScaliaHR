@@ -15,7 +15,7 @@ import { fullNavigate, fullReload } from "@/lib/navigation/full-reload";
 import { barLogoVariant } from "@/lib/theme/bar-logo";
 import { brandedPreset, brandProblems, suggestPrimary, usableBrand } from "@/lib/theme/brand";
 import { paintedColors, withGlassVariant } from "@/lib/theme/glass-variant";
-import type { ThemeImageSpace } from "@/lib/theme/image-spaces";
+import { THEME_IMAGE_SPACES, type ThemeImageSpace } from "@/lib/theme/image-spaces";
 import { sampleStyle } from "@/lib/theme/preview-style";
 import { formOf, sameForm, type ThemeForm } from "@/lib/theme/theme-form";
 import type { ThemeDraftStamp, ThemeImageActionResult, ThemeImageView } from "@/lib/theme/theme-input";
@@ -37,13 +37,14 @@ import type { ThemePreset } from "@/lib/theme/tokens";
 //
 // A refusal because the screen is out of date, or a write whose answer was
 // lost, offers «Cargar la versión vigente» and blocks every write until then,
-// as in «Tema». The logos and backgrounds of the pictures are read once, while
+// as in «Tema». Publishing says which version the screen saw published, so
+// another person's publication is refused, not replaced. The logos and backgrounds of the pictures are read once, while
 // their signed links are fresh, since step 3 may open many minutes later.
 const t = messages.themeManager;
 const a = t.assistant;
 
-/** What the assistant neither shows nor changes: said before publishing when it differs from the theme in use. */
-const ELSEWHERE = ["favicon", "login_background", "glass_background"] as const satisfies readonly ThemeImageSpace[];
+/** The images «Tema» changes and the assistant does not: named before publishing when they differ from the theme in use. */
+const ELSEWHERE = THEME_IMAGE_SPACES.filter((space): space is Exclude<ThemeImageSpace, "logo_light" | "logo_dark"> => space !== "logo_light" && space !== "logo_dark");
 
 type Step = "logo" | "style" | "review";
 const STEPS: readonly Step[] = ["logo", "style", "review"];
@@ -54,7 +55,7 @@ export interface ThemeAssistantProps {
   presets: readonly ThemePreset[];
   /** The company's name, for the pictures. */
   company: string;
-  published: (ThemeForm & { images: Readonly<Record<ThemeImageSpace, { sha256: string } | null>> }) | null;
+  published: (ThemeForm & { id: string; images: Readonly<Record<ThemeImageSpace, { sha256: string } | null>> }) | null;
   draft: (ThemeForm & ThemeDraftStamp) | null;
   /** The draft's images, or the published version's, with signed links. */
   images: Readonly<Record<ThemeImageSpace, ThemeImageView | null>>;
@@ -107,6 +108,13 @@ export function ThemeAssistant({ actions, presets, company, published, draft, im
   const loginBackground = useSampleImage(images.login_background);
   const { photo: glassPhoto, failed: glassFailed } = useGlassPhoto(images.glass_background?.url ?? null);
   const pictured: SampleCompany = { name: company, light: lightLogo, dark: darkLogoShown, loginBackground: loginBackground?.src ?? null, glassPhoto };
+  // Step 1 is drawn again when one comes back to it, maybe long after the links expired: it shows the copies too.
+  const fields = {
+    ...images,
+    logo_light: images.logo_light && lightLogo && { ...images.logo_light, url: lightLogo.src },
+    logo_dark: images.logo_dark && darkLogoShown && { ...images.logo_dark, url: darkLogoShown.src },
+  };
+  const pictureFailed = [lightLogo, darkLogoShown, form.loginBrand ? loginBackground : null].some((image) => image?.failed);
   // With one logo only, the bar uses it where its color asks for the other: said in either mode, as «Tema» does.
   const barLogoMissing =
     images.logo_light === null && images.logo_dark === null
@@ -143,10 +151,11 @@ export function ThemeAssistant({ actions, presets, company, published, draft, im
   }
 
   async function next() {
+    // What was said in one step is not left standing in another.
+    setError(null);
     // A color that falls short waits for step 2, which says it and offers the suggestion.
     if (changed && !primaryLow) {
       setWriting(true);
-      setError(null);
       if ((await savedDraft()) === null) return;
       setWriting(false);
     }
@@ -158,7 +167,7 @@ export function ThemeAssistant({ actions, presets, company, published, draft, im
     setError(null);
     const ready = await savedDraft();
     if (ready === null) return;
-    const result = await actions.publish({ id: ready.id, updatedAt: ready.updatedAt }).catch(lost);
+    const result = await actions.publish({ id: ready.id, updatedAt: ready.updatedAt, publishedId: published?.id ?? null }).catch(lost);
     if (result.success) fullNavigate("/admin-center/theme", result.data.message);
     else refused(result);
   }
@@ -208,7 +217,7 @@ export function ThemeAssistant({ actions, presets, company, published, draft, im
               </div>
             )}
             <ThemeImages
-              images={images}
+              images={fields}
               stamp={stamp}
               disabled={busy || stale}
               onBusy={setImageBusy}
@@ -266,7 +275,7 @@ export function ThemeAssistant({ actions, presets, company, published, draft, im
               </div>
             </fieldset>
             {form.presetId === "glass" && (
-              <GlassVariantChoice value={form.glassVariant} onPick={(glassVariant) => setForm((f) => ({ ...f, glassVariant }))} />
+              <GlassVariantChoice value={form.glassVariant} disabled={busy} onPick={(glassVariant) => setForm((f) => ({ ...f, glassVariant }))} />
             )}
             <PrimaryProblem
               id="assistant-primary-problem"
@@ -285,6 +294,7 @@ export function ThemeAssistant({ actions, presets, company, published, draft, im
         {step === "review" && (
           <>
             <p className="text-sm text-fg-muted">{a.review.hint}</p>
+            <p className="sr-only">{a.review.shown(form.presetId === "glass" ? `${look.label}, ${t.glassVariants[form.glassVariant].name}` : look.label)}</p>
             <div className="flex flex-wrap gap-x-10 gap-y-3">
               <Switch legend={a.review.device} name="assistant-device" labels={a.review.devices} value={device} onPick={setDevice} />
               <Switch legend={a.review.mode} name="assistant-mode" labels={a.review.modes} value={mode} onPick={setMode} />
@@ -320,19 +330,35 @@ export function ThemeAssistant({ actions, presets, company, published, draft, im
                 </Shot>
               ))}
             </div>
-            {!publishable && <p className="text-sm text-fg">{a.review.noChanges}</p>}
           </>
         )}
 
         {/* Always there, so what a choice makes appear is announced (WCAG 4.1.3). */}
         <div aria-live="polite" className="space-y-2">
+          {step === "review" && !publishable && <p className="text-sm text-fg">{a.review.noChanges}</p>}
           {step === "review" && barLogoMissing && <p className="text-sm text-warning-fg">{t.images.barLogoFallback(barLogoMissing)}</p>}
           {step !== "logo" && form.presetId === "glass" && glassFailed && <p className="text-sm text-fg-muted">{t.previewGlassFailed}</p>}
+          {step !== "logo" && pictureFailed && <p className="text-sm text-fg-muted">{a.imagesFailed}</p>}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        {/* The second click of a double click lands on the next step's button, in the same place: it does nothing. */}
+        <div
+          className="flex flex-wrap items-center gap-3"
+          onClickCapture={(e) => {
+            if (e.detail < 2) return;
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+        >
           {step !== "logo" && (
-            <Button variant="secondary" disabled={busy} onClick={() => setStep(step === "review" ? "style" : "logo")}>
+            <Button
+              variant="secondary"
+              disabled={busy}
+              onClick={() => {
+                if (!stale) setError(null);
+                setStep(step === "review" ? "style" : "logo");
+              }}
+            >
               {a.previous}
             </Button>
           )}
@@ -402,8 +428,8 @@ const lost = () => ({ success: false as const, error: t.errors.uncertain, stale:
 
 /** An image of the draft for the pictures: its own copy once read, its signed link until then (and if that read fails). */
 function useSampleImage(image: ThemeImageView | null) {
-  const { photo } = useGlassPhoto(image?.url ?? null);
-  return image && { src: photo ?? image.url, width: image.width, height: image.height };
+  const { photo, failed } = useGlassPhoto(image?.url ?? null);
+  return image && { src: photo ?? image.url, width: image.width, height: image.height, failed };
 }
 
 /** A picture and its name: hidden from assistive technology, which hears what they are from the step's text. */

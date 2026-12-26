@@ -32,6 +32,7 @@ import type { ThemeImageSpace } from "@/lib/theme/image-spaces";
 import { previewStyle } from "@/lib/theme/preview-style";
 import { formOf, sameForm, type ThemeBrandValues, type ThemeForm } from "@/lib/theme/theme-form";
 import type {
+  PublishThemeInput,
   RemoveThemeImageInput,
   ResetThemeInput,
   RestoreThemeVersionInput,
@@ -100,7 +101,8 @@ import { FONT_STACKS, type PresetId, type ThemePreset } from "@/lib/theme/tokens
 //
 // PR 7g-3: the assistant (theme-assistant.tsx) starts from the same form and
 // offers some of these choices, so what both use has a module of its own:
-// theme-form.ts, preview-style.ts, theme-choices.tsx and theme-confirm.tsx.
+// theme-form.ts, preview-style.ts, theme-image-links.ts (both pages),
+// theme-choices.tsx and theme-confirm.tsx.
 const t = messages.themeManager;
 
 const CARD = "space-y-5 rounded-xl border border-line bg-surface p-6";
@@ -120,19 +122,12 @@ export interface ThemeVersionView {
   when: string;
 }
 
-export interface ThemeDraftView extends ThemeBrandValues {
-  id: string;
-  version: number;
-  updatedAt: string;
-  presetId: PresetId;
-  loginBrand: boolean;
-  glassVariant: GlassVariant;
-}
+export type ThemeDraftView = ThemeForm & ThemeDraftStamp;
 
 /** «Tema»'s Server Actions (app/(protected)/admin-center/theme/actions.ts), handed over by the page. */
 export interface ThemeActions {
   save: (input: SaveThemeDraftInput) => Promise<ThemeSaveResult>;
-  publish: (input: ThemeDraftRefInput) => Promise<ThemeActionResult>;
+  publish: (input: PublishThemeInput) => Promise<ThemeActionResult>;
   discard: (input: ThemeDraftRefInput) => Promise<ThemeActionResult>;
   restore: (input: RestoreThemeVersionInput) => Promise<ThemeActionResult>;
   reset: (input: ResetThemeInput) => Promise<ThemeActionResult>;

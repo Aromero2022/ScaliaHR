@@ -6,7 +6,7 @@
 // images at their worst: black, white, and a board of both with hard edges. No company can upload a background
 // before PR 7f-2, so the test puts each image on the background itself. axe runs with the gradient and with the
 // board. That is on /dashboard, /employees and /profile at 360, 768 and 1280 px; the other pages the suite lists
-// (PROTECTED_PAGES, support/pages.ts: 17 of the 38 protected pages in all) are measured over the board at 360 and
+// (PROTECTED_PAGES, support/pages.ts: 17 of the 39 protected pages in all) are measured over the board at 360 and
 // 1280 px, since the pane lies under all of a page's content. The pages outside that list are not measured here.
 // In high contrast (the system's, or the app's own setting), with forced colors and with
 // prefers-reduced-transparency there is no layer: no translucent color, no blur, no background; that is read on
@@ -17,7 +17,7 @@
 // support/glass.ts.
 // PR 7f-3: the three pages are measured in the three variants, «Panel», «Tarjetas» and «Intenso», and over one more
 // background, a generated photograph; every control's boundary is measured too. Over which image each mode is worst
-// is proven here on every page, width, variant and mode (expectWorstImage); the 38 protected pages are measured over
+// is proven here on every page, width, variant and mode (expectWorstImage); the 39 protected pages are measured over
 // that one in theme-glass-routes.spec.ts (the two of MFA in mfa-enroll.spec.ts and mfa-step.spec.ts).
 import path from "node:path";
 import { expect, test } from "@playwright/test";

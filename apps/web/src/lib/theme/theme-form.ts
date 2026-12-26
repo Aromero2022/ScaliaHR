@@ -4,7 +4,8 @@ import type { PresetId } from "./tokens";
 
 // D18 (Phase 11): what the editor of «Tema» holds before it is saved. Its own
 // module since PR 7g-3, so the assistant starts from the same values and tells
-// a change by the same rule. No server-only: both run in the browser.
+// a change by the same rule. No server-only: both run in the browser, and the
+// assistant's page starts from it on the server.
 
 /** The brand values as stored: null keeps the preset's own. */
 export interface ThemeBrandValues {
@@ -28,10 +29,5 @@ export function formOf(saved: ThemeForm | null): ThemeForm {
   return { presetId, loginBrand, primary, secondary, font, glassVariant };
 }
 
-export const sameForm = (a: ThemeForm, b: ThemeForm): boolean =>
-  a.presetId === b.presetId &&
-  a.loginBrand === b.loginBrand &&
-  a.primary === b.primary &&
-  a.secondary === b.secondary &&
-  a.font === b.font &&
-  a.glassVariant === b.glassVariant;
+/** By CLEAN_FORM's keys, which its type holds complete: a field added to the form is compared too. */
+export const sameForm = (a: ThemeForm, b: ThemeForm): boolean => (Object.keys(CLEAN_FORM) as (keyof ThemeForm)[]).every((field) => a[field] === b[field]);

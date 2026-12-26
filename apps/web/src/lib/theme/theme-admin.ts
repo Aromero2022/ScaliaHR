@@ -32,12 +32,13 @@ import "server-only";
 import { brandProblems } from "./brand";
 import { withGlassVariant } from "./glass-variant";
 import { PRESETS } from "./presets";
-import type { ResetThemeInput, RestoreThemeVersionInput, SaveThemeDraftInput, ThemeDraftRefInput, ThemeDraftStamp } from "./theme-input";
+import type { PublishThemeInput, ResetThemeInput, RestoreThemeVersionInput, SaveThemeDraftInput, ThemeDraftRefInput, ThemeDraftStamp } from "./theme-input";
 import {
   audit,
   change,
   lockedDraft,
   publishedForNewDraft,
+  retiredByThisPublication,
   t,
   ThemeRefusal,
   type ThemeResult,
@@ -130,11 +131,15 @@ export function discardThemeDraft(scope: ThemeScope, ref: ThemeDraftRefInput): P
   });
 }
 
-/** Publishes the draft as reviewed and retires the published version, in one transaction (theme_publish). */
-export function publishTheme(scope: ThemeScope, ref: ThemeDraftRefInput): Promise<ThemeResult<{ version: number }>> {
+/**
+ * Publishes the draft as reviewed and retires the published version, in one transaction (theme_publish). PR 7g-3: when
+ * the screen says which version it saw published, retiring any other one undoes it all.
+ */
+export function publishTheme(scope: ThemeScope, { publishedId, ...ref }: PublishThemeInput): Promise<ThemeResult<{ version: number }>> {
   return write("theme.publish", scope, async (tx) => {
     const [published] = await tx.$queryRaw<{ version: number }[]>`
       SELECT public.theme_publish(${ref.id}::uuid, ${ref.updatedAt}::timestamptz) AS version`;
+    if (publishedId !== undefined && (await retiredByThisPublication(tx, scope)) !== publishedId) throw new ThemeRefusal(t.publishedChanged, true);
     return { version: published.version };
   });
 }

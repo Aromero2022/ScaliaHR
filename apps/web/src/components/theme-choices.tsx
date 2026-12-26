@@ -14,7 +14,7 @@ export const THEME_CHECK = "h-4 w-4 shrink-0 rounded-sm border-control bg-surfac
 export const THEME_OPTION = "flex min-h-11 items-center gap-3 text-sm text-fg";
 
 /** PR 7f-3: the variant of Glass, shown only with Glass chosen. Each option is described by what it looks like. */
-export function GlassVariantChoice({ value, onPick }: { value: GlassVariant; onPick: (variant: GlassVariant) => void }) {
+export function GlassVariantChoice({ value, disabled, onPick }: { value: GlassVariant; disabled?: boolean; onPick: (variant: GlassVariant) => void }) {
   return (
     <fieldset aria-describedby="theme-glass-variant-seen theme-glass-variant-hint">
       <legend className="mb-1 text-sm font-medium text-fg-muted">{t.glassVariantLegend}</legend>
@@ -32,6 +32,7 @@ export function GlassVariantChoice({ value, onPick }: { value: GlassVariant; onP
               name="theme-glass-variant"
               value={variant}
               checked={value === variant}
+              disabled={disabled}
               onChange={() => onPick(variant)}
               aria-describedby={`theme-glass-variant-${variant}`}
               className={THEME_RADIO}

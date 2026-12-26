@@ -43,7 +43,7 @@ type LayerMode = (typeof LIGHT_AND_DARK)[number]["name"];
 /**
  * PR 7f-3: the image under which a pane is worst in each mode, in the three variants: a light pane is darkest over
  * black, and a dark one lightest over white. theme-glass.spec.ts proves it on its three pages, where every
- * background is measured (expectWorstImage); the walk over the 38 routes measures over this one.
+ * background is measured (expectWorstImage); the walk over the 39 routes measures over this one.
  */
 export const WORST_IMAGE: Readonly<Partial<Record<LayerMode, { name: string; background: () => Promise<string> }>>> = {
   claro: { name: BLACK, background: black },

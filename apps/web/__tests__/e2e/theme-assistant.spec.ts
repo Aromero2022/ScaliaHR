@@ -1,6 +1,7 @@
 // D18, D40 (Phase 11, PR 7g-3): the assistant of «Tema», end to end, on a company that has published nothing. The suite
 // signs in with its own administrator (E2E_SUITE_ADMINS: Nicolás Bravo, adminAsistente), whose only key is
-// admin.manage_theme, and leaves the demo tenant without a theme (as postgres), as it found it.
+// admin.manage_theme. It takes every version of the demo tenant away (as postgres), the draft with four files that the
+// setup leaves for admin-theme.spec.ts included: that suite runs before this one, in the files' order.
 //
 // Whoever only reads the theme gets the very page of any address without permission. The timed run (the user's
 // answers of 2026-12-26) goes from «Tema» to the notice that the theme is published: a logo with its crop, a style and
@@ -61,7 +62,7 @@ const logo = () =>
 
 /** The images of the versions deleted between tests: a web process may name them for up to 60 s more, and they are 404. */
 const deletedImages = new Set<string>();
-/** As postgres: the demo tenant without a theme, drafts and history included, as seed.sql leaves it (cleanupTheme). */
+/** As postgres: the demo tenant without a theme, drafts and history included, as seed.sql leaves it and as the teardown does (cleanupTheme). */
 const withoutTheme = () =>
   withDb(async (db) => {
     const { rows } = await db.query<{ version: Record<string, unknown> }>("DELETE FROM public.theme_versions v WHERE tenant_id = $1 RETURNING to_jsonb(v) AS version", [DEMO_TENANT]);
@@ -329,7 +330,19 @@ test.describe("El asistente de «Tema» (D18, D40, PR 7g-3)", () => {
       expect(said).toContain(PRESETS[id].label);
       expect(said).toContain(a.style.looks[id]);
     }
-    expect(said).not.toContain(a.sample.people);
+    // The rest of the step, item by item: the pictures of the six styles are not there to be read.
+    const from = reader.mark();
+    await reader.nextUntil(new RegExp(a.next));
+    const walked = [said, ...reader.saidSince(from)].join("\n");
+    for (const words of [a.sample.people, a.sample.pending, COMPANY]) expect(walked).not.toContain(words);
+    // And the last step says in words which style its own pictures show.
+    await button(page, a.next).press("Enter");
+    await expect(title(page, 3)).toBeFocused();
+    const last = reader.mark();
+    await reader.nextUntil(new RegExp(t.publish));
+    const review = reader.saidSince(last).join("\n");
+    expect(review).toContain(a.review.shown(PRESETS.glass.label + ", " + t.glassVariants.panel.name));
+    for (const words of [a.sample.newRequest, a.sample.form, COMPANY]) expect(review).not.toContain(words);
   });
 
   test("un borrador a medias se retoma en el paso 1 con lo guardado, y «Empezar de nuevo» lo descarta con su confirmación", async ({ page }) => {
@@ -345,7 +358,9 @@ test.describe("El asistente de «Tema» (D18, D40, PR 7g-3)", () => {
     await expect(title(page, 1)).toBeVisible();
     await expect(main(page)).toContainText(a.draftFound(1));
     await expect(slot(page, "logo_light").locator("img")).toBeVisible();
-    await button(page, a.next).click();
+    // Nothing to save, so the next step is there at once: a double click does not go past it.
+    await button(page, a.next).dblclick();
+    await expect(title(page, 2)).toBeFocused();
     await expect(style(page, "editorial")).toBeChecked();
     await button(page, a.previous).click();
 
@@ -356,7 +371,7 @@ test.describe("El asistente de «Tema» (D18, D40, PR 7g-3)", () => {
     expect((await versions()).map(({ status }) => status)).toEqual(["draft"]);
     await button(page, a.startOver).click();
     await confirmation.getByRole("button", { name: t.discardDialog.submit, exact: true }).click();
-    await expect(page.locator("[data-toast]").first()).toBeVisible({ timeout: 30_000 });
+    await expect(toast(page, t.discarded(1))).toBeVisible({ timeout: 30_000 });
     expect(new URL(page.url()).pathname).toBe(ASSISTANT);
     await expect(button(page, a.startOver)).toHaveCount(0);
     await expect(slot(page, "logo_light").locator("img")).toHaveCount(0);

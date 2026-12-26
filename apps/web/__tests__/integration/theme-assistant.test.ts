@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,13 +18,14 @@ import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
  * renders. Each action it is handed refuses another tenant, view only, no key,
  * AAL1 and no session, and writes nothing. Then its course: Clean published as
  * it is by a company that never published, «Empezar de nuevo», another
- * person's change, a color that does not pass, and a published version that
- * never changes. And «Tema»: the way to the assistant, and its invitation,
+ * person's change (of the draft, and of the published version), a color that
+ * does not pass, and a published version that never changes. And «Tema»: the way to the assistant, and its invitation,
  * which goes away with the first publication and does not come back.
  */
 
 const env = integrationEnv();
 process.env.DATABASE_URL = env.prismaAppDbUrl;
+process.env.STORAGE_LINK_SECRET = randomBytes(32).toString("base64url");
 
 const session: { client: SupabaseClient | null } = { client: null };
 const mockGetClaims = vi.fn();
@@ -63,6 +64,9 @@ const actions = await import("@/app/(protected)/admin-center/theme/actions");
 const { ThemeAssistant } = await import("@/components/theme-assistant");
 const { messages } = await import("@/lib/i18n/es-MX");
 const { prisma } = await import("@/lib/db/tenant-client");
+const { PageLoadError, LoadError } = await import("@/components/ui/load-error");
+const { rateLimitKey } = await import("@/lib/rate-limit");
+const { FileLinkQuery, verifyFileLink } = await import("@/lib/storage/signed-link");
 
 const t = messages.themeManager;
 const withId = (text: string) => `${text} Código: req-theme-assistant`;
@@ -102,14 +106,16 @@ async function outcome(render: () => Promise<unknown>): Promise<string> {
   );
 }
 
+/** The props of a component in what a page returned, null when it is not there. */
+function propsOf<P>(node: ReactNode, component: (props: P) => ReactNode): P | null {
+  if (Array.isArray(node)) return node.map((child: ReactNode) => propsOf(child, component)).find((props) => props !== null) ?? null;
+  if (!isValidElement<{ children?: ReactNode }>(node)) return null;
+  return node.type === component ? (node as unknown as ReactElement<P>).props : propsOf(node.props.children, component);
+}
+
 /** What the page hands to the assistant. */
 async function assistant(): Promise<ThemeAssistantProps> {
-  const found = (node: ReactNode): ReactElement<ThemeAssistantProps> | null => {
-    if (Array.isArray(node)) return node.map(found).find((n) => n !== null) ?? null;
-    if (!isValidElement<{ children?: ReactNode }>(node)) return null;
-    return node.type === ThemeAssistant ? (node as unknown as ReactElement<ThemeAssistantProps>) : found(node.props.children);
-  };
-  const props = found(await AssistantPage())?.props;
+  const props = propsOf(await AssistantPage(), ThemeAssistant);
   if (!props) throw new Error("the page did not open the assistant");
   return props;
 }
@@ -129,8 +135,30 @@ async function save(draft: { id: string; updatedAt: string } | null, form: Parti
   return result.data.draft;
 }
 
+/** Publishes as the assistant does: saying which version it saw published. */
 async function publish(draft: { id: string; updatedAt: string }) {
-  expect(await actions.publishThemeAction(stampOf(draft))).toMatchObject({ success: true });
+  const publishedId = (await themeRows()).find((row) => row.tenant_id === a.id && row.status === "published")?.id ?? null;
+  expect(await actions.publishThemeAction({ ...stampOf(draft), publishedId })).toMatchObject({ success: true });
+}
+
+/** A logo of tenant a, as an upload leaves its row (the bytes are not needed here), named by its draft. */
+async function logoInDraft(draftId: string): Promise<string> {
+  const id = randomUUID();
+  await db.query("BEGIN");
+  try {
+    await db.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: editorA.authId, tenant_id: a.id, role: "authenticated", aal: "aal2" })]);
+    await db.query(
+      `INSERT INTO public.stored_files (id, tenant_id, purpose, content_type, byte_size, width, height, sha256)
+       VALUES ($1, $2, 'logo', 'image/png', 100, 300, 80, $3)`,
+      [id, a.id, randomBytes(32).toString("hex")],
+    );
+    await db.query("UPDATE public.theme_versions SET logo_light_file_id = $2 WHERE id = $1", [draftId, id]);
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK");
+    throw error;
+  }
+  return id;
 }
 
 beforeAll(async () => {
@@ -187,13 +215,52 @@ describe("who opens the assistant (D18, PR 7g-3)", () => {
 
   it("shows each company its own: nothing of the other's theme, name or files", async () => {
     const draft = await save(null, { presetId: "soft" });
+    const logo = await logoInDraft(draft.id);
     signIn(b, editorB);
     const theirs = await assistant();
     expect(theirs).toMatchObject({ draft: null, published: null, everPublished: false });
+    expect(Object.values(theirs.images)).toEqual([null, null, null, null, null]);
     const { rows } = await db.query<{ id: string; name: string }>("SELECT id, name FROM public.tenants WHERE id = ANY($1)", [[a.id, b.id]]);
     expect(theirs.company).toBe(rows.find((row) => row.id === b.id)!.name);
     signIn(a, editorA);
-    expect(await assistant()).toMatchObject({ company: rows.find((row) => row.id === a.id)!.name, draft: { ...draft, presetId: "soft" } });
+    const own = await assistant();
+    expect(own).toMatchObject({ company: rows.find((row) => row.id === a.id)!.name, draft: { id: draft.id, version: draft.version, presetId: "soft" } });
+    // And its logo's link is for this person of this company alone.
+    expect(own.images).toMatchObject({ logo_light: { fileId: logo }, logo_dark: null });
+    const query = FileLinkQuery.parse(Object.fromEntries(new URL(own.images.logo_light!.url, "http://localhost").searchParams));
+    expect(verifyFileLink({ tenantId: a.id, authUid: editorA.authId, fileId: logo }, query)).toBe(true);
+    expect(verifyFileLink({ tenantId: b.id, authUid: editorB.authId, fileId: logo }, query)).toBe(false);
+    expect(verifyFileLink({ tenantId: a.id, authUid: colleague.authId, fileId: logo }, query)).toBe(false);
+  });
+
+  it("spends a read token, and says so instead of opening once there are none (D28)", async () => {
+    const [{ rows: limits }] = await Promise.all([
+      db.query<{ max_tokens: number }>("SELECT max_tokens FROM public.tenant_rate_limits WHERE tenant_id = $1 AND action = 'api'", [a.id]),
+      db.query("UPDATE public.tenant_rate_limits SET max_tokens = 1 WHERE tenant_id = $1 AND action = 'api'", [a.id]),
+    ]);
+    const forget = () => db.query("DELETE FROM public.rate_limits WHERE action = 'api' AND key = $1", [rateLimitKey("api", [a.id, editorA.authId])]);
+    await forget();
+    try {
+      await assistant();
+      const refused = await AssistantPage();
+      expect(propsOf(refused, ThemeAssistant)).toBeNull();
+      expect(propsOf(refused, PageLoadError)?.message).toMatch(/^Demasiados intentos\. Intenta de nuevo en /);
+    } finally {
+      await db.query("UPDATE public.tenant_rate_limits SET max_tokens = $2 WHERE tenant_id = $1 AND action = 'api'", [a.id, limits[0]!.max_tokens]);
+      await forget();
+    }
+  });
+
+  it("does not open without the secret that signs its images' links: it says so, with the request id", async () => {
+    await logoInDraft((await save(null, { presetId: "soft" })).id);
+    vi.stubEnv("STORAGE_LINK_SECRET", "");
+    try {
+      const page = await AssistantPage();
+      expect(propsOf(page, ThemeAssistant)).toBeNull();
+      expect(propsOf(page, LoadError)?.message).toBe(withId(t.errors.loadError));
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 
@@ -224,6 +291,8 @@ describe("no data of employees (the loop's point 10)", () => {
     );
     expect(rows.map(({ name }) => name)).toEqual(expect.arrayContaining(["public.ec_job_information", "public.ec_compensation", "public.ec_personal_information"]));
     await locker.query("BEGIN");
+    // A table another suite holds makes this fail in words, not wait for the test's own limit.
+    await locker.query("SET LOCAL lock_timeout = '5s'");
     let running: Promise<T> | undefined;
     try {
       await locker.query(`LOCK TABLE ${rows.map(({ name }) => name).join(", ")} IN ACCESS EXCLUSIVE MODE`);
@@ -338,6 +407,34 @@ describe("the assistant's course (D18, PR 7g-3)", () => {
     expect(await actions.saveThemeDraftAction({ draft: null, ...CLEAN })).toEqual({ success: false, error: withId(t.errors.draftExists), stale: true });
   });
 
+  it("another person's publication in the meantime is not replaced: refused, with the draft kept, and published once it was seen", async () => {
+    // This screen has no draft and saw nothing published; a colleague publishes meanwhile.
+    expect(await assistant()).toMatchObject({ draft: null, published: null });
+    signIn(a, colleague);
+    await publish(await save(null, { presetId: "editorial" }));
+    signIn(a, editorA);
+    const mine = await save(null, { presetId: "soft" });
+    const before = { rows: await themeRows(), audits: await auditCount() };
+    const refused = { success: false, error: withId(t.errors.publishedChanged), stale: true };
+    expect(await actions.publishThemeAction({ ...stampOf(mine), publishedId: null })).toEqual(refused);
+    // Nor naming a version that is not the one published now.
+    expect(await actions.publishThemeAction({ ...stampOf(mine), publishedId: randomUUID() })).toEqual(refused);
+    expect({ rows: await themeRows(), audits: await auditCount() }).toEqual(before);
+    // The page loaded again: the draft is there, and what is published now.
+    const now = await assistant();
+    expect(now).toMatchObject({ draft: { ...mine, presetId: "soft" }, published: { presetId: "editorial" } });
+    expect(await actions.publishThemeAction({ ...stampOf(mine), publishedId: now.published!.id })).toMatchObject({ success: true });
+    // The other way around: what this screen saw published went back to Scalia's theme.
+    const last = await save(null, { presetId: "bento" });
+    const seen = (await assistant()).published!.id;
+    signIn(a, colleague);
+    expect(await actions.resetThemeAction({ publishedId: seen })).toMatchObject({ success: true });
+    signIn(a, editorA);
+    expect(await actions.publishThemeAction({ ...stampOf(last), publishedId: seen })).toEqual(refused);
+    // «Tema» does not say which version it saw, and publishes as it did.
+    expect(await actions.publishThemeAction(stampOf(last))).toMatchObject({ success: true });
+  });
+
   it("a company's color that does not pass with the style chosen is not saved, by the server or by the database", async () => {
     // #dc2626 passes with «Panel» and not with «Intenso» (PR 7f-3).
     const draft = await save(null, { presetId: "glass", primary: "#dc2626" });
@@ -354,8 +451,12 @@ describe("the assistant's course (D18, PR 7g-3)", () => {
 
   it("zod refuses what the assistant never sends, before anything is read", async () => {
     const extra = { draft: null, ...CLEAN, palette: "azul" };
-    expect(await actions.saveThemeDraftAction(extra)).toMatchObject({ success: false });
-    expect(await actions.publishThemeAction({ id: randomUUID(), updatedAt: "ayer" })).toMatchObject({ success: false });
+    const refused = { success: false, error: t.errors.invalidInput };
+    expect(await actions.saveThemeDraftAction(extra)).toEqual(refused);
+    const ref = { id: randomUUID(), updatedAt: "2026-12-26 00:00:00+00" };
+    for (const input of [{ ...ref, updatedAt: "ayer" }, { ...ref, publishedId: "la de antes" }, { ...ref, publishedId: null, force: true }]) {
+      expect(await actions.publishThemeAction(input), JSON.stringify(input)).toEqual(refused);
+    }
     expect(await themeRows()).toEqual([]);
   });
 });

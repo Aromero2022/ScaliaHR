@@ -4,7 +4,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { BrandMark as LoginMark, LoginBackground } from "@/components/login-brand";
 import { BrandMark as BarMark } from "@/components/navigation/brand-mark";
 import { messages } from "@/lib/i18n/es-MX";
-import type { BarLogo } from "@/lib/theme/bar-brand-view";
+import type { BarBrand } from "@/lib/theme/bar-brand-view";
 import { barLogoVariant } from "@/lib/theme/bar-logo";
 import { cssUrl } from "@/lib/theme/css-url";
 import { type GlassVariant, paintedColors } from "@/lib/theme/glass-variant";
@@ -29,10 +29,7 @@ export type SampleMode = "light" | "dark";
 export type SampleDevice = "computer" | "phone";
 
 /** What the pictures show of the company. */
-export interface SampleCompany {
-  name: string;
-  light: BarLogo | null;
-  dark: BarLogo | null;
+export interface SampleCompany extends BarBrand {
   loginBackground: string | null;
   glassPhoto: string | null;
 }
@@ -250,7 +247,7 @@ export function LoginSample({ preset, company, mode, device }: { preset: ThemePr
         </div>
         <div className="space-y-3 rounded-2xl border border-line bg-surface p-5 shadow-xl">
           <p className={`text-base ${HEADING}`}>{login.heading}</p>
-          <Field label={company ? login.identifier : login.email} />
+          <Field label={login.identifier} />
           <Field label={login.password} />
           <span className={`${PRIMARY} w-full`}>{login.submit}</span>
         </div>

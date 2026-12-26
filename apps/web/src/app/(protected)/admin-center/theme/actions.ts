@@ -15,6 +15,7 @@ import {
   ResetTheme,
   RestoreThemeVersion,
   SaveThemeDraft,
+  PublishTheme,
   ThemeDraftRef,
   type ThemeActionResult,
   type ThemeImageActionResult,
@@ -111,7 +112,7 @@ export async function publishThemeAction(input: unknown): Promise<ThemeActionRes
   // limitWrite, zod and authorize, in that order (D28, D31).
   const limited = await limitWrite();
   if (limited) return { success: false, error: limited };
-  const parsed = ThemeDraftRef.safeParse(input);
+  const parsed = PublishTheme.safeParse(input);
   if (!parsed.success) return { success: false, error: e.invalidInput };
   const auth = await authorize();
   if (auth.error !== undefined) return { success: false, error: auth.error };
