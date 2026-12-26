@@ -431,7 +431,7 @@ test.describe("Avisos de la empresa: de la lista al texto de un aviso y de vuelt
   });
 
   // No link goes from a text to the same one in another language, so this is the loading screen of a full load. Every
-  // level draws the same one: this passes without notifications/[event]/loading.tsx, which tools.test.ts asks for.
+  // level draws the same one, so this does not prove notifications/[event]/loading.tsx is there: tools.test.ts does.
   test("un texto que tarda: la pantalla de carga, con axe a 360 y 1280 px, en claro y oscuro", async ({ page }) => {
     test.setTimeout(60_000);
     for (const width of [360, 1280] as const) {

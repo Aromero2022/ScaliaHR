@@ -1894,8 +1894,9 @@ or addresses.
   second. On a normal network entering a section can still lose it for up to 300
   ms, as on `main`. The title comes with the first bytes of the answer, so slow
   data alone does not leave the tab without it: axe's `document-title` passes in
-  the tests below, which hold the data. A loading state in every page would not
-  cover the way back, where only the page itself changes.
+  the tests below, which hold the data. By that rule, and
+  not measured, a loading state in every page would not cover the way back, where
+  only the page itself changes.
 - **The failure of `admin-picklists.spec.ts` at line 91** (D51's note of
   2026-12-14, a list opened with Enter that did not open) is this one: the link
   from the list of picklists to one of them, 18 of 40 above. The test 30 times in a row, the

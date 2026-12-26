@@ -66,8 +66,8 @@ export async function expectLinksArrive(
 
 /** The loading screen on display: its announcement, shown in full, and axe in light and dark, with no side scroll. */
 export async function expectAccessibleSkeleton(page: Page, name: string): Promise<void> {
-  // On a full load a second one waits for some milliseconds in the hidden <div id="S:0"> of what React has not revealed yet
-  // (D51), and then takes the first one's place: only the one on screen counts.
+  // On a full load a second one waits for a moment in the hidden <div id="S:0"> of what React has not revealed yet (D51's
+  // amendment of Phase 11), and then takes the first one's place: only the one on screen counts.
   const shown = skeleton(page).filter({ visible: true });
   await expect(shown).toHaveRole("status");
   await expect(shown).toHaveText(messages.common.loading);
