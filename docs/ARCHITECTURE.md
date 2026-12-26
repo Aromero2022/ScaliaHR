@@ -1752,6 +1752,33 @@ Server Action and no dependency.
 - Observation, not decided: an animated PNG is stored as its first frame, since
   PR 7a. The decision of 2026-12-17 names WebP only.
 
+**Update (2026-12-26, Phase 11 PR 7g-2): no animated image, no empty SVG, and
+the corrections of PR 7g-1.** By the user's answer 1 of this day (ROADMAP,
+«Decisiones del usuario (2026-12-26, PR 7g-2)»), the assistant moves to a PR of
+its own, 7g-3. No migration, no new Server Action and no dependency.
+
+- «Tema» refuses an animated PNG or SVG as it refuses an animated WebP, in the
+  same words, before the crop opens and before anything is sent; the server
+  decides (D75, note of this day). The browser reads a PNG by parts of 64 KB,
+  from chunk to chunk, because the mark may come after the first part; an SVG
+  is read whole once its size is within the space's limit.
+- An SVG that draws nothing is refused by the server («La imagen quedó
+  vacía…»), and the space keeps the image it had.
+- The editor says «Usar el del estilo» and «Usar la del estilo», and the summary
+  of a version «el del estilo»: «preset» is no longer in any of its texts, which
+  a test holds. The notices of an image are whole sentences: «Guardamos el logo
+  para fondos claros en el borrador 3.»
+- While an image is opened, sent or removed its controls wait, and a disabled
+  control loses the focus to the page. The focus waits on the image's space
+  instead, a group with the space's name, and comes back at the end to «Subir»
+  or «Quitar»; what happens is said by the space's live region, once. A focus
+  the person moved elsewhere meanwhile stays there.
+- Two pieces left `theme-manager.tsx` as they were, so the assistant can use
+  them: the logo's colors read from its pixels (`lib/theme/logo-read.ts`) and
+  Glass's background for the preview (`components/use-glass-photo.ts`).
+- The observation that closes the note of PR 7g-1 (an animated PNG stored as its
+  first frame) no longer holds.
+
 ## D19 — Sistema de diseño responsive
 
 **Decision:** Phase 9c builds one design system that every later module uses:
@@ -5425,6 +5452,11 @@ colors paint both lines alike, so there the dimming gives its place to a second
 line in the `Canvas` system color. The sliders are the browser's own, 44 px
 high, with the `accent` token. Only the dialog of
 `components/ui` is used (D43), so with Glass the crop is solid.
+
+**Update (2026-12-26, Phase 11 PR 7g-2): the space that waits.** Each image
+space of «Tema» takes the focus while its controls are disabled, so it is drawn
+with the ring of every other element, the `focus` token around the box's own
+radius. No token, preset or variant changes.
 ---
 
 ## D41 — Responsive Layout and Navigation
@@ -22501,6 +22533,45 @@ and the text of PR 7e, writing nothing: another type, a broken WebP, one byte
 over the limit, one column over the box, three dangerous SVGs, an animated WebP
 and, for the favicon, one that is not square. `MAX_PICKED_BYTES` (25 MB, what
 the browser opens at most) now lives in `purposes.ts` with the other limits.
+
+**Update (2026-12-26, Phase 11 PR 7g-2): answer 6 covers every animated image,
+and an SVG that comes out empty is refused.** The user widened the answer on
+2026-12-25 and defined «empty» on 2026-12-26.
+
+- Answer 6 of 2026-12-17 («an animated WebP is refused») now covers WebP, PNG
+  and SVG, with one code (`animated`) and one text. JPEG has no animation. It is
+  decided from the bytes, not from the name or the declared type, before the
+  file is re-encoded or drawn, and nothing is written. `animated-image.ts` holds
+  the rule for the three; the browser uses the same one, and is not trusted. The
+  server reads a WebP's own flag too, so one whose frames together go over the
+  box is no longer said to have too many pixels.
+- A PNG is animated when an `acTL` chunk comes before its first `IDAT`,
+  whatever the chunk holds: a damaged one counts. The four letters inside
+  another chunk, or an `acTL` after the pixels, leave a still PNG, which is
+  accepted. Until now sharp stored the first frame, without a word.
+- An SVG is animated when it has `<animate>`, `<animateTransform>`,
+  `<animateMotion>` or `<set>`, or `@keyframes` or an animation property in a
+  `<style>` or in a `style` attribute, also written with character references,
+  CSS escapes or comments. The elements were refused as an unsafe SVG, with the
+  text about strokes and arrowheads; the CSS was stored still, and blank when
+  the animation started invisible, without a word. A `transition` alone is
+  accepted: nothing triggers it in a picture. What a comment or a string holds
+  is not read.
+- The sanitizer got stricter on the way: a namespace prefix counts with letters
+  of any alphabet (`<é:script>`), and no element of any alphabet may be inside a
+  `<style>`, where it splits a word of the CSS.
+- An SVG that passes every check and draws nothing is refused (`blank`, 422).
+  Empty is every pixel transparent, or every pixel identical. One color over a
+  transparent canvas is a drawing and is accepted in every space. It is measured
+  on the drawn pixels, without their outermost line: librsvg softens it when the
+  canvas does not divide evenly into the space's box, so a rectangle over the
+  whole canvas has another color there.
+- Against the local database and Storage (`integration/theme-images.test.ts`),
+  in each of the five spaces: every kind of animated image and of empty SVG is
+  refused with its status and its exact text, leaving no version, no file, no
+  audit entry and no object; and the still ones are stored.
+- Observation for PR 12: a PNG or a WebP that is one flat color, or fully
+  transparent, is still accepted (the user's decision of 2026-12-26).
 
 ## D76 — Integration with the Scalia Suite: ScaliaNexo and Scalia Translate
 

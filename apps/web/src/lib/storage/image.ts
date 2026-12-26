@@ -2,7 +2,7 @@ import "server-only";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createHash } from "node:crypto";
 import { FILE_TYPES, type FileContentType, type FileExtension, type FilePurpose } from "@scaliahr/storage";
-import { isAnimatedPng, isAnimatedSvg, PREFIX, resolveCssEscapes, resolveXmlReferences, styleContents, svgMarkup } from "./animated-image";
+import { isAnimatedPng, isAnimatedSvg, isAnimatedWebp, PREFIX, resolveCssEscapes, resolveXmlReferences, styleContents, svgMarkup } from "./animated-image";
 import { withImageSlot } from "./image-gate";
 import { PURPOSE_LIMITS } from "./purposes";
 
@@ -16,14 +16,15 @@ import { PURPOSE_LIMITS } from "./purposes";
  *    or entities, scripts, event attributes, foreignObject, XInclude, a link or
  *    url() that is not a #fragment, image-set(), cross-fade(), @import, a
  *    marker, an element inside a <style>, more than 10 <use> or more than 4,000
- *    elements). Any
- *    other is rasterized to PNG in a child process that is killed after 10
- *    seconds and may not take more than 1 GiB of data: no SVG is ever stored.
+ *    elements). Any other is rasterized to PNG in a child process that is killed
+ *    after 10 seconds and may not take more than 1 GiB of data: no SVG is ever
+ *    stored.
  * 3. sharp decodes with a pixel limit and fails on any decoding error. PR 7g-2:
- *    no animated image is accepted: a WebP with more than one frame, a PNG or an
- *    SVG that says it is animated (animated-image.ts), found before anything is
- *    decoded or drawn. An SVG that passes every check and draws nothing (blank)
- *    is refused too, so no empty logo is stored.
+ *    no animated image is accepted: a PNG, WebP or SVG that says it is animated
+ *    (animated-image.ts) is refused before anything is decoded or drawn, and so
+ *    is a WebP in which sharp counts more than one frame. An SVG that passes
+ *    every check and draws nothing (blank) is refused too: no empty logo is
+ *    stored.
  * 4. Re-encoding drops EXIF, ICC and text chunks, and anything appended to the
  *    file (a polyglot keeps only its image).
  * 5. The result must fit the purpose's size and dimensions; its SHA-256 names
@@ -204,7 +205,7 @@ function withoutMarkup(text: string): string {
 // u<x>zz</x>rl( reaches CSS as url(: a <style> may hold text only. What a comment, a processing instruction or a CDATA
 // section holds is not an element (svgMarkup).
 function styleHoldsElement(text: string): boolean {
-  return styleContents(svgMarkup(text)).some((content) => /<[A-Za-z_]/.test(content));
+  return styleContents(svgMarkup(text)).some((content) => content.includes("<"));
 }
 
 function count(text: string, pattern: RegExp): number {
@@ -338,7 +339,7 @@ async function emailCopyOf(sharp: Sharp, stored: Buffer): Promise<Raster> {
 /**
  * PR 7g-2: whether a drawn SVG shows nothing: every pixel is the same, so its canvas is clear or of one color (the
  * user's definition of 2026-12-26). One color over a clear canvas is a drawing. The outermost line of pixels does not
- * count: librsvg softens it when the canvas does not divide evenly into the box, so one rectangle over the whole
+ * count (in a canvas over 2 px): librsvg softens it when the canvas does not divide evenly into the box, so one rectangle over the whole
  * canvas has another color there.
  */
 async function isBlank(sharp: Sharp, { data, width, height }: Raster): Promise<boolean> {
@@ -381,6 +382,7 @@ export async function processImage(bytes: Uint8Array, purpose: FilePurpose, opti
 
   const type = sniffImageType(bytes);
   if (!type) throw new ImageRejected("unsupported_type");
+  if (type === "webp" && isAnimatedWebp(bytes)) throw new ImageRejected("animated");
   if (type === "png" && (await isAnimatedPng(bytes.byteLength, async (from, to) => bytes.subarray(from, to)))) throw new ImageRejected("animated");
   if (type === "svg") {
     const text = svgText(bytes);

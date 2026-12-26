@@ -3,7 +3,8 @@ import { randomInt } from "node:crypto";
 import sharp from "sharp";
 import { MAX_PICKED_BYTES, PURPOSE_LIMITS } from "@/lib/storage/purposes";
 import { ANIMATED_SVGS, STILL_SVGS, acTL, animatedPng, pngText, pngWith, svgFile } from "../storage/image-fixtures";
-import { fitInside, inspectImage, isAnimatedWebp, outputType, prepareImage, sniffKind } from "@/lib/theme/image-prepare";
+import { isAnimatedWebp } from "@/lib/storage/animated-image";
+import { fitInside, inspectImage, outputType, prepareImage, sniffKind } from "@/lib/theme/image-prepare";
 
 /**
  * D18 (Phase 11, PR 7e-1, the user's answer 7): the browser's checks before an
@@ -125,6 +126,7 @@ describe("an animated PNG or SVG (PR 7g-2)", () => {
     "an animated PNG": animatedPng(),
     "an animated PNG larger than the logo's box, which used to be drawn as a still picture and sent": animatedPng([2100, 4]),
     "an animated PNG that says so after the first 64 KB": animatedPng([64, 64], [pngText("a".repeat(100_000))]),
+    "an animated SVG that says so after the first 64 KB": svgFile(`<!-- ${"a".repeat(70_000)} --><animate/>`),
     ...ANIMATED_SVGS,
   }))("is refused before anything is drawn: %s", async (_name, bytes) => {
     const { decoded, drawImage } = await withCanvas(await picture("png", 10, 10));

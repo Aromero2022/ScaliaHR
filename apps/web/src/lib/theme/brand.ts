@@ -238,7 +238,7 @@ export function primarySuggestions(preset: ThemePreset): Suggestion<PrimaryHueId
   return out;
 }
 
-/** Eight header colors; the preset's own (its surface) is «Usar el del estilo». */
+/** Eight header colors; the preset's own is «Usar el del estilo». */
 export function secondarySuggestions(): Suggestion<SecondaryHueId>[] {
   return SECONDARY_HUES.map((hue) => ({ id: hue.id, hex: hue.hex }));
 }

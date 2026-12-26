@@ -2450,7 +2450,7 @@ export const messages = {
       unreadable: "No se pudo leer la imagen. Revisa el archivo o súbelo en otro formato.",
       animated: "Las imágenes animadas no se aceptan. Sube una imagen fija, por ejemplo en PNG o JPEG.",
       // PR 7g-2: an SVG that passes every check and draws nothing: its canvas comes out clear or of one color.
-      blank: "La imagen quedó vacía: el SVG sale transparente o de un solo color, sin ningún dibujo. Revisa que el dibujo se vea, expórtalo de nuevo y vuelve a subirlo, o súbelo en PNG.",
+      blank: "La imagen quedó vacía: el SVG sale todo transparente o todo de un mismo color, sin ningún dibujo. Revisa que el dibujo se vea, expórtalo de nuevo y vuelve a subirlo, o súbelo en PNG.",
       too_many_pixels: (box: string) => `La imagen mide más de ${box}, lo máximo en este espacio. Achícala y vuelve a subirla.`,
       not_square: "La imagen tiene que ser cuadrada. Sube una cuadrada, o súbela en PNG, WebP o JPEG para recortarla aquí.",
       too_small: (side: number) => `La imagen tiene que medir al menos ${side} × ${side} px. Sube una más grande.`,

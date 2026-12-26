@@ -46,10 +46,14 @@ const space = () => container.querySelector<HTMLElement>('[data-theme-image="log
 const input = () => space().querySelector<HTMLInputElement>('input[type="file"]')!;
 const status = () => space().querySelector<HTMLElement>('[aria-live="polite"]')!;
 
-async function pick(bytes: Buffer, type: string) {
+/** `meanwhile` runs right after the file is picked, before anything has been read of it. */
+async function pick(bytes: Buffer, type: string, meanwhile?: () => void) {
   const file = new File([new Uint8Array(bytes)], "logo", { type });
   Object.defineProperty(input(), "files", { value: [file], configurable: true });
-  await act(async () => void input().dispatchEvent(new Event("change", { bubbles: true })));
+  await act(async () => {
+    input().dispatchEvent(new Event("change", { bubbles: true }));
+    meanwhile?.();
+  });
 }
 
 /** Waits for what comes after the file was read, outside act(): React renders on its own meanwhile. */
@@ -110,9 +114,10 @@ describe("the focus while an image is sent (PR 7g-2)", () => {
     const elsewhere = document.body.appendChild(document.createElement("button"));
     try {
       input().focus();
-      await pick(STILL_SVGS["a plain drawing"]!, "image/svg+xml");
+      await pick(STILL_SVGS["a plain drawing"]!, "image/svg+xml", () => elsewhere.focus());
       await until(() => expect(send).toHaveBeenCalledTimes(1));
-      elsewhere.focus();
+      expect(status().textContent).toBe(im.uploading);
+      expect(document.activeElement, "while it is opened and sent").toBe(elsewhere);
       await act(async () => answer(Response.json({ success: false, error: "No se pudo." }, { status: 422 })));
       await until(() => expect(status().textContent).toBe("No se pudo."));
       expect(document.activeElement).toBe(elsewhere);

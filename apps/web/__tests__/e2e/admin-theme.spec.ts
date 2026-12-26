@@ -2374,7 +2374,7 @@ test.describe.serial("el recorte antes de subir una imagen (D18, PR 7g-1)", () =
         await waiting(im.uploading);
         release();
         await expect(status(page, "logo_dark")).toHaveText(
-          "La imagen quedó vacía: el SVG sale transparente o de un solo color, sin ningún dibujo. Revisa que el dibujo se vea, expórtalo de nuevo y vuelve a subirlo, o súbelo en PNG.",
+          "La imagen quedó vacía: el SVG sale todo transparente o todo de un mismo color, sin ningún dibujo. Revisa que el dibujo se vea, expórtalo de nuevo y vuelve a subirlo, o súbelo en PNG.",
           { timeout: 30_000 },
         );
         await expect(fileInput(page, "logo_dark")).toBeFocused();

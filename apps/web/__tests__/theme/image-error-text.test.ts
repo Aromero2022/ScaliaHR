@@ -58,7 +58,7 @@ describe("why an image was refused (PR 7g-1)", () => {
 
   it("tells whoever sent an SVG that draws nothing that it came out empty (PR 7g-2)", () => {
     expect(textOf("blank", "logo_light")).toBe(
-      "La imagen quedó vacía: el SVG sale transparente o de un solo color, sin ningún dibujo. Revisa que el dibujo se vea, expórtalo de nuevo y vuelve a subirlo, o súbelo en PNG.",
+      "La imagen quedó vacía: el SVG sale todo transparente o todo de un mismo color, sin ningún dibujo. Revisa que el dibujo se vea, expórtalo de nuevo y vuelve a subirlo, o súbelo en PNG.",
     );
   });
 

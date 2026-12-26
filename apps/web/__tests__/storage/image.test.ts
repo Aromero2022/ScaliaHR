@@ -127,6 +127,10 @@ describe("processImage (D75)", () => {
     const animated = await sharp(frames, { join: { animated: true } }).webp().toBuffer();
     expect((await sharp(animated, { animated: true }).metadata()).pages).toBe(2);
     expect(await rejection(processImage(animated, "logo"))).toBe("animated");
+    // PR 7g-2: also when its frames together go over the box, which was said to be too many pixels.
+    const [width, height] = [PURPOSE_LIMITS.logo.maxWidth, PURPOSE_LIMITS.logo.maxHeight];
+    const wide = await Promise.all(["#f00", "#00f"].map((background) => sharp({ create: { width, height: Math.ceil(height * 0.6), channels: 3, background } }).png().toBuffer()));
+    expect(await rejection(processImage(await sharp(wide, { join: { animated: true } }).webp().toBuffer(), "logo"))).toBe("animated");
   });
 
   // PR 7g-2 (the user's decision of 2026-12-25, which widens answer 6 of 2026-12-17): these were stored as their first frame.
@@ -166,6 +170,15 @@ describe("processImage (D75)", () => {
     expect(await rejection(processImage(bytes, "logo"))).toBe("animated");
   });
 
+  it("says an SVG is animated before it says it is not safe, as the browser does", async () => {
+    expect(await rejection(processImage(svg("<rect width='10' height='10'><animate attributeName='x' to='5'/></rect><script/>"), "logo"))).toBe("animated");
+  });
+
+  it("refuses an element of any alphabet inside a <style>, which would split a word of its CSS", async () => {
+    expect(await rejection(processImage(svg("<style>rect{anim<é>zz</é>ation:g 1s}</style><rect width='60' height='50'/>"), "logo"))).toBe("unsafe_svg");
+    expect(await rejection(processImage(svg("<é:script xmlns:é='http://www.w3.org/2000/svg'/><rect width='60' height='50'/>"), "logo"))).toBe("unsafe_svg");
+  });
+
   it.each(Object.entries(STILL_SVGS))("stores an SVG with %s", async (_name, bytes) => {
     for (const purpose of ["logo", "favicon", "login_background", "glass_background"] as const) {
       expect(await processImage(bytes, purpose), purpose).toMatchObject({ contentType: "image/png" });
@@ -179,10 +192,18 @@ describe("processImage (D75)", () => {
     expect(await rejection(processImage(bytes, "favicon")), "favicon").toBe(name.includes("softened") ? "not_square" : "blank");
   });
 
+  it("measures a canvas one or two pixels high whole", async () => {
+    for (const height of [1, 2]) {
+      const canvas = `viewBox="0 0 2000 ${height}"`;
+      expect(await rejection(processImage(svg(`<rect width='2000' height='${height}'/>`, canvas), "logo")), `${height} px`).toBe("blank");
+      expect(await processImage(svg(`<rect width='900' height='${height}'/>`, canvas), "logo"), `${height} px`).toMatchObject({ width: 2000, height });
+    }
+  });
+
   it("reads an SVG's animation in linear time", async () => {
-    for (const hostile of ["<style>animation", " style=\"animation", "<!--", "animation-a", "<style>/*", " style="]) {
+    for (const hostile of ["<style>animation", " style=\"animation", "<!--", "animation-a", "<style>/*", " style=", "<style>'", " style='\"", "<style>\\", "<é"]) {
       const started = performance.now();
-      expect(["animated", "unsafe_svg"]).toContain(await rejection(processImage(svg(`${hostile.repeat(Math.floor(900_000 / hostile.length))}<script/>`), "logo")));
+      expect(["animated", "unsafe_svg"]).toContain(await rejection(processImage(svg(`${hostile.repeat(Math.floor(900_000 / Buffer.byteLength(hostile)))}<script/>`), "logo")));
       expect(performance.now() - started, hostile).toBeLessThan(2_000);
     }
   });

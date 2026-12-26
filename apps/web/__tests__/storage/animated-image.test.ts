@@ -40,6 +40,16 @@ describe("isAnimatedPng (PR 7g-2)", () => {
     for (const [from, to] of [...reads, ...many.reads]) expect(to - from).toBeLessThanOrEqual(64 * 1024);
   });
 
+  it("finds the mark when a part ends in the middle of a chunk's length and type", async () => {
+    // The first part goes from byte 8 to 8 + 64 KB; the chunk after the text starts 1 to 8 bytes before that end.
+    const before = animatedPng([64, 64], [pngText("")]).indexOf("acTL") - 4;
+    for (let short = 1; short <= 8; short += 1) {
+      const file = animatedPng([64, 64], [pngText("a".repeat(8 + 64 * 1024 - short - before))]);
+      expect(file.indexOf("acTL") - 4, `${short} bytes`).toBe(8 + 64 * 1024 - short);
+      expect((await scan(file)).animated, `${short} bytes`).toBe(true);
+    }
+  });
+
   it("ends with a file that breaks off, wherever it does", async () => {
     const file = pngWith([pngText("nota")]);
     const pixels = file.indexOf("IDAT");

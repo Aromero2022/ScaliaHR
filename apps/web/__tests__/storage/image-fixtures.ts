@@ -73,6 +73,13 @@ export const ANIMATED_SVGS: Readonly<Record<string, Buffer>> = {
   "animation split by a CSS comment": svgFile(`<style>rect{animation/* x */: g 1s}</style>${SHAPE}`),
   "animation written with a character reference": svgFile(`<g style='anim&#97;tion:g 1s'>${SHAPE}</g>`),
   "animation written with a CSS escape": svgFile(`<style>rect{\\61nimation:g 1s}</style>${SHAPE}`),
+  "a vendor's animation property": svgFile(`<style>rect{-webkit-animation:g 1s}</style>${SHAPE}`),
+  "a longhand of two words": svgFile(`<style>rect{animation-timing-function:ease}</style>${SHAPE}`),
+  "a style attribute with spaces around its equals sign": svgFile(`<g style = "animation:g 1s">${SHAPE}</g>`),
+  "an animation after a string that looks like a comment": svgFile(`<style>text{font-family:"/*"} rect{animation:g 1s}</style>${SHAPE}`),
+  "an animation after such a string in a style attribute": svgFile(`<g style="font-family:'/*';animation:g 1s">${SHAPE}</g>`),
+  "an animation after a title that holds the start of one": svgFile(`<title> style="</title><g style="animation:g 1s">${SHAPE}</g>`),
+  "animate with a prefix of another alphabet": svgFile(`<é:animate xmlns:é="http://www.w3.org/2000/svg" attributeName="x" to="9"/>${SHAPE}`),
   "an animation that starts invisible": svgFile(`<style>@keyframes g{to{opacity:1}} rect{opacity:0;animation:g 1s forwards}</style>${SHAPE}`),
 };
 
@@ -82,7 +89,11 @@ export const STILL_SVGS: Readonly<Record<string, Buffer>> = {
   "a drawing with a transition, which nothing plays in a picture": svgFile(`<style>rect{transition:fill 1s}</style>${SHAPE}`),
   "the words in its title": svgFile(`<title>animation: el logo de @keyframes</title>${SHAPE}`),
   "a class and an id with those names": svgFile(`<style>.animation:hover{fill:red} #animation:target{fill:red}</style><g id="animation" class="animation">${SHAPE}</g>`),
+  "a variable with that name": svgFile(`<style>rect{--animation:1;--my-animation:2}</style>${SHAPE}`),
+  "the property inside a string": svgFile(`<style>text{font-family:"animation: x"}</style>${SHAPE}`),
+  "the property inside a CSS comment": svgFile(`<style>/* rect{animation:g 1s} */</style>${SHAPE}`),
   "an animation inside a comment": svgFile(`<!-- <animate attributeName="x"/> <style>@keyframes g{}</style> -->${SHAPE}`),
+  "a drawing two pixels from the edge": svgFile('<rect x="2" y="2" width="1" height="1"/>', 'width="512" height="512"'),
   "one color over a transparent canvas": svgFile('<path d="M8 8h40v12H8z M8 28h20v20H8z" fill="#000"/>'),
 };
 

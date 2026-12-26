@@ -18,7 +18,7 @@
 // parts, from chunk to chunk; an SVG is read whole, once it is within its limit.
 // Loaded with import() when a file is picked, on the main thread (the CSP has
 // no worker-src). No zod and no preset: pure checks and the canvas.
-import { isAnimatedPng, isAnimatedSvg } from "@/lib/storage/animated-image";
+import { isAnimatedPng, isAnimatedSvg, isAnimatedWebp } from "@/lib/storage/animated-image";
 import { MAX_PICKED_BYTES, type PurposeLimits } from "@/lib/storage/purposes";
 import { isWhole, type CropArea, type ImageSize } from "./image-crop";
 
@@ -33,11 +33,6 @@ export function sniffKind(head: Uint8Array): PickedKind | null {
   if (at(0, [0xff, 0xd8, 0xff])) return "jpeg";
   const text = new TextDecoder("utf-8", { fatal: false }).decode(head).replace(/^\uFEFF/, "").trimStart();
   return text.startsWith("<") && /<svg[\s>]/i.test(text) ? "svg" : null;
-}
-
-/** Whether a WebP says it is animated: the flag of its extended header (VP8X), in its first bytes. */
-export function isAnimatedWebp(head: Uint8Array): boolean {
-  return [0x56, 0x50, 0x38, 0x58].every((b, i) => head[12 + i] === b) && ((head[20] ?? 0) & 0x02) !== 0;
 }
 
 /** The size that fits inside the box, never larger than the image. */

@@ -540,6 +540,10 @@ describe("uploading an image into the draft (D18, PR 7e-1)", () => {
       expect(busy.status).toBe(503);
       expect(busy.headers.get("retry-after")).toBe(String(IMAGE_RETRY_AFTER_SECONDS));
       expect(busy.body).toEqual({ success: false, error: ie.busy });
+      // PR 7g-2: an animated one takes no slot: it is refused before anything is decoded or drawn.
+      for (const [body, type] of [[animatedPng(), "image/png"], [ANIMATED_SVGS["animate"]!, "image/svg+xml"]] as const) {
+        expect(await put({ body: new Uint8Array(body), headers: { "content-type": type } })).toMatchObject({ status: 422, body: { success: false, error: ie.animated } });
+      }
       expect(await snapshot(a.id)).toEqual(before);
     } finally {
       // The queued jobs take the slots as the first ones end; each one released lets the next run.
@@ -835,7 +839,7 @@ describe("a file sent in place of the cropped one (PR 7g-1)", () => {
 describe("an animated image, or an SVG that comes out empty (PR 7g-2)", () => {
   const ANIMATED = "Las imágenes animadas no se aceptan. Sube una imagen fija, por ejemplo en PNG o JPEG.";
   const BLANK =
-    "La imagen quedó vacía: el SVG sale transparente o de un solo color, sin ningún dibujo. Revisa que el dibujo se vea, expórtalo de nuevo y vuelve a subirlo, o súbelo en PNG.";
+    "La imagen quedó vacía: el SVG sale todo transparente o todo de un mismo color, sin ningún dibujo. Revisa que el dibujo se vea, expórtalo de nuevo y vuelve a subirlo, o súbelo en PNG.";
   const SPACES = ["logo_light", "logo_dark", "favicon", "login_background", "glass_background"] as const;
 
   /** Every object the tenant has in Storage: a refused file leaves none behind. */
