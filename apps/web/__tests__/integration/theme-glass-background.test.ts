@@ -526,9 +526,10 @@ describe("Glass's background in the draft: PUT /api/theme/images/glass_backgroun
     expect(await put({ body: entity, headers: { "content-type": "image/svg+xml" } })).toMatchObject({ status: 415, body: { success: false, error: ie.unsupported_type } });
     expect(await snapshot(a.id)).toEqual(before);
 
-    // A plain drawing does go through, drawn to a PNG: nothing of the SVG's text is kept.
+    // A plain drawing does go through, drawn to a PNG: nothing of the SVG's text is kept. It fills half of the canvas,
+    // since one flat color over all of it is an empty picture (PR 7g-2).
     await freshUploads();
-    const safe = await put({ body: svg(`<rect width="1600" height="900" fill="#${randomBytes(3).toString("hex")}"/>`), headers: { "content-type": "image/svg+xml" } });
+    const safe = await put({ body: svg(`<rect width="800" height="900" fill="#${randomBytes(3).toString("hex")}"/>`), headers: { "content-type": "image/svg+xml" } });
     expect(safe.status).toBe(200);
     const drawn = (safe.body.data as Uploaded).image;
     expect((await files(a.id)).find((f) => f.id === drawn.fileId)).toMatchObject({ purpose: "glass_background", content_type: "image/png" });
