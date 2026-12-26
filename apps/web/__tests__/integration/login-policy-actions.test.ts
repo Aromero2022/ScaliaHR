@@ -721,9 +721,14 @@ describe("«Contraseña e inicio de sesión»: the read, D58's transport and the
     ]);
     const diffs = (await audits(a.id)).map((row) => row.diff.password_min_length as { before: number; after: number });
     expect(diffs).toHaveLength(2);
-    // The second entry starts where the first ended, whichever ran first.
-    expect(diffs[1]!.before).toBe(diffs[0]!.after);
-    expect((await policyOf(a.id)).password_min_length).toBe(diffs[1]!.after);
+    // The first save is the one that started from the policy as it was, whichever ran first. Never the entries' order:
+    // created_at is when the transaction began (now()), so the save that takes the lock last may carry the earlier time.
+    const first = diffs.filter((diff) => diff.before === DEFAULTS.minLength);
+    expect(first).toHaveLength(1);
+    const second = diffs.find((diff) => diff !== first[0])!;
+    // The second one starts where the first ended.
+    expect(second.before).toBe(first[0]!.after);
+    expect((await policyOf(a.id)).password_min_length).toBe(second.after);
   });
 });
 
