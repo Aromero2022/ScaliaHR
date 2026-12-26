@@ -58,7 +58,7 @@ exit ${curlStatus}`,
   return { status: run.status, stdout: run.stdout, stderr: run.stderr, log, opened: /^chromium /m.test(log) };
 }
 
-// The script waits 3 seconds for the browser: more than the default 5 on a busy runner.
+// The script sleeps 3 seconds: on a busy runner a test may need more than Vitest's 5.
 describe("npm run codespace:abrir (D78)", { timeout: 20_000 }, () => {
   it("is the script of package.json", () => {
     const { scripts } = JSON.parse(read("package.json")) as { scripts: Record<string, string> };

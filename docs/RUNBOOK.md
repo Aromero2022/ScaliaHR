@@ -871,7 +871,7 @@ Si uno termina con error, no sigas ni apruebes el PR: lo que verías es la versi
 
 Cuatro cuidados:
 
-- **Solo PRs de tus loops, o de Dependabot con el CI en verde.** El repositorio es público y cualquiera puede abrir un PR. Al probarlo, su código corre en tu Codespace con permiso para escribir en el repositorio. En la página del PR, bajo el título, debe decir que lo abrió `Aromero2022` o `dependabot`. Si la rama aparece como `otra-persona:rama`, viene de una copia ajena: no lo pruebes.
+- **Solo PRs de tus loops, o de Dependabot con el CI en verde.** El repositorio es público y cualquiera puede abrir un PR. Al probarlo, su código corre en tu Codespace con permiso para escribir en el repositorio. En la página del PR, bajo el título, debe decir que lo abrió `Aromero2022` o `dependabot` (con la etiqueta «bot»). Si la rama aparece como `otra-persona:rama`, viene de una copia ajena: no lo pruebes.
 - **La rama debe tener este cambio.** Si es anterior, no trae el escritorio ni el comando `codespace:abrir`. En la página del PR haz clic en «Update branch» y luego crea el Codespace.
 - **Si el PR cambia la carpeta `.devcontainer/`**, crea el Codespace desde su rama (15.2): cambiar de rama no cambia el escritorio ni las herramientas.
 - **No regreses a otra rama en el mismo Codespace.** Si el PR trae una migración, la base ya no es la de `main`. Elimina ese Codespace y crea otro.

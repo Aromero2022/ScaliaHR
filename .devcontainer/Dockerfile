@@ -10,7 +10,7 @@ RUN apt-get update \
     chromium chromium-l10n chromium-sandbox postgresql-client \
   && rm -rf /var/lib/apt/lists/*
 
-# Not from the Docker feature: it installs the newest buildx and the newest v2 of Compose.
+# Here and not by the Docker feature, which has no exact version for either.
 ADD --chmod=755 --checksum=sha256:dba9d98e1ba5bfe11d88c99b9bd32fc4a0624a30fafe68eea34d61a3e42fd372 \
   https://github.com/docker/compose/releases/download/v2.40.3/docker-compose-linux-x86_64 \
   /usr/local/lib/docker/cli-plugins/docker-compose

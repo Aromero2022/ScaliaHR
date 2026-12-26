@@ -22848,8 +22848,8 @@ decisions of the user of 2026-12-26.
   localhost.
 
 **The dev container (`.devcontainer/`):**
-- Debian 13 with the Node of `.nvmrc`, user `node`, Chromium, `psql` and
-  `/dev/shm` of 1 GB; Docker with Compose v2, `gh` and the desktop come from
+- Debian 13 with the Node of `.nvmrc`, user `node`, Chromium, `psql`, Compose
+  v2, buildx and `/dev/shm` of 1 GB; Docker, `gh` and the desktop come from
   three features of `devcontainers/features`. 4 cores and 16 GB. `npm ci` runs
   when it is created; the stack starts only when someone runs
   `npm run local:up`. After a pause, Docker starts again what was running.
@@ -22911,7 +22911,9 @@ these versions move by hand until PR 12 decides.
   GitHub token, which can write to the repository, and the repository is
   public: only pull requests of the user's own loops, or of Dependabot with CI
   green, and never one from a fork, are opened there (RUNBOOK 15). Green CI does
-  not prove that a new version of a dependency is harmless.
+  not prove that a new version of a dependency is harmless. The token can push
+  a branch; `main` has a ruleset that asks for a pull request and the required
+  checks (seen on 2026-12-26).
 - The passwords and the TOTP secret of `npm run demo:pasada` are of local
   accounts that exist only in that Codespace, and are printed once.
 
