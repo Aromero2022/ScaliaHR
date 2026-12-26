@@ -778,3 +778,111 @@ De aquí en adelante:
 - Lo que este paso no cubre: los privilegios por defecto del rol interno `supabase_admin`, que ni la migración ni el interruptor cambian (D77; pendiente de la Fase 23).
 
 Lo que no se pudo probar antes del merge, porque nada corrió contra el proyecto alojado: si el interruptor se apaga solo al aplicarse la migración o hay que apagarlo a mano, y qué cuenta exactamente el dashboard como «tabla expuesta». Por eso el paso 6 cubre los dos casos.
+
+---
+
+## 15. Ver la app en Codespaces
+
+Sirve para revisar la app completa desde el navegador, sin instalar nada en tu computadora: entrar, usar el código de verificación (MFA), abrir Admin Center y cerrar sesión. El Codespace es una computadora en la nube de GitHub. Trae un escritorio con su propio navegador (Chromium) y tú lo ves en una pestaña del tuyo.
+
+**Por qué con un escritorio.** Si abres la app con la dirección `https://…-3000.app.github.dev`, la verificación en dos pasos no funciona: la página busca la base en `localhost`, y ahí `localhost` es tu computadora. Dentro del escritorio, `localhost` es el Codespace y todo funciona (D78). Por eso, no abras la app desde la pestaña «Puertos» ni con los enlaces `http://localhost:…` que salen en la terminal.
+
+Los nombres de los botones están en inglés, como en GitHub. Si tu Codespace está en español, la pestaña «Ports» se llama «Puertos».
+
+### 15.1 Antes de la primera vez: que no te cobren
+
+El plan gratuito de GitHub da cada mes 120 horas-núcleo, que con 4 núcleos son 30 horas de uso, y 15 GB de almacenamiento. Un Codespace detenido no gasta horas, pero sí almacenamiento, y uno de estos ocupa cerca de 15 GB. Haz esto una sola vez:
+
+1. **Presupuesto en 0.** Con él, GitHub bloquea los Codespaces cuando se acaba lo gratuito, en vez de cobrarte.
+   1. Abre https://github.com/settings/billing y elige «Budgets and alerts».
+   2. Si ya hay un presupuesto de Codespaces en $0 que detiene el uso, no hagas nada más.
+   3. Si no, haz clic en «New budget», elige «Product-level budget» y «Codespaces», escribe `0` y marca «Stop usage when budget limit is reached». Guarda. Si esa casilla no aparece, no agregues un método de pago: sin él, GitHub también bloquea en vez de cobrar.
+2. **Borrado automático a los 7 días.** Por si se te olvida eliminar uno.
+   1. Haz clic en tu foto, luego en «Settings» y, en el menú de la izquierda, en «Codespaces».
+   2. En «Default retention period» escribe `7` y haz clic en «Save». Solo cuenta para los Codespaces que crees después.
+
+### 15.2 Crear el Codespace
+
+1. Abre https://github.com/Aromero2022/ScaliaHR. En el selector de ramas, que dice `main`, elige la rama que quieres ver. La de un PR está bajo su título.
+2. Haz clic en el botón verde «Code», en la pestaña «Codespaces», en los tres puntos «…» y en «New with options…».
+3. En «Machine type» elige **4-core**. Con 2 núcleos no alcanza la memoria.
+4. Haz clic en «Create codespace». La primera vez tarda varios minutos. Está listo cuando la terminal, abajo, termina de instalar y te deja escribir.
+
+### 15.3 Arrancar la app y crear las cuentas de prueba
+
+En la terminal del Codespace, un comando a la vez. Espera a que cada uno termine.
+
+```bash
+npm run local:up
+```
+
+La primera vez construye todo y tarda varios minutos. Al final imprime las direcciones de la app; no las abras desde ahí.
+
+```bash
+npm run demo:pasada
+```
+
+Crea las cuentas de prueba e imprime sus contraseñas y el secreto del código de verificación **una sola vez**. Guárdalas en tu gestor de contraseñas. En la app de códigos de tu teléfono (Google Authenticator, por ejemplo) agrega una cuenta con «Ingresar clave de configuración» y escribe el «secreto TOTP» de la cuenta admin. Si las pierdes, corre el comando otra vez: crea otras nuevas.
+
+### 15.4 Abrir el escritorio
+
+1. Abre la pestaña **Ports** («Puertos»), junto a la terminal. En la fila **6080, «Escritorio»**, pasa el cursor sobre la dirección y haz clic en el ícono del globo. Se abre otra pestaña de tu navegador.
+2. Haz clic en **Connect**. No pide contraseña: lo protege que el puerto es privado y solo se abre con tu sesión de GitHub.
+3. Regresa a la terminal del Codespace y corre:
+   ```bash
+   npm run codespace:abrir
+   ```
+4. Vuelve a la pestaña del escritorio: ahí está la app en la página de inicio de sesión.
+
+**Nunca cambies un puerto a público** («Port Visibility» → «Public»). Cualquiera con la dirección podría usar tu escritorio, con tus sesiones abiertas.
+
+**Para pegar una contraseña en el escritorio:** haz clic en la pestaña gris del borde izquierdo y luego en el ícono del portapapeles. Pega ahí la contraseña y cierra el panel con la misma pestaña gris. Haz clic en el campo de la app y presiona Ctrl+V (también en Mac).
+
+### 15.5 Entrar
+
+1. **Como empleada.** Entra con `empleada@pasada.scaliahr.test` y su contraseña. Deja vacío «Código de empresa». Recorre lo que quieras y haz clic en «Cerrar sesión», abajo a la izquierda.
+2. **Como admin.** Entra con `admin@pasada.scaliahr.test` y su contraseña. La app pide un código de 6 dígitos: escribe el que muestra tu teléfono. En el menú abre **«Administración»** (Admin Center), escribe `tema` en «Buscar herramientas» y haz clic en **«Tema»**.
+
+Qué hace cada cuenta está en la sección 12.1.
+
+### 15.6 Probar un PR antes de aprobarlo
+
+Lo mejor es crear el Codespace desde la rama del PR (15.2). Si ya tienes uno abierto, cambia `NUMERO` por el del PR y corre, uno a la vez:
+
+```bash
+gh pr checkout NUMERO
+```
+
+```bash
+npm ci
+```
+
+```bash
+npm run local:up
+```
+
+```bash
+npm run codespace:abrir
+```
+
+Dos cuidados:
+
+- **Solo PRs de tus loops, o de Dependabot con el CI en verde.** El repositorio es público y cualquiera puede abrir un PR. Al probarlo, su código corre en tu Codespace con permiso para escribir en el repositorio.
+- **No regreses a otra rama en el mismo Codespace.** Si el PR trae una migración, la base ya no es la de `main`. Elimina ese Codespace y crea otro.
+
+### 15.7 Al terminar
+
+- **En cada pausa, detenlo.** Abre https://github.com/codespaces, haz clic en «…» junto al Codespace y en «Stop codespace». Cerrar la pestaña no lo detiene: sigue gastando horas hasta que pasan 30 minutos sin uso. Para seguir después, ábrelo desde esa misma página y corre `npm run local:up` y `npm run codespace:abrir`. Las cuentas y sus contraseñas siguen ahí.
+- **Al terminar de revisar el PR, elimínalo.** En la misma página: «…» y «Delete». Se borran la base y las cuentas de prueba, que se crean de nuevo con `npm run demo:pasada` en el siguiente Codespace. Lo que está en GitHub no se borra.
+
+### 15.8 Si algo no sale así
+
+| Qué ves | Qué hacer |
+|---|---|
+| `codespace:abrir` dice «La app no está lista» | Corre `npm run local:up`, espera a que termine y vuelve a intentar. |
+| `codespace:abrir` dice «solo funciona dentro del Codespace» | Es un Codespace creado antes de este cambio, o desde una rama que no lo tiene. Elimínalo y crea otro. |
+| `local:up` dice «Docker is not running» | Espera un minuto y vuelve a correrlo: Docker arranca unos segundos después que el Codespace. |
+| El escritorio está gris y vacío | Es normal antes de `npm run codespace:abrir`. |
+| El escritorio dice «Disconnected» | Recarga esa pestaña y haz clic en «Connect». |
+| La app dice que no puede verificar el código | Revisa que la abriste dentro del escritorio, en `http://localhost:3000`. Si es así, espera el siguiente código de tu teléfono. |
+| GitHub dice que se acabó tu cuota | Elimina los Codespaces que no uses. Las horas se renuevan el mes siguiente. |

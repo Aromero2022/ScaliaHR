@@ -1,0 +1,28 @@
+// GitHub Codespaces: the app opened by a browser inside the Codespace, where
+// localhost is the stack (D78; docs/RUNBOOK.md, section 15).
+{
+  "name": "Scalia HR",
+  "build": { "dockerfile": "Dockerfile" },
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:4.1.4": {
+      "version": "29.10.2",
+      // Docker CE: Debian 13 has no moby packages.
+      "moby": false,
+      "dockerDashComposeVersion": "v2"
+    },
+    "ghcr.io/devcontainers/features/github-cli:1.1.3": { "version": "2.108.0" },
+    "ghcr.io/devcontainers/features/desktop-lite:1.2.11": { "noVncVersion": "1.6.0" }
+  },
+  "runArgs": ["--shm-size=1g"],
+  "hostRequirements": { "cpus": 4, "memory": "16gb" },
+  // The desktop's default is 16 bits of color, too few to judge a theme.
+  "containerEnv": { "VNC_RESOLUTION": "1440x900x24" },
+  // Private, as every port of a Codespace is by default: it opens only with its
+  // owner's GitHub session. Nothing else protects the desktop. Never make a port public.
+  "forwardPorts": [6080],
+  "portsAttributes": { "6080": { "label": "Escritorio" } },
+  // The app does not work through a forwarded address, so its ports are not offered.
+  "otherPortsAttributes": { "onAutoForward": "ignore" },
+  "postCreateCommand": "npm ci",
+  "remoteUser": "node"
+}

@@ -22825,6 +22825,110 @@ After it, for `postgres`:
   never revoked; today none does, and the mode's own schema diff would report
   it.
 
+## D78 — A Codespace With a Desktop: Localhost Stays Localhost
+
+**Decision:** the app is reviewed from a web browser in a GitHub Codespace
+that has a desktop and a Chromium of its own. The desktop is seen through
+noVNC on port 6080, which stays private, and that Chromium opens
+`http://localhost:3000`, where localhost is the Codespace. No line of the app
+or of its security changes. Maintenance PR of Phase 11, before PR 7g-3;
+decisions of the user of 2026-12-26.
+
+**The problem:**
+- The user works in Codespaces from the browser, with no desktop VS Code.
+  Through a forwarded address (`https://<codespace>-3000.app.github.dev`) the
+  browser's Supabase client (`apps/web/src/lib/supabase/client.ts`) calls
+  `http://localhost:54321`, which there is the user's own computer.
+- Three places use that client: `mfa/enroll` (list, enroll, challenge, verify
+  and remove factors), `mfa/verify` (lists the factors; the code itself is
+  checked by a Server Action) and signing out in `app-navigation.tsx`. So
+  nobody could finish MFA through a forwarded address, nor open Admin Center.
+- Everything else goes through the server, but a forwarded address has other
+  gaps: no tenant subdomain, and links in the emails of Mailpit that point to
+  localhost.
+
+**The dev container (`.devcontainer/`):**
+- Debian 13 with the Node of `.nvmrc`, user `node`, Chromium, `psql` and
+  `/dev/shm` of 1 GB; Docker with Compose v2, `gh` and the desktop come from
+  three features of `devcontainers/features`. 4 cores and 16 GB. `npm ci` runs
+  when it is created; the stack starts only when someone runs
+  `npm run local:up`. After a pause, Docker starts again what was running.
+- Chromium and not Firefox ESR, because the e2e proves the app in Chromium
+  (D44). It runs with its own sandbox: never `--no-sandbox`.
+- Debian 13 has `psql` 17, the major of Supabase's database, and no `moby`
+  packages, so the Docker feature installs Docker CE.
+- The Supabase CLI is not installed: `local-up.sh` and `demo-pasada.mjs` run
+  the pinned one with `npx` when it is not there (D26).
+- `npm run codespace:abrir` (`scripts/codespace-abrir.sh`) checks
+  `/api/health` and opens the app in that Chromium. If the app does not answer
+  200 it opens nothing and says to run `npm run local:up`. It never prints the
+  body of the answer. The browser is in Spanish (`chromium-l10n`), because in
+  English it offers to translate the app over the page.
+
+**Versions:** the container is privileged, so nothing in it floats except what
+Debian fixes.
+
+| What | Pinned by |
+|---|---|
+| Base image | version tag and digest, in the Dockerfile |
+| The three features | exact version, and digest in `devcontainer-lock.json` |
+| Docker, `gh`, noVNC | exact version, as options of their features |
+| Compose | v2 (`latest` is v5); the feature picks the v2 release |
+| Chromium, `psql`, Docker's containerd and the desktop's packages | not pinned: the distribution's current ones, with its security fixes |
+
+Dependabot does not watch `.devcontainer/` (`.github/` is out of this PR):
+these versions move by hand until PR 12 decides.
+
+**Security:**
+- The desktop asks for no password. The feature's documentation gives a
+  default one, but version 1.2.11 starts the VNC server without
+  authentication unless `VNC_PASSWORD` is set when the container starts, and
+  nothing sets it (checked on 2026-12-26: noVNC connects without asking). A
+  password written in this public repository would protect nothing, so none is
+  added.
+- What protects it is that the port is private: GitHub serves it only to the
+  owner of the Codespace, with their GitHub session. Private is the default of
+  every port, and the configuration never names another visibility.
+- No port is ever made public. With a public one, whoever has the address
+  gets the desktop with its open sessions, or Studio, Mailpit and Supabase's
+  API, which accepts the `service_role` key that every local Supabase shares.
+- Only 6080 is forwarded; the others are not offered, so nobody is led back to
+  the address where MFA cannot work.
+- Docker inside a container needs a privileged one. The boundary is the
+  virtual machine GitHub gives each Codespace, not the container.
+- `gh pr checkout` runs the code of that pull request with the Codespace's
+  GitHub token, which can write to the repository, and the repository is
+  public: only pull requests of the user's own loops, or of Dependabot with CI
+  green, are opened there (RUNBOOK 15).
+- The passwords and the TOTP secret of `npm run demo:pasada` are of local
+  accounts that exist only in that Codespace, and are printed once.
+
+**What does not change:** no `serverActions.allowedOrigins`; the CSP, the
+cookies, the origin checks, the rate limiter and the tenant by subdomain (D21)
+stay as they are; `docker-compose.yml`, `local-up.sh`, the migrations and the
+workflows too. D15 and D17 keep their one path: the same production images,
+started by the same script.
+
+**Rejected:**
+- Forwarding 54321 too: the CSP and the keys baked into the image name
+  localhost, the port would have to be public for the browser's calls to pass
+  GitHub's login, and it would expose the shared `service_role` key.
+- `serverActions.allowedOrigins` with `*.app.github.dev`: it accepts Server
+  Actions from anybody's Codespace, and does not fix MFA.
+- Serving Supabase through the app: a new path to Auth, only for development.
+- Desktop VS Code or `gh codespace ports forward`: both need a program on the
+  user's computer.
+- A remote preview: paid, and Phase 23.
+- Docker from outside the container: in a Codespace it gives control of the
+  host's Docker, and the ports would not be the desktop's localhost.
+
+**Cost (GitHub Free, checked in its documentation on 2026-12-26):** 120
+core-hours a month are 30 hours with 4 cores. Storage is 15 GB-month and is
+counted while the Codespace is stopped, until it is deleted; one of these
+takes about 15 GB. By decision of the user, the Codespace is stopped at every
+pause and deleted when the review of the PR ends, with a Codespaces budget of
+0, so GitHub blocks instead of charging, and automatic deletion after 7 days.
+
 
 ## Known Risk — Effective Records Readable Across Tenants
 

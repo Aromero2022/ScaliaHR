@@ -1,0 +1,19 @@
+{
+  "features": {
+    "ghcr.io/devcontainers/features/desktop-lite:1.2.11": {
+      "version": "1.2.11",
+      "resolved": "ghcr.io/devcontainers/features/desktop-lite@sha256:496de55654945872c8e252636505da52496325c74b30a5c9dedeac60f50f38ca",
+      "integrity": "sha256:496de55654945872c8e252636505da52496325c74b30a5c9dedeac60f50f38ca"
+    },
+    "ghcr.io/devcontainers/features/docker-in-docker:4.1.4": {
+      "version": "4.1.4",
+      "resolved": "ghcr.io/devcontainers/features/docker-in-docker@sha256:c3202a8024b7ccf5248b65c5574b5217149c77a1bec458e463ddb832a55362eb",
+      "integrity": "sha256:c3202a8024b7ccf5248b65c5574b5217149c77a1bec458e463ddb832a55362eb"
+    },
+    "ghcr.io/devcontainers/features/github-cli:1.1.3": {
+      "version": "1.1.3",
+      "resolved": "ghcr.io/devcontainers/features/github-cli@sha256:bd7ab48a832228f633239277552c30b353867fef2e5b037e064b4e64f0b843f2",
+      "integrity": "sha256:bd7ab48a832228f633239277552c30b353867fef2e5b037e064b4e64f0b843f2"
+    }
+  }
+}
