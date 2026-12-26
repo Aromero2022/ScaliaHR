@@ -202,8 +202,8 @@ describe("the Admin Center's tool registry (D62)", () => {
   });
 
   /**
-   * D62, D18: the segments that need a loading.tsx, from the paths of the pages: those with a page of their own and
-   * another below it, and those with a dynamic segment below ([id]), where a link goes from one to the next.
+   * D62, D18: the segments that need a loading.tsx, from the paths of the pages: those where a link can change what hangs
+   * from them, because more than one thing does (the segment's own page counts) or because it is dynamic ([id]).
    */
   function segmentsToLoad(pages: readonly string[]): string[] {
     const below = new Map<string, Set<string>>();
@@ -214,10 +214,11 @@ describe("the Admin Center's tool registry (D62)", () => {
         below.set(segment, (below.get(segment) ?? new Set()).add(child));
       });
     }
-    return [...below]
-      .filter(([, children]) => (children.has("page.tsx") && children.size > 1) || [...children].some((child) => child.startsWith("[")))
-      .map(([segment]) => segment);
+    return [...below].filter(([, children]) => children.size > 1 || [...children].some((child) => child.startsWith("["))).map(([segment]) => segment);
   }
+
+  /** No link goes between its two pages: each sends a person to the other by itself. Measured, it never failed (D18). */
+  const WITHOUT_LINKS = ["mfa"];
 
   it("keeps a loading boundary in every protected segment where a page hangs from another, read from the pages themselves", () => {
     const pages = readdirSync(PROTECTED, { recursive: true, encoding: "utf-8" })
@@ -226,15 +227,16 @@ describe("the Admin Center's tool registry (D62)", () => {
     const segments = segmentsToLoad(pages);
     // The walk reads the app: a list and its detail, a page two levels down and one outside the Admin Center are there.
     expect(segments).toEqual(expect.arrayContaining(["admin-center/picklists", "admin-center/manage-data/[object]", "employees"]));
-    expect(segments.filter((segment) => !existsSync(path.join(PROTECTED, segment, "loading.tsx")))).toEqual([]);
+    expect(segments.filter((segment) => !existsSync(path.join(PROTECTED, segment, "loading.tsx")))).toEqual(WITHOUT_LINKS);
   });
 
-  it("asks for that boundary for a new page that hangs from another, straight or through a segment with no page, and not for a page alone", () => {
+  it("asks for that boundary for a new page that hangs from another or next to it, and not for a page alone", () => {
     expect(segmentsToLoad(["list/page.tsx", "list/[id]/page.tsx"])).toEqual(["list"]);
-    expect(segmentsToLoad(["list/page.tsx", "list/new/page.tsx"])).toEqual(["list"]);
     expect(segmentsToLoad(["list/page.tsx", "list/new/first/page.tsx"])).toEqual(["list"]);
     expect(segmentsToLoad(["list/page.tsx", "list/[id]/[locale]/page.tsx"])).toEqual(["list", "list/[id]"]);
-    expect(segmentsToLoad(["alone/page.tsx", "group/one/page.tsx"])).toEqual([]);
+    expect(segmentsToLoad(["list/(group)/page.tsx", "list/new/page.tsx"])).toEqual(["list"]);
+    expect(segmentsToLoad(["steps/one/page.tsx", "steps/two/page.tsx"])).toEqual(["steps"]);
+    expect(segmentsToLoad(["alone/page.tsx"])).toEqual([]);
   });
 
   it("names every tool, with synonyms, in a section the hub shows", () => {

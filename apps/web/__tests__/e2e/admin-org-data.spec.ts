@@ -335,7 +335,7 @@ test.describe("Gestionar datos: de los objetos a sus registros, a uno de ellos y
   });
 
   test("objetos y registros: la pantalla de carga, con axe a 360 y 1280 px, en claro y oscuro", async ({ page }) => {
-    await expectAccessibleLoading(page, { list: HUB, detail: DEPARTMENTS });
+    await expectAccessibleLoading(page, { list: HUB, detail: DEPARTMENTS }, "mdf_config_versions");
   });
 
   test("registros y uno: los enlaces llegan siempre, ida y vuelta, en una computadora lenta", async ({ browser, storageState }) => {
@@ -343,6 +343,6 @@ test.describe("Gestionar datos: de los objetos a sus registros, a uno de ellos y
   });
 
   test("registros y uno: la pantalla de carga, con axe a 360 y 1280 px, en claro y oscuro", async ({ page }) => {
-    await expectAccessibleLoading(page, { list: DEPARTMENTS, detail: ENGINEERING });
+    await expectAccessibleLoading(page, { list: DEPARTMENTS, detail: ENGINEERING }, "mdf_config_versions");
   });
 });

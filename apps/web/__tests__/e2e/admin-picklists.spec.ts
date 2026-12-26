@@ -338,6 +338,6 @@ test.describe("Picklist Center: de la lista a una picklist y de vuelta", () => {
   });
 
   test("lista y picklist: la pantalla de carga, con axe a 360 y 1280 px, en claro y oscuro", async ({ page }) => {
-    await expectAccessibleLoading(page, { list: LIST, detail: STATE });
+    await expectAccessibleLoading(page, { list: LIST, detail: STATE }, "picklists");
   });
 });

@@ -51,6 +51,6 @@ test.describe("Empleados: de la lista a una persona y de vuelta", () => {
   });
 
   test("lista y persona: la pantalla de carga, con axe a 360 y 1280 px, en claro y oscuro", async ({ page }) => {
-    await expectAccessibleLoading(page, pages);
+    await expectAccessibleLoading(page, pages, "ec_personal_information");
   });
 });

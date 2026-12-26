@@ -28,11 +28,12 @@ async function expectArrived(page: Page, to: string, left: string, how: string):
   await expect.poll(() => new URL(page.url()).pathname, { message: how, timeout: 5_000 }).toBe(to);
   await expect(skeleton(page), `${how}: the loading screen gives way`).toHaveCount(0);
   await expect(main(page).locator("h1").first(), how).not.toHaveText(left);
+  await expect(main(page).locator("h1").first(), `${how}: not Next.js's page for a missing address`).not.toHaveText("404");
 }
 
 /**
- * There and back, twice with the mouse and twice with Enter, on a processor 4 times slower. Each time in a browser that has
- * nothing of the app: with its files already in the cache, the same links failed much less on `main`.
+ * There and back, twice with the mouse and twice with Enter, on a processor 4 times slower. Each time in a new context, with
+ * nothing of the app in its cache: with one context for all, four of the nine tests that call this passed on `main`.
  */
 export async function expectLinksArrive(
   browser: Browser,
@@ -65,39 +66,43 @@ export async function expectLinksArrive(
 
 /** The loading screen on display: its announcement, shown in full, and axe in light and dark, with no side scroll. */
 export async function expectAccessibleSkeleton(page: Page, name: string): Promise<void> {
-  await expect(skeleton(page)).toHaveRole("status");
-  await expect(skeleton(page)).toHaveText(messages.common.loading);
-  await expect(skeleton(page)).toHaveCSS("opacity", "1");
+  // On a full load another one can wait for a moment in what React has not revealed yet (D51): only the one on screen counts.
+  const shown = skeleton(page).filter({ visible: true });
+  await expect(shown).toHaveRole("status");
+  await expect(shown).toHaveText(messages.common.loading);
+  await expect(shown).toHaveCSS("opacity", "1");
   for (const theme of THEMES) {
     await setTheme(page, theme);
     await expectNoWcagViolations(page, `${name} (${theme})`);
   }
   await expectNoSideScroll(page, name);
+  // It does not come back once it leaves: it was there for both scans.
+  await expect(shown, `${name}: still there after axe`).toHaveCount(1);
 }
 
-/**
- * The loading screen between the two pages, at 360 and 1280 px. The test, and only the test, holds the router's answer
- * (its prefetches go through) until axe has read it.
- */
-export async function expectAccessibleLoading(page: Page, { list, detail }: NestedPages): Promise<void> {
+/** Runs `whileHeld` with a table locked, as postgres: a page that reads it waits, as it would with a slow database. */
+export async function withTableLocked(table: string, whileHeld: () => Promise<void>): Promise<void> {
+  await withDb(async (db) => {
+    await db.query("BEGIN");
+    await db.query("SET LOCAL lock_timeout = '5s'");
+    await db.query(`LOCK TABLE public.${db.escapeIdentifier(table)} IN ACCESS EXCLUSIVE MODE`);
+    await whileHeld();
+    await db.query("ROLLBACK");
+  });
+}
+
+/** The loading screen between the two pages, at 360 and 1280 px, while `reads` (a table the second page reads) is locked. */
+export async function expectAccessibleLoading(page: Page, { list, detail }: NestedPages, reads: string): Promise<void> {
   test.setTimeout(60_000);
   await withReadsToSpare();
   for (const width of [360, 1280] as const) {
     await page.setViewportSize({ width, height: HEIGHTS[width] });
     await openProtected(page, list);
-    let release = () => {};
-    const held = new Promise<void>((resolve) => (release = resolve));
-    const match = (url: URL) => url.pathname === detail;
-    await page.route(match, async (route) => {
-      const headers = route.request().headers();
-      if (headers["rsc"] === "1" && !headers["next-router-prefetch"]) await held;
-      await route.continue();
+    const left = (await main(page).locator("h1").first().textContent()) ?? "";
+    await withTableLocked(reads, async () => {
+      await linkTo(main(page), detail).click();
+      await expectAccessibleSkeleton(page, `${list}: pantalla de carga ${width}px`);
     });
-    await linkTo(main(page), detail).click();
-    await expectAccessibleSkeleton(page, `${list}: pantalla de carga ${width}px`);
-    release();
-    await expect(skeleton(page)).toHaveCount(0);
-    await expect(main(page).locator("h1").first()).toBeVisible();
-    await page.unroute(match);
+    await expectArrived(page, detail, left, `${list} to ${detail}, ${width} px`);
   }
 }

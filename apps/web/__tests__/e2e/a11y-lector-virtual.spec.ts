@@ -755,6 +755,7 @@ test.describe("lector virtual: aprobar como Sofía Méndez", () => {
       await reader.nextUntil(/^link, Mis pendientes/);
       await reader.act();
       await expect(page).toHaveURL(/\/inbox$/);
+      await expect(main.getByRole("heading", { level: 1 })).toHaveText("Mis pendientes");
       await reader.take("vuelve a Mis pendientes");
 
       await open("José Ramírez");

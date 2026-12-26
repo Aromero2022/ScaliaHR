@@ -198,6 +198,6 @@ test.describe("Mis pendientes: de la bandeja a una solicitud y de vuelta", () =>
   });
 
   test("bandeja y solicitud: la pantalla de carga, con axe a 360 y 1280 px, en claro y oscuro", async ({ page }) => {
-    await expectAccessibleLoading(page, { list: "/inbox", detail: `/inbox/${e2eAccounts().inbox.d}` });
+    await expectAccessibleLoading(page, { list: "/inbox", detail: `/inbox/${e2eAccounts().inbox.d}` }, "workflow_requests");
   });
 });

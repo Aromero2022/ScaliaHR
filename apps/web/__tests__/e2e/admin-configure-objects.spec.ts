@@ -375,6 +375,6 @@ test.describe("Configurar objetos: de la lista a un objeto y de vuelta", () => {
   });
 
   test("lista y objeto: la pantalla de carga, con axe a 360 y 1280 px, en claro y oscuro", async ({ page }) => {
-    await expectAccessibleLoading(page, { list: LIST, detail: EDITOR });
+    await expectAccessibleLoading(page, { list: LIST, detail: EDITOR }, "mdf_config_versions");
   });
 });
