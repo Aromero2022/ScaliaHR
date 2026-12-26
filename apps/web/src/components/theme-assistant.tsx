@@ -268,7 +268,7 @@ export function ThemeAssistant({ actions, presets, company, published: shownPubl
               </p>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {looks.map((preset) => (
-                  <label key={preset.id} className="cursor-pointer rounded-xl border-2 border-line p-2 has-[:checked]:border-accent-fg">
+                  <label key={preset.id} className="cursor-pointer rounded-xl border-2 border-control p-2 has-[:checked]:border-accent-fg">
                     <StyleSample preset={preset} variant={form.glassVariant} company={pictured} />
                     <span className={THEME_OPTION}>
                       <input

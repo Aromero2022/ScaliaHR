@@ -358,9 +358,10 @@ test.describe("El asistente de «Tema» (D18, D40, PR 7g-3)", () => {
     await expect(title(page, 1)).toBeVisible();
     await expect(main(page)).toContainText(a.draftFound(1));
     await expect(slot(page, "logo_light").locator("img")).toBeVisible();
-    // Nothing to save, so the next step is there at once: a double click does not go past it.
+    // Nothing to save, so the next step is there at once: a double click neither goes past it nor chooses in it. Its
+    // second press lands in the new step, so the focus leaves the title, as with any click.
     await button(page, a.next).dblclick();
-    await expect(title(page, 2)).toBeFocused();
+    await expect(title(page, 2)).toBeVisible();
     await expect(style(page, "editorial")).toBeChecked();
     await button(page, a.previous).click();
 

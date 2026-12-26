@@ -130,15 +130,26 @@ const marks = (page: Page) =>
 /**
  * PR 7f-3: the page has the variant's layer and nothing else translucent. Every marked card and strip has the pane's
  * color in «Tarjetas» and «Intenso»; in «Panel», and without the layer (null), a card is solid and a strip paints
- * nothing. Returns whether the page has cards and strips.
+ * nothing. Returns whether the page has cards and strips. PR 7g-3: `sample` is «Panel» on a page that also draws a
+ * sample of it (the assistant's step 2), whose own boxes join the list with their own values.
  */
-export async function expectLayer(page: Page, at: string, width: number, variant: GlassVariant | null): Promise<{ card: boolean; strip: boolean }> {
+export async function expectLayer(page: Page, at: string, width: number, variant: GlassVariant | null, sample?: "panel"): Promise<{ card: boolean; strip: boolean }> {
   const found = await marks(page);
   const panes = variant !== null && variant !== "panel";
   expect(found.card.filter((a) => a !== (panes ? GLASS_LAYER[variant].pane : 1)), `${at}: cards with another opacity`).toEqual([]);
   expect(found.strip.filter((a) => a !== (panes ? GLASS_LAYER[variant].pane : 0)), `${at}: strips with another opacity`).toEqual([]);
   const has = { card: found.card.length > 0, strip: found.strip.length > 0 };
-  expect(await layer(page), `${at}: ${variant === null ? "no layer" : "the layer"}`).toEqual(variant === null ? SOLID : shown(width, variant, has));
+  const expected = variant === null ? SOLID : shown(width, variant, has);
+  const { veil, pane } = GLASS_LAYER.panel;
+  expect(await layer(page), `${at}: ${variant === null ? "no layer" : "the layer"}`).toEqual(
+    sample
+      ? {
+          ...expected,
+          translucent: { ...expected.translucent, "div[data-glass-preview-veil]": veil, "div[data-glass-preview-pane]": pane },
+          blurred: { ...expected.blurred, "div[data-glass-preview-image]": "blur(12px)" },
+        }
+      : expected,
+  );
   return has;
 }
 
@@ -320,7 +331,7 @@ const bareMessages = (page: Page) =>
  * assert once. The page is loaded once: the window grows to the page's height at each width, and the variant, the
  * mode and the image are put in place.
  */
-export async function walkGlass(page: Page, route: string, name: string): Promise<string[]> {
+export async function walkGlass(page: Page, route: string, name: string, sample?: "panel"): Promise<string[]> {
   const misses: string[] = [];
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expectWholePage(page, name);
@@ -342,7 +353,7 @@ export async function walkGlass(page: Page, route: string, name: string): Promis
         await setBackdrop(page, await worst.background());
         await setMode(page, withGlassVariant(PRESETS.glass, variant), mode);
         const at = `${name} ${width}px ${VARIANT_NAME[variant]} ${mode.name}, ${worst.name}`;
-        await expectLayer(page, at, width, variant);
+        await expectLayer(page, at, width, variant, sample);
         misses.push(...(await measured(page, at, width, variant, { suite: "rutas", route, page: name, width, mode: mode.name, background: worst.name }, false)).misses);
         const now = await places(page);
         still ??= now;

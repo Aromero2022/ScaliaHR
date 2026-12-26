@@ -28,7 +28,7 @@ interface Route {
   /** The address opened, for a page with an id or a code; the route itself without it. */
   path?: () => string | Promise<string>;
   /** PR 7g-3: what the page shows only after a control is used: measured too, from where the walk before it left the page. */
-  then?: readonly { name: string; reach: (page: Page) => Promise<void> }[];
+  then?: readonly { name: string; reach: (page: Page) => Promise<void>; /** The sample of Glass the page draws there. */ sample?: "panel" }[];
 }
 
 const VALUES = "/admin-center/manage-data/event_reason";
@@ -38,6 +38,7 @@ const assistant = messages.themeManager.assistant;
 const ASSISTANT_STEPS: Route["then"] = [
   {
     name: "tema-asistente-paso-2",
+    sample: "panel",
     reach: async (page) => {
       await page.getByRole("button", { name: assistant.next, exact: true }).click();
       await page.getByRole("radio", { name: PRESETS.glass.label, exact: true }).check();
@@ -135,9 +136,9 @@ test.describe("Glass en las páginas protegidas, en sus tres variantes (D18, D40
         const problems = watchPage(page);
         await openProtected(page, target.path ? await target.path() : target.route);
         expect(await walkGlass(page, target.route, target.name)).toEqual([]);
-        for (const { name, reach } of target.then ?? []) {
+        for (const { name, reach, sample } of target.then ?? []) {
           await reach(page);
-          expect(await walkGlass(page, target.route, name)).toEqual([]);
+          expect(await walkGlass(page, target.route, name, sample)).toEqual([]);
         }
         expect(problems()).toEqual([]);
       } finally {
