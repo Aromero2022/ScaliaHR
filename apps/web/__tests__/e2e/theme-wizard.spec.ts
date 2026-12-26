@@ -74,6 +74,10 @@ const withoutTheme = () =>
 const versions = () =>
   withDb(async (db) => (await db.query<{ status: string; preset_id: string }>("SELECT status, preset_id FROM public.theme_versions WHERE tenant_id = $1 ORDER BY version", [DEMO_TENANT])).rows);
 
+/** Until neither process names a theme that is gone, on the pages the page's own session opens. */
+const untilBothServeClean = (page: Pick<Page, "request">) =>
+  untilBothShow(page.request, "/admin-center", /data-preset="clean"/, { since: Date.now(), timeoutMs: BOTH_PROCESSES_MS });
+
 /** What went wrong on the page, without the images a former test's published version left named in a process. */
 const own = (problems: readonly string[]) => problems.filter((line) => ![...deletedImages].some((id) => line.includes(`/api/brand/${id}/`)));
 
@@ -102,10 +106,44 @@ test.describe("El asistente de «Tema» (D18, D40, PR 7g-3)", () => {
     await withoutTheme();
     const context = await browser.newContext({ storageState: storageStatePath(ADMIN) });
     try {
-      await untilBothShow(context.request, "/admin-center", /data-preset="clean"/, { since: Date.now(), timeoutMs: BOTH_PROCESSES_MS });
+      await untilBothServeClean(context);
     } finally {
       await context.close();
     }
+  });
+
+  test("quien solo puede consultar el tema no ve el botón, y la dirección le da la misma página que cualquiera sin permiso", async ({ page }) => {
+    // The role is this run's own (E2E_TEMA, scripts/e2e-accounts.mjs): view for a moment, edit again at the end.
+    const grant = (action: "view" | "edit") =>
+      withDb((db) =>
+        db.query(
+          `UPDATE public.role_permissions rp SET action = $2::public.rbp_action FROM public.permission_roles r
+            WHERE r.id = rp.role_id AND r.tenant_id = $1 AND r.name = '[e2e] Tema de la empresa' AND rp.permission_key = 'admin.manage_theme'`,
+          [DEMO_TENANT, action],
+        ),
+      );
+    const seenAt = async (address: string) => {
+      const response = await page.goto(address);
+      await expect(page.getByRole("heading", { level: 1, name: "404", exact: true })).toBeVisible();
+      expect(await response?.text()).not.toContain(a.logo.intro);
+      return { status: response?.status(), text: await page.locator("body").innerText() };
+    };
+    test.setTimeout(BOTH_PROCESSES_MS + 60_000);
+    // Each process may serve for 60 s more what was published before, and two answers are compared.
+    await untilBothServeClean(page);
+    expect((await grant("view")).rowCount).toBe(1);
+    try {
+      await openProtected(page, TEMA);
+      await expect(main(page)).toContainText(t.viewOnly);
+      await expect(main(page).getByRole("link", { name: a.open })).toHaveCount(0);
+      await expect(main(page)).not.toContainText(a.invite.heading);
+      // The Admin Center streams its pages (loading.tsx): its 404 comes with the status its stream began with, and the
+      // tab keeps the title of the address asked for, on every page of it.
+      expect(await seenAt(ASSISTANT)).toEqual(await seenAt(FORBIDDEN));
+    } finally {
+      expect((await grant("edit")).rowCount).toBe(1);
+    }
+    await openProtected(page, ASSISTANT);
   });
 
   test("con una cuenta que solo administra el tema y una empresa sin tema: de abrir «Tema» al aviso de publicado, en menos de 60 s reales y de 5 minutos estimados", async ({ page }) => {
@@ -202,37 +240,6 @@ test.describe("El asistente de «Tema» (D18, D40, PR 7g-3)", () => {
     for (const [screen, n] of Object.entries(words)) expect(n, `${screen}: words counted`).toBeGreaterThan(3);
     expect(realSeconds, "real seconds").toBeLessThanOrEqual(60);
     expect(estimatedSeconds, `estimated seconds for a person: ${JSON.stringify(measured)}`).toBeLessThanOrEqual(300);
-  });
-
-  test("quien solo puede consultar el tema no ve el botón, y la dirección le da la misma página que cualquiera sin permiso", async ({ page }) => {
-    // The role is this run's own (E2E_TEMA, scripts/e2e-accounts.mjs): view for a moment, edit again at the end.
-    const grant = (action: "view" | "edit") =>
-      withDb((db) =>
-        db.query(
-          `UPDATE public.role_permissions rp SET action = $2::public.rbp_action FROM public.permission_roles r
-            WHERE r.id = rp.role_id AND r.tenant_id = $1 AND r.name = '[e2e] Tema de la empresa' AND rp.permission_key = 'admin.manage_theme'`,
-          [DEMO_TENANT, action],
-        ),
-      );
-    const seenAt = async (address: string) => {
-      const response = await page.goto(address);
-      await expect(page.getByRole("heading", { level: 1, name: "404", exact: true })).toBeVisible();
-      expect(await response?.text()).not.toContain(a.logo.intro);
-      return { status: response?.status(), text: await page.locator("body").innerText() };
-    };
-    expect((await grant("view")).rowCount).toBe(1);
-    try {
-      await openProtected(page, TEMA);
-      await expect(main(page)).toContainText(t.viewOnly);
-      await expect(main(page).getByRole("link", { name: a.open })).toHaveCount(0);
-      await expect(main(page)).not.toContainText(a.invite.heading);
-      // The Admin Center streams its pages (loading.tsx): its 404 comes with the status its stream began with, and the
-      // tab keeps the title of the address asked for, on every page of it.
-      expect(await seenAt(ASSISTANT)).toEqual(await seenAt(FORBIDDEN));
-    } finally {
-      expect((await grant("edit")).rowCount).toBe(1);
-    }
-    await openProtected(page, ASSISTANT);
   });
 
   for (const width of WIDTHS)

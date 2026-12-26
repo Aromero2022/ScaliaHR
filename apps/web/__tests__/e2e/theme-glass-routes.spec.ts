@@ -55,6 +55,27 @@ const ASSISTANT_STEPS: Route["then"] = [
   },
 ];
 
+/**
+ * PR 7g-3: «Tema» once the company has published, without the invitation and with its history: the way to the assistant
+ * then lies on the page, outside a card. Published and retired in one transaction, so no process ever serves it.
+ */
+const PUBLISHED_ONCE: Route["then"] = [
+  {
+    name: "tema-ya-publicado",
+    reach: async (page) => {
+      await withDb(async (db) => {
+        await db.query("BEGIN");
+        await db.query("INSERT INTO public.theme_versions (tenant_id, preset_id, login_brand, status) VALUES ($1, 'clean', false, 'published')", [DEMO_TENANT]);
+        await db.query("UPDATE public.theme_versions SET status = 'retired' WHERE tenant_id = $1 AND status = 'published'", [DEMO_TENANT]);
+        await db.query("COMMIT");
+      });
+      await openProtected(page, "/admin-center/theme");
+      await expect(page.getByRole("heading", { name: assistant.invite.heading, exact: true })).toHaveCount(0);
+      await expect(page.getByRole("link", { name: assistant.open, exact: true })).toBeVisible();
+    },
+  },
+];
+
 /** The record of «Motivo del evento» the setup creates for the run (E2E_DEMO, scripts/e2e-accounts.mjs). */
 async function reasonRecord(): Promise<string> {
   const { rows } = await withDb((db) =>
@@ -95,7 +116,7 @@ const ROUTES: readonly Route[] = [
   { route: "/admin-center/picklists", name: "listas" },
   { route: "/admin-center/picklists/[code]", name: "listas-valores", path: () => "/admin-center/picklists/test_state" },
   { route: "/admin-center/rate-limits", name: "limites" },
-  { route: "/admin-center/theme", name: "tema" },
+  { route: "/admin-center/theme", name: "tema", then: PUBLISHED_ONCE },
   { route: "/admin-center/theme/assistant", name: "tema-asistente", then: ASSISTANT_STEPS },
   { route: "/admin-center/user-accounts", name: "cuentas" },
   { route: "/admin-center/user-permissions", name: "permisos-usuario" },

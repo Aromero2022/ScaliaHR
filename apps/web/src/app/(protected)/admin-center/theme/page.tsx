@@ -150,9 +150,15 @@ function AssistantLink({ invite }: { invite: boolean }) {
       {t.assistant.open}
     </ButtonLink>
   );
-  if (!invite) return link;
+  if (!invite) {
+    return (
+      <div data-glass-strip className="w-fit">
+        {link}
+      </div>
+    );
+  }
   return (
-    <section aria-labelledby="theme-invite" className="space-y-3 rounded-xl border-2 border-accent-line bg-accent-subtle p-6">
+    <section aria-labelledby="theme-invite" data-glass-card className="space-y-3 rounded-xl border border-accent-fg bg-surface p-6 ring-1 ring-accent-fg">
       <h2 id="theme-invite" className="text-base font-semibold text-fg">
         {t.assistant.invite.heading}
       </h2>
