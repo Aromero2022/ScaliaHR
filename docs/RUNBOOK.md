@@ -787,7 +787,7 @@ Sirve para revisar la app completa desde el navegador, sin instalar nada en tu c
 
 **Por qué con un escritorio.** Si abres la app con la dirección `https://…-3000.app.github.dev`, la verificación en dos pasos no funciona: la página busca la base en `localhost`, y ahí `localhost` es tu computadora. Dentro del escritorio, `localhost` es el Codespace y todo funciona (D78). Por eso, no abras la app desde la pestaña «Puertos» ni con los enlaces `http://localhost:…` que salen en la terminal.
 
-Los nombres de los botones están en inglés, como en GitHub. Si tu Codespace está en español, la pestaña «Ports» se llama «Puertos».
+Los botones de GitHub están en inglés, y aquí se escriben igual. Las pestañas del Codespace pueden salir en español: «Ports» es «Puertos».
 
 ### 15.1 Antes de la primera vez: que no te cobren
 
@@ -822,7 +822,7 @@ La primera vez construye todo y tarda varios minutos. Al final imprime las direc
 npm run demo:pasada
 ```
 
-Crea las cuentas de prueba e imprime sus contraseñas y el secreto del código de verificación **una sola vez**. Guárdalas en tu gestor de contraseñas. En la app de códigos de tu teléfono (Google Authenticator, por ejemplo) agrega una cuenta con «Ingresar clave de configuración» y escribe el «secreto TOTP» de la cuenta admin. Si las pierdes, corre el comando otra vez: crea otras nuevas.
+Crea las cuentas de prueba e imprime sus contraseñas y el secreto del código de verificación **una sola vez**. Guárdalas en tu gestor de contraseñas. En la app de códigos de tu teléfono (Google Authenticator, por ejemplo) agrega una cuenta con «Ingresar clave de configuración» y escribe el «secreto TOTP» de la cuenta admin. Si las pierdes, corre el comando otra vez: crea otras nuevas. Al final también dice «Abre http://localhost:3000»: eso funciona solo dentro del escritorio (15.4).
 
 ### 15.4 Abrir el escritorio
 
@@ -834,20 +834,22 @@ Crea las cuentas de prueba e imprime sus contraseñas y el secreto del código d
    ```
 4. Vuelve a la pestaña del escritorio: ahí está la app en la página de inicio de sesión.
 
-**Nunca cambies un puerto a público** («Port Visibility» → «Public»). Cualquiera con la dirección podría usar tu escritorio, con tus sesiones abiertas.
+**Nunca cambies un puerto a público** («Port Visibility» → «Public») ni agregues otros. Cualquiera con la dirección podría usar tu escritorio, con tus sesiones abiertas. Si te pasó, elimina el Codespace (15.7) y crea otro.
+
+**En el navegador del escritorio abre solo la app**, no otras páginas: una página maliciosa podría intentar controlar el escritorio.
 
 **Para pegar una contraseña en el escritorio:** haz clic en la pestaña gris del borde izquierdo y luego en el ícono del portapapeles. Pega ahí la contraseña y cierra el panel con la misma pestaña gris. Haz clic en el campo de la app y presiona Ctrl+V (también en Mac).
 
 ### 15.5 Entrar
 
-1. **Como empleada.** Entra con `empleada@pasada.scaliahr.test` y su contraseña. Deja vacío «Código de empresa». Recorre lo que quieras y haz clic en «Cerrar sesión», abajo a la izquierda.
+1. **Como empleada.** Entra con `empleada@pasada.scaliahr.test` y su contraseña. Deja vacío «Código de empresa (opcional)». Recorre lo que quieras y haz clic en «Cerrar sesión», abajo a la izquierda.
 2. **Como admin.** Entra con `admin@pasada.scaliahr.test` y su contraseña. La app pide un código de 6 dígitos: escribe el que muestra tu teléfono. En el menú abre **«Administración»** (Admin Center), escribe `tema` en «Buscar herramientas» y haz clic en **«Tema»**.
 
 Qué hace cada cuenta está en la sección 12.1.
 
 ### 15.6 Probar un PR antes de aprobarlo
 
-Lo mejor es crear el Codespace desde la rama del PR (15.2). Si ya tienes uno abierto, cambia `NUMERO` por el del PR y corre, uno a la vez:
+Crea el Codespace desde la rama del PR (15.2). Si ya tienes uno abierto y no quieres crear otro, cambia `NUMERO` por el del PR y corre, uno a la vez:
 
 ```bash
 gh pr checkout NUMERO
@@ -865,24 +867,33 @@ npm run local:up
 npm run codespace:abrir
 ```
 
-Dos cuidados:
+Si uno termina con error, no sigas ni apruebes el PR: lo que verías es la versión anterior. Copia el mensaje y pide ayuda.
 
-- **Solo PRs de tus loops, o de Dependabot con el CI en verde.** El repositorio es público y cualquiera puede abrir un PR. Al probarlo, su código corre en tu Codespace con permiso para escribir en el repositorio.
+Cuatro cuidados:
+
+- **Solo PRs de tus loops, o de Dependabot con el CI en verde.** El repositorio es público y cualquiera puede abrir un PR. Al probarlo, su código corre en tu Codespace con permiso para escribir en el repositorio. En la página del PR, bajo el título, debe decir que lo abrió `Aromero2022` o `dependabot`. Si la rama aparece como `otra-persona:rama`, viene de una copia ajena: no lo pruebes.
+- **La rama debe tener este cambio.** Si es anterior, no trae el escritorio ni el comando `codespace:abrir`. En la página del PR haz clic en «Update branch» y luego crea el Codespace.
+- **Si el PR cambia la carpeta `.devcontainer/`**, crea el Codespace desde su rama (15.2): cambiar de rama no cambia el escritorio ni las herramientas.
 - **No regreses a otra rama en el mismo Codespace.** Si el PR trae una migración, la base ya no es la de `main`. Elimina ese Codespace y crea otro.
 
 ### 15.7 Al terminar
 
 - **En cada pausa, detenlo.** Abre https://github.com/codespaces, haz clic en «…» junto al Codespace y en «Stop codespace». Cerrar la pestaña no lo detiene: sigue gastando horas hasta que pasan 30 minutos sin uso. Para seguir después, ábrelo desde esa misma página y corre `npm run local:up` y `npm run codespace:abrir`. Las cuentas y sus contraseñas siguen ahí.
-- **Al terminar de revisar el PR, elimínalo.** En la misma página: «…» y «Delete». Se borran la base y las cuentas de prueba, que se crean de nuevo con `npm run demo:pasada` en el siguiente Codespace. Lo que está en GitHub no se borra.
+- **Al terminar de revisar el PR, elimínalo.** En la misma página: «…» y «Delete». Se borran la base y las cuentas de prueba, que se crean de nuevo con `npm run demo:pasada` en el siguiente Codespace. Lo que está en GitHub no se borra; un cambio que hayas hecho en el Codespace sin subirlo, sí.
 
 ### 15.8 Si algo no sale así
 
 | Qué ves | Qué hacer |
 |---|---|
 | `codespace:abrir` dice «La app no está lista» | Corre `npm run local:up`, espera a que termine y vuelve a intentar. |
-| `codespace:abrir` dice «solo funciona dentro del Codespace» | Es un Codespace creado antes de este cambio, o desde una rama que no lo tiene. Elimínalo y crea otro. |
+| `codespace:abrir` dice «no es la del código que tienes ahora» | Corre `npm run local:up`. Si termina con error, no sigas: la app abierta es la anterior. |
+| `codespace:abrir` dice «solo funciona dentro del Codespace» | El Codespace se creó antes de este cambio: cambiar de rama no le agrega el escritorio. Elimínalo y crea otro desde la rama del PR (15.2). |
+| No aparece el puerto 6080, o dice «Missing script: codespace:abrir» | La rama es anterior a este cambio (15.6), o el Codespace no terminó de crearse bien. Elimínalo y crea otro. |
+| `local:up` dice «Dependencies are missing» | Corre `npm ci`, espera a que termine y vuelve a correr `npm run local:up`. |
 | `local:up` dice «Docker is not running» | Espera un minuto y vuelve a correrlo: Docker arranca unos segundos después que el Codespace. |
-| El escritorio está gris y vacío | Es normal antes de `npm run codespace:abrir`. |
+| El escritorio está gris y vacío | Es normal antes de `npm run codespace:abrir`. Si sigue así después, o el navegador no responde, córrelo otra vez. Si no cambia, detén el Codespace y vuelve a abrirlo. |
 | El escritorio dice «Disconnected» | Recarga esa pestaña y haz clic en «Connect». |
-| La app dice que no puede verificar el código | Revisa que la abriste dentro del escritorio, en `http://localhost:3000`. Si es así, espera el siguiente código de tu teléfono. |
+| La app no deja iniciar sesión | Corre `npm run local:up` e inténtalo de nuevo. |
+| La app no acepta el código, o pide configurar la verificación otra vez | Revisa que la abriste dentro del escritorio, en `http://localhost:3000`. Si es así, espera el siguiente código de tu teléfono. |
 | GitHub dice que se acabó tu cuota | Elimina los Codespaces que no uses. Las horas se renuevan el mes siguiente. |
+| Otro error | Copia el mensaje completo, sin contraseñas, y pide ayuda. |

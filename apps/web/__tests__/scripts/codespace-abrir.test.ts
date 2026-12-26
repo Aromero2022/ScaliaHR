@@ -6,8 +6,8 @@ import path from "node:path";
 
 /**
  * D78: the Codespace whose desktop has a browser, and `npm run codespace:abrir`,
- * which opens the app in it. The script runs here with a curl and a chromium
- * that record their calls. CI does not build the dev container, so the rest
+ * which opens the app in it. The script runs here with a curl, a docker, a git
+ * and a chromium that record their calls. CI does not build the dev container, so the rest
  * checks what its files promise: pinned versions, one private port, no
  * password, and a stack that starts only when asked.
  */
@@ -19,35 +19,47 @@ afterAll(() => dirs.forEach((dir) => rmSync(dir, { recursive: true, force: true 
 
 const HEALTH_BODY = '{"status":"ok","checks":{"app":"ok","database":"ok"}}';
 
-type Fake = { health?: string; curlStatus?: number; chromium?: string | null; display?: string };
+const REVISION = "bc68baf10c30";
 
-function abrir({ health = "200", curlStatus = 0, chromium = "exec sleep 5", display = ":1" }: Fake = {}) {
+type Fake = { health?: string; curlStatus?: number; running?: string; checkout?: string; chromium?: string | null; display?: string };
+
+function abrir({ health = "200", curlStatus = 0, running = REVISION, checkout = REVISION, chromium = "exec sleep 5", display = ":1" }: Fake = {}) {
   const root = mkdtempSync(path.join(tmpdir(), "d78-codespace-"));
   dirs.push(root);
   const bin = path.join(root, "bin");
   const calls = path.join(root, "calls.log");
   mkdirSync(bin);
   // Only these programs are on the PATH, so a Chromium of this machine never counts.
-  for (const tool of ["bash", "sleep", "setsid"]) {
+  for (const tool of ["bash", "sleep", "setsid", "dirname"]) {
     symlinkSync(spawnSync("bash", ["-c", `command -v ${tool}`], { encoding: "utf-8" }).stdout.trim(), path.join(bin, tool));
   }
   const stub = (name: string, body: string) => {
-    writeFileSync(path.join(bin, name), `#!${path.join(bin, "bash")}\necho "${name} $*" >> "${calls}"\n${body}\n`);
+    writeFileSync(path.join(bin, name), `#!${path.join(bin, "bash")}\necho "${name} $* LANGUAGE=\${LANGUAGE:-}" >> "${calls}"\n${body}\n`);
     chmodSync(path.join(bin, name), 0o755);
   };
-  // Like curl: the body goes to the file of -o, and the code of -w to the output.
-  stub("curl", `case "$*" in *"-o /dev/null"*) ;; *) printf '%s' '${HEALTH_BODY}' ;; esac\nprintf '%s' '${health}'\nexit ${curlStatus}`);
+  // As curl does: the body is printed unless -o takes it, and the code only with -w.
+  stub(
+    "curl",
+    `case "$*" in *"-o /dev/null"*) ;; *) printf '%s' '${HEALTH_BODY}' ;; esac
+case "$*" in *"-w %{http_code}"*) printf '%s' '${health}' ;; esac
+exit ${curlStatus}`,
+  );
+  // No container: docker inspect ends with an error and prints nothing.
+  stub("docker", running ? `echo "${running}"` : "exit 1");
+  stub("git", checkout ? `echo "${checkout}"` : "exit 128");
   if (chromium !== null) stub("chromium", chromium);
 
   const run = spawnSync(path.join(bin, "bash"), [path.join(REPO, "scripts/codespace-abrir.sh")], {
     encoding: "utf-8",
-    env: { ...process.env, PATH: bin, TMPDIR: root, DISPLAY: display },
+    timeout: 15_000,
+    env: { ...process.env, LANGUAGE: "", PATH: bin, TMPDIR: root, DISPLAY: display },
   });
   const log = existsSync(calls) ? readFileSync(calls, "utf-8") : "";
   return { status: run.status, stdout: run.stdout, stderr: run.stderr, log, opened: /^chromium /m.test(log) };
 }
 
-describe("npm run codespace:abrir (D78)", () => {
+// The script waits 3 seconds for the browser: more than the default 5 on a busy runner.
+describe("npm run codespace:abrir (D78)", { timeout: 20_000 }, () => {
   it("is the script of package.json", () => {
     const { scripts } = JSON.parse(read("package.json")) as { scripts: Record<string, string> };
     expect(scripts["codespace:abrir"]).toBe("bash scripts/codespace-abrir.sh");
@@ -56,10 +68,13 @@ describe("npm run codespace:abrir (D78)", () => {
   it("checks /api/health and opens the app on localhost, never on a forwarded address", () => {
     const run = abrir();
     expect(run.status, run.stderr).toBe(0);
-    expect(run.log).toMatch(/^curl .* http:\/\/localhost:3000\/api\/health$/m);
-    expect(run.log).toMatch(/^chromium .* http:\/\/localhost:3000$/m);
-    expect(run.log).not.toContain("--no-sandbox");
-    expect(run.stdout).toContain("Listo: la app está abierta en el escritorio");
+    expect(run.log).toMatch(/^curl .*--max-time \d+ http:\/\/localhost:3000\/api\/health LANGUAGE=$/m);
+    // The label local-up.sh gives the image, and the revision it takes it from.
+    expect(run.log).toMatch(/^docker inspect -f \{\{index \.Config\.Labels "org\.opencontainers\.image\.revision"\}\} scaliahr-web-1 /m);
+    expect(run.log).toMatch(/^git describe --always --dirty --abbrev=12 /m);
+    // In Spanish, or Chromium offers to translate the app; "basic", or it may ask for a keyring.
+    expect(run.log).toMatch(/^chromium --password-store=basic --start-maximized http:\/\/localhost:3000 LANGUAGE=es$/m);
+    expect(run.stdout).toContain("Listo: mira la app en el escritorio");
     expect(run.stdout + run.stderr).not.toContain("status");
   });
 
@@ -78,6 +93,20 @@ describe("npm run codespace:abrir (D78)", () => {
     expect(run.status).toBe(1);
     expect(run.stderr).toContain(`La app no está lista en http://localhost:3000 ${code}.`);
     expect(run.stderr).toContain("Corre primero: npm run local:up");
+    expect(run.opened).toBe(false);
+    expect(run.stdout).toBe("");
+  });
+
+  // A local:up that fails after gh pr checkout leaves the app of the previous branch up.
+  it.each([
+    ["the app of another branch is running", { running: "0123456789ab" }],
+    ["the running app has no revision", { running: "" }],
+    ["neither docker nor git answers", { running: "", checkout: "" }],
+  ])("opens nothing when %s", (_case, fake) => {
+    const run = abrir(fake);
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain("La app que está corriendo no es la del código que tienes ahora.");
+    expect(run.stderr).toContain("Corre: npm run local:up");
     expect(run.opened).toBe(false);
     expect(run.stdout).toBe("");
   });
@@ -132,18 +161,28 @@ describe(".devcontainer (D78)", () => {
     }
   });
 
+  it("installs what the script and the runbook use, and Compose and buildx by checksum", () => {
+    expect(dockerfile).toMatch(/^ {4}chromium chromium-l10n chromium-sandbox postgresql-client \\$/m);
+    const adds = dockerfile.replace(/\\\n\s*/g, "").match(/^ADD .*$/gm) ?? [];
+    expect(adds.map((add) => /\/([^/]+)$/.exec(add)?.[1])).toEqual(["docker-compose", "docker-buildx"]);
+    for (const add of adds) {
+      expect(add).toMatch(/ --checksum=sha256:[0-9a-f]{64} https:\/\/github\.com\/docker\/(compose|buildx)\/releases\/download\/v\d+\.\d+\.\d+\/\S+ \/usr\/local\/lib\/docker\/cli-plugins\//);
+    }
+    expect(adds[0]).toContain("/download/v2.");
+  });
+
   it("names the version of each tool a feature would otherwise take as latest", () => {
     const option = (name: string) => config.features[features.find((f) => f.includes(`/${name}:`)) ?? ""];
-    expect(option("docker-in-docker")).toMatchObject({ version: expect.stringMatching(/^\d+\.\d+\.\d+$/), dockerDashComposeVersion: "v2" });
+    expect(option("docker-in-docker")).toMatchObject({ version: expect.stringMatching(/^\d+\.\d+\.\d+$/), dockerDashComposeVersion: "none", installDockerBuildx: false });
     expect(option("github-cli")).toMatchObject({ version: expect.stringMatching(/^\d+\.\d+\.\d+$/) });
     expect(option("desktop-lite")).toMatchObject({ noVncVersion: expect.stringMatching(/^\d+\.\d+\.\d+$/) });
     expect(JSON.stringify(config) + dockerfile).not.toMatch(/latest/i);
   });
 
-  it("runs the Node of .nvmrc, without root", () => {
+  it("runs the Node of .nvmrc, as the user node", () => {
     expect(dockerfile).toMatch(new RegExp(`^FROM \\S+:[\\d.]+-${read(".nvmrc").trim()}-\\w+@`, "m"));
     expect(config.remoteUser).toBe("node");
-    expect(dockerfile).not.toMatch(/^USER root/m);
+    expect(dockerfile).not.toMatch(/^USER /m);
   });
 
   it("forwards the desktop only, and says nothing about making a port public", () => {

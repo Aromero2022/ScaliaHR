@@ -22861,20 +22861,25 @@ decisions of the user of 2026-12-26.
   the pinned one with `npx` when it is not there (D26).
 - `npm run codespace:abrir` (`scripts/codespace-abrir.sh`) checks
   `/api/health` and opens the app in that Chromium. If the app does not answer
-  200 it opens nothing and says to run `npm run local:up`. It never prints the
-  body of the answer. The browser is in Spanish (`chromium-l10n`), because in
+  200 it opens nothing and says to run `npm run local:up`; the same if the web
+  container is not of the revision checked out, because a `local:up` that fails
+  leaves the previous app up. It never prints the body of the answer. The browser is in Spanish (`chromium-l10n`), because in
   English it offers to translate the app over the page.
 
-**Versions:** the container is privileged, so nothing in it floats except what
-Debian fixes.
+**Versions:** the container is privileged, so nothing in it floats except the
+packages of its distribution and of Docker's repository.
 
 | What | Pinned by |
 |---|---|
 | Base image | version tag and digest, in the Dockerfile |
 | The three features | exact version, and digest in `devcontainer-lock.json` |
 | Docker, `gh`, noVNC | exact version, as options of their features |
-| Compose | v2 (`latest` is v5); the feature picks the v2 release |
-| Chromium, `psql`, Docker's containerd and the desktop's packages | not pinned: the distribution's current ones, with its security fixes |
+| Compose v2, buildx | exact version and checksum, in the Dockerfile: the Docker feature has no exact version for either |
+| Chromium, `psql`, containerd and the desktop's packages | not pinned: the current ones of Debian and Docker, with their security fixes |
+
+The desktop feature downloads noVNC, websockify and its fonts without checking
+a checksum. Whether Codespaces enforces the lock file was not checked; the CLI
+that builds it does use the locked digests.
 
 Dependabot does not watch `.devcontainer/` (`.github/` is out of this PR):
 these versions move by hand until PR 12 decides.
@@ -22883,7 +22888,8 @@ these versions move by hand until PR 12 decides.
 - The desktop asks for no password. The feature's documentation gives a
   default one, but version 1.2.11 starts the VNC server without
   authentication unless `VNC_PASSWORD` is set when the container starts, and
-  nothing sets it (checked on 2026-12-26: noVNC connects without asking). A
+  nothing sets it (read in the feature's `install.sh`, and tried by hand on
+  2026-12-26 on the built container: noVNC connects without asking). A
   password written in this public repository would protect nothing, so none is
   added.
 - What protects it is that the port is private: GitHub serves it only to the
@@ -22894,12 +22900,18 @@ these versions move by hand until PR 12 decides.
   API, which accepts the `service_role` key that every local Supabase shares.
 - Only 6080 is forwarded; the others are not offered, so nobody is led back to
   the address where MFA cannot work.
-- Docker inside a container needs a privileged one. The boundary is the
-  virtual machine GitHub gives each Codespace, not the container.
+- Docker inside a container needs a privileged one, and the user `node` can
+  become root in it. The boundary is the virtual machine GitHub gives each
+  Codespace, not the container.
+- Inside the Codespace anything can reach the desktop: noVNC listens on every
+  interface, and the feature has no option for it. That is this repository's
+  containers, Supabase's, and maybe a web page opened in the desktop's
+  Chromium. So only the app is opened there (RUNBOOK 15).
 - `gh pr checkout` runs the code of that pull request with the Codespace's
   GitHub token, which can write to the repository, and the repository is
   public: only pull requests of the user's own loops, or of Dependabot with CI
-  green, are opened there (RUNBOOK 15).
+  green, and never one from a fork, are opened there (RUNBOOK 15). Green CI does
+  not prove that a new version of a dependency is harmless.
 - The passwords and the TOTP secret of `npm run demo:pasada` are of local
   accounts that exist only in that Codespace, and are printed once.
 
