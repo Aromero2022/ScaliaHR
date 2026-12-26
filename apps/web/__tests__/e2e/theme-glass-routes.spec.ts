@@ -55,6 +55,12 @@ const ASSISTANT_STEPS: Route["then"] = [
   },
 ];
 
+/** PR 7g-3: «Tema» with its invitation, whatever a suite before this one published and retired. As postgres. */
+async function neverPublished(): Promise<string> {
+  await withDb((db) => db.query("DELETE FROM public.theme_versions WHERE tenant_id = $1 AND status = 'retired'", [DEMO_TENANT]));
+  return "/admin-center/theme";
+}
+
 /**
  * PR 7g-3: «Tema» once the company has published, without the invitation and with its history: the way to the assistant
  * then lies on the page, outside a card. Published and retired in one transaction, so no process ever serves it.
@@ -63,6 +69,8 @@ const PUBLISHED_ONCE: Route["then"] = [
   {
     name: "tema-ya-publicado",
     reach: async (page) => {
+      // The walk before this one measured the invitation.
+      await expect(page.getByRole("heading", { name: assistant.invite.heading, exact: true })).toBeVisible();
       await withDb(async (db) => {
         await db.query("BEGIN");
         await db.query("INSERT INTO public.theme_versions (tenant_id, preset_id, login_brand, status) VALUES ($1, 'clean', false, 'published')", [DEMO_TENANT]);
@@ -116,7 +124,7 @@ const ROUTES: readonly Route[] = [
   { route: "/admin-center/picklists", name: "listas" },
   { route: "/admin-center/picklists/[code]", name: "listas-valores", path: () => "/admin-center/picklists/test_state" },
   { route: "/admin-center/rate-limits", name: "limites" },
-  { route: "/admin-center/theme", name: "tema", then: PUBLISHED_ONCE },
+  { route: "/admin-center/theme", name: "tema", path: neverPublished, then: PUBLISHED_ONCE },
   { route: "/admin-center/theme/assistant", name: "tema-asistente", then: ASSISTANT_STEPS },
   { route: "/admin-center/user-accounts", name: "cuentas" },
   { route: "/admin-center/user-permissions", name: "permisos-usuario" },
