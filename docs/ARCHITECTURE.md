@@ -1882,16 +1882,23 @@ or addresses.
   with the files, and the page when its data comes.
 - Observation, not decided (WCAG 2.4.2, for PR 12 with the mandatory
   skeletons): while the server has not begun to answer, the tab has no title
-  after some navigations. Next.js brings the title in the link's prefetch only
-  when the page asked for has a loading state of its own. On `main` it happened
-  on entering a section (Inicio to «Empleados», the hub to Picklists) and does
-  not with the files; between a list and its detail it did not, because the page
-  left stayed, and now it does. About 20 ms on a normal network, 338 at most;
-  with the answer held 1 s, that second. The title comes with the first byte of
-  the answer, so slow data alone does not leave the tab without it.
+  after some navigations. A link's prefetch brings the title only when the part
+  of the route that changes has a loading state in it
+  (`walk-tree-with-flight-router-state.js`, Next.js 15.5); otherwise it brings
+  the route alone. With the answer held 1 s, on `main` the tab lost it on
+  entering a section (Inicio to «Empleados», the hub to Picklists), which it no
+  longer does, and from Picklists back to the hub and from «Tema» to its
+  assistant, which it still does. Between a list and its detail, both ways, and from «Mi perfil» to its
+  notices it did not, because the page left stayed, and now it does: a median of
+  about 20 ms on a normal network, 338 at most; with the answer held 1 s, that
+  second. On a normal network entering a section can still lose it for up to 300
+  ms, as on `main`. The title comes with the first bytes of the answer, so slow
+  data alone does not leave the tab without it: axe's `document-title` passes in
+  the tests below, which hold the data. A loading state in every page would not
+  cover the way back, where only the page itself changes.
 - **The failure of `admin-picklists.spec.ts` at line 91** (D51's note of
   2026-12-14, a list opened with Enter that did not open) is this one: the link
-  from `picklists` to a list, 18 of 40 above. The test 30 times in a row, the
+  from the list of picklists to one of them, 18 of 40 above. The test 30 times in a row, the
   account's `api` and `write` limits emptied every 3 s while it ran: 2 failed
   there on `main` and none with the files. A run of 30 without a failure comes
   by chance 13 % of the time at that rate, so the proof is the table above. A
