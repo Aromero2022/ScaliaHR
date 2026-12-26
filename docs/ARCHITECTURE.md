@@ -1827,7 +1827,7 @@ and 2026-12-26 (ROADMAP). No migration, no new Server Action, no dependency.
   not replace the session with a person, which is still pending.
 - **Glass.** The walk of PR 7f-3 (`theme-glass-routes.spec.ts`) covers the
   assistant's page, 39 protected pages in all, and also its steps 2 and 3, in the
-  three variants.
+  three variants; and «Tema» with the invitation and without it, once published.
 - Observation, not decided: in the Admin Center a page without permission
   answers its 404 page with status 200, because `loading.tsx` starts the answer
   before the page decides; the tab keeps the title of the address asked for.
