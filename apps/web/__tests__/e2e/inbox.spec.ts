@@ -10,6 +10,7 @@ import path from "node:path";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { expectNoWcagViolations } from "./support/axe";
 import { artifactsDir, e2eAccounts, storageStatePath } from "./support/env";
+import { expectAccessibleLoading, expectLinksArrive } from "./support/nested-links";
 import { HEIGHTS, THEMES, WIDTHS, captureFullPage, layoutProblems, openProtected, setTheme, watchPage } from "./support/pages";
 
 type Person = "empleada" | "aprobador" | "delegada";
@@ -185,5 +186,18 @@ test.describe("Mis pendientes (D59): capturas", () => {
     } finally {
       await aprobador.done();
     }
+  });
+});
+
+// D62, D18 (Phase 11): support/nested-links.ts says why.
+test.describe("Mis pendientes: de la bandeja a una solicitud y de vuelta", () => {
+  test.use({ storageState: async ({}, provide) => provide(storageStatePath("aprobador")), viewport: { width: 1280, height: 800 } });
+
+  test("bandeja y solicitud: los enlaces llegan siempre, ida y vuelta, en una computadora lenta", async ({ browser, storageState }) => {
+    await expectLinksArrive(browser, storageState, { list: "/inbox", detail: `/inbox/${e2eAccounts().inbox.d}` });
+  });
+
+  test("bandeja y solicitud: la pantalla de carga, con axe a 360 y 1280 px, en claro y oscuro", async ({ page }) => {
+    await expectAccessibleLoading(page, { list: "/inbox", detail: `/inbox/${e2eAccounts().inbox.d}` }, "workflow_requests");
   });
 });

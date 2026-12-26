@@ -1849,6 +1849,81 @@ and 2026-12-26 (ROADMAP). No migration, no new Server Action, no dependency.
 - Observation, not decided: restoring a version with nothing published still
   says that the one in use is retired.
 
+**Update (2026-12-26, Phase 11, own PR between 7g-3 and 7g-4): a loading state
+between a page and the one that hangs from it.** The observation above, decided
+by the user: the same file as `theme/loading.tsx` (D43's skeleton,
+nothing new in it) in the nine protected segments that lacked it, inside the
+Admin Center and outside. No migration, no change of data, permissions, limits
+or addresses.
+
+- **Measured** on the production image with a processor 4 times slower, each
+  try in a new browser context, 20 with the mouse and 20 with Enter each way. Links that
+  did nothing in 5 s on `main` (`ba777d4`), there and back: `picklists` 18 and
+  21 of 40; `manage-data` 15 and 14; `manage-data/[object]` 15 and 21;
+  `configure-objects` 19 and 21; `notifications` 14 and 19; `inbox` 25 and 22;
+  `employees` 20 and 2; `profile` 9 and 21, and 17 from «Cambiar contraseña» by
+  the menu. In all, 293 of 680; with the files, 0 of 680. On `main` a try asked
+  only for the new address; with the files, also for the new page's heading and
+  for no loading state left over it, which is harder to pass.
+- `notifications/[event]` has the file without a measurement: no link goes from
+  a notice's text to the same one in another language yet.
+- `mfa` does not have it: its two pages send a person from one to the other by
+  themselves, and that failed 0 of 40.
+- **What it costs.** React shows what replaces a loading state at least 300 ms
+  after it appeared (`FALLBACK_THROTTLE_MS`), and D43's skeleton is not seen
+  before 400 ms. So, at the processor's normal speed, a navigation that took
+  about 100 ms on `main`, when it arrived, now shows the new page at about 320
+  ms, with nothing in the content area for about 300. The loading states there
+  were before (the hub's, the Workflows', «Tema»'s) measured the same on
+  `main`: 317 to 338 ms.
+- **Two loading states, one inside the other, do not add up.** From Inicio to
+  «Empleados» or «Mis pendientes» and from the hub to Picklists, with the data
+  held 0.5, 1 and 2 s: the skeleton shows once, at 424 to 436 ms, on `main` and
+  with the files, and the page when its data comes.
+- Observation, not decided (WCAG 2.4.2, for PR 12 with the mandatory
+  skeletons): while the server has not begun to answer, the tab has no title
+  after some navigations. A link's prefetch brings the title only when the part
+  of the route that changes has a loading state in it
+  (`walk-tree-with-flight-router-state.js`, Next.js 15.5); otherwise it brings
+  the route alone. With the answer held 1 s, on `main` the tab lost it on
+  entering a section (Inicio to «Empleados», the hub to Picklists), which it no
+  longer does, and from Picklists back to the hub and from «Tema» to its
+  assistant, which it still does. Between a list and its detail, both ways, and from «Mi perfil» to its
+  notices it did not, because the page left stayed, and now it does: a median of
+  about 20 ms on a normal network, 338 at most; with the answer held 1 s, that
+  second. On a normal network entering a section can still lose it for up to 300
+  ms, as on `main`. The title comes with the first bytes of the answer, so slow
+  data alone does not leave the tab without it: axe's `document-title` passes in
+  the tests below, which hold the data. By that rule, and
+  not measured, a loading state in every page would not cover the way back, where
+  only the page itself changes.
+- **The failure of `admin-picklists.spec.ts` at line 91** (D51's note of
+  2026-12-14, a list opened with Enter that did not open) is this one: the link
+  from the list of picklists to one of them, 18 of 40 above. The test 30 times in a row, the
+  account's `api` and `write` limits emptied every 3 s while it ran: 2 failed
+  there on `main` and none with the files. A run of 30 without a failure comes
+  by chance 13 % of the time at that rate, so the proof is the table above. A
+  first run on `main` that emptied only `api` was discarded: 3 failed there and
+  6 more on the account's own limit of writes.
+- **Tests.** `admin-center/tools.test.ts` reads the real pages and fails when a
+  segment without a loading state has more than one thing below it (its own page
+  counts) or a dynamic one; `mfa` is its only exception. Each section's e2e
+  suite follows its links there and back on a processor 4 times slower
+  (`support/nested-links.ts`), and reads its loading state with axe at 360 and
+  1280 px, in light and dark, while a lock on the table the page reads keeps it
+  waiting. On `main`'s image the nine tests of links fail and eight of the nine
+  of axe; the ninth, a full load of a notice's text, shows there the loading
+  state of the level above, so only the static test asks for
+  `notifications/[event]`'s. The virtual reader's walk of «Mis pendientes» waits
+  for the list before it reads: the address now changes before the content.
+- Observation, not decided: with a search open in «Empleados», the menu's
+  «Empleados» does nothing 5 of 140 times on `main` and 4 of 140 with the files.
+  The page is the same with another query, so no loading state separates one
+  from the other (D59's PR 7 measured the same case in «Siguiente →»). It needs
+  something else, such as a full load.
+- Observation, not decided: outside `(protected)`, `/unsubscribe` sends to
+  `/unsubscribe/done` with no loading state between them. Not measured.
+
 ## D19 — Sistema de diseño responsive
 
 **Decision:** Phase 9c builds one design system that every later module uses:

@@ -13,10 +13,13 @@ import path from "node:path";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { expectNoWcagViolations } from "./support/axe";
 import { artifactsDir, storageStatePath } from "./support/env";
+import { expectAccessibleLoading, expectLinksArrive } from "./support/nested-links";
 import { HEIGHTS, THEMES, WIDTHS, captureFullPage, layoutProblems, openProtected, setTheme, watchPage } from "./support/pages";
 
 const HUB = "/admin-center/manage-data";
 const DEPARTMENTS = "/admin-center/manage-data/department";
+/** Engineering, a department of seed.sql. */
+const ENGINEERING = "/admin-center/manage-data/department/d0000000-0000-0000-0000-000000000002";
 const RUN = Date.now().toString(36).toUpperCase();
 const HEADER = "code,label_es-MX,label_en-US,status,effective_start,effective_end,parent,legal_entity,business_unit,location,cost_center";
 
@@ -320,5 +323,26 @@ test.describe.serial("Gestionar datos (D66, PR 5b)", () => {
     } finally {
       await employee.done();
     }
+  });
+});
+
+// D62, D18 (Phase 11): support/nested-links.ts says why.
+test.describe("Gestionar datos: de los objetos a sus registros, a uno de ellos y de vuelta", () => {
+  test.use({ storageState: async ({}, provide) => provide(storageStatePath("adminDatosOrg")), viewport: { width: 1280, height: 800 } });
+
+  test("objetos y registros: los enlaces llegan siempre, ida y vuelta, en una computadora lenta", async ({ browser, storageState }) => {
+    await expectLinksArrive(browser, storageState, { list: HUB, detail: DEPARTMENTS });
+  });
+
+  test("objetos y registros: la pantalla de carga, con axe a 360 y 1280 px, en claro y oscuro", async ({ page }) => {
+    await expectAccessibleLoading(page, { list: HUB, detail: DEPARTMENTS }, "mdf_config_versions");
+  });
+
+  test("registros y uno: los enlaces llegan siempre, ida y vuelta, en una computadora lenta", async ({ browser, storageState }) => {
+    await expectLinksArrive(browser, storageState, { list: DEPARTMENTS, detail: ENGINEERING });
+  });
+
+  test("registros y uno: la pantalla de carga, con axe a 360 y 1280 px, en claro y oscuro", async ({ page }) => {
+    await expectAccessibleLoading(page, { list: DEPARTMENTS, detail: ENGINEERING }, "mdf_config_versions");
   });
 });

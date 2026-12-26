@@ -14,6 +14,7 @@ import path from "node:path";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { expectNoWcagViolations } from "./support/axe";
 import { artifactsDir, storageStatePath } from "./support/env";
+import { expectAccessibleLoading, expectLinksArrive } from "./support/nested-links";
 import { HEIGHTS, THEMES, WIDTHS, captureFullPage, layoutProblems, openProtected, setTheme, watchPage } from "./support/pages";
 import { installVirtualReader, VirtualReader } from "./support/virtual-reader";
 
@@ -362,5 +363,18 @@ test.describe.serial("Configurar objetos (D66, PR 5e)", () => {
     } finally {
       await employee.done();
     }
+  });
+});
+
+// D62, D18 (Phase 11): support/nested-links.ts says why.
+test.describe("Configurar objetos: de la lista a un objeto y de vuelta", () => {
+  test.use({ storageState: async ({}, provide) => provide(storageStatePath("adminConfigurar")), viewport: { width: 1280, height: 800 } });
+
+  test("lista y objeto: los enlaces llegan siempre, ida y vuelta, en una computadora lenta", async ({ browser, storageState }) => {
+    await expectLinksArrive(browser, storageState, { list: LIST, detail: EDITOR });
+  });
+
+  test("lista y objeto: la pantalla de carga, con axe a 360 y 1280 px, en claro y oscuro", async ({ page }) => {
+    await expectAccessibleLoading(page, { list: LIST, detail: EDITOR }, "mdf_config_versions");
   });
 });
