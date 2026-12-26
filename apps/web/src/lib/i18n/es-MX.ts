@@ -2467,7 +2467,7 @@ export const messages = {
         "No se guardó el logo: es demasiado complejo para mostrarse en los correos. Sube una versión más simple: con menos colores, sin degradados ni sombras y con fondo transparente.",
     },
     // PR 7g-3 (the user's answers of 2026-12-25 and 2026-12-26): the assistant, in three steps. Every word on screen
-    // counts against the 5 minutes estimated for a person (the timed test in e2e/theme-assistant.spec.ts).
+    // counts against the 5 minutes estimated for a person (the timed test in e2e/theme-wizard.spec.ts).
     assistant: {
       open: "Usar el asistente",
       invite: { heading: "Dale a la aplicación la imagen de tu empresa", body: "En 3 pasos: sube tu logo, elige un estilo y publícalo." },

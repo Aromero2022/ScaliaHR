@@ -13,7 +13,7 @@ import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
  * database, each time with the person's own session and the real can(). Its
  * page opens only for who can edit the theme, at AAL2: view only and no key
  * get notFound(), as any page without permission (that the page they see is
- * the same one, in theme-assistant.spec.ts). It reads no table of employees:
+ * the same one, in theme-wizard.spec.ts). It reads no table of employees:
  * every table but a closed list is locked by another transaction while it
  * renders. Each action it is handed refuses another tenant, view only, no key,
  * AAL1 and no session, and writes nothing. Then its course: Clean published as

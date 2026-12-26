@@ -126,7 +126,7 @@ export const E2E_ACCOUNTS = {
   // opens the pages that spend the reader's «api» bucket. Irene Valdés (e38) was added to seed.sql for this suite and
   // is no other suite's account.
   adminVidrio: { email: `admin-vidrio@${E2E_EMAIL_DOMAIN}`, userId: employee(38), appRole: "hr_admin", totp: true, adminGroup: true },
-  // D18 (PR 7g-3): the assistant of «Tema» (theme-assistant.spec.ts) and its timed run, which spend the reader's «api»
+  // D18 (PR 7g-3): the assistant of «Tema» (theme-wizard.spec.ts) and its timed run, which spend the reader's «api»
   // bucket on every render. Nicolás Bravo (e39) was added to seed.sql for this suite and is no other suite's account.
   // As Teresa Lozano: an employee with E2E_TEMA's role alone, so what is timed is what a person with that key does.
   adminAsistente: { email: `admin-asistente@${E2E_EMAIL_DOMAIN}`, userId: employee(39), appRole: "employee", totp: true },
@@ -161,7 +161,7 @@ export const E2E_SUITE_ADMINS = {
   "admin-mfa-reset.spec.ts": "adminMfa",
   "admin-theme.spec.ts": "adminTema",
   "theme-glass-routes.spec.ts": "adminVidrio",
-  "theme-assistant.spec.ts": "adminAsistente",
+  "theme-wizard.spec.ts": "adminAsistente",
 };
 
 /**

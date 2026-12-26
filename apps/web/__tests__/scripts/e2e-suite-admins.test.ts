@@ -91,7 +91,7 @@ function violations(sources: Record<string, string>, suites: Record<string, stri
 }
 
 /** D18 (PR 7c): the administrator of «Tema»'s suite; and (PR 7g-3) the one of its assistant's, with the timed run. */
-const THEME_ADMINS = { "admin-theme.spec.ts": "adminTema", "theme-assistant.spec.ts": "adminAsistente" };
+const THEME_ADMINS = { "admin-theme.spec.ts": "adminTema", "theme-wizard.spec.ts": "adminAsistente" };
 
 const APP_DIR = path.resolve(__dirname, "../../src/app");
 

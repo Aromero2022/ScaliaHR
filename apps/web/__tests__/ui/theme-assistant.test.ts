@@ -6,7 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 /**
  * D18, D40 (Phase 11, PR 7g-3): the assistant of «Tema»: what each step shows
  * and sends, where the focus goes, and what its confirmation says. In
- * Chromium, with the real server, in theme-assistant.spec.ts; what the server
+ * Chromium, with the real server, in theme-wizard.spec.ts; what the server
  * refuses, against the local database, in integration/theme-assistant.test.ts.
  * And the first publication's confirmation in «Tema» itself, which said that
  * a published version would be retired when there was none.

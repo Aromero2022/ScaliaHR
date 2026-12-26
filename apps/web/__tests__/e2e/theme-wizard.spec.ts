@@ -1,7 +1,8 @@
 // D18, D40 (Phase 11, PR 7g-3): the assistant of «Tema», end to end, on a company that has published nothing. The suite
 // signs in with its own administrator (E2E_SUITE_ADMINS: Nicolás Bravo, adminAsistente), whose only key is
 // admin.manage_theme. It takes every version of the demo tenant away (as postgres), the draft with four files that the
-// setup leaves for admin-theme.spec.ts included: that suite runs before this one, in the files' order.
+// setup leaves for admin-theme.spec.ts included: that suite runs before this one, in the files' order. The file's name
+// puts it in the e2e shard that takes the least, the fourth (D72: Playwright splits the files in that order).
 //
 // Whoever only reads the theme gets the very page of any address without permission. The timed run (the user's
 // answers of 2026-12-26) goes from «Tema» to the notice that the theme is published: a logo with its crop, a style and
