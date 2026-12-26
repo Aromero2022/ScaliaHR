@@ -6,10 +6,10 @@ import path from "node:path";
 
 /**
  * D78: the Codespace whose desktop has a browser, and `npm run codespace:abrir`,
- * which opens the app in it. The script runs here with a curl, a docker, a git
- * and a chromium that record their calls. CI does not build the dev container, so the rest
- * checks what its files promise: pinned versions, one private port, no
- * password, and a stack that starts only when asked.
+ * which opens the app in it. The script runs here with a curl, a docker, a git,
+ * an npm and a chromium that record their calls. CI does not build the dev
+ * container, so the rest checks what its files promise: pinned versions, one
+ * private port, no password, and a stack that starts only when asked.
  */
 
 const REPO = path.resolve(__dirname, "../../../..");
@@ -47,7 +47,9 @@ exit ${curlStatus}`,
   // No container: docker inspect ends with an error and prints nothing.
   stub("docker", running ? `echo "${running}"` : "exit 1");
   stub("git", checkout ? `echo "${checkout}"` : "exit 128");
-  if (chromium !== null) stub("chromium", chromium);
+  stub("npm", "");
+  // Whether it leads its session: then closing the terminal does not close it.
+  if (chromium !== null) stub("chromium", `read -r _ _ _ _ _ sid _ < /proc/$$/stat\necho "leader=$((sid == $$))" >> "${calls}"\n${chromium}`);
 
   const run = spawnSync(path.join(bin, "bash"), [path.join(REPO, "scripts/codespace-abrir.sh")], {
     encoding: "utf-8",
@@ -74,6 +76,9 @@ describe("npm run codespace:abrir (D78)", { timeout: 20_000 }, () => {
     expect(run.log).toMatch(/^git describe --always --dirty --abbrev=12 /m);
     // In Spanish, or Chromium offers to translate the app; "basic", or it may ask for a keyring.
     expect(run.log).toMatch(/^chromium --password-store=basic --start-maximized http:\/\/localhost:3000 LANGUAGE=es$/m);
+    expect(run.log).toMatch(/^leader=1$/m);
+    // It says to run local:up; it never runs it.
+    expect(run.log).not.toMatch(/^npm /m);
     expect(run.stdout).toContain("Listo: mira la app en el escritorio");
     expect(run.stdout + run.stderr).not.toContain("status");
   });
@@ -141,6 +146,18 @@ describe(".devcontainer (D78)", () => {
   const config = JSON.parse(text.replace(/^\s*\/\/.*$/gm, "")) as Config;
   const dockerfile = read(".devcontainer/Dockerfile");
   const features = Object.keys(config.features);
+  const option = (name: string) => config.features[features.find((feature) => feature.includes(`/${name}:`)) ?? ""];
+
+  // A new key or instruction may widen what the container can do: it is decided here first.
+  it("has these keys and instructions, and no other", () => {
+    expect(Object.keys(config).sort()).toEqual([
+      "build", "containerEnv", "features", "forwardPorts", "hostRequirements", "name",
+      "otherPortsAttributes", "portsAttributes", "postCreateCommand", "remoteUser", "runArgs",
+    ]);
+    expect(config.build).toEqual({ dockerfile: "Dockerfile" });
+    expect(dockerfile.match(/^[A-Z]+/gm)).toEqual(["FROM", "RUN", "ADD", "ADD"]);
+    expect(Object.keys(option("desktop-lite") ?? {})).toEqual(["noVncVersion"]);
+  });
 
   it("pins every feature and the base image, and the lock file has the same features by digest", () => {
     expect(features).toHaveLength(3);
@@ -166,14 +183,13 @@ describe(".devcontainer (D78)", () => {
     const adds = dockerfile.replace(/\\\n\s*/g, "").match(/^ADD .*$/gm) ?? [];
     expect(adds.map((add) => /\/([^/]+)$/.exec(add)?.[1])).toEqual(["docker-compose", "docker-buildx"]);
     for (const add of adds) {
-      expect(add).toMatch(/ --checksum=sha256:[0-9a-f]{64} https:\/\/github\.com\/docker\/(compose|buildx)\/releases\/download\/v\d+\.\d+\.\d+\/\S+ \/usr\/local\/lib\/docker\/cli-plugins\//);
+      expect(add).toMatch(/^ADD --chmod=755 --checksum=sha256:[0-9a-f]{64} https:\/\/github\.com\/docker\/(compose|buildx)\/releases\/download\/v\d+\.\d+\.\d+\/\S+linux-(x86_64|amd64) \/usr\/local\/lib\/docker\/cli-plugins\//);
     }
     expect(adds[0]).toContain("/download/v2.");
   });
 
   it("names the version of each tool a feature would otherwise take as latest", () => {
-    const option = (name: string) => config.features[features.find((f) => f.includes(`/${name}:`)) ?? ""];
-    expect(option("docker-in-docker")).toMatchObject({ version: expect.stringMatching(/^\d+\.\d+\.\d+$/), dockerDashComposeVersion: "none", installDockerBuildx: false });
+    expect(option("docker-in-docker")).toMatchObject({ version: expect.stringMatching(/^\d+\.\d+\.\d+$/), moby: false, dockerDashComposeVersion: "none", installDockerBuildx: false });
     expect(option("github-cli")).toMatchObject({ version: expect.stringMatching(/^\d+\.\d+\.\d+$/) });
     expect(option("desktop-lite")).toMatchObject({ noVncVersion: expect.stringMatching(/^\d+\.\d+\.\d+$/) });
     expect(JSON.stringify(config) + dockerfile).not.toMatch(/latest/i);
