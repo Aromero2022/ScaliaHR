@@ -320,6 +320,27 @@ test.describe("El asistente de «Tema» (D18, D40, PR 7g-3)", () => {
       expect(own(problems())).toEqual([]);
     });
 
+  // Before admin-center/theme/loading.tsx the page asked for sometimes never came, more on a slow processor: held in 5 of
+  // 21 tries to the assistant and in 7 of 10 back. Four of each, from a page loaded in full: every one arrives.
+  test("de «Tema» al asistente y de vuelta con sus enlaces, cada vez, en una computadora lenta", async ({ page }) => {
+    test.setTimeout(90_000);
+    const problems = watchPage(page);
+    const cdp = await page.context().newCDPSession(page);
+    for (let attempt = 1; attempt <= 4; attempt++)
+      for (const [from, link, to, heading] of [
+        [TEMA, a.open, ASSISTANT, title(page, 1)],
+        [ASSISTANT, a.back, TEMA, main(page).getByRole("heading", { level: 1, name: "Tema", exact: true })],
+      ] as const) {
+        await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+        await openProtected(page, from);
+        await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+        await main(page).getByRole("link", { name: link }).click();
+        await page.waitForURL((u) => u.pathname === to, { timeout: 5_000 });
+        await expect(heading, `${to}, vuelta ${attempt}`).toBeVisible();
+      }
+    expect(problems()).toEqual([]);
+  });
+
   test("el lector de pantalla oye el paso al que se llega y la descripción de cada estilo, y nada de las muestras", async ({ page }) => {
     await installVirtualReader(page);
     await openProtected(page, ASSISTANT);
