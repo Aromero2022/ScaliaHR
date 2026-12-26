@@ -156,6 +156,16 @@ describe("the steps (PR 7g-3)", () => {
     expect(fullNavigate.mock.calls).toEqual([["/admin-center/theme", "Publicada."]]);
   });
 
+  it("the publishing says the version published when the screen opened, though the page is drawn again underneath with another", async () => {
+    const seen = { ...SOFT, id: PUBLISHED_ID, images: NONE };
+    await open({ draft: { ...DRAFT, ...CLEAN }, published: seen, everPublished: true });
+    await open({ draft: { ...DRAFT, ...CLEAN }, published: { ...seen, id: "44444444-4444-4444-8444-444444444444" }, everPublished: true });
+    await toReview();
+    await click(control(t.publish));
+    await click(control(t.publishDialog.submit, dialog()!));
+    expect(actions.publish.mock.calls).toEqual([[{ ...refOf(DRAFT), publishedId: PUBLISHED_ID }]]);
+  });
+
   it("the login's checkbox is saved by the publishing, before it", async () => {
     await open({ draft: { ...DRAFT, ...SOFT } });
     await toReview();
@@ -175,25 +185,33 @@ describe("the steps (PR 7g-3)", () => {
     expect(actions.save.mock.calls).toEqual([[{ draft: null, ...SOFT, loginBrand: true, presetId: "bento" }]]);
   });
 
-  it("the second click of a double click, which lands on the next step's button, does nothing", async () => {
+  it("the second click of a double click does nothing in the step it lands on: neither its buttons, nor its link, nor a style's card", async () => {
     await open({ published: { ...SOFT, id: PUBLISHED_ID, images: NONE }, everPublished: true });
-    const second = async (el: HTMLElement) => {
-      const event = new MouseEvent("click", { bubbles: true, cancelable: true, detail: 2 });
+    /** A click as the browser numbers it: 1, and 2 for the second of a double click. */
+    const press = async (el: HTMLElement, detail: 1 | 2) => {
+      const event = new MouseEvent("click", { bubbles: true, cancelable: true, detail });
       await act(async () => void el.dispatchEvent(event));
       return event.defaultPrevented;
     };
-    await click(control(a.next));
-    await second(control(a.next));
+    await press(control(a.next), 1);
+    await press(control(a.next), 2);
+    await press(radio("assistant-style", "bento").closest("label")!, 2);
     expect(title().textContent).toBe("Paso 2 de 3: Elige un estilo");
-    await click(control(a.next));
-    expect(await second(control(a.back)), "the link that leaves").toBe(true);
-    await click(control(a.previous));
-    await second(control(a.previous));
+    expect(radio("assistant-style", "soft").checked).toBe(true);
+    await press(control(a.next), 1);
+    expect(await press(control(a.back), 2), "the link that leaves").toBe(true);
+    await press(control(a.previous), 1);
+    await press(control(a.previous), 2);
     expect(title().textContent).toBe("Paso 2 de 3: Elige un estilo");
-    await click(radio("assistant-style", "bento"));
-    await click(control(a.next));
-    await second(control(t.publish));
+    // One that begins in the step does work there.
+    await press(radio("assistant-style", "glass").closest("label")!, 1);
+    await press(radio("assistant-style", "bento").closest("label")!, 2);
+    expect(radio("assistant-style", "bento").checked).toBe(true);
+    await press(control(a.next), 1);
+    await press(control(t.publish), 2);
     expect(dialog()).toBeNull();
+    await press(control(t.publish), 1);
+    expect(dialog()).not.toBeNull();
   });
 
   it("no choice moves while a step is saved: neither the style nor Glass's variant", async () => {
@@ -294,15 +312,18 @@ describe("the pictures (PR 7g-3)", () => {
   });
 
   it.each([
-    ["a logo", { logo_light: image(1) }, {}, a.imagesFailed],
-    ["the login's background, with the company's brand", { login_background: image(1) }, { loginBrand: true }, a.imagesFailed],
-    ["Glass's background", { glass_background: image(1) }, { presetId: "glass" as const }, t.previewGlassFailed],
-  ])("%s that cannot be read is said from step 2 on, in the region that announces it", async (_, images, form, said) => {
+    ["a logo", { logo_light: image(1) }, {}, a.imagesFailed, a.imagesFailed],
+    ["the login's background, with the company's brand", { login_background: image(1) }, { loginBrand: true }, "", a.imagesFailed],
+    ["Glass's background", { glass_background: image(1) }, { presetId: "glass" as const }, t.previewGlassFailed, t.previewGlassFailed],
+  ])("%s that cannot be read is said in the steps whose pictures show it, in the region that announces it", async (_, images, form, inStyle, inReview) => {
     vi.stubGlobal("fetch", async () => new Response(null, { status: 404 }));
     await open({ draft: { ...DRAFT, ...CLEAN, ...form }, images: { ...NONE, ...images } });
     const region = container.querySelector("section > [aria-live='polite']")!;
     await click(control(a.next));
-    await shown(() => expect(region.textContent).toBe(said));
+    await shown(() => expect(region.textContent).toBe(inStyle));
+    await click(control(a.next));
+    await shown(() => expect(region.textContent).toContain(inReview));
+    await click(control(a.previous));
     await click(control(a.previous));
     expect(region.textContent, "step 1 has its own images and says nothing of the pictures").toBe("");
   });

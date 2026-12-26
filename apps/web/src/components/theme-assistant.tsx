@@ -63,8 +63,10 @@ export interface ThemeAssistantProps {
   everPublished: boolean;
 }
 
-export function ThemeAssistant({ actions, presets, company, published, draft, images: shownImages, everPublished }: ThemeAssistantProps) {
+export function ThemeAssistant({ actions, presets, company, published: shownPublished, draft, images: shownImages, everPublished }: ThemeAssistantProps) {
   const [step, setStep] = useState<Step>("logo");
+  // As the screen opened, like the form and the images: if the page is drawn again underneath, another person's publication is not taken for one this person saw.
+  const [published] = useState(shownPublished);
   const [saved, setSaved] = useState(() => formOf(draft ?? published));
   const [form, setForm] = useState(saved);
   const [stamp, setStamp] = useState<ThemeDraftStamp | null>(draft && { id: draft.id, updatedAt: draft.updatedAt, version: draft.version });
@@ -80,6 +82,8 @@ export function ThemeAssistant({ actions, presets, company, published, draft, im
   const reloadButton = useRef<HTMLButtonElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const forward = useRef<HTMLButtonElement>(null);
+  /** The step where the current sequence of clicks began. */
+  const clickedIn = useRef(step);
   const busy = writing || imageBusy;
 
   // Each change of step puts the focus on its title, which says which step it is (WCAG 2.4.3); not the first one.
@@ -114,7 +118,7 @@ export function ThemeAssistant({ actions, presets, company, published, draft, im
     logo_light: images.logo_light && lightLogo && { ...images.logo_light, url: lightLogo.src },
     logo_dark: images.logo_dark && darkLogoShown && { ...images.logo_dark, url: darkLogoShown.src },
   };
-  const pictureFailed = [lightLogo, darkLogoShown, form.loginBrand ? loginBackground : null].some((image) => image?.failed);
+  const pictureFailed = [lightLogo, darkLogoShown, step === "review" && form.loginBrand ? loginBackground : null].some((image) => image?.failed);
   // With one logo only, the bar uses it where its color asks for the other: said in either mode, as «Tema» does.
   const barLogoMissing =
     images.logo_light === null && images.logo_dark === null
@@ -201,7 +205,19 @@ export function ThemeAssistant({ actions, presets, company, published, draft, im
 
   return (
     <div className="space-y-6">
-      <section aria-labelledby="assistant-step" data-glass-card className="space-y-5 rounded-xl border border-line bg-surface p-4 sm:p-6">
+      <section
+        aria-labelledby="assistant-step"
+        data-glass-card
+        className="space-y-5 rounded-xl border border-line bg-surface p-4 sm:p-6"
+        onClickCapture={(e) => {
+          // The second click of a double click on «Siguiente» or «Atrás» lands on whatever the new step has there: it does nothing.
+          if (e.detail < 2) clickedIn.current = step;
+          else if (clickedIn.current !== step) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }}
+      >
         <h2 id="assistant-step" ref={title} tabIndex={-1} className="rounded-md text-lg font-semibold text-fg">
           {messages.personalInfoForm.stepTitle(STEPS.indexOf(step) + 1, STEPS.length, a.steps[step])}
         </h2>
@@ -341,15 +357,7 @@ export function ThemeAssistant({ actions, presets, company, published, draft, im
           {step !== "logo" && pictureFailed && <p className="text-sm text-fg-muted">{a.imagesFailed}</p>}
         </div>
 
-        {/* The second click of a double click lands on the next step's button, in the same place: it does nothing. */}
-        <div
-          className="flex flex-wrap items-center gap-3"
-          onClickCapture={(e) => {
-            if (e.detail < 2) return;
-            e.preventDefault();
-            e.stopPropagation();
-          }}
-        >
+        <div className="flex flex-wrap items-center gap-3">
           {step !== "logo" && (
             <Button
               variant="secondary"
