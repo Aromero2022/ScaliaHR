@@ -1840,7 +1840,8 @@ and 2026-12-26 (ROADMAP). No migration, no new Server Action, no dependency.
   the same way: Picklists to one of its lists 8 of 10 and back 6 of 23, «Gestionar
   datos» to an object 8 of 12, «Configurar objetos» to an object 6 of 19. It is
   the likely cause of the failure of `admin-picklists.spec.ts` at line 91 that
-  D51's note of 2026-12-14 left without one.
+  D51's note of 2026-12-14 left without one. Proposed for a pull request of its
+  own in Phase 11, before PR 7g-4, for the user to decide.
 - Observation, not decided: in the Admin Center a page without permission
   answers its 404 page with status 200, because `loading.tsx` starts the answer
   before the page decides; the tab keeps the title of the address asked for.
