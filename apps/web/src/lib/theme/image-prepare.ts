@@ -13,8 +13,12 @@
 // cuts the part kept (image-crop.ts) and encodes it once, so nothing is
 // compressed twice. An animated WebP is refused before it is drawn: drawing one
 // larger than the box sent its first frame as a still picture, without a word.
+// PR 7g-2: so is an animated PNG or SVG, with the server's own rule
+// (animated-image.ts). A PNG may say it after its first 64 KB, so it is read by
+// parts, from chunk to chunk; an SVG is read whole, once it is within its limit.
 // Loaded with import() when a file is picked, on the main thread (the CSP has
 // no worker-src). No zod and no preset: pure checks and the canvas.
+import { isAnimatedPng, isAnimatedSvg } from "@/lib/storage/animated-image";
 import { MAX_PICKED_BYTES, type PurposeLimits } from "@/lib/storage/purposes";
 import { isWhole, type CropArea, type ImageSize } from "./image-crop";
 
@@ -58,14 +62,22 @@ function encode(canvas: HTMLCanvasElement, type: string): Promise<Blob | null> {
 /** How much of a file is read to name its type: a drawing program may write a long note before the SVG's root. */
 const HEAD_BYTES = 64 * 1024;
 
+const bytesOf = async (file: Blob, from: number, to: number) => new Uint8Array(await file.slice(from, to).arrayBuffer());
+
 /** The file's type, or why it is refused before it is decoded. */
-async function readKind(file: Blob): Promise<{ kind: PickedKind } | { error: PrepareError }> {
+async function readKind(file: Blob, limits: PurposeLimits): Promise<{ kind: PickedKind } | { error: PrepareError }> {
   if (file.size === 0) return { error: "unreadable" };
   if (file.size > MAX_PICKED_BYTES) return { error: "too_heavy" };
-  const head = new Uint8Array(await file.slice(0, HEAD_BYTES).arrayBuffer());
+  const head = await bytesOf(file, 0, HEAD_BYTES);
   const kind = sniffKind(head);
   if (kind === null) return { error: "unsupported_type" };
-  return kind === "webp" && isAnimatedWebp(head) ? { error: "animated" } : { kind };
+  // An SVG is sent as it is, so its limit is the file's own.
+  if (kind === "svg" && file.size > limits.maxBytes) return { error: "too_large" };
+  const animated =
+    (kind === "webp" && isAnimatedWebp(head)) ||
+    (kind === "png" && (await isAnimatedPng(file.size, (from, to) => bytesOf(file, from, to)))) ||
+    (kind === "svg" && isAnimatedSvg(await file.text()));
+  return animated ? { error: "animated" } : { kind };
 }
 
 /** The picture as it is seen, its orientation applied, or null when it cannot be decoded. */
@@ -84,7 +96,7 @@ const tooSmall = (size: ImageSize, limits: PurposeLimits) => limits.minSide !== 
  * The picture carries the type its bytes name, not the one its file name says: the page shows it from a blob: URL.
  */
 export async function inspectImage(file: Blob, limits: PurposeLimits): Promise<{ kind: "svg" } | ({ kind: "raster"; picture: Blob } & ImageSize) | { error: PrepareError }> {
-  const read = await readKind(file);
+  const read = await readKind(file, limits);
   if ("error" in read) return read;
   if (read.kind === "svg") return { kind: "svg" };
   const bitmap = await decode(file);
@@ -98,12 +110,10 @@ export async function inspectImage(file: Blob, limits: PurposeLimits): Promise<{
 
 /** The file to send for a purpose, whole or only the `area` kept, or why it cannot be. */
 export async function prepareImage(file: Blob, limits: PurposeLimits, area: CropArea | null = null): Promise<{ blob: Blob } | { error: PrepareError }> {
-  const read = await readKind(file);
+  const read = await readKind(file, limits);
   if ("error" in read) return read;
   const { kind } = read;
-  if (kind === "svg") {
-    return file.size > limits.maxBytes ? { error: "too_large" } : { blob: new Blob([file], { type: "image/svg+xml" }) };
-  }
+  if (kind === "svg") return { blob: new Blob([file], { type: "image/svg+xml" }) };
   const bitmap = await decode(file);
   if (bitmap === null) return { error: "unreadable" };
   try {

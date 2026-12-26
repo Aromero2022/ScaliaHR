@@ -18,6 +18,7 @@ const PROBLEMS = {
   unsafe_svg: true,
   unreadable: true,
   animated: true,
+  blank: true,
   too_many_pixels: true,
   not_square: true,
   too_small: true,
@@ -55,6 +56,12 @@ describe("why an image was refused (PR 7g-1)", () => {
     expect(textOf("animated", "logo_light")).toBe("Las imágenes animadas no se aceptan. Sube una imagen fija, por ejemplo en PNG o JPEG.");
   });
 
+  it("tells whoever sent an SVG that draws nothing that it came out empty (PR 7g-2)", () => {
+    expect(textOf("blank", "logo_light")).toBe(
+      "La imagen quedó vacía: el SVG sale transparente o de un solo color, sin ningún dibujo. Revisa que el dibujo se vea, expórtalo de nuevo y vuelve a subirlo, o súbelo en PNG.",
+    );
+  });
+
   it("always asks for something: no refusal only says no", () => {
     const action = /(Elige|Sube|Achica|Achícala|Guárdalo|Exporta|Revisa|súbelo)/;
     for (const problem of Object.keys(PROBLEMS) as ImageProblem[]) {
@@ -66,6 +73,42 @@ describe("why an image was refused (PR 7g-1)", () => {
 
   it("writes a size as the hints do", () => {
     expect([262_144, 102_400, 1_048_576, 4_194_304, 25 * 1024 * 1024].map(sizeText)).toEqual(["256 KB", "100 KB", "1 MB", "4 MB", "25 MB"]);
+  });
+});
+
+describe("what is said once an image is saved or removed (PR 7g-2)", () => {
+  it("is a whole sentence for every space, with its article", () => {
+    const { uploaded, removed, spaces } = messages.themeManager.images;
+    expect(THEME_IMAGE_SPACES.map((space) => uploaded(spaces[space].label, 3))).toEqual([
+      "Guardamos el logo para fondos claros en el borrador 3.",
+      "Guardamos el logo para fondos oscuros en el borrador 3.",
+      "Guardamos el favicon en el borrador 3.",
+      "Guardamos el fondo del inicio de sesión en el borrador 3.",
+      "Guardamos el fondo de Glass en el borrador 3.",
+    ]);
+    expect(THEME_IMAGE_SPACES.map((space) => removed(spaces[space].label, 3))).toEqual([
+      "Quitamos el logo para fondos claros del borrador 3.",
+      "Quitamos el logo para fondos oscuros del borrador 3.",
+      "Quitamos el favicon del borrador 3.",
+      "Quitamos el fondo del inicio de sesión del borrador 3.",
+      "Quitamos el fondo de Glass del borrador 3.",
+    ]);
+  });
+
+  it("the editor speaks of the style, never of a «preset» (PR 7g-2)", () => {
+    const t = messages.themeManager;
+    expect([t.usePresetColor, t.usePresetFont]).toEqual(["Usar el del estilo", "Usar la del estilo"]);
+    expect(t.brandSummary(null, null, null)).toBe("Color principal: el del estilo. Encabezado: el del estilo. Tipografía: la del estilo.");
+    const texts: string[] = [];
+    const collect = (value: unknown): void => {
+      if (typeof value === "string") texts.push(value);
+      // A sentence with values in it, written with numbers in their place.
+      else if (typeof value === "function") texts.push(String((value as (...args: unknown[]) => unknown)(...Array.from({ length: value.length }, () => 1).map(String))));
+      else if (value !== null && typeof value === "object") Object.values(value).forEach(collect);
+    };
+    collect(t);
+    expect(texts.length).toBeGreaterThan(100);
+    expect(texts.filter((text) => /preset/i.test(text))).toEqual([]);
   });
 });
 

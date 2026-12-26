@@ -4,6 +4,7 @@ import pg from "pg";
 import sharp from "sharp";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createObjectStore, storageConfigFromEnv } from "@scaliahr/storage";
+import { ANIMATED_SVGS, EMPTY_SVGS, STILL_SVGS, acTL, animatedPng, pngChunk, pngText, pngWith, u32 } from "../storage/image-fixtures";
 import { integrationEnv } from "./helpers/env";
 import { TestWorld, type TestTenant, type TestUser } from "./helpers/world";
 
@@ -721,7 +722,7 @@ describe("uploading the favicon (D18, PR 7e-2a)", () => {
     // PR 7e-2a: an SVG is drawn to a PNG too, as large as the space allows (512 px square, whatever size it says);
     // the server keeps no SVG (D75).
     const side = randomInt(32, 129);
-    const svg = new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg" width="${side}" height="${side}"><rect width="${side}" height="${side}" fill="#0ea5e9"/></svg>`);
+    const svg = new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg" width="${side}" height="${side}"><rect width="${side / 2}" height="${side}" fill="#0ea5e9"/></svg>`);
     const third = await put({ space: "favicon", query: refQuery((second.body.data as { draft: { id: string; updatedAt: string; version: number } }).draft), body: svg, headers: { "content-type": "image/svg+xml" } });
     expect(third.status).toBe(200);
     const drawn = third.body.data as { draft: { id: string; updatedAt: string }; image: { fileId: string } };
@@ -824,5 +825,72 @@ describe("a file sent in place of the cropped one (PR 7g-1)", () => {
     const { image } = stored.body.data as { image: { width: number; height: number; sha256: string } };
     expect(image).toMatchObject({ width: 64, height: 64 });
     expect(image.sha256, "it is written again by the server, not kept as it came").not.toBe(createHash("sha256").update(good).digest("hex"));
+  });
+});
+
+/**
+ * PR 7g-2 (the user's decisions of 2026-12-25 and 2026-12-26): no space takes an animated image, whatever its format,
+ * nor an SVG that draws nothing. The server says so from the bytes, whatever the browser did first, and writes nothing.
+ */
+describe("an animated image, or an SVG that comes out empty (PR 7g-2)", () => {
+  const ANIMATED = "Las imágenes animadas no se aceptan. Sube una imagen fija, por ejemplo en PNG o JPEG.";
+  const BLANK =
+    "La imagen quedó vacía: el SVG sale transparente o de un solo color, sin ningún dibujo. Revisa que el dibujo se vea, expórtalo de nuevo y vuelve a subirlo, o súbelo en PNG.";
+  const SPACES = ["logo_light", "logo_dark", "favicon", "login_background", "glass_background"] as const;
+
+  /** Every object the tenant has in Storage: a refused file leaves none behind. */
+  const objects = async () => (await db.query<{ name: string }>("SELECT name FROM storage.objects WHERE name LIKE '%' || $1 || '%' ORDER BY name", [a.id])).rows;
+
+  async function refused(space: (typeof SPACES)[number], name: string, body: Buffer, type: string, error: string) {
+    // The person's bucket holds 10 uploads and these are more.
+    await db.query("DELETE FROM public.rate_limits WHERE action = 'theme_upload'");
+    const answer = await put({ space, body: new Uint8Array(body), headers: { "content-type": type } });
+    expect({ status: answer.status, body: answer.body }, `${space}: ${name}`).toEqual({ status: 422, body: { success: false, error } });
+  }
+
+  it.each(SPACES)("is refused in %s with its own words, and nothing is written: no file, no version, no entry", async (space) => {
+    signIn(a, editorA);
+    const before = { ...(await snapshot(a.id)), objects: await objects() };
+    const pngs = {
+      "a PNG of two frames": animatedPng(),
+      "one that says so after 100 KB of text": animatedPng([64, 64], [pngText("a".repeat(100_000))]),
+      "a damaged animation": pngWith([pngChunk("acTL", u32(2), true)]),
+    };
+    // Its header says another type: what counts is what the file holds.
+    for (const [name, body] of Object.entries(pngs)) await refused(space, name, body, "image/webp", ANIMATED);
+    for (const [name, body] of Object.entries(ANIMATED_SVGS)) await refused(space, name, body, "image/svg+xml", ANIMATED);
+    const frames = await Promise.all(["#f00", "#00f"].map((background) => sharp({ create: { width: 48, height: 48, channels: 3, background } }).png().toBuffer()));
+    await refused(space, "a WebP of two frames", await sharp(frames, { join: { animated: true } }).webp().toBuffer(), "image/webp", ANIMATED);
+    for (const [name, body] of Object.entries(EMPTY_SVGS)) {
+      await refused(space, name, body, "image/svg+xml", space === "favicon" && name.includes("softened") ? ie.not_square : BLANK);
+    }
+    expect({ ...(await snapshot(a.id)), objects: await objects() }).toEqual(before);
+  });
+
+  it.each(SPACES)("a still one is stored in %s: a PNG with those letters in a text or after its pixels, and an SVG of one color over a clear canvas", async (space) => {
+    signIn(a, editorA);
+    let query = "";
+    for (const [name, body, type] of [
+      ["the letters in a text", pngWith([pngText("acTL")]), "image/png"],
+      ["an animation chunk after the pixels", pngWith([], [acTL()]), "image/png"],
+      ["one color over a clear canvas", STILL_SVGS["one color over a transparent canvas"]!, "image/svg+xml"],
+    ] as const) {
+      const answer = await put({ space, query, body: new Uint8Array(body), headers: { "content-type": type } });
+      expect(answer.status, name).toBe(200);
+      const { draft, image } = answer.body.data as { draft: { id: string; updatedAt: string }; image: { fileId: string } };
+      query = refQuery(draft);
+      const { rows } = await db.query<{ key: string; content_type: string }>("SELECT key, content_type FROM public.stored_files WHERE id = $1", [image.fileId]);
+      expect(rows, name).toMatchObject([{ content_type: "image/png" }]);
+      expect((await objects()).map((object) => object.name), "the check above sees what an upload leaves in Storage").toContain(rows[0]!.key);
+      const stored = Buffer.from((await store.getBytes(rows[0]!.key))!);
+      const { channels, isOpaque } = await sharp(stored).stats();
+      if (type === "image/svg+xml") {
+        expect(isOpaque, "its canvas stays clear").toBe(false);
+        expect(channels.slice(0, 3).map((c) => c.max), "its one color, black").toEqual([0, 0, 0]);
+        expect(channels[3]!.max).toBe(255);
+      } else {
+        expect(channels.slice(0, 3).map((c) => Math.round(c.mean)), "its own pixels, red").toEqual([255, 0, 0]);
+      }
+    }
   });
 });

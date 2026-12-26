@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { randomInt } from "node:crypto";
 import sharp from "sharp";
 import { MAX_PICKED_BYTES, PURPOSE_LIMITS } from "@/lib/storage/purposes";
+import { ANIMATED_SVGS, STILL_SVGS, acTL, animatedPng, pngText, pngWith, svgFile } from "../storage/image-fixtures";
 import { fitInside, inspectImage, isAnimatedWebp, outputType, prepareImage, sniffKind } from "@/lib/theme/image-prepare";
 
 /**
@@ -16,6 +17,9 @@ import { fitInside, inspectImage, isAnimatedWebp, outputType, prepareImage, snif
  *
  * PR 7g-1: an animated WebP is refused and never drawn as a still picture, and
  * the part kept in the crop is cut and encoded once.
+ *
+ * PR 7g-2: so is an animated PNG, wherever it says so before its pixels, and an
+ * animated SVG.
  */
 
 const color = () => ({ r: randomInt(0, 256), g: randomInt(0, 256), b: randomInt(0, 256) });
@@ -113,6 +117,40 @@ describe("an animated WebP (PR 7g-1, the user's answer 6 of 2026-12-17)", () => 
     expect(clear.subarray(12, 16).toString(), "the still one with transparency has the extended header too").toBe("VP8X");
     expect(isAnimatedWebp(await animatedWebp(10, 10))).toBe(true);
     for (const bytes of [still, clear, clear.subarray(0, 14), Buffer.alloc(0)]) expect(isAnimatedWebp(bytes)).toBe(false);
+  });
+});
+
+describe("an animated PNG or SVG (PR 7g-2)", () => {
+  it.each(Object.entries({
+    "an animated PNG": animatedPng(),
+    "an animated PNG larger than the logo's box, which used to be drawn as a still picture and sent": animatedPng([2100, 4]),
+    "an animated PNG that says so after the first 64 KB": animatedPng([64, 64], [pngText("a".repeat(100_000))]),
+    ...ANIMATED_SVGS,
+  }))("is refused before anything is drawn: %s", async (_name, bytes) => {
+    const { decoded, drawImage } = await withCanvas(await picture("png", 10, 10));
+    for (const space of ["logo", "favicon", "login_background", "glass_background"] as const) {
+      expect(await inspectImage(blobOf(bytes), PURPOSE_LIMITS[space]), space).toEqual({ error: "animated" });
+      expect(await prepareImage(blobOf(bytes), PURPOSE_LIMITS[space]), space).toEqual({ error: "animated" });
+    }
+    expect(decoded).not.toHaveBeenCalled();
+    expect(drawImage).not.toHaveBeenCalled();
+  });
+
+  it("is told from a still one, which is sent as it is", async () => {
+    for (const bytes of [pngWith([]), pngWith([pngText("acTL")]), pngWith([], [acTL()]), ...Object.values(STILL_SVGS)]) {
+      await withCanvas(pngWith([]));
+      const sent = await prepareImage(blobOf(bytes), PURPOSE_LIMITS.logo);
+      expect("blob" in sent && Buffer.from(await sent.blob.arrayBuffer()).equals(bytes)).toBe(true);
+    }
+  });
+
+  it("an SVG over the space's limit is refused for its weight, before it is read", async () => {
+    const heavy = blobOf(svgFile(`<!-- ${"a".repeat(PURPOSE_LIMITS.favicon.maxBytes)} -->`));
+    const read = vi.spyOn(heavy, "text");
+    expect(await inspectImage(heavy, PURPOSE_LIMITS.favicon)).toEqual({ error: "too_large" });
+    expect(await prepareImage(heavy, PURPOSE_LIMITS.favicon)).toEqual({ error: "too_large" });
+    expect(read).not.toHaveBeenCalled();
+    expect(await inspectImage(heavy, PURPOSE_LIMITS.logo)).toEqual({ kind: "svg" });
   });
 });
 

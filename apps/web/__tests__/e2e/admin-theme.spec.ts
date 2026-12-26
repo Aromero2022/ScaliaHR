@@ -27,7 +27,7 @@
 // them (the app's host and the company code keep Clean), the ring on the
 // header bar is the bar's text and the ⌘K dialog keeps the preset's, and the
 // layout shift is measured with Atkinson too. Version 2, Editorial with «Usar
-// la del preset», keeps the serif headings. At the end «Descartar borrador»
+// la del estilo», keeps the serif headings. At the end «Descartar borrador»
 // discards a new draft with its confirmation, and the theme in use stays.
 //
 // PR 7d-2 (the user's answer 11): axe in the 6 presets × 4 modes at 360 and
@@ -89,6 +89,11 @@
 // sends nothing and gives the focus back. An animated WebP, larger than the space's box, is refused in words instead
 // of being sent as a still picture, and an image that is too heavy or too small says the space's limit and what to do,
 // all before any request. axe and no side scroll with the crop open, at 360, 768 and 1280 px, in light and dark.
+//
+// PR 7g-2 (the user's decisions of 2026-12-25 and 2026-12-26), in the same group: an animated PNG or SVG is refused as
+// the animated WebP is, before any request; an SVG of one color over a clear canvas is stored, and one that draws
+// nothing is refused by the server, in words, the image of the space as it was. With each write held back, as on a slow
+// connection, the focus waits on the image's space and comes back.
 import { randomBytes, randomInt } from "node:crypto";
 import path from "node:path";
 import { expect, test, type Browser, type Locator, type Page, type Response, type Route } from "@playwright/test";
@@ -101,6 +106,7 @@ import { THEME_IMAGE_SPACES, type ThemeImageSpace } from "../../src/lib/theme/im
 import { GLASS_LAYER, GLASS_VARIANTS, paintedColors, withGlassVariant, type GlassVariant } from "../../src/lib/theme/glass-variant";
 import { PRESETS } from "../../src/lib/theme/presets";
 import { FONT_STACKS, PRESET_IDS, type FontId, type PresetId, type ThemePreset } from "../../src/lib/theme/tokens";
+import { ANIMATED_SVGS, EMPTY_SVGS, STILL_SVGS, animatedPng, pngText } from "../storage/image-fixtures";
 import { expectNoWcagViolations } from "./support/axe";
 import { artifactsDir, storageStatePath } from "./support/env";
 import { SOLID, expectLayer, expectNoSideScroll, layer, measure, record, shape, shown } from "./support/glass";
@@ -137,9 +143,9 @@ const PAGE = "/admin-center/theme";
 const THEME_EDITOR = [
   'link "Volver a Administración"',
   'radio "Clean" [checked]',
-  'radio "Usar el del preset" [checked]',
-  'radio "Usar el del preset" [checked]',
-  'radio "Usar la del preset" [checked]',
+  'radio "Usar el del estilo" [checked]',
+  'radio "Usar el del estilo" [checked]',
+  'radio "Usar la del estilo" [checked]',
   'button "Opciones avanzadas"',
   'checkbox "Usar la marca de la empresa en el inicio de sesión"',
   'button "Subir: Logo para fondos claros"',
@@ -652,7 +658,7 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       const save = button(page, t.save);
       const publish = button(page, t.publish);
 
-      // The basic view: each color and the font «del preset», eight suggestions per color, three fonts.
+      // The basic view: each color and the font «del estilo», eight suggestions per color, three fonts.
       for (const legend of [t.primaryLegend, t.secondaryLegend]) {
         await expect(colorRadio(page, legend, t.usePresetColor), legend).toBeChecked();
         // PR 7e-1: the seeded draft's logos are of one color each, so each group also offers one «Color del logo», unchecked.
@@ -674,7 +680,7 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       // The preview: four inert tiles.
       await expect(draft.locator("[data-theme-preview] [inert]")).toHaveCount(4);
 
-      // Editorial: with «Usar la del preset», its serif headings; with a chosen font, that one for everything.
+      // Editorial: with «Usar la del estilo», its serif headings; with a chosen font, that one for everything.
       await presetRadio(page, "editorial").focus();
       await page.keyboard.press("Space");
       await expect(presetRadio(page, "editorial")).toBeChecked();
@@ -764,7 +770,7 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       await expect(draft.getByText(t.primaryLow, { exact: true })).toHaveCount(0);
       await expect(save).not.toHaveAttribute("aria-disabled", "true");
 
-      // «Descartar cambios»: the form as saved (Clean, «del preset» everywhere), the exact fields emptied.
+      // «Descartar cambios»: the form as saved (Clean, «del estilo» everywhere), the exact fields emptied.
       await button(page, t.discardChanges).focus();
       await page.keyboard.press("Enter");
       await expect(presetRadio(page, "clean")).toBeChecked();
@@ -974,7 +980,7 @@ test.describe.serial("Tema de la empresa y su inicio de sesión (D18, PR 7c)", (
       await page.keyboard.press("ArrowDown");
       await expect(presetRadio(page, "editorial")).toBeChecked();
       await expect(brandBox(page)).toBeChecked();
-      // «Usar la del preset»: Editorial's Source Sans 3 and its Source Serif 4 headings; the colors stay and pass.
+      // «Usar la del estilo»: Editorial's Source Sans 3 and its Source Serif 4 headings; the colors stay and pass.
       await fontRadio(page, t.usePresetFont).focus();
       await page.keyboard.press("Space");
       await expect(fontRadio(page, t.usePresetFont)).toBeChecked();
@@ -1352,7 +1358,7 @@ test.describe.serial("la imagen de fondo de Glass (D18, D40, D75, PR 7f-2)", () 
       // A JPEG of 2400 × 1600 px: the browser sends it as WebP, within the space's 3840 × 2160 px, and the server
       // stores its own copy. The draft starts with it, the style still Clean.
       await pickWhole(page, "glass_background", { name: "atardecer.jpg", mimeType: "image/jpeg", buffer: await glassPhoto(GLASS_PHOTO.width, GLASS_PHOTO.height) });
-      await expect(glassSlot(page).locator('[aria-live="polite"]')).toHaveText(`Guardamos fondo de Glass en el borrador ${version}.`, { timeout: 30_000 });
+      await expect(glassSlot(page).locator('[aria-live="polite"]')).toHaveText(`Guardamos el fondo de Glass en el borrador ${version}.`, { timeout: 30_000 });
       await expect(main(page)).toContainText(t.draftStatus(version));
       const thumbnail = glassSlot(page).getByRole("img", { name: t.images.preview(GLASS_SPACE.label) });
       await expect(thumbnail).toBeVisible();
@@ -1488,7 +1494,7 @@ test.describe.serial("la imagen de fondo de Glass (D18, D40, D75, PR 7f-2)", () 
       expect(await pictures("light"), "one picture, on the background and on its blurred copy").toEqual([firstPicture, firstPicture]);
       expect(await drawnPicture("light"), "the first image's picture is the stored image").toEqual({ url: firstPicture, ...GLASS_PHOTO });
       await button(page, t.images.remove(GLASS_SPACE.label)).click();
-      await expect(glassSlot(page).locator('[aria-live="polite"]')).toHaveText(`Quitamos fondo de Glass del borrador ${version}.`, { timeout: 15_000 });
+      await expect(glassSlot(page).locator('[aria-live="polite"]')).toHaveText(`Quitamos el fondo de Glass del borrador ${version}.`, { timeout: 15_000 });
       await expect(thumbnail).toHaveCount(0);
       for (const mode of ["light", "dark"]) {
         await expect.poll(() => pictures(mode), { message: `${mode}: no picture after «Quitar»` }).toEqual([null, null]);
@@ -1503,7 +1509,7 @@ test.describe.serial("la imagen de fondo de Glass (D18, D40, D75, PR 7f-2)", () 
       const failRead = (route: Route) => (route.request().resourceType() === "fetch" ? route.fulfill({ status: 503, body: "" }) : route.continue());
       await page.route("**/api/files/**", failRead);
       await pickWhole(page, "glass_background", { name: "otra.jpg", mimeType: "image/jpeg", buffer: await glassPhoto(SECOND_PHOTO.width, SECOND_PHOTO.height) });
-      await expect(glassSlot(page).locator('[aria-live="polite"]')).toHaveText(`Guardamos fondo de Glass en el borrador ${version}.`, { timeout: 30_000 });
+      await expect(glassSlot(page).locator('[aria-live="polite"]')).toHaveText(`Guardamos el fondo de Glass en el borrador ${version}.`, { timeout: 30_000 });
       await expect(thumbnail).toBeVisible();
       await expect(main(page)).toContainText(t.previewGlassFailed);
       for (const mode of ["light", "dark"]) expect(await pictures(mode), `${mode}: no picture while its read failed`).toEqual([null, null]);
@@ -1531,7 +1537,7 @@ test.describe.serial("la imagen de fondo de Glass (D18, D40, D75, PR 7f-2)", () 
       // on the background and on its blurred copy, and nothing of the replaced one stays drawn.
       const secondPicture = (await pictures("light"))[0];
       await pickWhole(page, "glass_background", { name: "atardecer.jpg", mimeType: "image/jpeg", buffer: await glassPhoto(GLASS_PHOTO.width, GLASS_PHOTO.height) });
-      await expect(glassSlot(page).locator('[aria-live="polite"]')).toHaveText(`Guardamos fondo de Glass en el borrador ${version}.`, { timeout: 30_000 });
+      await expect(glassSlot(page).locator('[aria-live="polite"]')).toHaveText(`Guardamos el fondo de Glass en el borrador ${version}.`, { timeout: 30_000 });
       for (const mode of ["light", "dark"]) {
         await expect.poll(() => sizeOf(mode), { message: `${mode}: the replacement's picture`, timeout: 20_000 }).toEqual(GLASS_PHOTO);
         const [onBackground, onBlurredCopy] = await pictures(mode);
@@ -2253,7 +2259,7 @@ test.describe.serial("el recorte antes de subir una imagen (D18, PR 7g-1)", () =
       await expect(use).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(dialog).toHaveCount(0);
-      await expect(status(page, "favicon")).toHaveText(/^Guardamos favicon en el borrador \d+\.$/, { timeout: 30_000 });
+      await expect(status(page, "favicon")).toHaveText(/^Guardamos el favicon en el borrador \d+\.$/, { timeout: 30_000 });
       await expect(fileInput(page, "favicon")).toBeFocused();
       const kept = await stored(page, "favicon");
       // The blue band alone, as a square PNG as large as the space allows.
@@ -2299,7 +2305,7 @@ test.describe.serial("el recorte antes de subir una imagen (D18, PR 7g-1)", () =
       const use = dialog.getByRole("button", { name: "Usar este recorte", exact: true });
       await expect(use).toHaveAccessibleDescription(`Medida final: ${kept} × 300 px. Lo máximo en este espacio es 2000 × 2000 px.`);
       await use.click();
-      await expect(status(page, "logo_light")).toHaveText(/^Guardamos logo para fondos claros en el borrador \d+\.$/, { timeout: 30_000 });
+      await expect(status(page, "logo_light")).toHaveText(/^Guardamos el logo para fondos claros en el borrador \d+\.$/, { timeout: 30_000 });
       const logo = await stored(page, "logo_light");
       expect(logo).toMatchObject({ format: "png", width: kept, height: 300, mean: [0, 0, 255] });
 
@@ -2307,7 +2313,7 @@ test.describe.serial("el recorte antes de subir una imagen (D18, PR 7g-1)", () =
       await fileInput(page, "login_background").setInputFiles(jpegFile(await bands(1600, 1200, "jpeg")));
       await expect(result(page, "login_background")).toHaveText("Medida final: 1600 × 900 px. Lo máximo en este espacio es 3840 × 2160 px.");
       await crop(page, "login_background").getByRole("button", { name: "Usar este recorte", exact: true }).click();
-      await expect(status(page, "login_background")).toHaveText(/^Guardamos fondo del inicio de sesión en el borrador \d+\.$/, { timeout: 30_000 });
+      await expect(status(page, "login_background")).toHaveText(/^Guardamos el fondo del inicio de sesión en el borrador \d+\.$/, { timeout: 30_000 });
       expect(await stored(page, "login_background")).toMatchObject({ format: "webp", width: 1600, height: 900 });
       expect(admin.problems()).toEqual([]);
     } finally {
@@ -2315,7 +2321,84 @@ test.describe.serial("el recorte antes de subir una imagen (D18, PR 7g-1)", () =
     }
   });
 
-  test("nada se envía: salir del recorte, un WebP animado más grande que el espacio, y una imagen pesada, pequeña o de otro tipo, con su límite y qué hacer; axe y sin scroll horizontal", async ({ browser }) => {
+  test("mientras la imagen sube y mientras se quita, el foco espera en su espacio, que tiene nombre, y vuelve; un SVG de un solo color sobre transparente se guarda, y uno que sale vacío se rechaza en palabras (PR 7g-2)", async ({ browser }) => {
+    test.setTimeout(120_000);
+    const admin = await signedIn(browser);
+    const { page } = admin;
+    const sent = uploads(page);
+    const svg = (buffer: Buffer) => ({ name: "logo.svg", mimeType: "image/svg+xml", buffer });
+    // Each write waits until the test lets it go, as with a slow connection.
+    let release = () => {};
+    const held = () => new Promise<void>((resolve) => (release = resolve));
+    let writing = held();
+    await page.route(/\/admin-center\/theme$|\/api\/theme\/images\//, async (route) => {
+      if (route.request().method() !== "GET") await writing;
+      await route.continue();
+    });
+    try {
+      await openProtected(page, PAGE);
+      const label = im.spaces.logo_dark.label;
+      const space = main(page).getByRole("group", { name: label, exact: true });
+      const waiting = async (text: string) => {
+        await expect(status(page, "logo_dark")).toHaveText(text);
+        await expect(fileInput(page, "logo_dark")).toBeDisabled();
+        await expect(space).toBeFocused();
+        await expect(space.locator("[aria-live]"), "what happens is said once, by the space's own status").toHaveCount(1);
+      };
+
+      // One color over a clear canvas is a drawing: it is sent as it is, and stored.
+      await fileInput(page, "logo_dark").focus();
+      await fileInput(page, "logo_dark").setInputFiles(svg(STILL_SVGS["one color over a transparent canvas"]!));
+      await waiting(im.uploading);
+      await expectNoWcagViolations(page, "«Tema», mientras sube una imagen");
+      release();
+      await expect(status(page, "logo_dark")).toHaveText(/^Guardamos el logo para fondos oscuros en el borrador \d+\.$/, { timeout: 30_000 });
+      await expect(fileInput(page, "logo_dark")).toBeFocused();
+      const kept = await slot(page, "logo_dark").getByRole("img", { name: im.preview(label) }).getAttribute("src");
+      expect(admin.problems()).toEqual([]);
+
+      // A picture that was cropped waits the same way, once its dialog has closed.
+      writing = held();
+      await pickWhole(page, "logo_dark", pngFile(await bands(300, 100, "png")));
+      await waiting(im.uploading);
+      release();
+      await expect(status(page, "logo_dark")).toHaveText(/^Guardamos el logo/, { timeout: 30_000 });
+      await expect(fileInput(page, "logo_dark")).toBeFocused();
+      const second = await slot(page, "logo_dark").getByRole("img", { name: im.preview(label) }).getAttribute("src");
+      expect(second).not.toBe(kept);
+
+      // An SVG that draws nothing is known once the server draws it: the space says so, and keeps the image it had.
+      for (const buffer of [EMPTY_SVGS["one rectangle over the whole canvas"]!, EMPTY_SVGS["a drawing that is not visible"]!]) {
+        writing = held();
+        await fileInput(page, "logo_dark").setInputFiles(svg(buffer));
+        await waiting(im.uploading);
+        release();
+        await expect(status(page, "logo_dark")).toHaveText(
+          "La imagen quedó vacía: el SVG sale transparente o de un solo color, sin ningún dibujo. Revisa que el dibujo se vea, expórtalo de nuevo y vuelve a subirlo, o súbelo en PNG.",
+          { timeout: 30_000 },
+        );
+        await expect(fileInput(page, "logo_dark")).toBeFocused();
+        await expect(slot(page, "logo_dark").getByRole("img", { name: im.preview(label) })).toHaveAttribute("src", second!);
+      }
+      expect(sent).toEqual(Array.from({ length: 4 }, () => "/api/theme/images/logo_dark"));
+
+      // «Quitar», with the keyboard: its button goes with the image, so the focus comes back to «Subir».
+      writing = held();
+      await button(page, im.remove(label)).focus();
+      await page.keyboard.press("Enter");
+      await waiting(im.removing);
+      release();
+      await expect(status(page, "logo_dark")).toHaveText(/^Quitamos el logo para fondos oscuros del borrador \d+\.$/, { timeout: 15_000 });
+      await expect(fileInput(page, "logo_dark")).toBeFocused();
+      expect(admin.problems()).toHaveLength(2);
+      for (const problem of admin.problems()) expect(problem).toMatch(/^console: Failed to load resource: the server responded with a status of 422 .*\(\/api\/theme\/images\/logo_dark\)$/);
+    } finally {
+      release();
+      await admin.done();
+    }
+  });
+
+  test("nada se envía: salir del recorte, una imagen animada (WebP, PNG o SVG), y una imagen pesada, pequeña o de otro tipo, con su límite y qué hacer; axe y sin scroll horizontal", async ({ browser }) => {
     test.setTimeout(180_000);
     const admin = await signedIn(browser);
     const { page } = admin;
@@ -2371,6 +2454,17 @@ test.describe.serial("el recorte antes de subir una imagen (D18, PR 7g-1)", () =
       const frames = await Promise.all(["#ff0000", "#0000ff"].map((background) => sharp({ create: { width: 2100, height: 60, channels: 3, background } }).png().toBuffer()));
       const animated = await sharp(frames, { join: { animated: true } }).webp().toBuffer();
       await refused("logo_dark", { name: "logo.webp", mimeType: "image/webp", buffer: animated }, "Las imágenes animadas no se aceptan. Sube una imagen fija, por ejemplo en PNG o JPEG.");
+      // PR 7g-2: nor an animated PNG, also one that says so after its first 64 KB and one larger than the space, nor an
+      // animated SVG, in any of its ways: nothing opens the crop and nothing is sent.
+      const moving = "Las imágenes animadas no se aceptan. Sube una imagen fija, por ejemplo en PNG o JPEG.";
+      await refused("logo_dark", pngFile(animatedPng()), moving);
+      await refused("favicon", pngFile(animatedPng([64, 64], [pngText("a".repeat(100_000))])), moving);
+      await refused("login_background", pngFile(animatedPng([4000, 4])), moving);
+      for (const [name, buffer] of Object.entries(ANIMATED_SVGS)) {
+        // Another refusal in between: the message is this file's own.
+        await refused("glass_background", { name: "nada.txt", mimeType: "text/plain", buffer: Buffer.from(name) }, t.imageErrors.unsupported_type);
+        await refused("glass_background", { name: "fondo.svg", mimeType: "image/svg+xml", buffer }, moving);
+      }
       await refused("favicon", pngFile(await bands(300, 30, "png")), "La imagen tiene que medir al menos 32 × 32 px. Sube una más grande.");
       await refused("logo_dark", { name: "logo.png", mimeType: "image/png", buffer: Buffer.from("GIF89a, no es un PNG") }, "Ese archivo no es una imagen PNG, WebP, SVG o JPEG. Guárdalo en uno de esos formatos y vuelve a subirlo.");
 

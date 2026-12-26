@@ -377,7 +377,7 @@ describe("Glass's background in the draft: PUT /api/theme/images/glass_backgroun
     expect(data.image).toMatchObject({ width: 1600, height: 900 });
     // The draft's image is shown in «Tema» with a link signed for this session (/api/files), never /api/brand.
     expect(data.image.url).toMatch(new RegExp(`^/api/files/${data.image.fileId}\\?e=\\d+&s=`));
-    expect(data.message).toBe(`Guardamos fondo de Glass en el borrador ${draft.version}.`);
+    expect(data.message).toBe(`Guardamos el fondo de Glass en el borrador ${draft.version}.`);
     expect(data.message).toBe(t.images.uploaded(t.images.spaces.glass_background.label, draft.version));
 
     const written = (await files(a.id)).filter((f) => !before.has(f.id));
@@ -539,7 +539,7 @@ describe("Glass's background in the draft: PUT /api/theme/images/glass_backgroun
     const first = (await put({ body: await png() })).body.data as Uploaded;
     const removed = await actions.removeThemeImageAction({ draft: refOf(first.draft), space: SPACE });
     expect(removed).toMatchObject({ success: true, data: { image: null } });
-    expect((removed as { data: { message: string } }).data.message).toBe(`Quitamos fondo de Glass del borrador ${first.draft.version}.`);
+    expect((removed as { data: { message: string } }).data.message).toBe(`Quitamos el fondo de Glass del borrador ${first.draft.version}.`);
     expect((await draftOf(a.id))!.glass_background_file_id).toBeNull();
     expect((await files(a.id)).find((f) => f.id === first.image.fileId)!.deleted_at).not.toBeNull();
     expect((await audits(a.id)).at(-1)!.diff).toMatchObject({

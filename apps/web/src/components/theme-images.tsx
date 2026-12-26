@@ -29,6 +29,8 @@ import type { RemoveThemeImageInput, ThemeDraftStamp, ThemeImageActionResult, Th
 // before anything is sent; an SVG is sent as it is, and leaving the crop sends
 // nothing. The editor stays busy meanwhile. Each space says where it is seen,
 // and a refusal says the space's limit and what to do (image-error-text.ts).
+// PR 7g-2: while an image is opened, sent or removed the focus waits on its
+// space, a named group, instead of falling to the page.
 const t = messages.themeManager;
 const im = t.images;
 const ie = t.imageErrors;
@@ -108,17 +110,24 @@ function ImageSpace({
   const refocus = useRef<"input" | "remove" | "reload" | null>(null);
   const { label, seenIn, hint } = im.spaces[space];
   const limits = PURPOSE_LIMITS[SPACE_PURPOSE[space]];
+  const labelId = `theme-image-${space}-label`;
   const hintId = `theme-image-${space}-hint`;
   const statusId = `theme-image-${space}-status`;
   const working = status?.kind === "working";
 
   useEffect(() => {
     const from = refocus.current;
-    if (!from || working) return;
-    refocus.current = null;
+    if (!from && !working) return;
+    if (!working) refocus.current = null;
     // Only a focus the write took away comes back: one the person moved elsewhere meanwhile stays there (WCAG 3.2.2).
     const active = document.activeElement;
     if (active && active !== document.body && !box.current?.contains(active)) return;
+    // PR 7g-2: the controls wait while the image is opened, sent or removed, so the focus waits on the space itself,
+    // which a screen reader names; what happens is said by the live region, once.
+    if (working) {
+      box.current?.focus();
+      return;
+    }
     // Out of date: the editor's alert says it, beside the button that loads the theme as it is now.
     if (from === "reload" && reload.current) {
       reload.current.focus();
@@ -218,8 +227,10 @@ function ImageSpace({
   }
 
   return (
-    <div ref={box} className="space-y-2 rounded-lg border border-line p-3" data-theme-image={space}>
-      <p className="text-sm font-medium text-fg">{label}</p>
+    <div ref={box} role="group" aria-labelledby={labelId} tabIndex={-1} className="space-y-2 rounded-lg border border-line p-3" data-theme-image={space}>
+      <p id={labelId} className="text-sm font-medium text-fg">
+        {label}
+      </p>
       <div id={hintId} className="space-y-1 text-xs text-fg-subtle">
         <p>
           <SeenIn>{seenIn}</SeenIn>
